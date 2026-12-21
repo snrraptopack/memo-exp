@@ -1,0 +1,276 @@
+import { getChannel, sendMessage } from '#server-functions/chat';
+import { route } from '@auwla/router';
+import { storage } from '@auwla/universal/storage';
+import { badgeColor, initials, NAME_KEY, timeLabel } from './people';
+
+/** One message: the sender's badge, their name and when, then the text. */
+function MessageRow({ author, text, sentAt, mine }: { author: string; text: string; sentAt: number; mine: boolean }) {
+  return (
+    <View class={mine ? "message mine" : "message"}>
+      <View class="avatar" style={`background-color: ${badgeColor(author)};`}>
+        <Text class="avatar-letters">initials(author)</Text>
+      </View>
+      <View class="bubble">
+        <View class="bubble-top">
+          <Text class="author">author</Text>
+          <Text class="sent">timeLabel(sentAt)</Text>
+        </View>
+        <Text class="text">text</Text>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * One channel, at `/channels/:id`: its messages, live, and a field to send one. A message sent
+ * here, or from any other screen, shows on every screen reading this channel.
+ */
+export function ChannelPage() {
+  const id = route.params.id;
+  const room = getChannel(id);
+  // The name this device posts as, which the channel list saves. Read once the page runs in a
+  // browser or the native app: a server render has no saved values (`storage`).
+  let author = '';
+  $effect(() => {
+    author = storage.get(NAME_KEY, '');
+  });
+
+  let draft = '';
+  let sending = false;
+  let failure = '';
+
+  async function send() {
+    if (draft.trim() === '' || sending) {
+      return;
+    }
+
+    sending = true;
+    failure = '';
+    try {
+      await sendMessage(id, author, draft);
+      // The live read brings the new message back, here and on every other screen.
+      draft = '';
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    } finally {
+      sending = false;
+    }
+  }
+
+  return (
+    <View class="screen">
+      <head>
+        <title>"#{id} · Huddle"</title>
+      </head>
+
+      <View class="bar">
+        <a class="back" route-to="/">
+          <Text class="back-label">"‹ Channels"</Text>
+        </a>
+        <Text class="room">"#{room.channel.name}"</Text>
+        <Text class="topic">room.channel.topic</Text>
+      </View>
+
+      <ScrollView class="messages">
+        for (const message of room.messages) {
+          <MessageRow
+            key={message.id}
+            author={message.author}
+            text={message.text}
+            sentAt={message.sentAt}
+            mine={message.author === author}
+          />
+        }
+        if (room.messages.length === 0) {
+          <Text class="quiet">"No messages yet. Say hello."</Text>
+        }
+      </ScrollView>
+
+      if (failure !== '') {
+        <Text class="failure">failure</Text>
+      }
+      if (author === '') {
+        <Text class="hint">"Go back and pick a name to post as."</Text>
+      }
+
+      <View class="composer">
+        <TextInput
+          class="input"
+          value=draft
+          placeholder={`Message #${id}`}
+          onChangeText={(text) => {
+            draft = text;
+          }}
+          onSubmit=send
+        />
+        <View class="send" onClick=send disabled={draft.trim() === '' || sending || author === ''}>
+          <Text class="send-label">sending ? "…" : "Send"</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+<style>
+  .screen {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  /* The channel's name and topic, under a link back to the list. */
+  .bar {
+    display: flex;
+    flex-direction: column;
+    padding: 20px 22px 12px 22px;
+    border-bottom-width: 1px;
+    border-bottom-style: solid;
+    border-bottom-color: #e6e2db;
+  }
+
+  .back {
+    display: flex;
+    align-self: flex-start;
+    text-decoration: none;
+  }
+
+  .back-label {
+    font-size: 14px;
+    font-weight: bold;
+    color: #5a6cf0;
+  }
+
+  .room {
+    margin-top: 10px;
+    font-size: 24px;
+    font-weight: bold;
+    color: #1f2430;
+  }
+
+  .topic {
+    margin-top: 2px;
+    font-size: 13px;
+    color: #7a808c;
+  }
+
+  .messages {
+    flex: 1;
+    padding: 8px 18px 16px 18px;
+  }
+
+  /* A message: a badge, then a bubble. Your own are tinted. */
+  .message {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    margin-top: 12px;
+  }
+
+  .avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+  }
+
+  .avatar-letters {
+    font-size: 13px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  .bubble {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    margin-left: 10px;
+    padding: 10px 14px;
+    border-radius: 16px;
+    background-color: #ffffff;
+    box-shadow: 0px 3px 10px rgba(31, 36, 48, 0.05);
+  }
+
+  .message.mine .bubble {
+    background-color: #eef0fd;
+  }
+
+  .bubble-top {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+
+  .author {
+    font-size: 13px;
+    font-weight: bold;
+    color: #1f2430;
+  }
+
+  .sent {
+    font-size: 11px;
+    color: #9aa0aa;
+  }
+
+  .text {
+    margin-top: 4px;
+    font-size: 15px;
+    line-height: 21px;
+    color: #2b2f36;
+  }
+
+  .quiet,
+  .hint,
+  .failure {
+    padding: 10px 22px;
+    font-size: 13px;
+    color: #7a808c;
+  }
+
+  .failure {
+    color: #c2453f;
+  }
+
+  /* The field to write in and its send button, pinned to the bottom. */
+  .composer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin: 6px 14px 16px 14px;
+    padding: 8px 8px 8px 16px;
+    border-radius: 24px;
+    background-color: #ffffff;
+    box-shadow: 0px 6px 18px rgba(31, 36, 48, 0.08);
+  }
+
+  .input {
+    flex: 1;
+    height: 32px;
+    padding: 0px;
+    border-width: 0px;
+    font-size: 15px;
+    color: #1f2430;
+    background-color: #ffffff;
+  }
+
+  .send {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    padding: 0px 18px;
+    border-radius: 18px;
+    background-image: linear-gradient(135deg, #5a6cf0, #8a5af0);
+  }
+
+  .send[aria-disabled="true"] {
+    background-image: linear-gradient(135deg, #c9cdf5, #c9cdf5);
+  }
+
+  .send-label {
+    font-size: 14px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+</style>

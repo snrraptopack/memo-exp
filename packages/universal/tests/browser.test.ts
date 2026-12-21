@@ -1,5 +1,7 @@
 import { afterAll, expect, it } from 'bun:test';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { build, preview } from 'vite';
@@ -29,6 +31,10 @@ it.skipIf(executablePath === null)('builds the shared todo app in Chromium, styl
 it.skipIf(executablePath === null)('builds the travel list in Chromium, with pictures, menus kept out of the head, and saved places', async () => {
   await runDemo('places', exercisePlaces);
 }, 60_000);
+
+it.skipIf(executablePath === null)('builds Huddle with its server, where two pages see each other\'s messages live', async () => {
+  await runFullStackDemo('huddle', exerciseHuddle);
+}, 120_000);
 
 type Browser = Awaited<ReturnType<typeof puppeteer.launch>>;
 
@@ -375,4 +381,120 @@ async function exercisePlaces(browser: Browser, url: string): Promise<void> {
   expect(await (await card('Oslo')).$eval('.country', (node) => node.textContent)).toBe('Somewhere new');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('auwla:places') ?? 'null'));
   expect(saved.map((place: { id: number }) => place.id)).toEqual([8, 7, 1, 3, 4, 5, 6]);
+}
+
+/**
+ * Build a copy of the full-stack `fixtures/<name>` with Auwla's command line (client and server),
+ * start its server with Bun, and run `exercise` in Chromium against it.
+ */
+async function runFullStackDemo(
+  name: string,
+  exercise: (browser: Browser, origin: string) => Promise<void>,
+): Promise<void> {
+  const root = mkdtempSync(join(import.meta.dir, `../.${name}-test-`));
+  copies.push(root);
+  cpSync(join(import.meta.dir, 'fixtures', name), root, { recursive: true });
+
+  const cli = join(import.meta.dir, '../../vite/dist/cli.js');
+  const built = spawnSync('node', [cli, 'build', '--config', join(root, 'vite.config.ts')], { encoding: 'utf8' });
+  expect(built.status, built.stderr).toBe(0);
+
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const server = spawn('bun', [join(root, 'dist/server.js')], { env: { ...process.env, PORT: String(port) }, stdio: 'ignore' });
+
+  try {
+    await waitForServer(`${origin}/`);
+    const browser = await puppeteer.launch({ executablePath: executablePath!, args: ['--no-sandbox'] });
+    await exercise(browser, origin).finally(() => closeBrowser(browser));
+  } finally {
+    server.kill();
+  }
+}
+
+/** A port nothing listens on, found by letting the system pick one. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      probe.close(() => resolve(typeof address === 'object' && address !== null ? address.port : 0));
+    });
+  });
+}
+
+/** Wait until `url` answers, for a server that has just started. */
+async function waitForServer(url: string): Promise<void> {
+  const started = Date.now();
+  while (Date.now() - started < 15_000) {
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {
+      // Not listening yet.
+    }
+    await Bun.sleep(100);
+  }
+  throw new Error(`${url} did not answer within 15 seconds.`);
+}
+
+async function exerciseHuddle(browser: Browser, origin: string): Promise<void> {
+  const page = await browser.newPage();
+  await page.goto(`${origin}/`);
+
+  /** Each message on a channel page, as "author: text". */
+  function messages(on: typeof page) {
+    return on.$$eval('.message', (rows) => rows.map((row) => {
+      return `${row.querySelector('.author')!.textContent}: ${row.querySelector('.text')!.textContent}`;
+    }));
+  }
+
+  /** Wait until a channel page shows `count` messages. */
+  function waitForMessages(on: typeof page, count: number) {
+    return on.waitForFunction((wanted) => document.querySelectorAll('.message').length === wanted, {}, count);
+  }
+
+  // The server rendered the list, with each channel's newest message.
+  await page.waitForSelector('.channel');
+  expect(await page.$eval('.summary', (node) => node.textContent)).toBe('3 channels · 4 messages');
+  expect(await page.$$eval('.channel .channel-name', (nodes) => nodes.map((node) => node.textContent)))
+    .toEqual(['general', 'design', 'launch']);
+
+  // Pick a name, then open #general: a link, which the router follows without loading a page.
+  await page.type('.identity-input', 'Web');
+  await page.waitForFunction(() => document.querySelector('.badge-letters')?.textContent === 'W');
+  await page.click('.channel');
+  await page.waitForSelector('.room');
+  expect(new URL(page.url()).pathname).toBe('/channels/general');
+  expect(await page.$eval('.room', (node) => node.textContent)).toBe('#general');
+  await waitForMessages(page, 2);
+
+  // Send a message with Enter: it shows once the server has it, as one of this page's own.
+  await page.type('.input', 'Hello from the browser');
+  await page.keyboard.press('Enter');
+  await waitForMessages(page, 3);
+  expect((await messages(page))[2]).toBe('Web: Hello from the browser');
+  expect(await page.$$eval('.message.mine', (rows) => rows.length)).toBe(1);
+
+  // A second page on the same channel shows it too, and so do both when someone else writes.
+  const second = await browser.newPage();
+  await second.goto(`${origin}/channels/general`);
+  await waitForMessages(second, 3);
+  const posted = await fetch(`${origin}/_fn/chat/sendMessage`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ channelId: 'general', author: 'Desk', text: 'Seen it on the desktop' }),
+  });
+  expect(posted.ok).toBe(true);
+  await waitForMessages(page, 4);
+  await waitForMessages(second, 4);
+  expect((await messages(second))[3]).toBe('Desk: Seen it on the desktop');
+
+  // Back to the list: the channel shows its newest message and its count. The first page has to be
+  // in front again for Chromium to deliver the click.
+  await page.bringToFront();
+  await page.click('.back');
+  await page.waitForSelector('.channel');
+  expect(await page.$eval('.channel .channel-preview', (node) => node.textContent)).toBe('Desk: Seen it on the desktop');
+  expect(await page.$eval('.channel .count-label', (node) => node.textContent)).toBe('4');
 }

@@ -108,6 +108,17 @@ counter at zero while the second keeps its count. In the travel list, add
 `Lisbon, Portugal`, mark places visited and watch the bar fill, and switch
 between All, To visit and Visited.
 
+Huddle, the chat app, has a server. Build it and start the server:
+
+```powershell
+bun run huddle:build
+bun run huddle:start
+```
+
+Open `http://localhost:3000` in two tabs, pick a name, open a channel and send
+a message: it shows in both tabs. The page arrives rendered by the server, and
+links between the channel list and a channel are Auwla's `<a route-to>`.
+
 [Run them on the desktop](lynx.md#run-on-windows) with Lynxtron. The SVG
 compatibility case lives in a separate
 [web regression fixture](../packages/universal/tests/fixtures/counter/WebChecks.auwla).

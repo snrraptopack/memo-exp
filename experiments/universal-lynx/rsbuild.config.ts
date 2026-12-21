@@ -3,13 +3,14 @@ import { pluginLynx } from '@lynx-js/rsbuild-plugin';
 import { defineConfig, type RsbuildPlugin } from '@rsbuild/core';
 
 /**
- * One Lynx bundle per app: `dist/counter.bundle`, `dist/todo.bundle`, `dist/places.bundle`; and
- * `dist/network.bundle`, the network check's page (`network-smoke.js`).
+ * One Lynx bundle per app: `dist/counter.bundle`, `dist/todo.bundle`, `dist/places.bundle`,
+ * `dist/huddle.bundle`; and `dist/network.bundle`, the network check's page (`network-smoke.js`).
  */
 const ENTRIES = {
   counter: './src/counter-page.ts',
   todo: './src/todo-page.ts',
   places: './src/places-page.ts',
+  huddle: './src/huddle-page.ts',
   network: './src/network-page.ts',
 };
 
@@ -71,8 +72,30 @@ const pluginAuwlaLynxCss: RsbuildPlugin = {
   },
 };
 
+/**
+ * Pass the compiled apps (`.auwla/<app>/*.auwla`, `build/build-apps.ts`) through the same
+ * JavaScript transform as the rest of the page. They are plain JavaScript under the `.auwla`
+ * name, which Rsbuild's rule for scripts does not match, so without this they reach Lynx as the
+ * compiler wrote them. Lynx's main thread does not parse everything a browser does: the plugin's
+ * transform lowers syntax such as `??=`, which compiled code uses.
+ */
+const pluginCompiledAuwla: RsbuildPlugin = {
+  name: 'auwla:compiled-modules',
+  setup(api) {
+    api.modifyBundlerChain((chain) => {
+      chain.module.rule('js').test(/\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/);
+    });
+  },
+};
+
 export default defineConfig({
   environments: { lynx: {} },
+  resolve: {
+    alias: {
+      // The runtime module the compiled apps import (`build/build-apps.ts`, `RUNTIME_PATH`).
+      'auwla-native-runtime': './src/native-runtime.ts',
+    },
+  },
   source: {
     entry: ENTRIES,
     include: [/[\\/]node_modules[\\/]@lynx-js[\\/]lynx-runtime[\\/]/],
@@ -99,5 +122,6 @@ export default defineConfig({
       enableFetchAPIStandardStreaming: true,
     }),
     pluginAuwlaLynxCss,
+    pluginCompiledAuwla,
   ],
 });

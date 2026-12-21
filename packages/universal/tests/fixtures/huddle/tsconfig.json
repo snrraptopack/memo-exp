@@ -1,0 +1,44 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ESNext",
+    "module": "Preserve",
+    "moduleResolution": "Bundler",
+    "jsx": "preserve",
+    "types": [
+      "@auwla/jsx-plus/types",
+      "vite/client"
+    ],
+    "lib": [
+      "ESNext",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "skipLibCheck": true,
+    "paths": {
+      "#server/*": [
+        "./server/*"
+      ],
+      "#server-functions/*": [
+        "./.auwla/functions/*.d.ts",
+        "./.auwla/functions/*/index.d.ts"
+      ]
+    }
+  },
+  "contentMappers": [
+    {
+      "package": "@auwla/universal",
+      "extensions": [
+        ".auwla"
+      ]
+    }
+  ],
+  "include": [
+    "src",
+    "server",
+    "server.ts",
+    "main.ts",
+    ".auwla/**/*.d.ts"
+  ]
+}

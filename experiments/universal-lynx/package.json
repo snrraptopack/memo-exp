@@ -11,7 +11,8 @@
     "preview": "rsbuild preview",
     "phone": "npm run build && node phone.js",
     "start": "lynxtron ./desktop.js",
-    "smoke": "lynxtron ./desktop.js --probe --app counter && lynxtron ./desktop.js --probe --app todo && lynxtron ./desktop.js --probe --app places && lynxtron ./network-smoke.js"
+    "smoke": "lynxtron ./desktop.js --probe --app counter && lynxtron ./desktop.js --probe --app todo && lynxtron ./desktop.js --probe --app places && lynxtron ./network-smoke.js && npm run smoke:huddle",
+    "smoke:huddle": "bun run --cwd ../.. huddle:build && lynxtron ./huddle-smoke.js"
   },
   "dependencies": {
     "@lynx-js/lynx-runtime": "0.0.1",

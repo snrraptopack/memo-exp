@@ -7,22 +7,13 @@
  * on that tree: state, derived values, listeners and their batches, attribute writes, lists,
  * conditions, component cleanup and the page head.
  */
-import {
-  getActiveApplicationRuntime,
-  type ApplicationRuntime,
-  type TemplateNode,
-} from '@auwla/runtime/client';
-import { NativeNode, nativeComment, nativeFragment, nativeText } from './native-tree';
+import type { TemplateNode } from '@auwla/runtime/client';
+import { activePageId, NativeNode, nativeComment, nativeFragment, nativeText } from './native-tree';
 
 export * from '@auwla/runtime/client';
 
-/** The Lynx page each application runtime renders on, by the page element's unique id. */
-const pageIds = new WeakMap<ApplicationRuntime, number>();
-
-/** Render `runtime`'s templates on the page with this unique id (`mount-app.ts`). */
-export function attachNativePage(runtime: ApplicationRuntime, pageId: number): void {
-  pageIds.set(runtime, pageId);
-}
+// Which Lynx page each application runtime renders on (`mount-app.ts`), kept by the tree.
+export { attachNativePage } from './native-tree';
 
 /** A compiled template needs no preparation: each clone reads it directly. */
 export function createTemplateCache(roots: readonly TemplateNode[]): readonly TemplateNode[] {
@@ -34,10 +25,7 @@ export function createTemplateCache(roots: readonly TemplateNode[]): readonly Te
  * a string for text, `null` for a placeholder comment. Several roots come in a fragment.
  */
 export function cloneTemplate(roots: readonly TemplateNode[], namespace?: string): NativeNode {
-  const pageId = pageIds.get(getActiveApplicationRuntime());
-  if (pageId === undefined) {
-    throw new Error('auwla: this application runtime has no native page (attachNativePage).');
-  }
+  const pageId = activePageId();
   if (namespace === 'svg') {
     throw new Error('auwla: SVG has no native element. Keep <svg> out of shared markup.');
   }

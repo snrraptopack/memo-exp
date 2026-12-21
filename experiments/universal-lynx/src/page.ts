@@ -14,7 +14,9 @@
  * The main thread lacks much of the web platform that Auwla and an app's code use: `fetch`,
  * `URL`, `AbortController` and more. `renderPage` adds them before the app mounts
  * (`web-platform/`), and with them `location`: the app's server, which the host names in the
- * page's start data (`server`) or the bundle was built with (`AUWLA_SERVER`).
+ * page's start data (`server`) or the bundle was built with (`AUWLA_SERVER`). For an app with
+ * routes it also starts the router, which keeps the page's address and history in memory
+ * (`router.ts`).
  *
  * An entry calls each half inside its own thread's branch:
  *
@@ -35,6 +37,9 @@
  *
  * https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime
  */
+// First of all: the web platform's built-ins must be in place before any module below runs, and
+// Auwla's router makes a `URL` as it loads. Imports run in the order they are written.
+import { installWebPlatform, setServer } from './web-platform';
 import { isDestroyed, onDestroy, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
@@ -43,7 +48,7 @@ import { desktopBridgeSend } from './bridge';
 import { hostStorage, savedValuesIn } from './host-storage';
 import { serveNetwork } from './network/background';
 import { backgroundChannel } from './network/main-thread';
-import { installWebPlatform, setServer } from './web-platform';
+import type { NativeRouter, startRouter } from './router';
 import { mountApp, type CompiledApp } from './mount-app';
 import type { NativeNode } from './native-tree';
 // The initial values a browser falls back to when a rule stops matching.
@@ -73,6 +78,11 @@ export interface NativeApp {
    * (`desktop.js --probe`). Each app has `exercise`, which drives the app the way a person would.
    */
   readonly checks: Readonly<Record<string, Check>>;
+  /**
+   * For an app with routes: `startRouter` (`router.ts`), which the page calls before the app
+   * mounts. An app without routes leaves it out, and its bundle leaves out the router.
+   */
+  readonly router?: typeof startRouter;
 }
 
 /**
@@ -91,6 +101,8 @@ interface HostRequest {
 interface StartData {
   /** The app's server, for relative URLs and Auwla's data layer. */
   readonly server?: string;
+  /** The page the app opens at, `/` when not given: `/notes/7`. */
+  readonly path?: string;
 }
 
 /** Main thread: mount the app, send its title and menus, run menu clicks and checks. */
@@ -101,7 +113,15 @@ export function renderPage(app: NativeApp): void {
   // The startup data carries the app's server and the saved values the host read from its file.
   onRenderPage<StartData>((data) => {
     // The host's server wins over the one the bundle was built with; with neither, there is none.
-    setServer(data.server ?? (__AUWLA_SERVER__ === '' ? undefined : __AUWLA_SERVER__));
+    const server = data.server ?? (__AUWLA_SERVER__ === '' ? undefined : __AUWLA_SERVER__);
+    setServer(server);
+
+    // The router keeps the page's address and history in memory, and is the active one before
+    // the app's routes are matched (`router.ts`).
+    const router: NativeRouter | undefined = app.router?.({
+      startPath: data.path ?? '/',
+      origin: server === undefined ? undefined : new URL(server).origin,
+    });
 
     // Installed before the app mounts, so its first `storage.get` already sees them.
     setStorageBackend(
@@ -140,6 +160,7 @@ export function renderPage(app: NativeApp): void {
     onDestroy(() => {
       stopRequests();
       mounted.dispose();
+      router?.dispose();
       // The host has gone; a later save would have nowhere to go.
       setStorageBackend(null);
     });

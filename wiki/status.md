@@ -16,7 +16,12 @@ synchronous API: in `localStorage` in a browser, and in a file the desktop
 host reads before the page starts. An opt-in TypeScript mapper checks
 component props and supports attribute completion. The SVG compatibility
 check runs in a separate web fixture. The todo bundle also runs in Lynx
-Explorer on an Android phone; iOS is pending.
+Explorer on an Android phone; iOS is pending. Huddle, a chat app with an Auwla
+server, runs in Chromium and on the desktop from the same files: Auwla's router
+with `<a route-to>` links, server functions and live queries all run on the
+native page, over a web platform (`fetch`, `URL`, streams) the target adds to
+Lynx's main thread. WebSocket server functions and cookies are not supported on
+the native page yet.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
 through the Node and Vercel Node upgrade. Cloudflare releases a prepared session

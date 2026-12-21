@@ -5,6 +5,7 @@
  *     npm run phone                          build, serve, and show the todo app's QR code
  *     npm run phone -- --app counter         the counter's QR code instead
  *     npm run phone -- --app places          the travel list's
+ *     npm run phone -- --app huddle          the chat app, with its server running on this PC
  *     npm run phone -- --ip 192.168.1.23     use this address of the PC, when the one picked
  *                                            isn't the Wi-Fi one
  *
@@ -12,8 +13,14 @@
  * every network adapter (`0.0.0.0`), and the QR code holds that address. The bundles are the
  * same ones the desktop host loads (`dist/<app>.bundle`).
  *
+ * Huddle also needs its server. This script starts it (`dist/server.js` of the web build, with
+ * Bun) on the same address, and builds the bundles again with that server's URL in them
+ * (`AUWLA_SERVER`), since Lynx Explorer has no way to tell the page where its server is.
+ *
  * https://lynxjs.org/guide/start/quick-start.html
  */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createRsbuild, loadConfig } from '@rsbuild/core';
@@ -22,7 +29,13 @@ import qrcode from 'qrcode-terminal';
 /** The port the phone connects to. A fixed one, so a QR code scanned before still works. */
 const PORT = 3000;
 
-const APPS = ['todo', 'counter', 'places'];
+/** The port of Huddle's server, next to the bundles' one. */
+const HUDDLE_PORT = 3001;
+
+/** Huddle's server, from the web build (`bun run huddle:build` at the repository root). */
+const HUDDLE_SERVER = fileURLToPath(new URL('../../packages/universal/tests/fixtures/huddle/dist/server.js', import.meta.url));
+
+const APPS = ['todo', 'counter', 'places', 'huddle'];
 
 const appName = argumentAfter('--app') ?? 'todo';
 if (!APPS.includes(appName)) {
@@ -81,6 +94,13 @@ if (chosen === undefined) {
   process.exit(1);
 }
 
+// For Huddle, start its server on this PC, and name it to the bundles. The config reads
+// `AUWLA_SERVER` when it loads, so this comes before `loadConfig`.
+if (appName === 'huddle') {
+  startHuddleServer();
+  process.env.AUWLA_SERVER = `http://${chosen}:${HUDDLE_PORT}`;
+}
+
 // Serve `dist/` with the experiment's own Rsbuild config, listening on every adapter. Rsbuild's
 // own list of URLs is left out: the QR code and the lines below replace it.
 const root = fileURLToPath(new URL('.', import.meta.url));
@@ -92,7 +112,41 @@ const rsbuild = await createRsbuild({
     server: { ...config.server, host: '0.0.0.0', port: PORT, strictPort: true, printUrls: false },
   },
 });
+
+// `npm run phone` built the bundles without a server; Huddle's are built again with it.
+if (appName === 'huddle') {
+  await rsbuild.build();
+}
+
 await rsbuild.preview();
+
+/**
+ * Run Huddle's server with Bun, listening on every adapter (Bun's default) at `HUDDLE_PORT`, and
+ * stop it when this script stops.
+ */
+function startHuddleServer() {
+  if (!existsSync(HUDDLE_SERVER)) {
+    console.error("Huddle's server is not built. Run `bun run huddle:build` at the repository root first.");
+    process.exit(1);
+  }
+
+  const server = spawn('bun', [HUDDLE_SERVER], {
+    env: { ...process.env, PORT: String(HUDDLE_PORT) },
+    stdio: 'inherit',
+  });
+  server.on('error', (error) => {
+    console.error(`Huddle's server did not start (${error.message}). Is Bun installed and on the PATH?`);
+    process.exit(1);
+  });
+
+  // Ctrl+C stops this script; the server goes with it.
+  const stop = () => {
+    server.kill();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}
 
 const url = (app, address = chosen) => `http://${address}:${PORT}/${app}.bundle`;
 
@@ -111,6 +165,10 @@ if (others.length > 0) {
   for (const { adapter, address } of others) {
     console.log(`  ${address.padEnd(15)}  ${adapter}    npm run phone -- --ip ${address}`);
   }
+}
+
+if (appName === 'huddle') {
+  console.log(`\nHuddle's server: http://${chosen}:${HUDDLE_PORT}/ (open it in a browser too, to chat with the phone)`);
 }
 
 console.log('\nThe phone must be on the same Wi-Fi as this PC. Press Ctrl+C to stop.\n');

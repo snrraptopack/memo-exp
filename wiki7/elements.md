@@ -154,6 +154,23 @@ A `<div>` with `onClick` is not a `<button>` on the web: it takes no keyboard
 focus and has no button role. Give a press that needs them its own
 component, or a real `<button>` in web-only markup.
 
+## Links
+
+Links between pages are Auwla's own `<a route-to>`, the same element a web
+app writes; there is no link built-in. The router fills in `href` and marks
+the current page's link with `aria-current="page"`:
+
+```tsx
+<a class="channel" route-to={{ path: '/channels/:id', params: { id: channel.id } }}>
+  <Text>channel.name</Text>
+</a>
+```
+
+On the web it is the browser's `<a>`. On a native host it is a view that
+follows its `href` when pressed ([Lynx](lynx.md#routing)), so it takes the
+pointer events too, and an `onClick` that calls `preventDefault()` keeps the
+page where it is. Text inside it goes in a `Text`, as anywhere else.
+
 ## Window menus
 
 A `<head>` can hold the window's menus. Like the title, they belong to the

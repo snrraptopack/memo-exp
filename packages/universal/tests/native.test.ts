@@ -90,3 +90,26 @@ export function App() {
   expect(code).toContain('["menu", ["label", "File"], ["menuitem", ["label", "Save", "shortcut", "CmdOrCtrl+S"]]]');
   expect(code).toContain('"select"');
 });
+
+it('keeps Auwla\'s <a route-to> as the a element, whose href the renderer follows', () => {
+  const authored = `
+export function App() {
+  return (
+    <View>
+      <a class="row" route-to={{ path: '/notes/:id', params: { id: '7' } }}><Text>"Note"</Text></a>
+      <View route="/notes/:id"><Text>"Shown"</Text></View>
+    </View>
+  );
+}`;
+  const result = compileModulesDetailed({ './App.auwla': authored }, {
+    entries: ['./App.auwla'],
+    languages: [universalNativeLanguage()],
+    runtimePath: './native-runtime',
+  });
+  const code = result.output['./App.auwla']!;
+
+  // route-to compiles as on the web: an href, and aria-current while it leads to the page shown.
+  expect(code).toContain('["a", ["class", "row"], ["text", 0, "Note"]]');
+  expect(code).toContain('"href"');
+  expect(code).toContain('"aria-current"');
+});

@@ -54,6 +54,19 @@ type NodeType = typeof ELEMENT | typeof TEXT | typeof COMMENT | typeof FRAGMENT;
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
 const DISABLED_CLASS = 'aw-disabled';
+/** The class a link has while it leads to the page shown (`aria-current="page"` on the web). */
+const CURRENT_CLASS = 'aw-current';
+
+/**
+ * What following a link does: the page sets it to the router's navigation (`page.ts`). Until it
+ * is set, pressing a link does nothing.
+ */
+let followLink: ((href: string) => void) | null = null;
+
+/** Set what following a link does, or clear it with null. */
+export function setLinkFollower(follow: ((href: string) => void) | null): void {
+  followLink = follow;
+}
 
 type Listener = (this: NativeNode, argument?: unknown) => void;
 
@@ -106,6 +119,8 @@ export class NativeNode {
   readonly kind: NativeKind | undefined;
   /** Whether this node is the page itself, the root of everything shown. */
   isPage = false;
+  /** The unique id of the page a native element was made on, for its copies (`cloneNode`). */
+  pageId: number | undefined;
 
   /** The application runtime the node was made in: its events run inside it. */
   private readonly runtime: ApplicationRuntime | undefined;
@@ -143,8 +158,44 @@ export class NativeNode {
     const kind = nativeKind(tag);
     const element = kind.create(pageId);
     const node = new NativeNode(ELEMENT, element, tag, '', kind);
+    node.pageId = pageId;
     nodesById?.set(__GetElementUniqueID(element), new WeakRef(node));
+
+    // A link listens for presses itself, to follow its `href` when nothing else stops it.
+    if (tag === 'a') {
+      node.events.get('click') ?? node.bind('click');
+    }
     return node;
+  }
+
+  /**
+   * A copy of this node, with its children too when `deep`: new Lynx elements with the same
+   * attributes. The runtime builds a template once and copies it for each use, as it does with
+   * DOM nodes (`@auwla/runtime`, `markup.ts`).
+   */
+  cloneNode(deep = false): NativeNode {
+    let copy: NativeNode;
+    if (this.nodeType === TEXT) {
+      copy = nativeText(this.text, this.element !== undefined);
+    } else if (this.nodeType === COMMENT) {
+      copy = new NativeNode(COMMENT, undefined, '', this.text);
+    } else if (this.nodeType === FRAGMENT) {
+      copy = new NativeNode(FRAGMENT);
+    } else if (this.isPage) {
+      throw new Error('auwla: the page itself cannot be copied.');
+    } else {
+      copy = NativeNode.element(this.localName, this.pageId ?? activePageId());
+      for (const [name, value] of this.attributes) {
+        copy.setAttribute(name, value);
+      }
+    }
+
+    if (deep) {
+      for (const child of this.childNodes) {
+        copy.appendChild(child.cloneNode(true));
+      }
+    }
+    return copy;
   }
 
   /** The page's root, which everything shown descends from. */
@@ -440,12 +491,24 @@ export class NativeNode {
     return this.attributes.has('disabled');
   }
 
+  /**
+   * Set `disabled` as a property, as the runtime does where it writes an element's props as one
+   * object (`@auwla/runtime`, `dom-props.ts`): the same as the attribute, present or absent.
+   */
+  set disabled(value: boolean) {
+    if (value) {
+      this.setAttribute('disabled', '');
+    } else {
+      this.removeAttribute('disabled');
+    }
+  }
+
   private applyAttribute(name: string): void {
     if (this.element === undefined || this.kind === undefined) {
       return;
     }
 
-    if (name === 'class' || name === 'disabled' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
+    if (name === 'class' || name === 'disabled' || name === 'aria-current' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
       this.applyClasses();
     }
     if (name === 'style') {
@@ -457,7 +520,10 @@ export class NativeNode {
     }
   }
 
-  /** Lynx classes: scope classes, then the authored class, then `aw-disabled` while disabled. */
+  /**
+   * Lynx classes: scope classes, then the authored class, then `aw-disabled` while disabled, and
+   * `aw-current` while a link leads to the page shown.
+   */
   private applyClasses(): void {
     const classes: string[] = [];
 
@@ -474,6 +540,10 @@ export class NativeNode {
 
     if (this.disabled) {
       classes.push(DISABLED_CLASS);
+    }
+
+    if (this.getAttribute('aria-current') === 'page') {
+      classes.push(CURRENT_CLASS);
     }
 
     __SetClasses(this.element!, classes.join(' '));
@@ -656,6 +726,15 @@ export class NativeNode {
     }
 
     nativeEvent.finish();
+
+    // A press on a link, or inside one, follows it, unless a handler said not to: a browser's
+    // default action for a click on a link.
+    if (type === 'click' && !nativeEvent.defaultPrevented) {
+      const link = path.find((node) => node.localName === 'a' && node.getAttribute('href') !== null);
+      if (link !== undefined && !path.slice(0, path.indexOf(link) + 1).some((node) => node.disabled)) {
+        followLink?.(link.getAttribute('href')!);
+      }
+    }
   }
 }
 
@@ -737,7 +816,29 @@ export class NativeStyle {
   }
 }
 
-/** What the runtime asks the environment's document for. */
+/** The Lynx page each application runtime renders on, by the page element's unique id. */
+const pageIds = new WeakMap<ApplicationRuntime, number>();
+
+/** Render `runtime`'s elements on the page with this unique id (`mount-app.ts`). */
+export function attachNativePage(runtime: ApplicationRuntime, pageId: number): void {
+  pageIds.set(runtime, pageId);
+}
+
+/** The unique id of the page the active application runtime renders on. */
+export function activePageId(): number {
+  const pageId = pageIds.get(getActiveApplicationRuntime());
+  if (pageId === undefined) {
+    throw new Error('auwla: this application runtime has no native page (attachNativePage).');
+  }
+  return pageId;
+}
+
+/**
+ * What the runtime asks the environment's document for. Compiled templates come through the
+ * runtime module's `cloneTemplate` (`native-runtime.ts`); the runtime's own code makes an element
+ * itself in a few places, such as a list whose rows are elements of data that is still loading
+ * (`@auwla/data`, `createSourceComponentValue`), with `createElement`.
+ */
 const nativeDocument = {
   createComment(data: string): NativeNode {
     return new NativeNode(COMMENT, undefined, '', data);
@@ -747,6 +848,15 @@ const nativeDocument = {
   },
   createDocumentFragment(): NativeNode {
     return new NativeNode(FRAGMENT);
+  },
+  createElement(tag: string): NativeNode {
+    return NativeNode.element(tag.toLowerCase(), activePageId());
+  },
+  createElementNS(namespace: string, tag: string): NativeNode {
+    if (namespace !== HTML_NAMESPACE) {
+      throw new Error(`auwla: <${tag}> is SVG, which has no native element. Keep <svg> out of shared markup.`);
+    }
+    return nativeDocument.createElement(tag);
   },
 };
 

@@ -19,6 +19,8 @@
  * - `[aria-disabled="true"]`, which selects a disabled `View` or `Text` on the web, and
  *   `:disabled`, which selects a disabled `TextInput` there, become `.aw-disabled`: the class any
  *   disabled element gets on a native host.
+ * - `[aria-current="page"]`, which selects a link to the page shown on the web, becomes
+ *   `.aw-current`, the class such a link gets on a native host.
  * - `body` and `html` become `page`, Lynx's root element, so a global page background applies.
  *
  * Everything else is passed on as written.
@@ -28,6 +30,7 @@ import { generate, parse, walk, type CssNode, type List, type ListItem } from 'c
 const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
 const SCOPE_CLASS_PREFIX = 'aw-s-';
 const DISABLED_CLASS = 'aw-disabled';
+const CURRENT_CLASS = 'aw-current';
 const DOCUMENT_ELEMENTS = new Set(['body', 'html']);
 
 export function toLynxCss(css: string): string {
@@ -62,6 +65,10 @@ function nativeSelector(node: CssNode): CssNode | null {
 
   if (isAriaDisabled(node)) {
     return { type: 'ClassSelector', name: DISABLED_CLASS };
+  }
+
+  if (isAttributeEqualTo(node, 'aria-current', 'page')) {
+    return { type: 'ClassSelector', name: CURRENT_CLASS };
   }
 
   if (node.type === 'TypeSelector' && DOCUMENT_ELEMENTS.has(node.name)) {
@@ -100,13 +107,18 @@ function scopeAttribute(where: CssNode & { type: 'PseudoClassSelector' }): strin
  * disabled `View` or `Text`, which a browser shows as a `<div>` or `<span>` with that attribute.
  */
 function isAriaDisabled(node: CssNode): boolean {
-  if (node.type !== 'AttributeSelector' || node.name.name !== 'aria-disabled' || node.matcher !== '=') {
+  return isAttributeEqualTo(node, 'aria-disabled', 'true');
+}
+
+/** Whether `node` is the attribute selector `[name="value"]`, the value quoted or not. */
+function isAttributeEqualTo(node: CssNode, name: string, expected: string): boolean {
+  if (node.type !== 'AttributeSelector' || node.name.name !== name || node.matcher !== '=') {
     return false;
   }
 
   const value = node.value;
   if (value?.type === 'String') {
-    return value.value === 'true';
+    return value.value === expected;
   }
-  return value?.type === 'Identifier' && value.name === 'true';
+  return value?.type === 'Identifier' && value.name === expected;
 }

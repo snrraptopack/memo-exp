@@ -78,6 +78,19 @@ const text: NativeKind = {
 };
 
 /**
+ * `<a>`: Auwla's link, as on the web (`<a route-to="/notes">`), here a view holding the link's
+ * content. The compiler writes its `route-to` as `href`, and as `aria-current="page"` while it
+ * leads to the page shown. Pressing it follows `href` unless a handler calls `preventDefault()`,
+ * as a browser follows a link (`native-tree.ts`, links).
+ */
+const link: NativeKind = {
+  create(pageId) {
+    return __CreateView(pageId);
+  },
+  events: POINTER_EVENTS,
+};
+
+/**
  * `<TextInput>`: Lynx's `<input>`. It has no `value` attribute; its text is set with the
  * `setValue` method and each edit arrives as an `input` event whose `detail.value` is the text.
  * Enter arrives as `confirm`.
@@ -197,6 +210,7 @@ const image: NativeKind = {
 const KINDS: Readonly<Record<string, NativeKind>> = {
   view,
   text,
+  a: link,
   textinput: textInput,
   scrollview: scrollView,
   image,
@@ -215,7 +229,7 @@ export function nativeKind(tag: string): NativeKind {
   if (kind === undefined) {
     throw new Error(
       `auwla: <${tag}> has no native element. Shared markup uses the built-in components `
-        + '(View, Text, TextInput, ScrollView, Image); keep web-only elements out of it.',
+        + '(View, Text, TextInput, ScrollView, Image) and <a>; keep web-only elements out of it.',
     );
   }
 

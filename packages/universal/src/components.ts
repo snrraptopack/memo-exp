@@ -15,6 +15,9 @@
  * `onPointerDown`, `onPointerMove`, `onPointerUp` and `onPointerCancel`. Something to press is
  * a `View` (or a `Text`) with `onClick`; `disabled` stops its events and marks it
  * `aria-disabled`, which a style selects as `[aria-disabled="true"]`.
+ *
+ * A link to one of the app's pages is Auwla's own `<a route-to="/notes">`, as on the web: every
+ * renderer has an `a` element, which follows its `href` when pressed.
  */
 export const BUILT_IN_NAMES = ['View', 'Text', 'TextInput', 'ScrollView', 'Image'] as const;
 

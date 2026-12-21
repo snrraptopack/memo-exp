@@ -1,0 +1,117 @@
+import { Group, type ErrorPolicyComponentProps } from '@auwla/data';
+import { ChannelPage } from './ChannelPage.auwla';
+import { Channels } from './Channels.auwla';
+
+/** What shows where data is still on its way. */
+function Loading() {
+  return <Text class="loading">"Loading…"</Text>;
+}
+
+/** What shows where data could not be loaded, with a way to ask again. */
+function Failed({ error, retry }: ErrorPolicyComponentProps) {
+  return (
+    <View class="failed">
+      <Text class="failed-message">error.message</Text>
+      <View class="retry" onClick=retry>
+        <Text class="retry-label">"Try again"</Text>
+      </View>
+    </View>
+  );
+}
+
+/** Any path the app has no page for. */
+function NotFound() {
+  return (
+    <View class="missing">
+      <Text class="missing-title">"Nothing here"</Text>
+      <a class="missing-link" route-to="/">
+        <Text class="missing-link-label">"Back to the channels"</Text>
+      </a>
+    </View>
+  );
+}
+
+/**
+ * Huddle: a small team chat. The channel list and each channel are pages of the app, and their
+ * messages come from the app's server, live: a message sent from a browser, the desktop app or a
+ * phone shows on every screen reading that channel.
+ */
+export function App() {
+  return (
+    <View class="app">
+      <Group pending=Loading error=Failed>
+        <Channels route="/" />
+        <ChannelPage route="/channels/:id" />
+        <NotFound route="/*" route-status={404} />
+      </Group>
+    </View>
+  );
+}
+
+<style global>
+  /*
+    The page behind the app: <body> on the web, the page element on a native host. It fills the
+    window, and its font reaches every label. A native host knows fonts by name, so the system
+    fonts of Windows and macOS come before the generic names a browser understands.
+  */
+  html, body {
+    height: 100%;
+    margin: 0px;
+    background-color: #f4f1ec;
+    font-family: "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
+  }
+
+  /* The web build renders the app into this element; it fills the page too. */
+  #root {
+    height: 100%;
+  }
+</style>
+
+<style>
+  /* A column as tall as the window, which stays a readable width in a wide one. */
+  .app {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 560px;
+    height: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .loading {
+    padding: 24px;
+    font-size: 14px;
+    color: #8a8f98;
+  }
+
+  .failed,
+  .missing {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 28px 22px;
+  }
+
+  .failed-message,
+  .missing-title {
+    font-size: 16px;
+    color: #2b2f36;
+  }
+
+  .retry,
+  .missing-link {
+    display: flex;
+    margin-top: 14px;
+    padding: 10px 16px;
+    border-radius: 12px;
+    background-color: #2b2f36;
+    text-decoration: none;
+  }
+
+  .retry-label,
+  .missing-link-label {
+    font-size: 14px;
+    color: #ffffff;
+  }
+</style>

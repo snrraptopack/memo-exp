@@ -46,6 +46,8 @@
     "example:ssr": "node packages/vite/dist/cli.js dev --config examples/ssr-showcase/vite.config.ts",
     "example:fullstack": "node packages/vite/dist/cli.js dev --config examples/fullstack/vite.config.ts",
     "example:fullstack:build": "node packages/vite/dist/cli.js build --config examples/fullstack/vite.config.ts",
+    "huddle:build": "node packages/vite/dist/cli.js build --config packages/universal/tests/fixtures/huddle/vite.config.ts",
+    "huddle:start": "bun packages/universal/tests/fixtures/huddle/dist/server.js",
     "example:fullstack:start": "bun examples/fullstack/dist/server.js",
     "example:fullstack:cloudflare": "node packages/vite/dist/cli.js dev --config examples/fullstack/vite.cloudflare.config.ts",
     "example:fullstack:cloudflare:build": "node packages/vite/dist/cli.js build --config examples/fullstack/vite.cloudflare.config.ts",

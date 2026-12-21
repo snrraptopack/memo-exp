@@ -4,6 +4,9 @@
  *     npm run start                        the todo app
  *     npm run start -- --app counter       the counter
  *     npm run start -- --app places        the travel list
+ *     npm run start -- --app huddle        the chat app, on its server at http://localhost:3000
+ *                                          (`bun run huddle:build` and `bun run huddle:start`
+ *                                          at the repository root first)
  *     npm run start -- --data-dir <folder> keep saved values in <folder>
  *     npm run start -- --server <url>      the app's server, for its requests and data
  *     npm run smoke                        both apps' checks, in windowless windows
@@ -43,8 +46,14 @@ import { serveNetwork } from './host-network.js';
 
 const probe = process.argv.includes('--probe');
 const appName = argumentAfter('--app') ?? 'todo';
-/** The app's server (`--server`), or undefined when the app has none. */
-const server = argumentAfter('--server');
+/** Where Huddle's server listens when started as it is by default (`bun run huddle:start`). */
+const HUDDLE_SERVER = 'http://localhost:3000';
+
+/**
+ * The app's server (`--server`), or undefined when the app has none. Huddle always has one, so
+ * without `--server` it uses its server's default address.
+ */
+const server = argumentAfter('--server') ?? (appName === 'huddle' ? HUDDLE_SERVER : undefined);
 
 /** Each app's window, and what its checks must report. */
 const APPS = {
@@ -124,6 +133,13 @@ const APPS = {
         },
       },
     },
+  },
+  // Huddle's checks need its server and two windows, so they have a script of their own
+  // (`huddle-smoke.js`, `npm run smoke:huddle`); this entry only opens its window.
+  huddle: {
+    width: 440,
+    height: 640,
+    expected: undefined,
   },
   places: {
     width: 440,
@@ -285,6 +301,10 @@ function fail(...message) {
 const settings = APPS[appName];
 if (settings === undefined) {
   console.error(`Unknown app "${appName}". Choose one of: ${Object.keys(APPS).join(', ')}.`);
+  process.exit(1);
+}
+if (probe && settings.expected === undefined) {
+  console.error(`The ${appName} app's checks are not run here. Run \`npm run smoke:${appName}\` instead.`);
   process.exit(1);
 }
 
