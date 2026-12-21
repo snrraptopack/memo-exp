@@ -6,6 +6,8 @@
  * - The JavaScript built-ins after ES2020, with `URL` and the rest, from core-js (`builtins.ts`).
  * - `fetch`, with `Request`, `Response` and `Headers`, over the background thread
  *   (`fetch.ts`, `network/`).
+ * - `WebSocket`, with `MessageEvent` and `CloseEvent`, over the background thread too
+ *   (`websocket.ts`).
  * - `AbortController` and `AbortSignal`, with `Event` and `EventTarget`.
  * - `ReadableStream`, `TextEncoder` and `TextDecoder`, for bodies that arrive in parts.
  * - `Blob`, `File` and `FormData`, for bodies with files.
@@ -16,7 +18,7 @@
  * Each is added only where the thread has none, so an engine that gains one keeps its own.
  *
  * The page imports this module for the main thread only (`page.ts`). The background thread has
- * its own engine, with Lynx's own `fetch`, and none of this is bundled for it.
+ * its own engine, with Lynx's own `fetch` and `WebSocket`, and none of this is bundled for it.
  */
 import './builtins';
 import { AbortController, AbortSignal } from './abort';
@@ -31,6 +33,7 @@ import { Response } from './response';
 import { ReadableStream, ReadableStreamDefaultReader } from './streams';
 import { structuredClone } from './structured-clone';
 import { TextDecoder, TextEncoder } from './text';
+import { CloseEvent, createWebSocketClass, MessageEvent, type SocketChannel } from './websocket';
 
 export { setLocationHandlers, setLocationPath, type LocationHandlers } from './location';
 
@@ -39,11 +42,13 @@ const CLASSES = {
   AbortController,
   AbortSignal,
   Blob,
+  CloseEvent,
   Event,
   EventTarget,
   File,
   FormData,
   Headers,
+  MessageEvent,
   ReadableStream,
   ReadableStreamDefaultReader,
   Request,
@@ -52,11 +57,17 @@ const CLASSES = {
   TextEncoder,
 };
 
+/** The ways to the network: one for `fetch`'s requests, one for `WebSocket`'s sockets. */
+export interface NetworkChannels {
+  readonly network: () => NetworkChannel;
+  readonly sockets: () => SocketChannel;
+}
+
 /**
- * Add the web platform's globals the thread lacks. `channel` makes the way to the network; it is
- * made on the first `fetch`, so a page that fetches nothing never listens for responses.
+ * Add the web platform's globals the thread lacks. Each channel is made when first needed, on
+ * the first `fetch` or the first socket, so a page that uses neither never listens for them.
  */
-export function installWebPlatform(channel: () => NetworkChannel): void {
+export function installWebPlatform(channels: NetworkChannels): void {
   for (const [name, value] of Object.entries(CLASSES)) {
     defineMissing(name, value);
   }
@@ -70,9 +81,11 @@ export function installWebPlatform(channel: () => NetworkChannel): void {
 
   let fetch: Fetch | null = null;
   defineMissing('fetch', function fetchOnMainThread(...args: Parameters<Fetch>) {
-    fetch ??= createFetch(channel());
+    fetch ??= createFetch(channels.network());
     return fetch(...args);
   });
+
+  defineMissing('WebSocket', createWebSocketClass(channels.sockets));
 }
 
 /**

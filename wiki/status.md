@@ -19,9 +19,10 @@ check runs in a separate web fixture. The todo bundle also runs in Lynx
 Explorer on an Android phone; iOS is pending. Huddle, a chat app with an Auwla
 server, runs in Chromium and on the desktop from the same files: Auwla's router
 with `<a route-to>` links, server functions and live queries all run on the
-native page, over a web platform (`fetch`, `URL`, streams) the target adds to
-Lynx's main thread. WebSocket server functions and cookies are not supported on
-the native page yet.
+native page, over a web platform (`fetch`, `WebSocket`, `URL`, streams) the
+target adds to Lynx's main thread. Live data goes over a WebSocket there, as in
+a browser. Cookies are not supported on the native page yet, and Huddle is
+still to run on a phone.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
 through the Node and Vercel Node upgrade. Cloudflare releases a prepared session

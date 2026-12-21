@@ -16,6 +16,8 @@
  * 5. A message sent by someone else (this script, posting to the server as a browser would)
  *    reaches both windows by itself: live data.
  * 6. The back link shows the list again, with that message as the channel's preview.
+ * 7. Each window's live data went over a WebSocket (`/_aw/live`), not a streamed response: the
+ *    script watches what each page asks the host's network for.
  *
  * Each window's main thread reports what it saw (`src/huddle-probe.ts`); this script compares the
  * report with what each step must show, and fails with the differences.
@@ -139,6 +141,10 @@ app.whenReady().then(async () => {
     compare('live (first window)', await first.check('live'), EXPECTED.liveFirst);
     compare('live (second window)', await second.check('live'), EXPECTED.liveSecond);
     compare('back', await first.check('back'), EXPECTED.back);
+
+    const overSocket = { sockets: [`ws://127.0.0.1:${port}/_aw/live`], sentOnSocket: true, streamedLive: false };
+    compare('live over a socket (first window)', first.liveTraffic(), overSocket);
+    compare('live over a socket (second window)', second.liveTraffic(), overSocket);
   } catch (error) {
     failures.push(error instanceof Error ? error.message : String(error));
   } finally {
@@ -164,6 +170,18 @@ function openWindow(origin, path) {
   });
   serveNetwork(window);
 
+  // What the page asks the host's network for, to tell which way its live data went.
+  const traffic = { sockets: [], sentOnSocket: false, streamedLive: false };
+  window.on('-lynx-message', (channel, message) => {
+    if (channel === 'socket-open') {
+      traffic.sockets.push(message.url);
+    } else if (channel === 'socket-send') {
+      traffic.sentOnSocket = true;
+    } else if (channel === 'network-request' && new URL(message.url).pathname === '/_aw/live') {
+      traffic.streamedLive = true;
+    }
+  });
+
   const ready = new Promise((resolve) => {
     window.once('ready-to-show', resolve);
   });
@@ -173,6 +191,10 @@ function openWindow(origin, path) {
 
   let requests = 0;
   return ready.then(() => ({
+    /** The sockets the page opened, and whether it sent on one or asked for a streamed live response. */
+    liveTraffic() {
+      return { ...traffic, sockets: [...new Set(traffic.sockets)] };
+    },
     /** Run the check `name` on the page, and wait for what it reports. */
     check(name) {
       const report = new Promise((resolve, reject) => {

@@ -1,16 +1,25 @@
 /**
- * The main thread's end of the network: `fetch`'s requests go to the background thread as
- * messages, and the parts of each response come back the same way (`messages.ts`).
+ * The main thread's end of the network: `fetch`'s requests, and `WebSocket`'s sockets, go to the
+ * background thread as messages, and what comes back comes the same way (`messages.ts`).
  */
 import { onMessage, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import {
   NETWORK_ABORT,
   NETWORK_REQUEST,
   NETWORK_RESPONSE,
+  SOCKET_CLOSE,
+  SOCKET_EVENT,
+  SOCKET_OPEN,
+  SOCKET_SEND,
   type NetworkAbort,
   type NetworkChannel,
   type NetworkRequest,
   type NetworkResponsePart,
+  type SocketChannel,
+  type SocketClose,
+  type SocketEvent,
+  type SocketOpen,
+  type SocketSend,
 } from './messages';
 
 /** The channel to the background thread, for `createFetch`. */
@@ -24,6 +33,24 @@ export function backgroundChannel(): NetworkChannel {
     },
     onResponse(receive) {
       return onMessage<NetworkResponsePart>(NETWORK_RESPONSE, receive);
+    },
+  };
+}
+
+/** The sockets' channel to the background thread, for `WebSocket`. */
+export function backgroundSockets(): SocketChannel {
+  return {
+    open(request) {
+      sendMessage<SocketOpen>(SOCKET_OPEN, request);
+    },
+    send(message) {
+      sendMessage<SocketSend>(SOCKET_SEND, message);
+    },
+    close(request) {
+      sendMessage<SocketClose>(SOCKET_CLOSE, request);
+    },
+    onEvent(receive) {
+      return onMessage<SocketEvent>(SOCKET_EVENT, receive);
     },
   };
 }

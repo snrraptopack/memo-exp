@@ -269,14 +269,15 @@ build alone.
 
 | Bundle | Both threads holding the app | Main thread only | With the web platform |
 | --- | --- | --- | --- |
-| `counter.bundle` | 130.5 kB | 79.9 kB | 264.0 kB |
-| `todo.bundle` | 205.4 kB | 131.0 kB | 315.0 kB |
-| `places.bundle` | | 315.6 kB, of which the seven pictures are about 173 kB | 500.3 kB |
-| `huddle.bundle` | | | 479.5 kB, with the router and the data layer |
+| `counter.bundle` | 130.5 kB | 79.9 kB | 273.4 kB |
+| `todo.bundle` | 205.4 kB | 131.0 kB | 323.4 kB |
+| `places.bundle` | | 315.6 kB, of which the seven pictures are about 173 kB | 507.8 kB |
+| `huddle.bundle` | | | 487.9 kB, with the router and the data layer |
 
-The last column adds the main thread's web platform ([network](#network)), about 184 kB in each
-bundle: 143 kB of core-js built-ins, of which `URL` is about 74 kB, and 41 kB of this experiment's
-own `fetch`, streams, text codecs, forms and events. Every app gets it, since an app's own code can
+The last column adds the web platform ([network](#network)), about 193 kB in each bundle: 143 kB
+of core-js built-ins, of which `URL` is about 74 kB, and about 50 kB of this experiment's own
+`fetch`, `WebSocket`, streams, text codecs, forms and events, with the background thread's side of
+the network. Every app gets it, since an app's own code can
 use any of it.
 
 The todo figure includes saving its tasks: `storage` and the runtime's `$effect` code. The same
@@ -371,6 +372,9 @@ the thread lacks it:
   `Event` and `EventTarget`; `structuredClone`; `queueMicrotask`. Each is written from its
   standard, with the parts a native page has no use for left out and named in its file (byte
   streams, `pipeTo`, `new FormData(form)`).
+- `WebSocket`, with `MessageEvent` and `CloseEvent`
+  ([websocket.ts](../experiments/universal-lynx/src/web-platform/websocket.ts)), its sockets on
+  the background thread's network ([sockets](#sockets)).
 - `location`: the app's server ([location.ts](../experiments/universal-lynx/src/web-platform/location.ts)).
 
 ### Where requests go
@@ -400,6 +404,24 @@ data and streaming server functions read their responses that way. Bodies travel
 they are UTF-8 and as base64 otherwise. Aborting a request's signal stops the request at the
 host, as does canceling its body. A response's `Set-Cookie` headers arrive one by one
 (`headers.getSetCookie()`).
+
+### Sockets
+
+A `WebSocket` travels the same way as a request: the main thread asks the background thread to
+open, send on and close a socket, and the background thread sends back what happens to it (its
+opening, each message, an error, its close) ([messages.ts](../experiments/universal-lynx/src/network/messages.ts),
+[background-sockets.ts](../experiments/universal-lynx/src/network/background-sockets.ts)).
+
+- The desktop host opens each socket with Node's `WebSocket`
+  ([host-network.js](../experiments/universal-lynx/host-network.js)).
+- A phone uses Lynx's native WebSocket module (`LynxWebSocketModule`, from Lynx 2.16), the one
+  `@lynx-js/websocket` uses and Lynx Explorer's hot reload runs on. It sends text messages only;
+  a byte message fails its socket with a message saying so.
+- A host with neither fails each socket as it opens.
+
+As in a browser, a socket's events never arrive during the call that caused them, `close` checks
+its code and reason, and relative URLs resolve against the page's `location`, with `http` and
+`https` meaning `ws` and `wss`.
 
 ### The app's server
 
@@ -432,9 +454,14 @@ multipart response read with `formData()`, `clone()` of a response still arrivin
 body. The unit tests ([web-platform.test.ts](../experiments/universal-lynx/tests/web-platform.test.ts),
 [network.test.ts](../experiments/universal-lynx/tests/network.test.ts)) compare the codecs,
 base64 and multipart encoding with Bun's, and run `fetch` over the phone's network with Bun's
-`fetch` playing Lynx's.
+`fetch` playing Lynx's. [websocket.test.ts](../experiments/universal-lynx/tests/websocket.test.ts)
+runs `WebSocket` against a Bun socket server, over a channel like the desktop host's and over the
+phone's (`lynxSockets`) with a stand-in for Lynx's native module: text and bytes, both
+`binaryType`s, a subprotocol, closes from either side with their codes, a refused socket, a byte
+message on the phone's text-only sockets, and the URL and close checks.
 
-The phone's network is checked only that way: Lynx Explorer on a phone is still to be tried.
+The phone's network is checked only that way, and by the first try described under
+[Try a bundle on Android](#try-a-bundle-on-android).
 
 ## Routing
 
@@ -468,18 +495,21 @@ its second window), and makes it the active one. The app's compiled route table 
 With the web platform and the router in place, Auwla's data layer runs on the native page
 unchanged. Huddle uses it as a web app would:
 
-- `getChannels()` and `getChannel(id)` are **live queries**. The client asks the server with
-  `fetch`, and the server keeps the response open and sends a new value whenever a server
-  function updates the query's key. The response's body streams over the background thread a
-  chunk at a time ([network](#network)), so each update reaches the page as it is sent.
+- `getChannels()` and `getChannel(id)` are **live queries**. Where a page has a `WebSocket`, the
+  data layer opens one to the server (`/_aw/live`) and subscribes to the queries on it, and the
+  server sends a new value on it whenever a server function updates a query's key. The native
+  page has one ([sockets](#sockets)), so its live data goes over a socket, as a browser's does.
+  Where a socket cannot open, the data layer falls back to a streamed response from `fetch`,
+  which the desktop also streams a chunk at a time.
 - `sendMessage(channelId, author, text)` is a **server function** called with `await`. It
   updates `['channels', channelId]`, so every page showing that channel, in a browser or a native
   window, gets the new message.
 
-Two parts of the web's network are still missing on the native page:
+WebSocket server functions use the same `WebSocket`; none of the apps uses one yet, so they are
+not checked on the native page.
 
-- **WebSocket.** There is no `WebSocket` on Lynx's main thread, so server functions marked as
-  WebSocket ones do not work yet. Live queries do not need it: they stream over `fetch`.
+One part of the web's network is still missing on the native page:
+
 - **Cookies.** Requests carry no cookie jar. A `Set-Cookie` header reaches the response
   (`headers.getSetCookie()`), but later requests do not send it back, so cookie sessions do not
   work yet.
@@ -500,10 +530,13 @@ npm --prefix experiments/universal-lynx run phone -- --app huddle      # the cha
 For Huddle, build its server first (`bun run huddle:build` at the repository root). The script
 then starts the server on port 3001 of every adapter, builds the bundles again with that address
 in them (`AUWLA_SERVER`), and prints the server's address, which a browser on the PC can open to
-chat with the phone. On a phone Huddle's requests go through Lynx's own `fetch`, which the unit
-tests imitate. Its live queries need that `fetch` to hand over each part of a response as it
-arrives; a phone whose Lynx waits for the whole response shows Huddle loading forever, since a live
-response does not end.
+chat with the phone. On a phone Huddle's requests go through Lynx's own `fetch`, and its live
+data through Lynx's own WebSocket ([sockets](#sockets)); the unit tests imitate both.
+
+The first try on an Android phone (Lynx Explorer, 2026-12-21, before the native page had a
+`WebSocket`) showed why live data goes over a socket there: the live request's head arrived
+(`200 text/event-stream`) with a body that streams, but no part of the body reached the page, so
+Huddle showed its loading state and never left it.
 
 To see what the phone's network does, build with the network log:
 
@@ -512,7 +545,8 @@ npm --prefix experiments/universal-lynx run phone -- --app huddle --ip localhost
 ```
 
 Each request then logs when it is sent, its status, whether its body arrives as a stream, each
-part, and its end. The lines go to the phone's system log; with the phone on USB:
+part, and its end, and each socket its opening and close. The lines go to the phone's system log;
+with the phone on USB:
 
 ```powershell
 adb logcat -c                                        # empty the log, then open the app
@@ -581,7 +615,9 @@ real path, and the checks read what Lynx holds: raw text, element ids, child ord
   there reaches the server and shows, and the field empties. The second window, started at
   `/channels/general`, shows that message. A message the script posts to the server, as a browser
   would, then reaches both windows by itself (live data), and the back link shows the list again
-  with that message as the channel's preview and `3 channels · 6 messages`.
+  with that message as the channel's preview and `3 channels · 6 messages`. The script also
+  watches what each page asks the host's network for: each window's live data went over a socket
+  to `/_aw/live`, and neither asked for a streamed live response.
 
 The [unit tests](../experiments/universal-lynx/tests) check the tree's classes, moves, subtree
 removal and reinsertion, events, `setValue`, the text rule, inline styles, the image element, a

@@ -47,7 +47,7 @@ import { setStorageBackend } from '@auwla/universal/storage';
 import { desktopBridgeSend } from './bridge';
 import { hostStorage, savedValuesIn } from './host-storage';
 import { serveNetwork } from './network/background';
-import { backgroundChannel } from './network/main-thread';
+import { backgroundChannel, backgroundSockets } from './network/main-thread';
 import type { NativeRouter, startRouter } from './router';
 import { mountApp, type CompiledApp } from './mount-app';
 import type { NativeNode } from './native-tree';
@@ -107,7 +107,7 @@ interface StartData {
 
 /** Main thread: mount the app, send its title and menus, run menu clicks and checks. */
 export function renderPage(app: NativeApp): void {
-  installWebPlatform(backgroundChannel);
+  installWebPlatform({ network: backgroundChannel, sockets: backgroundSockets });
   const page = __CreatePage('0', 0);
 
   // The startup data carries the app's server and the saved values the host read from its file.

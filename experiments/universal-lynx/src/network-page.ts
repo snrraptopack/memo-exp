@@ -6,12 +6,12 @@
  */
 import { onRenderPage, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import { runBackground } from './page';
-import { backgroundChannel } from './network/main-thread';
+import { backgroundChannel, backgroundSockets } from './network/main-thread';
 import { exerciseNetwork } from './network-probe';
 import { installWebPlatform, setServer } from './web-platform';
 
 if (__MAIN_THREAD__) {
-  installWebPlatform(backgroundChannel);
+  installWebPlatform({ network: backgroundChannel, sockets: backgroundSockets });
   __CreatePage('0', 0);
 
   onRenderPage<{ server?: string }>((data) => {

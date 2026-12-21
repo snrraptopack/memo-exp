@@ -106,3 +106,72 @@ export interface NetworkChannel {
   /** Receive each part of every response. Returns a function that stops receiving. */
   onResponse(receive: (part: NetworkResponsePart) => void): () => void;
 }
+
+/*
+ * WebSockets travel the same way: the main thread's `WebSocket` (`web-platform/websocket.ts`)
+ * asks the background thread to open, send on and close a socket, and the background thread
+ * passes each to a network that has sockets, then sends back what happens to the socket.
+ *
+ *     main thread                  background thread               network
+ *     WebSocket ── socket-open ──▶ serveNetwork() ──▶ the desktop host (Node's WebSocket),
+ *               ── socket-send ──▶                     or Lynx's own WebSocket on a phone
+ *               ── socket-close ─▶
+ *               ◀─ socket-event ──
+ */
+
+/** The channel the main thread asks for a new socket on. */
+export const SOCKET_OPEN = 'socket-open';
+
+/** The channel a message to send on a socket goes on. */
+export const SOCKET_SEND = 'socket-send';
+
+/** The channel the main thread closes a socket on. */
+export const SOCKET_CLOSE = 'socket-close';
+
+/** The channel what happens to each socket comes back on. */
+export const SOCKET_EVENT = 'socket-event';
+
+/** Open a socket to `url`. */
+export interface SocketOpen {
+  /** The socket's number, which each of its events carries. Unique within the page. */
+  readonly id: number;
+  /** An absolute ws or wss URL. */
+  readonly url: string;
+  /** The subprotocols to offer the server, in order of preference. */
+  readonly protocols: readonly string[];
+}
+
+/** Send a message on socket `id`: text as it is, or bytes as base64. */
+export interface SocketSend {
+  readonly id: number;
+  readonly data: EncodedBody;
+}
+
+/** Close socket `id`, with the close code and reason to give the server, when the page gave them. */
+export interface SocketClose {
+  readonly id: number;
+  readonly code?: number;
+  readonly reason?: string;
+}
+
+/** What happened to a socket. */
+export type SocketEvent =
+  | { readonly id: number; readonly kind: 'open'; readonly protocol: string; readonly extensions: string }
+  | { readonly id: number; readonly kind: 'message'; readonly data: EncodedBody }
+  | { readonly id: number; readonly kind: 'error'; readonly message: string }
+  | { readonly id: number; readonly kind: 'close'; readonly code: number; readonly reason: string; readonly wasClean: boolean };
+
+/**
+ * A way to open sockets and hear what happens to them. The main thread's `WebSocket` uses one to
+ * the background thread (`main-thread.ts`); the background thread uses one to a network
+ * (`background.ts`).
+ *
+ * After an `error`, a `close` always follows; after a `close`, nothing more comes for the socket.
+ */
+export interface SocketChannel {
+  open(request: SocketOpen): void;
+  send(message: SocketSend): void;
+  close(request: SocketClose): void;
+  /** Receive what happens to every socket. Returns a function that stops receiving. */
+  onEvent(receive: (event: SocketEvent) => void): () => void;
+}

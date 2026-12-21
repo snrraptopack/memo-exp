@@ -5,6 +5,8 @@ declare const __BACKGROUND__: boolean;
 /** The desktop smoke test sends its result through Lynxtron's built-in bridge. */
 declare const NativeModules: {
   readonly bridge?: { send(channel: string, value: unknown): void };
+  /** Lynx's WebSocket on a phone (`network/background-sockets.ts`). */
+  readonly LynxWebSocketModule?: unknown;
 };
 
 /**
@@ -21,6 +23,11 @@ declare const __AUWLA_NETWORK_LOG__: boolean;
 
 /**
  * Lynx's `lynx` object, which each thread's code is given. The background thread's has Lynx's
- * own `fetch` (`network/background.ts`); its other members are not used here.
+ * own `fetch` (`network/background.ts`) and its JavaScript modules (`getJSModule`,
+ * `network/background-sockets.ts`); its other members are not used here.
  */
-declare const lynx: { readonly fetch?: unknown };
+declare const lynx: {
+  readonly fetch?: unknown;
+  /** Lynx's modules for the background thread, such as `GlobalEventEmitter`. */
+  readonly getJSModule?: (name: string) => unknown;
+};

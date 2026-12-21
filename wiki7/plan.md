@@ -72,12 +72,14 @@ Auwla's router and data layer are written for a browser: `fetch`, `URL`,
   ([lynx.md](lynx.md#network)).
 - [x] Routing with a memory history, and links between pages: Auwla's own
   `<a route-to>` ([lynx.md](lynx.md#routing)).
-- [x] Server functions and live data against a real Auwla server
-  ([lynx.md](lynx.md#data-and-server-functions)). WebSocket server functions
-  and cookies are still missing on the native page.
+- [x] Server functions and live data against a real Auwla server, live data
+  over a `WebSocket` as in a browser
+  ([lynx.md](lynx.md#data-and-server-functions)). Cookies are still missing
+  on the native page, and WebSocket server functions are unchecked there.
 - [x] A full-stack example, Huddle, checked in a browser and on the desktop
-  against its server. Its phone command is in place; it has not run on a
-  phone yet.
+  against its server. On a phone, its first try showed Lynx holding back a
+  streamed live response; live data now goes over Lynx's WebSocket there,
+  which is still to be tried on the phone.
 
 ## 5. Verify host support separately
 

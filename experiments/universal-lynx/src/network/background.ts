@@ -16,6 +16,7 @@
 import type { BTSPageRuntime } from '@lynx-js/lynx-runtime';
 import { desktopBridgeSend } from '../bridge';
 import { base64ToBytes, bytesToBase64 } from '../web-platform/bytes';
+import { serveSockets } from './background-sockets';
 import {
   NETWORK_ABORT,
   NETWORK_REQUEST,
@@ -31,9 +32,10 @@ export interface HostNetworkData {
   readonly network?: 'host';
 }
 
-/** Serve the main thread's requests with the network this host offers. */
+/** Serve the main thread's requests, and its sockets, with the network this host offers. */
 export function serveNetwork(page: BTSPageRuntime): void {
   const network = chooseNetwork(page);
+  serveSockets(page, __AUWLA_NETWORK_LOG__ ? logNetwork : undefined);
 
   page.onMessage<NetworkRequest>(NETWORK_REQUEST, (request) => {
     network.send(request);

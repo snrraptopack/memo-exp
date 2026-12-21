@@ -1,5 +1,6 @@
 /**
- * The desktop host's network: it makes the page's requests with Node's `fetch`.
+ * The desktop host's network: it makes the page's requests with Node's `fetch`, and opens its
+ * sockets with Node's `WebSocket` (`serveSockets`).
  *
  * Lynxtron's own `fetch`, on the page's background thread, is not implemented yet (it fails with
  * "request_func is unimplemented"), so the page sends each request here instead, over
@@ -17,8 +18,16 @@ const NETWORK_REQUEST = 'network-request';
 const NETWORK_ABORT = 'network-abort';
 const NETWORK_RESPONSE = 'network-response';
 
-/** Make the requests the page in `window` sends, until the window closes. */
+/** The channels of `src/network/messages.ts` for sockets. */
+const SOCKET_OPEN = 'socket-open';
+const SOCKET_SEND = 'socket-send';
+const SOCKET_CLOSE = 'socket-close';
+const SOCKET_EVENT = 'socket-event';
+
+/** Make the requests, and open the sockets, the page in `window` asks for, until the window closes. */
 export function serveNetwork(window) {
+  serveSockets(window);
+
   // The requests still in progress, by their number, with the controller that stops each.
   const inProgress = new Map();
   let closed = false;
@@ -127,4 +136,79 @@ function messageOf(error) {
     return `${error.message}: ${cause.message}`;
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Open the sockets the page in `window` asks for with Node's `WebSocket`, pass on what it sends,
+ * and send back what happens to each socket, until the window closes.
+ */
+function serveSockets(window) {
+  // The page's sockets still open or opening, by their number.
+  const sockets = new Map();
+  let closed = false;
+
+  // What happened to a socket, sent to the page unless its window has closed.
+  const reply = (event) => {
+    if (!closed) {
+      window.sendGlobalEvent(SOCKET_EVENT, event);
+    }
+  };
+
+  window.on('-lynx-message', (channel, message) => {
+    if (channel === SOCKET_OPEN) {
+      openSocket(message, sockets, reply);
+    } else if (channel === SOCKET_SEND) {
+      const socket = sockets.get(message.id);
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(typeof message.data.text === 'string' ? message.data.text : Buffer.from(message.data.base64, 'base64'));
+      }
+    } else if (channel === SOCKET_CLOSE) {
+      // The bridge delivers a missing code or reason as undefined, which `close` takes as none.
+      sockets.get(message.id)?.close(message.code, message.reason);
+    }
+  });
+
+  // A closed window's sockets close with it.
+  window.once('closed', () => {
+    closed = true;
+    for (const socket of sockets.values()) {
+      socket.close();
+    }
+    sockets.clear();
+  });
+}
+
+/** Open socket `request.id`, telling the page through `reply` what happens to it. */
+function openSocket(request, sockets, reply) {
+  const { id } = request;
+  let socket;
+  try {
+    socket = new WebSocket(request.url, request.protocols);
+  } catch (error) {
+    const message = messageOf(error);
+    reply({ id, kind: 'error', message });
+    reply({ id, kind: 'close', code: 1006, reason: message, wasClean: false });
+    return;
+  }
+
+  // Bytes arrive as one buffer each, to send on as base64.
+  socket.binaryType = 'arraybuffer';
+  sockets.set(id, socket);
+
+  socket.addEventListener('open', () => {
+    reply({ id, kind: 'open', protocol: socket.protocol, extensions: socket.extensions });
+  });
+  socket.addEventListener('message', (event) => {
+    const data = typeof event.data === 'string'
+      ? { text: event.data }
+      : { base64: Buffer.from(event.data).toString('base64') };
+    reply({ id, kind: 'message', data });
+  });
+  socket.addEventListener('error', (event) => {
+    reply({ id, kind: 'error', message: event.message ?? 'the connection failed' });
+  });
+  socket.addEventListener('close', (event) => {
+    sockets.delete(id);
+    reply({ id, kind: 'close', code: event.code, reason: event.reason, wasClean: event.wasClean });
+  });
 }
