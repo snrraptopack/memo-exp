@@ -2,8 +2,8 @@
 
 [Universal components](README.md) use PascalCase. The built-in names are
 listed in [components.ts](../packages/universal/src/components.ts): `View`,
-`Text`, `TextInput`, `ScrollView` and `Image`. Authors can still define
-their own components.
+`Text`, `TextInput`, `TextArea`, `ScrollView` and `Image`. Authors can still
+define their own components.
 
 ## A counter
 
@@ -48,8 +48,25 @@ interface PointerEvents {
   onPointerMove?: (event: PointerEvent) => void
   onPointerUp?: (event: PointerEvent) => void
   onPointerCancel?: (event: PointerEvent) => void
+  // A finger held down, or the mouse's other button.
+  onContextMenu?: (event: MouseEvent) => void
+  onAnimationEnd?: (event: AnimationEvent) => void
+  onTransitionEnd?: (event: TransitionEvent) => void
   // Stops the events, and marks the element aria-disabled.
   disabled?: boolean
+}
+
+// What both text fields take beside their text.
+interface FieldProps {
+  value?: string
+  onChangeText?: (text: string) => void
+  placeholder?: string
+  maxLength?: number
+  readOnly?: boolean
+  disabled?: boolean
+  onFocus?: (event: FocusEvent) => void
+  onBlur?: (event: FocusEvent) => void
+  class?: string
 }
 
 interface UniversalComponentProps<Child> {
@@ -62,16 +79,18 @@ interface UniversalComponentProps<Child> {
     children?: string | number
     class?: string
   }
-  TextInput: {
-    value?: string
-    placeholder?: string
-    onChangeText?: (text: string) => void
+  TextInput: FieldProps & {
+    type?: 'text' | 'password' | 'email' | 'number' | 'tel' | 'search'
+    enterKeyHint?: 'done' | 'go' | 'next' | 'search' | 'send'
     onSubmit?: () => void
-    class?: string
   }
+  TextArea: FieldProps
   ScrollView: PointerEvents & {
     children?: Child
+    // Its children side by side, scrolling sideways.
+    horizontal?: boolean
     onScroll?: (event: Event) => void
+    onScrollEnd?: (event: Event) => void
     class?: string
   }
   Image: PointerEvents & {
@@ -102,7 +121,9 @@ interface UniversalHeadProps<Child> {
 `TextInput` is one line of text. The author keeps the text in their own state:
 `value` shows it and `onChangeText` receives each edit, so
 `value={draft} onChangeText={(text) => { draft = text; }}` keeps them in step,
-and setting `draft = ''` clears the input. Enter calls `onSubmit`. A
+and setting `draft = ''` clears the input. Enter calls `onSubmit`. `TextArea`
+is several lines, kept the same way: it grows with its text up to the
+`max-height` of its class, and Enter starts a new line. A
 `ScrollView`'s content scrolls once it is taller than the view, so give it a
 height in its class. `View`'s `style` sets inline styles for what changes too
 often for a class, such as a progress bar's `width: 40%`.
@@ -118,9 +139,10 @@ its class; a native image has none until its picture loads.
 ## Events
 
 `View`, `Text`, `ScrollView` and `Image` take the web's pointer events:
-`onClick`, `onPointerDown`, `onPointerMove`, `onPointerUp` and
-`onPointerCancel`. A `ScrollView` also takes `onScroll`, and an `Image`
-`onLoad` and `onError`. A handler is written as for a `<div>`, and receives an
+`onClick`, `onContextMenu`, `onPointerDown`, `onPointerMove`, `onPointerUp` and
+`onPointerCancel`; and `onAnimationEnd` and `onTransitionEnd`. A `ScrollView`
+also takes `onScroll` and `onScrollEnd`, and an `Image` `onLoad` and `onError`.
+The text fields take `onFocus` and `onBlur`. A handler is written as for a `<div>`, and receives an
 event shaped like the web's on every host:
 
 ```tsx
@@ -145,7 +167,8 @@ event shaped like the web's on every host:
   is `event.nativeEvent`.
 - Pointer events bubble, as on the web: a press on a `Text` inside a `View`
   reaches the text's handler, then the view's, until one calls
-  `stopPropagation()`. `scroll`, `load` and `error` stay at their element.
+  `stopPropagation()`. The others, such as `scroll` and `load`, stay at their
+  element.
 - `disabled` stops a built-in's events, and those of the elements around it
   for a press that began on it. On the web the element is marked
   `aria-disabled="true"`, which a screen reader announces and a style selects.

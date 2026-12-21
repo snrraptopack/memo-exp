@@ -54,7 +54,7 @@
  */
 // First of all: the web platform's built-ins must be in place before any module below runs, and
 // Auwla's router makes a `URL` as it loads. Imports run in the order they are written.
-import { installNetworkStubs, setServer, startDevice, updateDevice, type DeviceState } from './web-platform';
+import { installNetworkStubs, setServer, setPageSize, startDevice, updateDevice, type DeviceState } from './web-platform';
 import { isDestroyed, onDestroy, onMessage, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
@@ -254,6 +254,21 @@ export function renderPage(app: NativeApp): void {
     }, (runtime) => {
       router?.startMotion(runtime, { moves: data.pageMotion === true });
     });
+
+    // A turned phone, a window made wider: the size the app asks for, and its `@media` styles.
+    let shownWidth = 0;
+    __AddEventListener(page, 'layoutchange', (event) => {
+      const { width, height } = (event.detail ?? {}) as { readonly width?: number; readonly height?: number };
+      if (width === undefined || height === undefined) {
+        return;
+      }
+      setPageSize(width, height);
+      if (shownWidth !== 0 && width !== shownWidth) {
+        mounted.root.restyle();
+        flushPage();
+      }
+      shownWidth = width;
+    }, {});
 
     const stopRequests = onUpdateData<HostRequest>((request) => {
       if (request.menuSelect !== undefined) {

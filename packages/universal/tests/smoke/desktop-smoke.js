@@ -303,6 +303,26 @@ const APPS = {
       read: { scrolledBack: 240, going: 'going', played: ['animationstart', 'animationend'], rows: [2, 2, 0], views: 2 },
     },
   },
+  // Fields with their own keyboards and limits, several lines of text, a finger held down, and a row
+  // that scrolls sideways.
+  form: {
+    width: 360,
+    height: 640,
+    expected: {
+      results: {
+        told: ['password', 'go', 8, null],
+        locked: true,
+        typing: '6 letters, 1 lines, focus password, held 0, pressed 0',
+        after: '6 letters, 3 lines, focus none, held 1, pressed 0',
+        about: 'One\nTwo\nThree',
+        tag: 'textarea',
+        sideBySide: 120,
+        card: 50,
+      },
+      titles: [],
+      layouts: [{ width: 640, boxes: { card: 80 } }],
+    },
+  },
   // The universal starter (`auwla-create --template universal`, `tasks-probe.ts`), as written from
   // the templates into a project named `tasks`.
   tasks: {

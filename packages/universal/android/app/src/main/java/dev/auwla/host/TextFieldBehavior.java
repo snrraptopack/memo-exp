@@ -11,8 +11,9 @@ import com.lynx.xelement.input.LynxUIInputShadowNode;
  * Lynx's `<input>` element, which `TextInput` is on a native page (`lynx/elements.ts`).
  *
  * Lynx's engine draws views, text, pictures and scrolling itself; its other elements come from the
- * XElement libraries and are registered by the app. This is the only one an Auwla app uses, so the
- * app takes only its library, and not the web view, video and others that the full set brings.
+ * XElement libraries and are registered by the app. This one and `TextAreaBehavior`'s are the only
+ * ones an Auwla app uses, so the app takes only their library, and not the web view, video and
+ * others that the full set brings.
  */
 final class TextFieldBehavior extends Behavior {
 

@@ -1,0 +1,82 @@
+// A form as a real app has one: fields with their own keyboards and limits, several lines of text,
+// a row that scrolls sideways, and a card that answers to a finger held down.
+<style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    width: 300px;
+  }
+
+  .field {
+    height: 40px;
+  }
+
+  .chips {
+    height: 30px;
+    width: 300px;
+  }
+
+  .chip {
+    width: 120px;
+    height: 30px;
+  }
+
+  .card {
+    height: 50px;
+  }
+
+  @media (min-width: 400px) {
+    .card {
+      height: 80px;
+    }
+  }
+</style>
+
+export function App() {
+  let password = '';
+  let about = 'One line';
+  let focused = 'none';
+  let held = 0;
+  let pressed = 0;
+  let locked = false;
+
+  return (
+    <View class="app">
+      <TextInput
+        class="field password"
+        type="password"
+        enterKeyHint="go"
+        maxLength={8}
+        readOnly={locked}
+        value=password
+        placeholder="Password"
+        onChangeText={(text) => { password = text; }}
+        onFocus={() => { focused = 'password'; }}
+        onBlur={() => { focused = 'none'; }}
+      />
+      <TextArea
+        class="about"
+        value=about
+        placeholder="About you"
+        onChangeText={(text) => { about = text; }}
+        onFocus={() => { focused = 'about'; }}
+      />
+      <ScrollView class="chips" horizontal>
+        for (const chip of ['a', 'b', 'c', 'd', 'e']) {
+          <View key=chip class="chip" />
+        }
+      </ScrollView>
+      <View
+        class="card"
+        onClick={() => { pressed += 1; }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          held += 1;
+        }}
+      >
+        <Text class="state">"{password.length} letters, {about.split('\n').length} lines, focus {focused}, held {held}, pressed {pressed}"</Text>
+      </View>
+      <View class="lock" onClick={() => { locked = !locked; }} />
+    </View>
+  );
+}

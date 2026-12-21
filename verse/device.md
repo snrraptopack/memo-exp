@@ -8,6 +8,7 @@ code written for the browser works in the native app as it is.
 | keep people signed in | nothing: cookies work | yes | yes |
 | know if there is a network | `navigator.onLine`, `online`, `offline` | yes | yes |
 | know if the app is in front | `document.visibilityState`, `visibilitychange` | yes | yes |
+| know the window's size | `@media (min-width: …)`, `matchMedia()`, `innerWidth`, `resize` | yes | yes |
 | follow the dark look | `@media (prefers-color-scheme: dark)`, `matchMedia()` | stays light | yes |
 | know the person's language | `navigator.language` | yes | yes |
 
@@ -97,15 +98,32 @@ It changes at once when the person changes their phone's setting. Then give the 
 background: { light: '#ffffff', dark: '#18181b' },
 ```
 
-In code, `matchMedia('(prefers-color-scheme: dark)').matches` gives the same answer. The native
-`matchMedia` knows only this question. For the window's size, use `@media` in the styles.
+In code, `matchMedia('(prefers-color-scheme: dark)').matches` gives the same answer.
+
+## The size of the window
+
+It changes when a phone is turned, or a desktop window is dragged wider. Use `@media` where styles are
+enough. Where the page itself must differ, ask in code:
+
+```ts
+const wide = window.matchMedia('(min-width: 600px)');
+wide.addEventListener('change', () => {
+  showSidebar = wide.matches;
+});
+```
+
+- A native `matchMedia` knows `min-width`, `max-width`, `min-height`, `max-height`, `orientation` and
+  `prefers-color-scheme`, joined with `and`. For any other question, `matches` is false.
+- `window.innerWidth` and `window.innerHeight` are 0 until the page is first on the screen. Read them in
+  an event, or use `matchMedia`, which tells you when its answer changes.
 
 ## Only these parts of `window` and `document`
 
 A native app has no web page inside, so `window` and `document` do not exist there. The build makes
 these work anyway, written just like this:
 
-- `window.addEventListener`, `window.removeEventListener`, `window.matchMedia`, `window.navigator`
+- `window.addEventListener`, `window.removeEventListener`, `window.matchMedia`, `window.navigator`,
+  `window.innerWidth`, `window.innerHeight`
 - `document.addEventListener`, `document.removeEventListener`, `document.visibilityState`,
   `document.hidden`
 

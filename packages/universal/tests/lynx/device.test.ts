@@ -4,15 +4,16 @@
  */
 import { afterAll, beforeEach, expect, it } from 'bun:test';
 import { waitToReconnect } from '../../../data/src/live-reconnect';
-import { installDevice, startDevice, updateDevice } from '../../lynx/web-platform/device';
+import { installDevice, setPageSize, startDevice, updateDevice } from '../../lynx/web-platform/device';
 
-const NAMES = ['navigator', 'matchMedia', '__auwlaDocument', 'addEventListener', 'removeEventListener', 'dispatchEvent'];
+const NAMES = ['navigator', 'matchMedia', '__auwlaDocument', 'addEventListener', 'removeEventListener', 'dispatchEvent', 'innerWidth', 'innerHeight'];
 
 // Lynx's main thread has none of these, and Bun has some: they step aside for this file.
 const scope = globalThis as unknown as Record<string, unknown>;
 const own = NAMES.map((name) => [name, Object.getOwnPropertyDescriptor(scope, name)] as const);
 for (const name of NAMES) {
-  Object.defineProperty(scope, name, { value: undefined, writable: true, configurable: true });
+  if (name.startsWith('inner')) delete scope[name];
+  else Object.defineProperty(scope, name, { value: undefined, writable: true, configurable: true });
 }
 installDevice();
 const pageDocument = scope.__auwlaDocument as Document;
@@ -76,9 +77,26 @@ it('answers whether the person prefers a dark look, and says when that turns', (
   expect(turns).toEqual([true, false]);
 });
 
+it("answers for the page's size, and says when an answer turns", () => {
+  setPageSize(400, 800);
+  const wide = matchMedia('screen and (min-width: 600px) and (orientation: landscape)');
+  const turns: boolean[] = [];
+  wide.addEventListener('change', (event) => turns.push(event.matches));
+  let resized = 0;
+  addEventListener('resize', () => { resized += 1; });
+  expect([wide.matches, matchMedia('(max-width: 30em)').matches, innerWidth, innerHeight]).toEqual([false, true, 400, 800]);
+
+  setPageSize(800, 400);
+  setPageSize(800, 400);
+  setPageSize(900, 400);
+  expect([wide.matches, innerWidth]).toEqual([true, 900]);
+  expect(turns).toEqual([true]);
+  expect(resized).toBe(2);
+});
+
 it('says of any other query that it does not know it', () => {
-  const width = matchMedia('(min-width: 600px)');
-  expect([width.matches, width.media]).toEqual([false, 'not all']);
+  const pointer = matchMedia('(min-width: 1px) and (pointer: coarse)');
+  expect([pointer.matches, pointer.media]).toEqual([false, 'not all']);
 });
 
 it("ends the live data's wait to reconnect when the network or the person comes back", async () => {

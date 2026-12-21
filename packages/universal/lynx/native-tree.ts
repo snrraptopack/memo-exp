@@ -687,6 +687,19 @@ export class NativeNode {
     return [{ finished: comingAnimations(this.element) }];
   }
 
+  /**
+   * Work out the styles of this element and all it holds again. Lynx does so when a class changes,
+   * but not when the page's width does, which `@media (min-width: …)` depends on.
+   */
+  restyle(): void {
+    if (this.kind !== undefined) {
+      this.applyClasses();
+    }
+    for (const child of this.childNodes) {
+      child.restyle();
+    }
+  }
+
   private applyAttribute(name: string): void {
     if (this.element === undefined || this.kind === undefined) {
       return;
@@ -700,7 +713,8 @@ export class NativeNode {
       return;
     }
     if (name !== 'class') {
-      this.kind.applyAttribute?.(this.element, name, this.getAttribute(name));
+      // HTML does not mind the case of an attribute: `maxLength` is `maxlength`.
+      this.kind.applyAttribute?.(this.element, name.toLowerCase(), this.getAttribute(name));
     }
   }
 
@@ -807,15 +821,16 @@ export class NativeNode {
 
   /**
    * Scroll a `<ScrollView>`, as on the web: `list.scrollTo({ top: 0, behavior: 'smooth' })`. Lynx
-   * keeps a distance past the end within the content, so a large one goes to the last line.
+   * keeps a distance past the end within the content, so a large one goes to the last line. One that
+   * is `horizontal` takes `left`.
    */
-  scrollTo(options: { readonly top?: number; readonly behavior?: 'auto' | 'instant' | 'smooth' }): void {
-    const top = options.top;
-    if (top === undefined) {
+  scrollTo(options: { readonly top?: number; readonly left?: number; readonly behavior?: 'auto' | 'instant' | 'smooth' }): void {
+    const offset = this.hasAttribute('horizontal') ? options.left : options.top;
+    if (offset === undefined) {
       return;
     }
 
-    this.invoke('scrollTo', { offset: Math.max(0, top), smooth: options.behavior === 'smooth' });
+    this.invoke('scrollTo', { offset: Math.max(0, offset), smooth: options.behavior === 'smooth' });
   }
 
   /** Give a `<TextInput>` the focus, which opens the phone's keyboard. */

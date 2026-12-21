@@ -33,6 +33,7 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | Online or not | `navigator.onLine`, `online`, `offline` |
 | The app in front or behind | `document.visibilityState`, `visibilitychange` |
 | Dark mode, on a phone | `@media (prefers-color-scheme: dark)`, `matchMedia` |
+| The window's size | `@media`, `matchMedia`, `innerWidth`, `resize` |
 | Language | `navigator.language`, `navigator.languages` |
 
 ## How it works
@@ -75,6 +76,9 @@ These need no call to the host, so every app has them.
 - **`@media`** is read by Lynx's engine, with the option `enableCSSRule` (Lynx 4.0). Android tells the
   engine of the dark look (`LynxView.updateColorScheme`). Lynxtron has no such call, so the desktop is
   always light, and its `matchMedia` says so too.
+- **The page's size** comes from the page itself: its `layoutchange` event (`page.ts`). Lynx applies
+  `@media` for a new width only when an element's classes are set again, so the page does that for the
+  whole tree when its width changes (`NativeNode.restyle`).
 - **Cookies** are the host's: [Cookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Cookies.java)
   for OkHttp, and [cookies.js](../packages/universal/hosts/cookies.js), which also follows redirects one
   at a time, as Node's `fetch` hides the cookies set on them. Each request says which it may use
@@ -99,7 +103,6 @@ These need no call to the host, so every app has them.
 | Where the person is | `navigator.geolocation` | Asks the person first. |
 | Keep a secret | `secrets.get()`, `secrets.set()` | A module. The phone's keystore; a browser has nothing as safe, so it says it can't. |
 | Dates and times to pick | `<DateInput>` | A component: each system has its own picker. |
-| Longer text | `<TextArea>` | A component: `TextInput` is one line. |
 | Long lists | `<List>` | A component that keeps only the rows on the screen. |
 | Dialogs and sheets | `<Dialog>` | A component, closed by the back button. |
 

@@ -29,15 +29,48 @@ native view on the desktop and the phone.
 | --- | --- | --- |
 | `View` | `<div>` | boxes and layout |
 | `Text` | `<span>` | text |
-| `TextInput` | `<input>` | typing |
-| `ScrollView` | a scrolling `<div>` | long content |
+| `TextInput` | `<input>` | typing one line |
+| `TextArea` | `<textarea>` | typing several lines |
+| `ScrollView` | a scrolling `<div>` | long content; `horizontal` makes it scroll sideways |
 | `Image` | `<img>` | pictures |
 
 `onClick`, `class`, `style` and `<style>` blocks work as they do on the web. One difference: a native
 view counts its padding and border inside its `width` and `height`. For the same size in a browser,
 give a class with both `box-sizing: border-box`.
 
+### Events
+
+They are the web's, on every target:
+
+| On | You can use |
+| --- | --- |
+| `View`, `Text`, `ScrollView`, `Image` | `onClick`, `onContextMenu`, `onPointerDown`, `onPointerMove`, `onPointerUp`, `onPointerCancel`, `onAnimationEnd`, `onTransitionEnd` |
+| `ScrollView` | also `onScroll` and `onScrollEnd` |
+| `Image` | also `onLoad` and `onError` |
+| `TextInput`, `TextArea` | `onChangeText`, `onFocus`, `onBlur`; `TextInput` also `onSubmit` |
+
+For a **long press**, use `onContextMenu`. On a phone it is a finger held down; in a desktop browser it
+is the right mouse button. In a browser, call `event.preventDefault()` in it, or the browser's own menu
+opens too.
+
 ### Text fields
+
+```auwla
+<TextInput
+  value={email}
+  onChangeText={(text) => { email = text; }}
+  type="email"
+  enterKeyHint="next"
+  placeholder="Email"
+/>
+<TextArea value={note} onChangeText={(text) => { note = text; }} class="note" />
+```
+
+- `type` picks the phone's keyboard: `text`, `password`, `email`, `number`, `tel` or `search`.
+- `enterKeyHint` is what the Enter key says: `done`, `go`, `next`, `search` or `send`.
+- Both fields take `placeholder`, `maxLength`, `readOnly` and `disabled`.
+- A `TextArea` grows with its text. Give it a `max-height`, and it scrolls from there. Enter starts a new
+  line, so it has no `onSubmit`: put a button beside it.
 
 Color a field's hint and its cursor with the same CSS as on the web:
 
@@ -64,6 +97,9 @@ page, give the hint a lighter color, as you would in a browser. A placeholder ta
 @media (min-width: 600px) { … }
 @media (prefers-color-scheme: dark) { … }
 ```
+
+In code, `window.matchMedia('(min-width: 600px)')`, `window.innerWidth` and the `resize` event
+[work too](./device.md#the-size-of-the-window).
 
 ## Run it
 
@@ -92,7 +128,6 @@ running it to putting it on the internet and on a phone.
 
 ## What does not work yet
 
-- **Several lines of typing.** `TextInput` is one line.
 - **Dark mode on the desktop.** It works in the browser and on Android; the desktop window stays light.
 - **The phone's own features**, beyond [these](./native-apis.md): the camera, notifications,
   location.

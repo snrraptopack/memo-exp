@@ -45,7 +45,17 @@ const POINTER_EVENTS: Readonly<Record<string, NativeEventSource>> = {
   pointermove: { native: 'touchmove', bubbles: true },
   pointerup: { native: 'touchend', bubbles: true },
   pointercancel: { native: 'touchcancel', bubbles: true },
+  // A finger held down. A phone's browser calls it by the mouse's name for the same wish.
+  contextmenu: { native: 'longpress', bubbles: true },
 };
+
+/** The ends of what an element's CSS plays, and of what `animate()` does. */
+const MOTION_EVENTS: Readonly<Record<string, NativeEventSource>> = {
+  animationend: { native: 'animationend' },
+  transitionend: { native: 'transitionend' },
+};
+
+const SHOWN_EVENTS = { ...POINTER_EVENTS, ...MOTION_EVENTS };
 
 /** An input event's `detail.value`: the text the input shows after the edit. */
 function typedValue(event: ElementEvent): string {
@@ -69,7 +79,7 @@ const view: NativeKind = {
   create(pageId) {
     return __CreateView(pageId);
   },
-  events: POINTER_EVENTS,
+  events: SHOWN_EVENTS,
 };
 
 /** `<Text>`: a label. Its text is a raw text child (`native-tree.ts`), which updates in place. */
@@ -77,7 +87,7 @@ const text: NativeKind = {
   create(pageId) {
     return __CreateText(pageId);
   },
-  events: POINTER_EVENTS,
+  events: SHOWN_EVENTS,
 };
 
 /**
@@ -90,13 +100,13 @@ const link: NativeKind = {
   create(pageId) {
     return __CreateView(pageId);
   },
-  events: POINTER_EVENTS,
+  events: SHOWN_EVENTS,
 };
 
 /**
- * `<TextInput>`: Lynx's `<input>`. It has no `value` attribute; its text is set with the
- * `setValue` method and each edit arrives as an `input` event whose `detail.value` is the text.
- * Enter arrives as `confirm`.
+ * `<TextInput>` and `<TextArea>`: Lynx's `<input>` and `<textarea>`. Neither has a `value`
+ * attribute: the text is set with the `setValue` method, and each edit arrives as an `input` event
+ * whose `detail.value` is the text. Enter arrives as `confirm`.
  *
  * The text the input shows is remembered per element, so writing back the value the user just
  * typed (the usual `value={draft}` with `onChangeText={(text) => draft = text}`) calls nothing,
@@ -108,54 +118,80 @@ const link: NativeKind = {
  */
 const shownText = new WeakMap<ElementRef, string>();
 
-const textInput: NativeKind = {
-  create(pageId) {
-    const element = __CreateElement('input', pageId);
-    shownText.set(element, '');
-    return element;
-  },
-  events: {
-    changetext: {
-      native: 'input',
-      isEcho: (element, event) => typedValue(event) === shownText.get(element),
-      argument(element, event) {
-        const typed = typedValue(event);
-        shownText.set(element, typed);
-        return typed;
-      },
+function textField(tag: 'input' | 'textarea'): NativeKind {
+  return {
+    create(pageId) {
+      const element = __CreateElement(tag, pageId);
+      shownText.set(element, '');
+      return element;
     },
-    submit: {
-      native: 'confirm',
-      // A browser keeps the focus in a text field when Enter submits it. Lynx's input lets it go
-      // on confirm, so it takes the focus back once the app has handled the submit, after any
-      // `setValue` the handler caused.
-      after(element) {
-        __InvokeUIMethod(element, 'focus', {}, () => {});
+    events: {
+      changetext: {
+        native: 'input',
+        isEcho: (element, event) => typedValue(event) === shownText.get(element),
+        argument(element, event) {
+          const typed = typedValue(event);
+          shownText.set(element, typed);
+          return typed;
+        },
       },
+      submit: {
+        native: 'confirm',
+        // A browser keeps the focus in a text field when Enter submits it. Lynx's input lets it go
+        // on confirm, so it takes the focus back once the app has handled the submit, after any
+        // `setValue` the handler caused.
+        after(element) {
+          __InvokeUIMethod(element, 'focus', {}, () => {});
+        },
+      },
+      focus: { native: 'focus' },
+      blur: { native: 'blur' },
     },
-  },
-  applyAttribute(element, name, value) {
-    if (name === 'placeholder') {
-      __SetAttribute(element, 'placeholder', value ?? '');
-    } else if (name === 'disabled') {
-      __SetAttribute(element, 'disabled', value !== null);
-    }
-  },
-  applyValue(element, value) {
-    if (shownText.get(element) === value) {
-      return;
-    }
+    applyAttribute(element, name, value) {
+      const attribute = FIELD_ATTRIBUTES[name];
+      if (attribute !== undefined) {
+        __SetAttribute(element, attribute.native, attribute.read(value));
+      }
+    },
+    applyValue(element, value) {
+      if (shownText.get(element) === value) {
+        return;
+      }
 
-    shownText.set(element, value);
-    // Lynx answers with an `input` event, perhaps before the call returns (`flush.ts`).
-    afterFlush(() => {
-      __InvokeUIMethod(element, 'setValue', { value }, () => {});
-    });
-  },
+      shownText.set(element, value);
+      // Lynx answers with an `input` event, perhaps before the call returns (`flush.ts`).
+      afterFlush(() => {
+        __InvokeUIMethod(element, 'setValue', { value }, () => {});
+      });
+    },
+  };
+}
+
+/** The most text a field without `maxLength` takes, in Lynx's terms. */
+const NO_LIMIT = 2 ** 31 - 1;
+
+/** The web's field types that Lynx names otherwise, or has no keyboard of their own for. */
+const FIELD_TYPES: Readonly<Record<string, string>> = {
+  // A browser's `number` takes fractions; Lynx's own `number` takes whole ones only.
+  number: 'digit',
+  search: 'text',
+};
+
+/** The web's attributes of a text field, each with Lynx's name for it and its value there. */
+const FIELD_ATTRIBUTES: Readonly<Record<string, { readonly native: string; read(value: string | null): unknown }>> = {
+  placeholder: { native: 'placeholder', read: (value) => value ?? '' },
+  disabled: { native: 'disabled', read: (value) => value !== null },
+  readonly: { native: 'readonly', read: (value) => value !== null },
+  maxlength: { native: 'maxlength', read: (value) => (value === null ? NO_LIMIT : Number(value)) },
+  // Which keyboard opens, and whether what is typed is hidden.
+  type: { native: 'type', read: (value) => FIELD_TYPES[value ?? 'text'] ?? value },
+  // What the keyboard's Enter key says.
+  enterkeyhint: { native: 'confirm-type', read: (value) => value ?? 'done' },
 };
 
 /**
- * `<ScrollView>`: Lynx's vertical `<scroll-view>`. Give it a height in its class.
+ * `<ScrollView>`: Lynx's `<scroll-view>`, up and down, or sideways when `horizontal`. Give it a height
+ * in its class.
  *
  * Each move arrives as Lynx's `scroll`, whose `detail` holds the position. The native tree keeps
  * it on the node before the handlers run (`NativeNode.scrollTop`), so `onScroll` reads it from
@@ -168,8 +204,14 @@ const scrollView: NativeKind = {
     return element;
   },
   events: {
-    ...POINTER_EVENTS,
+    ...SHOWN_EVENTS,
     scroll: { native: 'scroll' },
+    scrollend: { native: 'scrollend' },
+  },
+  applyAttribute(element, name, value) {
+    if (name === 'horizontal') {
+      __SetAttribute(element, 'scroll-orientation', value === null ? 'vertical' : 'horizontal');
+    }
   },
 };
 
@@ -199,7 +241,7 @@ const image: NativeKind = {
     return __CreateImage(pageId);
   },
   events: {
-    ...POINTER_EVENTS,
+    ...SHOWN_EVENTS,
     load: { native: 'load' },
     error: { native: 'error' },
   },
@@ -220,7 +262,8 @@ const KINDS: Readonly<Record<string, NativeKind>> = {
   view,
   text,
   a: link,
-  textinput: textInput,
+  textinput: textField('input'),
+  textarea: textField('textarea'),
   scrollview: scrollView,
   image,
 };
@@ -238,7 +281,7 @@ export function nativeKind(tag: string): NativeKind {
   if (kind === undefined) {
     throw new Error(
       `auwla: <${tag}> has no native element. Shared markup uses the built-in components `
-        + '(View, Text, TextInput, ScrollView, Image) and <a>; keep web-only elements out of it.',
+        + '(View, Text, TextInput, TextArea, ScrollView, Image) and <a>; keep web-only elements out of it.',
     );
   }
 

@@ -71,8 +71,8 @@ export default defineConfig({
 });
 ```
 
-`universal: true` gives the app the universal built-ins (`View`, `Text`, `TextInput`, `ScrollView`,
-`Image`) in the browser, and adds the Lynx bundle to `auwla build`: after the web build (and the
+`universal: true` gives the app the universal built-ins (`View`, `Text`, `TextInput`, `TextArea`,
+`ScrollView`, `Image`) in the browser, and adds the Lynx bundle to `auwla build`: after the web build (and the
 server's, for a full-stack app) it writes `dist/native/app.bundle`. An app without it needs none of
 this, and `@auwla/vite` does not depend on the package.
 
@@ -224,8 +224,9 @@ the head.
   | --- | --- | --- |
   | `View` | `view` | the pointer events ([events](#events)) |
   | `Text` | `text`, with a raw text child the label updates in place | the pointer events |
-  | `TextInput` | `input`, its text set with `setValue` | `changetext` from `input` (`detail.value`), `submit` from `confirm`, after which the input takes the focus back, as a browser's does |
-  | `ScrollView` | vertical `scroll-view` | the pointer events, and `scroll` from `scroll` |
+  | `TextInput` | `input`, its text set with `setValue` | `changetext` from `input` (`detail.value`), `submit` from `confirm`, after which the input takes the focus back, as a browser's does; `focus` and `blur` |
+  | `TextArea` | `textarea`, its text set the same way | `changetext`, `focus` and `blur` |
+  | `ScrollView` | `scroll-view`, vertical, or sideways when `horizontal` | the pointer events, `scroll` and `scrollend` |
   | `Image` | `image`: `src`, `fit` as its `mode` (`fill` is `scaleToFill`, `contain` is `aspectFit`, `cover` is `aspectFill`), `alt` as its accessibility label | the pointer events, and `load` and `error` |
   | `<a>` (Auwla's link) | `view`, which follows its `href` when pressed ([routing](#routing)) | the pointer events |
 
@@ -278,7 +279,10 @@ mouse, arrives as touches, and a press as a `tap`. The tree sends each as the we
 | `onPointerMove` | `touchmove` |
 | `onPointerUp` | `touchend` |
 | `onPointerCancel` | `touchcancel` |
-| `onScroll` (ScrollView) | `scroll` |
+| `onContextMenu` | `longpress` |
+| `onAnimationEnd`, `onTransitionEnd` | `animationend`, `transitionend` |
+| `onFocus`, `onBlur` (the text fields) | `focus`, `blur` |
+| `onScroll`, `onScrollEnd` (ScrollView) | `scroll`, `scrollend` |
 | `onLoad`, `onError` (Image) | `load`, `error` |
 
 The handler receives a web-shaped event ([native-events.ts](../packages/universal/lynx/native-events.ts)):
@@ -294,6 +298,14 @@ from the element Lynx names as the target up through its ancestors, until one ca
 `stopPropagation()`. A disabled element on the way stops the event: a press on a disabled control
 reaches nothing around it. A scroll view's `scroll` stays at the scroll view, and its position is
 `event.currentTarget.scrollTop`, as on the web.
+
+### Text fields
+
+A text field's web attributes get Lynx's names and values in `FIELD_ATTRIBUTES`
+([elements.ts](../packages/universal/lynx/elements.ts)): `enterkeyhint` is `confirm-type`, and the type
+`number` is `digit`, since Lynx's own `number` takes whole numbers only. On Android the app registers
+both fields itself, from Lynx's `xelement-input` library (`TextFieldBehavior.java`,
+`TextAreaBehavior.java`).
 
 ### Scrolling and focus
 

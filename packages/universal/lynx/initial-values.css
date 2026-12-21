@@ -18,6 +18,7 @@
 view,
 text,
 input,
+textarea,
 scroll-view {
   text-decoration: none;
   opacity: 1;
@@ -29,6 +30,7 @@ scroll-view {
   Lynx's own default on Android is a dark grey, mostly see-through, that disappears on a dark
   background. A field's own `::placeholder` rule wins over this one, as on the web.
 */
-input::placeholder {
+input::placeholder,
+textarea::placeholder {
   color: #757575;
 }

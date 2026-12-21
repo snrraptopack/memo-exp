@@ -85,7 +85,7 @@ export function Card({ done }: { done: boolean }) {
   expect(code).toContain(`'${scope}': scope0,`);
   expect(code).toContain(`aria-disabled={disabled ? 'true' : undefined} ${scope}={scope0}>{children}</div>`);
   expect(code).toContain(`aria-disabled={disabled ? 'true' : undefined} ${scope}={scope0}>{children}</span>`);
-  expect(code).toContain('placeholder={placeholder} onInput={changed} onKeyDown={keyDown}');
+  expect(code).toContain('onBlur={onBlur} onInput={changed} onKeyDown={keyDown}');
   // Only the built-ins the module uses are defined.
   expect(code).not.toContain('function __AwUniversalImage');
   expect(code).not.toContain('function __AwUniversalScrollView');

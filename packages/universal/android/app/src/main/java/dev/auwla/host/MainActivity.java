@@ -27,7 +27,6 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -129,7 +128,7 @@ public final class MainActivity extends Activity implements PageHost {
     private LynxView createPage() {
         LynxViewBuilder builder = new LynxViewBuilder();
         builder.setTemplateProvider(new BundleProvider(this));
-        builder.addBehaviors(Collections.singletonList(new TextFieldBehavior()));
+        builder.addBehaviors(Arrays.asList(new TextFieldBehavior(), new TextAreaBehavior()));
         builder.registerModule(HostBridgeModule.NAME, HostBridgeModule.class, this);
         builder.registerModule(WebSocketModule.NAME, WebSocketModule.class, cookies);
         // For `@media (prefers-color-scheme: dark)`, which the engine answers itself.

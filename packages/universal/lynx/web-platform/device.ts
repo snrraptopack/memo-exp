@@ -4,7 +4,9 @@
  * - whether there is a network: `navigator.onLine`, and the `online` and `offline` events;
  * - whether the app is in front: `document.visibilityState`, and `visibilitychange`;
  * - whether the person prefers a dark look: `matchMedia('(prefers-color-scheme: dark)')`;
- * - the languages they read: `navigator.language` and `navigator.languages`.
+ * - the languages they read: `navigator.language` and `navigator.languages`;
+ * - how large the page is: `innerWidth`, `innerHeight`, the `resize` event, and
+ *   `matchMedia('(min-width: 600px)')`.
  *
  * The host says how things are in the page's start data, and again whenever something changes
  * (`page.ts`). The style sheets' own `@media (prefers-color-scheme: dark)` needs nothing from here:
@@ -67,29 +69,63 @@ class PageDocument extends EventTarget {
 }
 const pageDocument = new PageDocument();
 
-/** The one thing a query may ask here, and the look it asks for: `(prefers-color-scheme: dark)`. */
-const COLOR_SCHEME_QUERY = /^\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)$/i;
+/** The page's size, in CSS pixels. Zero until its first layout. */
+let size = { width: 0, height: 0 };
+
+/** One condition of a query: `(name: value)`. */
+const CONDITION = /^\(\s*([a-z-]+)\s*:\s*([^()]+?)\s*\)$/;
+
+/** What a query may ask here, each with whether `value` holds now. Sizes are in pixels. */
+const CONDITIONS: Readonly<Record<string, (value: string) => boolean>> = {
+  'prefers-color-scheme': (value) => value === (device.dark ? 'dark' : 'light'),
+  orientation: (value) => value === (size.width > size.height ? 'landscape' : 'portrait'),
+  'min-width': (value) => size.width >= pixels(value),
+  'max-width': (value) => size.width <= pixels(value),
+  'min-height': (value) => size.height >= pixels(value),
+  'max-height': (value) => size.height <= pixels(value),
+};
+
+/** `600px`, or `40em` and `40rem`, whose size in a query is always the browser's 16 pixels. */
+function pixels(value: string): number {
+  return parseFloat(value) * (/r?em$/.test(value) ? 16 : 1);
+}
+
+/** Whether `query`, conditions joined by `and`, holds now; null for one this does not know. */
+function readQuery(query: string): (() => boolean) | null {
+  const conditions = query.split(/\s+and\s+/).filter((part) => part !== 'screen' && part !== 'all');
+  const checks: (() => boolean)[] = [];
+  for (const condition of conditions) {
+    const [, name, value] = CONDITION.exec(condition) ?? [];
+    const check = name === undefined ? undefined : CONDITIONS[name];
+    if (check === undefined) {
+      return null;
+    }
+    checks.push(() => check(value!));
+  }
+  return () => checks.every((check) => check());
+}
 
 /**
  * What `matchMedia` gives: whether the query holds now, with a `change` event for when that turns.
- * A query for anything but the color scheme never matches, and its `media` is `not all`, which is
- * how a browser marks a query it does not know.
+ * A query for anything not above never matches, and its `media` is `not all`, which is how a browser
+ * marks a query it does not know.
  */
 class MediaQueryList extends EventTarget {
   readonly media: string;
   onchange: ((event: Event) => unknown) | null = null;
-  /** The look the query asks for, or null for a query this does not know. */
-  private readonly wantsDark: boolean | null;
+  private readonly holds: (() => boolean) | null;
+  /** What the query was last known to say. */
+  private last: boolean;
 
   constructor(query: string) {
     super();
-    const scheme = COLOR_SCHEME_QUERY.exec(query.trim())?.[1]?.toLowerCase();
-    this.wantsDark = scheme === undefined ? null : scheme === 'dark';
-    this.media = scheme === undefined ? 'not all' : `(prefers-color-scheme: ${scheme})`;
+    this.holds = readQuery(query);
+    this.media = this.holds === null ? 'not all' : query;
+    this.last = this.matches;
   }
 
   get matches(): boolean {
-    return this.wantsDark === device.dark;
+    return this.holds?.() ?? false;
   }
 
   /** The names these had before `addEventListener`, which older code still calls. */
@@ -101,34 +137,39 @@ class MediaQueryList extends EventTarget {
     this.removeEventListener('change', listener);
   }
 
-  /** @internal The look has changed, so the answer has turned. */
-  changed(): void {
+  /** @internal Something a query asks for has changed: say so when the answer has turned. */
+  check(): void {
     const { matches, media } = this;
+    if (matches === this.last) {
+      return;
+    }
+    this.last = matches;
     const event = Object.assign(new Event('change'), { matches, media });
     this.onchange?.(event);
     this.dispatchEvent(event);
   }
 }
 
-/** The lists asked for, by their normalized query: one for dark, one for light. */
-const colorSchemeLists = new Map<string, MediaQueryList>();
+/** The lists asked for, by their query. */
+const mediaLists = new Map<string, MediaQueryList>();
 
 /**
  * Asking twice gives the same list, where a browser gives a new one each time. So the page keeps
- * two at most, however often a component asks.
+ * one for each query an app has, however often a component asks.
  */
 function matchMedia(query: string): MediaQueryList {
-  const list = new MediaQueryList(String(query));
-  if (list.media === 'not all') {
-    return list;
-  }
+  // As a browser writes a query back: `(min-width: 600px)`.
+  const text = String(query).trim().toLowerCase()
+    .replace(/\s+/g, ' ').replace(/\(\s*/g, '(').replace(/\s*\)/g, ')').replace(/\s*:\s*/g, ': ');
+  const known = mediaLists.get(text) ?? new MediaQueryList(text);
+  mediaLists.set(text, known);
+  return known;
+}
 
-  const known = colorSchemeLists.get(list.media);
-  if (known !== undefined) {
-    return known;
+function checkMediaLists(): void {
+  for (const list of mediaLists.values()) {
+    list.check();
   }
-  colorSchemeLists.set(list.media, list);
-  return list;
 }
 
 /** Add the globals above, before any of the app's modules run. */
@@ -151,6 +192,11 @@ export function installDevice(): void {
   ) => {
     windowEvents.removeEventListener(type, listener, options);
   });
+  for (const [name, side] of [['innerWidth', 'width'], ['innerHeight', 'height']] as const) {
+    if (!(name in globalThis)) {
+      Object.defineProperty(globalThis, name, { get: () => size[side], configurable: true });
+    }
+  }
   defineMissing('dispatchEvent', (event: Event) => windowEvents.dispatchEvent(event));
 }
 
@@ -173,12 +219,24 @@ export function updateDevice(state: Partial<DeviceState>): void {
     windowEvents.dispatchEvent(new Event('languagechange'));
   }
   if (device.dark !== before.dark) {
-    for (const list of colorSchemeLists.values()) {
-      list.changed();
-    }
+    checkMediaLists();
   }
   if (device.visible !== before.visible) {
     pageDocument.dispatchEvent(new Event('visibilitychange'));
+  }
+}
+
+/** The page now has this size. */
+export function setPageSize(width: number, height: number): void {
+  if (width === size.width && height === size.height) {
+    return;
+  }
+  const first = size.width === 0;
+  size = { width, height };
+  checkMediaLists();
+  // The first is the size it starts with, which is no change.
+  if (!first) {
+    windowEvents.dispatchEvent(new Event('resize'));
   }
 }
 

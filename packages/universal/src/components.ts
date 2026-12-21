@@ -7,22 +7,26 @@
  * | `View`       | A container.                                            |
  * | `Text`       | A label holding one string or number.                   |
  * | `TextInput`  | One line of text: `value`, `onChangeText`, `onSubmit`.  |
+ * | `TextArea`   | Several lines of text, as tall as they are.             |
  * | `ScrollView` | A container whose content scrolls: `onScroll`.          |
  * | `Image`      | A picture: `src`, `alt`, `fit`, `onLoad`, `onError`.    |
  *
  * Each also takes `class`, which a component's `<style>` selects as it selects any element's.
  * `View`, `Text`, `ScrollView` and `Image` take the web's pointer events: `onClick`,
- * `onPointerDown`, `onPointerMove`, `onPointerUp` and `onPointerCancel`. Something to press is
- * a `View` (or a `Text`) with `onClick`; `disabled` stops its events and marks it
- * `aria-disabled`, which a style selects as `[aria-disabled="true"]`.
+ * `onContextMenu` (a finger held down), `onPointerDown`, `onPointerMove`, `onPointerUp` and
+ * `onPointerCancel`; and the ends of their animations: `onAnimationEnd` and `onTransitionEnd`. The
+ * two text fields take `onFocus` and `onBlur`.
  *
- * A `ref` on a `TextInput` or a `ScrollView` gives its element, as on the web: `focus()` and
+ * Something to press is a `View` (or a `Text`) with `onClick`; `disabled` stops its events and
+ * marks it `aria-disabled`, which a style selects as `[aria-disabled="true"]`.
+ *
+ * A `ref` on a text field or a `ScrollView` gives its element, as on the web: `focus()` and
  * `blur()` for the first, `scrollTop` and `scrollTo()` for the second.
  *
  * A link to one of the app's pages is Auwla's own `<a route-to="/notes">`, as on the web: every
  * renderer has an `a` element, which follows its `href` when pressed.
  */
-export const BUILT_IN_NAMES = ['View', 'Text', 'TextInput', 'ScrollView', 'Image'] as const;
+export const BUILT_IN_NAMES = ['View', 'Text', 'TextInput', 'TextArea', 'ScrollView', 'Image'] as const;
 
 export type BuiltInName = typeof BUILT_IN_NAMES[number];
 
