@@ -1,51 +1,17 @@
 import { navigate } from '@auwla/router';
 import { Orb } from '../components/Orb.auwla';
-import { dateOf, dayKey } from '../dates';
-import { journal } from '../journal';
+import { monthName, monthsBefore, numberOf, weeksOf } from '../dates';
+import { journal, streakUpTo } from '../journal';
 import { tap } from '../settings';
 import { WEATHERS } from '../weather';
-
-/** One place in the month's grid: a day, or nothing before the first and after the last. */
-interface Place {
-  readonly id: string;
-  readonly day: string | null;
-  readonly number: number;
-}
-
-/** The month `back` months ago, in weeks that start on Monday. */
-function weeksOf(today: string, back: number): Place[][] {
-  const first = dateOf(today);
-  first.setDate(1);
-  first.setMonth(first.getMonth() - back);
-  const month = first.getMonth();
-  const blank = (first.getDay() + 6) % 7;
-
-  const places: Place[] = Array.from({ length: blank }, (_, index) => ({ id: `before-${index}`, day: null, number: 0 }));
-  for (const date = first; date.getMonth() === month; date.setDate(date.getDate() + 1)) {
-    places.push({ id: dayKey(date), day: dayKey(date), number: date.getDate() });
-  }
-  while (places.length % 7 !== 0) {
-    places.push({ id: `after-${places.length}`, day: null, number: 0 });
-  }
-  return Array.from({ length: places.length / 7 }, (_, week) => places.slice(week * 7, week * 7 + 7));
-}
-
-function monthName(today: string, back: number): string {
-  const date = dateOf(today);
-  date.setDate(1);
-  date.setMonth(date.getMonth() - back);
-  return date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-}
 
 /** What the days add up to: a month of skies, how often each came, and what came with them. */
 export function PatternsPage({ today }: { today: string }) {
   /** How many months back the grid shows. */
   let back = 0;
-  const weeks = weeksOf(today, back);
-  const patterns = journal.patterns;
-  const days = journal.all;
-  const counts = WEATHERS.map(({ mood, name }) => ({ mood, name, count: days.filter((page) => page.mood === mood).length }));
-  const most = Math.max(1, ...counts.map(({ count }) => count));
+  const shown = monthsBefore(today, back);
+  const weeks = weeksOf(shown.year, shown.month);
+  const most = Math.max(1, ...journal.counts);
 
   function turn(by: number) {
     tap();
@@ -65,11 +31,11 @@ export function PatternsPage({ today }: { today: string }) {
 
       <View class="numbers">
         <View class="number-card">
-          <Text class="number">"{journal.streak(today)}"</Text>
+          <Text class="number">"{streakUpTo(today)}"</Text>
           <Text class="number-name">"days in a row"</Text>
         </View>
         <View class="number-card">
-          <Text class="number">"{days.length}"</Text>
+          <Text class="number">"{journal.rows.length}"</Text>
           <Text class="number-name">"pages kept"</Text>
         </View>
       </View>
@@ -79,20 +45,22 @@ export function PatternsPage({ today }: { today: string }) {
           <View class="turn" role="button" aria-label="The month before" onClick={() => turn(1)}>
             <Text class="arrow">"‹"</Text>
           </View>
-          <Text class="month-name">monthName(today, back)</Text>
+          <Text class="month-name">monthName(shown.year, shown.month)</Text>
           <View class="turn" role="button" aria-label="The month after" disabled={back === 0} onClick={() => turn(-1)}>
             <Text class="arrow">"›"</Text>
           </View>
         </View>
-        for (const week of weeks) {
-          <View key={week.map(({ id }) => id).join()} class="week">
-            for (const place of week) {
-              <View key={place.id} class="place" onClick={() => open(place.day)}>
-                if (place.day !== null) {
-                  if (journal.pages[place.day] !== undefined) {
-                    <Orb mood={journal.page(place.day).mood} size={30} />
+        // By their places, not by their days: turning the month then changes the days in the grid, and
+        // builds no new one.
+        for (const { id, places } of weeks) {
+          <View key={id} class="week">
+            for (const { id: place, day } of places) {
+              <View key={place} class="place" onClick={() => open(day)}>
+                if (day !== null) {
+                  if (journal.pages[day] !== undefined) {
+                    <Orb mood={journal.pages[day]!.mood} size={30} />
                   } else {
-                    <Text class="unwritten {place.day === today ? 'today' : ''}">"{place.number}"</Text>
+                    <Text class="unwritten {day === today ? 'today' : ''}">"{numberOf(day)}"</Text>
                   }
                 }
               </View>
@@ -103,24 +71,24 @@ export function PatternsPage({ today }: { today: string }) {
 
       <View class="card">
         <Text class="heading">"Your weather"</Text>
-        for (const { mood, name, count } of counts) {
+        for (const { mood, name, look } of WEATHERS) {
           <View key={mood} class="line">
             <Orb mood={mood} size={18} />
             <Text class="line-name">name</Text>
             <View class="rail">
-              <View class="fill {WEATHERS[mood - 1]!.look}" style="width: {Math.round(count / most * 100)}%;" />
+              <View class="fill {look}" style="width: {Math.round(journal.counts[mood - 1]! / most * 100)}%;" />
             </View>
-            <Text class="count">"{count}"</Text>
+            <Text class="count">"{journal.counts[mood - 1]}"</Text>
           </View>
         }
       </View>
 
       <View class="card">
         <Text class="heading">"What comes with better days"</Text>
-        if (patterns.length === 0) {
+        if (journal.patterns.length === 0) {
           <Text class="hint">"Mark what is part of your days. After three days with the same thing, it shows here."</Text>
         }
-        for (const { tag, days: count, mood } of patterns) {
+        for (const { tag, days: count, mood } of journal.patterns) {
           <View key={tag} class="line">
             <Text class="tag-name">tag</Text>
             <View class="rail">

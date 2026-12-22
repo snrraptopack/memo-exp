@@ -1,20 +1,29 @@
 import { Orb } from '../components/Orb.auwla';
-import { dateOf } from '../dates';
-import { journal, type Page } from '../journal';
+import { journal, monthsOf } from '../journal';
 import { tap } from '../settings';
-import { weatherOf } from '../weather';
 
-/** What a day shows of itself in the list. */
-function summary({ text, mood }: Page): string {
-  return text.trim() !== '' ? text : mood === null ? 'No words' : `${weatherOf(mood).name}, and no words`;
-}
+/** How many days the list starts with, and how many more it takes each time its end is near. */
+const PART = 20;
 
-/** Every day that has a page, month by month. */
+/** How near the end is, in pixels: a little over half a screen. */
+const NEAR = 500;
+
+/** How many days are shown. Kept beside the page, so coming back from a day finds the list as it was. */
+let count = PART;
+
+/** Every day that has a page, month by month. A long journal is shown in parts, as it is scrolled. */
 export function JournalPage() {
-  const months = journal.months;
+  const months = monthsOf(journal.rows, count);
+
+  function showMore(event: Event) {
+    const { scrollTop, clientHeight, scrollHeight } = event.currentTarget as HTMLElement;
+    if (count < journal.rows.length && scrollTop + clientHeight > scrollHeight - NEAR) {
+      count += PART;
+    }
+  }
 
   return (
-    <ScrollView class="page">
+    <ScrollView class="page" onScroll=showMore>
       <Text class="title">"Journal"</Text>
       if (months.length === 0) {
         <View class="empty">
@@ -30,19 +39,19 @@ export function JournalPage() {
       for (const month of months) {
         <View key={month.name} class="month">
           <Text class="month-name">month.name</Text>
-          for (const page of month.pages) {
-            <a key={page.day} class="day" route-to={{ path: '/journal/:day', params: { day: page.day } }} onClick=tap>
+          for (const row of month.rows) {
+            <a key={row.day} class="day" route-to={{ path: '/journal/:day', params: { day: row.day } }} onClick=tap>
               <View class="when">
-                <Text class="number">"{dateOf(page.day).getDate()}"</Text>
-                <Text class="weekday">dateOf(page.day).toLocaleDateString(undefined, { weekday: 'short' })</Text>
+                <Text class="number">"{row.number}"</Text>
+                <Text class="weekday">row.weekday</Text>
               </View>
               <View class="what">
-                <Text class="text" maxLines={2}>summary(page)</Text>
-                if (page.tags.length > 0) {
-                  <Text class="tags">page.tags.join('  ·  ')</Text>
+                <Text class="text" maxLines={2}>row.summary</Text>
+                if (row.tags !== '') {
+                  <Text class="tags">row.tags</Text>
                 }
               </View>
-              <Orb mood={page.mood} size={22} />
+              <Orb mood={row.mood} size={22} />
             </a>
           }
         </View>

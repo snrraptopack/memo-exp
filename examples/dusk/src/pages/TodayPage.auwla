@@ -1,24 +1,23 @@
 import { Editor } from '../components/Editor.auwla';
 import { Sky } from '../components/Sky.auwla';
-import { dateOf, greeting } from '../dates';
-import { journal } from '../journal';
+import { fullDate, greeting, numberOf } from '../dates';
+import { journal, streakUpTo } from '../journal';
 import { tap } from '../settings';
 import { PROMPTS } from '../weather';
 
 /** Today's page, under today's sky. */
 export function TodayPage({ today, dark }: { today: string; dark: boolean }) {
   const hour = new Date().getHours();
-  const date = dateOf(today);
-  const streak = journal.streak(today);
+  const streak = streakUpTo(today);
   // A new question each day, and another at a press.
   let shuffled = 0;
-  const prompt = PROMPTS[(date.getDate() + shuffled) % PROMPTS.length]!;
+  const prompt = PROMPTS[(numberOf(today) + shuffled) % PROMPTS.length]!;
 
   return (
     <ScrollView class="page">
-      <Sky mood={journal.page(today).mood} dark={dark} hour={hour}>
+      <Sky mood={journal.pages[today]?.mood ?? null} dark={dark} hour={hour}>
         <Text class="greeting">greeting(hour)</Text>
-        <Text class="date">date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })</Text>
+        <Text class="date">fullDate(today, { weekday: 'long', day: 'numeric', month: 'long' })</Text>
       </Sky>
 
       <View class="row">

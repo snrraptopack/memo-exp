@@ -1,22 +1,23 @@
-import { journal } from '../journal';
+import { journal, writePage } from '../journal';
 import { tap } from '../settings';
 import { TAGS, WEATHERS, weatherOf, type Mood } from '../weather';
 import { Orb } from './Orb.auwla';
 
 /** One day's page, to fill in: its weather, what was part of it, and words. Everything is kept as it is written. */
 export function Editor({ day, prompt }: { day: string; prompt: string }) {
-  const page = journal.page(day);
+  const page = journal.pages[day];
+  const mood = page?.mood ?? null;
+  const tags = page?.tags ?? [];
   let words: HTMLDivElement | undefined;
 
-  function pick(mood: Mood) {
+  function pick(picked: Mood) {
     tap();
-    journal.write(day, { mood: page.mood === mood ? null : mood });
+    writePage(day, { mood: mood === picked ? null : picked });
   }
 
   function toggle(tag: string) {
     tap();
-    const tags = page.tags.includes(tag) ? page.tags.filter((other) => other !== tag) : [...page.tags, tag];
-    journal.write(day, { tags });
+    writePage(day, { tags: tags.includes(tag) ? tags.filter((other) => other !== tag) : [...tags, tag] });
   }
 
   /** The keyboard takes half the screen: bring the words above it once it is up. */
@@ -28,24 +29,24 @@ export function Editor({ day, prompt }: { day: string; prompt: string }) {
     <View class="editor">
       <View class="card">
         <View class="weathers">
-          for (const { mood, name } of WEATHERS) {
+          for (const weather of WEATHERS) {
             <View
-              key={mood}
-              class="weather {page.mood === mood ? 'picked' : ''}"
+              key={weather.mood}
+              class="weather {mood === weather.mood ? 'picked' : ''}"
               role="radio"
-              aria-label={name}
-              aria-checked={page.mood === mood}
-              onClick={() => pick(mood)}
+              aria-label={weather.name}
+              aria-checked={mood === weather.mood}
+              onClick={() => pick(weather.mood)}
             >
               <View class="ball">
-                <Orb mood={mood} size={38} />
+                <Orb mood={weather.mood} size={38} />
               </View>
-              <Text class="weather-name">name</Text>
+              <Text class="weather-name">weather.name</Text>
             </View>
           }
         </View>
-        if (page.mood !== null) {
-          <Text class="answer">weatherOf(page.mood).answer</Text>
+        if (mood !== null) {
+          <Text class="answer">weatherOf(mood).answer</Text>
         }
       </View>
 
@@ -55,8 +56,8 @@ export function Editor({ day, prompt }: { day: string; prompt: string }) {
           class="words"
           aria-label="What happened"
           placeholder="Write as much or as little as you like"
-          value={page.text}
-          onChangeText={(text) => journal.write(day, { text })}
+          value={page?.text ?? ''}
+          onChangeText={(text) => writePage(day, { text })}
           onFocus=makeRoom
         />
       </View>
@@ -65,10 +66,10 @@ export function Editor({ day, prompt }: { day: string; prompt: string }) {
         for (const tag of TAGS) {
           <View
             key={tag}
-            class="tag {page.tags.includes(tag) ? 'on' : ''}"
+            class="tag {tags.includes(tag) ? 'on' : ''}"
             role="checkbox"
             aria-label={tag}
-            aria-checked={page.tags.includes(tag)}
+            aria-checked={tags.includes(tag)}
             onClick={() => toggle(tag)}
           >
             <Text class="tag-name">tag</Text>

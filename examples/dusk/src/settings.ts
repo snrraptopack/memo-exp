@@ -8,37 +8,36 @@ const LOOK = 'look';
 const LOCK = 'lock';
 const BUZZ = 'buzz';
 
-class Settings {
-  look: Look = 'phone';
+/** Plain data with functions beside it, as the journal is (`journal.ts`). */
+export const settings = {
+  look: 'phone' as Look,
   /** Whether the app asks for a finger before it opens. */
-  lock = false;
+  lock: false,
   /** Whether presses are felt. */
-  buzz = true;
+  buzz: true,
+};
 
-  /** Read what the device has. The app does it as it starts. */
-  open(): void {
-    this.look = storage.get<Look>(LOOK, 'phone');
-    this.lock = storage.get(LOCK, false);
-    this.buzz = storage.get(BUZZ, true);
-  }
-
-  setLook(look: Look): void {
-    this.look = look;
-    storage.set(LOOK, look);
-  }
-
-  setLock(lock: boolean): void {
-    this.lock = lock;
-    storage.set(LOCK, lock);
-  }
-
-  setBuzz(buzz: boolean): void {
-    this.buzz = buzz;
-    storage.set(BUZZ, buzz);
-  }
+/** Read what the device has. The app does it as it starts. */
+export function openSettings(): void {
+  settings.look = storage.get<Look>(LOOK, 'phone');
+  settings.lock = storage.get(LOCK, false);
+  settings.buzz = storage.get(BUZZ, true);
 }
 
-export const settings = new Settings();
+export function setLook(look: Look): void {
+  settings.look = look;
+  storage.set(LOOK, look);
+}
+
+export function setLock(lock: boolean): void {
+  settings.lock = lock;
+  storage.set(LOCK, lock);
+}
+
+export function setBuzz(buzz: boolean): void {
+  settings.buzz = buzz;
+  storage.set(BUZZ, buzz);
+}
 
 /** A light tap under the finger, on a phone, for someone who wants them. */
 export function tap(): void {

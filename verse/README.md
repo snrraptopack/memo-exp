@@ -23,6 +23,7 @@ These pages cover only what is different from a web app. For everything else, re
 | [Data and your server](./writing/data-and-server.md) | which server, `$routed`, live data |
 | [Saving on the device](./writing/storage.md) | `storage` |
 | [Dates, numbers and random ids](./writing/dates-and-numbers.md) | in the person's language |
+| [Keep it fast](./writing/speed.md) | long lists, stores, dates |
 | [Code for native only](./writing/native-files.md) | `.native.ts` files |
 
 ## Use the device

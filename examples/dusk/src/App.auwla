@@ -1,20 +1,20 @@
 import { canUnlock, hideWhenAway, unlock } from '@auwla/universal/unlock';
 import { TabBar } from './components/TabBar.auwla';
-import { dayKey } from './dates';
-import { journal } from './journal';
+import { todayKey } from './dates';
+import { openJournal } from './journal';
 import { DayPage } from './pages/DayPage.auwla';
 import { JournalPage } from './pages/JournalPage.auwla';
 import { LockScreen } from './pages/LockScreen.auwla';
 import { PatternsPage } from './pages/PatternsPage.auwla';
 import { SettingsPage } from './pages/SettingsPage.auwla';
 import { TodayPage } from './pages/TodayPage.auwla';
-import { settings } from './settings';
+import { openSettings, setLock, settings } from './settings';
 
 /** Dusk: a journal that keeps each day as weather and a few words, behind its owner's fingerprint. */
 export function App() {
   /** Whether what the device keeps has been read. */
   let ready = false;
-  let today = dayKey(new Date());
+  let today = todayKey();
   /** Whether the phone itself is set to dark. */
   let phoneDark = false;
   let canLock = false;
@@ -45,7 +45,7 @@ export function App() {
     asking = true;
     try {
       if (await unlock({ reason: lock ? 'Lock Dusk from now on' : 'Take the lock off' })) {
-        settings.setLock(lock);
+        setLock(lock);
         hideWhenAway(lock);
       }
     } finally {
@@ -55,8 +55,8 @@ export function App() {
 
   /** Read what the device keeps, and lock before anything of it shows. */
   function start() {
-    settings.open();
-    journal.open();
+    openSettings();
+    openJournal();
     locked = settings.lock;
     ready = true;
     hideWhenAway(settings.lock);
@@ -88,7 +88,7 @@ export function App() {
         return;
       }
       // It may be another day by now.
-      today = dayKey(new Date());
+      today = todayKey();
       if (locked) {
         void open();
       }

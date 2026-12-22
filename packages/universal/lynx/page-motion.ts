@@ -208,25 +208,38 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
 /**
  * The page in `swap`: a view that left, and one that came in its place. Other parts of the app may
  * have changed with it, such as a button only one page has; the largest is the page.
+ *
+ * A page brings hundreds of views and takes hundreds away, so each list is gone through once.
  */
 function pageIn(swap: Swap): Page | undefined {
+  const left = onlyChanges(swap.left);
+  const entered = onlyChanges(swap.entered.filter(({ parent, node }) => node.parentNode === parent));
+
   let page: Page | undefined;
   let largest = 0;
-  for (const { parent, node } of swap.left) {
-    const left = swap.left.filter((change) => change.parent === parent);
-    const entered = swap.entered.filter((change) => change.parent === parent && change.node.parentNode === parent);
+  for (const [parent, old] of left) {
+    const next = entered.get(parent);
     // Several views side by side in place of one another are no page.
-    if (left.length !== 1 || entered.length !== 1) {
+    if (old === null || next === undefined || next === null) {
       continue;
     }
 
-    const size = sizeOf(node) + sizeOf(entered[0]!.node);
+    const size = sizeOf(old) + sizeOf(next);
     if (size > largest) {
-      page = { old: node, entered: entered[0]!.node, parent };
+      page = { old, entered: next, parent };
       largest = size;
     }
   }
   return page;
+}
+
+/** By each parent, the one view that changed in it, or null when several did. */
+function onlyChanges(changes: readonly Change[]): Map<NativeNode, NativeNode | null> {
+  const only = new Map<NativeNode, NativeNode | null>();
+  for (const { parent, node } of changes) {
+    only.set(parent, only.has(parent) ? null : node);
+  }
+  return only;
 }
 
 /** How many nodes a view holds. */

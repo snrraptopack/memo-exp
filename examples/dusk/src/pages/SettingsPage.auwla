@@ -1,6 +1,6 @@
 import { Choice } from '../components/Choice.auwla';
-import { journal } from '../journal';
-import { settings, tap, type Look } from '../settings';
+import { eraseJournal, fillWithExamples, journalAsText } from '../journal';
+import { setBuzz, setLook, settings, tap, type Look } from '../settings';
 
 const LOOKS: readonly { readonly look: Look; readonly name: string }[] = [
   { look: 'phone', name: 'Like my phone' },
@@ -17,7 +17,7 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
 
   async function send() {
     tap();
-    const text = journal.asText();
+    const text = journalAsText();
     if (text === '') {
       note = 'There is nothing to send yet.';
     } else if (typeof navigator.share === 'function') {
@@ -31,7 +31,7 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
 
   function fill() {
     tap();
-    journal.fillWithExamples();
+    fillWithExamples();
     note = 'Ten weeks of made-up days are in. Look at Patterns.';
   }
 
@@ -41,7 +41,7 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
       sure = true;
       return;
     }
-    journal.erase();
+    eraseJournal();
     sure = false;
     note = 'Every page is gone.';
   }
@@ -60,7 +60,7 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
               role="radio"
               aria-label={name}
               aria-checked={settings.look === look}
-              onClick={() => { tap(); settings.setLook(look); }}
+              onClick={() => { tap(); setLook(look); }}
             >
               <View class="window of-{look}">
                 <View class="window-disc" />
@@ -85,7 +85,7 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
           title="Feel the presses"
           text="A light tap under your finger, on a phone."
           on={settings.buzz}
-          onChange={(on) => { settings.setBuzz(on); tap(); }}
+          onChange={(on) => { setBuzz(on); tap(); }}
         />
       </View>
 

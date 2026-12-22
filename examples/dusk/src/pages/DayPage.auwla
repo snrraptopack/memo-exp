@@ -1,7 +1,7 @@
 import { navigate, route } from '@auwla/router';
 import { Editor } from '../components/Editor.auwla';
-import { dateOf } from '../dates';
-import { journal } from '../journal';
+import { fullDate, weekdayName } from '../dates';
+import { removePage } from '../journal';
 import { tap } from '../settings';
 
 /** A day from the journal, open to read and to change. */
@@ -16,7 +16,7 @@ export function DayPage() {
       sure = true;
       return;
     }
-    journal.remove(day);
+    removePage(day);
     navigate('/journal');
   }
 
@@ -27,8 +27,8 @@ export function DayPage() {
           <Text class="arrow">"‹"</Text>
         </a>
         <View class="titles">
-          <Text class="weekday">dateOf(day).toLocaleDateString(undefined, { weekday: 'long' })</Text>
-          <Text class="date">dateOf(day).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })</Text>
+          <Text class="weekday">weekdayName(day, 'long')</Text>
+          <Text class="date">fullDate(day, { day: 'numeric', month: 'long', year: 'numeric' })</Text>
         </View>
       </View>
       <Editor day={day} prompt="What happened" />
