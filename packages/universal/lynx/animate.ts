@@ -16,6 +16,7 @@
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { flushPage } from './flush';
+import { listen, unlisten } from './listeners';
 
 /** A style at one moment: `{ opacity: 0, transform: 'translateX(40px)', offset: 0.5 }`. */
 export type Frame = Readonly<Record<string, string | number | undefined>>;
@@ -252,7 +253,7 @@ export function comingAnimations(element: ElementRef): Promise<void> {
       clearTimeout(noneBegan);
       if (!isDestroyed()) {
         for (const [name, listener] of Object.entries(listeners)) {
-          __RemoveEventListener(element, name, listener, {});
+          unlisten(element, name, listener);
         }
       }
       resolve();
@@ -266,7 +267,7 @@ export function comingAnimations(element: ElementRef): Promise<void> {
       if (going === 0) done();
     }, SOON);
     for (const [name, listener] of Object.entries(listeners)) {
-      __AddEventListener(element, name, listener, {});
+      listen(element, name, listener);
     }
   });
 }

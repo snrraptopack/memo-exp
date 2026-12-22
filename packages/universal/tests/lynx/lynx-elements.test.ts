@@ -17,6 +17,8 @@ interface FakeElement {
 }
 
 let nextId = 1;
+/** What each element is in. */
+const parents = new WeakMap<FakeElement, FakeElement>();
 /** Every method called on an element: `selectTab {"index":2}`. */
 let called: string[] = [];
 
@@ -40,11 +42,16 @@ function stubAndroid(): void {
   stubGlobal('__SetInlineStyles', (element: FakeElement, styles: string) => { element.styles = styles; });
   stubGlobal('__SetClasses', (element: FakeElement, classes: string) => { element.classes = classes; });
   stubGlobal('__SetAttribute', (element: FakeElement, name: string, value: unknown) => { element.attributes[name] = value; });
-  stubGlobal('__AppendElement', (parent: FakeElement, child: FakeElement) => { parent.children.push(child); });
+  stubGlobal('__AppendElement', (parent: FakeElement, child: FakeElement) => {
+    parent.children.push(child);
+    parents.set(child, parent);
+  });
+  stubGlobal('__GetParent', (child: FakeElement) => parents.get(child));
   stubGlobal('__InsertElementBefore', (parent: FakeElement, child: FakeElement, before: FakeElement) => {
     // Lynx refuses a place that is not there.
     expect(parent.children).toContain(before);
     parent.children.splice(parent.children.indexOf(before), 0, child);
+    parents.set(child, parent);
   });
   stubGlobal('__RemoveElement', (parent: FakeElement, child: FakeElement) => {
     expect(parent.children).toContain(child);
@@ -63,7 +70,7 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestr
 
 const { flushPage } = await import('../../lynx/flush');
 const { setStyleNotes } = await import('../../lynx/style-notes');
-const { NativeNode } = await import('../../lynx/native-tree');
+const { NativeNode, nativeRuntimeDocument } = await import('../../lynx/native-tree');
 
 beforeEach(() => {
   nextId = 1;
@@ -292,4 +299,72 @@ it('makes the player of an <audio> as it is played, and takes it away with the e
   audio.remove();
   flushPage();
   expect(page.children).toHaveLength(0);
+});
+
+/** An HTML element with a class, in `parent`. */
+function html(tag: string, className: string, parent: InstanceType<typeof NativeNode>) {
+  const node = NativeNode.element(tag, 0);
+  node.setAttribute('class', className);
+  parent.appendChild(node);
+  return node;
+}
+
+it('counts a style for an element within another only there', () => {
+  setStyleNotes({ blurs: [], hints: [{ classes: ['aw-span'], under: [['notice']], boxed: true, display: 'flex' }], attributes: [], places: [], generated: [] });
+  const { view } = pageWithView();
+  const box = html('div', 'notice', view);
+  const spans = [html('span', '', box), html('span', '', html('div', 'line', view))];
+  spans.forEach((span) => span.appendChild(nativeRuntimeDocument.createTextNode('Hello') as never));
+  flushPage();
+  expect(spans.map((span) => fake(span).tag)).toEqual(['view', 'text']);
+
+  // The class goes, and with it what the style says of the words within.
+  box.setAttribute('class', 'other');
+  flushPage();
+  expect(fake(spans[0]!).tag).toBe('text');
+});
+
+it('draws what is laid over the others after them, up to the next one with a position', () => {
+  setStyleNotes({ blurs: [], hints: [{ classes: ['over'], layered: true, apart: true }, { classes: ['above'], layered: true }], attributes: [], places: [], generated: [] });
+  const { view } = pageWithView();
+  const box = html('div', 'box', view);
+  const [over, plain, above] = ['over', 'plain', 'above'].map((name) => html('div', name, box));
+  flushPage();
+  expect(fake(box).children).toEqual([fake(plain!), fake(over!), fake(above!)]);
+});
+
+it('puts a box with auto margins across its parent, unless that is a flexbox', () => {
+  setStyleNotes({ blurs: [], hints: [{ classes: ['middle'], across: 'center' }, { classes: ['row'], display: 'flex' }], attributes: [], places: [], generated: [] });
+  const { view } = pageWithView();
+  const inBox = html('div', 'middle', html('div', 'box', view));
+  const inRow = html('div', 'middle', html('div', 'row', view));
+  flushPage();
+  expect(fake(inBox).classes).toContain('aw-across-center aw-across-full');
+  expect(fake(inRow).classes).not.toContain('aw-across');
+});
+
+it('gives the field that is typed in, and what it stands in, the classes of :focus', () => {
+  const { view } = pageWithView();
+  const label = html('label', 'name', view);
+  const field = html('input', 'field', label);
+  flushPage();
+  happen(fake(field), 'focus');
+  expect(fake(field).classes).toContain('aw-focus aw-focus-within');
+  expect(fake(label).classes).toMatch(/aw-focus-within$/);
+  happen(fake(field), 'blur');
+  expect(fake(label).classes + fake(field).classes).not.toContain('aw-focus');
+});
+
+it('takes a style by the name of its field, as a browser does', () => {
+  const { view } = pageWithView();
+  const field = html('textarea', '', view);
+  const style = field.style as unknown as Record<string, string>;
+  style.maxHeight = '40px';
+  style.height = 'auto';
+  // A height worked out from what Lynx does not say is none, and changes nothing.
+  style.height = `${Math.min(field.scrollHeight, 160)}px`;
+  expect(field.getAttribute('style')).toBe('max-height: 40px; height: auto;');
+  expect(style.maxHeight).toBe('40px');
+  style.maxHeight = '';
+  expect(field.style.cssText).toBe('height: auto;');
 });

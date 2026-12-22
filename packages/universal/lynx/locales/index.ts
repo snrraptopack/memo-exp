@@ -3,7 +3,7 @@
  * and whose `toLocaleString` knows no language.
  *
  * It has what apps use most: `DateTimeFormat`, `NumberFormat`, `PluralRules` and `RelativeTimeFormat`.
- * The rest of `Intl` (`Collator`, `ListFormat`, `Segmenter`, `DisplayNames`) is not here.
+ * The rest of `Intl` (`Collator`, `ListFormat`, `DisplayNames`) is not here, and `Segmenter` is in `segmenter.ts`.
  */
 import { defineMissing } from '../web-platform/define';
 import type { RequestedLocales } from './data';
@@ -25,10 +25,12 @@ function callable<Arguments extends unknown[], Instance extends object>(
 
 /** Put them in place, unless the engine has its own `Intl`. */
 export function installIntl(): void {
-  if ((globalThis as { Intl?: unknown }).Intl !== undefined) {
+  if ((globalThis as { Intl?: { readonly DateTimeFormat?: unknown } }).Intl?.DateTimeFormat !== undefined) {
     return;
   }
-  defineMissing('Intl', {
+  // `segmenter.ts` may have made it, for its own part.
+  defineMissing('Intl', {});
+  Object.assign((globalThis as unknown as { Intl: object }).Intl, {
     // The last argument is ours alone, so it is not taken from a caller.
     DateTimeFormat: callable(class extends DateTimeFormat {
       constructor(locales?: RequestedLocales, options?: DateOptions) {

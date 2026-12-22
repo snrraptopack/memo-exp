@@ -4,8 +4,8 @@
  * blurs what is behind it, whether a `<span>` is a box, which way a `<ul>` scrolls. The build notes the rules
  * that say so (`src/lynx-css.ts`), and this finds the ones for an element's classes.
  *
- * Only the element's own classes are compared, and not where it stands: `.card h2 { display: flex }` counts for
- * every `<h2>` of that component. A box in place of a line looks the same in most cases.
+ * For how an element is built, the app's classes around it are compared too: `.system span { text-align: center }`
+ * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
 import type { CssNotes, GeneratedBox, StyleHint } from '../src/lynx-css';
 import type { GeneratedPlace } from '../src/lynx-names';
@@ -13,11 +13,14 @@ import type { GeneratedPlace } from '../src/lynx-names';
 export type StyleNotes = CssNotes;
 
 /** What the rules for some classes say together: the last one that says something wins. */
-export type Hints = Omit<StyleHint, 'classes'>;
+export type Hints = Omit<StyleHint, 'classes' | 'under'>;
 
 /** All that the notes say of an element with some classes. */
 interface Said {
+  /** All that rules for these classes say of how it is built, wherever it stands. */
   readonly hints: Hints;
+  /** Those rules, if some count only within certain elements. */
+  readonly byPlace: readonly StyleHint[] | undefined;
   /** How far it blurs what is behind it. */
   readonly blur: string | undefined;
   /** What its `::before` and its `::after` hold. */
@@ -34,6 +37,9 @@ let notes = NO_NOTES;
  */
 let known = new Map<string, Said>();
 
+/** The classes that some rule asks of an element around the one it is for. */
+let telling: ReadonlySet<string> = new Set();
+
 /** Each different set of hints once, so that two elements built alike have the same object (`Flow.classesChanged`). */
 let differentHints = new Map<string, Hints>();
 
@@ -43,6 +49,7 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   known = new Map();
   differentHints = new Map();
   hintRules = new RulesByClass(notes.hints);
+  telling = new Set(notes.hints.flatMap(({ under = [] }) => under.flat()));
   boxRules = new RulesByClass(notes.generated);
   blurRules = new RulesByClass(notes.blurs);
 }
@@ -93,17 +100,28 @@ let boxRules = new RulesByClass(NO_NOTES.generated);
 let blurRules = new RulesByClass(NO_NOTES.blurs);
 
 function readNotes(own: ReadonlySet<string>): Said {
-  const hints: Hints = {};
-  for (const { classes: _classes, ...said } of hintRules.for(own)) {
-    Object.assign(hints, said);
-  }
+  const rules = hintRules.for(own);
   const generated: { [Place in GeneratedPlace]?: GeneratedBox['content'] } = {};
   for (const { place, content } of boxRules.for(own)) {
     generated[place] = content;
   }
+  return {
+    hints: together(rules),
+    byPlace: rules.some(({ under }) => under !== undefined) ? rules : undefined,
+    blur: blurRules.for(own).at(-1)?.radius,
+    generated,
+  };
+}
+
+/** What some rules say together: the same object for the same answer. */
+function together(rules: readonly StyleHint[]): Hints {
+  const hints: Hints = {};
+  for (const { classes: _classes, under: _under, ...said } of rules) {
+    Object.assign(hints, said);
+  }
   const written = JSON.stringify(hints);
   differentHints.set(written, differentHints.get(written) ?? hints);
-  return { hints: differentHints.get(written)!, blur: blurRules.for(own).at(-1)?.radius, generated };
+  return differentHints.get(written)!;
 }
 
 /** How far an element with these classes blurs what is behind it, by the last rule that says so. */
@@ -115,6 +133,41 @@ export function backdropBlurOf(classes: string): string | undefined {
 /** What the CSS says of how an element with these classes is built: the same object each time. */
 export function hintsFor(classes: string): Hints {
   return saidOf(classes).hints;
+}
+
+/** An element of the page, as far as its place among the others goes. */
+export interface PlacedNode {
+  readonly allClasses: string;
+  /** The classes its Lynx element has: `allClasses` is only for HTML. */
+  readonly shownClasses: string;
+  readonly parentNode: PlacedNode | null;
+}
+
+/** What the CSS says of how this element is built, where it stands: the same object each time. */
+export function hintsOf(node: PlacedNode): Hints {
+  const { hints, byPlace } = saidOf(node.allClasses);
+  return byPlace === undefined ? hints : together(byPlace.filter(({ under = [] }) => standsIn(node, under)));
+}
+
+/** Whether `node` stands in elements with these classes, the last of them the nearest. */
+function standsIn(node: PlacedNode, under: readonly (readonly string[])[]): boolean {
+  let left = under.length;
+  for (let around = node.parentNode; around !== null && left > 0; around = around.parentNode) {
+    const own = around.shownClasses.split(' ');
+    if (under[left - 1]!.every((name) => own.includes(name))) {
+      left -= 1;
+    }
+  }
+  return left === 0;
+}
+
+/** Whether an element whose classes were `before` and are `now` may change how those in it are built. */
+export function tellsThoseWithin(before: string, now: string): boolean {
+  if (telling.size === 0 || before === now) {
+    return false;
+  }
+  const tellingIn = (classes: string) => classes.split(' ').filter((name) => telling.has(name)).join(' ');
+  return tellingIn(before) !== tellingIn(now);
 }
 
 /** What the CSS puts in an element with these classes, by itself: the content of its `::before` or its `::after`. */

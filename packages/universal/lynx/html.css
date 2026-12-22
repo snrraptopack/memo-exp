@@ -79,12 +79,37 @@
   padding: 1px 6px;
 }
 
+/* One that the app lays out itself, as a flexbox or a grid, begins at its start, as any other box does. */
+.aw-button.aw-laid-out {
+  align-items: stretch;
+  justify-content: stretch;
+}
+
 /*
   A box among words, such as a button in a sentence: its middle is the middle of the letters, so that what it
   says is in line with them. Lynx would stand it on the line, by its lower edge.
 */
 .aw-piece {
   vertical-align: middle;
+}
+
+/*
+  `margin: 0 auto` and `margin-left: auto` in a box that is no flexbox, said in a way Lynx gets right (`lynx/flow.ts`).
+  The class is written many times to win over the app's own margins.
+*/
+.aw-across-center.aw-across-center.aw-across-center.aw-across-center.aw-across-center.aw-across-center.aw-across-center.aw-across-center {
+  align-self: center;
+  margin-left: 0px;
+  margin-right: 0px;
+}
+
+.aw-across-end.aw-across-end.aw-across-end.aw-across-end.aw-across-end.aw-across-end.aw-across-end.aw-across-end {
+  align-self: flex-end;
+  margin-left: 0px;
+}
+
+.aw-across-full.aw-across-full.aw-across-full.aw-across-full.aw-across-full.aw-across-full.aw-across-full.aw-across-full {
+  width: 100%;
 }
 
 /* The fields, as plain as a browser's. */
@@ -96,8 +121,18 @@
   border-radius: 3px;
 }
 
+/* What is typed stands in the middle of the field, whatever the lines of the text around it are. */
+.aw-input {
+  line-height: normal;
+}
+
 .aw-textarea {
   height: 3.6em;
+}
+
+/* `rows="1"`: it grows with what is typed, up to the app's `max-height`. */
+.aw-textarea.aw-one-row {
+  height: auto;
 }
 
 .aw-hidden, .aw-audio {

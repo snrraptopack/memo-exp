@@ -43,9 +43,9 @@
  */
 import { Features, transform } from 'lightningcss';
 import { generate, List, parse, walk, type CssNode, type ListItem, type Rule } from 'css-tree';
-import { COLOR_MIX, colorOfMix, declarationOf, nativeDeclarations, sameMix, valueOf, type Pair } from './css-values.ts';
+import { COLOR_MIX, colorOfMix, declarationOf, nativeDeclarations, sameMix, stopsInPercent, valueOf, type Pair } from './css-values.ts';
 import { HTML_TAGS, placeClass, tagClass } from './html-tags.ts';
-import { generatedClass, type GeneratedPlace } from './lynx-names.ts';
+import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, type GeneratedPlace } from './lynx-names.ts';
 
 const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
 const SCOPE_CLASS_PREFIX = 'aw-s-';
@@ -72,6 +72,8 @@ export interface BackdropBlur {
 export interface StyleHint {
   /** The classes of the element the rule selects. */
   readonly classes: readonly string[];
+  /** The app's classes on what the element has to stand in, from the outside in: `.system span` has `[['system']]`. */
+  readonly under?: readonly (readonly string[])[];
   /** `flex` is grid too: every child of either is a box of its own. */
   readonly display?: 'flex' | 'inline-flex' | 'block' | 'inline';
   /** Which way it scrolls, for `overflow: auto`. */
@@ -80,7 +82,13 @@ export interface StyleHint {
   readonly boxed?: true;
   /** Whether it is taken out of the line: `position: absolute`. */
   readonly apart?: true;
+  /** Whether it has a `position`, and so is drawn over those that have none. */
+  readonly layered?: boolean;
   readonly align?: string;
+  /** Where its `auto` margins put it across: `margin: 0 auto`, or `margin-left: auto`. */
+  readonly across?: 'center' | 'end' | 'start';
+  /** Whether it has a width of its own. */
+  readonly wide?: true;
   readonly fit?: string;
   /** `appearance: none`: a checkbox that the app draws itself. */
   readonly plain?: true;
@@ -337,6 +345,23 @@ function rewriteDeclarations(rule: Rule, { variables, mixes }: CssContext): void
   });
   centerInColumn(children);
   widthForRatio(children);
+  patternInPercent(children);
+}
+
+/** A pattern, which is a gradient in a small tile, with its stops as Lynx takes them (`stopsInPercent`). */
+function patternInPercent(declarations: List<CssNode>): void {
+  const sizeOf = (node: CssNode) => (node.type === 'Declaration' && node.property === 'background-size' ? valueOf(node) : undefined);
+  const size = declarations.toArray().map(sizeOf).findLast((value) => value !== undefined);
+  const [, width, height = width] = /^([\d.]+)px(?: ([\d.]+)px)?$/.exec(size ?? '') ?? [];
+  if (width === undefined) {
+    return;
+  }
+  declarations.forEach((node, item) => {
+    if (node.type === 'Declaration' && /^background(?:-image)?$/.test(node.property)) {
+      declarations.insert(declarations.createItem(declarationOf([node.property, stopsInPercent(valueOf(node), [Number(width), Number(height)])])), item);
+      declarations.remove(item);
+    }
+  });
 }
 
 /**
@@ -383,6 +408,18 @@ function centerInColumn(declarations: List<CssNode>): void {
 /** What gives an element a size or an edge of its own. */
 const BOX_PROPERTY = /^(?:padding|border|width|height|min-width|min-height|background-image|box-shadow|margin|transform|aspect-ratio)(?!-(?:color|collapse))/;
 
+/** Where the margins a declaration gives put a box across. Undefined where they say nothing of it. */
+function acrossBy(property: string, value: string): StyleHint['across'] {
+  if (property === 'margin') {
+    const [top, right = top, , left = right] = value.split(/\s+/);
+    return left !== 'auto' ? 'start' : right === 'auto' ? 'center' : 'end';
+  }
+  if (property === 'margin-inline') {
+    return value === 'auto' ? 'center' : 'start';
+  }
+  return property === 'margin-left' && value === 'auto' ? 'end' : undefined;
+}
+
 /** Note what a rule says of how its elements are built. */
 function noteHints(rule: Rule, notes: CssNotes): void {
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
@@ -391,14 +428,24 @@ function noteHints(rule: Rule, notes: CssNotes): void {
       return;
     }
     const value = valueOf(node);
+    const across = acrossBy(node.property, value);
+    if (across !== undefined && (across !== 'start' || node.property !== 'margin' || value !== '0')) {
+      hint.across = across;
+    }
+    if (node.property === 'width' && value !== 'auto') {
+      hint.wide = true;
+    }
     if (node.property === 'display' && value !== 'none') {
       const inline = value.startsWith('inline');
       hint.display = /flex|grid/.test(value) ? (inline ? 'inline-flex' : 'flex') : inline ? 'inline' : 'block';
       if (value === 'inline-block') {
         hint.boxed = true;
       }
-    } else if (node.property === 'position' && /absolute|fixed/.test(value)) {
-      hint.apart = true;
+    } else if (node.property === 'position' && value !== 'static') {
+      hint.layered = true;
+      if (/absolute|fixed/.test(value)) {
+        hint.apart = true;
+      }
     } else if (/^overflow(?:-[xy])?$/.test(node.property) && /auto|scroll/.test(value)) {
       hint.scroll = node.property === 'overflow-x' ? 'x' : 'y';
     } else if (node.property === 'text-align') {
@@ -415,7 +462,8 @@ function noteHints(rule: Rule, notes: CssNotes): void {
     rule.prelude.children.forEach((selector) => {
       const classes = classesOfSubject(selector);
       if (classes.length > 0) {
-        notes.hints.push({ classes, ...hint });
+        const under = classesAround(selector);
+        notes.hints.push({ classes, ...(under.length === 0 ? {} : { under }), ...hint });
       }
     });
   }
@@ -435,14 +483,47 @@ function weighClasses(ast: CssNode): void {
   });
 }
 
-/** The classes of the element a selector is about: those after its last space, `>` and the like. */
+/**
+ * The classes of the element a selector is about: those after its last space, `>` and the like. The class of its
+ * component is one of them (`:where([data-aw-s-…])`): two components may each have a `.text` of their own.
+ */
 function classesOfSubject(selector: CssNode): string[] {
   if (selector.type !== 'Selector') {
     return [];
   }
   const parts = selector.children.toArray();
   const last = parts.findLastIndex((part) => part.type === 'Combinator');
-  return parts.slice(last + 1).flatMap((part) => (part.type === 'ClassSelector' ? [part.name] : []));
+  return classesIn(parts.slice(last + 1));
+}
+
+/** The app's own classes on each element a selector's subject has to stand in, from the outside in. */
+function classesAround(selector: CssNode): string[][] {
+  const around: string[][] = [];
+  let parts: CssNode[] = [];
+  for (const part of selector.type === 'Selector' ? selector.children.toArray() : []) {
+    if (part.type !== 'Combinator') {
+      parts.push(part);
+      continue;
+    }
+    // In `.a + .b`, the first stands beside the second and not around it.
+    const classes = /^[+~]$/.test(part.name) ? [] : classesIn(parts).filter((name) => !name.startsWith('aw-'));
+    if (classes.length > 0) {
+      around.push(classes);
+    }
+    parts = [];
+  }
+  return around;
+}
+
+/** The classes that a part of a selector asks of one element. */
+function classesIn(parts: readonly CssNode[]): string[] {
+  return parts.flatMap((part) => {
+    if (part.type === 'ClassSelector') {
+      return [part.name];
+    }
+    const scope = part.type === 'PseudoClassSelector' && part.name === 'where' ? scopeAttribute(part) : null;
+    return scope === null ? [] : [SCOPE_CLASS_PREFIX + scope];
+  });
 }
 
 /** The native counterpart of one simple selector, or null to keep it as written. */
@@ -454,6 +535,10 @@ function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
 
   if (node.type === 'PseudoClassSelector' && node.name === 'disabled') {
     return { type: 'ClassSelector', name: DISABLED_CLASS };
+  }
+
+  if (node.type === 'PseudoClassSelector' && /^focus(?:-visible|-within)?$/.test(node.name)) {
+    return { type: 'ClassSelector', name: node.name === 'focus-within' ? FOCUS_WITHIN_CLASS : FOCUS_CLASS };
   }
 
   if (isAriaDisabled(node)) {

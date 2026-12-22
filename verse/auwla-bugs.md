@@ -173,6 +173,40 @@ which returns at once where there is data. The path for a page being taken over 
 **Until then.** The native page offers its answers as part of a stream and ends the stream, which does start them
 (`packages/universal/lynx/saved-data.ts`).
 
+## Looking for edits goes through elements, node by node
+
+**What happens.** `editedBelow` (`packages/runtime/src/mutation.ts`) goes through everything an object holds, to see whether some of
+it was edited. `reachableFrom`, in the same file, stops at elements and handles (`isHandle`); `editedBelow` does not. So an object
+that holds a `ref` has the whole element looked at.
+
+**Where it shows.** Not in a browser, whose elements have no fields of their own to go through. On the native target one `ref` in Kasa's
+chat led to about 9,860 objects, at every check. The native nodes now hide their fields (`hideFields` in
+`packages/universal/lynx/native-tree.ts`), which ends it there. Anything else that a `ref` may hold still has it.
+
+**An idea, not tried.** The same `isHandle` check in `editedWithin`.
+
+## A page is worked out again when a value comes back the same
+
+**What happens.** A read that is asked again, or a live value the server sends on connecting, makes everything that uses it run
+again, also when the answer is the one already shown. In Kasa's chat of 70 messages every row then runs, and no element changes.
+
+**Where it shows.** In a browser it takes some milliseconds. Lynx has no compiler for JavaScript on its main thread, so it took 0.3 to 1.1 s
+each time, three to five times for each chat opened (Lynx on Linux, 22 December 2026). A large part of it went to
+`packages/data/src/source-readiness.ts`, which checks for each value of each row whether its source is ready.
+
+**Ideas, not tried.** Compare a new answer with the one shown before publishing it. Skip the readiness checks for a row whose
+sources are all settled.
+
+## A page that is left ends, so a tab is built again each time
+
+This is a decision more than a bug. A phone's own apps keep the pages of their tabs, so going back to one is immediate. Auwla ends
+the page's component as its route is left, and builds a new one on the return: 1.5 to 2 s for Kasa's list of chats in Lynx on Linux. To put
+back a finished page takes Lynx 7 ms.
+
+**What it would take.** A way to keep a route's page while another is shown, for example in the layout that holds the tabs. Then to
+decide: whether its effects and live connections rest meanwhile, whether its data is asked for again on the return, and how many pages are
+kept. The native target can already take a whole page out and put it back (`putAway` and `takeBack` in `native-tree.ts`).
+
 ## Adding one
 
 Say what happens, with the smallest example that shows it, what was expected, and where it was checked. Then

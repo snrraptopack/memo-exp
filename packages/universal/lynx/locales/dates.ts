@@ -10,10 +10,11 @@
 import {
   deviceTimeZone,
   findLocale,
-  joinParts,
+  hostLocales,
   supportedLocales,
   withDigits,
   type DateStyle,
+  type HostLocales,
   type LocaleData,
   type Part,
   type RequestedLocales,
@@ -59,6 +60,7 @@ export class DateTimeFormat {
   readonly #locale: RequestedLocales;
   readonly #options: DateOptions;
   readonly #utc: boolean;
+  #plan: Plan | undefined;
 
   constructor(locales?: RequestedLocales, options: DateOptions = {}, shows: Shows = 'any') {
     this.#locale = locales;
@@ -72,23 +74,32 @@ export class DateTimeFormat {
     return supportedLocales(locales);
   }
 
-  format(date?: Date | number): string {
+  format(date: Date | number = Date.now()): string {
+    const { data, pieces } = this.#planned();
+    const fields = fieldsOf(validTime(date), this.#utc);
+    let text = '';
+    for (const { letter, count, literal } of pieces) {
+      text += letter === undefined ? literal : write(letter, count, fields, data);
+    }
     // With plain spaces, as Chrome writes it: code that takes the text apart expects them.
-    return joinParts(this.formatToParts(date)).replace(/[\u202f\u2009]/g, ' ');
+    return text.replace(/[\u202f\u2009]/g, ' ');
   }
 
   formatToParts(date: Date | number = Date.now()): Part[] {
-    const time = new Date(date);
-    if (Number.isNaN(time.getTime())) {
-      throw new RangeError('Invalid time value');
-    }
-    // Checked here, as the device's zone is known only once the page has started.
+    const { data, pieces } = this.#planned();
+    return fill(pieces, fieldsOf(validTime(date), this.#utc), data);
+  }
+
+  #planned(): Plan {
     const { timeZone } = this.#options;
+    // Checked here, as the device's zone is known only once the page has started.
     if (timeZone !== undefined && !this.#utc && timeZone.toLowerCase() !== deviceTimeZone().toLowerCase()) {
       throw new RangeError(`auwla: a native page writes times in the device's own time zone (${deviceTimeZone()}) or in UTC, not in ${timeZone}.`);
     }
-    const data = findLocale(this.#locale);
-    return fill(patternFor(this.#options, data), fieldsOf(time, this.#utc), data);
+    if (this.#plan === undefined || this.#plan.of !== hostLocales()) {
+      this.#plan = planFor(this.#locale, this.#options);
+    }
+    return this.#plan;
   }
 
   formatRange(start: Date | number, end: Date | number): string {
@@ -109,6 +120,61 @@ export class DateTimeFormat {
         : {}),
     };
   }
+}
+
+function validTime(date: Date | number): Date {
+  const time = new Date(date);
+  if (Number.isNaN(time.getTime())) {
+    throw new RangeError('Invalid time value');
+  }
+  return time;
+}
+
+/** One piece of a pattern: a letter that stands for a part of the date, so many times over; or a text. */
+interface Piece {
+  readonly letter: string | undefined;
+  readonly count: number;
+  readonly literal: string;
+}
+
+/** How to write a date in a language with some options. */
+interface Plan {
+  readonly data: LocaleData;
+  readonly pieces: readonly Piece[];
+  /** The host's languages it was made with. */
+  readonly of: HostLocales;
+}
+
+/**
+ * The plans made so far, by what was asked for. An app makes a formatter for each message it shows, or calls
+ * `toLocaleTimeString`, which does. Working out the pattern each time took a second of opening a long chat.
+ */
+const plans = new Map<string, Plan>();
+
+/** More different ones than any app has. Then they are made anew, so that they do not pile up. */
+const MOST_PLANS = 200;
+
+function planFor(locale: RequestedLocales, options: DateOptions): Plan {
+  const asked = JSON.stringify([locale, options]);
+  let plan = plans.get(asked);
+  if (plan === undefined || plan.of !== hostLocales()) {
+    if (plans.size >= MOST_PLANS) {
+      plans.clear();
+    }
+    const data = findLocale(locale);
+    plan = { data, pieces: piecesOf(patternFor(options, data)), of: hostLocales() };
+    plans.set(asked, plan);
+  }
+  return plan;
+}
+
+function piecesOf(pattern: string): Piece[] {
+  return [...pattern.matchAll(PATTERN_PIECES)].map(([piece, quoted, letter]) => ({
+    letter,
+    count: piece.length,
+    // Two quotes are one: inside a quoted text, or as a text of nothing.
+    literal: quoted === undefined ? piece : quoted === '' ? "'" : quoted.replaceAll("''", "'"),
+  }));
 }
 
 function withDefaults(options: DateOptions, shows: Shows): DateOptions {
@@ -263,7 +329,7 @@ function twoDigits(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-function fill(pattern: string, fields: Fields, data: LocaleData): Part[] {
+function fill(pieces: readonly Piece[], fields: Fields, data: LocaleData): Part[] {
   const parts: Part[] = [];
   const add = (type: string, value: string) => {
     const last = parts[parts.length - 1];
@@ -274,12 +340,11 @@ function fill(pattern: string, fields: Fields, data: LocaleData): Part[] {
     }
   };
 
-  for (const [piece, quoted, letter] of pattern.matchAll(PATTERN_PIECES)) {
+  for (const { letter, count, literal } of pieces) {
     if (letter !== undefined) {
-      add(PART_TYPES[letter] ?? 'literal', write(letter, piece.length, fields, data));
+      add(PART_TYPES[letter] ?? 'literal', write(letter, count, fields, data));
     } else {
-      // Two quotes are one: inside a quoted text, or as a text of nothing.
-      add('literal', quoted === undefined ? piece : quoted === '' ? "'" : quoted.replaceAll("''", "'"));
+      add('literal', literal);
     }
   }
   return parts;

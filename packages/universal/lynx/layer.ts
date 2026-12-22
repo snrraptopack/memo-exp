@@ -7,6 +7,7 @@
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { flushPage, removeOnceEmptied } from './flush';
+import { listen, silence } from './listeners';
 
 /** Lynx's word for "take the event here, on its way up": what is around the element does not get it too. */
 const BUBBLE_CATCH = 4;
@@ -26,7 +27,7 @@ export function isPressOn(element: ElementRef, event: ElementEvent): boolean {
 
 /** Run `pressed` when the person presses `element`, and nothing around it. */
 export function onPress(element: ElementRef, pressed: (event: ElementEvent) => void): void {
-  __AddEventListener(element, 'tap', pressed, { bind_type: BUBBLE_CATCH });
+  listen(element, 'tap', pressed, { bind_type: BUBBLE_CATCH });
 }
 
 /** Closes the layer that is open. */
@@ -56,6 +57,7 @@ export function openLayer(
       return;
     }
     closeOpen = null;
+    silence(layer);
     removeOnceEmptied(page, layer);
     flushPage();
     closed();

@@ -109,6 +109,8 @@ Write CSS as you would for a browser. These work on HTML tags beside what [Styli
 - `:root[data-theme='dark']`, for [a theme on `<html>`](#a-theme-on-html)
 - `display: grid`
 - `overflow: auto` and `overflow-y: auto`, which scroll
+- `:focus`, `:focus-visible` and `:focus-within`, for the field a person types in. Nothing else gets the focus on a phone.
+- a pattern of gradients with a `background-size` in pixels
 
 The build puts `inset`, `place-items`, `min()`, `max()`, `clamp()`, `color-mix()`, `dvh` and `margin-inline` in words that Lynx
 knows.
@@ -117,7 +119,10 @@ What is different:
 
 - **Two margins that meet both count.** In a browser the larger one wins. Most apps set margins to 0 and use `gap`.
 - **The page itself does not scroll.** Give the part that should a height and `overflow-y: auto`.
-- **`:hover` and `:focus-visible`** do nothing.
+- **`:hover`** does nothing.
+- **How tall the text in a `<textarea>` is** cannot be read: its `scrollHeight` is no number (`NaN`). The usual script that has a field
+  grow, `height = 'auto'` and then `scrollHeight` in pixels, leaves it at `auto`. On the desktop such a field keeps its height and
+  scrolls inside. On a phone it is not tried yet.
 - **An element with `translate` and `scale`** gets only the last of them. Write both in one `transform`.
 
 ## A theme on `<html>`

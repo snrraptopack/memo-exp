@@ -4,6 +4,7 @@
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { flushPage } from './flush';
+import { listen } from './listeners';
 
 /** What the slider reads of its `<input>`: as text, as attributes are. */
 export interface RangeLimits {
@@ -68,7 +69,7 @@ export class Range {
         moved(Math.min(1, Math.max(0, (x - this.place.left) / this.place.width)));
       }
     };
-    __AddEventListener(element, 'touchstart', (event) => {
+    listen(element, 'touchstart', (event) => {
       this.place = undefined;
       __InvokeUIMethod(element, 'boundingClientRect', {}, ({ code, data }) => {
         if (code === 0) {
@@ -78,9 +79,9 @@ export class Range {
         }
       });
     }, {});
-    __AddEventListener(element, 'touchmove', follow, {});
+    listen(element, 'touchmove', follow, {});
     for (const end of ['touchend', 'touchcancel']) {
-      __AddEventListener(element, end, left, {});
+      listen(element, end, left, {});
     }
   }
 

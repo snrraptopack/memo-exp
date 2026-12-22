@@ -268,9 +268,16 @@ it('runs click listeners only while the view is on the page and enabled', () => 
   button.removeAttribute('disabled');
 
   // A tap still queued for a view that has left the page does nothing.
+  const queued = fake(button).listeners.get('tap')!;
   view.removeChild(button);
-  fake(button).listeners.get('tap')!({});
+  queued({});
   expect(clicked).toEqual(['click']);
+
+  // Lynx keeps no listener of a view that left: it would keep the view for good.
+  expect(fake(button).listeners.get('tap')).toBeUndefined();
+  view.appendChild(button);
+  fake(button).listeners.get('tap')!({});
+  expect(clicked).toEqual(['click', 'click']);
 });
 
 it('gives handlers a web-shaped event that bubbles up from the element Lynx names', () => {

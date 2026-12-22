@@ -66,6 +66,9 @@ const LARGEST_TOTAL = 800_000;
 /** How long after the network was last heard the data is looked at, in milliseconds. */
 const QUIET = 1500;
 
+/** How long after a page took an old answer the server is asked for the new one, in milliseconds. */
+const ASK_AFTER = 300;
+
 /** The contract of a page the server renders, which comes in parts and is not kept. */
 const SERVER_PAGE = 'aw-fetch/v1:page:1';
 
@@ -85,9 +88,10 @@ export class SavedData {
   /** Whether anything may have come since the data was last looked at. */
   private stale = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private asking: ReturnType<typeof setTimeout> | undefined;
 
   /** `build` names this build of the app: another's data may be of another shape. */
-  constructor(private readonly runtime: KeptRuntime, private readonly place: SavedPlace, private readonly build: string) {}
+  constructor(private readonly runtime: KeptRuntime, private readonly place: SavedPlace, private readonly build: string, private readonly askAfter = ASK_AFTER) {}
 
   /** Offer what was saved the last time the app ran. Before its modules load, as they may ask for data. */
   open(): void {
@@ -156,6 +160,7 @@ export class SavedData {
 
   close(): void {
     clearTimeout(this.timer);
+    clearTimeout(this.asking);
   }
 
   /** Keep the answers on the screen now, and give the ids of their requests. */
@@ -242,8 +247,9 @@ export class SavedData {
     this.takers.add(id);
     if (!this.taken) {
       this.taken = true;
-      // Once the page that takes it, and maybe more, is made.
-      queueMicrotask(() => this.askAnew());
+      // Once the page that takes it is on the screen: asking has the app work out that page again, which holds the
+      // first look at a long one back.
+      this.asking = setTimeout(() => this.askAnew(), this.askAfter);
     }
     return true;
   }

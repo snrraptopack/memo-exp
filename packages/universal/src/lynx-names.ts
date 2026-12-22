@@ -10,3 +10,9 @@ export type GeneratedPlace = 'before' | 'after';
 export function generatedClass(name: string, place: GeneratedPlace | 'backdrop'): string {
   return `${name}--${place}`;
 }
+
+/** `:focus` and `:focus-visible`: the field the person types in. Lynx tells of no other focus. */
+export const FOCUS_CLASS = 'aw-focus';
+
+/** `:focus-within`: that field, and everything it stands in. */
+export const FOCUS_WITHIN_CLASS = 'aw-focus-within';

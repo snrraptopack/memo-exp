@@ -32,13 +32,14 @@ On Android, the phone's setting for 24 hours is followed too.
 | `number.toLocaleString()`, `Intl.NumberFormat` | `1,234.5`, `GH₵20.00`, `45%`, `1.2K` |
 | `Intl.RelativeTimeFormat` | `5 minutes ago`, `yesterday` |
 | `Intl.PluralRules` | which form of a word goes with a number |
+| `Intl.Segmenter` | the letters or words of a text, an emoji being one letter |
 | `crypto.randomUUID()`, `crypto.getRandomValues()` | ids nobody can guess |
 
 ## What there is not
 
 - A time zone other than the device's own and `'UTC'`. Naming one stops with a message that says so.
 - `style: 'unit'` and scientific numbers, which stop with a message too.
-- The rest of `Intl`: `Collator`, `ListFormat`, `Segmenter`, `DisplayNames`. And `crypto.subtle`.
+- The rest of `Intl`: `Collator`, `ListFormat`, `DisplayNames`, and sentences in `Segmenter`. And `crypto.subtle`.
 - `crypto` at the top of a module. The phone gives the app its randomness as it starts, so call it in a
   component or a handler. Formatters can be made anywhere.
 - In Lynx Explorer: `crypto`, and the person's own language. Both need the app itself.

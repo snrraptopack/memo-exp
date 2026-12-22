@@ -98,6 +98,11 @@ export function setHostLocales(locales: HostLocales): void {
   host = locales;
 }
 
+/** What the host gave last: another object once it has given something else. */
+export function hostLocales(): HostLocales {
+  return host;
+}
+
 export function deviceTimeZone(): string {
   return host.timeZone;
 }
@@ -113,7 +118,9 @@ export function findLocale(requested: RequestedLocales): LocaleData {
   const known = [...host.languages, ...bundled];
   for (const tag of requestedTags(requested)) {
     const language = tag.split('-')[0]!;
-    const found = known.find(({ locale }) => locale.toLowerCase() === tag)
+    // English without a country is American, as in a browser, also on a phone set to another.
+    const wanted = tag === 'en' ? 'en-us' : tag;
+    const found = known.find(({ locale }) => locale.toLowerCase() === wanted)
       ?? known.find(({ locale }) => locale.toLowerCase().split('-')[0] === language);
     if (found !== undefined) {
       return found;

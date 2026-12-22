@@ -1,6 +1,6 @@
 /** CSS that Lynx lacks, written with what it has (`src/css-values.ts`). */
 import { expect, it } from 'bun:test';
-import { nativeDeclarations } from '../src/css-values.ts';
+import { nativeDeclarations, stopsInPercent } from '../src/css-values.ts';
 
 const variables = new Map([['--accent', '#2f6bff']]);
 const native = (property: string, value: string) => nativeDeclarations(property, value, variables).map((pair) => pair.join(': '));
@@ -43,4 +43,18 @@ it('says a block as Lynx\'s linear layout, where the children fill the width', (
   expect(native('display', 'flow-root')).toEqual(['display: linear']);
   expect(native('display', 'none')).toEqual(['display: none']);
   expect(native('display', 'flex')).toEqual(['display: flex']);
+});
+
+it('takes a grid area apart into its lines, as Lynx knows only those', () => {
+  expect(native('grid-area', '1 / 2')).toEqual(['grid-row-start: 1', 'grid-column-start: 2']);
+  expect(native('grid-area', '1/1/3/span 2')).toEqual(['grid-row-start: 1', 'grid-column-start: 1', 'grid-row-end: 3', 'grid-column-end: span 2']);
+});
+
+it('says the stops of a pattern in percent of its tile, as Lynx takes no lengths there', () => {
+  expect(stopsInPercent('linear-gradient(red 1px, transparent 1px), linear-gradient(90deg, var(--a) 1px, transparent 1px)', [20, 10]))
+    .toBe('linear-gradient(red 10%, transparent 10%), linear-gradient(90deg, var(--a) 5%, transparent 5%)');
+  expect(stopsInPercent('radial-gradient(red 1px, transparent 2px)', [6, 8])).toBe('radial-gradient(red 20%, transparent 40%)');
+  expect(stopsInPercent('radial-gradient(circle at 0% 50%, red 5px, blue)', [12, 10])).toBe('radial-gradient(circle at 0% 50%, red 38.46%, blue)');
+  // One with a size of its own stays.
+  expect(stopsInPercent('radial-gradient(30px 30px, red 1px, blue)', [6, 8])).toBe('radial-gradient(30px 30px, red 1px, blue)');
 });

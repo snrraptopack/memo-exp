@@ -12,6 +12,7 @@
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { afterFlush, beforeFlush } from './flush';
+import { listen } from './listeners';
 
 /** One direct child of the scroll view: something with a Lynx element of its own. */
 export interface PageRow {
@@ -53,7 +54,7 @@ export class PagedView {
     // A page's start at the view's start.
     __SetAttribute(this.element, 'item-snap', { factor: 0, offset: 0 });
 
-    __AddEventListener(this.element, 'layoutchange', (event) => {
+    listen(this.element, 'layoutchange', (event) => {
       const { width } = (event.detail ?? {}) as { readonly width?: number };
       if (typeof width === 'number' && width !== this.width) {
         this.width = width;
@@ -61,7 +62,7 @@ export class PagedView {
         setTimeout(() => this.scrollTo(this.current, false), 0);
       }
     }, {});
-    __AddEventListener(this.element, 'scroll', (event) => this.scrolled(event), {});
+    listen(this.element, 'scroll', (event) => this.scrolled(event), {});
   }
 
   /** The children have changed, or may have: put them in with the next flush. */

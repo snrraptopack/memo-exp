@@ -18,6 +18,7 @@
  * https://lynxjs.org/api/elements/built-in/refresh
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { listen } from './listeners';
 
 /** What Lynx says of the device it runs on, on every thread. */
 declare const SystemInfo: { readonly platform: string };
@@ -54,7 +55,7 @@ export class PullToRefresh {
     __AppendElement(this.header, ring);
     this.hold();
 
-    __AddEventListener(this.element, 'startrefresh', () => {
+    listen(this.element, 'startrefresh', () => {
       // It turns only now: an animation nobody sees would still have the phone draw every frame.
       __SetClasses(ring, 'auwla-refresh-ring auwla-refresh-turning');
       const done = () => {

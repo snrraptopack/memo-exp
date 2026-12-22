@@ -49,7 +49,7 @@ import {
   type DocumentLike,
 } from '@auwla/runtime/client';
 import { HTML_TAGS, tagClass } from '../src/html-tags';
-import { generatedClass, type GeneratedPlace } from '../src/lynx-names';
+import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, type GeneratedPlace } from '../src/lynx-names';
 import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, POINTER_EVENTS, type NativeEventSource, type NativeKind } from './elements';
 import { hearOutside, passOutside } from './web-platform/device';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
@@ -65,12 +65,13 @@ import { Modal } from './modal';
 import { NativeEvent } from './native-events';
 import { openLink } from './open-link';
 import { PagedView } from './pages';
+import { listen, listenAgain, silence, unlisten, type Listening } from './listeners';
 import { Playback } from './playback';
 import { canPull, INSIDE, OUTSIDE, PullToRefresh } from './refresh';
 import { withSafeAreaVariables } from './safe-area';
 import { matcher } from './select';
 import { Sound } from './sound';
-import { backdropBlurOf, generatedIn, hintsFor, selectedAttributes } from './style-notes';
+import { backdropBlurOf, generatedIn, hintsFor, selectedAttributes, tellsThoseWithin } from './style-notes';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -188,6 +189,19 @@ export function watchTree(next: TreeWatcher | null): void {
   watcher = next;
 }
 
+/**
+ * Have an element show no fields of its own, as one in a browser does.
+ *
+ * Auwla's runtime follows what an app's variables hold, through every field, to tell what a call may have changed.
+ * It passes by an element, and not everywhere (`verse/auwla-bugs.md`). In a browser that costs nothing, as there is
+ * nothing to follow. Here an element holds its parent and its children, so one `ref` in a component led through the
+ * whole app, 10,000 objects at a time, and a phone stood still for a minute.
+ */
+function hideFields(): void {
+  const ownKeys = Reflect.ownKeys;
+  Reflect.ownKeys = (target) => (target instanceof NativeNode ? [] : ownKeys(target));
+}
+
 /** What the web calls the nodes that are no element. */
 const NODE_NAMES: Readonly<Record<number, string>> = {
   [TEXT]: '#text',
@@ -224,8 +238,10 @@ export class NativeNode {
   private written: string | undefined;
   /** Set on an `<svg>` whose drawing changed, until the flush that shows it. */
   private redrawing = false;
-  /** Set while a removed node's native children are out of its Lynx element. */
-  private isAway = false;
+  /** Whether the person types in this field, or in one within this element. */
+  private typing: 'here' | 'within' | undefined;
+  /** The listeners of this node's elements, while it is off the page (`listeners.ts`). */
+  private away: readonly { readonly element: ElementRef; readonly all: readonly Listening[] }[] | undefined;
   /** Set while the view is hidden, as it is emptied before it leaves (`removeOnceEmptied`). */
   private hiddenAsItLeft = false;
   /** Lynx's list, for a scroll view that has it draw its rows (`virtualize`, `list.ts`). */
@@ -256,8 +272,11 @@ export class NativeNode {
   private placeClasses = '';
   /** Whether it is a box that stands among words (`flow.ts`). */
   private isPiece = false;
+  private isLaidOut = false;
+  private across: string | undefined;
   /** Every class the Lynx element was given last. */
   allClasses = '';
+  shownClasses = '';
   /** When it was last clicked, for `dblclick`. */
   private lastClick = 0;
   private readonly refreshListeners = new Set<Listener>();
@@ -400,9 +419,10 @@ export class NativeNode {
     const previous = this.element!;
     this.element = next;
     nodesById?.set(__GetElementUniqueID(next), new WeakRef(this));
+    silence(previous);
     for (const { native, nativeName, options } of this.events.values()) {
       if (nativeName !== '') {
-        __AddEventListener(next, nativeName, native, options);
+        listen(next, nativeName, native, options);
       }
     }
     if (this.flow?.scrolls !== undefined) {
@@ -443,6 +463,20 @@ export class NativeNode {
   setPiece(isPiece: boolean): void {
     if (isPiece !== this.isPiece) {
       this.isPiece = isPiece;
+      this.applyClasses();
+    }
+  }
+
+  setLaidOut(isLaidOut: boolean): void {
+    if (isLaidOut !== this.isLaidOut) {
+      this.isLaidOut = isLaidOut;
+      this.applyClasses();
+    }
+  }
+
+  setAcross(classes: string | undefined): void {
+    if (classes !== this.across) {
+      this.across = classes;
       this.applyClasses();
     }
   }
@@ -498,7 +532,7 @@ export class NativeNode {
     if (!this.events.has('scroll')) {
       this.bind('scroll');
     }
-    __AddEventListener(this.element!, 'layoutchange', (event) => {
+    listen(this.element!, 'layoutchange', (event) => {
       const { height } = (event.detail ?? {}) as { readonly height?: unknown };
       if (typeof height === 'number') {
         this.shownHeight = height;
@@ -600,7 +634,7 @@ export class NativeNode {
     if (source === undefined) {
       return;
     }
-    __AddEventListener(this.element!, source.native, (lynxEvent: ElementEvent) => {
+    listen(this.element!, source.native, (lynxEvent: ElementEvent) => {
       const runtime = this.childNodes.find((child) => child.runtime !== undefined)?.runtime;
       if (runtime === undefined) {
         return;
@@ -891,10 +925,14 @@ export class NativeNode {
    * takes everything in it off the screen. **Taking the children out first leaves some of them there**: one with a
    * `z-index` is drawn from further out, and Lynx looks for those only in what leaves.
    *
-   * So all there is to do is to stop what goes on by itself: a sound, a list's news, a pager's timer.
+   * So all there is to do is to stop what goes on by itself: a sound, a list's news, a pager's timer. And to take the
+   * listeners off, or none of it would ever leave the memory (`listeners.ts`).
    */
   private putAway(): void {
-    this.isAway = true;
+    if (this.away === undefined) {
+      const elements = new Set([this.element, this.outerElement].filter((element) => element !== undefined));
+      this.away = [...elements].map((element) => ({ element, all: silence(element) }));
+    }
     this.sound?.close();
     this.list?.close();
     this.pager?.close();
@@ -903,8 +941,9 @@ export class NativeNode {
 
   /** It is back on the page, with all that is in it. */
   private takeBack(): void {
-    if (this.isAway) {
-      this.isAway = false;
+    if (this.away !== undefined) {
+      this.away.forEach(({ element, all }) => listenAgain(element, all));
+      this.away = undefined;
       this.list?.reopen();
       this.pager?.reopen();
       this.shownNodes.forEach((child) => child.takeBack());
@@ -1074,13 +1113,12 @@ export class NativeNode {
     const native = (event: ElementEvent) => tell(event.detail as Parameters<typeof tell>[0]);
     const key = `layoutchange ${++sizeWatchers}`;
     this.events.set(key, { listeners: new Set(), native, nativeName: 'layoutchange', options: {} });
-    __AddEventListener(this.element, 'layoutchange', native, {});
+    listen(this.element, 'layoutchange', native);
     this.invoke('boundingClientRect', {}, tell);
     return () => {
       this.events.delete(key);
-      if (!isDestroyed()) {
-        __RemoveEventListener(this.element!, 'layoutchange', native, {});
-      }
+      this.away = this.away?.map((one) => ({ ...one, all: one.all.filter(({ listener: other }) => other !== native) }));
+      unlisten(this.element!, 'layoutchange', native);
     };
   }
 
@@ -1133,9 +1171,9 @@ export class NativeNode {
   get style(): NativeStyle {
     // It starts from the `style` a template may have set, and keeps the attribute up to date, so
     // the attribute and the style object always agree.
-    this.inlineStyle ??= new NativeStyle(this.getAttribute('style') ?? '', (text) => {
+    this.inlineStyle ??= styleByName(new NativeStyle(this.getAttribute('style') ?? '', (text) => {
       this.setAttribute('style', text);
-    });
+    }));
     return this.inlineStyle;
   }
 
@@ -1251,7 +1289,7 @@ export class NativeNode {
         }
       }
     }
-    if (name === 'class' || name === 'disabled' || name === 'checked' || name === 'aria-current' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)
+    if (name === 'class' || name === 'disabled' || name === 'checked' || name === 'rows' || name === 'aria-current' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)
       || selectedAttributes().some((attribute) => attribute.name === name)) {
       this.applyClasses();
     }
@@ -1311,6 +1349,9 @@ export class NativeNode {
     if (this.disabled) {
       classes.push(DISABLED_CLASS);
     }
+    if (this.typing !== undefined) {
+      classes.push(...(this.typing === 'here' ? [FOCUS_CLASS] : []), FOCUS_WITHIN_CLASS);
+    }
 
     if (this.getAttribute('aria-current') === 'page') {
       classes.push(CURRENT_CLASS);
@@ -1321,6 +1362,15 @@ export class NativeNode {
     }
     if (this.placeClasses !== '') {
       classes.push(this.placeClasses);
+    }
+    if (this.across !== undefined) {
+      classes.push(this.across);
+    }
+    if (this.isLaidOut) {
+      classes.push('aw-laid-out');
+    }
+    if (this.localName === 'textarea' && this.getAttribute('rows') === '1') {
+      classes.push('aw-one-row');
     }
     if (this.isPiece) {
       classes.push('aw-piece');
@@ -1346,7 +1396,12 @@ export class NativeNode {
 
   /** Give the Lynx element these classes, and work out what they make of it. */
   private showClasses(all: string): void {
+    const before = this.shownClasses;
+    this.shownClasses = all;
     __SetClasses(this.element!, all);
+    if (HTML && before !== '' && tellsThoseWithin(before, all)) {
+      this.tellThoseWithin();
+    }
     if (this.flow !== undefined) {
       this.allClasses = all;
       if (this.flow.inner !== undefined) {
@@ -1368,6 +1423,24 @@ export class NativeNode {
     if (HTML && this.generatedAs === undefined && (this.flow !== undefined || this.isToggle)) {
       this.generate('before');
       this.generate('after');
+    }
+  }
+
+  /** Classes that styles of the elements within ask for have come or gone: those may be built another way now. */
+  private tellThoseWithin(): void {
+    for (const child of this.shownNodes) {
+      child.flow?.classesChanged();
+      child.tellThoseWithin();
+    }
+  }
+
+  /** The person types in this field, or no more: `:focus` on it, and `:focus-within` on all it stands in. */
+  private showFocus(has: boolean): void {
+    for (const node of ancestorsOf(this)) {
+      if (!node.isPage) {
+        node.typing = has ? (node === this ? 'here' : 'within') : undefined;
+        node.applyClasses();
+      }
     }
   }
 
@@ -1499,7 +1572,8 @@ export class NativeNode {
     const elementsOwn = (PRESSED_TAGS.has(this.localName) && event === 'click') || (this.localName === 'scrollview' && event === 'scroll')
       || this.flow?.scrolls !== undefined || this.field?.sort === 'text' || this.events.has('dblclick');
     if (binding.listeners.size === 0 && !elementsOwn && binding.nativeName !== '') {
-      __RemoveEventListener(this.element!, binding.nativeName, binding.native, binding.options);
+      this.away = this.away?.map((one) => ({ ...one, all: one.all.filter(({ listener: other }) => other !== binding.native) }));
+      unlisten(this.element!, binding.nativeName, binding.native);
       this.events.delete(event);
     }
   }
@@ -1827,8 +1901,17 @@ export class NativeNode {
     }, 0);
   }
 
-  /** The height of a `<ScrollView>`'s content, as its last `scroll` event said. */
+  /**
+   * The height of a `<ScrollView>`'s content, as its last `scroll` event said.
+   *
+   * Lynx does not say how tall what is typed in a `<textarea>` is, so there it is no number. A script that has a field
+   * grow (`field.style.height = 'auto'`, then `field.scrollHeight` in pixels) then sets a height that is none, which
+   * changes nothing, and `auto` stays: Lynx's own way to have the field grow.
+   */
   get scrollHeight(): number {
+    if (this.localName === 'textarea') {
+      return NaN;
+    }
     return this.scrollPosition.scrollHeight;
   }
 
@@ -1878,6 +1961,7 @@ export class NativeNode {
         source.before?.(this.element!, lynxEvent);
         if (event === 'focus' || event === 'blur') {
           this.field?.focused(event === 'focus');
+          this.showFocus(event === 'focus');
         }
         if (source.argument !== undefined) {
           this.runOwnListeners(event, source.argument(this.element!, lynxEvent));
@@ -1898,7 +1982,7 @@ export class NativeNode {
     // A bubbling event is caught here, so Lynx does not deliver it to an ancestor too: the
     // ancestors' handlers run from `deliver`, in order.
     const options = source.bubbles === true ? { bind_type: BUBBLE_CATCH } : {};
-    __AddEventListener(this.element, source.native, native, options);
+    listen(this.element, source.native, native, options);
     const binding = { listeners, native, nativeName: source.native, options };
     this.events.set(event, binding);
     return binding;
@@ -2154,6 +2238,10 @@ export class NativeStyle {
   }
 
   setProperty(name: string, value: string): void {
+    if (/^NaN(?:px|%|r?em)?$/.test(value)) {
+      // As in a browser, a value that is none leaves the one before.
+      return;
+    }
     this.properties.set(name, value);
     this.apply(this.cssText);
   }
@@ -2168,6 +2256,31 @@ export class NativeStyle {
   getPropertyValue(name: string): string {
     return this.properties.get(name) ?? '';
   }
+}
+
+/** The style with each CSS property as a field of its own, as in a browser: `style.maxHeight = '40px'`. */
+function styleByName(style: NativeStyle): NativeStyle {
+  const cssName = (field: string) => field.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+  return new Proxy(style, {
+    get(target, field) {
+      if (typeof field !== 'string' || field in target) {
+        const own = Reflect.get(target, field, target) as unknown;
+        return typeof own === 'function' ? own.bind(target) : own;
+      }
+      return target.getPropertyValue(cssName(field));
+    },
+    set(target, field, value) {
+      if (typeof field !== 'string' || field in target) {
+        return Reflect.set(target, field, value, target);
+      }
+      if (value === '' || value === null) {
+        target.removeProperty(cssName(field));
+      } else {
+        target.setProperty(cssName(field), String(value));
+      }
+      return true;
+    },
+  });
 }
 
 /** The Lynx page each application runtime renders on, by the page element's unique id. */
@@ -2232,3 +2345,5 @@ export function nativeComment(): NativeNode {
 export function nativeFragment(): NativeNode {
   return new NativeNode(FRAGMENT);
 }
+
+hideFields();

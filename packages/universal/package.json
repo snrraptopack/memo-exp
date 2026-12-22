@@ -8,7 +8,8 @@
     "./lynx/web-platform/builtins.ts",
     "./lynx/ask.ts",
     "./lynx/document.ts",
-    "./lynx/local-storage.ts"
+    "./lynx/local-storage.ts",
+    "./lynx/segmenter.ts"
   ],
   "files": [
     "dist",

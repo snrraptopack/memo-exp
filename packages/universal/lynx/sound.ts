@@ -11,6 +11,7 @@ import type { ElementRef } from '@lynx-js/type-element-api';
 import { nativePage } from './attached-page';
 import { flushPage } from './flush';
 import { Playback } from './playback';
+import { listen, silence } from './listeners';
 
 const UNSEEN = 'position: fixed; left: 0px; top: 0px; width: 1px; height: 1px; opacity: 0;';
 
@@ -87,6 +88,7 @@ export class Sound {
   /** The `<audio>` has left the page, and its sound with it. */
   close(): void {
     if (this.element !== undefined) {
+      silence(this.element);
       __RemoveElement(nativePage().element, this.element);
       this.element = undefined;
       this.state = undefined;
@@ -103,7 +105,7 @@ export class Sound {
     // Its own listeners first, so that a handler reads the state the event tells of.
     this.state = new Playback(element, (method, parameters) => this.call(method, parameters));
     for (const [event, name] of Object.entries(EVENTS)) {
-      __AddEventListener(element, event, () => {
+      listen(element, event, () => {
         // One more may come from a player that has been closed.
         if (this.element === element) {
           this.send(name);

@@ -219,6 +219,7 @@ const HTML_IN_TEMPLATE = new RegExp(`\\[["'](?:${[...HTML_TAGS].filter((tag) => 
 const BROWSER_PARTS = [
   { file: 'document.ts', usedAs: /\bdocument\s*\??\.\s*(?:documentElement|querySelector|querySelectorAll|getElementById)\b/ },
   { file: 'local-storage.ts', usedAs: /\blocalStorage\b/ },
+  { file: 'segmenter.ts', usedAs: /\bIntl\s*\.\s*Segmenter\b/ },
 ] as const;
 
 /** The one for `confirm()` and `alert()`, whose calls the build rewrites (`waited-calls.ts`). */

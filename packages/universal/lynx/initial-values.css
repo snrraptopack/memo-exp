@@ -26,6 +26,13 @@ svg {
   background-color: transparent;
 }
 
+/* What `:focus` may give a field, and leaves with it. */
+input,
+textarea {
+  outline: none;
+  box-shadow: none;
+}
+
 /*
   A field's placeholder: the grey browsers give it, which reads on light and dark backgrounds.
   Lynx's own default on Android is a dark grey, mostly see-through, that disappears on a dark

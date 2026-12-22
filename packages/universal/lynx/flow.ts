@@ -23,7 +23,7 @@ import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../src/html-tags';
 import { beforeFlush, removeOnceEmptied } from './flush';
-import { hintsFor, selectedPlaces, type Hints } from './style-notes';
+import { hintsOf, selectedPlaces, type Hints } from './style-notes';
 
 /** The tags whose content this lays out. */
 const FLOW_TAGS: ReadonlySet<string> = new Set([...BLOCK_TAGS, ...INLINE_TAGS, 'button']);
@@ -58,12 +58,18 @@ export interface FlowNode {
   readonly flow: Flow | undefined;
   /** Every class the Lynx element has. */
   readonly allClasses: string;
+  /** The classes the Lynx element has, which are kept for any sort of element. */
+  readonly shownClasses: string;
   /** Have another Lynx element in place of this node's, with all the old one had but its children. */
   swapElement(next: ElementRef, wasShown: boolean): void;
   /** Have these classes for the place among its siblings. */
   setPlaceClasses(classes: string): void;
   /** Whether it is a box that stands among words. */
   setPiece(isPiece: boolean): void;
+  /** Whether it is a button that the app lays out itself, as a flexbox or a grid. */
+  setLaidOut(isLaidOut: boolean): void;
+  /** Where it stands across its parent, if its margins are to say so, and whether it is as wide as there is room. */
+  setAcross(classes: string | undefined): void;
 }
 
 /** A Lynx element in its place, and for one made here, what is in it. */
@@ -124,7 +130,7 @@ export class Flow {
 
   /** The classes are others: only one that is built another way by them is news. */
   classesChanged(): void {
-    if (hintsFor(this.node.allClasses) !== this.hints) {
+    if (hintsOf(this.node) !== this.hints) {
       this.update();
       this.node.parentNode?.flow?.update();
     }
@@ -155,12 +161,12 @@ export class Flow {
 
   /** Work out what this element is, and put its children where they belong. */
   settle(amongWords: boolean): void {
-    if (isDestroyed() || (!this.changed && amongWords === this.amongWords)) {
+    if (isDestroyed() || (!this.changed && amongWords === this.amongWords && hintsOf(this.node) === this.hints)) {
       return;
     }
     this.changed = false;
     this.amongWords = amongWords;
-    this.hints = hintsFor(this.node.allClasses);
+    this.hints = hintsOf(this.node);
 
     const childNodes = this.node.shownNodes;
     const hasWords = childNodes.some((child) => child.nodeType === TEXT && child.data !== '');
@@ -169,13 +175,16 @@ export class Flow {
 
     const flex = this.isFlex;
     for (const child of shown) {
+      child.setAcross(flex ? undefined : acrossOf(child));
       child.flow?.settle(hasWords && !flex);
     }
+
+    this.node.setLaidOut(this.node.localName === 'button' && this.hints.display?.endsWith('flex') === true);
 
     const was = this.isWords;
     this.become(this.canBeWords(shown, hasWords, flex));
     this.node.setPiece(amongWords && !this.isWords);
-    this.place(this.isWords ? this.pieces(childNodes) : this.boxes(childNodes, flex));
+    this.place(this.isWords ? this.pieces(childNodes) : this.boxes(inDrawingOrder(childNodes), flex));
     if (was !== this.isWords) {
       this.node.parentNode?.flow?.update();
     }
@@ -314,7 +323,7 @@ export class Flow {
   /** Where the pieces of a row stand, by the nearest `text-align`. */
   private alignment(): string {
     for (let node: FlowNode | null = this.node; node !== null; node = node.parentNode) {
-      const align = node.flow === undefined ? undefined : hintsFor(node.allClasses).align;
+      const align = node.flow === undefined ? undefined : hintsOf(node).align;
       if (align !== undefined) {
         return align === 'center' ? 'center' : align === 'right' || align === 'end' ? 'flex-end' : 'flex-start';
       }
@@ -394,9 +403,47 @@ export function takeOut(parent: ElementRef, element: ElementRef, wasShown: boole
   }
 }
 
+/**
+ * The children in the order Lynx is to draw them. A browser draws what has a `position` over what has none, whichever
+ * comes first: the "@" laid over the start of a field, before the field. Lynx draws them as they come. One laid over
+ * the others (`absolute`) takes no room among them, so it can simply come later: before the next one with a `position`.
+ */
+function inDrawingOrder(children: readonly FlowNode[]): readonly FlowNode[] {
+  const hints = children.map((child) => (child.flow === undefined && child.nodeType === TEXT ? {} : hintsOf(child)));
+  if (!hints.some(({ apart }) => apart === true)) {
+    return children;
+  }
+  const ordered: FlowNode[] = [];
+  let over: FlowNode[] = [];
+  children.forEach((child, index) => {
+    if (hints[index]!.apart === true) {
+      over.push(child);
+      return;
+    }
+    if (hints[index]!.layered === true) {
+      ordered.push(...over);
+      over = [];
+    }
+    ordered.push(child);
+  });
+  return [...ordered, ...over];
+}
+
+/**
+ * The classes that put a box with `auto` margins where a browser does, in a parent that is no flexbox. Lynx forgets the
+ * parent's padding as it works such margins out, so the box would stand that much too far to the right.
+ */
+function acrossOf(node: FlowNode): string | undefined {
+  const { across, apart, wide } = node.flow === undefined ? {} as Hints : hintsOf(node);
+  if (apart === true || (across !== 'center' && across !== 'end')) {
+    return undefined;
+  }
+  return `aw-across-${across}${wide === true ? '' : ' aw-across-full'}`;
+}
+
 /** Whether `node` stands in a line, with the words beside it. */
 function isInLine(node: FlowNode): boolean {
-  const { display, apart } = hintsFor(node.allClasses);
+  const { display, apart } = hintsOf(node);
   if (apart === true || display === 'flex' || display === 'block') {
     return false;
   }
@@ -405,7 +452,7 @@ function isInLine(node: FlowNode): boolean {
 
 /** Whether one piece alone in a box would be drawn wider than it is, without a row around it. */
 function needsRow(node: FlowNode): boolean {
-  return node.localName === 'button' || (node.flow !== undefined && hintsFor(node.allClasses).boxed === true);
+  return node.localName === 'button' || (node.flow !== undefined && hintsOf(node).boxed === true);
 }
 
 function isWord(node: FlowNode): boolean {

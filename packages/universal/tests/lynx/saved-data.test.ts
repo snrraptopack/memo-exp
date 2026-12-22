@@ -36,7 +36,7 @@ function run(place: ReturnType<typeof savedPlace>, answer: (path: string) => unk
       return value instanceof Response ? value : Response.json(value);
     }) as typeof fetch,
   });
-  const data = new SavedData(Object.assign(runtime, { endStream: () => endDataStream(runtime) }) as unknown as KeptRuntime, place, build);
+  const data = new SavedData(Object.assign(runtime, { endStream: () => endDataStream(runtime) }) as unknown as KeptRuntime, place, build, 0);
   opened.push(data);
   data.open();
   /** Open a page that needs `path`: what it shows at once, and how to leave it. */

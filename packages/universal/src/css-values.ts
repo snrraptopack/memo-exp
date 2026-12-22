@@ -65,6 +65,13 @@ export function nativeDeclarations(
     return [[property, 'linear']];
   }
 
+  if (property === 'grid-area' && /^[\w-]+(?: \d+)?(?:\s*\/\s*[\w-]+(?: \d+)?)*$/.test(value) && value !== 'auto') {
+    // A build that makes the CSS short writes `grid-row: 1; grid-column: 1` as `grid-area: 1 / 1`.
+    const [row, column, rowEnd, columnEnd] = value.split('/').map((part) => part.trim());
+    return ([['grid-row-start', row], ['grid-column-start', column], ['grid-row-end', rowEnd], ['grid-column-end', columnEnd]] as const)
+      .flatMap(([side, line]) => (line === undefined ? [] : [[side, line] as const]));
+  }
+
   if (property === 'inset') {
     const [top, right = top, bottom = top, left = right] = words(value);
     return [['top', top!], ['right', right!], ['bottom', bottom!], ['left', left!]];
@@ -109,6 +116,51 @@ function limited(property: string, value: string): Pair[] | null {
     return [[property, fixed]];
   }
   return [[side, first!], [`${whole[1] === 'min' ? 'max' : 'min'}-${side}`, second!]];
+}
+
+/**
+ * The gradients of a small picture that repeats, with their stops in percent: Lynx takes no lengths there, and leaves
+ * the whole gradient out. `tile` is the picture's size in pixels (`background-size`), which the lengths are a part of:
+ * in a tile of 20 pixels, the line of `linear-gradient(red 1px, transparent 1px)` ends at 5%.
+ */
+export function stopsInPercent(images: string, tile: readonly [width: number, height: number]): string {
+  return images.replace(GRADIENT, (whole, sort: string, inside: string) => {
+    const parts = commaParts(inside);
+    const length = sort === 'linear' ? linearLength(parts[0]!, tile) : radialLength(parts[0]!, tile);
+    if (length === undefined) {
+      return whole;
+    }
+    const inPercent = parts.map((part) => (
+      part.replace(/\s([\d.]+)px$/, (_stop, pixels: string) => ` ${Number(((Number(pixels) / length) * 100).toFixed(2))}%`)
+    ));
+    return `${sort}-gradient(${inPercent.join(', ')})`;
+  });
+}
+
+const GRADIENT = /\b(linear|radial)-gradient\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g;
+
+/** How long the line of a linear gradient is, by its first part. Undefined for one to a corner. */
+function linearLength(direction: string, [width, height]: readonly [number, number]): number | undefined {
+  if (/^to (?:left|right)$/.test(direction)) {
+    return width;
+  }
+  if (/^to \w+ \w+$/.test(direction)) {
+    return undefined;
+  }
+  const degrees = Number(/^(-?[\d.]+)deg$/.exec(direction)?.[1] ?? 180);
+  const angle = (degrees * Math.PI) / 180;
+  return Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle));
+}
+
+/** How far a radial gradient reaches, from its middle to the farthest corner. Undefined for one with a size of its own. */
+function radialLength(shape: string, [width, height]: readonly [number, number]): number | undefined {
+  const isShape = /^(?:circle|ellipse|at)\b/.test(shape);
+  if ((!isShape && /^[\d.]+(?:px|%)|^(?:closest|farthest)-/.test(shape)) || /^(?:circle|ellipse) (?!at\b)/.test(shape)) {
+    return undefined;
+  }
+  const [, x = '50', y = '50'] = /\bat ([\d.]+)% ([\d.]+)%/.exec(shape) ?? [];
+  const farthest = (size: number, percent: number) => size * (Math.max(percent, 100 - percent) / 100);
+  return Math.hypot(farthest(width, Number(x)), farthest(height, Number(y)));
 }
 
 /** A value with its units and colors in the words Lynx knows. */

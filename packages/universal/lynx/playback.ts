@@ -9,6 +9,7 @@
  * https://lynxjs.org/api/elements/built-in/video
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
+import { listen } from './listeners';
 
 export class Playback {
   paused = true;
@@ -19,7 +20,7 @@ export class Playback {
 
   constructor(element: ElementRef, private readonly call: (method: string, parameters?: Record<string, unknown>) => void) {
     const on = (event: string, heard: (detail: { readonly current?: number; readonly duration?: number }) => void) => {
-      __AddEventListener(element, event, (lynxEvent: ElementEvent) => heard((lynxEvent.detail ?? {}) as never), {});
+      listen(element, event, (lynxEvent: ElementEvent) => heard((lynxEvent.detail ?? {}) as never), {});
     };
     on('firstframe', ({ duration }) => this.lasts(duration));
     on('playing', () => {

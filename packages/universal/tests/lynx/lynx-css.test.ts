@@ -87,9 +87,9 @@ it('notes what a style says of how an element is built', () => {
   toLynxCss(css, context);
   expect(context.notes.hints).toEqual([
     { classes: ['list'], scroll: 'y' },
-    { classes: ['aw-span'], display: 'inline-flex' },
+    { classes: ['aw-span'], under: [['row']], display: 'inline-flex' },
     { classes: ['pill'], boxed: true },
-    { classes: ['over'], apart: true },
+    { classes: ['over'], layered: true, apart: true },
   ]);
 });
 

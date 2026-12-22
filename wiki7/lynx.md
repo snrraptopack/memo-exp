@@ -407,6 +407,34 @@ A `ref` on a `ScrollView` or a `TextInput` gives its element, as on the web. A s
 `scrollTop`, to read and to set, and `scrollTo({ top, behavior })`; a distance past the end stops at
 the end. A text input has `focus()` and `blur()`, which open and close the phone's keyboard.
 
+### What makes a page slow, and what kept the app slower and slower
+
+Measured with Kasa and as much data as a real account has (23 chats, 46 people, 70 messages in a chat), in Lynx on Linux, on
+22 December 2026. A phone's numbers are others. What they have in common is where the time goes.
+
+- **Lynx's main thread runs an interpreter.** What a browser compiles and does in 20 ms can take a second here. On Android the same
+  thread draws the app, so nothing answers meanwhile.
+- **A listener kept a page for good.** Lynx held the listener, the listener the node, and the node the Lynx element. So each page
+  visited stayed in memory with all it held. Every listener is now taken off as its element leaves the page, and put back if it returns
+  ([listeners.ts](../packages/universal/lynx/listeners.ts)). On the desktop circles of objects are never freed, so there the
+  gain cannot be seen in full; Android's Lynx collects them.
+- **The runtime walked through the whole page.** `$track` and in-place edits look at all an object holds, and a `ref` holds a node.
+  In a browser an element shows no fields of its own; a native node showed its parent, children and listeners. Now it shows none
+  (`hideFields`). A short chat opened in 450 ms in place of 900.
+- **A page is worked out again although nothing in it changed.** Opening the long chat does so three to five times: as the server's
+  answer comes, as the live connection answers the same, and as the page scrolls to its end. Each takes up to a second and changes no
+  element. This is the core's (`verse/auwla-bugs.md`). The page now waits 300 ms before it asks the server anew, so the first of them
+  no longer holds back the first look.
+- **A page of a tab is built from nothing each time.** Kasa's list of chats has about 980 elements and takes 1.5 to 2 s here, each
+  time it is returned to. Taking the same finished page out of Lynx and putting it back took 7 ms. A phone's own apps keep the pages of
+  their tabs. Auwla ends a page as it is left, so keeping it needs the core (`verse/auwla-bugs.md`).
+
+**Tried and left out: the first rows first, and the rest in steps.** The page showed 0.2 s sooner and was busy for a second longer,
+since Lynx lays the whole page out again at each step.
+
+**Laying out text is most of Lynx's own part** in this measurement: 150 ms for a list without its texts, and 1,050 ms with them. The
+app's classes made no difference. This may well be the test machine's fonts.
+
 ## Styles
 
 Components style the built-ins with ordinary `<style>` blocks (`elements.md`, "Styling"). Lynx
@@ -419,6 +447,8 @@ CSS has class, id, type and combinator selectors, but no attribute selectors and
   `TextInput`) become `.aw-disabled`, the class a disabled element gets;
 - `[aria-current="page"]` (the router's mark on the current page's link) becomes `.aw-current`,
   the class such a link gets;
+- `:focus` and `:focus-visible` become `.aw-focus`, and `:focus-within` becomes `.aw-focus-within`. The native tree gives them as Lynx
+  tells of a field's focus (`showFocus`);
 - `body` and `html` become `page`, Lynx's root element.
 
 `::placeholder` needs no rewriting: Lynx's engine matches it for an `input` that has a placeholder.
@@ -442,6 +472,18 @@ mistakes for old pages: a text in something with `display: none` was still drawn
 
 `display: block` becomes `display: linear`. Lynx has a `block`, but its children are only as wide as what is in
 them; its `linear` lays out as a browser's block does.
+
+`margin: 0 auto` in a `linear` box is wrong in Lynx: it forgets the padding of the box around it, so the element stands that
+much too far to the right. With 12 px of padding, Kasa's message bar ended 12 px outside its place. The build notes such margins
+(`StyleHint.across`), and [flow.ts](../packages/universal/lynx/flow.ts) says it with `align-self` where the parent is no flexbox.
+
+A gradient's stops are only percentages in Lynx, and with a length it leaves the gradient out. A dotted background is such a
+gradient in a small tile, so the build works the lengths out from its `background-size` (`stopsInPercent`).
+
+`grid-area: 1 / 2`, which a build makes of `grid-row` and `grid-column` to save room, is taken apart again.
+
+Lynx draws elements in the order they come. A browser draws what has a `position` over what has none, so an "@" laid over the
+start of a field may come before it. `inDrawingOrder` in `flow.ts` puts it after.
 
 When a rule stops matching, a browser falls back to the property's initial value; Lynx keeps the
 value the rule gave until another rule sets it. A reopened task kept its strike, since nothing but
@@ -941,7 +983,7 @@ How to read a stop, by the first lines of its place:
 | `nativeLoadTemplate…`, `createUI`, `createView` | Lynx builds the page |
 | `WebViewChromium`, `AwBrowserProcess`, `J.N…` | Android's browser engine, for a `<WebView>` |
 | `dev.auwla.host…` | Our own Java |
-| `MessageQueue.nativePollOnce` | Nothing: it had just become free |
+| `MessageQueue.nativePollOnce` | For a short stop, nothing: it had just become free. For a long one, **our own code**: Lynx runs the page's script and its layout inside this call, and the report cannot look into it |
 
 "0.0 s to open" means that the app was in memory still, so that start is no fair measure of a cold one.
 
