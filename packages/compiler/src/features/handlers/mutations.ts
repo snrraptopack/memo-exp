@@ -4,7 +4,7 @@ import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
 import type { BindingNode } from '../../core/graph';
 import type { MutationPlan } from '../../core/plan/model';
-import type { Names } from '../../core/emit/names';
+import type { ComponentBitmask, Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
 import { foreignNamesIn, handedNames, handsToForeign, holdsForeignValue, onlyCalled } from './foreign-values';
@@ -24,6 +24,8 @@ interface MutationEmitOptions {
    * runs no runtime helper to find the state holding the object, so it reports there directly.
    */
   readonly moduleNotifiers?: ReadonlyMap<BindingNode, string>;
+  /** Component dirty bitmask when active (`core/emit/dom.ts`). */
+  readonly bitmask?: ComponentBitmask;
 }
 
 export function emitMutations(
@@ -82,16 +84,24 @@ export function emitMutations(
       }
 
       const changed = options.changed?.get(binding);
+      const bit = options.bitmask?.bits.get(binding);
+      const bump = bit === undefined
+        ? '$$version++;'
+        : options.bitmask!.versioned.has(binding)
+          ? '$$dirty |= $$bit; $$version++;'
+          : '$$dirty |= $$bit;';
 
       declarations.push(statement(`
         function $$notify() {
-          $$version++;
+          ${bump}
           ${changed === undefined ? '' : '$$changed;'}
           $$commit;
         }
       `, {
         notify,
         version: versions.get(binding)!,
+        dirty: options.bitmask?.dirty ?? '',
+        bit: numberLiteral(bit ?? 0),
         changed: changed ?? expression('void 0'),
         commit,
       }));

@@ -3,7 +3,27 @@
  * `_update`, then `_update2` if the author already uses `_update`.
  */
 import type { Node, Statement } from 'yuku';
+import type { BindingNode } from '../graph';
 import type { Module } from '../resolve';
+
+/**
+ * Component-level dirty bitmask shared across props, writes, mutations, memos,
+ * and sites (`core/emit/dom.ts`). Replaces per-binding version counters and
+ * per-site `_seen`/`_from` snapshots for components with up to 30 state bindings.
+ */
+export interface ComponentBitmask {
+  /** Accumulator updated by writes, props, mutation roots, and takeovers (`let _dirty = 0`). */
+  readonly dirty: string;
+  /** Active pass bitmask read by memos, sites, and conditional branches (`let _mask = 0`). */
+  readonly mask: string;
+  /** Bit (`1 << 0` .. `1 << 29`) assigned to each component binding. */
+  readonly bits: ReadonlyMap<BindingNode, number>;
+  /**
+   * Bindings that also keep a monotonic version counter because they are read by
+   * `trackRead` (`trackedReads`) or `rowList.route(...)`.
+   */
+  readonly versioned: ReadonlySet<BindingNode>;
+}
 
 export class Names {
   readonly #taken = new Set<string>();

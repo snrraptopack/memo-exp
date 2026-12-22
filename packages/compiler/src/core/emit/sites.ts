@@ -7,7 +7,7 @@ import type { ComponentPlan, Site, Template } from '../plan';
 import type { ConditionalBranch } from '../plan/model';
 import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
-import type { Names } from './names';
+import type { ComponentBitmask, Names } from './names';
 import { expression as buildExpression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitSelection, isIndexOnlySelection, usedBranchIndices, type EmitOnce } from '../../features/conditionals/dom';
 import { emitNodes, type ViewCut, type ViewHole } from './template';
@@ -128,6 +128,8 @@ export interface SitesContext {
   readonly unifiedInit?: string;
   /** True inside a conditional branch, where disposal belongs to the branch rather than `owner.id`. */
   readonly inBranch?: boolean;
+  /** Component dirty bitmask when active (`core/emit/dom.ts`). */
+  readonly bitmask?: ComponentBitmask;
 }
 
 /** The update block the next site with the same inputs joins. */
@@ -157,7 +159,7 @@ export function emitSites(
   // Versions read by 2+ non-adjacent plain site groups share one `_seen` snapshot and one dirty
   // flag computed at the top of `update`, instead of repeating `let _seenN` and `_seenN = _v`.
   const sharedVersions = new Map<string, { readonly seen: string; readonly dirty: string; mounted: boolean }>();
-  if (!replays && versions.size > 0) {
+  if (!replays && versions.size > 0 && context.bitmask === undefined) {
     const counts = new Map<string, number>();
     let prevKey: string | null = null;
     for (const site of plan.sites) {
@@ -396,7 +398,12 @@ export function emitSites(
       }
       const updates = inputs.size > 0 || computation !== null || replays || opaque;
       if (updates) {
-        const snapshots = [...inputs].map((version) => ({ version, seen: names.fresh('_seen') }));
+        const leafMask = context.bitmask === undefined
+          ? 0
+          : bindings.reduce((mask, binding) => mask | (context.bitmask!.bits.get(binding) ?? 0), 0);
+        const snapshots = context.bitmask !== undefined
+          ? []
+          : [...inputs].map((version) => ({ version, seen: names.fresh('_seen') }));
         for (const { version, seen } of snapshots) {
           mount.push(statement('let $$seen = $$version;', { seen, version }));
         }
@@ -425,7 +432,9 @@ export function emitSites(
         if (replays || opaque) {
           update.push(...body);
         } else {
-          const conditions = snapshots.map(({ version, seen }) => `${version} !== ${seen}`);
+          const conditions = context.bitmask !== undefined
+            ? (leafMask !== 0 ? [`(${context.bitmask.mask} & ${leafMask})`] : [])
+            : snapshots.map(({ version, seen }) => `${version} !== ${seen}`);
           if (computation !== null) conditions.push(`${computation}.changed()`);
           update.push(guardedStatements(buildExpression(conditions.join(' || ')), body));
         }
@@ -807,13 +816,16 @@ export function emitSites(
     // Consecutive sites with the same inputs share one version check. The first
     // site's snapshot is the earliest, so a write while a later one mounts still
     // re-runs the whole group.
+    const siteMask = context.bitmask === undefined
+      ? 0
+      : bindings.reduce((mask, binding) => mask | (context.bitmask!.bits.get(binding) ?? 0), 0);
     const groupKey = computation === null && !replays && !opaque && !routed && inputs.size > 0 && whileShown.size === 0
-      ? [...inputs].sort().join() : null;
+      ? (context.bitmask !== undefined ? `mask:${siteMask}` : [...inputs].sort().join()) : null;
     const open: SiteGroup | null = group;
     const joined: SiteGroup | null = groupKey !== null && open?.key === groupKey ? open : null;
     const snapshots: { version: string; seen: string }[] = [];
     const sharedGroupFlags: string[] = [];
-    if (joined === null) {
+    if (joined === null && context.bitmask === undefined) {
       for (const version of inputs) {
         const shared = whileShown.size === 0 && !replays && !opaque ? sharedVersions.get(version) : undefined;
         if (shared !== undefined) {
@@ -883,12 +895,14 @@ export function emitSites(
       body.push(...tail);
       // A falsy value skips the versions only a shown value reads. Their snapshots catch up the
       // next time the body runs, which reads them all afresh.
-      const conditions = [
-        ...sharedGroupFlags,
-        ...snapshots.map(({ version, seen }) => whileShown.has(version)
-          ? `(${value} && ${version} !== ${seen})`
-          : `${version} !== ${seen}`),
-      ];
+      const conditions = context.bitmask !== undefined
+        ? (siteMask !== 0 ? [`(${context.bitmask.mask} & ${siteMask})`] : [])
+        : [
+          ...sharedGroupFlags,
+          ...snapshots.map(({ version, seen }) => whileShown.has(version)
+            ? `(${value} && ${version} !== ${seen})`
+            : `${version} !== ${seen}`),
+        ];
       if (computation !== null) {
         conditions.push(`${computation}.changed()`);
       }

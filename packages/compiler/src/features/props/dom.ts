@@ -4,7 +4,7 @@ import { is } from 'yuku/utils';
 import { findAll, isNamed } from '../../core/syntax';
 import type { ComponentPlan } from '../../core/plan';
 import type { BindingNode } from '../../core/graph';
-import type { Names } from '../../core/emit/names';
+import type { ComponentBitmask, Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, numberLiteral, statement } from '../../core/emit/quote';
 
@@ -15,7 +15,7 @@ export function emitProps(
   runtime: string,
   batch: string | null,
   external: ReadonlyMap<Node, Node>,
-  bitmask?: { readonly dirty: string; readonly bits: ReadonlyMap<BindingNode, number> },
+  bitmask?: ComponentBitmask,
 ) {
   const parameter = names.fresh('_props');
   const cell = names.fresh('_propsCell');
@@ -89,9 +89,13 @@ export function emitProps(
   const changed = names.fresh('_propsChanged');
   setup.push(statement('let $$seen = $$runtime.mutationTime();', { seen, runtime }));
   const body = declareParameters(patterns, cell, 'const', temporaryPattern);
-  const bump = (binding: BindingNode): Expression => bitmask !== undefined
-    ? expression('$$dirty |= $$bit', { dirty: bitmask.dirty, bit: numberLiteral(bitmask.bits.get(binding)!) })
-    : expression('$$version++', { version: versions.get(binding)! });
+  const bump = (binding: BindingNode): Expression => {
+    if (bitmask === undefined) return expression('$$version++', { version: versions.get(binding)! });
+    const bit = numberLiteral(bitmask.bits.get(binding)!);
+    return bitmask.versioned.has(binding)
+      ? expression('($$dirty |= $$bit, $$version++)', { dirty: bitmask.dirty, bit, version: versions.get(binding)! })
+      : expression('$$dirty |= $$bit', { dirty: bitmask.dirty, bit });
+  };
   body.push(statement(reads.length > 0 ? 'let $$changed = true;' : 'let $$changed = false;', { changed }));
   if (reads.length > 0) {
     body.push(statement('$$version++;', { version: argumentsVersion }));

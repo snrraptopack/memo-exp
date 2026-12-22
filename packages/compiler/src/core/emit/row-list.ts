@@ -752,7 +752,7 @@ function emitRow(
     names, runtime, document: context.document, namespace: context.namespace,
   });
   const emitted = emitSites({ template: shape, sites, siteInputs: new Map(), dynamicSites: new Set() },
-    { ...context, ref: slots.ref, hole: slots.hole, rows: true, once: undefined });
+    { ...context, ref: slots.ref, hole: slots.hole, rows: true, once: undefined, bitmask: undefined });
   const body = [
     ...slots.statements,
     ...emitted.mount,

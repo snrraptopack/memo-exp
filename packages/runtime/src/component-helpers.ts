@@ -17,7 +17,7 @@ export function createTakeover<T>(
   get: () => T,
   set: (value: T) => void,
   scope: BuildScope,
-  bump: () => void,
+  bump: (building: boolean) => void,
   commit: () => void,
   onTakeover?: () => void,
   before?: (previous: T, next: T) => void,
@@ -33,7 +33,7 @@ export function createTakeover<T>(
       if (before !== undefined) before(get(), next);
       const same = !building && unchangedWrite(get(), next);
       set(next);
-      if (!same) bump();
+      if (!same) bump(building);
       if (!building) {
         slot.taken = true;
         if (onTakeover !== undefined) onTakeover();

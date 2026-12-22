@@ -44,7 +44,7 @@ async function mountApp(source: string, extra: Record<string, string> = {}) {
 
 describe('lean emission', () => {
   it('emits bitmask dirty tracking with fused derived text for multi-state components', async () => {
-    const { root } = await mountApp(`
+    const { root, code } = await mountApp(`
       export function App() {
         let a = 1;
         let b = 10;
@@ -63,6 +63,11 @@ describe('lean emission', () => {
         );
       }
     `);
+
+    expect(code).toContain('let _dirty = 0;');
+    expect(code).not.toContain('_aVersion');
+    expect(code).not.toContain('_bVersion');
+    expect(code).not.toContain('_from');
 
     const text = () => [...root.querySelectorAll('output')].map((el) => el.textContent);
     expect(text()).toEqual(['1', '10', '2', '12']);
@@ -248,8 +253,10 @@ describe('lean emission', () => {
 
     const iconStart = code.indexOf('export function Icon(');
     const iconCode = code.slice(iconStart, code.indexOf('export function App('));
+    expect(iconCode).toMatch(/let _dirty\d* = 0;/);
     expect(iconCode).not.toContain('createSiteComputation');
     expect(iconCode).not.toContain('value: void 0');
+    expect(iconCode).not.toContain('_nameVersion');
     expect(iconCode).not.toContain('_branchNamespace');
 
     expect(root.querySelector('path.normal')!.getAttribute('d')).toBe('M1');
@@ -281,6 +288,7 @@ describe('lean emission', () => {
       }
     `);
 
+    expect(code).toContain('let _dirty = 0;');
     expect(code).not.toContain('value: void 0');
     expect(root.querySelector('p')!.textContent).toBe('one:0');
 

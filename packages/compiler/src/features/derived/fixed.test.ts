@@ -23,7 +23,7 @@ export function App() {
 
 /** Whether the declaration of `x` is tracked and run again: its computation and its replay. */
 function tracked(code: string): boolean {
-  return /const _computation = /.test(code) && /_recompute/.test(code);
+  return /const _computation = /.test(code) && /_computation\.changed\(\)/.test(code);
 }
 
 describe('a declaration that can never change runs once', () => {

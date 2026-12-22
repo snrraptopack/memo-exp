@@ -1,8 +1,8 @@
 /** Generated storage for actual later assignments, keyed by analyzer identity. */
 import { b, type Expression, type Node, type Statement } from 'yuku';
 import type { BindingNode } from '../../core/graph';
-import type { Names } from '../../core/emit/names';
-import { expression, statement } from '../../core/emit/quote';
+import type { ComponentBitmask, Names } from '../../core/emit/names';
+import { expression, numberLiteral, statement } from '../../core/emit/quote';
 
 export interface TakeoverEmit {
   readonly flags: ReadonlyMap<BindingNode, Expression>;
@@ -17,6 +17,7 @@ export function emitTakeovers(
   keys: ReadonlyMap<BindingNode, string> = new Map(),
   onTakeover: ReadonlyMap<BindingNode, Expression> = new Map(),
   beforeAssignment?: Expression,
+  bitmask?: ComponentBitmask,
 ): TakeoverEmit {
   const flags = new Map<BindingNode, Expression>();
   const targets = new Map<BindingNode, Expression>();
@@ -29,11 +30,22 @@ export function emitTakeovers(
     const commit = keys.has(target)
       ? expression('() => { $$batch.mark($$key); }', { batch, key: keys.get(target)! })
       : expression('$$batch.mark', { batch });
+    const bit = bitmask?.bits.get(target);
+    const building = names.fresh('_building');
+    const bump = bit === undefined
+      ? expression('() => { $$version++; }', { version })
+      : bitmask!.versioned.has(target)
+        ? expression('($$building) => { if ($$building) $$mask |= $$bit; else $$dirty |= $$bit; $$version++; }', {
+          building, mask: bitmask!.mask, dirty: bitmask!.dirty, bit: numberLiteral(bit), version,
+        })
+        : expression('($$building) => { if ($$building) $$mask |= $$bit; else $$dirty |= $$bit; }', {
+          building, mask: bitmask!.mask, dirty: bitmask!.dirty, bit: numberLiteral(bit),
+        });
     const args: Expression[] = [
       expression('() => $$binding', { binding: target.binding.name }),
       expression('($$value) => { $$binding = $$value; }', { value, binding: target.binding.name }),
       expression('$$scope', { scope }),
-      expression('() => { $$version++; }', { version }),
+      bump,
       commit,
     ];
     const took = onTakeover.get(target);

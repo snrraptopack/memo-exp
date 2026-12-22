@@ -3,9 +3,9 @@ import { b, walk, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import type { BindingNode } from '../../core/graph';
 import type { WritePlan } from '../../core/plan/model';
-import type { Names } from '../../core/emit/names';
+import type { ComponentBitmask, Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
-import { expression, statement } from '../../core/emit/quote';
+import { expression, numberLiteral, statement } from '../../core/emit/quote';
 import { unwrap } from '../../core/plan/jsx';
 
 export interface WritesEmit {
@@ -36,10 +36,85 @@ export function emitWrites(
   initial: ReadonlyMap<Node, Node> = new Map(),
   handled: ReadonlySet<BindingNode> = new Set(),
   primitives?: ReadonlySet<BindingNode>,
+  bitmask?: ComponentBitmask,
 ): WritesEmit {
   const replacements = new Map(initial);
   const declarations: Statement[] = [];
   const helpers = new Map<string, string>();
+
+  let sharedWrite: string | undefined;
+  let sharedAssignPrim: string | undefined;
+  let sharedAssignGen: string | undefined;
+
+  const isPureBitmask = (targets: readonly BindingNode[]): boolean => bitmask !== undefined
+    && targets.every((target) => bitmask.bits.has(target) && !bitmask.versioned.has(target));
+
+  const maskOf = (targets: readonly BindingNode[]): number => targets.reduce(
+    (mask, target) => mask | (bitmask!.bits.get(target) ?? 0),
+    0,
+  );
+
+  const sharedWriteHelper = (): string => {
+    if (sharedWrite !== undefined) return sharedWrite;
+    sharedWrite = names.fresh('_write');
+    const bit = names.fresh('_bit');
+    const value = names.fresh('_value');
+    const body: Statement[] = [statement('$$dirty |= $$bit;', { dirty: bitmask!.dirty, bit })];
+    if (batch !== null) body.push(statement('$$batch.mark();', { batch }));
+    body.push(b.ReturnStatement({ argument: b.Identifier({ name: value }) }));
+    declarations.push(b.FunctionDeclaration({
+      id: b.Identifier({ name: sharedWrite }),
+      params: [b.Identifier({ name: bit }), b.Identifier({ name: value })],
+      body: b.BlockStatement({ body }), async: false, generator: false, expression: false,
+    }));
+    return sharedWrite;
+  };
+
+  const sharedAssignHelper = (isPrimitive: boolean): string => {
+    const cached = isPrimitive ? sharedAssignPrim : sharedAssignGen;
+    if (cached !== undefined) return cached;
+    const fn = names.fresh('_assign');
+    if (isPrimitive) sharedAssignPrim = fn;
+    else sharedAssignGen = fn;
+    const bit = names.fresh('_bit');
+    const before = names.fresh('_before');
+    const after = names.fresh('_after');
+    const bump: Statement[] = [statement('$$dirty |= $$bit;', { dirty: bitmask!.dirty, bit })];
+    if (batch !== null) bump.push(statement('$$batch.mark();', { batch }));
+    const unchanged = isPrimitive
+      ? expression('Object.is($$before, $$after)', { before, after })
+      : expression('$$runtime.unchangedWrite($$before, $$after)', { runtime, before, after });
+    declarations.push(b.FunctionDeclaration({
+      id: b.Identifier({ name: fn }),
+      params: [b.Identifier({ name: bit }), b.Identifier({ name: before }), b.Identifier({ name: after })],
+      body: b.BlockStatement({
+        body: [
+          b.IfStatement({
+            test: b.UnaryExpression({ operator: '!', prefix: true, argument: unchanged }),
+            consequent: b.BlockStatement({ body: bump }),
+            alternate: null,
+          }),
+          b.ReturnStatement({ argument: b.Identifier({ name: after }) }),
+        ],
+      }),
+      async: false, generator: false, expression: false,
+    }));
+    return fn;
+  };
+
+  const bumpStatements = (targets: readonly BindingNode[]): Statement[] => {
+    if (bitmask === undefined) {
+      return targets.map((target) => statement('$$version++;', { version: versions.get(target)! }));
+    }
+    const mask = maskOf(targets);
+    const out: Statement[] = [statement('$$dirty |= $$mask;', { dirty: bitmask.dirty, mask: numberLiteral(mask) })];
+    for (const target of targets) {
+      if (bitmask.versioned.has(target)) {
+        out.push(statement('$$version++;', { version: versions.get(target)! }));
+      }
+    }
+    return out;
+  };
 
   const helperFor = (targets: readonly BindingNode[]): string => {
     const changed = targets.map((target) => versions.get(target)!);
@@ -49,7 +124,7 @@ export function emitWrites(
     const helper = names.fresh('_write');
     helpers.set(key, helper);
     const value = names.fresh('_value');
-    const body: Statement[] = changed.map((version) => statement('$$version++;', { version }));
+    const body: Statement[] = bumpStatements(targets);
     if (batch !== null) body.push(statement('$$batch.mark();', { batch }));
     body.push(b.ReturnStatement({ argument: b.Identifier({ name: value }) }));
     declarations.push(b.FunctionDeclaration({
@@ -72,7 +147,7 @@ export function emitWrites(
     assigners.set(key, assign);
     const before = names.fresh('_before');
     const after = names.fresh('_after');
-    const bump: Statement[] = changed.map((version) => statement('$$version++;', { version }));
+    const bump: Statement[] = bumpStatements(targets);
     if (batch !== null) bump.push(statement('$$batch.mark();', { batch }));
     const unchanged = targets.every((target) => primitives?.has(target) === true)
       ? expression('Object.is($$before, $$after)', { before, after })
@@ -93,6 +168,30 @@ export function emitWrites(
       async: false, generator: false, expression: false,
     }));
     return assign;
+  };
+
+  const emitWriteCall = (targets: readonly BindingNode[], op?: Expression): Expression => {
+    if (isPureBitmask(targets)) {
+      const helper = sharedWriteHelper();
+      const mask = numberLiteral(maskOf(targets));
+      return op === undefined
+        ? expression('$$helper($$mask)', { helper, mask })
+        : expression('$$helper($$mask, $$op)', { helper, mask, op });
+    }
+    const helper = helperFor(targets);
+    return op === undefined
+      ? expression('$$helper()', { helper })
+      : expression('$$helper($$op)', { helper, op });
+  };
+
+  const emitAssignCall = (targets: readonly BindingNode[], before: Expression, op: Expression): Expression => {
+    if (isPureBitmask(targets)) {
+      const assign = sharedAssignHelper(targets.every((target) => primitives?.has(target) === true));
+      return expression('$$assign($$mask, $$before, $$op)', {
+        assign, mask: numberLiteral(maskOf(targets)), before, op,
+      });
+    }
+    return expression('$$assign($$before, $$op)', { assign: assignFor(targets), before, op });
   };
 
   // Inner operations must be replaced before their containing expression is
@@ -117,16 +216,16 @@ export function emitWrites(
       const targetReplacements = new Map(replacements);
       for (const target of targets) {
         const value = names.fresh('_assigned');
-        const helper = helperFor([target]);
         // Build the setter at the original target, not at the component top:
         // block-scoped targets must retain their own lexical environment.
         for (const { site } of target.writes) {
           if (site.node !== original) continue;
           const binding = initial.get(site.reference.node) ?? b.Identifier({ name: target.binding.name });
+          const notify = emitWriteCall([target], b.Identifier({ name: value }));
           const receiver = expression(`({ set value($$value) {
             $$binding = $$value;
-            $$helper($$value);
-          } }).value`, { value, binding, helper });
+            $$notify;
+          } }).value`, { value, binding, notify });
           targetReplacements.set(site.reference.node, receiver);
         }
       }
@@ -138,33 +237,28 @@ export function emitWrites(
 
     const operation = copy(write.operation, replacements);
     if (is.ForOfStatement(operation) || is.ForInStatement(operation)) {
-      const helper = helperFor(targets);
       const body = is.BlockStatement(operation.body) ? operation.body.body : [operation.body];
-      operation.body = b.BlockStatement({ body: [statement('$$helper();', { helper }), ...body] });
+      operation.body = b.BlockStatement({ body: [statement('$$notify;', { notify: emitWriteCall(targets) }), ...body] });
       replacements.set(write.operation, operation);
       continue;
     }
 
     if (is.AssignmentExpression(operation)
       && ['&&=', '||=', '??='].includes(operation.operator)) {
-      const helper = helperFor(targets);
       // Targets in this slice are binding assignments, so reading the identifier
       // twice has no observable getter or computed-key effect.
       const operator = operation.operator.slice(0, -1) as '&&' | '||' | '??';
       const target = copy(operation.left) as Expression;
       operation.operator = '=';
-      const assign = expression('$$helper($$operation)', { helper, operation });
+      const assign = emitWriteCall(targets, operation);
       replacements.set(write.operation, b.LogicalExpression({ operator, left: target, right: assign }));
     } else if (is.AssignmentExpression(operation) && targets.length === 1 && is.Identifier(unwrap(operation.left))
       // Reading the binding first would change what a write in its dead zone does;
       // only a write in the body can run there.
       && targets[0]!.writes.some(({ site }) => site.node === original && site.timing === 'later')) {
-      replacements.set(write.operation, expression('$$assign($$before, $$operation)', {
-        assign: assignFor(targets), before: copy(unwrap(operation.left)) as Expression, operation,
-      }));
+      replacements.set(write.operation, emitAssignCall(targets, copy(unwrap(operation.left)) as Expression, operation));
     } else {
-      const helper = helperFor(targets);
-      replacements.set(write.operation, expression('$$helper($$operation)', { helper, operation }));
+      replacements.set(write.operation, emitWriteCall(targets, operation as Expression));
     }
   }
   return { replacements, declarations };

@@ -3,9 +3,9 @@ import { b, walk, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import type { BindingNode } from '../../core/graph';
 import type { ComponentPlan, MemoGroupPlan, MemoPlan } from '../../core/plan/model';
-import type { Names } from '../../core/emit/names';
+import type { ComponentBitmask, Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
-import { expression, statement } from '../../core/emit/quote';
+import { expression, numberLiteral, statement } from '../../core/emit/quote';
 import { liftVarDeclarations, patternNames } from '../../core/emit/patterns';
 import { snapshotCalls } from '../../core/resolve/ambient';
 import type { TakeoverEmit } from './takeover';
@@ -32,6 +32,7 @@ export function emitMemos(
   pendingSteps: ReadonlyMap<Node, Expression> = new Map(),
   /** Per step and target: also run when its builder observation sees a change. */
   observedChanges: ReadonlyMap<Node, ReadonlyMap<BindingNode, Expression>> = new Map(),
+  bitmask?: ComponentBitmask,
 ) {
   const setup: Statement[] = [];
   const snapshots: Statement[] = [];
@@ -210,42 +211,60 @@ export function emitMemos(
       conditions.push(expression('$$computation.changed()', { computation }));
       onlyVersionComparisons = false;
     }
-    for (const input of group.inputs) {
-      const version = versions.get(input);
-      if (version === undefined) continue;
-      let seen: string;
-      if (!deferredGroup) {
-        const existing = sharedFrom.get(version);
-        if (existing !== undefined) {
-          seen = existing;
+    if (bitmask !== undefined) {
+      let inputMask = 0;
+      for (const input of group.inputs) {
+        const bit = bitmask.bits.get(input);
+        if (bit !== undefined) inputMask |= bit;
+      }
+      if (inputMask !== 0) {
+        conditions.push(expression('($$mask & $$bits)', { mask: bitmask.mask, bits: numberLiteral(inputMask) }));
+        versionTerms.push(`mask:${inputMask}`);
+      }
+    } else {
+      for (const input of group.inputs) {
+        const version = versions.get(input);
+        if (version === undefined) continue;
+        let seen: string;
+        if (!deferredGroup) {
+          const existing = sharedFrom.get(version);
+          if (existing !== undefined) {
+            seen = existing;
+          } else {
+            seen = names.fresh('_from');
+            sharedFrom.set(version, seen);
+            snapshots.push(statement('let $$seen = $$version;', { seen, version }));
+            finish.push(statement('$$seen = $$version;', { seen, version }));
+          }
         } else {
           seen = names.fresh('_from');
-          sharedFrom.set(version, seen);
           snapshots.push(statement('let $$seen = $$version;', { seen, version }));
-          finish.push(statement('$$seen = $$version;', { seen, version }));
+          settle(group, statement('$$seen = $$version;', { seen, version }));
         }
-      } else {
-        seen = names.fresh('_from');
-        snapshots.push(statement('let $$seen = $$version;', { seen, version }));
-        settle(group, statement('$$seen = $$version;', { seen, version }));
+        conditions.push(expression('$$seen !== $$version', { seen, version }));
+        versionTerms.push(`${seen}!==${version}`);
       }
-      conditions.push(expression('$$seen !== $$version', { seen, version }));
-      versionTerms.push(`${seen}!==${version}`);
     }
     for (const memo of group.computations) {
       for (const target of memo.targets) {
         const taken = takeovers.flags.get(target);
         const enabled = observed.get(target);
         if (taken === undefined && enabled === undefined) continue;
-        const seen = names.fresh('_fromTaken');
-        const version = versions.get(target)!;
-        snapshots.push(statement('let $$seen = $$version;', { seen, version }));
-        // A later override is now an external input for active siblings of a
-        // shared builder, even though it was originally an internal output.
         const external = taken === undefined ? expression('false') : copy(taken);
         const held = enabled === undefined ? external : disjoin([external, expression('!$$enabled', { enabled })]);
-        conditions.push(expression('($$held) && $$seen !== $$version', { held, seen, version }));
-        settle(group, statement('$$seen = $$version;', { seen, version }));
+        if (bitmask !== undefined && bitmask.bits.has(target)) {
+          conditions.push(expression('($$held) && ($$mask & $$bit)', {
+            held, mask: bitmask.mask, bit: numberLiteral(bitmask.bits.get(target)!),
+          }));
+        } else {
+          const seen = names.fresh('_fromTaken');
+          const version = versions.get(target)!;
+          snapshots.push(statement('let $$seen = $$version;', { seen, version }));
+          // A later override is now an external input for active siblings of a
+          // shared builder, even though it was originally an internal output.
+          conditions.push(expression('($$held) && $$seen !== $$version', { held, seen, version }));
+          settle(group, statement('$$seen = $$version;', { seen, version }));
+        }
         onlyVersionComparisons = false;
       }
     }
@@ -319,16 +338,31 @@ export function emitMemos(
         // With later statements building it, or readiness, this is not its final value.
         const before = names.fresh('_before');
         body.unshift(statement('const $$before = $$target;', { before, target: declarator.id.name }));
+        const bit = bitmask?.bits.get(only);
+        const bumpExpr = bit === undefined
+          ? '$$version++;'
+          : bitmask!.versioned.has(only)
+            ? '{ $$mask |= $$bit; $$version++; }'
+            : '$$mask |= $$bit;';
         const unchanged = plan.primitive?.has(only) === true
-          ? 'if (!Object.is($$before, $$target)) $$version++;'
-          : 'if (!$$runtime.unchangedWrite($$before, $$target)) $$version++;';
+          ? `if (!Object.is($$before, $$target)) ${bumpExpr}`
+          : `if (!$$runtime.unchangedWrite($$before, $$target)) ${bumpExpr}`;
         body.push(statement(unchanged, {
           before, target: declarator.id.name, runtime, version: versions.get(only)!,
+          mask: bitmask?.mask ?? '', bit: numberLiteral(bit ?? 0),
         }));
       } else {
         for (const target of memo.targets) {
           if (takeovers.targets.has(target)) continue;
-          body.push(statement('$$version++;', { version: versions.get(target)! }));
+          const bit = bitmask?.bits.get(target);
+          if (bit === undefined) {
+            body.push(statement('$$version++;', { version: versions.get(target)! }));
+          } else {
+            body.push(statement('$$mask |= $$bit;', { mask: bitmask!.mask, bit: numberLiteral(bit) }));
+            if (bitmask!.versioned.has(target)) {
+              body.push(statement('$$version++;', { version: versions.get(target)! }));
+            }
+          }
         }
       }
       steps.set(memo.declarator, { group, body });
@@ -365,7 +399,8 @@ export function emitMemos(
   // When every upstream group finishes strictly before its downstream group starts,
   // replay in source order already updates upstream versions first, so upfront
   // dirty flags and propagation loops are unnecessary.
-  const canElidePropagation = tracking.size === 0 && plan.memos.every((group) => {
+  const canElidePropagation = (tracking.size === 0 || (bitmask !== undefined && plan.memos.every((group) => group.steps.length === 1)))
+    && plan.memos.every((group) => {
     const bounds = stepBounds.get(group);
     return group.upstream.every((dependency) => {
       const upstream = plan.memos[dependency.group]!;
