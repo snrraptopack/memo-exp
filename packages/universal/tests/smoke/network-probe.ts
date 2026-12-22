@@ -194,6 +194,21 @@ const STEPS: Record<string, () => Promise<unknown>> = {
     }
   },
 
+  /** No server for a socket: an error and then a close, which an app waits for to connect again. */
+  async refusedSocket() {
+    const socket = new WebSocket('ws://127.0.0.1:9/');
+    return await new Promise((resolve) => {
+      const heard: string[] = [];
+      socket.addEventListener('error', () => heard.push('error'));
+      socket.addEventListener('close', (event) => {
+        heard.push(`close ${event.code}`);
+        // Long enough for a second one to show.
+        setTimeout(() => resolve(heard), 50);
+      });
+      setTimeout(() => resolve([...heard, 'never closed']), 3000);
+    });
+  },
+
   /** Each `Set-Cookie` header kept apart, and other repeated headers joined. */
   async headers() {
     const response = await fetch('/cookies');

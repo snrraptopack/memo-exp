@@ -1,0 +1,301 @@
+// The core of Auwla on a native page: the ways of its own docs to write components, state, lists, refs,
+// data and routes, with the universal components in place of HTML. Each part has a name, something to
+// press, and what it shows.
+import { navigate, route } from '@auwla/router';
+
+/** A part of the app: pressing it runs `onPress`, and `text` is what the check reads. */
+function Part({ name, onPress }: { name: string; onPress?: () => void }) {
+  return (
+    <View class={`part ${name}`} onClick={() => onPress?.()}>
+      <slot />
+    </View>
+  );
+}
+
+// ---- Components -----------------------------------------------------------------------------------
+
+function Card() {
+  return (
+    <View class="card">
+      <View><slot name="title"><Text>"Untitled "</Text></slot></View>
+      <View><slot><Text>"Empty "</Text></slot></View>
+      <View><slot name="actions" /></View>
+    </View>
+  );
+}
+
+function Slots() {
+  let saved = false;
+  return (
+    <Part name="slots" onPress={() => { saved = true; }}>
+      <Card>
+        <Text slot="title">"Settings "</Text>
+        <Text>saved ? "Saved " : "Unsaved "</Text>
+        <Text slot="actions">"Cancel "</Text>
+        if (saved) {
+          <Text slot="actions">"Undo "</Text>
+        }
+      </Card>
+      <Card />
+    </Part>
+  );
+}
+
+function Label({ text, ...rest }: { text: string; class?: string }) {
+  return <Text {...rest}>text</Text>;
+}
+
+function Grid() {
+  return <Text>"Grid"</Text>;
+}
+
+function List() {
+  return <Text>"List"</Text>;
+}
+
+const Icons = { Grid, List };
+
+function Swapped() {
+  let Shown = Grid;
+  let big = false;
+  return (
+    <Part name="swapped" onPress={() => { Shown = List; big = true; }}>
+      <Shown />
+      <Icons.List />
+      <Label class={big ? 'big' : 'small'} text={big ? ' big' : ' small'} />
+    </Part>
+  );
+}
+
+type Branch = { name: string; children: Branch[] };
+
+function Tree({ node }: { node: Branch }) {
+  return (
+    <View>
+      <Text>node.name</Text>
+      for (const child of node.children) {
+        <Tree key={child.name} node=child />
+      }
+    </View>
+  );
+}
+
+function Trees() {
+  const root: Branch = { name: 'a', children: [{ name: 'b', children: [{ name: 'c', children: [] }] }, { name: 'd', children: [] }] };
+  return (
+    <Part name="tree" onPress={() => { root.children[0]!.children.push({ name: 'x', children: [] }); }}>
+      <Tree node=root />
+    </Part>
+  );
+}
+
+/** Shows something else altogether, and returns early for it. */
+function Early({ ready }: { ready: boolean }) {
+  if (!ready) {
+    return <Text>"Waiting"</Text>;
+  }
+  return <View><Text>"Ready"</Text></View>;
+}
+
+function Returning() {
+  let ready = false;
+  return (
+    <Part name="returning" onPress={() => { ready = !ready; }}>
+      <Early ready=ready />
+    </Part>
+  );
+}
+
+// ---- State ------------------------------------------------------------------------------------------
+
+class Basket {
+  items: string[] = [];
+  get count() {
+    return this.items.length;
+  }
+  add(item: string) {
+    this.items.push(item);
+  }
+}
+
+const shared = { presses: 0 };
+
+function State() {
+  const basket = new Basket();
+  const prices = new Map([['tea', 2]]);
+  const tags = new Set<string>();
+  const nested = { deep: { value: 1 } };
+  const total = [...prices.values()].reduce((sum, price) => sum + price, 0);
+
+  function press() {
+    basket.add('tea');
+    prices.set('bread', 3);
+    tags.add('new');
+    nested.deep.value += 1;
+    shared.presses++;
+  }
+
+  return (
+    <Part name="state" onPress=press>
+      <Text>"{basket.count} {total} {tags.has('new') ? 'new' : 'old'} {nested.deep.value} {shared.presses}"</Text>
+    </Part>
+  );
+}
+
+// ---- Lists and refs -----------------------------------------------------------------------------------
+
+function Row({ name }: { name: string }) {
+  // Each row's own, which stays with it as the list changes.
+  const first = $snapshot(name);
+  return <Text>"{name}{first} "</Text>;
+}
+
+function Lists() {
+  let names = ['c', 'a', 'b'];
+  let only = '';
+  const shown = names.filter((name) => name !== only);
+
+  function press() {
+    names = [...names].sort();
+    names.push('d');
+    only = 'b';
+  }
+
+  return (
+    <Part name="lists" onPress=press>
+      for (const name of shown) {
+        <Row key=name name=name />
+      }
+      for (const [index, name] of names.entries()) {
+        if (index === 0) {
+          <Text>"first {name}"</Text>
+        }
+      }
+    </Part>
+  );
+}
+
+function Refs() {
+  let views: HTMLDivElement[] = [];
+  let places = [0, 1];
+  let seen = '';
+  $effect(() => {
+    seen = `${views.length} refs`;
+  });
+  return (
+    <Part name="refs" onPress={() => { places = [0, 1, 2]; }}>
+      for (const index of places) {
+        <View key=index ref={views[index]} />
+      }
+      <Text>seen</Text>
+    </Part>
+  );
+}
+
+function Draft({ start }: { start: string }) {
+  let text = start;
+  return (
+    <View class="draft" onClick={(event) => { event.stopPropagation(); text += '!'; }}>
+      <Text>text</Text>
+    </View>
+  );
+}
+
+/** A component that starts over when its key changes. */
+function Keyed() {
+  let person = 'Ama';
+  return (
+    <Part name="keyed" onPress={() => { person = 'Kofi'; }}>
+      <Draft key=person start=person />
+    </Part>
+  );
+}
+
+// ---- Data ---------------------------------------------------------------------------------------------
+
+async function load(id: number): Promise<{ id: number; title: string }> {
+  await new Promise((done) => { setTimeout(done, 20); });
+  if (id === 3) {
+    throw new Error('no third');
+  }
+  return { id, title: `item ${id}` };
+}
+
+function Data() {
+  let id = 1;
+  const item = $read(load(id));
+  const status = $track(item);
+  return (
+    <Part name="data" onPress={() => { id++; }}>
+      <Text>"{status.pending ? 'loading' : status.error === null ? item.title : String((status.error as Error).message)}"</Text>
+    </Part>
+  );
+}
+
+function Form() {
+  let name = '';
+  const form = $forms(async (fields: FormData) => {
+    await load(1);
+    if (fields.get('name') === '') {
+      throw new Error('a name, please');
+    }
+    return `hello ${String(fields.get('name'))}`;
+  });
+
+  function press() {
+    const fields = new FormData();
+    fields.set('name', name);
+    form.submit(fields);
+    name = 'Ama';
+  }
+
+  return (
+    <Part name="form" onPress=press>
+      <Text>form.pending ? 'sending' : form.errors[0]?.message ?? form.result ?? 'idle'</Text>
+    </Part>
+  );
+}
+
+// ---- Routes ---------------------------------------------------------------------------------------------
+
+function Settings() {
+  let opened = 0;
+  return (
+    <View onClick={() => { opened++; }}>
+      <Text>"Settings {opened} "</Text>
+      <Text route="/">"Pick one"</Text>
+      <Text route="/profile">"Profile {route.query.get('tab') ?? ''}"</Text>
+      <Text route="/security">"Security"</Text>
+    </View>
+  );
+}
+
+const STOPS = ['/settings', '/settings/profile?tab=photo', '/settings/security', '/'];
+
+function Routes() {
+  let stop = 0;
+  return (
+    <Part name="routes" onPress={() => { void navigate(new URL(STOPS[stop++ % STOPS.length]!, 'http://app').pathname, stop === 2 ? { query: { tab: 'photo' } } : {}); }}>
+      <Text route="/">"Home"</Text>
+      <Settings route="/settings" />
+    </Part>
+  );
+}
+
+export function App() {
+  return (
+    <ScrollView class="app">
+      <Slots />
+      <Swapped />
+      <Trees />
+      <Returning />
+      <State />
+      <Lists />
+      <Refs />
+      <Keyed />
+      <Data />
+      <Form />
+      <Routes />
+    </ScrollView>
+  );
+}

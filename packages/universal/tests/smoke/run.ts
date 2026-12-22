@@ -32,7 +32,7 @@ const REPOSITORY = join(SMOKE_FOLDER, '..', '..', '..', '..');
 const LYNXTRON = lynxtronCommandLine(import.meta.url);
 
 /** The apps checked by `desktop-smoke.js`, each a fixture with a `main.ts`. */
-const CLIENT_APPS = ['counter', 'todo', 'places', 'phone', 'motion', 'form', 'routed'];
+const CLIENT_APPS = ['counter', 'todo', 'places', 'phone', 'motion', 'form', 'routed', 'core'];
 
 /** Auwla's command line (`auwla build`), from the workspace's `@auwla/vite`. */
 const AUWLA = join(REPOSITORY, 'packages', 'vite', 'dist', 'cli.js');

@@ -171,6 +171,7 @@ function expectedReport(origin) {
     abortBody: { readError: 'AbortError: This operation was aborted.', serverSawClose: true },
     timeout: 'TimeoutError: The operation timed out.',
     refused: 'TypeError',
+    refusedSocket: ['error', 'close 1006'],
     headers: {
       cookies: ['session=abc; Path=/; HttpOnly', 'theme=dark, light; Path=/'],
       joined: 'a, b',

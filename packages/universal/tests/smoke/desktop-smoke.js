@@ -336,6 +336,28 @@ const APPS = {
       layouts: [{ width: 640, boxes: { card: 80 } }],
     },
   },
+  // The ways of Auwla's own docs to write components, state, lists, refs, data and routes: what each
+  // part shows, and what it shows after each press.
+  core: {
+    width: 360,
+    height: 640,
+    expected: {
+      results: {
+        slots: ['Settings Unsaved Cancel Untitled Empty', 'Settings Saved Cancel Undo Untitled Empty'],
+        swapped: ['GridList small', 'ListList big'],
+        tree: ['abcd', 'abcxd'],
+        returning: ['Waiting', 'Ready', 'Waiting'],
+        state: ['0 2 old 1 0', '1 5 new 2 1'],
+        lists: ['cc aa bb first c', 'aa cc dd first a'],
+        refs: ['2 refs', '3 refs'],
+        data: ['item 1', 'item 2', 'no third'],
+        form: ['idle', 'a name, please', 'hello Ama'],
+        routes: ['Home', 'Settings 0 Pick one', 'Settings 0 Profile photo', 'Settings 0 Security', 'Home'],
+        keyed: ['Ama!', 'Kofi'],
+      },
+      titles: [],
+    },
+  },
   // Pages that load their data before they show, from the one the app opens at.
   routed: {
     width: 360,

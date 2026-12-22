@@ -278,11 +278,21 @@ function openSocket(request, cookies, sockets, reply) {
       : { base64: Buffer.from(event.data).toString('base64') };
     reply({ id, kind: 'message', data });
   });
+  /** Say once that it is closed, which is what the page waits for before it connects again. */
+  const closed = (code, reason, wasClean) => {
+    if (sockets.delete(id)) {
+      reply({ id, kind: 'close', code, reason, wasClean });
+    }
+  };
   socket.addEventListener('error', (event) => {
-    reply({ id, kind: 'error', message: event.message ?? 'the connection failed' });
+    const message = event.message ?? 'the connection failed';
+    reply({ id, kind: 'error', message });
+    // A browser follows every error with a close. Node leaves it out when the socket never opened.
+    if (socket.readyState === WebSocket.CONNECTING) {
+      closed(1006, message, false);
+    }
   });
   socket.addEventListener('close', (event) => {
-    sockets.delete(id);
-    reply({ id, kind: 'close', code: event.code, reason: event.reason, wasClean: event.wasClean });
+    closed(event.code, event.reason, event.wasClean);
   });
 }

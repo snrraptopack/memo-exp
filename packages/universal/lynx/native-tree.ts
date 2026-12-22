@@ -170,8 +170,8 @@ export class NativeNode {
 
   constructor(
     readonly nodeType: NodeType,
-    /** The Lynx element, for a native element or a text inside `<Text>`. */
-    readonly element?: ElementRef,
+    /** The Lynx element, for a native element or a text inside `<Text>`. A text may get it late. */
+    public element?: ElementRef,
     /** An element's tag in lowercase: `view`, `textinput`, `title`. */
     readonly localName = '',
     data = '',
@@ -368,6 +368,10 @@ export class NativeNode {
     }
 
     node.parentNode?.detach(node);
+    if (node.nodeType === TEXT && node.element === undefined && this.localName === 'text') {
+      // Made without knowing where it would go, as the runtime makes a `<Text {...props}>` whole.
+      node.element = __CreateRawText(node.text);
+    }
     if (node.element !== undefined) {
       removeNow(node.element);
     }

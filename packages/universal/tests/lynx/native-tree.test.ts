@@ -159,6 +159,17 @@ it('puts nodes in the place of another, as compiled code does with a small compo
   expect(view.childNodes).toEqual([more, component, after]);
 });
 
+it('shows a text made on its own once it is put inside a <Text>', () => {
+  const { view } = pageWithView();
+  const [label, words] = [NativeNode.element('text', 0), nativeRuntimeDocument.createTextNode('Hello') as unknown as InstanceType<typeof NativeNode>];
+  view.appendChild(label);
+  label.appendChild(words);
+  expect(fake(label).children.map((child) => child.attributes.get('text'))).toEqual(['Hello']);
+
+  words.data = 'Goodbye';
+  expect(fake(words).attributes.get('text')).toBe('Goodbye');
+});
+
 it('takes a removed subtree apart innermost first, and puts it back when inserted again', () => {
   const { view } = pageWithView();
   const row = NativeNode.element('view', 0);
