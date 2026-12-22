@@ -27,7 +27,7 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
   const slots = emitNodes(shape, plan.sites, { names, runtime, document, namespace });
 
   // A zero-site single-root browser template only clones itself: delegate to `staticProgram`.
-  if (!names.server && !sourceValues && notes === undefined && plan.sites.length === 0
+  if (!names.server && notes === undefined && plan.sites.length === 0
     && shape.roots.length === 1 && slots.template !== undefined) {
     const inherits = inheritedNodes(shape).size > 0;
     const declaration = !inherits && shape.namespace === 'svg'
@@ -44,7 +44,7 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
 
   // Plain multi-site browser programs share one `update` function for both mount and update so
   // every site's DOM write is emitted once instead of twice.
-  const unified = !names.server && !sourceValues && notes === undefined && canUnifyRenderValue(plan.sites);
+  const unified = !names.server && notes === undefined && canUnifyRenderValue(plan.sites);
   const unifiedInit = unified ? names.fresh('_init') : undefined;
   const sites = emitSites(
     { sites: plan.sites, siteInputs: new Map(), dynamicSites: new Set() },

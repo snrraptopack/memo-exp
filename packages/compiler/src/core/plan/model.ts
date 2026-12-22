@@ -345,6 +345,8 @@ export interface ComponentPlan {
    */
   readonly keyedComparisons?: ReadonlyMap<Node, BindingNode>;
   readonly dynamicSites: ReadonlySet<Expression>;
+  /** Optional (`features/sources/flow-plan.ts`): sites in a `sourceFlow` component that may read or present a source. */
+  readonly sourceSites?: ReadonlySet<Expression>;
   /**
    * Optional: sites, of `dynamicSites`, whose value may be an object converting itself with the
    * program's code (`core/resolve/conversions.ts`). The value is converted inside the site's

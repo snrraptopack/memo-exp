@@ -5,7 +5,7 @@ import { findAll, referencesWithin } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
 import { dataExport } from '../../core/graph/data-calls';
 import type { InputQueries } from '../../core/graph/inputs';
-import type { SourceBranchInputs, SourceBuilderPlan, SourceFlowPlan, SourceInputPlan } from '../../core/plan/model';
+import type { Site, SourceBranchInputs, SourceBuilderPlan, SourceFlowPlan, SourceInputPlan } from '../../core/plan/model';
 import type { BindingNode } from '../../core/graph';
 import { intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { isParameter, runnerOf, type Module, type ResolvedModule } from '../../core/resolve';
@@ -373,6 +373,61 @@ export function planSourceFlow(
   return { payloadReads, memberObjects, presented, guards, patterns, groups, calls, moduleSources, retained, suspends, builders, bindingBuilders, callbackStatements, elements };
 }
 
+/**
+ * The subset of a component's sites that may read, wait on, or present a source.
+ * Non-source sites in a `sourceFlow` component (static icons, local event handlers, plain local
+ * state) skip `_siteComputation`, `readPreparationScope`, and eager value slots.
+ */
+export function planSourceSites(
+  sites: readonly Site[],
+  module: Module,
+  flow: SourceFlowPlan,
+  graph: SemanticGraph,
+  components: ReadonlySet<Node>,
+): Set<Expression> {
+  const reach = sourceReach(graph, components);
+  const flowNodes: Node[] = [
+    ...flow.payloadReads,
+    ...flow.memberObjects,
+    ...flow.presented,
+    ...flow.guards.keys(),
+    ...flow.retained.keys(),
+    ...flow.suspends.keys(),
+    ...flow.elements.keys(),
+    ...flow.groups,
+    ...flow.calls.map((entry) => entry.call),
+  ];
+  const flowSet = new Set<Node>(flowNodes);
+  const touchesFlow = (root: Node): boolean => {
+    if (flowSet.has(root)) return true;
+    for (const node of flowNodes) {
+      if (node.start >= root.start && node.end <= root.end) return true;
+    }
+    return false;
+  };
+  const touches = (root: Node): boolean => {
+    if (root.end === 0) return false;
+    return reach.guards(module, root) || reach.waits(module, root) || reach.value(module, root) || touchesFlow(root);
+  };
+
+  const result = new Set<Expression>();
+  for (const site of sites) {
+    let needed = false;
+    if (site.kind === 'conditional') {
+      needed = site.selectorInputs.some(touches);
+      if (!needed && site.selection.kind === 'program') {
+        needed = site.selection.steps.some((step) => step.kind === 'native' && touches(step.statement));
+      }
+    } else {
+      needed = touches(site.expression);
+    }
+    if (needed) {
+      result.add(site.expression);
+    }
+  }
+  return result;
+}
+
 function suspensionInputs(module: Module, root: Node, queries: InputQueries): Node[] {
   const reads: Node[] = [];
   const seen = new Set<object>();
@@ -669,8 +724,11 @@ function openingElementWaits(
     // need a second outer `whenSourceInputs(() => [], () => createSourceComponentValue(...))`.
     // Intrinsic elements (`intrinsic !== null`) stay in `elements` so dynamic waiting attributes
     // go through `createSourceComponentValue` rather than a static template setter.
-    if (intrinsic === null && guards.has(expr)) {
-      continue;
+    if (guards.has(expr)) {
+      if (intrinsic === null) {
+        continue;
+      }
+      return true;
     }
 
     if (reach.waits(module, expr)) {

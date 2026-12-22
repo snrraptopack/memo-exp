@@ -632,7 +632,7 @@ function emitComponent(
     })];
   };
   const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace, whole: true });
-  const unifiedMask = bitmask !== undefined && !names.server && !sourceFlow && plan.deferred.size === 0
+  const unifiedMask = bitmask !== undefined && !names.server && plan.deferred.size === 0
     && countUpdatingSites(plan.sites, plan, versions) >= 3;
   const sites = emitSites(plan, {
     names, runtime, batch, entity, id, document, versions, replacements: effects.replacements,

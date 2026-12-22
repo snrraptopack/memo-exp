@@ -321,9 +321,9 @@ describe('readiness reach', () => {
   });
 
   it('runs a form action on submit, never from unknown code inside a render', () => {
-    // `$forms` calls its action from a submit. Before, an action awaiting a function that returns
-    // a source counted as unknown code running a function that waits, so every call to unknown
-    // code (here `toUpperCase`) could wait.
+    // `$forms` calls its action from a submit. Before, an action reading a source or awaiting a
+    // source-returning call counted as unknown code running a function that waits, so every call to
+    // unknown code (here `toUpperCase`) could wait.
     const files = (form: string) => ({
       './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './App.tsx': `
@@ -336,7 +336,7 @@ describe('readiness reach', () => {
         }`,
     });
     const options = { entries: ['./main.ts'] };
-    const action = `async (fields) => { const saved = await save(fields.get('name')); return saved; }`;
+    const action = `async (fields) => { const saved = await save(fields.get('name') + items.length); return saved; }`;
 
     for (const form of [`$forms(${action})`, `$forms({ action: ${action} })`]) {
       expect(compileModules(files(form), options)['./App.tsx']!).toMatch(UNWRAPPED_SHOUT);
@@ -345,6 +345,24 @@ describe('readiness reach', () => {
     const handed = compileModules(files(`record(${action})`), options)['./App.tsx']!;
     expect(handed).not.toMatch(UNWRAPPED_SHOUT);
     expect(handed).toContain(`shout = _data.whenSourceInputs(`);
+  });
+
+  it('recognizes a custom runtimePath as a framework import and non-GET $fetch as a promise', () => {
+    const out = compileModules({
+      './main.ts': `import { mount } from 'auwla-native-runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './App.tsx': `
+        import { $fetch } from '@auwla/data';
+        import { helper } from './helper';
+        function save(name: string) { return $fetch('/save', { method: 'POST', body: { name } }); }
+        export function App() {
+          const items = $fetch('/items');
+          const label = helper('hi');
+          return <main><p>{label}</p><p>{items.length}</p><button onClick={() => void save('a')}>Go</button></main>;
+        }`,
+      './helper.ts': `export function helper(text: string) { return text.toUpperCase(); }`,
+    }, { entries: ['./main.ts'], runtimePath: 'auwla-native-runtime' });
+    expect(out['./helper.ts']).not.toContain('@auwla/data/internal');
+    expect(out['./App.tsx']).not.toContain('whenSourceInputs(() => [], () => helper');
   });
 
   it("hands a request whole to the runtime's own functions, and to the functions they return", () => {

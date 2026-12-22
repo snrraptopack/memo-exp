@@ -51,18 +51,20 @@ function onlyCalled(node: BindingNode, component: ComponentPlan, events: Readonl
 
 export function calledFunctionBindings(plan: ModulePlan): ReadonlySet<Binding> {
   const module = plan.module.module;
-  // Dynamic scope can reach any binding by name; source flow has its own storage.
-  if (plan.sourceFlow !== undefined || findAll(module.program, 'WithStatement').length > 0
+  // Dynamic scope can reach any binding by name.
+  if (findAll(module.program, 'WithStatement').length > 0
     || findAll(module.program, 'CallExpression').some((call) => {
       const callee = unwrap(call.callee);
       return is.Identifier(callee) && callee.name === 'eval';
     })) {
     return new Set();
   }
+  const builders = plan.sourceFlow?.bindingBuilders;
   const events = eventValues(plan);
   const called = new Set<Binding>();
   for (const component of plan.components.values()) {
     for (const node of component.state) {
+      if (builders?.has(node)) continue;
       if (onlyCalled(node, component, events)) called.add(node.binding);
     }
   }

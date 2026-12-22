@@ -297,3 +297,28 @@ it('reports an observed call\'s edit of a touchable set once', () => {
     expect(reader.notices).toBe(before + 1);
   });
 });
+
+it('registers only values inside temporary literal containers without watching the container itself', () => {
+  application(() => {
+    const inner = { count: 0 };
+    const innerOwner = owner('inner', () => inner);
+    const wrapper = { inner, label: 'ok' };
+    const wrapperOwner = owner('wrapper', () => wrapper);
+    const foreign = {
+      keep: null as typeof wrapper | null,
+      run(opts: typeof wrapper) {
+        this.keep = opts;
+      },
+    };
+    // Negative slot `-1` registers only own values of args[0] (`inner`), not `wrapper` itself.
+    boundary(() => { callHanded(methodOf(foreign, 'run'), [wrapper], [-1], false); });
+    const innerBefore = innerOwner.notices;
+    const wrapperBefore = wrapperOwner.notices;
+    // Mutating the outer temporary container is not tracked (no root holds a real temporary literal).
+    boundary(() => { foreign.keep!.label = 'changed'; });
+    expect(wrapperOwner.notices).toBe(wrapperBefore);
+    // Mutating the inner object IS tracked and notifies its owner.
+    boundary(() => { foreign.keep!.inner.count++; });
+    expect(innerOwner.notices).toBeGreaterThan(innerBefore);
+  });
+});

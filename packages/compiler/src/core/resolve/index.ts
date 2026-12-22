@@ -56,6 +56,8 @@ export interface Resolved {
   usedOutside(module: Module, binding: Binding | null): boolean;
   /** Whether the module is declared server-only code (the `serverOnly` option): backend code. */
   serverOnly(module: Module): boolean;
+  /** The runtime import specifier for this compilation (`@auwla/runtime`, or custom e.g. `auwla-native-runtime`). */
+  readonly runtimePath: string;
 }
 
 /**
@@ -130,6 +132,7 @@ export function resolve(parsed: readonly ParsedModule[], options: CompileModules
     modules, globals, writesOf,
     usedOutside: outsideUses(modules, options.entries),
     serverOnly: declaredServerOnly(modules, options.serverOnly ?? []),
+    runtimePath: options.runtimePath ?? '@auwla/runtime',
   };
 }
 

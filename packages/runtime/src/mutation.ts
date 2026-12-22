@@ -1122,7 +1122,10 @@ function changedTouchable(): Set<object> {
   const changed = new Set<object>();
   for (const reference of touchable) {
     const object = reference.deref();
-    if (object === undefined) continue;
+    if (object === undefined) {
+      touchable.delete(reference);
+      continue;
+    }
     const after = snapshot(object);
     if (differs(baselines.get(object)!, after)) {
       changed.add(object);
@@ -1142,6 +1145,27 @@ function changedTouchable(): Set<object> {
  */
 export function touchedByForeign<T>(value: T): T {
   makeTouchable(value);
+  return value;
+}
+
+/**
+ * Register only the own data values of a temporary literal container (`{ a: x }`, `[x]`)
+ * that no variable in the program holds, without adding the discarded container itself to `touchable`.
+ */
+function makeValuesTouchable(container: unknown): void {
+  if (!isObject(container)) return;
+  if (arrayIsArray(container)) {
+    for (let index = 0; index < container.length; index++) makeTouchable(container[index]);
+    return;
+  }
+  for (const key of Reflect.ownKeys(container)) {
+    const descriptor = Object.getOwnPropertyDescriptor(container, key);
+    if (descriptor !== undefined && 'value' in descriptor) makeTouchable(descriptor.value);
+  }
+}
+
+export function touchedValues<T>(value: T): T {
+  makeValuesTouchable(value);
   return value;
 }
 
@@ -1179,7 +1203,7 @@ type StartObservation = (receiver: unknown) => Observation;
  * result, innermost first.
  */
 export function callHanded(
-  found: FoundCallee, args: unknown[], handed: readonly number[] | true, receiver: boolean, ...observing: StartObservation[]
+  found: FoundCallee, args: unknown[], handed: readonly number[] | true, receiver: boolean | number, ...observing: StartObservation[]
 ): unknown {
   if (programCollectionCall(found)) {
     // The language's own `Map`/`Set` method on a collection foreign code cannot reach, or a read of
@@ -1194,7 +1218,8 @@ export function callHanded(
     return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
   }
   const observations = startObservations(observing, found.receiver);
-  if (receiver) makeTouchable(found.receiver);
+  if (receiver === true) makeTouchable(found.receiver);
+  else if (receiver === 2) makeValuesTouchable(found.receiver);
   registerArguments(args, handed);
   return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
 }
@@ -1326,7 +1351,11 @@ function registerArguments(args: readonly unknown[], handed: readonly number[] |
   if (handed === true) {
     for (let index = 0; index < args.length; index++) makeTouchable(args[index]);
   } else {
-    for (let index = 0; index < handed.length; index++) makeTouchable(args[handed[index]!]);
+    for (let index = 0; index < handed.length; index++) {
+      const slot = handed[index]!;
+      if (slot < 0) makeValuesTouchable(args[-1 - slot]);
+      else makeTouchable(args[slot]);
+    }
   }
 }
 

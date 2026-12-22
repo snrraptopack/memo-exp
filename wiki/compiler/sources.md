@@ -165,6 +165,19 @@ To keep emitted source-flow code compact without sacrificing soundness:
   `whenSourceInputs` guards and `callbackStatements` (`sourceBuilderWaiting`)
   inside those functions while keeping `readSourceValue` unwrapping and JSX
   guards intact.
+- `reach.ts` / `reach-helpers.ts` distinguish real source handles (`#heldHandles`)
+  from transient `WaitingSourceInputs` markers so derived objects/arrays and
+  non-handle arguments passed into guarded calls (`#inGuardedCall`) do not flip
+  `#unknown` or taint pure helper parameters, and recognize the configured
+  `runtimePath` (`Resolved.runtimePath`) alongside `@auwla/*` and non-GET
+  `$fetch` / server-function action facades.
+- `planSourceSites` (`flow-plan.ts`) computes per-site source participation so
+  non-source sites inside a `sourceFlow` component skip `_siteComputation`,
+  `readPreparationScope`, and eager value slots, keep non-waiting intrinsic
+  elements inside component templates (`template.ts` `sourceElements`), unify
+  multi-site branches and `RenderValue` programs, and unlock compiler
+  optimizations (`called-functions`, `handler-reads`, `inert-locals`,
+  `primitive-values`, `row-lists`, unified `_sync`) for `sourceFlow` modules.
 
 Phase 8 is built (2026-10-27). General source flow (module, helper and callback
 creation, reassignment, patterns, lazy statements and branches, builders,

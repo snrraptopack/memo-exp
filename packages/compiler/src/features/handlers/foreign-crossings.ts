@@ -208,6 +208,19 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
       if (is.VariableDeclaration(node)) {
         const parent = module.parentOf(node);
         if ((is.ForOfStatement(parent) || is.ForInStatement(parent)) && parent.left === node) return;
+        for (const declarator of node.declarations) {
+          if (is.Identifier(declarator.id) && declarator.init !== null
+            && isFreshHostConstruction(module, declarator.init)
+            && !isFreshPrimitiveContainer(module, declarator.init, new Set())
+            && isNonEscapingFreshLocal(module, declarator.id, new Set())) {
+            const init = unwrapExpression(declarator.init) as Extract<Node, { type: 'NewExpression' }>;
+            for (const arg of init.arguments) {
+              if (is.SpreadElement(arg) || !crossingValue(module, arg)) continue;
+              const helper = isTemporaryDataContainer(arg) ? 'touchedValues' : 'touchedByForeign';
+              crossings.push(() => set(arg, expression(`$$runtime.${helper}($$value)`, { runtime, value: arg })));
+            }
+          }
+        }
         const destructured = node.declarations
           .filter((declarator) => !is.Identifier(declarator.id) && declarator.init !== null && mayBeForeign(module, declarator.init));
         const bound = destructured.flatMap((declarator) => patternNames(declarator.id));
@@ -287,23 +300,63 @@ function handedCall(
   if (!is.CallExpression(copied) && !is.NewExpression(copied)) return null;
   if (containsJsx(call) || chainOf(module, call) !== undefined || (is.CallExpression(call) && call.optional)) return null;
   const spread = call.arguments.some((argument) => is.SpreadElement(argument));
-  const handed = spread
-    ? 'true'
-    : `[${call.arguments.flatMap((argument, index) => crossingValue(module, argument) ? [index] : []).join(', ')}]`;
-  const args = b.ArrayExpression({ elements: copied.arguments as never });
+  const handedIndices: number[] = [];
+  if (!spread) {
+    call.arguments.forEach((argument, index) => {
+      if (!crossingValue(module, argument) || isFreshHostConstruction(module, argument)) return;
+      handedIndices.push(isTemporaryDataContainer(argument) ? -1 - index : index);
+    });
+  }
+  const handed = spread ? 'true' : `[${handedIndices.join(', ')}]`;
+  const buildArgs = (runtime: string) => b.ArrayExpression({
+    elements: copied.arguments.map((copiedArg, index) => {
+      const authoredArg = call.arguments[index]!;
+      if (!spread && isFreshHostConstruction(module, authoredArg)) {
+        return wrapFreshHostArgs(module, unwrapExpression(authoredArg) as Extract<Node, { type: 'NewExpression' }>, copiedArg, runtime);
+      }
+      return copiedArg;
+    }) as never,
+  });
   const tail = (observing: readonly Node[]) => observing.length === 0 ? '' : `, ${observing.map((_, index) => `$$observe${index}`).join(', ')}`;
   const named = (observing: readonly Node[]) => Object.fromEntries(observing.map((observe, index) => [`observe${index}`, observe]));
   if (is.NewExpression(call)) {
     if (is.Super(unwrapExpression(call.callee))) return null;
-    return (observing) => expression(`$$runtime.constructHanded($$callee, $$args, ${handed}${tail(observing)})`, {
-      runtime: runtimeOf(), callee: copied.callee, args, ...named(observing),
-    });
+    return (observing) => {
+      const runtime = runtimeOf();
+      return expression(`$$runtime.constructHanded($$callee, $$args, ${handed}${tail(observing)})`, {
+        runtime, callee: copied.callee, args: buildArgs(runtime), ...named(observing),
+      });
+    };
   }
   if (foundCallee(module, call.callee, copied.callee, '') === null) return null;
-  const receiver = hands && handsReceiver(module, call.callee);
-  return (observing) => expression(`$$runtime.callHanded($$found, $$args, ${handed}, ${receiver}${tail(observing)})`, {
-    runtime: runtimeOf(), found: foundCallee(module, call.callee, copied.callee, runtimeOf())!.node, args, ...named(observing),
-  });
+  const authoredCallee = unwrapExpression(call.callee);
+  const handsRecv = hands && handsReceiver(module, call.callee);
+  const freshHostRecv = handsRecv && is.MemberExpression(authoredCallee)
+    && isFreshHostConstruction(module, authoredCallee.object);
+  const receiverFlag: string = !handsRecv || freshHostRecv
+    ? 'false'
+    : is.MemberExpression(authoredCallee) && isTemporaryDataContainer(authoredCallee.object)
+      ? '2'
+      : 'true';
+  return (observing) => {
+    const runtime = runtimeOf();
+    let copiedCallee = copied.callee;
+    if (freshHostRecv && is.MemberExpression(authoredCallee) && is.MemberExpression(unwrapExpression(copiedCallee))) {
+      const builtCallee = unwrapExpression(copiedCallee) as Extract<Node, { type: 'MemberExpression' }>;
+      copiedCallee = {
+        ...builtCallee,
+        object: wrapFreshHostArgs(
+          module,
+          unwrapExpression(authoredCallee.object) as Extract<Node, { type: 'NewExpression' }>,
+          builtCallee.object,
+          runtime,
+        ),
+      } as never;
+    }
+    return expression(`$$runtime.callHanded($$found, $$args, ${handed}, ${receiverFlag}${tail(observing)})`, {
+      runtime, found: foundCallee(module, call.callee, copiedCallee, runtime)!.node, args: buildArgs(runtime), ...named(observing),
+    });
+  };
 }
 
 /**
@@ -401,7 +454,10 @@ function withHandedArguments(
   const markup = containsJsx(call);
   const handed = call.arguments.some((argument) => is.SpreadElement(argument))
     ? 'true'
-    : `[${call.arguments.flatMap((argument, index) => crossingValue(module, argument) ? [index] : []).join(', ')}]`;
+    : `[${call.arguments.flatMap((argument, index) => {
+      if (!crossingValue(module, argument)) return [];
+      return [isTemporaryDataContainer(argument) ? -1 - index : index];
+    }).join(', ')}]`;
   const args = markup
     ? copied.arguments.map((argument, index) => {
       const authored = call.arguments[index]!;
@@ -523,11 +579,65 @@ function isFreshPrimitiveContainer(module: Module, node: Node, visiting: Set<Nod
   return false;
 }
 
+/**
+ * A plain inline object/array literal (`{ timeZone: tz, hour: 'numeric' }`, `[a, b]`) that no
+ * variable in the program holds. Only its own property/element values can be held by program
+ * roots; registering only those values keeps discarded options/tuple objects off `touchable`.
+ */
+function isTemporaryDataContainer(node: Node): boolean {
+  const value = unwrapExpression(node);
+  if (is.ObjectExpression(value)) {
+    return value.properties.every((property) => {
+      if (is.SpreadElement(property)) return true;
+      if (!is.Property(property) || property.kind !== 'init' || property.method) return false;
+      const proto = (!property.computed && is.Identifier(property.key) && property.key.name === '__proto__')
+        || (is.Literal(property.key) && property.key.value === '__proto__');
+      return !proto;
+    });
+  }
+  return is.ArrayExpression(value);
+}
+
+/**
+ * A brand-new host construction (`new Date(time)`, `new Intl.DateTimeFormat(loc, opts)`) with no
+ * spread or foreign arguments. No reactive root can hold the newly constructed instance itself;
+ * registering only its crossing constructor arguments preserves soundness without watching the
+ * discarded wrapper.
+ */
+function isFreshHostConstruction(module: Module, node: Node): node is Extract<Node, { type: 'NewExpression' }> {
+  const value = unwrapExpression(node);
+  if (!is.NewExpression(value) || proxyConstruction(module, value) !== null) return false;
+  if (!hostPath(module, value.callee)) return false;
+  const callee = unwrapExpression(value.callee);
+  if (is.Identifier(callee) && callee.name === 'Function') return false;
+  return value.arguments.every((argument) => !is.SpreadElement(argument) && !mayBeForeign(module, argument));
+}
+
+/** Wrap only the crossing arguments of a fresh `new HostCtor(...)` expression without mutating `copied`. */
+function wrapFreshHostArgs(
+  module: Module,
+  authored: Extract<Node, { type: 'NewExpression' }>,
+  copied: Node,
+  runtime: string,
+): Node {
+  const built = unwrapExpression(copied);
+  if (!is.NewExpression(built) || built.arguments.length !== authored.arguments.length) return copied;
+  let changed = false;
+  const args = built.arguments.map((copiedArg, index) => {
+    const authoredArg = authored.arguments[index]!;
+    if (is.SpreadElement(authoredArg) || !crossingValue(module, authoredArg)) return copiedArg;
+    changed = true;
+    const helper = isTemporaryDataContainer(authoredArg) ? 'touchedValues' : 'touchedByForeign';
+    return expression(`$$runtime.${helper}($$value)`, { runtime, value: copiedArg }) as never;
+  });
+  return changed ? { ...built, arguments: args } as Node : copied;
+}
+
 /** Whether `node` produces a fresh object not retained outside its caller (direct allocation or pure factory call). */
 function producesFreshObject(module: Module, node: Node, visiting: Set<Node>): boolean {
   const value = unwrapExpression(node);
   if (visiting.has(value)) return false;
-  if (isFreshPrimitiveContainer(module, value, visiting)) return true;
+  if (isFreshPrimitiveContainer(module, value, visiting) || isFreshHostConstruction(module, value)) return true;
   return is.CallExpression(value) && returnsOnly(module, value, producesFreshObject, visiting);
 }
 

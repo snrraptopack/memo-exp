@@ -233,7 +233,7 @@ function withRowReuse(plan: MutationPlan, general: ModulePlan, graph: SemanticGr
   };
 }
 
-function wrappedBySources(general: ModulePlan, call: Call): boolean {
+export function wrappedBySources(general: ModulePlan, call: Call): boolean {
   const flow = general.sourceFlow;
   if (flow === undefined) return false;
   return flow.presented.has(call) || flow.guards.has(call) || flow.retained.has(call)

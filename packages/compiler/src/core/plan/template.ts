@@ -30,6 +30,8 @@ export interface TemplateContext {
   /** Capture child expressions at creation instead of planning lazy DOM selectors. */
   readonly captureValues?: boolean;
   readonly sourceReadiness?: boolean;
+  /** Intrinsic elements whose dynamic attributes may wait on a source (`flow-plan.ts`). */
+  readonly sourceElements?: ReadonlySet<Node>;
 }
 
 type JsxRoot = Extract<Node, { type: 'JSXElement' | 'JSXFragment' }>;
@@ -136,10 +138,7 @@ class TemplateBuilder {
   }
 
   private isSourceAttributeSite(element: JsxElement): boolean {
-    return this.context.sourceReadiness === true && !this.context.captureValues
-      && element.openingElement.attributes.some((attribute) => {
-        return is.JSXAttribute(attribute) && is.JSXExpressionContainer(attribute.value);
-      });
+    return this.context.sourceElements?.has(element) === true && !this.context.captureValues;
   }
 
   private flushText(run: ChildRun): void {

@@ -25,7 +25,7 @@ export interface SitesEmit {
   readonly update: readonly Statement[];
   readonly dispose: readonly Statement[];
 }
-export type SitesPlan = Pick<ComponentPlan, 'sites' | 'siteInputs' | 'dynamicSites' | 'convertingSites'> & {
+export type SitesPlan = Pick<ComponentPlan, 'sites' | 'siteInputs' | 'dynamicSites' | 'convertingSites' | 'sourceSites'> & {
   readonly template?: Template;
 };
 
@@ -285,12 +285,14 @@ export function emitSites(
       }
       continue;
     }
+    const siteUsesSource = context.source !== undefined
+      && (plan.sourceSites === undefined || plan.sourceSites.has(site.expression));
     if (
       site.kind === 'text'
       && site.leaf !== undefined
       && context.rowComponents !== undefined
       && context.values === undefined
-      && context.source === undefined
+      && !siteUsesSource
     ) {
       const leaf = site.leaf;
       const factory = context.rowComponents.factory(
@@ -490,13 +492,13 @@ export function emitSites(
     const condUsed = site.kind === 'conditional' ? usedBranchIndices(site.selection) : null;
     const condIndexOnly = site.kind === 'conditional'
       && context.values === undefined
-      && context.source === undefined
+      && !siteUsesSource
       && isIndexOnlySelection(site.selection)
       && site.branches.every((branch, index) => branch.template !== null || !condUsed!.has(index));
     const selection = site.kind === 'conditional'
       ? emitSelection(site.selection, {
         names, runtime, replacements, versions, once: context.once,
-        source: context.source === undefined ? undefined : { ...context.source, fallback: site.branches.length },
+        source: !siteUsesSource ? undefined : { ...context.source!, fallback: site.branches.length },
         indexOnly: condIndexOnly,
       })
       : null;
@@ -509,7 +511,7 @@ export function emitSites(
       const printedList = selection === null ? emitPrintedListExpression(site, plan, context, rowList !== null, hole) : null;
       expression = printedList ?? selection?.expression ?? copy(siteValue(site), replacements);
       if (selection !== null && context.select !== undefined) expression = context.select(site, expression);
-      if (context.source !== undefined && site.kind !== 'event' && site.kind !== 'key') {
+      if (siteUsesSource && site.kind !== 'event' && site.kind !== 'key') {
         // Numbered per module (`Names.key`): only the runtime's preparation reads it, and a number
         // ships shorter than the site's place in the source.
         const siteKey = names.key(`${site.expression.start}:${site.expression.end}:${site.kind}`);
@@ -645,7 +647,7 @@ export function emitSites(
     if (!updates && used && site.kind === 'text' && !site.primitive
       && rowList === null && parts === null && hole === null && !names.server
       && context.values === undefined && context.rows !== true && context.inBranch !== true
-      && context.source === undefined && context.sourceValues !== true
+      && !siteUsesSource && context.sourceValues !== true
       && computation === null && leafComp === null) {
       const indexed = site.listStrategy === 'retained-index';
       const mountCall = indexed
@@ -752,7 +754,7 @@ export function emitSites(
       const slot = names.fresh('_valueSlot');
       valueSlot = {
         name: slot,
-        always: context.source !== undefined || context.sourceValues === true,
+        always: siteUsesSource || context.sourceValues === true,
         indexed: site.listStrategy === 'retained-index',
         owner: slotOwner(),
       };
@@ -830,7 +832,7 @@ export function emitSites(
           factories.pop();
         }
       }
-      if (context.source !== undefined) {
+      if (siteUsesSource) {
         factories.push(emitBranch({ template: null, sites: [] }, value, plan, branchContext));
       }
       const branches = b.ArrayExpression({ elements: factories as Expression[] });
@@ -1127,7 +1129,7 @@ export function countUpdatingSites(
 }
 
 function shouldUnifyBranch(branch: ConditionalBranch, plan: SitesPlan, context: SitesContext): boolean {
-  if (context.names.server || context.bitmask === undefined || context.source !== undefined
+  if (context.names.server || context.bitmask === undefined
     || context.values !== undefined || context.notes !== undefined) {
     return false;
   }
@@ -1159,12 +1161,14 @@ function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan
     && branch.template.nodes.length === 1
     && branch.template.nodes[0]!.kind === 'placeholder'
     && context.values === undefined
-    && context.source === undefined
     && context.sourceValues !== true
     && context.notes === undefined) {
     const only = branch.sites[0]!;
+    const onlyUsesSource = context.source !== undefined
+      && (plan.sourceSites === undefined || plan.sourceSites.has(only.expression));
     if (only.kind === 'text' && !only.primitive && only.rows === undefined && only.leaf === undefined
       && only.parts === undefined && only.routeRegion !== true
+      && !onlyUsesSource
       && !plan.dynamicSites.has(only.expression)) {
       const bindings = plan.siteInputs.get(only.expression) ?? [];
       const hasUpdates = bindings.some((binding) => context.versions.has(binding)

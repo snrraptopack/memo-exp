@@ -119,10 +119,12 @@ describe("a site's preparation read", () => {
     const read = new Set(keys('readPreparationScope'));
     // No place in the source (`"236:313:text"`) ships any more.
     expect([...read].every((key) => /^_id\d* \d+$/.test(key))).toBe(true);
-    // Five sites, each its own number across the module, whichever component holds it.
+    // Four source-reading sites (each its own number across the module); the static `<Card />`
+    // call reads no source in `App`, so it mounts directly via `mountSlot` without a preparation read.
     expect(new Set([...read].map((key) => key.split(' ')[1])).size).toBe(read.size);
-    expect(read.size).toBe(5);
+    expect(read.size).toBe(4);
     expect(new Set(keys('releasePreparationRead'))).toEqual(read);
+    expect(code).toContain('mountSlot(');
   });
 });
 
@@ -322,5 +324,44 @@ describe("a suspension's inputs", () => {
     // without an outer empty whenSourceInputs(() => [], () => createSourceComponentValue(...)).
     expect(code).toContain('_data.createSourceComponentValue("div"');
     expect(code).not.toContain('whenSourceInputs(() => [], () => _data.createSourceComponentValue("div"');
+  });
+
+  it('keeps non-source sites, local templates, and guarded helper parameters native in sourceFlow modules', () => {
+    const code = compileModules({
+      './Icon.tsx': `export function Icon({ name }: { name: string }) { return <i>{name}</i>; }`,
+      './App.tsx': `
+        import { $fetch } from '@auwla/data';
+        import { Icon } from './Icon';
+        const TABS = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] as const;
+        function formatDuration(seconds: number) {
+          const whole = Math.max(0, Math.round(seconds));
+          return whole + 's';
+        }
+        export function App() {
+          const item = $fetch<{ title: string; duration: number }>('/item');
+          let open = false;
+          let tab = 'a';
+          function toggle() { open = !open; }
+          return (
+            <section class={open ? 'open' : ''}>
+              <button onClick={toggle}><Icon name="menu" /></button>
+              <p>{item.title}</p>
+              <span>{formatDuration(item.duration)}</span>
+              <div>{TABS.map((t) => <button key={t.id} onClick={() => { tab = t.id; }}>{t.label}</button>)}</div>
+            </section>
+          );
+        }
+      `,
+    })['./App.tsx']!;
+
+    // `formatDuration` receives a non-handle derived value inside a guarded JSX site, so its body stays plain JS.
+    const helper = code.slice(code.indexOf('function formatDuration'), code.indexOf('export function App'));
+    expect(helper).not.toContain('whenSourceInputs');
+    expect(helper).not.toContain('readSourceValue');
+    // Static `<Icon name="menu" />` and local `onClick={toggle}` stay in the main template without site computations.
+    expect(code).toContain('setFixedListener(');
+    expect(code).toContain('mountSlot(');
+    // Static `TABS` list inside a sourceFlow component still lowers to `createRowList`.
+    expect(code).toContain('createRowList(');
   });
 });

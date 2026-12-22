@@ -35,17 +35,19 @@ export interface StaticDataInfo {
 export const RESERVED_OBJECT_KEYS: ReadonlySet<string> = new Set(['constructor', 'prototype', '__proto__']);
 
 function isPrimitiveLiteral(node: Node): boolean {
-  if (is.Literal(node)) return !('regex' in node && node.regex != null);
-  if (is.UnaryExpression(node) && (node.operator === '-' || node.operator === '+')
-    && is.Literal(node.argument) && typeof node.argument.value === 'number') {
+  const value = unwrap(node);
+  if (is.Literal(value)) return !('regex' in value && value.regex != null);
+  if (is.UnaryExpression(value) && (value.operator === '-' || value.operator === '+')
+    && is.Literal(value.argument) && typeof value.argument.value === 'number') {
     return true;
   }
   return false;
 }
 
 function isPrimitiveRecordLiteral(node: Node): boolean {
-  if (!is.ObjectExpression(node)) return false;
-  for (const prop of node.properties) {
+  const value = unwrap(node);
+  if (!is.ObjectExpression(value)) return false;
+  for (const prop of value.properties) {
     if (!is.Property(prop) || prop.kind !== 'init' || prop.computed || prop.method) return false;
     if (!isPrimitiveLiteral(prop.value)) return false;
   }
@@ -53,14 +55,15 @@ function isPrimitiveRecordLiteral(node: Node): boolean {
 }
 
 function staticShape(initializer: Node): StaticShape | null {
-  if (is.ObjectExpression(initializer)) {
-    return isPrimitiveRecordLiteral(initializer) ? 'primitive-record' : null;
+  const value = unwrap(initializer);
+  if (is.ObjectExpression(value)) {
+    return isPrimitiveRecordLiteral(value) ? 'primitive-record' : null;
   }
-  if (!is.ArrayExpression(initializer)) return null;
-  if (initializer.elements.length === 0) return 'primitive-array';
+  if (!is.ArrayExpression(value)) return null;
+  if (value.elements.length === 0) return 'primitive-array';
   let allPrimitive = true;
   let allRecord = true;
-  for (const element of initializer.elements) {
+  for (const element of value.elements) {
     if (element === null || is.SpreadElement(element)) return null;
     if (!isPrimitiveLiteral(element)) allPrimitive = false;
     if (!isPrimitiveRecordLiteral(element)) allRecord = false;
@@ -368,18 +371,21 @@ function isStringLiteral(node: Node): boolean {
 }
 
 function staticDataInfo(initializer: Node): StaticDataInfo | null {
-  const shape = staticShape(initializer);
+  const value = unwrap(initializer);
+  const shape = staticShape(value);
   if (shape === null) return null;
-  if (shape === 'primitive-array' && is.ArrayExpression(initializer)) {
-    const allDirect = initializer.elements.every((el) => el !== null && isDirectLiteral(el));
-    const allStrings = initializer.elements.every((el) => el !== null && isStringLiteral(el));
+  if (shape === 'primitive-array' && is.ArrayExpression(value)) {
+    const allDirect = value.elements.every((el) => el !== null && isDirectLiteral(unwrap(el)));
+    const allStrings = value.elements.every((el) => el !== null && isStringLiteral(unwrap(el)));
     return { shape, allDirect, allStrings };
   }
-  if (shape === 'primitive-record' && is.ObjectExpression(initializer)) {
-    return { shape, ...extractRecordFields([initializer]) };
+  if (shape === 'primitive-record' && is.ObjectExpression(value)) {
+    return { shape, ...extractRecordFields([value]) };
   }
-  if (shape === 'record-array' && is.ArrayExpression(initializer)) {
-    const records = initializer.elements.filter((el): el is Extract<Node, { type: 'ObjectExpression' }> => el !== null && is.ObjectExpression(el));
+  if (shape === 'record-array' && is.ArrayExpression(value)) {
+    const records = value.elements
+      .map((el) => (el === null ? null : unwrap(el)))
+      .filter((el): el is Extract<Node, { type: 'ObjectExpression' }> => el !== null && is.ObjectExpression(el));
     return { shape, ...extractRecordFields(records) };
   }
   return { shape };
@@ -534,12 +540,13 @@ export function staticArrayInfo(
   const modInfo = moduleStaticData(graph).get(binding);
   if (modInfo !== undefined) {
     if (modInfo.shape !== 'primitive-array' && modInfo.shape !== 'record-array') return null;
-    const init = graph.bindings.get(binding)?.initial?.initializer;
+    const rawInit = graph.bindings.get(binding)?.initial?.initializer;
+    const init = rawInit == null ? null : unwrap(rawInit);
     return { ...modInfo, ...(init != null && is.ArrayExpression(init) ? { length: init.elements.length } : {}) };
   }
   const node = graph.bindings.get(binding);
   if (node !== undefined && storageOwner(node) !== null && isImmutableStaticData(node, module, graph)) {
-    const init = node.initial!.initializer!;
+    const init = unwrap(node.initial!.initializer!);
     const info = staticDataInfo(init);
     if (info !== null && (info.shape === 'primitive-array' || info.shape === 'record-array')) {
       return { ...info, ...(is.ArrayExpression(init) ? { length: init.elements.length } : {}) };

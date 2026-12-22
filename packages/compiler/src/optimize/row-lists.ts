@@ -40,6 +40,7 @@ import { destructuredProps, isComponentCall, memberPropAccesses } from '../featu
 import { attributeValue, needsPropertyName } from '../features/components/dom';
 import { hasDynamicScope } from './closed-lists';
 import { mappingCall } from './mapping-calls';
+import { wrappedBySources } from './methods';
 import { methodFact, redefinedNames } from './method-facts';
 import type { Optimization } from '.';
 
@@ -162,7 +163,7 @@ function rowList(
   if (existing?.method?.rowReuse === undefined) {
     // Static or literal arrays (`['7D', '30D']`, `prompts`, `projects`) have no `MutationPlan`
     // because they never mutate; still allow row-list lowering when the callback is pure.
-    if (existing !== undefined || general.sourceFlow !== undefined || call.optional) return null;
+    if (existing !== undefined || wrappedBySources(general, call) || call.optional) return null;
     if (is.MemberExpression(call.callee) && call.callee.optional) return null;
     const reuse = rowReuse(general, graph, callback);
     if (reuse === null) return null;
@@ -413,6 +414,10 @@ function leafComponent(
   }
   if (found === undefined) return null;
   const [fn, plan] = found;
+  if (general.sourceFlow !== undefined) {
+    if (plan.sources !== undefined || (plan.sourceSites !== undefined && plan.sourceSites.size > 0)) return null;
+    if (findAll(fn.body!, 'JSXElement').some((el) => isComponentCall(el) || general.sourceFlow!.elements.has(el))) return null;
+  }
   if ([...module.ancestors(fn)].some((ancestor) => ancestor !== fn && is.Function(ancestor))) return null;
   if (fn.async || fn.generator || fn.params.length > 1) return null;
   // A row has no instance of its own for a helper's `$cleanup` to belong to.
@@ -632,7 +637,7 @@ function isQuietStaticRowList(
   routedTracked: ReadonlySet<Node>,
   redefined: ReadonlySet<string>,
 ): boolean {
-  if (general.sourceFlow !== undefined) return false;
+  if (component.sourceSites?.has(rows.call) === true) return false;
   const module = general.module.module;
   const mapping = mappingCall(module, rows.call);
   if (mapping === null) return false;
@@ -853,7 +858,8 @@ function staticLeafCall(
   general: ModulePlan,
   components: ReadonlyMap<Node, ComponentPlan>,
 ): LeafComponentCall | null {
-  if (general.sourceFlow !== undefined) return null;
+  const ownerPlan = components.get(ownerFn);
+  if (ownerPlan?.sourceSites?.has(site.expression) === true) return null;
   if (site.kind !== 'text' || site.primitive || site.spread === true || site.rows !== undefined
     || site.leaf !== undefined || site.parts !== undefined || site.routeRegion === true) {
     return null;
@@ -861,6 +867,10 @@ function staticLeafCall(
   if (template.roots.includes(site.node)) return null;
   const element = site.expression;
   if (!is.JSXElement(element) || !isComponentCall(element) || !is.JSXIdentifier(element.openingElement.name)) {
+    return null;
+  }
+  const flow = general.sourceFlow;
+  if (flow !== undefined && (flow.elements.has(element) || flow.suspends.has(element) || flow.groups.includes(element))) {
     return null;
   }
   if (element.children.some((child) => !is.JSXText(child) || cleanJsxText(child.value) !== '')) return null;
@@ -900,8 +910,11 @@ function leafProgramCall(
   general: ModulePlan,
   components: ReadonlyMap<Node, ComponentPlan>,
 ): LeafProgramCall | null {
-  if (general.sourceFlow !== undefined) return null;
   if (!isComponentCall(element) || !is.JSXIdentifier(element.openingElement.name)) return null;
+  const flow = general.sourceFlow;
+  if (flow !== undefined && (flow.elements.has(element) || flow.suspends.has(element) || flow.groups.includes(element))) {
+    return null;
+  }
   if (element.children.some((child) => !is.JSXText(child) || cleanJsxText(child.value) !== '')) return null;
   const attributes: { name: string; value: Expression }[] = [];
   const seenNames = new Set<string>();
@@ -911,6 +924,7 @@ function leafProgramCall(
     const name = attribute.name.name;
     if (name === 'suspend' || name === 'children' || name === '__proto__') return null;
     const value = attributeValue(attribute.value);
+    if (flow !== undefined && (flow.guards.has(value) || flow.presented.has(value))) return null;
     if (needsPropertyName(value)) return null;
     if (name === 'key') {
       if (keyIndex !== null) return null;
@@ -1141,16 +1155,14 @@ export const rowLists: Optimization = {
     // Lower general-position calls to stateless local leaf components (e.g. `<TreeLeaf />` inside
     // conditionals or branch loops) to lightweight bounded RenderPrograms.
     const leafCalls = new Map<Node, LeafProgramCall>();
-    if (general.sourceFlow === undefined) {
-      for (const call of general.calls) {
-        if (rowElements.has(call)) continue;
-        if ([...replacedCallbacks].some((cb) => call.start >= cb.start && call.end <= cb.end)) continue;
-        const lowered = leafProgramCall(call, general, components);
-        if (lowered === null) continue;
-        leafCalls.set(call, lowered);
-        leaves.add(lowered.component);
-        rowElements.add(call);
-      }
+    for (const call of general.calls) {
+      if (rowElements.has(call)) continue;
+      if ([...replacedCallbacks].some((cb) => call.start >= cb.start && call.end <= cb.end)) continue;
+      const lowered = leafProgramCall(call, general, components);
+      if (lowered === null) continue;
+      leafCalls.set(call, lowered);
+      leaves.add(lowered.component);
+      rowElements.add(call);
     }
     if (found.size === 0 && leafCallsFound === 0 && leafCalls.size === 0) return null;
 

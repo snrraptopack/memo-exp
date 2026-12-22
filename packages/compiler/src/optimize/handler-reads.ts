@@ -78,8 +78,6 @@ function insideHandler(module: Module, node: Node, handlers: ReadonlySet<Node>):
 export const handlerReads: Optimization = {
   name: 'handler-reads',
   match(general) {
-    if (general.sourceFlow !== undefined) return null;
-
     const module = general.module.module;
     const handlers = handlerFunctions(module, eventValues(general));
     if (handlers.size === 0) return null;
@@ -93,12 +91,19 @@ export const handlerReads: Optimization = {
     }
     if (reads.size === 0) return null;
 
+    let changed = false;
     const components = new Map(general.components);
     for (const [fn, component] of general.components) {
       const trackedReads = component.trackedReads.filter((read) => !reads.has(read.node));
       if (trackedReads.length !== component.trackedReads.length) {
         components.set(fn, { ...component, trackedReads });
+        changed = true;
       }
+    }
+    // Under sourceFlow, keep shared/module source readers intact (they lazily initialize module sources)
+    // while still dropping component-local reactive `trackRead` calls inside DOM event handlers.
+    if (general.sourceFlow !== undefined) {
+      return changed ? { ...general, components } : null;
     }
     return { ...general, components, handlerReads: reads };
   },

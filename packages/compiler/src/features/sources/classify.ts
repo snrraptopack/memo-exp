@@ -133,7 +133,7 @@ export function internalSourceCall(module: Module, callee: Node): boolean {
 }
 
 /** Unknown request methods may be actions. Do not label their promises sources. */
-export function fetchMethod(call: Extract<Node, { type: 'CallExpression' }>): string | null {
+export function fetchMethod(call: Extract<Node, { type: 'CallExpression' }>, module?: Module): string | null {
   const options = call.arguments[1];
 
   if (options === undefined) {
@@ -141,6 +141,18 @@ export function fetchMethod(call: Extract<Node, { type: 'CallExpression' }>): st
   }
 
   const value = unwrap(options as Expression);
+
+  if (is.CallExpression(value) && module !== undefined) {
+    const callee = importedValue(module, value.callee);
+    const first = value.arguments[0];
+    if (callee?.specifier === '@auwla/data/internal' && callee.name === 'serverFunctionRequest'
+      && first !== undefined && !is.SpreadElement(first)) {
+      const literal = unwrap(first as Expression);
+      if (is.StringLiteral(literal)) {
+        return literal.value.toUpperCase();
+      }
+    }
+  }
 
   if (!is.ObjectExpression(value)) {
     return null;

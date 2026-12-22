@@ -45,6 +45,7 @@ import { resolveConstructedClass } from './store-methods';
 export { outerParent };
 
 const verdicts = new WeakMap<Binding, boolean>();
+const programRuntimePaths = new WeakMap<Module, string>();
 
 /** Host globals that run code from text: what they make is foreign code. */
 const CODE_FROM_TEXT = new Set(['Function', 'eval']);
@@ -76,7 +77,7 @@ function decide(binding: Binding): boolean {
   const imported = importOf(binding);
   if (imported !== undefined) {
     if (imported.typeOnly) return false;
-    if (imported.resolvedFile === null) return foreignSpecifier(imported.specifier);
+    if (imported.resolvedFile === null) return foreignSpecifier(binding.file, imported.specifier);
     const definition = importedDefinition(binding);
     return definition !== null && holdsForeignValue(definition);
   }
@@ -86,20 +87,26 @@ function decide(binding: Binding): boolean {
     || givenByForeignCode(binding);
 }
 
-/**
- * Whether an import outside the compiled modules is foreign code: anything but the framework's own
- * (`@auwla/…`). A relative one too: a file the compiler was not given (`./outside.js`) runs
- * uncompiled, and one not yet written turns into compiled code when it is, which recompiles its
- * importer (`project/project.test.ts`).
- */
-function foreignSpecifier(specifier: string): boolean {
-  return !specifier.startsWith('@auwla/');
+function isFrameworkSpecifier(module: Module, specifier: string): boolean {
+  if (specifier.startsWith('@auwla/')) return true;
+  const runtimePath = programRuntimePaths.get(module);
+  return runtimePath !== undefined && (specifier === runtimePath || specifier.startsWith(`${runtimePath}/`));
 }
 
-/** A name imported from the framework (`@auwla/…`): its functions are the framework's own code. */
+/**
+ * Whether an import outside the compiled modules is foreign code: anything but the framework's own
+ * (`@auwla/…` or the configured `runtimePath`). A relative one too: a file the compiler was not
+ * given (`./outside.js`) runs uncompiled, and one not yet written turns into compiled code when it
+ * is, which recompiles its importer (`project/project.test.ts`).
+ */
+function foreignSpecifier(module: Module, specifier: string): boolean {
+  return !isFrameworkSpecifier(module, specifier);
+}
+
+/** A name imported from the framework (`@auwla/…` or `runtimePath`): its functions are the framework's own code. */
 function frameworkImport(binding: Binding): boolean {
   const imported = importOf(binding);
-  return imported !== undefined && imported.resolvedFile === null && imported.specifier.startsWith('@auwla/');
+  return imported !== undefined && imported.resolvedFile === null && isFrameworkSpecifier(binding.file, imported.specifier);
 }
 
 /**
@@ -217,7 +224,7 @@ export function foreignSources(module: Module): { imports: Binding[]; globals: s
   for (const entry of module.imports) {
     // The same test `holdsForeignValue` makes of an imported binding.
     const local = entry.local;
-    if (entry.typeOnly || local === null || entry.resolvedFile !== null || !foreignSpecifier(entry.specifier)) continue;
+    if (entry.typeOnly || local === null || entry.resolvedFile !== null || !foreignSpecifier(module, entry.specifier)) continue;
     if (!imports.includes(local) && holdsForeignValue(local)) imports.push(local);
   }
   const globals: string[] = [];
@@ -297,7 +304,14 @@ const foreignPrograms = new WeakMap<Module, boolean>();
  * between modules can reach foreign code from any of them, so the answer is the program's. A
  * module `apart` runs where the page's data is not (server-only code): its sources do not count.
  */
-export function markForeignProgram(modules: readonly Module[], apart: (module: Module) => boolean = () => false): void {
+export function markForeignProgram(
+  modules: readonly Module[],
+  apart: (module: Module) => boolean = () => false,
+  runtimePath?: string,
+): void {
+  if (runtimePath !== undefined) {
+    for (const module of modules) programRuntimePaths.set(module, runtimePath);
+  }
   const any = modules.some((module) => {
     if (apart(module)) return false;
     const sources = foreignSources(module);

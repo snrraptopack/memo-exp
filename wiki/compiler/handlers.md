@@ -736,16 +736,22 @@ go.
   a `catch` receives from a `try` in which foreign code may run. A call an observation takes over
   is made there (`observedCrossing`, `mutations.ts`). The host's own objects are never values to
   register (`window`, `document.body`): handing `window['sdk'](item)` once registered the global
-  object as the receiver, and every boundary then compared the whole page.
+  object as the receiver, and every boundary then compared the whole page. Temporary inline data
+  containers (`{ timeZone: tz, hour: 'numeric' }`, `[a, b]`) and fresh host constructions
+  (`new Date(time)`, non-escaping `const fmt = new Intl.DateTimeFormat(...)`) are likewise never
+  registered as wrappers on `touchable` because no reactive root can hold them: `callHanded` /
+  `handedArguments` encode negative indices (`-1 - i`, or `receiver = 2`) to register only own
+  property/element values (`makeValuesTouchable` / `touchedValues`), and fresh host constructions
+  register only their crossing constructor arguments, avoiding built-in whitelists.
 - **Which calls are foreign code** (`handsToForeign`): unless known by name (`wiki/rules.md`,
   rule 3): the program's own functions (an inline function called at once too), an object
   literal's method nothing replaces (`programMethod`), the host's functions (`hostPath`, which looks
   through the global object: `globalThis.sdk` is the global `sdk`, which no host defines; a member
   of a browser object is the browser's unless the program writes it, lets the object escape, or
   runs code from text, with no list of what browsers define: `hostMember`), the
-  framework's (`@auwla/…`) and what a framework call returned, a known method of a value foreign
-  code did not make, and a promise's `then`, `catch` and `finally`. A callee that may be either
-  (`ready ? save : sdk.save`) is foreign if either is.
+  framework's (`@auwla/…` and the configured `runtimePath`) and what a framework call returned, a
+  known method of a value foreign code did not make, and a promise's `then`, `catch` and `finally`.
+  A callee that may be either (`ready ? save : sdk.save`) is foreign if either is.
 - **Functions foreign code may call** (`mayBeCalledByForeign`, `callbacks.ts`): what foreign code
   passes in (the parameters, and a non-arrow function's `this` and `arguments`) and what it gets
   back become touchable. A function that may begin a stretch of its own (a timer, a listener) and

@@ -8,7 +8,8 @@ import { lifecycleKind } from '../../core/resolve/ambient';
 import type { SharedReadPlan } from '../../core/plan/model';
 import { storageOwner } from '../../core/plan/storage';
 import { isImmutableStaticData } from '../../core/plan/static-data';
-import { methodFact } from '../../optimize/method-facts';
+import { methodFact, redefinedNames } from '../../optimize/method-facts';
+import { dataApi, internalSourceCall } from '../sources/classify';
 import type { PlainFunctionValues } from '../../core/plan/plain-functions';
 import { findAll, type Module } from '../../core/syntax';
 import { primitiveConstants } from './primitive-constants';
@@ -24,6 +25,10 @@ export function planSharedReads(
   const namespaceBindings = new Set<BindingNode['binding']>();
   const namespaces = new Set(openNamespaces(graph.resolved));
   const holdsPrimitive = primitiveConstants(graph);
+  const graphRedefined = new Set<string>();
+  for (const entry of graph.resolved.modules) {
+    for (const name of redefinedNames(entry.module)) graphRedefined.add(name);
+  }
 
   for (const entry of graph.resolved.modules) {
     for (const binding of entry.module.bindings) {
@@ -59,6 +64,10 @@ export function planSharedReads(
       const def = entry.module.resolveExport(name)?.binding;
       if (def != null) exportedBindings.add(def);
     }
+    const moduleComponents = new Set(
+      findAll(entry.module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
+        .filter((fn) => components.has(fn)),
+    );
     for (const binding of graph.bindings.values()) {
       if (binding.binding.file !== entry.module || importedDefinition(binding.binding) !== null) continue;
       const owned = requestOwned?.has(binding.binding) === true;
@@ -78,7 +87,7 @@ export function planSharedReads(
       if (owner !== null && (components.has(owner) || (!is.BlockStatement(owner) && (!is.Function(owner) || !is.BlockStatement(owner.body))))) continue;
       // A local declared inside an `$effect` callback or plain helper whose reading closures
       // never escape to any component render or reactive derivation needs no shared tracking.
-      if (!owned && !dynamicScope && owner !== null && isNonEscapingFunctionLocal(binding, owner, entry.module, components)) continue;
+      if (!owned && !dynamicScope && owner !== null && isNonEscapingFunctionLocal(binding, owner, entry.module, moduleComponents, graphRedefined)) continue;
       const declarator = variableDeclaration(binding.binding);
       if (declarator?.init !== null && declarator?.init !== undefined && components.has(declarator.init)) continue;
       const parent = entry.module.parentOf(binding.binding.declarations[0]!);
@@ -174,7 +183,8 @@ function isCalleeOnlyConstant(
   if (node.binding.declarations.length !== 1) return false;
   // Conservative: stay general if any module in the program imports uncompiled external packages.
   if (graph.resolved.modules.some((entry) => entry.module.imports.some(
-    (imp) => !imp.typeOnly && imp.resolvedFile === null && !imp.specifier.startsWith('@auwla/'),
+    (imp) => !imp.typeOnly && imp.resolvedFile === null
+      && !imp.specifier.startsWith('@auwla/') && imp.specifier !== graph.resolved.runtimePath,
   ))) return false;
   const declarator = module.parentOf(node.binding.declarations[0]!);
   const declaration = declarator === null ? null : module.parentOf(declarator);
@@ -232,7 +242,13 @@ function isEffectCallback(module: Module, fn: Node): boolean {
 }
 
 /** Whether `expr` is passed directly as a callback to a known non-escaping or effect-async API. */
-function isSafeCallbackPosition(expr: Node, module: Module, enclosingFn: Node, inEffect: boolean): boolean {
+function isSafeCallbackPosition(
+  expr: Node,
+  module: Module,
+  enclosingFn: Node,
+  inEffect: boolean,
+  graphRedefined: ReadonlySet<string>,
+): boolean {
   const unwrapped = unwrapParens(expr, module);
   const parent = module.parentOf(unwrapped);
   if (parent === null) return false;
@@ -258,9 +274,10 @@ function isSafeCallbackPosition(expr: Node, module: Module, enclosingFn: Node, i
   }
 
   // `target.addEventListener('scroll', fn)` / `removeEventListener('scroll', fn)` (2nd argument).
-  if (inEffect && is.CallExpression(parent) && parent.arguments[1] === unwrapped
+  if (is.CallExpression(parent) && parent.arguments[1] === unwrapped
     && is.MemberExpression(parent.callee) && !parent.callee.computed && is.Identifier(parent.callee.property)
-    && (parent.callee.property.name === 'addEventListener' || parent.callee.property.name === 'removeEventListener')) {
+    && (parent.callee.property.name === 'addEventListener' || parent.callee.property.name === 'removeEventListener')
+    && (inEffect || !graphRedefined.has(parent.callee.property.name))) {
     return true;
   }
 
@@ -275,9 +292,15 @@ function isSafeCallbackPosition(expr: Node, module: Module, enclosingFn: Node, i
 }
 
 /** Whether a nested function declared or written inside `enclosingFn` stays non-escaping. */
-function isNonEscapingClosure(closure: Node, module: Module, enclosingFn: Node, inEffect: boolean): boolean {
+function isNonEscapingClosure(
+  closure: Node,
+  module: Module,
+  enclosingFn: Node,
+  inEffect: boolean,
+  graphRedefined: ReadonlySet<string>,
+): boolean {
   // Anonymous or named expression passed directly into a safe callback or effect cleanup return.
-  if (isSafeCallbackPosition(closure, module, enclosingFn, inEffect)) return true;
+  if (isSafeCallbackPosition(closure, module, enclosingFn, inEffect, graphRedefined)) return true;
 
   // Named local function (`function f() {}` or `const f = () => {}`) whose every use stays safe.
   let binding = null;
@@ -303,7 +326,7 @@ function isNonEscapingClosure(closure: Node, module: Module, enclosingFn: Node, 
     const parent = module.parentOf(unwrapped);
     // Direct call `f(...)` inside `enclosingFn` (or inside another non-escaping nested function).
     if (is.CallExpression(parent) && parent.callee === unwrapped) continue;
-    if (isSafeCallbackPosition(unwrapped, module, enclosingFn, inEffect)) continue;
+    if (isSafeCallbackPosition(unwrapped, module, enclosingFn, inEffect, graphRedefined)) continue;
     return false;
   }
   return true;
@@ -323,23 +346,24 @@ function isNonEscapingFunctionLocal(
   owner: Node,
   module: Module,
   components: ReadonlySet<Node>,
+  graphRedefined: ReadonlySet<string>,
 ): boolean {
   const enclosingFn = is.Function(owner)
     ? owner
     : [...module.ancestors(owner)].find((ancestor) => is.Function(ancestor)) ?? null;
   if (enclosingFn === null || components.has(enclosingFn)) return false;
 
-  // Conservative: stay general if `enclosingFn` defines a component or registers a nested `$effect`,
-  // or if the module uses async source intrinsics (`$fetch` / `$read`) where effect suspension
-  // relies on shared frame completion.
+  // Conservative: stay general if `enclosingFn` defines a component, registers a nested `$effect`,
+  // creates a source (`$fetch`/`$read`/stream/page), or this binding has body builders.
   for (const component of components) {
     if (component !== enclosingFn && insideNode(component, enclosingFn)) return false;
   }
   const hasNestedEffect = findAll(enclosingFn, 'CallExpression').some((call) => lifecycleKind(module, call) === '$effect');
   if (hasNestedEffect) return false;
-  const usesAsyncSources = module.imports.some((imp) => !imp.typeOnly
-    && (imp.specifier === '@auwla/data' || imp.specifier.startsWith('@auwla/data/')));
-  if (usesAsyncSources) return false;
+  const createsSource = findAll(enclosingFn, 'CallExpression').some((call) => {
+    return dataApi(module, call.callee) !== null || internalSourceCall(module, call.callee);
+  });
+  if (createsSource) return false;
 
   const inEffect = isEffectCallback(module, enclosingFn);
   const checkedClosures = new Set<Node>();
@@ -358,7 +382,7 @@ function isNonEscapingFunctionLocal(
     }
     if (checkedClosures.has(topInner)) continue;
     checkedClosures.add(topInner);
-    if (!isNonEscapingClosure(topInner, module, enclosingFn, inEffect)) return false;
+    if (!isNonEscapingClosure(topInner, module, enclosingFn, inEffect, graphRedefined)) return false;
   }
 
   return true;

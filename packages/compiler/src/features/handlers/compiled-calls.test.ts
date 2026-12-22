@@ -127,3 +127,36 @@ it('reads a host constructor\'s arguments without observing it', () => {
   }, { runtimePath: '@auwla/runtime/testing' })['./model.ts']!;
   expect(output).not.toMatch(/observe(Mutation|Compiled)\(/);
 });
+
+it('treats custom runtimePath and Window.focus as host/framework rather than foreign code', () => {
+  const output = compileModules({
+    './App.tsx': `
+      import { headValue } from 'custom-native-runtime';
+      export function App() {
+        function bump() { window.focus(); }
+        return <button onClick={bump}>{headValue('ok')}</button>;
+      }
+    `,
+  }, { runtimePath: 'custom-native-runtime' })['./App.tsx']!;
+  expect(output).not.toContain('callHanded');
+  expect(output).not.toContain('touchedByForeign');
+});
+
+it('keeps temporary host constructions and options literals off touchable even in foreign programs', () => {
+  const output = compileModules({
+    './App.tsx': `
+      import { external } from 'third-party-lib';
+      export function format(time: number, tz: string) {
+        return new Date(time).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric' });
+      }
+      export function App() {
+        return <p>{format(Date.now(), 'UTC')}{external()}</p>;
+      }
+    `,
+  }, { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
+  const fn = output.slice(output.indexOf('export function format'), output.indexOf('export function App'));
+  // Receiver `new Date(time)` is not watched (receiver flag `false`; only `time` is checked),
+  // and options literal `{ timeZone: tz, hour: 'numeric' }` uses negative index `-2` (values only).
+  expect(fn).toContain('[-2], false');
+  expect(fn).toContain('new Date(_MD.touchedByForeign(time))');
+});

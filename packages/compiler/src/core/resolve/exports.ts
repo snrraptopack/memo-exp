@@ -58,11 +58,11 @@ export function importOf(binding: Binding): Import | undefined {
   return indexed.get(binding);
 }
 
-/** The `@auwla/*` package a value import names, when this build does not compile it. */
-export function frameworkPackage(binding: Binding): string | null {
+/** The `@auwla/*` package (or custom runtime specifier) a value import names, when this build does not compile it. */
+export function frameworkPackage(binding: Binding, runtimePath = '@auwla/runtime'): string | null {
   const entry = importOf(binding);
   const framework = entry !== undefined && !entry.typeOnly && entry.resolvedFile === null
-    && entry.specifier.startsWith('@auwla/');
+    && (entry.specifier.startsWith('@auwla/') || entry.specifier === runtimePath);
   return framework ? entry.specifier : null;
 }
 
@@ -75,13 +75,13 @@ export function importedName(binding: Binding): string | null {
  * A call to the runtime's `mount`. It looks up the root factory of the component it is
  * given, and neither exposes that function nor passes it anything from the caller.
  */
-export function isFrameworkMount(module: Module, call: Node): boolean {
+export function isFrameworkMount(module: Module, call: Node, runtimePath = '@auwla/runtime'): boolean {
   if (!is.CallExpression(call) || !is.Identifier(call.callee)) {
     return false;
   }
 
   const binding = module.referenceOf(call.callee)?.binding ?? null;
-  return binding !== null && frameworkPackage(binding) !== null && importedName(binding) === 'mount';
+  return binding !== null && frameworkPackage(binding, runtimePath) !== null && importedName(binding) === 'mount';
 }
 
 export function isValueImport(binding: Binding): boolean {
