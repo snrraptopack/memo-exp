@@ -726,4 +726,59 @@ describe('lean emission', () => {
     // Passing an object literal containing program state (`{ target: state }`) MUST still hand it.
     expect(code).toContain('_MD.callHanded(');
   });
+
+  it('reuses parent _slotOwner in same-namespace branches, keeps Array.from().map() mount-only, and unwraps 1-component fragments', async () => {
+    const { code, root, app } = await mountApp(`
+      import { Icon } from './Icon';
+      const colors = ['red', 'blue'];
+      export function App() {
+        let tab = 0;
+        let picked = colors[0];
+        return (
+          <section>
+            <div class="dots">
+              {Array.from({ length: 4 }, (_, i) => i).map((n) => <span key={n} data-n={n} />)}
+            </div>
+            <div class="body">
+              {tab === 0 ? (
+                <div>
+                  {colors.map((c) => (
+                    <button key={c} onClick={() => picked = c}>
+                      {picked === c ? <><Icon name="ok" /></> : null}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p>other</p>
+              )}
+            </div>
+            <button id="swap" onClick={() => tab = tab === 0 ? 1 : 0}>swap</button>
+          </section>
+        );
+      }
+    `, {
+      './Icon.tsx': `export function Icon({ name }) { return <i>{name}</i>; }`,
+    });
+
+    // Transparent `<><Icon name="ok" /></>` unwraps directly to `createCompiledValue(Icon, ...)`.
+    expect(code).not.toContain('_renderProgram');
+    expect(code).toContain('_MD.createCompiledValue(Icon,');
+    // Same-namespace branch reuses the parent `_slotOwner` rather than allocating `_slotOwner2`.
+    expect(code).not.toContain('_slotOwner2');
+    // `Array.from({ length: 4 }, (_, i) => i).map(...)` is mount-only (no `update()` and only the
+    // `<Icon />` row list keeps a computation).
+    expect(code).toContain('return { node: _clone2 };');
+    expect(code.match(/createComputation\(/g)?.length ?? 0).toBe(1);
+    expect(code).not.toContain('createSiteComputation(');
+
+    expect(root.querySelectorAll('.dots span').length).toBe(4);
+    expect(root.querySelectorAll('.body i').length).toBe(1);
+    expect(root.querySelector('.body i')!.textContent).toBe('ok');
+    (root.querySelectorAll('.body button')[1] as HTMLButtonElement).click();
+    expect(root.querySelectorAll('.body button')[0]!.querySelector('i')).toBeNull();
+    expect(root.querySelectorAll('.body button')[1]!.querySelector('i')!.textContent).toBe('ok');
+    (root.querySelector('#swap') as HTMLButtonElement).click();
+    expect(root.querySelector('.body p')!.textContent).toBe('other');
+    app.unmount();
+  });
 });

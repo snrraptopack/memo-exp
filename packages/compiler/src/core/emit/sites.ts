@@ -810,10 +810,13 @@ export function emitSites(
         : staticNs === 'html' || staticNs === 'svg'
           ? stringLiteral(staticNs)
           : runtimeNs!;
-      // A branch has its own namespace and disposal lifecycle, so its slots keep branch disposal.
+      // A branch has its own disposal lifecycle (`inBranch: true`), but when it inherits the
+      // parent's namespace verbatim it can reuse an already-declared `_slotOwner` record.
       // Clear `unifiedMask`/`unifiedBranchInit`: a nested branch mounts independently of its parent.
       const branchContext = {
-        ...context, namespace: branchNamespace, owner: undefined, inBranch: true,
+        ...context, namespace: branchNamespace,
+        owner: owner !== undefined && branchNamespace === context.namespace ? owner : undefined,
+        inBranch: true,
         unifiedMask: undefined, unifiedBranchInit: undefined,
       };
       const factories: (Expression | null)[] = site.branches.map((branch, index) => {

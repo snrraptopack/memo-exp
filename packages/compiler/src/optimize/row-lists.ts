@@ -614,8 +614,19 @@ function isQuietStaticRowList(
   const module = general.module.module;
   const mapping = mappingCall(module, rows.call);
   if (mapping === null) return false;
+  const innerFrom = (() => {
+    const candidate = unwrap(mapping.items);
+    if (!is.CallExpression(candidate) || candidate.optional || redefined.has('from')) return null;
+    const inner = mappingCall(module, candidate);
+    if (inner === null || inner.form !== 'from' || !isConstantLengthObject(inner.items)) return null;
+    const cb = inner.callback;
+    if (!is.ArrowFunctionExpression(cb) || cb.async || is.BlockStatement(cb.body)) return null;
+    if (!cb.params.every((param) => is.Identifier(param))) return null;
+    return cb;
+  })();
   const staticItems = staticArrayInfo(mapping.items, module, graph) !== null
-    || (mapping.form === 'from' && isConstantLengthObject(mapping.items));
+    || (mapping.form === 'from' && isConstantLengthObject(mapping.items))
+    || innerFrom !== null;
   if (!staticItems) return false;
 
   const routedExpressions = new Set<Node>(rows.routes.map((route) => route.node));
@@ -625,6 +636,9 @@ function isQuietStaticRowList(
     component.trackedReads.filter((read) => !routedTracked.has(read.node)).map((read) => read.node),
   );
   const localBindings = callbackParamBindings(rows.callback, module);
+  if (innerFrom !== null) {
+    for (const binding of callbackParamBindings(innerFrom, module)) localBindings.add(binding);
+  }
   const shape = rowShape(rows.callback);
   if (shape !== null) {
     for (const declNode of shape.bindings) {
@@ -689,6 +703,7 @@ function isQuietStaticRowList(
     return false;
   };
 
+  if (innerFrom !== null && !isQuietExpr(innerFrom.body as Expression)) return false;
   if (!rows.declarations.every((decl) => isQuietExpr(decl.init))) return false;
   if (rows.key !== null && !isQuietExpr(rows.key)) return false;
 

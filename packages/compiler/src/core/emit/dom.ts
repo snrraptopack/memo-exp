@@ -262,6 +262,24 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   const programs: Statement[] = [];
   const printedLists = new Map<Node, PrintedListInfo>();
   for (const value of plan.values) {
+    // A fragment wrapping a single unkeyed component call (`<><Icon name="check" /></>`,
+    // emitted by JSX+ `if` blocks inside rows) already evaluates to a compiled render value,
+    // so forward it directly instead of wrapping it in a fragment `_renderProgram`.
+    if (plan.sourceFlow === undefined && notes === undefined && is.JSXFragment(value.node)
+      && value.sites.length === 1 && value.template.roots.length === 1
+      && value.template.nodes.length === 1 && value.template.nodes[0]!.kind === 'placeholder'
+      && value.convertingSites === undefined) {
+      const only = value.sites[0]!;
+      if (only.kind === 'text' && !only.primitive && only.parts === undefined && only.spread !== true
+        && only.rows === undefined && only.leaf === undefined && only.routeRegion !== true
+        && is.JSXElement(only.expression) && replacements.has(only.expression)
+        && plan.leafCalls?.has(only.expression) !== true
+        && !only.expression.openingElement.attributes.some((attr) =>
+          is.JSXAttribute(attr) && is.JSXIdentifier(attr.name) && attr.name.name === 'key')) {
+        replacements.set(value.node, replacements.get(only.expression)!);
+        continue;
+      }
+    }
     const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined, notes);
     programs.push(emitted.declaration);
     replacements.set(value.node, emitted.replacement);
