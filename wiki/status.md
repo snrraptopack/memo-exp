@@ -1,6 +1,11 @@
 # Status
 
-Last updated: 2026-12-15.
+Last updated: 2026-12-20.
+
+[WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
+through the Node and Vercel Node upgrade. Cloudflare releases a prepared session
+if the native handshake fails. The browser retries interrupted or silent first
+connections and reuses matching connections across component updates.
 
 [Scroll policies](compiler/routes.md#scroll-policy-around-a-destination) now
 render through server views and preserve child identity during adoption.
@@ -17,18 +22,22 @@ Wrangler projects use the existing delivery path with asset metadata from the
 bundle. See [Cloudflare build output](compiler/project.md#cloudflare-build-output).
 
 `bun run release:pack` prepares npm tarballs for selected framework packages and
-versions. It uses Bun's pack list, applies version overrides in the staged
-tarballs, and updates the starter's version map in the release. The workspace
-keeps its local links. `bun run release:publish` checks and publishes a selected batch,
-with the starter last. See [Prepare npm packages](../CONTRIBUTING.md#prepare-npm-packages).
+prints each package as it packs. The package list scrolls within the terminal.
+The picker, packed workspace dependencies, and starter version map use npm's
+`latest` tags by default, with overrides from an earlier release batch
+or explicitly set versions. It uses Bun's pack list and applies the release
+versions in the staged tarballs. The workspace keeps its local links.
+`bun run release:publish` checks and publishes a selected batch, with the starter
+last. See [Prepare npm packages](../CONTRIBUTING.md#prepare-npm-packages).
 
 The npm starter and its executable are now named `auwla-create`. The source is
 in `packages/create-auwla`. A starter-only pack can reuse published dependency
 versions from an earlier batch with `release:pack --versions-from`.
 
 The [editor setup guide](../docs-next/getting-started.md#editor-support) describes
-how to select TypeScript 7.1 beta for `.auwla` in VS Code and how to use standard
-JSX in `.tsx` with TypeScript 5.7 through 6.
+how to select stable TypeScript 7.1 for `.auwla` in VS Code and how to use standard
+JSX in `.tsx` with TypeScript 5.7 through 6. The workspace and starter pin 7.1.2.
+The tsserver plugin keeps its TypeScript 6 dependency.
 
 The Cloudflare live-host decision records how the shared Durable Object is sized,
 using Ember's room storage and SSE frames as examples. The browser checks ran in

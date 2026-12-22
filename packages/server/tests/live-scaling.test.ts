@@ -1722,11 +1722,13 @@ describe('WebSocket /_aw/live transport end-to-end on Bun (with SSE fallback)', 
     });
     const upgraded = await host.hooks.upgrade!(validReq as never) as { context: Record<string, unknown> };
     const sent: string[] = [];
-    const peer = { context: upgraded.context, send(t: string) { sent.push(t); }, close() {} };
+    const peer = { context: { ...upgraded.context }, send(t: string) { sent.push(t); }, close() {} };
     host.hooks.open!(peer as never);
     // Calling cancelPending after open() must be a no-op and keep the live session active.
     await host.cancelPending(validReq);
     expect(JSON.parse(sent[0]!).event).toBe('session');
+    host.hooks.message!(peer as never, { rawData: '{"event":"ping"}' } as never);
+    expect(JSON.parse(sent[1]!).event).toBe('pong');
     host.hooks.close!(peer as never, {} as never);
 
     // 3. Aborting request.signal before open() also releases the reservation automatically.

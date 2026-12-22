@@ -148,7 +148,7 @@ it('runs the real TypeScript CLI with an authored Unicode error location', async
   expect(denied.output).toContain('TS18068');
 }, 20000);
 
-// FINALIZE N4: a project with both `.tsx` and `.auwla` files checks on TypeScript 7 beta. A `.tsx`
+// FINALIZE N4: a project with both `.tsx` and `.auwla` files checks on TypeScript 7.1. A `.tsx`
 // file sees an `.auwla` component's props, and its own type errors are reported as usual.
 it('checks .tsx files beside .auwla files in one TypeScript 7 project', async () => {
   const check = async (config: string) => {

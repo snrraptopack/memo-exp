@@ -118,6 +118,9 @@ The compiler emits `scope.enterSetup(entity)` for registered components.
 The frame records that unfinished entity directly. During recovery the
 runtime checks that the registry still holds the same object for the id.
 An update uses `scope.enter()` and cannot abandon its mounted entity.
+When a scope reuses a build frame, `frame.pass` advances even for two entries
+in one synchronous turn. [Socket calls](server.md#websocket-server-functions)
+use this to count calls afresh without losing the owner's connections.
 Restoring an authored error boundary or recovering a failed commit disposes the
 unfinished child even when its existing parent remains mounted. Root setup,
 later sibling expressions, nested setup, retry and application isolation have

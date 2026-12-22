@@ -2,9 +2,9 @@
 
 TypeScript 7 is the native (Go) compiler. Its JavaScript package talks to a `tsc` process over a
 pipe, synchronously (`typescript/sync`) or with promises (`typescript/async`). The root
-`package.json` pins `typescript` to `7.1.0-beta` (2026-11-09). This page records what that API can
+`package.json` pins `typescript` to stable `7.1.2`. This page records what that API can
 do, what the project uses today, and what a later decision to use more of it should check first.
-Facts below were read from the package's `.d.ts` files and measured with a probe on this machine.
+The November measurements below were taken with the beta.
 
 ## What the project uses today
 
@@ -99,8 +99,8 @@ add a warning.
 
 ## What to check before relying on it
 
-1. **Stability.** `7.1.0-beta` is a beta, and npm's `latest` was still 7.0.2 when this was written.
-   A beta's API can change before release. Pin an exact version.
+1. **Stability.** Pin an exact version and verify the native API and the language
+   server when upgrading.
 2. **Speed in the build.** 110 ms per program, plus about 0.2 ms per query, is fine for a whole
    build and too slow per file in a dev server's hot path. Measure with a real project, and keep
    one program per build (snapshots for edits).

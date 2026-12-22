@@ -29,7 +29,7 @@ interface MutableBuildFrame {
   readonly scope: object;
   previous: BuildFrame | null;
   epoch: number;
-  entry: number;
+  pass: number;
   invocation: boolean;
   onAbandon?: () => void;
   setupEntity?: Entity;
@@ -42,8 +42,8 @@ export interface BuildFrame {
   readonly scope: object;
   readonly previous: BuildFrame | null;
   readonly epoch: number;
-  /** Monotonic per-scope pass counter distinguishing reused frame objects across `enter()` calls. */
-  readonly entry: number;
+  /** Distinguishes consecutive uses of one frame, even within the same synchronous turn. */
+  readonly pass: number;
   readonly invocation: boolean;
   readonly onAbandon?: () => void;
   /** Only component setup owns an unfinished entity. An update never does. */
@@ -203,7 +203,6 @@ class Scope implements SetupScope {
   private readonly owner: object;
   private reusable: MutableBuildFrame | null = null;
   private reusableActive = false;
-  private entries = 0;
 
   constructor(private readonly shared: boolean, inheritOwner: boolean, private readonly invocation: boolean) {
     this.owner = inheritOwner ? this.store.current?.owner ?? this : this;
@@ -224,7 +223,6 @@ class Scope implements SetupScope {
   private open(onAbandon?: () => void, setupEntity?: Entity): BuildFrame {
     const active = this.activeStore();
     let frame: MutableBuildFrame;
-    const entry = ++this.entries;
     if (!this.shared && !this.reusableActive) {
       if (this.reusable === null) {
         this.reusable = {
@@ -232,7 +230,7 @@ class Scope implements SetupScope {
           scope: this,
           previous: active.current,
           epoch: active.epoch,
-          entry,
+          pass: 0,
           onAbandon,
           setupEntity,
           store: active,
@@ -242,7 +240,7 @@ class Scope implements SetupScope {
         frame = this.reusable;
         frame.previous = active.current;
         frame.epoch = active.epoch;
-        frame.entry = entry;
+        frame.pass++;
         frame.onAbandon = onAbandon;
         frame.setupEntity = setupEntity;
         frame.store = active;
@@ -256,7 +254,7 @@ class Scope implements SetupScope {
         scope: this,
         previous: active.current,
         epoch: active.epoch,
-        entry,
+        pass: 0,
         onAbandon,
         setupEntity,
         store: active,
