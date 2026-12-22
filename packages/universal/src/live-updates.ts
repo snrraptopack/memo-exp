@@ -48,6 +48,8 @@ const FOLLOWS_WHOLE_FOLDERS = process.platform === 'win32' || process.platform =
  */
 export function watchProject(root: string): ProjectChanges {
   const changed = new Set<string>();
+  /** What is known of each file as it was last written, to tell a change from Windows' word that it was read. */
+  const written = new Map<string, string>();
   /** The folders followed, by their paths in the project. The project's own is `''`. */
   const folders = new Map<string, FSWatcher>();
   let settling: ReturnType<typeof setTimeout> | undefined;
@@ -64,8 +66,15 @@ export function watchProject(root: string): ProjectChanges {
     }
   }
 
+  /** Which file is at `path`, when it was written and how long it is. Empty when there is none. */
+  function stateOf(path: string): string {
+    const file = statSync(join(root, path), { throwIfNoEntry: false });
+    return file === undefined ? '' : `${file.ino} ${file.mtimeMs} ${file.size}`;
+  }
+
   function noteChange(path: string): void {
-    if (isSourceFile(path)) {
+    if (isSourceFile(path) && stateOf(path) !== written.get(path)) {
+      written.set(path, stateOf(path));
       changed.add(path.replaceAll('\\', '/'));
       clearTimeout(settling);
       settling = setTimeout(deliver, SETTLES_AFTER);
@@ -94,20 +103,15 @@ export function watchProject(root: string): ProjectChanges {
     folders.set(folder, watcher);
 
     const contents = contentsOf(folder);
-    if (isNew) {
-      contents.files.forEach(noteChange);
-    }
-    if (!whole) {
-      contents.folders.forEach((inner) => follow(inner, isNew));
-    } else if (isNew) {
-      contents.folders.forEach(noteFilesIn);
-    }
+    const note = isNew ? noteChange : (path: string) => written.set(path, stateOf(path));
+    contents.files.forEach(note);
+    contents.folders.forEach((inner) => (whole ? forFilesIn(inner, note) : follow(inner, isNew)));
   }
 
-  function noteFilesIn(folder: string): void {
+  function forFilesIn(folder: string, note: (path: string) => void): void {
     const contents = contentsOf(folder);
-    contents.files.forEach(noteChange);
-    contents.folders.forEach(noteFilesIn);
+    contents.files.forEach(note);
+    contents.folders.forEach((inner) => forFilesIn(inner, note));
   }
 
   /** Stop following `folder` and those in it. */

@@ -842,7 +842,7 @@ does not have yet, or a changed `native.config.ts` or icon (`needsNewApp` in
 [android.ts](../packages/universal/src/android.ts)).
 
 ```text
-a file is saved ─▶ watchProject() ─▶ buildNative() ─▶ publish() ─▶ GET /next answers 200
+a file is saved ─▶ watchProject() ─▶ watchNative() ─▶ publish() ─▶ GET /next answers 200
                                                                         │
              the page opens where it was ◀─ GET /bundle ◀─ Activity.recreate()
 ```
@@ -858,14 +858,23 @@ a file is saved ─▶ watchProject() ─▶ buildNative() ─▶ publish() ─�
 - **The pages** the person went through are in the start data (`history`): the router reports them, and the next
   page's router starts on them. Everything else in memory starts over. Lynx has no way to replace a running
   component on its main thread, as Vite does in a browser.
-- **A bundle takes half the time** of the first one. The first build of an app that uses native APIs makes its bundle
-  twice, as the first tells which it uses; a later one starts with those (`earlier` in `buildNative`).
+- **The build stays** between two saves ([native-watch.ts](../packages/universal/src/native-watch.ts)), so a save costs
+  what it changed. Auwla's compiler compiles the modules it reaches (`Application.update`), and Rspack bundles
+  again with every other module as it was. The code is not shortened, which took a third of the time. On the Linux
+  machine the checks run on, a save of Parts went from 1.2 to 0.3 seconds. What is left is mostly the compiler
+  and Lynx's own packing of the bundle.
+- **What the app uses** is only told exactly by a finished, shortened bundle, so the watch begins with one. After
+  that it looks in each changed module, and at what those import from packages. When it finds something new it
+  begins again, as it does for a change to `vite.config.ts` or `package.json`. A quick build must be the same,
+  byte for byte, as a new beginning (`tests/native-watch.test.ts`).
+- **Windows also tells of files that were only read**, such as by a build, so a file counts as saved when its time or its
+  size changed.
 - **The server is `auwla dev`'s**, not the built one, so a changed server function needs no build. The dev server
-  does not watch `.auwla/native` and `dist/native*`, which each build empties: Windows does not let a watched
+  does not watch `.auwla/native*` and `dist/native*`, which each build empties: Windows does not let a watched
   folder be deleted and made again.
 
-It was tried on Linux with a stand-in for `adb` and the phone, which ran `LiveUpdates.java` itself in plain Java,
-and the pages in the Huddle check on Lynxtron. It has not run on a phone yet.
+It runs in Google's emulator, from Windows. The checks here run on Linux with a stand-in for `adb` and the phone,
+which runs `LiveUpdates.java` itself in plain Java, and the pages in the Huddle check on Lynxtron.
 
 ### The phone's bars and keyboard
 

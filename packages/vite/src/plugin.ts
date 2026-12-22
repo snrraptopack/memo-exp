@@ -351,7 +351,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
           // watch it: `.auwla/android/` holds thousands of Gradle's files, and `auwla android
           // --watch` empties the others for each build, which Windows refuses for a watched folder.
           ...(options.universal === true ? {
-            watch: { ignored: ['**/.auwla/android/**', '**/.auwla/native/**', '**/dist/native*/**'] },
+            watch: { ignored: ['**/.auwla/android/**', '**/.auwla/native*/**', '**/dist/native*/**'] },
           } : {}),
         },
         ...(nativeNames.length === 0 ? {} : { ssr: { noExternal: [...nativeNames] } }),

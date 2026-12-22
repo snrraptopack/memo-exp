@@ -3,7 +3,7 @@
  * and giving the phone each new bundle.
  */
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { androidParts, needsNewApp } from '../src/android.ts';
@@ -50,6 +50,15 @@ describe('the files that are saved', () => {
     save('server.ts', '');
     save('.auwla/types.ts', '');
     expect(await changes.next()).toEqual(['server.ts', 'src/pages/Home.auwla']);
+  });
+
+  it('is silent about a file that was only read', async () => {
+    const { root, changes, save } = followedProject();
+    // As Windows tells of a file that was read: an event, and nothing written.
+    const { atimeMs, mtimeMs } = statSync(join(root, 'src/pages/Home.auwla'));
+    utimesSync(join(root, 'src/pages/Home.auwla'), (atimeMs + 5000) / 1000, mtimeMs / 1000);
+    save('server.ts', '');
+    expect(await changes.next()).toEqual(['server.ts']);
   });
 
   it('hears of a file each time an editor replaces it', async () => {

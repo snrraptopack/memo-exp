@@ -30,6 +30,7 @@ import { ask, canAsk } from './ask.ts';
 import { findJava, javaEnvironment, type Java } from './java.ts';
 import { serveUpdates, watchProject } from './live-updates.ts';
 import { buildNative, type NativeBuild, type NativeBuildOptions } from './native-build.ts';
+import { watchNative, type NativeWatch } from './native-watch.ts';
 import type { NativeApi } from './native-apis.ts';
 import type { NativeElement } from './native-elements.ts';
 import { readNativeConfig, type NativeSettings } from './native-config.ts';
@@ -388,18 +389,23 @@ async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
     && (server === undefined || onPhone('reverse', `tcp:${port}`, `tcp:${port}`).worked)
   );
 
-  /** What the app on the phone was built with, and the last bundle. */
+  /** What the app on the phone was built with. */
   let installed: AndroidParts | undefined;
-  let built: NativeBuild | undefined;
+  /** The build that stays between two saves, and the settings it was made with. */
+  let builder: { readonly settings: string; readonly watch: NativeWatch } | undefined;
 
-  /** Build the app as its files are now, and show it on the phone. Gives what to say of it. */
-  const show = async (): Promise<string> => {
+  /**
+   * Build the app as its files are now, of which `changed` were saved, and show it on the phone. Gives
+   * what to say of it.
+   */
+  const show = async (changed?: readonly string[]): Promise<string> => {
     const settings = await readNativeConfig(root);
-    const next = await buildNative({
-      ...bundleOptions(options, settings, serverURL),
-      quiet: true,
-      ...(built === undefined ? {} : { earlier: built }),
-    });
+    const how = JSON.stringify(settings);
+    if (builder?.settings !== how) {
+      await builder?.watch.close();
+      builder = { settings: how, watch: watchNative({ ...bundleOptions(options, settings, serverURL), quiet: true }) };
+    }
+    const next = await builder.watch.build(changed);
     const id = idOf(root, settings);
     const bundle = readFileSync(next.bundle);
     const parts = androidParts(settings, next);
@@ -417,11 +423,9 @@ async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
         }
       }
       installed = parts;
-      built = next;
       return 'the app was installed again';
     }
 
-    built = next;
     const isNew = updates.publish(id, bundle);
     if (!connectPhone()) {
       return 'the phone is not connected: plug it in and save again';
@@ -433,6 +437,7 @@ async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
     await show();
   } catch (error) {
     // Nothing is on the phone yet, so the command ends, and with it all that it started.
+    await builder?.watch.close();
     server?.stop();
     updates.close();
     changes.close();
@@ -451,7 +456,7 @@ async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
     const started = Date.now();
     const what = files.length === 1 ? files[0]! : `${files[0]!} and ${files.length - 1} more`;
     try {
-      const result = await show();
+      const result = await show(files);
       console.log(`${what}: ${result} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
     } catch (error) {
       // A mistake in the file just saved: the app stays as it is until the next one.

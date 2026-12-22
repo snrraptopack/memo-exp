@@ -41,8 +41,9 @@ export const NATIVE_ELEMENTS: readonly NativeElement[] = [
   {
     name: 'refresh',
     title: '<ScrollView onRefresh>',
-    // Where the listener is set: `setListener(node, "refresh", void 0, handler, writes)`.
-    usedAs: /,\s*["'`]refresh["'`]\s*,\s*(?:void 0|[\w$]+)\s*,/,
+    // Where the listener is set: `setListener(node, "refresh", handler, writes)`, or what is left of that
+    // once the bundler has put it in place of its one call: `node.addEventListener("refresh", …)`.
+    usedAs: /(?:,|\baddEventListener\()\s*["'`]refresh["'`]\s*,/,
     library: 'xelement-refresh',
     needs: [
       // What Lynx's is made with, which our class for it must see to compile.

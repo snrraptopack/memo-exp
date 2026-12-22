@@ -27,7 +27,7 @@ server to talk to.
 npx auwla android --watch
 ```
 
-This installs and opens the app once. From then on, save a file and the app shows the change a few seconds later.
+This installs and opens the app once. From then on, save a file and the app shows the change soon after.
 Press Ctrl+C to stop.
 
 - **You stay on the page you were on**, and the back button still goes back from it. What was only in memory
@@ -37,6 +37,8 @@ Press Ctrl+C to stop.
   same time. The terminal shows its address.
 - **Some changes install the app again**, which takes longer: something new from the phone (the first time you use
   the camera, say), or a change in [`native.config.ts`](../reference/settings.md). It happens by itself.
+- **It is not the finished app.** The code is left long so that each save is quick. To judge how fast the app
+  starts, use `npx auwla android` without `--watch`.
 - **If the cable comes out**, plug it in and save a file again.
 
 It works the same in [the emulator](./emulator.md). Opened later without your PC, this copy of the app shows the
