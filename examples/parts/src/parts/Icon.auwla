@@ -1,0 +1,16 @@
+/** The shapes of each icon, in a square of 24 by 24. */
+const SHAPES = {
+  pencil: 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z',
+  play: 'M7 4.5v15l12-7.5z',
+  pause: 'M8 5v14M16 5v14',
+  again: 'M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4',
+} as const;
+
+/** One of the app's icons, in the color of the words around it. */
+export function Icon({ name, size = 22 }: { name: keyof typeof SHAPES; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d={SHAPES[name]} />
+    </svg>
+  );
+}

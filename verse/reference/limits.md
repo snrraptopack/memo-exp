@@ -9,7 +9,8 @@
 | Links that open the app | |
 | Sharing files | [texts and links](../features/share.md) work |
 | `<select>`, checkboxes | build them from `View` and `Text` |
-| `<video>`, pull to refresh, pages to swipe between | Lynx has them; Auwla does not reach them yet |
+| Films and web pages on the desktop | `Video` and `WebView` are for Android |
+| A film from the app's own files | one on the internet works |
 | `<Transition>` | [Android moves pages itself](../writing/motion.md) |
 | Time zones other than the device's and UTC | [Dates and numbers](../writing/dates-and-numbers.md) |
 

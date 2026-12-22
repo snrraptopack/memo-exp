@@ -18,7 +18,7 @@ Your code runs in a native app without a web page around it. This is what is the
 | `indexedDB`, `Worker`, `EventSource`, `XMLHttpRequest`, `BroadcastChannel` | no |
 | `import()` | no |
 | `<svg>` | [yes](../writing/components.md#icons-and-drawings) |
-| HTML tags, `<video>`, `<select>` | no; use [the components](./components.md) |
+| HTML tags, `<video>`, `<iframe>`, `<dialog>`, `<select>` | no; use [the components](./components.md) |
 
 ## `window` and `document`
 

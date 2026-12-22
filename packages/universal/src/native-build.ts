@@ -26,7 +26,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates } from '@auwla/compiler';
-import { toLynxCss } from './lynx-css.ts';
+import { toLynxCss, type BackdropBlur } from './lynx-css.ts';
 import { namedLocales, usedNativeApis, usesNetwork, type NativeApi } from './native-apis.ts';
 import { usedNativeElements, type NativeElement } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
@@ -157,8 +157,9 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
   for (const [path, code] of Object.entries(build.client.output)) {
     writeFile(join(work, path), forLynx(code, path, compiled, root));
   }
+  const blurs: BackdropBlur[] = [];
   for (const [path, css] of Object.entries(build.client.css ?? {})) {
-    writeFile(join(work, path), toLynxCss(css));
+    writeFile(join(work, path), toLynxCss(css, blurs));
   }
 
   // 3. The page. The router comes with routes; the network with a server or with routes, as the
@@ -178,6 +179,7 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
     network,
     apis,
     locales,
+    blurs,
     ...(options.checks === undefined ? {} : { checks: resolve(root, options.checks) }),
   }));
   const bundle = () => bundleLynxPage({
@@ -204,7 +206,7 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
     await bundle();
   }
 
-  return { bundle: join(outDir, `${name}.bundle`), router, network, apis, elements: usedNativeElements(bundled) };
+  return { bundle: join(outDir, `${name}.bundle`), router, network, apis, elements: usedNativeElements(bundled, blurs.length > 0) };
 }
 
 /** The module that exports the root component, as a project path, and the name it exports it by. */
@@ -349,6 +351,8 @@ interface PageEntry {
   readonly network: boolean;
   /** The native APIs the app uses. */
   readonly apis: readonly NativeApi[];
+  /** The rules that blur what is behind a view (`lynx-css.ts`). */
+  readonly blurs: readonly BackdropBlur[];
   /** The generated module with the languages the app names, for an app that uses `locales`. */
   readonly locales: string;
   /** The smoke tests' checks module, as a file. */
@@ -399,6 +403,7 @@ function pageEntry(entry: PageEntry): string {
     `checks: ${entry.checks === undefined ? '{}' : 'checks'}`,
     ...(entry.router ? ['router: startRouter'] : []),
     ...(entry.preparesPages ? ['prepareFirstPage'] : []),
+    ...(entry.blurs.length > 0 ? [`blurs: ${JSON.stringify(entry.blurs)}`] : []),
     ...(entry.network ? ['network: pageNetwork'] : []),
     ...(entry.apis.length > 0 ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
   ];

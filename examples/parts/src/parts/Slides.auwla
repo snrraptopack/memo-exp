@@ -1,0 +1,89 @@
+const SLIDES = [
+  { name: 'Morning', words: 'Swipe me to the side.', from: '#f59e0b', to: '#ea580c' },
+  { name: 'Noon', words: 'One page at a time, whatever the swipe.', from: '#0ea5e9', to: '#2563eb' },
+  { name: 'Night', words: 'The dots turn me too.', from: '#6d28d9', to: '#1e1b4b' },
+] as const;
+
+/** Pages to swipe between, with a dot for each, which goes to it. */
+export function Slides() {
+  let page = 0;
+  return (
+    <View class="slides">
+      <ScrollView class="pages" pages page={page} onPageChange={(now) => { page = now; }}>
+        for (const { name, words, from, to } of SLIDES) {
+          <View key=name class="slide" style="background-image: linear-gradient(150deg, {from}, {to});">
+            <Text class="name">name</Text>
+            <Text class="words">words</Text>
+          </View>
+        }
+      </ScrollView>
+      <View class="dots">
+        for (const [index, { name }] of SLIDES.entries()) {
+          <View key=name class="reach" role="tab" aria-label={name} aria-selected={page === index} onClick={() => { page = index; }}>
+            <View class="dot {page === index ? 'here' : ''}" />
+          </View>
+        }
+      </View>
+    </View>
+  );
+}
+
+<style>
+  .slides {
+    margin-bottom: 16px;
+  }
+
+  .pages {
+    width: 100%;
+    height: 190px;
+    overflow: hidden;
+    border-radius: 24px;
+  }
+
+  .slide {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 22px;
+  }
+
+  .name {
+    font-size: 26px;
+    line-height: 32px;
+    font-weight: 700;
+    color: #ffffff;
+  }
+
+  .words {
+    margin-top: 4px;
+    font-size: 15px;
+    line-height: 21px;
+    color: rgba(255, 255, 255, 0.86);
+  }
+
+  .dots {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    padding-top: 6px;
+  }
+
+  /* More to press than there is to see. */
+  .reach {
+    padding: 10px 6px;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background-color: var(--soft);
+    opacity: 0.4;
+    transition: opacity 160ms ease;
+  }
+
+  .dot.here {
+    background-color: var(--accent);
+    opacity: 1;
+  }
+</style>

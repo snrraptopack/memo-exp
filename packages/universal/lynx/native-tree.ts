@@ -45,14 +45,18 @@ import {
   type ApplicationRuntime,
   type DocumentLike,
 } from '@auwla/runtime/client';
-import { HEAD_TAGS, nativeKind, type NativeEventSource, type NativeKind } from './elements';
+import { DIALOG_TAG, HEAD_TAGS, isOn, nativeKind, type NativeEventSource, type NativeKind } from './elements';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
+import { backdropBlurOf } from './backdrop';
 import { DRAWING_TAG, drawingOf } from './drawing';
 import { beforeFlush, flushPage, holdsEmptiedView, removeNow, removeOnceEmptied } from './flush';
 import { RowList } from './list';
 import { NativeEvent } from './native-events';
 import { openLink } from './open-link';
+import { PagedView } from './pages';
+import { Playback } from './playback';
+import { canPull, INSIDE, OUTSIDE, PullToRefresh } from './refresh';
 import { withSafeAreaVariables } from './safe-area';
 
 const ELEMENT = 1;
@@ -186,6 +190,15 @@ export class NativeNode {
   private hiddenAsItLeft = false;
   /** Lynx's list, for a scroll view that has it draw its rows (`virtualize`, `list.ts`). */
   private list: RowList | undefined;
+  /** Lynx's pager, for a scroll view whose children are pages to swipe between (`pages`, `pages.ts`). */
+  private pager: PagedView | undefined;
+  /** The element around a scroll view that is pulled to refresh (`onRefresh`, `refresh.ts`). */
+  private pull: PullToRefresh | undefined;
+  /** A video's player (`playback.ts`). */
+  private playback: Playback | undefined;
+  /** Whether this view blurs what is behind it (`backdrop.ts`). */
+  private blursBackdrop = false;
+  private readonly refreshListeners = new Set<Listener>();
   /** A scroll view's position, from its last `scroll` event. */
   private scrollPosition: ScrollPosition = { scrollTop: 0, scrollLeft: 0, scrollHeight: 0, scrollWidth: 0 };
 
@@ -219,10 +232,14 @@ export class NativeNode {
     const element = kind.create(pageId);
     const node = new NativeNode(ELEMENT, element, tag, '', kind);
     node.pageId = pageId;
+    if (kind.attributeStyle !== undefined) {
+      node.showStyle();
+    }
     nodesById?.set(__GetElementUniqueID(element), new WeakRef(node));
 
     // A link listens for presses itself, to follow its `href` when nothing else stops it.
-    if (tag === 'a') {
+    // A dialog closes when the person presses beside what is in it.
+    if (tag === 'a' || tag === DIALOG_TAG) {
       node.bind('click');
     }
 
@@ -230,6 +247,9 @@ export class NativeNode {
     // how much of its content shows at once.
     if (tag === 'scrollview') {
       node.followScrolling();
+    }
+    if (tag === 'video') {
+      node.playback = new Playback(element, (method, parameters) => node.invoke(method, parameters));
     }
     return node;
   }
@@ -257,6 +277,19 @@ export class NativeNode {
     });
   }
 
+  /**
+   * The Lynx element that stands on the page for this node: its own, or the one around it. Everything
+   * about where the node is goes by this one.
+   */
+  get outerElement(): ElementRef | undefined {
+    return this.pull?.element ?? this.element;
+  }
+
+  /** What holds this scroll view's children, when that is not the element itself. */
+  private get keeper(): RowList | PagedView | undefined {
+    return this.list ?? this.pager;
+  }
+
   /** Whether what this node holds is drawn, and not shown as elements. */
   private get holdsShapes(): boolean {
     return this.isShape || this.localName === DRAWING_TAG;
@@ -277,20 +310,42 @@ export class NativeNode {
    * just made, before it has children, listeners or a place: the new Lynx element takes the old one's.
    */
   private becomeList(): void {
-    if (this.list !== undefined) {
-      return;
+    if (this.list === undefined) {
+      this.mustBeNew('virtualize');
+      this.list = new RowList(this.pageId!, () => this.childNodes.filter((child) => child.element !== undefined));
+      this.becomeElement(this.list.element, 'virtualize');
     }
-    if (this.childNodes.length > 0 || this.parentNode !== null) {
-      throw new Error('auwla: `virtualize` is part of how a <ScrollView> is made. Write it as `virtualize`, not as a value that changes.');
-    }
+  }
 
-    this.list = new RowList(this.pageId!, () => this.childNodes.filter((child) => child.element !== undefined));
-    this.element = this.list.element;
+  /** Make this scroll view's children pages to swipe between, likewise. */
+  private becomePager(): void {
+    if (this.pager === undefined) {
+      this.mustBeNew('pages');
+      this.pager = new PagedView(
+        this.pageId!,
+        () => this.childNodes.filter((child) => child.element !== undefined),
+        (event) => this.dispatchNative('pagechange', event),
+      );
+      this.becomeElement(this.pager.element, 'pages');
+    }
+  }
+
+  private mustBeNew(attribute: string): void {
+    if (this.childNodes.length > 0 || this.parentNode !== null) {
+      throw new Error(`auwla: \`${attribute}\` is part of how a <ScrollView> is made. Write it as \`${attribute}\`, not as a value that changes.`);
+    }
+  }
+
+  /** Have `element` in place of the Lynx element made for this node, as its attribute `because` asks. */
+  private becomeElement(element: ElementRef, because: string): void {
+    this.element = element;
     nodesById?.set(__GetElementUniqueID(this.element), new WeakRef(this));
     this.events.clear();
-    this.followScrolling();
+    if (this.localName === 'scrollview') {
+      this.followScrolling();
+    }
     for (const name of this.attributes.keys()) {
-      if (name !== 'virtualize') {
+      if (name !== because) {
         this.applyAttribute(name);
       }
     }
@@ -464,8 +519,8 @@ export class NativeNode {
       // Made without knowing where it would go, as the runtime makes a `<Text {...props}>` whole.
       node.element = __CreateRawText(node.text);
     }
-    if (node.element !== undefined) {
-      removeNow(node.element);
+    if (node.outerElement !== undefined) {
+      removeNow(node.outerElement);
       node.showAgain();
     }
     node.restoreNativeChildren();
@@ -477,15 +532,15 @@ export class NativeNode {
     if (this.holdsShapes) {
       this.redraw();
     }
-    if (this.list !== undefined) {
-      this.list.update();
-    } else if (this.holdsNativeChildren && node.element !== undefined) {
+    if (this.keeper !== undefined) {
+      this.keeper.update();
+    } else if (this.holdsNativeChildren && node.outerElement !== undefined) {
       // Logical anchors may sit between native siblings: insert before the next native one.
       const next = node.nextNativeSibling();
       if (next === null) {
-        __AppendElement(this.element!, node.element);
+        __AppendElement(this.element!, node.outerElement);
       } else {
-        __InsertElementBefore(this.element!, node.element, next.element);
+        __InsertElementBefore(this.element!, node.outerElement, next.outerElement);
       }
       if (watcher !== null && this.isConnected) {
         watcher.entered(this, node);
@@ -561,15 +616,15 @@ export class NativeNode {
     if (this.holdsShapes) {
       this.redraw();
     }
-    if (this.list !== undefined) {
-      this.list.update();
-    } else if (this.holdsNativeChildren && node.element !== undefined && !isDestroyed()) {
+    if (this.keeper !== undefined) {
+      this.keeper.update();
+    } else if (this.holdsNativeChildren && node.outerElement !== undefined && !isDestroyed()) {
       const justEmptied = node.nativeChildrenReleased && node.childNodes.some((child) => child.element !== undefined);
-      if (justEmptied || holdsEmptiedView(node.element)) {
-        removeOnceEmptied(this.element!, node.element);
+      if (justEmptied || holdsEmptiedView(node.element!)) {
+        removeOnceEmptied(this.element!, node.outerElement);
         node.hiddenAsItLeft = true;
       } else {
-        __RemoveElement(this.element!, node.element);
+        __RemoveElement(this.element!, node.outerElement);
       }
     }
 
@@ -601,10 +656,12 @@ export class NativeNode {
 
     for (const child of this.childNodes) {
       child.releaseNativeChildren();
-      if (child.element !== undefined) {
-        __RemoveElement(this.element!, child.element);
+      if (child.outerElement !== undefined && this.pager === undefined) {
+        __RemoveElement(this.element!, child.outerElement);
       }
     }
+    this.pager?.release();
+    this.pull?.release();
 
     this.nativeChildrenReleased = true;
   }
@@ -620,12 +677,14 @@ export class NativeNode {
     }
 
     this.nativeChildrenReleased = false;
+    this.pull?.hold();
     for (const child of this.childNodes) {
       child.restoreNativeChildren();
-      if (child.element !== undefined) {
-        __AppendElement(this.element!, child.element);
+      if (child.outerElement !== undefined && this.pager === undefined) {
+        __AppendElement(this.element!, child.outerElement);
       }
     }
+    this.pager?.update();
   }
 
   /** The first sibling after this node that has a Lynx element. */
@@ -689,7 +748,13 @@ export class NativeNode {
   /** Give the Lynx element this node's own inline styles, and no others. */
   private showStyle(): void {
     const fromAttributes = this.kind?.attributeStyle?.((name) => this.getAttribute(name)) ?? '';
-    __SetInlineStyles(this.element!, fromAttributes + withSafeAreaVariables(this.getAttribute('style') ?? ''));
+    const style = fromAttributes + withSafeAreaVariables(this.getAttribute('style') ?? '');
+    if (this.pull === undefined) {
+      __SetInlineStyles(this.element!, style);
+    } else {
+      __SetInlineStyles(this.pull.element, `${style}; ${OUTSIDE}`);
+      __SetInlineStyles(this.element!, `${style}; ${INSIDE}`);
+    }
   }
 
   /** Show the view again, as it comes back to the page after it was hidden to leave (`flush.ts`). */
@@ -788,6 +853,20 @@ export class NativeNode {
       this.becomeList();
       return;
     }
+    if (name === 'pages') {
+      this.becomePager();
+      return;
+    }
+    if (name === 'autoplay' || name === 'autoPlay') {
+      if (isOn(this.getAttribute(name))) {
+        this.play();
+      }
+      return;
+    }
+    if (name === 'page') {
+      this.pager?.show(Number(this.getAttribute(name)));
+      return;
+    }
     if (name === 'class' || name === 'disabled' || name === 'aria-current' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
       this.applyClasses();
     }
@@ -832,6 +911,23 @@ export class NativeNode {
     }
 
     __SetClasses(this.element!, classes.join(' '));
+    this.blurBackdrop(classes.join(' '));
+    if (this.pull !== undefined) {
+      __SetClasses(this.pull.element, classes.join(' '));
+    }
+  }
+
+  /** Be Lynx's blurring element, for a view just made with classes that ask for it. */
+  private blurBackdrop(classes: string): void {
+    if (this.localName !== 'view' || this.blursBackdrop || this.childNodes.length > 0 || this.parentNode !== null) {
+      return;
+    }
+    const radius = backdropBlurOf(classes);
+    if (radius !== undefined) {
+      this.blursBackdrop = true;
+      this.becomeElement(__CreateElement('blur-view', this.pageId!), '');
+      __SetAttribute(this.element!, 'blur-radius', radius);
+    }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -854,6 +950,12 @@ export class NativeNode {
       return;
     }
 
+    if (event === 'refresh' && this.localName === 'scrollview') {
+      this.refreshListeners.add(listener);
+      this.pullToRefresh();
+      return;
+    }
+
     const binding = this.events.get(event) ?? this.bind(event);
     binding.listeners.add(listener);
   }
@@ -861,6 +963,10 @@ export class NativeNode {
   removeEventListener(event: string, listener: Listener): void {
     if (this.isLogicalElement) {
       this.logicalEvents.get(event)?.delete(listener);
+      return;
+    }
+    if (event === 'refresh') {
+      this.refreshListeners.delete(listener);
       return;
     }
 
@@ -871,11 +977,50 @@ export class NativeNode {
 
     binding.listeners.delete(listener);
     // A link's and a scroll view's own stays for the element itself.
-    const elementsOwn = (this.localName === 'a' && event === 'click') || (this.localName === 'scrollview' && event === 'scroll');
+    const elementsOwn = ((this.localName === 'a' || this.localName === DIALOG_TAG) && event === 'click') || (this.localName === 'scrollview' && event === 'scroll');
     if (binding.listeners.size === 0 && !elementsOwn) {
       __RemoveEventListener(this.element!, binding.nativeName, binding.native, binding.options);
       this.events.delete(event);
     }
+  }
+
+  /**
+   * Put Lynx's pull to refresh around this scroll view, which is in its parent already when the runtime
+   * adds its listener.
+   */
+  private pullToRefresh(): void {
+    if (this.pull !== undefined || !canPull()) {
+      return;
+    }
+
+    // Nothing of it has been shown yet, so its element can simply give up its place for the new one.
+    const parent = this.parentNode;
+    const placed = parent !== null && parent.keeper === undefined && parent.holdsNativeChildren;
+    if (placed) {
+      __RemoveElement(parent.element!, this.element!);
+    }
+    this.pull = new PullToRefresh(this.pageId!, this.element!, () => this.refresh());
+    this.applyClasses();
+    this.showStyle();
+    if (placed) {
+      const next = this.nextNativeSibling();
+      if (next === null) {
+        __AppendElement(parent.element!, this.pull.element);
+      } else {
+        __InsertElementBefore(parent.element!, this.pull.element, next.outerElement);
+      }
+    }
+  }
+
+  /** Ask the app for what is new, as the person pulled. Gives what its handlers return: when it is there. */
+  private async refresh(): Promise<void> {
+    const answers = runWithApplicationRuntime(this.runtime!, () => {
+      const given = [...this.refreshListeners].map((listener) => listener.call(this) as unknown);
+      commit();
+      return given;
+    });
+    flushPage();
+    await Promise.all(answers);
   }
 
   /**
@@ -984,6 +1129,40 @@ export class NativeNode {
     this.invoke('scrollToPosition', () => ({ position: this.list!.indexOf(row), ...options }));
   }
 
+  /** Play a `<Video>`, from where it stands. */
+  play(): Promise<void> {
+    this.invoke('play');
+    return Promise.resolve();
+  }
+
+  pause(): void {
+    this.invoke('pause');
+  }
+
+  /** Whether a `<Video>` stands still. */
+  get paused(): boolean {
+    return this.playback?.paused ?? true;
+  }
+
+  get ended(): boolean {
+    return this.playback?.ended ?? false;
+  }
+
+  get duration(): number {
+    return this.playback?.duration ?? Number.NaN;
+  }
+
+  /** Where a `<Video>` is, in seconds. Setting it goes there. */
+  get currentTime(): number {
+    return this.playback?.currentTime ?? 0;
+  }
+
+  set currentTime(seconds: number) {
+    if (this.playback !== undefined) {
+      this.playback.currentTime = seconds;
+    }
+  }
+
   /** Give a `<TextInput>` the focus, which opens the phone's keyboard. */
   focus(): void {
     this.invoke('focus');
@@ -1049,6 +1228,9 @@ export class NativeNode {
       }
 
       runWithApplicationRuntime(this.runtime!, () => {
+        if (event === 'click' && this.localName === DIALOG_TAG && this.targetOf(lynxEvent) === this) {
+          this.runOwnListeners('close', undefined);
+        }
         if (source.argument !== undefined) {
           this.runOwnListeners(event, source.argument(this.element!, lynxEvent));
         } else {
@@ -1086,15 +1268,42 @@ export class NativeNode {
   }
 
   /**
+   * The element a Lynx event happened on, which may be a child that does not listen itself. One Lynx
+   * names that is not inside this element, or not known, leaves this as the target.
+   */
+  private targetOf(lynxEvent: ElementEvent): NativeNode {
+    const named = nodeWithId((lynxEvent.target as { uid?: unknown } | undefined)?.uid);
+    return named !== undefined && ancestorsOf(named).includes(this) ? named : this;
+  }
+
+  /**
+   * Close the dialog in this part of the page that lies over the others: the last one. Gives whether there
+   * is one. One without an `onClose` stays, as it wants an answer.
+   */
+  closeDialog(): boolean {
+    for (const child of [...this.childNodes].reverse()) {
+      if (child.closeDialog()) {
+        return true;
+      }
+    }
+    if (this.localName !== DIALOG_TAG) {
+      return false;
+    }
+    runWithApplicationRuntime(this.runtime!, () => {
+      this.runOwnListeners('close', undefined);
+      commit();
+    });
+    flushPage();
+    return true;
+  }
+
+  /**
    * Hand `lynxEvent` to the handlers as a web-shaped event: this element's, then, for a bubbling
    * event, each ancestor's that listens, until a handler stops it. A disabled element's handlers
    * do not run, and neither do its ancestors': a press on a disabled control is no press at all.
    */
   private deliver(type: string, source: NativeEventSource, lynxEvent: ElementEvent): void {
-    // The element the event happened on, which may be a child that does not listen itself.
-    // An element Lynx names that is not inside this one (or not known) leaves this as the target.
-    const named = nodeWithId((lynxEvent.target as { uid?: unknown } | undefined)?.uid);
-    const target = named !== undefined && ancestorsOf(named).includes(this) ? named : this;
+    const target = this.targetOf(lynxEvent);
     const nativeEvent = new NativeEvent(type, lynxEvent, target, { bubbles: source.bubbles === true });
 
     // From the target up. The elements below this one do not listen (Lynx would have stopped the
@@ -1119,7 +1328,8 @@ export class NativeNode {
         }
       }
 
-      if (nativeEvent.propagationStopped) {
+      // A dialog is a layer of its own: a press in it is no press on what it happens to be written in.
+      if (nativeEvent.propagationStopped || (type === 'click' && node.localName === DIALOG_TAG)) {
         break;
       }
     }

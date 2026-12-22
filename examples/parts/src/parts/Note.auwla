@@ -1,0 +1,128 @@
+import { Icon } from './Icon.auwla';
+
+/** A card with a note, and the sheet to write it in, which comes up over the whole screen. */
+export function Note() {
+  let note = 'Nothing written yet.';
+  let draft = '';
+  let writing = false;
+
+  function start() {
+    draft = '';
+    writing = true;
+  }
+
+  function keep() {
+    note = draft.trim() || note;
+    writing = false;
+  }
+
+  return (
+    <View class="card">
+      <Text class="note">note</Text>
+      <View class="button" role="button" onClick=start>
+        <Icon name="pencil" />
+        <Text class="word">"Write a note"</Text>
+      </View>
+      if (writing) {
+        <Dialog class="shade" aria-label="Write a note" onClose={() => { writing = false; }}>
+          <View class="sheet">
+            <Text class="title">"What is on your mind?"</Text>
+            <TextInput class="field" placeholder="A few words" value={draft} onChangeText={(text) => { draft = text; }} onSubmit=keep enterKeyHint="done" />
+            <View class="button full" role="button" onClick=keep>
+              <Text class="word">"Keep it"</Text>
+            </View>
+          </View>
+        </Dialog>
+      }
+    </View>
+  );
+}
+
+<style>
+  .card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    margin-bottom: 16px;
+    padding: 20px;
+    border-radius: 24px;
+    background-color: var(--card);
+  }
+
+  .note {
+    font-size: 17px;
+    line-height: 25px;
+  }
+
+  .button {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    margin-top: 16px;
+    padding: 11px 18px;
+    border-radius: 999px;
+    background-color: var(--accent);
+    color: #ffffff;
+    cursor: pointer;
+  }
+
+  .button.full {
+    width: 100%;
+  }
+
+  .word {
+    margin-left: 8px;
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 600;
+  }
+
+  .shade {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    background-color: rgba(0, 0, 0, 0.45);
+    animation: appear 180ms ease;
+  }
+
+  .sheet {
+    display: flex;
+    flex-direction: column;
+    padding: 24px 20px;
+    padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
+    border-radius: 28px 28px 0px 0px;
+    background-color: var(--card);
+    animation: rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .title {
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 700;
+  }
+
+  .field {
+    width: 100%;
+    height: 50px;
+    margin-top: 14px;
+    padding: 0px 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    font-size: 17px;
+    color: var(--ink);
+    background-color: var(--paper);
+  }
+</style>
+
+<style global>
+  @keyframes appear {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes rise {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0%); }
+  }
+</style>

@@ -1,0 +1,120 @@
+import { Film } from './parts/Film.auwla';
+import { Note } from './parts/Note.auwla';
+import { Page } from './parts/Page.auwla';
+import { Slides } from './parts/Slides.auwla';
+
+const GREETINGS = ['Good to see you', 'Still here', 'Fresh from the top', 'Once more, then'];
+
+/** One screen that scrolls under a bar of frosted glass, with a card for each part. */
+export function App() {
+  /** How many times the screen has been pulled down. */
+  let pulls = 0;
+
+  /** Stands in for asking a server. The ring turns until this is done. */
+  async function refresh() {
+    await new Promise((done) => { setTimeout(done, 900); });
+    pulls++;
+  }
+
+  return (
+    <View class="app">
+      <head>
+        <title>"Parts"</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+      </head>
+      <ScrollView class="screen" onRefresh=refresh>
+        <View class="opening">
+          <Text class="greeting">"{GREETINGS[pulls % GREETINGS.length]}"</Text>
+          <Text class="hint">pulls === 0 ? 'On a phone, pull down for something new.' : `Pulled ${pulls} times.`</Text>
+        </View>
+        <Slides />
+        <Note />
+        <Film />
+        <Page />
+      </ScrollView>
+      <View class="bar"><Text class="name">"Parts"</Text></View>
+    </View>
+  );
+}
+
+<style>
+  .app {
+    --paper: #f3f1ec;
+    --card: #ffffff;
+    --ink: #23201c;
+    --soft: #7a736a;
+    --line: rgba(35, 32, 28, 0.1);
+    --accent: #c2410c;
+    --glass: rgba(243, 241, 236, 0.62);
+
+    position: relative;
+    width: 100%;
+    height: 100%;
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: system-ui, sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .app {
+      --paper: #151413;
+      --card: #201e1c;
+      --ink: #f1ede6;
+      --soft: #9a9187;
+      --line: rgba(241, 237, 230, 0.12);
+      --accent: #fb923c;
+      --glass: rgba(21, 20, 19, 0.6);
+    }
+  }
+
+  .screen {
+    width: 100%;
+    height: 100%;
+    padding: 0px 16px;
+  }
+
+  /* Below the bar, which lies over the top of the screen. */
+  .opening {
+    padding: calc(env(safe-area-inset-top) + 84px) 4px 20px 4px;
+  }
+
+  .greeting {
+    display: block;
+    font-size: 30px;
+    line-height: 38px;
+    font-weight: 700;
+  }
+
+  .hint {
+    display: block;
+    margin-top: 6px;
+    font-size: 15px;
+    line-height: 21px;
+    color: var(--soft);
+  }
+
+  .bar {
+    position: absolute;
+    top: 0px;
+    left: 0px;
+    right: 0px;
+    padding: calc(env(safe-area-inset-top) + 16px) 20px 16px 20px;
+    background-color: var(--glass);
+    border-bottom: 1px solid var(--line);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
+
+  .name {
+    font-size: 17px;
+    line-height: 24px;
+    font-weight: 600;
+  }
+</style>
+
+<style global>
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+  }
+</style>

@@ -31,6 +31,20 @@ A `ScrollView` needs a height to scroll in. In a column, `flex: 1` gives it what
 In code, `window.matchMedia('(min-width: 600px)')`, `window.innerWidth` and the `resize` event
 [work too](../features/window-size.md).
 
+## Blur what is behind
+
+```css
+.bar {
+  position: absolute;
+  background-color: rgba(255, 255, 255, 0.6);
+  backdrop-filter: blur(16px);
+}
+```
+
+Leave the color see-through, or there is nothing to see. In a native app this works on a `View`, and only with a
+class it has from the start: a class added later does not begin to blur, and one taken away does not stop. Of
+`backdrop-filter`, only `blur()` works there. Add `-webkit-backdrop-filter` too, for older iPhones.
+
 ## Selectors
 
 Classes, `:disabled`, `::placeholder`, `[aria-disabled="true"]` and `[aria-current="page"]` work. Other attribute selectors do not.

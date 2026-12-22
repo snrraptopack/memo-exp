@@ -11,6 +11,9 @@ browser and a real native view on the desktop and the phone.
 | `TextArea` | `<textarea>` | [typing several lines](./text-fields.md) |
 | `ScrollView` | a scrolling `<div>` | content longer than the screen |
 | `Image` | `<img>` | pictures |
+| `Video` | `<video>` | [films](./video-and-web-pages.md) |
+| `WebView` | `<iframe>` | [a web page inside the app](./video-and-web-pages.md#a-web-page) |
+| `Dialog` | `<dialog>` | [questions and sheets over the page](./dialogs.md) |
 | `<svg>` | itself | [icons and drawings](#icons-and-drawings) |
 
 [Every prop](../reference/components.md) is in the reference.
@@ -41,6 +44,38 @@ Words always go in a `Text`. Put a `Text` inside a `Text` for the ones that look
 
 A `ScrollView` needs [a height](./styling.md#layout). With `horizontal`, its children stand side by side
 and it scrolls sideways.
+
+## Pull to refresh
+
+```auwla
+<ScrollView class="list" onRefresh={() => loadRooms()}>
+```
+
+On a phone, pulling the content down at its top runs `onRefresh`, and a ring turns until what it returns is
+done: return the promise, or make the function `async`.
+
+Nothing is pulled in a browser or on the desktop, so `onRefresh` never runs there. If people need it there too,
+add a button.
+
+## Pages to swipe between
+
+With `pages`, each child is as wide as the `ScrollView`, and people swipe from one to the next:
+
+```auwla
+let page = 0;
+
+<ScrollView class="slides" pages page={page} onPageChange={(now) => { page = now; }}>
+  <Welcome />
+  <HowItWorks />
+  <Start />
+</ScrollView>
+<View onClick={() => { page++; }}><Text>"Next"</Text></View>
+```
+
+- `page` is the one to show, from 0. Change it and the pages move. `onPageChange` gets the one the person
+  swiped to. You can leave both out.
+- Give it a height. Every child becomes that tall.
+- Write `pages` as it is. It can't be turned on and off with a value, and it does not go with `virtualize`.
 
 ## Long lists
 

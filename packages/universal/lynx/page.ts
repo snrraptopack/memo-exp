@@ -71,6 +71,7 @@ import { flushPage } from './flush';
 import { mountApp, type CompiledApp, type MountedApp } from './mount-app';
 import type { NativeNode } from './native-tree';
 import { setLinkOpener } from './open-link';
+import { setBackdropBlurs, type BackdropBlur } from './backdrop';
 import { setSafeArea, type SafeArea } from './safe-area';
 // The initial values a browser falls back to when a rule stops matching.
 import './initial-values.css';
@@ -136,6 +137,8 @@ export interface NativeApp {
    * (`apis/`). The build finds which those are (`src/native-apis.ts`), so a bundle has no others.
    */
   readonly apis?: Readonly<Record<string, (navigator: Record<string, unknown>, state: unknown) => void>>;
+  /** For an app whose style sheets blur what is behind a view: those rules (`backdrop.ts`). */
+  readonly blurs?: readonly BackdropBlur[];
   /** For an app with any of them: `connectHostCalls` (`apis/host-calls.ts`), their way to the host. */
   readonly hostCalls?: typeof connectHostCalls;
 }
@@ -240,6 +243,7 @@ export function renderPage(app: NativeApp): void {
       sendMessage(OPEN_LINK, { url });
     });
 
+    setBackdropBlurs(app.blurs ?? []);
     // Before the app mounts, so its first layout already keeps clear of the phone's bars.
     if (data.safeArea !== undefined) {
       setSafeArea(page, data.safeArea);
@@ -317,7 +321,8 @@ export function renderPage(app: NativeApp): void {
 
       // Back before a check, so a check that came with it reads the page it went back to.
       if (request.back === true) {
-        const wentBack = router?.back() ?? false;
+        // A dialog over the page is what the person means to leave.
+        const wentBack = mounted?.root.closeDialog() === true || (router?.back() ?? false);
         if (!wentBack) {
           sendMessage(LEAVE, {});
         }

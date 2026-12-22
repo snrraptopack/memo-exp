@@ -103,7 +103,7 @@ function writeProps(props: readonly Prop[], uses: PropUses) {
  * stops its events. A `<div>` has no disabled state of its own, so it also says so with
  * `aria-disabled`, which a screen reader announces and a style selects (`[aria-disabled="true"]`).
  */
-function shownProps(tag: 'div' | 'span' | 'img', own: readonly Prop[], uses: PropUses) {
+function shownProps(tag: 'div' | 'span' | 'img' | 'video', own: readonly Prop[], uses: PropUses) {
   const props = writeProps([
     { name: 'id', type: 'string' },
     { name: 'ref', type: `JSX.IntrinsicElements['${tag}']['ref']` },
@@ -143,6 +143,94 @@ const SIDEWAYS = 'overflow-x: auto; display: grid; grid-auto-flow: column; grid-
 
 /** A `Text` cut after some lines, with an ellipsis. */
 const CUT_TEXT = 'display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; -webkit-line-clamp: ';
+
+/** A `<dialog>` as big as the window, with none of the browser's own looks. */
+const BARE_DIALOG = 'position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; color: inherit;';
+
+/** A `ScrollView` made of pages: a sideways one that stops at each, without a bar. */
+const PAGED = 'overflow-x: auto; overflow-y: hidden; display: grid; grid-auto-flow: column; grid-auto-columns: 100%; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;';
+
+/**
+ * `<ScrollView pages>`: its children are pages to swipe between. `page` is the number of the one to
+ * show, from 0, and `onPageChange` gets the number of the one the person swiped to.
+ */
+function pagedScrollView(alias: string, uses: PropUses): string {
+  const props = shownProps('div', [
+    { name: 'pages', type: 'boolean', kept: true },
+    { name: 'page', type: 'number', kept: true },
+    { name: 'onPageChange', type: '(page: number) => void', kept: true },
+    { name: 'onRefresh', type: '() => unknown', kept: true },
+    event('onScrollEnd', 'Event'),
+  ], uses);
+  const style = uses.has('style') ? " + (style ?? '')" : '';
+  // The author's own `ref` gets the element beside this one's.
+  const attributes = props.attributes.replace(' ref={ref}', '');
+  const refs = uses.has('ref') ? '[pager, ref]' : 'pager';
+  const tell = uses.has('onPageChange') ? 'onPageChange?.(now);' : '';
+
+  // The page that shows is kept on the element (`data-page`): it is the browser's, which moves it.
+  const follow = !uses.has('page') ? '' : `
+  $effect(() => {
+    if (page === undefined || !pager?.isConnected) {
+      return;
+    }
+    // Where it opens is there from the start. After that it moves.
+    const opened = pager.dataset.page !== undefined;
+    if (page !== Number(pager.dataset.page ?? 0)) {
+      pager.scrollTo({ left: page * pager.clientWidth, behavior: opened ? 'smooth' : 'instant' });
+    }
+    pager.dataset.page = String(page);
+  });
+`;
+  return `
+function ${alias}({
+  children,
+  class: className,${props.params}
+}: {
+  children?: JSX.Child;
+  class?: string;${props.types}
+}) {${props.body}
+  let pager: HTMLDivElement | undefined;
+  let moving = 0;
+${follow}
+  // A page stops at the edge of the view, whichever pages there are.
+  $effect(() => {
+    const view = pager;
+    if (!view?.isConnected) {
+      return;
+    }
+    const mark = () => {
+      for (const child of view.children) {
+        (child as HTMLElement).style.scrollSnapAlign = 'start';
+        (child as HTMLElement).style.scrollSnapStop = 'always';
+      }
+    };
+    mark();
+    const watcher = new MutationObserver(mark);
+    watcher.observe(view, { childList: true });
+    $cleanup(() => watcher.disconnect());
+  });
+
+  /** It has come to rest, perhaps on another page. */
+  function settled() {
+    if (!pager?.isConnected || pager.clientWidth === 0) {
+      return;
+    }
+    const now = Math.round(pager.scrollLeft / pager.clientWidth);
+    if (now !== Number(pager.dataset.page ?? 0)) {
+      pager.dataset.page = String(now);
+      ${tell}
+    }
+  }
+
+  function moved() {
+    window.clearTimeout(moving);
+    moving = window.setTimeout(settled, 100);
+  }
+
+  return <div ref={${refs}} class={className} style={'${PAGED}'${style}} onScroll={moved}${attributes}>{children}</div>;
+}`;
+}
 
 /** Every name the web defines: the shown built-ins, and the window menu's for type checking. */
 const NAMES = [...BUILT_IN_NAMES, ...HEAD_BUILT_IN_NAMES] as const;
@@ -268,9 +356,12 @@ function ${alias}({
     // handler reads the position from `event.currentTarget.scrollTop`. A `ref` gives the element, to
     // scroll it: `list.scrollTo({ top: 0, behavior: 'smooth' })`. With `horizontal` its children stand
     // side by side at their own widths, and it scrolls sideways. `virtualize` is for a phone, which then
-    // draws only the rows near the screen; a browser shows them all, as it does any long page.
+    // draws only the rows near the screen; a browser shows them all, as it does any long page. So is
+    // `onRefresh`, which runs when the person pulls the content down at its top. With `pages`, each
+    // child is as wide as the view, and it is swiped from one to the next (`pagedScrollView`).
     const props = shownProps('div', [
       { name: 'virtualize', type: 'boolean', kept: true },
+      { name: 'onRefresh', type: '() => unknown', kept: true },
       event('onScroll', 'Event'),
       event('onScrollEnd', 'Event'),
     ], uses);
@@ -312,6 +403,127 @@ function ${alias}({
 }`;
   },
 
+  Video(alias, uses) {
+    // A film, without the browser's buttons, as a phone's has none: the app has its own, and drives it
+    // through a `ref`: `play()`, `pause()`, `currentTime`. A browser plays one by itself only `muted`.
+    const props = shownProps('video', [
+      { name: 'muted', type: 'boolean', kept: true },
+      { name: 'loop', type: 'boolean' },
+      { name: 'autoPlay', type: 'boolean', kept: true },
+      { name: 'fit', type: "'fill' | 'contain' | 'cover'", kept: true },
+      event('onPlay', 'Event'),
+      event('onPause', 'Event'),
+      event('onEnded', 'Event'),
+      event('onTimeUpdate', 'Event'),
+      event('onError', 'Event'),
+    ], uses);
+    // HTML's own name for it is all in small letters.
+    const autoplay = uses.has('autoPlay') ? ' autoplay={autoPlay}' : '';
+    const attributes = props.attributes.replace(' ref={ref}', '') + autoplay;
+    const refs = uses.has('ref') ? '[film, ref]' : 'film';
+    const fit = uses.has('fit') ? "${fit ?? 'contain'}" : 'contain';
+    const style = uses.has('style') ? " ${style ?? ''}" : '';
+    // The attribute counts only while the page is parsed.
+    const mute = !uses.has('muted') ? '' : `
+  $effect(() => {
+    if (film) {
+      film.muted = muted === true;
+    }
+  });
+`;
+    return `
+function ${alias}({
+  src,
+  class: className,${props.params}
+}: {
+  src: string;
+  class?: string;${props.types}
+}) {${props.body}
+  let film: HTMLVideoElement | undefined;
+${mute}
+  return <video ref={${refs}} src={src} playsInline class={className} style={\`object-fit: ${fit};${style}\`}${attributes} />;
+}`;
+  },
+
+  WebView(alias, uses) {
+    // A web page inside the app: at an address (`src`), or written out (`html`).
+    const props = writeProps([
+      { name: 'id', type: 'string' },
+      { name: 'style', type: 'string' },
+      { name: 'aria-label', type: 'string', kept: true },
+      { name: 'src', type: 'string' },
+      { name: 'html', type: 'string', kept: true },
+      event('onLoad', 'Event'),
+      event('onError', 'Event'),
+    ], uses);
+    const html = uses.has('html') ? ' srcdoc={html}' : '';
+    const label = uses.has('aria-label') ? ' title={ariaLabel}' : '';
+    return `
+function ${alias}({
+  class: className,${props.params}
+}: {
+  class?: string;${props.types}
+}) {
+  return <iframe class={className}${label}${html}${props.attributes} />;
+}`;
+  },
+
+  Dialog(alias, uses) {
+    // A layer over the whole page for as long as it is there, so it is written in an `if`. Its class
+    // is the layer: how it shades the page, and where it puts what is in it. The browser's own
+    // `<dialog>` keeps the keyboard and the focus in it. Esc, and a press beside what is in it, call
+    // `onClose`; without one it stays until the app takes it away.
+    //
+    // The `<dialog>` itself is only the browser's, with its looks taken off, so that the class starts
+    // from nothing, as it does on a phone.
+    const props = writeProps([
+      { name: 'id', type: 'string' },
+      { name: 'ref', type: "JSX.IntrinsicElements['div']['ref']" },
+      { name: 'style', type: 'string', kept: true },
+      { name: 'aria-label', type: 'string', kept: true },
+      { name: 'onClose', type: '() => void', kept: true },
+    ], uses);
+    const label = uses.has('aria-label') ? ' aria-label={ariaLabel}' : '';
+    const close = uses.has('onClose') ? 'onClose?.();' : '';
+    const style = uses.has('style') ? "${style ?? ''}" : '';
+    return `
+function ${alias}({
+  children,
+  class: className,${props.params}
+}: {
+  children?: JSX.Child;
+  class?: string;${props.types}
+}) {
+  let dialog: HTMLDialogElement | undefined;
+
+  $effect(() => {
+    if (dialog?.isConnected && !dialog.open) {
+      dialog.showModal();
+    }
+  });
+
+  // The dialog is a layer of its own: a press in it is no press on what it happens to be written in.
+  function pressed(event: MouseEvent) {
+    event.stopPropagation();
+    if (event.target === event.currentTarget) {
+      ${close}
+    }
+  }
+
+  // The app takes the dialog away, so the browser must not close it before that.
+  function cancelled(event: Event) {
+    event.preventDefault();
+    ${close}
+  }
+
+  return (
+    <dialog ref={dialog} style="${BARE_DIALOG}"${label} onCancel={cancelled}>
+      <div class={className} style={\`box-sizing: border-box; width: 100%; height: 100%; ${style}\`} onClick={pressed}${props.attributes}>{children}</div>
+    </dialog>
+  );
+}`;
+  },
+
   // A <head>'s window menu. Every build compiles these tags to the <menu> and <menuitem> the head
   // holds (`language.ts`), so these definitions only give the checker each prop's type.
   Menu(alias) {
@@ -337,7 +549,9 @@ function ${alias}(_props: {
   },
 };
 
-export const webComponents = componentInsertions(NAMES, components);
+export const webComponents = componentInsertions(NAMES, components, {
+  ScrollView: { attribute: 'pages', called: 'Paged', define: pagedScrollView },
+});
 
 /** Opt in from a project's existing Auwla build configuration. */
 export const universalWeb = universalLanguage(webComponents);

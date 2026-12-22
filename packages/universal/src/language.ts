@@ -3,7 +3,7 @@ import { createAuwlaSource } from '@auwla/jsx-plus/language';
 import { HEAD_BUILT_IN_NAMES, SCOPE_ATTRIBUTE_PREFIX } from './components.ts';
 import { insertText, type Insertion } from './edits.ts';
 import { lowercaseTags } from './lowercase.ts';
-import { resolveBuiltIns, type TagRange } from './resolve.ts';
+import { resolveBuiltIns, type BuiltInTag, type TagRange } from './resolve.ts';
 
 /**
  * A renderer provides ordinary TSX definitions for the built-ins it implements.
@@ -37,10 +37,23 @@ export interface ComponentSet {
   insert(code: string, everyProp?: boolean): Insertion[];
 }
 
+/**
+ * A built-in that is something else altogether with one of its attributes: a `<ScrollView pages>`. Its
+ * tags get a definition of their own, so a module may have both.
+ */
+export type SpecialDefinitions<Name extends string> = {
+  readonly [Component in Name]?: {
+    readonly attribute: string;
+    /** What goes before the built-in's name, in its definition's: `Paged` gives `PagedScrollView`. */
+    readonly called: string;
+    readonly define: (alias: string, uses: PropUses) => string;
+  };
+};
+
 const PREFIX = '__AwUniversal';
 
-function availablePrefix(name: string, used: Set<string>): string {
-  let prefix = PREFIX;
+function availablePrefix(name: string, called: string, used: Set<string>): string {
+  let prefix = PREFIX + called;
 
   while (used.has(prefix + name)) {
     prefix += '_';
@@ -50,11 +63,30 @@ function availablePrefix(name: string, used: Set<string>): string {
   return prefix;
 }
 
+/** A definition a module needs, and what its tags have. */
+interface NeededDefinition {
+  readonly prefix: string;
+  /** The name it is defined under: the prefix and the built-in's. */
+  readonly alias: string;
+  readonly define: (alias: string, uses: PropUses) => string;
+  /** Every prop its tags have in this module. */
+  readonly written: Set<string>;
+  /** Whether one of them has a `{...props}`. */
+  spreads: boolean;
+}
+
 export function componentInsertions<Name extends string>(
   names: readonly Name[],
   definitions: ComponentDefinitions<Name>,
+  special: SpecialDefinitions<Name> = {},
 ): ComponentSet {
   const possibleBuiltIn = new RegExp(`<(?:${names.join('|')})\\b`);
+
+  /** The special definition `tag` asks for, if it has the attribute that does. */
+  function specialOf(tag: BuiltInTag<Name>) {
+    const other = special[tag.name];
+    return other !== undefined && tag.attributes.some(({ name }) => name === other.attribute) ? other : undefined;
+  }
 
   function insert(code: string, everyProp = false): Insertion[] {
     if (!possibleBuiltIn.test(code)) {
@@ -62,10 +94,8 @@ export function componentInsertions<Name extends string>(
     }
 
     const { tags, usedNames } = resolveBuiltIns(code, names);
-    const prefixes = new Map<Name, string>();
-    // Every prop each built-in's tags have in this module, for its definition.
-    const written = new Map<Name, Set<string>>();
-    const spread = new Set<Name>();
+    // Each definition the module needs, by its name without the prefix.
+    const needed = new Map<string, NeededDefinition>();
     const insertions: Insertion[] = [];
 
     function prefixTag(range: TagRange, prefix: string): void {
@@ -73,34 +103,32 @@ export function componentInsertions<Name extends string>(
     }
 
     for (const tag of tags) {
-      let prefix = prefixes.get(tag.name);
-      if (prefix === undefined) {
-        prefix = availablePrefix(tag.name, usedNames);
-        prefixes.set(tag.name, prefix);
-        written.set(tag.name, new Set());
+      const other = specialOf(tag);
+      const called = other?.called ?? '';
+      let definition = needed.get(called + tag.name);
+      if (definition === undefined) {
+        const prefix = availablePrefix(tag.name, called, usedNames);
+        definition = { prefix, alias: prefix + tag.name, define: other?.define ?? definitions[tag.name], written: new Set(), spreads: false };
+        needed.set(called + tag.name, definition);
       }
-      if (tag.spreads) {
-        spread.add(tag.name);
-      }
-
+      definition.spreads ||= tag.spreads;
       for (const attribute of tag.attributes) {
-        written.get(tag.name)!.add(attribute.name);
+        definition.written.add(attribute.name);
       }
 
-      prefixTag(tag.opening, prefix);
+      prefixTag(tag.opening, definition.prefix);
       if (tag.closing !== undefined) {
-        prefixTag(tag.closing, prefix);
+        prefixTag(tag.closing, definition.prefix);
       }
     }
 
     // One definition per built-in the module uses, written once all its props are known.
     const declarations: string[] = [];
-    for (const [name, prefix] of prefixes) {
-      const props = written.get(name)!;
-      const every = everyProp || spread.has(name);
-      declarations.push(definitions[name](prefix + name, {
-        has: (prop) => every || props.has(prop),
-        scopes: [...props].filter((prop) => prop.startsWith(SCOPE_ATTRIBUTE_PREFIX)).sort(),
+    for (const { alias, define, written, spreads } of needed.values()) {
+      const every = everyProp || spreads;
+      declarations.push(define(alias, {
+        has: (prop) => every || written.has(prop),
+        scopes: [...written].filter((prop) => prop.startsWith(SCOPE_ATTRIBUTE_PREFIX)).sort(),
       }));
     }
 

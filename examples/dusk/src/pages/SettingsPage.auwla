@@ -12,8 +12,8 @@ const LOOKS: readonly { readonly look: Look; readonly name: string }[] = [
 export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (lock: boolean) => void }) {
   /** What came of the last thing done here. */
   let note = '';
-  /** Whether the first press of "Erase" has been made: the second does it. */
-  let sure = false;
+  /** Whether it asks if every page should really go. */
+  let asking = false;
 
   async function send() {
     tap();
@@ -37,12 +37,8 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
 
   function erase() {
     tap();
-    if (!sure) {
-      sure = true;
-      return;
-    }
     eraseJournal();
-    sure = false;
+    asking = false;
     note = 'Every page is gone.';
   }
 
@@ -97,14 +93,31 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
         <View class="action" role="button" onClick=fill>
           <Text class="action-name">"Fill it with made-up days"</Text>
         </View>
-        <View class="action" role="button" onClick=erase>
-          <Text class="action-name danger">sure ? 'Press again to erase every page' : 'Erase everything'</Text>
+        <View class="action" role="button" onClick={() => { tap(); asking = true; }}>
+          <Text class="action-name danger">"Erase everything"</Text>
         </View>
         if (note !== '') {
           <Text class="note">note</Text>
         }
       </View>
       <Text class="about">"Your pages stay on this device. Nobody else has them, and neither do we."</Text>
+
+      if (asking) {
+        <Dialog class="shade" aria-label="Erase every page?" onClose={() => { asking = false; }}>
+          <View class="question">
+            <Text class="heading">"Erase every page?"</Text>
+            <Text class="note">"They are only on this device, so they can't be brought back."</Text>
+            <View class="answers">
+              <View class="answer" role="button" onClick={() => { tap(); asking = false; }}>
+                <Text class="action-name">"Keep them"</Text>
+              </View>
+              <View class="answer" role="button" onClick=erase>
+                <Text class="action-name danger">"Erase"</Text>
+              </View>
+            </View>
+          </View>
+        </Dialog>
+      }
     </ScrollView>
   );
 }
@@ -249,5 +262,35 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
     line-height: 19px;
     text-align: center;
     color: var(--soft);
+  }
+
+  .shade {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 28px;
+    background-color: rgba(6, 8, 26, 0.55);
+  }
+
+  .question {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 360px;
+    padding: 16px 22px 10px 22px;
+    border-radius: 28px;
+    background-color: var(--card);
+  }
+
+  .answers {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+
+  .answer {
+    margin-left: 10px;
+    padding: 12px;
+    cursor: pointer;
   }
 </style>

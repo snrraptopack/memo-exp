@@ -166,7 +166,7 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
 
     /** Move `node` as the new page moves by now: from the start, or from where it has got to. */
     function join(node: NativeNode): void {
-      incoming = new ElementAnimation(node.element!, framesIn(direction), {
+      incoming = new ElementAnimation(node.outerElement!, framesIn(direction), {
         duration: DURATION, easing: EASING, fill: 'backwards', delay: started - Date.now(),
       });
     }

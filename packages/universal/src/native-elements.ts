@@ -15,10 +15,12 @@ export interface NativeElement {
   readonly name: string;
   /** What an app writes to have it, for messages. */
   readonly title: string;
-  /** How its use shows in an app's finished code. */
-  readonly usedAs: RegExp;
-  /** The library Android gets it from: `org.lynxsdk.lynx:<library>`, in the version of Lynx itself. */
+  /** How its use shows in an app's finished code, or `blurs` when it is the style sheets that show it. */
+  readonly usedAs: RegExp | 'blurs';
+  /** Lynx's library with it, for Android: `org.lynxsdk.lynx:<library>`, in the version of Lynx itself. */
   readonly library: string;
+  /** What else its class needs to compile, whole: a library of someone else's that Lynx's is made with. */
+  readonly needs?: string;
   /** The classes in its folder that register it with Lynx. */
   readonly behaviors: readonly string[];
 }
@@ -36,9 +38,47 @@ export const NATIVE_ELEMENTS: readonly NativeElement[] = [
     library: 'xelement-svg',
     behaviors: ['SvgBehavior'],
   },
+  {
+    name: 'viewpager',
+    title: '<ScrollView pages>',
+    // Its place among a template's attributes: `["scrollview", ["pages", "true"], …]`.
+    usedAs: /["'`]scrollview["'`]\s*,\s*\[[^\]]*["'`]pages["'`]\s*,\s*["'`](?:true)?["'`]/,
+    library: 'xelement-viewpager',
+    behaviors: ['ViewPagerBehavior', 'ViewPagerItemBehavior'],
+  },
+  {
+    name: 'refresh',
+    title: '<ScrollView onRefresh>',
+    // Where the listener is set: `setListener(node, "refresh", void 0, handler, writes)`.
+    usedAs: /,\s*["'`]refresh["'`]\s*,\s*(?:void 0|[\w$]+)\s*,/,
+    library: 'xelement-refresh',
+    needs: 'io.github.scwang90:refresh-layout-kernel:3.0.0-alpha',
+    behaviors: ['RefreshBehavior', 'RefreshHeaderBehavior'],
+  },
+  {
+    name: 'video',
+    title: '<Video>',
+    usedAs: inTemplate('video'),
+    library: 'xelement-video',
+    behaviors: ['VideoBehavior'],
+  },
+  {
+    name: 'blur',
+    title: 'backdrop-filter',
+    usedAs: 'blurs',
+    library: 'xelement-blur-view',
+    behaviors: ['BlurBehavior'],
+  },
+  {
+    name: 'webview',
+    title: '<WebView>',
+    usedAs: inTemplate('webview'),
+    library: 'xelement-webview',
+    behaviors: ['WebViewBehavior'],
+  },
 ];
 
-/** The elements `code` uses. */
-export function usedNativeElements(code: string): NativeElement[] {
-  return NATIVE_ELEMENTS.filter(({ usedAs }) => usedAs.test(code));
+/** The elements `code` uses, and whether its style sheets blur what is behind a view. */
+export function usedNativeElements(code: string, blurs = false): NativeElement[] {
+  return NATIVE_ELEMENTS.filter(({ usedAs }) => (usedAs === 'blurs' ? blurs : usedAs.test(code)));
 }

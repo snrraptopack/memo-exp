@@ -1,0 +1,224 @@
+/**
+ * The built-ins that are elements of Lynx's own on Android: pull to refresh, swiped pages, films and
+ * blurred backdrops (`lynx/refresh.ts`, `pages.ts`, `playback.ts`, `backdrop.ts`). The desktop's Lynx
+ * lacks most of them, so this gives the native tree a stand-in for Android's.
+ */
+import { afterEach, beforeEach, expect, it, jest, mock } from 'bun:test';
+import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
+
+interface FakeElement {
+  readonly id: number;
+  readonly tag: string;
+  readonly children: FakeElement[];
+  readonly attributes: Record<string, unknown>;
+  readonly listeners: Record<string, ((event: unknown) => void)[]>;
+  classes: string;
+  styles: string;
+}
+
+let nextId = 1;
+/** Every method called on an element: `selectTab {"index":2}`. */
+let called: string[] = [];
+
+function fakeElement(tag: string): FakeElement {
+  return { id: nextId++, tag, children: [], attributes: {}, listeners: {}, classes: '', styles: '' };
+}
+
+/** An element and all it holds: `refresh(refresh-header(view), scroll-view(view))`. */
+function drawn(element: FakeElement): string {
+  return element.children.length === 0 ? element.tag : `${element.tag}(${element.children.map(drawn).join(', ')})`;
+}
+
+function stubAndroid(): void {
+  stubGlobal('SystemInfo', { platform: 'Android' });
+  for (const [name, tag] of Object.entries({ __CreateView: 'view', __CreateText: 'text', __CreateScrollView: 'scroll-view', __CreateImage: 'image' })) {
+    stubGlobal(name, () => fakeElement(tag));
+  }
+  stubGlobal('__CreateElement', (tag: string) => fakeElement(tag));
+  stubGlobal('__CreateRawText', () => fakeElement('raw-text'));
+  stubGlobal('__GetElementUniqueID', (element: FakeElement) => element.id);
+  stubGlobal('__SetInlineStyles', (element: FakeElement, styles: string) => { element.styles = styles; });
+  stubGlobal('__SetClasses', (element: FakeElement, classes: string) => { element.classes = classes; });
+  stubGlobal('__SetAttribute', (element: FakeElement, name: string, value: unknown) => { element.attributes[name] = value; });
+  stubGlobal('__AppendElement', (parent: FakeElement, child: FakeElement) => { parent.children.push(child); });
+  stubGlobal('__InsertElementBefore', (parent: FakeElement, child: FakeElement, before: FakeElement) => {
+    // Lynx refuses a place that is not there.
+    expect(parent.children).toContain(before);
+    parent.children.splice(parent.children.indexOf(before), 0, child);
+  });
+  stubGlobal('__RemoveElement', (parent: FakeElement, child: FakeElement) => {
+    expect(parent.children).toContain(child);
+    parent.children.splice(parent.children.indexOf(child), 1);
+  });
+  stubGlobal('__AddEventListener', (element: FakeElement, event: string, listener: (event: unknown) => void) => {
+    (element.listeners[event] ??= []).push(listener);
+  });
+  stubGlobal('__RemoveEventListener', () => {});
+  stubGlobal('__InvokeUIMethod', (_element: FakeElement, method: string, parameters: object) => {
+    called.push(`${method} ${JSON.stringify(parameters)}`);
+  });
+}
+
+mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestroyed: () => false }));
+
+const { flushPage } = await import('../../lynx/flush');
+const { setBackdropBlurs } = await import('../../lynx/backdrop');
+const { NativeNode } = await import('../../lynx/native-tree');
+
+beforeEach(() => {
+  nextId = 1;
+  called = [];
+  stubAndroid();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  setBackdropBlurs([]);
+  unstubAllGlobals();
+});
+
+/** A page with a view on it, as a mounted app has. */
+function pageWithView() {
+  const page = NativeNode.page(fakeElement('page') as never);
+  const view = NativeNode.element('view', 0);
+  page.appendChild(view);
+  return { page, view };
+}
+
+const fake = (node: { element?: unknown }) => node.element as FakeElement;
+
+/** Tell the listeners of `element` that `event` happened. */
+function happen(element: FakeElement, event: string, detail: object = {}): void {
+  for (const listener of element.listeners[event] ?? []) {
+    listener({ detail });
+  }
+}
+
+it('puts pull to refresh around a scroll view, in its place', async () => {
+  const { view } = pageWithView();
+  const [above, list, below] = [NativeNode.element('text', 0), NativeNode.element('scrollview', 0), NativeNode.element('view', 0)];
+  list.className = 'list';
+  list.setAttribute('style', 'height: 300px');
+  list.appendChild(NativeNode.element('text', 0));
+  for (const node of [above, list, below]) {
+    view.appendChild(node);
+  }
+
+  let finish = () => {};
+  list.addEventListener('refresh', (() => new Promise<void>((resolve) => { finish = resolve; })) as never);
+  expect(drawn(fake(view))).toBe('view(text, refresh(refresh-header(view), scroll-view(text)), view)');
+
+  // Both have the class. The outer one has the place on the page, the inner one the content's.
+  const outer = fake(view).children[1]!;
+  expect([outer.classes, fake(list).classes]).toEqual(['list', 'list']);
+  expect(outer.styles).toBe('height: 300px; padding: 0px;');
+  expect(fake(list).styles).toStartWith('height: 300px; margin: 0px; width: 100%; height: 100%;');
+
+  // The ring turns until what the app went for is there.
+  happen(outer, 'startrefresh');
+  await Promise.resolve();
+  expect(called).toEqual([]);
+  finish();
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  expect(called).toEqual(['finishRefresh {}']);
+
+  // It leaves and comes back whole.
+  list.remove();
+  flushPage();
+  expect(drawn(fake(view))).toBe('view(text, view)');
+  view.insertBefore(list, below);
+  expect(drawn(fake(view))).toBe('view(text, refresh(refresh-header(view), scroll-view(text)), view)');
+});
+
+it('makes pages of a scroll view\'s children, and turns them', () => {
+  const { view } = pageWithView();
+  const pager = NativeNode.element('scrollview', 0);
+  pager.setAttribute('pages', 'true');
+  pager.setAttribute('page', '1');
+  const [one, two, three] = ['one', 'two', 'three'].map((name) => {
+    const page = NativeNode.element('view', 0);
+    page.className = name;
+    return page;
+  }) as [InstanceType<typeof NativeNode>, InstanceType<typeof NativeNode>, InstanceType<typeof NativeNode>];
+  const names = () => fake(pager).children.map((item) => item.children[0]!.classes);
+  pager.appendChild(one);
+  pager.appendChild(two);
+  view.appendChild(pager);
+  const turned: unknown[] = [];
+  pager.addEventListener('pagechange', (page) => turned.push(page));
+
+  flushPage();
+  expect(drawn(fake(pager))).toBe('viewpager(viewpager-item(view), viewpager-item(view))');
+  // It opens at its page, and moves to any after that.
+  expect(fake(pager).attributes['initial-select-index']).toBe(1);
+  expect(called).toEqual([]);
+
+  // The person swipes. The app's own state follows, which asks for no move.
+  happen(fake(pager), 'change', { index: 0, isDragged: true });
+  pager.setAttribute('page', '0');
+  flushPage();
+  expect(turned).toEqual([0]);
+  expect(called).toEqual([]);
+
+  pager.setAttribute('page', '1');
+  flushPage();
+  expect(called).toEqual(['selectTab {"index":1,"smooth":true}']);
+
+  pager.insertBefore(three, one);
+  flushPage();
+  expect(names()).toEqual(['three', 'one', 'two']);
+  one.remove();
+  pager.appendChild(three);
+  flushPage();
+  expect(names()).toEqual(['two', 'three']);
+
+  // It leaves the page, and is shown again where it was.
+  pager.remove();
+  flushPage();
+  view.appendChild(pager);
+  flushPage();
+  expect(names()).toEqual(['two', 'three']);
+  expect(() => pager.setAttribute('virtualize', '')).toThrow('part of how a <ScrollView> is made');
+});
+
+it('drives a film as the web does', async () => {
+  const { view } = pageWithView();
+  const film = NativeNode.element('video', 0);
+  film.setAttribute('src', 'https://example.com/a.mp4');
+  film.setAttribute('muted', 'true');
+  film.setAttribute('fit', 'cover');
+  film.setAttribute('autoplay', '');
+  view.appendChild(film);
+  expect(fake(film).attributes).toMatchObject({ src: 'https://example.com/a.mp4', muted: true, 'object-fit': 'cover' });
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  expect(called).toEqual(['play {}']);
+  expect([film.paused, film.duration]).toEqual([true, Number.NaN]);
+
+  const times: number[] = [];
+  film.addEventListener('timeupdate', (event) => times.push((event as { currentTarget: typeof film }).currentTarget.currentTime));
+  happen(fake(film), 'firstframe', { duration: 12 });
+  happen(fake(film), 'playing');
+  happen(fake(film), 'timeupdate', { current: 1.5, duration: 12 });
+  expect([film.paused, film.duration, film.currentTime]).toEqual([false, 12, 1.5]);
+  expect(times).toEqual([1.5]);
+
+  film.currentTime = 8;
+  film.pause();
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  expect(called.slice(1)).toEqual(['seek {"position":8}', 'pause {}']);
+  happen(fake(film), 'ended');
+  expect([film.paused, film.ended]).toEqual([true, true]);
+});
+
+it('makes a view that blurs its backdrop of Lynx\'s element for it', () => {
+  setBackdropBlurs([{ classes: ['bar', 'aw-s-ab'], radius: '12px' }]);
+  const bar = NativeNode.element('view', 0);
+  bar.setAttribute('class', 'bar');
+  expect(fake(bar).tag).toBe('view');
+  bar.setAttribute('data-aw-s-ab', '');
+  expect(fake(bar)).toMatchObject({ tag: 'blur-view', classes: 'aw-s-ab bar', attributes: { 'blur-radius': '12px' } });
+
+  const other = NativeNode.element('view', 0);
+  other.setAttribute('class', 'bar');
+  expect(fake(other).tag).toBe('view');
+});

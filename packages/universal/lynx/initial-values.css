@@ -46,3 +46,26 @@ input::placeholder,
 textarea::placeholder {
   color: #757575;
 }
+
+/* The turning ring a pull to refresh uncovers (`refresh.ts`). */
+.auwla-refresh {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 64px;
+}
+
+.auwla-refresh-ring {
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  border: 3px solid rgba(128, 128, 128, 0.3);
+  border-top-color: rgb(128, 128, 128);
+  animation: auwla-refresh-turn 800ms linear infinite;
+}
+
+@keyframes auwla-refresh-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}

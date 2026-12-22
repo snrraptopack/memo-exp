@@ -144,16 +144,19 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 | The keyboard staying open after Enter | `confirm-enter`, on Android | `TextInput`, [elements.ts](../packages/universal/lynx/elements.ts) |
 | Opening a list where it was left | `initial-scroll-offset`, `initial-scroll-index` | [scroll-memory.ts](../packages/universal/lynx/scroll-memory.ts) |
 | What a screen reader says | the `accessibility-…` attributes | `role`, `aria-…` |
-| Pull to refresh | XElement `refresh` | not connected |
-| Pages to swipe between | XElement `viewpager` | not connected |
-| Something over the whole page | XElement `overlay` | not connected |
+| Pull to refresh | XElement `refresh`, on Android | `<ScrollView onRefresh>`, [refresh.ts](../packages/universal/lynx/refresh.ts) |
+| Pages to swipe between | XElement `viewpager`, on Android | `<ScrollView pages>`, [pages.ts](../packages/universal/lynx/pages.ts) |
+| Something over the whole page | `position: fixed` | `<Dialog>`, [elements.ts](../packages/universal/lynx/elements.ts) |
 | Drawings | XElement `svg` | `<svg>`, [drawing.ts](../packages/universal/lynx/drawing.ts) |
-| Video, a web page, blur | XElement `video`, `webview`, `blur-view` | not connected |
+| Films | XElement `video`, on Android | `<Video>`, [playback.ts](../packages/universal/lynx/playback.ts) |
+| A web page | XElement `webview` | `<WebView>` |
+| Blurring what is behind | XElement `blur-view` | `backdrop-filter`, [backdrop.ts](../packages/universal/lynx/backdrop.ts) |
 | A row's or view's coming on the screen | exposure events, `IntersectionObserver` | not connected |
 
 The XElements are libraries of their own on Android. An app gets only the ones it uses, as the build finds them in
 its finished code: [native-elements.ts](../packages/universal/src/native-elements.ts) lists them, and
-`packages/universal/android-elements/` has the class that registers each. The desktop has them built in.
+`packages/universal/android-elements/` has the class that registers each. The desktop's Lynx has
+`svg` and `blur-view` built in, and takes `refresh`, `viewpager`, `overlay` and `video` for plain views.
 
 Its sources are at [lynx-family/lynx](https://github.com/lynx-family/lynx): `platform/android/lynx_xelement` for
 the XElements, `platform/android/lynx_android` for the built-in ones, and `js_libraries` for what its scripts
@@ -169,6 +172,7 @@ What is written here, because Lynx's own does not do the job:
 | Sign-in cookies, `WebSocket` | none | |
 | `URL`, `AbortController`, `TextEncoder`, `Event` | some, on the background thread | The main thread has none of them. |
 | `Intl`, `crypto` | none | Lynx's guide names polyfills for `Intl`; ours reads the phone's own language data. |
+| `<Dialog>` | XElement `overlay` | On Android it is a window of its own, as big as the phone's screen. It knows nothing of the space our window keeps clear of the keyboard and the bars, so a sheet would end under them. The desktop's Lynx has none. |
 | `env(safe-area-inset-top)` | no value on Android | |
 
 ## Run on Windows

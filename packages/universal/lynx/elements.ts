@@ -12,6 +12,7 @@
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { DRAWING_TAG, drawingSize } from './drawing';
 import { afterFlush } from './flush';
+import { pageIn } from './pages';
 
 /** What Lynx says of the device it runs on, on every thread. */
 declare const SystemInfo: { readonly platform: string };
@@ -231,6 +232,8 @@ const scrollView: NativeKind = {
     ...SHOWN_EVENTS,
     scroll: { native: 'scroll' },
     scrollend: { native: 'scrollend' },
+    // One made of `pages` has settled on another (`pages.ts`).
+    pagechange: { native: 'change', argument: (_element, event) => pageIn(event) },
   },
   applyAttribute(element, name, value) {
     if (name === 'horizontal') {
@@ -294,6 +297,81 @@ const drawing: NativeKind = {
   attributeStyle: drawingSize,
 };
 
+/**
+ * `<Video>`: Lynx's `<video>`, on Android. It has no buttons of its own: the app has them, and drives it
+ * through a `ref` (`playback.ts`). The desktop's Lynx has none, so there it is an empty view.
+ */
+const video: NativeKind = {
+  create(pageId) {
+    return __CreateElement('video', pageId);
+  },
+  events: {
+    ...SHOWN_EVENTS,
+    play: { native: 'playing' },
+    pause: { native: 'paused' },
+    ended: { native: 'ended' },
+    timeupdate: { native: 'timeupdate' },
+    error: { native: 'error' },
+  },
+  applyAttribute(element, name, value) {
+    if (name === 'src') {
+      __SetAttribute(element, 'src', value ?? '');
+    } else if (name === 'loop' || name === 'muted') {
+      __SetAttribute(element, name, isOn(value));
+    } else if (name === 'fit') {
+      __SetAttribute(element, 'object-fit', value ?? 'contain');
+    }
+  },
+};
+
+/** Whether an attribute that is there or not is there. */
+export function isOn(value: string | null): boolean {
+  return value !== null && value !== 'false';
+}
+
+/** `<WebView>`: a web page inside the app, in the phone's own browser. */
+const webView: NativeKind = {
+  create(pageId) {
+    // The desktop knows it by its older name.
+    return __CreateElement(SystemInfo.platform === 'Android' ? 'webview' : 'x-webview', pageId);
+  },
+  events: {
+    load: { native: 'load' },
+    error: { native: 'error' },
+  },
+  applyAttribute(element, name, value) {
+    if (name === 'src' || name === 'html') {
+      __SetAttribute(element, name, value ?? '');
+    }
+  },
+};
+
+/** The tag of `<Dialog>`. */
+export const DIALOG_TAG = 'dialog';
+
+/**
+ * `<Dialog>`: a view over the whole page, wherever it is written, for as long as it is there. Its class
+ * is that whole layer: how it shades the page, and where it puts what is in it.
+ *
+ * It stands on the page itself (`position: fixed`), and not in Lynx's `<overlay>`. That is a window of
+ * its own on Android, as big as the phone's screen, which knows nothing of the space the app's window
+ * keeps clear of the keyboard and the bars; and the desktop's Lynx has none.
+ *
+ * `onClose` runs when the person presses beside what is in it, and for the phone's back button
+ * (`NativeNode.closeDialog`).
+ */
+const dialog: NativeKind = {
+  create(pageId) {
+    return __CreateView(pageId);
+  },
+  events: {
+    ...SHOWN_EVENTS,
+    // Never Lynx's: the native tree runs these handlers itself.
+    close: { native: 'auwla-close' },
+  },
+  attributeStyle: () => 'position: fixed; top: 0px; right: 0px; bottom: 0px; left: 0px; z-index: 1000; ',
+};
+
 const KINDS: Readonly<Record<string, NativeKind>> = {
   view,
   text,
@@ -303,6 +381,9 @@ const KINDS: Readonly<Record<string, NativeKind>> = {
   scrollview: scrollView,
   image,
   [DRAWING_TAG]: drawing,
+  [DIALOG_TAG]: dialog,
+  video,
+  webview: webView,
 };
 
 /**
@@ -318,7 +399,7 @@ export function nativeKind(tag: string): NativeKind {
   if (kind === undefined) {
     throw new Error(
       `auwla: <${tag}> has no native element. Shared markup uses the built-in components `
-        + '(View, Text, TextInput, TextArea, ScrollView, Image), <a> and <svg>; keep web-only elements out of it.',
+        + '(View, Text, TextInput, TextArea, ScrollView, Image, Dialog, Video, WebView), <a> and <svg>; keep web-only elements out of it.',
     );
   }
 

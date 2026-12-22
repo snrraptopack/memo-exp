@@ -25,7 +25,7 @@ import { afterFlush, beforeFlush } from './flush';
 
 /** One direct child of the scroll view: something with a Lynx element of its own. */
 export interface Row {
-  readonly element?: ElementRef;
+  readonly outerElement?: ElementRef;
 }
 
 /** What a row holds a place with until it has been laid out, in CSS pixels: a guess at its height. */
@@ -195,7 +195,7 @@ export class RowList {
   /** The list item with row `index` in it, in the list. */
   private itemFor(index: number): ElementRef | undefined {
     const row = this.shown[index];
-    if (row?.element === undefined || !this.open) {
+    if (row?.outerElement === undefined || !this.open) {
       return undefined;
     }
 
@@ -203,7 +203,7 @@ export class RowList {
     if (item === undefined) {
       item = __CreateElement('list-item', this.pageId);
       __SetAttribute(item, 'item-key', this.keyOf(row));
-      __AppendElement(item, row.element);
+      __AppendElement(item, row.outerElement);
       __AppendElement(this.element, item);
       this.items.set(row, item);
     }

@@ -10,6 +10,9 @@
  * | `TextArea`   | Several lines of text, as tall as they are.             |
  * | `ScrollView` | A container whose content scrolls: `onScroll`.          |
  * | `Image`      | A picture: `src`, `alt`, `fit`, `onLoad`, `onError`.    |
+ * | `Dialog`     | A layer over the whole page: `onClose`.                 |
+ * | `Video`      | A film: `src`, `autoPlay`, `loop`, `muted`, `onEnded`.  |
+ * | `WebView`    | A web page inside the app: `src`, `html`, `onLoad`.     |
  *
  * Each also takes `class`, which a component's `<style>` selects as it selects any element's.
  * `View`, `Text`, `ScrollView` and `Image` take the web's pointer events: `onClick`,
@@ -26,7 +29,7 @@
  * A link to one of the app's pages is Auwla's own `<a route-to="/notes">`, as on the web: every
  * renderer has an `a` element, which follows its `href` when pressed.
  */
-export const BUILT_IN_NAMES = ['View', 'Text', 'TextInput', 'TextArea', 'ScrollView', 'Image'] as const;
+export const BUILT_IN_NAMES = ['View', 'Text', 'TextInput', 'TextArea', 'ScrollView', 'Image', 'Dialog', 'Video', 'WebView'] as const;
 
 export type BuiltInName = typeof BUILT_IN_NAMES[number];
 

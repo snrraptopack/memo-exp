@@ -32,9 +32,55 @@ it.skipIf(executablePath === null)('builds the travel list in Chromium, with pic
   await runDemo('places', exercisePlaces);
 }, 60_000);
 
+it.skipIf(executablePath === null)('turns swiped pages and opens a dialog in Chromium', async () => {
+  await runDemo('core', exercisePagesAndDialog);
+}, 60_000);
+
 it.skipIf(executablePath === null)('builds Huddle with its server, where two pages see each other\'s messages live', async () => {
   await runFullStackDemo('huddle', exerciseHuddle);
 }, 120_000);
+
+/** The core fixture's swiped pages, which snap to each, and its dialog, which is the browser's own. */
+async function exercisePagesAndDialog(browser: Browser, url: string): Promise<void> {
+  const page = await browser.newPage();
+  await page.goto(url);
+  const shown = () => page.evaluate(() => {
+    const pager = document.querySelector('.pager')!;
+    const left = pager.getBoundingClientRect().left;
+    const here = [...pager.children].filter((leaf) => Math.abs(leaf.getBoundingClientRect().left - left) < 1);
+    return `${here.map((leaf) => leaf.textContent).join()}, ${document.querySelector('.page-number')!.textContent}`;
+  });
+  const settles = (wanted: string) => page.waitForFunction((text) => document.querySelector('.page-number')!.textContent === text, {}, wanted);
+  const rest = () => new Promise((resolve) => { setTimeout(resolve, 700); });
+
+  await page.waitForSelector('.pager');
+  expect(await shown()).toBe('two, page 1');
+  // The app turns it, then the person does.
+  await page.evaluate(() => (document.querySelector('.pager-part') as HTMLElement).click());
+  await rest();
+  expect(await shown()).toBe('three, page 2');
+  await page.evaluate(() => document.querySelector('.pager')!.scrollTo({ left: 0, behavior: 'smooth' }));
+  await settles('page 0');
+  expect(await shown()).toBe('one, page 0');
+
+  const dialog = () => page.evaluate(() => {
+    const open = document.querySelector('dialog');
+    const box = open?.firstElementChild!.getBoundingClientRect();
+    return `${document.querySelector('.answers')!.textContent}, ${open === null ? 'none' : `${open.matches(':modal')} ${box!.width === innerWidth && box!.height === innerHeight}`}`;
+  });
+  const ask = () => page.evaluate(() => (document.querySelector('.asking') as HTMLElement).click());
+  await ask();
+  expect(await dialog()).toBe('closed 0, true true');
+  // Inside it nothing closes; beside its content, and with Esc, it does.
+  await page.click('.sheet');
+  expect(await dialog()).toBe('closed 0, true true');
+  await page.mouse.click(5, 5);
+  expect(await dialog()).toBe('closed 1, none');
+  await ask();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('dialog') === null);
+  expect(await dialog()).toBe('closed 2, none');
+}
 
 type Browser = Awaited<ReturnType<typeof puppeteer.launch>>;
 

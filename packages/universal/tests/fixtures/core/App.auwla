@@ -150,6 +150,16 @@ function Drawings() {
   );
 }
 
+/** A bar that blurs what is behind it, and a web page inside the app. */
+function Glass() {
+  return (
+    <Part name="glass">
+      <View class="frost"><Text>"frost "</Text></View>
+      <WebView class="web" html="<b>hi</b>" />
+    </Part>
+  );
+}
+
 // ---- Dates, numbers and random numbers -----------------------------------------------------------------
 
 // Made as the module loads, before the host has said which languages the person reads.
@@ -264,6 +274,49 @@ function LongList() {
           </View>
         }
       </ScrollView>
+    </View>
+  );
+}
+
+/** Pages to swipe between, which the app can turn too. */
+function Pager() {
+  let page = 1;
+  let names = ['one', 'two', 'three'];
+  let step = 0;
+
+  function press() {
+    step++;
+    if (step === 1) {
+      page = 2;
+    } else {
+      names = ['zero', ...names];
+    }
+  }
+
+  return (
+    <View class="pager-part" onClick=press>
+      <ScrollView class="pager" pages page={page} onPageChange={(now) => { page = now; }} style="width: 200px; height: 60px;">
+        for (const name of names) {
+          <View key=name class="leaf"><Text>name</Text></View>
+        }
+      </ScrollView>
+      <Text class="page-number">"page {page}"</Text>
+    </View>
+  );
+}
+
+/** A dialog over the page, from inside a list that scrolls. */
+function Asking() {
+  let asking = false;
+  let closed = 0;
+  return (
+    <View class="asking" onClick={() => { asking = true; }}>
+      <Text class="answers">"closed {closed}"</Text>
+      if (asking) {
+        <Dialog class="shade" aria-label="Sure?" onClose={() => { asking = false; closed++; }}>
+          <View class="sheet"><Text>"Sure?"</Text></View>
+        </Dialog>
+      }
     </View>
   );
 }
@@ -384,11 +437,14 @@ export function App() {
       <Returning />
       <BuiltIns />
       <Drawings />
+      <Glass />
       <Written />
       <State />
       <Lists />
       <Refs />
       <LongList />
+      <Pager />
+      <Asking />
       <Keyed />
       <Data />
       <Form />
@@ -400,4 +456,10 @@ export function App() {
 <style>
   /* A rule wins over the drawing's own `width` and `height`. */
   .sized { width: 50px; }
+
+  .frost { height: 20px; backdrop-filter: blur(8px); background-color: rgba(255, 255, 255, 0.4); }
+  .web { width: 60px; height: 40px; }
+
+  .shade { display: flex; flex-direction: column; justify-content: flex-end; background-color: rgba(0, 0, 0, 0.5); }
+  .sheet { height: 100px; }
 </style>

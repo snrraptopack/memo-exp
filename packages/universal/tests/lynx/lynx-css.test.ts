@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { toLynxCss } from '../../src/lynx-css.ts';
+import { toLynxCss, type BackdropBlur } from '../../src/lynx-css.ts';
 
 it('turns scope selectors into the classes the native tree sets', () => {
   const css = `
@@ -59,4 +59,11 @@ it("reads the safe area's sizes from the page's variables", () => {
     .toBe('.bar{height:calc(50px + var(--auwla-safe-area-inset-bottom,0px))}');
   // Any other name is left as it is.
   expect(toLynxCss('.bar{top:env(titlebar-area-height,3px)}')).toBe('.bar{top:env(titlebar-area-height,3px)}');
+});
+
+it('takes out what blurs a backdrop, and says whose and how far', () => {
+  const blurs: BackdropBlur[] = [];
+  const css = '.app .bar:where([data-aw-s-ab]), .cover { color: red; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px) saturate(1.2); } .plain { color: blue; }';
+  expect(toLynxCss(css, blurs)).toBe('.app .bar.aw-s-ab,.cover{color:red}.plain{color:blue}');
+  expect(blurs).toEqual([{ classes: ['bar', 'aw-s-ab'], radius: '12px' }, { classes: ['cover'], radius: '12px' }]);
 });

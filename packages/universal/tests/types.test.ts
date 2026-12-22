@@ -46,6 +46,7 @@ it('type checks the generated components and reports invalid props', async () =>
 import type { } from '@auwla/jsx-plus/types';
 export function App(props: { class?: string }) {
   let box: HTMLDivElement | undefined;
+  let film: HTMLVideoElement | undefined;
   let words: HTMLSpanElement | undefined;
   let picture: HTMLImageElement | undefined;
   return (
@@ -53,6 +54,11 @@ export function App(props: { class?: string }) {
       <Text {...props} ref={words} maxLines={2} style="color: red;">"Hi " <Text class="strong">"you"</Text></Text>
       <Image {...props} ref={picture} src="a.png" alt="" style="width: 10px;" />
       <ScrollView {...props} style="height: 40px;" aria-label="Rows" />
+      <ScrollView {...props} onRefresh={async () => {}} horizontal virtualize onScroll={() => {}} />
+      <ScrollView {...props} pages page={1} ref={box} onPageChange={(page) => console.log(page + 1)}><View /></ScrollView>
+      <Video {...props} src="a.mp4" autoPlay muted loop fit="cover" ref={film} onTimeUpdate={(event) => console.log((event.currentTarget as HTMLVideoElement).currentTime)} onEnded={() => film?.play()} />
+      <WebView {...props} src="https://example.com" html="" aria-label="A page" onLoad={() => {}} />
+      <Dialog {...props} aria-label="Sure?" style="padding: 4px;" onClose={() => {}}><View /></Dialog>
       <TextInput {...props} aria-label="Name" /><TextArea {...props} aria-label="About" />
     </View>
   );

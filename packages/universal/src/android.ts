@@ -439,7 +439,10 @@ function writeElements(project: string, elements: readonly NativeElement[]): voi
   ].join('\n'));
 
   const gradle = join(project, 'app', 'build.gradle.kts');
-  const libraries = elements.map(({ library }) => `    implementation("org.lynxsdk.lynx:${library}:$lynxVersion")\n`).join('');
+  const libraries = elements
+    .flatMap(({ library, needs }) => [`org.lynxsdk.lynx:${library}:$lynxVersion`, ...(needs === undefined ? [] : [needs])])
+    .map((name) => `    implementation("${name}")\n`)
+    .join('');
   // Given as a function, so that the `$` of `$lynxVersion` is only a `$`.
   writeFileSync(gradle, readFileSync(gradle, 'utf8').replace(/ *\/\/ auwla:libraries.*\r?\n/, () => libraries));
 }

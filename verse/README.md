@@ -12,7 +12,9 @@ These pages cover only what is different from a web app. For everything else, re
 
 | Page | What it covers |
 | --- | --- |
-| [Components](./writing/components.md) | `View`, `Text`, `Image`, `ScrollView`, and reaching an element |
+| [Components](./writing/components.md) | `View`, `Text`, `Image`, `ScrollView`, icons, and reaching an element |
+| [Dialogs and sheets](./writing/dialogs.md) | over the page |
+| [Films and web pages](./writing/video-and-web-pages.md) | `Video` and `WebView` |
 | [Events](./writing/events.md) | pressing, long presses, scrolling |
 | [Text fields](./writing/text-fields.md) | keyboards, hints, sending with Enter |
 | [Styling](./writing/styling.md) | what differs from CSS in a browser |
@@ -58,6 +60,8 @@ of its own.
   putting it on a phone.
 - [Dusk](../examples/dusk/README.md): a private journal, with a light and a dark look, navigation at the
   bottom and a fingerprint lock.
+- [Parts](../examples/parts/README.md): icons, swiped pages, a sheet, pull to refresh, blur, a film and a web page, on
+  one screen.
 - [Pocket](../examples/pocket/README.md): a button for each phone feature.
 
 Writing one of these pages? See [Adding a page](./adding-a-page.md).

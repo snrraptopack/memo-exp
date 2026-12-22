@@ -26,6 +26,8 @@
  * And one value: `env(safe-area-inset-top)` and the other three edges, which Lynx on Android gives
  * no size, become variables the page sets (`lynx/safe-area.ts`).
  *
+ * `backdrop-filter: blur(…)` is taken out, and noted for the native tree, which has Lynx's own element do it.
+ *
  * Everything else is passed on as written.
  */
 import { generate, List, parse, walk, type CssNode, type ListItem } from 'css-tree';
@@ -39,7 +41,14 @@ const SAFE_AREA_NAME = /^safe-area-inset-(?:top|right|bottom|left)$/;
 const SAFE_AREA_VARIABLE_PREFIX = '--auwla-';
 const DOCUMENT_ELEMENTS = new Set(['body', 'html']);
 
-export function toLynxCss(css: string): string {
+/** A rule's `backdrop-filter: blur(…)`: the classes of the element it selects, and how far (`lynx/backdrop.ts`). */
+export interface BackdropBlur {
+  readonly classes: readonly string[];
+  readonly radius: string;
+}
+
+/** `css` as Lynx takes it. What it can't take, but the native tree can do, is added to `blurs`. */
+export function toLynxCss(css: string, blurs: BackdropBlur[] = []): string {
   const ast = parse(css);
 
   walk(ast, {
@@ -55,7 +64,42 @@ export function toLynxCss(css: string): string {
     },
   });
 
+  // Once the scopes are classes.
+  walk(ast, {
+    visit: 'Rule',
+    enter(rule) {
+      const radius = takeBackdropBlur(rule.block.children);
+      if (radius !== undefined && rule.prelude.type === 'SelectorList') {
+        rule.prelude.children.forEach((selector) => {
+          blurs.push({ classes: classesOfSubject(selector), radius });
+        });
+      }
+    },
+  });
+
   return generate(ast);
+}
+
+/** Take `backdrop-filter` out of a rule's declarations, and give how far it blurs. */
+function takeBackdropBlur(declarations: List<CssNode>): string | undefined {
+  let radius: string | undefined;
+  declarations.forEach((declaration, item) => {
+    if (declaration.type === 'Declaration' && /^(?:-webkit-)?backdrop-filter$/.test(declaration.property)) {
+      radius = /\bblur\(\s*([^)]+?)\s*\)/.exec(generate(declaration.value))?.[1] ?? radius;
+      declarations.remove(item);
+    }
+  });
+  return radius;
+}
+
+/** The classes of the element a selector is about: those after its last space, `>` and the like. */
+function classesOfSubject(selector: CssNode): string[] {
+  if (selector.type !== 'Selector') {
+    return [];
+  }
+  const parts = selector.children.toArray();
+  const last = parts.findLastIndex((part) => part.type === 'Combinator');
+  return parts.slice(last + 1).flatMap((part) => (part.type === 'ClassSelector' ? [part.name] : []));
 }
 
 /** The native counterpart of one simple selector, or null to keep it as written. */
