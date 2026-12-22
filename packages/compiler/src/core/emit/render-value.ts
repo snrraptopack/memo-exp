@@ -6,7 +6,8 @@ import type { Names } from './names';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import type { SiteNotes } from './site-notes';
 import { emitNodes, inheritedNodes } from './template';
-import { emitPrintedFill, emitSites, type PrintedFill, type PrintedListInfo } from './sites';
+import { emitPrintedFill, type PrintedFill, type PrintedListInfo } from './printed-fill';
+import { emitSites } from './sites';
 
 export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, notes?: SiteNotes) {
   const program = names.fresh('_renderProgram');
