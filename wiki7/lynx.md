@@ -880,9 +880,36 @@ a file is saved ─▶ watchProject() ─▶ watchNative() ─▶ publish() ─�
 It runs in Google's emulator, from Windows. The checks here run on Linux with a stand-in for `adb` and the phone,
 which runs `LiveUpdates.java` itself in plain Java, and the pages in the Huddle check on Lynxtron.
 
-The app also reports of itself ([StartReport.java](../packages/universal/android/app/src/debug/java/dev/auwla/host/StartReport.java)):
-how long each part of its start took, and, whenever its main thread stood still for more than 0.4 s, the code it was in. The command
-prints a line of it, and keeps the rest in `.auwla/app-report.txt`.
+### Read how the app starts, and why it froze
+
+**Look here first when an app starts slowly, stutters or "isn't responding" on Android.** Nobody has to run `adb` for it.
+
+While `auwla android --watch` runs, the app reports of itself
+([StartReport.java](../packages/universal/android/app/src/debug/java/dev/auwla/host/StartReport.java)):
+
+- **Its start**, once for each time its screen is made: the time to open, for its screen, to get the bundle, and for the page.
+- **Each stop** of its main thread of more than 0.4 s: how long, and the three places in the code it was seen in most.
+
+The command prints a line or two of each and adds the whole to `.auwla/app-report.txt` in the app's own folder, such as
+`examples/parts/.auwla/app-report.txt`. The app writes it by itself; nobody is told, so whoever looks into a problem opens the file.
+It is added to for each run and never emptied, so go by the times (they are in UTC). It can be deleted at any time. A build without
+`--watch`, and a release, report nothing.
+
+How to read a stop, by the first lines of its place:
+
+| It was in | It means |
+| --- | --- |
+| `HardwareRenderer.nSyncAndDrawFrame` | It waits for the graphics to finish a frame. On the emulator, that is mostly the emulator. |
+| `nativeLoadTemplate…`, `createUI`, `createView` | Lynx builds the page |
+| `WebViewChromium`, `AwBrowserProcess`, `J.N…` | Android's browser engine, for a `<WebView>` |
+| `dev.auwla.host…` | Our own Java |
+| `MessageQueue.nativePollOnce` | Nothing: it had just become free |
+
+"0.0 s to open" means that the app was in memory still, so that start is no fair measure of a cold one.
+
+**Parts on the emulator, 22 December 2026.** Its first start after an install took 9.7 s (3.9 to open, 1.2 for its screen, 0.2 for the
+bundle, 4.4 for the page), and 2.5 s opened again with the app in memory. Most of the longest stops after the page showed, of 1.5 to 3.4 s,
+were in `nSyncAndDrawFrame`. The browser engine took 3 to 4 s more the first time, after the page was there. The same was not measured on a phone.
 
 A `<WebView>` is made after the page's first frame ([WebViewBehavior.java](../packages/universal/android-elements/webview/WebViewBehavior.java)).
 Android starts a browser engine for the first one, on the main thread, and Lynx did so while it built the page.
