@@ -24,6 +24,12 @@ it.each([
   ['total.toLocaleString()', ['locales']],
   ['day.toLocaleDateString("fr")', ['locales']],
   ['const id=crypto.randomUUID()', ['random']],
+  ['Promise.reject(Error("auwla: [auwla-unlock] this device…"))', ['unlock']],
+  // Calls whose reads Auwla follows.
+  ['a(b(e(day),"toLocaleDateString"),[void 0,{month:"long"}],[1],!0)', ['locales']],
+  ['a(b(crypto,"randomUUID"),[],[],!0)', ['random']],
+  ['a(b(Intl,"DateTimeFormat"),[],[],!0)', ['locales']],
+  ['a(b(navigator,"canShare"),[t],[],!0)', ['share']],
   ['throw Error("auwla: [auwla-files] files can be picked only…")', ['files']],
 ])('finds what %s uses', (code, expected) => {
   expect(used(code)).toEqual(expected);
@@ -53,7 +59,7 @@ it('has the page side and the Java of each', () => {
 });
 
 it('knows an app that uses the network without a server of its own', () => {
-  for (const code of ['await fetch("https://api.example.com")', 'globalThis.fetch(url)', 'new WebSocket(url)', 'const f=new FormData']) {
+  for (const code of ['await fetch("https://api.example.com")', 'globalThis.fetch(url)', 'new WebSocket(url)', 'a(fetch,[u],[],!0)', 'const f=new FormData']) {
     expect([code, usesNetwork(code)]).toEqual([code, true]);
   }
   for (const code of ['store.fetch(1)', 'prefetch(1)', 'const names=["fetch","WebSocket"]', 'new BlobStore']) {
@@ -63,4 +69,5 @@ it('knows an app that uses the network without a server of its own', () => {
 
 it('finds the languages an app names', () => {
   expect(namedLocales('day.toLocaleDateString("fr");new Intl.NumberFormat(["de-AT"]);const mine="en-GH";say("is","no");"utf-8"')).toEqual(['fr', 'de-AT', 'en-GH']);
+  expect(namedLocales('a(b(day,"toLocaleDateString"),["fr",{month:"long"}],[],!0)')).toEqual(['fr']);
 });

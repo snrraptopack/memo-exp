@@ -1,0 +1,319 @@
+import { navigate } from '@auwla/router';
+import { Orb } from '../components/Orb.auwla';
+import { dateOf, dayKey } from '../dates';
+import { journal } from '../journal';
+import { tap } from '../settings';
+import { WEATHERS } from '../weather';
+
+/** One place in the month's grid: a day, or nothing before the first and after the last. */
+interface Place {
+  readonly id: string;
+  readonly day: string | null;
+  readonly number: number;
+}
+
+/** The month `back` months ago, in weeks that start on Monday. */
+function weeksOf(today: string, back: number): Place[][] {
+  const first = dateOf(today);
+  first.setDate(1);
+  first.setMonth(first.getMonth() - back);
+  const month = first.getMonth();
+  const blank = (first.getDay() + 6) % 7;
+
+  const places: Place[] = Array.from({ length: blank }, (_, index) => ({ id: `before-${index}`, day: null, number: 0 }));
+  for (const date = first; date.getMonth() === month; date.setDate(date.getDate() + 1)) {
+    places.push({ id: dayKey(date), day: dayKey(date), number: date.getDate() });
+  }
+  while (places.length % 7 !== 0) {
+    places.push({ id: `after-${places.length}`, day: null, number: 0 });
+  }
+  return Array.from({ length: places.length / 7 }, (_, week) => places.slice(week * 7, week * 7 + 7));
+}
+
+function monthName(today: string, back: number): string {
+  const date = dateOf(today);
+  date.setDate(1);
+  date.setMonth(date.getMonth() - back);
+  return date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+}
+
+/** What the days add up to: a month of skies, how often each came, and what came with them. */
+export function PatternsPage({ today }: { today: string }) {
+  /** How many months back the grid shows. */
+  let back = 0;
+  const weeks = weeksOf(today, back);
+  const patterns = journal.patterns;
+  const days = journal.all;
+  const counts = WEATHERS.map(({ mood, name }) => ({ mood, name, count: days.filter((page) => page.mood === mood).length }));
+  const most = Math.max(1, ...counts.map(({ count }) => count));
+
+  function turn(by: number) {
+    tap();
+    back = Math.max(0, back + by);
+  }
+
+  function open(day: string | null) {
+    if (day !== null && day <= today) {
+      tap();
+      navigate('/journal/:day', { params: { day } });
+    }
+  }
+
+  return (
+    <ScrollView class="page">
+      <Text class="title">"Patterns"</Text>
+
+      <View class="numbers">
+        <View class="number-card">
+          <Text class="number">"{journal.streak(today)}"</Text>
+          <Text class="number-name">"days in a row"</Text>
+        </View>
+        <View class="number-card">
+          <Text class="number">"{days.length}"</Text>
+          <Text class="number-name">"pages kept"</Text>
+        </View>
+      </View>
+
+      <View class="card">
+        <View class="month">
+          <View class="turn" role="button" aria-label="The month before" onClick={() => turn(1)}>
+            <Text class="arrow">"‹"</Text>
+          </View>
+          <Text class="month-name">monthName(today, back)</Text>
+          <View class="turn" role="button" aria-label="The month after" disabled={back === 0} onClick={() => turn(-1)}>
+            <Text class="arrow">"›"</Text>
+          </View>
+        </View>
+        for (const week of weeks) {
+          <View key={week.map(({ id }) => id).join()} class="week">
+            for (const place of week) {
+              <View key={place.id} class="place" onClick={() => open(place.day)}>
+                if (place.day !== null) {
+                  if (journal.pages[place.day] !== undefined) {
+                    <Orb mood={journal.page(place.day).mood} size={30} />
+                  } else {
+                    <Text class="unwritten {place.day === today ? 'today' : ''}">"{place.number}"</Text>
+                  }
+                }
+              </View>
+            }
+          </View>
+        }
+      </View>
+
+      <View class="card">
+        <Text class="heading">"Your weather"</Text>
+        for (const { mood, name, count } of counts) {
+          <View key={mood} class="line">
+            <Orb mood={mood} size={18} />
+            <Text class="line-name">name</Text>
+            <View class="rail">
+              <View class="fill {WEATHERS[mood - 1]!.look}" style="width: {Math.round(count / most * 100)}%;" />
+            </View>
+            <Text class="count">"{count}"</Text>
+          </View>
+        }
+      </View>
+
+      <View class="card">
+        <Text class="heading">"What comes with better days"</Text>
+        if (patterns.length === 0) {
+          <Text class="hint">"Mark what is part of your days. After three days with the same thing, it shows here."</Text>
+        }
+        for (const { tag, days: count, mood } of patterns) {
+          <View key={tag} class="line">
+            <Text class="tag-name">tag</Text>
+            <View class="rail">
+              <View class="fill mood" style="width: {Math.round((mood - 1) / 4 * 100)}%;" />
+            </View>
+            <Text class="count">"{count} days"</Text>
+          </View>
+        }
+      </View>
+    </ScrollView>
+  );
+}
+
+<style>
+  .page {
+    height: 100%;
+    padding: 0px 16px;
+    padding-top: calc(env(safe-area-inset-top) + 22px);
+  }
+
+  .title {
+    display: block;
+    margin: 0px 6px 18px 6px;
+    font-family: Georgia, "Noto Serif", serif;
+    font-size: 34px;
+    line-height: 42px;
+    color: var(--ink);
+  }
+
+  .numbers {
+    display: flex;
+    flex-direction: row;
+    margin: 0px -6px 12px -6px;
+  }
+
+  .number-card {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    margin: 0px 6px;
+    padding: 16px 18px;
+    border-radius: 24px;
+    background-color: var(--card);
+  }
+
+  .number {
+    font-family: Georgia, "Noto Serif", serif;
+    font-size: 36px;
+    line-height: 42px;
+    color: var(--ink);
+  }
+
+  .number-name {
+    font-size: 14px;
+    line-height: 19px;
+    color: var(--soft);
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 12px;
+    padding: 18px;
+    border-radius: 24px;
+    background-color: var(--card);
+  }
+
+  .month {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .month-name {
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .turn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 19px;
+    background-color: var(--lit);
+    cursor: pointer;
+  }
+
+  .turn[aria-disabled="true"] {
+    opacity: 0.35;
+  }
+
+  .arrow {
+    margin-top: -3px;
+    font-size: 24px;
+    line-height: 28px;
+    color: var(--ink);
+  }
+
+  .week {
+    display: flex;
+    flex-direction: row;
+  }
+
+  .place {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    height: 42px;
+    cursor: pointer;
+  }
+
+  .unwritten {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--soft);
+  }
+
+  .today {
+    font-weight: bold;
+    color: var(--accent-ink);
+  }
+
+  .heading {
+    margin-bottom: 10px;
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .hint {
+    font-size: 14px;
+    line-height: 21px;
+    color: var(--soft);
+  }
+
+  .line {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 34px;
+  }
+
+  .line-name {
+    width: 62px;
+    margin-left: 10px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink);
+  }
+
+  .tag-name {
+    width: 72px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink);
+  }
+
+  .rail {
+    display: flex;
+    flex-direction: row;
+    flex: 1;
+    height: 8px;
+    margin: 0px 10px;
+    border-radius: 4px;
+    background-color: var(--lit);
+  }
+
+  .fill {
+    height: 8px;
+    border-radius: 4px;
+    transition: width 400ms ease;
+  }
+
+  .count {
+    min-width: 24px;
+    font-size: 13px;
+    line-height: 18px;
+    text-align: right;
+    color: var(--soft);
+  }
+
+  .storm { background-color: #5a48a8; }
+  .rain { background-color: #5b89e8; }
+  .cloud { background-color: #a3abca; }
+  .fair { background-color: #f8a384; }
+  .bright { background-color: #ffc043; }
+  .mood { background-image: linear-gradient(90deg, #5b89e8, #ffc043); }
+</style>

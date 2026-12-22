@@ -63,6 +63,10 @@ public final class HostBridgeModule extends LynxModule {
                 host.leave();
                 break;
 
+            case "theme-color":
+                host.showThemeColor(message.isNull("color") ? null : message.getString("color"));
+                break;
+
             case "window-title":
             case "window-menu":
                 // A phone's app has no title bar and no menu bar to show these in.

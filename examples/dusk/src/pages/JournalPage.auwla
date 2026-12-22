@@ -1,0 +1,182 @@
+import { Orb } from '../components/Orb.auwla';
+import { dateOf } from '../dates';
+import { journal, type Page } from '../journal';
+import { tap } from '../settings';
+import { weatherOf } from '../weather';
+
+/** What a day shows of itself in the list. */
+function summary({ text, mood }: Page): string {
+  return text.trim() !== '' ? text : mood === null ? 'No words' : `${weatherOf(mood).name}, and no words`;
+}
+
+/** Every day that has a page, month by month. */
+export function JournalPage() {
+  const months = journal.months;
+
+  return (
+    <ScrollView class="page">
+      <Text class="title">"Journal"</Text>
+      if (months.length === 0) {
+        <View class="empty">
+          <View class="moon" />
+          <Text class="empty-title">"Nothing here yet"</Text>
+          <Text class="empty-text">"Pick today's weather, and today becomes your first page."</Text>
+          <a class="start" route-to="/">
+            <Text class="start-name">"Go to today"</Text>
+          </a>
+        </View>
+      }
+
+      for (const month of months) {
+        <View key={month.name} class="month">
+          <Text class="month-name">month.name</Text>
+          for (const page of month.pages) {
+            <a key={page.day} class="day" route-to={{ path: '/journal/:day', params: { day: page.day } }} onClick=tap>
+              <View class="when">
+                <Text class="number">"{dateOf(page.day).getDate()}"</Text>
+                <Text class="weekday">dateOf(page.day).toLocaleDateString(undefined, { weekday: 'short' })</Text>
+              </View>
+              <View class="what">
+                <Text class="text" maxLines={2}>summary(page)</Text>
+                if (page.tags.length > 0) {
+                  <Text class="tags">page.tags.join('  ·  ')</Text>
+                }
+              </View>
+              <Orb mood={page.mood} size={22} />
+            </a>
+          }
+        </View>
+      }
+    </ScrollView>
+  );
+}
+
+<style>
+  .page {
+    height: 100%;
+    padding: 0px 16px;
+    padding-top: calc(env(safe-area-inset-top) + 22px);
+  }
+
+  .title {
+    display: block;
+    margin: 0px 6px 18px 6px;
+    font-family: Georgia, "Noto Serif", serif;
+    font-size: 34px;
+    line-height: 42px;
+    color: var(--ink);
+  }
+
+  .month {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 18px;
+  }
+
+  .month-name {
+    margin: 0px 6px 10px 6px;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--soft);
+  }
+
+  .day {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 8px;
+    padding: 14px 16px 14px 12px;
+    border-radius: 20px;
+    background-color: var(--card);
+    text-decoration: none;
+  }
+
+  .when {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex-shrink: 0;
+    width: 46px;
+  }
+
+  .number {
+    font-family: Georgia, "Noto Serif", serif;
+    font-size: 24px;
+    line-height: 28px;
+    color: var(--ink);
+  }
+
+  .weekday {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--soft);
+  }
+
+  .what {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0px;
+    padding: 0px 14px 0px 10px;
+  }
+
+  .text {
+    font-size: 15px;
+    line-height: 21px;
+    color: var(--ink);
+  }
+
+  .tags {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--soft);
+  }
+
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 70px 30px;
+  }
+
+  .moon {
+    width: 64px;
+    height: 64px;
+    border-radius: 32px;
+    background-image: linear-gradient(150deg, #ffe58a, #ff9d4d);
+  }
+
+  .empty-title {
+    margin-top: 22px;
+    font-family: Georgia, "Noto Serif", serif;
+    font-size: 21px;
+    line-height: 28px;
+    color: var(--ink);
+  }
+
+  .empty-text {
+    margin-top: 6px;
+    font-size: 15px;
+    line-height: 22px;
+    text-align: center;
+    color: var(--soft);
+  }
+
+  .start {
+    display: flex;
+    margin-top: 22px;
+    padding: 12px 22px;
+    border-radius: 22px;
+    background-color: var(--ink);
+    text-decoration: none;
+  }
+
+  .start-name {
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--ground);
+  }
+</style>

@@ -1,0 +1,203 @@
+import { journal } from '../journal';
+import { tap } from '../settings';
+import { TAGS, WEATHERS, weatherOf, type Mood } from '../weather';
+import { Orb } from './Orb.auwla';
+
+/** One day's page, to fill in: its weather, what was part of it, and words. Everything is kept as it is written. */
+export function Editor({ day, prompt }: { day: string; prompt: string }) {
+  const page = journal.page(day);
+  let words: HTMLDivElement | undefined;
+
+  function pick(mood: Mood) {
+    tap();
+    journal.write(day, { mood: page.mood === mood ? null : mood });
+  }
+
+  function toggle(tag: string) {
+    tap();
+    const tags = page.tags.includes(tag) ? page.tags.filter((other) => other !== tag) : [...page.tags, tag];
+    journal.write(day, { tags });
+  }
+
+  /** The keyboard takes half the screen: bring the words above it once it is up. */
+  function makeRoom() {
+    setTimeout(() => words?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 350);
+  }
+
+  return (
+    <View class="editor">
+      <View class="card">
+        <View class="weathers">
+          for (const { mood, name } of WEATHERS) {
+            <View
+              key={mood}
+              class="weather {page.mood === mood ? 'picked' : ''}"
+              role="radio"
+              aria-label={name}
+              aria-checked={page.mood === mood}
+              onClick={() => pick(mood)}
+            >
+              <View class="ball">
+                <Orb mood={mood} size={38} />
+              </View>
+              <Text class="weather-name">name</Text>
+            </View>
+          }
+        </View>
+        if (page.mood !== null) {
+          <Text class="answer">weatherOf(page.mood).answer</Text>
+        }
+      </View>
+
+      <View ref=words class="card">
+        <Text class="prompt">prompt</Text>
+        <TextArea
+          class="words"
+          aria-label="What happened"
+          placeholder="Write as much or as little as you like"
+          value={page.text}
+          onChangeText={(text) => journal.write(day, { text })}
+          onFocus=makeRoom
+        />
+      </View>
+
+      <View class="tags">
+        for (const tag of TAGS) {
+          <View
+            key={tag}
+            class="tag {page.tags.includes(tag) ? 'on' : ''}"
+            role="checkbox"
+            aria-label={tag}
+            aria-checked={page.tags.includes(tag)}
+            onClick={() => toggle(tag)}
+          >
+            <Text class="tag-name">tag</Text>
+          </View>
+        }
+      </View>
+    </View>
+  );
+}
+
+<style>
+  .editor {
+    display: flex;
+    flex-direction: column;
+    padding: 0px 16px;
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 12px;
+    padding: 16px;
+    border-radius: 24px;
+    background-color: var(--card);
+  }
+
+  .weathers {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+
+  .weather {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex: 1;
+    cursor: pointer;
+  }
+
+  .ball {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 54px;
+    height: 54px;
+    border-radius: 27px;
+    border: 2px solid rgba(0, 0, 0, 0);
+    transform: scale(0.86);
+    transition: transform 220ms ease, border-color 220ms ease;
+  }
+
+  .picked .ball {
+    border-color: var(--accent);
+    transform: scale(1);
+  }
+
+  .weather-name {
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--soft);
+  }
+
+  .picked .weather-name {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .answer {
+    margin-top: 14px;
+    font-size: 14px;
+    line-height: 20px;
+    text-align: center;
+    color: var(--soft);
+  }
+
+  .prompt {
+    font-family: Georgia, "Noto Serif", serif;
+    font-size: 18px;
+    line-height: 25px;
+    color: var(--ink);
+  }
+
+  .words {
+    width: 100%;
+    min-height: 120px;
+    margin-top: 10px;
+    padding: 0px;
+    border: 0px solid rgba(0, 0, 0, 0);
+    outline: none;
+    background-color: rgba(0, 0, 0, 0);
+    font-family: "Segoe UI", "Helvetica Neue", Roboto, system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 25px;
+    color: var(--ink);
+    caret-color: #ff7a45;
+  }
+
+  .words::placeholder {
+    color: #8b90b0;
+  }
+
+  .tags {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+
+  .tag {
+    margin: 0px 8px 8px 0px;
+    padding: 9px 15px;
+    border-radius: 18px;
+    background-color: var(--card);
+    cursor: pointer;
+  }
+
+  .tag.on {
+    background-color: var(--ink);
+  }
+
+  .tag-name {
+    font-size: 14px;
+    line-height: 18px;
+    color: var(--ink);
+  }
+
+  .tag.on .tag-name {
+    color: var(--ground);
+  }
+</style>

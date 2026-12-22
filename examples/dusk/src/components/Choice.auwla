@@ -1,0 +1,78 @@
+/** A line of the settings with a switch: what it is, what it does, and whether it is on. */
+export function Choice({ title, text, on, onChange }: {
+  title: string;
+  text: string;
+  on: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <View class="choice" role="switch" aria-label={title} aria-checked={on} onClick={() => onChange(!on)}>
+      <View class="words">
+        <Text class="title">title</Text>
+        <Text class="text">text</Text>
+      </View>
+      <View class="switch {on ? 'on' : ''}">
+        <View class="knob" />
+      </View>
+    </View>
+  );
+}
+
+<style>
+  .choice {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 12px 0px;
+    cursor: pointer;
+  }
+
+  .words {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    padding-right: 16px;
+  }
+
+  .title {
+    font-size: 16px;
+    line-height: 22px;
+    color: var(--ink);
+  }
+
+  .text {
+    margin-top: 1px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--soft);
+  }
+
+  .switch {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    width: 50px;
+    height: 30px;
+    padding: 0px 3px;
+    border-radius: 15px;
+    background-color: var(--line);
+    transition: background-color 200ms ease;
+  }
+
+  .switch.on {
+    background-color: var(--accent);
+  }
+
+  .knob {
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background-color: #ffffff;
+    transition: transform 200ms ease;
+  }
+
+  .on .knob {
+    transform: translateX(20px);
+  }
+</style>

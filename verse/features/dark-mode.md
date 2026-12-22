@@ -25,4 +25,40 @@ background: { light: '#ffffff', dark: '#18181b' },
 
 In code, `matchMedia('(prefers-color-scheme: dark)').matches` gives the same answer.
 
-The desktop window stays in the light look for now.
+The desktop window does not follow the PC's setting: `@media (prefers-color-scheme: dark)` never applies
+there. A look of your own, as below, works everywhere.
+
+## Let the person choose
+
+`@media` follows the phone. For a choice inside the app, keep the colors in variables and change them with a
+class on your outermost `View`:
+
+```auwla
+<View class="app {dark ? 'dark' : ''}">
+```
+
+```css
+.app { --card: #ffffff; --ink: #1c2044; }
+.app.dark { --card: #171a36; --ink: #eef0ff; }
+
+.card { background-color: var(--card); }
+```
+
+Every component inside can use them.
+
+## The phone's bars
+
+Say what color is behind them with the web's own tag, and the clock and buttons turn dark or light to show on
+it:
+
+```auwla
+<head>
+  <meta name="theme-color" content={dark ? '#0c0e22' : '#e9eefc'} />
+</head>
+```
+
+- Write the color as `#rrggbb`.
+- The app remembers it, and opens with it the next time.
+- Without this tag, the bars follow `background` in `native.config.ts`.
+
+[Dusk](../../examples/dusk/README.md) does both.

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -49,6 +50,9 @@ public final class MainActivity extends Activity implements PageHost {
 
     /** The bundle's name in the app's assets, where `auwla android` puts it. */
     private static final String BUNDLE = "app.bundle";
+
+    /** Where the color the page last gave its surroundings is kept. */
+    private static final String THEME_COLOR = "theme-color";
 
     /**
      * What a link may open outside the app. Any other, such as `intent:`, could reach into other
@@ -120,10 +124,13 @@ public final class MainActivity extends Activity implements PageHost {
 
     /**
      * The app's background, behind the page and the phone's bars. An app may have another for the
-     * dark look (`background` in `native.config.ts`), which the phone picks by itself.
+     * dark look (`background` in `native.config.ts`), which the phone picks by itself. A page that
+     * sets a color of its own (`<meta name="theme-color">`) has it here instead, and again the next
+     * time the app opens, before the page has run.
      */
     private void showBackground() {
-        int background = getColor(R.color.auwla_background);
+        String own = getPreferences(MODE_PRIVATE).getString(THEME_COLOR, null);
+        int background = own == null ? getColor(R.color.auwla_background) : Color.parseColor(own);
         frame.setBackgroundColor(background);
         SystemBars.drawBehind(this, SystemBars.needsDarkIcons(background));
     }
@@ -386,6 +393,14 @@ public final class MainActivity extends Activity implements PageHost {
             } catch (ActivityNotFoundException error) {
                 Log.w(TAG, "No app on this phone opens " + url);
             }
+        });
+    }
+
+    @Override
+    public void showThemeColor(String color) {
+        runOnUiThread(() -> {
+            getPreferences(MODE_PRIVATE).edit().putString(THEME_COLOR, color).apply();
+            showBackground();
         });
     }
 

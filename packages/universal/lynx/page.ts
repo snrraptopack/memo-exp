@@ -77,6 +77,7 @@ import './initial-values.css';
 
 /** The message carrying the window title to the host (`desktop.js`). */
 const WINDOW_TITLE = 'window-title';
+const THEME_COLOR = 'theme-color';
 
 /** The message carrying one of `storage`'s changes to the host, which writes its file. */
 const STORAGE_CHANGE = 'storage-change';
@@ -258,6 +259,11 @@ export function renderPage(app: NativeApp): void {
           sendMessage(WINDOW_TITLE, { title });
         }
       },
+      onThemeColor(color) {
+        if (!isDestroyed()) {
+          sendMessage(THEME_COLOR, { color });
+        }
+      },
       onMenus(menus: readonly HeadMenu[]) {
         if (!isDestroyed()) {
           sendMessage(WINDOW_MENU, { menus });
@@ -348,7 +354,7 @@ export function runBackground(name: string, options: BackgroundOptions = {}): vo
   const page = bindPage();
   const send = hostBridgeSend();
 
-  for (const channel of [WINDOW_TITLE, WINDOW_MENU, STORAGE_CHANGE, OPEN_LINK, LEAVE, `${name}-probe`]) {
+  for (const channel of [WINDOW_TITLE, WINDOW_MENU, THEME_COLOR, STORAGE_CHANGE, OPEN_LINK, LEAVE, `${name}-probe`]) {
     page.onMessage(channel, (message) => {
       send?.(channel, message);
     });

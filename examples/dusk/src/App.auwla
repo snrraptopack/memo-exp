@@ -1,0 +1,187 @@
+import { canUnlock, hideWhenAway, unlock } from '@auwla/universal/unlock';
+import { TabBar } from './components/TabBar.auwla';
+import { dayKey } from './dates';
+import { journal } from './journal';
+import { DayPage } from './pages/DayPage.auwla';
+import { JournalPage } from './pages/JournalPage.auwla';
+import { LockScreen } from './pages/LockScreen.auwla';
+import { PatternsPage } from './pages/PatternsPage.auwla';
+import { SettingsPage } from './pages/SettingsPage.auwla';
+import { TodayPage } from './pages/TodayPage.auwla';
+import { settings } from './settings';
+
+/** Dusk: a journal that keeps each day as weather and a few words, behind its owner's fingerprint. */
+export function App() {
+  /** Whether what the device keeps has been read. */
+  let ready = false;
+  let today = dayKey(new Date());
+  /** Whether the phone itself is set to dark. */
+  let phoneDark = false;
+  let canLock = false;
+  let locked = false;
+  /** Whether the phone is asking for the finger now. */
+  let asking = false;
+
+  const dark = settings.look === 'phone' ? phoneDark : settings.look === 'dark';
+
+  /** Ask the phone who is here, and open for its owner. */
+  async function open() {
+    if (asking) {
+      return;
+    }
+    asking = true;
+    try {
+      // Someone who has taken the lock off their phone is let in, or they could never open it again.
+      if (!await canUnlock() || await unlock({ reason: 'Open Dusk' })) {
+        locked = false;
+      }
+    } finally {
+      asking = false;
+    }
+  }
+
+  /** Turning the lock on or off takes the finger too, so nobody else does either. */
+  async function changeLock(lock: boolean) {
+    asking = true;
+    try {
+      if (await unlock({ reason: lock ? 'Lock Dusk from now on' : 'Take the lock off' })) {
+        settings.setLock(lock);
+        hideWhenAway(lock);
+      }
+    } finally {
+      asking = false;
+    }
+  }
+
+  /** Read what the device keeps, and lock before anything of it shows. */
+  function start() {
+    settings.open();
+    journal.open();
+    locked = settings.lock;
+    ready = true;
+    hideWhenAway(settings.lock);
+    if (settings.lock) {
+      void open();
+    }
+    void canUnlock().then((can) => { canLock = can; });
+  }
+
+  $effect(() => {
+    // Once, as the app opens. An effect runs again when something it reads changes, and `start` both
+    // reads and changes the settings; a callback's reads are not the effect's.
+    queueMicrotask(start);
+  });
+
+  $effect(() => {
+    const scheme = window.matchMedia('(prefers-color-scheme: dark)');
+    phoneDark = scheme.matches;
+    const followLook = () => { phoneDark = scheme.matches; };
+
+    /** Lock as the app is left, and ask as it is come back to. */
+    const followScreen = () => {
+      // The phone's own question may cover the app, which is not leaving it.
+      if (asking) {
+        return;
+      }
+      if (document.visibilityState === 'hidden') {
+        locked = settings.lock;
+        return;
+      }
+      // It may be another day by now.
+      today = dayKey(new Date());
+      if (locked) {
+        void open();
+      }
+    };
+
+    scheme.addEventListener('change', followLook);
+    document.addEventListener('visibilitychange', followScreen);
+    return () => {
+      scheme.removeEventListener('change', followLook);
+      document.removeEventListener('visibilitychange', followScreen);
+    };
+  });
+
+  return (
+    <View class="app {dark ? 'dark' : ''}">
+      <head>
+        <title>"Dusk"</title>
+        // A phone colors its bars with it, in a browser and in the app.
+        <meta name="theme-color" content={dark || locked ? '#0c0e22' : '#e9eefc'} />
+      </head>
+      if (locked) {
+        <LockScreen asking={asking} onUnlock=open />
+      } else if (ready) {
+        <View class="shown">
+          <TodayPage route="/" today={today} dark={dark} />
+          <JournalPage route="/journal" />
+          <DayPage route="/journal/:day" />
+          <PatternsPage route="/patterns" today={today} />
+          <SettingsPage route="/settings" canLock={canLock} onLock=changeLock />
+        </View>
+        <TabBar />
+      }
+    </View>
+  );
+}
+
+<style global>
+  /*
+    The page behind the app: <body> in a browser, the page element on a native host. A native host
+    knows fonts by name, so the systems' own come before the names a browser understands.
+  */
+  html, body {
+    height: 100%;
+    margin: 0px;
+    font-family: "Segoe UI", "Helvetica Neue", Roboto, system-ui, sans-serif;
+  }
+
+  /* The browser's build renders the app into this element. */
+  #root {
+    height: 100%;
+  }
+</style>
+
+<style>
+  /*
+    The two looks. Every other style takes its colors from these, so the look changes in one place: by the
+    class `dark`, as the person may want another look than their phone has.
+  */
+  .app {
+    --ground: #e9eefc;
+    --card: #ffffff;
+    --lit: #e9eefc;
+    --line: #d5dcf2;
+    --ink: #1c2044;
+    --soft: #636a94;
+    --accent: #ff7a45;
+    --accent-ink: #c4481a;
+    --danger: #c42f45;
+
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 620px;
+    height: 100%;
+    margin-left: auto;
+    margin-right: auto;
+    background-color: var(--ground);
+  }
+
+  .app.dark {
+    --ground: #0c0e22;
+    --card: #171a36;
+    --lit: #252a52;
+    --line: #2b3059;
+    --ink: #eef0ff;
+    --soft: #a0a6cf;
+    --accent: #ffc861;
+    --accent-ink: #ffc861;
+    --danger: #ff8a98;
+  }
+
+  .shown {
+    flex: 1;
+    min-height: 0px;
+  }
+</style>

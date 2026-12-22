@@ -55,6 +55,8 @@ of its own.
 
 - [Banter](../examples/banter/README.md): a chat app with its server on Cloudflare, from running it to
   putting it on a phone.
+- [Dusk](../examples/dusk/README.md): a private journal, with a light and a dark look, navigation at the
+  bottom and a fingerprint lock.
 - [Pocket](../examples/pocket/README.md): a button for each phone feature.
 
 Writing one of these pages? See [Adding a page](./adding-a-page.md).

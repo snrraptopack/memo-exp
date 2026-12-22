@@ -1,0 +1,81 @@
+import { Editor } from '../components/Editor.auwla';
+import { Sky } from '../components/Sky.auwla';
+import { dateOf, greeting } from '../dates';
+import { journal } from '../journal';
+import { tap } from '../settings';
+import { PROMPTS } from '../weather';
+
+/** Today's page, under today's sky. */
+export function TodayPage({ today, dark }: { today: string; dark: boolean }) {
+  const hour = new Date().getHours();
+  const date = dateOf(today);
+  const streak = journal.streak(today);
+  // A new question each day, and another at a press.
+  let shuffled = 0;
+  const prompt = PROMPTS[(date.getDate() + shuffled) % PROMPTS.length]!;
+
+  return (
+    <ScrollView class="page">
+      <Sky mood={journal.page(today).mood} dark={dark} hour={hour}>
+        <Text class="greeting">greeting(hour)</Text>
+        <Text class="date">date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })</Text>
+      </Sky>
+
+      <View class="row">
+        <Text class="streak">
+          streak === 0 ? 'Your first page starts here' : streak === 1 ? '1 day kept' : "{streak} days in a row"
+        </Text>
+        <View class="other" role="button" onClick={() => { tap(); shuffled++; }}>
+          <Text class="other-name">"Ask me something else"</Text>
+        </View>
+      </View>
+      <Editor day={today} prompt={prompt} />
+    </ScrollView>
+  );
+}
+
+<style>
+  .page {
+    height: 100%;
+  }
+
+  .greeting {
+    font-family: Georgia, "Noto Serif", serif;
+    font-size: 34px;
+    line-height: 42px;
+    color: var(--ink);
+  }
+
+  .date {
+    margin-top: 2px;
+    font-size: 15px;
+    line-height: 21px;
+    color: var(--ink);
+    opacity: 0.75;
+  }
+
+  .row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0px 22px 14px 22px;
+  }
+
+  .streak {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--soft);
+  }
+
+  .other {
+    cursor: pointer;
+  }
+
+  .other-name {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--accent-ink);
+  }
+</style>

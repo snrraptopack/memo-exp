@@ -1,0 +1,104 @@
+import { navigate, route } from '@auwla/router';
+import { Editor } from '../components/Editor.auwla';
+import { dateOf } from '../dates';
+import { journal } from '../journal';
+import { tap } from '../settings';
+
+/** A day from the journal, open to read and to change. */
+export function DayPage() {
+  const day = route.params.day!;
+  /** Whether the first press of "Tear out" has been made: the second does it. */
+  let sure = false;
+
+  function tearOut() {
+    tap();
+    if (!sure) {
+      sure = true;
+      return;
+    }
+    journal.remove(day);
+    navigate('/journal');
+  }
+
+  return (
+    <ScrollView class="page">
+      <View class="top">
+        <a class="back" route-to="/journal" aria-label="Back to the journal">
+          <Text class="arrow">"‹"</Text>
+        </a>
+        <View class="titles">
+          <Text class="weekday">dateOf(day).toLocaleDateString(undefined, { weekday: 'long' })</Text>
+          <Text class="date">dateOf(day).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })</Text>
+        </View>
+      </View>
+      <Editor day={day} prompt="What happened" />
+      <View class="remove" role="button" onClick=tearOut>
+        <Text class="remove-name">sure ? 'Press again to tear it out for good' : 'Tear out this page'</Text>
+      </View>
+    </ScrollView>
+  );
+}
+
+<style>
+  .page {
+    height: 100%;
+    padding-top: calc(env(safe-area-inset-top) + 14px);
+  }
+
+  .top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0px 16px 18px 16px;
+  }
+
+  .back {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    margin-right: 14px;
+    border-radius: 21px;
+    background-color: var(--card);
+    text-decoration: none;
+  }
+
+  .arrow {
+    margin-top: -4px;
+    font-size: 28px;
+    line-height: 32px;
+    color: var(--ink);
+  }
+
+  .titles {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .weekday {
+    font-family: Georgia, "Noto Serif", serif;
+    font-size: 25px;
+    line-height: 31px;
+    color: var(--ink);
+  }
+
+  .date {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--soft);
+  }
+
+  .remove {
+    display: flex;
+    justify-content: center;
+    padding: 6px 16px 28px 16px;
+    cursor: pointer;
+  }
+
+  .remove-name {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--danger);
+  }
+</style>

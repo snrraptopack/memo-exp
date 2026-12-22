@@ -87,9 +87,18 @@ export const NATIVE_APIS: readonly NativeApi[] = [
     permissions: [],
   },
   {
+    name: 'unlock',
+    title: 'unlock',
+    usedAs: { text: '[auwla-unlock]' },
+    install: 'installUnlock',
+    javaClass: 'UnlockApi',
+    // Android grants it by itself: the phone does the asking.
+    permissions: ['USE_BIOMETRIC'],
+  },
+  {
     name: 'locales',
     title: 'Intl and toLocaleString',
-    usedAs: { global: 'Intl', pattern: /\.toLocale(?:Date|Time)?String\b/ },
+    usedAs: { global: 'Intl', pattern: /[."'`]toLocale(?:Date|Time)?String\b/ },
     install: 'installLocales',
     javaClass: 'LocalesApi',
     permissions: [],
@@ -109,7 +118,7 @@ export const NATIVE_APIS: readonly NativeApi[] = [
  * and any text that is a language of a country. A page carries these beside the person's own.
  */
 export function namedLocales(code: string): string[] {
-  const asked = /(?:DateTimeFormat|NumberFormat|PluralRules|RelativeTimeFormat|toLocale(?:Date|Time)?String)\s*\(\s*\[?\s*["'`]([a-zA-Z-]{2,})["'`]/g;
+  const asked = /(?:DateTimeFormat|NumberFormat|PluralRules|RelativeTimeFormat|toLocale(?:Date|Time)?String)(?:\s*\(|["'`]\s*\)\s*,)\s*\[?\s*["'`]([a-zA-Z-]{2,})["'`]/g;
   const written = /["'`]([a-z]{2,3}-[A-Z]{2})["'`]/g;
   return [...new Set([asked, written].flatMap((pattern) => Array.from(code.matchAll(pattern), ([, tag]) => tag!)))];
 }
@@ -126,12 +135,22 @@ export function usedNativeApis(code: string, leaveOut: readonly string[] = []): 
   ));
 }
 
+/*
+ * Where a component shows what a call gives, Auwla follows the call's reads, and its compiled code hands
+ * the receiver and the method's name to the runtime instead of calling it there. So each search below
+ * looks for this form too, `m` being any name:
+ *
+ *     day.toLocaleDateString('en-GB')   →   m(m(day, "toLocaleDateString"), ["en-GB"])
+ *     crypto.randomUUID()               →   m(m(crypto, "randomUUID"), [])
+ *     fetch(url)                        →   m(fetch, [url])
+ */
+
 /** The web's names that come with the network (`lynx/web-platform/network.ts`), used with `new`. */
 const NETWORK_CLASSES = ['Blob', 'File', 'FormData', 'Headers', 'ReadableStream', 'Request', 'Response', 'WebSocket'];
 
 /** Whether `code`, an app's bundle without the network, calls `fetch` or makes one of the network's own things. */
 export function usesNetwork(code: string): boolean {
-  return /(?<![\w$.])fetch\s*\(|\b(?:globalThis|window|self)\s*\.\s*fetch\b/.test(code)
+  return /(?<![\w$.])fetch\s*\(|[(,]\s*fetch\s*[,)]|\b(?:globalThis|window|self)\s*\.\s*fetch\b/.test(code)
     || new RegExp(`\\bnew\\s+(?:(?:globalThis|window|self)\\s*\\.\\s*)?(?:${NETWORK_CLASSES.join('|')})\\b`).test(code);
 }
 
@@ -140,7 +159,7 @@ export function usesNetwork(code: string): boolean {
  * `new Notification(…)`, `Notification.permission`, `typeof Notification`.
  */
 function usesGlobal(code: string, name: string): boolean {
-  const used = new RegExp(`\\bnew\\s+(?:(?:globalThis|window|self)\\s*\\.\\s*)?${name}\\b|(?<![\\w$.])${name}\\s*\\.|\\b(?:globalThis|window|self)\\s*\\.\\s*${name}\\b|\\btypeof\\s+${name}\\b`);
+  const used = new RegExp(`\\bnew\\s+(?:(?:globalThis|window|self)\\s*\\.\\s*)?${name}\\b|(?<![\\w$.])${name}\\s*\\.|\\b(?:globalThis|window|self)\\s*\\.\\s*${name}\\b|\\btypeof\\s+${name}\\b|\\(\\s*${name}\\s*,\\s*["'\`]`);
   const own = new RegExp(`\\b(?:class|function|const|let|var)\\s+${name}\\b`);
   return used.test(code) && !own.test(code);
 }
@@ -160,6 +179,7 @@ function usesGlobal(code: string, name: string): boolean {
 function usesMember(code: string, member: string): boolean {
   return new RegExp([
     `\\bnavigator\\s*(?:\\?\\.|\\.)\\s*${member}\\b`,
+    `\\bnavigator\\s*,\\s*["'\`]${member}["'\`]`,
     `\\bnavigator\\s*(?:\\?\\.)?\\s*\\[\\s*["'\`]${member}["'\`]\\s*\\]`,
     `["'\`]${member}["'\`]\\s*in\\s+(?:[\\w$]+\\.)?navigator\\b`,
     `\\{[^{}]*\\b${member}\\b[^{}]*\\}\\s*=\\s*(?:[\\w$]+\\.)?navigator\\b`,

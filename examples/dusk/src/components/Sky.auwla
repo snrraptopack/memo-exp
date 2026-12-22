@@ -1,0 +1,273 @@
+import type { Mood } from '../weather';
+import { weatherOf } from '../weather';
+
+/** Where the stars stand, in parts of a hundred, and how large each is. */
+const STARS = [
+  { left: 9, top: 34, size: 2 }, { left: 22, top: 20, size: 3 }, { left: 31, top: 47, size: 2 },
+  { left: 44, top: 27, size: 2 }, { left: 57, top: 41, size: 3 }, { left: 66, top: 19, size: 2 },
+  { left: 90, top: 52, size: 2 }, { left: 14, top: 58, size: 2 }, { left: 51, top: 60, size: 2 },
+] as const;
+
+/** Where the drops fall from. */
+const DROPS = [8, 19, 27, 38, 49, 58, 69, 78, 91] as const;
+
+/**
+ * The sky over the page: the sun by day, or the moon in the dark look, with the weather of the day in
+ * front of it. What is given to it stands at its foot.
+ */
+export function Sky({ mood, dark, hour }: { mood: Mood | null; dark: boolean; hour: number }) {
+  const look = mood === null ? 'open' : weatherOf(mood).look;
+  const cloudy = mood !== null && mood <= 3;
+  const raining = mood !== null && mood <= 2;
+  // From one side to the other between six and six, highest at noon; at night the moon does the same.
+  const part = ((hour + 18) % 12) / 12;
+  const left = 58 + part * 22;
+  const top = 30 - Math.sin(part * Math.PI) * 10;
+
+  return (
+    <View class="sky {look} {dark ? 'night' : 'day'}">
+      if (dark) {
+        for (const star of STARS) {
+          <View
+            key={star.left}
+            class="star {star.size === 3 ? 'large' : ''}"
+            style="left: {star.left}%; top: {star.top}%; width: {star.size}px; height: {star.size}px;"
+          />
+        }
+      }
+
+      <View class="disc" style="left: {left}%; top: {top}%;">
+        <View class="halo" />
+        <View class="body">
+          if (dark) {
+            <View class="shade" />
+          }
+        </View>
+      </View>
+
+      if (cloudy) {
+        <View class="clouds near">
+          <View class="puff large" />
+          <View class="puff" />
+          <View class="base" />
+        </View>
+        <View class="clouds far">
+          <View class="puff" />
+          <View class="base" />
+        </View>
+      }
+      if (raining) {
+        for (const drop of DROPS) {
+          <View key={drop} class="drop" style="left: {drop}%; animation-delay: {(drop % 7) * 130}ms;" />
+        }
+      }
+
+      <View class="hills" />
+      <View class="foot">
+        <slot />
+      </View>
+    </View>
+  );
+}
+
+<style global>
+  @keyframes dusk-breathe {
+    0% { transform: scale(1); opacity: 0.55; }
+    50% { transform: scale(1.14); opacity: 0.8; }
+    100% { transform: scale(1); opacity: 0.55; }
+  }
+
+  @keyframes dusk-twinkle {
+    0% { opacity: 0.9; }
+    50% { opacity: 0.25; }
+    100% { opacity: 0.9; }
+  }
+
+  @keyframes dusk-drift {
+    0% { transform: translateX(-6px); }
+    50% { transform: translateX(10px); }
+    100% { transform: translateX(-6px); }
+  }
+
+  @keyframes dusk-fall {
+    0% { transform: translateY(0px); opacity: 0; }
+    20% { opacity: 0.7; }
+    100% { transform: translateY(130px); opacity: 0; }
+  }
+</style>
+
+<style>
+  .sky {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    flex-shrink: 0;
+    height: 300px;
+    overflow: hidden;
+  }
+
+  /* By day the weather colors the air; at night, only the edge of it. */
+  .open.day { background-image: linear-gradient(180deg, #b9ccff, #e9eefc); }
+  .storm.day { background-image: linear-gradient(180deg, #8f8bc4, #d5d3ec); }
+  .rain.day { background-image: linear-gradient(180deg, #9fb7e0, #dbe5f6); }
+  .cloud.day { background-image: linear-gradient(180deg, #c0c8de, #e6eaf4); }
+  .fair.day { background-image: linear-gradient(180deg, #ffc9b0, #fdeae4); }
+  .bright.day { background-image: linear-gradient(180deg, #ffd977, #fff3d6); }
+
+  .open.night { background-image: linear-gradient(180deg, #0c0e22, #232a5c); }
+  .storm.night { background-image: linear-gradient(180deg, #0b0a1c, #3a2d73); }
+  .rain.night { background-image: linear-gradient(180deg, #0a1024, #24427f); }
+  .cloud.night { background-image: linear-gradient(180deg, #0e1122, #3b4263); }
+  .fair.night { background-image: linear-gradient(180deg, #110e24, #7a4358); }
+  .bright.night { background-image: linear-gradient(180deg, #110f24, #7c5a35); }
+
+  .disc {
+    position: absolute;
+    width: 76px;
+    height: 76px;
+  }
+
+  .halo {
+    position: absolute;
+    left: -22px;
+    top: -22px;
+    width: 120px;
+    height: 120px;
+    border-radius: 60px;
+    background-color: rgba(255, 255, 255, 0.35);
+    animation: dusk-breathe 7s ease-in-out infinite;
+  }
+
+  .night .halo {
+    background-color: rgba(255, 231, 178, 0.13);
+  }
+
+  .body {
+    position: absolute;
+    left: 0px;
+    top: 0px;
+    width: 76px;
+    height: 76px;
+    border-radius: 38px;
+    overflow: hidden;
+    background-image: linear-gradient(150deg, #ffe58a, #ff9d4d);
+  }
+
+  .night .body {
+    background-image: linear-gradient(150deg, #fff6dc, #e9cf98);
+  }
+
+  /* What the earth keeps of the moon. */
+  .shade {
+    position: absolute;
+    left: 22px;
+    top: -12px;
+    width: 74px;
+    height: 74px;
+    border-radius: 37px;
+    background-color: #1c2148;
+  }
+
+  .star {
+    position: absolute;
+    border-radius: 2px;
+    background-color: #ffffff;
+    opacity: 0.7;
+  }
+
+  .star.large {
+    animation: dusk-twinkle 4s ease-in-out infinite;
+  }
+
+  .clouds {
+    position: absolute;
+    height: 62px;
+    animation: dusk-drift 14s ease-in-out infinite;
+  }
+
+  .near {
+    right: 26px;
+    top: 104px;
+    width: 150px;
+  }
+
+  .far {
+    left: 24px;
+    top: 74px;
+    width: 104px;
+    opacity: 0.6;
+    animation-duration: 19s;
+  }
+
+  .puff,
+  .base {
+    position: absolute;
+    background-color: #ffffff;
+  }
+
+  .night .puff,
+  .night .base {
+    background-color: #5a628c;
+  }
+
+  .storm.day .puff,
+  .storm.day .base {
+    background-color: #b7b4dc;
+  }
+
+  .puff {
+    left: 24px;
+    bottom: 14px;
+    width: 42px;
+    height: 42px;
+    border-radius: 21px;
+  }
+
+  .puff.large {
+    left: 58px;
+    bottom: 10px;
+    width: 58px;
+    height: 58px;
+    border-radius: 29px;
+  }
+
+  .base {
+    left: 0px;
+    right: 0px;
+    bottom: 0px;
+    height: 32px;
+    border-radius: 16px;
+  }
+
+  .drop {
+    position: absolute;
+    top: 110px;
+    width: 2px;
+    height: 14px;
+    border-radius: 1px;
+    background-color: #5f86d8;
+    animation: dusk-fall 1300ms linear infinite;
+  }
+
+  .night .drop {
+    background-color: #9dbcff;
+  }
+
+  /* The page rises into the sky as a hill does. */
+  .hills {
+    position: absolute;
+    left: -20%;
+    bottom: -150px;
+    width: 140%;
+    height: 190px;
+    border-radius: 50%;
+    background-color: var(--ground);
+  }
+
+  .foot {
+    display: flex;
+    flex-direction: column;
+    padding: 0px 22px 64px 22px;
+  }
+</style>

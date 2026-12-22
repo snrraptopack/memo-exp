@@ -1,0 +1,253 @@
+import { Choice } from '../components/Choice.auwla';
+import { journal } from '../journal';
+import { settings, tap, type Look } from '../settings';
+
+const LOOKS: readonly { readonly look: Look; readonly name: string }[] = [
+  { look: 'phone', name: 'Like my phone' },
+  { look: 'light', name: 'Light' },
+  { look: 'dark', name: 'Dark' },
+];
+
+/** The app's look, its lock, and what to do with the journal as a whole. */
+export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (lock: boolean) => void }) {
+  /** What came of the last thing done here. */
+  let note = '';
+  /** Whether the first press of "Erase" has been made: the second does it. */
+  let sure = false;
+
+  async function send() {
+    tap();
+    const text = journal.asText();
+    if (text === '') {
+      note = 'There is nothing to send yet.';
+    } else if (typeof navigator.share === 'function') {
+      // It fails when the person sends it nowhere, which is no problem of theirs.
+      await navigator.share({ title: 'My journal', text }).catch(() => undefined);
+    } else {
+      await navigator.clipboard.writeText(text);
+      note = 'Copied. Paste it wherever you like.';
+    }
+  }
+
+  function fill() {
+    tap();
+    journal.fillWithExamples();
+    note = 'Ten weeks of made-up days are in. Look at Patterns.';
+  }
+
+  function erase() {
+    tap();
+    if (!sure) {
+      sure = true;
+      return;
+    }
+    journal.erase();
+    sure = false;
+    note = 'Every page is gone.';
+  }
+
+  return (
+    <ScrollView class="page">
+      <Text class="title">"Settings"</Text>
+
+      <View class="card">
+        <Text class="heading">"Look"</Text>
+        <View class="looks">
+          for (const { look, name } of LOOKS) {
+            <View
+              key={look}
+              class="look {settings.look === look ? 'picked' : ''}"
+              role="radio"
+              aria-label={name}
+              aria-checked={settings.look === look}
+              onClick={() => { tap(); settings.setLook(look); }}
+            >
+              <View class="window of-{look}">
+                <View class="window-disc" />
+                <View class="window-hill" />
+              </View>
+              <Text class="look-name">name</Text>
+            </View>
+          }
+        </View>
+      </View>
+
+      <View class="card">
+        <Choice
+          title="Lock with my fingerprint"
+          text={canLock
+            ? 'Dusk asks for your finger, face or PIN each time you come back.'
+            : 'Needs the app on a phone that has a fingerprint, a face or a PIN set.'}
+          on={settings.lock && canLock}
+          onChange={(on) => { tap(); if (canLock) onLock(on); }}
+        />
+        <Choice
+          title="Feel the presses"
+          text="A light tap under your finger, on a phone."
+          on={settings.buzz}
+          onChange={(on) => { settings.setBuzz(on); tap(); }}
+        />
+      </View>
+
+      <View class="card">
+        <Text class="heading">"My journal"</Text>
+        <View class="action" role="button" onClick=send>
+          <Text class="action-name">"Send a copy"</Text>
+        </View>
+        <View class="action" role="button" onClick=fill>
+          <Text class="action-name">"Fill it with made-up days"</Text>
+        </View>
+        <View class="action" role="button" onClick=erase>
+          <Text class="action-name danger">sure ? 'Press again to erase every page' : 'Erase everything'</Text>
+        </View>
+        if (note !== '') {
+          <Text class="note">note</Text>
+        }
+      </View>
+      <Text class="about">"Your pages stay on this device. Nobody else has them, and neither do we."</Text>
+    </ScrollView>
+  );
+}
+
+<style>
+  .page {
+    height: 100%;
+    padding: 0px 16px;
+    padding-top: calc(env(safe-area-inset-top) + 22px);
+  }
+
+  .title {
+    display: block;
+    margin: 0px 6px 18px 6px;
+    font-family: Georgia, "Noto Serif", serif;
+    font-size: 34px;
+    line-height: 42px;
+    color: var(--ink);
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 12px;
+    padding: 12px 18px;
+    border-radius: 24px;
+    background-color: var(--card);
+  }
+
+  .heading {
+    margin: 6px 0px 10px 0px;
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .looks {
+    display: flex;
+    flex-direction: row;
+    margin: 0px -5px 8px -5px;
+  }
+
+  .look {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex: 1;
+    margin: 0px 5px;
+    cursor: pointer;
+  }
+
+  .window {
+    position: relative;
+    width: 100%;
+    height: 78px;
+    overflow: hidden;
+    border-radius: 18px;
+    border: 2px solid var(--line);
+  }
+
+  .picked .window {
+    border-color: var(--accent);
+  }
+
+  .window.of-light { background-image: linear-gradient(180deg, #b9ccff, #e9eefc); }
+  .window.of-dark { background-image: linear-gradient(180deg, #0c0e22, #232a5c); }
+  .window.of-phone { background-image: linear-gradient(90deg, #c8d6fd 50%, #171b40 50%); }
+
+  .window-disc {
+    position: absolute;
+    left: 50%;
+    top: 18px;
+    width: 24px;
+    height: 24px;
+    margin-left: -12px;
+    border-radius: 12px;
+    background-image: linear-gradient(150deg, #ffe58a, #ff9d4d);
+  }
+
+  .of-dark .window-disc {
+    background-image: linear-gradient(150deg, #fff6dc, #e9cf98);
+  }
+
+  .window-hill {
+    position: absolute;
+    left: -10%;
+    bottom: -34px;
+    width: 120%;
+    height: 54px;
+    border-radius: 50%;
+    background-color: #ffffff;
+  }
+
+  .of-dark .window-hill {
+    background-color: #191c3a;
+  }
+
+  .of-phone .window-hill {
+    background-color: #8b92bd;
+  }
+
+  .look-name {
+    margin-top: 8px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--soft);
+  }
+
+  .picked .look-name {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .action {
+    display: flex;
+    padding: 12px 0px;
+    cursor: pointer;
+  }
+
+  .action-name {
+    font-size: 16px;
+    line-height: 22px;
+    color: var(--ink);
+  }
+
+  .action-name.danger {
+    color: var(--danger);
+  }
+
+  .note {
+    margin: 4px 0px 10px 0px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--soft);
+  }
+
+  .about {
+    display: block;
+    margin: 6px 20px 28px 20px;
+    font-size: 13px;
+    line-height: 19px;
+    text-align: center;
+    color: var(--soft);
+  }
+</style>

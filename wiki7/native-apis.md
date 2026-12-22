@@ -113,7 +113,7 @@ These need no call to the host, so every app has them.
 
 ## Later
 
-Fingerprint and face unlock, recording and playing sound, video, a camera inside the page, a local
+Recording and playing sound, video, a camera inside the page, a local
 database, contacts, calendars, Bluetooth, NFC, sensors, maps, payments, work in the background, and
 home screen widgets.
 

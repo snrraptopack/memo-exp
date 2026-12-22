@@ -50,6 +50,12 @@
       "import": "./dist/files.js",
       "default": "./dist/files.js"
     },
+    "./unlock": {
+      "bun": "./src/unlock.ts",
+      "types": "./src/unlock.ts",
+      "import": "./dist/unlock.js",
+      "default": "./dist/unlock.js"
+    },
     "./resolve": {
       "bun": "./src/resolve.ts",
       "types": "./src/resolve.ts",
