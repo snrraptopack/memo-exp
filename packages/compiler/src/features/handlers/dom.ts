@@ -4,6 +4,7 @@ import { is } from 'yuku/utils';
 import type { BindingNode } from '../../core/graph';
 import type { WritePlan } from '../../core/plan/model';
 import type { ComponentBitmask, Names } from '../../core/emit/names';
+import { bitmaskBumpStatements, bitmaskWordMasks } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, numberLiteral, statement } from '../../core/emit/quote';
 import { unwrap } from '../../core/plan/jsx';
@@ -42,17 +43,27 @@ export function emitWrites(
   const declarations: Statement[] = [];
   const helpers = new Map<string, string>();
 
-  let sharedWrite: string | undefined;
-  let sharedAssign: string | undefined;
+  const sharedWrite = new Map<number, string>();
+  const sharedAssign = new Map<number, string>();
 
-  const isPureBitmask = (targets: readonly BindingNode[]): boolean => bitmask !== undefined
-    && targets.every((target) => bitmask.bits.has(target) && !bitmask.versioned.has(target));
+  const targetWordVar = (word: number): string => {
+    const entry = bitmask!.words[word]!;
+    return bitmask!.writeTarget === 'mask' ? entry.mask : entry.dirty;
+  };
+
+  /** Single-word pure-bitmask targets can share one per-word `_write` / `_assign` helper. */
+  const pureBitmaskWord = (targets: readonly BindingNode[]): { readonly word: number; readonly mask: number } | null => {
+    if (bitmask === undefined || targets.length === 0) return null;
+    if (targets.some((target) => !bitmask.slots.has(target) || bitmask.versioned.has(target))) return null;
+    const words = bitmaskWordMasks(bitmask, targets);
+    return words.length === 1 ? words[0]! : null;
+  };
 
   // If any pure-bitmask assignment target is non-primitive, share one `_MD.unchangedWrite` helper
   // across all pure-bitmask targets instead of emitting two nearly identical `_assign` functions.
   const allPureBitmaskAssignsPrimitive = bitmask !== undefined && writes.every((write) => {
     const targets = write.targets.filter((target) => !handled.has(target));
-    if (targets.length !== 1 || !isPureBitmask(targets)) return true;
+    if (targets.length !== 1 || pureBitmaskWord(targets) === null) return true;
     const original = write.operation;
     if (!is.AssignmentExpression(original) || ['&&=', '||=', '??='].includes(original.operator)) return true;
     if (!is.Identifier(unwrap(original.left))) return true;
@@ -60,35 +71,33 @@ export function emitWrites(
     return primitives?.has(targets[0]!) === true;
   });
 
-  const maskOf = (targets: readonly BindingNode[]): number => targets.reduce(
-    (mask, target) => mask | (bitmask!.bits.get(target) ?? 0),
-    0,
-  );
-
-  const sharedWriteHelper = (): string => {
-    if (sharedWrite !== undefined) return sharedWrite;
-    sharedWrite = names.fresh('_write');
+  const sharedWriteHelper = (word: number): string => {
+    const existing = sharedWrite.get(word);
+    if (existing !== undefined) return existing;
+    const fn = names.fresh('_write');
+    sharedWrite.set(word, fn);
     const bit = names.fresh('_bit');
     const value = names.fresh('_value');
-    const body: Statement[] = [statement('$$dirty |= $$bit;', { dirty: bitmask!.dirty, bit })];
+    const body: Statement[] = [statement('$$target |= $$bit;', { target: targetWordVar(word), bit })];
     if (batch !== null) body.push(statement('$$batch.mark();', { batch }));
     body.push(b.ReturnStatement({ argument: b.Identifier({ name: value }) }));
     declarations.push(b.FunctionDeclaration({
-      id: b.Identifier({ name: sharedWrite }),
+      id: b.Identifier({ name: fn }),
       params: [b.Identifier({ name: bit }), b.Identifier({ name: value })],
       body: b.BlockStatement({ body }), async: false, generator: false, expression: false,
     }));
-    return sharedWrite;
+    return fn;
   };
 
-  const sharedAssignHelper = (): string => {
-    if (sharedAssign !== undefined) return sharedAssign;
+  const sharedAssignHelper = (word: number): string => {
+    const existing = sharedAssign.get(word);
+    if (existing !== undefined) return existing;
     const fn = names.fresh('_assign');
-    sharedAssign = fn;
+    sharedAssign.set(word, fn);
     const bit = names.fresh('_bit');
     const before = names.fresh('_before');
     const after = names.fresh('_after');
-    const bump: Statement[] = [statement('$$dirty |= $$bit;', { dirty: bitmask!.dirty, bit })];
+    const bump: Statement[] = [statement('$$target |= $$bit;', { target: targetWordVar(word), bit })];
     if (batch !== null) bump.push(statement('$$batch.mark();', { batch }));
     const unchanged = allPureBitmaskAssignsPrimitive
       ? expression('Object.is($$before, $$after)', { before, after })
@@ -115,14 +124,7 @@ export function emitWrites(
     if (bitmask === undefined) {
       return targets.map((target) => statement('$$version++;', { version: versions.get(target)! }));
     }
-    const mask = maskOf(targets);
-    const out: Statement[] = [statement('$$dirty |= $$mask;', { dirty: bitmask.dirty, mask: numberLiteral(mask) })];
-    for (const target of targets) {
-      if (bitmask.versioned.has(target)) {
-        out.push(statement('$$version++;', { version: versions.get(target)! }));
-      }
-    }
-    return out;
+    return bitmaskBumpStatements(bitmask, targets, versions);
   };
 
   const helperFor = (targets: readonly BindingNode[]): string => {
@@ -180,9 +182,10 @@ export function emitWrites(
   };
 
   const emitWriteCall = (targets: readonly BindingNode[], op?: Expression): Expression => {
-    if (isPureBitmask(targets)) {
-      const helper = sharedWriteHelper();
-      const mask = numberLiteral(maskOf(targets));
+    const pure = pureBitmaskWord(targets);
+    if (pure !== null) {
+      const helper = sharedWriteHelper(pure.word);
+      const mask = numberLiteral(pure.mask);
       return op === undefined
         ? expression('$$helper($$mask)', { helper, mask })
         : expression('$$helper($$mask, $$op)', { helper, mask, op });
@@ -194,10 +197,11 @@ export function emitWrites(
   };
 
   const emitAssignCall = (targets: readonly BindingNode[], before: Expression, op: Expression): Expression => {
-    if (isPureBitmask(targets)) {
-      const assign = sharedAssignHelper();
+    const pure = pureBitmaskWord(targets);
+    if (pure !== null) {
+      const assign = sharedAssignHelper(pure.word);
       return expression('$$assign($$mask, $$before, $$op)', {
-        assign, mask: numberLiteral(maskOf(targets)), before, op,
+        assign, mask: numberLiteral(pure.mask), before, op,
       });
     }
     return expression('$$assign($$before, $$op)', { assign: assignFor(targets), before, op });

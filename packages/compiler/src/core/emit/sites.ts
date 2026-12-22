@@ -8,6 +8,7 @@ import type { ConditionalBranch } from '../plan/model';
 import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import type { ComponentBitmask, Names } from './names';
+import { bitmaskTest } from './names';
 import { expression as buildExpression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitSelection, isIndexOnlySelection, usedBranchIndices, type EmitOnce } from '../../features/conditionals/dom';
 import { emitNodes, type ViewCut, type ViewHole } from './template';
@@ -441,7 +442,7 @@ export function emitSites(
           pushInitOnly(...leafMountBody);
         } else {
           initGroup = null;
-          const leafMask = bindings.reduce((mask, binding) => mask | (context.bitmask!.bits.get(binding) ?? 0), 0);
+          const leafMaskTest = bitmaskTest(context.bitmask!, bindings);
           let updateCall: Statement;
           if (factory.positional) {
             updateCall = statement('$$leaf.update();', { leaf: leafVar });
@@ -459,7 +460,7 @@ export function emitSites(
           const alternate: Statement = opaque
             ? b.BlockStatement({ body })
             : guardedStatements(buildExpression([
-              ...(leafMask !== 0 ? [`(${context.bitmask!.mask} & ${leafMask})`] : []),
+              ...(leafMaskTest !== null ? [leafMaskTest] : []),
               ...(computation !== null ? [`${computation}.changed()`] : []),
             ].join(' || ')), body);
           update.push(b.IfStatement({
@@ -470,6 +471,14 @@ export function emitSites(
         }
         group = null;
         continue;
+      }
+      // Snapshot versions before mounting the leaf component so synchronous ref writes
+      // inside a child slot still trigger the follow-up update.
+      const leafSnapshots = updates && context.bitmask === undefined
+        ? [...inputs].map((version) => ({ version, seen: names.fresh('_seen') }))
+        : [];
+      for (const { version, seen } of leafSnapshots) {
+        mount.push(statement('let $$seen = $$version;', { seen, version }));
       }
       mount.push(statement('const $$leaf = $$call;', { leaf: leafVar, call: mountCall }));
       if (leafComp !== null) {
@@ -490,15 +499,7 @@ export function emitSites(
         dispose.push(statement('$$leaf.dispose();', { leaf: leafVar }));
       }
       if (updates) {
-        const leafMask = context.bitmask === undefined
-          ? 0
-          : bindings.reduce((mask, binding) => mask | (context.bitmask!.bits.get(binding) ?? 0), 0);
-        const snapshots = context.bitmask !== undefined
-          ? []
-          : [...inputs].map((version) => ({ version, seen: names.fresh('_seen') }));
-        for (const { version, seen } of snapshots) {
-          mount.push(statement('let $$seen = $$version;', { seen, version }));
-        }
+        const leafMaskTest = context.bitmask === undefined ? null : bitmaskTest(context.bitmask, bindings);
         let updateCall: Statement;
         if (factory.positional) {
           updateCall = statement('$$leaf.update();', { leaf: leafVar });
@@ -519,14 +520,15 @@ export function emitSites(
           body.unshift(statement('$$computation.begin();', { computation }));
           body.push(statement('$$computation.end();', { computation }));
         }
-        const tail = snapshots.map(({ version, seen }) => statement('$$seen = $$version;', { seen, version }));
-        body.push(...tail);
+        const beforeVars = leafSnapshots.map(({ version, seen }) => ({ version, seen, before: names.fresh('_seenVersion') }));
+        body.unshift(...beforeVars.map(({ version, before }) => statement('const $$before = $$version;', { before, version })));
+        body.push(...beforeVars.map(({ seen, before }) => statement('$$seen = $$before;', { seen, before })));
         if (replays || opaque) {
           update.push(...body);
         } else {
           const conditions = context.bitmask !== undefined
-            ? (leafMask !== 0 ? [`(${context.bitmask.mask} & ${leafMask})`] : [])
-            : snapshots.map(({ version, seen }) => `${version} !== ${seen}`);
+            ? (leafMaskTest !== null ? [leafMaskTest] : [])
+            : leafSnapshots.map(({ version, seen }) => `${version} !== ${seen}`);
           if (computation !== null) conditions.push(`${computation}.changed()`);
           update.push(guardedStatements(buildExpression(conditions.join(' || ')), body));
         }
@@ -729,9 +731,12 @@ export function emitSites(
       continue;
     }
 
-    const siteMask = context.bitmask === undefined
-      ? 0
-      : bindings.reduce((mask, binding) => mask | (context.bitmask!.bits.get(binding) ?? 0), 0);
+    const whileShownBindings = new Set(site.kind === 'text' && context.values === undefined ? site.whileShown ?? [] : []);
+    const alwaysBindings = bindings.filter((binding) => !whileShownBindings.has(binding));
+    const shownBindings = bindings.filter((binding) => whileShownBindings.has(binding));
+    const siteAlwaysMaskTest = context.bitmask === undefined ? null : bitmaskTest(context.bitmask, alwaysBindings);
+    const siteShownMaskTest = context.bitmask === undefined ? null : bitmaskTest(context.bitmask, shownBindings);
+    const hasBitmaskInputs = siteAlwaysMaskTest !== null || siteShownMaskTest !== null;
     const directLocal = parts === null && rowList === null && computation === null && !replays && !opaque
       && site.kind === 'text' && site.primitive && is.Identifier(expression) && bindings.length === 1 && versions.has(bindings[0]!);
     // A bare primitive `Derived` binding (or `State` updated only via `++`/`--`) only bumps its
@@ -745,13 +750,40 @@ export function emitSites(
         || (bindings[0]!.kind === 'State'
           && bindings[0]!.writes.length > 0
           && bindings[0]!.writes.every(({ site: writeSite }) => is.UpdateExpression(writeSite.node))));
-    const skipBitmaskCache = context.bitmask !== undefined && siteMask !== 0 && updates && used
+    const skipBitmaskCache = context.bitmask !== undefined && siteAlwaysMaskTest !== null && updates && used
       && parts === null && rowList === null && hole === null && !names.server
       && whileShown.size === 0 && !replays && !opaque && computation === null
       && ((site.kind === 'attribute' && site.name !== 'class' && site.name !== 'style' && site.name !== 'action')
         || (bindings.length === 1 && ((site.kind === 'text' && site.primitive)
           || (site.kind === 'attribute' && site.name === 'class'))));
     const skipValueCache = skipDirectLocal || skipBitmaskCache;
+
+    // Consecutive sites with the same inputs share one version/bitmask check.
+    // Snapshot version-tracked inputs BEFORE evaluating and mounting this site so
+    // a synchronous ref assignment inside a slot (`<Box><p ref=el /></Box>`) bumps
+    // the version past `_seen` and triggers the follow-up update.
+    const groupKey = updates && computation === null && !replays && !opaque && !routed && inputs.size > 0 && whileShown.size === 0
+      ? (context.bitmask !== undefined ? `mask:${siteAlwaysMaskTest}` : [...inputs].sort().join()) : null;
+    const open: SiteGroup | null = group;
+    const joined: SiteGroup | null = groupKey !== null && open?.key === groupKey ? open : null;
+    const snapshots: { version: string; seen: string }[] = [];
+    const sharedGroupFlags: string[] = [];
+    if (updates && joined === null && context.bitmask === undefined) {
+      for (const version of inputs) {
+        const shared = whileShown.size === 0 && !replays && !opaque ? sharedVersions.get(version) : undefined;
+        if (shared !== undefined) {
+          if (!shared.mounted) {
+            mount.push(statement('let $$seen = $$version;', { seen: shared.seen, version }));
+            shared.mounted = true;
+          }
+          sharedGroupFlags.push(shared.dirty);
+        } else {
+          const seen = names.fresh('_seen');
+          snapshots.push({ version, seen });
+          mount.push(statement('let $$seen = $$version;', { seen, version }));
+        }
+      }
+    }
 
     const freshChildValue = used && site.kind === 'text' && !site.primitive && parts === null && rowList === null
       && hole === null && unifiedInit === undefined && !names.server && whileShown.size === 0
@@ -1010,31 +1042,6 @@ export function emitSites(
     }
     initGroup = null;
 
-    // Consecutive sites with the same inputs share one version check. The first
-    // site's snapshot is the earliest, so a write while a later one mounts still
-    // re-runs the whole group.
-    const groupKey = computation === null && !replays && !opaque && !routed && inputs.size > 0 && whileShown.size === 0
-      ? (context.bitmask !== undefined ? `mask:${siteMask}` : [...inputs].sort().join()) : null;
-    const open: SiteGroup | null = group;
-    const joined: SiteGroup | null = groupKey !== null && open?.key === groupKey ? open : null;
-    const snapshots: { version: string; seen: string }[] = [];
-    const sharedGroupFlags: string[] = [];
-    if (joined === null && context.bitmask === undefined) {
-      for (const version of inputs) {
-        const shared = whileShown.size === 0 && !replays && !opaque ? sharedVersions.get(version) : undefined;
-        if (shared !== undefined) {
-          if (!shared.mounted) {
-            mount.push(statement('let $$seen = $$version;', { seen: shared.seen, version }));
-            shared.mounted = true;
-          }
-          sharedGroupFlags.push(shared.dirty);
-        } else {
-          const seen = names.fresh('_seen');
-          snapshots.push({ version, seen });
-          mount.push(statement('let $$seen = $$version;', { seen, version }));
-        }
-      }
-    }
     const next = directLocal || inlineSkipWrite || parts !== null || rowList !== null || site.kind === 'conditional' || (!used && initTest !== null)
       ? '' : names.fresh('_next');
     const nextParts = new Map(dynamicParts.map((part) => [part.value!, names.fresh('_nextPart')]));
@@ -1091,17 +1098,30 @@ export function emitSites(
     }
 
     if (joined !== null) {
-      // Inserted before the group's trailing `seen = version`.
+      // Inserted before the group's trailing `seen = before`.
       joined.body.splice(joined.body.length - joined.tail, 0, ...body);
     } else {
-      const tail = snapshots.map(({ version, seen }) => statement('$$seen = $$version;', { seen, version }));
+      // Capture versions before evaluating/writing so a synchronous ref write during update
+      // leaves `version !== seen` and triggers a follow-up pass.
+      const beforeVars = snapshots.map(({ version, seen }) => ({ version, seen, before: names.fresh('_seenVersion') }));
+      body.unshift(...beforeVars.map(({ version, before }) => statement('const $$before = $$version;', { before, version })));
+      const tail = beforeVars.map(({ seen, before }) => statement('$$seen = $$before;', { seen, before }));
       body.push(...tail);
       // A falsy value skips the versions only a shown value reads. Their snapshots catch up the
       // next time the body runs, which reads them all afresh.
+      const bitmaskConditions = (): string[] => {
+        const out: string[] = [];
+        if (unifiedBranchInit !== undefined && hasBitmaskInputs) out.push(unifiedBranchInit);
+        if (siteAlwaysMaskTest !== null) out.push(siteAlwaysMaskTest);
+        if (siteShownMaskTest !== null) {
+          if (unifiedMask && siteAlwaysMaskTest === null) out.push(initTest!);
+          out.push(`(${value} && ${siteShownMaskTest})`);
+        }
+        if (out.length === 0 && unifiedMask) out.push(initTest!);
+        return out;
+      };
       const conditions = context.bitmask !== undefined
-        ? (siteMask !== 0
-          ? (unifiedBranchInit !== undefined ? [unifiedBranchInit, `(${context.bitmask.mask} & ${siteMask})`] : [`(${context.bitmask.mask} & ${siteMask})`])
-          : unifiedMask ? [initTest!] : [])
+        ? bitmaskConditions()
         : [
           ...sharedGroupFlags,
           ...snapshots.map(({ version, seen }) => whileShown.has(version)

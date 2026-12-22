@@ -20,10 +20,18 @@ afterEach(() => {
   clearCompiledApps();
 });
 
-async function mountApp(source: string, extra: Record<string, string> = {}) {
+async function mountApp(
+  source: string,
+  extra: Record<string, string> = {},
+  compileOptions: Parameters<typeof compileModules>[1] = {},
+) {
   const id = sequence++;
   const entryPath = `./App${id}.tsx`;
-  const modules = compileModules({ [entryPath]: source, ...extra }, { runtimePath: '@auwla/runtime/testing', optimize: true });
+  const modules = compileModules({ [entryPath]: source, ...extra }, {
+    runtimePath: '@auwla/runtime/testing',
+    optimize: true,
+    ...compileOptions,
+  });
   const directory = join(import.meta.dirname, '../../../tests/out/bitmask');
   mkdirSync(directory, { recursive: true });
   const dir = join(directory, `case-${id}`);
@@ -533,5 +541,96 @@ describe('lean emission', () => {
 
     (root.querySelector('#clear') as HTMLButtonElement).click();
     expect(root.querySelector('#list li.empty')!.textContent).toBe('Empty');
+  });
+
+  it('updates readers of a ref assigned inside a component slot in both bitmask and version-tracked modes', async () => {
+    const slotRefSource = `
+      function Box({ children }) {
+        return <section>{children}</section>;
+      }
+      export function App() {
+        let box;
+        let showExtra = false;
+        let extra;
+        return (
+          <div>
+            <Box>
+              <p ref={box}>x</p>
+              <b id="initial">{box !== undefined ? 'set' : 'not set'}</b>
+              {showExtra ? <span ref={extra}>y</span> : null}
+              <em id="later">{extra !== undefined ? 'extra-set' : 'extra-unset'}</em>
+            </Box>
+            <button id="toggle" onClick={() => showExtra = !showExtra}>toggle</button>
+          </div>
+        );
+      }
+    `;
+
+    // Production bitmask path
+    const prod = await mountApp(slotRefSource);
+    expect(prod.code).toContain('let _dirty = 0;');
+    expect(prod.root.querySelector('#initial')!.textContent).toBe('set');
+    expect(prod.root.querySelector('#later')!.textContent).toBe('extra-unset');
+    (prod.root.querySelector('#toggle') as HTMLButtonElement).click();
+    expect(prod.root.querySelector('#later')!.textContent).toBe('extra-set');
+    (prod.root.querySelector('#toggle') as HTMLButtonElement).click();
+    expect(prod.root.querySelector('#later')!.textContent).toBe('extra-unset');
+    prod.app.unmount();
+
+    // Non-bitmask version-tracked fallback path (dev/hot mode)
+    const fallback = await mountApp(slotRefSource, {}, { hot: true });
+    expect(fallback.code).not.toContain('let _dirty = 0;');
+    expect(fallback.root.querySelector('#initial')!.textContent).toBe('set');
+    expect(fallback.root.querySelector('#later')!.textContent).toBe('extra-unset');
+    (fallback.root.querySelector('#toggle') as HTMLButtonElement).click();
+    expect(fallback.root.querySelector('#later')!.textContent).toBe('extra-set');
+    (fallback.root.querySelector('#toggle') as HTMLButtonElement).click();
+    expect(fallback.root.querySelector('#later')!.textContent).toBe('extra-unset');
+  });
+
+  it('keeps components with > 30 bindings, replay writes, object merges, and whileShown on bitmask', async () => {
+    const decls = Array.from({ length: 34 }, (_, i) => `let v${i} = ${i};`).join('\n');
+    const { root, code } = await mountApp(`
+      export function App() {
+        ${decls}
+        let sum = 0;
+        for (let i = 0; i < 2; i++) sum += v0 + v33;
+        const box = { a: v0, b: v33 };
+        const extra = v0 > 0 && <em id="shown">{v33}</em>;
+        return (
+          <section>
+            <output id="first">{v0}</output>
+            <output id="last">{v33}</output>
+            <output id="sum">{sum}</output>
+            <output id="box">{box.a}:{box.b}</output>
+            <div id="wrap">{extra}</div>
+            <button id="b0" onClick={() => v0++}>b0</button>
+            <button id="b33" onClick={() => v33 += 10}>b33</button>
+          </section>
+        );
+      }
+    `);
+
+    expect(code).toContain('let _dirty = 0;');
+    expect(code).toContain('let _dirty2 = 0;');
+    expect(code).not.toContain('_v0Version');
+    expect(code).not.toContain('_v33Version');
+    expect(root.querySelector('#first')!.textContent).toBe('0');
+    expect(root.querySelector('#last')!.textContent).toBe('33');
+    expect(root.querySelector('#sum')!.textContent).toBe('66');
+    expect(root.querySelector('#box')!.textContent).toBe('0:33');
+    expect(root.querySelector('#shown')).toBeNull();
+
+    (root.querySelector('#b0') as HTMLButtonElement).click();
+    expect(root.querySelector('#first')!.textContent).toBe('1');
+    expect(root.querySelector('#sum')!.textContent).toBe('68');
+    expect(root.querySelector('#box')!.textContent).toBe('1:33');
+    expect(root.querySelector('#shown')!.textContent).toBe('33');
+
+    (root.querySelector('#b33') as HTMLButtonElement).click();
+    expect(root.querySelector('#last')!.textContent).toBe('43');
+    expect(root.querySelector('#sum')!.textContent).toBe('88');
+    expect(root.querySelector('#box')!.textContent).toBe('1:43');
+    expect(root.querySelector('#shown')!.textContent).toBe('43');
   });
 });

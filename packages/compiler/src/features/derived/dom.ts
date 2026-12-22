@@ -4,6 +4,7 @@ import { is } from 'yuku/utils';
 import type { BindingNode } from '../../core/graph';
 import type { ComponentPlan, MemoGroupPlan, MemoPlan } from '../../core/plan/model';
 import type { ComponentBitmask, Names } from '../../core/emit/names';
+import { bitmaskBumpStatements, bitmaskTest } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, numberLiteral, statement } from '../../core/emit/quote';
 import { liftVarDeclarations, patternNames } from '../../core/emit/patterns';
@@ -81,18 +82,26 @@ export function emitMemos(
 
     // Track the initializer's own inputs separately from the group's. A source
     // completion changes its output version, but does not create another request.
-    for (const input of memo?.initializerInputs ?? memo?.inputs ?? []) {
-      const version = versions.get(input);
-
-      if (version === undefined) {
-        continue;
+    const initInputs = memo?.initializerInputs ?? memo?.inputs ?? [];
+    if (bitmask !== undefined) {
+      const maskTest = bitmaskTest(bitmask, initInputs);
+      if (maskTest !== null) {
+        conditions.push(expression(maskTest));
       }
+    } else {
+      for (const input of initInputs) {
+        const version = versions.get(input);
 
-      const seen = names.fresh('_initializerFrom');
+        if (version === undefined) {
+          continue;
+        }
 
-      snapshots.push(statement('let $$seen = $$version;', { seen, version }));
-      conditions.push(expression('$$seen !== $$version', { seen, version }));
-      settle(group, statement('$$seen = $$version;', { seen, version }));
+        const seen = names.fresh('_initializerFrom');
+
+        snapshots.push(statement('let $$seen = $$version;', { seen, version }));
+        conditions.push(expression('$$seen !== $$version', { seen, version }));
+        settle(group, statement('$$seen = $$version;', { seen, version }));
+      }
     }
 
     const changed = conditions.reduce((left, right) => {
@@ -212,14 +221,10 @@ export function emitMemos(
       onlyVersionComparisons = false;
     }
     if (bitmask !== undefined) {
-      let inputMask = 0;
-      for (const input of group.inputs) {
-        const bit = bitmask.bits.get(input);
-        if (bit !== undefined) inputMask |= bit;
-      }
-      if (inputMask !== 0) {
-        conditions.push(expression('($$mask & $$bits)', { mask: bitmask.mask, bits: numberLiteral(inputMask) }));
-        versionTerms.push(`mask:${inputMask}`);
+      const maskTest = bitmaskTest(bitmask, group.inputs);
+      if (maskTest !== null) {
+        conditions.push(expression(maskTest));
+        versionTerms.push(`mask:${maskTest}`);
       }
     } else {
       for (const input of group.inputs) {
@@ -245,16 +250,21 @@ export function emitMemos(
         versionTerms.push(`${seen}!==${version}`);
       }
     }
+    const allGroupTargets = new Set(group.computations.flatMap((memo) => memo.targets));
     for (const memo of group.computations) {
       for (const target of memo.targets) {
         const taken = takeovers.flags.get(target);
         const enabled = observed.get(target);
         if (taken === undefined && enabled === undefined) continue;
+        // A single-target takeover group has no sibling to feed once taken, so
+        // `(_store.taken) && ...` would be tautologically false inside `!_store.taken`.
+        if (enabled === undefined && allGroupTargets.size === 1) continue;
         const external = taken === undefined ? expression('false') : copy(taken);
         const held = enabled === undefined ? external : disjoin([external, expression('!$$enabled', { enabled })]);
-        if (bitmask !== undefined && bitmask.bits.has(target)) {
+        const targetSlot = bitmask?.slots.get(target);
+        if (targetSlot !== undefined) {
           conditions.push(expression('($$held) && ($$mask & $$bit)', {
-            held, mask: bitmask.mask, bit: numberLiteral(bitmask.bits.get(target)!),
+            held, mask: bitmask!.words[targetSlot.word]!.mask, bit: numberLiteral(targetSlot.bit),
           }));
         } else {
           const seen = names.fresh('_fromTaken');
@@ -280,8 +290,10 @@ export function emitMemos(
       const declaring = memo.builders.find((builder) => {
         return memo.declarator.start >= builder.start && memo.declarator.end <= builder.end;
       })!;
-      const bumps = memo.targets.filter((target) => !takeovers.targets.has(target))
-        .map((target) => statement('$$version++;', { version: versions.get(target)! }));
+      const activeTargets = memo.targets.filter((target) => !takeovers.targets.has(target));
+      const bumps = bitmask === undefined
+        ? activeTargets.map((target) => statement('$$version++;', { version: versions.get(target)! }))
+        : bitmaskBumpStatements(bitmask, activeTargets, versions, 'mask');
       declaredBy.set(declaring, [...(declaredBy.get(declaring) ?? []), ...bumps]);
     }
     for (const memo of group.computations) {
@@ -318,6 +330,10 @@ export function emitMemos(
           const name = JSON.stringify(field.key);
           if (field.unseen) return expression(name);
 
+          if (bitmask !== undefined) {
+            const moved = bitmaskTest(bitmask, field.inputs);
+            return moved === null ? expression('false') : expression(`(${moved}) && ${name}`);
+          }
           const moved = field.inputs.flatMap((input) => {
             const version = versions.get(input);
             if (version === undefined) return [];
@@ -329,8 +345,16 @@ export function emitMemos(
           }).reduce((left, right) => b.LogicalExpression({ operator: '||', left, right }));
           return expression(`($$moved) && ${name}`, { moved });
         });
-        body[0] = statement('($$target = $$runtime.mergeFields($$target, $$value, $$keys, () => { $$version++; }));', {
+        const mergeSlot = bitmask?.slots.get(only!);
+        const mergeNotify = mergeSlot === undefined
+          ? '$$version++;'
+          : bitmask!.versioned.has(only!)
+            ? '$$mask |= $$bit; $$version++;'
+            : '$$mask |= $$bit;';
+        body[0] = statement(`($$target = $$runtime.mergeFields($$target, $$value, $$keys, () => { ${mergeNotify} }));`, {
           target: declarator.id, value, runtime, version: versions.get(only!)!,
+          mask: mergeSlot === undefined ? '' : bitmask!.words[mergeSlot.word]!.mask,
+          bit: numberLiteral(mergeSlot?.bit ?? 0),
           keys: b.ArrayExpression({ elements: keys }),
         });
       } else if (only !== null && !takeovers.targets.has(only) && is.Identifier(declarator.id) && memo.builders.length === 0 && !group.dynamic) {
@@ -338,8 +362,8 @@ export function emitMemos(
         // With later statements building it, or readiness, this is not its final value.
         const before = names.fresh('_before');
         body.unshift(statement('const $$before = $$target;', { before, target: declarator.id.name }));
-        const bit = bitmask?.bits.get(only);
-        const bumpExpr = bit === undefined
+        const slot = bitmask?.slots.get(only);
+        const bumpExpr = slot === undefined
           ? '$$version++;'
           : bitmask!.versioned.has(only)
             ? '{ $$mask |= $$bit; $$version++; }'
@@ -349,20 +373,16 @@ export function emitMemos(
           : `if (!$$runtime.unchangedWrite($$before, $$target)) ${bumpExpr}`;
         body.push(statement(unchanged, {
           before, target: declarator.id.name, runtime, version: versions.get(only)!,
-          mask: bitmask?.mask ?? '', bit: numberLiteral(bit ?? 0),
+          mask: slot === undefined ? '' : bitmask!.words[slot.word]!.mask, bit: numberLiteral(slot?.bit ?? 0),
         }));
       } else {
-        for (const target of memo.targets) {
-          if (takeovers.targets.has(target)) continue;
-          const bit = bitmask?.bits.get(target);
-          if (bit === undefined) {
+        const directTargets = memo.targets.filter((target) => !takeovers.targets.has(target));
+        if (bitmask === undefined) {
+          for (const target of directTargets) {
             body.push(statement('$$version++;', { version: versions.get(target)! }));
-          } else {
-            body.push(statement('$$mask |= $$bit;', { mask: bitmask!.mask, bit: numberLiteral(bit) }));
-            if (bitmask!.versioned.has(target)) {
-              body.push(statement('$$version++;', { version: versions.get(target)! }));
-            }
           }
+        } else {
+          body.push(...bitmaskBumpStatements(bitmask, directTargets, versions, 'mask'));
         }
       }
       steps.set(memo.declarator, { group, body });

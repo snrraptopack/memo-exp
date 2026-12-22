@@ -30,16 +30,17 @@ export function emitTakeovers(
     const commit = keys.has(target)
       ? expression('() => { $$batch.mark($$key); }', { batch, key: keys.get(target)! })
       : expression('$$batch.mark', { batch });
-    const bit = bitmask?.bits.get(target);
+    const slot = bitmask?.slots.get(target);
     const building = names.fresh('_building');
-    const bump = bit === undefined
+    const word = slot === undefined ? undefined : bitmask!.words[slot.word]!;
+    const bump = slot === undefined
       ? expression('() => { $$version++; }', { version })
       : bitmask!.versioned.has(target)
         ? expression('($$building) => { if ($$building) $$mask |= $$bit; else $$dirty |= $$bit; $$version++; }', {
-          building, mask: bitmask!.mask, dirty: bitmask!.dirty, bit: numberLiteral(bit), version,
+          building, mask: word!.mask, dirty: word!.dirty, bit: numberLiteral(slot.bit), version,
         })
         : expression('($$building) => { if ($$building) $$mask |= $$bit; else $$dirty |= $$bit; }', {
-          building, mask: bitmask!.mask, dirty: bitmask!.dirty, bit: numberLiteral(bit),
+          building, mask: word!.mask, dirty: word!.dirty, bit: numberLiteral(slot.bit),
         });
     const args: Expression[] = [
       expression('() => $$binding', { binding: target.binding.name }),

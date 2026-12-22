@@ -26,6 +26,8 @@ interface MutationEmitOptions {
   readonly moduleNotifiers?: ReadonlyMap<BindingNode, string>;
   /** Component dirty bitmask when active (`core/emit/dom.ts`). */
   readonly bitmask?: ComponentBitmask;
+  /** Build scope name for replay mutations: set `mask` while building and `dirty` if settled later. */
+  readonly replayScope?: string;
 }
 
 export function emitMutations(
@@ -84,12 +86,18 @@ export function emitMutations(
       }
 
       const changed = options.changed?.get(binding);
-      const bit = options.bitmask?.bits.get(binding);
-      const bump = bit === undefined
+      const slot = options.bitmask?.slots.get(binding);
+      const word = slot === undefined ? undefined : options.bitmask!.words[slot.word]!;
+      const setBit = slot === undefined
+        ? ''
+        : options.replayScope !== undefined
+          ? 'if ($$scope.building()) $$mask |= $$bit; else $$dirty |= $$bit;'
+          : '$$dirty |= $$bit;';
+      const bump = slot === undefined
         ? '$$version++;'
         : options.bitmask!.versioned.has(binding)
-          ? '$$dirty |= $$bit; $$version++;'
-          : '$$dirty |= $$bit;';
+          ? `${setBit} $$version++;`
+          : setBit;
 
       declarations.push(statement(`
         function $$notify() {
@@ -100,8 +108,10 @@ export function emitMutations(
       `, {
         notify,
         version: versions.get(binding)!,
-        dirty: options.bitmask?.dirty ?? '',
-        bit: numberLiteral(bit ?? 0),
+        dirty: word?.dirty ?? '',
+        mask: word?.mask ?? '',
+        scope: options.replayScope ?? '',
+        bit: numberLiteral(slot?.bit ?? 0),
         changed: changed ?? expression('void 0'),
         commit,
       }));

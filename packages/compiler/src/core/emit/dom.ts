@@ -439,10 +439,6 @@ function emitComponent(
   const namespace = names.fresh('_namespace');
   const setupOnly = names.fresh('_setupOnly');
 
-  const hasWhileShown = (list: readonly import('../plan/model').Site[]): boolean => list.some((site) => {
-    if (site.kind === 'text' && (site.whileShown?.length ?? 0) > 0) return true;
-    return site.kind === 'conditional' && site.branches.some((branch) => hasWhileShown(branch.sites));
-  });
   const routedBindings = new Set<import('../graph').BindingNode>();
   const collectRouted = (list: readonly import('../plan/model').Site[]): void => {
     for (const site of list) {
@@ -461,28 +457,33 @@ function emitComponent(
   const canUseBitmask = !names.server
     && batch !== null
     && plan.state.length > 0
-    && plan.state.length <= 30
     && plan.deferred.size === 0
-    && plan.replayWrites.length === 0
-    && plan.replayMutations.every((mutation) => mutation.method?.kind === 'read')
-    && !sourceFlow
     && staleKey === undefined
-    && notes === undefined
-    && (plan.watched?.length ?? 0) === 0
-    && !hasWhileShown(plan.sites)
-    && plan.memos.every((group) => group.possibleOutputs.size === 0
-      && group.computations.every((memo) => !memo.nested && memo.fields === undefined));
+    && notes === undefined;
 
   let bitmask: ComponentBitmask | undefined;
   if (canUseBitmask) {
     const versioned = new Set<import('../graph').BindingNode>(routedBindings);
     for (const read of plan.trackedReads) versioned.add(read.binding);
-    const bits = new Map<import('../graph').BindingNode, number>();
-    plan.state.forEach((binding, index) => bits.set(binding, 1 << index));
-    bitmask = {
+    for (const entry of plan.watched ?? []) {
+      for (const input of entry.inputs) {
+        if (state.versions.has(input)) versioned.add(input);
+      }
+    }
+    const wordCount = Math.ceil(plan.state.length / 30);
+    const words = Array.from({ length: wordCount }, () => ({
       dirty: names.fresh('_dirty'),
       mask: names.fresh('_mask'),
-      bits,
+    }));
+    const slots = new Map<import('../graph').BindingNode, { readonly word: number; readonly bit: number }>();
+    plan.state.forEach((binding, index) => {
+      slots.set(binding, { word: Math.floor(index / 30), bit: 1 << (index % 30) });
+    });
+    bitmask = {
+      words,
+      dirty: words[0]!.dirty,
+      mask: words[0]!.mask,
+      slots,
       versioned,
     };
   }
@@ -581,8 +582,13 @@ function emitComponent(
     restoreReplayInput(write.operation);
     for (const target of write.targets) restoreReplayInput(target.member);
   }
-  const replayMutations = emitMutations(plan.replayMutations, state.versions, names, runtime, null, replayBase, sources);
-  const replay = emitWrites(plan.replayWrites, state.versions, names, runtime, null, replayMutations.replacements, handled, plan.primitive);
+  const replayBitmask = bitmask === undefined ? undefined : { ...bitmask, writeTarget: 'mask' as const };
+  const replayMutations = emitMutations(plan.replayMutations, state.versions, names, runtime, null, replayBase, {
+    ...sources,
+    bitmask: replayBitmask,
+    ...(bitmask === undefined ? {} : { replayScope: scope }),
+  });
+  const replay = emitWrites(plan.replayWrites, state.versions, names, runtime, null, replayMutations.replacements, handled, plan.primitive, replayBitmask);
   // One flag per setup segment after a return: whether control reached it.
   const reached = [...new Set(plan.deferred.values())].map(() => names.fresh('_reached'));
   const memos = emitMemos(plan, state.versions, names, effects.replacements, replay.replacements, takeovers, runtime, trackKeys,
@@ -599,7 +605,7 @@ function emitComponent(
     })];
   };
   const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace, whole: true });
-  const unifiedMask = bitmask !== undefined && shouldUnifyMask(plan, state.versions);
+  const unifiedMask = bitmask !== undefined && !sourceFlow && shouldUnifyMask(plan, state.versions);
   const sites = emitSites(plan, {
     names, runtime, batch, entity, id, document, versions: state.versions, replacements: effects.replacements,
     ref: slots.ref, hole: slots.hole, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
@@ -621,8 +627,8 @@ function emitComponent(
   const stateDeclarations = bitmask === undefined
     ? state.declarations
     : [
-      statement('let $$dirty = 0;', { dirty: bitmask.dirty }),
-      statement(unifiedMask ? 'let $$mask = -1;' : 'let $$mask = 0;', { mask: bitmask.mask }),
+      ...bitmask.words.map((word) => statement('let $$dirty = 0;', { dirty: word.dirty })),
+      ...bitmask.words.map((word) => statement(unifiedMask ? 'let $$mask = -1;' : 'let $$mask = 0;', { mask: word.mask })),
       ...[...bitmask.versioned].map((binding) => statement('let $$version = 0;', { version: state.versions.get(binding)! })),
     ];
   const body: Statement[] = [
@@ -673,7 +679,7 @@ function emitComponent(
         alternate: null,
       }),
       ...(batch === null ? [] : [statement('$$batch.beginMount();', { batch })]),
-      ...(bitmask === undefined ? [] : [statement('$$dirty = 0;', { dirty: bitmask.dirty })]),
+      ...(bitmask === undefined ? [] : bitmask.words.map((word) => statement('$$dirty = 0;', { dirty: word.dirty }))),
     );
   } else {
     body.push(
@@ -718,7 +724,7 @@ function emitComponent(
         expression: false,
       }),
       statement('$$sync();', { sync }),
-      statement('$$mask = 0;', { mask: bitmask!.mask }),
+      ...bitmask!.words.map((word) => statement('$$mask = 0;', { mask: word.mask })),
     );
   }
   // A callback can read this instance while another component collects its
@@ -751,17 +757,21 @@ function emitComponent(
     // so such an edit need not walk the root to find it (`runtime/src/mutation.ts`).
     const roots = plan.mutationRoots.map((binding) => {
       const direct = mutations.notifiers.get(binding);
-      const bit = bitmask?.bits.get(binding);
-      const bump = bit === undefined
+      const slot = bitmask?.slots.get(binding);
+      const word = slot === undefined ? undefined : bitmask!.words[slot.word]!;
+      const bump = slot === undefined
         ? '$$version++;'
         : bitmask!.versioned.has(binding)
-          ? '$$dirty |= $$bit; $$version++;'
-          : '$$dirty |= $$bit;';
+          ? 'if ($$scope.building()) $$mask |= $$bit; else $$dirty |= $$bit; $$version++;'
+          : 'if ($$scope.building()) $$mask |= $$bit; else $$dirty |= $$bit;';
       return expression(direct === undefined
         ? `({ read: () => $$binding, notify: () => { ${bump} if (!$$scope.building()) $$batch.mark(); } })`
         : `({ read: () => $$binding, notify: () => { ${bump} if (!$$scope.building()) $$batch.mark(); }, direct: $$direct })`, {
         binding: sources.values.get(binding) ?? expression('$$binding', { binding: binding.binding.name }),
-        version: state.versions.get(binding)!, dirty: bitmask?.dirty ?? '', bit: numberLiteral(bit ?? 0),
+        version: state.versions.get(binding)!,
+        dirty: word?.dirty ?? '',
+        mask: word?.mask ?? '',
+        bit: numberLiteral(slot?.bit ?? 0),
         batch, scope, ...(direct === undefined ? {} : { direct }),
       });
     });
@@ -774,13 +784,13 @@ function emitComponent(
     if (stale !== null) body.push(stale);
     const bitmaskEnter = bitmask === undefined
       ? []
-      : [
-        statement('$$mask |= $$dirty;', { mask: bitmask.mask, dirty: bitmask.dirty }),
-        statement('$$dirty = 0;', { dirty: bitmask.dirty }),
-      ];
+      : bitmask.words.flatMap((word) => [
+        statement('$$mask |= $$dirty;', { mask: word.mask, dirty: word.dirty }),
+        statement('$$dirty = 0;', { dirty: word.dirty }),
+      ]);
     const bitmaskLeave = bitmask === undefined
       ? []
-      : [statement('$$mask = 0;', { mask: bitmask.mask })];
+      : bitmask.words.map((word) => statement('$$mask = 0;', { mask: word.mask }));
     const siteUpdates: Statement[] = sync !== null
       ? [statement('$$sync();', { sync })]
       : [...sites.update];
