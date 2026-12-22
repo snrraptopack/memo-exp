@@ -685,4 +685,41 @@ describe('lean emission', () => {
     (root.querySelector('#push') as HTMLButtonElement).click();
     expect(root.querySelector('#log')!.textContent).toBe('1');
   });
+
+  it('skips callHanded/makeTouchable for fresh literals, fresh host temporaries, and non-escaping locals in foreign programs', () => {
+    const out = compileModules({
+      './App.tsx': `
+        import { track } from 'third-party-pkg';
+        function dateOf(key) {
+          return new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10)), 12);
+        }
+        function formatMonth(key) {
+          const date = dateOf(key);
+          date.setDate(1);
+          return date.toLocaleDateString(undefined, { month: 'long' });
+        }
+        export function App() {
+          let state = { count: 0 };
+          const quick = new Date(2026, 0, 4, 12).toLocaleDateString(undefined, { month: 'long' });
+          const label = formatMonth('2026-02-14');
+          return (
+            <section>
+              <p>{quick}</p>
+              <p>{label}</p>
+              <button onClick={() => track({ target: state, mode: 'fast' })}>go</button>
+            </section>
+          );
+        }
+      `,
+    }, { runtimePath: '@auwla/runtime/testing', optimize: true });
+
+    const code = out['./App.tsx']!;
+    // Fresh temporary `new Date(...).toLocaleDateString(undefined, { month: 'long' })` and
+    // non-escaping local `date` must NOT emit `callHanded` or `methodOf`.
+    expect(code).not.toContain('methodOf(date,');
+    expect(code).not.toContain('methodOf(new Date');
+    expect(code).toContain('date.setDate(1);');
+    // Passing an object literal containing program state (`{ target: state }`) MUST still hand it.
+    expect(code).toContain('_MD.callHanded(');
+  });
 });

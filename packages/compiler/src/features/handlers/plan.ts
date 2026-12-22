@@ -1,7 +1,7 @@
 /** Group actual assignment operations by the analyzer bindings they write. */
 import { walk, type Binding, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../../core/syntax';
+import { findAll, type Module } from '../../core/syntax';
 import type { BindingNode, SemanticGraph } from '../../core/graph';
 import { runnerOf, type ResolvedModule } from '../../core/resolve';
 import type { MutationPlan, WritePlan } from '../../core/plan/model';
@@ -10,7 +10,8 @@ import { containsJsx } from '../../core/plan/template';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { frameworkPackage, isValueImport } from '../../core/resolve/exports';
 import { editedUseOfResult } from '../../optimize/aliased-results';
-import { callOnlyReads } from '../../optimize/effects';
+import { hasDynamicScope } from '../../optimize/closed-lists';
+import { callOnlyReads, ownFunctionOf } from '../../optimize/effects';
 import { methodFact } from '../../optimize/method-facts';
 import { reportsThroughParameters } from './compiled-calls';
 
@@ -97,6 +98,47 @@ function stateBehindAccessors(binding: BindingNode, byBinding: ReadonlyMap<Bindi
   return [...found];
 }
 
+/** Whether `node` allocates a brand-new value not held anywhere outside its caller. */
+function allocatesFresh(module: Module, node: Node, visiting = new Set<Node>()): boolean {
+  const init = unwrap(node);
+  if (visiting.has(init)) return false;
+  if (is.ArrayExpression(init) || is.ObjectExpression(init) || is.NewExpression(init)) return true;
+  if (is.CallExpression(init) && is.MemberExpression(init.callee) && !init.callee.computed
+    && is.Identifier(init.callee.property) && methodFact(init.callee.property.name)?.kind === 'copy') {
+    return true;
+  }
+  // A compiled helper (`dateOf(today)`) whose every return statement allocates a fresh value
+  // without capturing external references into it.
+  if (is.CallExpression(init)) {
+    const own = ownFunctionOf(module, init);
+    if (own === null || !is.Function(own.fn) || own.fn.async || own.fn.generator || containsJsx(own.fn)) return false;
+    if (hasDynamicScope(own.module)) return false;
+    visiting.add(init);
+    if (!is.BlockStatement(own.fn.body)) {
+      return allocatesFresh(own.module, own.fn.body as Node, visiting);
+    }
+    let hasReturn = false;
+    let allFresh = true;
+    walk(own.fn.body, {
+      enter(current, ctx) {
+        if (is.Function(current)) {
+          ctx.skip();
+          return;
+        }
+        if (is.ReturnStatement(current)) {
+          hasReturn = true;
+          if (current.argument === null || !allocatesFresh(own.module, current.argument, visiting)) {
+            allFresh = false;
+            ctx.stop();
+          }
+        }
+      },
+    });
+    return hasReturn && allFresh;
+  }
+  return false;
+}
+
 /** A new value, which nothing else holds while it is only read, stored into or returned. */
 function isFreshLocal(binding: Binding): boolean {
   const module = binding.file;
@@ -104,11 +146,7 @@ function isFreshLocal(binding: Binding): boolean {
   const declarator = name === undefined ? null : module.parentOf(name);
   if (!is.VariableDeclarator(declarator) || declarator.init === null) return false;
 
-  const init = unwrap(declarator.init);
-  const allocates = is.ArrayExpression(init) || is.ObjectExpression(init) || is.NewExpression(init)
-    || (is.CallExpression(init) && is.MemberExpression(init.callee) && !init.callee.computed
-      && is.Identifier(init.callee.property) && methodFact(init.callee.property.name)?.kind === 'copy');
-  if (!allocates) return false;
+  if (!allocatesFresh(module, declarator.init)) return false;
 
   return binding.references.every((reference) => {
     if (reference.inTypePosition) return true;
