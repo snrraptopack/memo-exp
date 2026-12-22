@@ -2,20 +2,9 @@
  * JSX facts shared by planning: whitespace, names, and which markup the HTML
  * parser would rebuild differently from the JSX tree.
  */
-import type { Expression, Node } from 'yuku';
+import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
-
-/** Parentheses and erased type annotations do not change the returned value. */
-export function unwrap(expression: Expression): Expression;
-export function unwrap(expression: Node): Node;
-export function unwrap(expression: Node): Node {
-  let current = expression;
-  while (is.ParenthesizedExpression(current) || is.TSAsExpression(current)
-    || is.TSSatisfiesExpression(current) || is.TSNonNullExpression(current)) {
-    current = current.expression;
-  }
-  return current;
-}
+export { unwrap } from '../syntax';
 
 /** Elements with no closing tag in HTML. */
 export const VOID_ELEMENTS = new Set([

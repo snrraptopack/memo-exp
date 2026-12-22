@@ -581,9 +581,9 @@ describe('lean emission', () => {
     expect(prod.root.querySelector('#later')!.textContent).toBe('extra-unset');
     prod.app.unmount();
 
-    // Non-bitmask version-tracked fallback path (dev/hot mode)
+    // Dev/hot mode now uses the unified bitmask path too (with version counters for devtools notes).
     const fallback = await mountApp(slotRefSource, {}, { hot: true });
-    expect(fallback.code).not.toContain('let _dirty = 0;');
+    expect(fallback.code).toContain('let _dirty = 0;');
     expect(fallback.root.querySelector('#initial')!.textContent).toBe('set');
     expect(fallback.root.querySelector('#later')!.textContent).toBe('extra-unset');
     (fallback.root.querySelector('#toggle') as HTMLButtonElement).click();

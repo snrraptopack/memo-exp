@@ -409,7 +409,7 @@ function emitComponent(
   const document = names.fresh('_document');
   const id = names.of(plan.fn, '_id');
   const parent = names.fresh('_parent');
-  const state = emitLocalState(plan.state, names);
+  const versions = emitLocalState(plan.state, names);
   // Value slots and optimized text guards can need disposal even without
   // local state. Keep their batch/entity ownership until that cleanup runs.
   const ownsRegions = plan.sites.some((site) => {
@@ -444,7 +444,7 @@ function emitComponent(
     for (const site of list) {
       if (site.kind === 'text' && site.rows !== undefined) {
         for (const route of site.rows.routes) {
-          if (state.versions.has(route.binding)) routedBindings.add(route.binding);
+          if (versions.has(route.binding)) routedBindings.add(route.binding);
         }
       }
       if (site.kind === 'conditional') {
@@ -454,21 +454,19 @@ function emitComponent(
   };
   collectRouted(plan.sites);
 
-  const canUseBitmask = !names.server
-    && batch !== null
-    && plan.state.length > 0
-    && plan.deferred.size === 0
-    && staleKey === undefined
-    && notes === undefined;
-
   let bitmask: ComponentBitmask | undefined;
-  if (canUseBitmask) {
+  if (plan.state.length > 0) {
+    // Keep monotonic versions only for bindings read by `trackedReads`, routed `rowList`s,
+    // watched statements, or dev `notes` (`noteStateChanges` observes `version++`).
     const versioned = new Set<import('../graph').BindingNode>(routedBindings);
     for (const read of plan.trackedReads) versioned.add(read.binding);
     for (const entry of plan.watched ?? []) {
       for (const input of entry.inputs) {
-        if (state.versions.has(input)) versioned.add(input);
+        if (versions.has(input)) versioned.add(input);
       }
+    }
+    if (notes !== undefined) {
+      for (const binding of plan.state) versioned.add(binding);
     }
     const wordCount = Math.ceil(plan.state.length / 30);
     const words = Array.from({ length: wordCount }, () => ({
@@ -488,7 +486,7 @@ function emitComponent(
     };
   }
 
-  const props = emitProps(plan, state.versions, names, runtime, batch, external, bitmask);
+  const props = emitProps(plan, versions, names, runtime, batch, external, bitmask);
   const before = names.fresh('_previousSource');
   const next = names.fresh('_nextSource');
   const beforeAssignment = sourceFlow ? expression('($$before, $$next) => $$data.noteSourceReplacement($$before, $$next, $$id)', {
@@ -497,7 +495,7 @@ function emitComponent(
     data,
     id,
   }) : undefined;
-  const takeovers = emitTakeovers(plan.takeovers, state.versions, names, runtime, scope, batch!, new Map(), readiness.taken, beforeAssignment, bitmask);
+  const takeovers = emitTakeovers(plan.takeovers, versions, names, runtime, scope, batch!, new Map(), readiness.taken, beforeAssignment, bitmask);
   const trackKeys = new Map<import('../graph').BindingNode, string>();
   // One function per binding gives its version: a read in a row runs once per row, so an inline
   // `() => version` there was a closure made per row per pass, and the runtime's same-reader check
@@ -558,10 +556,10 @@ function emitComponent(
   }
   const handled = new Set(plan.takeovers);
   const sources = { ...emitSources(plan.sources, data), importedValues: shared.importedValues, moduleNotifiers: shared.moduleNotifiers, bitmask };
-  const mutations = emitMutations(plan.mutations, state.versions, names, runtime, batch, readonly, sources);
+  const mutations = emitMutations(plan.mutations, versions, names, runtime, batch, readonly, sources);
   const writes = batch === null
     ? { replacements: mutations.replacements, declarations: [] }
-    : emitWrites(plan.writes, state.versions, names, runtime, batch, mutations.replacements, handled, plan.primitive, bitmask);
+    : emitWrites(plan.writes, versions, names, runtime, batch, mutations.replacements, handled, plan.primitive, bitmask);
   // Only writes executed by replay itself are silent. A function created by a
   // replayed initializer may run later and must keep its ordinary write commits.
   const refReplacements = emitRefs(refs.filter((ref) => plan.state.includes(ref.binding)), runtime, writes.replacements);
@@ -583,15 +581,15 @@ function emitComponent(
     for (const target of write.targets) restoreReplayInput(target.member);
   }
   const replayBitmask = bitmask === undefined ? undefined : { ...bitmask, writeTarget: 'mask' as const };
-  const replayMutations = emitMutations(plan.replayMutations, state.versions, names, runtime, null, replayBase, {
+  const replayMutations = emitMutations(plan.replayMutations, versions, names, runtime, null, replayBase, {
     ...sources,
     bitmask: replayBitmask,
     ...(bitmask === undefined ? {} : { replayScope: scope }),
   });
-  const replay = emitWrites(plan.replayWrites, state.versions, names, runtime, null, replayMutations.replacements, handled, plan.primitive, replayBitmask);
+  const replay = emitWrites(plan.replayWrites, versions, names, runtime, null, replayMutations.replacements, handled, plan.primitive, replayBitmask);
   // One flag per setup segment after a return: whether control reached it.
   const reached = [...new Set(plan.deferred.values())].map(() => names.fresh('_reached'));
-  const memos = emitMemos(plan, state.versions, names, effects.replacements, replay.replacements, takeovers, runtime, trackKeys,
+  const memos = emitMemos(plan, versions, names, effects.replacements, replay.replacements, takeovers, runtime, trackKeys,
     batch === null ? undefined : { batch, entity }, { statements: plan.deferred, flags: reached }, sources.values,
     readiness.blocked, readiness.changed, bitmask);
   const once = (statements: readonly Statement[]): Statement[] => {
@@ -605,9 +603,9 @@ function emitComponent(
     })];
   };
   const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace, whole: true });
-  const unifiedMask = bitmask !== undefined && !sourceFlow && shouldUnifyMask(plan, state.versions);
+  const unifiedMask = bitmask !== undefined && !names.server && !sourceFlow && plan.deferred.size === 0 && shouldUnifyMask(plan, versions);
   const sites = emitSites(plan, {
-    names, runtime, batch, entity, id, document, versions: state.versions, replacements: effects.replacements,
+    names, runtime, batch, entity, id, document, versions, replacements: effects.replacements,
     ref: slots.ref, hole: slots.hole, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
     module: printedListContext?.module,
     printedLists: printedListContext?.printedLists,
@@ -625,18 +623,18 @@ function emitComponent(
     && props.receive.length === 0
     && sites.dispose.length === 0);
   const stateDeclarations = bitmask === undefined
-    ? state.declarations
+    ? []
     : [
       ...bitmask.words.map((word) => statement('let $$dirty = 0;', { dirty: word.dirty })),
       ...bitmask.words.map((word) => statement(unifiedMask ? 'let $$mask = -1;' : 'let $$mask = 0;', { mask: word.mask })),
-      ...[...bitmask.versioned].map((binding) => statement('let $$version = 0;', { version: state.versions.get(binding)! })),
+      ...[...bitmask.versioned].map((binding) => statement('let $$version = 0;', { version: versions.get(binding)! })),
     ];
   const body: Statement[] = [
     ...reached.map((flag) => statement('let $$flag = false;', { flag })),
     ...stateDeclarations,
     ...[...trackKeys.values()].map((key) => statement('const $$key = {};', { key })),
     ...[...trackVersions].map(([binding, reader]) => statement('const $$reader = () => $$version;', {
-      reader, version: state.versions.get(binding)!,
+      reader, version: versions.get(binding)!,
     })),
     ...readiness.storage,
     ...mutations.declarations,
@@ -732,7 +730,7 @@ function emitComponent(
   // those consumers receive the same notifications as shared-state readers.
   const publications = [...trackKeys].map(([binding, key]) => ({
     key,
-    version: state.versions.get(binding)!,
+    version: versions.get(binding)!,
     seen: names.fresh('_publishedVersion'),
   }));
   for (const { version, seen } of publications) {
@@ -757,21 +755,19 @@ function emitComponent(
     // so such an edit need not walk the root to find it (`runtime/src/mutation.ts`).
     const roots = plan.mutationRoots.map((binding) => {
       const direct = mutations.notifiers.get(binding);
-      const slot = bitmask?.slots.get(binding);
-      const word = slot === undefined ? undefined : bitmask!.words[slot.word]!;
-      const notifyBody = slot === undefined
-        ? '$$version++; if (!$$scope.building()) $$batch.mark();'
-        : bitmask!.versioned.has(binding)
-          ? '$$version++; if ($$scope.building()) $$mask |= $$bit; else { $$dirty |= $$bit; $$batch.mark(); }'
-          : 'if ($$scope.building()) $$mask |= $$bit; else { $$dirty |= $$bit; $$batch.mark(); }';
+      const slot = bitmask!.slots.get(binding)!;
+      const word = bitmask!.words[slot.word]!;
+      const notifyBody = bitmask!.versioned.has(binding)
+        ? '$$version++; if ($$scope.building()) $$mask |= $$bit; else { $$dirty |= $$bit; $$batch.mark(); }'
+        : 'if ($$scope.building()) $$mask |= $$bit; else { $$dirty |= $$bit; $$batch.mark(); }';
       return expression(direct === undefined
         ? `({ read: () => $$binding, notify: () => { ${notifyBody} } })`
         : `({ read: () => $$binding, notify: () => { ${notifyBody} }, direct: $$direct })`, {
         binding: sources.values.get(binding) ?? expression('$$binding', { binding: binding.binding.name }),
-        version: state.versions.get(binding)!,
-        dirty: word?.dirty ?? '',
-        mask: word?.mask ?? '',
-        bit: numberLiteral(slot?.bit ?? 0),
+        version: versions.get(binding)!,
+        dirty: word.dirty,
+        mask: word.mask,
+        bit: numberLiteral(slot.bit),
         batch, scope, ...(direct === undefined ? {} : { direct }),
       });
     });
@@ -817,7 +813,7 @@ function emitComponent(
     body.push(statement('$$scope.leave($$setupFrame);', { scope, setupFrame }));
   }
   body.push(...returnNodes(plan, slots, names, document, runtime));
-  if (notes !== undefined) noteStateChanges(body, state.versions, id, runtime);
+  if (notes !== undefined) noteStateChanges(body, versions, id, runtime);
   return componentFunction(plan, [id, parent, props.parameter, namespace, setupOnly], body, [document, ...slots.navigation]);
 }
 

@@ -5,7 +5,7 @@
  */
 import {
   CHILD_KEYS, parse,
-  type Identifier, type Import, type Node, type NodeOfType, type NodeType, type ParseOptions, type Reference, type SourceFile,
+  type Expression, type Identifier, type Import, type Node, type NodeOfType, type NodeType, type ParseOptions, type Reference, type SourceFile,
 } from 'yuku';
 import { is } from 'yuku/utils';
 
@@ -92,6 +92,18 @@ export function outerParent(module: Module, node: Node): Node | null {
     parent = module.parentOf(parent);
   }
   return parent;
+}
+
+/** Parentheses and erased type annotations do not change the returned value. */
+export function unwrap(expression: Expression): Expression;
+export function unwrap(expression: Node): Node;
+export function unwrap(expression: Node): Node {
+  let current = expression;
+  while (is.ParenthesizedExpression(current) || is.TSAsExpression(current)
+    || is.TSSatisfiesExpression(current) || is.TSNonNullExpression(current)) {
+    current = current.expression;
+  }
+  return current;
 }
 
 /** The key in `items.title` or `items['title']`, when the syntax names it directly. */

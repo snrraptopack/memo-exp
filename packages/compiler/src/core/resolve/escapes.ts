@@ -12,7 +12,7 @@
  */
 import type { Binding, Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../syntax';
+import { findAll, outerParent, unwrap } from '../syntax';
 import type { Module } from '../syntax';
 import type { FunctionNode } from './functions';
 
@@ -29,7 +29,7 @@ function escapes(module: Module, fn: FunctionNode): boolean {
   const parent = outerParent(module, fn);
 
   // `(() => { … })()`: called where it is created.
-  if (is.CallExpression(parent) && unwrapped(parent.callee) === fn) return false;
+  if (is.CallExpression(parent) && unwrap(parent.callee) === fn) return false;
 
   // `function f() {}` and `const f = () => {}` escape through their name.
   const name = functionName(fn, parent);
@@ -42,7 +42,7 @@ function escapes(module: Module, fn: FunctionNode): boolean {
 /** The identifier that names `fn`, when the name is its only way out. */
 function functionName(fn: FunctionNode, parent: Node | null): Node | null {
   if (is.FunctionDeclaration(fn) && fn.id !== null) return fn.id;
-  if (is.VariableDeclarator(parent) && parent.init !== null && unwrapped(parent.init) === fn && is.Identifier(parent.id)) {
+  if (is.VariableDeclarator(parent) && parent.init !== null && unwrap(parent.init) === fn && is.Identifier(parent.id)) {
     return parent.id;
   }
   return null;
@@ -63,27 +63,6 @@ function onlyCalledDirectly(module: Module, binding: Binding): boolean {
     if (reference.inTypePosition) return true;
     if (reference.isWrite) return false;
     const parent = outerParent(module, reference.node);
-    return is.CallExpression(parent) && unwrapped(parent.callee) === reference.node;
+    return is.CallExpression(parent) && unwrap(parent.callee) === reference.node;
   });
-}
-
-function isTransparent(node: Node): boolean {
-  return is.ParenthesizedExpression(node)
-    || is.TSNonNullExpression(node)
-    || is.TSAsExpression(node)
-    || is.TSSatisfiesExpression(node);
-}
-
-function outerParent(module: Module, node: Node): Node | null {
-  let parent = module.parentOf(node);
-  while (parent !== null && isTransparent(parent)) parent = module.parentOf(parent);
-  return parent;
-}
-
-function unwrapped(node: Node): Node {
-  let current = node;
-  while (isTransparent(current) && 'expression' in current) {
-    current = (current as { expression: Node }).expression;
-  }
-  return current;
 }

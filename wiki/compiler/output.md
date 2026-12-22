@@ -434,21 +434,22 @@ Browser components and shared state use compact runtime helpers so even general
 - `openComponent(id, parent, render)` and `createTakeover(...)`
   (`runtime/src/component-helpers.ts`) collapse entity/batch/scope registration
   and derived takeover flags.
-- In `core/emit/dom.ts` and the feature emitters, browser components (outside
-  dev `notes`/`staleChecks` and early-return `deferred` setup) track dirty state
-  with 30-bit bitmask word(s) (`_dirty`/`_mask`, adding `_dirty2`/`_mask2` when
-  a component has more than 30 bindings) instead of per-binding version counters
-  and per-site `_seen`/`_from` snapshots. This covers `$fetch` (`sourceFlow`),
-  `replayWrites`, `replayMutations`, `whileShown`, `watched` statements, nested
-  memos, and `mergeFields` memos without falling back to per-binding versions.
-  Writes share one per-word `_write(_bit, _value)` / `_assign(_bit, _before,
-  _after)` helper; `_update()` merges `_mask |= _dirty; _dirty = 0;` and clears
-  `_mask = 0` at the end so throws retain unapplied bits and re-entrant writes
-  land in `_dirty`. Bindings still needed by `trackedReads`, routed `rowList`s,
-  or watched statements keep a hybrid monotonic version alongside their bit.
-  On the version-tracked fallback path, sites snapshot `_seen` before evaluating
-  and writing so synchronous `ref` assignments inside component slots still
-  trigger the follow-up update.
+- In `core/emit/dom.ts` and the feature emitters, every component with local
+  state (browser and server, dev `notes`/`staleChecks`, early-return `deferred`
+  setup, `$fetch`/`sourceFlow`, `replayWrites`, `replayMutations`, `whileShown`,
+  `watched` statements, nested memos, and `mergeFields` memos) tracks dirty
+  state with 30-bit bitmask word(s) (`_dirty`/`_mask`, adding `_dirty2`/`_mask2`
+  when a component has more than 30 bindings) instead of per-binding version
+  counters and per-site `_seen`/`_from` snapshots. The old version-snapshot path
+  in `core/emit/sites.ts` has been removed. Writes share one per-word
+  `_write(_bit, _value)` / `_assign(_bit, _before, _after)` helper; `_update()`
+  merges `_mask |= _dirty; _dirty = 0;` and clears `_mask = 0` at the end so
+  throws retain unapplied bits and re-entrant writes (including synchronous
+  `ref` assignments inside component slots) land in `_dirty`. Bindings still
+  needed by `trackedReads`, routed `rowList`s, watched statements, or dev
+  `notes` keep a hybrid monotonic version alongside their bit (while shared
+  module/block owners in `core/emit/shared.ts` continue to use monotonic
+  versions for cross-component reads).
 - Multi-site bitmask components (`>= 3` updating top-level sites, no route slots
   or `sourceFlow`) initialize `_mask = -1` and share one `_sync()` function
   across mount and update (`_mask < 0` gates mount-only work and initial

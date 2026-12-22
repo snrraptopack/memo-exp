@@ -35,7 +35,7 @@ it('stays as written without hot replacement, and runs once with it', () => {
 it('is left out of a server build, which imports the component to render it', () => {
   const server = compileModules({ './App.tsx': APP }, { entries: ['./App.tsx'], routedEnvironment: 'server' })['./App.tsx']!;
   expect(server).not.toMatch(/\bmount\(/);
-  expect(server).toContain('void 0');
+  expect(server).toContain('_MD.entryRoot(App);');
   expect(server).toContain('export function App(');
 });
 

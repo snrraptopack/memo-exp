@@ -90,8 +90,7 @@ export function emitProps(
   setup.push(statement('let $$seen = $$runtime.mutationTime();', { seen, runtime }));
   const body = declareParameters(patterns, cell, 'const', temporaryPattern);
   const bump = (binding: BindingNode): Expression => {
-    const slot = bitmask?.slots.get(binding);
-    if (slot === undefined) return expression('$$version++', { version: versions.get(binding)! });
+    const slot = bitmask!.slots.get(binding)!;
     const dirty = bitmask!.words[slot.word]!.dirty;
     const bit = numberLiteral(slot.bit);
     return bitmask!.versioned.has(binding)
