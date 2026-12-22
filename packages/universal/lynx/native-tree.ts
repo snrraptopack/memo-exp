@@ -887,6 +887,11 @@ export class NativeNode {
     return true;
   }
 
+  /** Show this scroll view, which has not been on the screen yet, `top` pixels down. 0 takes it back. */
+  openAt(top: number): void {
+    __SetAttribute(this.element!, 'initial-scroll-offset', Math.round(top));
+  }
+
   /** How far a `horizontal` `<ScrollView>` is scrolled. */
   get scrollLeft(): number {
     return this.scrollPosition.scrollLeft;

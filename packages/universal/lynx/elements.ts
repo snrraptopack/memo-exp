@@ -12,6 +12,9 @@
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { afterFlush } from './flush';
 
+/** What Lynx says of the device it runs on, on every thread. */
+declare const SystemInfo: { readonly platform: string };
+
 /** One of Auwla's events (the compiler's name, `click`) and the Lynx event behind it. */
 export interface NativeEventSource {
   /** The Lynx event: `tap`, `touchstart`, `input`, `confirm`. */
@@ -128,9 +131,17 @@ const link: NativeKind = {
 const shownText = new WeakMap<ElementRef, string>();
 
 function textField(tag: 'input' | 'textarea'): NativeKind {
+  // A browser keeps the focus in a text field when Enter submits it. Lynx's `<input>` on Android
+  // does too with `confirm-enter`, and the keyboard stays open. The desktop's has no such
+  // attribute, and a `<textarea>` with it would no longer take a new line from a real keyboard.
+  const keepsFocus = () => tag === 'input' && SystemInfo.platform === 'Android';
+
   return {
     create(pageId) {
       const element = __CreateElement(tag, pageId);
+      if (keepsFocus()) {
+        __SetAttribute(element, 'confirm-enter', true);
+      }
       shownText.set(element, '');
       return element;
     },
@@ -146,11 +157,12 @@ function textField(tag: 'input' | 'textarea'): NativeKind {
       },
       submit: {
         native: 'confirm',
-        // A browser keeps the focus in a text field when Enter submits it. Lynx's input lets it go
-        // on confirm, so it takes the focus back once the app has handled the submit, after any
-        // `setValue` the handler caused.
+        // Where the field lets the focus go on Enter, it takes it back once the app has handled the
+        // submit, after any `setValue` the handler caused.
         after(element) {
-          __InvokeUIMethod(element, 'focus', {}, () => {});
+          if (!keepsFocus()) {
+            __InvokeUIMethod(element, 'focus', {}, () => {});
+          }
         },
       },
       focus: { native: 'focus' },

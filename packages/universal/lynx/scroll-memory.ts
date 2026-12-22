@@ -8,10 +8,10 @@
  */
 import type { NativeNode, ScrollPlace } from './native-tree';
 
-/** When to try to scroll, in milliseconds: at once, and as content that takes longer arrives. */
-const ATTEMPTS = [0, 100, 300, 1000];
+/** How long, in milliseconds, content may take to come before a list stops waiting for it. */
+const PATIENCE = 1000;
 
-/** How close, in pixels, counts as being there. */
+/** How far from its top, in pixels, a list may be and still count as being there. */
 const NEAR = 2;
 
 const places = new Map<string, readonly ScrollPlace[]>();
@@ -26,39 +26,47 @@ export function rememberScroll(key: string, page: NativeNode): void {
   }
 }
 
-/** Scroll the lists in `page` to where they were when its history entry was left. */
+/**
+ * Open the lists in `page` where they were when its history entry was left. The page has just been
+ * built and is not on the screen yet, so Lynx itself puts each list there as it first draws it, or
+ * as soon as the list has content enough to reach that far.
+ */
 export function restoreScroll(key: string, page: NativeNode): void {
   const saved = places.get(key);
   if (saved === undefined) {
     return;
   }
 
-  // A list opens at the row it was left at, so there is nothing to try.
-  const settled = new Set<NativeNode>();
+  const waiting: { readonly view: NativeNode; readonly top: number }[] = [];
   for (const [index, view] of scrollViewsIn(page).entries()) {
     const place = saved[index];
-    if (place !== undefined && place.top > 0 && view.openListAt(place)) {
-      settled.add(view);
+    if (place !== undefined && place.top > 0 && !view.openListAt(place)) {
+      view.openAt(place.top);
+      waiting.push({ view, top: place.top });
     }
   }
 
-  /** Where this put each list, to tell when the person, or the app, has moved it since. */
-  const put = new Map<number, number>();
-  const attempt = () => {
-    for (const [index, view] of scrollViewsIn(page).entries()) {
-      const top = saved[index]?.top ?? 0;
-      const last = put.get(index) ?? 0;
-      const movedSince = Math.abs(view.scrollTop - last) > NEAR && Math.abs(view.scrollTop - top) > NEAR;
-      if (settled.has(view) || !view.isConnected || top === 0 || Math.abs(view.scrollTop - top) <= NEAR || movedSince) {
-        continue;
-      }
-      view.scrollTo({ top });
-      // One whose content is still short stops at its end for now.
-      put.set(index, Math.min(top, Math.max(0, view.scrollHeight - view.clientHeight)));
+  setTimeout(() => {
+    for (const { view, top } of waiting) {
+      stopWaiting(view, top);
     }
-  };
-  for (const delay of ATTEMPTS) {
-    setTimeout(attempt, delay);
+  }, PATIENCE);
+}
+
+/**
+ * Lynx would wait for good, and move a list that grows long enough much later under the person's
+ * finger. So the waiting ends here, and a list that came back shorter shows its end, the nearest
+ * there is to where it was.
+ */
+function stopWaiting(view: NativeNode, top: number): void {
+  if (!view.isConnected) {
+    return;
+  }
+
+  view.openAt(0);
+  // Still at its top: Lynx has not moved it, and neither has the person or the app.
+  if (view.scrollTop <= NEAR) {
+    view.scrollTo({ top: Math.min(top, Math.max(0, view.scrollHeight - view.clientHeight)) });
   }
 }
 

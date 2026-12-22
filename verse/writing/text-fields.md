@@ -45,6 +45,7 @@ page, give the hint a lighter color, as you would in a browser. A placeholder ta
 ```
 
 `onSubmit` runs when the person presses Enter. Set `draft = ''` in it to empty the field.
+The keyboard stays open, so the person can write the next one. To close it, call `blur()` on the field (see below).
 
 ## The focus
 

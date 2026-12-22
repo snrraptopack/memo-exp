@@ -141,6 +141,8 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 | Long lists | [`<list>`](https://lynxjs.org/api/elements/built-in/list) | `<ScrollView virtualize>`, [list.ts](../packages/universal/lynx/list.ts) |
 | Animations | `__ElementAnimate`, CSS | `animate()`, [animate.ts](../packages/universal/lynx/animate.ts) |
 | Text fields | XElement's input and textarea | `TextInput`, `TextArea` |
+| The keyboard staying open after Enter | `confirm-enter`, on Android | `TextInput`, [elements.ts](../packages/universal/lynx/elements.ts) |
+| Opening a list where it was left | `initial-scroll-offset`, `initial-scroll-index` | [scroll-memory.ts](../packages/universal/lynx/scroll-memory.ts) |
 | What a screen reader says | the `accessibility-…` attributes | `role`, `aria-…` |
 | Pull to refresh | XElement `refresh` | not connected |
 | Pages to swipe between | XElement `viewpager` | not connected |
@@ -150,8 +152,20 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 | A row's or view's coming on the screen | exposure events, `IntersectionObserver` | not connected |
 
 Its sources are at [lynx-family/lynx](https://github.com/lynx-family/lynx): `platform/android/lynx_xelement` for
-the XElements, and `platform/android/lynx_android` for the built-in ones. Written here because Lynx has none on
-its main thread: `Intl`, `crypto`, `URL`, `fetch` and `WebSocket`.
+the XElements, `platform/android/lynx_android` for the built-in ones, and `js_libraries` for what its scripts
+can call. An app uses the version in [build.gradle.kts](../packages/universal/android/app/build.gradle.kts), so
+check there that it has what the newest sources show.
+
+What is written here, because Lynx's own does not do the job:
+
+| What | What Lynx has | Why ours |
+| --- | --- | --- |
+| `storage` | session storage: `lynx.setSessionStorageItem` | It is for sharing data between several Lynx views, and lives in memory: closing the app loses it. For saved data Lynx's guide has each app write its own native module, which `SavedValues.java` is. |
+| `fetch` | one on the background thread | Auwla runs on the main thread, which has none. Lynx's Android service also ends a stream that is quiet for 10 seconds, and does not stop a request the page called off. |
+| Sign-in cookies, `WebSocket` | none | |
+| `URL`, `AbortController`, `TextEncoder`, `Event` | some, on the background thread | The main thread has none of them. |
+| `Intl`, `crypto` | none | Lynx's guide names polyfills for `Intl`; ours reads the phone's own language data. |
+| `env(safe-area-inset-top)` | no value on Android | |
 
 ## Run on Windows
 
