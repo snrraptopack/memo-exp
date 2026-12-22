@@ -25,6 +25,7 @@ import { walk, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { Module } from '../core/syntax';
 import { isReactive, type SemanticGraph } from '../core/graph';
+import { unwrap } from '../core/plan/jsx';
 import type { ModulePlan } from '../core/plan/model';
 import { importedDefinition, isWrittenGlobal } from '../core/resolve';
 import { effectFree, STABLE_GLOBALS } from './effects';
@@ -33,10 +34,6 @@ import { pureOwnFunction } from './closed-lists';
 
 export interface RowReuse {
   readonly usesIndex: boolean;
-}
-
-function unwrap(node: Node): Node {
-  return is.ParenthesizedExpression(node) ? unwrap(node.expression) : node;
 }
 
 function isJsx(node: Node | null): boolean {

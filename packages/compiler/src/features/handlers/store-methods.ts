@@ -1,11 +1,94 @@
 /** A closed class store whose only methods copy arguments into its own fields.
  * Each assignment already passes through the receiver barrier. A method name
  * alone says nothing about its implementation or whether it was replaced. */
-import type { Binding, Node } from 'yuku';
+import { walk, type Binding, type Node } from 'yuku';
 import { is } from 'yuku/utils';
+import type { Module } from '../../core/syntax';
 import type { BindingNode, SemanticGraph } from '../../core/graph';
+import { unwrap } from '../../core/plan/jsx';
 import { importedDefinition } from '../../core/resolve';
 import { hasDynamicScope } from '../../optimize/closed-lists';
+
+export type ClassDecl = Extract<Node, { type: 'ClassDeclaration' }>;
+export type MethodDef = Extract<Node, { type: 'MethodDefinition' }>;
+
+/**
+ * Find a non-static, non-computed own method (`kind === 'method'`) on `declaration`.
+ * Returns `null` if missing or shadowed by an own property / accessor of the same name.
+ */
+export function findOwnClassMethod(declaration: ClassDecl, name: string): MethodDef | null {
+  let found: MethodDef | null = null;
+  for (const member of declaration.body.body) {
+    if (!is.MethodDefinition(member) && !is.PropertyDefinition(member)) continue;
+    if (member.static || member.computed || member.decorators.length > 0 || !is.Identifier(member.key)) continue;
+    if (member.key.name !== name) continue;
+    if (is.PropertyDefinition(member)) return null;
+    if (member.kind === 'method') found = member;
+    else return null;
+  }
+  return found;
+}
+
+/**
+ * Resolve `new LocalClass(...)` to its compiled `ClassDeclaration` when the class has no
+ * superclass, decorators, exports, prototype mutations, or constructor replacement return.
+ * When `methodName` is provided, also verifies the class defines that method and the
+ * constructor does not overwrite `this[methodName]` or a computed key on `this`.
+ */
+export function resolveConstructedClass(
+  module: Module,
+  expr: Node,
+  methodName?: string,
+): { readonly classModule: Module; readonly classBinding: Binding; readonly declaration: ClassDecl } | null {
+  const init = unwrap(expr);
+  if (!is.NewExpression(init) || !is.Identifier(init.callee)) return null;
+  const localClass = module.referenceOf(init.callee)?.binding;
+  if (localClass === undefined || localClass === null) return null;
+  const classBinding = importedDefinition(localClass) ?? localClass;
+  if (classBinding.declarations.length !== 1 || classBinding.references.some((ref) => ref.isWrite)) return null;
+  const classModule = classBinding.file;
+  if (hasDynamicScope(classModule)) return null;
+  const declaration = classModule.parentOf(classBinding.declarations[0]!);
+  if (!is.ClassDeclaration(declaration) || declaration.superClass !== null || declaration.decorators.length > 0) {
+    return null;
+  }
+  if (classModule.exports.some((entry) => entry.local === classBinding)) return null;
+  if (classBinding.references.some((ref) => {
+    if (ref.inTypePosition) return false;
+    const parent = classModule.parentOf(ref.node);
+    return !(is.NewExpression(parent) && parent.callee === ref.node);
+  })) {
+    return null;
+  }
+  if (methodName !== undefined && findOwnClassMethod(declaration, methodName) === null) return null;
+
+  for (const member of declaration.body.body) {
+    if (!is.MethodDefinition(member) || member.kind !== 'constructor') continue;
+    let unsafe = false;
+    walk(member.value, {
+      enter(node, ctx) {
+        if (node !== member.value && is.Function(node)) {
+          if (!is.ArrowFunctionExpression(node)) ctx.skip();
+          return;
+        }
+        if (is.ReturnStatement(node) && node.argument !== null) {
+          unsafe = true;
+          ctx.stop();
+          return;
+        }
+        if (methodName !== undefined && is.AssignmentExpression(node) && is.MemberExpression(node.left)
+          && is.ThisExpression(node.left.object)
+          && (node.left.computed || (is.Identifier(node.left.property) && node.left.property.name === methodName))) {
+          unsafe = true;
+          ctx.stop();
+        }
+      },
+    });
+    if (unsafe) return null;
+  }
+
+  return { classModule, classBinding, declaration };
+}
 
 interface Store {
   readonly fields: Set<string>;

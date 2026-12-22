@@ -98,6 +98,43 @@ function stateBehindAccessors(binding: BindingNode, byBinding: ReadonlyMap<Bindi
   return [...found];
 }
 
+/**
+ * Whether `call` invokes a compiled, synchronous, non-component function whose every return
+ * satisfies `check(fnModule, expr, visiting)`. Shared by `isFreshLocal` and `foreign-crossings`.
+ */
+export function returnsOnly(
+  module: Module,
+  call: Extract<Node, { type: 'CallExpression' }>,
+  check: (fnModule: Module, expr: Node, visiting: Set<Node>) => boolean,
+  visiting: Set<Node>,
+): boolean {
+  const own = ownFunctionOf(module, call);
+  if (own === null || !is.Function(own.fn) || own.fn.async || own.fn.generator || containsJsx(own.fn)) return false;
+  if (hasDynamicScope(own.module)) return false;
+  visiting.add(call);
+  if (!is.BlockStatement(own.fn.body)) {
+    return check(own.module, own.fn.body as Node, visiting);
+  }
+  let hasReturn = false;
+  let allMatch = true;
+  walk(own.fn.body, {
+    enter(current, ctx) {
+      if (is.Function(current)) {
+        ctx.skip();
+        return;
+      }
+      if (is.ReturnStatement(current)) {
+        hasReturn = true;
+        if (current.argument === null || !check(own.module, current.argument, visiting)) {
+          allMatch = false;
+          ctx.stop();
+        }
+      }
+    },
+  });
+  return hasReturn && allMatch;
+}
+
 /** Whether `node` allocates a brand-new value not held anywhere outside its caller. */
 function allocatesFresh(module: Module, node: Node, visiting = new Set<Node>()): boolean {
   const init = unwrap(node);
@@ -107,36 +144,7 @@ function allocatesFresh(module: Module, node: Node, visiting = new Set<Node>()):
     && is.Identifier(init.callee.property) && methodFact(init.callee.property.name)?.kind === 'copy') {
     return true;
   }
-  // A compiled helper (`dateOf(today)`) whose every return statement allocates a fresh value
-  // without capturing external references into it.
-  if (is.CallExpression(init)) {
-    const own = ownFunctionOf(module, init);
-    if (own === null || !is.Function(own.fn) || own.fn.async || own.fn.generator || containsJsx(own.fn)) return false;
-    if (hasDynamicScope(own.module)) return false;
-    visiting.add(init);
-    if (!is.BlockStatement(own.fn.body)) {
-      return allocatesFresh(own.module, own.fn.body as Node, visiting);
-    }
-    let hasReturn = false;
-    let allFresh = true;
-    walk(own.fn.body, {
-      enter(current, ctx) {
-        if (is.Function(current)) {
-          ctx.skip();
-          return;
-        }
-        if (is.ReturnStatement(current)) {
-          hasReturn = true;
-          if (current.argument === null || !allocatesFresh(own.module, current.argument, visiting)) {
-            allFresh = false;
-            ctx.stop();
-          }
-        }
-      },
-    });
-    return hasReturn && allFresh;
-  }
-  return false;
+  return is.CallExpression(init) && returnsOnly(module, init, allocatesFresh, visiting);
 }
 
 /** A new value, which nothing else holds while it is only read, stored into or returned. */

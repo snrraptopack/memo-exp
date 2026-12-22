@@ -27,8 +27,7 @@
  */
 import type { Binding, Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../core/syntax';
-import type { Module } from '../core/syntax';
+import { enclosingFunction, findAll, type Module } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import { isReactive } from '../core/graph/rules';
 import { eventName, jsxAttributeName, unwrap } from '../core/plan/jsx';
@@ -79,7 +78,7 @@ function isComparator(name: string): boolean {
 }
 
 /** Host functions with no state or randomness: the same arguments give the same result. */
-const DETERMINISTIC_GLOBALS = new Set(['String', 'Number', 'Boolean', 'parseInt', 'parseFloat', 'isNaN', 'isFinite']);
+export const DETERMINISTIC_GLOBALS = new Set(['String', 'Number', 'Boolean', 'parseInt', 'parseFloat', 'isNaN', 'isFinite']);
 
 type Call = Extract<Node, { type: 'CallExpression' }>;
 type Member = Extract<Node, { type: 'MemberExpression' }>;
@@ -94,14 +93,6 @@ export function hasDynamicScope(module: Module): boolean {
     const callee = unwrap(call.callee);
     return is.Identifier(callee) && callee.name === 'eval';
   });
-}
-
-/** The function whose run executes `node`. */
-function enclosingFunction(module: Module, node: Node): Node | null {
-  for (const ancestor of module.ancestors(node)) {
-    if (ancestor !== node && is.Function(ancestor)) return ancestor;
-  }
-  return null;
 }
 
 /**

@@ -23,18 +23,10 @@ import { CompileError, type Explanation } from '../../core/diagnostics';
 import type { Resolved } from '../../core/resolve';
 import { instanceIdCalls } from '../../core/resolve/ambient';
 import type { FunctionNode } from '../../core/resolve/functions';
-import { unresolvedReferences, type Module } from '../../core/syntax';
+import { enclosingFunction, unresolvedReferences, type Module } from '../../core/syntax';
 import { expression } from '../../core/emit/quote';
 
 type CallNode = Extract<Node, { type: 'CallExpression' }>;
-
-/** The innermost function around `node`, or null at the top of the module. */
-function enclosingFunction(module: Module, node: Node): FunctionNode | null {
-  for (let current = module.parentOf(node); current !== null; current = module.parentOf(current)) {
-    if (is.Function(current)) return current as FunctionNode;
-  }
-  return null;
-}
 
 /**
  * Throws a `CompileError` at the first `$id` that is not `const name = $id()` directly in a

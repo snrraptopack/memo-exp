@@ -34,12 +34,15 @@
 import type { Binding, Node } from 'yuku';
 import { walk } from 'yuku';
 import { is } from 'yuku/utils';
-import { type Module, unresolvedReferences } from '../../core/syntax';
+import { type Module, outerParent, unresolvedReferences } from '../../core/syntax';
 import { importedDefinition } from '../../core/resolve';
 import { importOf } from '../../core/resolve/exports';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { methodFact } from '../../optimize/method-facts';
 import { isHostGlobal } from './host-globals';
+import { resolveConstructedClass } from './store-methods';
+
+export { outerParent };
 
 const verdicts = new WeakMap<Binding, boolean>();
 
@@ -416,15 +419,7 @@ function usesOfFunction(module: Module, fn: Node): Node[] | null {
   return binding.references.filter((reference) => !reference.inTypePosition).map((reference) => reference.node);
 }
 
-export function outerParent(module: Module, node: Node): Node | null {
-  let parent = module.parentOf(node);
-  while (parent !== null && (is.ParenthesizedExpression(parent) || is.TSNonNullExpression(parent)
-    || is.TSAsExpression(parent) || is.TSSatisfiesExpression(parent))) parent = module.parentOf(parent);
-  return parent;
-}
-
-/**
- * Whether a call's callee is the host's own code: a host global's function (`setTimeout`,
+/** Whether a call's callee is the host's own code: a host global's function (`setTimeout`,
  * `console.log`), or a known method of a value foreign code did not make (`items.map`). Not a
  * program function, which may pass on what it is given.
  */
@@ -514,51 +509,8 @@ function programMethod(module: Module, member: Extract<Node, { type: 'MemberExpr
       }
       return false;
     }
-    if (is.NewExpression(literal) && is.Identifier(literal.callee)) {
-      const localClass = binding.file.referenceOf(literal.callee)?.binding;
-      if (localClass === undefined || localClass === null) return false;
-      const classBinding = importOf(localClass) === undefined ? localClass : importedDefinition(localClass);
-      if (classBinding === null || classBinding.declarations.length !== 1 || classBinding.references.some((ref) => ref.isWrite)) {
-        return false;
-      }
-      const classNode = classBinding.file.parentOf(classBinding.declarations[0]!);
-      if (!is.ClassDeclaration(classNode) || classNode.superClass !== null || classNode.decorators.length > 0) {
-        return false;
-      }
-      let hasMethod = false;
-      for (const member of classNode.body.body) {
-        if (!is.MethodDefinition(member) && !is.PropertyDefinition(member)) continue;
-        if (member.static || member.computed || member.decorators.length > 0 || !is.Identifier(member.key)) continue;
-        if (member.key.name !== name) continue;
-        if (is.MethodDefinition(member) && member.kind === 'method') hasMethod = true;
-        else return false;
-      }
-      if (!hasMethod || classBinding.file.exports.some((entry) => entry.local === classBinding)) return false;
-      // Reject if the constructor assigns `this[name]` / a computed key or returns a replacement object.
-      for (const member of classNode.body.body) {
-        if (!is.MethodDefinition(member) || member.kind !== 'constructor') continue;
-        let unsafe = false;
-        walk(member.value, {
-          enter(node, ctx) {
-            if (node !== member.value && is.Function(node) && !is.ArrowFunctionExpression(node)) {
-              ctx.skip();
-              return;
-            }
-            if ((is.ReturnStatement(node) && node.argument !== null)
-              || (is.AssignmentExpression(node) && is.MemberExpression(node.left) && is.ThisExpression(node.left.object)
-                && (node.left.computed || (is.Identifier(node.left.property) && node.left.property.name === name)))) {
-              unsafe = true;
-              ctx.stop();
-            }
-          },
-        });
-        if (unsafe) return false;
-      }
-      return classBinding.references.every((ref) => {
-        if (ref.inTypePosition) return true;
-        const parent = classBinding.file.parentOf(ref.node);
-        return is.NewExpression(parent) && parent.callee === ref.node;
-      });
+    if (is.NewExpression(literal)) {
+      return resolveConstructedClass(binding.file, literal, name) !== null;
     }
     return false;
   };

@@ -20,8 +20,7 @@
  */
 import { walk, type Expression, type Node, type Binding } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../../core/syntax';
-import type { Module } from '../../core/syntax';
+import { enclosingFunction, findAll, type Module } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
 import { dataExport, formAction } from '../../core/graph/data-calls';
 import { variableDeclaration } from '../../core/graph/inputs';
@@ -1600,13 +1599,4 @@ function isEffectCleanupReturn(module: Module, returned: Extract<Node, { type: '
   }
   const parent = module.parentOf(fn);
   return is.CallExpression(parent) && parent.arguments[0] === fn && lifecycleKind(module, parent) === '$effect';
-}
-
-function enclosingFunction(module: Module, node: Node): FunctionNode | null {
-  for (const ancestor of module.ancestors(node)) {
-    if (is.Function(ancestor)) {
-      return ancestor as FunctionNode;
-    }
-  }
-  return null;
 }

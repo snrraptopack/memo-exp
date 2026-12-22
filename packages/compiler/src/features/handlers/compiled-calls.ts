@@ -27,7 +27,9 @@ import { hasDynamicScope } from '../../optimize/closed-lists';
 import { methodFact, redefinedNames } from '../../optimize/method-facts';
 import { holdsForeignValue } from './foreign-values';
 import { importedDefinition } from '../../core/resolve';
-import { closedStore } from './store-methods';
+import {
+  closedStore, findOwnClassMethod, resolveConstructedClass, type ClassDecl, type MethodDef,
+} from './store-methods';
 
 type Call = Extract<Node, { type: 'CallExpression' }>;
 
@@ -123,17 +125,8 @@ export function compiledCallee(graph: SemanticGraph, module: Module, call: Call)
   return !readsArgumentsOrEval(own.module, fn);
 }
 
-type ClassDecl = Extract<Node, { type: 'ClassDeclaration' }>;
-type MethodDef = Extract<Node, { type: 'MethodDefinition' }>;
-
-/**
- * Whether `binding.methodName(...)` provably invokes a compiled method of a program-owned
- * class instance whose edits all pass through compiled barriers (`receivers.ts` for `this.*`
- * stores/deletes, `aliasBindings` for parameters/locals, and no uninstrumented mutating calls
- * directly on `this` or `this.*`).
- */
 function compiledClassMethod(graph: SemanticGraph, binding: Binding, methodName: string): boolean {
-  const resolved = resolveClassInstance(graph, binding);
+  const resolved = resolveClassInstance(graph, binding, methodName);
   if (resolved === null) return false;
   return methodReportsEdits(graph, resolved.classModule, resolved.declaration, methodName, new Set());
 }
@@ -142,6 +135,7 @@ function compiledClassMethod(graph: SemanticGraph, binding: Binding, methodName:
 function resolveClassInstance(
   graph: SemanticGraph,
   binding: Binding,
+  methodName: string,
 ): { readonly classModule: Module; readonly declaration: ClassDecl } | null {
   if (binding.declarations.length !== 1 || holdsForeignValue(binding)) return null;
   const instanceModule = binding.file;
@@ -151,52 +145,16 @@ function resolveClassInstance(
   if (!is.VariableDeclarator(declarator) || declarator.id !== name || declarator.init === null) return null;
   const declarationStmt = instanceModule.parentOf(declarator);
   if (!is.VariableDeclaration(declarationStmt) || declarationStmt.kind !== 'const') return null;
-  const init = unwrap(declarator.init);
-  if (!is.NewExpression(init) || !is.Identifier(init.callee)) return null;
 
-  const classLocal = instanceModule.referenceOf(init.callee)?.binding;
-  if (classLocal === undefined || classLocal === null) return null;
-  const classBinding = importedDefinition(classLocal) ?? classLocal;
-  if (classBinding.declarations.length !== 1 || classBinding.references.some((ref) => ref.isWrite)) return null;
-  const classModule = classBinding.file;
-  if (graph.resolved.serverOnly(classModule) || hasDynamicScope(classModule)) return null;
-  const classNode = classModule.parentOf(classBinding.declarations[0]!);
-  if (!is.ClassDeclaration(classNode) || classNode.superClass !== null || classNode.decorators.length > 0) return null;
+  const constructed = resolveConstructedClass(instanceModule, declarator.init, methodName);
+  if (constructed === null || graph.resolved.serverOnly(constructed.classModule)) return null;
+  const { classModule, declaration: classNode } = constructed;
 
   // Reject exported instances reachable from uncompiled outside code or barrel re-exports.
   const exported = instanceModule.exports.some((entry) => entry.local === binding);
   if (exported && graph.resolved.usedOutside(instanceModule, binding)) return null;
   for (const entry of graph.resolved.modules) {
     if (entry.module.exports.some((exp) => exp.resolvedFile === instanceModule)) return null;
-  }
-
-  // Reject exported class (outside code or importers could mutate `Class.prototype`) or any
-  // reference to the class other than `new Class(...)` in its own module.
-  if (classModule.exports.some((entry) => entry.local === classBinding)) return null;
-  for (const ref of classBinding.references) {
-    if (ref.inTypePosition) continue;
-    const parent = classModule.parentOf(ref.node);
-    if (is.NewExpression(parent) && parent.callee === ref.node) continue;
-    return null;
-  }
-
-  // Reject constructors that return an arbitrary replacement object instead of `this`.
-  for (const member of classNode.body.body) {
-    if (!is.MethodDefinition(member) || member.kind !== 'constructor') continue;
-    let returnsReplacement = false;
-    walk(member.value, {
-      enter(node, ctx) {
-        if (node !== member.value && is.Function(node)) {
-          ctx.skip();
-          return;
-        }
-        if (is.ReturnStatement(node) && node.argument !== null) {
-          returnsReplacement = true;
-          ctx.stop();
-        }
-      },
-    });
-    if (returnsReplacement) return null;
   }
 
   const safeInstanceUses = (refBinding: Binding): boolean => {
@@ -215,7 +173,7 @@ function resolveClassInstance(
         (is.AssignmentExpression(outer) && outer.left === parent)
         || (is.UpdateExpression(outer) && outer.argument === parent)
         || (is.UnaryExpression(outer) && outer.operator === 'delete' && outer.argument === parent)
-        || (is.CallExpression(outer) && outer.callee === parent && findOwnMethod(classNode, parent.property.name) === null)
+        || (is.CallExpression(outer) && outer.callee === parent && findOwnClassMethod(classNode, parent.property.name) === null)
       )) {
         return false;
       }
@@ -237,43 +195,6 @@ function resolveClassInstance(
   }
 
   return { classModule, declaration: classNode };
-}
-
-function findOwnMethod(declaration: ClassDecl, methodName: string): MethodDef | null {
-  let found: MethodDef | null = null;
-  for (const member of declaration.body.body) {
-    if (!is.MethodDefinition(member) && !is.PropertyDefinition(member)) continue;
-    if (member.static || member.computed || member.decorators.length > 0 || !is.Identifier(member.key)) continue;
-    if (member.key.name !== methodName) continue;
-    if (is.PropertyDefinition(member)) return null;
-    if (member.kind === 'method') found = member;
-    else return null;
-  }
-  return found;
-}
-
-/** Check that a constructor does not shadow `methodName` with an own property assignment. */
-function constructorShadowsMethod(declaration: ClassDecl, methodName: string): boolean {
-  for (const member of declaration.body.body) {
-    if (!is.MethodDefinition(member) || member.kind !== 'constructor') continue;
-    let shadowed = false;
-    walk(member.value, {
-      enter(node, ctx) {
-        if (node !== member.value && is.Function(node) && !is.ArrowFunctionExpression(node)) {
-          ctx.skip();
-          return;
-        }
-        if (is.AssignmentExpression(node) && is.MemberExpression(node.left) && is.ThisExpression(node.left.object)) {
-          if (node.left.computed || (is.Identifier(node.left.property) && node.left.property.name === methodName)) {
-            shadowed = true;
-            ctx.stop();
-          }
-        }
-      },
-    });
-    if (shadowed) return true;
-  }
-  return false;
 }
 
 /** Whether `node` contains a `this` expression bound to the enclosing method (skipping non-arrow nested functions). */
@@ -320,8 +241,8 @@ function methodReportsEdits(
 ): boolean {
   const visitKey = `${kind}:${methodName}`;
   if (visiting.has(visitKey)) return true;
-  const method = kind === 'method' ? findOwnMethod(declaration, methodName) : findOwnAccessor(declaration, methodName, 'get');
-  if (method === null || (kind === 'method' && constructorShadowsMethod(declaration, methodName))) return false;
+  const method = kind === 'method' ? findOwnClassMethod(declaration, methodName) : findOwnAccessor(declaration, methodName, 'get');
+  if (method === null) return false;
   const fn = method.value;
   if (!is.FunctionExpression(fn) || fn.async || fn.generator || containsJsx(fn) || readsArgumentsOrEval(module, fn)) {
     return false;

@@ -7,6 +7,7 @@ import {
   CHILD_KEYS, parse,
   type Identifier, type Import, type Node, type NodeOfType, type NodeType, type ParseOptions, type Reference, type SourceFile,
 } from 'yuku';
+import { is } from 'yuku/utils';
 
 /** One analyzed file: its program, comments, scopes, bindings, references, imports and exports. */
 export type Module = SourceFile;
@@ -68,6 +69,29 @@ export function pathOf(file: SourceFile): string {
 /** Whether `node` is the identifier `name`. */
 export function isNamed(node: Node | null | undefined, name: string): node is Identifier {
   return node?.type === 'Identifier' && node.name === name;
+}
+
+/** First enclosing function around `node`, or `null` at module top level. */
+export function enclosingFunction(
+  module: Module,
+  node: Node,
+): NodeOfType<'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression'> | null {
+  for (let parent = module.parentOf(node); parent !== null; parent = module.parentOf(parent)) {
+    if (is.Function(parent)) {
+      return parent as NodeOfType<'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression'>;
+    }
+  }
+  return null;
+}
+
+/** First parent of `node` outside transparent wrappers (parens and erased TS assertions). */
+export function outerParent(module: Module, node: Node): Node | null {
+  let parent = module.parentOf(node);
+  while (parent !== null && (is.ParenthesizedExpression(parent) || is.TSNonNullExpression(parent)
+    || is.TSAsExpression(parent) || is.TSSatisfiesExpression(parent))) {
+    parent = module.parentOf(parent);
+  }
+  return parent;
 }
 
 /** The key in `items.title` or `items['title']`, when the syntax names it directly. */

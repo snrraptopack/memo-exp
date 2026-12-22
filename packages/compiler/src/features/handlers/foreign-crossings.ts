@@ -30,11 +30,11 @@ import { is } from 'yuku/utils';
 import { expression, statement } from '../../core/emit/quote';
 import { patternNames } from '../../core/emit/patterns';
 import { alwaysPrimitive, containsJsx } from '../../core/plan/template';
-import { hasDynamicScope } from '../../optimize/closed-lists';
-import { ownFunctionOf } from '../../optimize/effects';
+import { DETERMINISTIC_GLOBALS, hasDynamicScope } from '../../optimize/closed-lists';
 import { methodFact } from '../../optimize/method-facts';
 import type { Names } from '../../core/emit/names';
-import type { Module } from '../../core/syntax';
+import { enclosingFunction, type Module } from '../../core/syntax';
+import { returnsOnly } from './plan';
 import {
   foreignGlobal, foreignGlobalMember, handsToForeign, hostPath, hostSteps, inForeignProgram, mayBeForeign,
   mayRunForeignCode, outerParent, programFunctionOf, unwrapExpression,
@@ -374,14 +374,6 @@ function proxyConstruction(module: Module, call: Call): 'construct' | 'revocable
   return null;
 }
 
-/** The function a node is in, or null at a module's top level. */
-function enclosingFunction(module: Module, node: Node): Node | null {
-  for (let parent = module.parentOf(node); parent !== null; parent = module.parentOf(parent)) {
-    if (is.Function(parent)) return parent;
-  }
-  return null;
-}
-
 /** `touchedAfter(void 0, a, b);` */
 function register(runtime: string, bound: readonly string[]): Statement {
   return statement(`$$runtime.touchedAfter(void 0, ${bound.join(', ')});`, { runtime });
@@ -463,8 +455,6 @@ function callHandsAnyValue(module: Module, call: Call, hands: boolean): boolean 
   return is.CallExpression(call) && hands && handsReceiver(module, call.callee);
 }
 
-const PRIMITIVE_COERCIONS = new Set(['Number', 'String', 'Boolean', 'parseInt', 'parseFloat', 'isNaN', 'isFinite']);
-
 /** Whether `node` always evaluates to a JS primitive (`undefined`, literals, operators, primitive coercions). */
 function isPrimitiveExpression(module: Module, node: Node): boolean {
   const value = unwrapExpression(node);
@@ -476,7 +466,7 @@ function isPrimitiveExpression(module: Module, node: Node): boolean {
   }
   if (is.CallExpression(value)) {
     const callee = unwrapExpression(value.callee);
-    if (is.Identifier(callee) && PRIMITIVE_COERCIONS.has(callee.name) && module.referenceOf(callee)?.binding === null) {
+    if (is.Identifier(callee) && DETERMINISTIC_GLOBALS.has(callee.name) && module.referenceOf(callee)?.binding === null) {
       return true;
     }
     if (is.MemberExpression(callee) && !callee.computed && is.Identifier(callee.property)
@@ -538,32 +528,7 @@ function producesFreshObject(module: Module, node: Node, visiting: Set<Node>): b
   const value = unwrapExpression(node);
   if (visiting.has(value)) return false;
   if (isFreshPrimitiveContainer(module, value, visiting)) return true;
-  if (!is.CallExpression(value)) return false;
-  const own = ownFunctionOf(module, value);
-  if (own === null || !is.Function(own.fn) || own.fn.async || own.fn.generator || containsJsx(own.fn)) return false;
-  if (hasDynamicScope(own.module)) return false;
-  visiting.add(value);
-  if (!is.BlockStatement(own.fn.body)) {
-    return producesFreshObject(own.module, own.fn.body as Node, visiting);
-  }
-  let hasReturn = false;
-  let allFresh = true;
-  walk(own.fn.body, {
-    enter(current, ctx) {
-      if (is.Function(current)) {
-        ctx.skip();
-        return;
-      }
-      if (is.ReturnStatement(current)) {
-        hasReturn = true;
-        if (current.argument === null || !producesFreshObject(own.module, current.argument, visiting)) {
-          allFresh = false;
-          ctx.stop();
-        }
-      }
-    },
-  });
-  return hasReturn && allFresh;
+  return is.CallExpression(value) && returnsOnly(module, value, producesFreshObject, visiting);
 }
 
 /**
