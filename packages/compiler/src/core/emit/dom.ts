@@ -458,26 +458,36 @@ function emitComponent(
   const namespace = names.fresh('_namespace');
   const setupOnly = names.fresh('_setupOnly');
 
-  const routedBindings = new Set<import('../graph').BindingNode>();
-  const collectRouted = (list: readonly import('../plan/model').Site[]): void => {
+  const versionedFromSites = new Set<import('../graph').BindingNode>();
+  const collectVersioned = (list: readonly import('../plan/model').Site[]): void => {
     for (const site of list) {
       if (site.kind === 'text' && site.rows !== undefined) {
         for (const route of site.rows.routes) {
-          if (versions.has(route.binding)) routedBindings.add(route.binding);
+          if (versions.has(route.binding)) versionedFromSites.add(route.binding);
         }
       }
       if (site.kind === 'conditional') {
-        for (const branch of site.branches) collectRouted(branch.sites);
+        if (site.selection.kind === 'program') {
+          for (const step of site.selection.steps) {
+            if (step.kind !== 'native') continue;
+            for (const guard of step.guards) {
+              for (const input of guard.inputs) {
+                if (versions.has(input)) versionedFromSites.add(input);
+              }
+            }
+          }
+        }
+        for (const branch of site.branches) collectVersioned(branch.sites);
       }
     }
   };
-  collectRouted(plan.sites);
+  collectVersioned(plan.sites);
 
   let bitmask: ComponentBitmask | undefined;
   if (plan.state.length > 0) {
     // Keep monotonic versions only for bindings read by `trackedReads`, routed `rowList`s,
-    // watched statements, or dev `notes` (`noteStateChanges` observes `version++`).
-    const versioned = new Set<import('../graph').BindingNode>(routedBindings);
+    // returning-block guards, watched statements, or dev `notes` (`noteStateChanges`).
+    const versioned = new Set<import('../graph').BindingNode>(versionedFromSites);
     for (const read of plan.trackedReads) versioned.add(read.binding);
     for (const entry of plan.watched ?? []) {
       for (const input of entry.inputs) {
