@@ -999,7 +999,7 @@ export class NativeNode {
     if (placed) {
       __RemoveElement(parent.element!, this.element!);
     }
-    this.pull = new PullToRefresh(this.pageId!, this.element!, () => this.refresh());
+    this.pull = new PullToRefresh(this.pageId!, this.element!, () => this.refresh(), flushPage);
     this.applyClasses();
     this.showStyle();
     if (placed) {

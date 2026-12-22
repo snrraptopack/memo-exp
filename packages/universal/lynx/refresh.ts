@@ -40,8 +40,11 @@ export class PullToRefresh {
   readonly element: ElementRef;
   private readonly header: ElementRef;
 
-  /** `refresh` runs when the person has pulled, and gives what to wait for. */
-  constructor(pageId: number, private readonly scrollView: ElementRef, refresh: () => Promise<unknown>) {
+  /**
+   * `refresh` runs when the person has pulled, and gives what to wait for. `show` puts a change on the
+   * screen.
+   */
+  constructor(pageId: number, private readonly scrollView: ElementRef, refresh: () => Promise<unknown>, show: () => void) {
     this.element = __CreateElement('refresh', pageId);
     this.header = __CreateElement('refresh-header', pageId);
     __SetClasses(this.header, 'auwla-refresh');
@@ -51,7 +54,14 @@ export class PullToRefresh {
     this.hold();
 
     __AddEventListener(this.element, 'startrefresh', () => {
-      const done = () => __InvokeUIMethod(this.element, 'finishRefresh', {}, () => {});
+      // It turns only now: an animation nobody sees would still have the phone draw every frame.
+      __SetClasses(ring, 'auwla-refresh-ring auwla-refresh-turning');
+      const done = () => {
+        __InvokeUIMethod(this.element, 'finishRefresh', {}, () => {});
+        __SetClasses(ring, 'auwla-refresh-ring');
+        show();
+      };
+      show();
       void refresh().then(done, done);
     }, {});
   }

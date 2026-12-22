@@ -117,10 +117,14 @@ it('puts pull to refresh around a scroll view, in its place', async () => {
   // The ring turns until what the app went for is there.
   happen(outer, 'startrefresh');
   await Promise.resolve();
+  const ring = outer.children[0]!.children[0]!;
+  expect(ring.classes).toContain('auwla-refresh-turning');
   expect(called).toEqual([]);
   finish();
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   expect(called).toEqual(['finishRefresh {}']);
+  // Out of sight, it must stand still, or the phone would draw every frame for it.
+  expect(ring.classes).not.toContain('auwla-refresh-turning');
 
   // It leaves and comes back whole.
   list.remove();
