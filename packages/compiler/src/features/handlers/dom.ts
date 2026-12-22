@@ -43,11 +43,22 @@ export function emitWrites(
   const helpers = new Map<string, string>();
 
   let sharedWrite: string | undefined;
-  let sharedAssignPrim: string | undefined;
-  let sharedAssignGen: string | undefined;
+  let sharedAssign: string | undefined;
 
   const isPureBitmask = (targets: readonly BindingNode[]): boolean => bitmask !== undefined
     && targets.every((target) => bitmask.bits.has(target) && !bitmask.versioned.has(target));
+
+  // If any pure-bitmask assignment target is non-primitive, share one `_MD.unchangedWrite` helper
+  // across all pure-bitmask targets instead of emitting two nearly identical `_assign` functions.
+  const allPureBitmaskAssignsPrimitive = bitmask !== undefined && writes.every((write) => {
+    const targets = write.targets.filter((target) => !handled.has(target));
+    if (targets.length !== 1 || !isPureBitmask(targets)) return true;
+    const original = write.operation;
+    if (!is.AssignmentExpression(original) || ['&&=', '||=', '??='].includes(original.operator)) return true;
+    if (!is.Identifier(unwrap(original.left))) return true;
+    if (!targets[0]!.writes.some(({ site }) => site.node === original && site.timing === 'later')) return true;
+    return primitives?.has(targets[0]!) === true;
+  });
 
   const maskOf = (targets: readonly BindingNode[]): number => targets.reduce(
     (mask, target) => mask | (bitmask!.bits.get(target) ?? 0),
@@ -70,18 +81,16 @@ export function emitWrites(
     return sharedWrite;
   };
 
-  const sharedAssignHelper = (isPrimitive: boolean): string => {
-    const cached = isPrimitive ? sharedAssignPrim : sharedAssignGen;
-    if (cached !== undefined) return cached;
+  const sharedAssignHelper = (): string => {
+    if (sharedAssign !== undefined) return sharedAssign;
     const fn = names.fresh('_assign');
-    if (isPrimitive) sharedAssignPrim = fn;
-    else sharedAssignGen = fn;
+    sharedAssign = fn;
     const bit = names.fresh('_bit');
     const before = names.fresh('_before');
     const after = names.fresh('_after');
     const bump: Statement[] = [statement('$$dirty |= $$bit;', { dirty: bitmask!.dirty, bit })];
     if (batch !== null) bump.push(statement('$$batch.mark();', { batch }));
-    const unchanged = isPrimitive
+    const unchanged = allPureBitmaskAssignsPrimitive
       ? expression('Object.is($$before, $$after)', { before, after })
       : expression('$$runtime.unchangedWrite($$before, $$after)', { runtime, before, after });
     declarations.push(b.FunctionDeclaration({
@@ -186,7 +195,7 @@ export function emitWrites(
 
   const emitAssignCall = (targets: readonly BindingNode[], before: Expression, op: Expression): Expression => {
     if (isPureBitmask(targets)) {
-      const assign = sharedAssignHelper(targets.every((target) => primitives?.has(target) === true));
+      const assign = sharedAssignHelper();
       return expression('$$assign($$mask, $$before, $$op)', {
         assign, mask: numberLiteral(maskOf(targets)), before, op,
       });

@@ -135,6 +135,11 @@ export interface SitesContext {
    * mount so `_sync()` runs both mount and update in one pass (`_mask < 0` marks mount-only work).
    */
   readonly unifiedMask?: boolean;
+  /**
+   * When set (multi-site conditional branch inside a bitmask component), names the branch-local
+   * `let _init = true;` flag used to run mount and update through one `_sync()` function.
+   */
+  readonly unifiedBranchInit?: string;
 }
 
 /** The update block the next site with the same inputs joins. */
@@ -151,8 +156,16 @@ export function emitSites(
 ): SitesEmit {
   const { names, runtime, batch, versions, replacements, entity } = context;
   const unifiedInit = context.unifiedInit;
-  const unifiedMask = context.unifiedMask === true && context.bitmask !== undefined;
-  const initTest = unifiedInit !== undefined ? unifiedInit : unifiedMask ? `${context.bitmask!.mask} < 0` : null;
+  const unifiedBranchInit = context.bitmask !== undefined ? context.unifiedBranchInit : undefined;
+  const unifiedMask = (context.unifiedMask === true || unifiedBranchInit !== undefined) && context.bitmask !== undefined;
+  const initTest = unifiedInit !== undefined
+    ? unifiedInit
+    : unifiedBranchInit !== undefined
+      ? unifiedBranchInit
+      : unifiedMask
+        ? `${context.bitmask!.mask} < 0`
+        : null;
+  const notInitTest = unifiedBranchInit !== undefined ? `!${unifiedBranchInit}` : `${context.bitmask?.mask ?? '_mask'} >= 0`;
   // Captured programs and rows evaluate every site on each update.
   const replays = context.values !== undefined || context.rows === true;
   const mount: Statement[] = [];
@@ -169,7 +182,7 @@ export function emitSites(
       initGroup.push(...statements);
     } else {
       initGroup = [...statements];
-      update.push(guardedStatements(buildExpression(`${context.bitmask!.mask} < 0`), initGroup));
+      update.push(guardedStatements(buildExpression(initTest!), initGroup));
     }
     group = null;
   };
@@ -445,7 +458,7 @@ export function emitSites(
               ...(computation !== null ? [`${computation}.changed()`] : []),
             ].join(' || ')), body);
           update.push(b.IfStatement({
-            test: buildExpression(`${context.bitmask!.mask} < 0`),
+            test: buildExpression(initTest!),
             consequent: b.BlockStatement({ body: leafMountBody }),
             alternate,
           }));
@@ -837,13 +850,22 @@ export function emitSites(
     let condMountBody: Statement[] | null = null;
     if (site.kind === 'conditional') {
       region = names.fresh('_conditional');
-      const namespace = names.fresh('_branchNamespace');
       // A server view holds the region as a record in the placeholder's hole (`viewCond`).
       const condHole = context.hole?.(site.node) ?? null;
       const inherited = context.namespace ?? stringLiteral(site.namespace);
+      const staticNs = condHole === null ? templateSiteNamespace(plan.template, site.node) : null;
+      const runtimeNs = staticNs === null ? names.fresh('_branchNamespace') : null;
+      const branchNamespace: string | Expression = staticNs === 'inherit'
+        ? inherited
+        : staticNs === 'html' || staticNs === 'svg'
+          ? stringLiteral(staticNs)
+          : runtimeNs!;
       // A branch has its own namespace and disposal lifecycle, so its slots keep branch disposal.
-      // Clear `unifiedMask`: a branch can mount during an update when the parent's `_mask >= 0`.
-      const branchContext = { ...context, namespace, owner: undefined, inBranch: true, unifiedMask: undefined };
+      // Clear `unifiedMask`/`unifiedBranchInit`: a nested branch mounts independently of its parent.
+      const branchContext = {
+        ...context, namespace: branchNamespace, owner: undefined, inBranch: true,
+        unifiedMask: undefined, unifiedBranchInit: undefined,
+      };
       const factories: (Expression | null)[] = site.branches.map((branch, index) => {
         if (condIndexOnly && branch.template === null && !condUsed!.has(index)) {
           return b.Literal({ value: null, raw: 'null' });
@@ -859,14 +881,14 @@ export function emitSites(
         factories.push(emitBranch({ template: null, sites: [] }, value, plan, branchContext));
       }
       const branches = b.ArrayExpression({ elements: factories as Expression[] });
-      const needsBranchNamespace = findAll(branches, 'Identifier').some((id) => id.name === namespace);
+      const needsBranchNamespace = runtimeNs !== null && findAll(branches, 'Identifier').some((id) => id.name === runtimeNs);
       const nsStmt = !needsBranchNamespace ? null
         : condHole === null
           ? statement('const $$namespace = $$runtime.renderNamespace($$slot.parentNode, $$inherited);', {
-            namespace, runtime, slot: node, inherited,
+            namespace: runtimeNs!, runtime, slot: node, inherited,
           })
           : statement('const $$namespace = $$view.n($$k, $$inherited);', {
-            namespace, view: condHole.view, k: numberLiteral(condHole.k), inherited,
+            namespace: runtimeNs!, view: condHole.view, k: numberLiteral(condHole.k), inherited,
           });
       const suffix = stringLiteral(`:${region}`);
       const selectFn = condIndexOnly
@@ -943,7 +965,7 @@ export function emitSites(
         if (unifiedMask) {
           initGroup = null;
           update.push(b.IfStatement({
-            test: buildExpression(`${context.bitmask!.mask} < 0`),
+            test: buildExpression(initTest!),
             consequent: b.BlockStatement({
               body: [statement('$$value = $$expression;', { value, expression }), ...condMountBody!],
             }),
@@ -1045,7 +1067,9 @@ export function emitSites(
       // A falsy value skips the versions only a shown value reads. Their snapshots catch up the
       // next time the body runs, which reads them all afresh.
       const conditions = context.bitmask !== undefined
-        ? (siteMask !== 0 ? [`(${context.bitmask.mask} & ${siteMask})`] : unifiedMask ? [`${context.bitmask.mask} < 0`] : [])
+        ? (siteMask !== 0
+          ? (unifiedBranchInit !== undefined ? [unifiedBranchInit, `(${context.bitmask.mask} & ${siteMask})`] : [`(${context.bitmask.mask} & ${siteMask})`])
+          : unifiedMask ? [initTest!] : [])
         : [
           ...sharedGroupFlags,
           ...snapshots.map(({ version, seen }) => whileShown.has(version)
@@ -1068,7 +1092,7 @@ export function emitSites(
         ? statement('$$list.refresh();', { list: rowList.list })
         : statement('$$list.refresh($$computation);', { list: rowList.list, computation });
       update.push(unifiedMask
-        ? guardedStatements(buildExpression(`${context.bitmask!.mask} >= 0`), [refreshStmt])
+        ? guardedStatements(buildExpression(notInitTest), [refreshStmt])
         : refreshStmt);
     }
 
@@ -1077,7 +1101,7 @@ export function emitSites(
     if (region !== null) {
       if (unifiedMask) {
         update.push(b.IfStatement({
-          test: buildExpression(`${context.bitmask!.mask} < 0`),
+          test: buildExpression(initTest!),
           consequent: b.BlockStatement({ body: condMountBody! }),
           alternate: b.BlockStatement({ body: [statement('$$region.update();', { region })] }),
         }));
@@ -1162,6 +1186,28 @@ function guardedStatements(test: Expression, body: Statement[]): Statement {
   });
 }
 
+function shouldUnifyBranch(branch: ConditionalBranch, plan: SitesPlan, context: SitesContext): boolean {
+  if (context.names.server || context.bitmask === undefined || context.source !== undefined
+    || context.values !== undefined || context.notes !== undefined) {
+    return false;
+  }
+  let updating = 0;
+  for (const site of branch.sites) {
+    if (site.kind === 'text' && site.routeRegion === true) return false;
+    if (site.kind === 'ref' || site.kind === 'key') continue;
+    const bindings = plan.siteInputs.get(site.expression) ?? [];
+    const hasVersion = bindings.some((binding) => context.versions.has(binding));
+    const hasOpaque = bindings.some((binding) => holdsForeignValue(binding.binding));
+    const hasDynamic = plan.dynamicSites.has(site.expression);
+    const hasRouted = site.kind === 'text' && site.rows !== undefined && site.rows.routes.length > 0;
+    const hasLeafCollector = site.kind === 'text' && site.leaf?.needsCollector === true;
+    if (hasVersion || hasOpaque || hasDynamic || hasRouted || hasLeafCollector) {
+      updating++;
+    }
+  }
+  return updating >= 2;
+}
+
 function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan, context: SitesContext): Expression {
   const { names, runtime, document } = context;
   if (branch.template === null) {
@@ -1179,18 +1225,86 @@ function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan
       ? buildExpression('$$runtime.viewValueBranch($$id, $$batch, $$entity, $$namespace, () => $$selected.value)', parts)
       : buildExpression('$$runtime.valueBranch($$document, $$id, $$batch, $$entity, $$namespace, () => $$selected.value)', { ...parts, document });
   }
+  // A browser branch showing a single static non-primitive child (e.g. `{cond ? <A /> : <B />}`)
+  // compiles to one `slotBranch(...)` call instead of cloning an empty text template + fragment.
+  if (!names.server
+    && branch.sites.length === 1
+    && branch.template.roots.length === 1
+    && branch.template.nodes.length === 1
+    && branch.template.nodes[0]!.kind === 'text'
+    && branch.template.nodes[0]!.text === ''
+    && context.values === undefined
+    && context.source === undefined
+    && context.sourceValues !== true
+    && context.notes === undefined) {
+    const only = branch.sites[0]!;
+    if (only.kind === 'text' && !only.primitive && only.rows === undefined && only.leaf === undefined
+      && only.parts === undefined && only.routeRegion !== true
+      && !plan.dynamicSites.has(only.expression)) {
+      const bindings = plan.siteInputs.get(only.expression) ?? [];
+      const hasUpdates = bindings.some((binding) => context.versions.has(binding)
+        || (context.batch !== null && holdsForeignValue(binding.binding)));
+      if (!hasUpdates) {
+        let valueExpr: Expression = copy(siteValue(only), context.replacements);
+        if (plan.convertingSites?.has(only.expression) === true) {
+          valueExpr = buildExpression(`$$runtime.${conversionOf(only)}($$value)`, { runtime, value: valueExpr });
+        }
+        const indexed = only.listStrategy === 'retained-index';
+        const args = {
+          runtime,
+          id: context.id,
+          batch: context.batch ?? buildExpression('null'),
+          entity: context.batch === null ? buildExpression('void 0') : context.entity,
+          namespace: context.namespace ?? buildExpression('void 0'),
+          value: valueExpr,
+        };
+        return indexed
+          ? buildExpression('$$runtime.slotBranch($$id, $$batch, $$entity, $$namespace, () => $$value, true)', args)
+          : buildExpression('$$runtime.slotBranch($$id, $$batch, $$entity, $$namespace, () => $$value)', args);
+      }
+    }
+  }
   const slots = emitNodes(branch.template, branch.sites, { names, runtime, document, namespace: context.namespace });
-  const sites = emitSites({ ...plan, sites: branch.sites }, { ...context, ref: slots.ref, hole: slots.hole });
+  // A zero-site single-root browser branch (e.g. `{hot && <p>Heating up!</p>}`) shares one factory.
+  if (!names.server && branch.sites.length === 0 && branch.template.roots.length === 1 && slots.template !== undefined) {
+    const ns = branch.template.namespace === 'svg' ? stringLiteral('svg') : context.namespace;
+    return ns === undefined
+      ? buildExpression('$$runtime.staticBranch($$template)', { runtime, template: slots.template })
+      : buildExpression('$$runtime.staticBranch($$template, $$namespace)', { runtime, template: slots.template, namespace: ns });
+  }
+  const unifiedBranchInit = shouldUnifyBranch(branch, plan, context) ? names.fresh('_init') : undefined;
+  const sites = emitSites(
+    { ...plan, template: branch.template, sites: branch.sites },
+    { ...context, ref: slots.ref, hole: slots.hole, unifiedBranchInit },
+  );
   // A server view is the one node that carries every root.
   const roots = [...new Set(branch.template.roots.map(slots.root))];
-  const body: Statement[] = [
-    ...slots.statements,
-    ...sites.mount,
-  ];
+  const body: Statement[] = [...slots.statements];
+  let syncName: string | null = null;
+  if (unifiedBranchInit !== undefined) {
+    syncName = names.fresh('_sync');
+    body.push(
+      statement('let $$init = true;', { init: unifiedBranchInit }),
+      ...sites.mount,
+      b.FunctionDeclaration({
+        id: b.Identifier({ name: syncName }),
+        params: [],
+        body: b.BlockStatement({ body: [...sites.update, statement('$$init = false;', { init: unifiedBranchInit })] }),
+        async: false, generator: false, expression: false,
+      }),
+      statement('$$sync();', { sync: syncName }),
+    );
+  } else {
+    body.push(...sites.mount);
+  }
   const update = sites.update;
   const dispose = sites.dispose;
-  const entry = buildExpression('({ nodes: $$nodes, update() {}, dispose() {} })', {
+  const entryTemplate = syncName !== null
+    ? (dispose.length === 0 ? '({ nodes: $$nodes, update: $$sync })' : '({ nodes: $$nodes, update: $$sync, dispose() {} })')
+    : (dispose.length === 0 ? '({ nodes: $$nodes, update() {} })' : '({ nodes: $$nodes, update() {}, dispose() {} })');
+  const entry = buildExpression(entryTemplate, {
     nodes: b.ArrayExpression({ elements: roots.map((root) => b.Identifier({ name: root })) }),
+    ...(syncName !== null ? { sync: syncName } : {}),
   });
   if (entry.type === 'ObjectExpression') {
     for (const property of entry.properties) {

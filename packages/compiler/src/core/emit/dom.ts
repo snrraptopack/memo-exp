@@ -464,7 +464,7 @@ function emitComponent(
     && plan.state.length <= 30
     && plan.deferred.size === 0
     && plan.replayWrites.length === 0
-    && plan.replayMutations.length === 0
+    && plan.replayMutations.every((mutation) => mutation.method?.kind === 'read')
     && !sourceFlow
     && staleKey === undefined
     && notes === undefined

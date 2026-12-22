@@ -783,7 +783,7 @@ function emitRow(
   });
   const unifiedInit = unify ? names.fresh('_init') : undefined;
   const emitted = emitSites({ template: shape, sites, siteInputs: new Map(), dynamicSites: new Set() },
-    { ...context, ref: slots.ref, hole: slots.hole, rows: true, once: undefined, bitmask: undefined, unifiedMask: undefined, unifiedInit });
+    { ...context, ref: slots.ref, hole: slots.hole, rows: true, once: undefined, bitmask: undefined, unifiedMask: undefined, unifiedBranchInit: undefined, unifiedInit });
   const body: Statement[] = [...slots.statements];
   let applyName: string | undefined;
   if (unifiedInit !== undefined) {
