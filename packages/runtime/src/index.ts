@@ -93,7 +93,8 @@ export { createRowCache, fromRows, mapRows } from './list-map';
 export { createRowList, uneditedItems, whenQuiet } from './row-list';
 export { createComputation, createSiteComputation, noteOwnOutput, observeNamespace, readNamespace, trackEquals, trackRead, tracking, untracked } from './computation';
 export { beginLeaf, endLeaf } from './leaf-computation';
-export { createSharedWrites } from './shared-writes';
+export { createSharedCell, createSharedWrites, type SharedCell } from './shared-writes';
+export { createTakeover, openComponent, type TakeoverSlot } from './component-helpers';
 export { namespaceReceiver, prepareRequestModuleStates, registerWaitingModuleState, requestModuleState } from './module-state';
 export type { BuildScope, BuildFrame } from './build-scope';
 

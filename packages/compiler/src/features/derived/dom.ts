@@ -173,9 +173,9 @@ export function emitMemos(
       const enabled = observed.get(target);
       if (flag === undefined && enabled === undefined) return expression('true');
       if (flag !== undefined && enabled !== undefined) {
-        parts.push(expression('!$$flag && $$enabled', { flag, enabled }));
+        parts.push(expression('!$$flag && $$enabled', { flag: copy(flag), enabled }));
       } else if (flag !== undefined) {
-        parts.push(expression('!$$flag', { flag }));
+        parts.push(expression('!$$flag', { flag: copy(flag) }));
       } else {
         parts.push(expression('$$enabled', { enabled: enabled! }));
       }
@@ -242,7 +242,7 @@ export function emitMemos(
         snapshots.push(statement('let $$seen = $$version;', { seen, version }));
         // A later override is now an external input for active siblings of a
         // shared builder, even though it was originally an internal output.
-        const external = taken === undefined ? expression('false') : expression('$$taken', { taken });
+        const external = taken === undefined ? expression('false') : copy(taken);
         const held = enabled === undefined ? external : disjoin([external, expression('!$$enabled', { enabled })]);
         conditions.push(expression('($$held) && $$seen !== $$version', { held, seen, version }));
         settle(group, statement('$$seen = $$version;', { seen, version }));
@@ -645,7 +645,7 @@ export function emitMemos(
       // mutation. Its blocked first execution still has to be retried.
       const untaken = outputs.some((target) => !takeovers.flags.has(target))
         ? expression('true')
-        : disjoin(outputs.map((target) => expression('!$$taken', { taken: takeovers.flags.get(target)! })));
+        : disjoin(outputs.map((target) => expression('!$$taken', { taken: copy(takeovers.flags.get(target)!) })));
 
       const retry = conjoin([pending, untaken]);
       eligible = snapshotInitializers.has(original)

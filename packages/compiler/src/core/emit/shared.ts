@@ -60,7 +60,7 @@ function emitSharedWrites(
     return helper;
   };
 
-  let assign: string | undefined;
+  let assign: string | undefined = owner.assigners.get(binding);
   const assignName = (): string => {
     if (assign !== undefined) return assign;
     assign = names.fresh(`_assign_${name}`);

@@ -573,7 +573,6 @@ function emitComponent(
     ...[...trackVersions].map(([binding, reader]) => statement('const $$reader = () => $$version;', {
       reader, version: state.versions.get(binding)!,
     })),
-    ...takeovers.declarations,
     ...readiness.storage,
     ...mutations.declarations,
     ...replayMutations.declarations,
@@ -582,20 +581,19 @@ function emitComponent(
   ];
   if (needsScope) {
     if (batch !== null) {
-      body.push(statement('const $$entity = { id: $$id, parent: $$parent, render: $$update };', { entity, id, parent, update }));
-      body.push(statement('const $$batch = $$runtime.createWriteBatch($$entity);', { batch, runtime, entity }));
-      // Setup already owns collectors and can mount children. Register its
-      // inactive entity first so a failed mount can dispose that entire subtree.
-      // The batch becomes active only after every render site is initialized.
-      body.push(statement('$$runtime.registerEntity($$entity);', { runtime, entity }));
+      // Setup already owns collectors and can mount children. `openComponent` creates
+      // the entity, write batch, build scope, registers the entity, and enters setup.
+      body.push(statement('const [$$entity, $$batch, $$scope, $$setupFrame] = $$runtime.openComponent($$id, $$parent, $$update);', {
+        entity, batch, scope, setupFrame, runtime, id, parent, update,
+      }));
+    } else {
+      body.push(statement('const $$scope = $$runtime.createBuildScope();', { scope, runtime }));
     }
     body.push(
-      statement('const $$scope = $$runtime.createBuildScope();', { scope, runtime }),
       ...(helperCleanups ? [statement('$$runtime.ownCleanups($$scope, $$id);', { runtime, scope, id })] : []),
+      ...takeovers.declarations,
       ...effects.declarations,
-      statement(batch === null
-        ? 'const $$setupFrame = $$scope.enter();'
-        : 'const $$setupFrame = $$scope.enterSetup($$entity);', { setupFrame, scope, entity }),
+      ...(batch === null ? [statement('const $$setupFrame = $$scope.enter();', { setupFrame, scope })] : []),
       ...(sourceFlow ? [
         statement('$$data.ownSourceFrame($$frame, $$id);', { data, frame: setupFrame, id }),
         statement('const $$policy = $$props?.presentation;', {
