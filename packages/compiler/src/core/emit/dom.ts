@@ -759,14 +759,14 @@ function emitComponent(
       const direct = mutations.notifiers.get(binding);
       const slot = bitmask?.slots.get(binding);
       const word = slot === undefined ? undefined : bitmask!.words[slot.word]!;
-      const bump = slot === undefined
-        ? '$$version++;'
+      const notifyBody = slot === undefined
+        ? '$$version++; if (!$$scope.building()) $$batch.mark();'
         : bitmask!.versioned.has(binding)
-          ? 'if ($$scope.building()) $$mask |= $$bit; else $$dirty |= $$bit; $$version++;'
-          : 'if ($$scope.building()) $$mask |= $$bit; else $$dirty |= $$bit;';
+          ? '$$version++; if ($$scope.building()) $$mask |= $$bit; else { $$dirty |= $$bit; $$batch.mark(); }'
+          : 'if ($$scope.building()) $$mask |= $$bit; else { $$dirty |= $$bit; $$batch.mark(); }';
       return expression(direct === undefined
-        ? `({ read: () => $$binding, notify: () => { ${bump} if (!$$scope.building()) $$batch.mark(); } })`
-        : `({ read: () => $$binding, notify: () => { ${bump} if (!$$scope.building()) $$batch.mark(); }, direct: $$direct })`, {
+        ? `({ read: () => $$binding, notify: () => { ${notifyBody} } })`
+        : `({ read: () => $$binding, notify: () => { ${notifyBody} }, direct: $$direct })`, {
         binding: sources.values.get(binding) ?? expression('$$binding', { binding: binding.binding.name }),
         version: state.versions.get(binding)!,
         dirty: word?.dirty ?? '',
