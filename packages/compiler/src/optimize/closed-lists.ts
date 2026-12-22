@@ -173,6 +173,7 @@ class Proof {
     private readonly plan: ModulePlan,
     private readonly rowsByCall: ReadonlyMap<Node, RowListPlan>,
     private readonly planned: ReadonlyMap<Node, MutationPlan>,
+    private readonly elementKind: 'item' | 'scalar' = 'item',
   ) {}
 
   #fail(): void {
@@ -354,7 +355,7 @@ class Proof {
       if (element === null) return null;
       if (is.SpreadElement(element)) {
         if (!isList(this.#kindOf(module, element.argument))) return null;
-      } else if (this.#kindOf(module, element) !== 'item') {
+      } else if (this.#kindOf(module, element) !== this.elementKind) {
         return null;
       }
     }
@@ -390,7 +391,7 @@ class Proof {
     if (object === 'item') return field !== null && !RESERVED_OBJECT_KEYS.has(field) ? 'scalar' : null;
     if (isList(object)) {
       if (field === 'length') return 'scalar';
-      return member.computed ? 'item' : null;
+      return member.computed ? this.elementKind : null;
     }
     return null;
   }
@@ -430,8 +431,8 @@ class Proof {
     if (name === 'map') return this.#mapKind(module, call);
     if (isClosedCopy(name)) return 'fresh';
     if (isScalarRead(name)) return 'scalar';
-    if (isItemRead(name)) return 'item';
-    if (name === 'pop' || name === 'shift') return 'item';
+    if (isItemRead(name)) return this.elementKind;
+    if (name === 'pop' || name === 'shift') return this.elementKind;
     if (name === 'push' || name === 'unshift') return 'scalar';
     if (name === 'splice') return 'fresh';
     if (name === 'reverse' || name === 'sort') return receiver;
@@ -443,7 +444,7 @@ class Proof {
   #mapKind(module: Module, call: Call): Kind | null {
     const callback = call.arguments[0];
     if (callback === undefined || !is.ArrowFunctionExpression(callback) || !this.#callback(module, callback, 'map')) return null;
-    return this.#returnKind(module, callback) === 'item' ? 'fresh' : null;
+    return this.#returnKind(module, callback) === this.elementKind ? 'fresh' : null;
   }
 
   #arrayFromKind(module: Module, call: Call): Kind | null {
@@ -454,7 +455,7 @@ class Proof {
     const array = unwrap(source);
     if (!is.ObjectExpression(array) || !this.#recordKind(module, array)) return null;
     if (!this.#callback(module, callback, 'from')) return null;
-    return this.#returnKind(module, callback) === 'item' ? 'fresh' : null;
+    return this.#returnKind(module, callback) === this.elementKind ? 'fresh' : null;
   }
 
   /**
@@ -706,7 +707,7 @@ class Proof {
     }
     const binding = bindingOfParameter(module, left.declarations[0]!.id);
     if (binding === null) this.#fail();
-    else this.#alias(binding, 'item');
+    else this.#alias(binding, this.elementKind);
   }
 
   /** `root = list`, `list[i] = item`. A fresh array joins the root once, at its last use. */
@@ -839,7 +840,7 @@ class Proof {
       } else if (is.CallExpression(parent) && unwrap(parent.callee) === member) {
         this.#fail();
       } else {
-        this.#use(module, member, 'item');
+        this.#use(module, member, this.elementKind);
       }
       return;
     }
@@ -890,12 +891,12 @@ class Proof {
   }
 
   #storeElement(module: Module, member: Member, assignment: Extract<Node, { type: 'AssignmentExpression' }>): void {
-    if (assignment.operator !== '=' || this.#kindOf(module, assignment.right) !== 'item') {
+    if (assignment.operator !== '=' || this.#kindOf(module, assignment.right) !== this.elementKind) {
       this.#fail();
       return;
     }
     this.#storeOn(module, member.object, assignment);
-    this.#use(module, assignment, 'item');
+    this.#use(module, assignment, this.elementKind);
   }
 
   /**
@@ -949,7 +950,7 @@ class Proof {
       const argument = call.arguments[index]!;
       const value = is.SpreadElement(argument) ? argument.argument : argument;
       const element = this.#kindOf(module, value);
-      if (element !== 'item' && !(isList(element) && (name === 'concat' || is.SpreadElement(argument)))) {
+      if (element !== this.elementKind && !(isList(element) && (name === 'concat' || is.SpreadElement(argument)))) {
         this.#fail();
         return;
       }
@@ -983,9 +984,9 @@ class Proof {
         return;
       }
       let kind: Kind = 'scalar';
-      if (accumulates) kind = index === 1 ? 'item' : 'scalar';
-      else if (isComparator(name)) kind = 'item';
-      else if (index === 0 && name !== 'from') kind = 'item';
+      if (accumulates) kind = index === 1 ? this.elementKind : 'scalar';
+      else if (isComparator(name)) kind = this.elementKind;
+      else if (index === 0 && name !== 'from') kind = this.elementKind;
       this.#alias(binding, kind);
     });
     return this.ok;
@@ -1002,9 +1003,12 @@ class Proof {
         this.#fail();
         return;
       }
-      if (rows.row.kind === 'element') this.#rowParameters.add(item);
-      else this.#componentRow(module, rows, item);
-      this.#alias(item, 'item');
+      if (rows.row.kind === 'element') {
+        if (this.elementKind === 'item') this.#rowParameters.add(item);
+      } else {
+        this.#componentRow(module, rows, item);
+      }
+      this.#alias(item, this.elementKind);
     }
     if (index !== undefined) {
       if (index === null) this.#fail();
@@ -1030,7 +1034,7 @@ class Proof {
     for (const prop of rows.row.props) {
       const value = unwrap(prop.value);
       if (is.Identifier(value) && module.referenceOf(value)?.binding === item) {
-        kinds.set(prop.name, 'item');
+        kinds.set(prop.name, this.elementKind);
         this.#rowProps.add(prop.value);
       } else if (functionValue(module, value)?.type === 'ArrowFunctionExpression') {
         arrows.add(prop.name);
@@ -1411,8 +1415,11 @@ export const closedLists: Optimization = {
       const node = graph.bindings.get(binding);
       if (node === undefined || !candidate(general, graph, node, rowLists)) continue;
 
-      const proof = new Proof(graph, binding, general, rowLists, planned);
-      if (!proof.prove()) continue;
+      let proof = new Proof(graph, binding, general, rowLists, planned, 'item');
+      if (!proof.prove()) {
+        proof = new Proof(graph, binding, general, rowLists, planned, 'scalar');
+        if (!proof.prove()) continue;
+      }
 
       rootNodes.add(node);
       if (proof.edits.size > 0) editedRoots.add(node);

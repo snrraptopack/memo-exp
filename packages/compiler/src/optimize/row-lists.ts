@@ -585,9 +585,21 @@ function withRoutes(
   return routes.length === 0 ? rows : { ...rows, routes };
 }
 
+/** `{ length: 32 }`: constant-length array-like source for `Array.from({ length: N }, ...)`. */
+function isConstantLengthObject(node: Node): boolean {
+  const value = unwrap(node);
+  if (!is.ObjectExpression(value) || value.properties.length !== 1) return false;
+  const property = value.properties[0]!;
+  return is.Property(property) && property.kind === 'init' && !property.computed && !property.method
+    && is.Identifier(property.key) && property.key.name === 'length'
+    && is.Literal(property.value) && typeof property.value.value === 'number'
+    && Number.isInteger(property.value.value) && property.value.value >= 0;
+}
+
 /**
- * Whether a lowered row list over immutable static data (`staticArrayInfo`) makes zero dynamic
- * tracked reads during row creation/update, so it needs no `_siteComputation`.
+ * Whether a lowered row list over immutable static data (`staticArrayInfo` or constant-length
+ * `Array.from({ length: N }, ...)`) makes zero dynamic tracked reads during row creation/update,
+ * so it needs no `_siteComputation`.
  */
 function isQuietStaticRowList(
   rows: RowListPlan,
@@ -601,7 +613,10 @@ function isQuietStaticRowList(
   if (general.sourceFlow !== undefined) return false;
   const module = general.module.module;
   const mapping = mappingCall(module, rows.call);
-  if (mapping === null || staticArrayInfo(mapping.items, module, graph) === null) return false;
+  if (mapping === null) return false;
+  const staticItems = staticArrayInfo(mapping.items, module, graph) !== null
+    || (mapping.form === 'from' && isConstantLengthObject(mapping.items));
+  if (!staticItems) return false;
 
   const routedExpressions = new Set<Node>(rows.routes.map((route) => route.node));
   const sharedBindings = new Set<Binding>([...general.sharedReads.values()].map((read) => read.binding.binding));

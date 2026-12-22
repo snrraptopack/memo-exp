@@ -518,6 +518,10 @@ describe('lean emission', () => {
     expect(code).toContain('_MD.createRowList(');
     expect(code).not.toContain('_MD.mapRows(');
     expect(code).not.toContain('renderNamespace');
+    // Primitive `items` array is closed by `closed-lists`, so rows write text directly with
+    // no `childSlot`, no `watchMutationRoots`, and no `_siteComputation` on the row list.
+    expect(code).not.toContain('watchMutationRoots');
+    expect(code).not.toContain('childSlot');
 
     expect(root.querySelector('#count')!.textContent).toBe('Count: 0');
     expect(root.querySelector('#hot')).toBeNull();

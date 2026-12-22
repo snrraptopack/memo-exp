@@ -434,30 +434,45 @@ Browser components and shared state use compact runtime helpers so even general
 - `openComponent(id, parent, render)` and `createTakeover(...)`
   (`runtime/src/component-helpers.ts`) collapse entity/batch/scope registration
   and derived takeover flags.
-- In `core/emit/dom.ts` and the feature emitters, browser components with 1–30
-  state bindings (and no deferred setup, replay writes/mutations, source flow,
-  devtools notes, stale checks, watched bindings, `whileShown`, or nested/field
-  memos) track dirty state with a 32-bit bitmask (`_dirty`, `_mask`) instead of
-  per-binding version counters and per-site `_seen`/`_from` snapshots. Writes
-  share one `_write(_bit, _value)` / `_assign(_bit, _before, _after)` helper;
-  `_update()` merges `_mask |= _dirty; _dirty = 0;` and clears `_mask = 0` at
-  the end so throws retain unapplied bits and re-entrant writes land in `_dirty`.
-  Bindings still needed by `trackedReads` or routed `rowList`s keep a hybrid
-  monotonic version alongside their bit.
-- Multi-site bitmask components (`>= 3` updating top-level sites, no route slots)
-  initialize `_mask = -1` and share one `_sync()` function across mount and
-  update (`_mask < 0` gates mount-only work and initial comparisons; conditional
-  branches and row lists clear `unifiedMask`). Multi-site conditional branches
-  inside bitmask components (`>= 2` updating sites), multi-site `RenderProgram`s,
-  and inline `rowList` rows (`>= 4` plain sites) likewise unify mount and update
-  via a boolean `_init` guard, while mount-only `rowList`s omit `update()`.
+- In `core/emit/dom.ts` and the feature emitters, browser components (outside
+  dev `notes`/`staleChecks` and early-return `deferred` setup) track dirty state
+  with 30-bit bitmask word(s) (`_dirty`/`_mask`, adding `_dirty2`/`_mask2` when
+  a component has more than 30 bindings) instead of per-binding version counters
+  and per-site `_seen`/`_from` snapshots. This covers `$fetch` (`sourceFlow`),
+  `replayWrites`, `replayMutations`, `whileShown`, `watched` statements, nested
+  memos, and `mergeFields` memos without falling back to per-binding versions.
+  Writes share one per-word `_write(_bit, _value)` / `_assign(_bit, _before,
+  _after)` helper; `_update()` merges `_mask |= _dirty; _dirty = 0;` and clears
+  `_mask = 0` at the end so throws retain unapplied bits and re-entrant writes
+  land in `_dirty`. Bindings still needed by `trackedReads`, routed `rowList`s,
+  or watched statements keep a hybrid monotonic version alongside their bit.
+  On the version-tracked fallback path, sites snapshot `_seen` before evaluating
+  and writing so synchronous `ref` assignments inside component slots still
+  trigger the follow-up update.
+- Multi-site bitmask components (`>= 3` updating top-level sites, no route slots
+  or `sourceFlow`) initialize `_mask = -1` and share one `_sync()` function
+  across mount and update (`_mask < 0` gates mount-only work and initial
+  comparisons; conditional branches and row lists clear `unifiedMask`).
+  Multi-site conditional branches inside bitmask components (`>= 2` updating
+  sites), multi-site `RenderProgram`s, and inline `rowList` rows (`>= 4` plain
+  sites) likewise unify mount and update via a boolean `_init` guard, while
+  mount-only `rowList`s (including constant-length `Array.from({ length: N })`)
+  omit `update()`.
 - Zero-site single-root browser conditional branches emit `staticBranch`, single
   static child-slot branches emit `slotBranch`, non-root conditionals reuse their
   static template namespace without `renderNamespace`, single-input bitmask
   primitive text/class and `setAttributeValue` sites write directly without a
-  redundant `_value` cache, and conditional branches returning a mapping call
+  redundant `_value` cache, conditional branches returning a mapping call
   (`cond ? <Empty /> : items.map(...)`) plan as a 1-site branch so `row-lists`
-  lowers them to `createRowList`.
+  lowers them to `createRowList`, and `closed-lists` closes both record arrays
+  and primitive arrays (`string[]`, `number[]`).
+- Call-site instrumentation avoids unnecessary snapshots and foreign-crossing
+  wrappers structurally: compiled program class methods (`compiled-calls.ts`,
+  `foreign-values.ts`) and compiled project imports (`optimize/methods.ts`) stay
+  self-reporting instead of snapshotting receivers, and fresh primitive-only
+  literals, fresh host temporaries, and non-escaping local allocations inside
+  plain functions skip `callHanded`/`makeTouchable` and alias observation
+  (`foreign-crossings.ts`, `features/handlers/plan.ts`).
 
 ## Alternatives considered
 
