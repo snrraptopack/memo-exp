@@ -126,6 +126,12 @@ it('puts pull to refresh around a scroll view, in its place', async () => {
   // Out of sight, it must stand still, or the phone would draw every frame for it.
   expect(ring.classes).not.toContain('auwla-refresh-turning');
 
+  // Only at its top can it be pulled.
+  happen(fake(list), 'scroll', { scrollTop: 40 });
+  expect(outer.attributes['enable-refresh']).toBe(false);
+  happen(fake(list), 'scroll', { scrollTop: 0 });
+  expect(outer.attributes['enable-refresh']).toBe(true);
+
   // It leaves and comes back whole.
   list.remove();
   flushPage();

@@ -19,8 +19,8 @@ export interface NativeElement {
   readonly usedAs: RegExp | 'blurs';
   /** Lynx's library with it, for Android: `org.lynxsdk.lynx:<library>`, in the version of Lynx itself. */
   readonly library: string;
-  /** What else its class needs to compile, whole: a library of someone else's that Lynx's is made with. */
-  readonly needs?: string;
+  /** Libraries it uses and does not bring with it, named in full. Without one, it fails as it runs. */
+  readonly needs?: readonly string[];
   /** The classes in its folder that register it with Lynx. */
   readonly behaviors: readonly string[];
 }
@@ -52,7 +52,13 @@ export const NATIVE_ELEMENTS: readonly NativeElement[] = [
     // Where the listener is set: `setListener(node, "refresh", void 0, handler, writes)`.
     usedAs: /,\s*["'`]refresh["'`]\s*,\s*(?:void 0|[\w$]+)\s*,/,
     library: 'xelement-refresh',
-    needs: 'io.github.scwang90:refresh-layout-kernel:3.0.0-alpha',
+    needs: [
+      // What Lynx's is made with, which our class for it must see to compile.
+      'io.github.scwang90:refresh-layout-kernel:3.0.0-alpha',
+      // That one asks of each view under a finger whether it is a `ViewPager2`, and says nowhere that it
+      // needs it. Without it every touch failed there, and was lost.
+      'androidx.viewpager2:viewpager2:1.0.0',
+    ],
     behaviors: ['RefreshBehavior', 'RefreshHeaderBehavior'],
   },
   {

@@ -119,7 +119,10 @@ it('puts in only the elements the app uses, with Lynx\'s libraries for them', ()
   };
 
   const every = write(NATIVE_ELEMENTS);
-  for (const { library, behaviors } of NATIVE_ELEMENTS) {
+  for (const { library, behaviors, needs = [] } of NATIVE_ELEMENTS) {
+    for (const other of needs) {
+      expect(every.gradle).toContain(`    implementation("${other}")\n`);
+    }
     expect(every.gradle).toContain(`    implementation("org.lynxsdk.lynx:${library}:$lynxVersion")\n`);
     for (const behavior of behaviors) {
       expect(every.java).toContain(`${behavior}.java`);

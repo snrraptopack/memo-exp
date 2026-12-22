@@ -39,6 +39,7 @@ export class PullToRefresh {
   /** The element around the scroll view, which stands in its place. */
   readonly element: ElementRef;
   private readonly header: ElementRef;
+  private allowed = true;
 
   /**
    * `refresh` runs when the person has pulled, and gives what to wait for. `show` puts a change on the
@@ -64,6 +65,20 @@ export class PullToRefresh {
       show();
       void refresh().then(done, done);
     }, {});
+  }
+
+  /**
+   * Let it be pulled only while the scroll view stands `atTop`. Lynx asks the innermost thing under the
+   * finger whether it can still scroll up, and a web page in a list answers for itself: pulled there, the
+   * list would refresh wherever it stood. Gives whether that changed anything.
+   */
+  allow(atTop: boolean): boolean {
+    if (atTop === this.allowed) {
+      return false;
+    }
+    this.allowed = atTop;
+    __SetAttribute(this.element, 'enable-refresh', atTop);
+    return true;
   }
 
   /** Put the scroll view and the ring in, as the view comes to the page. */

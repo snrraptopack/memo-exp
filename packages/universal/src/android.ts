@@ -440,7 +440,7 @@ function writeElements(project: string, elements: readonly NativeElement[]): voi
 
   const gradle = join(project, 'app', 'build.gradle.kts');
   const libraries = elements
-    .flatMap(({ library, needs }) => [`org.lynxsdk.lynx:${library}:$lynxVersion`, ...(needs === undefined ? [] : [needs])])
+    .flatMap(({ library, needs = [] }) => [`org.lynxsdk.lynx:${library}:$lynxVersion`, ...needs])
     .map((name) => `    implementation("${name}")\n`)
     .join('');
   // Given as a function, so that the `$` of `$lynxVersion` is only a `$`.

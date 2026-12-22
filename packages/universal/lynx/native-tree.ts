@@ -1222,6 +1222,9 @@ export class NativeNode {
       if (event === 'scroll') {
         this.scrollPosition = scrollPositionOf(lynxEvent, this.scrollPosition);
         this.topRow = topRowOf(lynxEvent);
+        if (this.pull?.allow(this.scrollTop <= 0) === true) {
+          flushPage();
+        }
         if (listeners.size === 0) {
           return;
         }
