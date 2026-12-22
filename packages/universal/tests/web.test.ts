@@ -83,9 +83,10 @@ export function Card({ done }: { done: boolean }) {
   // The tags carry the scope as a prop, and each definition puts it on its element.
   expect(code).toContain(`<__AwUniversalView class={done ? "card done" : "card"} ${scope}="">`);
   expect(code).toContain(`'${scope}': scope0,`);
-  expect(code).toContain(`aria-disabled={disabled ? 'true' : undefined} ${scope}={scope0}>{children}</div>`);
-  expect(code).toContain(`aria-disabled={disabled ? 'true' : undefined} ${scope}={scope0}>{children}</span>`);
-  expect(code).toContain('onBlur={onBlur} onInput={changed} onKeyDown={keyDown}');
+  // With no more props than the module uses.
+  expect(code).toContain(`return <div class={className} ${scope}={scope0}>{children}</div>`);
+  expect(code).toContain(`return <span class={className} ${scope}={scope0}>{children}</span>`);
+  expect(code).toContain(`onKeyDown={keyDown} placeholder={placeholder} ${scope}={scope0} />`);
   // Only the built-ins the module uses are defined.
   expect(code).not.toContain('function __AwUniversalImage');
   expect(code).not.toContain('function __AwUniversalScrollView');
@@ -104,9 +105,9 @@ export function App() {
   const { code } = universalWeb.toTsx(authored, path);
 
   // Each event is a typed prop the element receives, unless the built-in is disabled.
-  expect(code).toContain('onClick?: (event: MouseEvent) => void;');
-  expect(code).toContain('onPointerDown?: (event: PointerEvent) => void;');
-  expect(code).toContain('disabled?: boolean;');
+  expect(code).toContain("'onClick'?: (event: MouseEvent) => void;");
+  expect(code).toContain("'onPointerDown'?: (event: PointerEvent) => void;");
+  expect(code).toContain("'disabled'?: boolean;");
   expect(code).toContain('onClick={disabled ? undefined : onClick}');
   expect(code).toContain("aria-disabled={disabled ? 'true' : undefined}");
 });
@@ -164,4 +165,23 @@ export function App() {
   const { code } = universalWeb.toTsx(authored, path);
 
   expect(code).toMatch(/<menu label="File"[^>]*><menuitem label="Save"/);
+});
+
+it('makes something with a role to press answer to the keyboard, and says its states', () => {
+  const { code } = universalWeb.toTsx(`
+export function App() {
+  let on = false;
+  return <View role="switch" aria-label="Sounds" aria-checked={on} onClick={() => { on = !on; }} />;
+}`, path);
+
+  expect(code).toContain('role={role}');
+  expect(code).toContain('aria-label={ariaLabel}');
+  expect(code).toContain('aria-checked={ariaChecked === undefined ? undefined : `${ariaChecked}`}');
+  expect(code).toMatch(/tabIndex=\{.*switch.*\? 0 : undefined\} onKeyDown=\{keyDown\}/);
+});
+
+it('gives a definition every prop when a tag spreads some', () => {
+  const { code } = universalWeb.toTsx('export function App(props) { return <Text {...props}>"Hi"</Text>; }', path);
+  expect(code).toContain('onPointerCancel={disabled ? undefined : onPointerCancel}');
+  expect(code).toContain('aria-expanded=');
 });

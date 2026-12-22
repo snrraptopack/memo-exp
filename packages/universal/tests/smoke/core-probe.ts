@@ -24,7 +24,7 @@ async function exerciseCore(root: NativeNode) {
   await settled();
   const parts: Record<string, string[]> = {};
   for (const [name, times] of Object.entries({
-    slots: 1, swapped: 1, tree: 1, returning: 2, state: 1, lists: 1, refs: 1, data: 2, form: 2, routes: 4,
+    slots: 1, swapped: 1, tree: 1, returning: 2, builtins: 1, state: 1, lists: 1, refs: 1, data: 2, form: 2, routes: 4,
   })) {
     parts[name] = await press(root, name, times);
   }
@@ -33,6 +33,9 @@ async function exerciseCore(root: NativeNode) {
   oneWithClass(root, 'draft').dispatchNative('click');
   await settled();
   parts.keyed = await press(root, 'keyed', 1);
+  // What Lynx holds for the phone's screen reader, and for a text that is cut.
+  const read = __GetAttributes(oneWithClass(root, 'switch').element!) as Record<string, unknown>;
+  parts.screenReader = ['label', 'role-description', 'status', 'element'].map((name) => String(read[`accessibility-${name}`]));
   return parts;
 }
 

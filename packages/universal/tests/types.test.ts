@@ -41,6 +41,24 @@ it('type checks the generated components and reports invalid props', async () =>
     const valid = check(counter);
     expect(valid.exitCode, valid.output).toBe(0);
 
+    // Every prop of every built-in, checked against the browser's own types.
+    const all = check(`
+import type { } from '@auwla/jsx-plus/types';
+export function App(props: { class?: string }) {
+  let box: HTMLDivElement | undefined;
+  let words: HTMLSpanElement | undefined;
+  let picture: HTMLImageElement | undefined;
+  return (
+    <View {...props} ref={box} id="card" role="button" style="width: 40%;" aria-label="Card" aria-hidden={false} aria-expanded onClick={() => box?.scrollIntoView()}>
+      <Text {...props} ref={words} maxLines={2} style="color: red;">"Hi " <Text class="strong">"you"</Text></Text>
+      <Image {...props} ref={picture} src="a.png" alt="" style="width: 10px;" />
+      <ScrollView {...props} style="height: 40px;" aria-label="Rows" />
+      <TextInput {...props} aria-label="Name" /><TextArea {...props} aria-label="About" />
+    </View>
+  );
+}`);
+    expect(all.exitCode, all.output).toBe(0);
+
     const invalid = check(counter.replace('disabled={count >= 3}', 'disabled="false"'));
     expect(invalid.exitCode, invalid.output).not.toBe(0);
     expect(invalid.output).toMatch(/(?:'string'|'"false"') is not assignable to type 'boolean/);

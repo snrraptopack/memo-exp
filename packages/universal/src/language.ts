@@ -8,20 +8,33 @@ import { resolveBuiltIns, type TagRange } from './resolve.ts';
 /**
  * A renderer provides ordinary TSX definitions for the built-ins it implements.
  *
- * `alias` is the name the definition must declare. `scopes` are the scope attributes the module's
- * `<style>` blocks put on that built-in's tags (`data-aw-s-…`, see `components.ts`), sorted. The
- * definition accepts each as a prop and puts it on the element it renders, so the module's
- * scoped CSS selects that element.
+ * `alias` is the name the definition must declare, and `uses` the props the module's tags have, so a
+ * definition takes only those.
  */
 export type ComponentDefinitions<Name extends string> = {
-  readonly [Component in Name]: (alias: string, scopes: readonly string[]) => string;
+  readonly [Component in Name]: (alias: string, uses: PropUses) => string;
 };
+
+/** The props a module's tags of one built-in have. */
+export interface PropUses {
+  /** Whether a tag has the prop, or may: a tag with `{...props}` may have any. */
+  has(name: string): boolean;
+  /**
+   * The attributes the module's `<style>` blocks put on the tags (`data-aw-s-…`, see
+   * `components.ts`), sorted. The definition takes each as a prop and puts it on the element it
+   * renders, so the module's scoped CSS selects that element.
+   */
+  readonly scopes: readonly string[];
+}
 
 /** The built-ins a renderer defines, and how to add their definitions to a module. */
 export interface ComponentSet {
   readonly names: readonly string[];
-  /** The insertions that prefix each built-in tag and append the definitions it uses. */
-  insert(code: string): Insertion[];
+  /**
+   * The insertions that prefix each built-in tag and append the definitions it uses. For the type
+   * checker, `everyProp` gives each definition all its props, so a wrong one is an error.
+   */
+  insert(code: string, everyProp?: boolean): Insertion[];
 }
 
 const PREFIX = '__AwUniversal';
@@ -43,15 +56,16 @@ export function componentInsertions<Name extends string>(
 ): ComponentSet {
   const possibleBuiltIn = new RegExp(`<(?:${names.join('|')})\\b`);
 
-  function insert(code: string): Insertion[] {
+  function insert(code: string, everyProp = false): Insertion[] {
     if (!possibleBuiltIn.test(code)) {
       return [];
     }
 
     const { tags, usedNames } = resolveBuiltIns(code, names);
     const prefixes = new Map<Name, string>();
-    // Every scope attribute each built-in's tags carry in this module, for its definition.
-    const scopes = new Map<Name, Set<string>>();
+    // Every prop each built-in's tags have in this module, for its definition.
+    const written = new Map<Name, Set<string>>();
+    const spread = new Set<Name>();
     const insertions: Insertion[] = [];
 
     function prefixTag(range: TagRange, prefix: string): void {
@@ -63,13 +77,14 @@ export function componentInsertions<Name extends string>(
       if (prefix === undefined) {
         prefix = availablePrefix(tag.name, usedNames);
         prefixes.set(tag.name, prefix);
-        scopes.set(tag.name, new Set());
+        written.set(tag.name, new Set());
+      }
+      if (tag.spreads) {
+        spread.add(tag.name);
       }
 
       for (const attribute of tag.attributes) {
-        if (attribute.name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
-          scopes.get(tag.name)!.add(attribute.name);
-        }
+        written.get(tag.name)!.add(attribute.name);
       }
 
       prefixTag(tag.opening, prefix);
@@ -78,11 +93,15 @@ export function componentInsertions<Name extends string>(
       }
     }
 
-    // One definition per built-in the module uses, written once all its scopes are known.
+    // One definition per built-in the module uses, written once all its props are known.
     const declarations: string[] = [];
     for (const [name, prefix] of prefixes) {
-      const sorted = [...scopes.get(name)!].sort();
-      declarations.push(definitions[name](prefix + name, sorted));
+      const props = written.get(name)!;
+      const every = everyProp || spread.has(name);
+      declarations.push(definitions[name](prefix + name, {
+        has: (prop) => every || props.has(prop),
+        scopes: [...props].filter((prop) => prop.startsWith(SCOPE_ATTRIBUTE_PREFIX)).sort(),
+      }));
     }
 
     if (declarations.length > 0) {

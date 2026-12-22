@@ -106,6 +106,23 @@ function Returning() {
   );
 }
 
+// ---- What the built-ins themselves take ---------------------------------------------------------------
+
+function BuiltIns() {
+  let on = false;
+  let words: HTMLSpanElement | undefined;
+  let card: HTMLDivElement | undefined;
+  return (
+    <Part name="builtins" onPress={() => { on = !on; }}>
+      <View ref=card class="switch" role="switch" aria-label="Sounds" aria-checked={on}>
+        <Text ref=words maxLines={2} style="font-size: 15px;">"Hi " <Text class="strong">on ? "loud" : "quiet"</Text>" you "</Text>
+      </View>
+      // A ref set inside a slot shows at the component's next update, here as on the web.
+      <Text>card !== undefined && words !== undefined ? 'refs' : 'none'</Text>
+    </Part>
+  );
+}
+
 // ---- State ------------------------------------------------------------------------------------------
 
 class Basket {
@@ -289,6 +306,7 @@ export function App() {
       <Swapped />
       <Trees />
       <Returning />
+      <BuiltIns />
       <State />
       <Lists />
       <Refs />

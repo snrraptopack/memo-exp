@@ -43,7 +43,7 @@ function copySpan(mapping: Mapping, start: number, end: number, shift: number): 
 }
 
 export function projectUniversalWeb(normalized: NormalizedSource): NormalizedSource {
-  const insertions = webComponents.insert(normalized.code);
+  const insertions = webComponents.insert(normalized.code, true);
   if (insertions.length === 0) {
     return normalized;
   }

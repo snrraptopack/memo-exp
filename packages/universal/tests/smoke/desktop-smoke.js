@@ -347,6 +347,8 @@ const APPS = {
         swapped: ['GridList small', 'ListList big'],
         tree: ['abcd', 'abcxd'],
         returning: ['Waiting', 'Ready', 'Waiting'],
+        builtins: ['Hi quiet you none', 'Hi loud you refs'],
+        screenReader: ['Sounds', 'switch', 'checked', 'true'],
         state: ['0 2 old 1 0', '1 5 new 2 1'],
         lists: ['cc aa bb first c', 'aa cc dd first a'],
         refs: ['2 refs', '3 refs'],

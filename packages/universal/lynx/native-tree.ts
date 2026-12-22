@@ -43,6 +43,7 @@ import {
   type DocumentLike,
 } from '@auwla/runtime/client';
 import { HEAD_TAGS, nativeKind, type NativeEventSource, type NativeKind } from './elements';
+import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
 import { flushPage, holdsEmptiedView, removeNow, removeOnceEmptied } from './flush';
 import { NativeEvent } from './native-events';
@@ -675,6 +676,10 @@ export class NativeNode {
       this.showStyle();
       return;
     }
+    if (isAccessibilityAttribute(name)) {
+      describeElement(this.element, (attribute) => this.getAttribute(attribute));
+      return;
+    }
     if (name !== 'class') {
       // HTML does not mind the case of an attribute: `maxLength` is `maxlength`.
       this.kind.applyAttribute?.(this.element, name.toLowerCase(), this.getAttribute(name));
@@ -796,6 +801,23 @@ export class NativeNode {
     this.invoke('scrollTo', { offset: Math.max(0, offset), smooth: options.behavior === 'smooth' });
   }
 
+  /** How far a `horizontal` `<ScrollView>` is scrolled. */
+  get scrollLeft(): number {
+    return this.scrollPosition.scrollLeft;
+  }
+
+  set scrollLeft(left: number) {
+    this.scrollTo({ left });
+  }
+
+  /** Scroll the `<ScrollView>` this element is in until the element shows, as on the web. */
+  scrollIntoView(options: boolean | { readonly behavior?: string; readonly block?: string; readonly inline?: string } = true): void {
+    const { behavior = 'auto', block = 'start', inline = 'nearest' } = typeof options === 'object'
+      ? options
+      : { block: options ? 'start' : 'end' };
+    this.invoke('scrollIntoView', { scrollIntoViewOptions: { behavior, block, inline } });
+  }
+
   /** Give a `<TextInput>` the focus, which opens the phone's keyboard. */
   focus(): void {
     this.invoke('focus');
@@ -817,11 +839,6 @@ export class NativeNode {
         __InvokeUIMethod(this.element, method, parameters, () => {});
       }
     }, 0);
-  }
-
-  /** How far a `<ScrollView>` has scrolled sideways. */
-  get scrollLeft(): number {
-    return this.scrollPosition.scrollLeft;
   }
 
   /** The height of a `<ScrollView>`'s content, as its last `scroll` event said. */

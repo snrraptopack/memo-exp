@@ -53,6 +53,48 @@ For a **long press**, use `onContextMenu`. On a phone it is a finger held down; 
 is the right mouse button. In a browser, call `event.preventDefault()` in it, or the browser's own menu
 opens too.
 
+### Words inside words, and long text
+
+Put a `Text` inside a `Text` for words that look different. `maxLines` cuts a long text and ends it
+with `…`:
+
+```auwla
+<Text maxLines={2}>"Message from " <Text class="name">sender</Text></Text>
+```
+
+### Reach an element
+
+`ref` gives you the element itself, as on the web. `scrollIntoView` moves the `ScrollView` around it
+until it shows:
+
+```auwla
+let last: HTMLDivElement | undefined;
+
+<View ref=last>…</View>
+<View onClick={() => last?.scrollIntoView({ behavior: 'smooth', block: 'end' })}>…</View>
+```
+
+A `ref` element also has `scrollTo`, `scrollTop`, `scrollLeft` and `animate`. On the phone it has no
+`querySelector` and no `getBoundingClientRect`.
+
+### For people who use a screen reader
+
+A `View` you can press is only a box to a screen reader. Say what it is with `role`, and give it a name
+with `aria-label` when it shows no words:
+
+```auwla
+<View role="button" aria-label="Send" onClick={send}><Image src={arrow} alt="" /></View>
+<View role="switch" aria-label="Sounds" aria-checked={on} onClick={() => { on = !on; }} />
+```
+
+These work on every component, by the web's own names: `role`, `aria-label`, `aria-hidden`,
+`aria-checked`, `aria-selected`, `aria-expanded`. The text fields take `aria-label`.
+
+- **In a browser**, something with a role to press (`button`, `link`, `switch`, `checkbox`, `radio`,
+  `tab`, `option`, `menuitem`) is also reached with the Tab key and pressed with Enter or Space.
+- **On Android**, they are passed to TalkBack, the phone's screen reader. The state words ("checked",
+  "expanded") are said in English for now.
+
 ### Text fields
 
 ```auwla

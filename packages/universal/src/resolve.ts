@@ -10,6 +10,8 @@ export interface BuiltInTag<Name extends string> {
   readonly opening: TagRange;
   readonly closing?: TagRange;
   readonly attributes: readonly (TagRange & { readonly name: string })[];
+  /** Whether it has a `{...props}`, which may bring any attribute. */
+  readonly spreads: boolean;
 }
 
 function tagRange(node: TagRange): TagRange {
@@ -58,6 +60,7 @@ export function resolveBuiltIns<Name extends string>(
       opening: tagRange(opening),
       ...(closing === undefined ? {} : { closing: tagRange(closing) }),
       attributes,
+      spreads: node.openingElement.attributes.some(({ type }) => type === 'JSXSpreadAttribute'),
     });
   }
 

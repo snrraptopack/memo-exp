@@ -82,12 +82,21 @@ const view: NativeKind = {
   events: SHOWN_EVENTS,
 };
 
-/** `<Text>`: a label. Its text is a raw text child (`native-tree.ts`), which updates in place. */
+/**
+ * `<Text>`: words. They are a raw text child (`native-tree.ts`), which updates in place. A `<Text>`
+ * inside another is part of its line, for words that look different. `maxLines` cuts it with an
+ * ellipsis.
+ */
 const text: NativeKind = {
   create(pageId) {
     return __CreateText(pageId);
   },
   events: SHOWN_EVENTS,
+  applyAttribute(element, name, value) {
+    if (name === 'maxlines') {
+      __SetAttribute(element, 'text-maxline', value ?? '-1');
+    }
+  },
 };
 
 /**

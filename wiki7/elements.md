@@ -41,8 +41,21 @@ These types describe the props an editor would suggest. The names are local
 to this sketch. App authors would write only the markup above.
 
 ```ts
-// The events View, Text, ScrollView and Image take, with what the handler receives on the web.
-interface PointerEvents {
+// What View, Text, ScrollView and Image all take: the events, with what a handler receives on the
+// web, and what an element is.
+interface ShownProps<Element> {
+  id?: string
+  ref?: Element
+  class?: string
+  // Inline styles, for what changes too often for a class.
+  style?: string
+  // What a screen reader says of it.
+  role?: string
+  'aria-label'?: string
+  'aria-hidden'?: boolean
+  'aria-checked'?: boolean | 'mixed'
+  'aria-selected'?: boolean
+  'aria-expanded'?: boolean
   onClick?: (event: MouseEvent) => void
   onPointerDown?: (event: PointerEvent) => void
   onPointerMove?: (event: PointerEvent) => void
@@ -58,6 +71,8 @@ interface PointerEvents {
 
 // What both text fields take beside their text.
 interface FieldProps {
+  id?: string
+  'aria-label'?: string
   value?: string
   onChangeText?: (text: string) => void
   placeholder?: string
@@ -70,14 +85,14 @@ interface FieldProps {
 }
 
 interface UniversalComponentProps<Child> {
-  View: PointerEvents & {
+  View: ShownProps<HTMLDivElement> & {
     children?: Child
-    style?: string
-    class?: string
   }
-  Text: PointerEvents & {
-    children?: string | number
-    class?: string
+  Text: ShownProps<HTMLSpanElement> & {
+    // Words, and other Texts among them.
+    children?: Child
+    // Cut after so many lines, with an ellipsis.
+    maxLines?: number
   }
   TextInput: FieldProps & {
     type?: 'text' | 'password' | 'email' | 'number' | 'tel' | 'search'
@@ -85,21 +100,19 @@ interface UniversalComponentProps<Child> {
     onSubmit?: () => void
   }
   TextArea: FieldProps
-  ScrollView: PointerEvents & {
+  ScrollView: ShownProps<HTMLDivElement> & {
     children?: Child
     // Its children side by side, scrolling sideways.
     horizontal?: boolean
     onScroll?: (event: Event) => void
     onScrollEnd?: (event: Event) => void
-    class?: string
   }
-  Image: PointerEvents & {
+  Image: ShownProps<HTMLImageElement> & {
     src: string
     alt: string
     fit?: 'fill' | 'contain' | 'cover'
     onLoad?: (event: Event) => void
     onError?: (event: Event) => void
-    class?: string
   }
 }
 
@@ -125,8 +138,12 @@ and setting `draft = ''` clears the input. Enter calls `onSubmit`. `TextArea`
 is several lines, kept the same way: it grows with its text up to the
 `max-height` of its class, and Enter starts a new line. A
 `ScrollView`'s content scrolls once it is taller than the view, so give it a
-height in its class. `View`'s `style` sets inline styles for what changes too
+height in its class. `style` sets inline styles for what changes too
 often for a class, such as a progress bar's `width: 40%`.
+
+The web build writes each component with only the props a module uses, so a
+`<View class="row">` costs no more than its `<div>`. A tag with `{...props}`
+may have any, so it gets them all, and so does the type checker.
 
 `Image` shows a picture. Import the file (`import kyoto from './kyoto.jpg'`)
 and pass what the bundler gives as `src`: a URL the web build serves, or the
