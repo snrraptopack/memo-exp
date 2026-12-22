@@ -232,7 +232,7 @@ export const inertLocals: Optimization = {
           continue;
         }
         // Component-local immutable static data never mutates, so it needs no mutation root,
-        // while remaining in `state` / `siteInputs` so downstream `row-lists` can still optimize `.map`.
+        // while remaining in `state` / `mutations` so downstream `methods` / `row-lists` can optimize `.map`.
         if (component.mutationRoots.includes(node) && isImmutableStaticData(node, module, graph)) {
           staticRoots.add(node.binding);
         }

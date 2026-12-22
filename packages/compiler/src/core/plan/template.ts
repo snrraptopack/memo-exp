@@ -151,10 +151,22 @@ class TemplateBuilder {
   private textSite(expression: Expression, ancestors: readonly string[], namespace: Namespace, spread = false): number {
     const value = unwrap(expression);
     if (!spread && !this.context.captureValues && containsJsx(expression)
-      && (is.ConditionalExpression(value) || is.LogicalExpression(value)) && canPlanConditional(expression, containsJsx)) {
+      && (is.ConditionalExpression(value) || is.LogicalExpression(value))
+      && canPlanConditional(expression, containsJsx, true)) {
       const conditional = planConditional(expression, {
         hasMarkup: containsJsx,
         template: (node) => buildTemplate(node, this.context, ancestors, namespace),
+        mappingBranch: (branchExpr) => ({
+          template: { nodes: [{ kind: 'placeholder' }], roots: [0], namespace, markup: null },
+          sites: [{
+            kind: 'text',
+            node: 0,
+            expression: branchExpr,
+            reactive: this.context.reactive(branchExpr),
+            primitive: false,
+            spread: false,
+          }],
+        }),
       });
       const node = this.add({ kind: 'placeholder' });
       this.sites.push({ kind: 'conditional', node, expression, namespace, reactive: this.context.reactive(expression), ...conditional });

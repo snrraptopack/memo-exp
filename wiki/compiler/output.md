@@ -447,9 +447,17 @@ Browser components and shared state use compact runtime helpers so even general
 - Multi-site bitmask components (`>= 3` updating top-level sites, no route slots)
   initialize `_mask = -1` and share one `_sync()` function across mount and
   update (`_mask < 0` gates mount-only work and initial comparisons; conditional
-  branches and row lists clear `unifiedMask`). Multi-site `RenderProgram`s and
-  inline `rowList` rows (`>= 4` plain sites) likewise unify mount and update via
-  a boolean `_init` guard, while mount-only `rowList`s omit `update()` entirely.
+  branches and row lists clear `unifiedMask`). Multi-site conditional branches
+  inside bitmask components (`>= 2` updating sites), multi-site `RenderProgram`s,
+  and inline `rowList` rows (`>= 4` plain sites) likewise unify mount and update
+  via a boolean `_init` guard, while mount-only `rowList`s omit `update()`.
+- Zero-site single-root browser conditional branches emit `staticBranch`, single
+  static child-slot branches emit `slotBranch`, non-root conditionals reuse their
+  static template namespace without `renderNamespace`, single-input bitmask
+  primitive text/class and `setAttributeValue` sites write directly without a
+  redundant `_value` cache, and conditional branches returning a mapping call
+  (`cond ? <Empty /> : items.map(...)`) plan as a 1-site branch so `row-lists`
+  lowers them to `createRowList`.
 
 ## Alternatives considered
 

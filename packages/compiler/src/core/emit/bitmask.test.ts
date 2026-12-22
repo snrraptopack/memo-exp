@@ -477,4 +477,61 @@ describe('lean emission', () => {
     buttons[1]!.click();
     expect(root.querySelector('#picked')!.textContent).toBe('1:JVM');
   });
+
+  it('uses staticBranch, slotBranch, inline bitmask writes, and mapping-call conditional branches', async () => {
+    const { root, code } = await mountApp(`
+      function PanelA() { return <em id="panel">A</em>; }
+      function PanelB() { return <em id="panel">B</em>; }
+      export function App() {
+        let count = 0;
+        let tab = 0;
+        let items = [];
+        return (
+          <section>
+            <h2 id="count">{'Count: ' + count}</h2>
+            <button id="inc" aria-expanded={count >= 5} onClick={() => count = count + 1}>inc</button>
+            <button id="tab" onClick={() => tab = tab === 0 ? 1 : 0}>tab</button>
+            <button id="add" onClick={() => items = [...items, 'Item #' + (items.length + 1)]}>add</button>
+            <button id="clear" onClick={() => items = []}>clear</button>
+            {count >= 5 ? <p id="hot">Hot!</p> : null}
+            <div id="tabs">{tab === 0 ? <PanelA /> : <PanelB />}</div>
+            <ul id="list">
+              {items.length === 0
+                ? <li class="empty">Empty</li>
+                : items.map((item) => <li key={item}>{item}</li>)}
+            </ul>
+          </section>
+        );
+      }
+    `);
+
+    expect(code).toContain('_MD.staticBranch(');
+    expect(code).toContain('_MD.slotBranch(');
+    expect(code).toContain('_MD.createRowList(');
+    expect(code).not.toContain('_MD.mapRows(');
+    expect(code).not.toContain('renderNamespace');
+
+    expect(root.querySelector('#count')!.textContent).toBe('Count: 0');
+    expect(root.querySelector('#hot')).toBeNull();
+    expect(root.querySelector('#panel')!.textContent).toBe('A');
+    expect(root.querySelector('#list li.empty')!.textContent).toBe('Empty');
+
+    (root.querySelector('#tab') as HTMLButtonElement).click();
+    expect(root.querySelector('#panel')!.textContent).toBe('B');
+
+    const inc = root.querySelector('#inc') as HTMLButtonElement;
+    for (let i = 0; i < 5; i++) inc.click();
+    expect(root.querySelector('#count')!.textContent).toBe('Count: 5');
+    expect(inc.getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('#hot')!.textContent).toBe('Hot!');
+
+    const add = root.querySelector('#add') as HTMLButtonElement;
+    add.click();
+    add.click();
+    expect(root.querySelector('#list li.empty')).toBeNull();
+    expect([...root.querySelectorAll('#list li')].map((li) => li.textContent)).toEqual(['Item #1', 'Item #2']);
+
+    (root.querySelector('#clear') as HTMLButtonElement).click();
+    expect(root.querySelector('#list li.empty')!.textContent).toBe('Empty');
+  });
 });

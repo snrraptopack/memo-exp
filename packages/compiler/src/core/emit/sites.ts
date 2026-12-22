@@ -41,8 +41,13 @@ export type SitesPlan = Pick<ComponentPlan, 'sites' | 'siteInputs' | 'dynamicSit
  * Static namespace of `nodeIndex` inside `template`, or `null` when it is a root whose
  * parent is outside this template (so runtime `renderNamespace` must inspect `parentNode`).
  */
-function templateSiteNamespace(template: Template | undefined, nodeIndex: number): 'inherit' | 'html' | 'svg' | null {
-  if (template === undefined || template.roots.includes(nodeIndex)) return null;
+function templateSiteNamespace(
+  template: Template | undefined,
+  nodeIndex: number,
+  inBranch = false,
+): 'inherit' | 'html' | 'svg' | null {
+  if (template === undefined) return null;
+  if (template.roots.includes(nodeIndex)) return inBranch ? 'inherit' : null;
   let current = nodeIndex;
   while (true) {
     let parent = -1;
@@ -538,7 +543,7 @@ export function emitSites(
       && !(plan.siteInputs.get(site.expression) ?? []).some((binding) => versions.has(binding)
         || (!names.server && batch !== null && holdsForeignValue(binding.binding)));
     const rowList = site.kind === 'text' && site.listStrategy === 'rows' && site.rows !== undefined
-      ? emitRowList(site.rows, node, context, hole, slotOwner(), templateSiteNamespace(plan.template, site.node), rowListMountOnly)
+      ? emitRowList(site.rows, node, context, hole, slotOwner(), templateSiteNamespace(plan.template, site.node, context.inBranch === true), rowListMountOnly)
       : null;
     if (rowList !== null) {
       mount.push(...rowList.declarations);
@@ -1258,8 +1263,7 @@ function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan
     && branch.sites.length === 1
     && branch.template.roots.length === 1
     && branch.template.nodes.length === 1
-    && branch.template.nodes[0]!.kind === 'text'
-    && branch.template.nodes[0]!.text === ''
+    && branch.template.nodes[0]!.kind === 'placeholder'
     && context.values === undefined
     && context.source === undefined
     && context.sourceValues !== true
