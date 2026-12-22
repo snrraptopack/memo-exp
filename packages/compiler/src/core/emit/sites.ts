@@ -130,6 +130,11 @@ export interface SitesContext {
   readonly inBranch?: boolean;
   /** Component dirty bitmask when active (`core/emit/dom.ts`). */
   readonly bitmask?: ComponentBitmask;
+  /**
+   * When true (multi-site bitmask component in `core/emit/dom.ts`), `_mask` starts at `-1` during
+   * mount so `_sync()` runs both mount and update in one pass (`_mask < 0` marks mount-only work).
+   */
+  readonly unifiedMask?: boolean;
 }
 
 /** The update block the next site with the same inputs joins. */
@@ -146,6 +151,8 @@ export function emitSites(
 ): SitesEmit {
   const { names, runtime, batch, versions, replacements, entity } = context;
   const unifiedInit = context.unifiedInit;
+  const unifiedMask = context.unifiedMask === true && context.bitmask !== undefined;
+  const initTest = unifiedInit !== undefined ? unifiedInit : unifiedMask ? `${context.bitmask!.mask} < 0` : null;
   // Captured programs and rows evaluate every site on each update.
   const replays = context.values !== undefined || context.rows === true;
   const mount: Statement[] = [];
@@ -153,8 +160,19 @@ export function emitSites(
   const dispose: Statement[] = [];
   let owner = context.owner;
   let group: SiteGroup | null = null;
+  let initGroup: Statement[] | null = null;
   let shownWatch: string | null = null;
   let sharedTextActive: { readonly name: string; readonly disposeAt: number } | null = null;
+  const pushInitOnly = (...statements: Statement[]): void => {
+    if (statements.length === 0) return;
+    if (initGroup !== null) {
+      initGroup.push(...statements);
+    } else {
+      initGroup = [...statements];
+      update.push(guardedStatements(buildExpression(`${context.bitmask!.mask} < 0`), initGroup));
+    }
+    group = null;
+  };
 
   // Versions read by 2+ non-adjacent plain site groups share one `_seen` snapshot and one dirty
   // flag computed at the top of `update`, instead of repeating `let _seenN` and `_seenN = _v`.
@@ -285,12 +303,20 @@ export function emitSites(
       const cleanup = names.fresh('_releaseRef');
       const ref = context.values === undefined ? copy(site.expression, replacements)
         : buildExpression('$$values[$$index]', { values: context.values, index: b.Literal({ value: siteIndex, raw: String(siteIndex) }) });
-      mount.push(statement('const $$cleanup = $$runtime.ownCleanup($$owner, $$runtime.mountRef($$node, $$ref));', {
-        cleanup, runtime, node, ref,
-        owner: context.batch === null ? buildExpression('$$id', { id: context.id })
-          : buildExpression('$$entity?.id ?? $$id', { entity: context.entity, id: context.id }),
-      }));
-      dispose.push(statement('$$cleanup();', { cleanup }));
+      const refOwner = context.batch === null ? buildExpression('$$id', { id: context.id })
+        : buildExpression('$$entity?.id ?? $$id', { entity: context.entity, id: context.id });
+      if (unifiedMask) {
+        mount.push(statement('let $$cleanup;', { cleanup }));
+        pushInitOnly(statement('$$cleanup = $$runtime.ownCleanup($$owner, $$runtime.mountRef($$node, $$ref));', {
+          cleanup, runtime, node, ref, owner: refOwner,
+        }));
+        dispose.push(statement('if ($$cleanup) $$cleanup();', { cleanup }));
+      } else {
+        mount.push(statement('const $$cleanup = $$runtime.ownCleanup($$owner, $$runtime.mountRef($$node, $$ref));', {
+          cleanup, runtime, node, ref, owner: refOwner,
+        }));
+        dispose.push(statement('$$cleanup();', { cleanup }));
+      }
       continue;
     }
     if (
@@ -306,10 +332,11 @@ export function emitSites(
         new Map(),
       );
       let leafOwner: string;
+      const leafMountSetup: Statement[] = [];
       if (leaf.inSvg) {
         const ns = names.fresh('_leafNamespace');
         const inherited = context.namespace ?? buildExpression('void 0');
-        mount.push(hole === null
+        leafMountSetup.push(hole === null
           ? statement('const $$ns = $$runtime.renderNamespace($$node.parentNode, $$inherited);', {
             ns, runtime, node, inherited,
           })
@@ -317,13 +344,14 @@ export function emitSites(
             ns, view: hole.view, k: numberLiteral(hole.k), inherited,
           }));
         leafOwner = names.fresh('_leafOwner');
-        mount.push(statement('const $$owner = $$value;', {
+        leafMountSetup.push(statement('const $$owner = $$value;', {
           owner: leafOwner,
           value: renderOwner({ ...context, namespace: ns }),
         }));
       } else {
         leafOwner = slotOwner();
       }
+      if (!unifiedMask) mount.push(...leafMountSetup);
       const bindings = plan.siteInputs.get(site.expression) ?? [];
       const inputs = new Set<string>();
       for (const binding of bindings) {
@@ -352,7 +380,7 @@ export function emitSites(
         mount.push(statement('const $$computation = $$runtime.createSiteComputation($$batch, $$entity);', {
           computation, runtime, batch: batch!, entity,
         }));
-        mount.push(statement('$$computation.begin();', { computation }));
+        if (!unifiedMask) mount.push(statement('$$computation.begin();', { computation }));
         dispose.push(statement('$$computation.dispose();', { computation }));
       }
       const leafVar = names.fresh('_leaf');
@@ -378,6 +406,53 @@ export function emitSites(
           arguments: [propsObject(), buildExpression(leafOwner)],
           optional: false,
         });
+      const updates = inputs.size > 0 || computation !== null || replays || opaque;
+      if (unifiedMask) {
+        mount.push(statement('let $$leaf;', { leaf: leafVar }));
+        if (factory.disposes) {
+          dispose.push(statement('if ($$leaf) $$leaf.dispose();', { leaf: leafVar }));
+        }
+        const leafMountBody: Statement[] = [
+          ...leafMountSetup,
+          ...(computation !== null ? [statement('$$computation.begin();', { computation })] : []),
+          statement('$$leaf = $$call;', { leaf: leafVar, call: mountCall }),
+          ...(computation !== null ? [statement('$$computation.end();', { computation })] : []),
+          statement('$$node.replaceWith($$leaf.node);', { node, leaf: leafVar }),
+        ];
+        if (!updates) {
+          pushInitOnly(...leafMountBody);
+        } else {
+          initGroup = null;
+          const leafMask = bindings.reduce((mask, binding) => mask | (context.bitmask!.bits.get(binding) ?? 0), 0);
+          let updateCall: Statement;
+          if (factory.positional) {
+            updateCall = statement('$$leaf.update();', { leaf: leafVar });
+            if (is.ExpressionStatement(updateCall) && is.CallExpression(updateCall.expression)) {
+              updateCall.expression.arguments = propValues();
+            }
+          } else {
+            updateCall = statement('$$leaf.update($$props);', { leaf: leafVar, props: propsObject() });
+          }
+          const body: Statement[] = [updateCall];
+          if (computation !== null) {
+            body.unshift(statement('$$computation.begin();', { computation }));
+            body.push(statement('$$computation.end();', { computation }));
+          }
+          const alternate: Statement = opaque
+            ? b.BlockStatement({ body })
+            : guardedStatements(buildExpression([
+              ...(leafMask !== 0 ? [`(${context.bitmask!.mask} & ${leafMask})`] : []),
+              ...(computation !== null ? [`${computation}.changed()`] : []),
+            ].join(' || ')), body);
+          update.push(b.IfStatement({
+            test: buildExpression(`${context.bitmask!.mask} < 0`),
+            consequent: b.BlockStatement({ body: leafMountBody }),
+            alternate,
+          }));
+        }
+        group = null;
+        continue;
+      }
       mount.push(statement('const $$leaf = $$call;', { leaf: leafVar, call: mountCall }));
       if (leafComp !== null) {
         mount.push(statement('$$comp = $$runtime.endLeaf($$frame, $$owner, $$rerun);', {
@@ -396,7 +471,6 @@ export function emitSites(
       if (factory.disposes) {
         dispose.push(statement('$$leaf.dispose();', { leaf: leafVar }));
       }
-      const updates = inputs.size > 0 || computation !== null || replays || opaque;
       if (updates) {
         const leafMask = context.bitmask === undefined
           ? 0
@@ -535,7 +609,7 @@ export function emitSites(
       mount.push(statement(create, {
         computation, runtime, batch: batch!, entity,
       }));
-      mount.push(statement('$$computation.begin();', { computation }));
+      if (!unifiedMask) mount.push(statement('$$computation.begin();', { computation }));
       dispose.push(statement('$$computation.dispose();', { computation }));
     }
     const used = site.kind !== 'key' && lastSiteByKey.get(siteKey(site)) === site;
@@ -582,9 +656,11 @@ export function emitSites(
     if (site.kind === 'event' && used && (!updates || constantRowListener || context.localListeners?.has(site.expression))) {
       // The listener stays installed. A row-local function closes over
       // live prop bindings, even when other sites replay on every update.
-      mount.push(statement('$$runtime.setFixedListener($$node, $$event, $$expression, $$batch);', {
+      const fixed = statement('$$runtime.setFixedListener($$node, $$event, $$expression, $$batch);', {
         runtime, node, event: stringLiteral(site.event), expression, batch: eventBatch,
-      }));
+      });
+      if (unifiedMask) pushInitOnly(fixed);
+      else mount.push(fixed);
       continue;
     }
     const parts = site.kind === 'text' && site.parts !== undefined
@@ -602,7 +678,7 @@ export function emitSites(
 
     // Mounting and updating evaluate the same expression. A large one is written once.
     if (updates && parts === null && rowList === null && selection === null && context.rows !== true
-      && context.values === undefined && worthSharing(expression, site.expression)) {
+      && context.values === undefined && initTest === null && worthSharing(expression, site.expression)) {
       const evaluate = names.fresh('_evaluate');
       mount.push(statement('const $$evaluate = () => $$expression;', { evaluate, expression }));
       expression = buildExpression('$$evaluate()', { evaluate });
@@ -617,13 +693,15 @@ export function emitSites(
       && context.source === undefined && context.sourceValues !== true
       && computation === null && leafComp === null) {
       const indexed = site.listStrategy === 'retained-index';
-      mount.push(indexed
+      const mountCall = indexed
         ? statement('$$runtime.mountSlot($$node, $$expression, $$owner, true);', {
           runtime, node, expression, owner: slotOwner(),
         })
         : statement('$$runtime.mountSlot($$node, $$expression, $$owner);', {
           runtime, node, expression, owner: slotOwner(),
-        }));
+        });
+      if (unifiedMask) pushInitOnly(mountCall);
+      else mount.push(mountCall);
       continue;
     }
 
@@ -644,7 +722,17 @@ export function emitSites(
       && isFreshRuntimeValue(expression, runtime);
 
     const directClass = !names.server && hole === null && site.kind === 'attribute' && site.directClass === true;
-    if (parts !== null) {
+    if (unifiedMask) {
+      if (updates) {
+        if (parts !== null) {
+          for (const part of dynamicParts) mount.push(statement('let $$value;', { value: part.value! }));
+        } else if (rowList === null && !skipValueCache && !freshChildValue && (used || site.kind === 'conditional')) {
+          mount.push(statement('let $$value;', { value }));
+        }
+      } else if (site.kind === 'conditional') {
+        mount.push(statement('let $$value;', { value }));
+      }
+    } else if (parts !== null) {
       for (const part of dynamicParts) {
         mount.push(statement('let $$value = $$source;', { value: part.value!, source: part.source! }));
       }
@@ -662,7 +750,7 @@ export function emitSites(
       mount.push(statement('$$comp = $$runtime.endLeaf($$frame, $$owner, $$rerun);', {
         comp: leafComp, runtime, frame: mountLeafFrame!, owner: slotOwner(), rerun: context.leafRerun!,
       }));
-    } else if (computation !== null) {
+    } else if (computation !== null && !unifiedMask) {
       mount.push(statement('$$computation.end();', { computation }));
     }
     const listener = used && site.kind === 'event' ? names.fresh('_listener') : null;
@@ -740,6 +828,7 @@ export function emitSites(
       ? body
       : [guardedStatements(buildExpression('$$active', { active: textActive }), body)];
 
+    let condMountBody: Statement[] | null = null;
     if (site.kind === 'conditional') {
       region = names.fresh('_conditional');
       const namespace = names.fresh('_branchNamespace');
@@ -747,7 +836,8 @@ export function emitSites(
       const condHole = context.hole?.(site.node) ?? null;
       const inherited = context.namespace ?? stringLiteral(site.namespace);
       // A branch has its own namespace and disposal lifecycle, so its slots keep branch disposal.
-      const branchContext = { ...context, namespace, owner: undefined, inBranch: true };
+      // Clear `unifiedMask`: a branch can mount during an update when the parent's `_mask >= 0`.
+      const branchContext = { ...context, namespace, owner: undefined, inBranch: true, unifiedMask: undefined };
       const factories: (Expression | null)[] = site.branches.map((branch, index) => {
         if (condIndexOnly && branch.template === null && !condUsed!.has(index)) {
           return b.Literal({ value: null, raw: 'null' });
@@ -763,30 +853,67 @@ export function emitSites(
         factories.push(emitBranch({ template: null, sites: [] }, value, plan, branchContext));
       }
       const branches = b.ArrayExpression({ elements: factories as Expression[] });
-      if (findAll(branches, 'Identifier').some((id) => id.name === namespace)) {
-        mount.push(condHole === null
+      const needsBranchNamespace = findAll(branches, 'Identifier').some((id) => id.name === namespace);
+      const nsStmt = !needsBranchNamespace ? null
+        : condHole === null
           ? statement('const $$namespace = $$runtime.renderNamespace($$slot.parentNode, $$inherited);', {
             namespace, runtime, slot: node, inherited,
           })
           : statement('const $$namespace = $$view.n($$k, $$inherited);', {
             namespace, view: condHole.view, k: numberLiteral(condHole.k), inherited,
-          }));
-      }
+          });
       const suffix = stringLiteral(`:${region}`);
       const selectFn = condIndexOnly
         ? buildExpression('() => $$value', { value })
         : buildExpression('() => $$value.index', { value });
-      if (condHole === null) {
-        mount.push(statement('const $$region = $$runtime.createCondRegion($$slot.parentNode, $$id + $$suffix, $$select, $$branches, $$slot);', {
-          region, runtime, slot: node, id: context.id, suffix, select: selectFn, branches,
-        }));
-        mount.push(statement('$$slot.remove();', { slot: node }));
+      if (unifiedMask) {
+        mount.push(statement('let $$region;', { region }));
+        condMountBody = [
+          ...(nsStmt === null ? [] : [nsStmt]),
+          statement('$$region = $$runtime.createCondRegion($$slot.parentNode, $$id + $$suffix, $$select, $$branches, $$slot);', {
+            region, runtime, slot: node, id: context.id, suffix, select: selectFn, branches,
+          }),
+          statement('$$slot.remove();', { slot: node }),
+        ];
+        dispose.push(statement('if ($$region) $$region.dispose();', { region }));
       } else {
-        mount.push(statement('const $$region = $$runtime.viewCond($$view, $$k, $$id + $$suffix, $$select, $$branches);', {
-          region, runtime, view: condHole.view, k: numberLiteral(condHole.k), id: context.id, suffix, select: selectFn, branches,
-        }));
+        if (nsStmt !== null) mount.push(nsStmt);
+        if (condHole === null) {
+          mount.push(statement('const $$region = $$runtime.createCondRegion($$slot.parentNode, $$id + $$suffix, $$select, $$branches, $$slot);', {
+            region, runtime, slot: node, id: context.id, suffix, select: selectFn, branches,
+          }));
+          mount.push(statement('$$slot.remove();', { slot: node }));
+        } else {
+          mount.push(statement('const $$region = $$runtime.viewCond($$view, $$k, $$id + $$suffix, $$select, $$branches);', {
+            region, runtime, view: condHole.view, k: numberLiteral(condHole.k), id: context.id, suffix, select: selectFn, branches,
+          }));
+        }
+        dispose.push(statement('$$region.dispose();', { region }));
       }
-      dispose.push(statement('$$region.dispose();', { region }));
+    } else if (unifiedMask) {
+      if (!updates) {
+        if (rowList !== null) {
+          pushInitOnly(statement('$$expression;', { expression }));
+        } else if (parts !== null) {
+          pushInitOnly(
+            ...dynamicParts.map((part) => statement('const $$value = $$source;', { value: part.value!, source: part.source! })),
+            ...writeParts(new Map()),
+          );
+        } else if (!used) {
+          pushInitOnly(statement('$$expression;', { expression }));
+        } else {
+          pushInitOnly(
+            statement('const $$value = $$expression;', { value, expression }),
+            ...(directClass
+              ? emitDirectClass(node, value, context.namespace)
+              : writeValue(site, value, node, runtime, eventBatch, listener, valueSlot, hole)),
+          );
+        }
+        continue;
+      }
+      if (listener !== null && site.kind === 'event') {
+        mount.push(statement('let $$listener;', { listener }));
+      }
     } else if (listener !== null && site.kind === 'event') {
       if (unifiedInit !== undefined) {
         mount.push(statement('let $$listener;', { listener }));
@@ -807,11 +934,23 @@ export function emitSites(
     }
     if (!updates) {
       if (region !== null) {
-        update.push(statement('$$region.update();', { region }));
+        if (unifiedMask) {
+          initGroup = null;
+          update.push(b.IfStatement({
+            test: buildExpression(`${context.bitmask!.mask} < 0`),
+            consequent: b.BlockStatement({
+              body: [statement('$$value = $$expression;', { value, expression }), ...condMountBody!],
+            }),
+            alternate: b.BlockStatement({ body: [statement('$$region.update();', { region })] }),
+          }));
+        } else {
+          update.push(statement('$$region.update();', { region }));
+        }
         group = null;
       }
       continue;
     }
+    initGroup = null;
 
     // Consecutive sites with the same inputs share one version check. The first
     // site's snapshot is the earliest, so a write while a later one mounts still
@@ -841,15 +980,18 @@ export function emitSites(
         }
       }
     }
-    const next = directLocal || parts !== null || rowList !== null ? '' : names.fresh('_next');
+    const next = directLocal || parts !== null || rowList !== null || site.kind === 'conditional' || (!used && initTest !== null)
+      ? '' : names.fresh('_next');
     const nextParts = new Map(dynamicParts.map((part) => [part.value!, names.fresh('_nextPart')]));
     const body: Statement[] = parts !== null
       ? dynamicParts.map((part) => statement('const $$next = $$source;', { next: nextParts.get(part.value!)!, source: part.source! }))
       : directLocal
         ? []
-        : [rowList === null
-          ? statement('const $$next = $$expression;', { next, expression })
-          : statement('$$expression;', { expression })];
+        : site.kind === 'conditional'
+          ? [statement('$$value = $$expression;', { value, expression })]
+          : [rowList === null && (used || initTest === null)
+            ? statement('const $$next = $$expression;', { next, expression })
+            : statement('$$expression;', { expression })];
     if (leafComp !== null) {
       const updateFrame = names.fresh('_frame');
       body.unshift(statement('const $$frame = $$runtime.beginLeaf($$comp);', { frame: updateFrame, runtime, comp: leafComp }));
@@ -864,23 +1006,24 @@ export function emitSites(
       body.push(statement('$$computation.end();', { computation }));
     }
     if (parts !== null) {
-      const test = dynamicParts.map((part) => `${nextParts.get(part.value!)!} !== ${part.value!}`).join(' || ');
+      const diff = dynamicParts.map((part) => `${nextParts.get(part.value!)!} !== ${part.value!}`).join(' || ');
+      const test = initTest !== null ? `${initTest} || ${diff}` : diff;
       body.push(guardedStatements(buildExpression(test), [
         ...guarded(writeParts(nextParts)),
         ...dynamicParts.map((part) => statement('$$value = $$next;', { value: part.value!, next: nextParts.get(part.value!)! })),
       ]));
-    } else if (rowList === null) {
+    } else if (rowList === null && site.kind !== 'conditional') {
       const target = directLocal && is.Identifier(expression) ? expression.name : next;
       const writes = used ? write(target) : [];
       if (skipValueCache || freshChildValue) {
         body.push(...writes);
       } else {
-        if (used || unifiedInit === undefined) writes.push(statement('$$value = $$target;', { value, target }));
+        if (used || initTest === null) writes.push(statement('$$value = $$target;', { value, target }));
         // Equality also keeps an unchanged prop from replacing text a user typed.
         // NaN compares unequal and writes the same thing again, which shows nothing.
-        if (used || unifiedInit === undefined) {
-          const guard = unifiedInit !== undefined
-            ? buildExpression(`${unifiedInit} || ${target} !== ${value}`)
+        if (used || initTest === null) {
+          const guard = initTest !== null
+            ? buildExpression(`${initTest} || ${target} !== ${value}`)
             : buildExpression(`${target} !== ${value}`);
           body.push(guardedStatements(guard, writes));
         }
@@ -896,7 +1039,7 @@ export function emitSites(
       // A falsy value skips the versions only a shown value reads. Their snapshots catch up the
       // next time the body runs, which reads them all afresh.
       const conditions = context.bitmask !== undefined
-        ? (siteMask !== 0 ? [`(${context.bitmask.mask} & ${siteMask})`] : [])
+        ? (siteMask !== 0 ? [`(${context.bitmask.mask} & ${siteMask})`] : unifiedMask ? [`${context.bitmask.mask} < 0`] : [])
         : [
           ...sharedGroupFlags,
           ...snapshots.map(({ version, seen }) => whileShown.has(version)
@@ -914,12 +1057,25 @@ export function emitSites(
       }
       group = groupKey === null ? null : { key: groupKey, body, tail: tail.length };
     }
-    if (routed) update.push(statement('$$list.refresh($$computation);', { list: rowList.list, computation: computation! }));
+    if (routed) {
+      const refreshStmt = statement('$$list.refresh($$computation);', { list: rowList.list, computation: computation! });
+      update.push(unifiedMask
+        ? guardedStatements(buildExpression(`${context.bitmask!.mask} >= 0`), [refreshStmt])
+        : refreshStmt);
+    }
 
     // The selector's inputs can be unchanged while an active branch's own text
     // changed. Always reach that branch; its sites apply their own guards.
     if (region !== null) {
-      update.push(statement('$$region.update();', { region }));
+      if (unifiedMask) {
+        update.push(b.IfStatement({
+          test: buildExpression(`${context.bitmask!.mask} < 0`),
+          consequent: b.BlockStatement({ body: condMountBody! }),
+          alternate: b.BlockStatement({ body: [statement('$$region.update();', { region })] }),
+        }));
+      } else {
+        update.push(statement('$$region.update();', { region }));
+      }
       group = null;
     }
   }

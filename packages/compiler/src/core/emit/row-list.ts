@@ -114,10 +114,14 @@ export function emitRowList(
         declarations.push(statement('const $$owner = $$value;', { owner, value: renderOwner({ ...context, namespace }) }));
       }
     }
-    const rowEmitted = emitRow(value.template, sites, { ...rowContext, namespace, owner }, (emitted, root) => {
+    const canUnifyRow = !names.server && countPlainRowSites(sites) >= 4;
+    const rowEmitted = emitRow(value.template, sites, { ...rowContext, namespace, owner }, (emitted, root, unifiedApply) => {
       const next = params.map((param) => names.fresh(`_${param}`));
-      return entry(root, next, [...assign(params, next), ...recompute(), ...emitted.update], emitted.dispose);
-    });
+      const updateBody = unifiedApply !== undefined
+        ? [...assign(params, next), ...recompute(), statement('$$apply();', { apply: unifiedApply })]
+        : [...assign(params, next), ...recompute(), ...emitted.update];
+      return entry(root, next, updateBody, emitted.dispose);
+    }, canUnifyRow);
     const body = [...declare, ...rowEmitted.statements];
     create = arrow(params, b.BlockStatement({ body }));
     if (names.server && hole !== null && plan.declarations.length === 0 && plan.routes.length === 0 && rowEmitted.template !== undefined) {
@@ -740,24 +744,57 @@ function captureSlot(buf: string, offset: string, index: number, value: Expressi
   }) as Statement;
 }
 
+/** Count plain updating sites in a row; returns -1 if any site needs separate mount logic. */
+function countPlainRowSites(sites: readonly Site[]): number {
+  let count = 0;
+  for (const site of sites) {
+    if (site.kind === 'key') continue;
+    if (site.kind === 'ref' || site.kind === 'conditional') return -1;
+    if (site.kind === 'text') {
+      if (site.parts !== undefined || site.rows !== undefined || site.leaf !== undefined || site.routeRegion === true) {
+        return -1;
+      }
+    }
+    if (site.kind === 'event') continue;
+    count++;
+  }
+  return count;
+}
+
 /** A row's nodes and sites, ending with the entry `finish` returns for its root. */
 function emitRow(
   shape: Template,
   sites: readonly Site[],
   context: SitesContext,
-  finish: (emitted: ReturnType<typeof emitSites>, root: string) => Expression,
+  finish: (emitted: ReturnType<typeof emitSites>, root: string, unifiedApply?: string) => Expression,
+  unify = false,
 ) {
   const { names, runtime } = context;
   const slots = emitNodes(shape, sites, {
     names, runtime, document: context.document, namespace: context.namespace,
   });
+  const unifiedInit = unify ? names.fresh('_init') : undefined;
   const emitted = emitSites({ template: shape, sites, siteInputs: new Map(), dynamicSites: new Set() },
-    { ...context, ref: slots.ref, hole: slots.hole, rows: true, once: undefined, bitmask: undefined });
-  const body = [
-    ...slots.statements,
-    ...emitted.mount,
-    b.ReturnStatement({ argument: finish(emitted, slots.root(shape.roots[0]!)) }),
-  ];
+    { ...context, ref: slots.ref, hole: slots.hole, rows: true, once: undefined, bitmask: undefined, unifiedMask: undefined, unifiedInit });
+  const body: Statement[] = [...slots.statements];
+  let applyName: string | undefined;
+  if (unifiedInit !== undefined) {
+    applyName = names.fresh('_apply');
+    body.push(
+      statement('let $$init = true;', { init: unifiedInit }),
+      ...emitted.mount,
+      b.FunctionDeclaration({
+        id: b.Identifier({ name: applyName }),
+        params: [],
+        body: b.BlockStatement({ body: [...emitted.update, statement('$$init = false;', { init: unifiedInit })] }),
+        async: false, generator: false, expression: false,
+      }),
+      statement('$$apply();', { apply: applyName }),
+    );
+  } else {
+    body.push(...emitted.mount);
+  }
+  body.push(b.ReturnStatement({ argument: finish(emitted, slots.root(shape.roots[0]!), applyName) }));
   // A server view declares every site's node; a text written into its hole reads none.
   return {
     statements: names.server ? withoutUnusedLocals(body, slots.navigation) : body,

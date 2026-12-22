@@ -176,7 +176,7 @@ function canUnifyRenderValue(sites: readonly Site[]): boolean {
     if (site.kind === 'ref' || site.kind === 'conditional') return false;
     if (site.kind === 'text') {
       if (site.parts !== undefined || site.rows !== undefined || site.leaf !== undefined
-        || site.guardDisposal === true || site.routeRegion === true) {
+        || site.routeRegion === true) {
         return false;
       }
     }

@@ -15,7 +15,7 @@ import { emitNodes } from './template';
 import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
 import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/handlers/callbacks';
-import { inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
+import { holdsForeignValue, inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
 import { planForeignCrossings } from '../../features/handlers/foreign-crossings';
 import { emitSites, type PrintedListInfo } from './sites';
 import type { RouteRead, RouteReads } from './route-runs';
@@ -599,12 +599,14 @@ function emitComponent(
     })];
   };
   const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace, whole: true });
+  const unifiedMask = bitmask !== undefined && shouldUnifyMask(plan, state.versions);
   const sites = emitSites(plan, {
     names, runtime, batch, entity, id, document, versions: state.versions, replacements: effects.replacements,
     ref: slots.ref, hole: slots.hole, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
     module: printedListContext?.module,
     printedLists: printedListContext?.printedLists,
     bitmask,
+    unifiedMask,
     select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
     source: sourceFlow ? { data, policy: expression('$$policy', { policy: names.of(plan.fn, '_sourcePolicy') }) } : undefined,
   });
@@ -620,7 +622,7 @@ function emitComponent(
     ? state.declarations
     : [
       statement('let $$dirty = 0;', { dirty: bitmask.dirty }),
-      statement('let $$mask = 0;', { mask: bitmask.mask }),
+      statement(unifiedMask ? 'let $$mask = -1;' : 'let $$mask = 0;', { mask: bitmask.mask }),
       ...[...bitmask.versioned].map((binding) => statement('let $$version = 0;', { version: state.versions.get(binding)! })),
     ];
   const body: Statement[] = [
@@ -693,6 +695,32 @@ function emitComponent(
     ...slots.statements,
     ...sites.mount,
   );
+  const sync = unifiedMask ? names.fresh('_sync') : null;
+  const siteCleanup = (): Statement => {
+    const cleanup = statement('$$runtime.cleanupSites($$id, () => {});', { runtime, id });
+    if (cleanup.type === 'ExpressionStatement' && cleanup.expression.type === 'CallExpression') {
+      const callback = cleanup.expression.arguments[1]!;
+      if (callback.type === 'ArrowFunctionExpression' && callback.body.type === 'BlockStatement') callback.body.body = [...sites.dispose];
+    }
+    return cleanup;
+  };
+  if (sync !== null) {
+    // Register disposal before `_sync()` mounts slots, refs, or conditionals so a partial mount
+    // failure still cleans up everything already mounted.
+    if (sites.dispose.length > 0) body.push(siteCleanup());
+    body.push(
+      b.FunctionDeclaration({
+        id: b.Identifier({ name: sync }),
+        params: [],
+        body: b.BlockStatement({ body: [...sites.update] }),
+        async: false,
+        generator: false,
+        expression: false,
+      }),
+      statement('$$sync();', { sync }),
+      statement('$$mask = 0;', { mask: bitmask!.mask }),
+    );
+  }
   // A callback can read this instance while another component collects its
   // dependencies. Publish local versions after the owner's update settles so
   // those consumers receive the same notifications as shared-state readers.
@@ -711,13 +739,8 @@ function emitComponent(
       $$runtime.publishVersions([$$key]);
     }`, { seen, version, runtime, key }));
   }
-  if (sites.dispose.length > 0) {
-    const cleanup = statement('$$runtime.cleanupSites($$id, () => {});', { runtime, id });
-    if (cleanup.type === 'ExpressionStatement' && cleanup.expression.type === 'CallExpression') {
-      const callback = cleanup.expression.arguments[1]!;
-      if (callback.type === 'ArrowFunctionExpression' && callback.body.type === 'BlockStatement') callback.body.body = [...sites.dispose];
-    }
-    body.push(cleanup);
+  if (sites.dispose.length > 0 && sync === null) {
+    body.push(siteCleanup());
   }
   if (batch !== null) {
     if (!needsScope) {
@@ -758,18 +781,21 @@ function emitComponent(
     const bitmaskLeave = bitmask === undefined
       ? []
       : [statement('$$mask = 0;', { mask: bitmask.mask })];
+    const siteUpdates: Statement[] = sync !== null
+      ? [statement('$$sync();', { sync })]
+      : [...sites.update];
     const updateBody: Statement[] = needsScope
       ? [
         statement('const $$updateFrame = $$scope.enter();', { updateFrame, scope }),
         ...bitmaskEnter,
-        ...memos.update, ...sites.update, ...publish,
+        ...memos.update, ...siteUpdates, ...publish,
         ...bitmaskLeave,
         // A root binding reassigned since its last walk marked this component;
         // re-index it now rather than checking every root on every store.
         ...(roots.length === 0 ? [] : [statement('$$runtime.checkMutationRoots($$entity);', { runtime, entity })]),
         statement('$$scope.leave($$updateFrame);', { scope, updateFrame }),
       ]
-      : [...bitmaskEnter, ...memos.update, ...sites.update, ...publish, ...bitmaskLeave];
+      : [...bitmaskEnter, ...memos.update, ...siteUpdates, ...publish, ...bitmaskLeave];
     body.push(b.FunctionDeclaration({
       id: b.Identifier({ name: update }), params: [],
       body: b.BlockStatement({ body: updateBody }), async: false, generator: false, expression: false,
@@ -888,4 +914,26 @@ function componentFunction(plan: ComponentPlan, params: readonly string[], body:
   fn.body = b.BlockStatement({ body: withoutUnusedLocals(body, candidates) });
   if (fn.type === 'ArrowFunctionExpression') fn.expression = false;
   return fn;
+}
+
+/**
+ * Whether a bitmask component has enough updating top-level sites that sharing one `_sync()`
+ * function for mount (`_mask = -1`) and update saves more code than its wrapper costs.
+ */
+function shouldUnifyMask(plan: ComponentPlan, versions: ReadonlyMap<BindingNode, string>): boolean {
+  let updating = 0;
+  for (const site of plan.sites) {
+    if (site.kind === 'text' && site.routeRegion === true) return false;
+    if (site.kind === 'ref' || site.kind === 'key') continue;
+    const bindings = plan.siteInputs.get(site.expression) ?? [];
+    const hasVersion = bindings.some((binding) => versions.has(binding));
+    const hasOpaque = bindings.some((binding) => holdsForeignValue(binding.binding));
+    const hasDynamic = plan.dynamicSites.has(site.expression);
+    const hasRouted = site.kind === 'text' && site.rows !== undefined && site.rows.routes.length > 0;
+    const hasLeafCollector = site.kind === 'text' && site.leaf?.needsCollector === true;
+    if (hasVersion || hasOpaque || hasDynamic || hasRouted || hasLeafCollector) {
+      updating++;
+    }
+  }
+  return updating >= 3;
 }
