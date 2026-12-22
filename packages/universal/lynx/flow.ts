@@ -100,6 +100,33 @@ const SCROLLED_ACROSS = `${SCROLLED} height: 100%; min-height: 0px; width: max-c
 /** And the `<scroll-view>` itself, whose space inside is the box's. */
 export const SCROLLER = 'padding: 0px;';
 
+/** Dirty flows waiting for the next flush: settled top-down in one `beforeFlush` pass. */
+const dirtyFlows = new Set<Flow>();
+let settleScheduled = false;
+
+function settleDirtyFlows(): void {
+  settleScheduled = false;
+  while (dirtyFlows.size > 0) {
+    const batch = [...dirtyFlows];
+    dirtyFlows.clear();
+    const inBatch = new Set(batch);
+    // Settle top-level dirty flows first so parents mark `placeClasses`/`across`/`amongWords`
+    // before recursing into their children's `flow.settle(...)`.
+    for (let i = 0; i < batch.length; i++) {
+      const flow = batch[i]!;
+      const parentFlow = flow.ownerParentFlow();
+      if (parentFlow !== undefined && inBatch.has(parentFlow)) {
+        continue;
+      }
+      flow.settleIfDirty();
+    }
+    // Settle any remaining dirty flows not visited through a parent in this batch.
+    for (let i = 0; i < batch.length; i++) {
+      batch[i]!.settleIfDirty();
+    }
+  }
+}
+
 export class Flow implements GrowingBox {
   /** Whether this element is words, and not a box. */
   isWords = false;
@@ -117,7 +144,9 @@ export class Flow implements GrowingBox {
   private amongWords = false;
   private hints: Hints = {};
 
-  constructor(private readonly node: FlowNode) {}
+  constructor(private readonly node: FlowNode, initialWords = false) {
+    this.isWords = initialWords;
+  }
 
   /** The Lynx element the children go in. */
   private get holder(): ElementRef {
@@ -128,11 +157,23 @@ export class Flow implements GrowingBox {
   update(): void {
     if (!this.changed) {
       this.changed = true;
-      beforeFlush(() => {
-        if (this.changed) {
-          this.settle(this.amongWords);
-        }
-      });
+      dirtyFlows.add(this);
+      if (!settleScheduled) {
+        settleScheduled = true;
+        beforeFlush(settleDirtyFlows);
+      }
+    }
+  }
+
+  /** @internal Parent's flow, used by `settleDirtyFlows` for top-down ordering. */
+  ownerParentFlow(): Flow | undefined {
+    return this.node.parentNode?.flow;
+  }
+
+  /** @internal Settle this flow if it is still dirty. */
+  settleIfDirty(): void {
+    if (this.changed) {
+      this.settle(this.amongWords);
     }
   }
 
@@ -161,7 +202,15 @@ export class Flow implements GrowingBox {
     this.placed = changedIn(this.placed, previous, next);
   }
 
+  /** Stop any deferred first-look placement when this element leaves the page (`NativeNode.putAway`). */
+  leavePage(): void {
+    isWhole(this);
+    dirtyFlows.delete(this);
+    this.changed = false;
+  }
+
   private clear(): void {
+    isWhole(this);
     for (const [element, parent] of [...parentsOf(this.placed, this.holder)].reverse()) {
       __RemoveElement(parent, element);
     }
@@ -421,10 +470,47 @@ export class Flow implements GrowingBox {
   /** Tell each child which of the places it has that some style selects by. */
   private markPlaces(shown: readonly FlowNode[]): void {
     const places = selectedPlaces();
-    if (places.length > 0) {
-      shown.forEach((child, index) => {
-        child.setPlaceClasses(places.filter((place) => isAt(place, index, shown.length)).map(placeClass).join(' '));
-      });
+    if (places.length === 0) {
+      return;
+    }
+    const count = shown.length;
+    // Common fast path: when CSS only selects `:first-child` and/or `:last-child`, middle siblings
+    // have no place classes at all, avoiding per-sibling filter/map/join allocations on long lists.
+    let edgesOnly = true;
+    let hasFirst = false;
+    let hasLast = false;
+    for (let i = 0; i < places.length; i++) {
+      const place = places[i]!;
+      if (place === 'first-child') hasFirst = true;
+      else if (place === 'last-child') hasLast = true;
+      else {
+        edgesOnly = false;
+        break;
+      }
+    }
+    if (edgesOnly) {
+      const firstClass = hasFirst ? placeClass('first-child') : '';
+      const lastClass = hasLast ? placeClass('last-child') : '';
+      const bothClass = hasFirst && hasLast ? `${firstClass} ${lastClass}` : firstClass || lastClass;
+      for (let index = 0; index < count; index++) {
+        const isFirst = index === 0;
+        const isLast = index === count - 1;
+        shown[index]!.setPlaceClasses(
+          isFirst && isLast ? bothClass : isFirst ? firstClass : isLast ? lastClass : '',
+        );
+      }
+      return;
+    }
+    for (let index = 0; index < count; index++) {
+      let classes = '';
+      for (let i = 0; i < places.length; i++) {
+        const place = places[i]!;
+        if (isAt(place, index, count)) {
+          const name = placeClass(place);
+          classes = classes === '' ? name : `${classes} ${name}`;
+        }
+      }
+      shown[index]!.setPlaceClasses(classes);
     }
   }
 }
@@ -444,23 +530,32 @@ export function takeOut(parent: ElementRef, element: ElementRef, wasShown: boole
  * the others (`absolute`) takes no room among them, so it can simply come later: before the next one with a `position`.
  */
 function inDrawingOrder(children: readonly FlowNode[]): readonly FlowNode[] {
-  const hints = children.map((child) => (child.flow === undefined && child.nodeType === TEXT ? {} : hintsOf(child)));
-  if (!hints.some(({ apart }) => apart === true)) {
+  let hasApart = false;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]!;
+    if ((child.flow !== undefined || child.nodeType !== TEXT) && hintsOf(child).apart === true) {
+      hasApart = true;
+      break;
+    }
+  }
+  if (!hasApart) {
     return children;
   }
   const ordered: FlowNode[] = [];
   let over: FlowNode[] = [];
-  children.forEach((child, index) => {
-    if (hints[index]!.apart === true) {
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]!;
+    const hint = child.flow === undefined && child.nodeType === TEXT ? undefined : hintsOf(child);
+    if (hint?.apart === true) {
       over.push(child);
-      return;
+      continue;
     }
-    if (hints[index]!.layered === true) {
+    if (hint?.layered === true) {
       ordered.push(...over);
       over = [];
     }
     ordered.push(child);
-  });
+  }
   return [...ordered, ...over];
 }
 

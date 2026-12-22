@@ -72,7 +72,7 @@ import { canPull, INSIDE, OUTSIDE, PullToRefresh } from './refresh';
 import { withSafeAreaVariables } from './safe-area';
 import { matcher } from './select';
 import { Sound } from './sound';
-import { backdropBlurOf, generatedIn, hintsFor, selectedAttributes, tellsThoseWithin } from './style-notes';
+import { backdropBlurOf, generatedIn, hintsFor, invalidateHintsPass, selectedAttributes, tellsThoseWithin } from './style-notes';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -101,6 +101,16 @@ const HTML = typeof __AUWLA_HTML__ === 'undefined' || __AUWLA_HTML__;
 
 /** The tags that do something themselves when they are pressed: follow, close, turn on, send. */
 const PRESSED_TAGS: ReadonlySet<string> = new Set(['a', DIALOG_TAG, 'button', 'input', 'label', 'select']);
+
+/**
+ * HTML flow tags that usually hold text rather than layout containers: when cloned from a
+ * template with text-only children and no flex/scroll/boxed hint, start directly as a Lynx
+ * `<text>` instead of creating a throwaway `<view>` and swapping it on the first flush.
+ */
+const TEXT_FIRST_TAGS: ReadonlySet<string> = new Set([
+  'a', 'abbr', 'b', 'cite', 'code', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'i', 'label', 'mark', 'p', 'q', 's', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u',
+]);
 
 /** What a screen reader calls a tag that says no `role` of its own. */
 const TAG_ROLES: Readonly<Record<string, string>> = {
@@ -305,7 +315,7 @@ export class NativeNode {
   }
 
   /** A native element for `tag`, made on the page with this unique id. */
-  static element(tag: string, pageId: number): NativeNode {
+  static element(tag: string, pageId: number, deferClasses = false, initialWords = false): NativeNode {
     if (HEAD_TAGS.has(tag)) {
       return new NativeNode(ELEMENT, undefined, tag);
     }
@@ -317,7 +327,7 @@ export class NativeNode {
     }
 
     const kind = nativeKind(tag);
-    const element = kind.create(pageId);
+    const element = initialWords ? __CreateText(pageId) : kind.create(pageId);
     const node = new NativeNode(ELEMENT, element, tag, '', kind);
     node.pageId = pageId;
     if (kind.attributeStyle !== undefined) {
@@ -331,7 +341,7 @@ export class NativeNode {
       node.bind('click');
     }
     if (HTML && HTML_TAGS.has(tag)) {
-      node.becomeHtml();
+      node.becomeHtml(deferClasses, initialWords);
     }
 
     // A scroll view keeps its position, whether or not the app listens for it, and its own height:
@@ -349,13 +359,13 @@ export class NativeNode {
   }
 
   /** Have what an HTML element has beside its Lynx element: its first styles, its layout or its state. */
-  private becomeHtml(): void {
+  private becomeHtml(deferClasses = false, initialWords = false): void {
     if (!HTML) {
       return;
     }
     const { localName } = this;
     if (isFlowTag(localName)) {
-      this.flow = new Flow(this);
+      this.flow = new Flow(this, initialWords);
     }
     if (localName === 'dialog') {
       this.modal = new Modal(this.pageId!, this.element!, () => this.pressedBeside());
@@ -368,7 +378,9 @@ export class NativeNode {
     } else if (localName === 'input' || localName === 'textarea') {
       this.becomeField('text');
     }
-    this.applyClasses();
+    if (!deferClasses) {
+      this.applyClasses();
+    }
     if (localName in TAG_ROLES) {
       this.describe();
     }
@@ -430,6 +442,7 @@ export class NativeNode {
       this.followScrolling();
     }
     this.allClasses = '';
+    this.shownClasses = '';
     this.applyClasses();
     this.showStyle();
     for (const name of this.attributes.keys()) {
@@ -579,6 +592,7 @@ export class NativeNode {
   /** Have `element` in place of the Lynx element made for this node, as its attribute `because` asks. */
   private becomeElement(element: ElementRef, because: string): void {
     this.element = element;
+    this.shownClasses = '';
     nodesById?.set(__GetElementUniqueID(this.element), new WeakRef(this));
     this.events.clear();
     if (this.localName === 'scrollview') {
@@ -589,6 +603,30 @@ export class NativeNode {
         this.applyAttribute(name);
       }
     }
+    if (this.shownClasses === '' && (HTML && HTML_TAGS.has(this.localName) || this.attributes.size > 0)) {
+      this.applyClasses();
+    }
+  }
+
+  /** Whether cloning this template node should start directly as a Lynx `<text>` element. */
+  private prefersTextElement(): boolean {
+    if (!HTML || this.flow === undefined || this.field !== undefined || this.modal !== undefined || this.childNodes.length === 0) {
+      return false;
+    }
+    let hasNonEmptyText = false;
+    for (let i = 0; i < this.childNodes.length; i++) {
+      const child = this.childNodes[i]!;
+      if (child.nodeType === TEXT) {
+        if (child.text !== '') hasNonEmptyText = true;
+      } else if (child.localName !== 'br') {
+        return false;
+      }
+    }
+    if (!hasNonEmptyText && !TEXT_FIRST_TAGS.has(this.localName)) {
+      return false;
+    }
+    const hints = hintsFor(this.allClasses);
+    return hints.display !== 'flex' && hints.display !== 'inline-flex' && hints.scroll === undefined && hints.boxed !== true;
   }
 
   /**
@@ -606,10 +644,22 @@ export class NativeNode {
       copy = new NativeNode(FRAGMENT);
     } else if (this.isPage) {
       throw new Error('auwla: the page itself cannot be copied.');
-    } else {
-      copy = this.isShape ? NativeNode.shape(this.localName) : NativeNode.element(this.localName, this.pageId ?? activePageId());
+    } else if (this.isShape) {
+      copy = NativeNode.shape(this.localName);
       for (const [name, value] of this.attributes) {
-        copy.setAttribute(name, value);
+        copy.attributes.set(name, value);
+      }
+    } else {
+      const hasAttrs = this.attributes.size > 0;
+      const initialWords = deep && this.prefersTextElement();
+      // Batch static template attributes so `applyClasses` (and Lynx `__SetClasses`) runs once
+      // per cloned element instead of once per `becomeHtml` / `data-aw-s-*` / `class` attribute.
+      copy = NativeNode.element(this.localName, this.pageId ?? activePageId(), hasAttrs, initialWords);
+      if (hasAttrs) {
+        for (const [name, value] of this.attributes) {
+          copy.attributes.set(name, value);
+        }
+        copy.applyBatchedAttributes();
       }
     }
 
@@ -619,6 +669,78 @@ export class NativeNode {
       }
     }
     return copy;
+  }
+
+  /** Apply all static attributes copied by `cloneNode` with a single `applyClasses()` pass. */
+  private applyBatchedAttributes(): void {
+    if (this.element === undefined || this.kind === undefined) {
+      return;
+    }
+    let needsStyle = false;
+    let needsDescribe = false;
+    let needsClasses = HTML && HTML_TAGS.has(this.localName);
+    const attrFilters = selectedAttributes();
+
+    // Handle structural attributes (`virtualize`, `pages`, `input[type]`) before applying classes.
+    if (this.attributes.has('virtualize')) {
+      this.becomeList();
+      return;
+    }
+    if (this.attributes.has('pages')) {
+      this.becomePager();
+      return;
+    }
+    if (HTML && this.localName === 'input' && this.attributes.has('type')) {
+      this.becomeField(inputSort(this.getAttribute('type')));
+    }
+
+    for (const [name, value] of this.attributes) {
+      if (name === 'type' && HTML && this.localName === 'input') {
+        continue;
+      }
+      if (this.modal !== undefined && name === 'open') {
+        this.modal.show(this.open);
+      }
+      if (this.sound !== undefined && name === 'src') {
+        this.sound.changed();
+      }
+      if (name === 'autoplay' || name === 'autoPlay') {
+        if (isOn(value)) this.play();
+        continue;
+      }
+      if (name === 'page') {
+        this.pager?.show(Number(value));
+        continue;
+      }
+      if (HTML && this.field?.sort === 'range' && /^(?:value|min|max|step)$/.test(name)) {
+        this.field.showRange();
+      }
+      if (name === 'class' || name === 'disabled' || name === 'checked' || name === 'rows' || name === 'aria-current'
+        || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)
+        || (attrFilters.length > 0 && attrFilters.some((attribute) => attribute.name === name))) {
+        needsClasses = true;
+      }
+      if (name === 'style' || (this.kind.attributeStyle !== undefined && /^(?:width|height)$/.test(name))) {
+        needsStyle = true;
+        continue;
+      }
+      if (isAccessibilityAttribute(name)) {
+        needsDescribe = true;
+        continue;
+      }
+      if (name !== 'class') {
+        this.kind.applyAttribute?.(this.element, name.toLowerCase(), value);
+      }
+    }
+    if (needsClasses) {
+      this.applyClasses();
+    }
+    if (needsStyle) {
+      this.showStyle();
+    }
+    if (needsDescribe) {
+      this.describe();
+    }
   }
 
   /** The page's root, which everything shown descends from. */
@@ -819,7 +941,7 @@ export class NativeNode {
     }
     if (this.keeper !== undefined) {
       this.keeper.update();
-      if (watcher !== null && this.flow !== undefined && node.kind !== undefined && this.isConnected) {
+      if (watcher !== null && this.flow !== undefined && node.kind !== undefined && (this.parentNode !== null || this.isPage) && this.isConnected) {
         watcher.entered(this, node);
       }
     } else if (this.element !== undefined && node.outerElement !== undefined) {
@@ -830,7 +952,7 @@ export class NativeNode {
       } else {
         __InsertElementBefore(this.element!, node.outerElement, next.outerElement);
       }
-      if (watcher !== null && this.isConnected) {
+      if (watcher !== null && (this.parentNode !== null || this.isPage) && this.isConnected) {
         watcher.entered(this, node);
       }
     }
@@ -941,6 +1063,7 @@ export class NativeNode {
     this.sound?.close();
     this.list?.close();
     this.pager?.close();
+    this.flow?.leavePage();
     this.shownNodes.forEach((child) => child.putAway());
   }
 
@@ -1104,9 +1227,16 @@ export class NativeNode {
     if (this.element === undefined) {
       return () => {};
     }
+    let lastWidth = -1;
+    let lastHeight = -1;
     const tell = (size: { readonly width?: unknown; readonly height?: unknown } | undefined) => {
       if (typeof size?.width === 'number' && typeof size.height === 'number' && this.isConnected) {
         const { width, height } = size;
+        if (width === lastWidth && height === lastHeight) {
+          return;
+        }
+        lastWidth = width;
+        lastHeight = height;
         runWithApplicationRuntime(this.runtime!, () => {
           listener({ width, height });
           commit();
@@ -1248,6 +1378,7 @@ export class NativeNode {
    */
   undress(): void {
     if (this.kind !== undefined && this.element !== undefined) {
+      this.shownClasses = '';
       __SetClasses(this.element, '');
       if (this.flow?.inner !== undefined) {
         __SetClasses(this.flow.inner, '');
@@ -1417,6 +1548,9 @@ export class NativeNode {
   /** Give the Lynx element these classes, and work out what they make of it. */
   private showClasses(all: string): void {
     const before = this.shownClasses;
+    if (all === before) {
+      return;
+    }
     this.shownClasses = all;
     __SetClasses(this.element!, all);
     if (HTML && before !== '' && tellsThoseWithin(before, all)) {
@@ -1448,6 +1582,7 @@ export class NativeNode {
 
   /** Classes that styles of the elements within ask for have come or gone: those may be built another way now. */
   private tellThoseWithin(): void {
+    invalidateHintsPass();
     for (const child of this.shownNodes) {
       child.flow?.classesChanged();
       child.tellThoseWithin();
@@ -1614,6 +1749,7 @@ export class NativeNode {
       __RemoveElement(parent.element!, this.element!);
     }
     this.pull = new PullToRefresh(this.pageId!, this.element!, () => this.refresh(), flushPage);
+    this.shownClasses = '';
     this.applyClasses();
     this.showStyle();
     if (placed) {

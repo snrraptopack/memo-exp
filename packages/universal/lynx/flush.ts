@@ -21,6 +21,7 @@
  */
 import { flushElementTree, isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { beginHintsPass, endHintsPass } from './style-notes';
 
 /** A view whose children have left, and which leaves its own parent next. */
 interface EmptiedView {
@@ -45,6 +46,9 @@ export function removeOnceEmptied(parent: ElementRef, element: ElementRef): void
  * go back with it, so there is nothing to wait for.
  */
 export function removeNow(element: ElementRef): void {
+  if (emptied.length === 0) {
+    return;
+  }
   const waiting = emptied.find((view) => view.element === element);
   if (waiting !== undefined) {
     emptied = emptied.filter((view) => view !== waiting);
@@ -67,13 +71,21 @@ export function beforeFlush(call: () => void): void {
 
 /** Do what waits for the next flush. The page does so once itself as it mounts, for Lynx's first layout. */
 export function prepareFlush(): void {
-  // One may lead to another: a line that became a box is news for what it stands in.
-  while (preparations.length > 0) {
-    const prepare = preparations;
-    preparations = [];
-    for (const call of prepare) {
-      call();
+  if (preparations.length === 0) {
+    return;
+  }
+  beginHintsPass();
+  try {
+    // One may lead to another: a line that became a box is news for what it stands in.
+    while (preparations.length > 0) {
+      const prepare = preparations;
+      preparations = [];
+      for (const call of prepare) {
+        call();
+      }
     }
+  } finally {
+    endHintsPass();
   }
 }
 
@@ -93,11 +105,20 @@ export function flushPage(): void {
 
   while (emptied.length > 0 && !isDestroyed()) {
     // One that holds another waits for the next round, when that one's removal has been shown.
-    const leaving = emptied.filter((view) => !holdsEmptiedView(view.element));
-    emptied = emptied.filter((view) => !leaving.includes(view));
-    for (const { parent, element } of leaving) {
-      __RemoveElement(parent, element);
+    const heldParents = new Set<ElementRef>();
+    for (let i = 0; i < emptied.length; i++) {
+      heldParents.add(emptied[i]!.parent);
     }
+    const nextEmptied: EmptiedView[] = [];
+    for (let i = 0; i < emptied.length; i++) {
+      const view = emptied[i]!;
+      if (heldParents.has(view.element)) {
+        nextEmptied.push(view);
+      } else {
+        __RemoveElement(view.parent, view.element);
+      }
+    }
+    emptied = nextEmptied;
     flushElementTree();
   }
 

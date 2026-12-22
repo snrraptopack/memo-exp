@@ -400,3 +400,45 @@ it('works the styles out again only where the page passes a size of a `@media`',
   // A phone that is turned.
   expect(stylesDiffer({ width: 300, height: 600 }, { width: 600, height: 300 })).toBe(true);
 });
+
+it('cancels deferred first-look placement when a list leaves the page', async () => {
+  const { view } = pageWithView();
+  const list = html('ul', '', view);
+  for (let index = 0; index < 100; index++) {
+    html('li', '', list).appendChild(nativeRuntimeDocument.createTextNode(`Row ${index}`) as never);
+  }
+  flushPage();
+  expect(fake(list).children).toHaveLength(60);
+  // Leaving the page before the 32ms rest timer cancels remaining placement.
+  list.remove();
+  flushPage();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(fake(list).children).toHaveLength(60);
+});
+
+it('clones text-only flow templates directly as text and still swaps if a descendant rule makes them flex', () => {
+  setStyleNotes({
+    blurs: [], attributes: [], places: [], generated: [], breakpoints: [],
+    hints: [{ classes: ['aw-span'], under: [['flex-parent']], display: 'flex' }],
+  });
+  const { view } = pageWithView();
+  const template = NativeNode.element('span', 1);
+  template.setAttribute('data-aw-s-abc', '');
+  template.setAttribute('class', 'label');
+  template.appendChild(nativeRuntimeDocument.createTextNode('') as never);
+
+  const plain = template.cloneNode(true);
+  plain.childNodes[0]!.data = 'Hello';
+  view.appendChild(plain);
+  // Started directly as a Lynx `<text>` with batched scope + authored classes.
+  expect(fake(plain).tag).toBe('text');
+  expect(fake(plain).classes).toBe('aw-html aw-span aw-s-abc label');
+
+  const flexBox = html('div', 'flex-parent', view);
+  const inFlex = template.cloneNode(true);
+  inFlex.childNodes[0]!.data = 'Inside';
+  flexBox.appendChild(inFlex);
+  flushPage();
+  expect(fake(plain).tag).toBe('text');
+  expect(fake(inFlex).tag).toBe('view');
+});

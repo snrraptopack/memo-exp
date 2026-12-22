@@ -89,6 +89,7 @@ export class SavedData {
   private stale = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private asking: ReturnType<typeof setTimeout> | undefined;
+  private offering: ReturnType<typeof setTimeout> | undefined;
 
   /** `build` names this build of the app: another's data may be of another shape. */
   constructor(private readonly runtime: KeptRuntime, private readonly place: SavedPlace, private readonly build: string, private readonly askAfter = ASK_AFTER) {}
@@ -122,8 +123,13 @@ export class SavedData {
 
   /** It has left: have its data ready for when it comes back. */
   pageLeft(): void {
-    // Its sources end with it, just after.
-    setTimeout(() => this.offer(this.collect()), 0);
+    // Its sources end with it, just after. Coalesce rapid tab switches and skip re-stringifying
+    // unchanged sources when no network response arrived since the last collect.
+    clearTimeout(this.offering);
+    this.offering = setTimeout(() => {
+      this.offering = undefined;
+      this.offer(this.collect(this.stale));
+    }, 0);
   }
 
   /** Look at the data, and save it with the app's values. */
@@ -136,6 +142,8 @@ export class SavedData {
   /** Someone signed in or out: drop everything. */
   forget(): void {
     clearTimeout(this.timer);
+    clearTimeout(this.offering);
+    this.offering = undefined;
     this.refused = new Set(this.runtime.serializeState().sources.map(({ sourceId }) => sourceId));
     // One that waits is taken back by an offer of nothing: the request then goes to the server, as any does.
     this.runtime.restoreState({
@@ -161,11 +169,14 @@ export class SavedData {
   close(): void {
     clearTimeout(this.timer);
     clearTimeout(this.asking);
+    clearTimeout(this.offering);
   }
 
   /** Keep the answers on the screen now, and give the ids of their requests. */
-  private collect(): Set<string> {
-    this.stale = false;
+  private collect(recheck = true): Set<string> {
+    if (recheck) {
+      this.stale = false;
+    }
     const { sources } = this.runtime.serializeState();
     const shown = new Set(sources.map(({ sourceId }) => sourceId));
     this.refused = new Set([...this.refused].filter((id) => shown.has(id)));
@@ -175,26 +186,36 @@ export class SavedData {
       }
     }
 
+    let changed = false;
     for (const { sourceId, contractId, snapshot } of sources) {
       if (snapshot.status !== 'success' || contractId === SERVER_PAGE || this.refused.has(sourceId)) {
         continue;
       }
-      const text = JSON.stringify(snapshot.data);
       const known = this.kept.get(sourceId);
+      if (!recheck && known !== undefined && known.contractId === contractId) {
+        continue;
+      }
+      const text = JSON.stringify(snapshot.data);
       this.kept.delete(sourceId);
       if (text.length <= LARGEST_ANSWER) {
         // The same object while the answer is the same, so it is not offered again.
         this.kept.set(sourceId, known?.text === text && known.contractId === contractId ? known : { contractId, text });
+        changed = true;
       }
     }
 
-    let total = [...this.kept.values()].reduce((sum, { text }) => sum + text.length, 0);
-    for (const [id, { text }] of this.kept) {
-      if (total <= LARGEST_TOTAL) {
-        break;
+    if (changed) {
+      let total = 0;
+      for (const { text } of this.kept.values()) {
+        total += text.length;
       }
-      this.kept.delete(id);
-      total -= text.length;
+      for (const [id, { text }] of this.kept) {
+        if (total <= LARGEST_TOTAL) {
+          break;
+        }
+        this.kept.delete(id);
+        total -= text.length;
+      }
     }
     return shown;
   }

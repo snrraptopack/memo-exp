@@ -21,6 +21,8 @@ interface Said {
   readonly hints: Hints;
   /** Those rules, if some count only within certain elements. */
   readonly byPlace: readonly StyleHint[] | undefined;
+  /** Cached combined hints for `byPlace`, keyed by the bitmask (or index list) of matching rules. */
+  readonly byMask: Map<number | string, Hints> | undefined;
   /** How far it blurs what is behind it. */
   readonly blur: string | undefined;
   /** What its `::before` and its `::after` hold. */
@@ -40,14 +42,48 @@ let known = new Map<string, Said>();
 /** The classes that some rule asks of an element around the one it is for. */
 let telling: ReadonlySet<string> = new Set();
 
+/** Cached telling-class tokens present in each distinct `shownClasses` string, or null when none match. */
+let tellingCache = new Map<string, ReadonlySet<string> | null>();
+
 /** Each different set of hints once, so that two elements built alike have the same object (`Flow.classesChanged`). */
 let differentHints = new Map<string, Hints>();
+
+/** Per-flush cache of resolved descendant hints for each visited node (`beginHintsPass` / `endHintsPass`). */
+let hintsPassDepth = 0;
+const nodeHints = new Map<PlacedNode, { readonly classes: string; readonly hints: Hints }>();
+
+/** Start caching `hintsOf(node)` across a flush's `settle()` pass so each node walks ancestors at most once. */
+export function beginHintsPass(): void {
+  if (hintsPassDepth === 0) {
+    nodeHints.clear();
+  }
+  hintsPassDepth += 1;
+}
+
+/** Finish the active `hintsOf(node)` flush pass and release node references. */
+export function endHintsPass(): void {
+  if (hintsPassDepth > 0) {
+    hintsPassDepth -= 1;
+    if (hintsPassDepth === 0) {
+      nodeHints.clear();
+    }
+  }
+}
+
+/** Clear cached per-node hints when an ancestor's telling classes change mid-pass. */
+export function invalidateHintsPass(): void {
+  if (nodeHints.size > 0) {
+    nodeHints.clear();
+  }
+}
 
 /** Take the app's notes, before the app mounts. */
 export function setStyleNotes(next: StyleNotes | undefined): void {
   notes = next ?? NO_NOTES;
   known = new Map();
+  tellingCache = new Map();
   differentHints = new Map();
+  nodeHints.clear();
   hintRules = new RulesByClass(notes.hints);
   telling = new Set(notes.hints.flatMap(({ under = [] }) => under.flat()));
   boxRules = new RulesByClass(notes.generated);
@@ -61,6 +97,26 @@ function saidOf(classes: string): Said {
     known.set(classes, said);
   }
   return said;
+}
+
+/** Telling classes present in `classes`, or null when `classes` has none (avoids splitting per ancestor walk). */
+function tellingOf(classes: string): ReadonlySet<string> | null {
+  if (telling.size === 0 || classes === '') {
+    return null;
+  }
+  let cached = tellingCache.get(classes);
+  if (cached === undefined) {
+    let found: Set<string> | null = null;
+    for (const name of classes.split(' ')) {
+      if (telling.has(name)) {
+        found ??= new Set();
+        found.add(name);
+      }
+    }
+    cached = found;
+    tellingCache.set(classes, cached);
+  }
+  return cached;
 }
 
 /** A rule of the notes, with its place among them: of two that say something else, the later one counts. */
@@ -77,7 +133,12 @@ class RulesByClass<Rule extends { readonly classes: readonly string[] }> {
     rules.forEach((rule, index) => {
       // The last is the most telling: the first ones are the tag's and the component's.
       const key = rule.classes.findLast((name) => !name.startsWith('aw-')) ?? rule.classes.at(-1)!;
-      this.byClass.set(key, [...(this.byClass.get(key) ?? []), { rule, index }]);
+      const list = this.byClass.get(key);
+      if (list === undefined) {
+        this.byClass.set(key, [{ rule, index }]);
+      } else {
+        list.push({ rule, index });
+      }
     });
   }
 
@@ -105,9 +166,12 @@ function readNotes(own: ReadonlySet<string>): Said {
   for (const { place, content } of boxRules.for(own)) {
     generated[place] = content;
   }
+  const hasPlace = rules.some(({ under }) => under !== undefined);
+  const unconditional = hasPlace ? rules.filter(({ under }) => under === undefined) : rules;
   return {
-    hints: together(rules),
-    byPlace: rules.some(({ under }) => under !== undefined) ? rules : undefined,
+    hints: together(unconditional),
+    byPlace: hasPlace ? rules : undefined,
+    byMask: hasPlace ? new Map() : undefined,
     blur: blurRules.for(own).at(-1)?.radius,
     generated,
   };
@@ -120,8 +184,12 @@ function together(rules: readonly StyleHint[]): Hints {
     Object.assign(hints, said);
   }
   const written = JSON.stringify(hints);
-  differentHints.set(written, differentHints.get(written) ?? hints);
-  return differentHints.get(written)!;
+  let canonical = differentHints.get(written);
+  if (canonical === undefined) {
+    differentHints.set(written, hints);
+    canonical = hints;
+  }
+  return canonical;
 }
 
 /** How far an element with these classes blurs what is behind it, by the last rule that says so. */
@@ -145,16 +213,79 @@ export interface PlacedNode {
 
 /** What the CSS says of how this element is built, where it stands: the same object each time. */
 export function hintsOf(node: PlacedNode): Hints {
-  const { hints, byPlace } = saidOf(node.allClasses);
-  return byPlace === undefined ? hints : together(byPlace.filter(({ under = [] }) => standsIn(node, under)));
+  const { hints, byPlace, byMask } = saidOf(node.allClasses);
+  if (byPlace === undefined) {
+    return hints;
+  }
+  if (hintsPassDepth > 0) {
+    const cached = nodeHints.get(node);
+    if (cached !== undefined && cached.classes === node.allClasses) {
+      return cached.hints;
+    }
+  }
+  let resolved: Hints;
+  if (byPlace.length <= 30) {
+    let mask = 0;
+    for (let i = 0; i < byPlace.length; i++) {
+      const under = byPlace[i]!.under;
+      if (under === undefined || standsIn(node, under)) {
+        mask |= 1 << i;
+      }
+    }
+    const existing = byMask!.get(mask);
+    if (existing !== undefined) {
+      resolved = existing;
+    } else {
+      const matched: StyleHint[] = [];
+      for (let i = 0; i < byPlace.length; i++) {
+        if ((mask & (1 << i)) !== 0) {
+          matched.push(byPlace[i]!);
+        }
+      }
+      resolved = together(matched);
+      byMask!.set(mask, resolved);
+    }
+  } else {
+    const matched: StyleHint[] = [];
+    let key = '';
+    for (let i = 0; i < byPlace.length; i++) {
+      const rule = byPlace[i]!;
+      if (rule.under === undefined || standsIn(node, rule.under)) {
+        matched.push(rule);
+        key += `${i},`;
+      }
+    }
+    const existing = byMask!.get(key);
+    if (existing !== undefined) {
+      resolved = existing;
+    } else {
+      resolved = together(matched);
+      byMask!.set(key, resolved);
+    }
+  }
+  if (hintsPassDepth > 0) {
+    nodeHints.set(node, { classes: node.allClasses, hints: resolved });
+  }
+  return resolved;
 }
 
 /** Whether `node` stands in elements with these classes, the last of them the nearest. */
 function standsIn(node: PlacedNode, under: readonly (readonly string[])[]): boolean {
   let left = under.length;
   for (let around = node.parentNode; around !== null && left > 0; around = around.parentNode) {
-    const own = around.shownClasses.split(' ');
-    if (under[left - 1]!.every((name) => own.includes(name))) {
+    const own = tellingOf(around.shownClasses);
+    if (own === null) {
+      continue;
+    }
+    const needed = under[left - 1]!;
+    let matches = true;
+    for (let i = 0; i < needed.length; i++) {
+      if (!own.has(needed[i]!)) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
       left -= 1;
     }
   }
@@ -166,8 +297,20 @@ export function tellsThoseWithin(before: string, now: string): boolean {
   if (telling.size === 0 || before === now) {
     return false;
   }
-  const tellingIn = (classes: string) => classes.split(' ').filter((name) => telling.has(name)).join(' ');
-  return tellingIn(before) !== tellingIn(now);
+  const prev = tellingOf(before);
+  const next = tellingOf(now);
+  if (prev === next) {
+    return false;
+  }
+  if (prev === null || next === null || prev.size !== next.size) {
+    return true;
+  }
+  for (const name of prev) {
+    if (!next.has(name)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** What the CSS puts in an element with these classes, by itself: the content of its `::before` or its `::after`. */

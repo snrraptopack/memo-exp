@@ -174,3 +174,31 @@ it('knows signing in and out by the cookies', () => {
   expect(isSignInChange(get, head('session=x; Expires=Thu, 01 Jan 1970 00:00:00 GMT'))).toBe(true);
   expect(isSignInChange(post, { id: 1, kind: 'end' })).toBe(false);
 });
+
+it('coalesces rapid tab switches without re-stringifying unchanged sources', async () => {
+  const place = savedPlace();
+  const { data, page } = run(place, () => ({ items: ['a', 'b'] }));
+  const inbox = page('/inbox');
+  await wait();
+  // Seed kept cache once via save().
+  data.save();
+
+  // Spy on JSON.stringify during rapid pageLeaves/pageLeft with no new network activity.
+  const realStringify = JSON.stringify;
+  let stringifies = 0;
+  JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => {
+    stringifies += 1;
+    return realStringify(...args);
+  }) as typeof JSON.stringify;
+  try {
+    data.pageLeaves();
+    data.pageLeft();
+    data.pageLeaves();
+    data.pageLeft();
+    await wait();
+    expect(stringifies).toBe(0);
+  } finally {
+    JSON.stringify = realStringify;
+  }
+  inbox.dispose();
+});
