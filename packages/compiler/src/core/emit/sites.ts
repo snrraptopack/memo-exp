@@ -1,7 +1,7 @@
 /** Initial site values and version-guarded updates, in authored evaluation order. */
 import { b, walk, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
-import { enclosingFunction, findAll } from '../syntax';
+import { enclosingFunction, findAll, unwrap } from '../syntax';
 import type { BindingNode } from '../graph';
 import type { ComponentPlan, Site, Template } from '../plan';
 import type { ConditionalBranch } from '../plan/model';
@@ -1106,17 +1106,18 @@ function guardedStatements(test: Expression, body: Statement[]): Statement {
   });
 }
 
-function shouldUnifyBranch(branch: ConditionalBranch, plan: SitesPlan, context: SitesContext): boolean {
-  if (context.names.server || context.bitmask === undefined || context.source !== undefined
-    || context.values !== undefined || context.notes !== undefined) {
-    return false;
-  }
+/** Count sites that update after mount, or `-1` when a `routeRegion` disallows unified `_sync()`. */
+export function countUpdatingSites(
+  sites: readonly Site[],
+  plan: SitesPlan,
+  versions: ReadonlyMap<BindingNode, string>,
+): number {
   let updating = 0;
-  for (const site of branch.sites) {
-    if (site.kind === 'text' && site.routeRegion === true) return false;
+  for (const site of sites) {
+    if (site.kind === 'text' && site.routeRegion === true) return -1;
     if (site.kind === 'ref' || site.kind === 'key') continue;
     const bindings = plan.siteInputs.get(site.expression) ?? [];
-    const hasVersion = bindings.some((binding) => context.versions.has(binding));
+    const hasVersion = bindings.some((binding) => versions.has(binding));
     const hasOpaque = bindings.some((binding) => holdsForeignValue(binding.binding));
     const hasDynamic = plan.dynamicSites.has(site.expression);
     const hasRouted = site.kind === 'text' && site.rows !== undefined && site.rows.routes.length > 0;
@@ -1125,7 +1126,15 @@ function shouldUnifyBranch(branch: ConditionalBranch, plan: SitesPlan, context: 
       updating++;
     }
   }
-  return updating >= 2;
+  return updating;
+}
+
+function shouldUnifyBranch(branch: ConditionalBranch, plan: SitesPlan, context: SitesContext): boolean {
+  if (context.names.server || context.bitmask === undefined || context.source !== undefined
+    || context.values !== undefined || context.notes !== undefined) {
+    return false;
+  }
+  return countUpdatingSites(branch.sites, plan, context.versions) >= 2;
 }
 
 function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan, context: SitesContext): Expression {
@@ -1267,9 +1276,7 @@ function siteNote(site: Site, notes: SiteNotes): { kind: string; name: string; c
 }
 
 function isMarkup(node: Node): boolean {
-  let current = node;
-  while (is.ParenthesizedExpression(current) || is.TSAsExpression(current) || is.TSNonNullExpression(current)
-    || is.TSSatisfiesExpression(current)) current = current.expression;
+  const current = unwrap(node);
   return is.JSXElement(current) || is.JSXFragment(current);
 }
 

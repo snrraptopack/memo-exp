@@ -15,9 +15,9 @@ import { emitNodes } from './template';
 import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
 import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/handlers/callbacks';
-import { holdsForeignValue, inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
+import { inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
 import { planForeignCrossings } from '../../features/handlers/foreign-crossings';
-import { emitSites, type PrintedListInfo } from './sites';
+import { countUpdatingSites, emitSites, type PrintedListInfo } from './sites';
 import type { RouteRead, RouteReads } from './route-runs';
 import { emitMemos } from '../../features/derived/dom';
 import { emitStaleChecks } from '../../features/stale';
@@ -603,7 +603,8 @@ function emitComponent(
     })];
   };
   const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace, whole: true });
-  const unifiedMask = bitmask !== undefined && !names.server && !sourceFlow && plan.deferred.size === 0 && shouldUnifyMask(plan, versions);
+  const unifiedMask = bitmask !== undefined && !names.server && !sourceFlow && plan.deferred.size === 0
+    && countUpdatingSites(plan.sites, plan, versions) >= 3;
   const sites = emitSites(plan, {
     names, runtime, batch, entity, id, document, versions, replacements: effects.replacements,
     ref: slots.ref, hole: slots.hole, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
@@ -920,26 +921,4 @@ function componentFunction(plan: ComponentPlan, params: readonly string[], body:
   fn.body = b.BlockStatement({ body: withoutUnusedLocals(body, candidates) });
   if (fn.type === 'ArrowFunctionExpression') fn.expression = false;
   return fn;
-}
-
-/**
- * Whether a bitmask component has enough updating top-level sites that sharing one `_sync()`
- * function for mount (`_mask = -1`) and update saves more code than its wrapper costs.
- */
-function shouldUnifyMask(plan: ComponentPlan, versions: ReadonlyMap<BindingNode, string>): boolean {
-  let updating = 0;
-  for (const site of plan.sites) {
-    if (site.kind === 'text' && site.routeRegion === true) return false;
-    if (site.kind === 'ref' || site.kind === 'key') continue;
-    const bindings = plan.siteInputs.get(site.expression) ?? [];
-    const hasVersion = bindings.some((binding) => versions.has(binding));
-    const hasOpaque = bindings.some((binding) => holdsForeignValue(binding.binding));
-    const hasDynamic = plan.dynamicSites.has(site.expression);
-    const hasRouted = site.kind === 'text' && site.rows !== undefined && site.rows.routes.length > 0;
-    const hasLeafCollector = site.kind === 'text' && site.leaf?.needsCollector === true;
-    if (hasVersion || hasOpaque || hasDynamic || hasRouted || hasLeafCollector) {
-      updating++;
-    }
-  }
-  return updating >= 3;
 }

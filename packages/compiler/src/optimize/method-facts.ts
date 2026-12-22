@@ -112,6 +112,9 @@ const FACTS = new Map<string, MethodFact>(Object.entries({
   toString: read(), toLocaleString: read(-1, NONE, false, STR), valueOf: read(),
 }));
 
+/** `Map` and `Set` mutating methods (`methodFact` only lists `get`/`has` as reads). */
+export const COLLECTION_EDITS: ReadonlySet<string> = new Set(['set', 'add', 'delete', 'clear']);
+
 export function methodFact(name: string): MethodFact | undefined {
   return FACTS.get(name);
 }

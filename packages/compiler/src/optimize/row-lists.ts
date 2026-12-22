@@ -308,7 +308,7 @@ function componentRow(
   }
   const localListeners = new Set<Node>();
   const fn = leafComponent(element.openingElement.name, general, components, localListeners);
-  if (fn === null) return null;
+  if (fn === null || isExportedDeclaration(general.module.module, fn)) return null;
   return {
     call, callback, key: keys[0]?.value ?? null, routes: [], declarations,
     row: { kind: 'component', component: fn, localListeners, props: named.filter((attribute) => attribute.name !== 'key') },
@@ -796,6 +796,15 @@ function leafReadsDynamic(
   return dynamic;
 }
 
+/** Whether `fn` is exported from `module`, so `rowOnly` can never drop its component function. */
+function isExportedDeclaration(module: Module, fn: FunctionNode): boolean {
+  const parent = module.parentOf(fn);
+  if (parent !== null && (is.ExportNamedDeclaration(parent) || is.ExportDefaultDeclaration(parent))) return true;
+  if (!is.FunctionDeclaration(fn) || fn.id === null) return false;
+  const binding = module.bindingOf(fn.id);
+  return binding !== null && module.exports.some((entry) => entry.local === binding);
+}
+
 /**
  * A static unkeyed child call to a local leaf component (`<TableCell text={'#' + data.id} />`):
  * mounts directly through the leaf's compiled row factory instead of a ValueSlot and full entity.
@@ -831,7 +840,7 @@ function staticLeafCall(
   }
   const localListeners = new Set<Node>();
   const fn = leafComponent(element.openingElement.name, general, components, localListeners);
-  if (fn === null || fn === ownerFn) return null;
+  if (fn === null || fn === ownerFn || isExportedDeclaration(general.module.module, fn)) return null;
   const leafPlan = components.get(fn)!;
   if (leafPlan.mutations.some((mutation) => mutation.targets.length > 0 && mutation.method?.kind !== 'read')) return null;
   if (leafPlan.sites.some((entry) => entry.kind === 'property' && entry.name === 'leave')) return null;
@@ -877,7 +886,7 @@ function leafProgramCall(
   }
   const localListeners = new Set<Node>();
   const fn = leafComponent(element.openingElement.name, general, components, localListeners);
-  if (fn === null) return null;
+  if (fn === null || isExportedDeclaration(general.module.module, fn)) return null;
   // Never lower a recursive call inside the leaf itself before its program exists.
   if (element.start >= fn.start && element.end <= fn.end) return null;
   const leafPlan = components.get(fn)!;

@@ -106,6 +106,58 @@ export function unwrap(expression: Node): Node {
   return current;
 }
 
+/** Whether `value` is an AST node object (has a string `type` tag). */
+export function isNode(value: unknown): value is Node {
+  return value !== null && typeof value === 'object' && typeof (value as { type?: unknown }).type === 'string';
+}
+
+/** The names a declared binding pattern introduces. */
+export function boundNames(node: Node, into: Set<string>): void {
+  if (is.Identifier(node)) {
+    into.add(node.name);
+  } else if (is.AssignmentPattern(node)) {
+    boundNames(node.left, into);
+  } else if (is.ArrayPattern(node)) {
+    for (const element of node.elements) {
+      if (element !== null) boundNames(element, into);
+    }
+  } else if (is.ObjectPattern(node)) {
+    for (const property of node.properties) {
+      boundNames(is.RestElement(property) ? property.argument : property.value, into);
+    }
+  } else if (is.RestElement(node)) {
+    boundNames(node.argument, into);
+  }
+}
+
+/** `let`, `const`, `class`, and block-scoped `function` declarations of a block. */
+export function lexicalNames(statements: readonly Node[], into: Set<string>): void {
+  for (const statement of statements) {
+    if (is.VariableDeclaration(statement) && statement.kind !== 'var') {
+      for (const declarator of statement.declarations) boundNames(declarator.id, into);
+    } else if ((is.ClassDeclaration(statement) || is.FunctionDeclaration(statement)) && statement.id !== null) {
+      into.add(statement.id.name);
+    }
+  }
+}
+
+/** Every `var` declared in a function body, wherever nested, short of another function or class. */
+export function hoistedVars(node: Node, into: Set<string>, skipKeys?: ReadonlySet<string>): void {
+  if (is.VariableDeclaration(node) && node.kind === 'var') {
+    for (const declarator of node.declarations) boundNames(declarator.id, into);
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (POSITION_KEYS.has(key) || skipKeys?.has(key) === true) continue;
+    const items = Array.isArray(value) ? value : [value];
+    for (const item of items) {
+      if (!isNode(item)) continue;
+      if (is.FunctionDeclaration(item) || is.FunctionExpression(item) || is.ArrowFunctionExpression(item)) continue;
+      if (is.ClassDeclaration(item) || is.ClassExpression(item)) continue;
+      hoistedVars(item, into, skipKeys);
+    }
+  }
+}
+
 /** The key in `items.title` or `items['title']`, when the syntax names it directly. */
 export function memberKey(member: NodeOfType<'MemberExpression'>): string | null {
   if (!member.computed) {

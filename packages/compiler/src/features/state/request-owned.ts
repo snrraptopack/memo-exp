@@ -35,11 +35,8 @@ import { importedDefinition, namespaceModule, type Binding, type Reference, type
 import { anonymousDefault, importedAnonymousDefault } from '../../core/resolve/exports';
 import { functionIn } from '../../core/resolve/functions';
 import { findAll, memberKey, unwrap, type Module } from '../../core/syntax';
-import { methodFact, redefinedNames } from '../../optimize/method-facts';
+import { COLLECTION_EDITS, methodFact, redefinedNames } from '../../optimize/method-facts';
 import { mayFlowIntoValue, type CodeQueries } from './classify';
-
-/** `Map` and `Set` edits, which `method-facts.ts` does not list (its `get`/`has` are reads). */
-const COLLECTION_EDITS = new Set(['set', 'add', 'delete', 'clear']);
 
 /** What ownership asks of the program: `mayFlowIntoValue`'s questions, and what a value reads. */
 export type OwnershipQueries = CodeQueries & Pick<InputQueries, 'inputsOf'>;

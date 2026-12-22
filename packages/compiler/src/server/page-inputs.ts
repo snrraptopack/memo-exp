@@ -15,7 +15,7 @@
  */
 import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { isNamed } from '../core/syntax';
+import { isNamed, isNode } from '../core/syntax';
 import { methodFact } from '../optimize/method-facts';
 
 type Path = readonly (string | number)[];
@@ -324,8 +324,4 @@ function children(node: Node): Node[] {
     }
   }
   return result;
-}
-
-function isNode(value: unknown): value is Node {
-  return typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string';
 }

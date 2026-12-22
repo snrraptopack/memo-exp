@@ -13,29 +13,16 @@
 import type { Binding, Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { BindingNode, SemanticGraph } from '../core/graph';
-import type { ComponentPlan, ModulePlan, Site } from '../core/plan';
+import type { ComponentPlan, ModulePlan } from '../core/plan';
 import { unwrap } from '../core/plan/jsx';
 import { isImmutableStaticData } from '../core/plan/static-data';
 import { alwaysPrimitive } from '../core/plan/template';
 import { isWrittenGlobal } from '../core/resolve';
 import { findAll, type Module } from '../core/syntax';
 import { hasDynamicScope } from './closed-lists';
-import { methodFact } from './method-facts';
+import { eventValues, runsSynchronously } from './handler-reads';
 import { holdsOnlyNodes } from './methods';
 import type { Optimization } from '.';
-
-function eventValues(plan: ModulePlan): ReadonlySet<Node> {
-  const values = new Set<Node>();
-  const visit = (sites: readonly Site[]): void => {
-    for (const site of sites) {
-      if (site.kind === 'event') values.add(unwrap(site.expression));
-      if (site.kind === 'conditional') for (const branch of site.branches) visit(branch.sites);
-    }
-  };
-  for (const component of plan.components.values()) visit(component.sites);
-  for (const value of plan.values) visit(value.sites);
-  return values;
-}
 
 function cleanupCallbacks(plan: ModulePlan): ReadonlySet<Node> {
   const callbacks = new Set<Node>();
@@ -45,15 +32,6 @@ function cleanupCallbacks(plan: ModulePlan): ReadonlySet<Node> {
     if (arg !== undefined) callbacks.add(unwrap(arg));
   }
   return callbacks;
-}
-
-/** A callback a known method runs synchronously before returning. */
-function runsSynchronously(module: Module, fn: Node): boolean {
-  const parent = module.parentOf(fn);
-  if (!is.CallExpression(parent) || !parent.arguments.includes(fn as never)) return false;
-  const callee = parent.callee;
-  return is.MemberExpression(callee) && !callee.computed && is.Identifier(callee.property)
-    && methodFact(callee.property.name) !== undefined;
 }
 
 function insideImperative(module: Module, node: Node, fns: ReadonlySet<Node>): boolean {

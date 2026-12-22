@@ -8,9 +8,8 @@
  */
 import type { Node, Program } from 'yuku';
 import { is } from 'yuku/utils';
-import { POSITION_KEYS, type Module } from '../syntax';
+import { boundNames, hoistedVars, isNode, lexicalNames, POSITION_KEYS, type Module } from '../syntax';
 import { CompileError, compilerBug } from '../diagnostics';
-import { boundNames } from '../../features/state/request-scope';
 
 interface Scope {
   readonly names: ReadonlySet<string>;
@@ -139,7 +138,7 @@ export function findMissingGeneratedIdentifier(tree: Program, allowed: ReadonlyS
 
     const body = node.body;
     if (body !== null && is.BlockStatement(body)) {
-      hoistedVars(body, declared);
+      hoistedVars(body, declared, TYPE_KEYS);
       lexicalNames(body.body as Node[], declared);
     }
 
@@ -290,7 +289,7 @@ function collectTopLevelNames(body: readonly Node[], into: Set<string>): void {
     collectDeclarationNames(stmt, into);
   }
   for (const stmt of body) {
-    hoistedVars(stmt, into);
+    hoistedVars(stmt, into, TYPE_KEYS);
   }
 }
 
@@ -300,34 +299,4 @@ function collectDeclarationNames(stmt: Node, into: Set<string>): void {
   } else if ((is.FunctionDeclaration(stmt) || is.ClassDeclaration(stmt)) && stmt.id !== null) {
     into.add(stmt.id.name);
   }
-}
-
-function lexicalNames(statements: readonly Node[], into: Set<string>): void {
-  for (const stmt of statements) {
-    if (is.VariableDeclaration(stmt) && stmt.kind !== 'var') {
-      for (const declarator of stmt.declarations) boundNames(declarator.id, into);
-    } else if ((is.ClassDeclaration(stmt) || is.FunctionDeclaration(stmt)) && stmt.id !== null) {
-      into.add(stmt.id.name);
-    }
-  }
-}
-
-function hoistedVars(node: Node, into: Set<string>): void {
-  if (is.VariableDeclaration(node) && node.kind === 'var') {
-    for (const declarator of node.declarations) boundNames(declarator.id, into);
-  }
-  for (const [key, value] of Object.entries(node)) {
-    if (POSITION_KEYS.has(key) || TYPE_KEYS.has(key)) continue;
-    const items = Array.isArray(value) ? value : [value];
-    for (const item of items) {
-      if (!isNode(item)) continue;
-      if (is.FunctionDeclaration(item) || is.FunctionExpression(item) || is.ArrowFunctionExpression(item)) continue;
-      if (is.ClassDeclaration(item) || is.ClassExpression(item)) continue;
-      hoistedVars(item, into);
-    }
-  }
-}
-
-function isNode(value: unknown): value is Node {
-  return value !== null && typeof value === 'object' && typeof (value as { type?: unknown }).type === 'string';
 }

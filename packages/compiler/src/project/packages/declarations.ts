@@ -164,8 +164,8 @@ function relativeSpecifier(from: string, to: string): string {
   return path.startsWith('./') || path.startsWith('../') ? path : `./${path}`;
 }
 
-function hasDefaultExport(declaration: string): boolean {
-  const { program } = parse(declaration, { lang: 'ts', sourceType: 'module' });
+export function hasDefaultExport(source: string, lang: 'ts' | 'tsx' = 'ts'): boolean {
+  const { program } = parse(source, { lang, sourceType: 'module' });
   type Statement = { type: string; specifiers?: { exported?: { name?: string; value?: string } }[] };
   return (program.body as unknown as Statement[]).some((statement) => {
     return statement.type === 'ExportDefaultDeclaration'
