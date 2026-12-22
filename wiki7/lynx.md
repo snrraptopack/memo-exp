@@ -856,8 +856,12 @@ a file is saved ─▶ watchProject() ─▶ watchNative() ─▶ publish() ─�
   [a class of that name that does nothing](../packages/universal/android/app/src/release/java/dev/auwla/host/LiveUpdates.java),
   and a build without `--watch` has 0 for its port.
 - **The pages** the person went through are in the start data (`history`): the router reports them, and the next
-  page's router starts on them. Everything else in memory starts over. Lynx has no way to replace a running
-  component on its main thread, as Vite does in a browser.
+  page's router starts on them. Everything else in memory starts over.
+- **Changing only a component in place**, as Vite does in a browser, is not built, and looks possible. Lynx's main
+  thread runs code it is given as text (`(0, eval)(code)`), tried on Lynxtron and not on Android yet. So a changed
+  module could be sent alone, for Auwla's own hot runtime
+  ([hot.ts](../packages/runtime/src/hot.ts)) to swap its components. Styles are the open question: Lynx takes
+  those in its own encoded form, so a change of them may still need the whole page.
 - **The build stays** between two saves ([native-watch.ts](../packages/universal/src/native-watch.ts)), so a save costs
   what it changed. Auwla's compiler compiles the modules it reaches (`Application.update`), and Rspack bundles
   again with every other module as it was. The code is not shortened, which took a third of the time. On the Linux
