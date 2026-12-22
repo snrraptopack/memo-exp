@@ -114,19 +114,29 @@ it('puts in only the native APIs the app uses, with their permissions', () => {
     return {
       java: readdirSync(join(main, 'java/dev/auwla/host')).filter((file) => file.endsWith('Api.java') && file !== 'NativeApi.java').sort(),
       registry: readFileSync(join(main, 'java/dev/auwla/host/NativeApis.java'), 'utf8'),
+      manifest: readFileSync(join(main, 'AndroidManifest.xml'), 'utf8'),
+      resources: ['xml/auwla_photos.xml', 'drawable/ic_notification.xml'].filter((file) => existsSync(join(main, 'res', file))).map((file) => file.split('/')[1]),
       permissions: [...readFileSync(join(main, 'AndroidManifest.xml'), 'utf8').matchAll(/android\.permission\.(\w+)/g)].map((match) => match[1]),
     };
   };
 
   const some = write(['clipboard', 'vibrate']);
   expect(some.java).toEqual(['ClipboardApi.java', 'VibrateApi.java']);
-  expect(some.registry).toContain('apis.put("clipboard", new ClipboardApi(activity));');
+  expect(some.registry).toContain('apis.put("clipboard", new ClipboardApi(screen));');
   expect(some.permissions).toEqual(['INTERNET', 'ACCESS_NETWORK_STATE', 'VIBRATE']);
+
+  // Files bring their part of the manifest, and notifications their picture.
+  const more = write(['files', 'notification']);
+  expect(more.manifest).toContain('android:authorities="${applicationId}.photos"');
+  expect(more.manifest.indexOf('<provider')).toBeLessThan(more.manifest.indexOf('</application>'));
+  expect(more.resources).toEqual(['auwla_photos.xml', 'ic_notification.xml']);
 
   // One the app stopped using goes again, with its permission.
   const none = write([]);
   expect(none.java).toEqual([]);
   expect(none.registry).not.toContain('apis.put');
+  expect(none.resources).toEqual([]);
+  expect(none.manifest).not.toContain('<provider');
   expect(none.permissions).toEqual(['INTERNET', 'ACCESS_NETWORK_STATE']);
 });
 

@@ -1,7 +1,5 @@
 package dev.auwla.host;
 
-import android.app.Activity;
-
 import java.util.HashMap;
 import java.util.Map;
 
@@ -13,7 +11,7 @@ final class NativeApis {
 
     private NativeApis() {}
 
-    static Map<String, NativeApi> of(Activity activity) {
+    static Map<String, NativeApi> of(AppScreen screen) {
         return new HashMap<>();
     }
 }

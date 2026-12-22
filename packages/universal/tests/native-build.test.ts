@@ -93,8 +93,8 @@ it('gives an app the native APIs it uses, and no others', async () => {
     const names = async (built: ReturnType<typeof build>) => (await built).apis.map((api) => api.name);
 
     // Through the real bundler, which rewrites the app's code: `navigator.vibrate?.(12)` too.
-    expect(await names(build('phone'))).toEqual(['clipboard', 'share', 'vibrate']);
-    expect(await names(build('phone', ['share']))).toEqual(['clipboard', 'vibrate']);
+    expect(await names(build('phone'))).toEqual(['clipboard', 'share', 'vibrate', 'location', 'notification', 'files']);
+    expect(await names(build('phone', ['share']))).toEqual(['clipboard', 'vibrate', 'location', 'notification', 'files']);
     expect(await names(build('counter'))).toEqual([]);
   } finally {
     rmSync(outDir, { recursive: true, force: true });

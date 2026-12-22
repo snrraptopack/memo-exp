@@ -16,6 +16,11 @@ it.each([
   ['null===(e=(t=navigator).vibrate)||void 0===e||e.call(t,12)', ['vibrate']],
   ['null===(e=navigator)||void 0===e?void 0:e.share({url:u})', ['share']],
   ['const{clipboard:c,share}=navigator;', ['clipboard', 'share']],
+  ['navigator.geolocation.getCurrentPosition(show)', ['location']],
+  ['if("granted"===Notification.permission)new Notification("Hi")', ['notification']],
+  ['"undefined"!=typeof Notification', ['notification']],
+  ['globalThis.Notification?.requestPermission()', ['notification']],
+  ['throw Error("auwla: [auwla-files] files can be picked only…")', ['files']],
 ])('finds what %s uses', (code, expected) => {
   expect(used(code)).toEqual(expected);
 });
@@ -26,6 +31,7 @@ it.each([
   'navigator.sharepoint(); navigator.onLine; myNavigator.share()',
   'const { share } = post; use(navigator)',
   '(t=navigator).onLine;t=post;t.share()',
+  'class Notification{}new Notification(1);app.Notification.x;new NotificationList',
 ])('finds nothing in %s', (code) => {
   expect(used(code)).toEqual([]);
 });

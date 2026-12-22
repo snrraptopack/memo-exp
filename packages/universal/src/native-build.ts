@@ -89,11 +89,11 @@ const RUNTIME_PATH = 'auwla-native-runtime';
 const HYDRATION_IMPORT = "import '@auwla/runtime/hydrate';\n";
 
 /** The members of `window` and `document` a native page has, as code names them. */
-const PAGE_MEMBERS = /(?<![\w$.])(window|document)(\??\.)(addEventListener|removeEventListener|matchMedia|navigator|innerWidth|innerHeight|visibilityState|hidden)\b/g;
+const PAGE_MEMBERS = /(?<![\w$.])(window|document)(\??\.)(addEventListener|removeEventListener|matchMedia|navigator|innerWidth|innerHeight|Notification|visibilityState|hidden)\b/g;
 
 /** Which of them each has, and where it is there. */
 const PAGE_OBJECTS = {
-  window: { global: 'globalThis', members: ['addEventListener', 'removeEventListener', 'matchMedia', 'navigator', 'innerWidth', 'innerHeight'] },
+  window: { global: 'globalThis', members: ['addEventListener', 'removeEventListener', 'matchMedia', 'navigator', 'innerWidth', 'innerHeight', 'Notification'] },
   document: { global: 'globalThis.__auwlaDocument', members: ['addEventListener', 'removeEventListener', 'visibilityState', 'hidden'] },
 };
 

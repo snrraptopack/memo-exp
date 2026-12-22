@@ -11,7 +11,10 @@ export const HOST_CALL = 'host-call';
 /** The channel its answer comes back on. */
 export const HOST_ANSWER = 'host-answer';
 
-/** Pass the page's calls to the host, and the answers back. */
+/** The channel the host tells of something by itself on. */
+export const HOST_EVENT = 'host-event';
+
+/** Pass the page's calls to the host, and the answers and the host's own news back. */
 export function serveHostCalls(page: BTSPageRuntime): void {
   const send = hostBridgeSend();
   page.onMessage(HOST_CALL, (call) => {
@@ -19,5 +22,8 @@ export function serveHostCalls(page: BTSPageRuntime): void {
   });
   page.onGlobalEvent(HOST_ANSWER, (answer: unknown) => {
     page.sendMessage(HOST_ANSWER, answer);
+  });
+  page.onGlobalEvent(HOST_EVENT, (event: unknown) => {
+    page.sendMessage(HOST_EVENT, event);
   });
 }

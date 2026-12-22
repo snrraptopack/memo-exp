@@ -77,6 +77,9 @@ public final class MainActivity extends Activity implements PageHost {
     /** The look the page's style sheets are drawn for. */
     private LynxColorScheme shownScheme;
 
+    /** What those features need of this screen. */
+    private AppScreen screen;
+
     /** The page's calls to the phone's own features. */
     private HostCalls calls;
 
@@ -100,7 +103,8 @@ public final class MainActivity extends Activity implements PageHost {
         // Whoever has a sign-in cookie is signed in, so these stay out of the phone's backups.
         cookies = Cookies.open(new File(getNoBackupFilesDir(), "cookies.txt"));
         network = new PageNetwork(this::sendToPage, cookies);
-        calls = new HostCalls(this, this::sendToPage);
+        screen = new AppScreen(this, this::sendToPage);
+        calls = new HostCalls(screen, this::sendToPage);
         device = new Device(this, this::onDeviceChange);
 
         frame = new FrameLayout(this);
@@ -151,6 +155,7 @@ public final class MainActivity extends Activity implements PageHost {
                     .put("storage", savedValues.all())
                     .put("network", "host")
                     .put("apis", new JSONArray(calls.names()))
+                    .put("apiStates", calls.states())
                     .put("device", device.state())
                     .put("pageMotion", movesPages())
                     .put("safeArea", inPagePixels(safeArea))
@@ -232,6 +237,26 @@ public final class MainActivity extends Activity implements PageHost {
                 .put("right", edges.right / density)
                 .put("bottom", edges.bottom / density)
                 .put("left", edges.left / density);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        screen.permissionsAnswered(request);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        screen.appAnswered(request, result, data);
+    }
+
+    /** The app was opened from outside while it runs, as by the press of a notification. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        screen.openedAgain(intent);
     }
 
     /** Send the page a global event. Called on any thread. */
@@ -321,6 +346,7 @@ public final class MainActivity extends Activity implements PageHost {
     /** End the page and what it left running. */
     private void closePage() {
         network.close();
+        calls.close();
         if (page != null) {
             LynxView closing = page;
             page = null;

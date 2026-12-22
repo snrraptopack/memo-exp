@@ -16,9 +16,16 @@ export interface NativeApi {
   readonly name: string;
   /** What an app calls it, for messages. */
   readonly title: string;
-  /** The members of `navigator` it adds, whose use says that an app needs it. */
-  readonly members: readonly string[];
-  /** The function that adds them, from `lynx/apis/<name>.ts`. */
+  /** How the build knows, from an app's finished code, that the app uses it. */
+  readonly usedAs: {
+    /** The members of `navigator` it adds. */
+    readonly members?: readonly string[];
+    /** The global it adds. */
+    readonly global?: string;
+    /** For a module of this package: a text its code holds, which goes when the app does not use it. */
+    readonly text?: string;
+  };
+  /** The function that adds it to the page, from `lynx/apis/<name>.ts`. */
   readonly install: string;
   /** Its class in the Android app. */
   readonly javaClass: string;
@@ -30,7 +37,7 @@ export const NATIVE_APIS: readonly NativeApi[] = [
   {
     name: 'clipboard',
     title: 'navigator.clipboard',
-    members: ['clipboard'],
+    usedAs: { members: ['clipboard'] },
     install: 'installClipboard',
     javaClass: 'ClipboardApi',
     permissions: [],
@@ -38,7 +45,7 @@ export const NATIVE_APIS: readonly NativeApi[] = [
   {
     name: 'share',
     title: 'navigator.share',
-    members: ['share', 'canShare'],
+    usedAs: { members: ['share', 'canShare'] },
     install: 'installShare',
     javaClass: 'ShareApi',
     permissions: [],
@@ -46,19 +53,58 @@ export const NATIVE_APIS: readonly NativeApi[] = [
   {
     name: 'vibrate',
     title: 'navigator.vibrate',
-    members: ['vibrate'],
+    usedAs: { members: ['vibrate'] },
     install: 'installVibrate',
     javaClass: 'VibrateApi',
     // One Android grants by itself: the person is not asked, and the store does not show it.
     permissions: ['VIBRATE'],
   },
+  {
+    name: 'location',
+    title: 'navigator.geolocation',
+    usedAs: { members: ['geolocation'] },
+    install: 'installGeolocation',
+    javaClass: 'LocationApi',
+    permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'],
+  },
+  {
+    name: 'notification',
+    title: 'Notification',
+    usedAs: { global: 'Notification' },
+    install: 'installNotification',
+    javaClass: 'NotificationApi',
+    permissions: ['POST_NOTIFICATIONS'],
+  },
+  {
+    name: 'files',
+    title: 'pickFiles and takePhoto',
+    usedAs: { text: '[auwla-files]' },
+    install: 'installFiles',
+    javaClass: 'FilesApi',
+    // The phone's own picker and camera app do it, so none.
+    permissions: [],
+  },
 ];
 
 /** The APIs `code` uses, leaving out the ones the app's `native.config.ts` says it does not want. */
 export function usedNativeApis(code: string, leaveOut: readonly string[] = []): NativeApi[] {
-  return NATIVE_APIS.filter(({ name, members }) => (
-    !leaveOut.includes(name) && members.some((member) => usesMember(code, member))
+  return NATIVE_APIS.filter(({ name, usedAs: { members = [], global, text } }) => (
+    !leaveOut.includes(name) && (
+      members.some((member) => usesMember(code, member))
+      || (global !== undefined && usesGlobal(code, global))
+      || (text !== undefined && code.includes(text))
+    )
   ));
+}
+
+/**
+ * Whether `code` uses the global called `name`, and has no variable of its own by that name:
+ * `new Notification(…)`, `Notification.permission`, `typeof Notification`.
+ */
+function usesGlobal(code: string, name: string): boolean {
+  const used = new RegExp(`\\bnew\\s+(?:(?:globalThis|window|self)\\s*\\.\\s*)?${name}\\b|(?<![\\w$.])${name}\\s*\\.|\\b(?:globalThis|window|self)\\s*\\.\\s*${name}\\b|\\btypeof\\s+${name}\\b`);
+  const own = new RegExp(`\\b(?:class|function|const|let|var)\\s+${name}\\b`);
+  return used.test(code) && !own.test(code);
 }
 
 /**

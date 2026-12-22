@@ -35,7 +35,7 @@ import { join } from 'node:path';
 import { lynxBridge, LynxWindow, Menu } from '@lynx-js/lynxtron';
 import { openCookies } from './cookies.js';
 import { followDevice } from './device.js';
-import { HOST_APIS, serveHostCalls } from './host-calls.js';
+import { HOST_APIS, hostApiStates, serveHostCalls } from './host-calls.js';
 import { serveNetwork } from './host-network.js';
 
 /** The title a window shows until the app's `<head>` sets one, for an app that names none. */
@@ -153,6 +153,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
       network: 'host',
       sockets: 'host',
       apis: HOST_APIS,
+      apiStates: hostApiStates(),
       ...(server === undefined ? {} : { server }),
     };
 

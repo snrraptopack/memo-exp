@@ -22,6 +22,8 @@ export default defineConfig({
     native: './src/native.ts',
     // `storage`, which apps import.
     storage: './src/storage.ts',
+    // `pickFiles` and `takePhoto`, which apps import.
+    files: './src/files.ts',
     // `defineNative`, which an app's `native.config.ts` imports.
     config: './src/config.ts',
     resolve: './src/resolve.ts',

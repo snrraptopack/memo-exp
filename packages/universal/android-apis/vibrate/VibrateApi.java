@@ -1,6 +1,5 @@
 package dev.auwla.host;
 
-import android.app.Activity;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 
@@ -15,8 +14,8 @@ final class VibrateApi implements NativeApi {
 
     private final Vibrator vibrator;
 
-    VibrateApi(Activity activity) {
-        this.vibrator = activity.getSystemService(Vibrator.class);
+    VibrateApi(AppScreen screen) {
+        this.vibrator = screen.activity().getSystemService(Vibrator.class);
     }
 
     @Override

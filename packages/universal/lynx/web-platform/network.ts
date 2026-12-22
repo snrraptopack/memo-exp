@@ -7,7 +7,7 @@
  * the host's network (`network/`). Only a page whose entry asks for the network bundles this
  * (`renderPage`'s `network`, `page.ts`); see `index.ts` for the rest of the platform.
  */
-import { Blob, File } from './blob';
+import { installBlobGlobals } from './blob-globals';
 import { defineMissing } from './define';
 import { createFetch, type Fetch, type NetworkChannel } from './fetch';
 import { FormData } from './form-data';
@@ -25,9 +25,7 @@ export interface NetworkChannels {
 
 /** The network's globals, by the names code finds them under. */
 const GLOBALS = {
-  Blob,
   CloseEvent,
-  File,
   FormData,
   Headers,
   MessageEvent,
@@ -42,6 +40,7 @@ const GLOBALS = {
  * first `fetch` or the first socket, so a page that uses neither never listens for them.
  */
 export function installNetworkPlatform(channels: NetworkChannels): void {
+  installBlobGlobals();
   for (const [name, value] of Object.entries(GLOBALS)) {
     defineMissing(name, value);
   }

@@ -1,7 +1,8 @@
 // What a phone's app needs beyond a window's: a page that fills the screen and keeps clear of the
 // bars the phone draws over it, a module written for native hosts (`host.native.ts`), and the
-// phone's own features: its clipboard, sharing, and links that lead out of the app. It also shows how
+// phone's own features: its clipboard, sharing, files the person picks, notifications and where it is. It also shows how
 // things are with the phone: its network, its look, and whether the app is in front.
+import { pickFiles } from '@auwla/universal/files';
 import { host } from './host';
 
 <style>
@@ -22,6 +23,11 @@ import { host } from './host';
     height: 20px;
     font-size: 16px;
     color: #ffffff;
+  }
+
+  .picture {
+    width: 40px;
+    height: 40px;
   }
 
   /* A size stands for a color here, as the check can measure it: which look the engine applies. */
@@ -47,11 +53,19 @@ import { host } from './host';
   }
 </style>
 
+/** A component of a single element, which compiled code puts straight in its place. */
+function Line({ name, text }: { name: string; text: string }) {
+  return <Text class={name}>text</Text>;
+}
+
 export function App() {
   let pasted = 'Nothing yet';
   let network = '';
   let look = '';
   let comings = 0;
+  let picked = '';
+  let picture = '';
+  let shown = '';
 
   // As an app written for the browser does it.
   $effect(() => {
@@ -87,6 +101,19 @@ export function App() {
     navigator.vibrate?.(12);
   }
 
+  /** Pick files, and show what they are and the first as a picture. */
+  async function pick() {
+    const files = await pickFiles({ accept: 'image/*,.txt', multiple: true });
+    picture = files.length === 0 ? '' : URL.createObjectURL(files[0]);
+    picked = files.map((file) => `${file.name} ${file.size} ${file.type}`).join(', ');
+  }
+
+  /** The features a host may lack, as an app asks for them. */
+  function features() {
+    const place = 'geolocation' in navigator ? 'knows where it is' : 'knows no place';
+    return `${place}, notifications ${typeof Notification === 'undefined' ? 'missing' : Notification.permission}`;
+  }
+
   return (
     <View class="app">
       <View class="header">
@@ -97,6 +124,14 @@ export function App() {
           <Text class="pasted">pasted</Text>
           <Text class="device">"{network}, {look}, back {comings} times, reads {navigator.language}"</Text>
           <View class="look" />
+          <Line name="features" text={features()} />
+          <View class="pick" onClick=pick>
+            <Text class="picked">picked</Text>
+          </View>
+          if (picture !== '') {
+            <Image class="picture" src={picture} alt="" onLoad={() => { shown = 'shown'; }} onError={() => { shown = 'broken'; }} />
+          }
+          <Text class="picture-state">shown</Text>
           if ('share' in navigator) {
             <Text class="share">"Share"</Text>
           }

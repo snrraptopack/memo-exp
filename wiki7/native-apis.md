@@ -29,6 +29,10 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | Share, on a phone | `navigator.share({ title, text, url })` |
 | Vibration, on a phone | `navigator.vibrate(10)` |
 | Links out of the app | `<a href="https://…">`, `tel:`, `mailto:`, `location.assign()` |
+| Pick files, on a phone or a PC | `pickFiles()`, from `@auwla/universal/files` |
+| Take a photo, on a phone | `takePhoto()`, from the same |
+| Notifications from the app | `new Notification()`, `Notification.requestPermission()` |
+| Where the phone is | `navigator.geolocation` |
 | Sign-in cookies | nothing: `Set-Cookie` works |
 | Online or not | `navigator.onLine`, `online`, `offline` |
 | The app in front or behind | `document.visibilityState`, `visibilitychange` |
@@ -48,13 +52,19 @@ navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCall
   web's API of numbered calls ([host-calls.ts](../packages/universal/lynx/apis/host-calls.ts)).
 - **Android's side** is a class in [android-apis/](../packages/universal/android-apis), and the
   desktop's a few lines in [host-calls.js](../packages/universal/hosts/host-calls.js).
+- **Some of it takes a while.** Android tells the app's screen, not whoever asked, when the person has
+  answered a permission or come back from the camera.
+  [AppScreen.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AppScreen.java) hands
+  each answer to the API that asked, and sends the page what an API tells by itself (`host-event`), such
+  as a new place or the press of a notification.
 - **The host names what it has** in the page's start data, and the page adds only that to `navigator`.
   So `'share' in navigator` is true on a phone and false on the desktop.
 
 **An app has only what it uses.** The build bundles the app, then looks in the finished code, its
-libraries' included, for each API ([native-apis.ts](../packages/universal/src/native-apis.ts)). If it
+libraries' included, for each API: a member of `navigator`, a global, or a text that only a module's code
+holds ([native-apis.ts](../packages/universal/src/native-apis.ts)). If it
 finds any, it bundles once more with those. `auwla android` then copies only their Java into the app's
-project, and writes only their permissions into its manifest. `leaveOut` in `native.config.ts` drops
+project, with their resources and permissions. `leaveOut` in `native.config.ts` drops
 one that a library mentions and the app does not want.
 
 Links out of the app are not looked for: an address often comes from data, and opening one takes a few
@@ -96,11 +106,7 @@ These need no call to the host, so every app has them.
 
 | What | What the app writes | Notes |
 | --- | --- | --- |
-| Pick a photo or a file | `pickFiles({ accept, multiple })` | A module: `<input type="file">` is a web element. Gives the web's `File`s, which server functions take. |
-| Take a photo | `takePhoto()` | A module, over the phone's own camera app. It needs no camera permission. |
-| Notifications from the app | `new Notification(title, { body })` | Android asks the person first. |
 | Notifications from the server | `push.subscribe()` | The largest one here: Android's go through Google's Firebase, which needs an account and a key per app. |
-| Where the person is | `navigator.geolocation` | Asks the person first. |
 | Keep a secret | `secrets.get()`, `secrets.set()` | A module. The phone's keystore; a browser has nothing as safe, so it says it can't. |
 | Dates and times to pick | `<DateInput>` | A component: each system has its own picker. |
 | Long lists | `<List>` | A component that keeps only the rows on the screen. |
@@ -131,6 +137,5 @@ them.
 ## Order
 
 1. Links that open the app.
-2. Photos and files, with permissions.
-3. Local notifications, then push.
-4. Plugins for other people to write.
+2. Notifications from the server.
+3. Plugins for other people to write.

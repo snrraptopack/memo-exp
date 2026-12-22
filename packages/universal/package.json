@@ -44,6 +44,12 @@
       "import": "./dist/storage.js",
       "default": "./dist/storage.js"
     },
+    "./files": {
+      "bun": "./src/files.ts",
+      "types": "./src/files.ts",
+      "import": "./dist/files.js",
+      "default": "./dist/files.js"
+    },
     "./resolve": {
       "bun": "./src/resolve.ts",
       "types": "./src/resolve.ts",

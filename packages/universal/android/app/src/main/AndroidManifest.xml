@@ -38,5 +38,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- auwla:components: `auwla android` puts here what those APIs add to the app. -->
     </application>
 </manifest>

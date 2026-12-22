@@ -62,7 +62,7 @@ import { setStorageBackend } from '@auwla/universal/storage';
 import { hostBridgeSend } from './bridge';
 import { hostStorage, savedValuesIn } from './host-storage';
 import type { serveHostCalls } from './apis/background';
-import type { connectHostCalls, HostAnswer } from './apis/host-calls';
+import type { connectHostCalls, HostAnswer, HostEvent } from './apis/host-calls';
 import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
 import type { NativeRouter, startRouter } from './router';
@@ -90,9 +90,10 @@ const WINDOW_MENU = 'window-menu';
  */
 const LEAVE = 'leave';
 
-/** The channels of the app's calls to the host, and of their answers (`apis/background.ts`). */
+/** The channels of the app's calls to the host, of their answers, and of the host's own news (`apis/background.ts`). */
 const HOST_CALL = 'host-call';
 const HOST_ANSWER = 'host-answer';
+const HOST_EVENT = 'host-event';
 
 /** The message asking the host to open a link outside the app (`open-link.ts`). */
 const OPEN_LINK = 'open-link';
@@ -133,7 +134,7 @@ export interface NativeApp {
    * The web's APIs the app uses that need the host, by name, each with what adds it to `navigator`
    * (`apis/`). The build finds which those are (`src/native-apis.ts`), so a bundle has no others.
    */
-  readonly apis?: Readonly<Record<string, (navigator: Record<string, unknown>) => void>>;
+  readonly apis?: Readonly<Record<string, (navigator: Record<string, unknown>, state: unknown) => void>>;
   /** For an app with any of them: `connectHostCalls` (`apis/host-calls.ts`), their way to the host. */
   readonly hostCalls?: typeof connectHostCalls;
 }
@@ -180,6 +181,8 @@ interface StartData {
   readonly safeArea?: SafeArea;
   /** The names of the APIs the host has (`apis/`). */
   readonly apis?: readonly string[];
+  /** What some of them must know before they can ask, by name: whether notifications are allowed. */
+  readonly apiStates?: Readonly<Record<string, unknown>>;
   /** How things are with the device: its network, its languages and more (`web-platform/device.ts`). */
   readonly device?: Partial<DeviceState>;
   /**
@@ -223,10 +226,13 @@ export function renderPage(app: NativeApp): void {
       onAnswer(receive) {
         onMessage<HostAnswer>(HOST_ANSWER, receive);
       },
+      onEvent(receive) {
+        onMessage<HostEvent>(HOST_EVENT, receive);
+      },
     });
     for (const [name, install] of Object.entries(app.apis ?? {})) {
       if (data.apis?.includes(name) === true) {
-        install(navigator);
+        install(navigator, data.apiStates?.[name]);
       }
     }
     setLinkOpener((url) => {

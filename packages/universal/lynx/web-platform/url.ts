@@ -13,7 +13,7 @@
  * app's server has, is exactly as in a browser. `tests/url.test.ts` lists the test cases this
  * changes.
  *
- * Left out, as a native page has no use for them: `URL.createObjectURL` and `revokeObjectURL`.
+ * `URL.createObjectURL` and `revokeObjectURL` come with `Blob` (`blob-globals.ts`).
  */
 import { TextDecoder } from './text';
 

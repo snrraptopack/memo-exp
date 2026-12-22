@@ -139,6 +139,26 @@ it('moves a view with its Lynx element, past logical anchors, without making a n
   expect(fake(view).children).toEqual([fake(first), fake(second)]);
 });
 
+it('puts nodes in the place of another, as compiled code does with a small component', () => {
+  const { view } = pageWithView();
+  const [place, after] = [nativeText('', false), NativeNode.element('view', 0)];
+  view.appendChild(place);
+  view.appendChild(after);
+
+  const component = NativeNode.element('view', 0);
+  place.replaceWith(component);
+  expect(view.childNodes).toEqual([component, after]);
+  expect(fake(view).children).toEqual([fake(component), fake(after)]);
+  expect(place.parentNode).toBeNull();
+
+  // Several in place of one, that one among them; and nothing for a node that is nowhere.
+  const more = NativeNode.element('view', 0);
+  component.replaceWith(more, component);
+  expect(view.childNodes).toEqual([more, component, after]);
+  place.replaceWith(more);
+  expect(view.childNodes).toEqual([more, component, after]);
+});
+
 it('takes a removed subtree apart innermost first, and puts it back when inserted again', () => {
   const { view } = pageWithView();
   const row = NativeNode.element('view', 0);

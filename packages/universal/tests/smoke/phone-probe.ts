@@ -1,7 +1,7 @@
 /**
  * The phone fixture's smoke check, run on the Lynx main thread (`desktop-smoke.js`): where Lynx
  * lays the app out around the bars a phone draws over it, which of the two `host` files the native
- * build read, and copying and pasting.
+ * build read, copying and pasting, and picking files.
  */
 import type { NativeNode } from '../../lynx/native-tree';
 import { boxOf, labelOf, oneWithClass, waitFor, withClass } from './probe-tree';
@@ -34,7 +34,19 @@ async function copyPhone(root: NativeNode) {
   const pasted = oneWithClass(root, 'pasted');
   oneWithClass(root, 'card').dispatchNative('click');
   await waitFor('the pasted text', () => (labelOf(pasted) === 'Nothing yet' ? undefined : true));
-  return { pasted: labelOf(pasted), shareButtons: withClass(root, 'share').length };
+
+  oneWithClass(root, 'pick').dispatchNative('click');
+  const state = await waitFor('the picked picture', () => {
+    const shown = labelOf(oneWithClass(root, 'picture-state'));
+    return shown === '' ? undefined : shown;
+  });
+  return {
+    pasted: labelOf(pasted),
+    shareButtons: withClass(root, 'share').length,
+    features: labelOf(oneWithClass(root, 'features')),
+    picked: labelOf(oneWithClass(root, 'picked')),
+    picture: state,
+  };
 }
 
 /** What the app shows of the phone's state, and how high its style sheet's `@media` makes a line. */

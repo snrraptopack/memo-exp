@@ -7,6 +7,9 @@
  *               ◀── host-answer ──                      or the desktop's (hosts/host-calls.js)
  *
  * Each call carries a number, and the answer carries it back. Everything passed is plain data.
+ * The host also tells of what the page did not just ask for, such as a new place while the phone moves
+ * (`host-event`, `onHostEvent`).
+ *
  * The files beside this one make the web's own APIs of it (`clipboard.ts`, `share.ts`).
  */
 /** What the page asks: a method of one of the host's APIs, with its value. */
@@ -29,6 +32,21 @@ export interface HostAnswer {
   };
 }
 
+/** What the host tells of by itself. */
+export interface HostEvent {
+  /** The API it belongs to, as `src/native-apis.ts` names it. */
+  readonly api: string;
+  readonly value: unknown;
+}
+
+/** Who hears of each API's events. */
+const listeners = new Map<string, (value: unknown) => void>();
+
+/** Hear of what the host tells of `api`. Each API's page side has one listener. */
+export function onHostEvent(api: string, listener: (value: unknown) => void): void {
+  listeners.set(api, listener);
+}
+
 /** The calls not answered yet, by number. */
 const waiting = new Map<number, (answer: HostAnswer) => void>();
 let lastId = 0;
@@ -37,6 +55,7 @@ let lastId = 0;
 export interface HostCallChannel {
   send(call: HostCall): void;
   onAnswer(receive: (answer: HostAnswer) => void): void;
+  onEvent(receive: (event: HostEvent) => void): void;
 }
 
 let channel: HostCallChannel | null = null;
@@ -48,6 +67,9 @@ export function connectHostCalls(to: HostCallChannel): void {
     const settle = waiting.get(answer.id);
     waiting.delete(answer.id);
     settle?.(answer);
+  });
+  to.onEvent(({ api, value }) => {
+    listeners.get(api)?.(value);
   });
 }
 

@@ -7,6 +7,9 @@ import com.lynx.react.bridge.JavaOnlyArray;
 import com.lynx.react.bridge.JavaOnlyMap;
 import com.lynx.react.bridge.ReadableMap;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.util.Map;
 import java.util.Set;
 
@@ -30,15 +33,31 @@ final class HostCalls {
     private final Events events;
     private final Map<String, NativeApi> apis;
 
-    HostCalls(Activity activity, Events events) {
-        this.activity = activity;
+    HostCalls(AppScreen screen, Events events) {
+        this.activity = screen.activity();
         this.events = events;
-        this.apis = NativeApis.of(activity);
+        this.apis = NativeApis.of(screen);
     }
 
     /** The names of the APIs this app has, for the page's start data. */
     Set<String> names() {
         return apis.keySet();
+    }
+
+    /** What each has to say as the page starts, by its name. */
+    JSONObject states() throws JSONException {
+        JSONObject states = new JSONObject();
+        for (Map.Entry<String, NativeApi> api : apis.entrySet()) {
+            states.put(api.getKey(), api.getValue().state());
+        }
+        return states;
+    }
+
+    /** The page has gone. */
+    void close() {
+        for (NativeApi api : apis.values()) {
+            api.close();
+        }
     }
 
     /** Make a call: `{ id, api, method, value }`. */

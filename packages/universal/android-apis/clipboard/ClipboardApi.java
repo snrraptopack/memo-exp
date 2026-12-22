@@ -11,8 +11,8 @@ final class ClipboardApi implements NativeApi {
 
     private final Activity activity;
 
-    ClipboardApi(Activity activity) {
-        this.activity = activity;
+    ClipboardApi(AppScreen screen) {
+        this.activity = screen.activity();
     }
 
     @Override

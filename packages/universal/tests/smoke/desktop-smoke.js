@@ -10,16 +10,23 @@
  * (`hosts/app-host.js`), from an empty data folder of its own, so the checks never see, or change,
  * what a real run saved.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { app, clipboard, Menu } from '@lynx-js/lynxtron';
+import { app, clipboard, dialog, Menu, Notification } from '@lynx-js/lynxtron';
 import { DEFAULT_TITLE, hostApp, menuBarNow, readSavedValues } from '../../hosts/app-host.js';
 
 const appName = argumentAfter('--app');
 const bundle = argumentAfter('--bundle');
 const server = argumentAfter('--server');
+
+/** A picture the person picks in the phone fixture's check. */
+const PICTURE = fileURLToPath(new URL('../fixtures/places/images/kyoto.jpg', import.meta.url));
+
+/** The size of the text file they pick with it: longer than one piece of a file (`hosts/host-calls.js`). */
+const LONG_TEXT = 500_000;
 
 /** Each app's window, and what its checks must report. */
 const APPS = {
@@ -264,7 +271,13 @@ const APPS = {
       },
       titles: [],
       // Copying and pasting go to the host and back.
-      read: { pasted: 'Copied in a native host', shareButtons: 0 },
+      read: {
+        pasted: 'Copied in a native host',
+        shareButtons: 0,
+        features: `knows no place, notifications ${Notification.isSupported() ? 'granted' : 'denied'}`,
+        picked: `kyoto.jpg ${statSync(PICTURE).size} image/jpeg, long.txt ${LONG_TEXT} text/plain`,
+        picture: 'shown',
+      },
       // The phone's network goes and comes back, the app is left and returned to, and the person picks
       // the dark look. Only the page is told of the look: the desktop's engine stays light.
       device: [
@@ -449,6 +462,11 @@ app.on('window-all-closed', () => {
 
 app.whenReady().then(() => {
   const folder = mkdtempSync(join(tmpdir(), 'auwla-lynx-'));
+
+  // Nobody is here to pick files, so the dialog answers by itself.
+  const longText = join(folder, 'long.txt');
+  writeFileSync(longText, 'a'.repeat(LONG_TEXT));
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [PICTURE, longText] });
   const host = hostApp({
     name: appName,
     bundle,

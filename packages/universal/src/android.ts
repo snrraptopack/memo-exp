@@ -20,7 +20,7 @@
  * It needs Java and the Android SDK, and not Android Studio. Neither needs administrator rights.
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -351,17 +351,25 @@ function writeDarkBackground(resources: string, color: string): void {
 `);
 }
 
-/** Put the native APIs the app uses in its project: their classes, and the permissions they need. */
+/**
+ * Put the native APIs the app uses in its project. Each one's folder holds its class; some have
+ * resources too (`res/`), and something of their own for the app's manifest (`manifest.xml`). The
+ * manifest also gets the permissions they need.
+ */
 function writeApis(main: string, apis: readonly NativeApi[]): void {
   const java = join(main, 'java', 'dev', 'auwla', 'host');
   for (const { name } of apis) {
-    cpSync(join(ANDROID_APIS, name), java, { recursive: true });
+    const folder = join(ANDROID_APIS, name);
+    for (const file of readdirSync(folder).filter((entry) => entry.endsWith('.java'))) {
+      copyFileSync(join(folder, file), join(java, file));
+    }
+    if (existsSync(join(folder, 'res'))) {
+      cpSync(join(folder, 'res'), join(main, 'res'), { recursive: true });
+    }
   }
 
   writeFileSync(join(java, 'NativeApis.java'), [
     'package dev.auwla.host;',
-    '',
-    'import android.app.Activity;',
     '',
     'import java.util.HashMap;',
     'import java.util.Map;',
@@ -371,9 +379,9 @@ function writeApis(main: string, apis: readonly NativeApi[]): void {
     '',
     '    private NativeApis() {}',
     '',
-    '    static Map<String, NativeApi> of(Activity activity) {',
+    '    static Map<String, NativeApi> of(AppScreen screen) {',
     '        Map<String, NativeApi> apis = new HashMap<>();',
-    ...apis.map(({ name, javaClass }) => `        apis.put("${name}", new ${javaClass}(activity));`),
+    ...apis.map(({ name, javaClass }) => `        apis.put("${name}", new ${javaClass}(screen));`),
     '        return apis;',
     '    }',
     '}',
@@ -382,10 +390,16 @@ function writeApis(main: string, apis: readonly NativeApi[]): void {
 
   const manifest = join(main, 'AndroidManifest.xml');
   const permissions = [...new Set(apis.flatMap((api) => api.permissions))];
-  writeFileSync(manifest, readFileSync(manifest, 'utf8').replace(
-    / *<!-- auwla:permissions.*?-->\r?\n/,
-    permissions.map((name) => `    <uses-permission android:name="android.permission.${name}" />\n`).join(''),
-  ));
+  const components = apis
+    .map(({ name }) => join(ANDROID_APIS, name, 'manifest.xml'))
+    .filter((file) => existsSync(file))
+    .map((file) => readFileSync(file, 'utf8'));
+  // Given as functions, so that a `$` in what goes in is only a `$`.
+  writeFileSync(manifest, readFileSync(manifest, 'utf8')
+    .replace(/ *<!-- auwla:permissions.*?-->\r?\n/, () => (
+      permissions.map((name) => `    <uses-permission android:name="android.permission.${name}" />\n`).join('')
+    ))
+    .replace(/ *<!-- auwla:components.*?-->\r?\n/, () => components.join('')));
 }
 
 /**

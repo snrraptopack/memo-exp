@@ -13,8 +13,8 @@ final class ShareApi implements NativeApi {
 
     private final Activity activity;
 
-    ShareApi(Activity activity) {
-        this.activity = activity;
+    ShareApi(AppScreen screen) {
+        this.activity = screen.activity();
     }
 
     @Override

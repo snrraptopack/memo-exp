@@ -3,8 +3,7 @@
  * body, or as one of a form's fields (`form-data.ts`); a server function sends files in a form
  * (`@auwla/data`, `server-function-body.ts`), and checks for them with `instanceof Blob`.
  *
- * The bytes are kept in memory. A native page has no files to read from disk, so a `File` here is
- * always one the app made itself.
+ * The bytes are kept in memory, those of a file the person picked too (`apis/files.ts`).
  *
  * https://w3c.github.io/FileAPI/#blob-section
  */

@@ -1,9 +1,12 @@
 # Phone features
 
-Things a phone can do besides showing your page: copying, sharing, buzzing.
+Things a phone can do besides showing your page: photos, notifications, location, copying, sharing.
 
-**You use the web's own APIs.** There is nothing to import and nothing to install. The same line works
-in the browser and in the native app.
+**You use the web's own APIs.** There is nothing to install, and the same line works in the browser and in
+the native app. Only photos and files need an import, as the web has no good way to ask for them.
+
+**Try them all on your phone** with [Pocket](../examples/pocket/README.md), a small app with a button for
+each: `bun run android` in `examples/pocket`.
 
 Signing in, being offline and dark mode are on [their own page](./device.md).
 
@@ -13,9 +16,87 @@ Signing in, being offline and dark mode are on [their own page](./device.md).
 | --- | --- | --- | --- | --- |
 | copy text | `await navigator.clipboard.writeText('hello')` | yes | yes | yes |
 | paste text | `await navigator.clipboard.readText()` | yes | yes | yes |
+| let people pick photos or files | `await pickFiles({ accept: 'image/*' })` | yes | yes | yes |
+| let people take a photo | `await takePhoto()` | yes | picks a file | yes |
+| show a notification | `new Notification('Ama', { body: 'Hi' })` | yes | yes | yes |
+| know where the phone is | `navigator.geolocation.getCurrentPosition(…)` | yes | no | yes |
 | share a text or a link | `await navigator.share({ text, url })` | on phones | no | yes |
 | buzz | `navigator.vibrate(12)` | some | no | yes |
 | open a website, a mail or a call | `<a href="https://…">`, `mailto:`, `tel:` | yes | yes | yes |
+
+## Photos and files
+
+```auwla
+import { pickFiles, takePhoto } from '@auwla/universal/files';
+import { savePicture } from '#server-functions/pictures';
+
+export function PictureButton() {
+  let shown = '';
+
+  async function choose() {
+    const [picture] = await pickFiles({ accept: 'image/*', maxSize: 1600 });
+    if (picture === undefined) {
+      return; // They changed their mind.
+    }
+    shown = URL.createObjectURL(picture);
+    await savePicture(picture);
+  }
+
+  return (
+    <View>
+      <View class="button" onClick=choose>
+        <Text>"Add a picture"</Text>
+      </View>
+      if (shown !== '') {
+        <Image class="picture" src=shown alt="" />
+      }
+    </View>
+  );
+}
+```
+
+- `pickFiles` gives a list, and an empty one when the person picks nothing. With `multiple: true` they can
+  pick several. `takePhoto` gives one photo, or `null`.
+- Each is the web's own `File`, so you can pass it to a server function.
+- **Give a `maxSize` for pictures.** It is the longest side in pixels. A phone's photo is often 5 MB or
+  more; at 1600 it is a few hundred KB. `takePhoto` uses 2048 unless you say otherwise. The desktop app
+  leaves pictures at their own size.
+- Files over 50 MB are refused.
+- The phone asks for no permission: the app only sees what the person gave it.
+
+## Notifications
+
+```ts
+async function remind() {
+  if (await Notification.requestPermission() !== 'granted') return;
+  const note = new Notification('Ama', { body: 'See you at six', tag: 'room-7' });
+  note.onclick = () => navigate('/r/:code', { params: { code: 'room-7' } });
+}
+```
+
+- Ask when the person has just done something that explains why, not as the app opens. After two refusals,
+  Android stops showing the question.
+- One with the same `tag` takes the place of the last, so ten messages from one room don't fill the screen.
+- Pressing one brings the app back, and runs `onclick` if the app was still running.
+- **Your app must be running to show one.** After someone leaves it, Android lets it go on for a while and
+  then stops it. News that must always arrive needs a push from a server, which is not built yet.
+- To see whether a device has them, use `typeof Notification !== 'undefined'`.
+
+## Where the phone is
+
+```ts
+navigator.geolocation.getCurrentPosition(
+  ({ coords }) => { near = [coords.latitude, coords.longitude]; },
+  (error) => { failure = error.message; },
+  { enableHighAccuracy: true, timeout: 20_000 },
+);
+```
+
+- The phone asks the person the first time. They can say no, or give only a rough place, so always give the
+  second function.
+- Without `enableHighAccuracy` the app asks for the rough place only, which is quicker and enough for a town
+  or a neighborhood.
+- `watchPosition` follows the phone as it moves, while the app is on the screen. Stop it with `clearWatch`.
 
 ## Check before you show a button
 
@@ -83,5 +164,5 @@ leaveOut: ['vibrate'],
 
 ## What is coming
 
-Links that open the app, photos, the camera, notifications and location. The full list, and the order,
+Links that open the app, and notifications from your server. The full list, and the order,
 is in the [plan](../wiki7/native-apis.md).

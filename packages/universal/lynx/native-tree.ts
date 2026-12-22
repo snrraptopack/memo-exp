@@ -129,6 +129,13 @@ export function watchTree(next: TreeWatcher | null): void {
   watcher = next;
 }
 
+/** What the web calls the nodes that are no element. */
+const NODE_NAMES: Readonly<Record<number, string>> = {
+  [TEXT]: '#text',
+  [COMMENT]: '#comment',
+  [FRAGMENT]: '#document-fragment',
+};
+
 export class NativeNode {
   readonly childNodes: NativeNode[] = [];
   readonly ownerDocument = nativeDocument;
@@ -249,6 +256,11 @@ export class NativeNode {
 
   get tagName(): string {
     return this.localName.toUpperCase();
+  }
+
+  /** The runtime tells an element from the app's own objects by its having one (`handles.ts`). */
+  get nodeName(): string {
+    return NODE_NAMES[this.nodeType] ?? this.tagName;
   }
 
   /** The parent when it is an element: a list reads it to clear all its rows at once. */
@@ -403,6 +415,25 @@ export class NativeNode {
 
   remove(): void {
     this.parentNode?.removeChild(this);
+  }
+
+  /**
+   * Put `nodes` where this node is, and take it out. Compiled code marks the place of a small
+   * component with an empty text, and puts the component's element there.
+   */
+  replaceWith(...nodes: NativeNode[]): void {
+    const parent = this.parentNode;
+    if (parent === null) {
+      return;
+    }
+    for (const node of nodes) {
+      if (node !== this) {
+        parent.insertBefore(node, this);
+      }
+    }
+    if (!nodes.includes(this)) {
+      parent.removeChild(this);
+    }
   }
 
   /** Replace every child with `nodes`, as a list clearing itself does. */

@@ -1,0 +1,229 @@
+import { pickFiles, takePhoto } from '@auwla/universal/files';
+
+/** One feature: what it does, and what came of it. */
+function Feature({ title, result, onPress }: { title: string; result: string; onPress: () => void }) {
+  return (
+    <View class="feature" onClick=onPress>
+      <Text class="feature-title">title</Text>
+      <Text class="feature-result">result</Text>
+    </View>
+  );
+}
+
+/** Every phone feature Auwla has, each behind a button. */
+export function App() {
+  /** What came of each feature, by its name. */
+  let results: Record<string, string> = {};
+  /** The pictures picked or taken, as addresses an Image can show. */
+  let pictures: string[] = [];
+  /** The number of the watch that follows the phone, while it does. */
+  let watch: number | null = null;
+
+  /** Run a feature, and show what came of it or why it did not work. */
+  async function use(name: string, feature: () => unknown) {
+    results = { ...results, [name]: '…' };
+    try {
+      results = { ...results, [name]: String(await feature() ?? 'Done') };
+    } catch (error) {
+      results = { ...results, [name]: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  async function copyAndPaste() {
+    await navigator.clipboard.writeText('Copied from Pocket');
+    return `The clipboard has: ${await navigator.clipboard.readText()}`;
+  }
+
+  async function share() {
+    if (!('share' in navigator)) {
+      return 'This device has no share menu';
+    }
+    await navigator.share({ title: 'Pocket', text: 'Sent from an Auwla app', url: 'https://github.com/snrraptopack/auwla' });
+  }
+
+  function buzz() {
+    return navigator.vibrate?.([40, 60, 40]) ? 'Bzz' : 'This device does not buzz';
+  }
+
+  function describe({ coords }: GeolocationPosition) {
+    return `${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}, within ${Math.round(coords.accuracy)} m`;
+  }
+
+  function locate() {
+    if (!('geolocation' in navigator)) {
+      return 'This device does not know where it is';
+    }
+    return new Promise<string>((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (position) => resolve(describe(position)),
+        (error) => resolve(error.message),
+        { enableHighAccuracy: true, timeout: 20_000 },
+      );
+    });
+  }
+
+  /** Follow the phone as it moves, or stop. */
+  function follow() {
+    if (!('geolocation' in navigator)) {
+      return 'This device does not know where it is';
+    }
+    if (watch !== null) {
+      navigator.geolocation.clearWatch(watch);
+      watch = null;
+      return 'Stopped';
+    }
+    watch = navigator.geolocation.watchPosition(
+      (position) => { results = { ...results, follow: describe(position) }; },
+      (error) => {
+        watch = null;
+        results = { ...results, follow: error.message };
+      },
+      { enableHighAccuracy: true },
+    );
+    return 'Walk around. Press again to stop.';
+  }
+
+  async function notify() {
+    if (typeof Notification === 'undefined') {
+      return 'This device has no notifications';
+    }
+    if (await Notification.requestPermission() !== 'granted') {
+      return 'Not allowed';
+    }
+    const note = new Notification('Hello from Pocket', { body: 'Press me to come back to the app.', tag: 'hello' });
+    note.onclick = () => { results = { ...results, notify: 'You pressed it' }; };
+    return 'Sent. Pull down the top of the screen.';
+  }
+
+  async function pick() {
+    const files = await pickFiles({ accept: 'image/*,.pdf,.txt', multiple: true, maxSize: 1200 });
+    showPictures(files);
+    return files.length === 0 ? 'Nothing picked' : files.map((file) => `${file.name}, ${sizeOf(file)}`).join('\n');
+  }
+
+  async function photograph() {
+    const photo = await takePhoto({ maxSize: 1200 });
+    if (photo === null) {
+      return 'No photo taken';
+    }
+    showPictures([photo]);
+    return `${photo.name}, ${sizeOf(photo)}`;
+  }
+
+  function showPictures(files: File[]) {
+    pictures = files.filter((file) => file.type.startsWith('image/')).map((file) => URL.createObjectURL(file));
+  }
+
+  function sizeOf(file: File) {
+    return file.size < 1024 * 1024 ? `${Math.ceil(file.size / 1024)} KB` : `${(file.size / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  return (
+    <View class="app">
+      <View class="top">
+        <Text class="name">"Pocket"</Text>
+        <Text class="about">"What your phone can do for an Auwla app. Press each one."</Text>
+      </View>
+      <ScrollView class="list">
+        <Feature title="Take a photo" result={results.photo ?? ''} onPress={() => use('photo', photograph)} />
+        <Feature title="Pick files" result={results.pick ?? ''} onPress={() => use('pick', pick)} />
+        if (pictures.length > 0) {
+          <ScrollView horizontal class="pictures">
+            for (const picture of pictures) {
+              <Image key=picture class="picture" src=picture alt="" fit="cover" />
+            }
+          </ScrollView>
+        }
+        <Feature title="Send a notification" result={results.notify ?? ''} onPress={() => use('notify', notify)} />
+        <Feature title="Where am I?" result={results.locate ?? ''} onPress={() => use('locate', locate)} />
+        <Feature title="Follow me" result={results.follow ?? ''} onPress={() => use('follow', follow)} />
+        <Feature title="Copy and paste" result={results.copy ?? ''} onPress={() => use('copy', copyAndPaste)} />
+        <Feature title="Share" result={results.share ?? ''} onPress={() => use('share', share)} />
+        <Feature title="Buzz" result={results.buzz ?? ''} onPress={() => use('buzz', buzz)} />
+      </ScrollView>
+    </View>
+  );
+}
+
+<style global>
+  html, body {
+    height: 100%;
+    margin: 0px;
+    background-color: #f4f1ea;
+    font-family: "Segoe UI", "Helvetica Neue", Roboto, system-ui, sans-serif;
+  }
+
+  /* The browser's build renders the app into this element. */
+  #root {
+    height: 100%;
+  }
+</style>
+
+<style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 560px;
+    height: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .top {
+    display: flex;
+    flex-direction: column;
+    padding: 24px 20px 16px 20px;
+  }
+
+  .name {
+    font-size: 30px;
+    font-weight: bold;
+    color: #22302b;
+  }
+
+  .about {
+    margin-top: 4px;
+    font-size: 15px;
+    line-height: 21px;
+    color: #5c6b64;
+  }
+
+  .list {
+    flex: 1;
+    min-height: 0px;
+  }
+
+  .feature {
+    display: flex;
+    flex-direction: column;
+    margin: 0px 20px 10px 20px;
+    padding: 15px 18px;
+    border-radius: 14px;
+    background-color: #ffffff;
+  }
+
+  .feature-title {
+    font-size: 17px;
+    font-weight: bold;
+    color: #22302b;
+  }
+
+  .feature-result {
+    font-size: 14px;
+    line-height: 20px;
+    color: #2f7a5b;
+  }
+
+  .pictures {
+    height: 150px;
+    margin: 0px 20px 10px 20px;
+  }
+
+  .picture {
+    width: 150px;
+    height: 150px;
+    margin-right: 10px;
+    border-radius: 14px;
+  }
+</style>
