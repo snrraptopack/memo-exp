@@ -1020,6 +1020,18 @@ export const rowLists: Optimization = {
           const planned = withRoutes(rows, site, general, component, inputs, routed, routedTracked);
           if (isQuietStaticRowList(planned, general, components, graph, component, routedTracked, redefined)) {
             if (dynamicSites.delete(site.expression)) dynamicChanged = true;
+            // The receiver is proven immutable static data, so it can never trigger a re-render.
+            const items = mappingCall(general.module.module, planned.call)?.items;
+            const receiver = items === undefined ? null : unwrap(items);
+            const arrBinding = receiver !== null && is.Identifier(receiver)
+              ? general.module.module.referenceOf(receiver)?.binding
+              : null;
+            if (arrBinding != null) {
+              const current = inputs.get(site.expression);
+              if (current !== undefined && current.some((input) => input.binding === arrBinding)) {
+                inputs.set(site.expression, current.filter((input) => input.binding !== arrBinding));
+              }
+            }
           }
           return planned;
         };

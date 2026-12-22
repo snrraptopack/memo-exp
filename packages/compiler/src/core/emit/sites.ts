@@ -724,23 +724,41 @@ export function emitSites(
       continue;
     }
 
+    const siteMask = context.bitmask === undefined
+      ? 0
+      : bindings.reduce((mask, binding) => mask | (context.bitmask!.bits.get(binding) ?? 0), 0);
     const directLocal = parts === null && rowList === null && computation === null && !replays && !opaque
       && site.kind === 'text' && site.primitive && is.Identifier(expression) && bindings.length === 1 && versions.has(bindings[0]!);
     // A bare primitive `Derived` binding (or `State` updated only via `++`/`--`) only bumps its
     // version when its value actually changed, so caching `let _value` and re-testing `x !== _value`
-    // for a `Text.data` write is redundant.
-    const skipValueCache = directLocal && used && whileShown.size === 0 && hole === null && !names.server
+    // for a `Text.data` write is redundant. In bitmask mode, `setAttributeValue` already compares
+    // `getAttribute(name) !== next`, and single-input primitive text / class sites only run when
+    // their sole input's bit is set, so they can write directly without a `_value` cache.
+    const skipDirectLocal = directLocal && used && whileShown.size === 0 && hole === null && !names.server
       && site.guardDisposal !== true
       && (bindings[0]!.kind === 'Derived'
         || (bindings[0]!.kind === 'State'
           && bindings[0]!.writes.length > 0
           && bindings[0]!.writes.every(({ site: writeSite }) => is.UpdateExpression(writeSite.node))));
+    const skipBitmaskCache = context.bitmask !== undefined && siteMask !== 0 && updates && used
+      && parts === null && rowList === null && hole === null && !names.server
+      && whileShown.size === 0 && !replays && !opaque && computation === null
+      && ((site.kind === 'attribute' && site.name !== 'class' && site.name !== 'style' && site.name !== 'action')
+        || (bindings.length === 1 && ((site.kind === 'text' && site.primitive)
+          || (site.kind === 'attribute' && site.name === 'class'))));
+    const skipValueCache = skipDirectLocal || skipBitmaskCache;
 
     const freshChildValue = used && site.kind === 'text' && !site.primitive && parts === null && rowList === null
       && hole === null && unifiedInit === undefined && !names.server && whileShown.size === 0
       && isFreshRuntimeValue(expression, runtime);
 
     const directClass = !names.server && hole === null && site.kind === 'attribute' && site.directClass === true;
+    const directClassStaticNs = directClass ? templateSiteNamespace(plan.template, site.node) : null;
+    const directClassNs = directClassStaticNs === 'html' || directClassStaticNs === 'svg'
+      ? stringLiteral(directClassStaticNs)
+      : context.namespace;
+    const directClassSingleUse = !directClass || directClassNs === undefined
+      || (typeof directClassNs === 'object' && is.Literal(directClassNs) && (directClassNs.value === 'html' || directClassNs.value === 'svg'));
     if (unifiedMask) {
       if (updates) {
         if (parts !== null) {
@@ -758,6 +776,8 @@ export function emitSites(
     } else if (unifiedInit !== undefined) {
       if (used) mount.push(statement('let $$value;', { value }));
     } else if (freshChildValue) {
+      mount.push(statement('const $$value = $$expression;', { value, expression }));
+    } else if (skipValueCache && (!directClassSingleUse || (site.kind === 'text' && site.guardDisposal === true))) {
       mount.push(statement('const $$value = $$expression;', { value, expression }));
     } else if (!skipValueCache) {
       // A row list shows its rows inside `map`; there is no value to keep.
@@ -836,13 +856,14 @@ export function emitSites(
           fused, runtime, view: hole.view, k: numberLiteral(hole.k), parts: partList(current), owner: slotOwner(),
         })];
     };
-    const write = (next: string): Statement[] => {
+    const write = (next: string | Expression): Statement[] => {
       const body = directClass
-        ? emitDirectClass(node, next, context.namespace)
+        ? emitDirectClass(node, next, directClassNs)
         : writeValue(site, next, node, runtime, eventBatch, listener, valueSlot, hole);
 
       return textActive === null ? body : [guardedStatements(buildExpression('$$active', { active: textActive }), body)];
     };
+    const inlineSkipWrite = skipValueCache && textActive === null && directClassSingleUse;
     const guarded = (body: Statement[]): Statement[] => textActive === null
       ? body
       : [guardedStatements(buildExpression('$$active', { active: textActive }), body)];
@@ -929,11 +950,15 @@ export function emitSites(
           );
         } else if (!used) {
           pushInitOnly(statement('$$expression;', { expression }));
+        } else if (directClassSingleUse && valueSlot === null) {
+          pushInitOnly(...(directClass
+            ? emitDirectClass(node, expression, directClassNs)
+            : writeValue(site, expression, node, runtime, eventBatch, listener, valueSlot, hole)));
         } else {
           pushInitOnly(
             statement('const $$value = $$expression;', { value, expression }),
             ...(directClass
-              ? emitDirectClass(node, value, context.namespace)
+              ? emitDirectClass(node, value, directClassNs)
               : writeValue(site, value, node, runtime, eventBatch, listener, valueSlot, hole)),
           );
         }
@@ -953,10 +978,10 @@ export function emitSites(
     } else if (parts !== null) {
       mount.push(...writeParts(new Map()));
     } else if (used && rowList === null && unifiedInit === undefined) {
+      const mountTarget: string | Expression = inlineSkipWrite ? copy(expression) : value;
       if (directClass) {
-        mount.push(...emitDirectClass(node, value, context.namespace));
+        mount.push(...emitDirectClass(node, mountTarget, directClassNs));
       } else {
-        const mountTarget = skipValueCache && is.Identifier(expression) ? expression.name : value;
         mount.push(...writeValue(site, mountTarget, node, runtime, eventBatch, listener, valueSlot, hole));
       }
     }
@@ -983,9 +1008,6 @@ export function emitSites(
     // Consecutive sites with the same inputs share one version check. The first
     // site's snapshot is the earliest, so a write while a later one mounts still
     // re-runs the whole group.
-    const siteMask = context.bitmask === undefined
-      ? 0
-      : bindings.reduce((mask, binding) => mask | (context.bitmask!.bits.get(binding) ?? 0), 0);
     const groupKey = computation === null && !replays && !opaque && !routed && inputs.size > 0 && whileShown.size === 0
       ? (context.bitmask !== undefined ? `mask:${siteMask}` : [...inputs].sort().join()) : null;
     const open: SiteGroup | null = group;
@@ -1008,12 +1030,12 @@ export function emitSites(
         }
       }
     }
-    const next = directLocal || parts !== null || rowList !== null || site.kind === 'conditional' || (!used && initTest !== null)
+    const next = directLocal || inlineSkipWrite || parts !== null || rowList !== null || site.kind === 'conditional' || (!used && initTest !== null)
       ? '' : names.fresh('_next');
     const nextParts = new Map(dynamicParts.map((part) => [part.value!, names.fresh('_nextPart')]));
     const body: Statement[] = parts !== null
       ? dynamicParts.map((part) => statement('const $$next = $$source;', { next: nextParts.get(part.value!)!, source: part.source! }))
-      : directLocal
+      : directLocal || inlineSkipWrite
         ? []
         : site.kind === 'conditional'
           ? [statement('$$value = $$expression;', { value, expression })]
@@ -1041,18 +1063,23 @@ export function emitSites(
         ...dynamicParts.map((part) => statement('$$value = $$next;', { value: part.value!, next: nextParts.get(part.value!)! })),
       ]));
     } else if (rowList === null && site.kind !== 'conditional') {
-      const target = directLocal && is.Identifier(expression) ? expression.name : next;
+      const target: string | Expression = inlineSkipWrite
+        ? expression
+        : directLocal && is.Identifier(expression)
+          ? expression.name
+          : next;
       const writes = used ? write(target) : [];
       if (skipValueCache || freshChildValue) {
         body.push(...writes);
       } else {
-        if (used || initTest === null) writes.push(statement('$$value = $$target;', { value, target }));
+        const targetName = target as string;
+        if (used || initTest === null) writes.push(statement('$$value = $$target;', { value, target: targetName }));
         // Equality also keeps an unchanged prop from replacing text a user typed.
         // NaN compares unequal and writes the same thing again, which shows nothing.
         if (used || initTest === null) {
           const guard = initTest !== null
-            ? buildExpression(`${initTest} || ${target} !== ${value}`)
-            : buildExpression(`${target} !== ${value}`);
+            ? buildExpression(`${initTest} || ${targetName} !== ${value}`)
+            : buildExpression(`${targetName} !== ${value}`);
           body.push(guardedStatements(guard, writes));
         }
       }
@@ -1637,7 +1664,7 @@ function emitPrintedWriter(
 }
 
 /** The text a view's hole holds for a text site's `value`: as a slot writes a value that is not an object. */
-function viewText(runtime: string, value: string): Expression {
+function viewText(runtime: string, value: string | Expression): Expression {
   return buildExpression('$$runtime.textValue($$value)', { runtime, value });
 }
 
@@ -1660,22 +1687,25 @@ function printable(site: Site): boolean {
  */
 function emitDirectClass(
   node: string,
-  value: string,
+  value: string | Expression,
   namespace: string | Expression | undefined,
 ): Statement[] {
   const alwaysHtml = namespace === undefined
     || (typeof namespace === 'object' && is.Literal(namespace) && namespace.value === 'html');
+  const alwaysSvg = typeof namespace === 'object' && is.Literal(namespace) && namespace.value === 'svg';
   const assign = alwaysHtml
     ? statement('$$node.className = $$value;', { node, value })
-    : statement('$$namespace === "svg" ? $$node.setAttribute("class", $$value) : $$node.className = $$value;', {
-      namespace, node, value,
-    });
+    : alwaysSvg
+      ? statement('$$node.setAttribute("class", $$value);', { node, value })
+      : statement('$$namespace === "svg" ? $$node.setAttribute("class", $$value) : $$node.className = $$value;', {
+        namespace, node, value,
+      });
   return [assign];
 }
 
 function writeValue(
   site: Site,
-  value: string,
+  value: string | Expression,
   node: string,
   runtime: string,
   /** An event's write batch, or `null` where none commits its writes. */
