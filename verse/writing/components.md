@@ -11,6 +11,7 @@ browser and a real native view on the desktop and the phone.
 | `TextArea` | `<textarea>` | [typing several lines](./text-fields.md) |
 | `ScrollView` | a scrolling `<div>` | content longer than the screen |
 | `Image` | `<img>` | pictures |
+| `<svg>` | itself | [icons and drawings](#icons-and-drawings) |
 
 [Every prop](../reference/components.md) is in the reference.
 
@@ -76,6 +77,32 @@ import kyoto from './kyoto.jpg';
 - `fit` is how it fills that size: `cover` fills it and crops the rest, `contain` shows all of the
   picture, and `fill`, the default, stretches it.
 - An imported picture is inside the app. One from the internet needs the network.
+
+## Icons and drawings
+
+Write `<svg>` as on the web. Most icon sets give you one to copy, such as [Lucide](https://lucide.dev):
+
+```auwla
+<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <path d="M5 12h14" />
+  <path d="M12 5v14" />
+</svg>
+
+<style>
+  .icon { width: 24px; height: 24px; color: var(--accent); }
+</style>
+```
+
+It stays sharp at any size. `currentColor` is the `color` of the `<svg>`, so an icon can follow your light and
+dark looks. Shapes can come from components, conditions and lists, and their values can change.
+
+In a native app Lynx draws the whole `<svg>` as one picture, so:
+
+- **Color shapes with attributes** (`fill="red"`, or `currentColor`). A `<style>` reaches the `<svg>`, but not
+  the shapes in it, and neither does `var(--accent)`.
+- Put `onClick` on the `<svg>`, or on a `View` around it. A shape takes no events.
+- Give it a size, in its class or with `width` and `height`.
+- An `Image` can't show an `.svg` file on a phone. Copy the drawing into a component instead.
 
 ## Reach an element
 

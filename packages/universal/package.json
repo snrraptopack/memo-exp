@@ -14,6 +14,7 @@
     "hosts",
     "android",
     "android-apis",
+    "android-elements",
     "README.md"
   ],
   "publishConfig": {

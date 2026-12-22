@@ -10,6 +10,7 @@
  * Lynx element API: https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
+import { DRAWING_TAG, drawingSize } from './drawing';
 import { afterFlush } from './flush';
 
 /** What Lynx says of the device it runs on, on every thread. */
@@ -73,6 +74,8 @@ export interface NativeKind {
   readonly events: Readonly<Record<string, NativeEventSource>>;
   /** Apply an attribute this element gives meaning to. `null` removes it. */
   applyAttribute?(element: ElementRef, name: string, value: string | null): void;
+  /** The CSS some attributes of this element stand for, which goes before its own `style`. */
+  attributeStyle?(attribute: (name: string) => string | null): string;
   /** Show `value`, written by the compiled code as the element's `value` property. */
   applyValue?(element: ElementRef, value: string): void;
 }
@@ -279,6 +282,18 @@ const image: NativeKind = {
   },
 };
 
+/**
+ * `<svg>`: Lynx's `<svg>`, which draws the shapes written in it (`drawing.ts`). It is pressed as a
+ * whole: the shapes are no elements here, so they take no events.
+ */
+const drawing: NativeKind = {
+  create(pageId) {
+    return __CreateElement('svg', pageId);
+  },
+  events: SHOWN_EVENTS,
+  attributeStyle: drawingSize,
+};
+
 const KINDS: Readonly<Record<string, NativeKind>> = {
   view,
   text,
@@ -287,6 +302,7 @@ const KINDS: Readonly<Record<string, NativeKind>> = {
   textarea: textField('textarea'),
   scrollview: scrollView,
   image,
+  [DRAWING_TAG]: drawing,
 };
 
 /**
@@ -302,7 +318,7 @@ export function nativeKind(tag: string): NativeKind {
   if (kind === undefined) {
     throw new Error(
       `auwla: <${tag}> has no native element. Shared markup uses the built-in components `
-        + '(View, Text, TextInput, TextArea, ScrollView, Image) and <a>; keep web-only elements out of it.',
+        + '(View, Text, TextInput, TextArea, ScrollView, Image), <a> and <svg>; keep web-only elements out of it.',
     );
   }
 

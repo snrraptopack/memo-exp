@@ -19,7 +19,8 @@ view,
 text,
 input,
 textarea,
-scroll-view {
+scroll-view,
+svg {
   text-decoration: none;
   opacity: 1;
   background-color: transparent;
@@ -30,6 +31,12 @@ scroll-view {
   Lynx's own default on Android is a dark grey, mostly see-through, that disappears on a dark
   background. A field's own `::placeholder` rule wins over this one, as on the web.
 */
+/* The size an `<svg>`'s own `width` and `height` give it, which any rule wins over (`drawing.ts`). */
+svg {
+  width: var(--auwla-svg-width, auto);
+  height: var(--auwla-svg-height, auto);
+}
+
 /* What `maxLines` cuts ends in an ellipsis, as on the web. */
 text {
   text-overflow: ellipsis;

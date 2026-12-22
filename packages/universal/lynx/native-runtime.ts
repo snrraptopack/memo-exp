@@ -8,6 +8,7 @@
  * conditions, component cleanup and the page head.
  */
 import type { TemplateNode } from '@auwla/runtime/client';
+import { DRAWING_TAG } from './drawing';
 import { activePageId, NativeNode, nativeComment, nativeFragment, nativeText } from './native-tree';
 
 export * from '@auwla/runtime/client';
@@ -26,24 +27,26 @@ export function createTemplateCache(roots: readonly TemplateNode[]): readonly Te
  */
 export function cloneTemplate(roots: readonly TemplateNode[], namespace?: string): NativeNode {
   const pageId = activePageId();
-  if (namespace === 'svg') {
-    throw new Error('auwla: SVG has no native element. Keep <svg> out of shared markup.');
-  }
+  // In the SVG namespace the roots are an `<svg>`, or shapes that go into one.
+  const drawn = namespace === 'svg';
 
   if (roots.length === 1) {
-    return createNode(pageId, roots[0]!, null);
+    return createNode(pageId, roots[0]!, null, drawn);
   }
 
   const fragment = nativeFragment();
   for (const root of roots) {
-    fragment.appendChild(createNode(pageId, root, null));
+    fragment.appendChild(createNode(pageId, root, null, drawn));
   }
 
   return fragment;
 }
 
-/** One template node, made under a parent element whose tag is `parentTag` (null at a root). */
-function createNode(pageId: number, template: TemplateNode, parentTag: string | null): NativeNode {
+/**
+ * One template node, made under a parent element whose tag is `parentTag` (null at a root). `drawn`
+ * says that it is part of a drawing (`drawing.ts`).
+ */
+function createNode(pageId: number, template: TemplateNode, parentTag: string | null, drawn: boolean): NativeNode {
   if (template === null) {
     return nativeComment();
   }
@@ -51,6 +54,9 @@ function createNode(pageId: number, template: TemplateNode, parentTag: string | 
   if (typeof template === 'string') {
     // Text shows only inside <Text> (or is a head tag's words). Elsewhere a template's only
     // strings are the empty anchors that slots and lists mark their places with.
+    if (drawn) {
+      return nativeText(template, false);
+    }
     const insideText = parentTag === 'text';
     if (template !== '' && !insideText && parentTag !== 'title') {
       throw new Error(`auwla: the text "${template}" is not inside a <Text>. Native hosts show text only in <Text>.`);
@@ -61,7 +67,8 @@ function createNode(pageId: number, template: TemplateNode, parentTag: string | 
 
   const tag = template[0];
   const attributes = template[1];
-  const node = NativeNode.element(tag, pageId);
+  // An `<svg>` inside another is a shape of the outer one.
+  const node = drawn && (tag !== DRAWING_TAG || parentTag !== null) ? NativeNode.shape(tag) : NativeNode.element(tag, pageId);
 
   // Static attributes come in pairs: class, scope attributes, placeholder.
   if (attributes !== 0) {
@@ -71,7 +78,7 @@ function createNode(pageId: number, template: TemplateNode, parentTag: string | 
   }
 
   for (const child of template.slice(2)) {
-    node.appendChild(createNode(pageId, child as TemplateNode, tag));
+    node.appendChild(createNode(pageId, child as TemplateNode, tag, drawn || tag === DRAWING_TAG));
   }
 
   return node;

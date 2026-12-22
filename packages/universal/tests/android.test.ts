@@ -11,6 +11,7 @@ import { applicationId, checkRelease, connectedPhones, toolsURL, writeProject } 
 import type { NativeConfig } from '../src/config.ts';
 import { findJava, javaVersion } from '../src/java.ts';
 import { NATIVE_APIS } from '../src/native-apis.ts';
+import { NATIVE_ELEMENTS } from '../src/native-elements.ts';
 import { nativeSettings } from '../src/native-config.ts';
 
 const folders: string[] = [];
@@ -102,6 +103,35 @@ it('gives the phone another background for the dark look, when the app has one',
   expect(readFileSync(join(project, dark), 'utf8')).toContain('<color name="auwla_background">#0d1512</color>');
   write('#ffffff');
   expect(existsSync(join(project, dark))).toBe(false);
+});
+
+it('puts in only the elements the app uses, with Lynx\'s libraries for them', () => {
+  const root = projectFolder();
+  writeFileSync(join(root, 'app.bundle'), '');
+  const write = (elements: typeof NATIVE_ELEMENTS) => {
+    const project = writeProject({ root, settings: settingsOf({}, root), bundle: join(root, 'app.bundle'), sdk: '/sdk', elements });
+    const java = join(project, 'app/src/main/java/dev/auwla/host');
+    return {
+      java: readdirSync(java).filter((file) => file.endsWith('Behavior.java')).sort(),
+      registry: readFileSync(join(java, 'NativeElements.java'), 'utf8'),
+      gradle: readFileSync(join(project, 'app/build.gradle.kts'), 'utf8'),
+    };
+  };
+
+  const every = write(NATIVE_ELEMENTS);
+  for (const { library, behaviors } of NATIVE_ELEMENTS) {
+    expect(every.gradle).toContain(`    implementation("org.lynxsdk.lynx:${library}:$lynxVersion")\n`);
+    for (const behavior of behaviors) {
+      expect(every.java).toContain(`${behavior}.java`);
+      expect(every.registry).toContain(`elements.add(new ${behavior}());`);
+    }
+  }
+
+  // One the app stopped using goes again, with its library.
+  const none = write([]);
+  expect(none.java).toEqual(['TextAreaBehavior.java', 'TextFieldBehavior.java']);
+  expect(none.registry).not.toContain('elements.add');
+  expect(none.gradle).not.toContain('xelement-svg');
 });
 
 it('puts in only the native APIs the app uses, with their permissions', () => {

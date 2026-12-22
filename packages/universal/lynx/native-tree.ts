@@ -6,7 +6,7 @@
  * listeners and a document that makes fragments, text nodes and comments. This file gives it that
  * tree, and keeps Lynx's native element tree in step with it.
  *
- * Three sorts of node live here:
+ * Four sorts of node live here:
  *
  * - **Native elements** own a Lynx element (`element`): a view, a text, an input. Their tag's
  *   kind (`elements.ts`) says what their attributes and events mean.
@@ -17,6 +17,9 @@
  *   (`runtime/src/head.ts`), and the page shows the title as the window's title and the menus in
  *   its menu bar (`head.ts`). A menu item's `onSelect` listens for `select`, which the head store
  *   fires on the node itself (`dispatchEvent`) when the host reports a click.
+ *
+ * - **Shapes** are what is inside an `<svg>`: logical too, as Lynx draws the whole `<svg>` as one
+ *   element from its text (`drawing.ts`).
  *
  * Events: the compiler's event sites (`click`, `pointerdown`, `changetext`) listen through
  * `addEventListener`, as on a DOM element. The element's kind names the Lynx event behind each
@@ -45,7 +48,8 @@ import {
 import { HEAD_TAGS, nativeKind, type NativeEventSource, type NativeKind } from './elements';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
-import { flushPage, holdsEmptiedView, removeNow, removeOnceEmptied } from './flush';
+import { DRAWING_TAG, drawingOf } from './drawing';
+import { beforeFlush, flushPage, holdsEmptiedView, removeNow, removeOnceEmptied } from './flush';
 import { RowList } from './list';
 import { NativeEvent } from './native-events';
 import { openLink } from './open-link';
@@ -59,6 +63,7 @@ const FRAGMENT = 11;
 type NodeType = typeof ELEMENT | typeof TEXT | typeof COMMENT | typeof FRAGMENT;
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
 const DISABLED_CLASS = 'aw-disabled';
 /** The class a link has while it leads to the page shown (`aria-current="page"` on the web). */
@@ -151,7 +156,6 @@ const NODE_NAMES: Readonly<Record<number, string>> = {
 export class NativeNode {
   readonly childNodes: NativeNode[] = [];
   readonly ownerDocument = nativeDocument;
-  readonly namespaceURI = HTML_NAMESPACE;
   parentNode: NativeNode | null = null;
 
   /** The element's attributes, in the order they were set (the head store reads them as a Map). */
@@ -172,6 +176,10 @@ export class NativeNode {
   /** The inline styles, made the first time the runtime asks for them. */
   private inlineStyle: NativeStyle | undefined;
   private text: string;
+  /** Whether this is a shape inside an `<svg>`. */
+  private isShape = false;
+  /** Set on an `<svg>` whose drawing changed, until the flush that shows it. */
+  private redrawing = false;
   /** Set while a removed node's native children are out of its Lynx element. */
   private nativeChildrenReleased = false;
   /** Set while the view is hidden, as it is emptied before it leaves (`removeOnceEmptied`). */
@@ -226,6 +234,34 @@ export class NativeNode {
     return node;
   }
 
+  /** A shape for the inside of an `<svg>`: `path`, `circle`, `g`. */
+  static shape(tag: string): NativeNode {
+    const shape = new NativeNode(ELEMENT, undefined, tag);
+    shape.isShape = true;
+    return shape;
+  }
+
+  /** The drawing this node is, or is part of, has changed: give Lynx its text with the next flush. */
+  private redraw(): void {
+    const drawing = ancestorsOf(this).find((node) => node.kind !== undefined);
+    if (drawing?.localName !== DRAWING_TAG || drawing.redrawing) {
+      return;
+    }
+
+    drawing.redrawing = true;
+    beforeFlush(() => {
+      drawing.redrawing = false;
+      if (!isDestroyed()) {
+        __SetAttribute(drawing.element!, 'content', drawingOf(drawing));
+      }
+    });
+  }
+
+  /** Whether what this node holds is drawn, and not shown as elements. */
+  private get holdsShapes(): boolean {
+    return this.isShape || this.localName === DRAWING_TAG;
+  }
+
   private followScrolling(): void {
     this.bind('scroll');
     __AddEventListener(this.element!, 'layoutchange', (event) => {
@@ -276,7 +312,7 @@ export class NativeNode {
     } else if (this.isPage) {
       throw new Error('auwla: the page itself cannot be copied.');
     } else {
-      copy = NativeNode.element(this.localName, this.pageId ?? activePageId());
+      copy = this.isShape ? NativeNode.shape(this.localName) : NativeNode.element(this.localName, this.pageId ?? activePageId());
       for (const [name, value] of this.attributes) {
         copy.setAttribute(name, value);
       }
@@ -300,6 +336,11 @@ export class NativeNode {
   // ---------------------------------------------------------------------------------------------
   // What the runtime reads
   // ---------------------------------------------------------------------------------------------
+
+  /** The runtime makes what goes into an element in the element's own namespace. */
+  get namespaceURI(): string {
+    return this.holdsShapes ? SVG_NAMESPACE : HTML_NAMESPACE;
+  }
 
   get tagName(): string {
     return this.localName.toUpperCase();
@@ -361,6 +402,10 @@ export class NativeNode {
 
   set data(value: string) {
     this.text = value;
+    if (this.parentNode?.holdsShapes === true) {
+      this.redraw();
+      return;
+    }
 
     if (this.element !== undefined) {
       // A raw text inside <Text>: Lynx updates the label in place.
@@ -415,7 +460,7 @@ export class NativeNode {
     }
 
     node.parentNode?.detach(node);
-    if (node.nodeType === TEXT && node.element === undefined && this.localName === 'text') {
+    if (node.nodeType === TEXT && node.element === undefined && this.localName === 'text' && !this.isShape) {
       // Made without knowing where it would go, as the runtime makes a `<Text {...props}>` whole.
       node.element = __CreateRawText(node.text);
     }
@@ -429,6 +474,9 @@ export class NativeNode {
     this.childNodes.splice(index, 0, node);
     node.parentNode = this;
 
+    if (this.holdsShapes) {
+      this.redraw();
+    }
     if (this.list !== undefined) {
       this.list.update();
     } else if (this.holdsNativeChildren && node.element !== undefined) {
@@ -510,6 +558,9 @@ export class NativeNode {
    * A view whose own children were just taken out leaves with the next flush (`flush.ts`).
    */
   private detach(node: NativeNode): void {
+    if (this.holdsShapes) {
+      this.redraw();
+    }
     if (this.list !== undefined) {
       this.list.update();
     } else if (this.holdsNativeChildren && node.element !== undefined && !isDestroyed()) {
@@ -601,11 +652,17 @@ export class NativeNode {
 
   setAttribute(name: string, value: string): void {
     this.attributes.set(name, String(value));
+    if (this.holdsShapes) {
+      this.redraw();
+    }
     this.applyAttribute(name);
   }
 
   removeAttribute(name: string): void {
     this.attributes.delete(name);
+    if (this.holdsShapes) {
+      this.redraw();
+    }
     this.applyAttribute(name);
   }
 
@@ -631,7 +688,8 @@ export class NativeNode {
    */
   /** Give the Lynx element this node's own inline styles, and no others. */
   private showStyle(): void {
-    __SetInlineStyles(this.element!, withSafeAreaVariables(this.getAttribute('style') ?? ''));
+    const fromAttributes = this.kind?.attributeStyle?.((name) => this.getAttribute(name)) ?? '';
+    __SetInlineStyles(this.element!, fromAttributes + withSafeAreaVariables(this.getAttribute('style') ?? ''));
   }
 
   /** Show the view again, as it comes back to the page after it was hidden to leave (`flush.ts`). */
@@ -733,7 +791,7 @@ export class NativeNode {
     if (name === 'class' || name === 'disabled' || name === 'aria-current' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
       this.applyClasses();
     }
-    if (name === 'style') {
+    if (name === 'style' || (this.kind.attributeStyle !== undefined && /^(?:width|height)$/.test(name))) {
       this.showStyle();
       return;
     }
@@ -786,6 +844,9 @@ export class NativeNode {
    * element.
    */
   addEventListener(event: string, listener: Listener): void {
+    if (this.isShape) {
+      throw new Error(`auwla: a <${this.localName}> inside an <svg> takes no "${event}" on a native host. Listen on the <svg>, or on a <View> around it.`);
+    }
     if (this.isLogicalElement) {
       const listeners = this.logicalEvents.get(event) ?? new Set();
       listeners.add(listener);
@@ -1209,8 +1270,8 @@ const nativeDocument = {
     return NativeNode.element(tag.toLowerCase(), activePageId());
   },
   createElementNS(namespace: string, tag: string): NativeNode {
-    if (namespace !== HTML_NAMESPACE) {
-      throw new Error(`auwla: <${tag}> is SVG, which has no native element. Keep <svg> out of shared markup.`);
+    if (namespace !== HTML_NAMESPACE && tag !== DRAWING_TAG) {
+      return NativeNode.shape(tag);
     }
     return nativeDocument.createElement(tag);
   },

@@ -5,33 +5,32 @@ export function TabBar() {
   return (
     <View class="bar">
       <a class="tab" route-to="/" aria-label="Today" onClick=tap>
-        <View class="icon">
-          <View class="sun" />
-          <View class="horizon" />
-        </View>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          // The sun going down.
+          <path d="M7 16a5 5 0 0 1 10 0" />
+          <path d="M3 20h18M12 4v3M4.5 8.5l2 2M19.5 8.5l-2 2M2.5 16h1.5M20 16h1.5" />
+        </svg>
         <Text class="name">"Today"</Text>
       </a>
       <a class="tab" route-to="/journal" aria-label="Journal" onClick=tap>
-        <View class="icon">
-          <View class="line" />
-          <View class="line short" />
-          <View class="line" />
-        </View>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" />
+          <path d="M9 8h6M9 12h6M9 16h3" />
+        </svg>
         <Text class="name">"Journal"</Text>
       </a>
       <a class="tab" route-to="/patterns" aria-label="Patterns" onClick=tap>
-        <View class="icon bars">
-          <View class="column low" />
-          <View class="column high" />
-          <View class="column middle" />
-        </View>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M3 21h18M6 17v-4M12 17V5M18 17V9" />
+        </svg>
         <Text class="name">"Patterns"</Text>
       </a>
       <a class="tab" route-to="/settings" aria-label="Settings" onClick=tap>
-        <View class="icon">
-          <View class="rail"><View class="knob" /></View>
-          <View class="rail"><View class="knob right" /></View>
-        </View>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M3 8h3M12 8h9M3 16h9M18 16h3" />
+          <circle cx="9" cy="8" r="3" />
+          <circle cx="15" cy="16" r="3" />
+        </svg>
         <Text class="name">"Settings"</Text>
       </a>
     </View>
@@ -74,82 +73,14 @@ export function TabBar() {
     color: var(--ink);
   }
 
-  /* The icons are drawn with views, so they take the look's own colors. */
+  /* The icons take this color: they are drawn in `currentColor`. */
   .icon {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    width: 26px;
-    height: 22px;
-  }
-
-  .sun {
-    width: 14px;
-    height: 14px;
-    border-radius: 7px;
-    background-color: var(--accent);
-  }
-
-  .horizon {
     width: 24px;
-    height: 2px;
-    margin-top: 3px;
-    border-radius: 1px;
-    background-color: var(--ink);
+    height: 24px;
+    color: var(--ink);
   }
 
-  .line {
-    width: 20px;
-    height: 2px;
-    margin: 2px 0px;
-    border-radius: 1px;
-    background-color: var(--ink);
-  }
-
-  .line.short {
-    width: 20px;
-    background-color: var(--accent);
-  }
-
-  .bars {
-    flex-direction: row;
-    align-items: flex-end;
-    padding-bottom: 2px;
-  }
-
-  .column {
-    width: 5px;
-    margin: 0px 1px;
-    border-radius: 2px;
-    background-color: var(--ink);
-  }
-
-  .low { height: 8px; }
-  .high { height: 17px; background-color: var(--accent); }
-  .middle { height: 12px; }
-
-  .rail {
-    position: relative;
-    width: 22px;
-    height: 2px;
-    margin: 4px 0px;
-    border-radius: 1px;
-    background-color: var(--ink);
-  }
-
-  .knob {
-    position: absolute;
-    left: 3px;
-    top: -3px;
-    width: 8px;
-    height: 8px;
-    border-radius: 4px;
-    background-color: var(--accent);
-  }
-
-  .knob.right {
-    left: 12px;
+  .tab[aria-current="page"] .icon {
+    color: var(--accent);
   }
 </style>

@@ -140,6 +140,7 @@ public final class MainActivity extends Activity implements PageHost {
         LynxViewBuilder builder = new LynxViewBuilder();
         builder.setTemplateProvider(new BundleProvider(this));
         builder.addBehaviors(Arrays.asList(new TextFieldBehavior(), new TextAreaBehavior()));
+        builder.addBehaviors(NativeElements.all());
         builder.registerModule(HostBridgeModule.NAME, HostBridgeModule.class, this);
         builder.registerModule(WebSocketModule.NAME, WebSocketModule.class, cookies);
         // For `@media (prefers-color-scheme: dark)`, which the engine answers itself.

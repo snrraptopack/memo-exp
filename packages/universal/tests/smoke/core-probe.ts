@@ -3,7 +3,7 @@
  * app shows, and what it shows after each press.
  */
 import type { NativeNode } from '../../lynx/native-tree';
-import { nativeChildIds, oneWithClass, withClass } from './probe-tree';
+import { boxOf, nativeChildIds, oneWithClass, withClass } from './probe-tree';
 
 /** Longer than anything in the app takes. */
 const settled = () => new Promise((resolve) => { setTimeout(resolve, 80); });
@@ -51,6 +51,17 @@ async function exerciseLongList(root: NativeNode): Promise<string[]> {
   return shown;
 }
 
+/** What Lynx is given to draw, before and after it changes, and the sizes of the two drawings. */
+async function exerciseDrawings(root: NativeNode): Promise<string[]> {
+  const [icon, sized] = [oneWithClass(root, 'icon'), oneWithClass(root, 'sized')];
+  const drawn = () => String(__GetAttributeByName(icon.element!, 'content'));
+  const before = drawn();
+  oneWithClass(root, 'drawings').dispatchNative('click');
+  await settled();
+  const sizes = [await boxOf(icon), await boxOf(sized)].map(({ width, height }) => `${width} x ${height}`);
+  return [before, drawn(), ...sizes];
+}
+
 async function exerciseCore(root: NativeNode) {
   await settled();
   const parts: Record<string, string[]> = {};
@@ -69,6 +80,7 @@ async function exerciseCore(root: NativeNode) {
   // What Lynx holds for the phone's screen reader, and for a text that is cut.
   const read = __GetAttributes(oneWithClass(root, 'switch').element!) as Record<string, unknown>;
   parts.screenReader = ['label', 'role-description', 'status', 'element'].map((name) => String(read[`accessibility-${name}`]));
+  parts.drawings = await exerciseDrawings(root);
   return parts;
 }
 

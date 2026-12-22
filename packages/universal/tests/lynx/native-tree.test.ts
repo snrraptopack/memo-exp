@@ -428,6 +428,36 @@ it('leaves the focus to Lynx on Android, whose input keeps it after Enter', () =
   expect(calls).not.toContain('ui focus');
 });
 
+it('gives Lynx a drawing as one text, once for all that changes at a time', () => {
+  const { view } = pageWithView();
+  const svg = NativeNode.element('svg', 0);
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('width', '24');
+  const path = NativeNode.shape('path');
+  path.setAttribute('d', 'M0 0h4');
+  path.setAttribute('data-aw-s-ab', '');
+  svg.appendChild(path);
+  view.appendChild(svg);
+
+  // Not before the flush, and what belongs to the element stays out of it.
+  expect(fake(svg).attributes.has('content')).toBe(false);
+  flushPage();
+  expect(fake(svg).attributes.get('content')).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h4"/></svg>');
+  expect(fake(svg).attributes.get('inline-styles')).toBe('--auwla-svg-width: 24px; ');
+  expect(fake(svg).children).toEqual([]);
+
+  // Words in a drawing are its own, though its tag is that of a `<Text>`.
+  const words = NativeNode.shape('text');
+  words.appendChild(nativeText('Tom & Jerry', false));
+  svg.appendChild(words);
+  path.remove();
+  flushPage();
+  expect(fake(svg).attributes.get('content')).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text>Tom &amp; Jerry</text></svg>');
+
+  expect(() => words.addEventListener('click', () => {})).toThrow('Listen on the <svg>');
+});
+
 it('reads an element\'s text as the DOM does, without the comments the runtime marks places with', () => {
   const { view } = pageWithView();
   const label = NativeNode.element('text', 0);

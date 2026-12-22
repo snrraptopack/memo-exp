@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates } from '@auwla/compiler';
 import { toLynxCss } from './lynx-css.ts';
 import { namedLocales, usedNativeApis, usesNetwork, type NativeApi } from './native-apis.ts';
+import { usedNativeElements, type NativeElement } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from './native.ts';
 
@@ -69,6 +70,8 @@ export interface NativeBuild {
   readonly network: boolean;
   /** The native APIs the app uses, which the page has and no others. */
   readonly apis: readonly NativeApi[];
+  /** The elements the app uses that Android has as libraries of their own (`native-elements.ts`). */
+  readonly elements: readonly NativeElement[];
 }
 
 /** This package's folder, which holds the code that runs in Lynx (`lynx/`). */
@@ -201,7 +204,7 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
     await bundle();
   }
 
-  return { bundle: join(outDir, `${name}.bundle`), router, network, apis };
+  return { bundle: join(outDir, `${name}.bundle`), router, network, apis, elements: usedNativeElements(bundled) };
 }
 
 /** The module that exports the root component, as a project path, and the name it exports it by. */

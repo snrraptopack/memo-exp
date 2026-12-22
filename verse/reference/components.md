@@ -43,6 +43,11 @@ Its children are words, and other `Text`s.
 | `fit` | `fill` (the default), `contain` or `cover` |
 | `onLoad`, `onError` | it has loaded, or it could not |
 
+## `<svg>`
+
+[Icons and drawings](../writing/components.md#icons-and-drawings). It takes what `View` does, and the attributes and
+shapes of SVG.
+
 ## `TextInput` and `TextArea`
 
 | Prop | What it is |

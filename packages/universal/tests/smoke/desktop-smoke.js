@@ -348,6 +348,14 @@ const APPS = {
         tree: ['abcd', 'abcxd'],
         returning: ['Waiting', 'Ready', 'Waiting'],
         builtins: ['Hi quiet you none', 'Hi loud you refs'],
+        // Given to Lynx whole, with the shapes of other components, conditions and lists in it.
+        drawings: [
+          drawing('none', '<path d="M5 12l4 4" stroke-width="2"/><circle cy="4" r="1" cx="4"/><circle cy="4" r="1" cx="8"/><text x="2">off</text>'),
+          drawing('red', '<path d="M5 12l4 4" stroke-width="3"/><g><rect width="4" height="4"/></g><circle cy="4" r="1" cx="4"/><circle cy="4" r="1" cx="8"/><circle cy="4" r="1" cx="12"/><text x="2">a &lt; b</text>'),
+          '24 x 30',
+          // A rule's width, and the attribute's height.
+          '50 x 30',
+        ],
         written: ['no id', 'an id'].map((id) => `Tuesday 22 December | 17:05 | GH₵1,234.50 | 1,234.5 | ${id}`),
         screenReader: ['Sounds', 'switch', 'checked', 'true'],
         state: ['0 2 old 1 0', '1 5 new 2 1'],
@@ -469,6 +477,11 @@ clipboard.writeText = (text) => {
   copied = text;
 };
 clipboard.readText = () => copied;
+
+/** What Lynx is given for the core fixture's drawing, with this fill and these shapes. */
+function drawing(fill, shapes) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor" fill="${fill}">${shapes}</svg>`;
+}
 
 function argumentAfter(flag) {
   const index = process.argv.indexOf(flag);

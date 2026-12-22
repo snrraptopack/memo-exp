@@ -29,6 +29,7 @@ import { ask, canAsk } from './ask.ts';
 import { findJava, javaEnvironment, type Java } from './java.ts';
 import { buildNative } from './native-build.ts';
 import type { NativeApi } from './native-apis.ts';
+import type { NativeElement } from './native-elements.ts';
 import { readNativeConfig, type NativeSettings } from './native-config.ts';
 import { appName, buildApp, DEFAULT_SERVER_PORT, run, startServer, type NativeCommandOptions } from './run-app.ts';
 
@@ -47,6 +48,9 @@ const ANDROID_PROJECT = fileURLToPath(new URL('../android', import.meta.url));
 
 /** Each native API's Java, in a folder of its name (`native-apis.ts`). */
 const ANDROID_APIS = fileURLToPath(new URL('../android-apis', import.meta.url));
+
+/** The Java of each element Lynx has as a library, in a folder of its name (`native-elements.ts`). */
+const ANDROID_ELEMENTS = fileURLToPath(new URL('../android-elements', import.meta.url));
 
 /** The Android app's screen (`android/app/src/main/AndroidManifest.xml`). */
 const MAIN_ACTIVITY = 'dev.auwla.host.MainActivity';
@@ -80,7 +84,7 @@ export async function runAndroid(options: AndroidOptions): Promise<number> {
   const servedHere = options.server !== undefined && options.serverURL === undefined && release === undefined;
   const serverURL = options.serverURL ?? (servedHere ? `http://localhost:${port}` : settings.server);
 
-  const { bundle, apis } = await buildNative({
+  const { bundle, apis, elements } = await buildNative({
     root: options.root,
     clientEntry: options.clientEntry,
     ...(options.server === undefined ? {} : { server: options.server }),
@@ -90,7 +94,7 @@ export async function runAndroid(options: AndroidOptions): Promise<number> {
     outDir: join('dist', 'native-android'),
   });
 
-  const project = writeProject({ root: options.root, settings, bundle, sdk, apis });
+  const project = writeProject({ root: options.root, settings, bundle, sdk, apis, elements });
   if (apis.length > 0) {
     console.log(`\nNative APIs the app uses: ${apis.map((api) => api.title).join(', ')}`);
   }
@@ -304,13 +308,15 @@ export function connectedPhones(output: string): { serial: string; state: string
  * Write the Android project for the app into `.auwla/android/`, and give its folder. What Gradle
  * built there before stays, so the next build redoes only what changed.
  */
-export function writeProject({ root, settings, bundle, sdk, apis = [] }: {
+export function writeProject({ root, settings, bundle, sdk, apis = [], elements = [] }: {
   readonly root: string;
   readonly settings: NativeSettings;
   readonly bundle: string;
   readonly sdk: string;
   /** The native APIs the app uses, which are the only ones to go in. */
   readonly apis?: readonly NativeApi[];
+  /** The elements the app uses that come as libraries, likewise. */
+  readonly elements?: readonly NativeElement[];
 }): string {
   const project = join(root, '.auwla', 'android');
   const main = join(project, 'app', 'src', 'main');
@@ -324,6 +330,7 @@ export function writeProject({ root, settings, bundle, sdk, apis = [] }: {
     writeIcon(join(main, 'res'), settings.icon);
   }
   writeApis(main, apis);
+  writeElements(project, elements);
   if (settings.darkBackground !== settings.background) {
     writeDarkBackground(join(main, 'res'), settings.darkBackground);
   }
@@ -400,6 +407,41 @@ function writeApis(main: string, apis: readonly NativeApi[]): void {
       permissions.map((name) => `    <uses-permission android:name="android.permission.${name}" />\n`).join('')
     ))
     .replace(/ *<!-- auwla:components.*?-->\r?\n/, () => components.join('')));
+}
+
+/** Put the elements the app uses in its project: their classes, and Lynx's libraries they are in. */
+function writeElements(project: string, elements: readonly NativeElement[]): void {
+  const java = join(project, 'app', 'src', 'main', 'java', 'dev', 'auwla', 'host');
+  for (const { name } of elements) {
+    cpSync(join(ANDROID_ELEMENTS, name), java, { recursive: true });
+  }
+
+  writeFileSync(join(java, 'NativeElements.java'), [
+    'package dev.auwla.host;',
+    '',
+    'import com.lynx.tasm.behavior.Behavior;',
+    '',
+    'import java.util.ArrayList;',
+    'import java.util.List;',
+    '',
+    '/** The elements this app uses beside the ones every app has, written by `auwla android`. */',
+    'final class NativeElements {',
+    '',
+    '    private NativeElements() {}',
+    '',
+    '    static List<Behavior> all() {',
+    '        List<Behavior> elements = new ArrayList<>();',
+    ...elements.flatMap(({ behaviors }) => behaviors).map((behavior) => `        elements.add(new ${behavior}());`),
+    '        return elements;',
+    '    }',
+    '}',
+    '',
+  ].join('\n'));
+
+  const gradle = join(project, 'app', 'build.gradle.kts');
+  const libraries = elements.map(({ library }) => `    implementation("org.lynxsdk.lynx:${library}:$lynxVersion")\n`).join('');
+  // Given as a function, so that the `$` of `$lynxVersion` is only a `$`.
+  writeFileSync(gradle, readFileSync(gradle, 'utf8').replace(/ *\/\/ auwla:libraries.*\r?\n/, () => libraries));
 }
 
 /**

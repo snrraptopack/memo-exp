@@ -130,4 +130,6 @@ dependencies {
 
     // The text field (`TextFieldBehavior`).
     implementation("org.lynxsdk.lynx:xelement-input:$lynxVersion")
+
+    // auwla:libraries: those of the other elements the app uses, which `auwla android` writes here.
 }

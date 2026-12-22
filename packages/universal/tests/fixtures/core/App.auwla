@@ -123,6 +123,33 @@ function BuiltIns() {
   );
 }
 
+// ---- Drawings -------------------------------------------------------------------------------------------
+
+/** Shapes from a component of their own, which go into another's `<svg>`. */
+function Tick({ width }: { width: number }) {
+  return <path d="M5 12l4 4" stroke-width={width} />;
+}
+
+function Drawings() {
+  let on = false;
+  let dots = [4, 8];
+  return (
+    <Part name="drawings" onPress={() => { on = !on; dots = [...dots, 12]; }}>
+      <svg class="icon" width="24" height="30" viewBox="0 0 24 24" stroke="currentColor" fill={on ? 'red' : 'none'} aria-label="Done">
+        <Tick width={on ? 3 : 2} />
+        if (on) {
+          <g><rect width="4" height="4" /></g>
+        }
+        for (const x of dots) {
+          <circle key=x cx={x} cy="4" r="1" />
+        }
+        <text x="2">on ? 'a < b' : 'off'</text>
+      </svg>
+      <svg class="sized" width="24" height="30" viewBox="0 0 24 24"><path d="M0 0h4" /></svg>
+    </Part>
+  );
+}
+
 // ---- Dates, numbers and random numbers -----------------------------------------------------------------
 
 // Made as the module loads, before the host has said which languages the person reads.
@@ -356,6 +383,7 @@ export function App() {
       <Trees />
       <Returning />
       <BuiltIns />
+      <Drawings />
       <Written />
       <State />
       <Lists />
@@ -368,3 +396,8 @@ export function App() {
     </ScrollView>
   );
 }
+
+<style>
+  /* A rule wins over the drawing's own `width` and `height`. */
+  .sized { width: 50px; }
+</style>

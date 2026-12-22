@@ -147,9 +147,13 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 | Pull to refresh | XElement `refresh` | not connected |
 | Pages to swipe between | XElement `viewpager` | not connected |
 | Something over the whole page | XElement `overlay` | not connected |
-| Drawings | XElement `svg` | not connected |
+| Drawings | XElement `svg` | `<svg>`, [drawing.ts](../packages/universal/lynx/drawing.ts) |
 | Video, a web page, blur | XElement `video`, `webview`, `blur-view` | not connected |
 | A row's or view's coming on the screen | exposure events, `IntersectionObserver` | not connected |
+
+The XElements are libraries of their own on Android. An app gets only the ones it uses, as the build finds them in
+its finished code: [native-elements.ts](../packages/universal/src/native-elements.ts) lists them, and
+`packages/universal/android-elements/` has the class that registers each. The desktop has them built in.
 
 Its sources are at [lynx-family/lynx](https://github.com/lynx-family/lynx): `platform/android/lynx_xelement` for
 the XElements, `platform/android/lynx_android` for the built-in ones, and `js_libraries` for what its scripts
