@@ -83,17 +83,16 @@ export class PagedView {
     }
   }
 
-  /** Take every page out of its item, as the view leaves the page. `update` puts them back. */
-  release(): void {
+  /** The view leaves the page, and may come back. */
+  close(): void {
     clearTimeout(this.resting);
-    for (const [page, item] of this.items) {
-      __RemoveElement(item, page.outerElement!);
-      __RemoveElement(this.element, item);
-    }
-    this.items.clear();
-    this.placed = [];
-    // It opens at its page when it comes back.
+    // Lynx measures it anew when it comes back, and it opens at its page then.
     this.width = 0;
+  }
+
+  /** It is back: pages may have come and gone. */
+  reopen(): void {
+    this.update();
   }
 
   /** Give the element the pages there are now, in their order. */

@@ -50,7 +50,7 @@ export interface NativeEventSource {
  *
  * https://lynxjs.org/api/elements/built-in/view (Events)
  */
-const POINTER_EVENTS: Readonly<Record<string, NativeEventSource>> = {
+export const POINTER_EVENTS: Readonly<Record<string, NativeEventSource>> = {
   click: { native: 'tap', bubbles: true },
   pointerdown: { native: 'touchstart', bubbles: true },
   pointermove: { native: 'touchmove', bubbles: true },

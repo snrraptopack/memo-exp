@@ -54,6 +54,12 @@ export interface NativeConfig {
    */
   readonly edgeToEdge?: boolean;
   /**
+   * Whether the app keeps the last data it showed, on the phone too. A page opened again then shows it at once, and
+   * asks the server for the new data behind it, and the app opens without a network. Signing in or out drops it.
+   * Default true. Set it to false for an app whose data must not stay on the phone, or must never be a moment old.
+   */
+  readonly keepData?: boolean;
+  /**
    * Native APIs to leave out of the app, although its code, or a library's, mentions them:
    * `clipboard`, `share`, `vibrate`. `auwla android` says which an app has.
    */

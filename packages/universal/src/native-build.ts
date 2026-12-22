@@ -22,6 +22,7 @@
  * 4. **Bundle.** Rsbuild with Lynx's plugins makes `<outDir>/<name>.bundle`: both of Lynx's
  *    threads' code, the CSS and the pictures, in one file.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +56,11 @@ export interface NativeBuildOptions {
   readonly networkLog?: boolean;
   /** Native APIs to leave out, although the app's code mentions them (`native-apis.ts`). */
   readonly leaveOut?: readonly string[];
+  /**
+   * Whether the app keeps the last data it showed, to show it at once the next time (`lynx/saved-data.ts`).
+   * Default true, for an app that asks a server for any.
+   */
+  readonly keepData?: boolean;
   /**
    * An earlier build of the app, which this one most likely needs the same of: `auwla android
    * --watch` builds after each save. It then takes half the time, as the first bundle is already the
@@ -169,6 +175,7 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
     serverURL: options.serverURL ?? '',
     networkLog: options.networkLog === true,
     html: compiled.html,
+    fingerprint: compiled.fingerprint,
     quiet: options.quiet === true,
   });
 
@@ -250,6 +257,10 @@ export interface CompiledApp {
   readonly drawsText: boolean;
   /** The files of `BROWSER_PARTS` that it needs. */
   readonly browserParts: readonly string[];
+  /** Whether it asks a server for data through Auwla's data layer. */
+  readonly readsData: boolean;
+  /** A short text that is another for each app whose code is another. */
+  readonly fingerprint: string;
 }
 
 /** What the compiler made of the app, as Lynx needs it. Throws the app's mistake when it has one. */
@@ -291,12 +302,14 @@ export function compiledApp({ client }: ApplicationBuild, root: string): Compile
     ...BROWSER_PARTS.filter(({ usedAs }) => usedAs.test(code)).map(({ file }): string => file),
     ...(asks ? [ASK_PART] : []),
   ];
-  return { browserParts, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["'],\s*["']file["']/.test(code), drawsText: drawsSvgText(code) };
+  const readsData = /@auwla\/data\b/.test(code);
+  const fingerprint = createHash('sha256').update(code).digest('hex').slice(0, 16);
+  return { browserParts, readsData, fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["'],\s*["']file["']/.test(code), drawsText: drawsSvgText(code) };
 }
 
 /** The text of the page's entry, for a compiled app in the folder `work`. */
-export function pageOf({ router, preparesPages, styles, html, picksFiles, browserParts }: CompiledApp, { options, component, work, network, apis }: {
-  readonly options: Pick<NativeBuildOptions, 'root' | 'name' | 'checks'>;
+export function pageOf({ router, preparesPages, styles, html, picksFiles, browserParts, readsData }: CompiledApp, { options, component, work, network, apis }: {
+  readonly options: Pick<NativeBuildOptions, 'root' | 'name' | 'checks' | 'keepData'>;
   readonly component: RootComponent;
   readonly work: string;
   readonly network: boolean;
@@ -315,6 +328,7 @@ export function pageOf({ router, preparesPages, styles, html, picksFiles, browse
     html,
     picksFiles,
     browserParts,
+    keepsData: network && readsData && options.keepData !== false,
     ...(options.checks === undefined ? {} : { checks: resolve(options.root, options.checks) }),
   });
 }
@@ -469,6 +483,8 @@ interface PageEntry {
   readonly picksFiles: boolean;
   /** The files that bring what it uses of the browser (`BROWSER_PARTS`). */
   readonly browserParts: readonly string[];
+  /** Whether the page keeps the last data it showed. */
+  readonly keepsData: boolean;
   /** The generated module with the languages the app names, for an app that uses `locales`. */
   readonly locales: string;
   /** The smoke tests' checks module, as a file. */
@@ -511,6 +527,9 @@ function pageEntry(entry: PageEntry): string {
     lines.push(`import { pageNetwork } from ${lynx('network/main-thread.ts')};`);
     lines.push(`import { serveNetwork } from ${lynx('network/background.ts')};`);
   }
+  if (entry.keepsData) {
+    lines.push("import { getActiveDataRuntime } from '@auwla/data';", `import { keepData } from ${lynx('keep-data.ts')};`);
+  }
   if (entry.apis.length > 0) {
     lines.push(`import { connectHostCalls } from ${lynx('apis/host-calls.ts')};`);
     lines.push(`import { serveHostCalls } from ${lynx('apis/background.ts')};`);
@@ -532,6 +551,7 @@ function pageEntry(entry: PageEntry): string {
     ...(entry.preparesPages ? ['prepareFirstPage'] : []),
     ...(Object.values(entry.styles).some((notes) => notes.length > 0) ? [`styles: ${JSON.stringify(entry.styles)}`] : []),
     ...(entry.network ? ['network: pageNetwork'] : []),
+    ...(entry.keepsData ? ['keepData: { start: keepData, runtime: getActiveDataRuntime }'] : []),
     ...(entry.apis.length > 0 ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
   ];
   const background = [
@@ -590,6 +610,8 @@ export interface LynxPageOptions {
   readonly networkLog?: boolean;
   /** Whether the app writes HTML tags. True when left out. */
   readonly html?: boolean;
+  /** Another for each app whose code is another, for the data it saves. */
+  readonly fingerprint?: string;
   /** Say only what went wrong. */
   readonly quiet?: boolean;
   /**
@@ -598,6 +620,9 @@ export interface LynxPageOptions {
    */
   readonly stays?: boolean;
 }
+
+/** The first Lynx that lays out all that is used here as it should (`TEMPLATE_CSS_OPTIONS`). */
+const ENGINE_VERSION = '3.5';
 
 /**
  * The CSS behavior Auwla's styles expect, as options of Lynx's template plugin, which encodes the
@@ -630,6 +655,11 @@ const TEMPLATE_CSS_OPTIONS = {
     'text-shadow',
   ],
   enableCSSInvalidation: true,
+  /**
+   * The Lynx whose layout the page expects. The plugin's own, 3.2, keeps old mistakes for old pages: a text in
+   * something with `display: none` was still drawn on Android, at the top left corner of the screen.
+   */
+  targetSdkVersion: ENGINE_VERSION,
 };
 
 /**
@@ -742,6 +772,8 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
         define: {
           // The app's server, for a host that names none when it opens the page (`lynx/page.ts`).
           __AUWLA_SERVER__: JSON.stringify(options.serverURL ?? ''),
+          // Whose saved data this is (`lynx/saved-data.ts`).
+          __AUWLA_BUILD__: JSON.stringify(options.fingerprint ?? ''),
           // Whether the page needs what HTML tags bring (`lynx/native-tree.ts`).
           __AUWLA_HTML__: JSON.stringify(options.html !== false),
           // Log each request and socket of Lynx's own network (`lynx/network/background.ts`).

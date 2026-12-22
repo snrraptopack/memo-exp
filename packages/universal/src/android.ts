@@ -138,6 +138,7 @@ function bundleOptions(options: AndroidOptions, settings: NativeSettings, server
     ...(serverURL === undefined ? {} : { serverURL }),
     networkLog: options.logNetwork === true,
     leaveOut: settings.leaveOut,
+    keepData: settings.keepData,
     outDir: join('dist', 'native-android'),
   };
 }

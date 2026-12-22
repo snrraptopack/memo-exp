@@ -66,6 +66,7 @@ import type { serveHostCalls } from './apis/background';
 import type { connectHostCalls, HostAnswer, HostEvent } from './apis/host-calls';
 import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
+import type { keepData } from './keep-data';
 import type { NativeRouter, PageHistory, startRouter } from './router';
 import type { prepareFirstPage } from './first-page';
 import { ResizeObserver } from './resize-observer';
@@ -146,6 +147,11 @@ export interface NativeApp {
    * (`apis/`). The build finds which those are (`src/native-apis.ts`), so a bundle has no others.
    */
   readonly apis?: Readonly<Record<string, (navigator: Record<string, unknown>, state: unknown) => void>>;
+  /**
+   * For an app that asks a server for data: `keepData` (`keep-data.ts`), which shows a page's last data until the new
+   * is there, and Auwla's data runtime for it.
+   */
+  readonly keepData?: { readonly start: typeof keepData; readonly runtime: () => Parameters<typeof keepData>[0] };
   /** What the page has to know of the app's CSS (`style-notes.ts`). */
   readonly styles?: StyleNotes;
   /** For an app with any of them: `connectHostCalls` (`apis/host-calls.ts`), their way to the host. */
@@ -256,11 +262,12 @@ export function renderPage(app: NativeApp): void {
       }
     }
     // Installed before the app's modules run, so its first `storage.get` already sees them.
-    setStorageBackend(
-      hostStorage(savedValuesIn(data), (change) => {
-        sendMessage(STORAGE_CHANGE, change);
-      }),
-    );
+    const saved = hostStorage(savedValuesIn(data), (change) => {
+      sendMessage(STORAGE_CHANGE, change);
+    });
+    setStorageBackend(saved);
+    // An app's modules may ask for data as they load, so the last is offered before.
+    const kept = app.keepData?.start(app.keepData.runtime(), saved);
 
     // Not before: an app's modules may read a saved value, or ask how things are, as they load. A browser has all of it
     // by then.
@@ -308,7 +315,10 @@ export function renderPage(app: NativeApp): void {
     }
 
     const mount = () => prepared.mount(App, (runtime) => {
-      router?.startMotion(runtime, { moves: data.pageMotion === true });
+      router?.startMotion(runtime, {
+        moves: data.pageMotion === true,
+        ...(kept === undefined ? {} : { leaves: () => kept.pageLeaves(), left: () => kept.pageLeft() }),
+      });
     });
 
     // The app, once it is on the page. With a first page to prepare, that is a little later.
@@ -372,6 +382,7 @@ export function renderPage(app: NativeApp): void {
 
     onDestroy(() => {
       stopRequests();
+      kept?.close();
       mounted?.dispose();
       router?.dispose();
       setLinkOpener(null);

@@ -44,6 +44,7 @@ it('gives an app without the file its defaults', async () => {
     background: '#ffffff',
     darkBackground: '#ffffff',
     edgeToEdge: false,
+    keepData: true,
     leaveOut: [],
   });
 });
@@ -69,6 +70,7 @@ it('reads the settings from the file', async () => {
     background: '#18181b',
     darkBackground: '#18181b',
     edgeToEdge: true,
+    keepData: true,
     leaveOut: [],
   });
 });

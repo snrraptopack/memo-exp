@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeEach, expect, it } from 'bun:test';
 import { waitToReconnect } from '../../../data/src/live-reconnect';
-import { installDevice, setPageSize, startDevice, updateDevice } from '../../lynx/web-platform/device';
+import { hearOutside, installDevice, passOutside, setPageSize, startDevice, updateDevice } from '../../lynx/web-platform/device';
 
 const NAMES = ['navigator', 'matchMedia', '__auwlaDocument', 'addEventListener', 'removeEventListener', 'dispatchEvent', 'innerWidth', 'innerHeight'];
 
@@ -111,4 +111,19 @@ it("ends the live data's wait to reconnect when the network or the person comes 
   const person = wait();
   updateDevice(USUAL);
   await person;
+});
+
+it('hears of an element\'s event last of all, document before window', () => {
+  const heard: string[] = [];
+  const event = { type: 'click', propagationStopped: false, immediatePropagationStopped: false };
+  const types: string[] = [];
+  hearOutside((type) => types.push(type));
+  (scope as unknown as Window).addEventListener('click', () => heard.push('window'));
+  pageDocument.addEventListener('click', () => heard.push('document'));
+  expect(types.filter((type) => type === 'click')).toEqual(['click']);
+
+  passOutside(event);
+  expect(heard.splice(0)).toEqual(['document', 'window']);
+  passOutside({ ...event, propagationStopped: true });
+  expect(heard).toEqual([]);
 });

@@ -59,6 +59,12 @@ export function nativeDeclarations(
     return [[property, value.replace(/(^|[\s,])(?:translate|rotate|scale)(?=$|[\s,])/g, '$1transform')]];
   }
 
+  if (property === 'display' && /^(?:block|flow-root|list-item)$/.test(value)) {
+    // Lynx has a `block`, whose children are only as wide as what is in them. Its `linear` lays out as a browser's
+    // block does: one under another, each as wide as the box.
+    return [[property, 'linear']];
+  }
+
   if (property === 'inset') {
     const [top, right = top, bottom = top, left = right] = words(value);
     return [['top', top!], ['right', right!], ['bottom', bottom!], ['left', left!]];

@@ -173,9 +173,21 @@ export class EventTarget {
     event.currentTarget = this;
     event.eventPhase = AT_TARGET;
 
+    this.tell(event, () => event.stopped);
+
+    event.currentTarget = null;
+    event.eventPhase = NONE;
+    return !event.defaultPrevented;
+  }
+
+  /**
+   * Run the listeners for `event`, until one has `stopped` it. With `onlyCapturing`, those that listen on the way
+   * down to an element, and so hear of an event whatever is done with it there.
+   */
+  protected tell(event: { readonly type: string }, stopped: () => boolean, onlyCapturing = false): void {
     // A listener added during the dispatch waits for the next event; one removed does not run.
     for (const listener of [...(this.registrations.get(event.type) ?? [])]) {
-      if (listener.removed) {
+      if (listener.removed || (onlyCapturing && !listener.capture)) {
         continue;
       }
       if (listener.once) {
@@ -184,22 +196,18 @@ export class EventTarget {
 
       try {
         if (typeof listener.callback === 'function') {
-          listener.callback.call(this, event);
+          listener.callback.call(this, event as Event);
         } else {
-          listener.callback.handleEvent(event);
+          listener.callback.handleEvent(event as Event);
         }
       } catch (error) {
         reportError(error);
       }
 
-      if (event.stopped) {
+      if (stopped()) {
         break;
       }
     }
-
-    event.currentTarget = null;
-    event.eventPhase = NONE;
-    return !event.defaultPrevented;
   }
 }
 

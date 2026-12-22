@@ -33,17 +33,42 @@ function sendMessage<T>(channel: string, message: T): void {
   }
 }
 
+/** Hears of each part of each response, with the request it answers (`saved-data.ts`). */
+type ResponseWatcher = (request: NetworkRequest, part: NetworkResponsePart) => void;
+let watcher: ResponseWatcher | null = null;
+
+/** Have `watch` hear of the responses, before the app does. */
+export function watchResponses(watch: ResponseWatcher | null): void {
+  watcher = watch;
+}
+
 /** The channel to the background thread, for `createFetch`. */
 export function backgroundChannel(): NetworkChannel {
+  /** The requests under way, by their number. */
+  const open = new Map<number, NetworkRequest>();
+
   return {
     send(request) {
+      if (watcher !== null) {
+        open.set(request.id, request);
+      }
       sendMessage<NetworkRequest>(NETWORK_REQUEST, request);
     },
     abort(id) {
+      open.delete(id);
       sendMessage<NetworkAbort>(NETWORK_ABORT, { id });
     },
     onResponse(receive) {
-      return onMessage<NetworkResponsePart>(NETWORK_RESPONSE, receive);
+      return onMessage<NetworkResponsePart>(NETWORK_RESPONSE, (part) => {
+        const request = open.get(part.id);
+        if (request !== undefined) {
+          watcher?.(request, part);
+          if (part.kind === 'end' || part.kind === 'error') {
+            open.delete(part.id);
+          }
+        }
+        receive(part);
+      });
     },
   };
 }

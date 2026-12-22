@@ -86,10 +86,4 @@ export class PullToRefresh {
     __AppendElement(this.element, this.header);
     __AppendElement(this.element, this.scrollView);
   }
-
-  /** Take them out again, before the view leaves it. */
-  release(): void {
-    __RemoveElement(this.element, this.scrollView);
-    __RemoveElement(this.element, this.header);
-  }
 }

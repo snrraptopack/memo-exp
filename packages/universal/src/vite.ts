@@ -13,6 +13,6 @@ export { universalWeb as webLanguage } from './web.ts';
  * `native.config.ts` names built in, for a host that names none itself.
  */
 export async function buildNative(options: NativeBuildOptions): Promise<NativeBuild> {
-  const { leaveOut, server } = await readNativeConfig(options.root);
-  return await buildBundle({ leaveOut, ...(server === undefined ? {} : { serverURL: server }), ...options });
+  const { leaveOut, keepData, server } = await readNativeConfig(options.root);
+  return await buildBundle({ leaveOut, keepData, ...(server === undefined ? {} : { serverURL: server }), ...options });
 }

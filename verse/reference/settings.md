@@ -21,6 +21,7 @@ export default defineNative({
 | `id` | The app's permanent id, such as `'com.yourcompany.myapp'`. You can't change it after publishing. | one made for you while developing; a release needs its own |
 | `server` | Your server's address on the internet. | needed for a release, if the app has a server |
 | `edgeToEdge` | Whether the page goes under the phone's bars. See [Screen edges](../writing/screen-edges.md). | `false` |
+| `keepData` | Whether the app keeps the last data it showed, on the phone too. See [Data from your server](../writing/data-and-server.md#pages-open-with-what-they-showed-last). | `true` |
 | `leaveOut` | [Features](../features/README.md) you don't want in the app, such as `['vibrate']`. | the app has the ones it uses |
 | `android.versionCode` | The whole number Google Play orders updates by. | made from `version` |
 

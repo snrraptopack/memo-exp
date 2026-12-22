@@ -59,11 +59,40 @@ const navigator = {
   },
 };
 
+/** An element's event, on its way out of the page (`lynx/native-events.ts`). */
+export interface LeavingEvent {
+  readonly type: string;
+  readonly propagationStopped: boolean;
+  readonly immediatePropagationStopped: boolean;
+}
+
+/** Hears of each type of event that something listens for on `document` or `window` (`hearOutside`). */
+let heardOutside: (type: string) => void = () => {};
+const outsideTypes = new Set<string>();
+
+/** What `document` and `window` have in common: an element's event comes to them last, when it bubbles. */
+class OutsideTarget extends EventTarget {
+  override addEventListener(type: string, listener: EventListenerOrObject | null, options?: boolean | AddEventListenerOptions): void {
+    super.addEventListener(type, listener, options);
+    if (!outsideTypes.has(type)) {
+      outsideTypes.add(type);
+      heardOutside(type);
+    }
+  }
+
+  /** An element's event has come this far, or was stopped on the way. */
+  reach(event: LeavingEvent): void {
+    if (!event.immediatePropagationStopped) {
+      this.tell(event, () => event.immediatePropagationStopped, event.propagationStopped);
+    }
+  }
+}
+
 /** Where the window's own events go: `online`, `offline`. */
-const windowEvents = new EventTarget();
+const windowEvents = new OutsideTarget();
 
 /** What `document` still means on a page without a DOM: whether the app is in front. */
-class PageDocument extends EventTarget {
+class PageDocument extends OutsideTarget {
   get visibilityState(): 'visible' | 'hidden' {
     return device.visible ? 'visible' : 'hidden';
   }
@@ -73,6 +102,21 @@ class PageDocument extends EventTarget {
   }
 }
 const pageDocument = new PageDocument();
+
+/** Pass an element's event on to `document`, and then to `window`, as the last it comes to. */
+export function passOutside(event: LeavingEvent): void {
+  pageDocument.reach(event);
+  windowEvents.reach(event);
+}
+
+/**
+ * Have `call` told each type of event that is listened for out there, now and later. The page then hears of a press
+ * that no element wanted, such as one beside an open menu, which closes it.
+ */
+export function hearOutside(call: (type: string) => void): void {
+  heardOutside = call;
+  outsideTypes.forEach(call);
+}
 
 /** The page's size, in CSS pixels. Zero until its first layout. */
 let size = { width: 0, height: 0 };

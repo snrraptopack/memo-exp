@@ -87,6 +87,7 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
 const { flushPage } = await import('../../lynx/flush');
 const { NativeNode, nativeComment, nativeRuntimeDocument, nativeText } = await import('../../lynx/native-tree');
 const { inputText } = await import('../../lynx/elements');
+const { installDevice } = await import('../../lynx/web-platform/device');
 
 beforeEach(() => {
   nextId = 1;
@@ -172,38 +173,28 @@ it('shows a text made on its own once it is put inside a <Text>', () => {
   expect(fake(words).attributes.get('text')).toBe('Goodbye');
 });
 
-it('takes a removed subtree apart innermost first, and puts it back when inserted again', () => {
+it('takes a removed subtree out as a whole, and puts it back when inserted again', () => {
   const { view } = pageWithView();
   const row = NativeNode.element('view', 0);
   const label = NativeNode.element('text', 0);
   label.appendChild(nativeText('Buy milk', true));
   row.appendChild(label);
-  row.setAttribute('style', 'width: 40%;');
   view.appendChild(row);
 
   calls = [];
   view.removeChild(row);
-  const [rawId, labelId, rowId, viewId] = [fake(label.firstChild!).id, fake(label).id, fake(row).id, fake(view).id];
-  // The raw text leaves its label, then the label leaves the row. Nothing is flushed in the middle
-  // of the app's update: Lynx would run waiting callbacks there, and start another inside it.
-  expect(calls).toEqual([`remove ${rawId} from ${labelId}`, `remove ${labelId} from ${rowId}`]);
-  // It takes no room in the layout from then on, or the next page would share the screen with it.
-  expect(fake(row).attributes.get('inline-styles')).toBe('display: none;');
-  // The row itself leaves once a flush has shown that.
-  flushPage();
-  expect(calls.slice(2)).toEqual(['flush', `remove ${rowId} from ${viewId}`, 'flush']);
-  // The row still holds its label here, ready to be inserted again.
+  // Only the row leaves, with the label in it. Lynx looks in what leaves for what is drawn further out, such as a
+  // bar with a `z-index`: one that was taken out of the row before it stayed on an Android phone's screen.
+  expect(calls).toEqual([`remove ${fake(row).id} from ${fake(view).id}`]);
   expect(row.firstChild).toBe(label);
 
   view.appendChild(row);
   expect(fake(row).children).toEqual([fake(label)]);
   expect(fake(label).children).toEqual([fake(label.firstChild!)]);
   expect(fake(view).children).toEqual([fake(row)]);
-  // Seen again, with the styles it had.
-  expect(fake(row).attributes.get('inline-styles')).toBe('width: 40%;');
 });
 
-it('puts an emptied view back when it is inserted again before the flush', () => {
+it('puts a view back when it is inserted again before the flush', () => {
   const { view } = pageWithView();
   const row = NativeNode.element('view', 0);
   row.appendChild(NativeNode.element('view', 0));
@@ -215,25 +206,47 @@ it('puts an emptied view back when it is inserted again before the flush', () =>
   expect(fake(view).children.at(-1)).toBe(fake(row));
   expect(fake(view).children).toHaveLength(2);
   expect(fake(row).children).toHaveLength(1);
-  // It is not waiting to leave any more.
   flushPage();
   expect(fake(view).children.at(-1)).toBe(fake(row));
 });
 
-it('takes emptied views out one inside another first, each after the flush that emptied it', () => {
-  const { view } = pageWithView();
-  const outer = NativeNode.element('view', 0);
-  const inner = NativeNode.element('view', 0);
-  inner.appendChild(NativeNode.element('view', 0));
-  outer.appendChild(inner);
-  view.appendChild(outer);
+it('passes a press on to document, also one that nothing on the page wants', () => {
+  const { page, view } = pageWithView();
+  const heard: string[] = [];
+  const beside = NativeNode.element('view', 0);
+  const button = NativeNode.element('view', 0);
+  page.appendChild(beside);
+  view.appendChild(button);
+  let stops = false;
+  button.addEventListener('click', ((event: MouseEvent) => {
+    heard.push('button');
+    if (stops) {
+      event.stopPropagation();
+    }
+  }) as never);
 
-  outer.removeChild(inner);
-  view.removeChild(outer);
-  calls = [];
-  flushPage();
-  const [innerId, outerId, viewId] = [fake(inner).id, fake(outer).id, fake(view).id];
-  expect(calls).toEqual(['flush', `remove ${innerId} from ${outerId}`, 'flush', `remove ${outerId} from ${viewId}`, 'flush']);
+  installDevice();
+  const pageDocument = (globalThis as unknown as { __auwlaDocument: Document }).__auwlaDocument;
+  const listener = (name: string) => (event: Event) => heard.push(`${name}${event.target === button ? ' from the button' : ''}`);
+  const [onDocument, onCapture] = [listener('document'), listener('capture')];
+  pageDocument.addEventListener('click', onDocument);
+  pageDocument.addEventListener('click', onCapture, true);
+
+  button.dispatchNative('click');
+  expect(heard.splice(0)).toEqual(['button', 'document from the button', 'capture from the button']);
+  stops = true;
+  button.dispatchNative('click');
+  expect(heard.splice(0)).toEqual(['button', 'capture from the button']);
+
+  // The view beside it has no listener, so Lynx gives the press to the page.
+  fake(page).listeners.get('tap')!({ target: { uid: 0 } });
+  expect(heard.splice(0)).toEqual(['document', 'capture']);
+
+  pageDocument.removeEventListener('click', onDocument);
+  pageDocument.removeEventListener('click', onCapture, true);
+  stops = false;
+  button.dispatchNative('click');
+  expect(heard).toEqual(['button']);
 });
 
 it('runs click listeners only while the view is on the page and enabled', () => {

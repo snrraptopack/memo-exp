@@ -58,6 +58,12 @@ export class RowList {
   private readonly keys = new Map<Row, string>();
   /** The list item around each row the list has asked for. */
   private readonly items = new Map<Row, ElementRef>();
+  /**
+   * The items of rows that have left for good, kept as long as the list is. Lynx's list goes on pointing at an item it
+   * has shown. Once nothing here holds the item, the engine frees it, and the next thing the list does with it ends
+   * the app.
+   */
+  private readonly left: ElementRef[] = [];
   /** Whether the rows may have changed since the list was last told. */
   private changed = false;
   /** Whether the list is on the page. One that has left it asks for nothing. */
@@ -110,7 +116,7 @@ export class RowList {
     }
   }
 
-  /** The list leaves the page, and may come back (`NativeNode.releaseNativeChildren`). */
+  /** The list leaves the page, and may come back (`NativeNode.putAway`). */
   close(): void {
     this.open = false;
   }
@@ -178,6 +184,7 @@ export class RowList {
       this.keys.delete(row);
       if (item !== undefined) {
         this.items.delete(row);
+        this.left.push(item);
         __RemoveElement(this.element, item);
       }
     }

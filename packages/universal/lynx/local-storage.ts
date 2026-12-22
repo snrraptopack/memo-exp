@@ -5,6 +5,7 @@
 import type { StorageBackend } from '@auwla/universal/storage';
 import { WEB_KEY_PREFIX } from '@auwla/universal/storage';
 import { savedValues } from './host-storage';
+import { SAVED_DATA_KEY } from './saved-data';
 
 /** A key of `localStorage` that is not one of `storage`'s is kept under this, so the two never meet. */
 const OWN_PREFIX = 'localStorage:';
@@ -18,6 +19,11 @@ function keyAt(place: string): string {
   return place.startsWith(OWN_PREFIX) ? place.slice(OWN_PREFIX.length) : WEB_KEY_PREFIX + place;
 }
 
+/** The keys of the app's own values. */
+function ownKeys(): string[] {
+  return values().keys().filter((place) => place !== SAVED_DATA_KEY);
+}
+
 function values(): StorageBackend & { keys(): string[] } {
   const saved = savedValues();
   if (saved === undefined) {
@@ -29,13 +35,13 @@ function values(): StorageBackend & { keys(): string[] } {
 function install(): void {
   const localStorage = {
     get length() {
-      return values().keys().length;
+      return ownKeys().length;
     },
-    key: (index: number) => values().keys().map(keyAt)[index] ?? null,
+    key: (index: number) => ownKeys().map(keyAt)[index] ?? null,
     getItem: (key: string) => values().read(placeOf(String(key))),
     setItem: (key: string, text: string) => values().write(placeOf(String(key)), String(text)),
     removeItem: (key: string) => values().remove(placeOf(String(key))),
-    clear: () => values().keys().forEach((place) => values().remove(place)),
+    clear: () => ownKeys().forEach((place) => values().remove(place)),
   };
   Object.assign(globalThis, { localStorage });
 }

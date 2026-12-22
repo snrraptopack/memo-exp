@@ -37,3 +37,10 @@ it('says a transform by itself, an accent color and a sum in Lynx\'s words', () 
   expect(native('accent-color', 'var(--accent)')).toEqual(['--aw-accent: var(--accent)']);
   expect(native('width', 'min(440px, 100vw - 24px)')).toEqual(['width: 440px', 'max-width: calc(100vw - 24px)']);
 });
+
+it('says a block as Lynx\'s linear layout, where the children fill the width', () => {
+  expect(native('display', 'block')).toEqual(['display: linear']);
+  expect(native('display', 'flow-root')).toEqual(['display: linear']);
+  expect(native('display', 'none')).toEqual(['display: none']);
+  expect(native('display', 'flex')).toEqual(['display: flex']);
+});

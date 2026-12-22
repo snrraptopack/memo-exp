@@ -50,7 +50,8 @@ import {
 } from '@auwla/runtime/client';
 import { HTML_TAGS, tagClass } from '../src/html-tags';
 import { generatedClass, type GeneratedPlace } from '../src/lynx-names';
-import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, type NativeEventSource, type NativeKind } from './elements';
+import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, POINTER_EVENTS, type NativeEventSource, type NativeKind } from './elements';
+import { hearOutside, passOutside } from './web-platform/device';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { attachPage } from './attached-page';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
@@ -111,10 +112,13 @@ const DOUBLE_CLICK = 300;
  * What following a link does: the page sets it to the router's navigation (`page.ts`). Until it
  * is set, pressing a link does nothing.
  */
-let followLink: ((href: string) => void) | null = null;
+let followLink: LinkFollower | null = null;
+
+/** Follows a link to `href`. `inMenu` says that it stands in a `<nav>`, as the tabs of an app do. */
+export type LinkFollower = (href: string, inMenu: boolean) => void;
 
 /** Set what following a link does, or clear it with null. */
-export function setLinkFollower(follow: ((href: string) => void) | null): void {
+export function setLinkFollower(follow: LinkFollower | null): void {
   followLink = follow;
 }
 
@@ -221,7 +225,7 @@ export class NativeNode {
   /** Set on an `<svg>` whose drawing changed, until the flush that shows it. */
   private redrawing = false;
   /** Set while a removed node's native children are out of its Lynx element. */
-  private nativeChildrenReleased = false;
+  private isAway = false;
   /** Set while the view is hidden, as it is emptied before it leaves (`removeOnceEmptied`). */
   private hiddenAsItLeft = false;
   /** Lynx's list, for a scroll view that has it draw its rows (`virtualize`, `list.ts`). */
@@ -583,7 +587,32 @@ export class NativeNode {
     const page = new NativeNode(ELEMENT, element, 'page');
     page.isPage = true;
     attachPage(page);
+    hearOutside((type) => page.listenOnPage(type));
     return page;
+  }
+
+  /**
+   * Something listens on `document` or `window` for this. An element with a listener passes the event on itself
+   * (`deliver`). One that nothing on the page wants comes to the page's own element.
+   */
+  private listenOnPage(type: string): void {
+    const source = POINTER_EVENTS[type];
+    if (source === undefined) {
+      return;
+    }
+    __AddEventListener(this.element!, source.native, (lynxEvent: ElementEvent) => {
+      const runtime = this.childNodes.find((child) => child.runtime !== undefined)?.runtime;
+      if (runtime === undefined) {
+        return;
+      }
+      runWithApplicationRuntime(runtime, () => {
+        const event = new NativeEvent(type, lynxEvent, this.targetOf(lynxEvent), { bubbles: true });
+        event.path = ancestorsOf(event.target as NativeNode);
+        passOutside(event);
+        commit();
+      });
+      flushPage();
+    }, {});
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -704,7 +733,7 @@ export class NativeNode {
   /**
    * Insert `node` before `before`, or last. A fragment inserts its children. A node that is
    * already in a tree moves, its Lynx element and everything inside it with it. A node that was
-   * removed earlier gets its native children back first (`releaseNativeChildren`).
+   * removed earlier comes back with all that was in it.
    */
   insertBefore(node: NativeNode, before: NativeNode | null): NativeNode {
     if (before !== null && before.parentNode !== this) {
@@ -737,7 +766,7 @@ export class NativeNode {
       removeNow(node.outerElement);
       node.showAgain();
     }
-    node.restoreNativeChildren();
+    node.takeBack();
 
     const index = before === null ? this.childNodes.length : this.childNodes.indexOf(before);
     this.childNodes.splice(index, 0, node);
@@ -754,7 +783,7 @@ export class NativeNode {
       if (watcher !== null && this.flow !== undefined && node.kind !== undefined && this.isConnected) {
         watcher.entered(this, node);
       }
-    } else if (this.holdsNativeChildren && node.outerElement !== undefined) {
+    } else if (this.element !== undefined && node.outerElement !== undefined) {
       // Logical anchors may sit between native siblings: insert before the next native one.
       const next = node.nextNativeSibling();
       if (next === null) {
@@ -771,9 +800,8 @@ export class NativeNode {
   }
 
   /**
-   * Remove `node` from the page. Its native children leave their Lynx parents first, innermost
-   * first, before its own view leaves this one, so Lynx never destroys a view that still holds
-   * children. The node keeps its own children here, in case the runtime inserts it again.
+   * Remove `node` from the page, with everything in it (`putAway`). It keeps its children, in case the runtime
+   * inserts it again.
    */
   removeChild(node: NativeNode): NativeNode {
     if (node.parentNode !== this) {
@@ -781,10 +809,10 @@ export class NativeNode {
     }
 
     if (!isDestroyed()) {
-      if (watcher !== null && node.element !== undefined && this.holdsNativeChildren && this.isConnected) {
+      if (watcher !== null && node.element !== undefined && this.element !== undefined && this.isConnected) {
         watcher.leaves(this, node);
       }
-      node.releaseNativeChildren();
+      node.putAway();
     }
     this.detach(node);
     return node;
@@ -830,7 +858,7 @@ export class NativeNode {
    * host is closing, Lynx tears the layout down itself and rejects changes, so only the tree
    * here changes then.
    *
-   * A view whose own children were just taken out leaves with the next flush (`flush.ts`).
+   * A view with a wrapper in it that was just emptied leaves with the next flush (`flush.ts`).
    */
   private detach(node: NativeNode): void {
     if (this.holdsShapes) {
@@ -838,12 +866,11 @@ export class NativeNode {
     }
     // In an element laid out as HTML, it may stand in a line of its own (`flow.ts`).
     const holder = this.flow === undefined
-      ? (this.keeper === undefined && this.holdsNativeChildren ? this.element : undefined)
+      ? (this.keeper === undefined ? this.element : undefined)
       : node.outerElement === undefined ? undefined : this.flow.holderOf(node.outerElement);
     this.keeper?.update();
     if (holder !== undefined && node.outerElement !== undefined && !isDestroyed()) {
-      const justEmptied = node.nativeChildrenReleased && node.childNodes.some((child) => child.element !== undefined);
-      if (justEmptied || holdsEmptiedView(node.element!)) {
+      if (holdsEmptiedView(node.element!)) {
         removeOnceEmptied(holder, node.outerElement);
         node.hiddenAsItLeft = true;
       } else {
@@ -860,72 +887,28 @@ export class NativeNode {
   }
 
   /**
-   * Whether this node's Lynx element holds its children's Lynx elements now: a native element
-   * whose children were not released (`releaseNativeChildren`).
+   * This node leaves the page, with all that is in it. Its Lynx element goes as a whole, as in React on Lynx: Lynx
+   * takes everything in it off the screen. **Taking the children out first leaves some of them there**: one with a
+   * `z-index` is drawn from further out, and Lynx looks for those only in what leaves.
+   *
+   * So all there is to do is to stop what goes on by itself: a sound, a list's news, a pager's timer.
    */
-  private get holdsNativeChildren(): boolean {
-    return this.element !== undefined && !this.nativeChildrenReleased;
-  }
-
-  /**
-   * Take every native child out of this node's Lynx element, innermost first. The children stay
-   * this node's children here; `restoreNativeChildren` puts them back.
-   */
-  private releaseNativeChildren(): void {
+  private putAway(): void {
+    this.isAway = true;
     this.sound?.close();
-    if (!this.holdsNativeChildren) {
-      return;
-    }
-    // A list goes with its rows in it: Lynx keeps its own account of them.
-    if (this.list !== undefined) {
-      this.list.close();
-      return;
-    }
-    if (this.flow !== undefined) {
-      this.shownNodes.forEach((child) => child.releaseNativeChildren());
-      this.flow.release();
-      this.modal?.release(this.element!);
-      this.nativeChildrenReleased = true;
-      return;
-    }
-
-    for (const child of this.childNodes) {
-      child.releaseNativeChildren();
-      if (child.outerElement !== undefined && this.pager === undefined) {
-        __RemoveElement(this.element!, child.outerElement);
-      }
-    }
-    this.pager?.release();
-    this.pull?.release();
-
-    this.nativeChildrenReleased = true;
+    this.list?.close();
+    this.pager?.close();
+    this.shownNodes.forEach((child) => child.putAway());
   }
 
-  /** Put released native children back into this node's Lynx element, in order. */
-  private restoreNativeChildren(): void {
-    if (this.list !== undefined) {
-      this.list.reopen();
-      return;
+  /** It is back on the page, with all that is in it. */
+  private takeBack(): void {
+    if (this.isAway) {
+      this.isAway = false;
+      this.list?.reopen();
+      this.pager?.reopen();
+      this.shownNodes.forEach((child) => child.takeBack());
     }
-    if (!this.nativeChildrenReleased) {
-      return;
-    }
-
-    this.nativeChildrenReleased = false;
-    if (this.flow !== undefined) {
-      this.modal?.hold(this.element!);
-      this.shownNodes.forEach((child) => child.restoreNativeChildren());
-      this.flow.restore();
-      return;
-    }
-    this.pull?.hold();
-    for (const child of this.childNodes) {
-      child.restoreNativeChildren();
-      if (child.outerElement !== undefined && this.pager === undefined) {
-        __AppendElement(this.element!, child.outerElement);
-      }
-    }
-    this.pager?.update();
   }
 
   /** The first sibling after this node that has a Lynx element. */
@@ -1416,7 +1399,7 @@ export class NativeNode {
     if (content === undefined) {
       if (box !== undefined) {
         this.generated.delete(place);
-        box.releaseNativeChildren();
+        box.putAway();
         if (this.flow === undefined) {
           __RemoveElement(this.element!, box.element!);
         }
@@ -1532,7 +1515,7 @@ export class NativeNode {
 
     // Nothing of it has been shown yet, so its element can simply give up its place for the new one.
     const parent = this.parentNode;
-    const placed = parent !== null && parent.keeper === undefined && parent.holdsNativeChildren;
+    const placed = parent !== null && parent.keeper === undefined && parent.element !== undefined;
     if (placed) {
       __RemoveElement(parent.element!, this.element!);
     }
@@ -1985,6 +1968,9 @@ export class NativeNode {
     // event at them), but a disabled one among them still stops it.
     const path = ancestorsOf(target);
     const pressedOff = this.travel(nativeEvent, path, source.bubbles === true ? path : [this]);
+    if (source.bubbles === true && !pressedOff) {
+      passOutside(nativeEvent);
+    }
 
     if (type === 'click') {
       this.clickedTwice(target);
@@ -1999,6 +1985,9 @@ export class NativeNode {
     const event = Object.assign(new NativeEvent(type, {}, this, { bubbles }), more);
     const path = ancestorsOf(this);
     this.travel(event, path, bubbles ? path : [this]);
+    if (bubbles) {
+      passOutside(event);
+    }
     return !event.defaultPrevented;
   }
 
@@ -2047,7 +2036,7 @@ export class NativeNode {
       return;
     }
     if (followLink !== null) {
-      followLink(href);
+      followLink(href, ancestorsOf(this).some((node) => node.localName === 'nav' || node.getAttribute('role') === 'navigation'));
     } else {
       // An app without routes has no pages of its own, so every link leads out of it.
       openLink(href);

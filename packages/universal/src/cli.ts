@@ -83,7 +83,7 @@ export async function runPhone(options: PhoneOptions): Promise<void> {
     throw new Error('auwla: this PC has no network address a phone could reach. Connect it to Wi-Fi, or use a USB cable with `--ip localhost` (see below).');
   }
 
-  const { leaveOut } = await readNativeConfig(options.root);
+  const { leaveOut, keepData } = await readNativeConfig(options.root);
   await buildApp(options);
   const serverPort = options.port ?? DEFAULT_SERVER_PORT;
   const serverURL = options.server === undefined ? undefined : `http://${ip}:${serverPort}`;
@@ -97,6 +97,7 @@ export async function runPhone(options: PhoneOptions): Promise<void> {
     ...(serverURL === undefined ? {} : { serverURL }),
     networkLog: options.logNetwork === true,
     leaveOut,
+    keepData,
     outDir: join('dist', 'native-phone'),
   });
 

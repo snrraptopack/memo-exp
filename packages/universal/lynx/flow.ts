@@ -101,8 +101,6 @@ export class Flow {
   private changed = false;
   /** Whether it stands among words, where a box can only be one piece of the line. */
   private amongWords = false;
-  /** Set while the node is off the page and its children are out of it. */
-  private released = false;
   private hints: Hints = {};
 
   constructor(private readonly node: FlowNode) {}
@@ -147,23 +145,6 @@ export class Flow {
     this.placed = changedIn(this.placed, previous, next);
   }
 
-  /** Take everything out of the element, before it leaves the page. */
-  release(): void {
-    this.clear();
-    this.released = true;
-  }
-
-  /** It is back on the page: put everything in again. */
-  restore(): void {
-    this.released = false;
-    this.changed = false;
-    this.update();
-  }
-
-  get isReleased(): boolean {
-    return this.released;
-  }
-
   private clear(): void {
     for (const [element, parent] of [...parentsOf(this.placed, this.holder)].reverse()) {
       __RemoveElement(parent, element);
@@ -174,7 +155,7 @@ export class Flow {
 
   /** Work out what this element is, and put its children where they belong. */
   settle(amongWords: boolean): void {
-    if (this.released || isDestroyed() || (!this.changed && amongWords === this.amongWords)) {
+    if (isDestroyed() || (!this.changed && amongWords === this.amongWords)) {
       return;
     }
     this.changed = false;
@@ -464,6 +445,29 @@ function changedIn(placed: readonly Placed[], previous: ElementRef, next: Elemen
   });
 }
 
+/** The numbers of an `nth-child(an + b)`. */
+interface Formula {
+  readonly every: number;
+  readonly start: number;
+}
+
+/** The formulas read so far, by the place as it is written. Each is asked for each child of each box. */
+const formulas = new Map<string, Formula>();
+
+function formulaOf(place: string): Formula {
+  let formula = formulas.get(place);
+  if (formula === undefined) {
+    const written = /\((.*)\)/.exec(place)?.[1]?.replace(/\s+/g, '') ?? '';
+    const [, step, start] = /^(?:([+-]?\d*)n)?([+-]?\d+)?$/.exec({ odd: '2n+1', even: '2n' }[written] ?? written) ?? [];
+    formula = {
+      every: step === undefined ? 0 : step === '' || step === '+' ? 1 : step === '-' ? -1 : Number(step),
+      start: Number(start ?? 0),
+    };
+    formulas.set(place, formula);
+  }
+  return formula;
+}
+
 /** Whether the child at `index` of `count` is at `place`: `first-child`, `nth-child(2n+1)`. */
 export function isAt(place: string, index: number, count: number): boolean {
   if (place === 'first-child') {
@@ -472,9 +476,7 @@ export function isAt(place: string, index: number, count: number): boolean {
   if (place === 'last-child') {
     return index === count - 1;
   }
-  const formula = /\((.*)\)/.exec(place)?.[1]?.replace(/\s+/g, '') ?? '';
-  const [, step, start] = /^(?:([+-]?\d*)n)?([+-]?\d+)?$/.exec({ odd: '2n+1', even: '2n' }[formula] ?? formula) ?? [];
-  const every = step === undefined ? 0 : step === '' || step === '+' ? 1 : step === '-' ? -1 : Number(step);
-  const offset = index + 1 - Number(start ?? 0);
+  const { every, start } = formulaOf(place);
+  const offset = index + 1 - start;
   return every === 0 ? offset === 0 : offset % every === 0 && offset / every >= 0;
 }

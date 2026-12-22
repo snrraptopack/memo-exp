@@ -8,6 +8,8 @@ How things move in a native app: from page to page, as they appear, and as they 
 appears. Going back, it comes from the other side. Only the part that changes moves, so a bar that is the
 same on both pages stays still.
 
+- Links in a `<nav>`, such as the tabs at the bottom, show their page at once, without motion. For a menu that is not
+  a `<nav>`, write `role="navigation"` on what holds the links.
 - Going back also finds your lists where you left them.
 - A link to the page you just came from, such as a "‹" at the top, goes back to it. So the phone's back
   button never returns to a page the person has already left.

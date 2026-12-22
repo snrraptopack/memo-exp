@@ -17,6 +17,8 @@
  * Where pages do not move, as on the desktop, the new one is simply there. Either way, going back to
  * a page finds its lists where they were left (`scroll-memory.ts`).
  *
+ * **Between the tabs of an app nothing moves**: a link in a `<nav>` shows its page at once (`switchAtOnce`).
+ *
  * Only the part that changed moves: in a layout with a bar that stays, the page beside it. A
  * navigation that swaps nothing, such as a new query, moves nothing.
  *
@@ -78,6 +80,25 @@ interface Move {
   end(): void;
 }
 
+/** The address the next move leads to, when it is one without motion. */
+let atOnce: string | undefined;
+
+/**
+ * Go to the page at `href` without motion, when that is next. Tabs are pages beside one another: a page that slides in
+ * at each press on one makes the app feel slow, and as if it went somewhere deeper.
+ */
+export function switchAtOnce(href: string): void {
+  atOnce = href;
+}
+
+export interface MotionOptions {
+  /** Whether pages move into one another. */
+  readonly moves: boolean;
+  /** Runs just before a page gives way to another, and just after. */
+  readonly leaves?: () => void;
+  readonly left?: () => void;
+}
+
 /**
  * Take over going between `app`'s pages from now on. Without `moves`, a page takes the other's place
  * at once. Returns how to stop.
@@ -85,7 +106,7 @@ interface Move {
  * The router asks the active application runtime how to move. That is the app's inside its handlers,
  * and the page's own once the router has waited for a page's data, so both are told.
  */
-export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, options: { readonly moves: boolean }): () => void {
+export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, options: MotionOptions): () => void {
   let move: Move | undefined;
   let shownIndex = history.location.index;
   let shownKey = history.location.key;
@@ -116,6 +137,7 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
   /** Publish the page, and set in motion what that swaps. */
   function swapTo<T>(href: string, publish: () => T): T {
     move?.end();
+    options.leaves?.();
 
     const swap: Swap = { left: [], entered: [] };
     watchTree({
@@ -134,6 +156,7 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
       });
     } finally {
       watchTree(null);
+      options.left?.();
       const direction = directionTo(href);
       const page = pageIn(swap);
       if (page !== undefined) {
@@ -142,7 +165,9 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
       }
       shownIndex = history.location.index;
       shownKey = history.location.key;
-      if (options.moves && page !== undefined) {
+      const moves = options.moves && atOnce !== href;
+      atOnce = undefined;
+      if (moves && page !== undefined) {
         move = begin(page, direction);
       }
     }

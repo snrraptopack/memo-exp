@@ -29,7 +29,7 @@ import {
 import type { ApplicationRuntime } from '@auwla/runtime/client';
 import { setLinkFollower } from './native-tree';
 import { openLink } from './open-link';
-import { startPageMotion } from './page-motion';
+import { startPageMotion, switchAtOnce, type MotionOptions } from './page-motion';
 import { setLocationHandlers, setLocationPath } from './web-platform';
 
 /** The pages the person went through, and which of them is shown. */
@@ -52,8 +52,11 @@ export interface NativeRouter {
    * Follow a link to `href`. One to the page this one was opened from, such as a "‹" at its top, goes
    * back to it, as in a phone's apps: going there anew would leave this page behind it, and the
    * phone's back button would return here.
+   *
+   * One in a menu (`inMenu`), such as the tabs at the bottom, leads to a page beside this one and not into it, so the
+   * pages do not move for it.
    */
-  follow(href: string): void;
+  follow(href: string, inMenu?: boolean): void;
   /**
    * Go back a page, as the system's back button does. False when the page shown is the first, so
    * the host leaves the app instead.
@@ -63,7 +66,7 @@ export interface NativeRouter {
    * Go from page to page in the app of this runtime: with motion between them as in a phone's apps
    * when `moves`, and otherwise at once (`page-motion.ts`).
    */
-  startMotion(app: ApplicationRuntime, options: { readonly moves: boolean }): void;
+  startMotion(app: ApplicationRuntime, options: MotionOptions): void;
   /** Hear of every change of the pages the person went through, and first of them as they are. */
   onHistory(listener: (history: PageHistory) => void): void;
   dispose(): void;
@@ -115,7 +118,10 @@ export function startRouter(options: {
     setLocationPath(shown.pathname + shown.search + shown.hash);
   });
 
-  function follow(href: string): void {
+  function follow(href: string, inMenu = false): void {
+    if (inMenu) {
+      switchAtOnce(new URL(href, runtime.snapshot().href).href);
+    }
     const before = routeHistory.peek(-1);
     if (before !== undefined && new URL(href, runtime.snapshot().href).href === before.href) {
       back();

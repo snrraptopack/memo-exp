@@ -117,6 +117,62 @@ itself, which nothing else can hold.
 **Until then.** In a list, format dates once, outside the rows
 ([dates.ts](../examples/dusk/src/dates.ts)).
 
+## `$track(room)` in an effect that made the room starts the effect again, forever
+
+**What happens.** An effect opens a connection and tracks it. The connection opens, its status changes, and the
+effect runs again: it closes the connection and opens another, whose status changes too. It never ends.
+
+```ts
+$effect(() => {
+  const room = joinPresence();
+  const connection = $track(room);     // the effect now depends on the status
+
+  const pinger = setInterval(() => {
+    if (connection.status === 'open') void room.send('ping');
+  }, 30_000);
+
+  return () => {
+    clearInterval(pinger);
+    room.close();
+  };
+});
+```
+
+**How it was measured.** Kasa has this, in a function its effect calls (`src/lib/presence.ts`), where it does not
+look like part of an effect. One tab of Chrome opened 336 sockets in 9 seconds with 0.1.3, and 328 with 0.1.4.
+With the status read in the timer instead, it opened one.
+
+**Why.** Each part does what it should: an effect runs again when what it read has changed. Reconnecting after a
+drop is a different thing, works by itself, and has no part in this.
+
+**Ideas, none of them tried.** Warn in development when an effect tracks a connection that the same run of it
+made: that can only start it again. Or do not count such a read as something the effect depends on.
+
+**Until then.** Read the status where it is used, `if ($track(room).status === 'open')` in the timer, and not in
+the effect's own code.
+
+## `revalidate` does not ask the server again after the first load
+
+**What happens.** `restoreState` takes answers with `revalidate: true`: show this, and get a new one. While a
+server's page is taken over that works. Restored later, the answer shows and no request follows, and the source says
+`refreshing` for good.
+
+```ts
+runtime.restoreState({ formatVersion: 1, sources: [{ …, snapshot: { status: 'success', data, revalidate: true } }] });
+runtime.$fetch('/inbox');   // shows `data`, and asks nothing
+```
+
+A live source is fine: it opens its connection either way.
+
+**Why.** In `packages/data/src/restoration.ts`, `start` ends with
+`entry.start(force || reconnectLive || descriptor.stream === 'page')`. For such an answer that is `start(false)`,
+which returns at once where there is data. The path for a page being taken over calls `start(true)`.
+
+**An idea, not tried.** Count a restored success with `revalidate` as a reason to force it.
+
+**Until then.** The native page offers its answers as part of a stream and ends the stream, which does start them
+(`packages/universal/lynx/saved-data.ts`).
+
 ## Adding one
 
 Say what happens, with the smallest example that shows it, what was expected, and where it was checked. Then

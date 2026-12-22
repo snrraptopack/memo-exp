@@ -25,10 +25,47 @@ until the data arrives, and with no network they see it until they are back onli
 with a server function inside a `Group` instead, which shows a loading sign and an error with a way to
 try again. Keep `$routed` there for what must be decided first, such as whether someone is signed in.
 
+## Pages open with what they showed last
+
+You write nothing for this. A page that someone opens again shows its last data at once, and gets the new
+data from your server behind it. The app does the same as it starts, so it opens without a network too.
+
+- It works for server functions that read, live or not, and for `$fetch`. Requests with headers of their own, such
+  as a token, are left out.
+- The first time a page is opened there is nothing to show yet, so keep your loading signs.
+- For a moment people may see data that has changed since. Where that must not happen, such as a bank balance, set
+  `keepData: false` in [`native.config.ts`](../reference/settings.md).
+- When someone signs in or out, all of it is thrown away. The app notices this by your server setting or removing a
+  cookie. **If you sign people in without a cookie, set `keepData: false`.**
+
+In a browser nothing changes.
+
 ## Live data
 
 It arrives over a `WebSocket`, and reconnects by itself when the network comes back or
-the person returns to the app.
+the person returns to the app. You never write code to connect again.
+
+**Don't call `$track` on a connection in the effect that opens it.** The effect then depends on the connection's
+status. The connection opens, the effect runs again, closes it and opens another, without end. This is the same on
+the web. Ask for the status where you use it:
+
+```ts
+$effect(() => {
+  const room = joinPresence();
+
+  const timer = setInterval(() => {
+    // Here it is asked in the timer, which is no part of the effect.
+    if ($track(room).status === 'open') {
+      void room.send('ping');
+    }
+  }, 30_000);
+
+  return () => {
+    clearInterval(timer);
+    room.close();
+  };
+});
+```
 
 ## Calling someone else's server
 

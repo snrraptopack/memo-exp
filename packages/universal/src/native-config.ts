@@ -13,7 +13,7 @@ import { appName } from './run-app.ts';
 const CONFIG_FILES = ['native.config.ts', 'native.config.js', 'native.config.mjs'];
 
 /** Every setting `native.config.ts` may have, to catch a misspelled one. */
-const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'background', 'edgeToEdge', 'leaveOut', 'android']);
+const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'android']);
 const ANDROID_SETTINGS = new Set(['versionCode']);
 
 /** The most a part of a version may be, so each has three digits of the version code to itself. */
@@ -40,6 +40,8 @@ export interface NativeSettings {
   /** The background while the phone is set to dark: the same one unless the app gives another. */
   readonly darkBackground: string;
   readonly edgeToEdge: boolean;
+  /** Whether the app keeps the last data it showed. */
+  readonly keepData: boolean;
   /** The native APIs the app does not want. */
   readonly leaveOut: readonly string[];
 }
@@ -89,7 +91,7 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     }
   }
 
-  const { name, id, version = '1.0.0', background = '#ffffff', edgeToEdge = false, leaveOut = [] } = config;
+  const { name, id, version = '1.0.0', background = '#ffffff', edgeToEdge = false, keepData = true, leaveOut = [] } = config;
   if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
     refuse('`name` must be the name people see, such as "My App".');
   }
@@ -103,6 +105,9 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
   }
   if (typeof edgeToEdge !== 'boolean') {
     refuse('`edgeToEdge` must be true or false.');
+  }
+  if (typeof keepData !== 'boolean') {
+    refuse('`keepData` must be true or false.');
   }
 
   const apis = NATIVE_APIS.map((api) => api.name);
@@ -133,6 +138,7 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     background: light.toLowerCase(),
     darkBackground: dark.toLowerCase(),
     edgeToEdge,
+    keepData,
     leaveOut,
   };
 }

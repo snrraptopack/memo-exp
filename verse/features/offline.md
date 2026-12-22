@@ -29,5 +29,8 @@ export function OfflineNote() {
 
 `onLine` says whether the device has a network, not whether your server can be reached.
 
+**Pages the person has opened before still open**, with what they showed last
+([data](../writing/data-and-server.md#pages-open-with-what-they-showed-last)).
+
 **Live data needs none of this.** It reconnects by itself, at once, when the network comes back or the
 person returns to the app.

@@ -193,6 +193,12 @@ What is written here, because Lynx's own does not do the job:
 - `refresh` asks the innermost thing under the finger whether it can scroll up. A web page in a list answers for
   itself, so the list lets itself be pulled only at its top (`PullToRefresh.allow`).
 
+### A list keeps the rows that have left
+
+`RowList` ([list.ts](../packages/universal/lynx/list.ts)) holds the item of each removed row as long as the list is
+there. Lynx's list goes on pointing at an item it has shown. Without that, the engine freed the item and the app
+ended with a SIGSEGV, now and then: 7 of 25 runs of the `core` check, and none of 30 since.
+
 ### How swiped pages work
 
 `<ScrollView pages>` is a sideways `scroll-view` ([pages.ts](../packages/universal/lynx/pages.ts)):
@@ -323,10 +329,10 @@ the head.
 - **Inline styles.** `style`, written as an attribute or through the runtime's `element.style`
   (its `cssText`, `setProperty` and `removeProperty`), becomes the Lynx element's inline styles
   (`__SetInlineStyles`).
-- **Moves.** A view that moves keeps its Lynx element and everything in it. A removed view's
-  native children leave their Lynx parents innermost first, before the view leaves its own, so
-  Lynx never destroys a view that still holds children. The node keeps its children in the tree
-  and gets them back natively if the runtime inserts it again. A list that empties at once reads
+- **Moves.** A view that moves keeps its Lynx element and everything in it. A removed view
+  leaves with everything in it, in one call, as in React on Lynx. **Taking its children out first is wrong**: an
+  element with a `z-index` is drawn from further out, and Lynx looks for those only in what leaves. One that was
+  taken out before, such as the bar over a chat, stayed on an Android phone's screen after its page had gone. A list that empties at once reads
   its anchor's `parentElement` and replaces the parent's children in one call.
 - **Events.** The runtime adds its batched listener with `addEventListener`, as on a DOM element.
   The tree registers the Lynx listener behind it, runs the listeners inside the app's runtime and
@@ -383,6 +389,10 @@ from the element Lynx names as the target up through its ancestors, until one ca
 reaches nothing around it. A scroll view's `scroll` stays at the scroll view, and its position is
 `event.currentTarget.scrollTop`, as on the web.
 
+Last of all the event comes to `document` and then to `window`, so `window.addEventListener('click', close)` closes a
+menu. For a press that no element listens for, the page's own element listens, once something out there does
+(`hearOutside` in [device.ts](../packages/universal/lynx/web-platform/device.ts)).
+
 ### Text fields
 
 A text field's web attributes get Lynx's names and values in `FIELD_ATTRIBUTES`
@@ -426,6 +436,12 @@ Lynx plugin has no option for them:
   never does.
 - `enableCSSInvalidation`: a class change restyles the descendants a rule selects through it, so
   finishing a task strikes its title at once (`.row.done .title`).
+
+The build also sets `targetSdkVersion` to 3.5, where Lynx's own plugin says 3.2. With the lower one Lynx keeps old
+mistakes for old pages: a text in something with `display: none` was still drawn on Android, at the top left corner.
+
+`display: block` becomes `display: linear`. Lynx has a `block`, but its children are only as wide as what is in
+them; its `linear` lays out as a browser's block does.
 
 When a rule stops matching, a browser falls back to the property's initial value; Lynx keeps the
 value the rule gave until another rule sets it. A reopened task kept its strike, since nothing but
@@ -753,6 +769,7 @@ its second window), and makes it the active one. The app's compiled route table 
   page goes at once: keeping it beside the new one needs it out of the layout, and on a phone the two
   then shared the screen, half each. Lists are put back where they were left by
   the page's entry in the history ([scroll-memory.ts](../packages/universal/lynx/scroll-memory.ts)).
+  A link in a `<nav>` moves nothing (`switchAtOnce`): tabs are pages beside one another.
 - **A link to the page before** goes back to it in place of adding it again (`follow` in
   [router.ts](../packages/universal/lynx/router.ts)).
 - **Back.** In the Android app, the phone's back button goes back a page, through `$routed`
@@ -778,6 +795,27 @@ unchanged. Huddle uses it as a web app would:
   window, gets the new message.
 
 WebSocket server functions use the same `WebSocket`.
+
+### The data shown last
+
+A page that is opened again shows what it showed last, and asks the server for the new data behind it
+([saved-data.ts](../packages/universal/lynx/saved-data.ts)). The app also saves it with its other values, so it opens
+with it too, and without a network. In Kasa a chat opened again is there within 60 ms, whatever the network does.
+
+It is Auwla's own transfer of data from a server's page to the browser, used from the page to itself: `serializeState`
+before a page leaves, `restoreState` for the next. What that means:
+
+- Kept are the answers to server functions and `$fetch` that read, without headers of their own, up to 200,000
+  characters each and 800,000 together. The ones not used the longest go first.
+- One that is on the screen is never offered, as a second reader would take the older one.
+- **Signing in or out drops everything**, and what was on the screen then is not kept either. The page tells it by a
+  cookie: a new one in the answer to a request that writes, or one removed by any answer.
+- An answer the server refuses (4xx) is not kept again.
+- Data saved by another build of the app, or from another server, is not used.
+- `keepData: false` in `native.config.ts` leaves all of it out.
+
+`revalidate` alone does not ask the server outside a page's first load, so an answer is offered as part of a stream
+that then ends (`endStream`). That is a gap in the data layer (`verse/auwla-bugs.md`).
 
 The host keeps the cookies, as a browser does, and sends them with requests to the app's server
 ([cookies.js](../packages/universal/hosts/cookies.js) on the desktop,

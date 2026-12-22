@@ -47,13 +47,4 @@ export class Modal {
     __InsertElementBefore(this.layer, next, previous);
     __RemoveElement(this.layer, previous);
   }
-
-  /** Take the dialog out of the layer, before both leave the page; and put it back in. */
-  release(dialog: ElementRef): void {
-    __RemoveElement(this.layer, dialog);
-  }
-
-  hold(dialog: ElementRef): void {
-    __AppendElement(this.layer, dialog);
-  }
 }
