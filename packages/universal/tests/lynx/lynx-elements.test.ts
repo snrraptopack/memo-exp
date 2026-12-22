@@ -234,7 +234,7 @@ it('drives a film as the web does', async () => {
 });
 
 it('makes a view that blurs its backdrop of Lynx\'s element for it', () => {
-  setStyleNotes({ blurs: [{ classes: ['bar', 'aw-s-ab'], radius: '12px' }], hints: [], attributes: [], places: [], generated: [] });
+  setStyleNotes({ blurs: [{ classes: ['bar', 'aw-s-ab'], radius: '12px' }], hints: [], attributes: [], places: [], generated: [], breakpoints: [] });
   const bar = NativeNode.element('view', 0);
   bar.setAttribute('class', 'bar');
   expect(fake(bar).tag).toBe('view');
@@ -310,7 +310,7 @@ function html(tag: string, className: string, parent: InstanceType<typeof Native
 }
 
 it('counts a style for an element within another only there', () => {
-  setStyleNotes({ blurs: [], hints: [{ classes: ['aw-span'], under: [['notice']], boxed: true, display: 'flex' }], attributes: [], places: [], generated: [] });
+  setStyleNotes({ blurs: [], hints: [{ classes: ['aw-span'], under: [['notice']], boxed: true, display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [] });
   const { view } = pageWithView();
   const box = html('div', 'notice', view);
   const spans = [html('span', '', box), html('span', '', html('div', 'line', view))];
@@ -325,7 +325,7 @@ it('counts a style for an element within another only there', () => {
 });
 
 it('draws what is laid over the others after them, up to the next one with a position', () => {
-  setStyleNotes({ blurs: [], hints: [{ classes: ['over'], layered: true, apart: true }, { classes: ['above'], layered: true }], attributes: [], places: [], generated: [] });
+  setStyleNotes({ blurs: [], hints: [{ classes: ['over'], layered: true, apart: true }, { classes: ['above'], layered: true }], attributes: [], places: [], generated: [], breakpoints: [] });
   const { view } = pageWithView();
   const box = html('div', 'box', view);
   const [over, plain, above] = ['over', 'plain', 'above'].map((name) => html('div', name, box));
@@ -334,7 +334,7 @@ it('draws what is laid over the others after them, up to the next one with a pos
 });
 
 it('puts a box with auto margins across its parent, unless that is a flexbox', () => {
-  setStyleNotes({ blurs: [], hints: [{ classes: ['middle'], across: 'center' }, { classes: ['row'], display: 'flex' }], attributes: [], places: [], generated: [] });
+  setStyleNotes({ blurs: [], hints: [{ classes: ['middle'], across: 'center' }, { classes: ['row'], display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [] });
   const { view } = pageWithView();
   const inBox = html('div', 'middle', html('div', 'box', view));
   const inRow = html('div', 'middle', html('div', 'row', view));
@@ -367,4 +367,36 @@ it('takes a style by the name of its field, as a browser does', () => {
   expect(style.maxHeight).toBe('40px');
   style.maxHeight = '';
   expect(field.style.cssText).toBe('height: auto;');
+});
+
+it('shows a screenful of a long new list first, and the rest a moment later', async () => {
+  const { view } = pageWithView();
+  const list = html('ul', '', view);
+  for (let index = 0; index < 100; index++) {
+    html('li', '', list).appendChild(nativeRuntimeDocument.createTextNode(`Row ${index}`) as never);
+  }
+  flushPage();
+  expect(fake(list).children).toHaveLength(60);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(fake(list).children).toHaveLength(100);
+});
+
+it('gives a list whose scrolling the app follows all its rows at once', () => {
+  const { view } = pageWithView();
+  const list = html('ul', '', view);
+  list.addEventListener('scroll', () => {});
+  for (let index = 0; index < 100; index++) {
+    html('li', '', list).appendChild(nativeRuntimeDocument.createTextNode(`Row ${index}`) as never);
+  }
+  flushPage();
+  expect(fake(list).children).toHaveLength(100);
+});
+
+it('works the styles out again only where the page passes a size of a `@media`', async () => {
+  const { stylesDiffer } = await import('../../lynx/style-notes');
+  setStyleNotes({ blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [760] });
+  expect(stylesDiffer({ width: 390, height: 900 }, { width: 500, height: 900 })).toBe(false);
+  expect(stylesDiffer({ width: 390, height: 900 }, { width: 800, height: 900 })).toBe(true);
+  // A phone that is turned.
+  expect(stylesDiffer({ width: 300, height: 600 }, { width: 600, height: 300 })).toBe(true);
 });

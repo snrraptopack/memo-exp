@@ -27,7 +27,7 @@ interface Said {
   readonly generated: Readonly<Partial<Record<GeneratedPlace, GeneratedBox['content']>>>;
 }
 
-const NO_NOTES: StyleNotes = { blurs: [], hints: [], attributes: [], places: [], generated: [] };
+const NO_NOTES: StyleNotes = { blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [] };
 
 let notes = NO_NOTES;
 
@@ -178,6 +178,18 @@ export function generatedIn(classes: string, place: GeneratedPlace): GeneratedBo
 /** The attributes some style selects by, each with the class that stands for it. */
 export function selectedAttributes(): StyleNotes['attributes'] {
   return notes.attributes;
+}
+
+/** Whether the page's styles may be others once it has another size: it went past a size that a `@media` names, or turned. */
+export function stylesDiffer(before: PageSize, now: PageSize): boolean {
+  const between = (one: number, other: number) => notes.breakpoints.some((size) => size >= Math.min(one, other) && size <= Math.max(one, other));
+  return between(before.width, now.width) || between(before.height, now.height)
+    || (before.width > before.height) !== (now.width > now.height);
+}
+
+interface PageSize {
+  readonly width: number;
+  readonly height: number;
 }
 
 /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */

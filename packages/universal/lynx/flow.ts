@@ -22,6 +22,7 @@
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../src/html-tags';
+import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } from './first-look';
 import { beforeFlush, removeOnceEmptied } from './flush';
 import { hintsOf, selectedPlaces, type Hints } from './style-notes';
 
@@ -55,6 +56,8 @@ export interface FlowNode {
   readonly isGenerated: boolean;
   readonly parentNode: FlowNode | null;
   readonly pageId: number | undefined;
+  /** Whether the app listens to how it scrolls. */
+  readonly hearsScrolling: boolean;
   readonly flow: Flow | undefined;
   /** Every class the Lynx element has. */
   readonly allClasses: string;
@@ -84,6 +87,9 @@ interface Wrapper {
   readonly element: ElementRef;
 }
 
+/** A box with no more children than this has them all at once. */
+const FEW = 8;
+
 const ROW = 'display: flex; flex-direction: row; flex-wrap: wrap; align-items: center;';
 
 /** The box in a `<scroll-view>`: it has the element's own classes, for how it lays out what is in it. */
@@ -94,7 +100,7 @@ const SCROLLED_ACROSS = `${SCROLLED} height: 100%; min-height: 0px; width: max-c
 /** And the `<scroll-view>` itself, whose space inside is the box's. */
 export const SCROLLER = 'padding: 0px;';
 
-export class Flow {
+export class Flow implements GrowingBox {
   /** Whether this element is words, and not a box. */
   isWords = false;
   /** Which way it scrolls, if it does. */
@@ -103,6 +109,8 @@ export class Flow {
   inner: ElementRef | undefined;
 
   private placed: readonly Placed[] = [];
+  /** What it is to have: more than `placed` while a long list is still coming. */
+  private wanted: readonly Placed[] = [];
   private readonly wrappers = new Map<FlowNode, Wrapper>();
   private changed = false;
   /** Whether it stands among words, where a box can only be one piece of the line. */
@@ -143,11 +151,13 @@ export class Flow {
 
   /** `element` is out of its place already. */
   forget(element: ElementRef): void {
+    this.wanted = changedIn(this.wanted, element, undefined);
     this.placed = changedIn(this.placed, element, undefined);
   }
 
   /** `next` stands where `previous` did. */
   replaced(previous: ElementRef, next: ElementRef): void {
+    this.wanted = changedIn(this.wanted, previous, next);
     this.placed = changedIn(this.placed, previous, next);
   }
 
@@ -184,10 +194,35 @@ export class Flow {
     const was = this.isWords;
     this.become(this.canBeWords(shown, hasWords, flex));
     this.node.setPiece(amongWords && !this.isWords);
-    this.place(this.isWords ? this.pieces(childNodes) : this.boxes(inDrawingOrder(childNodes), flex));
+    this.wanted = this.isWords ? this.pieces(childNodes) : this.boxes(inDrawingOrder(childNodes), flex);
+    this.placeFirst(shown);
     if (was !== this.isWords) {
       this.node.parentNode?.flow?.update();
     }
+  }
+
+  /** Put what this element is to have in its place, or of a long list that is new, the first ones (`first-look.ts`). */
+  private placeFirst(shown: readonly FlowNode[]): void {
+    const { wanted, placed } = this;
+    if (isGrowing(this) && placed.every(({ element }, index) => wanted[index]?.element === element) && placed.length < wanted.length) {
+      // Worked out again before the others came: it still waits for them.
+      return;
+    }
+    const isNewList = !this.isWords && placed.length === 0 && wanted.length > FEW && wanted.length === shown.length;
+    if (isNewList && !isScrolledByApp(this.node)) {
+      const count = countForFirstLook(textsInEach(shown));
+      if (count < wanted.length) {
+        this.place(wanted.slice(0, count));
+        placeRestOf(this);
+        return;
+      }
+    }
+    this.placeAll();
+  }
+
+  placeAll(): void {
+    isWhole(this);
+    this.place(this.wanted);
   }
 
   private get isFlex(): boolean {
@@ -439,6 +474,31 @@ function acrossOf(node: FlowNode): string | undefined {
     return undefined;
   }
   return `aw-across-${across}${wide === true ? '' : ' aw-across-full'}`;
+}
+
+/** How many texts are in each of these. */
+function* textsInEach(nodes: readonly FlowNode[]): Generator<number> {
+  for (const node of nodes) {
+    yield textsIn(node);
+  }
+}
+
+function textsIn(node: FlowNode): number {
+  // Words are one text to Lynx, whatever is in them.
+  return node.nodeType === TEXT || node.flow?.isWords === true ? 1 : node.shownNodes.reduce((sum, child) => sum + textsIn(child), 0);
+}
+
+/**
+ * Whether a script follows how far this list is scrolled, as a chat's does, which opens at its last message. Its first
+ * ones alone would be the wrong ones to show.
+ */
+function isScrolledByApp(node: FlowNode): boolean {
+  for (let around: FlowNode | null = node; around !== null; around = around.parentNode) {
+    if (around.hearsScrolling) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Whether `node` stands in a line, with the words beside it. */

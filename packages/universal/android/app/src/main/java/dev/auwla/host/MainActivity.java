@@ -8,9 +8,11 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.window.OnBackInvokedDispatcher;
@@ -102,6 +104,40 @@ public final class MainActivity extends Activity implements PageHost {
      * presses of back, are two changes of the page's data.
      */
     private int requests = 0;
+
+    /**
+     * How long a touch may have waited, in milliseconds, before it counts as made on a screen that stood still.
+     */
+    private static final long TOUCH_IS_OLD = 500;
+
+    /** When the page was done with the last touch it was told of. */
+    private long lastTouchDone = 0;
+
+    /** Whether the page is not told of the touch going on now. */
+    private boolean leavesTouchOut = false;
+
+    /**
+     * Leave out a touch that was made while the page was still busy with the one before. Android keeps such touches and
+     * gives them all afterwards. Someone who pressed a button, saw nothing happen and pressed again would open and close
+     * what it opens. The first touch on a busy page still counts, however long it waited.
+     */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            boolean isOld = SystemClock.uptimeMillis() - event.getEventTime() > TOUCH_IS_OLD;
+            leavesTouchOut = isOld && event.getEventTime() < lastTouchDone;
+        }
+        if (leavesTouchOut) {
+            return true;
+        }
+
+        boolean handled = super.dispatchTouchEvent(event);
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            lastTouchDone = SystemClock.uptimeMillis();
+        }
+        return handled;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

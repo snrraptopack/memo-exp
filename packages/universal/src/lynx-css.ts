@@ -113,10 +113,12 @@ export interface CssNotes {
   readonly places: string[];
   /** The rules for `::before` and `::after`. */
   readonly generated: GeneratedBox[];
+  /** The widths and heights, in pixels, at which some `@media` begins or ends. */
+  readonly breakpoints: number[];
 }
 
 export function cssNotes(): CssNotes {
-  return { blurs: [], hints: [], attributes: [], places: [], generated: [] };
+  return { blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [] };
 }
 
 /** What all of an app's CSS says together, which each file is rewritten by. */
@@ -171,6 +173,17 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       const replacement = nativeSelector(node, notes) ?? safeAreaVariable(node);
       if (replacement !== null) {
         list.replace(item, list.createItem(replacement));
+      }
+    },
+  });
+
+  walk(ast, {
+    visit: 'Atrule',
+    enter({ name, prelude }) {
+      if (name === 'media' && prelude !== null) {
+        for (const [, size, unit] of generate(prelude).matchAll(/([\d.]+)(px|r?em)/g)) {
+          notes.breakpoints.push(Number(size) * (unit === 'px' ? 1 : 16));
+        }
       }
     },
   });

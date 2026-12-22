@@ -58,6 +58,7 @@ import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } 
 import { DRAWING_TAG, drawingOf } from './drawing';
 import { controlsIn, Field, formEntries, inputSort, isDisabled, labelledBy, requestSubmit, resetForm, formOf } from './fields';
 import { Flow, isFlowTag, SCROLLER, takeOut } from './flow';
+import { placeRest } from './first-look';
 import { beforeFlush, flushPage, holdsEmptiedView, removeNow, removeOnceEmptied } from './flush';
 import { RowList } from './list';
 import { mediaAddress } from './media-address';
@@ -526,6 +527,10 @@ export class NativeNode {
   /** Whether what this node holds is drawn, and not shown as elements. */
   private get holdsShapes(): boolean {
     return this.isShape || this.localName === DRAWING_TAG;
+  }
+
+  get hearsScrolling(): boolean {
+    return (this.events.get('scroll')?.listeners.size ?? 0) > 0;
   }
 
   private followScrolling(): void {
@@ -1237,7 +1242,22 @@ export class NativeNode {
   /**
    * Work out the styles of this element and all it holds again. Lynx does so when a class changes,
    * but not when the page's width does, which `@media (min-width: …)` depends on.
+   *
+   * It keeps what the old rules gave where an element gets the same classes back, so that a grid stayed in one
+   * column. So the classes go first (`undress`), and come back after a flush.
    */
+  undress(): void {
+    if (this.kind !== undefined && this.element !== undefined) {
+      __SetClasses(this.element, '');
+      if (this.flow?.inner !== undefined) {
+        __SetClasses(this.flow.inner, '');
+      }
+    }
+    for (const child of this.childNodes) {
+      child.undress();
+    }
+  }
+
   restyle(): void {
     if (this.kind !== undefined) {
       this.applyClasses();
@@ -1891,6 +1911,10 @@ export class NativeNode {
   ): void {
     setTimeout(() => {
       if (this.element !== undefined && this.isConnected && !isDestroyed()) {
+        if (HTML && /scroll|rect/i.test(method)) {
+          // How far it goes, and where things are, depends on all of a list that is still coming in.
+          placeRest();
+        }
         flushPage();
         __InvokeUIMethod(this.element, method, typeof parameters === 'function' ? parameters() : parameters, ({ code, data }) => {
           if (code === 0) {

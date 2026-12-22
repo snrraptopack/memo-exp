@@ -429,8 +429,19 @@ Measured with Kasa and as much data as a real account has (23 chats, 46 people, 
   time it is returned to. Taking the same finished page out of Lynx and putting it back took 7 ms. A phone's own apps keep the pages of
   their tabs. Auwla ends a page as it is left, so keeping it needs the core (`verse/auwla-bugs.md`).
 
-**Tried and left out: the first rows first, and the rest in steps.** The page showed 0.2 s sooner and was busy for a second longer,
-since Lynx lays the whole page out again at each step.
+**The first look at a long list** ([first-look.ts](../packages/universal/lynx/first-look.ts)) has about 60 texts, and the rest follows in one
+go 32 ms later. Kasa's list of people showed after 0.95 s in place of 1.75, and its emoji panel after 0.75 s in place of 1.4. The whole takes
+as long as before or a little longer. Many small steps were tried and were worse: Lynx lays out the whole page again for each. A list
+whose scrolling the app listens to gets all its rows at once, as a chat opens at its end.
+
+**A touch made while the page is still busy with the one before is left out** (`MainActivity.dispatchTouchEvent`). Android keeps them and gives them all
+afterwards, so an emoji button pressed three times opened, closed and opened its panel, with a stop of seconds each time. In a report of
+22 December 2026 the screen stood still for 18 s this way.
+
+**A turned phone or a resized window** needs its `@media` styles worked out again, which Lynx does not do. Giving an element its
+classes again is not enough: Lynx kept what the old rules gave, and Kasa showed its phone and its desktop layout over each other. So the
+page takes all classes off, flushes, and puts them back, outside Lynx's own layout (`page.ts`). It does so only as the page passes a size
+that a `@media` names, or turns (`stylesDiffer`).
 
 **Laying out text is most of Lynx's own part** in this measurement: 150 ms for a list without its texts, and 1,050 ms with them. The
 app's classes made no difference. This may well be the test machine's fonts.

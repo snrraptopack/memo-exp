@@ -77,7 +77,7 @@ import { flushPage } from './flush';
 import { prepareApp, type CompiledApp, type MountedApp } from './mount-app';
 import type { NativeNode } from './native-tree';
 import { setLinkOpener } from './open-link';
-import { setStyleNotes, type StyleNotes } from './style-notes';
+import { setStyleNotes, stylesDiffer, type StyleNotes } from './style-notes';
 import { setSafeArea, type SafeArea } from './safe-area';
 // The initial values a browser falls back to when a rule stops matching.
 import './initial-values.css';
@@ -334,18 +334,28 @@ export function renderPage(app: NativeApp): void {
     }
 
     // A turned phone, a window made wider: the size the app asks for, and its `@media` styles.
-    let shownWidth = 0;
+    let shown: { readonly width: number; readonly height: number } | undefined;
+    let restyling: ReturnType<typeof setTimeout> | undefined;
     __AddEventListener(page, 'layoutchange', (event) => {
       const { width, height } = (event.detail ?? {}) as { readonly width?: number; readonly height?: number };
       if (width === undefined || height === undefined) {
         return;
       }
       setPageSize(width, height);
-      if (shownWidth !== 0 && width !== shownWidth) {
-        mounted?.root.restyle();
-        flushPage();
+      const before = shown;
+      shown = { width, height };
+      if (before !== undefined && mounted !== undefined && stylesDiffer(before, shown)) {
+        // Not in the middle of Lynx's own layout, where it still has the old size.
+        clearTimeout(restyling);
+        restyling = setTimeout(() => {
+          if (!isDestroyed()) {
+            mounted?.root.undress();
+            flushPage();
+            mounted?.root.restyle();
+            flushPage();
+          }
+        }, 0);
       }
-      shownWidth = width;
     }, {});
 
     const stopRequests = onUpdateData<HostRequest>((request) => {
