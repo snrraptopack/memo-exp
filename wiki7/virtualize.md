@@ -1,7 +1,12 @@
 # Long lists: `virtualize`
 
-**Status: an idea, not started.** It holds decisions about core Auwla, so it waits until there is time to
-make them. This page keeps what is known until then. Nothing here has been tried or measured.
+**Status: native hosts have it; a browser does not.** On a phone and the desktop,
+`<ScrollView virtualize>` is Lynx's own list ([list.ts](../packages/universal/lynx/list.ts)): Auwla makes every
+row, and Lynx lays out and draws the ones near the screen. That needed nothing of core. In Dusk's journal, 13 of
+65 rows are drawn as it opens.
+
+What is left is for core Auwla: not making the far rows at all, and doing the same in a browser. It holds
+decisions, so it waits. The rest of this page is about that. None of it has been tried.
 
 ## The problem
 
@@ -12,8 +17,7 @@ Auwla's lists are fast at another thing: when one item changes, only its row is 
 the first render or the memory smaller. Solid, React, Vue and Svelte create every row too, and leave this to
 libraries such as TanStack Virtual.
 
-A phone suffers from it more than a browser: `ScrollView` is Lynx's plain scroll view, which holds all its
-children.
+A plain `ScrollView` on a phone draws them all too.
 
 ## The idea
 
@@ -40,7 +44,7 @@ Every target needs the same thing, so it belongs in core Auwla, on `main`. The n
 | --- | --- | --- |
 | Which rows exist | core runtime | keeps the rows of a range, by key; creates and removes rows as the range moves |
 | The range, on the web | core runtime | finds it from the scroll position and the heights of the rows |
-| The rows needed, on native | `packages/universal` | Lynx's `<list>` asks for each row, and gives it back once it has left the screen |
+| The rows needed, on native | `packages/universal` | Lynx's `<list>` asks for each row already; core would then make it |
 
 ## What is there already
 
@@ -80,7 +84,8 @@ wait and the native part goes first.
 
 ## Until then
 
-- Load long lists in parts, such as the last 50 messages, and more when the person scrolls up.
+- On a phone, `virtualize`. Load thousands of rows in parts too, such as the last 50 messages, and more when
+  the person scrolls up.
 - In a browser, a row's class can skip the drawing of rows off the screen. The rows still exist:
 
   ```css

@@ -57,6 +57,14 @@ export function holdsEmptiedView(element: ElementRef): boolean {
   return emptied.some((view) => view.parent === element);
 }
 
+/** What must be told to Lynx with the next flush, and not before (`list.ts`). */
+let preparations: (() => void)[] = [];
+
+/** Run `call` as the next flush begins, when the update that asks for it is over. */
+export function beforeFlush(call: () => void): void {
+  preparations.push(call);
+}
+
 /** The calls waiting for the next flush, in order. */
 let waitingCalls: (() => void)[] = [];
 
@@ -67,6 +75,12 @@ export function afterFlush(call: () => void): void {
 
 /** Show every change so far. Only from outside an update (above). */
 export function flushPage(): void {
+  const prepare = preparations;
+  preparations = [];
+  for (const call of prepare) {
+    call();
+  }
+
   flushElementTree();
 
   while (emptied.length > 0 && !isDestroyed()) {

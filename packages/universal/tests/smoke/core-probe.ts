@@ -3,7 +3,7 @@
  * app shows, and what it shows after each press.
  */
 import type { NativeNode } from '../../lynx/native-tree';
-import { oneWithClass } from './probe-tree';
+import { nativeChildIds, oneWithClass, withClass } from './probe-tree';
 
 /** Longer than anything in the app takes. */
 const settled = () => new Promise((resolve) => { setTimeout(resolve, 80); });
@@ -20,6 +20,37 @@ async function press(root: NativeNode, name: string, times: number): Promise<str
   return shown;
 }
 
+/** The rows of the long list on the screen, as Lynx's list says itself, and whether it has made only a few. */
+async function shownRows(root: NativeNode): Promise<string> {
+  const list = oneWithClass(root, 'long');
+  const rows = withClass(root, 'long-row');
+  const cells = await new Promise<readonly { readonly position: number }[]>((resolve) => {
+    __InvokeUIMethod(list.element!, 'getVisibleCells', {}, ({ data }) => resolve((data ?? []) as never));
+  });
+  const names = cells.map(({ position }) => position).sort((one, other) => one - other).map((position) => rows[position]?.textContent);
+  const made = nativeChildIds(list).length;
+  return `${names.join(', ')} (${made < 40 ? 'a few' : made} made)`;
+}
+
+/** Scroll the long list, go to one row, and change its rows while it shows. */
+async function exerciseLongList(root: NativeNode): Promise<string[]> {
+  const list = oneWithClass(root, 'long');
+  const shown = [await shownRows(root)];
+  const after = async (act: () => void) => {
+    act();
+    await settled();
+    await settled();
+    shown.push(await shownRows(root));
+  };
+
+  await after(() => withClass(root, 'long-row')[100]!.scrollIntoView());
+  await after(() => list.scrollTo({ top: 0 }));
+  await after(() => oneWithClass(root, 'long-part').dispatchNative('click'));
+  await after(() => oneWithClass(root, 'long-part').dispatchNative('click'));
+  await after(() => oneWithClass(root, 'long-part').dispatchNative('click'));
+  return shown;
+}
+
 async function exerciseCore(root: NativeNode) {
   await settled();
   const parts: Record<string, string[]> = {};
@@ -28,6 +59,8 @@ async function exerciseCore(root: NativeNode) {
   })) {
     parts[name] = await press(root, name, times);
   }
+
+  parts.longList = await exerciseLongList(root);
 
   // Its own state goes with the key.
   oneWithClass(root, 'draft').dispatchNative('click');

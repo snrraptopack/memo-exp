@@ -267,8 +267,13 @@ function ${alias}({
     // column) in its class, as a native scroll view needs too. `onScroll` reports each move; the
     // handler reads the position from `event.currentTarget.scrollTop`. A `ref` gives the element, to
     // scroll it: `list.scrollTo({ top: 0, behavior: 'smooth' })`. With `horizontal` its children stand
-    // side by side at their own widths, and it scrolls sideways.
-    const props = shownProps('div', [event('onScroll', 'Event'), event('onScrollEnd', 'Event')], uses);
+    // side by side at their own widths, and it scrolls sideways. `virtualize` is for a phone, which then
+    // draws only the rows near the screen; a browser shows them all, as it does any long page.
+    const props = shownProps('div', [
+      { name: 'virtualize', type: 'boolean', kept: true },
+      event('onScroll', 'Event'),
+      event('onScrollEnd', 'Event'),
+    ], uses);
     const style = uses.has('style') ? " + (style ?? '')" : '';
     return `
 function ${alias}({

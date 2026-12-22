@@ -19,17 +19,13 @@ export interface Page {
 export interface Row {
   readonly day: string;
   readonly mood: Mood | null;
+  /** The month's name, on the newest day of each month: the list shows it above that day. */
+  readonly month: string | null;
   /** The day of the month. */
   readonly number: number;
   readonly weekday: string;
   readonly summary: string;
   readonly tags: string;
-}
-
-/** The days of one month that have a page, the newest first. */
-export interface Month {
-  readonly name: string;
-  readonly rows: readonly Row[];
 }
 
 /** What often comes with a good or a hard day. */
@@ -90,22 +86,6 @@ export function eraseJournal(): void {
   keep({});
 }
 
-/** The first `count` of `rows`, by month. */
-export function monthsOf(rows: readonly Row[], count: number): Month[] {
-  const months: { name: string; rows: Row[] }[] = [];
-  let last = '';
-  for (let index = 0; index < Math.min(count, rows.length); index++) {
-    const row = rows[index]!;
-    const month = row.day.slice(0, 7);
-    if (month !== last) {
-      last = month;
-      months.push({ name: monthName(yearOf(row.day), monthOf(row.day)), rows: [] });
-    }
-    months[months.length - 1]!.rows.push(row);
-  }
-  return months;
-}
-
 /** How many days in a row have a page, up to `today`. Today still counts as open, not as missed. */
 export function streakUpTo(today: string): number {
   let day = journal.pages[today] === undefined ? dayBefore(today) : today;
@@ -156,16 +136,19 @@ function show(pages: Record<string, Page>): void {
 
 function rowsOf(pages: Record<string, Page>): Row[] {
   const rows: Row[] = [];
+  let last = '';
   for (const day of Object.keys(pages).sort().reverse()) {
     const { mood, text, tags } = pages[day]!;
     rows.push({
       day,
       mood,
+      month: day.slice(0, 7) === last ? null : monthName(yearOf(day), monthOf(day)),
       number: numberOf(day),
       weekday: weekdayName(day, 'short'),
       summary: summaryOf(text, mood),
       tags: tags.join('  ·  '),
     });
+    last = day.slice(0, 7);
   }
   return rows;
 }

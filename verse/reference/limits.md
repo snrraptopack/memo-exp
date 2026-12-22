@@ -8,8 +8,8 @@
 | Notifications from your server | [the app's own](../features/notifications.md) work while it runs |
 | Links that open the app | |
 | Sharing files | [texts and links](../features/share.md) work |
-| `<select>`, checkboxes, `<svg>`, `<video>` | build them from `View` and `Text`, or use a picture |
-| Lists that draw only what is on the screen | very long lists cost memory, so load them in parts |
+| `<select>`, checkboxes | build them from `View` and `Text` |
+| `<svg>`, `<video>`, pull to refresh, pages to swipe between | Lynx has them; Auwla does not reach them yet |
 | `<Transition>` | [Android moves pages itself](../writing/motion.md) |
 | Time zones other than the device's and UTC | [Dates and numbers](../writing/dates-and-numbers.md) |
 

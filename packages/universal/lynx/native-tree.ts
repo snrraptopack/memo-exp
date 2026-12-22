@@ -46,6 +46,7 @@ import { HEAD_TAGS, nativeKind, type NativeEventSource, type NativeKind } from '
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
 import { flushPage, holdsEmptiedView, removeNow, removeOnceEmptied } from './flush';
+import { RowList } from './list';
 import { NativeEvent } from './native-events';
 import { openLink } from './open-link';
 import { withSafeAreaVariables } from './safe-area';
@@ -101,6 +102,16 @@ interface ScrollPosition {
   readonly scrollLeft: number;
   readonly scrollHeight: number;
   readonly scrollWidth: number;
+}
+
+/**
+ * Where a scroll view is, to come back to: how far it has scrolled, and for a list, which row stands at
+ * its top. A list only guesses the height of rows it has not drawn, so there the row is what counts.
+ */
+export interface ScrollPlace {
+  readonly top: number;
+  /** The first row that shows, and where its top is, counted from the list's own. */
+  readonly row?: { readonly index: number; readonly top: number };
 }
 
 /** A native element's listeners for one of Auwla's events, and the Lynx listener behind them. */
@@ -165,8 +176,13 @@ export class NativeNode {
   private nativeChildrenReleased = false;
   /** Set while the view is hidden, as it is emptied before it leaves (`removeOnceEmptied`). */
   private hiddenAsItLeft = false;
+  /** Lynx's list, for a scroll view that has it draw its rows (`virtualize`, `list.ts`). */
+  private list: RowList | undefined;
   /** A scroll view's position, from its last `scroll` event. */
   private scrollPosition: ScrollPosition = { scrollTop: 0, scrollLeft: 0, scrollHeight: 0, scrollWidth: 0 };
+
+  /** The first row a list shows, from its last `scroll` event. */
+  private topRow: ScrollPlace['row'];
 
   /** A scroll view's own height, from its last layout. */
   private shownHeight = 0;
@@ -205,15 +221,43 @@ export class NativeNode {
     // A scroll view keeps its position, whether or not the app listens for it, and its own height:
     // how much of its content shows at once.
     if (tag === 'scrollview') {
-      node.bind('scroll');
-      __AddEventListener(element, 'layoutchange', (event) => {
-        const { height } = (event.detail ?? {}) as { readonly height?: unknown };
-        if (typeof height === 'number') {
-          node.shownHeight = height;
-        }
-      }, {});
+      node.followScrolling();
     }
     return node;
+  }
+
+  private followScrolling(): void {
+    this.bind('scroll');
+    __AddEventListener(this.element!, 'layoutchange', (event) => {
+      const { height } = (event.detail ?? {}) as { readonly height?: unknown };
+      if (typeof height === 'number') {
+        this.shownHeight = height;
+      }
+    }, {});
+  }
+
+  /**
+   * Make this scroll view Lynx's list. `virtualize` is written in the markup, so it is set on an element
+   * just made, before it has children, listeners or a place: the new Lynx element takes the old one's.
+   */
+  private becomeList(): void {
+    if (this.list !== undefined) {
+      return;
+    }
+    if (this.childNodes.length > 0 || this.parentNode !== null) {
+      throw new Error('auwla: `virtualize` is part of how a <ScrollView> is made. Write it as `virtualize`, not as a value that changes.');
+    }
+
+    this.list = new RowList(this.pageId!, () => this.childNodes.filter((child) => child.element !== undefined));
+    this.element = this.list.element;
+    nodesById?.set(__GetElementUniqueID(this.element), new WeakRef(this));
+    this.events.clear();
+    this.followScrolling();
+    for (const name of this.attributes.keys()) {
+      if (name !== 'virtualize') {
+        this.applyAttribute(name);
+      }
+    }
   }
 
   /**
@@ -385,7 +429,9 @@ export class NativeNode {
     this.childNodes.splice(index, 0, node);
     node.parentNode = this;
 
-    if (this.holdsNativeChildren && node.element !== undefined) {
+    if (this.list !== undefined) {
+      this.list.update();
+    } else if (this.holdsNativeChildren && node.element !== undefined) {
       // Logical anchors may sit between native siblings: insert before the next native one.
       const next = node.nextNativeSibling();
       if (next === null) {
@@ -464,7 +510,9 @@ export class NativeNode {
    * A view whose own children were just taken out leaves with the next flush (`flush.ts`).
    */
   private detach(node: NativeNode): void {
-    if (this.holdsNativeChildren && node.element !== undefined && !isDestroyed()) {
+    if (this.list !== undefined) {
+      this.list.update();
+    } else if (this.holdsNativeChildren && node.element !== undefined && !isDestroyed()) {
       const justEmptied = node.nativeChildrenReleased && node.childNodes.some((child) => child.element !== undefined);
       if (justEmptied || holdsEmptiedView(node.element)) {
         removeOnceEmptied(this.element!, node.element);
@@ -494,6 +542,11 @@ export class NativeNode {
     if (!this.holdsNativeChildren) {
       return;
     }
+    // A list goes with its rows in it: Lynx keeps its own account of them.
+    if (this.list !== undefined) {
+      this.list.close();
+      return;
+    }
 
     for (const child of this.childNodes) {
       child.releaseNativeChildren();
@@ -507,6 +560,10 @@ export class NativeNode {
 
   /** Put released native children back into this node's Lynx element, in order. */
   private restoreNativeChildren(): void {
+    if (this.list !== undefined) {
+      this.list.reopen();
+      return;
+    }
     if (!this.nativeChildrenReleased) {
       return;
     }
@@ -669,6 +726,10 @@ export class NativeNode {
       return;
     }
 
+    if (name === 'virtualize') {
+      this.becomeList();
+      return;
+    }
     if (name === 'class' || name === 'disabled' || name === 'aria-current' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
       this.applyClasses();
     }
@@ -798,7 +859,32 @@ export class NativeNode {
       return;
     }
 
-    this.invoke('scrollTo', { offset: Math.max(0, offset), smooth: options.behavior === 'smooth' });
+    const smooth = options.behavior === 'smooth';
+    if (this.list !== undefined) {
+      // A list goes to a row: so far past the top of the first.
+      this.invoke('scrollToPosition', { position: 0, offset: -Math.max(0, offset), smooth });
+      return;
+    }
+    this.invoke('scrollTo', { offset: Math.max(0, offset), smooth });
+  }
+
+  /** Where this scroll view is now (`scroll-memory.ts`). */
+  get scrollPlace(): ScrollPlace {
+    return { top: this.scrollTop, ...(this.topRow === undefined ? {} : { row: this.topRow }) };
+  }
+
+  /**
+   * Show a list, which has not been on the screen yet, at `place`. False for a scroll view that is no
+   * list, or a place that names no row.
+   */
+  openListAt({ row }: ScrollPlace): boolean {
+    if (this.list === undefined || row === undefined) {
+      return false;
+    }
+    this.list.startAt(row.index);
+    // That puts the row at the very top. It stood a little higher.
+    this.invoke('scrollToPosition', { position: row.index, offset: row.top, smooth: false });
+    return true;
   }
 
   /** How far a `horizontal` `<ScrollView>` is scrolled. */
@@ -815,7 +901,21 @@ export class NativeNode {
     const { behavior = 'auto', block = 'start', inline = 'nearest' } = typeof options === 'object'
       ? options
       : { block: options ? 'start' : 'end' };
+
+    // In a list the row may not be made yet, so the list itself goes to it.
+    const path = ancestorsOf(this);
+    const place = path.findIndex((node) => node.list !== undefined);
+    if (place > 0) {
+      const alignTo = { center: 'middle', end: 'bottom' }[block] ?? 'top';
+      path[place]!.scrollToRow(path[place - 1]!, { alignTo, smooth: behavior === 'smooth' });
+      return;
+    }
     this.invoke('scrollIntoView', { scrollIntoViewOptions: { behavior, block, inline } });
+  }
+
+  /** Scroll this list to one of its rows. The rows are counted once the list knows them all. */
+  private scrollToRow(row: NativeNode, options: { readonly alignTo: string; readonly smooth: boolean }): void {
+    this.invoke('scrollToPosition', () => ({ position: this.list!.indexOf(row), ...options }));
   }
 
   /** Give a `<TextInput>` the focus, which opens the phone's keyboard. */
@@ -832,11 +932,11 @@ export class NativeNode {
    * Call one of the Lynx element's own methods, once what the current work changes is on the
    * screen: a list scrolled to its new last row must have laid the row out first.
    */
-  private invoke(method: string, parameters: Record<string, unknown> = {}): void {
+  private invoke(method: string, parameters: Record<string, unknown> | (() => Record<string, unknown>) = {}): void {
     setTimeout(() => {
       if (this.element !== undefined && this.isConnected && !isDestroyed()) {
         flushPage();
-        __InvokeUIMethod(this.element, method, parameters, () => {});
+        __InvokeUIMethod(this.element, method, typeof parameters === 'function' ? parameters() : parameters, () => {});
       }
     }, 0);
   }
@@ -876,6 +976,7 @@ export class NativeNode {
 
       if (event === 'scroll') {
         this.scrollPosition = scrollPositionOf(lynxEvent, this.scrollPosition);
+        this.topRow = topRowOf(lynxEvent);
         if (listeners.size === 0) {
           return;
         }
@@ -983,6 +1084,18 @@ function ancestorsOf(node: NativeNode): NativeNode[] {
     path.push(current);
   }
   return path;
+}
+
+/** The first row a list's `scroll` event says shows, if it says any. */
+function topRowOf(event: ElementEvent): ScrollPlace['row'] {
+  const { attachedCells } = (event.detail ?? {}) as { readonly attachedCells?: readonly { readonly position?: number; readonly top?: number }[] };
+  let first: ScrollPlace['row'];
+  for (const { position, top } of attachedCells ?? []) {
+    if (typeof position === 'number' && typeof top === 'number' && (first === undefined || position < first.index)) {
+      first = { index: position, top };
+    }
+  }
+  return first;
 }
 
 /** A scroll view's position from its `scroll` event's `detail`, keeping what it does not say. */

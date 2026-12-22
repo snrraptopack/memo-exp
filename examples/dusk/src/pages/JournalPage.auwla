@@ -1,31 +1,13 @@
 import { Orb } from '../components/Orb.auwla';
-import { journal, monthsOf } from '../journal';
+import { journal } from '../journal';
 import { tap } from '../settings';
 
-/** How many days the list starts with, and how many more it takes each time its end is near. */
-const PART = 20;
-
-/** How near the end is, in pixels: a little over half a screen. */
-const NEAR = 500;
-
-/** How many days are shown. Kept beside the page, so coming back from a day finds the list as it was. */
-let count = PART;
-
-/** Every day that has a page, month by month. A long journal is shown in parts, as it is scrolled. */
+/** Every day that has a page, month by month. On a phone, only the ones near the screen are drawn. */
 export function JournalPage() {
-  const months = monthsOf(journal.rows, count);
-
-  function showMore(event: Event) {
-    const { scrollTop, clientHeight, scrollHeight } = event.currentTarget as HTMLElement;
-    if (count < journal.rows.length && scrollTop + clientHeight > scrollHeight - NEAR) {
-      count += PART;
-    }
-  }
-
   return (
-    <ScrollView class="page" onScroll=showMore>
+    <ScrollView class="page" virtualize>
       <Text class="title">"Journal"</Text>
-      if (months.length === 0) {
+      if (journal.rows.length === 0) {
         <View class="empty">
           <View class="moon" />
           <Text class="empty-title">"Nothing here yet"</Text>
@@ -35,25 +17,24 @@ export function JournalPage() {
           </a>
         </View>
       }
-
-      for (const month of months) {
-        <View key={month.name} class="month">
-          <Text class="month-name">month.name</Text>
-          for (const row of month.rows) {
-            <a key={row.day} class="day" route-to={{ path: '/journal/:day', params: { day: row.day } }} onClick=tap>
-              <View class="when">
-                <Text class="number">"{row.number}"</Text>
-                <Text class="weekday">row.weekday</Text>
-              </View>
-              <View class="what">
-                <Text class="text" maxLines={2}>row.summary</Text>
-                if (row.tags !== '') {
-                  <Text class="tags">row.tags</Text>
-                }
-              </View>
-              <Orb mood={row.mood} size={22} />
-            </a>
+      for (const row of journal.rows) {
+        <View key={row.day} class="row">
+          if (row.month !== null) {
+            <Text class="month">row.month</Text>
           }
+          <a class="day" route-to={{ path: '/journal/:day', params: { day: row.day } }} onClick=tap>
+            <View class="when">
+              <Text class="number">"{row.number}"</Text>
+              <Text class="weekday">row.weekday</Text>
+            </View>
+            <View class="what">
+              <Text class="text" maxLines={2}>row.summary</Text>
+              if (row.tags !== '') {
+                <Text class="tags">row.tags</Text>
+              }
+            </View>
+            <Orb mood={row.mood} size={22} />
+          </a>
         </View>
       }
     </ScrollView>
@@ -76,14 +57,13 @@ export function JournalPage() {
     color: var(--ink);
   }
 
-  .month {
+  .row {
     display: flex;
     flex-direction: column;
-    margin-bottom: 18px;
   }
 
-  .month-name {
-    margin: 0px 6px 10px 6px;
+  .month {
+    margin: 10px 6px;
     font-size: 14px;
     line-height: 20px;
     font-weight: 600;

@@ -130,6 +130,29 @@ only the web build runs. TypeScript checks the app against `share.ts`.
 A native file runs where the rest of the app does, on Lynx's main thread. It has what the native
 page has: `fetch`, `storage`, timers, and the phone's own APIs ([native-apis.md](native-apis.md)).
 
+## Use what Lynx has
+
+**Before writing something for the native target, look whether Lynx has it, and use that.** Its own parts are
+tuned for each phone, and a copy written here is slower and feels wrong: a list that added its rows from
+`onScroll` showed them empty first, where Lynx's `<list>` does not.
+
+| What | Lynx's own | Here |
+| --- | --- | --- |
+| Long lists | [`<list>`](https://lynxjs.org/api/elements/built-in/list) | `<ScrollView virtualize>`, [list.ts](../packages/universal/lynx/list.ts) |
+| Animations | `__ElementAnimate`, CSS | `animate()`, [animate.ts](../packages/universal/lynx/animate.ts) |
+| Text fields | XElement's input and textarea | `TextInput`, `TextArea` |
+| What a screen reader says | the `accessibility-…` attributes | `role`, `aria-…` |
+| Pull to refresh | XElement `refresh` | not connected |
+| Pages to swipe between | XElement `viewpager` | not connected |
+| Something over the whole page | XElement `overlay` | not connected |
+| Drawings | XElement `svg` | not connected |
+| Video, a web page, blur | XElement `video`, `webview`, `blur-view` | not connected |
+| A row's or view's coming on the screen | exposure events, `IntersectionObserver` | not connected |
+
+Its sources are at [lynx-family/lynx](https://github.com/lynx-family/lynx): `platform/android/lynx_xelement` for
+the XElements, and `platform/android/lynx_android` for the built-in ones. Written here because Lynx has none on
+its main thread: `Intl`, `crypto`, `URL`, `fetch` and `WebSocket`.
+
 ## Run on Windows
 
 Use Bun and Node 24. The pinned Lynx script runtime declares support through Node 24. On a fresh

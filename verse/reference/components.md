@@ -31,6 +31,7 @@ Its children are words, and other `Text`s.
 | Prop | What it is |
 | --- | --- |
 | `horizontal` | scrolls sideways |
+| `virtualize` | a phone draws only the rows near the screen ([long lists](../writing/components.md#long-lists)) |
 | `onScroll`, `onScrollEnd` | it moves, and it has stopped. Read `event.currentTarget.scrollTop`. |
 
 ## `Image`

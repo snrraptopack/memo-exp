@@ -1181,6 +1181,33 @@ function stripTrailingSpacesFromOpaquePath(url: URLRecord): void {
   url.path = url.path.replace(/ +$/, '');
 }
 
+/** The addresses parsed last, without a base. */
+const lately = new Map<string, URLRecord>();
+const MOST_KEPT = 8;
+
+/**
+ * Parse an address that stands by itself. Each link of a page is held against the address of the page
+ * shown, so the same few are asked for again and again, and those are not taken apart anew.
+ */
+function parseWhole(text: string): URLRecord | null {
+  let record = lately.get(text);
+  if (record === undefined) {
+    const parsed = parseURL(text);
+    if (parsed === null || parsed === UNCHANGED) return null;
+    record = parsed;
+    if (lately.size === MOST_KEPT) {
+      lately.delete(lately.keys().next().value!);
+    }
+    lately.set(text, record);
+  }
+  return copyOf(record);
+}
+
+/** A record of its own for each URL, as its setters change it. */
+function copyOf(record: URLRecord): URLRecord {
+  return { ...record, path: typeof record.path === 'string' ? record.path : [...record.path] };
+}
+
 export class URL {
   /** @internal */
   [RECORD]: URLRecord;
@@ -1209,12 +1236,12 @@ export class URL {
   private static parseRecord(url: string | URL, base?: string | URL): URLRecord | null {
     let baseRecord: URLRecord | null = null;
     if (base !== undefined) {
-      const parsedBase = parseURL(toUSVString(base));
-      if (parsedBase === null || parsedBase === UNCHANGED) return null;
-      baseRecord = parsedBase;
+      baseRecord = base instanceof URL ? copyOf(base[RECORD]) : parseWhole(toUSVString(base));
+      if (baseRecord === null) return null;
+      const parsed = parseURL(toUSVString(url), baseRecord);
+      return parsed === UNCHANGED ? null : parsed;
     }
-    const parsed = parseURL(toUSVString(url), baseRecord);
-    return parsed === UNCHANGED ? null : parsed;
+    return parseWhole(toUSVString(url));
   }
 
   get href(): string {

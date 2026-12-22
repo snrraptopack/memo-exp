@@ -211,6 +211,36 @@ function Lists() {
   );
 }
 
+/** A long list that Lynx draws a part of, whose rows come, go and move while it shows. */
+function LongList() {
+  let rows = Array.from({ length: 200 }, (_, index) => `row ${index}`);
+  let step = 0;
+
+  function press() {
+    step++;
+    if (step === 1) {
+      // One goes, one comes, and the last goes first.
+      rows = [rows[199]!, 'new', ...rows.slice(1, 199)];
+    } else if (step === 2) {
+      rows = [];
+    } else {
+      rows = ['one', 'two'];
+    }
+  }
+
+  return (
+    <View class="long-part" onClick=press>
+      <ScrollView class="long" virtualize style="height: 200px;">
+        for (const row of rows) {
+          <View key={row} class="long-row" style="height: 40px;">
+            <Text>row</Text>
+          </View>
+        }
+      </ScrollView>
+    </View>
+  );
+}
+
 function Refs() {
   let views: HTMLDivElement[] = [];
   let places = [0, 1];
@@ -330,6 +360,7 @@ export function App() {
       <State />
       <Lists />
       <Refs />
+      <LongList />
       <Keyed />
       <Data />
       <Form />

@@ -353,6 +353,15 @@ const APPS = {
         state: ['0 2 old 1 0', '1 5 new 2 1'],
         lists: ['cc aa bb first c', 'aa cc dd first a'],
         refs: ['2 refs', '3 refs'],
+        longList: [
+          'row 0, row 1, row 2, row 3, row 4 (a few made)',
+          'row 100, row 101, row 102, row 103, row 104 (a few made)',
+          'row 0, row 1, row 2, row 3, row 4 (a few made)',
+          // `row 199` now stands above these: the list keeps the rows being read where they are.
+          'new, row 1, row 2, row 3, row 4 (a few made)',
+          ' (a few made)',
+          'one, two (a few made)',
+        ],
         data: ['item 1', 'item 2', 'no third'],
         form: ['idle', 'a name, please', 'hello Ama'],
         routes: ['Home', 'Settings 0 Pick one', 'Settings 0 Profile photo', 'Settings 0 Security', 'Home'],

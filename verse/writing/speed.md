@@ -3,31 +3,20 @@
 A phone runs your code several times slower than your PC, so something that feels instant in the browser can
 lag there. Three things make most of the difference.
 
-## Show long lists in parts
+## Let the phone draw only what is near the screen
 
-A `for` makes every row, seen or not. Start with about a screen and a half, and add more as the person
-scrolls:
+Write `virtualize` on a `ScrollView` with many rows:
 
 ```auwla
-export function List({ rows }: { rows: Row[] }) {
-  let count = 20;
-
-  function showMore(event: Event) {
-    const { scrollTop, clientHeight, scrollHeight } = event.currentTarget as HTMLElement;
-    if (count < rows.length && scrollTop + clientHeight > scrollHeight - 500) {
-      count += 20;
-    }
+<ScrollView class="list" virtualize>
+  for (const row of rows) {
+    <RowView key={row.id} row={row} />
   }
-
-  return (
-    <ScrollView class="list" onScroll=showMore>
-      for (const row of rows.slice(0, count)) {
-        <RowView key={row.id} row={row} />
-      }
-    </ScrollView>
-  );
-}
+</ScrollView>
 ```
+
+The phone then uses [Lynx's own list](https://lynxjs.org/api/elements/built-in/list), which draws a row just
+before it comes on the screen. [Long lists](./components.md#long-lists) has the details.
 
 ## Work things out when the data changes, not in the component
 
@@ -51,4 +40,4 @@ Calling a method on a large store is slow for now: see [the bug](../auwla-bugs.m
 
 Format a row's date and numbers once, when the row is made, not inside the row's component.
 
-[Dusk](../../examples/dusk/README.md) does all three, in `journal.ts`, `dates.ts` and `JournalPage.auwla`.
+[Dusk](../../examples/dusk/README.md) does all three, in `JournalPage.auwla`, `journal.ts` and `dates.ts`.
