@@ -24,7 +24,7 @@ async function exerciseCore(root: NativeNode) {
   await settled();
   const parts: Record<string, string[]> = {};
   for (const [name, times] of Object.entries({
-    slots: 1, swapped: 1, tree: 1, returning: 2, builtins: 1, state: 1, lists: 1, refs: 1, data: 2, form: 2, routes: 4,
+    slots: 1, swapped: 1, tree: 1, returning: 2, builtins: 1, written: 1, state: 1, lists: 1, refs: 1, data: 2, form: 2, routes: 4,
   })) {
     parts[name] = await press(root, name, times);
   }

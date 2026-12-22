@@ -24,6 +24,8 @@ export interface NativeApi {
     readonly global?: string;
     /** For a module of this package: a text its code holds, which goes when the app does not use it. */
     readonly text?: string;
+    /** Any other way its use shows. */
+    readonly pattern?: RegExp;
   };
   /** The function that adds it to the page, from `lynx/apis/<name>.ts`. */
   readonly install: string;
@@ -84,15 +86,42 @@ export const NATIVE_APIS: readonly NativeApi[] = [
     // The phone's own picker and camera app do it, so none.
     permissions: [],
   },
+  {
+    name: 'locales',
+    title: 'Intl and toLocaleString',
+    usedAs: { global: 'Intl', pattern: /\.toLocale(?:Date|Time)?String\b/ },
+    install: 'installLocales',
+    javaClass: 'LocalesApi',
+    permissions: [],
+  },
+  {
+    name: 'random',
+    title: 'crypto',
+    usedAs: { global: 'crypto' },
+    install: 'installRandom',
+    javaClass: 'RandomApi',
+    permissions: [],
+  },
 ];
+
+/**
+ * The languages `code` names where it writes a date or a number, such as `toLocaleDateString('en-GB')`,
+ * and any text that is a language of a country. A page carries these beside the person's own.
+ */
+export function namedLocales(code: string): string[] {
+  const asked = /(?:DateTimeFormat|NumberFormat|PluralRules|RelativeTimeFormat|toLocale(?:Date|Time)?String)\s*\(\s*\[?\s*["'`]([a-zA-Z-]{2,})["'`]/g;
+  const written = /["'`]([a-z]{2,3}-[A-Z]{2})["'`]/g;
+  return [...new Set([asked, written].flatMap((pattern) => Array.from(code.matchAll(pattern), ([, tag]) => tag!)))];
+}
 
 /** The APIs `code` uses, leaving out the ones the app's `native.config.ts` says it does not want. */
 export function usedNativeApis(code: string, leaveOut: readonly string[] = []): NativeApi[] {
-  return NATIVE_APIS.filter(({ name, usedAs: { members = [], global, text } }) => (
+  return NATIVE_APIS.filter(({ name, usedAs: { members = [], global, text, pattern } }) => (
     !leaveOut.includes(name) && (
       members.some((member) => usesMember(code, member))
       || (global !== undefined && usesGlobal(code, global))
       || (text !== undefined && code.includes(text))
+      || pattern?.test(code) === true
     )
   ));
 }

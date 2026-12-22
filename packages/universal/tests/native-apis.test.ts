@@ -2,7 +2,7 @@
 import { expect, it } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NATIVE_APIS, usedNativeApis, usesNetwork } from '../src/native-apis.ts';
+import { NATIVE_APIS, namedLocales, usedNativeApis, usesNetwork } from '../src/native-apis.ts';
 
 const used = (code: string, leaveOut?: readonly string[]) => usedNativeApis(code, leaveOut).map(({ name }) => name);
 
@@ -20,6 +20,10 @@ it.each([
   ['if("granted"===Notification.permission)new Notification("Hi")', ['notification']],
   ['"undefined"!=typeof Notification', ['notification']],
   ['globalThis.Notification?.requestPermission()', ['notification']],
+  ['new Intl.DateTimeFormat("en-GB")', ['locales']],
+  ['total.toLocaleString()', ['locales']],
+  ['day.toLocaleDateString("fr")', ['locales']],
+  ['const id=crypto.randomUUID()', ['random']],
   ['throw Error("auwla: [auwla-files] files can be picked only…")', ['files']],
 ])('finds what %s uses', (code, expected) => {
   expect(used(code)).toEqual(expected);
@@ -55,4 +59,8 @@ it('knows an app that uses the network without a server of its own', () => {
   for (const code of ['store.fetch(1)', 'prefetch(1)', 'const names=["fetch","WebSocket"]', 'new BlobStore']) {
     expect([code, usesNetwork(code)]).toEqual([code, false]);
   }
+});
+
+it('finds the languages an app names', () => {
+  expect(namedLocales('day.toLocaleDateString("fr");new Intl.NumberFormat(["de-AT"]);const mine="en-GH";say("is","no");"utf-8"')).toEqual(['fr', 'de-AT', 'en-GH']);
 });

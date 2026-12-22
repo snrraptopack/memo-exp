@@ -100,7 +100,6 @@ These need no call to the host, so every app has them.
 | What | What the app writes | On Android | On the desktop |
 | --- | --- | --- | --- |
 | Links that open the app | the router: `https://yourapp.com/r/…` opens `/r/…` | app links | a protocol of its own |
-| Dates and numbers in the person's language | `Intl` | the system's | the system's |
 
 ## Next: what makes an app feel native
 

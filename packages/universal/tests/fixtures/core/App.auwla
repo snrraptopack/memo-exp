@@ -123,6 +123,25 @@ function BuiltIns() {
   );
 }
 
+// ---- Dates, numbers and random numbers -----------------------------------------------------------------
+
+// Made as the module loads, before the host has said which languages the person reads.
+const price = new Intl.NumberFormat('en-GH', { style: 'currency', currency: 'GHS' });
+const moment = new Date('2026-12-22T17:05:00Z');
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function Written() {
+  let id = '';
+  const day = moment.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const time = moment.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+  const own = (1234.5).toLocaleString();
+  return (
+    <Part name="written" onPress={() => { id = crypto.randomUUID(); }}>
+      <Text>"{day} | {time} | {price.format(1234.5)} | {own} | {UUID.test(id) ? 'an id' : 'no id'}"</Text>
+    </Part>
+  );
+}
+
 // ---- State ------------------------------------------------------------------------------------------
 
 class Basket {
@@ -307,6 +326,7 @@ export function App() {
       <Trees />
       <Returning />
       <BuiltIns />
+      <Written />
       <State />
       <Lists />
       <Refs />

@@ -5,9 +5,11 @@
  * A page is told which of these the desktop has, so one it lacks, such as sharing or vibration, is
  * missing from `navigator` as it is in a desktop browser.
  */
+import { randomBytes } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { clipboard, dialog, Notification, shell } from '@lynx-js/lynxtron';
+import { localeData } from './locale-data.js';
 
 /** The channels of `lynx/apis/host-calls.ts` and `lynx/page.ts`. */
 const HOST_CALL = 'host-call';
@@ -85,13 +87,24 @@ const APIS = {
     // A PC has no camera app to open, so the person picks a photo, as in a browser on a PC.
     photo: (_value, window) => APIS.files.pick({ accept: 'image/*', multiple: false }, window),
   },
+
+  // These two are only what a page gets as it starts (`hostApiStates`).
+  locales: {},
+  random: {},
 };
 
 /** The names of the APIs this host has, for the page's start data. */
 export const HOST_APIS = Object.keys(APIS);
 
 /** What a page must know of them as it starts (`StartData.apiStates`). */
-export const hostApiStates = () => ({ notification: APIS.notification.ask() });
+export const hostApiStates = () => {
+  const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  return {
+    notification: APIS.notification.ask(),
+    locales: { languages: localeData([locale]), timeZone },
+    random: [...randomBytes(32)],
+  };
+};
 
 /** Answer the calls of the page in `window`, and open its links. */
 export function serveHostCalls(window) {

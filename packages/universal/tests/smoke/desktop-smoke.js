@@ -348,6 +348,7 @@ const APPS = {
         tree: ['abcd', 'abcxd'],
         returning: ['Waiting', 'Ready', 'Waiting'],
         builtins: ['Hi quiet you none', 'Hi loud you refs'],
+        written: ['no id', 'an id'].map((id) => `Tuesday 22 December | 17:05 | GH₵1,234.50 | 1,234.5 | ${id}`),
         screenReader: ['Sounds', 'switch', 'checked', 'true'],
         state: ['0 2 old 1 0', '1 5 new 2 1'],
         lists: ['cc aa bb first c', 'aa cc dd first a'],
