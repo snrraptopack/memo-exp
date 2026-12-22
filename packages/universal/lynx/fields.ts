@@ -9,8 +9,10 @@
  * without the app listening to each. `$forms` works through that too (`form.submit`).
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
-import { inputText, keepTouches, setInputText } from './elements';
-import { flushPage, removeOnceEmptied } from './flush';
+import { inputText, setInputText } from './elements';
+import { flushPage } from './flush';
+import { onPress, openLayer } from './layer';
+import { middleOf, Range, valueInRange, type RangeLimits } from './range';
 
 /** The part of a `NativeNode` this works on. */
 export interface FieldNode {
@@ -29,6 +31,10 @@ export interface FieldNode {
   /** Put the classes for its state on the element: `:checked`. */
   showState(): void;
   focus(): void;
+  /** Run handlers for something the page noticed itself, and show what they changed. */
+  runFromPage(run: () => void): void;
+  /** Close the `<dialog>` this is. */
+  close(returnValue?: string): void;
 }
 
 /** The kinds of `<input>` that are a line of text. */
@@ -40,10 +46,10 @@ export function inputSort(type: string | null): Field['sort'] {
   if (TEXT_TYPES.has(name)) {
     return 'text';
   }
-  if (name === 'checkbox' || name === 'radio' || name === 'file' || name === 'hidden') {
+  if (name === 'checkbox' || name === 'radio' || name === 'range' || name === 'file' || name === 'hidden') {
     return name;
   }
-  throw new Error(`auwla: <input type="${name}"> has no native counterpart. There are text, password, email, number, tel, search, url, checkbox, radio, file and hidden; for a button, use <button>.`);
+  throw new Error(`auwla: <input type="${name}"> has no native counterpart. There are text, password, email, number, tel, search, url, checkbox, radio, range, file and hidden; for a button, use <button>.`);
 }
 
 /** How the page picks files, once the app has an `<input type="file">` (`src/native-build.ts`). */
@@ -65,12 +71,16 @@ export class Field {
   /** The text the field had as it got the focus, to tell whether it changed. */
   private textBefore = '';
   files: readonly File[] = [];
+  /** The slider of an `<input type="range">`. */
+  private range: Range | undefined;
+  /** Whether the finger that is on it has moved it. */
+  private wasMoved = false;
   /** The words a `<select>` shows. */
   private label: ElementRef | undefined;
 
   constructor(
     private readonly node: FieldNode,
-    readonly sort: 'text' | 'checkbox' | 'radio' | 'file' | 'hidden' | 'select' | 'option' | 'button',
+    readonly sort: 'text' | 'checkbox' | 'radio' | 'range' | 'file' | 'hidden' | 'select' | 'option' | 'button',
   ) {}
 
   get value(): string {
@@ -80,6 +90,8 @@ export class Field {
       case 'checkbox':
       case 'radio':
         return this.given ?? this.node.getAttribute('value') ?? 'on';
+      case 'range':
+        return String(this.stand);
       case 'select':
         return this.option?.field!.value ?? '';
       case 'option':
@@ -101,7 +113,8 @@ export class Field {
       // A page can only empty it, as `input.value = ''` does.
       this.files = [];
     } else {
-      this.given = value;
+      this.given = String(value);
+      this.showRange();
     }
   }
 
@@ -190,6 +203,10 @@ export class Field {
   reset(): void {
     this.on = null;
     this.chosen = null;
+    if (this.sort === 'range') {
+      this.given = null;
+      this.showRange();
+    }
     this.files = [];
     if (this.sort === 'text') {
       this.value = this.node.getAttribute('value') ?? '';
@@ -197,6 +214,49 @@ export class Field {
       this.showChoice();
     }
     this.node.showState();
+  }
+
+  // ---- A slider, `<input type="range">` ------------------------------------------------------
+
+  private get limits(): RangeLimits {
+    return { min: this.node.getAttribute('min'), max: this.node.getAttribute('max'), step: this.node.getAttribute('step') };
+  }
+
+  /** The number it stands at. */
+  private get stand(): number {
+    const { limits } = this;
+    const written = Number.parseFloat(this.given ?? this.node.getAttribute('value') ?? '');
+    return valueInRange(Number.isNaN(written) ? middleOf(limits) : written, limits);
+  }
+
+  /** Draw the slider in `element`, and have it follow the finger. */
+  slideIn(element: ElementRef): void {
+    this.range = new Range(element, this.node.pageId!, (share) => this.slideTo(share), () => {
+      if (this.wasMoved) {
+        this.wasMoved = false;
+        this.node.runFromPage(() => this.node.fire('change', true));
+      }
+    });
+    this.showRange();
+  }
+
+  private slideTo(share: number): void {
+    if (isDisabled(this.node)) {
+      return;
+    }
+    const before = this.stand;
+    const [start, end] = [valueInRange(-Infinity, this.limits), valueInRange(Infinity, this.limits)];
+    const next = valueInRange(start + share * (end - start), this.limits);
+    if (next !== before) {
+      this.wasMoved = true;
+      this.value = String(next);
+      this.node.runFromPage(() => this.node.fire('input', true));
+    }
+  }
+
+  /** Show where it stands, as its value or its limits have changed. */
+  showRange(): void {
+    this.range?.show(this.stand, this.limits);
   }
 
   // ---- A <select> ----------------------------------------------------------------------------
@@ -303,7 +363,19 @@ export function requestSubmit(form: FieldNode, submitter: FieldNode | null = nul
       return;
     }
   }
-  form.fire('submit', true, { submitter });
+  const goesOn = form.fire('submit', true, { submitter });
+  if (goesOn && (submitter?.getAttribute('formmethod') ?? form.getAttribute('method')) === 'dialog') {
+    // `<form method="dialog">` closes the dialog it is in, with the button's value.
+    dialogAround(form)?.close(submitter?.field!.value || undefined);
+  }
+}
+
+function dialogAround(form: FieldNode): FieldNode | null {
+  let node: FieldNode | null = form;
+  while (node !== null && node.localName !== 'dialog') {
+    node = node.parentNode;
+  }
+  return node;
 }
 
 function isFilled(control: FieldNode, form: FieldNode): boolean {
@@ -346,37 +418,18 @@ export function installFormGlobals(): void {
 
 // ---- The sheet a <select> opens ------------------------------------------------------------
 
-let closeOpen: (() => void) | null = null;
-
-/** Close the sheet that is open, for the phone's back button. False when none is. */
-export function closeSheet(): boolean {
-  const close = closeOpen;
-  close?.();
-  return close !== null;
-}
-
+/** Show the options of `select` from the bottom of the page. `choose` gets the one the person presses. */
 function openSheet(select: FieldNode, options: readonly FieldNode[], current: FieldNode | undefined, choose: (option: FieldNode) => void): void {
-  closeSheet();
   const page = rootOf(select);
   if (!page.isPage || options.length === 0) {
     return;
   }
 
   const pageId = select.pageId!;
-  const layer = __CreateView(pageId);
-  __SetClasses(layer, 'aw-sheet-layer');
-  keepTouches(layer);
   const sheet = __CreateScrollView(pageId);
   __SetAttribute(sheet, 'scroll-orientation', 'vertical');
   __SetClasses(sheet, 'aw-sheet');
-
-  const close = () => {
-    closeOpen = null;
-    removeOnceEmptied(page.element!, layer);
-    flushPage();
-  };
-  closeOpen = close;
-  __AddEventListener(layer, 'tap', close, { bind_type: 4 });
+  const layer = openLayer({ page: page.element!, pageId, classes: 'aw-sheet-layer', content: sheet });
 
   for (const option of options) {
     const row = __CreateView(pageId);
@@ -389,14 +442,12 @@ function openSheet(select: FieldNode, options: readonly FieldNode[], current: Fi
     __SetClasses(words, 'aw-sheet-words');
     __AppendElement(words, __CreateRawText(option.textContent));
     __AppendElement(row, words);
-    __AddEventListener(row, 'tap', () => {
+    onPress(row, () => {
       if (!off) {
-        close();
+        layer.close();
         choose(option);
       }
-    }, { bind_type: 4 });
+    });
     __AppendElement(sheet, row);
   }
-  __AppendElement(layer, sheet);
-  __AppendElement(page.element!, layer);
 }

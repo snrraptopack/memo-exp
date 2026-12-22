@@ -100,8 +100,35 @@
   height: 3.6em;
 }
 
-.aw-hidden {
+.aw-hidden, .aw-audio {
   display: none;
+}
+
+/*
+  An open `<dialog>`: a layer as big as the page, which is its `::backdrop` too, with the dialog in the middle until its
+  margins say otherwise.
+*/
+.aw-dialog-layer {
+  position: fixed;
+  top: 0px;
+  right: 0px;
+  bottom: 0px;
+  left: 0px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background-color: rgba(0, 0, 0, 0.1);
+}
+
+.aw-dialog {
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  padding: 1em;
+  border: 1px solid #1c1c1e;
+  background-color: #ffffff;
+  color: #1c1c1e;
 }
 
 .aw-toggle {
@@ -120,8 +147,8 @@
 }
 
 .aw-toggle.aw-checked {
-  border-color: #1a73e8;
-  background-color: #1a73e8;
+  border-color: var(--aw-accent, #1a73e8);
+  background-color: var(--aw-accent, #1a73e8);
 }
 
 .aw-toggle-mark {
@@ -132,12 +159,47 @@
   opacity: 0;
 }
 
-.aw-radio .aw-toggle-mark {
+.aw-toggle.aw-radio .aw-toggle-mark {
   border-radius: 4px;
 }
 
-.aw-checked .aw-toggle-mark {
+.aw-toggle.aw-checked .aw-toggle-mark {
   opacity: 1;
+}
+
+/* A slider: a line, the part of it up to the value, and a thumb with its middle there. */
+.aw-range {
+  position: relative;
+  width: 130px;
+  height: 28px;
+  margin: 0 10px;
+}
+
+.aw-range-line, .aw-range-fill {
+  position: absolute;
+  top: 12px;
+  left: 0px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.aw-range-line {
+  width: 100%;
+  background-color: rgba(128, 128, 128, 0.35);
+}
+
+.aw-range-fill {
+  background-color: var(--aw-accent, #1a73e8);
+}
+
+.aw-range-thumb {
+  position: absolute;
+  top: 4px;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  border-radius: 10px;
+  background-color: var(--aw-accent, #1a73e8);
 }
 
 .aw-select {

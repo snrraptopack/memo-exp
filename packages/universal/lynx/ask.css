@@ -1,0 +1,54 @@
+/* The question of a `confirm()` or an `alert()` (`ask.ts`), over the middle of the page. */
+.aw-ask-layer {
+  position: fixed;
+  top: 0px;
+  right: 0px;
+  bottom: 0px;
+  left: 0px;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background-color: rgba(0, 0, 0, 0.45);
+}
+
+.aw-ask {
+  width: 100%;
+  max-width: 340px;
+  padding: 22px 22px 10px;
+  border-radius: 20px;
+  background-color: #ffffff;
+}
+
+.aw-ask-words {
+  font-size: 16px;
+  line-height: 23px;
+  color: #1c1c1e;
+}
+
+.aw-ask-answers {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.aw-ask-answer {
+  margin-left: 6px;
+  padding: 10px 14px;
+}
+
+.aw-ask-label {
+  font-size: 15px;
+  line-height: 21px;
+  font-weight: 600;
+  color: #1a73e8;
+}
+
+@media (prefers-color-scheme: dark) {
+  .aw-ask { background-color: #26272b; }
+  .aw-ask-words { color: #f2f2f4; }
+  .aw-ask-label { color: #8ab4f8; }
+}

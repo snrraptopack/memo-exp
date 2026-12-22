@@ -64,23 +64,48 @@ fields nor the first styles.
 `TextArea` and `Dialog` are `textArea` and `diaLog` inside the native build, so that they are not taken for the `<textarea>` and `<dialog>` of
 HTML ([lowercase.ts](../packages/universal/src/lowercase.ts)).
 
+## Dialogs, questions and generated boxes
+
+- **`<dialog>`** stands in a layer as big as the page, which has the classes of its `::backdrop` ([modal.ts](../packages/universal/lynx/modal.ts)).
+- **`confirm()` and `alert()`** cannot stop the code, which runs on the thread that draws. The build puts `await` before each call and
+  makes the function around it `async` ([waited-calls.ts](../packages/universal/src/waited-calls.ts)). It refuses a function that returns something.
+  [ask.ts](../packages/universal/lynx/ask.ts) shows the question.
+- **`::before` and `::after`** are `<span>`s of the page's own (`NativeNode.generate`), laid out with the children. `.card::before` is the
+  class `card--before` in the CSS, and the box has each class of its element with `--before` after it. The build notes the `content`.
+- **`color-mix()` of a variable** becomes a variable too, set wherever the app sets the first one. So it follows a theme.
+
+## A browser's globals
+
+`document.documentElement`, `document.querySelector`, `localStorage`, `confirm()` and `alert()` each come in a file of their own
+(`BROWSER_PARTS` in [native-build.ts](../packages/universal/src/native-build.ts)), which only an app that uses them gets.
+
+**The app's modules load inside the app, once the page has the host's data** (`App: () => require(…)`, `prepareApp`). They used to load with the
+bundle. A module that read a saved value then found none, and a module's own `$effect` belonged to no app, so it ran once and never
+again.
+
+## Pictures and sounds from the server
+
+`src="/media/12"` gets the server's address ([media-address.ts](../packages/universal/lynx/media-address.ts)). Android's loaders for pictures and films ask the
+process's `CookieHandler`, which is [MediaCookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/MediaCookies.java). The desktop
+sends no cookie with them yet. An `<audio>` has Lynx's `<video>` as its player, made when it is first played
+([sound.ts](../packages/universal/lynx/sound.ts)).
+
 ## Tried on Kasa
 
-Kasa is a chat app of about 700 tags, written for browsers alone. Its sign-in, chat list, people and conversation ran on
-Lynxtron from their own source, against its own server: signing up, opening a chat and sending a message. The boxes of the sign-in screen
-are within a pixel of Chromium's. Four files that talk to the browser itself got a `.native.ts` version: the theme on `<html>`,
-the color of the browser's bar, the install banner, and the cookie with the time zone.
+Kasa is a chat app of about 700 tags, written for browsers alone. It runs on Lynxtron from its own source, against its own server built with
+Auwla 0.1.3, the version it was deployed with: signing in, the chats, sending and deleting a message, the group dialog, chat info, the settings with their theme and
+text size, and the composer of a status. Three files that talk to the browser itself have a `.native.ts` version: the color of the browser's bar, the
+install banner, and the cookie with the time zone.
 
-What it still needs, in the order it is missed:
+A copy for the phone is in `examples/_kasa` on the user's PC, left out of git. `bun run android` there builds it for
+`https://kasa.snrraptopack.workers.dev`.
 
-1. `<dialog>` with `showModal()`, and `window.confirm`.
-2. `::before` and `::after`.
-3. A theme the app switches on `:root[data-theme]`, as there is no `document.documentElement`.
-4. Recording and playing sound: `MediaRecorder`, `<audio>`, `AudioContext`.
-5. Calls: WebRTC.
+What it still needs: recording a voice message (`MediaRecorder`), its message tones (`AudioContext`), and calls (WebRTC). The menu of a message
+differs a little: a button with `width: 100%` in a box that is only as wide as its content does not fill it.
 
 ## Checks
 
 `tests/fixtures/html` is a page of HTML alone. Its check in Lynxtron compares each box with what Chromium measured, and fills in and
-sends its form (`bun run smoke`). On Android's emulator, a form in Parts was looked at by hand, and a
+sends its form (`bun run smoke`). `tests/fixtures/web` does the same for what is below the tags: a theme, dialogs, generated
+boxes and a question. On Android's emulator, a form in Parts was looked at by hand, and a
 `<select>` chosen from.

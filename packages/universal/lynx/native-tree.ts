@@ -49,21 +49,27 @@ import {
   type DocumentLike,
 } from '@auwla/runtime/client';
 import { HTML_TAGS, tagClass } from '../src/html-tags';
+import { generatedClass, type GeneratedPlace } from '../src/lynx-names';
 import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, type NativeEventSource, type NativeKind } from './elements';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
+import { attachPage } from './attached-page';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
 import { DRAWING_TAG, drawingOf } from './drawing';
 import { controlsIn, Field, formEntries, inputSort, isDisabled, labelledBy, requestSubmit, resetForm, formOf } from './fields';
 import { Flow, isFlowTag, SCROLLER, takeOut } from './flow';
 import { beforeFlush, flushPage, holdsEmptiedView, removeNow, removeOnceEmptied } from './flush';
 import { RowList } from './list';
+import { mediaAddress } from './media-address';
+import { Modal } from './modal';
 import { NativeEvent } from './native-events';
 import { openLink } from './open-link';
 import { PagedView } from './pages';
 import { Playback } from './playback';
 import { canPull, INSIDE, OUTSIDE, PullToRefresh } from './refresh';
 import { withSafeAreaVariables } from './safe-area';
-import { backdropBlurOf, hintsFor, selectedAttributes } from './style-notes';
+import { matcher } from './select';
+import { Sound } from './sound';
+import { backdropBlurOf, generatedIn, hintsFor, selectedAttributes } from './style-notes';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -224,8 +230,18 @@ export class NativeNode {
   private pager: PagedView | undefined;
   /** The element around a scroll view that is pulled to refresh (`onRefresh`, `refresh.ts`). */
   private pull: PullToRefresh | undefined;
+  /** How fast a `<Video>` plays. */
+  private rate = 1;
   /** A video's player (`playback.ts`). */
   private playback: Playback | undefined;
+  /** The player of an `<audio>` (`sound.ts`). */
+  private sound: Sound | undefined;
+  /** The layer an HTML `<dialog>` lies in (`modal.ts`). */
+  private modal: Modal | undefined;
+  /** The boxes that a style adds to this element: `::before` and `::after`. */
+  private readonly generated = new Map<GeneratedPlace, NativeNode>();
+  /** For such a box, which of the two it is. Its parent is the element it is added to. */
+  private generatedAs: GeneratedPlace | undefined;
   /** Whether this view blurs what is behind it (`backdrop.ts`). */
   private blursBackdrop = false;
   /** How an HTML element lays out what is in it (`flow.ts`). */
@@ -299,6 +315,9 @@ export class NativeNode {
     if (tag === 'scrollview') {
       node.followScrolling();
     }
+    if (HTML && tag === 'audio') {
+      node.sound = new Sound(() => mediaAddress(node.getAttribute('src')), (event) => node.runFromPage(() => node.fire(event, false)));
+    }
     if (tag === 'video') {
       node.playback = new Playback(element, (method, parameters) => node.invoke(method, parameters));
     }
@@ -313,6 +332,9 @@ export class NativeNode {
     const { localName } = this;
     if (isFlowTag(localName)) {
       this.flow = new Flow(this);
+    }
+    if (localName === 'dialog') {
+      this.modal = new Modal(this.pageId!, this.element!, () => this.pressedBeside());
     }
     if (localName === 'button' || localName === 'select') {
       this.field = new Field(this, localName);
@@ -358,6 +380,8 @@ export class NativeNode {
       const mark = __CreateView(this.pageId!);
       __SetClasses(mark, 'aw-toggle-mark');
       __AppendElement(box, mark);
+    } else if (sort === 'range') {
+      this.field.slideIn(box);
     }
     this.swapElement(box, false);
     this.describe();
@@ -392,6 +416,10 @@ export class NativeNode {
       this.describe();
     }
 
+    if (this.modal !== undefined) {
+      this.modal.replace(previous, next);
+      return;
+    }
     const flow = this.parentNode?.flow;
     const holder = flow === undefined ? (this.parentNode === null ? undefined : __GetParent(previous)) : flow.holderOf(previous);
     if (holder !== undefined && holder !== null) {
@@ -449,7 +477,7 @@ export class NativeNode {
    * about where the node is goes by this one.
    */
   get outerElement(): ElementRef | undefined {
-    return this.pull?.element ?? this.element;
+    return this.pull?.element ?? this.modal?.layer ?? this.element;
   }
 
   /** What holds this scroll view's children, when that is not the element itself. */
@@ -554,6 +582,7 @@ export class NativeNode {
   static page(element: ElementRef): NativeNode {
     const page = new NativeNode(ELEMENT, element, 'page');
     page.isPage = true;
+    attachPage(page);
     return page;
   }
 
@@ -843,6 +872,7 @@ export class NativeNode {
    * this node's children here; `restoreNativeChildren` puts them back.
    */
   private releaseNativeChildren(): void {
+    this.sound?.close();
     if (!this.holdsNativeChildren) {
       return;
     }
@@ -852,8 +882,9 @@ export class NativeNode {
       return;
     }
     if (this.flow !== undefined) {
-      this.childNodes.forEach((child) => child.releaseNativeChildren());
+      this.shownNodes.forEach((child) => child.releaseNativeChildren());
       this.flow.release();
+      this.modal?.release(this.element!);
       this.nativeChildrenReleased = true;
       return;
     }
@@ -882,7 +913,8 @@ export class NativeNode {
 
     this.nativeChildrenReleased = false;
     if (this.flow !== undefined) {
-      this.childNodes.forEach((child) => child.restoreNativeChildren());
+      this.modal?.hold(this.element!);
+      this.shownNodes.forEach((child) => child.restoreNativeChildren());
       this.flow.restore();
       return;
     }
@@ -1199,6 +1231,12 @@ export class NativeNode {
       return;
     }
 
+    if (this.modal !== undefined && name === 'open') {
+      this.modal.show(this.open);
+    }
+    if (this.sound !== undefined && name === 'src') {
+      this.sound.changed();
+    }
     if (name === 'virtualize') {
       this.becomeList();
       return;
@@ -1219,6 +1257,9 @@ export class NativeNode {
     }
     if (HTML && name === 'type' && this.localName === 'input') {
       this.becomeField(inputSort(this.getAttribute(name)));
+    }
+    if (HTML && this.field?.sort === 'range' && /^(?:value|min|max|step)$/.test(name)) {
+      this.field.showRange();
     }
     if (HTML && name === 'disabled' && this.localName === 'fieldset') {
       for (const { element, field } of this.elements) {
@@ -1250,15 +1291,24 @@ export class NativeNode {
    * `aw-current` while a link leads to the page shown.
    */
   private applyClasses(): void {
+    if (this.generatedAs !== undefined) {
+      this.showClasses(this.generatedClasses(this.generatedAs));
+      return;
+    }
+
     const classes: string[] = [];
+    /** Where the classes of a toggle of our own end, if it is one. */
+    let toggle = 0;
 
     if (HTML && HTML_TAGS.has(this.localName)) {
       classes.push(HTML_CLASS, tagClass(this.localName));
       const sort = this.field?.sort;
       if (sort === 'text' || sort === 'select') {
         classes.push('aw-field');
-      } else if (sort === 'checkbox' || sort === 'radio') {
-        classes.push('aw-toggle', `aw-${sort}`);
+      } else if (this.isToggle) {
+        toggle = classes.push('aw-toggle', `aw-${sort}`);
+      } else if (sort === 'range') {
+        classes.push('aw-range');
       } else if (sort === 'file' || sort === 'hidden') {
         classes.push('aw-hidden');
       }
@@ -1298,7 +1348,21 @@ export class NativeNode {
       }
     }
 
-    const all = classes.join(' ');
+    if (toggle > 0 && hintsFor(classes.join(' ')).plain === true) {
+      // The app draws it itself (`appearance: none`).
+      classes.splice(toggle - 2, 2);
+    }
+    this.showClasses(classes.join(' '));
+  }
+
+  /** The classes of a box a style adds: those of its element, each with the box's place after it. */
+  private generatedClasses(place: GeneratedPlace): string {
+    const elements = this.parentNode!.allClasses.split(' ').map((name) => generatedClass(name, place));
+    return [HTML_CLASS, tagClass(this.localName), `aw-${place}`, ...elements].join(' ');
+  }
+
+  /** Give the Lynx element these classes, and work out what they make of it. */
+  private showClasses(all: string): void {
     __SetClasses(this.element!, all);
     if (this.flow !== undefined) {
       this.allClasses = all;
@@ -1315,7 +1379,68 @@ export class NativeNode {
     }
     this.blurBackdrop(all);
     if (this.pull !== undefined) {
-      __SetClasses(this.pull.element, classes.join(' '));
+      __SetClasses(this.pull.element, all);
+    }
+    this.modal?.dress(all);
+    if (HTML && this.generatedAs === undefined && (this.flow !== undefined || this.isToggle)) {
+      this.generate('before');
+      this.generate('after');
+    }
+  }
+
+  /** Whether this is a checkbox or a radio button. */
+  private get isToggle(): boolean {
+    return this.field?.sort === 'checkbox' || this.field?.sort === 'radio';
+  }
+
+  /** The children, with the boxes that a style adds before and after them. */
+  get shownNodes(): readonly NativeNode[] {
+    if (this.generated.size === 0) {
+      return this.childNodes;
+    }
+    const around = (place: GeneratedPlace) => [this.generated.get(place) ?? []].flat();
+    return [...around('before'), ...this.childNodes, ...around('after')];
+  }
+
+  get isGenerated(): boolean {
+    return this.generatedAs !== undefined;
+  }
+
+  /**
+   * Have the `::before` or the `::after` that the CSS gives an element with these classes, or none. It is a `<span>`
+   * that the app knows nothing of: it is laid out with the children and is none of them.
+   */
+  private generate(place: GeneratedPlace): void {
+    const content = generatedIn(this.allClasses, place);
+    let box = this.generated.get(place);
+    if (content === undefined) {
+      if (box !== undefined) {
+        this.generated.delete(place);
+        box.releaseNativeChildren();
+        if (this.flow === undefined) {
+          __RemoveElement(this.element!, box.element!);
+        }
+        this.flow?.update();
+      }
+      return;
+    }
+
+    const isNew = box === undefined;
+    if (box === undefined) {
+      box = NativeNode.element('span', this.pageId!);
+      box.generatedAs = place;
+      box.parentNode = this;
+      this.generated.set(place, box);
+      this.flow?.update();
+    }
+    const words = content.map((part) => (typeof part === 'string' ? part : this.getAttribute(part.attribute) ?? '')).join('');
+    if (words !== box.textContent) {
+      box.replaceChildren(...(words === '' ? [] : [nativeText(words, false)]));
+    }
+    box.applyClasses();
+    if (isNew && this.flow === undefined) {
+      // A toggle lays nothing out itself: Lynx has the box straight in it.
+      __AppendElement(this.element!, box.element!);
     }
   }
 
@@ -1541,37 +1666,150 @@ export class NativeNode {
     this.invoke('scrollToPosition', () => ({ position: this.list!.indexOf(row), ...options }));
   }
 
-  /** Play a `<Video>`, from where it stands. */
+  // ---- An HTML `<dialog>` ----------------------------------------------------------------------
+
+  /** Whether a `<dialog>` is shown. */
+  get open(): boolean {
+    return this.hasAttribute('open');
+  }
+
+  set open(open: boolean) {
+    if (open) {
+      this.setAttribute('open', '');
+    } else {
+      this.removeAttribute('open');
+    }
+  }
+
+  /** What a `<dialog>` was closed with. */
+  get returnValue(): string {
+    return this.modal?.returnValue ?? '';
+  }
+
+  set returnValue(value: string) {
+    if (this.modal !== undefined) {
+      this.modal.returnValue = String(value);
+    }
+  }
+
+  /** Open a `<dialog>` over everything, and give the focus to the field in it that asks for it. */
+  showModal(): void {
+    if (this.modal === undefined) {
+      throw new TypeError(`auwla: <${this.localName}> is no <dialog>, so it cannot be opened.`);
+    }
+    if (!this.open) {
+      this.open = true;
+      this.querySelectorAll('[autofocus]')[0]?.focus();
+    }
+  }
+
+  /** The same here: a phone has no room for a dialog beside the page. */
+  show(): void {
+    this.showModal();
+  }
+
+  /** Close a `<dialog>`. Its `close` event comes a moment later, as on the web. */
+  close(returnValue?: string): void {
+    if (this.modal === undefined || !this.open) {
+      return;
+    }
+    this.open = false;
+    if (returnValue !== undefined) {
+      this.returnValue = returnValue;
+    }
+    setTimeout(() => this.runFromPage(() => this.fire('close', false)), 0);
+  }
+
+  /** A press on the backdrop is one on the dialog itself. It closes one with `closedby="any"`. */
+  private pressedBeside(): void {
+    this.runFromPage(() => {
+      if (this.fire('click', true) && this.getAttribute('closedby') === 'any' && this.fire('cancel', false)) {
+        this.close();
+      }
+    });
+  }
+
+  /** Run handlers for something that the page itself noticed, and show what they changed. */
+  runFromPage(run: () => void): void {
+    if (this.runtime === undefined || isDestroyed()) {
+      return;
+    }
+    runWithApplicationRuntime(this.runtime, () => {
+      run();
+      commit();
+    });
+    flushPage();
+  }
+
+  /** The elements in this one that a selector asks for, in the order they are written (`select.ts`). */
+  querySelectorAll(selector: string): NativeNode[] {
+    const matches = matcher(selector);
+    const inside = (node: NativeNode): NativeNode[] => node.childNodes.flatMap((child) => (
+      child.nodeType === ELEMENT ? [...(matches(child) ? [child] : []), ...inside(child)] : inside(child)
+    ));
+    return inside(this);
+  }
+
+  querySelector(selector: string): NativeNode | null {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+
+  // ---- A film or a sound -----------------------------------------------------------------------
+
+  /** Play a `<Video>` or an `<audio>`, from where it stands. */
   play(): Promise<void> {
-    this.invoke('play');
+    if (this.sound !== undefined) {
+      this.sound.play();
+    } else {
+      this.invoke('play');
+    }
     return Promise.resolve();
   }
 
   pause(): void {
-    this.invoke('pause');
+    if (this.sound !== undefined) {
+      this.sound.pause();
+    } else {
+      this.invoke('pause');
+    }
+  }
+
+  /** How fast it plays: 2 is twice as fast. */
+  get playbackRate(): number {
+    return this.sound?.playbackRate ?? this.rate;
+  }
+
+  set playbackRate(speed: number) {
+    if (this.sound !== undefined) {
+      this.sound.playbackRate = speed;
+    } else {
+      this.rate = speed;
+      __SetAttribute(this.element!, 'speed', speed);
+    }
   }
 
   /** Whether a `<Video>` stands still. */
   get paused(): boolean {
-    return this.playback?.paused ?? true;
+    return (this.sound ?? this.playback)?.paused ?? true;
   }
 
   get ended(): boolean {
-    return this.playback?.ended ?? false;
+    return (this.sound ?? this.playback)?.ended ?? false;
   }
 
   get duration(): number {
-    return this.playback?.duration ?? Number.NaN;
+    return (this.sound ?? this.playback)?.duration ?? Number.NaN;
   }
 
   /** Where a `<Video>` is, in seconds. Setting it goes there. */
   get currentTime(): number {
-    return this.playback?.currentTime ?? 0;
+    return (this.sound ?? this.playback)?.currentTime ?? 0;
   }
 
   set currentTime(seconds: number) {
-    if (this.playback !== undefined) {
-      this.playback.currentTime = seconds;
+    const player = this.sound ?? this.playback;
+    if (player !== undefined) {
+      player.currentTime = seconds;
     }
   }
 
@@ -1700,7 +1938,9 @@ export class NativeNode {
    */
   private targetOf(lynxEvent: ElementEvent): NativeNode {
     const named = nodeWithId((lynxEvent.target as { uid?: unknown } | undefined)?.uid);
-    return named !== undefined && ancestorsOf(named).includes(this) ? named : this;
+    // A press on what a style added is one on its element.
+    const target = named?.isGenerated === true ? named.parentNode! : named;
+    return target !== undefined && ancestorsOf(target).includes(this) ? target : this;
   }
 
   /**
@@ -1712,6 +1952,14 @@ export class NativeNode {
       if (child.closeDialog()) {
         return true;
       }
+    }
+    if (this.modal !== undefined && this.open) {
+      this.runFromPage(() => {
+        if (this.fire('cancel', false)) {
+          this.close();
+        }
+      });
+      return true;
     }
     if (this.localName !== DIALOG_TAG) {
       return false;

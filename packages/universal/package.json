@@ -5,7 +5,10 @@
   "type": "module",
   "sideEffects": [
     "*.css",
-    "./lynx/web-platform/builtins.ts"
+    "./lynx/web-platform/builtins.ts",
+    "./lynx/ask.ts",
+    "./lynx/document.ts",
+    "./lynx/local-storage.ts"
   ],
   "files": [
     "dist",

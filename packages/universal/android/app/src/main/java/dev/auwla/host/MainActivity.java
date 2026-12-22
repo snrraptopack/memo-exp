@@ -27,6 +27,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.net.CookieHandler;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -109,6 +110,7 @@ public final class MainActivity extends Activity implements PageHost {
 
         // Whoever has a sign-in cookie is signed in, so these stay out of the phone's backups.
         cookies = Cookies.open(new File(getNoBackupFilesDir(), "cookies.txt"));
+        CookieHandler.setDefault(new MediaCookies(cookies));
         network = new PageNetwork(this::sendToPage, cookies);
         screen = new AppScreen(this, this::sendToPage);
         calls = new HostCalls(screen, this::sendToPage);

@@ -25,6 +25,7 @@ Import it by its normal name, and each build takes the right one:
 import { greeting } from './greeting';
 ```
 
-Both files must export the same names. This works for `.ts`, `.auwla`, `.css` and pictures.
+Both files must export the same names. This works for `.ts`, `.auwla`, `.css` and pictures. It is
+also how to give a style another version: `looks.native.auwla` beside `looks.auwla`, taken in with `@use` as before.
 
 TypeScript checks your app against the file without `.native`. A `.native` file does not work in the server's folder, as only the browser's build runs that.

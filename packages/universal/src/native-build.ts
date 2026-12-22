@@ -32,6 +32,7 @@ import { namedLocales, usedNativeApis, usesNetwork, type NativeApi } from './nat
 import { drawsSvgText, usedNativeElements, type NativeElement } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from './native.ts';
+import { withWaitedCalls } from './waited-calls.ts';
 
 /** What `buildNative` builds, and how. */
 export interface NativeBuildOptions {
@@ -105,12 +106,12 @@ export const RUNTIME_PATH = 'auwla-native-runtime';
 const HYDRATION_IMPORT = "import '@auwla/runtime/hydrate';\n";
 
 /** The members of `window` and `document` a native page has, as code names them. */
-const PAGE_MEMBERS = /(?<![\w$.])(window|document)(\??\.)(addEventListener|removeEventListener|matchMedia|navigator|innerWidth|innerHeight|Notification|visibilityState|hidden)\b/g;
+const PAGE_MEMBERS = /(?<![\w$.])(window|document)(\??\.)(addEventListener|removeEventListener|matchMedia|navigator|innerWidth|innerHeight|Notification|localStorage|visibilityState|hidden|documentElement|querySelector|querySelectorAll|getElementById)\b/g;
 
 /** Which of them each has, and where it is there. */
 const PAGE_OBJECTS = {
-  window: { global: 'globalThis', members: ['addEventListener', 'removeEventListener', 'matchMedia', 'navigator', 'innerWidth', 'innerHeight', 'Notification'] },
-  document: { global: 'globalThis.__auwlaDocument', members: ['addEventListener', 'removeEventListener', 'visibilityState', 'hidden'] },
+  window: { global: 'globalThis', members: ['addEventListener', 'removeEventListener', 'matchMedia', 'navigator', 'innerWidth', 'innerHeight', 'Notification', 'localStorage'] },
+  document: { global: 'globalThis.__auwlaDocument', members: ['addEventListener', 'removeEventListener', 'visibilityState', 'hidden', 'documentElement', 'querySelector', 'querySelectorAll', 'getElementById'] },
 };
 
 /**
@@ -122,7 +123,11 @@ const PAGE_OBJECTS = {
  * `window` and `document` themselves are left undefined, which is how code tells that there is no
  * DOM (`lynx/web-platform/device.ts`). A module with a variable of its own by either name keeps it.
  */
-export function withPageMembers(code: string): string {
+export function withPageMembers(written: string): string {
+  // The compiler's own mention of the two, which follows what is read of them.
+  const code = written.replace(/\btrackGlobal\(("|')(window|document)\1,\s*\2\)/g, (_whole, quote: string, name: keyof typeof PAGE_OBJECTS) => (
+    `trackGlobal(${quote}${name}${quote}, ${PAGE_OBJECTS[name].global})`
+  ));
   return code.replace(PAGE_MEMBERS, (whole, name: keyof typeof PAGE_OBJECTS, dot: string, member: string) => {
     const { global, members } = PAGE_OBJECTS[name];
     const ownVariable = new RegExp(`\\b(?:const|let|var|function|class)\\s+${name}\\b|[(,]\\s*${name}\\s*(?:[,):]|=(?!=))`);
@@ -200,6 +205,18 @@ export const LOCALES_MODULE = 'locales.js';
  */
 const HTML_IN_TEMPLATE = new RegExp(`\\[["'](?:${[...HTML_TAGS].filter((tag) => tag !== 'a' && tag !== 'textarea').join('|')})["'],`);
 
+/**
+ * What a browser has and few apps use, each with the file that brings it to a native page (`lynx/`), and how its use
+ * shows. An app without it has none of it in its bundle.
+ */
+const BROWSER_PARTS = [
+  { file: 'document.ts', usedAs: /\bdocument\s*\??\.\s*(?:documentElement|querySelector|querySelectorAll|getElementById)\b/ },
+  { file: 'local-storage.ts', usedAs: /\blocalStorage\b/ },
+] as const;
+
+/** The one for `confirm()` and `alert()`, whose calls the build rewrites (`waited-calls.ts`). */
+const ASK_PART = 'ask.ts';
+
 /** The app as Auwla's compiler takes it for a native build. */
 export function nativeApplication(options: Pick<NativeBuildOptions, 'root' | 'server'>, component: RootComponent): Application {
   return createApplication({
@@ -231,6 +248,8 @@ export interface CompiledApp {
   readonly picksFiles: boolean;
   /** Whether it has a drawing written as text (`innerHTML`). */
   readonly drawsText: boolean;
+  /** The files of `BROWSER_PARTS` that it needs. */
+  readonly browserParts: readonly string[];
 }
 
 /** What the compiler made of the app, as Lynx needs it. Throws the app's mistake when it has one. */
@@ -248,8 +267,11 @@ export function compiledApp({ client }: ApplicationBuild, root: string): Compile
   const files = new Map<string, string>();
   const paths = new Set([...Object.keys(client.output), ...Object.keys(client.css ?? {})]);
   const run = new Set<string>();
+  let asks = false;
   for (const [path, code] of Object.entries(client.output)) {
-    files.set(path, forLynx(code, path, paths, root));
+    const waited = withWaitedCalls(code, path);
+    asks ||= waited.asks;
+    files.set(path, forLynx(waited.code, path, paths, root));
     for (const [, specifier] of code.matchAll(/^\s*import\s*["'](\.\.?\/[^"']+)["']/gm)) {
       const module = (importCandidates(specifier!, path, ['.auwla']) ?? []).find((candidate) => candidate in client.output);
       if (module !== undefined) {
@@ -265,11 +287,15 @@ export function compiledApp({ client }: ApplicationBuild, root: string): Compile
   }
 
   const code = Object.values(client.output).join('\n');
-  return { files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["'],\s*["']file["']/.test(code), drawsText: drawsSvgText(code) };
+  const browserParts = [
+    ...BROWSER_PARTS.filter(({ usedAs }) => usedAs.test(code)).map(({ file }): string => file),
+    ...(asks ? [ASK_PART] : []),
+  ];
+  return { browserParts, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["'],\s*["']file["']/.test(code), drawsText: drawsSvgText(code) };
 }
 
 /** The text of the page's entry, for a compiled app in the folder `work`. */
-export function pageOf({ router, preparesPages, styles, html, picksFiles }: CompiledApp, { options, component, work, network, apis }: {
+export function pageOf({ router, preparesPages, styles, html, picksFiles, browserParts }: CompiledApp, { options, component, work, network, apis }: {
   readonly options: Pick<NativeBuildOptions, 'root' | 'name' | 'checks'>;
   readonly component: RootComponent;
   readonly work: string;
@@ -288,6 +314,7 @@ export function pageOf({ router, preparesPages, styles, html, picksFiles }: Comp
     styles,
     html,
     picksFiles,
+    browserParts,
     ...(options.checks === undefined ? {} : { checks: resolve(options.root, options.checks) }),
   });
 }
@@ -440,6 +467,8 @@ interface PageEntry {
   readonly html: boolean;
   /** Whether it has an `<input type="file">`. */
   readonly picksFiles: boolean;
+  /** The files that bring what it uses of the browser (`BROWSER_PARTS`). */
+  readonly browserParts: readonly string[];
   /** The generated module with the languages the app names, for an app that uses `locales`. */
   readonly locales: string;
   /** The smoke tests' checks module, as a file. */
@@ -463,13 +492,15 @@ function pageEntry(entry: PageEntry): string {
     lines.push(`import ${lynx('html.css')};`);
   }
   // What they add to the page is there before the app's modules too, which may use it as they load.
+  for (const file of entry.browserParts) {
+    lines.push(`import ${lynx(file)};`);
+  }
   for (const { name, install } of entry.apis) {
     lines.push(`import { ${install} } from ${lynx(`apis/${name}.ts`)};`);
     if (name === 'locales') {
       lines.push(`import ${JSON.stringify(entry.locales.replaceAll('\\', '/'))};`);
     }
   }
-  lines.push(`import { ${entry.exportName} as App } from ${JSON.stringify(entry.component.replaceAll('\\', '/'))};`);
   if (entry.router) {
     lines.push(`import { startRouter } from ${lynx('router.ts')};`);
   }
@@ -494,7 +525,8 @@ function pageEntry(entry: PageEntry): string {
 
   const app = [
     `name: ${JSON.stringify(entry.name)}`,
-    'App',
+    // Loaded by the page once it has what the app's modules may ask for: the saved values, the phone's state.
+    `App: () => require(${JSON.stringify(entry.component.replaceAll('\\', '/'))}).${entry.exportName}`,
     `checks: ${entry.checks === undefined ? '{}' : 'checks'}`,
     ...(entry.router ? ['router: startRouter'] : []),
     ...(entry.preparesPages ? ['prepareFirstPage'] : []),

@@ -43,8 +43,9 @@
  */
 import { Features, transform } from 'lightningcss';
 import { generate, List, parse, walk, type CssNode, type ListItem, type Rule } from 'css-tree';
-import { declarationOf, nativeDeclarations, valueOf, type Pair } from './css-values.ts';
+import { COLOR_MIX, colorOfMix, declarationOf, nativeDeclarations, sameMix, valueOf, type Pair } from './css-values.ts';
 import { HTML_TAGS, placeClass, tagClass } from './html-tags.ts';
+import { generatedClass, type GeneratedPlace } from './lynx-names.ts';
 
 const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
 const SCOPE_CLASS_PREFIX = 'aw-s-';
@@ -81,6 +82,17 @@ export interface StyleHint {
   readonly apart?: true;
   readonly align?: string;
   readonly fit?: string;
+  /** `appearance: none`: a checkbox that the app draws itself. */
+  readonly plain?: true;
+}
+
+/** A rule that gives an element one of them, by its `content`. */
+export interface GeneratedBox {
+  readonly place: GeneratedPlace;
+  /** The classes of the element it is in. */
+  readonly classes: readonly string[];
+  /** Its words: each a text, or the name of the element's attribute that has it (`attr(data-count)`). */
+  readonly content: readonly (string | { readonly attribute: string })[];
 }
 
 /** What the page has to know of the app's CSS, beside the CSS itself. */
@@ -91,10 +103,12 @@ export interface CssNotes {
   readonly attributes: { readonly name: string; readonly value: string | null; readonly className: string }[];
   /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */
   readonly places: string[];
+  /** The rules for `::before` and `::after`. */
+  readonly generated: GeneratedBox[];
 }
 
 export function cssNotes(): CssNotes {
-  return { blurs: [], hints: [], attributes: [], places: [] };
+  return { blurs: [], hints: [], attributes: [], places: [], generated: [] };
 }
 
 /** What all of an app's CSS says together, which each file is rewritten by. */
@@ -102,14 +116,23 @@ export interface CssContext {
   readonly notes: CssNotes;
   /** What each variable is first set to, for the colors Lynx cannot mix. */
   readonly variables: ReadonlyMap<string, string>;
+  /** Each `color-mix()` of variables, and the variable that has the color it gives (`setMixes`). */
+  readonly mixes: ReadonlyMap<string, string>;
   /** Whether a style selects a tag, so classes have to be made to weigh more. */
   readonly stylesTags: boolean;
 }
 
 export function cssContext(files: readonly string[]): CssContext {
   const variables = new Map<string, string>();
+  const mixes = new Map<string, string>();
   let stylesTags = false;
   for (const css of files) {
+    for (const [mix] of css.matchAll(COLOR_MIX)) {
+      const written = sameMix(mix);
+      if (written.includes('var(') && !mixes.has(written)) {
+        mixes.set(written, `--aw-mix-${mixes.size}`);
+      }
+    }
     walk(parse(css, { parseCustomProperty: false }), (node) => {
       if (node.type === 'Declaration' && node.property.startsWith('--') && !variables.has(node.property)) {
         variables.set(node.property, valueOf(node).trim());
@@ -117,7 +140,7 @@ export function cssContext(files: readonly string[]): CssContext {
       stylesTags ||= node.type === 'TypeSelector' && HTML_TAGS.has(node.name);
     });
   }
-  return { notes: cssNotes(), variables, stylesTags };
+  return { notes: cssNotes(), variables, mixes, stylesTags };
 }
 
 /** `css` without rules inside rules, which Lynx knows nothing of: `.card { h2 { … } }` as `.card h2 { … }`. */
@@ -148,6 +171,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   walk(ast, {
     visit: 'Rule',
     enter(rule) {
+      generatedAsClasses(rule, notes);
       starsForTags(rule);
       const radius = takeBackdropBlur(rule.block.children);
       if (radius !== undefined && rule.prelude.type === 'SelectorList') {
@@ -199,21 +223,131 @@ function starsForTags(rule: Rule): void {
   });
 }
 
+/**
+ * Lynx has no `::before`, `::after` and `::backdrop`. The page makes each a box of its own (`lynx/native-tree.ts`),
+ * whose classes are the element's with the place after them: `.card::before` is `.card--before`. What stands before the
+ * last space of a selector stays, as the box is where the element is.
+ */
+function generatedAsClasses(rule: Rule, notes: CssNotes): void {
+  if (rule.prelude.type !== 'SelectorList') {
+    return;
+  }
+
+  let content: GeneratedBox['content'] | undefined;
+  rule.block.children.forEach((node) => {
+    if (node.type === 'Declaration' && node.property === 'content') {
+      content = contentOf(node);
+    }
+  });
+
+  let isGenerated = false;
+  rule.prelude.children.forEach((selector) => {
+    if (selector.type !== 'Selector') {
+      return;
+    }
+    const parts = selector.children.toArray();
+    const marker = parts.find((part) => (
+      (part.type === 'PseudoElementSelector' || part.type === 'PseudoClassSelector') && /^(?:before|after|backdrop)$/.test(part.name)
+    ));
+    if (marker?.type !== 'PseudoElementSelector' && marker?.type !== 'PseudoClassSelector') {
+      return;
+    }
+
+    isGenerated = true;
+    const place = marker.name as GeneratedPlace | 'backdrop';
+    const classes = classesOfSubject(selector);
+    if (place !== 'backdrop' && content !== undefined) {
+      notes.generated.push({ place, classes, content });
+    }
+    const subject = parts.findLastIndex((part) => part.type === 'Combinator') + 1;
+    const own = parts.slice(subject).flatMap((part): CssNode[] => {
+      if (part.type === 'ClassSelector') {
+        return [{ type: 'ClassSelector', name: generatedClass(part.name, place) }];
+      }
+      return part === marker || part.type === 'TypeSelector' ? [] : [part];
+    });
+    if (classes.length === 0) {
+      own.push({ type: 'ClassSelector', name: `aw-${place}` });
+    }
+    selector.children = new List<CssNode>().fromArray([...parts.slice(0, subject), ...own]);
+  });
+
+  if (isGenerated) {
+    rule.block.children.forEach((node, item) => {
+      if (node.type === 'Declaration' && node.property === 'content') {
+        rule.block.children.remove(item);
+      }
+    });
+  }
+}
+
+/** What a `content` says, in parts. Undefined for `none`, which makes no box. */
+function contentOf(declaration: CssNode & { type: 'Declaration' }): GeneratedBox['content'] | undefined {
+  if (declaration.value.type !== 'Value' || /^(?:none|normal)$/.test(valueOf(declaration))) {
+    return undefined;
+  }
+  return declaration.value.children.toArray().flatMap((part): (string | { readonly attribute: string })[] => {
+    if (part.type === 'String') {
+      return [part.value];
+    }
+    const name = part.type === 'Function' && part.name === 'attr' ? part.children.first : null;
+    return name?.type === 'Identifier' ? [{ attribute: name.name }] : [];
+  });
+}
+
+/**
+ * Where a rule sets a variable that some `color-mix()` mixes, set the color the mix gives there too. So a theme that
+ * changes the variable changes the mix, which Lynx cannot work out itself.
+ */
+function setMixes(declarations: List<CssNode>, variables: ReadonlyMap<string, string>, mixes: ReadonlyMap<string, string>): void {
+  const own = new Map<string, string>();
+  declarations.forEach((node) => {
+    if (node.type === 'Declaration' && node.property.startsWith('--')) {
+      own.set(node.property, valueOf(node).trim());
+    }
+  });
+  if (own.size === 0) {
+    return;
+  }
+
+  const here = new Map([...variables, ...own]);
+  for (const [mix, name] of mixes) {
+    const mixed = [...mix.matchAll(/var\((--[\w-]+)/g)].some(([, variable]) => own.has(variable!));
+    const color = mixed ? colorOfMix(mix, here) : null;
+    if (color !== null) {
+      declarations.appendData(declarationOf([name, color]));
+    }
+  }
+}
+
 /** Say what the rule's declarations say in Lynx's words. */
-function rewriteDeclarations(rule: Rule, { variables }: CssContext): void {
+function rewriteDeclarations(rule: Rule, { variables, mixes }: CssContext): void {
   const { children } = rule.block;
+  setMixes(children, variables, mixes);
   children.forEach((node, item) => {
     if (node.type !== 'Declaration' || node.property.startsWith('--')) {
       return;
     }
     const value = valueOf(node);
-    const native = nativeDeclarations(node.property, value, variables);
+    const native = nativeDeclarations(node.property, value, variables, mixes);
     if (native.length !== 1 || native[0]![0] !== node.property || native[0]![1] !== value) {
       native.forEach((pair) => children.insert(children.createItem(declarationOf(pair)), item));
       children.remove(item);
     }
   });
   centerInColumn(children);
+  widthForRatio(children);
+}
+
+/**
+ * Lynx works a height out of an `aspect-ratio` only where a width is given, and not where the box fills its place, as one
+ * in a grid does. So such a rule gives the width that filling it means.
+ */
+function widthForRatio(declarations: List<CssNode>): void {
+  const said = new Set(declarations.toArray().flatMap((node) => (node.type === 'Declaration' ? [node.property] : [])));
+  if (said.has('aspect-ratio') && !['width', 'height', 'min-width', 'min-height', 'flex', 'position'].some((name) => said.has(name))) {
+    declarations.prependData(declarationOf(['width', '100%']));
+  }
 }
 
 /**
@@ -269,6 +403,8 @@ function noteHints(rule: Rule, notes: CssNotes): void {
       hint.scroll = node.property === 'overflow-x' ? 'x' : 'y';
     } else if (node.property === 'text-align') {
       hint.align = value;
+    } else if (/^(?:-webkit-)?appearance$/.test(node.property) && value === 'none') {
+      hint.plain = true;
     } else if (node.property === 'object-fit') {
       hint.fit = value;
     } else if (BOX_PROPERTY.test(node.property) && !/^(?:0(?:px)?|none|static|relative|auto)$/.test(value)) {

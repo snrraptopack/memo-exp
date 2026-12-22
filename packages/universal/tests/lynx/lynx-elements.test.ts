@@ -227,7 +227,7 @@ it('drives a film as the web does', async () => {
 });
 
 it('makes a view that blurs its backdrop of Lynx\'s element for it', () => {
-  setStyleNotes({ blurs: [{ classes: ['bar', 'aw-s-ab'], radius: '12px' }], hints: [], attributes: [], places: [] });
+  setStyleNotes({ blurs: [{ classes: ['bar', 'aw-s-ab'], radius: '12px' }], hints: [], attributes: [], places: [], generated: [] });
   const bar = NativeNode.element('view', 0);
   bar.setAttribute('class', 'bar');
   expect(fake(bar).tag).toBe('view');
@@ -237,4 +237,59 @@ it('makes a view that blurs its backdrop of Lynx\'s element for it', () => {
   const other = NativeNode.element('view', 0);
   other.setAttribute('class', 'bar');
   expect(fake(other).tag).toBe('view');
+});
+
+it('asks a question over the page, and gives the answer that is pressed', async () => {
+  const { NativeNode: Tree } = await import('../../lynx/native-tree');
+  stubGlobal('__MAIN_THREAD__', true);
+  await import('../../lynx/ask');
+  const page = fakeElement('page');
+  Tree.page(page as never);
+  const { __auwlaConfirm: confirm } = globalThis as unknown as { __auwlaConfirm(message: string): Promise<boolean> };
+  const labels = () => page.children[0]!.children[0]!.children[1]!.children;
+
+  const yes = confirm('Delete it?');
+  const [cancel, ok] = labels();
+  expect([cancel, ok].map((button) => button!.attributes['accessibility-label'])).toEqual(['Cancel', 'OK']);
+  expect(page.children[0]!.attributes['native-interaction-enabled']).toBe(true);
+  ok!.listeners.tap![0]!({});
+  expect(await yes).toBe(true);
+  expect(page.children).toHaveLength(0);
+
+  const no = confirm('Really?');
+  labels()[0]!.listeners.tap![0]!({});
+  expect(await no).toBe(false);
+
+  // A press beside it is a no as well, and one on the question itself is no answer.
+  const beside = confirm('Sure?');
+  const layer = page.children[0]!;
+  layer.listeners.tap![0]!({ target: { uid: layer.children[0]!.id } });
+  expect(page.children).toHaveLength(1);
+  layer.listeners.tap![0]!({ target: { uid: layer.id } });
+  expect(await beside).toBe(false);
+});
+
+it('makes the player of an <audio> as it is played, and takes it away with the element', () => {
+  jest.useFakeTimers();
+  const page = fakeElement('page');
+  const tree = NativeNode.page(page as never);
+  const audio = NativeNode.element('audio', 1);
+  audio.setAttribute('src', 'https://kasa.dev/media/12');
+  tree.appendChild(audio);
+  expect(page.children.map((child) => child.tag)).toEqual(['view']);
+  audio.pause();
+  expect(audio.paused).toBe(true);
+
+  audio.playbackRate = 1.5;
+  void audio.play();
+  jest.runAllTimers();
+  const player = page.children[1]!;
+  expect([player.tag, player.attributes.src, player.attributes.speed]).toEqual(['video', 'https://kasa.dev/media/12', 1.5]);
+  expect(called).toEqual(['play {}']);
+  player.listeners.playing!.forEach((listener) => listener({}));
+  expect(audio.paused).toBe(false);
+
+  audio.remove();
+  flushPage();
+  expect(page.children).toHaveLength(0);
 });

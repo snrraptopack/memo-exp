@@ -29,3 +29,11 @@ it('gives units and colors in the words Lynx knows', () => {
   // One that cannot be known is left as it was.
   expect(native('color', 'color-mix(in srgb, var(--other), red)')).toEqual(['color: color-mix(in srgb, var(--other), red)']);
 });
+
+it('says a transform by itself, an accent color and a sum in Lynx\'s words', () => {
+  expect(native('translate', '0 -50%')).toEqual(['transform: translate(0, -50%)']);
+  expect(native('scale', '1.2')).toEqual(['transform: scale(1.2)']);
+  expect(native('transition', 'translate 0.15s, opacity 1s')).toEqual(['transition: transform 0.15s, opacity 1s']);
+  expect(native('accent-color', 'var(--accent)')).toEqual(['--aw-accent: var(--accent)']);
+  expect(native('width', 'min(440px, 100vw - 24px)')).toEqual(['width: 440px', 'max-width: calc(100vw - 24px)']);
+});

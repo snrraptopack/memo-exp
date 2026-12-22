@@ -3,7 +3,7 @@
  * `lynx/fields.ts`). The boxes to expect were measured in Chromium, for what does not depend on its fonts.
  */
 import type { NativeNode } from '../../lynx/native-tree';
-import { closeSheet } from '../../lynx/fields';
+import { closeLayer } from '../../lynx/layer';
 import { boxOf, nativeClasses } from './probe-tree';
 
 /** The elements whose box a browser and Lynx must agree on. */
@@ -30,7 +30,7 @@ function openList(select: NativeNode) {
   // It takes the touches, so that the page behind it does not scroll.
   const keepsTouches = __GetAttributeByName(layer, 'native-interaction-enabled');
   const opened = __GetChildren(page).length - before;
-  const closed = closeSheet() && !closeSheet();
+  const closed = closeLayer() && !closeLayer();
   return { opened, options: options.length, keepsTouches, closed };
 }
 

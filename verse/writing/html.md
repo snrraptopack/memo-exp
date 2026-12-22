@@ -28,9 +28,10 @@ text, laid out as a browser would.
 | Pressing | `button`, `a` |
 | Pictures | `img`, `svg` |
 | Forms | `form`, `fieldset`, `legend`, `label`, `input`, `textarea`, `select`, `option` |
+| Over the page | `dialog` |
+| Sound | `audio` |
 
-Any other tag, such as `<table>`, `<dialog>` or `<audio>`, stops the app with a message that names it. For a dialog,
-use [`Dialog`](./dialogs.md).
+Any other tag, such as `<table>` or `<iframe>`, stops the app with a message that names it.
 
 ## Forms
 
@@ -49,12 +50,54 @@ const form = $forms(async (fields: FormData) => {
 ```
 
 - **Pressing the button, or Enter in a field**, sends the form. A `required` field left empty gets the focus instead.
-- **`<input>`** has the types `text`, `password`, `email`, `number`, `tel`, `search`, `url`, `checkbox`, `radio`, `file` and
-  `hidden`.
+- **`<input>`** has the types `text`, `password`, `email`, `number`, `tel`, `search`, `url`, `checkbox`, `radio`,
+  `range`, `file` and `hidden`. The last three controls take your `accent-color`.
 - **`type="file"`** opens the phone's own picker, as [`pickFiles`](../features/photos-and-files.md) does.
 - **`<select>`** opens a list from the bottom of the screen.
 - **`<fieldset disabled>`** turns off all that is in it.
 - **`onKeyDown`** runs only for Enter in an `<input>`. A phone's keyboard does not report its other keys.
+
+## Dialogs and questions
+
+A `<dialog>` opens over everything, in the middle, with its `::backdrop` behind it:
+
+```auwla
+let dialog: HTMLDialogElement | undefined;
+
+<button onClick={() => dialog?.showModal()}>"New group"</button>
+<dialog ref=dialog onClose={() => { creating = false; }}>
+  <form method="dialog">
+    <p>"Leave without saving?"</p>
+    <button value="leave">"Leave"</button>
+  </form>
+</dialog>
+```
+
+The phone's back button closes it, after `onCancel`, as Escape does in a browser. `returnValue`, `closedby="any"` and
+`<form method="dialog">` work too. `show()` does the same as `showModal()`.
+
+`confirm()` and `alert()` show a question over the page. The code after one runs once the person has answered, as in a
+browser:
+
+```ts
+function remove() {
+  if (!confirm('Delete this message?')) return;
+  deleteMessage(id);
+}
+```
+
+To wait, the build makes the function `async`. So call `confirm()` in a function that returns nothing, or in one that is `async`
+already. Anywhere else, the build says so.
+
+## Sound
+
+`<audio>` plays, without buttons of its own: use `play()`, `pause()`, `currentTime` and `playbackRate` through a `ref`, and `onPlay`,
+`onPause`, `onEnded` and `onTimeUpdate`. On the desktop nothing is heard yet.
+
+## Pictures and sounds behind a sign-in
+
+`<img src="/media/12">` is on your app's server, as in a browser, and gets the person's sign-in cookie. This is so for `<audio>` and
+`<Video>` as well. On the desktop the cookie is not sent.
 
 ## Styles
 
@@ -62,6 +105,8 @@ Write CSS as you would for a browser. These work on HTML tags beside what [Styli
 
 - tags: `h2 { … }`, `.card p { … }`
 - `:first-child`, `:last-child`, `:nth-child(…)`, `:checked`, and attributes such as `[data-kind="note"]`
+- `::before` and `::after`, with a text or `attr(…)` as their `content`
+- `:root[data-theme='dark']`, for [a theme on `<html>`](#a-theme-on-html)
 - `display: grid`
 - `overflow: auto` and `overflow-y: auto`, which scroll
 
@@ -72,10 +117,29 @@ What is different:
 
 - **Two margins that meet both count.** In a browser the larger one wins. Most apps set margins to 0 and use `gap`.
 - **The page itself does not scroll.** Give the part that should a height and `overflow-y: auto`.
-- **`color-mix()` with a variable** uses the variable's first value. It does not follow a theme that changes it.
-- **`::before`, `::after`, `:hover` and `:focus-visible`** do nothing.
+- **`:hover` and `:focus-visible`** do nothing.
+- **An element with `translate` and `scale`** gets only the last of them. Write both in one `transform`.
+
+## A theme on `<html>`
+
+This works as it is, saved choice included:
+
+```ts
+// theme.ts
+export const settings = { theme: 'system' };
+
+$effect(() => {
+  settings.theme = localStorage.getItem('theme') ?? 'system';
+});
+
+$effect(() => {
+  localStorage.setItem('theme', settings.theme);
+  document.documentElement.dataset.theme = settings.theme;
+});
+```
 
 ## Browser-only code
 
-`document`, `localStorage` and `window.confirm` are not there. Put a phone version in a [`.native.ts` file](./native-files.md)
-beside the browser's.
+`document.documentElement`, `document.querySelector` and `localStorage` are there. `querySelector` finds an element by its tag, class,
+id or attribute, and not by where it stands (`ul > li`). For anything else of the browser's, put a phone version in a
+[`.native.ts` file](./native-files.md) beside the browser's.

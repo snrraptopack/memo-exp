@@ -5,7 +5,7 @@
 
 /** Tags that begin a line of their own. */
 export const BLOCK_TAGS = [
-  'address', 'article', 'aside', 'blockquote', 'div', 'dd', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form',
+  'address', 'article', 'aside', 'blockquote', 'div', 'dd', 'dialog', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form',
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'legend', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'ul',
 ] as const;
 
@@ -16,7 +16,7 @@ export const INLINE_TAGS = [
 ] as const;
 
 /** Tags the person does something with, or that show something of their own. They stand in a line too. */
-export const CONTROL_TAGS = ['button', 'img', 'input', 'option', 'select', 'textarea'] as const;
+export const CONTROL_TAGS = ['audio', 'button', 'img', 'input', 'option', 'select', 'textarea'] as const;
 
 /** A tag that breaks the line. */
 export const BREAK_TAG = 'br';

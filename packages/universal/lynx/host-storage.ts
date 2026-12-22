@@ -23,12 +23,21 @@ export interface StorageChange {
   readonly text: string | null;
 }
 
+/** The saved values, with the keys there are. */
+export interface HostStorage extends StorageBackend {
+  keys(): string[];
+}
+
+let installed: HostStorage | undefined;
+
 /** A backend over `saved` that reports each change through `report`. */
-export function hostStorage(saved: SavedValues, report: (change: StorageChange) => void): StorageBackend {
+export function hostStorage(saved: SavedValues, report: (change: StorageChange) => void): HostStorage {
   // A copy: the startup data belongs to Lynx and is read-only.
   const values = new Map(Object.entries(saved));
 
-  return {
+  installed = {
+    keys: () => [...values.keys()],
+
     read(key) {
       return values.get(key) ?? null;
     },
@@ -52,6 +61,12 @@ export function hostStorage(saved: SavedValues, report: (change: StorageChange) 
       report({ key, text: null });
     },
   };
+  return installed;
+}
+
+/** The page's saved values, once the page has started (`local-storage.ts`). */
+export function savedValues(): HostStorage | undefined {
+  return installed;
 }
 
 /**

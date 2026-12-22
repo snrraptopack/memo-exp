@@ -39,8 +39,25 @@ const PAIRED: Readonly<Record<string, readonly [string, string]>> = {
 };
 
 /** What Lynx takes for one declaration: one or more, or none. */
-export function nativeDeclarations(property: string, written: string, variables: ReadonlyMap<string, string>): Pair[] {
-  const value = nativeValue(written, variables);
+export function nativeDeclarations(
+  property: string,
+  written: string,
+  variables: ReadonlyMap<string, string>,
+  mixes: ReadonlyMap<string, string> = new Map(),
+): Pair[] {
+  const value = nativeValue(written, variables, mixes);
+
+  // `translate`, `rotate` and `scale` by themselves are a `transform` here. An element with two of them keeps the last.
+  if (/^(?:translate|rotate|scale)$/.test(property) && value !== 'none') {
+    return [['transform', `${property}(${words(value).join(', ')})`]];
+  }
+  if (property === 'accent-color' && value !== 'auto') {
+    // For the controls that `lynx/html.css` draws.
+    return [['--aw-accent', value]];
+  }
+  if (/^transition(?:-property)?$/.test(property)) {
+    return [[property, value.replace(/(^|[\s,])(?:translate|rotate|scale)(?=$|[\s,])/g, '$1transform')]];
+  }
 
   if (property === 'inset') {
     const [top, right = top, bottom = top, left = right] = words(value);
@@ -68,7 +85,8 @@ function limited(property: string, value: string): Pair[] | null {
   if (whole === null) {
     return null;
   }
-  const parts = commaParts(whole[2]!);
+  // A sum needs no `calc()` in here, and does outside: `min(440px, 100vw - 24px)`.
+  const parts = commaParts(whole[2]!).map((text) => (/\s[-+*/]\s/.test(text) && !/^[\w-]+\(/.test(text) ? `calc(${text})` : text));
   // Lengths alone Lynx compares itself, but not with a share of the parent among them.
   if (whole[1] !== 'clamp' && parts.every((part) => /^[\d.]+(?:px|rem|em)$/.test(part))) {
     return null;
@@ -88,8 +106,13 @@ function limited(property: string, value: string): Pair[] | null {
 }
 
 /** A value with its units and colors in the words Lynx knows. */
-function nativeValue(value: string, variables: ReadonlyMap<string, string>): string {
-  return withPlainColors(value.replace(/([\d.]+)[dsl]v(h|w|min|max)\b/g, '$1v$2'), variables);
+function nativeValue(value: string, variables: ReadonlyMap<string, string>, mixes: ReadonlyMap<string, string>): string {
+  const mixed = value.replace(COLOR_MIX, (mix) => {
+    const variable = mixes.get(sameMix(mix));
+    // Where nothing sets a color for it, the variables have none that can be mixed.
+    return variable === undefined || colorOfMix(mix, variables) === null ? mix : `var(${variable})`;
+  });
+  return withPlainColors(mixed.replace(/([\d.]+)[dsl]v(h|w|min|max)\b/g, '$1v$2'), variables);
 }
 
 /** `rgb(255 255 255 / 0.7)` as `rgba(255, 255, 255, 0.7)`, and `color-mix()` as the color it gives. */
@@ -98,7 +121,21 @@ function withPlainColors(value: string, variables: ReadonlyMap<string, string>):
     .replace(/\brgba?\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+%?)\s*)?\)/g, (_whole, red, green, blue, alpha?: string) => (
       alpha === undefined ? `rgb(${red}, ${green}, ${blue})` : `rgba(${red}, ${green}, ${blue}, ${part(alpha)})`
     ))
-    .replace(/\bcolor-mix\(\s*in\s+[\w-]+\s*,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g, (whole, mixed: string) => mixOf(commaParts(mixed), variables) ?? whole);
+    .replace(COLOR_MIX, (mix) => colorOfMix(mix, variables) ?? mix);
+}
+
+/** A `color-mix(in srgb, …)`, with what it mixes. */
+export const COLOR_MIX = /\bcolor-mix\(\s*in\s+[\w-]+\s*,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g;
+
+/** The color a `color-mix()` gives with these variables, or null when they have none for it. */
+export function colorOfMix(mix: string, variables: ReadonlyMap<string, string>): string | null {
+  const mixed = new RegExp(COLOR_MIX.source).exec(mix)?.[1];
+  return mixed === undefined ? null : mixOf(commaParts(mixed), variables);
+}
+
+/** A mix as it is written everywhere, however its spaces were. */
+export function sameMix(mix: string): string {
+  return mix.replace(/\s+/g, ' ').replace(/\s*([(),])\s*/g, '$1');
 }
 
 interface Color {
@@ -109,8 +146,7 @@ interface Color {
 }
 
 /**
- * The color two make. A variable among them counts as what the app first sets it to: Lynx mixes none
- * itself, so a theme that changes the variable does not change the mix.
+ * The color two make. A variable among them counts as what `variables` has for it.
  */
 function mixOf(parts: readonly string[], variables: ReadonlyMap<string, string>): string | null {
   if (parts.length !== 2) {

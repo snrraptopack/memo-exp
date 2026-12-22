@@ -7,7 +7,8 @@
  * Only the element's own classes are compared, and not where it stands: `.card h2 { display: flex }` counts for
  * every `<h2>` of that component. A box in place of a line looks the same in most cases.
  */
-import type { CssNotes, StyleHint } from '../src/lynx-css';
+import type { CssNotes, GeneratedBox, StyleHint } from '../src/lynx-css';
+import type { GeneratedPlace } from '../src/lynx-names';
 
 export type StyleNotes = CssNotes;
 
@@ -16,12 +17,14 @@ export type Hints = Omit<StyleHint, 'classes'>;
 
 const NONE: Hints = {};
 
-let notes: StyleNotes = { blurs: [], hints: [], attributes: [], places: [] };
+const NO_NOTES: StyleNotes = { blurs: [], hints: [], attributes: [], places: [], generated: [] };
+
+let notes = NO_NOTES;
 let known = new Map<string, Hints>();
 
 /** Take the app's notes, before the app mounts. */
 export function setStyleNotes(next: StyleNotes | undefined): void {
-  notes = next ?? { blurs: [], hints: [], attributes: [], places: [] };
+  notes = next ?? NO_NOTES;
   known = new Map();
 }
 
@@ -46,6 +49,15 @@ export function hintsFor(classes: string): Hints {
     known.set(classes, hints);
   }
   return hints;
+}
+
+/** What the CSS puts in an element with these classes, by itself: the content of its `::before` or its `::after`. */
+export function generatedIn(classes: string, place: GeneratedPlace): GeneratedBox['content'] | undefined {
+  if (notes.generated.length === 0) {
+    return undefined;
+  }
+  const own = new Set(classes.split(/\s+/));
+  return notes.generated.findLast((box) => box.place === place && box.classes.every((name) => own.has(name)))?.content;
 }
 
 /** The attributes some style selects by, each with the class that stands for it. */

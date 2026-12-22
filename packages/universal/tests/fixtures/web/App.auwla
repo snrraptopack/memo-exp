@@ -1,0 +1,86 @@
+import { showing } from './theme';
+
+// What an app written for browsers uses beside its tags: a theme on `<html>`, `localStorage`, a `<dialog>`,
+// `confirm()`, `::before` and `::after`, and `querySelector`.
+<style global>
+  * { box-sizing: border-box; }
+  :root { --size: 40px; --accent: #ff0000; --text-size: 10px; }
+  :root[data-theme='dark'] { --size: 60px; --accent: #0000ff; }
+  body { margin: 0; font-size: 16px; line-height: 20px; }
+  button { border: none; margin: 0; }
+  p { margin: 0; }
+</style>
+
+<style>
+  main { width: 300px; }
+  .themed { width: var(--size); height: 20px; background: color-mix(in srgb, var(--accent) 50%, transparent); }
+  .sized { height: var(--text-size); }
+
+  .dot::before { content: ''; display: inline-block; width: 12px; height: 8px; }
+  .quoted::after { content: '»' attr(data-mark); }
+  .ring { position: relative; width: 50px; height: 50px; }
+  .ring::before, .ring::after { content: ''; position: absolute; inset: 5px; }
+  .ring.big::after { inset: 0; }
+
+  .switch { appearance: none; position: relative; width: 40px; height: 24px; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; transition: translate 0.15s; }
+  .switch:checked::after { width: 20px; translate: 16px 0; }
+
+  .sheet { width: 200px; padding: 10px; border: none; }
+  .sheet[open] { display: flex; flex-direction: column; }
+  .sheet::backdrop { padding-top: 7px; }
+  .bottom { width: 100%; height: 100px; margin: auto 0 0; padding: 0; border: none; }
+</style>
+
+export function App() {
+  let dialog: HTMLDialogElement | undefined;
+  let bottom: HTMLDialogElement | undefined;
+  let sound: HTMLAudioElement | undefined;
+  let heard = '';
+  let ringing = true;
+  let deleted = 0;
+  let size = 10;
+
+  function hear(what: string) {
+    heard = `${heard}${what} `;
+  }
+
+  function remove() {
+    if (!window.confirm('Delete it?')) return;
+    deleted += 1;
+  }
+
+  return (
+    <main id="main">
+      <div id="themed" class="themed" />
+      <div id="sized" class="sized" />
+      <p id="dot" class="dot">"Online"</p>
+      <p id="quoted" class="quoted" data-mark="!">"Yes"</p>
+      if (ringing) { <div id="ring" class="ring" /> }
+      <input id="switch" class="switch" type="checkbox" />
+      <button id="dark" onClick={() => { showing.theme = 'dark'; }}>"Dark"</button>
+      <button id="open" onClick={() => { dialog?.showModal(); }}>"Open"</button>
+      <button id="remove" onClick=remove>"Remove"</button>
+      <button id="grow" onClick={() => { document.querySelector('#ring')?.classList.add('big'); }}>"Grow"</button>
+      <button id="quiet" onClick={() => { ringing = false; }}>"Quiet"</button>
+      <button id="low" onClick={() => { bottom?.showModal(); }}>"Low"</button>
+      <input id="size" type="range" min="10" max="20" step="5" value={String(size)} onInput={(event) => { size = Number(event.currentTarget.value); }} />
+      <audio ref=sound src="/sound.webm" onPlay={() => { hear('play'); }} />
+      <dialog
+        id="dialog"
+        class="sheet"
+        ref=dialog
+        onCancel={() => { hear('cancel'); }}
+        onClose={() => { hear(`close:${dialog?.returnValue}`); }}
+        onClick={(event) => { if (event.target === dialog) hear('beside'); }}
+      >
+        <form method="dialog">
+          <p id="inside">"Sure?"</p>
+          <button id="yes" value="yes">"Yes"</button>
+        </form>
+      </dialog>
+      <dialog id="bottom" class="bottom" ref=bottom><p>"From below"</p></dialog>
+      <p id="state">"{heard}| deleted {deleted}, {sound?.paused ? 'paused' : 'playing'}, theme {showing.theme}, size {size}"</p>
+    </main>
+  );
+}

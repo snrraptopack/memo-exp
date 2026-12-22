@@ -102,3 +102,25 @@ it('says a grid that only centers as a column, since Lynx makes a text as big as
 it('takes rules out of the rules they are written in', () => {
   expect(flatCss('.card { color: red; h2 { margin: 0; } }').replace(/\s+/g, ' ').trim()).toBe('.card { color: red; } .card h2 { margin: 0; }');
 });
+
+it('makes ::before, ::after and ::backdrop classes of boxes of their own, and notes their content', () => {
+  const css = ".card .dot::before{content:'' attr(data-n) 'x';width:4px}.on:checked::after{content:none}dialog.sheet::backdrop{color:red}*::before{color:blue}";
+  const context = cssContext([css]);
+  expect(toLynxCss(css, context)).toBe(
+    '.card.card.card .dot--before.dot--before.dot--before{width:4px}.on--after.on--after.on--after.aw-checked--after{}'
+      + '.aw-dialog--backdrop.sheet--backdrop.sheet--backdrop.sheet--backdrop{color:red}.aw-before{color:blue}',
+  );
+  expect(context.notes.generated).toEqual([{ place: 'before', classes: ['dot'], content: ['', { attribute: 'data-n' }, 'x'] }]);
+});
+
+it('mixes a variable\'s color anew wherever a theme sets the variable', () => {
+  const css = ":root{--accent:#fff}:root[data-theme='dark']{--accent:#000;--other:1px}.bar{background:color-mix(in srgb, var(--accent) 50%, transparent)}";
+  expect(toLynxCss(css, cssContext([css]))).toBe(
+    ':root{--accent:#fff;--aw-mix-0:rgba(255, 255, 255, 0.5)}:root.aw-at-0{--accent:#000;--other:1px;--aw-mix-0:rgba(0, 0, 0, 0.5)}.bar{background:var(--aw-mix-0)}',
+  );
+});
+
+it('gives a box with a ratio the width it fills its place with', () => {
+  expect(toLynxCss('.tile{aspect-ratio:1}')).toBe('.tile{width:100%;aspect-ratio:1}');
+  expect(toLynxCss('.photo{width:80px;aspect-ratio:1}')).toBe('.photo{width:80px;aspect-ratio:1}');
+});

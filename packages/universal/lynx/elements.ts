@@ -10,6 +10,8 @@
  * Lynx element API: https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
+import { keepTouches } from './layer';
+import { mediaAddress } from './media-address';
 import { BREAK_TAG, HTML_TAGS } from '../src/html-tags';
 import { DRAWING_TAG, drawingSize } from './drawing';
 import { afterFlush } from './flush';
@@ -255,7 +257,7 @@ const image: NativeKind = {
   },
   applyAttribute(element, name, value) {
     if (name === 'src') {
-      __SetAttribute(element, 'src', value ?? '');
+      __SetAttribute(element, 'src', mediaAddress(value));
     } else if (name === 'fit') {
       __SetAttribute(element, 'mode', FIT_MODES[value ?? 'fill'] ?? 'scaleToFill');
     } else if (name === 'alt') {
@@ -296,7 +298,7 @@ const video: NativeKind = {
   },
   applyAttribute(element, name, value) {
     if (name === 'src') {
-      __SetAttribute(element, 'src', value ?? '');
+      __SetAttribute(element, 'src', mediaAddress(value));
     } else if (name === 'loop' || name === 'muted') {
       __SetAttribute(element, name, isOn(value));
     } else if (name === 'fit') {
@@ -326,14 +328,6 @@ const webView: NativeKind = {
     }
   },
 };
-
-/**
- * Have a layer over the page take every touch on it. Android gives a finger to what is under a view that has no
- * use for it, so the page scrolled behind an open dialog.
- */
-export function keepTouches(layer: ElementRef): void {
-  __SetAttribute(layer, 'native-interaction-enabled', true);
-}
 
 /** The tag of `<Dialog>`. */
 export const DIALOG_TAG = 'diaLog';
@@ -374,6 +368,12 @@ const HTML_EVENTS = {
 const htmlBox: NativeKind = {
   create: (pageId) => __CreateView(pageId),
   events: HTML_EVENTS,
+};
+
+/** `<audio>`: nothing to see. Its player comes when it is played (`sound.ts`). A native one has no buttons of its own. */
+const silent: NativeKind = {
+  create: (pageId) => __CreateView(pageId),
+  events: {},
 };
 
 /** `<br>`: the next line, among words. */
@@ -433,6 +433,7 @@ const KINDS: Readonly<Record<string, NativeKind>> = {
   webview: webView,
   [BREAK_TAG]: lineBreak,
   img: htmlImage,
+  audio: silent,
   input: htmlTextFields.input,
   textarea: htmlTextFields.textarea,
 };

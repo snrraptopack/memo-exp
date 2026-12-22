@@ -28,12 +28,27 @@ const VARIABLE_PREFIX = '--auwla-safe-area-inset-';
 /** `env(safe-area-inset-<edge>)`, with or without a fallback, which a known name never uses. */
 const SAFE_AREA_ENV = /\benv\(\s*safe-area-inset-(top|right|bottom|left)\s*(?:,[^()]*)?\)/g;
 
+/** The page's inline styles: these sizes, and what the app sets on `<html>` itself (`document.ts`). */
+let sizes = '';
+let own = '';
+
 /** Set the sizes on the page's root element, where every element's style finds them. */
 export function setSafeArea(page: ElementRef, area: SafeArea): void {
   const { top, right, bottom, left } = area;
   const declarations = Object.entries({ top, right, bottom, left })
     .map(([edge, size]) => `${VARIABLE_PREFIX}${edge}: ${size}px;`);
-  __SetInlineStyles(page, declarations.join(' '));
+  sizes = declarations.join(' ');
+  __SetInlineStyles(page, `${sizes} ${own}`);
+}
+
+/** Set the app's own styles there, `document.documentElement.style`. Kept for when there is a page. */
+export function setOwnPageStyle(page: ElementRef | undefined, style: string): void {
+  if (style !== own) {
+    own = style;
+    if (page !== undefined) {
+      __SetInlineStyles(page, `${sizes} ${own}`);
+    }
+  }
 }
 
 /** An element's own `style` text, with the safe area's sizes as the variables they are here. */

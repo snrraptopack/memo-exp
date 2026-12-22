@@ -27,7 +27,7 @@
  * The entry calls each half inside its own thread's branch:
  *
  *     if (__MAIN_THREAD__) {
- *       renderPage({ name: 'todo', App, checks: { exercise: exerciseTodos } });
+ *       renderPage({ name: 'todo', App: () => require('./App').App, checks: { exercise: exerciseTodos } });
  *     }
  *     if (__BACKGROUND__) {
  *       runBackground('todo');
@@ -36,7 +36,7 @@
  * and an app with a server and routes:
  *
  *     if (__MAIN_THREAD__) {
- *       renderPage({ name: 'huddle', App, checks, router: startRouter, network: pageNetwork });
+ *       renderPage({ name: 'huddle', App: () => require('./App').App, checks, router: startRouter, network: pageNetwork });
  *     }
  *     if (__BACKGROUND__) {
  *       runBackground('huddle', { network: serveNetwork });
@@ -47,8 +47,9 @@
  * web platform out of it. Passing the app to one function that checks the flags itself would keep
  * a second copy of all three in the background build, which needs none of them.
  *
- * The entry imports this module before its app, so the web platform's built-ins (`URL` and the
- * rest) are in place before Auwla's modules run: the router makes a `URL` as it loads.
+ * The app's own modules are loaded by the page (`App: () => …`), once it has the saved values and the phone's state: an
+ * app may read either as its modules run, as it may in a browser. The entry imports this module first, so the web
+ * platform's built-ins (`URL` and the rest) are in place before Auwla's modules run: the router makes a `URL` as it loads.
  *
  * https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime
  */
@@ -69,9 +70,10 @@ import type { NativeRouter, PageHistory, startRouter } from './router';
 import type { prepareFirstPage } from './first-page';
 import { ResizeObserver } from './resize-observer';
 import { defineMissing } from './web-platform/define';
-import { closeSheet, installFormGlobals } from './fields';
+import { installFormGlobals } from './fields';
+import { closeLayer } from './layer';
 import { flushPage } from './flush';
-import { mountApp, type CompiledApp, type MountedApp } from './mount-app';
+import { prepareApp, type CompiledApp, type MountedApp } from './mount-app';
 import type { NativeNode } from './native-tree';
 import { setLinkOpener } from './open-link';
 import { setStyleNotes, type StyleNotes } from './style-notes';
@@ -115,7 +117,8 @@ export type Check = (root: NativeNode) => unknown;
 export interface NativeApp {
   /** The app's name. The smoke test's results go to the host as `<name>-probe`. */
   readonly name: string;
-  readonly App: CompiledApp;
+  /** Loads the app's modules, and gives its component. Called once the page has the host's startup data. */
+  readonly App: () => CompiledApp;
   /**
    * The smoke test's checks by name, run on the main thread when the host asks for one
    * (`tests/smoke/`). Each app has `exercise`, which drives the app the way a person would.
@@ -233,19 +236,6 @@ export function renderPage(app: NativeApp): void {
     setServer(server);
     startDevice(data.device ?? {});
 
-    // The router keeps the page's address and history in memory, and is the active one before
-    // the app's routes are matched (`router.ts`).
-    const router: NativeRouter | undefined = app.router?.({
-      startPath: data.path ?? '/',
-      origin: server === undefined ? undefined : new URL(server).origin,
-      ...(data.history ? { history: JSON.parse(data.history) as PageHistory } : {}),
-    });
-    if (data.history !== undefined) {
-      router?.onHistory((history) => {
-        sendMessage(PAGE_HISTORY, { history: JSON.stringify(history) });
-      });
-    }
-
     // Only what this host can do is on `navigator`, so an app asks as it does in a browser:
     // `'share' in navigator`.
     const navigator = (globalThis as unknown as { navigator: Record<string, unknown> }).navigator;
@@ -265,24 +255,16 @@ export function renderPage(app: NativeApp): void {
         install(navigator, data.apiStates?.[name]);
       }
     }
-    setLinkOpener((url) => {
-      sendMessage(OPEN_LINK, { url });
-    });
-
-    setStyleNotes(app.styles);
-    // Before the app mounts, so its first layout already keeps clear of the phone's bars.
-    if (data.safeArea !== undefined) {
-      setSafeArea(page, data.safeArea);
-    }
-
-    // Installed before the app mounts, so its first `storage.get` already sees them.
+    // Installed before the app's modules run, so its first `storage.get` already sees them.
     setStorageBackend(
       hostStorage(savedValuesIn(data), (change) => {
         sendMessage(STORAGE_CHANGE, change);
       }),
     );
 
-    const mount = () => mountApp(page, app.App, {
+    // Not before: an app's modules may read a saved value, or ask how things are, as they load. A browser has all of it
+    // by then.
+    const prepared = prepareApp(page, {
       onTitle(title) {
         // Unmounting while the host closes takes the <head> away too; there is no window to tell.
         if (!isDestroyed()) {
@@ -299,7 +281,33 @@ export function renderPage(app: NativeApp): void {
           sendMessage(WINDOW_MENU, { menus });
         }
       },
-    }, (runtime) => {
+    });
+    const App = prepared.load(app.App);
+
+    // The router keeps the page's address and history in memory, and is the active one before
+    // the app's routes are matched (`router.ts`).
+    const router: NativeRouter | undefined = app.router?.({
+      startPath: data.path ?? '/',
+      origin: server === undefined ? undefined : new URL(server).origin,
+      ...(data.history ? { history: JSON.parse(data.history) as PageHistory } : {}),
+    });
+    if (data.history !== undefined) {
+      router?.onHistory((history) => {
+        sendMessage(PAGE_HISTORY, { history: JSON.stringify(history) });
+      });
+    }
+
+    setLinkOpener((url) => {
+      sendMessage(OPEN_LINK, { url });
+    });
+
+    setStyleNotes(app.styles);
+    // Before the app mounts, so its first layout already keeps clear of the phone's bars.
+    if (data.safeArea !== undefined) {
+      setSafeArea(page, data.safeArea);
+    }
+
+    const mount = () => prepared.mount(App, (runtime) => {
       router?.startMotion(runtime, { moves: data.pageMotion === true });
     });
 
@@ -348,7 +356,7 @@ export function renderPage(app: NativeApp): void {
       // Back before a check, so a check that came with it reads the page it went back to.
       if (request.back === true) {
         // A dialog over the page is what the person means to leave.
-        const wentBack = (HTML && closeSheet()) || mounted?.root.closeDialog() === true || (router?.back() ?? false);
+        const wentBack = closeLayer() || mounted?.root.closeDialog() === true || (router?.back() ?? false);
         if (!wentBack) {
           sendMessage(LEAVE, {});
         }

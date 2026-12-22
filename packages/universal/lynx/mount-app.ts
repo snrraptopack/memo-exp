@@ -30,19 +30,26 @@ export interface MountedApp {
   dispose(): void;
 }
 
+/** An app on its page, before it is mounted. */
+export interface PreparedApp {
+  /**
+   * Load the app's modules, and give what `load` gives. A module's own `$effect` belongs to the app that is active as the
+   * module runs, so they load in this one: in none, they would run once and never again.
+   */
+  load<T>(load: () => T): T;
+  /** Mount `App`. `beforeMount` gets the app's runtime just before that. */
+  mount(App: CompiledApp, beforeMount?: (runtime: ApplicationRuntime) => void): MountedApp;
+}
+
 /**
- * Mount `App` on `page`. `window` receives the title and the window menus the app's `<head>`
- * blocks set, each time they change (`head.ts`). `beforeMount` gets the app's runtime just before
- * the app mounts.
+ * Prepare `page` for an app. `window` receives the title and the window menus the app's `<head>` blocks set, each time
+ * they change (`head.ts`).
  */
-export function mountApp(page: ElementRef, App: CompiledApp, window: WindowHead, beforeMount?: (runtime: ApplicationRuntime) => void): MountedApp {
+export function prepareApp(page: ElementRef, window: WindowHead): PreparedApp {
   const runtime = createApplicationRuntime(undefined, { document: nativeRuntimeDocument });
   attachNativePage(runtime, __GetElementUniqueID(page));
-
-  beforeMount?.(runtime);
-
   const host = NativeNode.page(page);
-  const root = runWithApplicationRuntime(runtime, () => {
+  runWithApplicationRuntime(runtime, () => {
     // Writes settle together once the code that made them is done, as in a browser, and are then
     // shown. Settling each at once would let one update start inside another. A handler does not
     // wait for this: its writes settle as it ends (`native-tree.ts`, event listeners).
@@ -56,9 +63,19 @@ export function mountApp(page: ElementRef, App: CompiledApp, window: WindowHead,
       });
     });
     setHeadTarget(windowHead(window));
-
-    return App('app', null);
   });
+
+  return {
+    load: (load) => runWithApplicationRuntime(runtime, load),
+    mount(App, beforeMount) {
+      beforeMount?.(runtime);
+      return mountIn(runtime, host, App);
+    },
+  };
+}
+
+function mountIn(runtime: ApplicationRuntime, host: NativeNode, App: CompiledApp): MountedApp {
+  const root = runWithApplicationRuntime(runtime, () => App('app', null));
   // An app may begin with more than one element, or with a `<Group>` whose content comes later.
   const top = root.nodeName === '#document-fragment' ? host : root;
   host.appendChild(root);

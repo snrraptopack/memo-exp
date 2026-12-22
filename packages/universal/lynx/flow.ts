@@ -49,6 +49,10 @@ export interface FlowNode {
   element?: ElementRef;
   readonly outerElement: ElementRef | undefined;
   readonly childNodes: readonly FlowNode[];
+  /** The children, with the boxes that a style adds before and after them. */
+  readonly shownNodes: readonly FlowNode[];
+  /** Whether it is such a box (`::before`), and no child of the app's. */
+  readonly isGenerated: boolean;
   readonly parentNode: FlowNode | null;
   readonly pageId: number | undefined;
   readonly flow: Flow | undefined;
@@ -177,10 +181,10 @@ export class Flow {
     this.amongWords = amongWords;
     this.hints = hintsFor(this.node.allClasses);
 
-    const { childNodes } = this.node;
+    const childNodes = this.node.shownNodes;
     const hasWords = childNodes.some((child) => child.nodeType === TEXT && child.data !== '');
     const shown = childNodes.filter((child) => child.outerElement !== undefined && child.nodeType !== TEXT);
-    this.markPlaces(shown);
+    this.markPlaces(shown.filter((child) => !child.isGenerated));
 
     const flex = this.isFlex;
     for (const child of shown) {

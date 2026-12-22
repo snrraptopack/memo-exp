@@ -45,6 +45,8 @@ interface Warm {
   readonly component: RootComponent;
   /** Whether the app writes HTML tags. */
   readonly html: boolean;
+  /** What it uses of the browser (`BROWSER_PARTS`), as text to compare. */
+  readonly browserParts: string;
   /** What the app was found to use, which a rebuild gives again. */
   readonly found: NativeBuild;
   /** The files in the folder it works in, by their paths. */
@@ -91,7 +93,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
     const found = { ...built, bundle: bundler.bundle };
     const code = [...files.values()].map(withoutComments);
     const known = { imports: new Set(code.flatMap(packageImports)), locales: new Set(code.flatMap(namedLocales)) };
-    warm = { ...bundler, html: app.html, application, component, found, files, known };
+    warm = { ...bundler, html: app.html, browserParts: app.browserParts.join(), application, component, found, files, known };
     return found;
   }
 
@@ -159,7 +161,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
     const { build } = await state.application.update(paths.map((path) => `./${path}`));
     const app = compiledApp(build, root);
     const files = filesOf(app, state.component, state.found);
-    if (app.html !== state.html || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
+    if (app.html !== state.html || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
       return undefined;
     }
 

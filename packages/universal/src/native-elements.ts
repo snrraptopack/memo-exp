@@ -61,7 +61,8 @@ export const NATIVE_ELEMENTS: readonly NativeElement[] = [
   {
     name: 'video',
     title: '<Video>',
-    usedAs: inTemplate('video'),
+    // The player behind an `<audio>` too (`lynx/sound.ts`).
+    usedAs: inTemplate('(?:video|audio)'),
     library: 'xelement-video',
     behaviors: ['VideoBehavior'],
   },
