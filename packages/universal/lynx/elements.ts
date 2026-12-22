@@ -12,7 +12,6 @@
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { DRAWING_TAG, drawingSize } from './drawing';
 import { afterFlush } from './flush';
-import { pageIn } from './pages';
 
 /** What Lynx says of the device it runs on, on every thread. */
 declare const SystemInfo: { readonly platform: string };
@@ -232,8 +231,8 @@ const scrollView: NativeKind = {
     ...SHOWN_EVENTS,
     scroll: { native: 'scroll' },
     scrollend: { native: 'scrollend' },
-    // One made of `pages` has settled on another (`pages.ts`).
-    pagechange: { native: 'change', argument: (_element, event) => pageIn(event) },
+    // Never Lynx's: one made of `pages` says itself which it has settled on (`pages.ts`).
+    pagechange: { native: 'auwla-pagechange', argument: (_element, event) => (event.detail as { readonly page: number }).page },
   },
   applyAttribute(element, name, value) {
     if (name === 'horizontal') {

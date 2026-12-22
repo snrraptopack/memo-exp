@@ -190,7 +190,7 @@ export class NativeNode {
   private hiddenAsItLeft = false;
   /** Lynx's list, for a scroll view that has it draw its rows (`virtualize`, `list.ts`). */
   private list: RowList | undefined;
-  /** Lynx's pager, for a scroll view whose children are pages to swipe between (`pages`, `pages.ts`). */
+  /** The pages of a scroll view whose children are pages to swipe between (`pages`, `pages.ts`). */
   private pager: PagedView | undefined;
   /** The element around a scroll view that is pulled to refresh (`onRefresh`, `refresh.ts`). */
   private pull: PullToRefresh | undefined;
@@ -324,7 +324,7 @@ export class NativeNode {
       this.pager = new PagedView(
         this.pageId!,
         () => this.childNodes.filter((child) => child.element !== undefined),
-        (event) => this.dispatchNative('pagechange', event),
+        (page) => this.dispatchNative('pagechange', { detail: { page } } as ElementEvent),
       );
       this.becomeElement(this.pager.element, 'pages');
     }

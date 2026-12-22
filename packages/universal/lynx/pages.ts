@@ -1,21 +1,17 @@
 /**
  * `<ScrollView pages>`: children to swipe between sideways, one at a time, each as wide as the view.
  *
- * On Android it is Lynx's own `<viewpager>`, which follows the finger, settles on a page and leaves an
- * up-and-down scroll inside a page alone. The desktop's Lynx has none, so there it is a sideways
- * `<scroll-view>` with each child as wide as it.
+ * It is Lynx's `<scroll-view>`, sideways, with its own snapping (`item-snap`): a swipe, however hard, ends
+ * at the edge of the next page. Each child stands in an item as big as the view, which this makes.
  *
- * Either one wants each page in an item of its own, which this makes. It tells the app which page it
- * settled on with a `change` event, as `<viewpager>` does.
+ * Lynx has a `<viewpager>` on Android as well. It showed nothing there inside a scroll view that is
+ * pulled to refresh, and the desktop has none, so this uses what works on both.
  *
- * https://lynxjs.org/api/elements/built-in/viewpager
+ * https://lynxjs.org/api/elements/built-in/scroll-view
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { afterFlush, beforeFlush } from './flush';
-
-/** What Lynx says of the device it runs on, on every thread. */
-declare const SystemInfo: { readonly platform: string };
 
 /** One direct child of the scroll view: something with a Lynx element of its own. */
 export interface PageRow {
@@ -25,49 +21,38 @@ export interface PageRow {
 /** How long without a move, in milliseconds, is rest. */
 const REST = 100;
 
-/** The page number in a `change` event. */
-export function pageIn(event: ElementEvent): number {
-  const { index } = (event.detail ?? {}) as { readonly index?: unknown };
-  return Number(index ?? 0);
-}
+/** Each page as big as the view, with its child stretched over it, as a browser's grid does. */
+const ITEM_STYLE = 'width: 100%; height: 100%; flex-shrink: 0; display: grid; grid-template-columns: 100%; grid-template-rows: 100%;';
 
 export class PagedView {
   readonly element: ElementRef;
 
-  private readonly native = SystemInfo.platform === 'Android';
   /** The item around each page, and the pages in the order the element has them. */
   private readonly items = new Map<PageRow, ElementRef>();
   private placed: PageRow[] = [];
   private changed = false;
-  /** Whether the element has been on the screen, and so can move from page to page. */
-  private started = false;
   /** The page on the screen, as far as anyone has said. */
   private current = 0;
-  /** The desktop's: how wide the view is, from its last layout. */
+  /** How wide the view is, from its last layout. 0 until it has been on the screen. */
   private width = 0;
-  /** The desktop's: what waits for it to come to rest. */
+  /** What waits for it to come to rest. */
   private resting: number | undefined;
 
   /**
-   * `pages` gives the scroll view's children that have an element, in order. `turned` is told each
-   * `change` the element does not send itself.
+   * `pages` gives the scroll view's children that have an element, in order. `turned` gets the number of
+   * the page the person has swiped to.
    */
   constructor(
     private readonly pageId: number,
     private readonly pages: () => readonly PageRow[],
-    private readonly turned: (event: ElementEvent) => void,
+    private readonly turned: (page: number) => void,
   ) {
-    if (this.native) {
-      this.element = __CreateElement('viewpager', pageId);
-      __AddEventListener(this.element, 'change', (event) => {
-        this.current = pageIn(event);
-      }, {});
-      return;
-    }
-
     this.element = __CreateScrollView(pageId);
     __SetAttribute(this.element, 'scroll-orientation', 'horizontal');
     __SetAttribute(this.element, 'scroll-bar-enable', false);
+    // A page's start at the view's start.
+    __SetAttribute(this.element, 'item-snap', { factor: 0, offset: 0 });
+
     __AddEventListener(this.element, 'layoutchange', (event) => {
       const { width } = (event.detail ?? {}) as { readonly width?: number };
       if (typeof width === 'number' && width !== this.width) {
@@ -93,34 +78,22 @@ export class PagedView {
       return;
     }
     this.current = index;
-
-    if (!this.started) {
-      if (this.native) {
-        __SetAttribute(this.element, 'initial-select-index', index);
-      }
-      return;
+    if (this.width > 0) {
+      afterFlush(() => this.scrollTo(index, true));
     }
-    afterFlush(() => {
-      if (this.native) {
-        __InvokeUIMethod(this.element, 'selectTab', { index, smooth: true }, () => {});
-      } else {
-        this.scrollTo(index, true);
-      }
-    });
   }
 
   /** Take every page out of its item, as the view leaves the page. `update` puts them back. */
   release(): void {
+    clearTimeout(this.resting);
     for (const [page, item] of this.items) {
       __RemoveElement(item, page.outerElement!);
       __RemoveElement(this.element, item);
     }
     this.items.clear();
     this.placed = [];
-    this.started = false;
-    if (this.native) {
-      __SetAttribute(this.element, 'initial-select-index', this.current);
-    }
+    // It opens at its page when it comes back.
+    this.width = 0;
   }
 
   /** Give the element the pages there are now, in their order. */
@@ -151,16 +124,11 @@ export class PagedView {
       }
       this.placed.splice(index, 0, page);
     });
-
-    afterFlush(() => {
-      this.started = true;
-    });
   }
 
-  /** The page in an item as big as the view, which stretches it over the whole, as a browser's grid does. */
   private itemWith(page: PageRow): ElementRef {
-    const item = this.native ? __CreateElement('viewpager-item', this.pageId) : __CreateView(this.pageId);
-    __SetInlineStyles(item, 'width: 100%; height: 100%; flex-shrink: 0; display: grid; grid-template-columns: 100%; grid-template-rows: 100%;');
+    const item = __CreateView(this.pageId);
+    __SetInlineStyles(item, ITEM_STYLE);
     __AppendElement(item, page.outerElement!);
     this.items.set(page, item);
     return item;
@@ -174,13 +142,10 @@ export class PagedView {
     this.placed = this.placed.filter((placed) => placed !== page);
   }
 
-  // The desktop's own ---------------------------------------------------------------------------
-
   private scrollTo(index: number, smooth: boolean): void {
-    if (isDestroyed()) {
-      return;
+    if (!isDestroyed()) {
+      __InvokeUIMethod(this.element, 'scrollTo', { offset: index * this.width, smooth }, () => {});
     }
-    __InvokeUIMethod(this.element, 'scrollTo', { offset: index * this.width, smooth }, () => {});
   }
 
   /** Once it has come to rest, the page most of which shows is the page. */
@@ -194,7 +159,7 @@ export class PagedView {
       const index = Math.round(scrollLeft / this.width);
       if (index !== this.current) {
         this.current = index;
-        this.turned({ detail: { index } } as ElementEvent);
+        this.turned(index);
       }
     }, REST) as unknown as number;
   }

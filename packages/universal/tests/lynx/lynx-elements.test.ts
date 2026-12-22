@@ -140,7 +140,7 @@ it('puts pull to refresh around a scroll view, in its place', async () => {
   expect(drawn(fake(view))).toBe('view(text, refresh(refresh-header(view), scroll-view(text)), view)');
 });
 
-it('makes pages of a scroll view\'s children, and turns them', () => {
+it('makes pages of a scroll view\'s children, and turns them', async () => {
   const { view } = pageWithView();
   const pager = NativeNode.element('scrollview', 0);
   pager.setAttribute('pages', 'true');
@@ -158,13 +158,19 @@ it('makes pages of a scroll view\'s children, and turns them', () => {
   pager.addEventListener('pagechange', (page) => turned.push(page));
 
   flushPage();
-  expect(drawn(fake(pager))).toBe('viewpager(viewpager-item(view), viewpager-item(view))');
-  // It opens at its page, and moves to any after that.
-  expect(fake(pager).attributes['initial-select-index']).toBe(1);
-  expect(called).toEqual([]);
+  expect(drawn(fake(pager))).toBe('scroll-view(view(view), view(view))');
+  expect(fake(pager).attributes).toMatchObject({ 'scroll-orientation': 'horizontal', 'item-snap': { factor: 0, offset: 0 } });
+  // It opens at its page once it knows how wide it is, and moves to any after that.
+  const pause = (time: number) => new Promise((resolve) => { setTimeout(resolve, time); });
+  happen(fake(pager), 'layoutchange', { width: 300, height: 100 });
+  await pause(5);
+  expect(called).toEqual(['scrollTo {"offset":300,"smooth":false}']);
 
-  // The person swipes. The app's own state follows, which asks for no move.
-  happen(fake(pager), 'change', { index: 0, isDragged: true });
+  // The person swipes. The app hears of it once it rests, and its own state asks for no other move.
+  called = [];
+  happen(fake(pager), 'scroll', { scrollLeft: 120 });
+  happen(fake(pager), 'scroll', { scrollLeft: 0 });
+  await pause(130);
   pager.setAttribute('page', '0');
   flushPage();
   expect(turned).toEqual([0]);
@@ -172,7 +178,7 @@ it('makes pages of a scroll view\'s children, and turns them', () => {
 
   pager.setAttribute('page', '1');
   flushPage();
-  expect(called).toEqual(['selectTab {"index":1,"smooth":true}']);
+  expect(called).toEqual(['scrollTo {"offset":300,"smooth":true}']);
 
   pager.insertBefore(three, one);
   flushPage();

@@ -39,14 +39,6 @@ export const NATIVE_ELEMENTS: readonly NativeElement[] = [
     behaviors: ['SvgBehavior'],
   },
   {
-    name: 'viewpager',
-    title: '<ScrollView pages>',
-    // Its place among a template's attributes: `["scrollview", ["pages", "true"], …]`.
-    usedAs: /["'`]scrollview["'`]\s*,\s*\[[^\]]*["'`]pages["'`]\s*,\s*["'`](?:true)?["'`]/,
-    library: 'xelement-viewpager',
-    behaviors: ['ViewPagerBehavior', 'ViewPagerItemBehavior'],
-  },
-  {
     name: 'refresh',
     title: '<ScrollView onRefresh>',
     // Where the listener is set: `setListener(node, "refresh", void 0, handler, writes)`.

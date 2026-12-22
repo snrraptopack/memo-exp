@@ -145,7 +145,7 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 | Opening a list where it was left | `initial-scroll-offset`, `initial-scroll-index` | [scroll-memory.ts](../packages/universal/lynx/scroll-memory.ts) |
 | What a screen reader says | the `accessibility-…` attributes | `role`, `aria-…` |
 | Pull to refresh | XElement `refresh`, on Android | `<ScrollView onRefresh>`, [refresh.ts](../packages/universal/lynx/refresh.ts) |
-| Pages to swipe between | XElement `viewpager`, on Android | `<ScrollView pages>`, [pages.ts](../packages/universal/lynx/pages.ts) |
+| Pages to swipe between | `scroll-view` with `item-snap` | `<ScrollView pages>`, [pages.ts](../packages/universal/lynx/pages.ts) |
 | Something over the whole page | `position: fixed` | `<Dialog>`, [elements.ts](../packages/universal/lynx/elements.ts) |
 | Drawings | XElement `svg` | `<svg>`, [drawing.ts](../packages/universal/lynx/drawing.ts) |
 | Films | XElement `video`, on Android | `<Video>`, [playback.ts](../packages/universal/lynx/playback.ts) |
@@ -172,6 +172,7 @@ What is written here, because Lynx's own does not do the job:
 | Sign-in cookies, `WebSocket` | none | |
 | `URL`, `AbortController`, `TextEncoder`, `Event` | some, on the background thread | The main thread has none of them. |
 | `Intl`, `crypto` | none | Lynx's guide names polyfills for `Intl`; ours reads the phone's own language data. |
+| `<ScrollView pages>` | XElement `viewpager`, on Android | On a phone it stayed empty inside a view that is pulled to refresh, and reading its source did not show why. Lynx's own snapping on a sideways `scroll-view` does the same, on the desktop too. |
 | `<Dialog>` | XElement `overlay` | On Android it is a window of its own, as big as the phone's screen. It knows nothing of the space our window keeps clear of the keyboard and the bars, so a sheet would end under them. The desktop's Lynx has none. |
 | `env(safe-area-inset-top)` | no value on Android | |
 
