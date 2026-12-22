@@ -918,9 +918,7 @@ function leafProgramCall(
   const param = fn.params[0];
   const propNames = attributes.filter((_, index) => index !== keyIndex).map((attr) => attr.name);
   if (param !== undefined && destructuredProps(param) === null) {
-    const propMutated = is.Identifier(param)
-      && leafPlan.mutations.some((m) => m.targets.some((t) => t.binding.binding.declarations[0] === param));
-    if (!is.Identifier(param) || propMutated || memberPropAccesses(general.module.module, param, propNames) === null) return null;
+    if (!is.Identifier(param) || memberPropAccesses(general.module.module, param, propNames) === null) return null;
   }
   return { component: fn, localListeners, attributes, keyIndex };
 }

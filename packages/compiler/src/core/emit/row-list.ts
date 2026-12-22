@@ -484,9 +484,14 @@ export class RowComponents {
     const distinctProps = new Set(propNames).size === propNames.length && !propNames.includes('__proto__');
     const canPositional = param !== undefined && distinctProps
       && !row.props.some((prop) => needsPropertyName(prop.value));
-    const propMutated = param !== undefined && is.Identifier(param)
-      && component.mutations.some((m) => m.targets.some((t) => t.binding.binding.declarations[0] === param));
-    const memberAccesses = canPositional && is.Identifier(param) && !propMutated
+    // Unchained opaque/compiled call mutations (`complete(props.task)`) emit `() => props`
+    // in `emitMutations`, so they need the `props` object binding in scope. Direct member
+    // stores (`props.item.label += '!'`) and known/chained calls operate on `_prop_<key>`
+    // directly and stay positional.
+    const propNeedsObject = param !== undefined && is.Identifier(param)
+      && component.mutations.some((m) => m.kind === 'call' && m.method === undefined && m.chained !== true
+        && m.targets.some((t) => t.binding.binding.declarations[0] === param));
+    const memberAccesses = canPositional && is.Identifier(param) && !propNeedsObject
       ? memberPropAccesses(this.plan.module.module, param, propNames)
       : null;
     const positional = canPositional && (!is.Identifier(param) || memberAccesses !== null);
