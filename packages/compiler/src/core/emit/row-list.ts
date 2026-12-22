@@ -37,6 +37,7 @@ export function emitRowList(
   hole: ViewHole | null = null,
   ownerRef?: string,
   staticNamespace: 'inherit' | 'html' | 'svg' | null = null,
+  mountOnly = false,
 ): {
   readonly list: string;
   readonly declarations: readonly Statement[];
@@ -114,8 +115,9 @@ export function emitRowList(
         declarations.push(statement('const $$owner = $$value;', { owner, value: renderOwner({ ...context, namespace }) }));
       }
     }
-    const canUnifyRow = !names.server && countPlainRowSites(sites) >= 4;
+    const canUnifyRow = !names.server && !mountOnly && countPlainRowSites(sites) >= 4;
     const rowEmitted = emitRow(value.template, sites, { ...rowContext, namespace, owner }, (emitted, root, unifiedApply) => {
+      if (mountOnly) return mountOnlyEntry(root, emitted.dispose);
       const next = params.map((param) => names.fresh(`_${param}`));
       const updateBody = unifiedApply !== undefined
         ? [...assign(params, next), ...recompute(), statement('$$apply();', { apply: unifiedApply })]
@@ -186,14 +188,17 @@ export function emitRowList(
         if (is.ExpressionStatement(updateCall) && is.CallExpression(updateCall.expression)) {
           updateCall.expression.arguments = propValues();
         }
+        const rowDispose = factory.disposes ? [statement('$$row.dispose();', { row })] : [];
         const body: Statement[] = [
           ...declare,
           statement('const $$row = $$call;', { row, call: mountCall }),
-          b.ReturnStatement({ argument: entry(`${row}.node`, next, [
-            ...assign(params, next),
-            ...recompute(),
-            updateCall,
-          ], factory.disposes ? [statement('$$row.dispose();', { row })] : []) }),
+          b.ReturnStatement({ argument: mountOnly && !factory.invalidates
+            ? mountOnlyEntry(`${row}.node`, rowDispose)
+            : entry(`${row}.node`, next, [
+              ...assign(params, next),
+              ...recompute(),
+              updateCall,
+            ], rowDispose) }),
         ];
         create = arrow(params, b.BlockStatement({ body }));
       }
@@ -225,14 +230,17 @@ export function emitRowList(
       });
       const row = names.fresh('_row');
       const next = params.map((param) => names.fresh(`_${param}`));
+      const rowDispose = factory.disposes ? [statement('$$row.dispose();', { row })] : [];
       const body: Statement[] = [
         ...declare,
         statement('const $$row = $$factory($$props, $$owner);', { row, owner, props: props(), factory: factory.name }),
-        b.ReturnStatement({ argument: entry(`${row}.node`, next, [
-          ...assign(params, next),
-          ...recompute(),
-          statement('$$row.update($$props);', { row, props: props() }),
-        ], factory.disposes ? [statement('$$row.dispose();', { row })] : []) }),
+        b.ReturnStatement({ argument: mountOnly && !factory.invalidates
+          ? mountOnlyEntry(`${row}.node`, rowDispose)
+          : entry(`${row}.node`, next, [
+            ...assign(params, next),
+            ...recompute(),
+            statement('$$row.update($$props);', { row, props: props() }),
+          ], rowDispose) }),
       ];
       create = arrow(params, b.BlockStatement({ body }));
     }
@@ -806,6 +814,21 @@ function emitRow(
 
 function assign(params: readonly string[], next: readonly string[]): Statement[] {
   return params.map((param, index) => statement('$$param = $$next;', { param, next: next[index]! }));
+}
+
+/** `{ node }` or `{ node, dispose() { … } }` for a mount-only row list whose rows never update. */
+function mountOnlyEntry(node: string, dispose: readonly Statement[]): Expression {
+  const value = expression(dispose.length === 0 ? '({ node: $$node })' : '({ node: $$node, dispose() {} })', {
+    node: expression(node),
+  });
+  if (value.type !== 'ObjectExpression') return value;
+  for (const property of value.properties) {
+    if (property.type === 'Property' && property.key.type === 'Identifier'
+      && property.key.name === 'dispose' && property.value.type === 'FunctionExpression') {
+      property.value.body!.body = [...dispose];
+    }
+  }
+  return value;
 }
 
 /** `{ node, update(...next) { … }, dispose() { … } }`, with no `dispose` when it would be empty. */

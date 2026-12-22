@@ -518,8 +518,14 @@ export function emitSites(
     }
     const value = names.fresh('_value');
     // The row list exists before the site's `map` call passes it to the runtime.
+    const rowListMountOnly = site.kind === 'text' && site.listStrategy === 'rows' && site.rows !== undefined
+      && !replays
+      && site.rows.routes.length === 0
+      && !plan.dynamicSites.has(site.expression)
+      && !(plan.siteInputs.get(site.expression) ?? []).some((binding) => versions.has(binding)
+        || (!names.server && batch !== null && holdsForeignValue(binding.binding)));
     const rowList = site.kind === 'text' && site.listStrategy === 'rows' && site.rows !== undefined
-      ? emitRowList(site.rows, node, context, hole, slotOwner(), templateSiteNamespace(plan.template, site.node))
+      ? emitRowList(site.rows, node, context, hole, slotOwner(), templateSiteNamespace(plan.template, site.node), rowListMountOnly)
       : null;
     if (rowList !== null) {
       mount.push(...rowList.declarations);
@@ -593,7 +599,7 @@ export function emitSites(
     }
 
     const routed = rowList !== null && site.kind === 'text' && site.rows!.routes.length > 0;
-    const needsCollector = context.values === undefined && (plan.dynamicSites.has(site.expression) || routed);
+    const needsCollector = context.values === undefined && plan.dynamicSites.has(site.expression);
     const leafComp = needsCollector && !routed && context.leafRerun !== undefined ? names.fresh('_leafComp') : null;
     const mountLeafFrame = leafComp !== null ? names.fresh('_frame') : null;
     const computation = needsCollector && leafComp === null ? names.fresh('_siteComputation') : null;
@@ -642,7 +648,7 @@ export function emitSites(
       mount.push(statement('const $$watch = $$runtime.watchShown(() => $$batch.mark());', { watch: shownWatch, runtime, batch: batch! }));
       dispose.push(statement('$$watch();', { watch: shownWatch }));
     }
-    const updates = !rowLiteral && (inputs.size > 0 || computation !== null || replays || opaque);
+    const updates = !rowLiteral && (inputs.size > 0 || computation !== null || replays || opaque || routed);
     const eventBatch = batch === null ? buildExpression('null') : buildExpression(batch);
     if (site.kind === 'event' && used && rowLiteral && batch !== null) {
       mount.push(statement('$$runtime.setRowListener($$node, $$event, $$expression, $$batch);', {
@@ -1058,7 +1064,9 @@ export function emitSites(
       group = groupKey === null ? null : { key: groupKey, body, tail: tail.length };
     }
     if (routed) {
-      const refreshStmt = statement('$$list.refresh($$computation);', { list: rowList.list, computation: computation! });
+      const refreshStmt = computation === null
+        ? statement('$$list.refresh();', { list: rowList.list })
+        : statement('$$list.refresh($$computation);', { list: rowList.list, computation });
       update.push(unifiedMask
         ? guardedStatements(buildExpression(`${context.bitmask!.mask} >= 0`), [refreshStmt])
         : refreshStmt);

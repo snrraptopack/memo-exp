@@ -384,4 +384,97 @@ describe('lean emission', () => {
     expect(root.querySelector('#summary')!.textContent).toBe('b,c,a');
     expect([...root.querySelectorAll('#dyn li')].map((n) => n.textContent)).toEqual(['0-B', '1-C', '2-A']);
   });
+
+  it('unifies multi-site mount/update, prunes dead routed tracked reads and collectors, and emits mount-only row lists', async () => {
+    const { root, code } = await mountApp(`
+      const colors = ['red', 'green', 'blue'];
+      const tags = ['one', 'two'];
+      export function App() {
+        let color = colors[0];
+        let opened = false;
+        let count = 0;
+        return (
+          <section data-open={opened ? 'yes' : 'no'}>
+            <output id="out">{color}:{count}</output>
+            <div id="swatches">
+              {colors.map((swatch) => (
+                <button key={swatch} class={swatch === color ? 'active' : ''} style={{ background: swatch }} onClick={() => color = swatch}>{swatch}</button>
+              ))}
+            </div>
+            <ul id="tags">
+              {tags.map((tag) => (
+                <li key={tag} onClick={() => count++}>{tag}</li>
+              ))}
+            </ul>
+            <button id="toggle" onClick={() => opened = !opened}>{opened ? 'close' : 'open'}</button>
+          </section>
+        );
+      }
+    `);
+
+    expect(code).toContain('let _mask = -1;');
+    expect(code).toContain('function _sync()');
+    expect(code).not.toContain('createComputation');
+    expect(code).not.toContain('createSiteComputation');
+    expect(code).not.toContain('_readKey');
+    expect(code).not.toContain('_publishedVersion');
+    expect(code).not.toContain('_textActive');
+    expect(code).toContain('.refresh()');
+    expect(code).toContain('return { node: _clone');
+
+    const swatches = [...root.querySelectorAll('#swatches button')] as HTMLButtonElement[];
+    expect(swatches.map((b) => b.className)).toEqual(['active', '', '']);
+    swatches[2]!.click();
+    expect(swatches.map((b) => b.className)).toEqual(['', '', 'active']);
+    expect(root.querySelector('#out')!.textContent).toBe('blue:0');
+
+    const tagEls = [...root.querySelectorAll('#tags li')] as HTMLElement[];
+    expect(tagEls.map((li) => li.textContent)).toEqual(['one', 'two']);
+    tagEls[1]!.click();
+    expect(root.querySelector('#out')!.textContent).toBe('blue:1');
+
+    const toggle = root.querySelector('#toggle') as HTMLButtonElement;
+    expect(toggle.textContent).toBe('open');
+    toggle.click();
+    expect(toggle.textContent).toBe('close');
+    expect(root.querySelector('section')!.getAttribute('data-open')).toBe('yes');
+  });
+
+  it('lowers static record-array entries with pure string-method attributes before key', async () => {
+    const { root, code } = await mountApp(`
+      const projects = [
+        { name: 'Alpha', tag: 'UI' },
+        { name: 'Beta', tag: 'JVM' },
+      ];
+      export function App() {
+        let opened = false;
+        let picked = '';
+        return (
+          <section>
+            <button id="open" onClick={() => opened = !opened}>toggle</button>
+            <output id="picked">{picked}</output>
+            <div id="deck">
+              {Array.from(projects.entries(), ([index, item]) => (
+                <button class={'release ' + item.name.toLowerCase()} key={item.name} disabled={!opened} onClick={() => picked = index + ':' + item.tag}>
+                  <span>{item.name}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      }
+    `);
+
+    expect(code).toContain('createRowList');
+    expect(code).not.toContain('_textActive');
+    expect(code).not.toContain('childSlot');
+    const buttons = [...root.querySelectorAll('#deck button')] as HTMLButtonElement[];
+    expect(buttons.map((b) => b.className)).toEqual(['release alpha', 'release beta']);
+    expect(buttons.map((b) => b.disabled)).toEqual([true, true]);
+
+    (root.querySelector('#open') as HTMLButtonElement).click();
+    expect(buttons.map((b) => b.disabled)).toEqual([false, false]);
+    buttons[1]!.click();
+    expect(root.querySelector('#picked')!.textContent).toBe('1:JVM');
+  });
 });

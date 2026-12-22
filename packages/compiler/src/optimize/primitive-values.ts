@@ -14,10 +14,16 @@ import type { Optimization } from '.';
 /** Every admitted initializer and successful store has a primitive result. */
 function staysPrimitive(
   node: BindingNode,
+  graph: SemanticGraph,
   known?: (identifier: Extract<Node, { type: 'Identifier' }>) => boolean,
 ): boolean {
   const { binding } = node;
   const module = binding.file;
+  const isPrim = (expr: Expression, k?: (identifier: Extract<Node, { type: 'Identifier' }>) => boolean): boolean => {
+    return alwaysPrimitive(expr, k)
+      || staticPrimitiveElement(expr, module, graph) !== null
+      || staticFieldRead(expr, module, graph)?.primitive === true;
+  };
 
   if (node.kind !== 'Constant' && node.kind !== 'State' && node.kind !== 'Derived') {
     return false;
@@ -54,7 +60,7 @@ function staysPrimitive(
       return ref === binding || known(identifier);
     };
 
-  if (declarator.init !== null && !alwaysPrimitive(declarator.init, initKnown)) {
+  if (declarator.init !== null && !isPrim(declarator.init, initKnown)) {
     return false;
   }
 
@@ -94,7 +100,7 @@ function staysPrimitive(
     // Plain and logical assignments can store their RHS unchanged.
     if ((operation.operator === '=' || operation.operator === '&&='
       || operation.operator === '||=' || operation.operator === '??=')
-      && !alwaysPrimitive(operation.right, writeKnown)) {
+      && !isPrim(operation.right, writeKnown)) {
       return false;
     }
   }
@@ -145,7 +151,7 @@ export function primitiveBindings(plan: ModulePlan, graph: SemanticGraph): Reado
     grew = false;
     for (const node of candidates) {
       if (primitives.has(node.binding)) continue;
-      if (staysPrimitive(node, isProven)) {
+      if (staysPrimitive(node, graph, isProven)) {
         primitives.add(node.binding);
         grew = true;
       }
@@ -229,20 +235,25 @@ export const primitiveValues: Optimization = {
       return binding != null && directBindings.has(binding);
     };
     const redefined = redefinedNames(module);
+    const isDirectExpr = (expr: Expression): boolean => {
+      return alwaysDirectText(expr, isDirect)
+        || staticPrimitiveElement(expr, module, graph)?.directText === true
+        || staticFieldRead(expr, module, graph)?.directText === true;
+    };
     let refined = true;
     while (refined && directBindings.size > 0) {
       refined = false;
       for (const binding of [...directBindings]) {
         const node = graph.bindings.get(binding)!;
         const declarator = binding.file.parentOf(binding.declarations[0]!) as Extract<Node, { type: 'VariableDeclarator' }>;
-        let ok = alwaysDirectText(declarator.init!, isDirect);
+        let ok = isDirectExpr(declarator.init!);
         if (ok) {
           for (const { site } of node.writes) {
             if (site.kind !== 'assign') continue;
             const op = site.node;
             if (is.AssignmentExpression(op)
               && (op.operator === '=' || op.operator === '&&=' || op.operator === '||=' || op.operator === '??=')
-              && !alwaysDirectText(op.right, isDirect)) {
+              && !isDirectExpr(op.right)) {
               ok = false;
               break;
             }
@@ -280,6 +291,10 @@ export const primitiveValues: Optimization = {
       if (is.LogicalExpression(value)) return runsNoCode(value.left as Expression) && runsNoCode(value.right);
       if (is.UnaryExpression(value)) return value.operator !== 'delete' && runsNoCode(value.argument);
       if (is.ConditionalExpression(value)) return runsNoCode(value.test) && runsNoCode(value.consequent) && runsNoCode(value.alternate);
+      if (is.ObjectExpression(value)) {
+        return value.properties.every((prop) => is.Property(prop) && prop.kind === 'init'
+          && !prop.computed && !prop.method && runsNoCode(prop.value as Expression));
+      }
       return false;
     };
 
@@ -462,8 +477,33 @@ export const primitiveValues: Optimization = {
       }
     }
 
+    // Both `ValueSlot.write` and `row-list` check `if (disposed) return` before invoking a view's
+    // `update()`. Only authored code running inside `update()` before a text site (a preceding
+    // impure row declaration or an earlier non-quiet site) can dispose the view mid-update.
+    const quietValueEntry = (node: Node): boolean => {
+      let current = node;
+      let parent = module.parentOf(current);
+      while (parent !== null && is.ParenthesizedExpression(parent)) {
+        current = parent;
+        parent = module.parentOf(current);
+      }
+      if (parent === null || !is.ReturnStatement(parent)) return true;
+      const block = module.parentOf(parent);
+      if (block === null || !is.BlockStatement(block)) return true;
+      for (const stmt of block.body) {
+        if (stmt === parent) break;
+        if (!is.VariableDeclaration(stmt) || stmt.kind !== 'const') return false;
+        for (const declarator of stmt.declarations) {
+          if (!is.Identifier(declarator.id) || declarator.init === null || !runsNoCode(declarator.init)) {
+            return false;
+          }
+        }
+      }
+      return true;
+    };
+
     const values = general.values.map((value) => {
-      const sites = specialize(value.sites, false);
+      const sites = specialize(value.sites, quietValueEntry(value.node));
 
       if (sites === value.sites) {
         return value;

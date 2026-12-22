@@ -33,22 +33,89 @@ import { isPureComponentBody, rowReuse } from './row-reuse';
 import type { ComponentPlan, LeafComponentCall, LeafProgramCall, ModulePlan, MutationPlan, RenderValuePlan, RowListPlan, Site, Template } from '../core/plan/model';
 import type { FunctionNode } from '../core/resolve/functions';
 import { cleanJsxText, unwrap } from '../core/plan/jsx';
+import { staticArrayInfo, staticFieldRead, staticPrimitiveElement } from '../core/plan/static-data';
 import { alwaysPrimitive } from '../core/plan/template';
 import { destructuredProps, isComponentCall, memberPropAccesses } from '../features/components/plan';
 import { attributeValue, needsPropertyName } from '../features/components/dom';
 import { hasDynamicScope } from './closed-lists';
 import { mappingCall } from './mapping-calls';
+import { methodFact, redefinedNames } from './method-facts';
 import type { Optimization } from '.';
 
 type Element = Extract<Node, { type: 'JSXElement' }>;
 type RowProp = Extract<RowListPlan['row'], { kind: 'component' }>['props'][number];
 
-function pureBeforeKey(expression: Expression, params: ReadonlySet<Binding>, module: Module): boolean {
+/** Whether `expression` is guaranteed to evaluate to a string without side effects or throwing. */
+function isProvenString(
+  expression: Expression,
+  params: ReadonlySet<Binding>,
+  module: Module,
+  graph: SemanticGraph,
+  redefined: ReadonlySet<string>,
+): boolean {
+  const value = unwrap(expression);
+  if (is.Literal(value)) return typeof value.value === 'string' && !('regex' in value && value.regex != null);
+  if (is.TemplateLiteral(value)) {
+    return value.expressions.every((part) => pureBeforeKey(part, params, module, graph, redefined));
+  }
+  if (staticFieldRead(value, module, graph)?.string === true) return true;
+  if (staticPrimitiveElement(value, module, graph)?.string === true) return true;
+  if (is.CallExpression(value) && !value.optional && is.MemberExpression(value.callee)
+    && !value.callee.computed && !value.callee.optional && is.Identifier(value.callee.property)) {
+    const name = value.callee.property.name;
+    if (!redefined.has(name) && methodFact(name)?.stringResult === true
+      && !value.arguments.some((arg) => is.SpreadElement(arg))
+      && isProvenString(value.callee.object as Expression, params, module, graph, redefined)
+      && value.arguments.every((arg) => pureBeforeKey(arg as Expression, params, module, graph, redefined))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function pureBeforeKey(
+  expression: Expression,
+  params: ReadonlySet<Binding>,
+  module: Module,
+  graph: SemanticGraph,
+  redefined: ReadonlySet<string>,
+): boolean {
   const value = unwrap(expression);
   if (is.Literal(value)) return !('regex' in value);
   if (is.Identifier(value)) {
     const binding = module.referenceOf(value)?.binding;
-    return binding !== null && binding !== undefined && params.has(binding);
+    if (binding !== null && binding !== undefined && params.has(binding)) return true;
+    return staticPrimitiveElement(value, module, graph) !== null;
+  }
+  if (staticFieldRead(value, module, graph)?.primitive === true) return true;
+  if (is.TemplateLiteral(value)) {
+    return value.expressions.every((part) => pureBeforeKey(part, params, module, graph, redefined));
+  }
+  if (is.BinaryExpression(value)) {
+    return value.operator !== 'in' && value.operator !== 'instanceof'
+      && pureBeforeKey(value.left as Expression, params, module, graph, redefined)
+      && pureBeforeKey(value.right, params, module, graph, redefined);
+  }
+  if (is.LogicalExpression(value)) {
+    return pureBeforeKey(value.left as Expression, params, module, graph, redefined)
+      && pureBeforeKey(value.right, params, module, graph, redefined);
+  }
+  if (is.UnaryExpression(value)) {
+    return value.operator !== 'delete'
+      && pureBeforeKey(value.argument, params, module, graph, redefined);
+  }
+  if (is.ConditionalExpression(value)) {
+    return pureBeforeKey(value.test, params, module, graph, redefined)
+      && pureBeforeKey(value.consequent, params, module, graph, redefined)
+      && pureBeforeKey(value.alternate, params, module, graph, redefined);
+  }
+  if (is.CallExpression(value) && !value.optional && is.MemberExpression(value.callee)
+    && !value.callee.computed && !value.callee.optional && is.Identifier(value.callee.property)) {
+    const name = value.callee.property.name;
+    return !redefined.has(name) && methodFact(name)?.stringResult === true
+      && !value.arguments.some((arg) => is.SpreadElement(arg))
+      && isProvenString(value.callee.object as Expression, params, module, graph, redefined)
+      && value.arguments.every((arg) => pureBeforeKey(arg as Expression, params, module, graph, redefined));
   }
   return false;
 }
@@ -78,6 +145,7 @@ function rowList(
   values: ReadonlyMap<Node, RenderValuePlan>,
   calls: ReadonlyMap<Node, MutationPlan>,
   syntheticCalls: Map<Node, MutationPlan>,
+  redefined: ReadonlySet<string>,
 ): RowListPlan | null {
   if (site.kind !== 'text' || site.primitive || site.spread === true || site.rows !== undefined) return null;
   const call = site.expression;
@@ -116,7 +184,7 @@ function rowList(
   if (value !== undefined) {
     if (value.template.roots.length !== 1) return null;
     if (value.template.nodes[value.template.roots[0]!]!.kind !== 'element') return null;
-    if (value.keyIndex !== null && !value.sites.slice(0, value.keyIndex).every((entry) => pureBeforeKey(entry.expression, paramBindings, module))) {
+    if (value.keyIndex !== null && !value.sites.slice(0, value.keyIndex).every((entry) => pureBeforeKey(entry.expression, paramBindings, module, graph, redefined))) {
       return null;
     }
     // A row writes its text with no computation to collect what an object's own `toString` reads:
@@ -129,7 +197,7 @@ function rowList(
       routes: [], declarations, row: { kind: 'element', value },
     };
   } else {
-    rows = componentRow(call, callback, body, declarations, general, components, paramBindings);
+    rows = componentRow(call, callback, body, declarations, general, graph, components, paramBindings, redefined);
     if (rows !== null && mapping.entries !== undefined) {
       rows = { ...rows, entries: mapping.entries };
     }
@@ -216,8 +284,9 @@ function readsDeclared(module: Module, node: Node, declared: readonly Node[]): b
 /** `<Row key={…} a={…} />` with plain attributes, no children, for a leaf component. */
 function componentRow(
   call: RowListPlan['call'], callback: RowListPlan['callback'], element: Element,
-  declarations: RowListPlan['declarations'], general: ModulePlan,
+  declarations: RowListPlan['declarations'], general: ModulePlan, graph: SemanticGraph,
   components: ReadonlyMap<Node, ComponentPlan>, paramBindings: ReadonlySet<Binding>,
+  redefined: ReadonlySet<string>,
 ): RowListPlan | null {
   if (!isComponentCall(element) || !is.JSXIdentifier(element.openingElement.name)) return null;
   if (element.children.some((child) => !is.JSXText(child) || cleanJsxText(child.value) !== '')) return null;
@@ -234,7 +303,7 @@ function componentRow(
   const keys = named.filter((attribute) => attribute.name === 'key');
   const keyIndex = named.findIndex((attribute) => attribute.name === 'key');
   if (keys.length > 1) return null;
-  if (keyIndex > 0 && !named.slice(0, keyIndex).every((attribute) => pureBeforeKey(attribute.value, paramBindings, general.module.module))) {
+  if (keyIndex > 0 && !named.slice(0, keyIndex).every((attribute) => pureBeforeKey(attribute.value, paramBindings, general.module.module, graph, redefined))) {
     return null;
   }
   const localListeners = new Set<Node>();
@@ -460,6 +529,7 @@ function qualifiesRowRoute(
 function withRoutes(
   rows: RowListPlan, site: Site, general: ModulePlan, component: ComponentPlan,
   inputs: Map<Node, readonly BindingNode[]>, routed: Map<Node, BindingNode>,
+  routedTracked: Set<Node>,
 ): RowListPlan {
   const module = general.module.module;
   const param = rows.entries !== undefined ? rows.entries.itemNode : rows.callback.params[0];
@@ -497,6 +567,11 @@ function withRoutes(
       && !componentKey(module, keySide, rows.key, rows, parameter)) continue;
     routes.push({ node: comparison, binding });
     routed.set(comparison, binding);
+    // The compiled row replaces this comparison with an untracked lexical read, so the
+    // component's own `trackedReads` no longer needs a key/reader/publisher for it.
+    if (node.start >= rows.callback.start && node.end <= rows.callback.end) {
+      routedTracked.add(node);
+    }
   }
   for (const binding of new Set(routes.map((route) => route.binding))) {
     const uses = binding.binding.references.filter((reference) => !reference.isWrite
@@ -508,6 +583,131 @@ function withRoutes(
     }
   }
   return routes.length === 0 ? rows : { ...rows, routes };
+}
+
+/**
+ * Whether a lowered row list over immutable static data (`staticArrayInfo`) makes zero dynamic
+ * tracked reads during row creation/update, so it needs no `_siteComputation`.
+ */
+function isQuietStaticRowList(
+  rows: RowListPlan,
+  general: ModulePlan,
+  components: ReadonlyMap<Node, ComponentPlan>,
+  graph: SemanticGraph,
+  component: ComponentPlan,
+  routedTracked: ReadonlySet<Node>,
+  redefined: ReadonlySet<string>,
+): boolean {
+  if (general.sourceFlow !== undefined) return false;
+  const module = general.module.module;
+  const mapping = mappingCall(module, rows.call);
+  if (mapping === null || staticArrayInfo(mapping.items, module, graph) === null) return false;
+
+  const routedExpressions = new Set<Node>(rows.routes.map((route) => route.node));
+  const sharedBindings = new Set<Binding>([...general.sharedReads.values()].map((read) => read.binding.binding));
+  const globalNodes = new Set<Node>(general.globals.accesses.map((access) => access.node));
+  const remainingTracked = new Set<Node>(
+    component.trackedReads.filter((read) => !routedTracked.has(read.node)).map((read) => read.node),
+  );
+  const localBindings = callbackParamBindings(rows.callback, module);
+  const shape = rowShape(rows.callback);
+  if (shape !== null) {
+    for (const declNode of shape.bindings) {
+      const binding = module.bindingOf(declNode);
+      if (binding !== null) localBindings.add(binding);
+    }
+  }
+  const localState = new Set<Binding>(component.state.map((node) => node.binding));
+
+  const isQuietExpr = (expr: Expression): boolean => {
+    const value = unwrap(expr);
+    if (routedExpressions.has(value)) return true;
+    if (globalNodes.has(value) || remainingTracked.has(value)) return false;
+    if (is.Literal(value)) return !('regex' in value);
+    if (is.ArrowFunctionExpression(value) || is.FunctionExpression(value)) return true;
+    if (is.Identifier(value)) {
+      const binding = module.referenceOf(value)?.binding;
+      if (binding == null) return value.name === 'undefined';
+      if (sharedBindings.has(binding)) return false;
+      if (localBindings.has(binding) || localState.has(binding)) return true;
+      if (staticPrimitiveElement(value, module, graph) !== null) return true;
+      return graph.bindings.get(binding)?.kind === 'Constant';
+    }
+    if (is.MemberExpression(value)) {
+      if (staticFieldRead(value, module, graph)?.getterFree === true) {
+        return !value.computed || isQuietExpr(value.property as Expression);
+      }
+      if (!value.computed && is.Identifier(value.property) && value.property.name === 'length') {
+        return staticArrayInfo(value.object, module, graph) !== null
+          || isProvenString(value.object as Expression, localBindings, module, graph, redefined);
+      }
+      return false;
+    }
+    if (is.CallExpression(value)) {
+      if (!value.optional && is.MemberExpression(value.callee)
+        && !value.callee.computed && !value.callee.optional && is.Identifier(value.callee.property)) {
+        const name = value.callee.property.name;
+        return !redefined.has(name) && methodFact(name)?.stringResult === true
+          && !value.arguments.some((arg) => is.SpreadElement(arg))
+          && isProvenString(value.callee.object as Expression, localBindings, module, graph, redefined)
+          && value.arguments.every((arg) => isQuietExpr(arg as Expression));
+      }
+      return false;
+    }
+    if (is.TemplateLiteral(value)) return value.expressions.every(isQuietExpr);
+    if (is.BinaryExpression(value)) {
+      return value.operator !== 'in' && value.operator !== 'instanceof'
+        && isQuietExpr(value.left as Expression) && isQuietExpr(value.right);
+    }
+    if (is.LogicalExpression(value)) return isQuietExpr(value.left as Expression) && isQuietExpr(value.right);
+    if (is.UnaryExpression(value)) return value.operator !== 'delete' && isQuietExpr(value.argument);
+    if (is.ConditionalExpression(value)) {
+      return isQuietExpr(value.test) && isQuietExpr(value.consequent) && isQuietExpr(value.alternate);
+    }
+    if (is.ObjectExpression(value)) {
+      return value.properties.every((prop) => is.Property(prop) && prop.kind === 'init'
+        && !prop.computed && !prop.method && isQuietExpr(prop.value as Expression));
+    }
+    if (is.ArrayExpression(value)) {
+      return value.elements.every((el) => el === null || (!is.SpreadElement(el) && isQuietExpr(el)));
+    }
+    return false;
+  };
+
+  if (!rows.declarations.every((decl) => isQuietExpr(decl.init))) return false;
+  if (rows.key !== null && !isQuietExpr(rows.key)) return false;
+
+  if (rows.row.kind === 'element') {
+    const checkSites = (list: readonly Site[], skipIndex?: number): boolean => list.every((entry, idx) => {
+      if (idx === skipIndex) return true;
+      if (entry.kind === 'key') return true;
+      if (entry.kind === 'ref') return false;
+      if (entry.kind === 'event') return isQuietExpr(entry.expression);
+      if (entry.kind === 'conditional') {
+        return entry.selectorInputs.every(isQuietExpr)
+          && entry.branches.every((branch) => checkSites(branch.sites));
+      }
+      if (entry.kind === 'text') {
+        if (!entry.primitive || entry.spread === true || entry.rows !== undefined
+          || entry.leaf !== undefined || entry.routeRegion === true) {
+          return false;
+        }
+        return entry.parts === undefined
+          ? isQuietExpr(entry.expression)
+          : entry.parts.every((part) => typeof part === 'string' || isQuietExpr(part));
+      }
+      return isQuietExpr(entry.expression);
+    });
+    return checkSites(rows.row.value.sites, rows.row.value.keyIndex ?? undefined);
+  }
+
+  const leafPlan = components.get(rows.row.component);
+  if (leafPlan === undefined) return false;
+  if (leafPlan.mutations.some((mutation) => mutation.targets.length > 0 && mutation.method?.kind !== 'read')) {
+    return false;
+  }
+  if (leafReadsDynamic(rows.row.component, general, components)) return false;
+  return rows.row.props.every((prop) => isQuietExpr(prop.value));
 }
 
 /**
@@ -792,6 +992,7 @@ export const rowLists: Optimization = {
     // Iterate until a fixed point so components whose own nested lists/leaves were
     // lowered on an earlier pass (e.g. `TableRow` containing `TableCell` rows) can
     // qualify as leaf rows for their outer callers (`Table`).
+    const redefined = redefinedNames(general.module.module);
     const components = new Map(general.components);
     for (;;) {
       const roundFound = new Set<Node>();
@@ -800,9 +1001,10 @@ export const rowLists: Optimization = {
         const inputs = new Map(component.siteInputs);
         const dynamicSites = new Set(component.dynamicSites);
         const syntheticCalls = new Map<Node, MutationPlan>();
+        const routedTracked = new Set<Node>();
         let dynamicChanged = false;
         const plan = (site: Site) => {
-          const rows = rowList(site, general, graph, components, values, calls, syntheticCalls);
+          const rows = rowList(site, general, graph, components, values, calls, syntheticCalls, redefined);
           if (rows === null) return null;
           replacedCallbacks.add(rows.callback);
           if (is.BlockStatement(rows.callback.body)) {
@@ -815,7 +1017,11 @@ export const rowLists: Optimization = {
           if (rows.row.kind === 'element' || isPureLeafComponent(rows.row.component, general, components, graph)) {
             reusable.add(rows.call);
           }
-          return withRoutes(rows, site, general, component, inputs, routed);
+          const planned = withRoutes(rows, site, general, component, inputs, routed, routedTracked);
+          if (isQuietStaticRowList(planned, general, components, graph, component, routedTracked, redefined)) {
+            if (dynamicSites.delete(site.expression)) dynamicChanged = true;
+          }
+          return planned;
         };
         const planLeaf = (site: Site, template: Template) => {
           const leaf = staticLeafCall(site, template, fn, general, components);
@@ -836,11 +1042,15 @@ export const rowLists: Optimization = {
             ? component.mutations
             : [...component.mutations, ...syntheticCalls.values()];
           for (const [callNode, mut] of syntheticCalls) calls.set(callNode, mut);
+          const trackedReads = routedTracked.size === 0
+            ? component.trackedReads
+            : component.trackedReads.filter((read) => !routedTracked.has(read.node));
           components.set(fn, {
             ...component,
             sites,
             siteInputs: inputs,
             mutations,
+            trackedReads,
             ...(dynamicChanged ? { dynamicSites } : {}),
           });
         }

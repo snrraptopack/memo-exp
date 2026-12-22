@@ -1480,13 +1480,40 @@ export const closedLists: Optimization = {
       return { ...rows, row: { ...rows.row, value: { ...rows.row.value, sites: rewriteSites(rows.row.value.sites) } } };
     };
 
+    const quietClosedCalls = new Set<Node>();
+    for (const rows of rowLists.values()) {
+      const fact = moved.get(rows.call);
+      if (fact === undefined || fact.outside) continue;
+      if (rows.row.kind === 'component') {
+        const leafPlan = general.components.get(rows.row.component);
+        if (leafPlan === undefined || leafPlan.mutations.some((m) => m.targets.length > 0 && m.method?.kind !== 'read')) {
+          continue;
+        }
+      }
+      quietClosedCalls.add(rows.call);
+    }
+
     const components = new Map(general.components);
     for (const [fn, component] of general.components) {
+      let dynamicSites = component.dynamicSites;
+      if (dynamicSites.size > 0 && quietClosedCalls.size > 0) {
+        const localState = new Set(component.state);
+        let pruned = false;
+        const nextDynamic = new Set(dynamicSites);
+        for (const call of quietClosedCalls) {
+          const fact = moved.get(call);
+          if (fact !== undefined && localState.has(fact.binding) && nextDynamic.delete(call as Expression)) {
+            pruned = true;
+          }
+        }
+        if (pruned) dynamicSites = nextDynamic;
+      }
       components.set(fn, {
         ...component,
         sites: rewriteSites(component.sites),
         mutations: rewriteMutations(component.mutations),
         mutationRoots: component.mutationRoots.filter((node) => !rootNodes.has(node)),
+        ...(dynamicSites === component.dynamicSites ? {} : { dynamicSites }),
       });
     }
 

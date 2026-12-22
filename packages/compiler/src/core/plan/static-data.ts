@@ -21,10 +21,14 @@ export interface StaticDataInfo {
   readonly shape: StaticShape;
   /** True for `'primitive-array'` when every element is a string or number literal (safe for direct `.data =`). */
   readonly allDirect?: boolean;
+  /** True for `'primitive-array'` when every element is a string literal (safe for string methods). */
+  readonly allStrings?: boolean;
   /** Property names present on every record with a primitive literal value (for records/record-arrays). */
   readonly primitiveFields?: ReadonlySet<string>;
   /** Property names present on every record with a string or number literal value (safe for direct `.data =`). */
   readonly directFields?: ReadonlySet<string>;
+  /** Property names present on every record with a string literal value (safe for string methods). */
+  readonly stringFields?: ReadonlySet<string>;
 }
 
 /** Inherited keys on `Object.prototype` that are never plain data fields. */
@@ -315,13 +319,16 @@ function onlyReadOnlyRecordArray(
 function extractRecordFields(records: readonly Extract<Node, { type: 'ObjectExpression' }>[]): {
   readonly primitiveFields: ReadonlySet<string>;
   readonly directFields: ReadonlySet<string>;
+  readonly stringFields: ReadonlySet<string>;
 } {
-  if (records.length === 0) return { primitiveFields: new Set(), directFields: new Set() };
+  if (records.length === 0) return { primitiveFields: new Set(), directFields: new Set(), stringFields: new Set() };
   let primIntersection: Set<string> | null = null;
   let directIntersection: Set<string> | null = null;
+  let stringIntersection: Set<string> | null = null;
   for (const obj of records) {
     const prim = new Set<string>();
     const direct = new Set<string>();
+    const strings = new Set<string>();
     for (const prop of obj.properties) {
       if (!is.Property(prop) || prop.kind !== 'init' || prop.computed || prop.method) continue;
       const key = is.Identifier(prop.key) ? prop.key.name : is.Literal(prop.key) && typeof prop.key.value === 'string' ? prop.key.value : null;
@@ -330,6 +337,7 @@ function extractRecordFields(records: readonly Extract<Node, { type: 'ObjectExpr
       if (is.Literal(prop.value) && (typeof prop.value.value === 'string' || typeof prop.value.value === 'number')
         && !('regex' in prop.value && prop.value.regex != null)) {
         direct.add(key);
+        if (typeof prop.value.value === 'string') strings.add(key);
       } else if (is.UnaryExpression(prop.value) && (prop.value.operator === '-' || prop.value.operator === '+')
         && is.Literal(prop.value.argument) && typeof prop.value.argument.value === 'number') {
         direct.add(key);
@@ -337,8 +345,13 @@ function extractRecordFields(records: readonly Extract<Node, { type: 'ObjectExpr
     }
     primIntersection = primIntersection === null ? prim : new Set([...primIntersection].filter((k: string) => prim.has(k)));
     directIntersection = directIntersection === null ? direct : new Set([...directIntersection].filter((k: string) => direct.has(k)));
+    stringIntersection = stringIntersection === null ? strings : new Set([...stringIntersection].filter((k: string) => strings.has(k)));
   }
-  return { primitiveFields: primIntersection ?? new Set(), directFields: directIntersection ?? new Set() };
+  return {
+    primitiveFields: primIntersection ?? new Set(),
+    directFields: directIntersection ?? new Set(),
+    stringFields: stringIntersection ?? new Set(),
+  };
 }
 
 function isDirectLiteral(node: Node): boolean {
@@ -350,12 +363,17 @@ function isDirectLiteral(node: Node): boolean {
     && is.Literal(node.argument) && typeof node.argument.value === 'number';
 }
 
+function isStringLiteral(node: Node): boolean {
+  return is.Literal(node) && typeof node.value === 'string' && !('regex' in node && node.regex != null);
+}
+
 function staticDataInfo(initializer: Node): StaticDataInfo | null {
   const shape = staticShape(initializer);
   if (shape === null) return null;
   if (shape === 'primitive-array' && is.ArrayExpression(initializer)) {
     const allDirect = initializer.elements.every((el) => el !== null && isDirectLiteral(el));
-    return { shape, allDirect };
+    const allStrings = initializer.elements.every((el) => el !== null && isStringLiteral(el));
+    return { shape, allDirect, allStrings };
   }
   if (shape === 'primitive-record' && is.ObjectExpression(initializer)) {
     return { shape, ...extractRecordFields([initializer]) };
@@ -540,7 +558,7 @@ export function staticPrimitiveElement(
   expr: Expression,
   module: Module,
   graph: SemanticGraph,
-): { readonly primitive: boolean; readonly directText: boolean } | null {
+): { readonly primitive: boolean; readonly directText: boolean; readonly string: boolean } | null {
   const value = unwrap(expr);
   // In-bounds literal index on an immutable static primitive array (`colors[0]`, `venues[0]`).
   if (is.MemberExpression(value) && value.computed && !value.optional
@@ -548,7 +566,7 @@ export function staticPrimitiveElement(
     && Number.isInteger(value.property.value) && value.property.value >= 0) {
     const info = staticArrayInfo(value.object, module, graph);
     if (info !== null && info.shape === 'primitive-array' && info.length !== undefined && value.property.value < info.length) {
-      return { primitive: true, directText: info.allDirect === true };
+      return { primitive: true, directText: info.allDirect === true, string: info.allStrings === true };
     }
     return null;
   }
@@ -576,8 +594,8 @@ export function staticPrimitiveElement(
       && is.Identifier(entriesCall.callee.property) && entriesCall.callee.property.name === 'entries') {
       const info = staticArrayInfo(entriesCall.callee.object, module, graph);
       if (info !== null) {
-        if (isIndex) return { primitive: true, directText: true };
-        if (info.shape === 'primitive-array') return { primitive: true, directText: info.allDirect === true };
+        if (isIndex) return { primitive: true, directText: true, string: false };
+        if (info.shape === 'primitive-array') return { primitive: true, directText: info.allDirect === true, string: info.allStrings === true };
       }
     }
   }
@@ -602,8 +620,8 @@ export function staticPrimitiveElement(
       if (arrNode !== null) {
         const info = staticArrayInfo(arrNode, module, graph);
         if (info !== null) {
-          if (isIndex) return { primitive: true, directText: true };
-          if (info.shape === 'primitive-array') return { primitive: true, directText: info.allDirect === true };
+          if (isIndex) return { primitive: true, directText: true, string: false };
+          if (info.shape === 'primitive-array') return { primitive: true, directText: info.allDirect === true, string: info.allStrings === true };
         }
       }
     }
@@ -620,7 +638,7 @@ export function staticFieldRead(
   expr: Expression,
   module: Module,
   graph: SemanticGraph,
-): { readonly primitive: boolean; readonly directText: boolean; readonly getterFree: boolean } | null {
+): { readonly primitive: boolean; readonly directText: boolean; readonly string: boolean; readonly getterFree: boolean } | null {
   const value = unwrap(expr);
   if (!is.MemberExpression(value)) return null;
   const obj = unwrap(value.object);
@@ -632,13 +650,14 @@ export function staticFieldRead(
   if (value.computed) {
     // Computed lookup on a static primitive record (`paths[name]`) runs no getter on the object,
     // though an unknown key like `'toString'` could read `Object.prototype`, so keep value general.
-    return record.guaranteedElement ? { primitive: false, directText: false, getterFree: true } : null;
+    return record.guaranteedElement ? { primitive: false, directText: false, string: false, getterFree: true } : null;
   }
   if (!is.Identifier(value.property)) return null;
   const prop = value.property.name;
   if (!record.info.primitiveFields?.has(prop)) return null;
   const isDirect = record.guaranteedElement && record.info.directFields?.has(prop) === true;
-  return { primitive: true, directText: isDirect, getterFree: true };
+  const isString = record.guaranteedElement && record.info.stringFields?.has(prop) === true;
+  return { primitive: true, directText: isDirect, string: isString, getterFree: true };
 }
 
 /**
