@@ -10,23 +10,10 @@ import type { Binding, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../core/syntax';
 import type { BindingNode } from '../core/graph';
-import type { ComponentPlan, ModulePlan, Site } from '../core/plan';
+import type { ComponentPlan, ModulePlan } from '../core/plan';
 import { unwrap } from '../core/plan/jsx';
+import { eventValues } from './handler-reads';
 import type { Optimization } from '.';
-
-/** Every intrinsic event site's value, in components, branches and stored JSX. */
-function eventValues(plan: ModulePlan): ReadonlySet<Node> {
-  const values = new Set<Node>();
-  const visit = (sites: readonly Site[]): void => {
-    for (const site of sites) {
-      if (site.kind === 'event') values.add(unwrap(site.expression));
-      if (site.kind === 'conditional') for (const branch of site.branches) visit(branch.sites);
-    }
-  };
-  for (const component of plan.components.values()) visit(component.sites);
-  for (const value of plan.values) visit(value.sites);
-  return values;
-}
 
 /** The binding holds one unnamed function literal and only calls or listeners reach it. */
 function onlyCalled(node: BindingNode, component: ComponentPlan, events: ReadonlySet<Node>): boolean {

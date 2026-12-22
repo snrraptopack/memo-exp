@@ -1,7 +1,9 @@
 /** Emit native short-circuit selection without evaluating an inactive branch. */
 import { b, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
 import type { ConditionalSelection, FunctionScoped, ReturningGuard } from '../../core/plan/model';
+import { unwrap } from '../../core/plan/jsx';
 import type { BindingNode } from '../../core/graph';
 import { declarationAssignments, patternNames } from '../../core/emit/patterns';
 import type { Names } from '../../core/emit/names';
@@ -19,10 +21,48 @@ export interface SelectionContext {
   /** Deferred setup inside a component's selector program. */
   readonly once?: EmitOnce;
   readonly source?: { readonly data: string; readonly policy: Expression; readonly fallback: number };
+  /** Emit bare numeric branch indices (`0`, `1`, …) instead of `{ index, value: void 0 }` when no branch carries a value. */
+  readonly indexOnly?: boolean;
+}
+
+/** Whether `expr` is a literal that renders no DOM content (`null`, `false`, `true`, `void 0`). */
+export function isEmptyBranchValue(expr: Expression | null): boolean {
+  if (expr === null) return false;
+  const value = unwrap(expr);
+  if (is.Literal(value)) return value.value === null || typeof value.value === 'boolean';
+  if (is.UnaryExpression(value) && value.operator === 'void' && is.Literal(value.argument)) return true;
+  return false;
+}
+
+/** Whether every branch selected by `node` has either a template (`value === null`) or an empty literal (`null`/`false`/`true`/`void 0`). */
+export function isIndexOnlySelection(node: ConditionalSelection): boolean {
+  if (node.kind === 'branch') return node.value === null || isEmptyBranchValue(node.value);
+  if (node.kind === 'test') return isIndexOnlySelection(node.consequent) && isIndexOnlySelection(node.alternate);
+  if (node.kind === 'program') return [...node.returns.values()].every(isIndexOnlySelection);
+  return false;
+}
+
+/** Collect every template-branch index reachable in an index-only selection (empty branches map to `-1`). */
+export function usedBranchIndices(node: ConditionalSelection, into = new Set<number>()): Set<number> {
+  if (node.kind === 'branch') {
+    if (node.value === null) into.add(node.index);
+    return into;
+  }
+  if (node.kind === 'test') {
+    usedBranchIndices(node.consequent, into);
+    usedBranchIndices(node.alternate, into);
+  } else if (node.kind === 'program') {
+    for (const selected of node.returns.values()) usedBranchIndices(selected, into);
+  } else if (node.kind === 'logical') {
+    usedBranchIndices(node.right, into);
+    into.add(node.fallback);
+  }
+  return into;
 }
 
 export function emitSelection(selection: ConditionalSelection, context: SelectionContext) {
   const { names, runtime, replacements, versions, once } = context;
+  const indexOnly = context.indexOnly === true && context.source === undefined && isIndexOnlySelection(selection);
   const declarations: Statement[] = [];
   const waiting = (value: Expression): Expression => expression('({ index: $$index, value: $$data.presentSourceValue($$value, $$policy) })', {
     index: numberLiteral(context.source!.fallback),
@@ -31,6 +71,7 @@ export function emitSelection(selection: ConditionalSelection, context: Selectio
     policy: context.source!.policy,
   });
   function choice(index: number, value: Expression = expression('void 0')): Expression {
+    if (indexOnly) return numberLiteral(index);
     return expression('({ index: $$index, value: $$value })', {
       index: numberLiteral(index),
       value,
@@ -39,6 +80,7 @@ export function emitSelection(selection: ConditionalSelection, context: Selectio
 
   function select(node: ConditionalSelection): Expression {
     if (node.kind === 'branch') {
+      if (indexOnly && isEmptyBranchValue(node.value)) return numberLiteral(-1);
       const value = node.value === null ? undefined : copy(node.value, replacements);
       return choice(node.index, value);
     }

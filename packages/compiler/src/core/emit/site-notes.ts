@@ -2,6 +2,7 @@
 import { b, type Expression, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { attributeName, eventName, jsxAttributeName, PROPERTIES, RESERVED_ATTRIBUTES, unwrap } from '../plan/jsx';
+import { methodFact } from '../../optimize/method-facts';
 import { stringLiteral } from './quote';
 import type { BindingNode } from '../graph';
 import { variableDeclaration } from '../graph/inputs';
@@ -34,7 +35,7 @@ export function siteNotes(plan: ModulePlan, source: string): SiteNotes {
     for (const site of sites) {
       // What surely changes it: not handing it to a function (`remove(note.id)`), nor a method
       // known to only read (`notes.filter(…)`), which the compiler counts as changes in case.
-      if (site.kind === 'argument' || (site.kind === 'call' && typeof site.method === 'string' && READING_METHODS.has(site.method))) continue;
+      if (site.kind === 'argument' || (site.kind === 'call' && typeof site.method === 'string' && methodFact(site.method)?.kind !== 'edit' && methodFact(site.method) !== undefined)) continue;
       writes.push({ start: site.node.start, end: site.node.end, name: binding.name });
     }
   }
@@ -110,14 +111,6 @@ function reach(expression: Node, notes: SiteNotes): Span[] {
 }
 
 const SOURCE_CALLS = new Set(['$fetch', '$read', '$forms']);
-
-/** Methods of arrays, strings, maps and sets that only read their receiver. */
-const READING_METHODS = new Set([
-  'at', 'concat', 'entries', 'every', 'filter', 'find', 'findIndex', 'findLast', 'findLastIndex', 'flat', 'flatMap',
-  'forEach', 'get', 'has', 'includes', 'indexOf', 'join', 'keys', 'lastIndexOf', 'map', 'reduce', 'reduceRight', 'slice',
-  'some', 'toLocaleString', 'toReversed', 'toSorted', 'toSpliced', 'toString', 'values', 'with', 'trim', 'split',
-  'startsWith', 'endsWith', 'toLowerCase', 'toUpperCase', 'padStart', 'padEnd', 'replace', 'replaceAll', 'charAt',
-]);
 
 const KIND_WORDS: Partial<Record<BindingNode['kind'], string>> = { State: 'state', Derived: 'derived', Prop: 'prop', Source: 'source' };
 

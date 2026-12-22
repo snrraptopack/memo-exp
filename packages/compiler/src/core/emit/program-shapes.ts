@@ -18,6 +18,7 @@
  */
 import { b, walk, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
+import { SPAN_KEYS } from '../syntax';
 import type { Names } from './names';
 import { statement } from './quote';
 
@@ -84,7 +85,7 @@ function readProgram(declaration: Statement): Program | null {
 }
 
 /** Fields that say where a node came from, not what it does. */
-const POSITION = new Set(['start', 'end', 'loc', 'range']);
+const POSITION = SPAN_KEYS;
 
 /**
  * What the program does, as text: its code with each name it declares numbered in the order it

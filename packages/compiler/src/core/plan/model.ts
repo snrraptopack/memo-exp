@@ -121,6 +121,13 @@ export interface LeafComponentCall {
 export interface RowListPlan {
   readonly call: Extract<Node, { type: 'CallExpression' }>;
   readonly callback: Extract<Node, { type: 'ArrowFunctionExpression' }>;
+  /** Set when `Array.from(provenArray.entries(), ([index, item]) => ...)` is unwrapped to `(item, index)`. */
+  readonly entries?: {
+    readonly item: string;
+    readonly index: string;
+    readonly itemNode: Node;
+    readonly indexNode: Node;
+  };
   /** The root's `key`, its first attribute; null without one. */
   readonly key: Expression | null;
   /**
@@ -439,7 +446,7 @@ export interface MutationPlan {
      * The callback's result can be reused per item (`optimize/row-reuse.ts`), for
      * `items.map(row)` or `Array.from(items, row)` (`optimize/mapping-calls.ts`).
      */
-    readonly rowReuse?: { readonly usesIndex: boolean; readonly form: 'map' | 'from' };
+    readonly rowReuse?: { readonly usesIndex: boolean; readonly form: 'map' | 'from'; readonly entries?: true };
     /** The call is a text site's whole value, shown by a row list (`optimize/row-lists.ts`). */
     readonly rowList?: boolean;
     /** Pure non-closed row list whose unchanged rows can skip updates via `mutationTime()`. */

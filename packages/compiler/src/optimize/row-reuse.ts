@@ -25,6 +25,7 @@ import { walk, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { Module } from '../core/syntax';
 import { isReactive, type SemanticGraph } from '../core/graph';
+import { unwrap } from '../core/plan/jsx';
 import type { ModulePlan } from '../core/plan/model';
 import { importedDefinition, isWrittenGlobal } from '../core/resolve';
 import { effectFree, STABLE_GLOBALS } from './effects';
@@ -33,10 +34,6 @@ import { pureOwnFunction } from './closed-lists';
 
 export interface RowReuse {
   readonly usesIndex: boolean;
-}
-
-function unwrap(node: Node): Node {
-  return is.ParenthesizedExpression(node) ? unwrap(node.expression) : node;
 }
 
 function isJsx(node: Node | null): boolean {
@@ -72,7 +69,7 @@ export function rowReuse(general: ModulePlan, graph: SemanticGraph, callback: No
   const module = general.module.module;
   if (!effectFree(module, callback, { ownFunctions: true }) || !ownCallsPure(module, graph, callback) || !returnsJsx(callback)) return null;
   if (!freeReadsTracked(general, graph, module, callback)) return null;
-  return { usesIndex: callback.params.length === 2 };
+  return { usesIndex: callback.params.length === 2 || is.ArrayPattern(callback.params[0]) };
 }
 
 /** Whether a leaf component's render body has no side effects, impure own calls, or untracked free reads. */

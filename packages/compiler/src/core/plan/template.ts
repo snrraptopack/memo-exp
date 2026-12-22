@@ -9,6 +9,7 @@
 import type { Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../syntax';
+import { methodFact } from '../../optimize/method-facts';
 import { CompileError, compilerBug } from '../diagnostics';
 import {
   PROPERTIES, RESERVED_ATTRIBUTES, VOID_ELEMENTS, attributeName, booleanAttributeText, cleanJsxText, escapeAttribute,
@@ -150,10 +151,22 @@ class TemplateBuilder {
   private textSite(expression: Expression, ancestors: readonly string[], namespace: Namespace, spread = false): number {
     const value = unwrap(expression);
     if (!spread && !this.context.captureValues && containsJsx(expression)
-      && (is.ConditionalExpression(value) || is.LogicalExpression(value)) && canPlanConditional(expression, containsJsx)) {
+      && (is.ConditionalExpression(value) || is.LogicalExpression(value))
+      && canPlanConditional(expression, containsJsx, true)) {
       const conditional = planConditional(expression, {
         hasMarkup: containsJsx,
         template: (node) => buildTemplate(node, this.context, ancestors, namespace),
+        mappingBranch: (branchExpr) => ({
+          template: { nodes: [{ kind: 'placeholder' }], roots: [0], namespace, markup: null },
+          sites: [{
+            kind: 'text',
+            node: 0,
+            expression: branchExpr,
+            reactive: this.context.reactive(branchExpr),
+            primitive: false,
+            spread: false,
+          }],
+        }),
       });
       const node = this.add({ kind: 'placeholder' });
       this.sites.push({ kind: 'conditional', node, expression, namespace, reactive: this.context.reactive(expression), ...conditional });
@@ -330,6 +343,15 @@ function constantText(expression: Expression): string | null {
  * An optional caller proof can establish identifiers; general planning supplies
  * none, while optimize/primitive-values.ts checks initialization and all writes.
  */
+function isPrimitiveFormatCall(
+  value: Node,
+  identifier?: (node: Extract<Node, { type: 'Identifier' }>) => boolean,
+): boolean {
+  if (!is.CallExpression(value) || !is.MemberExpression(value.callee) || value.callee.computed) return false;
+  if (!is.Identifier(value.callee.property) || methodFact(value.callee.property.name)?.stringResult !== true) return false;
+  return alwaysDirectText(value.callee.object as Expression, identifier);
+}
+
 export function alwaysPrimitive(
   expression: Expression,
   identifier?: (node: Extract<Node, { type: 'Identifier' }>) => boolean,
@@ -339,6 +361,7 @@ export function alwaysPrimitive(
   if (is.Literal(value)) return !('regex' in value);
   if (is.TemplateLiteral(value)) return true;
   if (is.BinaryExpression(value) || is.UnaryExpression(value) || is.UpdateExpression(value)) return true;
+  if (isPrimitiveFormatCall(value, identifier)) return true;
   if (is.LogicalExpression(value)) return alwaysPrimitive(value.left, identifier) && alwaysPrimitive(value.right, identifier);
   if (is.ConditionalExpression(value)) return alwaysPrimitive(value.consequent, identifier) && alwaysPrimitive(value.alternate, identifier);
   if (is.SequenceExpression(value)) return alwaysPrimitive(value.expressions.at(-1)!, identifier);
@@ -368,6 +391,7 @@ export function alwaysDirectText(
     return value.operator === '+' || value.operator === '-' || value.operator === '~' || value.operator === 'typeof';
   }
   if (is.BinaryExpression(value)) return DIRECT_TEXT_BINARY.has(value.operator);
+  if (isPrimitiveFormatCall(value, identifier)) return true;
   if (is.LogicalExpression(value)) return alwaysDirectText(value.left, identifier) && alwaysDirectText(value.right, identifier);
   if (is.ConditionalExpression(value)) {
     return alwaysDirectText(value.consequent, identifier) && alwaysDirectText(value.alternate, identifier);

@@ -1,5 +1,6 @@
 /** Shared version notifications retain native module/factory values. */
-import { publishVersion, publishVersions } from './computation';
+import { publishVersion, publishVersions, trackRead } from './computation';
+import { unchangedWrite } from './write-batch';
 import { writeEpoch } from './write-epoch';
 
 export interface WatchedSharedRoot {
@@ -12,9 +13,19 @@ export interface SharedWrites {
   refreshing(): void;
   mark(written?: object): void;
   check(): void;
+  /** Register an additional cell key created after this batch (`createSharedCell`). */
+  addKey(key: object): void;
   /** Internal hook called by `watchSharedRoots` (`mutation.ts`) so `shared-writes.ts` never imports `mutation.ts`. */
   attachWatched(roots: readonly WatchedSharedRoot[], checker: (watched: readonly WatchedSharedRoot[]) => void): readonly WatchedSharedRoot[];
 }
+
+export type SharedCell<T = unknown> = readonly [
+  read: () => T,
+  mutate: <V>(value?: V) => V,
+  assign: <V>(before: unknown, after: V) => V,
+  key: object,
+  version: () => number,
+];
 
 /**
  * `keys` are the owner's bindings. A write notifies the readers of the binding
@@ -23,7 +34,8 @@ export interface SharedWrites {
  * other state are not woken: a list row reading `selected` is untouched by a
  * write to `data`.
  */
-export function createSharedWrites(keys: readonly object[], recomputed: readonly object[] = keys): SharedWrites {
+export function createSharedWrites(keys: readonly object[] = [], recomputed: readonly object[] = keys): SharedWrites {
+  const allKeys: object[] = [...keys];
   const watched: WatchedSharedRoot[] = [];
   let checkWatched: ((roots: readonly WatchedSharedRoot[]) => void) | null = null;
   let refreshed = -1;
@@ -46,11 +58,14 @@ export function createSharedWrites(keys: readonly object[], recomputed: readonly
         publishVersion(written, written);
         return;
       }
-      publishVersions(written === undefined ? keys : [written, ...recomputed], written);
+      publishVersions(written === undefined ? allKeys : [written, ...recomputed], written);
     },
     /** Lazy derivations can replace their value after the input write published. */
     check() {
       if (checkWatched !== null) checkWatched(watched);
+    },
+    addKey(key: object) {
+      allKeys.push(key);
     },
     attachWatched(roots, checker) {
       watched.push(...roots);
@@ -58,4 +73,28 @@ export function createSharedWrites(keys: readonly object[], recomputed: readonly
       return watched;
     },
   };
+}
+
+/**
+ * Compact reactive cell for a plain shared binding (`shared-dom.ts`): owns its
+ * version counter, identity key, tracked reader, mutation notifier, and
+ * unchanged-write assigner in one call instead of 15 lines of emitted boilerplate.
+ */
+export function createSharedCell<T>(get: () => T, batch: SharedWrites): SharedCell<T> {
+  let version = 0;
+  const key = {};
+  batch.addKey(key);
+  const current = () => version;
+  const mutate = <V>(value?: V): V => {
+    version++;
+    batch.mark(key);
+    return value as V;
+  };
+  return [
+    () => trackRead(current, get(), key),
+    mutate,
+    <V>(before: unknown, after: V): V => (unchangedWrite(before, after) ? after : mutate(after)),
+    key,
+    current,
+  ];
 }

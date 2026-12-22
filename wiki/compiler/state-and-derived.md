@@ -642,6 +642,7 @@ The graph classification is built (`core/graph/classify.ts`, described in
 | `packages/runtime/tests/convert-shown.test.ts` | both: markup kept, arrays item by item or as `String`, cycles, getters read once, reads collected |
 | `features/derived/takeover.ts` | local takeover flags and native store targets, checked against runtime execution ownership |
 | `core/plan/plain-functions.ts` | what can change in a plain function: which values are computed again, and which need no reader |
+| `core/plan/static-data.ts` | immutable literal primitive arrays, primitive records, and arrays of primitive records whose references never escape |
 | `features/state/shared-plan.ts` | native module/factory storage owners and live reader exports |
 | `features/state/primitive-constants.ts` | bindings that hold one primitive forever: no reader, static markup |
 | `features/state/primitive-constants.test.ts` | which constants lose their reader, and which keep it |

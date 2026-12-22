@@ -13,7 +13,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { parse } from 'yuku';
+import { hasDefaultExport } from './declarations';
 import type { LinkedImport } from './native';
 
 /** Marks a file as ours to replace or remove. Anything else at that path is the author's. */
@@ -54,7 +54,7 @@ function writeTypeFile(linked: LinkedImport): void {
   const fromFile = relative(dirname(file), linked.file).replaceAll('\\', '/').replace(/\.(?:tsx?|jsx?|tsrx)$/, '');
   const target = JSON.stringify(fromFile.startsWith('.') ? fromFile : `./${fromFile}`);
   // `export *` leaves out a default export, which needs its own line.
-  const defaultExport = hasDefaultExport(readFileSync(linked.file, 'utf8')) ? `export { default } from ${target};\n` : '';
+  const defaultExport = hasDefaultExport(readFileSync(linked.file, 'utf8'), 'tsx') ? `export { default } from ${target};\n` : '';
   const content = `${HEADER}export * from ${target};\n${defaultExport}`;
   const existing = readIfExists(file);
 
@@ -62,17 +62,6 @@ function writeTypeFile(linked: LinkedImport): void {
   if (existing === content || (existing !== null && !existing.startsWith(HEADER))) return;
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, content);
-}
-
-function hasDefaultExport(source: string): boolean {
-  const { program } = parse(source, { lang: 'tsx', sourceType: 'module' });
-  type Statement = { type: string; specifiers?: { exported?: { name?: string; value?: string } }[] };
-  return (program.body as unknown as Statement[]).some((statement) => {
-    return statement.type === 'ExportDefaultDeclaration'
-      || (statement.type === 'ExportNamedDeclaration' && (statement.specifiers ?? []).some((specifier) => {
-        return specifier.exported?.name === 'default' || specifier.exported?.value === 'default';
-      }));
-  });
 }
 
 function readIfExists(file: string): string | null {

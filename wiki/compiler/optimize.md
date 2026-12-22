@@ -61,6 +61,7 @@ interface Optimization {
 | File | Makes faster |
 | --- | --- |
 | `called-functions.ts` (built) | Removes component functions that are only called or installed as listeners from state: no version, mutation root, tracked read or site update |
+| `inert-locals.ts` (built) | Removes component-local imperative-only bindings (only read in event handlers, `$cleanup`, or private imperative helpers, and unaliased) and immutable static literal `const` data from state, writes, mutation roots, and tracked reads |
 | `primitive-values.ts` (built) | Proves component-local bindings remain primitive; writes text without a generic child slot and omits immutable mutation roots, preserving disposal and version behavior |
 | `retained-list-index.ts` (built) | Selects private row-index retention for non-primitive child sites, without changing authored expression evaluation |
 | `method-facts.ts` (built) | What each known method name does: copy, read or edit ("Method calls" below) |
@@ -153,7 +154,19 @@ A former slot keeps an active flag (`TextSite.guardDisposal`) when it updates an
 preceding code can unmount the view. Adjacent guarded text sites with no
 intervening disposal share one flag, and mount writes run unguarded since disposal
 cannot have occurred yet. Later update writes are ignored once disposal clears
-the flag. It retains component/entity ownership even for otherwise static scalar
+the flag. Stored `RenderValuePlan` entries and inline row templates start quiet
+when their enclosing block runs no impure statements before returning (since
+`ValueSlot.write` and `row-list` already guard disposed entries before invoking
+`update()`), so quiet row/view text sites omit `_textActive` unless an earlier
+site in the same view can run authored code.
+
+`row-lists.ts` also prunes routed comparison reads from `ComponentPlan.trackedReads`
+(avoiding dead `_readKey`/`_readVersion`/`_publishedVersion` scaffolding), lowers
+rows whose pre-`key` attributes are proven pure from `static-data.ts` and
+`method-facts.ts`, and drops `_siteComputation` (`dynamicSites`) for lowered row
+lists over immutable static data whose rows make no dynamic tracked reads (and
+`closed-lists.ts` does the same for quiet local closed lists without prop-mutating
+leaf handlers). Routed row lists without a collector call `refresh()` directly. It retains component/entity ownership even for otherwise static scalar
 components, so those cleanup registrations cannot leak. This is necessary when an
 earlier attribute coercion unmounts a view during its update: without the flag the
 detached text changed after disposal in optimized mode, while the unchanged

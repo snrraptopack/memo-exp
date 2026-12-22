@@ -5,11 +5,18 @@
  */
 import {
   CHILD_KEYS, parse,
-  type Identifier, type Import, type Node, type NodeOfType, type NodeType, type ParseOptions, type Reference, type SourceFile,
+  type Expression, type Identifier, type Import, type Node, type NodeOfType, type NodeType, type ParseOptions, type Reference, type SourceFile,
 } from 'yuku';
+import { is } from 'yuku/utils';
 
 /** One analyzed file: its program, comments, scopes, bindings, references, imports and exports. */
 export type Module = SourceFile;
+
+/** AST node metadata keys that describe source span rather than child nodes. */
+export const SPAN_KEYS: ReadonlySet<string> = new Set(['start', 'end', 'loc', 'range']);
+
+/** AST node metadata keys skipped when walking child fields (`type` plus `SPAN_KEYS`). */
+export const POSITION_KEYS: ReadonlySet<string> = new Set(['type', ...SPAN_KEYS]);
 
 /** Analyzes one file on its own, outside a project. */
 export function analyze(source: string, options: Omit<ParseOptions, 'analyze'> = {}): Module {
@@ -62,6 +69,93 @@ export function pathOf(file: SourceFile): string {
 /** Whether `node` is the identifier `name`. */
 export function isNamed(node: Node | null | undefined, name: string): node is Identifier {
   return node?.type === 'Identifier' && node.name === name;
+}
+
+/** First enclosing function around `node`, or `null` at module top level. */
+export function enclosingFunction(
+  module: Module,
+  node: Node,
+): NodeOfType<'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression'> | null {
+  for (let parent = module.parentOf(node); parent !== null; parent = module.parentOf(parent)) {
+    if (is.Function(parent)) {
+      return parent as NodeOfType<'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression'>;
+    }
+  }
+  return null;
+}
+
+/** First parent of `node` outside transparent wrappers (parens and erased TS assertions). */
+export function outerParent(module: Module, node: Node): Node | null {
+  let parent = module.parentOf(node);
+  while (parent !== null && (is.ParenthesizedExpression(parent) || is.TSNonNullExpression(parent)
+    || is.TSAsExpression(parent) || is.TSSatisfiesExpression(parent))) {
+    parent = module.parentOf(parent);
+  }
+  return parent;
+}
+
+/** Parentheses and erased type annotations do not change the returned value. */
+export function unwrap(expression: Expression): Expression;
+export function unwrap(expression: Node): Node;
+export function unwrap(expression: Node): Node {
+  let current = expression;
+  while (is.ParenthesizedExpression(current) || is.TSAsExpression(current)
+    || is.TSSatisfiesExpression(current) || is.TSNonNullExpression(current)) {
+    current = current.expression;
+  }
+  return current;
+}
+
+/** Whether `value` is an AST node object (has a string `type` tag). */
+export function isNode(value: unknown): value is Node {
+  return value !== null && typeof value === 'object' && typeof (value as { type?: unknown }).type === 'string';
+}
+
+/** The names a declared binding pattern introduces. */
+export function boundNames(node: Node, into: Set<string>): void {
+  if (is.Identifier(node)) {
+    into.add(node.name);
+  } else if (is.AssignmentPattern(node)) {
+    boundNames(node.left, into);
+  } else if (is.ArrayPattern(node)) {
+    for (const element of node.elements) {
+      if (element !== null) boundNames(element, into);
+    }
+  } else if (is.ObjectPattern(node)) {
+    for (const property of node.properties) {
+      boundNames(is.RestElement(property) ? property.argument : property.value, into);
+    }
+  } else if (is.RestElement(node)) {
+    boundNames(node.argument, into);
+  }
+}
+
+/** `let`, `const`, `class`, and block-scoped `function` declarations of a block. */
+export function lexicalNames(statements: readonly Node[], into: Set<string>): void {
+  for (const statement of statements) {
+    if (is.VariableDeclaration(statement) && statement.kind !== 'var') {
+      for (const declarator of statement.declarations) boundNames(declarator.id, into);
+    } else if ((is.ClassDeclaration(statement) || is.FunctionDeclaration(statement)) && statement.id !== null) {
+      into.add(statement.id.name);
+    }
+  }
+}
+
+/** Every `var` declared in a function body, wherever nested, short of another function or class. */
+export function hoistedVars(node: Node, into: Set<string>, skipKeys?: ReadonlySet<string>): void {
+  if (is.VariableDeclaration(node) && node.kind === 'var') {
+    for (const declarator of node.declarations) boundNames(declarator.id, into);
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (POSITION_KEYS.has(key) || skipKeys?.has(key) === true) continue;
+    const items = Array.isArray(value) ? value : [value];
+    for (const item of items) {
+      if (!isNode(item)) continue;
+      if (is.FunctionDeclaration(item) || is.FunctionExpression(item) || is.ArrowFunctionExpression(item)) continue;
+      if (is.ClassDeclaration(item) || is.ClassExpression(item)) continue;
+      hoistedVars(item, into, skipKeys);
+    }
+  }
 }
 
 /** The key in `items.title` or `items['title']`, when the syntax names it directly. */

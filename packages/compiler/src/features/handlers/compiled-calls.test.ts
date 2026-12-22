@@ -66,9 +66,18 @@ it('keeps observation when the instance, method, or constructor can escape', () 
     model + 'Store.prototype.set = replacement;',
     model.replace('state = null;', 'set state(next) { external(next); }'),
     model.replace('state = null;', 'constructor() { return replacement; }'),
-    model.replace('this.state = next;', 'next.x++;'),
+    model.replace('this.state = next;', 'this.state.push(next);'),
     model.replace('class Store', 'class Store extends Base'),
   ]) expect(observed(source)).toBe(true);
+});
+
+it('reports parameter edits inside compiled class methods without snapshotting callers', () => {
+  const out = compileModules({
+    './main.ts': update,
+    './store.ts': model.replace('this.state = next;', 'next.x++;'),
+  }, { entries: ['./main.ts'] });
+  expect(out['./main.ts']).not.toContain('observeMutation(');
+  expect(out['./store.ts']).toContain('mutationTarget(next, "x"');
 });
 
 it('makes a plain call when every value the call is given is an alias', () => {

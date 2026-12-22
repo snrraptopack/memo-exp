@@ -4,7 +4,7 @@ import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
 import type { BindingNode } from '../../core/graph';
 import type { MutationPlan } from '../../core/plan/model';
-import type { Names } from '../../core/emit/names';
+import type { ComponentBitmask, Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
 import { foreignNamesIn, handedNames, handsToForeign, holdsForeignValue, onlyCalled } from './foreign-values';
@@ -24,6 +24,10 @@ interface MutationEmitOptions {
    * runs no runtime helper to find the state holding the object, so it reports there directly.
    */
   readonly moduleNotifiers?: ReadonlyMap<BindingNode, string>;
+  /** Component dirty bitmask when active (`core/emit/dom.ts`). */
+  readonly bitmask?: ComponentBitmask;
+  /** Build scope name for replay mutations: set `mask` while building and `dirty` if settled later. */
+  readonly replayScope?: string;
 }
 
 export function emitMutations(
@@ -82,16 +86,32 @@ export function emitMutations(
       }
 
       const changed = options.changed?.get(binding);
+      const slot = options.bitmask?.slots.get(binding);
+      const word = slot === undefined ? undefined : options.bitmask!.words[slot.word]!;
+      const setBit = slot === undefined
+        ? ''
+        : options.replayScope !== undefined
+          ? 'if ($$scope.building()) $$mask |= $$bit; else $$dirty |= $$bit;'
+          : '$$dirty |= $$bit;';
+      const bump = slot === undefined
+        ? '$$version++;'
+        : options.bitmask!.versioned.has(binding)
+          ? `${setBit} $$version++;`
+          : setBit;
 
       declarations.push(statement(`
         function $$notify() {
-          $$version++;
+          ${bump}
           ${changed === undefined ? '' : '$$changed;'}
           $$commit;
         }
       `, {
         notify,
         version: versions.get(binding)!,
+        dirty: word?.dirty ?? '',
+        mask: word?.mask ?? '',
+        scope: options.replayScope ?? '',
+        bit: numberLiteral(slot?.bit ?? 0),
         changed: changed ?? expression('void 0'),
         commit,
       }));
@@ -471,12 +491,19 @@ function emitKnownCall(
 
   if (method.rowList === true) {
     // The rows of the text site this call is (`core/emit/row-list.ts`).
+    // For `Array.from(arr.entries(), ([i, item]) => ...)`, pass `arr` directly so `list.from`
+    // iterates elements and supplies `(item, index)` without allocating `[index, item]` tuples.
+    const listReceiver = method.rowReuse?.entries === true
+      && is.CallExpression(receiver)
+      && is.MemberExpression(receiver.callee)
+      ? receiver.callee.object
+      : receiver;
     const moved = method.moved;
     const list = names.of(plan.operation, '_rowList');
     replacements.set(plan.operation, moved !== undefined
       ? expression(`$$list.${form}($$receiver, $$unedited)`, {
         list,
-        receiver,
+        receiver: listReceiver,
         unedited: whenQuiet(moved.outside, runtime, moved.edited
           ? expression('$$runtime.uneditedItems($$editedAt, $$seen, $$seen = $$edits)', {
             runtime, editedAt: editedItems(moved.binding, names),
@@ -485,8 +512,8 @@ function emitKnownCall(
           : expression('true')),
       })
       : method.reusable === true
-        ? expression(`$$list.${form}($$receiver, $$runtime.reuseRow)`, { list, receiver, runtime })
-        : expression(`$$list.${form}($$receiver)`, { list, receiver }));
+        ? expression(`$$list.${form}($$receiver, $$runtime.reuseRow)`, { list, receiver: listReceiver, runtime })
+        : expression(`$$list.${form}($$receiver)`, { list, receiver: listReceiver }));
     return;
   }
 

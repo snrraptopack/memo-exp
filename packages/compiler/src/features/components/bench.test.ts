@@ -100,7 +100,9 @@ it.each([
     }
   }
   globalThis.Map = NativeMap;
-  expect(matchingMaps.size).toBe(optimize ? 0 : 4);
+  // Contiguous numeric keys use direct `identityBase` indexing without allocating a `Map`
+  // in either optimized or general mode (`packages/runtime/src/list-index.ts`).
+  expect(matchingMaps.size).toBe(0);
   expect(host.querySelector('tbody tr')).toBe(rows[0]!);
 }, 30_000);
 

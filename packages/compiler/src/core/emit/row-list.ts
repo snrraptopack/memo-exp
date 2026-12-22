@@ -18,7 +18,8 @@ import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes, type ViewHole } from './template';
-import { emitPrintedFill, emitSites, renderOwner, type SitesContext } from './sites';
+import { emitPrintedFill } from './printed-fill';
+import { emitSites, renderOwner, type SitesContext } from './sites';
 import { buildPrintSpec, siteValue } from './render-value';
 import { destructuredProps, memberPropAccesses } from '../../features/components/plan';
 import { needsPropertyName } from '../../features/components/dom';
@@ -37,9 +38,12 @@ export function emitRowList(
   hole: ViewHole | null = null,
   ownerRef?: string,
   staticNamespace: 'inherit' | 'html' | 'svg' | null = null,
+  mountOnly = false,
+  deferInit = false,
 ): {
   readonly list: string;
   readonly declarations: readonly Statement[];
+  readonly init: readonly Statement[];
 } {
   const { names, runtime } = context;
   const replacements = new Map(context.replacements);
@@ -61,7 +65,9 @@ export function emitRowList(
   }
   const rowContext = { ...context, replacements };
   const list = names.of(plan.call, '_rowList');
-  const params = plan.callback.params.map((param) => (param as { name: string }).name);
+  const params = plan.entries !== undefined
+    ? [plan.entries.item, plan.entries.index]
+    : plan.callback.params.map((param) => (param as { name: string }).name);
   // The row's own `const` names: declared once per row, and worked out again after
   // each new item is taken, so its sites and handlers read the current values.
   const declare = plan.declarations.map(({ name, init }) => statement('let $$name = $$init;', {
@@ -72,12 +78,14 @@ export function emitRowList(
   }));
   const inherited = context.namespace ?? expression('void 0');
   const declarations: Statement[] = [];
+  const init: Statement[] = [];
+  const target = deferInit ? init : declarations;
   let namespace: string | Expression;
   let sameAsOwner = false;
   if (hole !== null) {
     const nsName = names.fresh('_rowNamespace');
     namespace = nsName;
-    declarations.push(statement('const $$namespace = $$view.n($$k, $$inherited);', {
+    target.push(statement('const $$namespace = $$view.n($$k, $$inherited);', {
       namespace: nsName, view: hole.view, k: numberLiteral(hole.k), inherited,
     }));
   } else if (staticNamespace === 'inherit') {
@@ -88,11 +96,12 @@ export function emitRowList(
   } else {
     const nsName = names.fresh('_rowNamespace');
     namespace = nsName;
-    declarations.push(statement('const $$namespace = $$runtime.renderNamespace($$anchor.parentNode, $$inherited);', {
+    target.push(statement('const $$namespace = $$runtime.renderNamespace($$anchor.parentNode, $$inherited);', {
       namespace: nsName, runtime, anchor, inherited,
     }));
   }
   if (plan.moved?.edited === true) declarations.push(statement('let $$seen = 0;', { seen: seenEdits(plan.call, names) }));
+  if (deferInit) declarations.push(statement('let $$list;', { list }));
 
   let create: Expression;
   let needsWatch = false;
@@ -109,13 +118,18 @@ export function emitRowList(
         owner = ownerRef;
       } else {
         owner = names.fresh('_rowOwner');
-        declarations.push(statement('const $$owner = $$value;', { owner, value: renderOwner({ ...context, namespace }) }));
+        target.push(statement('const $$owner = $$value;', { owner, value: renderOwner({ ...context, namespace }) }));
       }
     }
-    const rowEmitted = emitRow(value.template, sites, { ...rowContext, namespace, owner }, (emitted, root) => {
+    const canUnifyRow = !names.server && !mountOnly && countPlainRowSites(sites) >= 4;
+    const rowEmitted = emitRow(value.template, sites, { ...rowContext, namespace, owner }, (emitted, root, unifiedApply) => {
+      if (mountOnly) return mountOnlyEntry(root, emitted.dispose);
       const next = params.map((param) => names.fresh(`_${param}`));
-      return entry(root, next, [...assign(params, next), ...recompute(), ...emitted.update], emitted.dispose);
-    });
+      const updateBody = unifiedApply !== undefined
+        ? [...assign(params, next), ...recompute(), statement('$$apply();', { apply: unifiedApply })]
+        : [...assign(params, next), ...recompute(), ...emitted.update];
+      return entry(root, next, updateBody, emitted.dispose);
+    }, canUnifyRow);
     const body = [...declare, ...rowEmitted.statements];
     create = arrow(params, b.BlockStatement({ body }));
     if (names.server && hole !== null && plan.declarations.length === 0 && plan.routes.length === 0 && rowEmitted.template !== undefined) {
@@ -153,7 +167,7 @@ export function emitRowList(
           kind: 'init', method: false, shorthand: false, computed: false,
         }) as (typeof value.properties)[number]);
       }
-      declarations.push(statement('const $$owner = $$value;', { owner, value }));
+      target.push(statement('const $$owner = $$value;', { owner, value }));
     }
     if (factory.positional) {
       const propValues = () => rowPlan.props.map(({ value }) => copy(value, replacements));
@@ -180,14 +194,17 @@ export function emitRowList(
         if (is.ExpressionStatement(updateCall) && is.CallExpression(updateCall.expression)) {
           updateCall.expression.arguments = propValues();
         }
+        const rowDispose = factory.disposes ? [statement('$$row.dispose();', { row })] : [];
         const body: Statement[] = [
           ...declare,
           statement('const $$row = $$call;', { row, call: mountCall }),
-          b.ReturnStatement({ argument: entry(`${row}.node`, next, [
-            ...assign(params, next),
-            ...recompute(),
-            updateCall,
-          ], factory.disposes ? [statement('$$row.dispose();', { row })] : []) }),
+          b.ReturnStatement({ argument: mountOnly && !factory.invalidates
+            ? mountOnlyEntry(`${row}.node`, rowDispose)
+            : entry(`${row}.node`, next, [
+              ...assign(params, next),
+              ...recompute(),
+              updateCall,
+            ], rowDispose) }),
         ];
         create = arrow(params, b.BlockStatement({ body }));
       }
@@ -219,14 +236,17 @@ export function emitRowList(
       });
       const row = names.fresh('_row');
       const next = params.map((param) => names.fresh(`_${param}`));
+      const rowDispose = factory.disposes ? [statement('$$row.dispose();', { row })] : [];
       const body: Statement[] = [
         ...declare,
         statement('const $$row = $$factory($$props, $$owner);', { row, owner, props: props(), factory: factory.name }),
-        b.ReturnStatement({ argument: entry(`${row}.node`, next, [
-          ...assign(params, next),
-          ...recompute(),
-          statement('$$row.update($$props);', { row, props: props() }),
-        ], factory.disposes ? [statement('$$row.dispose();', { row })] : []) }),
+        b.ReturnStatement({ argument: mountOnly && !factory.invalidates
+          ? mountOnlyEntry(`${row}.node`, rowDispose)
+          : entry(`${row}.node`, next, [
+            ...assign(params, next),
+            ...recompute(),
+            statement('$$row.update($$props);', { row, props: props() }),
+          ], rowDispose) }),
       ];
       create = arrow(params, b.BlockStatement({ body }));
     }
@@ -241,8 +261,10 @@ export function emitRowList(
   const path = plan.routes.length === 0 ? expression('void 0')
     : plan.moved !== undefined ? expression('null') : b.ArrayExpression({ elements: keyPath.map(stringLiteral) });
   const listOwner = ownerRef === undefined ? renderOwner(context) : expression(ownerRef);
-  declarations.push(hole === null
-    ? statement('const $$list = $$runtime.createRowList($$anchor, $$owner, $$key, $$create, $$path);', {
+  target.push(hole === null
+    ? statement(deferInit
+      ? '$$list = $$runtime.createRowList($$anchor, $$owner, $$key, $$create, $$path);'
+      : 'const $$list = $$runtime.createRowList($$anchor, $$owner, $$key, $$create, $$path);', {
       list, runtime, anchor, owner: listOwner, key, create, path,
     })
     : printedArgs === null
@@ -253,7 +275,7 @@ export function emitRowList(
         list, runtime, view: hole.view, k: numberLiteral(hole.k), owner: listOwner, key, create, path,
         print: printedArgs.print, stride: numberLiteral(printedArgs.stride), capture: printedArgs.capture,
       }));
-  if (needsWatch) declarations.push(statement('$$list.watch();', { list }));
+  if (needsWatch) target.push(statement('$$list.watch();', { list }));
   for (const binding of new Set(plan.routes.map((route) => route.binding))) {
     const local = context.versions.get(binding);
     const declared = binding.binding.declarations[0]!;
@@ -263,11 +285,11 @@ export function emitRowList(
     const version = local === undefined
       ? expression(names.of(declared, `_version_${binding.binding.name}`))
       : expression('() => $$version', { version: local });
-    declarations.push(statement('$$list.route($$peek, $$version, $$key);', {
+    target.push(statement('$$list.route($$peek, $$version, $$key);', {
       list, peek, version, key: local === undefined ? expression(names.of(declared, '_sharedKey')) : expression('void 0'),
     }));
   }
-  return { list, declarations };
+  return { list, declarations, init };
 }
 
 /** A compiled leaf row. Its entry has a `dispose` only when there is something to dispose. */
@@ -462,7 +484,14 @@ export class RowComponents {
     const distinctProps = new Set(propNames).size === propNames.length && !propNames.includes('__proto__');
     const canPositional = param !== undefined && distinctProps
       && !row.props.some((prop) => needsPropertyName(prop.value));
-    const memberAccesses = canPositional && is.Identifier(param)
+    // Unchained opaque/compiled call mutations (`complete(props.task)`) emit `() => props`
+    // in `emitMutations`, so they need the `props` object binding in scope. Direct member
+    // stores (`props.item.label += '!'`) and known/chained calls operate on `_prop_<key>`
+    // directly and stay positional.
+    const propNeedsObject = param !== undefined && is.Identifier(param)
+      && component.mutations.some((m) => m.kind === 'call' && m.method === undefined && m.chained !== true
+        && m.targets.some((t) => t.binding.binding.declarations[0] === param));
+    const memberAccesses = canPositional && is.Identifier(param) && !propNeedsObject
       ? memberPropAccesses(this.plan.module.module, param, propNames)
       : null;
     const positional = canPositional && (!is.Identifier(param) || memberAccesses !== null);
@@ -738,24 +767,57 @@ function captureSlot(buf: string, offset: string, index: number, value: Expressi
   }) as Statement;
 }
 
+/** Count plain updating sites in a row; returns -1 if any site needs separate mount logic. */
+function countPlainRowSites(sites: readonly Site[]): number {
+  let count = 0;
+  for (const site of sites) {
+    if (site.kind === 'key') continue;
+    if (site.kind === 'ref' || site.kind === 'conditional') return -1;
+    if (site.kind === 'text') {
+      if (site.parts !== undefined || site.rows !== undefined || site.leaf !== undefined || site.routeRegion === true) {
+        return -1;
+      }
+    }
+    if (site.kind === 'event') continue;
+    count++;
+  }
+  return count;
+}
+
 /** A row's nodes and sites, ending with the entry `finish` returns for its root. */
 function emitRow(
   shape: Template,
   sites: readonly Site[],
   context: SitesContext,
-  finish: (emitted: ReturnType<typeof emitSites>, root: string) => Expression,
+  finish: (emitted: ReturnType<typeof emitSites>, root: string, unifiedApply?: string) => Expression,
+  unify = false,
 ) {
   const { names, runtime } = context;
   const slots = emitNodes(shape, sites, {
     names, runtime, document: context.document, namespace: context.namespace,
   });
+  const unifiedInit = unify ? names.fresh('_init') : undefined;
   const emitted = emitSites({ template: shape, sites, siteInputs: new Map(), dynamicSites: new Set() },
-    { ...context, ref: slots.ref, hole: slots.hole, rows: true, once: undefined });
-  const body = [
-    ...slots.statements,
-    ...emitted.mount,
-    b.ReturnStatement({ argument: finish(emitted, slots.root(shape.roots[0]!)) }),
-  ];
+    { ...context, ref: slots.ref, hole: slots.hole, rows: true, once: undefined, bitmask: undefined, unifiedMask: undefined, unifiedBranchInit: undefined, unifiedInit });
+  const body: Statement[] = [...slots.statements];
+  let applyName: string | undefined;
+  if (unifiedInit !== undefined) {
+    applyName = names.fresh('_apply');
+    body.push(
+      statement('let $$init = true;', { init: unifiedInit }),
+      ...emitted.mount,
+      b.FunctionDeclaration({
+        id: b.Identifier({ name: applyName }),
+        params: [],
+        body: b.BlockStatement({ body: [...emitted.update, statement('$$init = false;', { init: unifiedInit })] }),
+        async: false, generator: false, expression: false,
+      }),
+      statement('$$apply();', { apply: applyName }),
+    );
+  } else {
+    body.push(...emitted.mount);
+  }
+  body.push(b.ReturnStatement({ argument: finish(emitted, slots.root(shape.roots[0]!), applyName) }));
   // A server view declares every site's node; a text written into its hole reads none.
   return {
     statements: names.server ? withoutUnusedLocals(body, slots.navigation) : body,
@@ -767,6 +829,21 @@ function emitRow(
 
 function assign(params: readonly string[], next: readonly string[]): Statement[] {
   return params.map((param, index) => statement('$$param = $$next;', { param, next: next[index]! }));
+}
+
+/** `{ node }` or `{ node, dispose() { … } }` for a mount-only row list whose rows never update. */
+function mountOnlyEntry(node: string, dispose: readonly Statement[]): Expression {
+  const value = expression(dispose.length === 0 ? '({ node: $$node })' : '({ node: $$node, dispose() {} })', {
+    node: expression(node),
+  });
+  if (value.type !== 'ObjectExpression') return value;
+  for (const property of value.properties) {
+    if (property.type === 'Property' && property.key.type === 'Identifier'
+      && property.key.name === 'dispose' && property.value.type === 'FunctionExpression') {
+      property.value.body!.body = [...dispose];
+    }
+  }
+  return value;
 }
 
 /** `{ node, update(...next) { … }, dispose() { … } }`, with no `dispose` when it would be empty. */

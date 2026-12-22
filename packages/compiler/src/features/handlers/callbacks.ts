@@ -36,8 +36,7 @@
  */
 import { b, walk, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../../core/syntax';
-import type { Module } from '../../core/syntax';
+import { enclosingFunction, findAll, type Module } from '../../core/syntax';
 import { findEscapingFunctions } from '../../core/resolve/escapes';
 import { functionValue, type FunctionNode } from '../../core/resolve/functions';
 import type { Names } from '../../core/emit/names';
@@ -204,14 +203,6 @@ export function emitCallbackBoundaries(
       b.ExpressionStatement({ expression: leave(null) as Expression }) as Statement,
     ] as Statement[] }) as Node);
   }
-}
-
-/** The nearest function whose own body holds `node`. */
-function enclosingFunction(module: Module, node: Node): FunctionNode | null {
-  for (const ancestor of module.ancestors(node)) {
-    if (ancestor !== node && is.Function(ancestor)) return ancestor as FunctionNode;
-  }
-  return null;
 }
 
 /** `<button onClick={expr}>` on an intrinsic element without spreads: `setListener` already commits as it returns. */

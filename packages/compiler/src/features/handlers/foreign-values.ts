@@ -34,12 +34,15 @@
 import type { Binding, Node } from 'yuku';
 import { walk } from 'yuku';
 import { is } from 'yuku/utils';
-import { type Module, unresolvedReferences } from '../../core/syntax';
+import { type Module, outerParent, unresolvedReferences } from '../../core/syntax';
 import { importedDefinition } from '../../core/resolve';
 import { importOf } from '../../core/resolve/exports';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { methodFact } from '../../optimize/method-facts';
 import { isHostGlobal } from './host-globals';
+import { resolveConstructedClass } from './store-methods';
+
+export { outerParent };
 
 const verdicts = new WeakMap<Binding, boolean>();
 
@@ -416,15 +419,7 @@ function usesOfFunction(module: Module, fn: Node): Node[] | null {
   return binding.references.filter((reference) => !reference.inTypePosition).map((reference) => reference.node);
 }
 
-export function outerParent(module: Module, node: Node): Node | null {
-  let parent = module.parentOf(node);
-  while (parent !== null && (is.ParenthesizedExpression(parent) || is.TSNonNullExpression(parent)
-    || is.TSAsExpression(parent) || is.TSSatisfiesExpression(parent))) parent = module.parentOf(parent);
-  return parent;
-}
-
-/**
- * Whether a call's callee is the host's own code: a host global's function (`setTimeout`,
+/** Whether a call's callee is the host's own code: a host global's function (`setTimeout`,
  * `console.log`), or a known method of a value foreign code did not make (`items.map`). Not a
  * program function, which may pass on what it is given.
  */
@@ -504,13 +499,18 @@ function programMethod(module: Module, member: Extract<Node, { type: 'MemberExpr
   const values = valuesOf(binding);
   const defines = (value: Node) => {
     const literal = unwrapExpression(value);
-    if (!is.ObjectExpression(literal)) return false;
-    // The last entry naming it wins, and a spread may name it.
-    for (let index = literal.properties.length - 1; index >= 0; index--) {
-      const property = literal.properties[index]!;
-      if (!is.Property(property)) return false;
-      if (property.computed || !is.Identifier(property.key) || property.key.name !== name) continue;
-      return property.kind === 'init' && is.Function(unwrapExpression(property.value as Node));
+    if (is.ObjectExpression(literal)) {
+      // The last entry naming it wins, and a spread may name it.
+      for (let index = literal.properties.length - 1; index >= 0; index--) {
+        const property = literal.properties[index]!;
+        if (!is.Property(property)) return false;
+        if (property.computed || !is.Identifier(property.key) || property.key.name !== name) continue;
+        return property.kind === 'init' && is.Function(unwrapExpression(property.value as Node));
+      }
+      return false;
+    }
+    if (is.NewExpression(literal)) {
+      return resolveConstructedClass(binding.file, literal, name) !== null;
     }
     return false;
   };

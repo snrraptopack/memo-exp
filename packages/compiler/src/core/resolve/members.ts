@@ -15,7 +15,7 @@
  */
 import type { Binding, Node } from 'yuku';
 import { is } from 'yuku/utils';
-import type { Module } from '../syntax';
+import { unwrap, type Module } from '../syntax';
 import { isWrittenGlobal } from './globals';
 import type { Resolved } from '.';
 import { importedBinding, namespaceModule } from './exports';
@@ -73,7 +73,7 @@ export function propertyReads(resolved: Resolved): PropertyReads {
     // A module namespace's properties are its exports' live bindings, with no getters: reading
     // `config.title` runs no code. What the export holds is another question (`config.user.name`).
     if (namespaceModule(reference.binding) !== null) {
-      return !(is.MemberExpression(member) && unwrapped(member.object) === root);
+      return !(is.MemberExpression(member) && unwrap(member.object) === root);
     }
     return !isPlainData(definitionOf(reference.binding));
   }
@@ -119,16 +119,6 @@ function memberRoot(member: Node): Node {
       return current;
     }
   }
-}
-
-/** `node` past `(…)`, `!` and `as T`. */
-function unwrapped(node: Node): Node {
-  let current = node;
-  while (is.ParenthesizedExpression(current) || is.TSNonNullExpression(current)
-    || is.TSAsExpression(current) || is.TSSatisfiesExpression(current)) {
-    current = current.expression;
-  }
-  return current;
 }
 
 /**

@@ -414,7 +414,8 @@ to none.
 | `shared.ts` | Composes native shared-owner versions, memo/takeover emission and cross-module readers before replacing component functions |
 | `await.ts` | Adds write boundaries around native await operands and resumption, preserving suspension and rejection |
 | `site-notes.ts` | In a hot build, the devtools' notes of each site and host prop: its code, readable, and what it reads by name (`readsOf`) |
-| `sites.ts` | Emits mount values and per-site version checks; skips unchanged DOM values, retains optimized text disposal guards, and updates native listeners when their value changes |
+| `sites.ts` | Emits mount values and bitmask-guarded site updates; skips unchanged DOM values, retains optimized text disposal guards, and updates native listeners when their value changes |
+| `printed-fill.ts` | Server-only printable row fills (`emitPrintedFill`), direct HTML string writers (`emitPrintedWriter`), and flat `createPrintedList` capture expressions |
 | `locals.ts` | Removes generated locals a view's body turned out not to use, which a minifier cannot prove safe to drop; a navigation chain read only by what goes, goes too |
 | `route-runs.ts`, `route-runs.test.ts` | Route regions side by side shown with one runtime call, a row of literals each (`routes.md`, "Routes side by side") |
 | `template.test.ts` | A component returns the clone of several roots, and keeps the fragment of a lone root value |
@@ -542,7 +543,7 @@ Unclaimed JSX becomes a captured program after component templates
 are planned; the authored AST and lexical capture expressions remain unchanged.
 
 In a server build a program whose sites a primitive can fill also carries
-`print: { template, values, fill(values, view) }` (`emitPrintedFill`, `sites.ts`):
+`print: { template, values, fill(values, view) }` (`emitPrintedFill`, `printed-fill.ts`):
 the indices of the values that must be primitives, and the mount's writes into a
 view, emitted by the same `writeValue`. Text, attributes, classes, styles and
 properties qualify, except `action` and `leave`; an event, a ref, a conditional
@@ -554,7 +555,7 @@ keeps such a row's values and prints it from one shared view
 Where the template has one element root, no region, no `option`, `select`,
 `script` or `style`, and no property site, `print` also carries `cuts` and
 `write(values, statics, text, element, markers)` (`emitPrintedWriter`,
-`sites.ts`; cuts from `viewCuts`, `template.ts`): the row's HTML in one
+`printed-fill.ts`; cuts from `viewCuts`, `template.ts`): the row's HTML in one
 expression. The cuts are the holes it fills in document order, each record's
 start tag and each text; the server gives the constant HTML between them from
 its own view of the template and throws if the cuts are not that view's. A
