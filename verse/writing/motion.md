@@ -15,7 +15,7 @@ same on both pages stays still.
 - The desktop shows the next page at once, as desktop apps do.
 
 In the browser nothing changes. There, use
-[`<Transition>`](../docs-next/view-transitions.md) as usual. An app that wraps its pages in
+[`<Transition>`](../../docs-next/view-transitions.md) as usual. An app that wraps its pages in
 `<Transition change=…>` handles page changes itself, and then Android doesn't move them.
 
 ## With CSS
@@ -50,7 +50,7 @@ runs one animation at a time.
 
 ## As something leaves
 
-[`leave`](../docs-next/conditionals-and-lists.md#animating-an-element-as-it-leaves) keeps an element until
+[`leave`](../../docs-next/conditionals-and-lists.md#animating-an-element-as-it-leaves) keeps an element until
 it has gone, with a class or a function:
 
 ```auwla

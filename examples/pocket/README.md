@@ -12,4 +12,4 @@ bun run desktop   # in a desktop window
 ```
 
 What a device can't do says so when you press it. The features are described in
-[Phone features](../../verse/native-apis.md).
+[What the device can do](../../verse/features/README.md).

@@ -1,0 +1,34 @@
+# Commands
+
+| I want to | Command |
+| --- | --- |
+| work on the app in the browser | `npx auwla dev` |
+| open it in a desktop window | `npx auwla desktop` |
+| install it on my Android phone | `npx auwla android` |
+| build the Android app to publish | `npx auwla android --release` |
+| try it on a phone without installing it | `npx auwla phone` |
+
+If the app has a server, `desktop`, `phone` and `android` start it on your PC for you.
+
+## `auwla android`
+
+| Option | What it does |
+| --- | --- |
+| `--release` | Builds the app to publish. |
+| `--server <url>` | Uses this server, whatever the settings say. |
+| `--port <number>` | Runs the server on your PC on another port. The default is 3001. |
+| `--log-network` | Writes each request to the phone's log, to find out why one fails. |
+
+## `auwla desktop`
+
+| Option | What it does |
+| --- | --- |
+| `--port <number>` | Runs the server on your PC on another port. The default is 3001. |
+
+## `auwla phone`
+
+| Option | What it does |
+| --- | --- |
+| `--ip <address>` | The address of your PC that the phone should use, when it has several. |
+| `--port <number>` | Runs the server on your PC on another port. The default is 3001. |
+| `--log-network` | Writes each request to the phone's log. |

@@ -1,0 +1,30 @@
+# `native.config.ts`
+
+This file sits beside `vite.config.ts` and describes the native app. You can leave it out until you
+publish, and leave out any setting you don't need.
+
+```ts
+import { defineNative } from '@auwla/universal/config';
+
+export default defineNative({
+  name: 'My App',
+  background: '#ffffff',
+});
+```
+
+| Setting | What it is | If you leave it out |
+| --- | --- | --- |
+| `name` | The name under the app's icon. | the name in `package.json` |
+| `background` | The color behind the page, such as `'#18181b'`. It shows while the app opens, and behind the phone's bars. With a [dark look](../features/dark-mode.md), give two: `{ light: '#ffffff', dark: '#18181b' }`. | white |
+| `icon` | A square PNG, 512 pixels or more. Phones often cut it to a circle, so keep the corners empty. | Auwla's icon |
+| `version` | Three numbers, such as `'1.2.0'`. Raise it for each update you publish. | `'1.0.0'` |
+| `id` | The app's permanent id, such as `'com.yourcompany.myapp'`. You can't change it after publishing. | one made for you while developing; a release needs its own |
+| `server` | Your server's address on the internet. | needed for a release, if the app has a server |
+| `edgeToEdge` | Whether the page goes under the phone's bars. See [Screen edges](../writing/screen-edges.md). | `false` |
+| `leaveOut` | [Features](../features/README.md) you don't want in the app, such as `['vibrate']`. | the app has the ones it uses |
+| `android.versionCode` | The whole number Google Play orders updates by. | made from `version` |
+
+**Never put a password or an API key here.** The settings end up inside the app, where anyone can
+read them. Keep secrets on your server.
+
+[Which server the app talks to](../writing/data-and-server.md#which-server-the-app-talks-to) has its own section.

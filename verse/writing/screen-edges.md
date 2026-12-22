@@ -18,7 +18,7 @@ back and home buttons, or a thin line, at the bottom.
 ## Do nothing
 
 By default your page sits between the bars, and nothing covers it. The bars take the `background`
-color from [`native.config.ts`](./settings.md), so give it your page's color and they blend in:
+color from [`native.config.ts`](../reference/settings.md), so give it your page's color and they blend in:
 
 ```ts
 background: '#f6f6f3',

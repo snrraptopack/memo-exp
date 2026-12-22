@@ -1,0 +1,33 @@
+# On the desktop
+
+```bash
+npx auwla desktop
+```
+
+It builds the app and opens it in a window. If the app has a server, it runs on your PC too, on port 3001
+unless you say otherwise with `--port`.
+
+## The window's title and menus
+
+They go in a `<head>`, beside each other:
+
+```auwla
+<head>
+  <title>"{left} left · Tasks"</title>
+  <Menu label="File">
+    <MenuItem label="New task" shortcut="CmdOrCtrl+N" onSelect={addTask} />
+    <MenuItem label="Clear finished" disabled={finished === 0} onSelect={clearFinished} />
+  </Menu>
+</head>
+```
+
+- They follow your state, and go when the component goes.
+- Menus with the same `label` join into one, so a page can add to the menu of the whole app.
+- A `Menu` inside a `Menu` is a submenu.
+- `CmdOrCtrl` is Ctrl on Windows and Linux.
+- A browser and a phone show no menus, so give people another way to do the same.
+
+## Not yet
+
+- Making an app that others can install. For now the window is for you, while you work.
+- Dark mode: the window stays light.

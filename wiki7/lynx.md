@@ -128,7 +128,7 @@ works for `.ts`, `.auwla` and `.css` files and for pictures, but not in the serv
 only the web build runs. TypeScript checks the app against `share.ts`.
 
 A native file runs where the rest of the app does, on Lynx's main thread. It has what the native
-page has (`fetch`, `storage`, timers), and no way yet to call the phone's own APIs.
+page has: `fetch`, `storage`, timers, and the phone's own APIs ([native-apis.md](native-apis.md)).
 
 ## Run on Windows
 
@@ -181,7 +181,7 @@ five steps, in a work folder of its own (`.auwla/native/` in the project):
 | Find the app | Reads the browser's entry (`client.entry`) for its `mount('root', App)` call and the import `App` comes from. That component is the native page's root. |
 | Compile | Compiles the app as Auwla's Vite plugin does (`createApplication` from `@auwla/compiler`, with the app's server when it has one), with [`universalNativeLanguage`](../packages/universal/src/native.ts) and the native runtime module. Files the compiler does not compile, such as `places.ts` and the pictures, are imported from where they are in the project. |
 | Translate CSS | Rewrites each module's scoped CSS for Lynx ([lynx-css.ts](../packages/universal/src/lynx-css.ts)) and writes it beside the module, which imports it ([styles](#styles)). |
-| Write the page | Generates the page's entry, which calls [page.ts](../packages/universal/lynx/page.ts) in each thread's branch ([one copy of the app](#one-copy-of-the-app-per-bundle)). An app with routes gets the router, and an app with a server or routes gets the network. |
+| Write the page | Generates the page's entry, which calls [page.ts](../packages/universal/lynx/page.ts) in each thread's branch ([one copy of the app](#one-copy-of-the-app-per-bundle)). An app with routes gets the router, and an app with a server or routes, or that calls `fetch`, gets the network. |
 | Bundle | Bundles the page with Rsbuild and the Lynx plugin into `app.bundle`. Pictures go inside the bundle as data URLs: a bundle is one file the host loads or a phone downloads, with no server beside it for pictures. |
 
 The native language lowercases each bare built-in tag: `<View>` reaches the compiler as `view`,
@@ -394,7 +394,7 @@ is in the main thread's build alone.
 
 The last column adds the web platform ([network](#network)). Every page carries about 51 kB of it:
 the built-ins, `URL` (about 17 kB of that), `AbortController`, events, the text codecs and
-`structuredClone`. An app with a server also carries the network, about 40 kB with the
+`structuredClone`. An app with a server or routes, or that calls `fetch`, also carries the network, about 40 kB with the
 background thread's side of it, which is why Huddle's bundle is the one that has it.
 
 The todo figure includes saving its tasks: `storage` and the runtime's `$effect` code. The same
@@ -521,7 +521,7 @@ with routes and no network stops with a message too.
 
 Each part is written from its standard (the URL Standard, ECMAScript, Web IDL, Fetch, Streams,
 Encoding, WebSockets), with the parts a native page has no use for left out and named in its file
-(byte streams, `pipeTo`, `new FormData(form)`, `URL.createObjectURL`). `URL` maps a domain written
+(byte streams, `pipeTo`, `new FormData(form)`). `URL` maps a domain written
 in Unicode with a small part of Unicode's IDNA mapping (UTS #46), whose full tables would be larger
 than the whole `URL`: full-width letters, Unicode's dots, ignored and disallowed characters. Of the
 URL Standard's own 987 parsing cases (the web platform tests'), it answers 986 as a browser does;
@@ -693,14 +693,12 @@ unchanged. Huddle uses it as a web app would:
   updates `['channels', channelId]`, so every page showing that channel, in a browser or a native
   window, gets the new message.
 
-WebSocket server functions use the same `WebSocket`; none of the apps uses one yet, so they are
-not checked on the native page.
+WebSocket server functions use the same `WebSocket`.
 
-One part of the web's network is still missing on the native page:
-
-- **Cookies.** Requests carry no cookie jar. A `Set-Cookie` header reaches the response
-  (`headers.getSetCookie()`), but later requests do not send it back, so cookie sessions do not
-  work yet.
+The host keeps the cookies, as a browser does, and sends them with requests to the app's server
+([cookies.js](../packages/universal/hosts/cookies.js) on the desktop,
+[Cookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Cookies.java) on Android).
+A page cannot read them: there is no `document.cookie`.
 
 ## The Android app
 
@@ -747,9 +745,8 @@ The project ([android/](../packages/universal/android)) is one screen:
 | [TextFieldBehavior.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextFieldBehavior.java) | Registers Lynx's `<input>`, the one element an Auwla app uses from Lynx's XElement libraries. |
 
 The tasks starter runs this way on an Android phone, back button included. The notes starter's live
-list and its writes reach its server from the phone. Gradle builds Banter's release for Android 16. How it runs on a
-phone is still to be tried: Android 16's bars and back button, requests through `PageNetwork`, and
-the native APIs. The Java compiles against Android 16 and Lynx's sources. The desktop's clipboard
+list and its writes reach its server from the phone. Banter's release and Pocket, which has a
+button for each native API, run on a phone too. The Java compiles against Android 16 and Lynx's sources. The desktop's clipboard
 has run only with a stand-in: Lynxtron's gives nothing back on the Linux machine the checks run on.
 
 ### The phone's bars and keyboard
