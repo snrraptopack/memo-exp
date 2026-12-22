@@ -20,4 +20,23 @@
 | People must sign in again each time | The cookie has no lifetime. See [Signing in](../features/sign-in.md). |
 | A request fails, and you can't see why | Run with `--log-network`, which writes each one to the log. |
 | Code after `typeof window !== 'undefined'` never runs | There is no `window` in a native app. See [the web's APIs](./web-apis.md#window-and-document). |
-| `export … was not found in '@auwla/runtime/client'` | Only in Auwla's own repository: a package was not built again after an update. Run `bun run build` there. |
+| `export … was not found in '@auwla/runtime/client'`, or `Cannot find module …\packages\…\dist\…` | Only in Auwla's own repository: a package was not built again after an update, or lost its `dist` folder. Run `bun run build` there. |
+
+## Read the phone's log
+
+When the app misbehaves and shows nothing, the phone's log often says why. On Windows, in PowerShell:
+
+```powershell
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb logcat -c
+```
+
+That empties it. Now do what goes wrong, and then:
+
+```powershell
+& $adb logcat -d | Select-String -Pattern "Auwla|AndroidRuntime" | Select-Object -Last 60
+```
+
+- `Lynx reported an error` is something that failed inside the app while it went on. **Touches or scrolling that
+  work only now and then** show here.
+- `FATAL EXCEPTION`, with your app's id under it, is why the app closed.

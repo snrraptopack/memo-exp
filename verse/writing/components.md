@@ -57,6 +57,8 @@ done: return the promise, or make the function `async`.
 Nothing is pulled in a browser or on the desktop, so `onRefresh` never runs there. If people need it there too,
 add a button.
 
+It can be pulled only while the list stands at its top.
+
 ## Pages to swipe between
 
 With `pages`, each child is as wide as the `ScrollView`, and people swipe from one to the next:
@@ -75,6 +77,9 @@ let page = 0;
 - `page` is the one to show, from 0. Change it and the pages move. `onPageChange` gets the one the person
   swiped to. You can leave both out.
 - Give it a height. Every child becomes that tall.
+- A swipe goes one page on, however hard it is, and always ends on a whole page.
+- `onPageChange` runs once the page has come to rest, not on the way there.
+- For dots, show one for each page and light the one `page` names: [Slides.auwla](../../examples/parts/src/parts/Slides.auwla).
 - Write `pages` as it is. It can't be turned on and off with a value, and it does not go with `virtualize`.
 
 ## Long lists

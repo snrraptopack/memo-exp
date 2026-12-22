@@ -176,6 +176,44 @@ What is written here, because Lynx's own does not do the job:
 | `<Dialog>` | XElement `overlay` | On Android it is a window of its own, as big as the phone's screen. It knows nothing of the space our window keeps clear of the keyboard and the bars, so a sheet would end under them. The desktop's Lynx has none. |
 | `env(safe-area-inset-top)` | no value on Android | |
 
+### Adding one of Lynx's Android libraries
+
+- **Look for what it needs and does not say.** Its `.pom` on Maven lists what it brings. A library it is made with
+  may use more: `xelement-refresh` is made with one that asks of each view under a finger whether it is an
+  `androidx.viewpager2` one, and lists nothing. The app was built, and then every touch inside failed with
+  `NoClassDefFoundError` and was lost, so it scrolled and answered only now and then. Compare the imports in its
+  source with its list, and name what is missing in `needs`
+  ([native-elements.ts](../packages/universal/src/native-elements.ts)).
+- **Read the phone's log before explaining a fault** ([how](../verse/reference/troubleshooting.md#read-the-phones-log)).
+  Lynx catches such errors and goes on, so nothing shows in the app.
+- **See that it rests.** `blur-view` counts its own drawing as a change behind it, and so blurred the page again for
+  every frame. [RestingBlurView](../packages/universal/android-elements/blur/RestingBlurView.java) lets by the frames
+  it asked for itself. An animation nobody sees costs the same, so the ring of a pull to refresh turns only while
+  it is seen.
+- `refresh` asks the innermost thing under the finger whether it can scroll up. A web page in a list answers for
+  itself, so the list lets itself be pulled only at its top (`PullToRefresh.allow`).
+
+### How swiped pages work
+
+`<ScrollView pages>` is a sideways `scroll-view` ([pages.ts](../packages/universal/lynx/pages.ts)):
+
+```text
+|  item 0  |  item 1  |  item 2  |     each as wide as the view, 358 here
+0         358        716
+```
+
+1. Each child stands in an item as big as the view, which stretches it over the whole.
+2. `item-snap: { factor: 0, offset: 0 }` has Lynx end every swipe with an item's start at the view's start. A quick
+   one goes to the next in its direction, a slow one to the nearest.
+3. `scroll` events say how far it is. After 100 ms without one, the page is `round(scrollLeft / width)`, and if it is
+   another, `onPageChange` hears of it.
+4. A new `page` scrolls to `page × width`. Before the first layout says how wide the view is, it waits, and then
+   goes there without moving.
+
+In a browser it is a grid with a column for each page and `scroll-snap-type: x mandatory`
+([web.ts](../packages/universal/src/web.ts), `pagedScrollView`). There the page that shows is kept on the element, in
+`data-page`.
+
 ## Run on Windows
 
 Use Bun and Node 24. The pinned Lynx script runtime declares support through Node 24. On a fresh
