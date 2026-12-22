@@ -18,6 +18,10 @@ final class LiveUpdates {
 
     void stop() {}
 
+    void pageShown() {}
+
+    void close() {}
+
     String history() {
         return null;
     }

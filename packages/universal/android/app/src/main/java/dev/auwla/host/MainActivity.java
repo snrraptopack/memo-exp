@@ -355,6 +355,7 @@ public final class MainActivity extends Activity implements PageHost {
     @Override
     protected void onDestroy() {
         closePage();
+        updates.close();
         device.close();
         super.onDestroy();
     }
@@ -431,6 +432,11 @@ public final class MainActivity extends Activity implements PageHost {
         @Override
         public void onLoadSuccess() {
             pageStarted = true;
+        }
+
+        @Override
+        public void onFirstScreen() {
+            updates.pageShown();
         }
 
         /** The bundle could not be read or run: say so on the screen, which would stay blank. */

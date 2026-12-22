@@ -8,6 +8,7 @@
 | `the Android tools were not all installed` | Run the command again. It continues where it stopped. |
 | `No phone is connected` | Check the cable, and that USB debugging is on. |
 | `port 3001 is in use` | The app's server already runs in another terminal. Stop it there, or add `--port 3002`. |
+| The app starts slowly, or `isn't responding` | Run `npx auwla android --watch`. It says how long each part of the start took, and what the app was doing when its screen stood still. More is in `.auwla/app-report.txt`. A phone and a release are faster than the emulator. |
 | `the phone is not connected`, with `--watch` | Plug it in, and save a file again. |
 | `The phone has not allowed this PC yet` | Unlock the phone and accept the question. |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | The phone has a copy signed with another key. Remove that copy from the phone, then install again. This also deletes what it saved. |

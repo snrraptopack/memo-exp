@@ -880,6 +880,13 @@ a file is saved ─▶ watchProject() ─▶ watchNative() ─▶ publish() ─�
 It runs in Google's emulator, from Windows. The checks here run on Linux with a stand-in for `adb` and the phone,
 which runs `LiveUpdates.java` itself in plain Java, and the pages in the Huddle check on Lynxtron.
 
+The app also reports of itself ([StartReport.java](../packages/universal/android/app/src/debug/java/dev/auwla/host/StartReport.java)):
+how long each part of its start took, and, whenever its main thread stood still for more than 0.4 s, the code it was in. The command
+prints a line of it, and keeps the rest in `.auwla/app-report.txt`.
+
+A `<WebView>` is made after the page's first frame ([WebViewBehavior.java](../packages/universal/android-elements/webview/WebViewBehavior.java)).
+Android starts a browser engine for the first one, on the main thread, and Lynx did so while it built the page.
+
 ### The phone's bars and keyboard
 
 The app's window fills the whole screen, under the status and navigation bars, as Android 15 and

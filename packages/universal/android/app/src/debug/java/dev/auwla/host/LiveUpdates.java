@@ -8,9 +8,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 /**
@@ -20,6 +22,7 @@ import java.nio.file.Files;
  * - The page starts with the PC's bundle, rather than the one the app was installed with.
  * - The app then asks for the next one, and starts its screen again when there is one, on the page
  *   the person was on.
+ * - It tells the PC how long the start took, and where the app stood still (`StartReport`).
  *
  * Only in builds for trying the app, and only in those made with `--watch`. A released app has
  * another class by this name, which does nothing (`app/src/release/`).
@@ -55,6 +58,9 @@ final class LiveUpdates {
     /** The bundle the page started with, once it is known. Empty for the one in the app. */
     private volatile String shown;
 
+    /** Tells the PC how the start went. Null in an app built without `--watch`. */
+    private final StartReport report;
+
     /** Asks for the next bundle while the app is in front. */
     private Watcher watcher;
 
@@ -62,6 +68,7 @@ final class LiveUpdates {
         this.activity = activity;
         this.port = activity.getResources().getInteger(R.integer.auwla_watch_port);
         this.kept = new File(activity.getCacheDir(), "live.bundle");
+        this.report = port == 0 ? null : new StartReport(this::tell);
     }
 
     /**
@@ -73,6 +80,15 @@ final class LiveUpdates {
             return null;
         }
 
+        report.bundleAsked();
+        try {
+            return fetchBundle();
+        } finally {
+            report.bundleReceived();
+        }
+    }
+
+    private byte[] fetchBundle() {
         try {
             HttpURLConnection connection = ask("bundle", "");
             try (InputStream answer = connection.getInputStream()) {
@@ -119,6 +135,39 @@ final class LiveUpdates {
         if (watcher != null) {
             watcher.stopped = true;
             watcher = null;
+        }
+    }
+
+    /** The page is on the screen for the first time. */
+    void pageShown() {
+        if (report != null) {
+            report.pageShown();
+        }
+    }
+
+    /** The screen has gone. */
+    void close() {
+        if (report != null) {
+            report.stop();
+        }
+    }
+
+    /** Give the PC a text about how the app does. It is only of use there, so none to take it is no matter. */
+    private void tell(String text) {
+        try {
+            HttpURLConnection connection = ask("report", "");
+            try {
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                try (OutputStream body = connection.getOutputStream()) {
+                    body.write(text.getBytes(StandardCharsets.UTF_8));
+                }
+                connection.getResponseCode();
+            } finally {
+                connection.disconnect();
+            }
+        } catch (IOException error) {
+            Log.i(TAG, text);
         }
     }
 

@@ -184,10 +184,11 @@ export interface LiveUpdates {
  *
  *     GET /bundle?app=<id>                  the bundle, named by its `X-Auwla-Version`
  *     GET /next?app=<id>&shown=<version>    200 once there is another one, 204 to ask again
+ *     POST /report?app=<id>                 how the app does (`StartReport.java`), given to `onReport`
  *
  * An app that is not the one being worked on gets 404.
  */
-export async function serveUpdates(holdFor = HOLD_FOR): Promise<LiveUpdates> {
+export async function serveUpdates(holdFor = HOLD_FOR, onReport: (text: string) => void = () => {}): Promise<LiveUpdates> {
   let current: { readonly app: string; readonly version: string; readonly bundle: Buffer } | undefined;
   /** The phones that wait for the next bundle: how to look again whether they are to be answered. */
   const waiting = new Set<() => void>();
@@ -222,6 +223,14 @@ export async function serveUpdates(holdFor = HOLD_FOR): Promise<LiveUpdates> {
       response.writeHead(404).end();
     } else if (pathname === '/next') {
       answerNext(response, app, searchParams.get('shown'));
+    } else if (pathname === '/report' && request.method === 'POST') {
+      let text = '';
+      request.setEncoding('utf8');
+      request.on('data', (part: string) => { text += part; });
+      request.once('end', () => {
+        response.writeHead(204).end();
+        onReport(text);
+      });
     } else if (pathname === '/bundle') {
       response.writeHead(200, {
         'content-type': 'application/octet-stream',

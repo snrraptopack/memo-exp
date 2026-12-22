@@ -21,7 +21,7 @@
  * It needs Java and the Android SDK, and not Android Studio. Neither needs administrator rights.
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -372,7 +372,7 @@ async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
 
   // Followed from before the first build, so a file saved during it is not missed.
   const changes = watchProject(root);
-  const updates = await serveUpdates();
+  const updates = await serveUpdates(undefined, (text) => tellReport(root, text));
   const server = servedHere ? await startServer({ ...options, port }, 'localhost', 'dev') : undefined;
   process.once('exit', () => server?.stop());
   process.once('SIGINT', () => process.exit(0));
@@ -463,6 +463,17 @@ async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
       console.error(`\n${error instanceof Error ? error.message : String(error)}\n`);
     }
   }
+}
+
+/**
+ * Tell what the app on the phone reports of itself (`StartReport.java`): how long its start took, and where
+ * it stood still. The place in the code goes to a file, as only its first line is of use at a glance.
+ */
+function tellReport(root: string, text: string): void {
+  const [summary = '', place] = text.split('\n');
+  const file = join('.auwla', 'app-report.txt');
+  appendFileSync(join(root, file), `${new Date().toISOString()}  ${text.trimEnd()}\n\n`);
+  console.log(place === undefined ? summary : `${summary}\n${place}\n    More in ${file}`);
 }
 
 /** What an Android app is made of beside its bundle, which it takes a new build to change. */

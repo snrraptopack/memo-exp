@@ -133,6 +133,19 @@ describe('the bundle for the phone', () => {
     expect((await next((await bundle()).headers.get('x-auwla-version')!)).status).toBe(204);
   });
 
+  it('hands on what the app reports of itself', async () => {
+    const reports: string[] = [];
+    const updates = await serveUpdates(undefined, (text) => reports.push(text));
+    endings.push(() => updates.close());
+    updates.publish('com.ama.notes', Buffer.from('first'));
+    const report = (app: string) => (
+      fetch(`http://127.0.0.1:${updates.port}/report?app=${app}`, { method: 'POST', body: 'It took 2 s.' })
+    );
+    expect((await report('com.ama.notes')).status).toBe(204);
+    expect((await report('com.ama.cafe')).status).toBe(404);
+    expect(reports).toEqual(['It took 2 s.']);
+  });
+
   it('gives nothing to another app on the phone', async () => {
     const { updates, bundle, next } = await served();
     expect((await bundle()).status).toBe(404);
