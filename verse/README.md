@@ -58,3 +58,4 @@ of its own.
 - [Pocket](../examples/pocket/README.md): a button for each phone feature.
 
 Writing one of these pages? See [Adding a page](./adding-a-page.md).
+Found a bug in Auwla itself? It goes in [Bugs in core Auwla](./auwla-bugs.md).

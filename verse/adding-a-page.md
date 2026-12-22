@@ -22,6 +22,7 @@ One page per subject. Then add a line for it in [README.md](./README.md), and fo
   [What does not work yet](./reference/limits.md) too, and remove it from there once it is.
 - Each fact has one place. Other pages link to it.
 - How it is built inside goes in `wiki7/`, not here.
+- A bug that a normal web app has too goes in [Bugs in core Auwla](./auwla-bugs.md).
 
 ## A feature's page
 
