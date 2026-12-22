@@ -56,7 +56,7 @@ async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script =
   });
 }
 
-const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network] [--server url] [--release]';
+const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network] [--server url] [--release] [--watch]';
 
 /** A mistake in the command itself: printed as one line and the usage, not as a crash with a stack. */
 class UsageError extends Error {}
@@ -90,6 +90,8 @@ function readArguments() {
         ip: { type: 'string' }, 'log-network': { type: 'boolean' },
         // `auwla android`: the app's deployed server, and a build for a store.
         server: { type: 'string' }, release: { type: 'boolean' },
+        // `auwla android` too: show each change on the phone as it is saved.
+        watch: { type: 'boolean' },
         // Private handoff marker, not an application runtime override.
         'runtime-child': { type: 'boolean' },
       },
@@ -150,6 +152,9 @@ async function main(): Promise<void> {
   }
   if ((values.server !== undefined || values.release) && command !== 'android') {
     throw new UsageError('auwla: --server and --release are only valid with `auwla android`');
+  }
+  if (values.watch && (command !== 'android' || values.release)) {
+    throw new UsageError('auwla: --watch is only valid with `auwla android`, and not with --release');
   }
   if (values.server !== undefined && !/^https?:\/\//.test(values.server)) {
     throw new UsageError('auwla: --server must be the server\'s address, such as https://example.com');
@@ -213,6 +218,7 @@ async function main(): Promise<void> {
         ...(values.server === undefined ? {} : { serverURL: values.server }),
         logNetwork: values['log-network'] === true,
         release: values.release === true,
+        watch: values.watch === true,
       }));
     } else {
       await nativeCommand(() => commands.runPhone({

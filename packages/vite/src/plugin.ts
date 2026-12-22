@@ -347,9 +347,12 @@ export function auwla(options: AuwlaViteOptions): Plugin {
           ...(linkedDirectories.length === 0 ? {} : {
             fs: { allow: [searchForWorkspaceRoot(root), ...linkedDirectories] },
           }),
-          // `auwla android` builds in `.auwla/android/`: thousands of Gradle's files, none of
-          // which the app reads, so the dev server does not watch them.
-          ...(options.universal === true ? { watch: { ignored: ['**/.auwla/android/**'] } } : {}),
+          // What the native builds write, which the app does not read, so the dev server does not
+          // watch it: `.auwla/android/` holds thousands of Gradle's files, and `auwla android
+          // --watch` empties the others for each build, which Windows refuses for a watched folder.
+          ...(options.universal === true ? {
+            watch: { ignored: ['**/.auwla/android/**', '**/.auwla/native/**', '**/dist/native*/**'] },
+          } : {}),
         },
         ...(nativeNames.length === 0 ? {} : { ssr: { noExternal: [...nativeNames] } }),
         ...(serverEntry === undefined ? {} : { appType: 'custom' as const }),

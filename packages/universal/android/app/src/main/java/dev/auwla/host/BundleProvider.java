@@ -10,23 +10,28 @@ import java.io.InputStream;
 
 /**
  * Loads the page's bundle for Lynx, which loads nothing itself. The bundle is in the app's
- * assets, where `auwla android` puts it (`app/src/main/assets/app.bundle`).
+ * assets, where `auwla android` puts it (`app/src/main/assets/app.bundle`). While the app is worked
+ * on, there may be a newer one on the PC (`LiveUpdates`).
  */
 final class BundleProvider extends AbsTemplateProvider {
 
     /** The app's context, which outlives the screen that made this provider. */
     private final Context context;
 
-    BundleProvider(Context context) {
+    private final LiveUpdates updates;
+
+    BundleProvider(Context context, LiveUpdates updates) {
         this.context = context.getApplicationContext();
+        this.updates = updates;
     }
 
-    /** Read the asset at `name` on its own thread, and give Lynx its bytes or why it failed. */
+    /** Read the bundle, or the asset at `name`, on a thread of its own, and give Lynx its bytes or why it failed. */
     @Override
     public void loadTemplate(String name, Callback callback) {
         Thread reader = new Thread(() -> {
             try {
-                callback.onSuccess(readAsset(name));
+                byte[] newer = updates.bundle();
+                callback.onSuccess(newer != null ? newer : readAsset(name));
             } catch (IOException error) {
                 callback.onFailed("Could not read the bundle " + name + " from the app: " + error.getMessage());
             }

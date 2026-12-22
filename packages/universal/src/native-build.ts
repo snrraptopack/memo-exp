@@ -54,6 +54,15 @@ export interface NativeBuildOptions {
   /** Native APIs to leave out, although the app's code mentions them (`native-apis.ts`). */
   readonly leaveOut?: readonly string[];
   /**
+   * An earlier build of the app, which this one most likely needs the same of: `auwla android
+   * --watch` builds after each save. It then takes half the time, as the first bundle is already the
+   * right one unless the app has come to use more. What it no longer uses stays until a build
+   * without this.
+   */
+  readonly earlier?: Pick<NativeBuild, 'apis' | 'network'>;
+  /** Say only what went wrong. */
+  readonly quiet?: boolean;
+  /**
    * A module exporting `checks`, for the smoke tests: the page runs one when the desktop host
    * asks (`tests/smoke/`). Apps leave it out.
    */
@@ -189,15 +198,21 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
     outDir,
     serverURL: options.serverURL ?? '',
     networkLog: options.networkLog === true,
+    quiet: options.quiet === true,
   });
 
   // 4. Bundle. What is left in the bundle says which native APIs the app uses, and whether it needs
   //    the network after all; an app that uses any is bundled once more, with those in it.
-  writeEntry([]);
+  //    What an earlier build needed goes in from the start, but not its languages: which ones the
+  //    app names is only told by a bundle without them.
+  const expected = options.earlier?.apis.some((api) => api.name === 'locales') === true ? [] : options.earlier?.apis ?? [];
+  network ||= options.earlier?.network === true;
+  writeEntry(expected);
   const bundled = await bundle();
-  const apis = usedNativeApis(bundled, options.leaveOut);
+  const used = usedNativeApis(bundled, options.leaveOut);
+  const apis = [...new Set([...expected, ...used])];
   const callsNetwork = !network && usesNetwork(bundled);
-  if (apis.length > 0 || callsNetwork) {
+  if (apis.length > expected.length || callsNetwork) {
     network ||= callsNetwork;
     if (apis.some((api) => api.name === 'locales')) {
       writeFile(locales, await localesModule(namedLocales(bundled)));
@@ -460,6 +475,8 @@ export interface LynxPageOptions {
   readonly outDir: string;
   readonly serverURL?: string;
   readonly networkLog?: boolean;
+  /** Say only what went wrong. */
+  readonly quiet?: boolean;
 }
 
 /**
@@ -575,6 +592,7 @@ export async function bundleLynxPage(options: LynxPageOptions): Promise<string> 
     rsbuildConfig: {
       // Minified, as an app ships it; Rsbuild's command line sets this, its API leaves it to us.
       mode: 'production',
+      logLevel: options.quiet === true ? 'error' : 'info',
       environments: { lynx: {} },
       resolve: {
         alias: { [RUNTIME_PATH]: join(LYNX_FOLDER, 'native-runtime.ts') },

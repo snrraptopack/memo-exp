@@ -69,6 +69,9 @@ android {
             // (`http://localhost:3001`, with `adb reverse`).
             manifestPlaceholders["usesCleartextTraffic"] = "true"
 
+            // Where `auwla android --watch` gives each change to the app (`LiveUpdates`), 0 without it.
+            resValue("integer", "auwla_watch_port", setting("watchPort"))
+
             // For the emulator on a PC. A release leaves this out: Fresco's libraries for it load
             // only with 4 KB memory pages, and Google Play asks for 16 KB in all 64-bit ones.
             // Its libraries for phones have both.

@@ -108,13 +108,10 @@ These need no call to the host, so every app has them.
 | Notifications from the server | `push.subscribe()` | The largest one here: Android's go through Google's Firebase, which needs an account and a key per app. |
 | Keep a secret | `secrets.get()`, `secrets.set()` | A module. The phone's keystore; a browser has nothing as safe, so it says it can't. |
 | Dates and times to pick | `<DateInput>` | A component: each system has its own picker. |
-| Long lists | `<List>` | A component that keeps only the rows on the screen. |
-| Dialogs and sheets | `<Dialog>` | A component, closed by the back button. |
 
 ## Later
 
-Recording and playing sound, video, a camera inside the page, a local
-database, contacts, calendars, Bluetooth, NFC, sensors, maps, payments, work in the background, and
+Recording and playing sound, a camera inside the page, a local database, contacts, calendars, Bluetooth, NFC, sensors, maps, payments, work in the background, and
 home screen widgets.
 
 These are many, and few apps need any one of them. So they should be plugins, which need a way to

@@ -5,6 +5,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { basename, join, resolve as resolvePath } from 'node:path';
 
 /** Where the app is, and how to run Auwla's own command line on it. */
@@ -40,11 +41,20 @@ export interface StartedServer {
 
 /**
  * Start the app's built server (`auwla start`) and wait until it answers. `host` is the name its
- * URL uses: `localhost` for the desktop, the PC's address for a phone.
+ * URL uses: `localhost` for the desktop, the PC's address for a phone. With `dev` it is the server
+ * of `auwla dev` instead, which needs no build and takes each change by itself.
  */
-export async function startServer(options: NativeCommandOptions, host: string): Promise<StartedServer> {
+export async function startServer(
+  options: NativeCommandOptions,
+  host: string,
+  command: 'start' | 'dev' = 'start',
+): Promise<StartedServer> {
   const port = options.port ?? DEFAULT_SERVER_PORT;
-  const child = spawn(process.execPath, [options.commandLine, 'start', ...options.configArguments, '--port', String(port)], {
+  // `auwla dev` may take the next port when this one is in use, where the phone does not look.
+  if (command === 'dev' && await isInUse(port)) {
+    throw new Error(`auwla: port ${port} is in use, perhaps by this app's server in another terminal. Stop that one, or give another port: \`--port <number>\`.`);
+  }
+  const child = spawn(process.execPath, [options.commandLine, command, ...options.configArguments, '--port', String(port)], {
     cwd: options.root,
     stdio: 'inherit',
     windowsHide: true,
@@ -79,6 +89,18 @@ export async function startServer(options: NativeCommandOptions, host: string): 
     url: `http://${host}:${port}`,
     stop: () => stopChild(child),
   };
+}
+
+/** Whether a program on this PC listens on `port`. */
+function isInUse(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ port, host: 'localhost' });
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once('error', () => resolve(false));
+  });
 }
 
 /**

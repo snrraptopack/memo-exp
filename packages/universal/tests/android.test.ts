@@ -41,7 +41,7 @@ it('writes the Android project with the bundle, the name and the SDK in it', () 
   expect(existsSync(join(project, 'app/src/main/java/dev/auwla/host/MainActivity.java'))).toBe(true);
   expect(existsSync(join(project, 'gradle/wrapper/gradle-wrapper.jar'))).toBe(true);
   expect(readFileSync(join(project, 'auwla.properties'), 'utf8'))
-    .toBe('applicationId=dev.auwla.app.my_notes\nappName=my-notes\nversionCode=1000000\nversionName=1.0.0\nbackground=#ffffff\nedgeToEdge=false\n');
+    .toBe('applicationId=dev.auwla.app.my_notes\nappName=my-notes\nversionCode=1000000\nversionName=1.0.0\nbackground=#ffffff\nedgeToEdge=false\nwatchPort=0\n');
   // A properties file reads `\\` as one backslash.
   expect(readFileSync(join(project, 'local.properties'), 'utf8')).toBe('sdk.dir=C:\\\\Users\\\\Ama\\\\Android\\\\Sdk\n');
 
@@ -83,6 +83,7 @@ it("puts the app's own name, id, colors and icon in the project", () => {
     'versionName=2.1.0',
     'background=#18181b',
     'edgeToEdge=true',
+    'watchPort=0',
     '',
   ].join('\n'));
   const resources = join(project, 'app/src/main/res');

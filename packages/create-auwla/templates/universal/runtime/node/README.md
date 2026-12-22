@@ -13,6 +13,7 @@ in a browser, in a desktop window and on a phone, and its server runs on Node.
 | `npm run desktop` | Builds the app, starts its server and opens the app in a desktop window. |
 | `npm run phone` | Builds the app, starts its server and shows a QR code; scan it with Lynx Explorer on a phone on the same Wi-Fi. |
 | `npm run android` | Builds the app as an Android app of its own (an APK), and opens it on the phone connected by USB; the app uses the server this starts on your PC, through the cable. |
+| `npx auwla android --watch` | The same, and shows each change in the app as you save it. |
 
 While `npm run desktop` or `npm run phone` runs, the server they started answers a browser too, at
 the address they print: a note added on one screen shows on every other.

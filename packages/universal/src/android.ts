@@ -4,6 +4,7 @@
  *
  *     auwla android                     build the APK, install it and open it; an app with a server
  *                                       is served from this PC, over the cable, until Ctrl+C
+ *     auwla android --watch             the same, and show each change in the app as it is saved
  *     auwla android --server <url>      the same, on a server that runs somewhere else
  *     auwla android --release           build the app for a store, signed, on its deployed server
  *
@@ -27,7 +28,8 @@ import { fileURLToPath } from 'node:url';
 import { createKey, findKey, keyEnvironment, keysFolder, type SigningKey } from './android-key.ts';
 import { ask, canAsk } from './ask.ts';
 import { findJava, javaEnvironment, type Java } from './java.ts';
-import { buildNative } from './native-build.ts';
+import { serveUpdates, watchProject } from './live-updates.ts';
+import { buildNative, type NativeBuild, type NativeBuildOptions } from './native-build.ts';
 import type { NativeApi } from './native-apis.ts';
 import type { NativeElement } from './native-elements.ts';
 import { readNativeConfig, type NativeSettings } from './native-config.ts';
@@ -41,6 +43,8 @@ export interface AndroidOptions extends NativeCommandOptions {
   readonly logNetwork?: boolean;
   /** Build the app for a store: signed, and on its deployed server. */
   readonly release?: boolean;
+  /** Keep building the app as its files are saved, and show each build on the phone. */
+  readonly watch?: boolean;
 }
 
 /** The Android project this package ships. */
@@ -54,6 +58,12 @@ const ANDROID_ELEMENTS = fileURLToPath(new URL('../android-elements', import.met
 
 /** The Android app's screen (`android/app/src/main/AndroidManifest.xml`). */
 const MAIN_ACTIVITY = 'dev.auwla.host.MainActivity';
+
+/**
+ * The phone's port that leads to this PC's bundles with `--watch` (`live-updates.ts`). It is built into
+ * the app, so it is always the same one; on this PC it may be any.
+ */
+const WATCH_PORT = 3100;
 
 /**
  * The parts of the Android SDK a build uses: `adb`, and what the project's `compileSdk` and
@@ -77,6 +87,10 @@ export async function runAndroid(options: AndroidOptions): Promise<number> {
     environment: keyEnvironment(await keyOrCreate(java, releaseId, settings.name)),
   };
 
+  if (options.watch === true) {
+    return await watchOnPhone({ options, settings, java, sdk });
+  }
+
   await buildApp(options);
 
   // Over the cable, the phone reaches this PC's port at its own `localhost` (`adb reverse`).
@@ -84,34 +98,8 @@ export async function runAndroid(options: AndroidOptions): Promise<number> {
   const servedHere = options.server !== undefined && options.serverURL === undefined && release === undefined;
   const serverURL = options.serverURL ?? (servedHere ? `http://localhost:${port}` : settings.server);
 
-  const { bundle, apis, elements } = await buildNative({
-    root: options.root,
-    clientEntry: options.clientEntry,
-    ...(options.server === undefined ? {} : { server: options.server }),
-    ...(serverURL === undefined ? {} : { serverURL }),
-    networkLog: options.logNetwork === true,
-    leaveOut: settings.leaveOut,
-    outDir: join('dist', 'native-android'),
-  });
-
-  const project = writeProject({ root: options.root, settings, bundle, sdk, apis, elements });
-  if (apis.length > 0) {
-    console.log(`\nNative APIs the app uses: ${apis.map((api) => api.title).join(', ')}`);
-  }
-  console.log('\nBuilding the Android app. The first time, this downloads Gradle and Lynx, which takes a few minutes.\n');
-  const code = await run(java.command, [
-    '-classpath',
-    join(project, 'gradle', 'wrapper', 'gradle-wrapper.jar'),
-    'org.gradle.wrapper.GradleWrapperMain',
-    // A store takes a bundle (`.aab`), and makes each phone's APK from it. The APK is for trying
-    // the release on a phone, or giving to people directly.
-    ...(release === undefined ? ['assembleDebug'] : ['bundleRelease', 'assembleRelease']),
-  ], project, { env: { ...javaEnvironment(java), ...release?.environment } });
-  if (code !== 0) {
-    throw new Error('auwla: the Android build failed; Gradle says why above.');
-  }
-
-  const outputs = join(project, 'app', 'build', 'outputs');
+  const built = await buildNative(bundleOptions(options, settings, serverURL));
+  const outputs = await buildAndroidApp({ options, settings, built, java, sdk, ...(release === undefined ? {} : { signing: release.environment }) });
   const file = join(options.root, 'dist', appName(options.root));
   if (release !== undefined) {
     copyFileSync(join(outputs, 'bundle', 'release', 'app-release.aab'), `${file}.aab`);
@@ -133,12 +121,70 @@ export async function runAndroid(options: AndroidOptions): Promise<number> {
     return await offerRelease({ adb: join(sdk, 'platform-tools', executable('adb')), apk: `${file}-release.apk`, id: release.id, cwd: options.root });
   }
 
-  const apk = `${file}.apk`;
-  copyFileSync(join(outputs, 'apk', 'debug', 'app-debug.apk'), apk);
+  const apk = keepApk(options.root, outputs);
   console.log(`\nThe Android app: ${apk}`);
 
-  const id = settings.id ?? applicationId(appName(options.root));
+  const id = idOf(options.root, settings);
   return await openOnPhone({ adb: join(sdk, 'platform-tools', executable('adb')), apk, id, options, port, servedHere });
+}
+
+/** How the app's bundle is built for its Android app, on the server at `serverURL`. */
+function bundleOptions(options: AndroidOptions, settings: NativeSettings, serverURL: string | undefined): NativeBuildOptions {
+  return {
+    root: options.root,
+    clientEntry: options.clientEntry,
+    ...(options.server === undefined ? {} : { server: options.server }),
+    ...(serverURL === undefined ? {} : { serverURL }),
+    networkLog: options.logNetwork === true,
+    leaveOut: settings.leaveOut,
+    outDir: join('dist', 'native-android'),
+  };
+}
+
+/**
+ * Build the Android app around the app's bundle with Gradle, and give the folder of what it made. With
+ * `signing`, the environment that names a key, it is a release.
+ */
+async function buildAndroidApp({ options, settings, built, java, sdk, signing, watchPort }: {
+  readonly options: AndroidOptions;
+  readonly settings: NativeSettings;
+  readonly built: NativeBuild;
+  readonly java: Java;
+  readonly sdk: string;
+  readonly signing?: NodeJS.ProcessEnv;
+  readonly watchPort?: number;
+}): Promise<string> {
+  const { bundle, apis, elements } = built;
+  const project = writeProject({ root: options.root, settings, bundle, sdk, apis, elements, ...(watchPort === undefined ? {} : { watchPort }) });
+  if (apis.length > 0) {
+    console.log(`\nNative APIs the app uses: ${apis.map((api) => api.title).join(', ')}`);
+  }
+  console.log('\nBuilding the Android app. The first time, this downloads Gradle and Lynx, which takes a few minutes.\n');
+  const code = await run(java.command, [
+    '-classpath',
+    join(project, 'gradle', 'wrapper', 'gradle-wrapper.jar'),
+    'org.gradle.wrapper.GradleWrapperMain',
+    // A store takes a bundle (`.aab`), and makes each phone's APK from it. The APK is for trying
+    // the release on a phone, or giving to people directly.
+    ...(signing === undefined ? ['assembleDebug'] : ['bundleRelease', 'assembleRelease']),
+  ], project, { env: { ...javaEnvironment(java), ...signing } });
+  if (code !== 0) {
+    throw new Error('auwla: the Android build failed; Gradle says why above.');
+  }
+  return join(project, 'app', 'build', 'outputs');
+}
+
+/** Copy the APK for trying the app out of what Gradle made, to `dist/<name>.apk`. */
+function keepApk(root: string, outputs: string): string {
+  const apk = join(root, 'dist', `${appName(root)}.apk`);
+  mkdirSync(join(root, 'dist'), { recursive: true });
+  copyFileSync(join(outputs, 'apk', 'debug', 'app-debug.apk'), apk);
+  return apk;
+}
+
+/** The app's id on the phone: its own, or one made of its name. */
+function idOf(root: string, settings: NativeSettings): string {
+  return settings.id ?? applicationId(appName(root));
 }
 
 /** What a release needs of the app itself: an id of its own, and a server people can reach. */
@@ -231,7 +277,7 @@ function phonesAt(adb: string): { serial: string; state: string }[] {
 export function noPhoneMessage(phones: readonly { readonly state: string }[]): string {
   return phones.some(({ state }) => state === 'unauthorized')
     ? 'The phone has not allowed this PC yet: unlock it, accept "Allow USB debugging", and run this again.'
-    : 'No phone is connected. Connect one by USB with USB debugging on, and run this again to install and open the app.';
+    : 'No phone is connected. Connect one by USB with USB debugging on, or start an emulator, and run this again to install and open the app.';
 }
 
 /** Install the APK on the connected phone and open it, with the app's server when it runs here. */
@@ -295,6 +341,145 @@ async function openOnPhone({ adb, apk, id, options, port, servedHere }: {
   }).finally(() => server.stop());
 }
 
+// ---- Showing each change as it is saved ---------------------------------------------------
+
+/**
+ * `auwla android --watch`: install and open the app, then build its bundle again each time a file is
+ * saved, and give it to the app over the cable. Only a change to what the Android app itself is made
+ * of (`androidParts`) takes a new build of it. Runs until Ctrl+C.
+ *
+ * The app's server is the one of `auwla dev`, so a change to a server function is there at once, and
+ * the app may be open in a browser beside the phone.
+ */
+async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
+  readonly options: AndroidOptions;
+  readonly settings: NativeSettings;
+  readonly java: Java;
+  readonly sdk: string;
+}): Promise<number> {
+  const { root } = options;
+  const adb = join(sdk, 'platform-tools', executable('adb'));
+  const phones = phonesAt(adb);
+  const phone = phones.find(({ state }) => state === 'device');
+  if (phone === undefined) {
+    throw new Error(`auwla: ${noPhoneMessage(phones)}`);
+  }
+
+  const port = options.port ?? DEFAULT_SERVER_PORT;
+  const servedHere = options.server !== undefined && options.serverURL === undefined;
+  const serverURL = options.serverURL ?? (servedHere ? `http://localhost:${port}` : firstSettings.server);
+
+  // Followed from before the first build, so a file saved during it is not missed.
+  const changes = watchProject(root);
+  const updates = await serveUpdates();
+  const server = servedHere ? await startServer({ ...options, port }, 'localhost', 'dev') : undefined;
+  process.once('exit', () => server?.stop());
+  process.once('SIGINT', () => process.exit(0));
+  process.once('SIGTERM', () => process.exit(0));
+
+  /** One adb command on that phone. It prints nothing; the answer says whether it worked, or why not. */
+  const onPhone = (...args: string[]) => {
+    const done = spawnSync(adb, ['-s', phone.serial, ...args], { encoding: 'utf8', windowsHide: true });
+    return { worked: done.status === 0, says: `${done.stdout ?? ''}${done.stderr ?? ''}`.trim() };
+  };
+  /** Lead the phone's ports to this PC. Pulling the cable out ends that, so it is done for each change. */
+  const connectPhone = () => (
+    onPhone('reverse', `tcp:${WATCH_PORT}`, `tcp:${updates.port}`).worked
+    && (server === undefined || onPhone('reverse', `tcp:${port}`, `tcp:${port}`).worked)
+  );
+
+  /** What the app on the phone was built with, and the last bundle. */
+  let installed: AndroidParts | undefined;
+  let built: NativeBuild | undefined;
+
+  /** Build the app as its files are now, and show it on the phone. Gives what to say of it. */
+  const show = async (): Promise<string> => {
+    const settings = await readNativeConfig(root);
+    const next = await buildNative({
+      ...bundleOptions(options, settings, serverURL),
+      quiet: true,
+      ...(built === undefined ? {} : { earlier: built }),
+    });
+    const id = idOf(root, settings);
+    const bundle = readFileSync(next.bundle);
+    const parts = androidParts(settings, next);
+
+    if (installed === undefined || needsNewApp(installed, parts)) {
+      const outputs = await buildAndroidApp({ options, settings, built: next, java, sdk, watchPort: WATCH_PORT });
+      const apk = keepApk(root, outputs);
+      // Given out before the app opens, which starts with what is given out.
+      updates.publish(id, bundle);
+      connectPhone();
+      for (const command of [['install', '-r', apk], ['shell', 'am', 'start', '-n', `${id}/${MAIN_ACTIVITY}`]]) {
+        const { worked, says } = onPhone(...command);
+        if (!worked) {
+          throw new Error(`auwla: the app was not ${command[0] === 'install' ? 'installed' : 'opened'} on the phone: ${says}`);
+        }
+      }
+      installed = parts;
+      built = next;
+      return 'the app was installed again';
+    }
+
+    built = next;
+    const isNew = updates.publish(id, bundle);
+    if (!connectPhone()) {
+      return 'the phone is not connected: plug it in and save again';
+    }
+    return isNew ? 'shown in the app' : 'nothing new in the app itself';
+  };
+
+  try {
+    await show();
+  } catch (error) {
+    // Nothing is on the phone yet, so the command ends, and with it all that it started.
+    server?.stop();
+    updates.close();
+    changes.close();
+    throw error;
+  }
+  console.log([
+    '',
+    'The app is open on the phone. Save a file, and the app shows the change.',
+    ...(server === undefined ? [] : [`The app's server: ${server.url}/ (open it in a browser too)`]),
+    'Keep the cable in. Press Ctrl+C to stop.',
+    '',
+  ].join('\n'));
+
+  while (true) {
+    const files = await changes.next();
+    const started = Date.now();
+    const what = files.length === 1 ? files[0]! : `${files[0]!} and ${files.length - 1} more`;
+    try {
+      const result = await show();
+      console.log(`${what}: ${result} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+    } catch (error) {
+      // A mistake in the file just saved: the app stays as it is until the next one.
+      console.error(`\n${error instanceof Error ? error.message : String(error)}\n`);
+    }
+  }
+}
+
+/** What an Android app is made of beside its bundle, which it takes a new build to change. */
+export interface AndroidParts {
+  /** Its settings and its icon, as text to compare. */
+  readonly settings: string;
+  /** The native APIs and the elements in it. */
+  readonly names: readonly string[];
+}
+
+export function androidParts(settings: NativeSettings, { apis, elements }: Pick<NativeBuild, 'apis' | 'elements'>): AndroidParts {
+  return {
+    settings: JSON.stringify([settings, settings.icon === undefined ? '' : readFileSync(settings.icon, 'base64')]),
+    names: [...apis.map(({ name }) => `api ${name}`), ...elements.map(({ name }) => `element ${name}`)],
+  };
+}
+
+/** Whether the app `installed` lacks something of `next`. What it has too much does no harm. */
+export function needsNewApp(installed: AndroidParts, next: AndroidParts): boolean {
+  return installed.settings !== next.settings || next.names.some((name) => !installed.names.includes(name));
+}
+
 /** The phones in what `adb devices` prints: each line a serial number, a tab, and its state. */
 export function connectedPhones(output: string): { serial: string; state: string }[] {
   return output
@@ -308,7 +493,7 @@ export function connectedPhones(output: string): { serial: string; state: string
  * Write the Android project for the app into `.auwla/android/`, and give its folder. What Gradle
  * built there before stays, so the next build redoes only what changed.
  */
-export function writeProject({ root, settings, bundle, sdk, apis = [], elements = [] }: {
+export function writeProject({ root, settings, bundle, sdk, apis = [], elements = [], watchPort = 0 }: {
   readonly root: string;
   readonly settings: NativeSettings;
   readonly bundle: string;
@@ -317,6 +502,8 @@ export function writeProject({ root, settings, bundle, sdk, apis = [], elements 
   readonly apis?: readonly NativeApi[];
   /** The elements the app uses that come as libraries, likewise. */
   readonly elements?: readonly NativeElement[];
+  /** The phone's port that leads to this PC's bundles (`WATCH_PORT`), for `--watch` alone. */
+  readonly watchPort?: number;
 }): string {
   const project = join(root, '.auwla', 'android');
   const main = join(project, 'app', 'src', 'main');
@@ -342,6 +529,7 @@ export function writeProject({ root, settings, bundle, sdk, apis = [], elements 
     versionName: settings.version,
     background: settings.background,
     edgeToEdge: String(settings.edgeToEdge),
+    watchPort: String(watchPort),
   }));
   writeFileSync(join(project, 'local.properties'), properties({ 'sdk.dir': sdk }));
   return project;

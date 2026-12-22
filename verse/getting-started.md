@@ -48,6 +48,7 @@ export function App() {
 | in the browser | `npx auwla dev` |
 | in a desktop window | `npx auwla desktop` |
 | on your Android phone | `npx auwla android` |
+| there, with each change as you save it | `npx auwla android --watch` |
 
 Work in the browser first: it is the quickest, and shows each change as you save. The desktop and the phone
 show the app as it was when you ran the command, so run it again after a change.

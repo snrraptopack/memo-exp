@@ -15,6 +15,7 @@ One screen with the parts of a phone app that are more than boxes and words, eac
 ```powershell
 auwla dev        # in the browser
 auwla android    # on the phone
+auwla android --watch    # there, with each change as you save it
 ```
 
 [How to write each](../../verse/writing/components.md) is in the native docs.

@@ -5,6 +5,7 @@
 | work on the app in the browser | `npx auwla dev` |
 | open it in a desktop window | `npx auwla desktop` |
 | install it on my Android phone | `npx auwla android` |
+| see each change on the phone as I save it | `npx auwla android --watch` |
 | build the Android app to publish | `npx auwla android --release` |
 | try it on a phone without installing it | `npx auwla phone` |
 
@@ -14,6 +15,7 @@ If the app has a server, `desktop`, `phone` and `android` start it on your PC fo
 
 | Option | What it does |
 | --- | --- |
+| `--watch` | Shows each change in the app as you save it. [How it works](../running/android.md#see-each-change-as-you-save-it). |
 | `--release` | Builds the app to publish. |
 | `--server <url>` | Uses this server, whatever the settings say. |
 | `--port <number>` | Runs the server on your PC on another port. The default is 3001. |

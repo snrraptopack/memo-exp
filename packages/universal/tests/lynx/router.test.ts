@@ -5,7 +5,7 @@
  */
 import { afterEach, expect, it } from 'bun:test';
 import { setLinkOpener } from '../../lynx/open-link';
-import { startRouter, type NativeRouter } from '../../lynx/router';
+import { startRouter, type NativeRouter, type PageHistory } from '../../lynx/router';
 
 let router: NativeRouter | undefined;
 
@@ -99,4 +99,30 @@ it('opens a link that leads out of the app outside it, and stays where it is', a
   await settle();
   expect(opened).toHaveLength(3);
   expect(shown()).toBe('/r/two');
+});
+
+it('says which pages the person went through, and starts again on them', async () => {
+  router = startRouter({ startPath: '/', origin: 'http://localhost:3001' });
+  const said: PageHistory[] = [];
+  router.onHistory((history) => said.push(history));
+  expect(said).toEqual([{ entries: [{ href: '/', state: null }], index: 0 }]);
+
+  router.go('/channels/general?tab=pins#top');
+  await settle();
+  router.go('/channels/random');
+  await settle();
+  router.back();
+  await settle();
+  const last = said.at(-1)!;
+  expect(last.entries.map(({ href }) => href)).toEqual(['/', '/channels/general?tab=pins#top', '/channels/random']);
+  expect(last.index).toBe(1);
+  router.dispose();
+
+  // The server's address is another one by now.
+  router = startRouter({ startPath: '/', origin: 'http://localhost:4000', history: JSON.parse(JSON.stringify(last)) as PageHistory });
+  expect(shown()).toBe('/channels/general?tab=pins#top');
+  expect(router.back()).toBe(true);
+  await settle();
+  expect(shown()).toBe('/');
+  expect(router.back()).toBe(false);
 });

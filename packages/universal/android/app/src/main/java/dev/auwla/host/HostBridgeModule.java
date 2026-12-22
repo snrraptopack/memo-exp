@@ -59,6 +59,10 @@ public final class HostBridgeModule extends LynxModule {
                 host.openLink(message.getString("url"));
                 break;
 
+            case "page-history":
+                host.keepHistory(message.getString("history"));
+                break;
+
             case "leave":
                 host.leave();
                 break;

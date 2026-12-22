@@ -7,6 +7,8 @@
 | `needs a JDK, version 17 to 24` | Install one, or set `JAVA_HOME` to its folder. |
 | `the Android tools were not all installed` | Run the command again. It continues where it stopped. |
 | `No phone is connected` | Check the cable, and that USB debugging is on. |
+| `port 3001 is in use` | The app's server already runs in another terminal. Stop it there, or add `--port 3002`. |
+| `the phone is not connected`, with `--watch` | Plug it in, and save a file again. |
 | `The phone has not allowed this PC yet` | Unlock the phone and accept the question. |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | The phone has a copy signed with another key. Remove that copy from the phone, then install again. This also deletes what it saved. |
 | It asks whether this is the first release, and it isn't | Answer no. Copy the app's two key files from your other PC, or your backup, to the folder it names. |

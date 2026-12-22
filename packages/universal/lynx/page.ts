@@ -65,7 +65,7 @@ import type { serveHostCalls } from './apis/background';
 import type { connectHostCalls, HostAnswer, HostEvent } from './apis/host-calls';
 import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
-import type { NativeRouter, startRouter } from './router';
+import type { NativeRouter, PageHistory, startRouter } from './router';
 import type { prepareFirstPage } from './first-page';
 import { flushPage } from './flush';
 import { mountApp, type CompiledApp, type MountedApp } from './mount-app';
@@ -91,6 +91,9 @@ const WINDOW_MENU = 'window-menu';
  * page, where there is nothing to go back to (`HostRequest.back`).
  */
 const LEAVE = 'leave';
+
+/** The pages the person went through, for a host that starts the page again on them (`StartData.history`). */
+const PAGE_HISTORY = 'page-history';
 
 /** The channels of the app's calls to the host, of their answers, and of the host's own news (`apis/background.ts`). */
 const HOST_CALL = 'host-call';
@@ -181,6 +184,12 @@ interface StartData {
   readonly server?: string;
   /** The page the app opens at, `/` when not given: `/notes/7`. */
   readonly path?: string;
+  /**
+   * For a host that starts the page again while the app is worked on (`auwla android --watch`): the
+   * pages the last one said the person went through, to open on, as the text it was sent as. Empty
+   * the first time. The page then sends them each time they change.
+   */
+  readonly history?: string;
   /** What the phone draws over at each edge of the page (`safe-area.ts`). None when not given. */
   readonly safeArea?: SafeArea;
   /** The names of the APIs the host has (`apis/`). */
@@ -218,7 +227,13 @@ export function renderPage(app: NativeApp): void {
     const router: NativeRouter | undefined = app.router?.({
       startPath: data.path ?? '/',
       origin: server === undefined ? undefined : new URL(server).origin,
+      ...(data.history ? { history: JSON.parse(data.history) as PageHistory } : {}),
     });
+    if (data.history !== undefined) {
+      router?.onHistory((history) => {
+        sendMessage(PAGE_HISTORY, { history: JSON.stringify(history) });
+      });
+    }
 
     // Only what this host can do is on `navigator`, so an app asks as it does in a browser:
     // `'share' in navigator`.
@@ -359,7 +374,7 @@ export function runBackground(name: string, options: BackgroundOptions = {}): vo
   const page = bindPage();
   const send = hostBridgeSend();
 
-  for (const channel of [WINDOW_TITLE, WINDOW_MENU, THEME_COLOR, STORAGE_CHANGE, OPEN_LINK, LEAVE, `${name}-probe`]) {
+  for (const channel of [WINDOW_TITLE, WINDOW_MENU, THEME_COLOR, STORAGE_CHANGE, OPEN_LINK, LEAVE, PAGE_HISTORY, `${name}-probe`]) {
     page.onMessage(channel, (message) => {
       send?.(channel, message);
     });

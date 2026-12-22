@@ -23,6 +23,7 @@ import {
   createMemoryRouteHistory,
   createRouteRuntime,
   setActiveRouteRuntime,
+  type RouteHistory,
   type RouteRuntime,
 } from '@auwla/router';
 import type { ApplicationRuntime } from '@auwla/runtime/client';
@@ -30,6 +31,17 @@ import { setLinkFollower } from './native-tree';
 import { openLink } from './open-link';
 import { startPageMotion } from './page-motion';
 import { setLocationHandlers, setLocationPath } from './web-platform';
+
+/** The pages the person went through, and which of them is shown. */
+export interface PageHistory {
+  readonly entries: readonly {
+    /** A path of the app, with its query and hash: `/notes/7?tab=1`. */
+    readonly href: string;
+    /** What the app gave the router to keep with it. */
+    readonly state: unknown;
+  }[];
+  readonly index: number;
+}
 
 /** The router of a page: its runtime, and how to stop it when the page goes. */
 export interface NativeRouter {
@@ -52,21 +64,30 @@ export interface NativeRouter {
    * when `moves`, and otherwise at once (`page-motion.ts`).
    */
   startMotion(app: ApplicationRuntime, options: { readonly moves: boolean }): void;
+  /** Hear of every change of the pages the person went through, and first of them as they are. */
+  onHistory(listener: (history: PageHistory) => void): void;
   dispose(): void;
 }
 
 /**
- * Start the page's router at `startPath`, and make it the active one before the app mounts. The
+ * Start the page's router at `startPath`, or with the pages of an earlier one (`history`), and make it the active one before the app mounts. The
  * history's origin is the app's server, when it has one, so the router's URLs and the page's
  * `location` agree.
  */
-export function startRouter(options: { readonly startPath: string; readonly origin: string | undefined }): NativeRouter {
+export function startRouter(options: {
+  readonly startPath: string;
+  readonly origin: string | undefined;
+  readonly history?: PageHistory;
+}): NativeRouter {
   const routeHistory = createMemoryRouteHistory({
-    initialEntries: [options.startPath],
+    ...(options.history === undefined
+      ? { initialEntries: [options.startPath] }
+      : { initialEntries: options.history.entries, initialIndex: options.history.index }),
     ...(options.origin === undefined ? {} : { origin: options.origin }),
   });
   const runtime = createRouteRuntime({ routeHistory });
   let stopMotion: (() => void) | undefined;
+  let stopReporting: (() => void) | undefined;
   setActiveRouteRuntime(runtime);
 
   function go(href: string, settings: { readonly replace?: boolean } = {}): void {
@@ -123,11 +144,18 @@ export function startRouter(options: { readonly startPath: string; readonly orig
       // blocked step back still counts: the app stays where it is, on purpose.
       return back() !== null;
     },
+    onHistory(listener) {
+      // It tells a new subscriber at once.
+      stopReporting = runtime.subscribe(() => {
+        listener(historyOf(routeHistory));
+      });
+    },
     startMotion(app, motion) {
       stopMotion = startPageMotion(app, routeHistory, motion);
     },
     dispose() {
       stopMotion?.();
+      stopReporting?.();
       stopFollowing();
       setLinkFollower(null);
       setLocationHandlers(null);
@@ -135,6 +163,20 @@ export function startRouter(options: { readonly startPath: string; readonly orig
       runtime.dispose();
     },
   };
+}
+
+/** The pages in `routeHistory`, as paths of the app: its server's address may change between two starts. */
+function historyOf(routeHistory: RouteHistory): PageHistory {
+  const { index } = routeHistory.location;
+  const entries: { href: string; state: unknown }[] = [];
+  for (let delta = -index; ; delta += 1) {
+    const entry = delta === 0 ? routeHistory.location : routeHistory.peek(delta);
+    if (entry === undefined) {
+      return { entries, index };
+    }
+    const url = new URL(entry.href);
+    entries.push({ href: url.pathname + url.search + url.hash, state: entry.state });
+  }
 }
 
 /**

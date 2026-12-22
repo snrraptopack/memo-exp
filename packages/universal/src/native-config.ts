@@ -2,7 +2,7 @@
  * Reading an app's `native.config.ts` (`config.ts`), for the native commands and builds: each
  * setting checked, and with its default where the file leaves it out.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { NativeConfig } from './config.ts';
@@ -44,7 +44,10 @@ export interface NativeSettings {
   readonly leaveOut: readonly string[];
 }
 
-/** Read and check the app's `native.config.ts`. An app without one gets the defaults. */
+/**
+ * Read and check the app's `native.config.ts`. An app without one gets the defaults. Read again in
+ * the same process, it gives what the file says by then.
+ */
 export async function readNativeConfig(root: string): Promise<NativeSettings> {
   const file = CONFIG_FILES.find((name) => existsSync(join(root, name)));
   if (file === undefined) {
@@ -53,8 +56,11 @@ export async function readNativeConfig(root: string): Promise<NativeSettings> {
 
   let loaded: { default?: unknown };
   try {
-    // Node and Bun both run TypeScript as it is.
-    loaded = await import(pathToFileURL(resolve(root, file)).href) as { default?: unknown };
+    // Node and Bun both run TypeScript as it is. A module is loaded once for each address, so the
+    // time of the file's last change is part of it.
+    const address = pathToFileURL(resolve(root, file));
+    address.searchParams.set('changed', String(statSync(join(root, file)).mtimeMs));
+    loaded = await import(address.href) as { default?: unknown };
   } catch (error) {
     throw new Error(`auwla: ${file} could not be read: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }

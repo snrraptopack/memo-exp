@@ -83,7 +83,7 @@ starts the built server the way `auwla start` does when the app has one:
 | --- | --- |
 | `auwla desktop` | Opens the app in a Lynxtron desktop window, on its server at `http://localhost:3001` (`--port` changes the port). Needs `@lynx-js/lynxtron` in the project, as a development dependency. Lynxtron sets up its desktop runtime when it is installed, or on its first run where the package manager skipped its install script (Bun does by default). |
 | `auwla phone` | Builds the bundle again with the server's address in it, serves it on port 3000 and shows a QR code for Lynx Explorer ([phone](#try-an-app-in-lynx-explorer)). `--ip` picks the PC's address; `--log-network` logs the phone's requests. |
-| `auwla android` | Builds the app as an Android app of its own (an APK), and installs and opens it on the phone connected by USB ([Android app](#the-android-app)). `--server <url>` names a deployed server; `--release` builds it signed for a store ([release](#release-the-android-app)); `--log-network` logs the phone's requests. |
+| `auwla android` | Builds the app as an Android app of its own (an APK), and installs and opens it on the phone connected by USB ([Android app](#the-android-app)). `--watch` shows each change there as it is saved ([how](#show-each-change-as-it-is-saved)); `--server <url>` names a deployed server; `--release` builds it signed for a store ([release](#release-the-android-app)); `--log-network` logs the phone's requests. |
 
 ### The app's settings
 
@@ -819,6 +819,7 @@ The project ([android/](../packages/universal/android)) is one screen:
 | [AuwlaApplication.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AuwlaApplication.java) | Starts Lynx, with the services it leaves to the app: pictures and the log. |
 | [MainActivity.java](../packages/universal/android/app/src/main/java/dev/auwla/host/MainActivity.java) | Shows the page, gives it its saved values, and sends it the phone's back button. Shows why when the page cannot start. |
 | [PageNetwork.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PageNetwork.java) | Makes the page's requests ([where requests go](#where-requests-go)). |
+| [LiveUpdates.java](../packages/universal/android/app/src/debug/java/dev/auwla/host/LiveUpdates.java) | Shows each change while the app is worked on ([below](#show-each-change-as-it-is-saved)). |
 | [HostCalls.java](../packages/universal/android/app/src/main/java/dev/auwla/host/HostCalls.java) | Answers the page's calls to the phone's own features, of which the app has the ones it uses ([native APIs](native-apis.md)). |
 | [SystemBars.java](../packages/universal/android/app/src/main/java/dev/auwla/host/SystemBars.java) | Keeps the page clear of the phone's bars and keyboard, or tells it their sizes. |
 | [HostBridgeModule.java](../packages/universal/android/app/src/main/java/dev/auwla/host/HostBridgeModule.java) | Takes the page's messages (`NativeModules.AuwlaHost`), as Lynxtron's bridge does on the desktop. |
@@ -832,6 +833,39 @@ The tasks starter runs this way on an Android phone, back button included. The n
 list and its writes reach its server from the phone. Banter's release and Pocket, which has a
 button for each native API, run on a phone too. The Java compiles against Android 16 and Lynx's sources. The desktop's clipboard
 has run only with a stand-in: Lynxtron's gives nothing back on the Linux machine the checks run on.
+
+### Show each change as it is saved
+
+`auwla android --watch` installs the app once, and then gives it a new bundle for each file that is saved.
+The Android app itself is built again only for what a bundle cannot bring: a native API or an element it
+does not have yet, or a changed `native.config.ts` or icon (`needsNewApp` in
+[android.ts](../packages/universal/src/android.ts)).
+
+```text
+a file is saved ─▶ watchProject() ─▶ buildNative() ─▶ publish() ─▶ GET /next answers 200
+                                                                        │
+             the page opens where it was ◀─ GET /bundle ◀─ Activity.recreate()
+```
+
+- **On the PC**, [live-updates.ts](../packages/universal/src/live-updates.ts) follows the project's files and serves
+  the bundle, on `127.0.0.1` alone. `adb reverse` leads the phone's port 3100 to whichever port that is, and
+  is set again for each change, since pulling the cable out ends it.
+- **On the phone**, [LiveUpdates.java](../packages/universal/android/app/src/debug/java/dev/auwla/host/LiveUpdates.java) asks
+  for the next bundle and is answered once there is one. It then starts the screen again, the whole
+  `Activity`, so nothing of the old page can linger. It is in debug builds only: a release has
+  [a class of that name that does nothing](../packages/universal/android/app/src/release/java/dev/auwla/host/LiveUpdates.java),
+  and a build without `--watch` has 0 for its port.
+- **The pages** the person went through are in the start data (`history`): the router reports them, and the next
+  page's router starts on them. Everything else in memory starts over. Lynx has no way to replace a running
+  component on its main thread, as Vite does in a browser.
+- **A bundle takes half the time** of the first one. The first build of an app that uses native APIs makes its bundle
+  twice, as the first tells which it uses; a later one starts with those (`earlier` in `buildNative`).
+- **The server is `auwla dev`'s**, not the built one, so a changed server function needs no build. The dev server
+  does not watch `.auwla/native` and `dist/native*`, which each build empties: Windows does not let a watched
+  folder be deleted and made again.
+
+It was tried on Linux with a stand-in for `adb` and the phone, which ran `LiveUpdates.java` itself in plain Java,
+and the pages in the Huddle check on Lynxtron. It has not run on a phone yet.
 
 ### The phone's bars and keyboard
 

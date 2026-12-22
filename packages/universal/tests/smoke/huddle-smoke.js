@@ -23,6 +23,9 @@
  * 8. Each window's live data went over a WebSocket (`/_aw/live`), not a streamed response: the
  *    script watches what each page asks the host's network for.
  *
+ * 9. A page started again on the pages an earlier one reported, as `auwla android --watch` does for
+ *    each change, shows the channel that one was on, and back leads to the list.
+ *
  * Each window's main thread reports what it saw (`huddle-probe.ts`); this script compares the
  * report with what each step must show, and fails with the differences.
  */
@@ -136,7 +139,7 @@ app.whenReady().then(async () => {
   };
 
   try {
-    const first = await openWindow(origin, '/');
+    const first = await openWindow(origin, '/', '');
     compare('start', await first.check('start'), EXPECTED.start);
     compare('open', await first.check('open'), EXPECTED.open);
     compare('send', await first.check('send'), EXPECTED.send);
@@ -161,6 +164,7 @@ app.whenReady().then(async () => {
     // The back link leads to the page the channel was opened from, so it went back to it. The system's
     // back button does the same from a channel opened again. The second window has only its channel.
     compare('open again', await first.check('open'), EXPECTED.liveFirst);
+    const onChannel = first.history();
     compare('system back (first window)', await first.check('list', { back: true }), EXPECTED.back);
     compare('leaves asked for, so far', leaves, 0);
     compare('system back (second window)', await second.check('live', { back: true }), EXPECTED.liveSecond);
@@ -168,6 +172,11 @@ app.whenReady().then(async () => {
     // Nothing is left behind the list: neither the link nor the button added a page.
     await first.check('list', { back: true });
     compare('leaves asked for, after the first window', leaves, 2);
+
+    const again = await openWindow(origin, '/', onChannel);
+    compare('started again on its pages', await again.check('live'), EXPECTED.liveSecond);
+    compare('back, once started again', await again.check('list', { back: true }), EXPECTED.back);
+    compare('leaves asked for, once started again', leaves, 2);
 
     const overSocket = { sockets: [`ws://127.0.0.1:${port}/_aw/live`], sentOnSocket: true, streamedLive: false };
     compare('live over a socket (first window)', first.liveTraffic(), overSocket);
@@ -188,9 +197,10 @@ app.whenReady().then(async () => {
 
 /**
  * Open a windowless window of the app at `path`, on the server at `origin`. Returns a way to run
- * one of its checks and wait for the report.
+ * one of its checks and wait for the report. With `history`, the page opens on the pages it names, if
+ * any, and reports those it goes through.
  */
-function openWindow(origin, path) {
+function openWindow(origin, path, history) {
   const window = new LynxWindow({ width: 440, height: 760, show: false, windowless: true });
   window.once('--lynx-error', (...details) => {
     fail('Lynx failed to load Huddle.', ...details);
@@ -200,8 +210,11 @@ function openWindow(origin, path) {
 
   // What the page asks the host's network for, to tell which way its live data went.
   const traffic = { sockets: [], sentOnSocket: false, streamedLive: false };
+  let pages;
   window.on('-lynx-message', (channel, message) => {
-    if (channel === 'socket-open') {
+    if (channel === 'page-history') {
+      pages = message.history;
+    } else if (channel === 'socket-open') {
       traffic.sockets.push(message.url);
     } else if (channel === 'socket-send') {
       traffic.sentOnSocket = true;
@@ -213,7 +226,7 @@ function openWindow(origin, path) {
   const ready = new Promise((resolve) => {
     window.once('ready-to-show', resolve);
   });
-  if (!window.loadFile(BUNDLE, { data: { network: 'host', sockets: 'host', server: origin, path } })) {
+  if (!window.loadFile(BUNDLE, { data: { network: 'host', sockets: 'host', server: origin, path, ...(history === undefined ? {} : { history }) } })) {
     fail('Lynx rejected the Huddle bundle.');
   }
 
@@ -222,6 +235,10 @@ function openWindow(origin, path) {
     /** The sockets the page opened, and whether it sent on one or asked for a streamed live response. */
     liveTraffic() {
       return { ...traffic, sockets: [...new Set(traffic.sockets)] };
+    },
+    /** The pages the person went through, as the page last reported them. */
+    history() {
+      return pages;
     },
     /**
      * Run the check `name` on the page, and wait for what it reports. `request` adds to the

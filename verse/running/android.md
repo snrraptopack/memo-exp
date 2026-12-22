@@ -21,4 +21,25 @@ If the app has a server, it runs on your PC and the phone reaches it through the
 cable in, and press Ctrl+C when you are done. Away from the cable, this copy of the app has no
 server to talk to.
 
+## See each change as you save it
+
+```bash
+npx auwla android --watch
+```
+
+This installs and opens the app once. From then on, save a file and the app shows the change a few seconds later.
+Press Ctrl+C to stop.
+
+- **You stay on the page you were on**, and the back button still goes back from it. What was only in memory
+  starts over, such as text you had typed. What you keep with [`storage`](../writing/storage.md) stays.
+- **A mistake in your code** is shown in the terminal. The app stays as it was until you save the fix.
+- **Your server follows too.** It is the one `auwla dev` runs, so you can have the app open in the browser at the
+  same time. The terminal shows its address.
+- **Some changes install the app again**, which takes longer: something new from the phone (the first time you use
+  the camera, say), or a change in [`native.config.ts`](../reference/settings.md). It happens by itself.
+- **If the cable comes out**, plug it in and save a file again.
+
+It works the same in [the emulator](./emulator.md). Opened later without your PC, this copy of the app shows the
+last change it got.
+
 If something goes wrong, look in [Troubleshooting](../reference/troubleshooting.md). When the app is ready for other people, [publish it](./publishing.md).

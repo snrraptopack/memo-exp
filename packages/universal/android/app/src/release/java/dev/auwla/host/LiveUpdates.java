@@ -1,0 +1,26 @@
+package dev.auwla.host;
+
+import android.app.Activity;
+
+/**
+ * In a released app, nothing: it shows the bundle it was published with. The class that follows
+ * the PC while the app is worked on is in `app/src/debug/`, and is no part of a release.
+ */
+final class LiveUpdates {
+
+    LiveUpdates(Activity activity) {}
+
+    byte[] bundle() {
+        return null;
+    }
+
+    void start() {}
+
+    void stop() {}
+
+    String history() {
+        return null;
+    }
+
+    void keepHistory(String pages) {}
+}

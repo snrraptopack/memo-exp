@@ -12,6 +12,7 @@ browser, in a desktop window and on a phone.
 | `npm run desktop` | Builds the app and opens it in a desktop window. |
 | `npm run phone` | Builds the app and shows a QR code; scan it with Lynx Explorer on a phone on the same Wi-Fi. |
 | `npm run android` | Builds the app as an Android app of its own (an APK), and opens it on the phone connected by USB. |
+| `npx auwla android --watch` | The same, and shows each change in the app as you save it. |
 
 The desktop window is Lynxtron's (`@lynx-js/lynxtron`, a development dependency). It sets up its
 desktop runtime when it is installed, or on the first `npm run desktop` when the install skipped

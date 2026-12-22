@@ -21,6 +21,9 @@ interface PageHost {
     /** Color the phone's bars, and what is behind the page: `#rrggbb`, or null for the app's own background. */
     void showThemeColor(String color);
 
+    /** Keep the pages the person went through, for the page's next start while the app is worked on. */
+    void keepHistory(String history);
+
     /** Leave the app: back was pressed, and the page has no page before this one. */
     void leave();
 }

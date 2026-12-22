@@ -38,7 +38,7 @@ export interface NativeCommandOptions {
 export interface UniversalCommands {
   runDesktop(options: NativeCommandOptions): Promise<number>;
   runPhone(options: NativeCommandOptions & { readonly ip?: string; readonly logNetwork?: boolean }): Promise<void>;
-  runAndroid(options: NativeCommandOptions & { readonly serverURL?: string; readonly logNetwork?: boolean; readonly release?: boolean }): Promise<number>;
+  runAndroid(options: NativeCommandOptions & { readonly serverURL?: string; readonly logNetwork?: boolean; readonly release?: boolean; readonly watch?: boolean }): Promise<number>;
 }
 
 /** Load the project's `@auwla/universal`, or say how to install it. */

@@ -40,7 +40,8 @@ Write its name with `/`. Windows cuts one written with `;` into pieces.
 & $android emulator start medium_phone
 ```
 
-Then run `auwla android`, as for a phone on a cable. Unplug your own phone first: with both there, the app goes
+Then run `auwla android`, as for a phone on a cable, or `auwla android --watch` to [see each change as you save
+it](./android.md#see-each-change-as-you-save-it). Unplug your own phone first: with both there, the app goes
 to only one of them.
 
 An emulator runs the app you develop with, and not [a release](./publishing.md), which holds the libraries for

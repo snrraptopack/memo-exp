@@ -87,6 +87,9 @@ public final class MainActivity extends Activity implements PageHost {
     /** The page's calls to the phone's own features. */
     private HostCalls calls;
 
+    /** The app's changes, shown as they are saved on the PC (`auwla android --watch`). */
+    private LiveUpdates updates;
+
     /** What the phone draws over at each of the page's edges, once the screen has said so. */
     private SystemBars.Edges safeArea;
 
@@ -110,6 +113,7 @@ public final class MainActivity extends Activity implements PageHost {
         screen = new AppScreen(this, this::sendToPage);
         calls = new HostCalls(screen, this::sendToPage);
         device = new Device(this, this::onDeviceChange);
+        updates = new LiveUpdates(this);
 
         frame = new FrameLayout(this);
         page = createPage();
@@ -138,7 +142,7 @@ public final class MainActivity extends Activity implements PageHost {
     /** The view the page runs in, with what the page needs of the app around it. */
     private LynxView createPage() {
         LynxViewBuilder builder = new LynxViewBuilder();
-        builder.setTemplateProvider(new BundleProvider(this));
+        builder.setTemplateProvider(new BundleProvider(this, updates));
         builder.addBehaviors(Arrays.asList(new TextFieldBehavior(), new TextAreaBehavior()));
         builder.addBehaviors(NativeElements.all());
         builder.registerModule(HostBridgeModule.NAME, HostBridgeModule.class, this);
@@ -166,6 +170,8 @@ public final class MainActivity extends Activity implements PageHost {
                     .put("apiStates", calls.states())
                     .put("device", device.state())
                     .put("pageMotion", movesPages())
+                    // Left out when null, as it is in every released app.
+                    .put("history", updates.history())
                     .put("safeArea", inPagePixels(safeArea))
                     .toString();
         } catch (JSONException error) {
@@ -320,10 +326,12 @@ public final class MainActivity extends Activity implements PageHost {
     protected void onStart() {
         super.onStart();
         device.setVisible(true);
+        updates.start();
     }
 
     @Override
     protected void onStop() {
+        updates.stop();
         device.setVisible(false);
         super.onStop();
     }
@@ -403,6 +411,11 @@ public final class MainActivity extends Activity implements PageHost {
             getPreferences(MODE_PRIVATE).edit().putString(THEME_COLOR, color).apply();
             showBackground();
         });
+    }
+
+    @Override
+    public void keepHistory(String history) {
+        updates.keepHistory(history);
     }
 
     @Override
