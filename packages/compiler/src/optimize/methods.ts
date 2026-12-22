@@ -22,7 +22,9 @@ import type { Optimization } from '.';
 import { callbacksKnown, editsNoObject } from './aliased-results';
 import { callEditsNoArgument, callOnlyStoresNames, constructsPure, effectFree, isReadingIntrinsic, runsDuringCall } from './effects';
 import { mappingCall } from './mapping-calls';
+import { importedDefinition } from '../core/resolve';
 import { reportsItsEdits } from '../features/handlers/compiled-calls';
+import { holdsForeignValue } from '../features/handlers/foreign-values';
 import { methodFact, redefinedNames } from './method-facts';
 import { rowReuse } from './row-reuse';
 
@@ -96,8 +98,12 @@ function callsTrackedHandle(module: Module, call: Call): boolean {
     && call.arguments.length === 0;
 }
 
-/** Rooted in a host global or an import: an object this module knows nothing about. */
-function foreignObject(module: Module, object: Node): boolean {
+/**
+ * Rooted in a host global, an uncompiled external package, a namespace import, or a
+ * compiled module that defines a custom method of the same name: an object whose method
+ * call cannot be assumed to be the intrinsic array/string method (`_.fill(items, 0)`).
+ */
+function foreignObject(module: Module, object: Node, methodName: string): boolean {
   let root = object;
   while (is.MemberExpression(root) || is.TSNonNullExpression(root) || is.ParenthesizedExpression(root)) {
     root = is.MemberExpression(root) ? root.object : root.expression;
@@ -105,7 +111,13 @@ function foreignObject(module: Module, object: Node): boolean {
   if (!is.Identifier(root)) return false;
 
   const binding = module.referenceOf(root)?.binding ?? null;
-  return binding === null || module.imports.some((imported) => imported.local === binding);
+  if (binding === null) return true;
+  const imported = module.imports.find((entry) => entry.local === binding);
+  if (imported === undefined) return false;
+  if (imported.resolvedFile === null || holdsForeignValue(binding)) return true;
+  const definition = importedDefinition(binding);
+  if (definition === null) return true;
+  return redefinedNames(definition.file).has(methodName);
 }
 
 function lowerCall(
@@ -156,7 +168,7 @@ function lowerCall(
   // reactive changes, unless the receiver is a library's namespace, whose `map`
   // or `fill` can do anything with what it receives (`_.fill(items, 0)`).
   const receivers = plan.targets.filter(({ member }) => member.start >= callee.start && member.end <= callee.end);
-  if (receivers.length < plan.targets.length && foreignObject(module, callee.object)) return plan;
+  if (receivers.length < plan.targets.length && foreignObject(module, callee.object, name)) return plan;
   if (receivers.length === 0) return { ...plan, method: { kind: 'read' } };
 
   // Source flow already replaced this call with its readiness wrapper, around

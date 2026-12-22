@@ -504,13 +504,61 @@ function programMethod(module: Module, member: Extract<Node, { type: 'MemberExpr
   const values = valuesOf(binding);
   const defines = (value: Node) => {
     const literal = unwrapExpression(value);
-    if (!is.ObjectExpression(literal)) return false;
-    // The last entry naming it wins, and a spread may name it.
-    for (let index = literal.properties.length - 1; index >= 0; index--) {
-      const property = literal.properties[index]!;
-      if (!is.Property(property)) return false;
-      if (property.computed || !is.Identifier(property.key) || property.key.name !== name) continue;
-      return property.kind === 'init' && is.Function(unwrapExpression(property.value as Node));
+    if (is.ObjectExpression(literal)) {
+      // The last entry naming it wins, and a spread may name it.
+      for (let index = literal.properties.length - 1; index >= 0; index--) {
+        const property = literal.properties[index]!;
+        if (!is.Property(property)) return false;
+        if (property.computed || !is.Identifier(property.key) || property.key.name !== name) continue;
+        return property.kind === 'init' && is.Function(unwrapExpression(property.value as Node));
+      }
+      return false;
+    }
+    if (is.NewExpression(literal) && is.Identifier(literal.callee)) {
+      const localClass = binding.file.referenceOf(literal.callee)?.binding;
+      if (localClass === undefined || localClass === null) return false;
+      const classBinding = importOf(localClass) === undefined ? localClass : importedDefinition(localClass);
+      if (classBinding === null || classBinding.declarations.length !== 1 || classBinding.references.some((ref) => ref.isWrite)) {
+        return false;
+      }
+      const classNode = classBinding.file.parentOf(classBinding.declarations[0]!);
+      if (!is.ClassDeclaration(classNode) || classNode.superClass !== null || classNode.decorators.length > 0) {
+        return false;
+      }
+      let hasMethod = false;
+      for (const member of classNode.body.body) {
+        if (!is.MethodDefinition(member) && !is.PropertyDefinition(member)) continue;
+        if (member.static || member.computed || member.decorators.length > 0 || !is.Identifier(member.key)) continue;
+        if (member.key.name !== name) continue;
+        if (is.MethodDefinition(member) && member.kind === 'method') hasMethod = true;
+        else return false;
+      }
+      if (!hasMethod || classBinding.file.exports.some((entry) => entry.local === classBinding)) return false;
+      // Reject if the constructor assigns `this[name]` / a computed key or returns a replacement object.
+      for (const member of classNode.body.body) {
+        if (!is.MethodDefinition(member) || member.kind !== 'constructor') continue;
+        let unsafe = false;
+        walk(member.value, {
+          enter(node, ctx) {
+            if (node !== member.value && is.Function(node) && !is.ArrowFunctionExpression(node)) {
+              ctx.skip();
+              return;
+            }
+            if ((is.ReturnStatement(node) && node.argument !== null)
+              || (is.AssignmentExpression(node) && is.MemberExpression(node.left) && is.ThisExpression(node.left.object)
+                && (node.left.computed || (is.Identifier(node.left.property) && node.left.property.name === name)))) {
+              unsafe = true;
+              ctx.stop();
+            }
+          },
+        });
+        if (unsafe) return false;
+      }
+      return classBinding.references.every((ref) => {
+        if (ref.inTypePosition) return true;
+        const parent = classBinding.file.parentOf(ref.node);
+        return is.NewExpression(parent) && parent.callee === ref.node;
+      });
     }
     return false;
   };

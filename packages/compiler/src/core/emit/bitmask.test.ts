@@ -633,4 +633,56 @@ describe('lean emission', () => {
     expect(root.querySelector('#box')!.textContent).toBe('1:43');
     expect(root.querySelector('#shown')!.textContent).toBe('43');
   });
+
+  it('avoids observeMutation on compiled class store methods and compiled imported array methods while keeping reactivity', async () => {
+    const { root, code } = await mountApp(`
+      import { journal, WEATHERS } from './store.ts';
+      export function App() {
+        const days = journal.all;
+        const counts = WEATHERS.map((mood) => days.filter((p) => p.mood === mood).length);
+        return (
+          <section>
+            <output id="day1">{journal.page('d1').mood}</output>
+            <output id="counts">{counts.join(',')}</output>
+            <output id="log">{journal.logCount()}</output>
+            <button id="write" onClick={() => journal.write('d1', 2)}>write</button>
+            <button id="push" onClick={() => journal.pushLog('x')}>push</button>
+          </section>
+        );
+      }
+    `, {
+      './store.ts': `
+        export const WEATHERS = [1, 2];
+        class Journal {
+          pages = { d1: { day: 'd1', mood: 1 } };
+          logs = [];
+          page(day) { return this.pages[day] ?? { day, mood: 0 }; }
+          write(day, mood) { this.pages = { ...this.pages, [day]: { day, mood } }; }
+          get all() { return Object.values(this.pages); }
+          pushLog(entry) { this.logs.push(entry); }
+          logCount() { return this.logs.length; }
+        }
+        export const journal = new Journal();
+      `,
+    }, { entries: [`./App${sequence}.tsx`] });
+
+    // `journal.page`, `journal.write`, `journal.logCount`, and `WEATHERS.map(... days.filter(...))`
+    // must NOT wrap in `observeMutation`; `journal.pushLog` calls `this.logs.push` so it keeps observation.
+    expect(code).not.toContain('observeMutation([() => days]');
+    expect(code).not.toContain(".finish(_importedRead().page('d1'))");
+    expect(code).not.toContain('.finish(_importedRead().logCount())');
+    expect(code).toContain("() => journal.write('d1', 2)");
+    expect(code).toContain(".finish(journal.pushLog('x'))");
+
+    expect(root.querySelector('#day1')!.textContent).toBe('1');
+    expect(root.querySelector('#counts')!.textContent).toBe('1,0');
+    expect(root.querySelector('#log')!.textContent).toBe('0');
+
+    (root.querySelector('#write') as HTMLButtonElement).click();
+    expect(root.querySelector('#day1')!.textContent).toBe('2');
+    expect(root.querySelector('#counts')!.textContent).toBe('0,1');
+
+    (root.querySelector('#push') as HTMLButtonElement).click();
+    expect(root.querySelector('#log')!.textContent).toBe('1');
+  });
 });
