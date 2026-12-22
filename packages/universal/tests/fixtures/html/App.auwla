@@ -24,6 +24,8 @@
   .over span { position: absolute; inset: 4px 6px; }
   .limit { width: min(100%, 200px); height: 8px; }
   [data-tall] { height: 21px; }
+  .ask { line-height: 20px; }
+  .help { line-height: 20px; padding: 6px 12px; border: none; }
   .icon { width: 24px; height: 24px; }
   .thirds { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
 </style>
@@ -81,6 +83,7 @@ export function App() {
         <textarea id="note" class="field" name="note" />
         <button id="go" name="by" value="button">"Go"</button>
       </form>
+      <p id="ask" class="ask">"Not sure? " <button id="help" class="help">"Help"</button> " me choose."</p>
       <p id="state">"name {name}, on {on}, kind {kind}, sent {sent}, changes {changes}"</p>
     </main>
   );

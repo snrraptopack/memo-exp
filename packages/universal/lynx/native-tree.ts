@@ -234,6 +234,8 @@ export class NativeNode {
   field: Field | undefined;
   /** The classes for its place among its siblings (`:first-child`). */
   private placeClasses = '';
+  /** Whether it is a box that stands among words (`flow.ts`). */
+  private isPiece = false;
   /** Every class the Lynx element was given last. */
   allClasses = '';
   /** When it was last clicked, for `dblclick`. */
@@ -402,6 +404,13 @@ export class NativeNode {
   setPlaceClasses(classes: string): void {
     if (classes !== this.placeClasses) {
       this.placeClasses = classes;
+      this.applyClasses();
+    }
+  }
+
+  setPiece(isPiece: boolean): void {
+    if (isPiece !== this.isPiece) {
+      this.isPiece = isPiece;
       this.applyClasses();
     }
   }
@@ -1279,6 +1288,9 @@ export class NativeNode {
     }
     if (this.placeClasses !== '') {
       classes.push(this.placeClasses);
+    }
+    if (this.isPiece) {
+      classes.push('aw-piece');
     }
     for (const { name, value, className } of selectedAttributes()) {
       if (this.hasAttribute(name) && (value === null || this.getAttribute(name) === value)) {

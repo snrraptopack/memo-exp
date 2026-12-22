@@ -58,6 +58,8 @@ export interface FlowNode {
   swapElement(next: ElementRef, wasShown: boolean): void;
   /** Have these classes for the place among its siblings. */
   setPlaceClasses(classes: string): void;
+  /** Whether it is a box that stands among words. */
+  setPiece(isPiece: boolean): void;
 }
 
 /** A Lynx element in its place, and for one made here, what is in it. */
@@ -187,6 +189,7 @@ export class Flow {
 
     const was = this.isWords;
     this.become(this.canBeWords(shown, hasWords, flex));
+    this.node.setPiece(amongWords && !this.isWords);
     this.place(this.isWords ? this.pieces(childNodes) : this.boxes(childNodes, flex));
     if (was !== this.isWords) {
       this.node.parentNode?.flow?.update();

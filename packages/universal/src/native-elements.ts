@@ -6,7 +6,7 @@
  * native APIs (`native-apis.ts`). The desktop's Lynx has its elements built in.
  *
  * To add one: its kind in `lynx/elements.ts`, its Java in `android-elements/<name>/`, and its line
- * here. The text fields are in every app, so they are part of the Android project itself.
+ * here. A class that differs between debug builds and releases is in `debug/` and `release/` in there. The text fields are in every app, so they are part of the Android project itself.
  */
 
 /** One of the elements. */
@@ -21,6 +21,8 @@ export interface NativeElement {
   readonly library: string;
   /** Libraries it uses and does not bring with it, named in full. Without one, it fails as it runs. */
   readonly needs?: readonly string[];
+  /** Libraries for debug builds alone, which a release has no trace of. */
+  readonly debugNeeds?: readonly string[];
   /** The classes in its folder that register it with Lynx. */
   readonly behaviors: readonly string[];
 }
@@ -36,6 +38,8 @@ export const NATIVE_ELEMENTS: readonly NativeElement[] = [
     title: '<svg>',
     usedAs: inTemplate('svg'),
     library: 'xelement-svg',
+    // Lynx's draws with native code it has for phones only. This one draws on the emulator (`EmulatorSvg`).
+    debugNeeds: ['com.caverock:androidsvg-aar:1.4'],
     behaviors: ['SvgBehavior'],
   },
   {

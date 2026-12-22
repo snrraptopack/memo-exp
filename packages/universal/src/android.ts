@@ -604,9 +604,13 @@ function writeApis(main: string, apis: readonly NativeApi[]): void {
 
 /** Put the elements the app uses in its project: their classes, and Lynx's libraries they are in. */
 function writeElements(project: string, elements: readonly NativeElement[]): void {
-  const java = join(project, 'app', 'src', 'main', 'java', 'dev', 'auwla', 'host');
+  const javaOf = (buildType: string) => join(project, 'app', 'src', buildType, 'java', 'dev', 'auwla', 'host');
+  const java = javaOf('main');
   for (const { name } of elements) {
-    cpSync(join(ANDROID_ELEMENTS, name), java, { recursive: true });
+    for (const entry of readdirSync(join(ANDROID_ELEMENTS, name), { withFileTypes: true })) {
+      // A folder, `debug` or `release`, has what only that sort of build gets.
+      cpSync(join(ANDROID_ELEMENTS, name, entry.name), entry.isDirectory() ? javaOf(entry.name) : join(java, entry.name), { recursive: true });
+    }
   }
 
   writeFileSync(join(java, 'NativeElements.java'), [
@@ -633,8 +637,10 @@ function writeElements(project: string, elements: readonly NativeElement[]): voi
 
   const gradle = join(project, 'app', 'build.gradle.kts');
   const libraries = elements
-    .flatMap(({ library, needs = [] }) => [`org.lynxsdk.lynx:${library}:$lynxVersion`, ...needs])
-    .map((name) => `    implementation("${name}")\n`)
+    .flatMap(({ library, needs = [], debugNeeds = [] }) => [
+      ...[`org.lynxsdk.lynx:${library}:$lynxVersion`, ...needs].map((name) => `    implementation("${name}")\n`),
+      ...debugNeeds.map((name) => `    debugImplementation("${name}")\n`),
+    ])
     .join('');
   // Given as a function, so that the `$` of `$lynxVersion` is only a `$`.
   writeFileSync(gradle, readFileSync(gradle, 'utf8').replace(/ *\/\/ auwla:libraries.*\r?\n/, () => libraries));

@@ -131,11 +131,20 @@ it('puts in only the elements the app uses, with Lynx\'s libraries for them', ()
     }
   }
 
+  // What draws an `<svg>` on the emulator is in debug builds alone.
+  expect(every.gradle).toContain('    debugImplementation("com.caverock:androidsvg-aar:1.4")\n');
+  const emulatorSvg = (buildType: string) => (
+    readFileSync(join(root, '.auwla/android/app/src', buildType, 'java/dev/auwla/host/EmulatorSvg.java'), 'utf8')
+  );
+  expect(emulatorSvg('debug')).toContain('com.caverock.androidsvg');
+  expect(emulatorSvg('release')).not.toContain('com.caverock.androidsvg');
+
   // One the app stopped using goes again, with its library.
   const none = write([]);
   expect(none.java).toEqual(['TextAreaBehavior.java', 'TextFieldBehavior.java']);
   expect(none.registry).not.toContain('elements.add');
   expect(none.gradle).not.toContain('xelement-svg');
+  expect(none.gradle).not.toContain('androidsvg');
 });
 
 it('puts in only the native APIs the app uses, with their permissions', () => {

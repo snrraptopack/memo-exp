@@ -912,6 +912,10 @@ The keyboard takes its space from the page either way, so a field at the bottom 
    ([android-key.ts](../packages/universal/src/android-key.ts)). It is kept in
    `~/.auwla/keys/`, outside the project.
 
+Lynx's drawing library (`libserval_svg.so`) comes for phones only, so on the emulator an `<svg>` stayed empty. A debug build
+draws it there with AndroidSVG ([EmulatorSvg.java](../packages/universal/android-elements/svg/debug/EmulatorSvg.java)). A phone
+always has Lynx's own, and a release has no trace of the other.
+
 A release holds the libraries for phones only. The emulator's (`x86_64`) are in debug builds:
 Fresco 2.3.0's do not load with the 16 KB memory pages Google Play asks 64-bit libraries to
 support, while its phone libraries (`arm64-v8a`) and all of Lynx's do.

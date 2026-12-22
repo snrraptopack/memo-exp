@@ -79,6 +79,14 @@
   padding: 1px 6px;
 }
 
+/*
+  A box among words, such as a button in a sentence: its middle is the middle of the letters, so that what it
+  says is in line with them. Lynx would stand it on the line, by its lower edge.
+*/
+.aw-piece {
+  vertical-align: middle;
+}
+
 /* The fields, as plain as a browser's. */
 .aw-field {
   box-sizing: border-box;
@@ -163,7 +171,8 @@
 
 .aw-sheet {
   max-height: 60%;
-  padding: 8px 0;
+  /* The last option stays clear of the phone's own bar. */
+  padding: 8px 0 calc(var(--auwla-safe-area-inset-bottom, 0px) + 8px);
   border-radius: 18px 18px 0 0;
   background-color: #ffffff;
 }

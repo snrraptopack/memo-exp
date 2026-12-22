@@ -327,6 +327,14 @@ const webView: NativeKind = {
   },
 };
 
+/**
+ * Have a layer over the page take every touch on it. Android gives a finger to what is under a view that has no
+ * use for it, so the page scrolled behind an open dialog.
+ */
+export function keepTouches(layer: ElementRef): void {
+  __SetAttribute(layer, 'native-interaction-enabled', true);
+}
+
 /** The tag of `<Dialog>`. */
 export const DIALOG_TAG = 'diaLog';
 
@@ -343,7 +351,9 @@ export const DIALOG_TAG = 'diaLog';
  */
 const dialog: NativeKind = {
   create(pageId) {
-    return __CreateView(pageId);
+    const element = __CreateView(pageId);
+    keepTouches(element);
+    return element;
   },
   events: {
     ...SHOWN_EVENTS,

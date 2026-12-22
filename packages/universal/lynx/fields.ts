@@ -9,7 +9,7 @@
  * without the app listening to each. `$forms` works through that too (`form.submit`).
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
-import { inputText, setInputText } from './elements';
+import { inputText, keepTouches, setInputText } from './elements';
 import { flushPage, removeOnceEmptied } from './flush';
 
 /** The part of a `NativeNode` this works on. */
@@ -365,6 +365,7 @@ function openSheet(select: FieldNode, options: readonly FieldNode[], current: Fi
   const pageId = select.pageId!;
   const layer = __CreateView(pageId);
   __SetClasses(layer, 'aw-sheet-layer');
+  keepTouches(layer);
   const sheet = __CreateScrollView(pageId);
   __SetAttribute(sheet, 'scroll-orientation', 'vertical');
   __SetClasses(sheet, 'aw-sheet');

@@ -22,6 +22,9 @@ Lynx shows words only in a `<text>`, and what is in a `<text>` is part of its li
 - **A `<scroll-view>`** with a box in it, for `overflow: auto`.
 - **A line with a field in it** is a row, with its words as pieces: Lynx has no room for an `<input>` in a text.
 
+A box among words, such as a button in a sentence, gets the class `aw-piece`, which puts its middle at the middle of the
+letters. Android would otherwise stand it on the line by its lower edge.
+
 It is worked out before a flush, once for all that changed, the innermost element first. An element can become the
 other sort: `NativeNode.swapElement` puts another Lynx element in its place, with its classes and listeners.
 
@@ -46,6 +49,9 @@ component. A box in place of a line looks the same in most cases.
 
 [fields.ts](../packages/universal/lynx/fields.ts) holds the state of each control and what pressing it does. Text fields are Lynx's
 own. A checkbox, a radio button and a `<select>` are made of boxes and words, since Lynx has none.
+
+The list of a `<select>`, and a `<Dialog>`, have Lynx's `native-interaction-enabled`. Android gives a finger to the view under one
+that has no use for it, so without this the page scrolled behind them.
 
 `$forms` in core takes an event whose element is an `HTMLFormElement`, and reads it with `new FormData(form)`. The page has both:
 the name is a class that knows a native `<form>` by its tag, and `FormData` asks the form for its entries.
@@ -76,5 +82,5 @@ What it still needs, in the order it is missed:
 ## Checks
 
 `tests/fixtures/html` is a page of HTML alone. Its check in Lynxtron compares each box with what Chromium measured, and fills in and
-sends its form (`bun run smoke`). On a phone it has not been tried yet. What to look at there first: pressing a button that stands among
-words, and the sheet of a `<select>`.
+sends its form (`bun run smoke`). On Android's emulator, a form in Parts was looked at by hand, and a
+`<select>` chosen from.

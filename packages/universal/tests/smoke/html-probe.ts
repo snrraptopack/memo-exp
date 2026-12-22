@@ -3,7 +3,8 @@
  * `lynx/fields.ts`). The boxes to expect were measured in Chromium, for what does not depend on its fonts.
  */
 import type { NativeNode } from '../../lynx/native-tree';
-import { boxOf } from './probe-tree';
+import { closeSheet } from '../../lynx/fields';
+import { boxOf, nativeClasses } from './probe-tree';
 
 /** The elements whose box a browser and Lynx must agree on. */
 const MEASURED = [
@@ -16,6 +17,25 @@ function* descendants(node: NativeNode): Generator<NativeNode> {
   for (const child of node.childNodes) {
     yield* descendants(child);
   }
+}
+
+/** Open a `<select>`'s list, look at it as Lynx has it, and close it as the phone's back button does. */
+function openList(select: NativeNode) {
+  const page = pageOf(select).element!;
+  const before = __GetChildren(page).length;
+  select.dispatchNative('click');
+  const layer = __GetChildren(page)[before]!;
+  const [sheet] = __GetChildren(layer);
+  const options = __GetChildren(sheet!);
+  // It takes the touches, so that the page behind it does not scroll.
+  const keepsTouches = __GetAttributeByName(layer, 'native-interaction-enabled');
+  const opened = __GetChildren(page).length - before;
+  const closed = closeSheet() && !closeSheet();
+  return { opened, options: options.length, keepsTouches, closed };
+}
+
+function pageOf(node: NativeNode): NativeNode {
+  return node.parentNode === null ? node : pageOf(node.parentNode);
 }
 
 async function exercise(root: NativeNode) {
@@ -60,8 +80,13 @@ async function exercise(root: NativeNode) {
   await press('grows');
   kinds.push(byId('grows').flow!.isWords);
 
+  // A button in a sentence stands with its middle at the letters' middle, and one by itself is no such piece.
+  const besideWords = [byId('help'), byId('send')].map((button) => nativeClasses(button).includes('aw-piece'));
+
+  const list = openList(byId('kind'));
+
   await press('send');
-  return { boxes, empty, typed, agreed, sent, entered, kinds, counted: byId('para').textContent };
+  return { boxes, besideWords, list, empty, typed, agreed, sent, entered, kinds, counted: byId('para').textContent };
 }
 
 export const checks = { exercise };

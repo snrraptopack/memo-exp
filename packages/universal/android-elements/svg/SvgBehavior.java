@@ -14,6 +14,7 @@ final class SvgBehavior extends Behavior {
 
     @Override
     public LynxUI createUI(LynxContext context) {
-        return new LynxUISVG(context);
+        // Lynx's draws nothing on the emulator of a PC, without a word, so there it is another.
+        return EmulatorSvg.isNeeded() ? EmulatorSvg.create(context) : new LynxUISVG(context);
     }
 }
