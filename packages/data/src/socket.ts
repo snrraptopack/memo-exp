@@ -43,7 +43,7 @@ type ServerFrame =
 
 /** Retain active sockets per component build scope (`frame.owner`) so prop identity churn with equal arguments keeps the existing connection open. */
 const retainedByScope = new WeakMap<object, Map<string, RetainedSocket>>();
-const slotCountsByFrame = new WeakMap<BuildFrame, Map<string, number>>();
+const slotCountsByFrame = new WeakMap<BuildFrame, { entry: number; counts: Map<string, number> }>();
 const MAX_PENDING = 64;
 const MAX_RETRY_DELAY = 30_000;
 const CONNECT_SEND_TIMEOUT = 5_000;
@@ -64,13 +64,16 @@ function activeRetentionSlot(path: string): { scope: Map<string, RetainedSocket>
     return null;
   }
 
-  let counts = slotCountsByFrame.get(frame);
-  if (counts === undefined) {
-    counts = new Map();
-    slotCountsByFrame.set(frame, counts);
+  let record = slotCountsByFrame.get(frame);
+  if (record === undefined) {
+    record = { entry: frame.entry, counts: new Map() };
+    slotCountsByFrame.set(frame, record);
+  } else if (record.entry !== frame.entry) {
+    record.entry = frame.entry;
+    record.counts.clear();
   }
-  const index = counts.get(path) ?? 0;
-  counts.set(path, index + 1);
+  const index = record.counts.get(path) ?? 0;
+  record.counts.set(path, index + 1);
 
   let scope = retainedByScope.get(frame.owner);
   if (scope === undefined) {

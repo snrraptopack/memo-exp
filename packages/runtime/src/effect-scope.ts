@@ -7,7 +7,7 @@ import { registerEffect, type EffectCallback, type EffectTracking } from './effe
 
 type Inputs = EffectTracking['inputs'];
 const emptyInputs: Inputs = () => [];
-const activations = new WeakMap<BuildFrame, Activation>();
+const activations = new WeakMap<BuildFrame, { readonly activation: Activation; readonly entry: number }>();
 
 interface Slot {
   readonly id: string;
@@ -43,10 +43,11 @@ class Activation {
     this.occurrences.clear();
     this.pass++;
     const frame = this.scope.enter();
-    activations.set(frame, this);
+    activations.set(frame, { activation: this, entry: frame.entry });
     this.computation.begin();
     const result = this.runBody();
     this.computation.end();
+    activations.delete(frame);
     this.scope.leave(frame);
     for (const [key, slot] of this.slots) {
       if (slot.seen === this.pass) continue;
@@ -74,8 +75,8 @@ class Activation {
 
 function active(): Activation | undefined {
   for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
-    const activation = activations.get(frame);
-    if (activation !== undefined) return activation;
+    const entry = activations.get(frame);
+    if (entry !== undefined && entry.entry === frame.entry) return entry.activation;
   }
   return undefined;
 }
@@ -148,7 +149,9 @@ export function ownCleanups(scope: object, id: string): void {
 
 function activeCleanupOwner(): string | undefined {
   for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
-    const owner = activations.get(frame)?.parent ?? cleanupOwners.get(frame.scope);
+    const entry = activations.get(frame);
+    const owner = (entry !== undefined && entry.entry === frame.entry ? entry.activation.parent : undefined)
+      ?? cleanupOwners.get(frame.scope);
     if (owner !== undefined) return owner;
   }
   return undefined;

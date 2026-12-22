@@ -857,22 +857,22 @@ function regionText(region: ViewRegion): string {
 }
 
 /** The nodes a region holds, in order, as streaming walks them (`stream-regions.ts`). */
-function regionParts(region: ViewRegion, into: StreamNode[]): StreamNode[] {
+function regionParts(region: ViewRegion, into: StreamNode[], includeUnnumbered = false): StreamNode[] {
   const nodes = region.nodes;
   if (nodes !== null) for (const node of nodes) into.push(node as unknown as StreamNode);
-  if (region.printed !== null) printedParts(region.printed, region.printedId, region.namespace, into);
+  if (region.printed !== null) printedParts(region.printed, region.printedId, region.namespace, into, includeUnnumbered);
   const rows = region.rows;
-  if (rows !== null) for (const row of rows) regionParts(row, into);
+  if (rows !== null) for (const row of rows) regionParts(row, into, includeUnnumbered);
   const printedRows = region.printedRows;
   if (printedRows !== null) {
     for (let index = 0; index < printedRows.length; index++) {
-      printedParts(printedRows[index]!, region.printedRowId(index), region.namespace, into);
+      printedParts(printedRows[index]!, region.printedRowId(index), region.namespace, into, includeUnnumbered);
     }
   }
   const flatRows = region.flatRows;
   if (flatRows !== null) {
     for (let index = 0, o = 0; index < flatRows.count; index++, o += flatRows.stride) {
-      printedParts(flatRowCaptured(flatRows, o), region.printedRowId(index), region.namespace, into);
+      printedParts(flatRowCaptured(flatRows, o), region.printedRowId(index), region.namespace, into, includeUnnumbered);
     }
   }
   return into;
@@ -880,13 +880,21 @@ function regionParts(region: ViewRegion, into: StreamNode[]): StreamNode[] {
 
 /**
  * A printed row's root elements, as streaming walks a mounted view's (`ViewNode.streamParts`): each
- * a part numbered as the view's root would be. An unnumbered row has none, as it streams nothing.
+ * a part numbered as the view's root would be. An unnumbered row streams nothing, but `<head>`
+ * element collection (`includeUnnumbered = true`) still reads its elements in plain SSR.
  */
-function printedParts(captured: CapturedRender, id: string | undefined, namespace: 'html' | 'svg', into: StreamNode[]): void {
-  if (id === undefined) return;
+function printedParts(
+  captured: CapturedRender,
+  id: string | undefined,
+  namespace: 'html' | 'svg',
+  into: StreamNode[],
+  includeUnnumbered = false,
+): void {
+  if (id === undefined && !includeUnnumbered) return;
+  const viewId = id ?? '';
   const view = compiled(captured.program.print!.template, namespace);
   view.roots.forEach((root, index) => {
-    if (root.element) into.push(new PrintedPart(captured, id, namespace, index, id + root.suffix, view.holes[root.k]!.namespace));
+    if (root.element) into.push(new PrintedPart(captured, viewId, namespace, index, viewId + root.suffix, view.holes[root.k]!.namespace));
   });
 }
 
@@ -1012,15 +1020,15 @@ export class ViewNode implements ServerNode, ServerView {
   }
 
   /** The nodes holes `[from, to)` hold: what their region records show. */
-  holeContents(from: number, to: number, into: StreamNode[]): StreamNode[] {
+  holeContents(from: number, to: number, into: StreamNode[], includeUnnumbered = false): StreamNode[] {
     for (let k = from; k < to; k++) {
       const content = this.v[k];
       if (content instanceof ViewRegion) {
-        regionParts(content, into);
+        regionParts(content, into, includeUnnumbered);
         continue;
       }
       if (content instanceof ViewFused) {
-        for (const region of content.regions) regionParts(region, into);
+        for (const region of content.regions) regionParts(region, into, includeUnnumbered);
         continue;
       }
       if (content instanceof ViewRows) {
@@ -1054,7 +1062,7 @@ export class ViewNode implements ServerNode, ServerView {
         elements.push(this.rootTag(root) as unknown as Element);
         continue;
       }
-      for (const node of this.holeContents(root.k, root.end, [])) elementsOf(node as unknown as ServerNode, elements);
+      for (const node of this.holeContents(root.k, root.end, [], true)) elementsOf(node as unknown as ServerNode, elements);
     }
     return elements;
   }

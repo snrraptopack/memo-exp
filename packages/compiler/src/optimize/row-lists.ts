@@ -27,6 +27,7 @@
 import type { Binding, Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { type Module, findAll } from '../core/syntax';
+import { frameworkPackage, importedName } from '../core/resolve/exports';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import { effectFree } from './effects';
 import { isPureComponentBody, rowReuse } from './row-reuse';
@@ -416,8 +417,15 @@ function leafComponent(
   if (fn.async || fn.generator || fn.params.length > 1) return null;
   // A row has no instance of its own for a helper's `$cleanup` to belong to.
   if (general.effects.helperCleanups) return null;
-  // A row is called with the row's values, which `arguments` would show.
-  if (findAll(fn.body!, ['Identifier']).some((node) => node.name === 'arguments')) return null;
+  // A row has no instance/entity of its own: `arguments` would see the row's parameters,
+  // and `<head>` (`headValue`) would inherit its parent's entity depth.
+  if (findAll(fn.body!, ['Identifier']).some((node) => {
+    if (node.name === 'arguments') return true;
+    const ref = module.referenceOf(node)?.binding;
+    return ref != null && importedName(ref) === 'headValue' && frameworkPackage(ref) === '@auwla/runtime';
+  })) {
+    return null;
+  }
   const param = fn.params[0];
   if (param !== undefined && !is.Identifier(param) && destructuredProps(param) === null) return null;
   // Edits of its props made by its handlers (`props.select(id)` passes `props`
