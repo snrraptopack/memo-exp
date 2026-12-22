@@ -481,11 +481,11 @@ export function emitSites(
       && !(plan.siteInputs.get(site.expression) ?? []).some((binding) => versions.has(binding)
         || (!names.server && batch !== null && holdsForeignValue(binding.binding)));
     const rowList = site.kind === 'text' && site.listStrategy === 'rows' && site.rows !== undefined
-      ? emitRowList(site.rows, node, context, hole, slotOwner(), templateSiteNamespace(plan.template, site.node, context.inBranch === true), rowListMountOnly)
+      ? emitRowList(site.rows, node, context, hole, slotOwner(), templateSiteNamespace(plan.template, site.node, context.inBranch === true), rowListMountOnly, unifiedMask)
       : null;
     if (rowList !== null) {
       mount.push(...rowList.declarations);
-      dispose.push(statement('$$list.dispose();', { list: rowList.list }));
+      dispose.push(statement(unifiedMask ? 'if ($$list) $$list.dispose();' : '$$list.dispose();', { list: rowList.list }));
     }
     const condUsed = site.kind === 'conditional' ? usedBranchIndices(site.selection) : null;
     const condIndexOnly = site.kind === 'conditional'
@@ -874,7 +874,7 @@ export function emitSites(
     } else if (unifiedMask) {
       if (!updates) {
         if (rowList !== null) {
-          pushInitOnly(statement('$$expression;', { expression }));
+          pushInitOnly(...rowList.init, statement('$$expression;', { expression }));
         } else if (parts !== null) {
           pushInitOnly(
             ...dynamicParts.map((part) => statement('const $$value = $$source;', { value: part.value!, source: part.source! })),
@@ -934,6 +934,9 @@ export function emitSites(
         group = null;
       }
       continue;
+    }
+    if (rowList !== null && rowList.init.length > 0) {
+      pushInitOnly(...rowList.init);
     }
     initGroup = null;
 

@@ -39,9 +39,11 @@ export function emitRowList(
   ownerRef?: string,
   staticNamespace: 'inherit' | 'html' | 'svg' | null = null,
   mountOnly = false,
+  deferInit = false,
 ): {
   readonly list: string;
   readonly declarations: readonly Statement[];
+  readonly init: readonly Statement[];
 } {
   const { names, runtime } = context;
   const replacements = new Map(context.replacements);
@@ -76,12 +78,14 @@ export function emitRowList(
   }));
   const inherited = context.namespace ?? expression('void 0');
   const declarations: Statement[] = [];
+  const init: Statement[] = [];
+  const target = deferInit ? init : declarations;
   let namespace: string | Expression;
   let sameAsOwner = false;
   if (hole !== null) {
     const nsName = names.fresh('_rowNamespace');
     namespace = nsName;
-    declarations.push(statement('const $$namespace = $$view.n($$k, $$inherited);', {
+    target.push(statement('const $$namespace = $$view.n($$k, $$inherited);', {
       namespace: nsName, view: hole.view, k: numberLiteral(hole.k), inherited,
     }));
   } else if (staticNamespace === 'inherit') {
@@ -92,11 +96,12 @@ export function emitRowList(
   } else {
     const nsName = names.fresh('_rowNamespace');
     namespace = nsName;
-    declarations.push(statement('const $$namespace = $$runtime.renderNamespace($$anchor.parentNode, $$inherited);', {
+    target.push(statement('const $$namespace = $$runtime.renderNamespace($$anchor.parentNode, $$inherited);', {
       namespace: nsName, runtime, anchor, inherited,
     }));
   }
   if (plan.moved?.edited === true) declarations.push(statement('let $$seen = 0;', { seen: seenEdits(plan.call, names) }));
+  if (deferInit) declarations.push(statement('let $$list;', { list }));
 
   let create: Expression;
   let needsWatch = false;
@@ -113,7 +118,7 @@ export function emitRowList(
         owner = ownerRef;
       } else {
         owner = names.fresh('_rowOwner');
-        declarations.push(statement('const $$owner = $$value;', { owner, value: renderOwner({ ...context, namespace }) }));
+        target.push(statement('const $$owner = $$value;', { owner, value: renderOwner({ ...context, namespace }) }));
       }
     }
     const canUnifyRow = !names.server && !mountOnly && countPlainRowSites(sites) >= 4;
@@ -162,7 +167,7 @@ export function emitRowList(
           kind: 'init', method: false, shorthand: false, computed: false,
         }) as (typeof value.properties)[number]);
       }
-      declarations.push(statement('const $$owner = $$value;', { owner, value }));
+      target.push(statement('const $$owner = $$value;', { owner, value }));
     }
     if (factory.positional) {
       const propValues = () => rowPlan.props.map(({ value }) => copy(value, replacements));
@@ -256,8 +261,10 @@ export function emitRowList(
   const path = plan.routes.length === 0 ? expression('void 0')
     : plan.moved !== undefined ? expression('null') : b.ArrayExpression({ elements: keyPath.map(stringLiteral) });
   const listOwner = ownerRef === undefined ? renderOwner(context) : expression(ownerRef);
-  declarations.push(hole === null
-    ? statement('const $$list = $$runtime.createRowList($$anchor, $$owner, $$key, $$create, $$path);', {
+  target.push(hole === null
+    ? statement(deferInit
+      ? '$$list = $$runtime.createRowList($$anchor, $$owner, $$key, $$create, $$path);'
+      : 'const $$list = $$runtime.createRowList($$anchor, $$owner, $$key, $$create, $$path);', {
       list, runtime, anchor, owner: listOwner, key, create, path,
     })
     : printedArgs === null
@@ -268,7 +275,7 @@ export function emitRowList(
         list, runtime, view: hole.view, k: numberLiteral(hole.k), owner: listOwner, key, create, path,
         print: printedArgs.print, stride: numberLiteral(printedArgs.stride), capture: printedArgs.capture,
       }));
-  if (needsWatch) declarations.push(statement('$$list.watch();', { list }));
+  if (needsWatch) target.push(statement('$$list.watch();', { list }));
   for (const binding of new Set(plan.routes.map((route) => route.binding))) {
     const local = context.versions.get(binding);
     const declared = binding.binding.declarations[0]!;
@@ -278,11 +285,11 @@ export function emitRowList(
     const version = local === undefined
       ? expression(names.of(declared, `_version_${binding.binding.name}`))
       : expression('() => $$version', { version: local });
-    declarations.push(statement('$$list.route($$peek, $$version, $$key);', {
+    target.push(statement('$$list.route($$peek, $$version, $$key);', {
       list, peek, version, key: local === undefined ? expression(names.of(declared, '_sharedKey')) : expression('void 0'),
     }));
   }
-  return { list, declarations };
+  return { list, declarations, init };
 }
 
 /** A compiled leaf row. Its entry has a `dispose` only when there is something to dispose. */
