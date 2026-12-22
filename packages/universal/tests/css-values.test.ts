@@ -1,0 +1,31 @@
+/** CSS that Lynx lacks, written with what it has (`src/css-values.ts`). */
+import { expect, it } from 'bun:test';
+import { nativeDeclarations } from '../src/css-values.ts';
+
+const variables = new Map([['--accent', '#2f6bff']]);
+const native = (property: string, value: string) => nativeDeclarations(property, value, variables).map((pair) => pair.join(': '));
+
+it('writes a shorthand Lynx does not know as the properties it stands for', () => {
+  expect(native('inset', '0')).toEqual(['top: 0', 'right: 0', 'bottom: 0', 'left: 0']);
+  expect(native('inset', '1px 2px 3px')).toEqual(['top: 1px', 'right: 2px', 'bottom: 3px', 'left: 2px']);
+  expect(native('place-items', 'center')).toEqual(['align-items: center', 'justify-items: center']);
+  expect(native('margin-inline', 'auto 4px')).toEqual(['margin-left: auto', 'margin-right: 4px']);
+  expect(native('padding-block-start', 'calc(1px + 2px)')).toEqual(['padding-top: calc(1px + 2px)']);
+});
+
+it('gives a size and its limits for min(), max() and clamp()', () => {
+  expect(native('width', 'min(100%, 420px)')).toEqual(['width: 100%', 'max-width: 420px']);
+  expect(native('height', 'max(50%, 20px)')).toEqual(['height: 50%', 'min-height: 20px']);
+  expect(native('width', 'clamp(10px, 50%, 60px)')).toEqual(['width: 50%', 'min-width: 10px', 'max-width: 60px']);
+  expect(native('font-size', 'clamp(20px, 5vw, 60px)')).toEqual(['font-size: 20px']);
+  expect(native('width', 'min(50px, 30px)')).toEqual(['width: min(50px, 30px)']);
+});
+
+it('gives units and colors in the words Lynx knows', () => {
+  expect(native('height', 'calc(100dvh - 40px)')).toEqual(['height: calc(100vh - 40px)']);
+  expect(native('color', 'rgb(255 255 255 / 70%)')).toEqual(['color: rgba(255, 255, 255, 0.7)']);
+  expect(native('background', 'color-mix(in srgb, var(--accent) 20%, transparent)')).toEqual(['background: rgba(47, 107, 255, 0.2)']);
+  expect(native('background', 'linear-gradient(red, color-mix(in srgb, #fff, #000))')).toEqual(['background: linear-gradient(red, rgba(128, 128, 128, 1))']);
+  // One that cannot be known is left as it was.
+  expect(native('color', 'color-mix(in srgb, var(--other), red)')).toEqual(['color: color-mix(in srgb, var(--other), red)']);
+});

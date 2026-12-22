@@ -1,6 +1,6 @@
 /**
  * The built-ins that are elements of Lynx's own on Android: pull to refresh, swiped pages, films and
- * blurred backdrops (`lynx/refresh.ts`, `pages.ts`, `playback.ts`, `backdrop.ts`). The desktop's Lynx
+ * blurred backdrops (`lynx/refresh.ts`, `pages.ts`, `playback.ts`, `style-notes.ts`). The desktop's Lynx
  * lacks most of them, so this gives the native tree a stand-in for Android's.
  */
 import { afterEach, beforeEach, expect, it, jest, mock } from 'bun:test';
@@ -62,7 +62,7 @@ function stubAndroid(): void {
 mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestroyed: () => false }));
 
 const { flushPage } = await import('../../lynx/flush');
-const { setBackdropBlurs } = await import('../../lynx/backdrop');
+const { setStyleNotes } = await import('../../lynx/style-notes');
 const { NativeNode } = await import('../../lynx/native-tree');
 
 beforeEach(() => {
@@ -73,7 +73,7 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.useRealTimers();
-  setBackdropBlurs([]);
+  setStyleNotes(undefined);
   unstubAllGlobals();
 });
 
@@ -227,7 +227,7 @@ it('drives a film as the web does', async () => {
 });
 
 it('makes a view that blurs its backdrop of Lynx\'s element for it', () => {
-  setBackdropBlurs([{ classes: ['bar', 'aw-s-ab'], radius: '12px' }]);
+  setStyleNotes({ blurs: [{ classes: ['bar', 'aw-s-ab'], radius: '12px' }], hints: [], attributes: [], places: [] });
   const bar = NativeNode.element('view', 0);
   bar.setAttribute('class', 'bar');
   expect(fake(bar).tag).toBe('view');

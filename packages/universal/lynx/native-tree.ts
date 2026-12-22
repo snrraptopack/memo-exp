@@ -28,6 +28,9 @@
  * until a handler calls `stopPropagation()`. Lynx's own bubbling is caught at the first element
  * listening, so each handler runs once, in the web's order.
  *
+ * HTML tags are laid out as a browser lays them out, words and boxes, by `flow.ts`, and the controls of a form
+ * keep their own state in `fields.ts`.
+ *
  * Styles: `style`, written as an attribute or through the runtime's `element.style`, becomes the
  * Lynx element's inline styles (`NativeStyle`).
  *
@@ -45,11 +48,13 @@ import {
   type ApplicationRuntime,
   type DocumentLike,
 } from '@auwla/runtime/client';
-import { DIALOG_TAG, HEAD_TAGS, isOn, nativeKind, type NativeEventSource, type NativeKind } from './elements';
+import { HTML_TAGS, tagClass } from '../src/html-tags';
+import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, type NativeEventSource, type NativeKind } from './elements';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
-import { backdropBlurOf } from './backdrop';
 import { DRAWING_TAG, drawingOf } from './drawing';
+import { controlsIn, Field, formEntries, inputSort, isDisabled, labelledBy, requestSubmit, resetForm, formOf } from './fields';
+import { Flow, isFlowTag, SCROLLER, takeOut } from './flow';
 import { beforeFlush, flushPage, holdsEmptiedView, removeNow, removeOnceEmptied } from './flush';
 import { RowList } from './list';
 import { NativeEvent } from './native-events';
@@ -58,6 +63,7 @@ import { PagedView } from './pages';
 import { Playback } from './playback';
 import { canPull, INSIDE, OUTSIDE, PullToRefresh } from './refresh';
 import { withSafeAreaVariables } from './safe-area';
+import { backdropBlurOf, hintsFor, selectedAttributes } from './style-notes';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -72,6 +78,28 @@ const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
 const DISABLED_CLASS = 'aw-disabled';
 /** The class a link has while it leads to the page shown (`aria-current="page"` on the web). */
 const CURRENT_CLASS = 'aw-current';
+/** The class of a checkbox or a radio button that is on (`:checked`). */
+const CHECKED_CLASS = 'aw-checked';
+/** The class every HTML element has, for the first styles a browser gives them (`html.css`). */
+const HTML_CLASS = 'aw-html';
+
+/**
+ * Whether the app writes HTML tags. The build says so (`src/native-build.ts`), and what only they need is left out of
+ * the bundle of an app without any.
+ */
+declare const __AUWLA_HTML__: boolean;
+const HTML = typeof __AUWLA_HTML__ === 'undefined' || __AUWLA_HTML__;
+
+/** The tags that do something themselves when they are pressed: follow, close, turn on, send. */
+const PRESSED_TAGS: ReadonlySet<string> = new Set(['a', DIALOG_TAG, 'button', 'input', 'label', 'select']);
+
+/** What a screen reader calls a tag that says no `role` of its own. */
+const TAG_ROLES: Readonly<Record<string, string>> = {
+  button: 'button', select: 'button', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading',
+};
+
+/** How soon a second press makes two a double click. */
+const DOUBLE_CLICK = 300;
 
 /**
  * What following a link does: the page sets it to the router's navigation (`page.ts`). Until it
@@ -166,7 +194,7 @@ export class NativeNode {
   readonly attributes = new Map<string, string>();
 
   /** A native element's kind (`elements.ts`). */
-  readonly kind: NativeKind | undefined;
+  kind: NativeKind | undefined;
   /** Whether this node is the page itself, the root of everything shown. */
   isPage = false;
   /** The unique id of the page a native element was made on, for its copies (`cloneNode`). */
@@ -182,6 +210,8 @@ export class NativeNode {
   private text: string;
   /** Whether this is a shape inside an `<svg>`. */
   private isShape = false;
+  /** The text of a drawing that was given as text (`innerHTML`). */
+  private written: string | undefined;
   /** Set on an `<svg>` whose drawing changed, until the flush that shows it. */
   private redrawing = false;
   /** Set while a removed node's native children are out of its Lynx element. */
@@ -198,6 +228,16 @@ export class NativeNode {
   private playback: Playback | undefined;
   /** Whether this view blurs what is behind it (`backdrop.ts`). */
   private blursBackdrop = false;
+  /** How an HTML element lays out what is in it (`flow.ts`). */
+  flow: Flow | undefined;
+  /** The state of a form's control (`fields.ts`). */
+  field: Field | undefined;
+  /** The classes for its place among its siblings (`:first-child`). */
+  private placeClasses = '';
+  /** Every class the Lynx element was given last. */
+  allClasses = '';
+  /** When it was last clicked, for `dblclick`. */
+  private lastClick = 0;
   private readonly refreshListeners = new Set<Listener>();
   /** A scroll view's position, from its last `scroll` event. */
   private scrollPosition: ScrollPosition = { scrollTop: 0, scrollLeft: 0, scrollHeight: 0, scrollWidth: 0 };
@@ -227,6 +267,12 @@ export class NativeNode {
     if (HEAD_TAGS.has(tag)) {
       return new NativeNode(ELEMENT, undefined, tag);
     }
+    if (HTML && tag === 'option') {
+      // Shown in the sheet its `<select>` opens, and nowhere on the page.
+      const option = new NativeNode(ELEMENT, undefined, tag);
+      option.field = new Field(option, 'option');
+      return option;
+    }
 
     const kind = nativeKind(tag);
     const element = kind.create(pageId);
@@ -237,10 +283,13 @@ export class NativeNode {
     }
     nodesById?.set(__GetElementUniqueID(element), new WeakRef(node));
 
-    // A link listens for presses itself, to follow its `href` when nothing else stops it.
-    // A dialog closes when the person presses beside what is in it.
-    if (tag === 'a' || tag === DIALOG_TAG) {
+    // A link listens for presses itself, to follow its `href` when nothing else stops it. A dialog closes when
+    // the person presses beside what is in it, and a control does what it is there for.
+    if (PRESSED_TAGS.has(tag)) {
       node.bind('click');
+    }
+    if (HTML && HTML_TAGS.has(tag)) {
+      node.becomeHtml();
     }
 
     // A scroll view keeps its position, whether or not the app listens for it, and its own height:
@@ -252,6 +301,115 @@ export class NativeNode {
       node.playback = new Playback(element, (method, parameters) => node.invoke(method, parameters));
     }
     return node;
+  }
+
+  /** Have what an HTML element has beside its Lynx element: its first styles, its layout or its state. */
+  private becomeHtml(): void {
+    if (!HTML) {
+      return;
+    }
+    const { localName } = this;
+    if (isFlowTag(localName)) {
+      this.flow = new Flow(this);
+    }
+    if (localName === 'button' || localName === 'select') {
+      this.field = new Field(this, localName);
+      if (localName === 'select') {
+        this.field.dress();
+      }
+    } else if (localName === 'input' || localName === 'textarea') {
+      this.becomeField('text');
+    }
+    this.applyClasses();
+    if (localName in TAG_ROLES) {
+      this.describe();
+    }
+  }
+
+  /** Be the control for this type of `<input>`, or a `<textarea>`: a field for text, or a box that is on or off. */
+  private becomeField(sort: Field['sort']): void {
+    if (!HTML || this.field?.sort === sort) {
+      return;
+    }
+    const wasText = this.field === undefined || this.field.sort === 'text';
+    this.field = new Field(this, sort);
+    if (sort === 'text') {
+      if (!wasText) {
+        this.kind = htmlTextFields.input;
+        this.swapElement(this.kind.create(this.pageId!), false);
+      }
+      for (const event of ['input', 'focus', 'blur', 'keydown']) {
+        if (!this.events.has(event)) {
+          this.bind(event);
+        }
+      }
+      return;
+    }
+
+    // Lynx has no such field: a box of our own in its place.
+    for (const event of ['input', 'focus', 'blur', 'keydown']) {
+      this.events.delete(event);
+    }
+    this.kind = htmlBox;
+    const box = htmlBox.create(this.pageId!);
+    if (sort === 'checkbox' || sort === 'radio') {
+      const mark = __CreateView(this.pageId!);
+      __SetClasses(mark, 'aw-toggle-mark');
+      __AppendElement(box, mark);
+    }
+    this.swapElement(box, false);
+    this.describe();
+  }
+
+  /**
+   * Have another Lynx element in place of this node's, as what it is has changed (`flow.ts`, `becomeField`): with
+   * its attributes, its classes and its listeners, and where the old one stood. The children are the caller's to
+   * move.
+   */
+  swapElement(next: ElementRef, wasShown: boolean): void {
+    const previous = this.element!;
+    this.element = next;
+    nodesById?.set(__GetElementUniqueID(next), new WeakRef(this));
+    for (const { native, nativeName, options } of this.events.values()) {
+      if (nativeName !== '') {
+        __AddEventListener(next, nativeName, native, options);
+      }
+    }
+    if (this.flow?.scrolls !== undefined) {
+      this.followScrolling();
+    }
+    this.allClasses = '';
+    this.applyClasses();
+    this.showStyle();
+    for (const name of this.attributes.keys()) {
+      if (name !== 'class' && name !== 'style' && name !== 'type' && !name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
+        this.applyAttribute(name);
+      }
+    }
+    if (this.localName in TAG_ROLES) {
+      this.describe();
+    }
+
+    const flow = this.parentNode?.flow;
+    const holder = flow === undefined ? (this.parentNode === null ? undefined : __GetParent(previous)) : flow.holderOf(previous);
+    if (holder !== undefined && holder !== null) {
+      __InsertElementBefore(holder, next, previous);
+      takeOut(holder, previous, wasShown);
+      flow?.replaced(previous, next);
+    }
+  }
+
+  setPlaceClasses(classes: string): void {
+    if (classes !== this.placeClasses) {
+      this.placeClasses = classes;
+      this.applyClasses();
+    }
+  }
+
+  /** The `<select>` this is, or is an option of. */
+  private get choice(): Field | undefined {
+    const select = this.localName === 'select' ? this : ancestorsOf(this).find((node) => node.localName === 'select');
+    return select?.field;
   }
 
   /** A shape for the inside of an `<svg>`: `path`, `circle`, `g`. */
@@ -272,7 +430,7 @@ export class NativeNode {
     beforeFlush(() => {
       drawing.redrawing = false;
       if (!isDestroyed()) {
-        __SetAttribute(drawing.element!, 'content', drawingOf(drawing));
+        __SetAttribute(drawing.element!, 'content', drawing.written ?? drawingOf(drawing));
       }
     });
   }
@@ -286,8 +444,8 @@ export class NativeNode {
   }
 
   /** What holds this scroll view's children, when that is not the element itself. */
-  private get keeper(): RowList | PagedView | undefined {
-    return this.list ?? this.pager;
+  private get keeper(): RowList | PagedView | Flow | undefined {
+    return this.list ?? this.pager ?? this.flow;
   }
 
   /** Whether what this node holds is drawn, and not shown as elements. */
@@ -296,7 +454,9 @@ export class NativeNode {
   }
 
   private followScrolling(): void {
-    this.bind('scroll');
+    if (!this.events.has('scroll')) {
+      this.bind('scroll');
+    }
     __AddEventListener(this.element!, 'layoutchange', (event) => {
       const { height } = (event.detail ?? {}) as { readonly height?: unknown };
       if (typeof height === 'number') {
@@ -462,7 +622,16 @@ export class NativeNode {
       return;
     }
 
-    if (this.element !== undefined) {
+    const flow = this.parentNode?.flow;
+    if (flow !== undefined) {
+      if (this.element !== undefined) {
+        __SetAttribute(this.element, 'text', value);
+      }
+      // Words where there were none, or none where there were.
+      flow.update();
+    } else if (this.parentNode?.localName === 'option') {
+      this.parentNode.choice?.showChoice();
+    } else if (this.element !== undefined) {
       // A raw text inside <Text>: Lynx updates the label in place.
       __SetAttribute(this.element, 'text', value);
     } else if (value !== '' && this.nodeType === TEXT && this.parentNode?.element !== undefined) {
@@ -515,9 +684,16 @@ export class NativeNode {
     }
 
     node.parentNode?.detach(node);
+    if ((this.list ?? this.pager) !== undefined) {
+      // A row is put in as it is: it must be what it is going to be.
+      node.flow?.settle(false);
+    }
     if (node.nodeType === TEXT && node.element === undefined && this.localName === 'text' && !this.isShape) {
       // Made without knowing where it would go, as the runtime makes a `<Text {...props}>` whole.
       node.element = __CreateRawText(node.text);
+    }
+    if (node.nodeType === TEXT && node.element === undefined && node.text !== '' && this.element !== undefined && this.flow === undefined && !this.holdsShapes) {
+      throw new Error(`auwla: the text "${node.text}" is not inside a <Text>. Native hosts show text only in <Text>, and in HTML tags.`);
     }
     if (node.outerElement !== undefined) {
       removeNow(node.outerElement);
@@ -532,8 +708,14 @@ export class NativeNode {
     if (this.holdsShapes) {
       this.redraw();
     }
+    if (this.localName === 'select' || this.localName === 'option') {
+      this.choice?.showChoice();
+    }
     if (this.keeper !== undefined) {
       this.keeper.update();
+      if (watcher !== null && this.flow !== undefined && node.kind !== undefined && this.isConnected) {
+        watcher.entered(this, node);
+      }
     } else if (this.holdsNativeChildren && node.outerElement !== undefined) {
       // Logical anchors may sit between native siblings: insert before the next native one.
       const next = node.nextNativeSibling();
@@ -616,20 +798,27 @@ export class NativeNode {
     if (this.holdsShapes) {
       this.redraw();
     }
-    if (this.keeper !== undefined) {
-      this.keeper.update();
-    } else if (this.holdsNativeChildren && node.outerElement !== undefined && !isDestroyed()) {
+    // In an element laid out as HTML, it may stand in a line of its own (`flow.ts`).
+    const holder = this.flow === undefined
+      ? (this.keeper === undefined && this.holdsNativeChildren ? this.element : undefined)
+      : node.outerElement === undefined ? undefined : this.flow.holderOf(node.outerElement);
+    this.keeper?.update();
+    if (holder !== undefined && node.outerElement !== undefined && !isDestroyed()) {
       const justEmptied = node.nativeChildrenReleased && node.childNodes.some((child) => child.element !== undefined);
       if (justEmptied || holdsEmptiedView(node.element!)) {
-        removeOnceEmptied(this.element!, node.outerElement);
+        removeOnceEmptied(holder, node.outerElement);
         node.hiddenAsItLeft = true;
       } else {
-        __RemoveElement(this.element!, node.outerElement);
+        __RemoveElement(holder, node.outerElement);
       }
+      this.flow?.forget(node.outerElement);
     }
 
     this.childNodes.splice(this.childNodes.indexOf(node), 1);
     node.parentNode = null;
+    if (this.localName === 'select' || this.localName === 'option') {
+      this.choice?.showChoice();
+    }
   }
 
   /**
@@ -651,6 +840,12 @@ export class NativeNode {
     // A list goes with its rows in it: Lynx keeps its own account of them.
     if (this.list !== undefined) {
       this.list.close();
+      return;
+    }
+    if (this.flow !== undefined) {
+      this.childNodes.forEach((child) => child.releaseNativeChildren());
+      this.flow.release();
+      this.nativeChildrenReleased = true;
       return;
     }
 
@@ -677,6 +872,11 @@ export class NativeNode {
     }
 
     this.nativeChildrenReleased = false;
+    if (this.flow !== undefined) {
+      this.childNodes.forEach((child) => child.restoreNativeChildren());
+      this.flow.restore();
+      return;
+    }
     this.pull?.hold();
     for (const child of this.childNodes) {
       child.restoreNativeChildren();
@@ -734,11 +934,150 @@ export class NativeNode {
     this.setAttribute('class', value);
   }
 
+  /** A control's value: the text of a field, the option a `<select>` stands on. */
+  get value(): string {
+    return this.field?.value ?? (this.element === undefined ? '' : inputText(this.element) ?? '');
+  }
+
   /** A text input's text, which compiled code writes as a property. */
   set value(value: unknown) {
-    if (this.element !== undefined) {
+    if (this.field !== undefined) {
+      this.field.value = value == null ? '' : String(value);
+      this.choice?.showChoice();
+    } else if (this.element !== undefined) {
       this.kind?.applyValue?.(this.element, value == null ? '' : String(value));
     }
+  }
+
+  /**
+   * What is in the element, as HTML text. A native page has no parser for it, except for the one thing it is
+   * needed for: a drawing, `<svg …>…</svg>`, which Lynx takes as text anyway.
+   */
+  set innerHTML(html: unknown) {
+    const text = String(html ?? '').trim();
+    const drawing = /^<svg\b([^>]*)>[^]*<\/svg>$/.exec(text);
+    if (text !== '' && (drawing === null || this.flow === undefined)) {
+      throw new Error('auwla: on a native page, `innerHTML` takes one <svg> and no other HTML. Write the rest as markup, or show it in a <WebView html={…}>.');
+    }
+    this.replaceChildren();
+    if (drawing === null) {
+      return;
+    }
+    const svg = NativeNode.element(DRAWING_TAG, this.pageId!);
+    svg.written = text;
+    for (const [, name, value] of drawing[1]!.matchAll(/([\w:-]+)\s*=\s*["']([^"']*)["']/g)) {
+      svg.setAttribute(name!, value!);
+    }
+    this.appendChild(svg);
+  }
+
+  /** Whether a checkbox or a radio button is on. */
+  get checked(): boolean {
+    return this.field?.checked ?? false;
+  }
+
+  set checked(on: unknown) {
+    if (this.field !== undefined) {
+      this.field.checked = Boolean(on);
+    }
+  }
+
+  /** The files picked in an `<input type="file">`. */
+  get files(): readonly File[] | null {
+    return this.field?.sort === 'file' ? this.field.files : null;
+  }
+
+  get name(): string {
+    return this.getAttribute('name') ?? '';
+  }
+
+  get type(): string {
+    return this.getAttribute('type') ?? { button: 'submit', input: 'text', select: 'select-one', textarea: 'textarea' }[this.localName] ?? '';
+  }
+
+  /** The form a control is in. */
+  get form(): NativeNode | null {
+    return HTML ? formOf(this) as NativeNode | null : null;
+  }
+
+  /** The controls of a `<form>`. */
+  get elements(): NativeNode[] {
+    return HTML ? controlsIn(this) as NativeNode[] : [];
+  }
+
+  /** What `new FormData(form, submitter)` reads (`web-platform/form-data.ts`). */
+  formEntries(submitter?: NativeNode | null): [string, string | File][] {
+    if (!HTML || this.localName !== 'form') {
+      throw new TypeError(`auwla: a FormData reads a <form>, not a <${this.localName}>.`);
+    }
+    return formEntries(this, submitter);
+  }
+
+  requestSubmit(submitter?: NativeNode | null): void {
+    if (HTML) {
+      requestSubmit(this, submitter ?? null);
+    }
+  }
+
+  reset(): void {
+    if (HTML) {
+      resetForm(this);
+    }
+  }
+
+  /** Press the element from code, as on the web. */
+  click(): void {
+    this.fire('click', true);
+    this.field?.press();
+  }
+
+  /** Hear of the element's size: the one it has, and each new one. Gives how to stop (`resize-observer.ts`). */
+  watchSize(listener: (size: { readonly width: number; readonly height: number }) => void): () => void {
+    if (this.element === undefined) {
+      return () => {};
+    }
+    const tell = (size: { readonly width?: unknown; readonly height?: unknown } | undefined) => {
+      if (typeof size?.width === 'number' && typeof size.height === 'number' && this.isConnected) {
+        const { width, height } = size;
+        runWithApplicationRuntime(this.runtime!, () => {
+          listener({ width, height });
+          commit();
+        });
+        flushPage();
+      }
+    };
+    // Kept with the element's other listeners, so it stays when the element behind this node becomes another.
+    const native = (event: ElementEvent) => tell(event.detail as Parameters<typeof tell>[0]);
+    const key = `layoutchange ${++sizeWatchers}`;
+    this.events.set(key, { listeners: new Set(), native, nativeName: 'layoutchange', options: {} });
+    __AddEventListener(this.element, 'layoutchange', native, {});
+    this.invoke('boundingClientRect', {}, tell);
+    return () => {
+      this.events.delete(key);
+      if (!isDestroyed()) {
+        __RemoveEventListener(this.element!, 'layoutchange', native, {});
+      }
+    };
+  }
+
+  /** Whether this node is `other`, or holds it. */
+  contains(other: NativeNode | null): boolean {
+    return other !== null && ancestorsOf(other).includes(this);
+  }
+
+  /** @internal `:checked`, on the element. */
+  showState(): void {
+    if (this.element !== undefined) {
+      this.applyClasses();
+      this.describe();
+    }
+  }
+
+  /** Tell the phone's screen reader what this is. */
+  private describe(): void {
+    const role = this.field?.sort === 'checkbox' || this.field?.sort === 'radio' ? this.field.sort : TAG_ROLES[this.localName];
+    describeElement(this.element!, (name) => this.getAttribute(name)
+      ?? (name === 'role' ? role ?? null : name === 'aria-checked' && role !== undefined && role === this.field?.sort ? String(this.checked) : null));
   }
 
   /**
@@ -749,7 +1088,9 @@ export class NativeNode {
   private showStyle(): void {
     const fromAttributes = this.kind?.attributeStyle?.((name) => this.getAttribute(name)) ?? '';
     const style = fromAttributes + withSafeAreaVariables(this.getAttribute('style') ?? '');
-    if (this.pull === undefined) {
+    if (this.flow?.scrolls !== undefined) {
+      __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
+    } else if (this.pull === undefined) {
       __SetInlineStyles(this.element!, style);
     } else {
       __SetInlineStyles(this.pull.element, `${style}; ${OUTSIDE}`);
@@ -867,7 +1208,18 @@ export class NativeNode {
       this.pager?.show(Number(this.getAttribute(name)));
       return;
     }
-    if (name === 'class' || name === 'disabled' || name === 'aria-current' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
+    if (HTML && name === 'type' && this.localName === 'input') {
+      this.becomeField(inputSort(this.getAttribute(name)));
+    }
+    if (HTML && name === 'disabled' && this.localName === 'fieldset') {
+      for (const { element, field } of this.elements) {
+        if (field?.sort === 'text') {
+          __SetAttribute(element!, 'disabled', isDisabled(this));
+        }
+      }
+    }
+    if (name === 'class' || name === 'disabled' || name === 'checked' || name === 'aria-current' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)
+      || selectedAttributes().some((attribute) => attribute.name === name)) {
       this.applyClasses();
     }
     if (name === 'style' || (this.kind.attributeStyle !== undefined && /^(?:width|height)$/.test(name))) {
@@ -875,7 +1227,7 @@ export class NativeNode {
       return;
     }
     if (isAccessibilityAttribute(name)) {
-      describeElement(this.element, (attribute) => this.getAttribute(attribute));
+      this.describe();
       return;
     }
     if (name !== 'class') {
@@ -890,6 +1242,18 @@ export class NativeNode {
    */
   private applyClasses(): void {
     const classes: string[] = [];
+
+    if (HTML && HTML_TAGS.has(this.localName)) {
+      classes.push(HTML_CLASS, tagClass(this.localName));
+      const sort = this.field?.sort;
+      if (sort === 'text' || sort === 'select') {
+        classes.push('aw-field');
+      } else if (sort === 'checkbox' || sort === 'radio') {
+        classes.push('aw-toggle', `aw-${sort}`);
+      } else if (sort === 'file' || sort === 'hidden') {
+        classes.push('aw-hidden');
+      }
+    }
 
     for (const name of this.attributes.keys()) {
       if (name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
@@ -910,8 +1274,34 @@ export class NativeNode {
       classes.push(CURRENT_CLASS);
     }
 
-    __SetClasses(this.element!, classes.join(' '));
-    this.blurBackdrop(classes.join(' '));
+    if (this.field !== undefined && this.checked) {
+      classes.push(CHECKED_CLASS);
+    }
+    if (this.placeClasses !== '') {
+      classes.push(this.placeClasses);
+    }
+    for (const { name, value, className } of selectedAttributes()) {
+      if (this.hasAttribute(name) && (value === null || this.getAttribute(name) === value)) {
+        classes.push(className);
+      }
+    }
+
+    const all = classes.join(' ');
+    __SetClasses(this.element!, all);
+    if (this.flow !== undefined) {
+      this.allClasses = all;
+      if (this.flow.inner !== undefined) {
+        __SetClasses(this.flow.inner, all);
+      }
+      this.flow.classesChanged();
+    } else if (HTML_TAGS.has(this.localName) || this.localName === DRAWING_TAG) {
+      this.allClasses = all;
+      const { fit } = hintsFor(all);
+      if (this.localName === 'img' && fit !== undefined) {
+        this.kind!.applyAttribute!(this.element!, 'fit', fit);
+      }
+    }
+    this.blurBackdrop(all);
     if (this.pull !== undefined) {
       __SetClasses(this.pull.element, classes.join(' '));
     }
@@ -956,8 +1346,17 @@ export class NativeNode {
       return;
     }
 
-    const binding = this.events.get(event) ?? this.bind(event);
+    let binding = this.events.get(event);
+    if (binding === undefined && HTML_TAGS.has(this.localName) && this.kind?.events[event] === undefined) {
+      // One the page sends itself (`change`, `submit`), or one a phone never does (`mouseenter`, `drop`).
+      binding = { listeners: new Set(), native: () => {}, nativeName: '', options: {} };
+      this.events.set(event, binding);
+    }
+    binding ??= this.bind(event);
     binding.listeners.add(listener);
+    if (event === 'dblclick' && !this.events.has('click')) {
+      this.bind('click');
+    }
   }
 
   removeEventListener(event: string, listener: Listener): void {
@@ -977,8 +1376,9 @@ export class NativeNode {
 
     binding.listeners.delete(listener);
     // A link's and a scroll view's own stays for the element itself.
-    const elementsOwn = ((this.localName === 'a' || this.localName === DIALOG_TAG) && event === 'click') || (this.localName === 'scrollview' && event === 'scroll');
-    if (binding.listeners.size === 0 && !elementsOwn) {
+    const elementsOwn = (PRESSED_TAGS.has(this.localName) && event === 'click') || (this.localName === 'scrollview' && event === 'scroll')
+      || this.flow?.scrolls !== undefined || this.field?.sort === 'text' || this.events.has('dblclick');
+    if (binding.listeners.size === 0 && !elementsOwn && binding.nativeName !== '') {
       __RemoveEventListener(this.element!, binding.nativeName, binding.native, binding.options);
       this.events.delete(event);
     }
@@ -1060,7 +1460,7 @@ export class NativeNode {
    * is `horizontal` takes `left`.
    */
   scrollTo(options: { readonly top?: number; readonly left?: number; readonly behavior?: 'auto' | 'instant' | 'smooth' }): void {
-    const offset = this.hasAttribute('horizontal') ? options.left : options.top;
+    const offset = this.hasAttribute('horizontal') || this.flow?.scrolls === 'x' ? options.left : options.top;
     if (offset === undefined) {
       return;
     }
@@ -1177,11 +1577,19 @@ export class NativeNode {
    * Call one of the Lynx element's own methods, once what the current work changes is on the
    * screen: a list scrolled to its new last row must have laid the row out first.
    */
-  private invoke(method: string, parameters: Record<string, unknown> | (() => Record<string, unknown>) = {}): void {
+  private invoke(
+    method: string,
+    parameters: Record<string, unknown> | (() => Record<string, unknown>) = {},
+    answered: (answer: Record<string, unknown>) => void = () => {},
+  ): void {
     setTimeout(() => {
       if (this.element !== undefined && this.isConnected && !isDestroyed()) {
         flushPage();
-        __InvokeUIMethod(this.element, method, typeof parameters === 'function' ? parameters() : parameters, () => {});
+        __InvokeUIMethod(this.element, method, typeof parameters === 'function' ? parameters() : parameters, ({ code, data }) => {
+          if (code === 0) {
+            answered((data ?? {}) as Record<string, unknown>);
+          }
+        });
       }
     }, 0);
   }
@@ -1233,6 +1641,10 @@ export class NativeNode {
       runWithApplicationRuntime(this.runtime!, () => {
         if (event === 'click' && this.localName === DIALOG_TAG && this.targetOf(lynxEvent) === this) {
           this.runOwnListeners('close', undefined);
+        }
+        source.before?.(this.element!, lynxEvent);
+        if (event === 'focus' || event === 'blur') {
+          this.field?.focused(event === 'focus');
         }
         if (source.argument !== undefined) {
           this.runOwnListeners(event, source.argument(this.element!, lynxEvent));
@@ -1307,16 +1719,90 @@ export class NativeNode {
    */
   private deliver(type: string, source: NativeEventSource, lynxEvent: ElementEvent): void {
     const target = this.targetOf(lynxEvent);
-    const nativeEvent = new NativeEvent(type, lynxEvent, target, { bubbles: source.bubbles === true });
+    const nativeEvent = Object.assign(new NativeEvent(type, lynxEvent, target, { bubbles: source.bubbles === true }), source.more);
 
     // From the target up. The elements below this one do not listen (Lynx would have stopped the
     // event at them), but a disabled one among them still stops it.
     const path = ancestorsOf(target);
+    const pressedOff = this.travel(nativeEvent, path, source.bubbles === true ? path : [this]);
+
+    if (type === 'click') {
+      this.clickedTwice(target);
+    }
+    if (!nativeEvent.defaultPrevented && !pressedOff) {
+      this.actOn(type, path);
+    }
+  }
+
+  /** Send an event of the web's own, which Lynx knows nothing of: `change`, `submit`. False when it was prevented. */
+  fire(type: string, bubbles: boolean, more: Readonly<Record<string, unknown>> = {}): boolean {
+    const event = Object.assign(new NativeEvent(type, {}, this, { bubbles }), more);
+    const path = ancestorsOf(this);
+    this.travel(event, path, bubbles ? path : [this]);
+    return !event.defaultPrevented;
+  }
+
+  /** Two presses close together are a `dblclick` too, for whoever listens for one. */
+  private clickedTwice(target: NativeNode): void {
+    const now = Date.now();
+    if (now - target.lastClick < DOUBLE_CLICK) {
+      target.lastClick = 0;
+      target.fire('dblclick', true);
+    } else {
+      target.lastClick = now;
+    }
+  }
+
+  /** What a browser does itself once the handlers have run and none said not to. */
+  private actOn(type: string, path: readonly NativeNode[]): void {
+    if (HTML && type === 'keydown' && this.localName === 'input') {
+      // Enter in a field sends its form.
+      const form = formOf(this);
+      if (form !== null) {
+        requestSubmit(form, controlsIn(form).find((control) => control.field!.sort === 'button' && (control.getAttribute('type') ?? 'submit') === 'submit') ?? null);
+      }
+      return;
+    }
+    if (type !== 'click') {
+      return;
+    }
+
+    const control = path.find((node) => node.localName === 'a' || node.localName === 'label' || (node.field !== undefined));
+    if (control === undefined) {
+      return;
+    }
+    if (control.field !== undefined) {
+      control.field.press();
+    } else if (HTML && control.localName === 'label') {
+      labelledBy(control)?.field?.press();
+    } else {
+      control.follow();
+    }
+  }
+
+  /** Follow a link: a browser's default action for a click on it. */
+  private follow(): void {
+    const href = this.getAttribute('href');
+    if (href === null) {
+      return;
+    }
+    if (followLink !== null) {
+      followLink(href);
+    } else {
+      // An app without routes has no pages of its own, so every link leads out of it.
+      openLink(href);
+    }
+  }
+
+  /** Take `nativeEvent` along `route`, to every handler for it. Gives whether something disabled stopped it. */
+  private travel(nativeEvent: NativeEvent, path: NativeNode[], route: readonly NativeNode[]): boolean {
+    const { type } = nativeEvent;
+    let stoppedByDisabled = false;
     nativeEvent.path = path;
-    const route = source.bubbles === true ? path : [this];
 
     for (const node of route) {
-      if (node.disabled) {
+      if (node.disabled && node.localName !== 'fieldset') {
+        stoppedByDisabled = true;
         break;
       }
 
@@ -1338,23 +1824,12 @@ export class NativeNode {
     }
 
     nativeEvent.finish();
-
-    // A press on a link, or inside one, follows it, unless a handler said not to: a browser's
-    // default action for a click on a link.
-    if (type === 'click' && !nativeEvent.defaultPrevented) {
-      const link = path.find((node) => node.localName === 'a' && node.getAttribute('href') !== null);
-      if (link !== undefined && !path.slice(0, path.indexOf(link) + 1).some((node) => node.disabled)) {
-        const href = link.getAttribute('href')!;
-        if (followLink !== null) {
-          followLink(href);
-        } else {
-          // An app without routes has no pages of its own, so every link leads out of it.
-          openLink(href);
-        }
-      }
-    }
+    return stoppedByDisabled;
   }
 }
+
+/** How many watchers of a size there were, for a name for each. */
+let sizeWatchers = 0;
 
 /** `node`, then its parent, and so on up to the page. */
 function ancestorsOf(node: NativeNode): NativeNode[] {

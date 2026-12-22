@@ -54,6 +54,7 @@ function stubLynx(): void {
     calls.push(`remove ${child.id} from ${parent.id}`);
     parent.children.splice(parent.children.indexOf(child), 1);
   });
+  stubGlobal('__GetParent', () => undefined);
   stubGlobal('__SetAttribute', (element: FakeElement, name: string, value: unknown) => {
     element.attributes.set(name, value);
   });
@@ -414,7 +415,7 @@ it('leaves the focus to Lynx on Android, whose input keeps it after Enter', () =
   stubGlobal('SystemInfo', { platform: 'Android' });
   const { view } = pageWithView();
   const input = NativeNode.element('textinput', 0);
-  const area = NativeNode.element('textarea', 0);
+  const area = NativeNode.element('textArea', 0);
   view.appendChild(input);
   view.appendChild(area);
   input.addEventListener('submit', () => {});
@@ -478,7 +479,7 @@ it('stops text that is not inside a <Text>, which a native host would not show',
   expect(() => {
     anchor.data = 'Hello';
   }).toThrow('the text "Hello" is not inside a <Text>');
-  expect(() => NativeNode.element('div', 0)).toThrow('<div> has no native element');
+  expect(() => NativeNode.element('table', 0)).toThrow('<table> has no native element');
 });
 
 it('gives an element the inline styles its style attribute or style object sets', () => {

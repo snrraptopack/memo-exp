@@ -65,6 +65,18 @@ export function beforeFlush(call: () => void): void {
   preparations.push(call);
 }
 
+/** Do what waits for the next flush. The page does so once itself as it mounts, for Lynx's first layout. */
+export function prepareFlush(): void {
+  // One may lead to another: a line that became a box is news for what it stands in.
+  while (preparations.length > 0) {
+    const prepare = preparations;
+    preparations = [];
+    for (const call of prepare) {
+      call();
+    }
+  }
+}
+
 /** The calls waiting for the next flush, in order. */
 let waitingCalls: (() => void)[] = [];
 
@@ -75,11 +87,7 @@ export function afterFlush(call: () => void): void {
 
 /** Show every change so far. Only from outside an update (above). */
 export function flushPage(): void {
-  const prepare = preparations;
-  preparations = [];
-  for (const call of prepare) {
-    call();
-  }
+  prepareFlush();
 
   flushElementTree();
 

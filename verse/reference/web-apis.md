@@ -6,7 +6,7 @@ Your code runs in a native app without a web page around it. This is what is the
 | --- | --- |
 | `fetch`, `Request`, `Response`, `Headers`, `AbortController`, streams | yes |
 | `WebSocket` | yes |
-| `URL`, `URLSearchParams`, `Blob`, `File`, `FormData` | yes, but `new FormData(form)` |
+| `URL`, `URLSearchParams`, `Blob`, `File`, `FormData` | yes, `new FormData(form)` too |
 | `structuredClone`, `TextEncoder`, `atob`, timers, `requestAnimationFrame` | yes |
 | `Intl`, `toLocaleString` | [most of it](../writing/dates-and-numbers.md) |
 | `crypto.randomUUID`, `crypto.getRandomValues` | yes; `crypto.subtle` no |
@@ -14,11 +14,15 @@ Your code runs in a native app without a web page around it. This is what is the
 | `localStorage` | use [`storage`](../writing/storage.md) |
 | `document.cookie` | no; [cookies themselves work](../features/sign-in.md) |
 | `document.querySelector`, `getBoundingClientRect` | no; use a [`ref`](../writing/components.md#reach-an-element) |
-| `IntersectionObserver`, `ResizeObserver`, `MutationObserver` | no |
+| `ResizeObserver`, `performance.now()` | yes |
+| `IntersectionObserver`, `MutationObserver` | no |
 | `indexedDB`, `Worker`, `EventSource`, `XMLHttpRequest`, `BroadcastChannel` | no |
 | `import()` | no |
 | `<svg>` | [yes](../writing/components.md#icons-and-drawings) |
-| HTML tags, `<video>`, `<iframe>`, `<dialog>`, `<select>` | no; use [the components](./components.md) |
+| HTML tags, forms among them | [most of them](../writing/html.md) |
+| `<iframe>`, `<dialog>`, `<audio>`, `<table>` | no; there are [`WebView` and `Dialog`](./components.md) |
+| `innerHTML` | only for one `<svg>` |
+| `window.confirm`, `alert`, `prompt` | no; use [`Dialog`](../writing/dialogs.md) |
 
 ## `window` and `document`
 

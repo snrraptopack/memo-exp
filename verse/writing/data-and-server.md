@@ -37,5 +37,4 @@ back by CORS, but the same code in a browser is, so test it there too.
 
 ## Not yet
 
-- `new FormData(form)`, which reads a form's fields. Fill a `FormData` with `append` instead.
 - `import()`. Everything is in one bundle.

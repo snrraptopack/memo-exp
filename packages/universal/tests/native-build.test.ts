@@ -96,6 +96,9 @@ it('gives an app the native APIs it uses, and no others', async () => {
     expect(await names(build('phone'))).toEqual(['clipboard', 'share', 'vibrate', 'location', 'notification', 'files']);
     expect(await names(build('phone', ['share']))).toEqual(['clipboard', 'vibrate', 'location', 'notification', 'files']);
     expect(await names(build('counter'))).toEqual([]);
+    // Nor the network, or a drawing library: the page's own code must not look like an app that uses them.
+    const { network, elements } = await build('counter');
+    expect([network, elements]).toEqual([false, []]);
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }

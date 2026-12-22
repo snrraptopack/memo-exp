@@ -56,6 +56,10 @@ for (const [name, value] of Object.entries(GLOBALS)) {
 }
 installDevice();
 
+// Lynx has a `performance` of its own elsewhere, without the web's clock.
+const timeOrigin = Date.now();
+defineMissing('performance', { timeOrigin, now: () => Date.now() - timeOrigin });
+
 // In place of Lynx's own, which this wraps.
 Object.assign(globalThis, webTimers(globalThis as unknown as LynxTimers));
 

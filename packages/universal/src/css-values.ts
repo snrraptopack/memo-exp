@@ -1,0 +1,186 @@
+/**
+ * What Lynx's CSS lacks, written with what it has. A browser takes these as they are; Lynx leaves out
+ * a declaration it does not know, in silence.
+ */
+import { generate, parse, type CssNode, type Declaration } from 'css-tree';
+
+/** A declaration, as its name and its value. */
+export type Pair = readonly [property: string, value: string];
+
+/** The sides a logical property means where words run from left to right. */
+const LOGICAL: Readonly<Record<string, readonly string[]>> = {
+  'margin-inline': ['margin-left', 'margin-right'],
+  'margin-block': ['margin-top', 'margin-bottom'],
+  'padding-inline': ['padding-left', 'padding-right'],
+  'padding-block': ['padding-top', 'padding-bottom'],
+  'inset-inline': ['left', 'right'],
+  'inset-block': ['top', 'bottom'],
+  'margin-inline-start': ['margin-left'],
+  'margin-inline-end': ['margin-right'],
+  'margin-block-start': ['margin-top'],
+  'margin-block-end': ['margin-bottom'],
+  'padding-inline-start': ['padding-left'],
+  'padding-inline-end': ['padding-right'],
+  'padding-block-start': ['padding-top'],
+  'padding-block-end': ['padding-bottom'],
+  'inline-size': ['width'],
+  'block-size': ['height'],
+  'min-inline-size': ['min-width'],
+  'max-inline-size': ['max-width'],
+  'min-block-size': ['min-height'],
+  'max-block-size': ['max-height'],
+};
+
+/** Shorthands of two values, the second being the first when it is left out. */
+const PAIRED: Readonly<Record<string, readonly [string, string]>> = {
+  'place-items': ['align-items', 'justify-items'],
+  'place-content': ['align-content', 'justify-content'],
+  'place-self': ['align-self', 'justify-self'],
+};
+
+/** What Lynx takes for one declaration: one or more, or none. */
+export function nativeDeclarations(property: string, written: string, variables: ReadonlyMap<string, string>): Pair[] {
+  const value = nativeValue(written, variables);
+
+  if (property === 'inset') {
+    const [top, right = top, bottom = top, left = right] = words(value);
+    return [['top', top!], ['right', right!], ['bottom', bottom!], ['left', left!]];
+  }
+  const paired = PAIRED[property];
+  if (paired !== undefined) {
+    const [first, second = first] = words(value);
+    return [[paired[0], first!], [paired[1], second!]];
+  }
+  const logical = LOGICAL[property];
+  if (logical !== undefined) {
+    const [first, second = first] = words(value);
+    return logical.map((side, index) => [side, (index === 0 ? first : second)!] as const);
+  }
+  return limited(property, value) ?? [[property, value]];
+}
+
+/**
+ * `width: min(100%, 420px)` as `width: 100%; max-width: 420px`, and `max()` and `clamp()` likewise. Any
+ * other property gets the one length that suits a phone. Null when there is none of these.
+ */
+function limited(property: string, value: string): Pair[] | null {
+  const whole = /^(min|max|clamp)\((.*)\)$/s.exec(value);
+  if (whole === null) {
+    return null;
+  }
+  const parts = commaParts(whole[2]!);
+  // Lengths alone Lynx compares itself, but not with a share of the parent among them.
+  if (whole[1] !== 'clamp' && parts.every((part) => /^[\d.]+(?:px|rem|em)$/.test(part))) {
+    return null;
+  }
+
+  const side = /^(?:width|height)$/.test(property) ? property : undefined;
+  if (whole[1] === 'clamp') {
+    const [least, wanted, most] = parts;
+    return side === undefined ? [[property, least!]] : [[side, wanted!], [`min-${side}`, least!], [`max-${side}`, most!]];
+  }
+  const [first, second] = parts.length === 2 ? parts : [value, value];
+  const fixed = parts.find((part) => /^[\d.]+(?:px|rem|em)$/.test(part)) ?? first!;
+  if (side === undefined) {
+    return [[property, fixed]];
+  }
+  return [[side, first!], [`${whole[1] === 'min' ? 'max' : 'min'}-${side}`, second!]];
+}
+
+/** A value with its units and colors in the words Lynx knows. */
+function nativeValue(value: string, variables: ReadonlyMap<string, string>): string {
+  return withPlainColors(value.replace(/([\d.]+)[dsl]v(h|w|min|max)\b/g, '$1v$2'), variables);
+}
+
+/** `rgb(255 255 255 / 0.7)` as `rgba(255, 255, 255, 0.7)`, and `color-mix()` as the color it gives. */
+function withPlainColors(value: string, variables: ReadonlyMap<string, string>): string {
+  return value
+    .replace(/\brgba?\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+%?)\s*)?\)/g, (_whole, red, green, blue, alpha?: string) => (
+      alpha === undefined ? `rgb(${red}, ${green}, ${blue})` : `rgba(${red}, ${green}, ${blue}, ${part(alpha)})`
+    ))
+    .replace(/\bcolor-mix\(\s*in\s+[\w-]+\s*,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g, (whole, mixed: string) => mixOf(commaParts(mixed), variables) ?? whole);
+}
+
+interface Color {
+  readonly red: number;
+  readonly green: number;
+  readonly blue: number;
+  readonly alpha: number;
+}
+
+/**
+ * The color two make. A variable among them counts as what the app first sets it to: Lynx mixes none
+ * itself, so a theme that changes the variable does not change the mix.
+ */
+function mixOf(parts: readonly string[], variables: ReadonlyMap<string, string>): string | null {
+  if (parts.length !== 2) {
+    return null;
+  }
+  const [first, second] = parts.map((text) => {
+    const share = /\s([\d.]+)%\s*$/.exec(text);
+    return { color: colorOf(text.replace(/\s[\d.]+%\s*$/, '').trim(), variables), share: share === null ? undefined : Number(share[1]) / 100 };
+  }) as [{ color: Color | null; share: number | undefined }, { color: Color | null; share: number | undefined }];
+  if (first.color === null || second.color === null) {
+    return null;
+  }
+
+  const share = first.share ?? (second.share === undefined ? 0.5 : 1 - second.share);
+  const alpha = first.color.alpha * share + second.color.alpha * (1 - share);
+  const channel = (name: 'red' | 'green' | 'blue') => (alpha === 0
+    ? 0
+    : Math.round((first.color![name] * first.color!.alpha * share + second.color![name] * second.color!.alpha * (1 - share)) / alpha));
+  return `rgba(${channel('red')}, ${channel('green')}, ${channel('blue')}, ${Math.round(alpha * 1000) / 1000})`;
+}
+
+const NAMED: Readonly<Record<string, Color>> = {
+  transparent: { red: 0, green: 0, blue: 0, alpha: 0 },
+  black: { red: 0, green: 0, blue: 0, alpha: 1 },
+  white: { red: 255, green: 255, blue: 255, alpha: 1 },
+};
+
+function colorOf(text: string, variables: ReadonlyMap<string, string>): Color | null {
+  const variable = /^var\(\s*(--[\w-]+)/.exec(text);
+  if (variable !== null) {
+    const value = variables.get(variable[1]!);
+    return value === undefined ? null : colorOf(value, new Map([...variables].filter(([name]) => name !== variable[1])));
+  }
+  if (text in NAMED) {
+    return NAMED[text]!;
+  }
+
+  const hex = /^#([\da-f]{3,8})$/i.exec(text)?.[1];
+  if (hex !== undefined) {
+    const full = hex.length <= 4 ? [...hex].map((digit) => digit + digit).join('') : hex;
+    const [red, green, blue, alpha = 255] = (full.match(/../g) ?? []).map((pair) => Number.parseInt(pair, 16));
+    return { red: red!, green: green!, blue: blue!, alpha: alpha / 255 };
+  }
+  const numbers = /^rgba?\(([^)]*)\)$/.exec(withPlainColors(text, variables))?.[1]?.split(',').map(Number);
+  return numbers === undefined || numbers.some(Number.isNaN)
+    ? null
+    : { red: numbers[0]!, green: numbers[1]!, blue: numbers[2]!, alpha: numbers[3] ?? 1 };
+}
+
+/** `70%` or `0.7`, as a number from 0 to 1. */
+function part(text: string): string {
+  return text.endsWith('%') ? String(Number(text.slice(0, -1)) / 100) : text;
+}
+
+/** The parts of a value that spaces keep apart, with what is in brackets left whole. */
+function words(value: string): string[] {
+  return value.trim().match(/(?:[^\s(]|\((?:[^()]|\([^()]*\))*\))+/g) ?? [];
+}
+
+/** The same for commas. */
+function commaParts(value: string): string[] {
+  return (value.match(/(?:[^,(]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/g) ?? []).map((text) => text.trim());
+}
+
+/** A declaration's value as text. */
+export function valueOf(declaration: Declaration): string {
+  return generate(declaration.value);
+}
+
+/** One declaration, read from text. */
+export function declarationOf([property, value]: Pair): CssNode {
+  return parse(`${property}:${value}`, { context: 'declaration' });
+}

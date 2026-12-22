@@ -38,6 +38,11 @@ export interface DeviceState {
 /** Until the host says otherwise, and on a host that says nothing, such as Lynx Explorer. */
 let device: DeviceState = { online: true, visible: true, dark: false, languages: ['en-US'] };
 
+/** The languages the person reads, the preferred one first. */
+export function currentLanguages(): readonly string[] {
+  return device.languages;
+}
+
 // ---- What the web calls each --------------------------------------------------------------------
 
 /** `navigator`. What else the host can do is added to it as the page starts (`apis/`). */

@@ -138,7 +138,7 @@ bun run tsc -p packages/universal/tests/fixtures/todo --runExternalCode
 3. [Prototype plan](plan.md) lists the checks and what remains unverified.
 4. The guide for people building native apps is in [verse/](../verse/README.md), apart from `docs-next`. [Native target](lynx.md) covers the package, `universal: true`, the desktop build, the native tree, styles, bundle sizes, saved values, the window title and menus, phones and the smoke tests.
 5. [Native APIs](native-apis.md) lists what an app will be able to ask a phone or a PC for, and in which order to build it.
-6. [HTML tags](html-elements.md) keeps an idea for later: writing `<main>`, `<h1>` and `<button>` and getting native elements.
+6. [HTML tags](html-elements.md) says how `<main>`, `<h1>`, `<button>` and a `<form>` become native elements.
 7. [Long lists](virtualize.md) keeps another: `virtualize` in core, so that only the rows near the screen are made, in a browser too. Native hosts have it with Lynx's list.
 
 Use the existing [Auwla authoring rules](../wiki2/syntax.md) and

@@ -1,0 +1,35 @@
+/**
+ * The HTML tags a native app may use, by what they are on a page. The build reads them for the CSS that
+ * names a tag (`lynx-css.ts`), and the native tree for what to make of each (`lynx/elements.ts`).
+ */
+
+/** Tags that begin a line of their own. */
+export const BLOCK_TAGS = [
+  'address', 'article', 'aside', 'blockquote', 'div', 'dd', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'legend', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'ul',
+] as const;
+
+/** Tags that are part of a line, as words are. */
+export const INLINE_TAGS = [
+  'a', 'abbr', 'b', 'cite', 'code', 'del', 'em', 'i', 'ins', 'kbd', 'label', 'mark', 'output', 'q', 's', 'samp', 'small', 'span',
+  'strong', 'sub', 'sup', 'time', 'u', 'var',
+] as const;
+
+/** Tags the person does something with, or that show something of their own. They stand in a line too. */
+export const CONTROL_TAGS = ['button', 'img', 'input', 'option', 'select', 'textarea'] as const;
+
+/** A tag that breaks the line. */
+export const BREAK_TAG = 'br';
+
+/** Every tag, for a type selector: `h1 { … }`. */
+export const HTML_TAGS: ReadonlySet<string> = new Set([...BLOCK_TAGS, ...INLINE_TAGS, ...CONTROL_TAGS]);
+
+/** The class an element of this tag has on a native page, as Lynx knows none of these tags by name. */
+export function tagClass(tag: string): string {
+  return `aw-${tag}`;
+}
+
+/** The class an element has in a place some style selects by: `nth-child(2n+1)` gives `aw-nth-child-2n-1`. */
+export function placeClass(place: string): string {
+  return `aw-${place.replace(/[^\w-]+/g, '-').replace(/-$/, '')}`;
+}

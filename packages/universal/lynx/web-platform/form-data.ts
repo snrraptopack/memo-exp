@@ -3,8 +3,7 @@
  * function's arguments travel this way when they hold files (`@auwla/data`,
  * `server-function-body.ts`), and an app can send one to any endpoint with `fetch`.
  *
- * A browser can also read a `<form>`'s fields into one (`new FormData(form)`). A native page has
- * no form element, so here a `FormData` is always filled with `append` and `set`.
+ * It also reads a `<form>`'s fields into one, as in a browser (`new FormData(form, submitter)`, `fields.ts`).
  *
  * https://xhr.spec.whatwg.org/#interface-formdata
  * https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart-form-data
@@ -20,9 +19,16 @@ export class FormData {
   /** The fields in the order they were added. Two fields can share a name. */
   private readonly entryList: [string, FormDataEntryValue][] = [];
 
-  constructor(form?: unknown) {
-    if (form !== undefined) {
-      throw new TypeError('auwla: new FormData(form) reads a <form> element, which a native page does not have. Fill the FormData with append or set.');
+  constructor(form?: unknown, submitter?: unknown) {
+    if (form === undefined || form === null) {
+      return;
+    }
+    const { formEntries } = form as { formEntries?(submitter?: unknown): [string, string | Blob][] };
+    if (typeof formEntries !== 'function') {
+      throw new TypeError('auwla: new FormData(form) reads a <form> element.');
+    }
+    for (const [name, value] of formEntries.call(form, submitter)) {
+      this.append(name, value);
     }
   }
 

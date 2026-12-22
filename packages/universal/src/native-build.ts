@@ -26,9 +26,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates, type Application, type ApplicationBuild } from '@auwla/compiler';
-import { toLynxCss, type BackdropBlur } from './lynx-css.ts';
+import { HTML_TAGS } from './html-tags.ts';
+import { cssContext, flatCss, toLynxCss, type CssNotes } from './lynx-css.ts';
 import { namedLocales, usedNativeApis, usesNetwork, type NativeApi } from './native-apis.ts';
-import { usedNativeElements, type NativeElement } from './native-elements.ts';
+import { drawsSvgText, usedNativeElements, type NativeElement } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from './native.ts';
 
@@ -150,7 +151,7 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
   // 3. The page. The router comes with routes; the network with a server or with routes, as the
   //    router makes a `Request` for each page it prepares. An app with neither may still call
   //    another site's API, which only its bundle tells (4).
-  const { router, blurs } = compiled;
+  const { router, styles } = compiled;
   let network = options.server !== undefined || router;
   const entry = join(work, PAGE_ENTRY);
   const locales = join(work, LOCALES_MODULE);
@@ -162,6 +163,7 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
     outDir,
     serverURL: options.serverURL ?? '',
     networkLog: options.networkLog === true,
+    html: compiled.html,
     quiet: options.quiet === true,
   });
 
@@ -185,12 +187,18 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
     await bundle();
   }
 
-  return { bundle: join(outDir, `${name}.bundle`), router, network, apis, elements: usedNativeElements(bundled, blurs.length > 0) };
+  return { bundle: join(outDir, `${name}.bundle`), router, network, apis, elements: usedNativeElements(bundled, styles.blurs.length > 0, compiled.drawsText) };
 }
 
 /** The page's entry and the languages it carries, in the folder a build works in. */
 export const PAGE_ENTRY = 'page.js';
 export const LOCALES_MODULE = 'locales.js';
+
+/**
+ * An HTML tag in a compiled template, `["button", …`. `<a>` and `<textarea>` are also what the universal
+ * components have, so they alone tell nothing.
+ */
+const HTML_IN_TEMPLATE = new RegExp(`\\[["'](?:${[...HTML_TAGS].filter((tag) => tag !== 'a' && tag !== 'textarea').join('|')})["'],`);
 
 /** The app as Auwla's compiler takes it for a native build. */
 export function nativeApplication(options: Pick<NativeBuildOptions, 'root' | 'server'>, component: RootComponent): Application {
@@ -215,7 +223,14 @@ export interface CompiledApp {
   readonly router: boolean;
   /** Whether a page of the app loads its data with `$routed`. */
   readonly preparesPages: boolean;
-  readonly blurs: readonly BackdropBlur[];
+  /** What the page has to know of the app's CSS. */
+  readonly styles: CssNotes;
+  /** Whether the app writes HTML tags, which bring the first styles a browser gives them. */
+  readonly html: boolean;
+  /** Whether it has an `<input type="file">`, which the phone's picker is behind. */
+  readonly picksFiles: boolean;
+  /** Whether it has a drawing written as text (`innerHTML`). */
+  readonly drawsText: boolean;
 }
 
 /** What the compiler made of the app, as Lynx needs it. Throws the app's mistake when it has one. */
@@ -229,24 +244,32 @@ export function compiledApp({ client }: ApplicationBuild, root: string): Compile
   // carries, as the package of Lynx code declares its own (`package.json`): so the background
   // thread's build, which runs no component, leaves the app out instead of keeping modules it
   // never runs.
-  const files = new Map([
-    ['package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`] }, null, 2)}\n`],
-  ]);
+  // One that another imports only to have it run (`import './theme.auwla'`) is there for what it does.
+  const files = new Map<string, string>();
   const paths = new Set([...Object.keys(client.output), ...Object.keys(client.css ?? {})]);
+  const run = new Set<string>();
   for (const [path, code] of Object.entries(client.output)) {
     files.set(path, forLynx(code, path, paths, root));
+    for (const [, specifier] of code.matchAll(/^\s*import\s*["'](\.\.?\/[^"']+)["']/gm)) {
+      const module = (importCandidates(specifier!, path, ['.auwla']) ?? []).find((candidate) => candidate in client.output);
+      if (module !== undefined) {
+        run.add(module);
+      }
+    }
   }
-  const blurs: BackdropBlur[] = [];
-  for (const [path, css] of Object.entries(client.css ?? {})) {
-    files.set(path, toLynxCss(css, blurs));
+  files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
+  const sheets = Object.entries(client.css ?? {}).map(([path, css]) => [path, flatCss(css)] as const);
+  const context = cssContext(sheets.map(([, css]) => css));
+  for (const [path, css] of sheets) {
+    files.set(path, toLynxCss(css, context));
   }
 
   const code = Object.values(client.output).join('\n');
-  return { files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), blurs };
+  return { files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["'],\s*["']file["']/.test(code), drawsText: drawsSvgText(code) };
 }
 
 /** The text of the page's entry, for a compiled app in the folder `work`. */
-export function pageOf({ router, preparesPages, blurs }: CompiledApp, { options, component, work, network, apis }: {
+export function pageOf({ router, preparesPages, styles, html, picksFiles }: CompiledApp, { options, component, work, network, apis }: {
   readonly options: Pick<NativeBuildOptions, 'root' | 'name' | 'checks'>;
   readonly component: RootComponent;
   readonly work: string;
@@ -262,7 +285,9 @@ export function pageOf({ router, preparesPages, blurs }: CompiledApp, { options,
     network,
     apis,
     locales: join(work, LOCALES_MODULE),
-    blurs,
+    styles,
+    html,
+    picksFiles,
     ...(options.checks === undefined ? {} : { checks: resolve(options.root, options.checks) }),
   });
 }
@@ -409,8 +434,12 @@ interface PageEntry {
   readonly network: boolean;
   /** The native APIs the app uses. */
   readonly apis: readonly NativeApi[];
-  /** The rules that blur what is behind a view (`lynx-css.ts`). */
-  readonly blurs: readonly BackdropBlur[];
+  /** What the page has to know of the app's CSS (`lynx-css.ts`). */
+  readonly styles: CssNotes;
+  /** Whether the app writes HTML tags. */
+  readonly html: boolean;
+  /** Whether it has an `<input type="file">`. */
+  readonly picksFiles: boolean;
   /** The generated module with the languages the app names, for an app that uses `locales`. */
   readonly locales: string;
   /** The smoke tests' checks module, as a file. */
@@ -429,6 +458,10 @@ function pageEntry(entry: PageEntry): string {
     '// The page code first: it brings the web platform the app\'s modules expect.',
     `import { renderPage, runBackground } from ${lynx('page.ts')};`,
   ];
+  if (entry.html) {
+    // Before the app's own styles, which win over these.
+    lines.push(`import ${lynx('html.css')};`);
+  }
   // What they add to the page is there before the app's modules too, which may use it as they load.
   for (const { name, install } of entry.apis) {
     lines.push(`import { ${install} } from ${lynx(`apis/${name}.ts`)};`);
@@ -451,6 +484,10 @@ function pageEntry(entry: PageEntry): string {
     lines.push(`import { connectHostCalls } from ${lynx('apis/host-calls.ts')};`);
     lines.push(`import { serveHostCalls } from ${lynx('apis/background.ts')};`);
   }
+  if (entry.picksFiles) {
+    // The build finds the native API behind it by this (`native-apis.ts`).
+    lines.push("import { pickFiles } from '@auwla/universal/files';", `import { setFilePicker } from ${lynx('fields.ts')};`);
+  }
   if (entry.checks !== undefined) {
     lines.push(`import { checks } from ${JSON.stringify(entry.checks.replaceAll('\\', '/'))};`);
   }
@@ -461,7 +498,7 @@ function pageEntry(entry: PageEntry): string {
     `checks: ${entry.checks === undefined ? '{}' : 'checks'}`,
     ...(entry.router ? ['router: startRouter'] : []),
     ...(entry.preparesPages ? ['prepareFirstPage'] : []),
-    ...(entry.blurs.length > 0 ? [`blurs: ${JSON.stringify(entry.blurs)}`] : []),
+    ...(Object.values(entry.styles).some((notes) => notes.length > 0) ? [`styles: ${JSON.stringify(entry.styles)}`] : []),
     ...(entry.network ? ['network: pageNetwork'] : []),
     ...(entry.apis.length > 0 ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
   ];
@@ -472,6 +509,7 @@ function pageEntry(entry: PageEntry): string {
   lines.push(
     '',
     'if (__MAIN_THREAD__) {',
+    ...(entry.picksFiles ? ['  setFilePicker(pickFiles);'] : []),
     `  renderPage({ ${app.join(', ')} });`,
     '}',
     '',
@@ -518,6 +556,8 @@ export interface LynxPageOptions {
   readonly outDir: string;
   readonly serverURL?: string;
   readonly networkLog?: boolean;
+  /** Whether the app writes HTML tags. True when left out. */
+  readonly html?: boolean;
   /** Say only what went wrong. */
   readonly quiet?: boolean;
   /**
@@ -670,6 +710,8 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
         define: {
           // The app's server, for a host that names none when it opens the page (`lynx/page.ts`).
           __AUWLA_SERVER__: JSON.stringify(options.serverURL ?? ''),
+          // Whether the page needs what HTML tags bring (`lynx/native-tree.ts`).
+          __AUWLA_HTML__: JSON.stringify(options.html !== false),
           // Log each request and socket of Lynx's own network (`lynx/network/background.ts`).
           __AUWLA_NETWORK_LOG__: JSON.stringify(options.networkLog === true),
         },
@@ -677,7 +719,7 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
       output: {
         distPath: { root: options.outDir },
         cleanDistPath: true,
-        ...(options.stays === true ? { minify: false } : {}),
+        minify: options.stays === true ? false : { css: false },
         // Pictures go inside the bundle as data URLs. A bundle is one file the host loads from
         // disk or a phone downloads, so there is no server to fetch a picture from beside it.
         dataUriLimit: { image: Number.MAX_SAFE_INTEGER },
@@ -686,7 +728,7 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
         chunkSplit: { strategy: 'all-in-one' },
         printFileSize: false,
       },
-      ...(options.stays === true ? { tools: { rspack: { cache: true, incremental: 'advance-silent' } } } : {}),
+      tools: { lightningcssLoader: false, ...(options.stays === true ? { rspack: { cache: true, incremental: 'advance-silent' as const } } : {}) },
       plugins: [
         pluginLynx({ output: { filename: { bundle: '[name].bundle' } } }),
         pluginLynxConfig({

@@ -43,6 +43,8 @@ interface Warm {
   close(): Promise<void>;
   readonly application: ReturnType<typeof nativeApplication>;
   readonly component: RootComponent;
+  /** Whether the app writes HTML tags. */
+  readonly html: boolean;
   /** What the app was found to use, which a rebuild gives again. */
   readonly found: NativeBuild;
   /** The files in the folder it works in, by their paths. */
@@ -74,7 +76,8 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
 
     const component = findRootComponent(root, options.clientEntry);
     const application = nativeApplication(options, component);
-    const files = filesOf(compiledApp(await application.build(), root), component, built);
+    const app = compiledApp(await application.build(), root);
+    const files = filesOf(app, component, built);
     rmSync(work, { recursive: true, force: true });
     for (const [path, text] of files) {
       writeFile(join(work, path), text);
@@ -83,17 +86,17 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
       writeFile(join(work, LOCALES_MODULE), readFileSync(join(root, '.auwla', 'native', LOCALES_MODULE), 'utf8'));
     }
 
-    const bundler = await startBundler();
+    const bundler = await startBundler(app.html);
     await bundler.first;
     const found = { ...built, bundle: bundler.bundle };
     const code = [...files.values()].map(withoutComments);
     const known = { imports: new Set(code.flatMap(packageImports)), locales: new Set(code.flatMap(namedLocales)) };
-    warm = { ...bundler, application, component, found, files, known };
+    warm = { ...bundler, html: app.html, application, component, found, files, known };
     return found;
   }
 
   /** Bundle the folder `work`, and stay to do it again. */
-  async function startBundler() {
+  async function startBundler(html: boolean) {
     const name = options.name ?? 'app';
     const { rsbuild } = await lynxBundler({
       work,
@@ -102,6 +105,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
       outDir,
       serverURL: options.serverURL ?? '',
       networkLog: options.networkLog === true,
+      html,
       quiet: true,
       stays: true,
     });
@@ -155,7 +159,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
     const { build } = await state.application.update(paths.map((path) => `./${path}`));
     const app = compiledApp(build, root);
     const files = filesOf(app, state.component, state.found);
-    if (app.router && !state.found.router) {
+    if (app.html !== state.html || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
       return undefined;
     }
 
@@ -196,7 +200,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
   function usesMore(code: string, app: CompiledApp, { found, known }: Warm): boolean {
     const { apis, elements, network } = found;
     return usedNativeApis(code, options.leaveOut).some((api) => !apis.includes(api))
-      || usedNativeElements(code, app.blurs.length > 0).some((element) => !elements.includes(element))
+      || usedNativeElements(code, app.styles.blurs.length > 0, app.drawsText).some((element) => !elements.includes(element))
       || (!network && usesNetwork(code))
       // Another language, for an app that carries some.
       || (apis.some((api) => api.name === 'locales') && namedLocales(code).some((tag) => !known.locales.has(tag)))

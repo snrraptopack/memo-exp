@@ -1,0 +1,401 @@
+/**
+ * The controls of an HTML form on a native page: `<input>`, `<textarea>`, `<select>` and `<button>`, and the
+ * `<form>` that sends them.
+ *
+ * Lynx has fields for text. What it has no element for is made here of boxes and words: a checkbox and a radio
+ * button, which `html.css` draws, and a `<select>`, which opens a sheet with its options.
+ *
+ * As in a browser, a control keeps its own state, so a form can be read as a whole (`new FormData(form)`)
+ * without the app listening to each. `$forms` works through that too (`form.submit`).
+ */
+import type { ElementRef } from '@lynx-js/type-element-api';
+import { inputText, setInputText } from './elements';
+import { flushPage, removeOnceEmptied } from './flush';
+
+/** The part of a `NativeNode` this works on. */
+export interface FieldNode {
+  readonly localName: string;
+  readonly element?: ElementRef;
+  readonly pageId: number | undefined;
+  readonly isPage: boolean;
+  readonly parentNode: FieldNode | null;
+  readonly childNodes: readonly FieldNode[];
+  readonly textContent: string;
+  readonly field: Field | undefined;
+  getAttribute(name: string): string | null;
+  hasAttribute(name: string): boolean;
+  /** Send an event of the web's own to the element's handlers. Gives false when one prevented what comes next. */
+  fire(type: string, bubbles: boolean, more?: Readonly<Record<string, unknown>>): boolean;
+  /** Put the classes for its state on the element: `:checked`. */
+  showState(): void;
+  focus(): void;
+}
+
+/** The kinds of `<input>` that are a line of text. */
+const TEXT_TYPES: ReadonlySet<string> = new Set(['text', 'password', 'email', 'number', 'tel', 'search', 'url']);
+
+/** What the control for an `<input>` of this type is. */
+export function inputSort(type: string | null): Field['sort'] {
+  const name = (type ?? 'text').toLowerCase();
+  if (TEXT_TYPES.has(name)) {
+    return 'text';
+  }
+  if (name === 'checkbox' || name === 'radio' || name === 'file' || name === 'hidden') {
+    return name;
+  }
+  throw new Error(`auwla: <input type="${name}"> has no native counterpart. There are text, password, email, number, tel, search, url, checkbox, radio, file and hidden; for a button, use <button>.`);
+}
+
+/** How the page picks files, once the app has an `<input type="file">` (`src/native-build.ts`). */
+type FilePicker = (options: { accept: string; multiple: boolean }) => Promise<File[]>;
+let pickFiles: FilePicker | undefined;
+
+export function setFilePicker(picker: FilePicker): void {
+  pickFiles = picker;
+}
+
+/** The state of one control. */
+export class Field {
+  /** A toggle's, and an option's: null until the app or the person says. */
+  private on: boolean | null = null;
+  /** What the app gave: a toggle's or an option's value, and a hidden input's. */
+  private given: string | null = null;
+  /** The option the person or the app chose, by its value. */
+  private chosen: string | null = null;
+  /** The text the field had as it got the focus, to tell whether it changed. */
+  private textBefore = '';
+  files: readonly File[] = [];
+  /** The words a `<select>` shows. */
+  private label: ElementRef | undefined;
+
+  constructor(
+    private readonly node: FieldNode,
+    readonly sort: 'text' | 'checkbox' | 'radio' | 'file' | 'hidden' | 'select' | 'option' | 'button',
+  ) {}
+
+  get value(): string {
+    switch (this.sort) {
+      case 'text':
+        return inputText(this.node.element!) ?? '';
+      case 'checkbox':
+      case 'radio':
+        return this.given ?? this.node.getAttribute('value') ?? 'on';
+      case 'select':
+        return this.option?.field!.value ?? '';
+      case 'option':
+        return this.given ?? this.node.getAttribute('value') ?? this.node.textContent;
+      case 'file':
+        return this.files.length === 0 ? '' : `C:\\fakepath\\${this.files[0]!.name}`;
+      default:
+        return this.given ?? this.node.getAttribute('value') ?? '';
+    }
+  }
+
+  set value(value: string) {
+    if (this.sort === 'text') {
+      setInputText(this.node.element!, value);
+    } else if (this.sort === 'select') {
+      this.chosen = value;
+      this.showChoice();
+    } else if (this.sort === 'file') {
+      // A page can only empty it, as `input.value = ''` does.
+      this.files = [];
+    } else {
+      this.given = value;
+    }
+  }
+
+  get checked(): boolean {
+    return this.on ?? this.node.hasAttribute('checked');
+  }
+
+  set checked(on: boolean) {
+    this.on = on;
+    this.node.showState();
+    if (on && this.sort === 'radio') {
+      for (const other of this.group()) {
+        other.on = false;
+        other.node.showState();
+      }
+    }
+  }
+
+  /** The other radio buttons of the same name, in the same form. */
+  private group(): Field[] {
+    const name = this.node.getAttribute('name');
+    const scope = formOf(this.node) ?? rootOf(this.node);
+    return name === null
+      ? []
+      : controlsIn(scope).filter((node) => node !== this.node && node.field?.sort === 'radio' && node.getAttribute('name') === name).map((node) => node.field!);
+  }
+
+  /** What pressing it does, once the app's own handlers have run. */
+  press(): void {
+    if (isDisabled(this.node)) {
+      return;
+    }
+    if (this.sort === 'checkbox' || (this.sort === 'radio' && !this.checked)) {
+      this.checked = this.sort === 'radio' || !this.checked;
+      this.changed();
+    } else if (this.sort === 'select') {
+      openSheet(this.node, this.options, this.option, (option) => {
+        if (option !== this.option) {
+          this.value = option.field!.value;
+          this.changed();
+        }
+      });
+    } else if (this.sort === 'file') {
+      void this.pick();
+    } else if (this.sort === 'button') {
+      const form = formOf(this.node);
+      const type = (this.node.getAttribute('type') ?? 'submit').toLowerCase();
+      if (form !== null && type === 'submit') {
+        requestSubmit(form, this.node);
+      } else if (form !== null && type === 'reset') {
+        resetForm(form);
+      }
+    } else if (this.sort === 'text') {
+      this.node.focus();
+    }
+  }
+
+  private changed(): void {
+    this.node.fire('input', true);
+    this.node.fire('change', true);
+  }
+
+  private async pick(): Promise<void> {
+    if (pickFiles === undefined) {
+      throw new Error('auwla: this page has no way to pick files.');
+    }
+    const files = await pickFiles({ accept: this.node.getAttribute('accept') ?? '', multiple: this.node.hasAttribute('multiple') });
+    if (files.length > 0) {
+      this.files = files;
+      this.changed();
+      flushPage();
+    }
+  }
+
+  /** The field has the focus, or has lost it: a text that is another by then has changed. */
+  focused(has: boolean): void {
+    if (has) {
+      this.textBefore = this.value;
+    } else if (this.value !== this.textBefore) {
+      this.textBefore = this.value;
+      this.node.fire('change', true);
+    }
+  }
+
+  /** As it was before the person touched it. */
+  reset(): void {
+    this.on = null;
+    this.chosen = null;
+    this.files = [];
+    if (this.sort === 'text') {
+      this.value = this.node.getAttribute('value') ?? '';
+    } else if (this.sort === 'select') {
+      this.showChoice();
+    }
+    this.node.showState();
+  }
+
+  // ---- A <select> ----------------------------------------------------------------------------
+
+  get options(): FieldNode[] {
+    return this.node.childNodes.filter((child) => child.localName === 'option');
+  }
+
+  /** The option it stands on: the one chosen, or the one marked, or the first. */
+  private get option(): FieldNode | undefined {
+    const { options } = this;
+    return options.find((option) => this.chosen !== null && option.field!.value === this.chosen)
+      ?? options.find((option) => option.hasAttribute('selected'))
+      ?? options[0];
+  }
+
+  /** Give a `<select>` its words and its arrow. */
+  dress(): void {
+    const pageId = this.node.pageId!;
+    const words = __CreateText(pageId);
+    __SetClasses(words, 'aw-select-words');
+    this.label = __CreateRawText('');
+    __AppendElement(words, this.label);
+    const arrow = __CreateText(pageId);
+    __SetClasses(arrow, 'aw-select-arrow');
+    __AppendElement(arrow, __CreateRawText('▾'));
+    __AppendElement(this.node.element!, words);
+    __AppendElement(this.node.element!, arrow);
+  }
+
+  /** Show the option it stands on, as its options or its value have changed. */
+  showChoice(): void {
+    if (this.label !== undefined) {
+      __SetAttribute(this.label, 'text', this.option?.textContent ?? '');
+    }
+  }
+}
+
+// ---- Forms ---------------------------------------------------------------------------------
+
+/** The `<form>` a control belongs to. */
+export function formOf(node: FieldNode): FieldNode | null {
+  for (let parent = node.parentNode; parent !== null; parent = parent.parentNode) {
+    if (parent.localName === 'form') {
+      return parent;
+    }
+  }
+  return null;
+}
+
+function rootOf(node: FieldNode): FieldNode {
+  let root = node;
+  while (root.parentNode !== null) {
+    root = root.parentNode;
+  }
+  return root;
+}
+
+/** Whether a control is disabled, by itself or by a `<fieldset>` around it. */
+export function isDisabled(node: FieldNode): boolean {
+  for (let current: FieldNode | null = node; current !== null; current = current.parentNode) {
+    if (current.hasAttribute('disabled') && (current === node || current.localName === 'fieldset')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Every control in `node`, in the order they are written. */
+export function controlsIn(node: FieldNode): FieldNode[] {
+  return node.childNodes.flatMap((child) => (child.field !== undefined && child.localName !== 'option' ? [child] : controlsIn(child)));
+}
+
+/** What a form sends: `new FormData(form, submitter)`. */
+export function formEntries(form: FieldNode, submitter?: FieldNode | null): [string, string | File][] {
+  const entries: [string, string | File][] = [];
+  for (const control of controlsIn(form)) {
+    const name = control.getAttribute('name');
+    const field = control.field!;
+    if (name === null || name === '' || isDisabled(control) || (field.sort === 'button' && control !== submitter)) {
+      continue;
+    }
+    if (field.sort === 'file') {
+      entries.push(...field.files.map((file): [string, File] => [name, file]));
+    } else if ((field.sort !== 'checkbox' && field.sort !== 'radio') || field.checked) {
+      entries.push([name, field.value]);
+    }
+  }
+  return entries;
+}
+
+/**
+ * Send a form, as pressing its button or Enter in one of its fields does. A `required` field left empty gets
+ * the focus instead. Nothing is sent by the page itself: that is for the form's `onSubmit`.
+ */
+export function requestSubmit(form: FieldNode, submitter: FieldNode | null = null): void {
+  if (!form.hasAttribute('novalidate') && submitter?.hasAttribute('formnovalidate') !== true) {
+    const missing = controlsIn(form).find((control) => control.hasAttribute('required') && !isDisabled(control) && !isFilled(control, form));
+    if (missing !== undefined) {
+      missing.fire('invalid', false);
+      if (missing.field!.sort === 'text') {
+        missing.focus();
+      }
+      return;
+    }
+  }
+  form.fire('submit', true, { submitter });
+}
+
+function isFilled(control: FieldNode, form: FieldNode): boolean {
+  const field = control.field!;
+  if (field.sort === 'radio') {
+    const name = control.getAttribute('name');
+    return controlsIn(form).some((other) => other.field!.sort === 'radio' && other.getAttribute('name') === name && other.field!.checked);
+  }
+  return field.sort === 'checkbox' ? field.checked : field.value !== '';
+}
+
+export function resetForm(form: FieldNode): void {
+  if (form.fire('reset', true)) {
+    controlsIn(form).forEach((control) => control.field!.reset());
+  }
+}
+
+/** The control a `<label>` is for: the one its `for` names, or the first in it. */
+export function labelledBy(label: FieldNode): FieldNode | undefined {
+  const id = label.getAttribute('for') ?? label.getAttribute('htmlFor');
+  return id === null ? controlsIn(label)[0] : controlsIn(rootOf(label)).find((control) => control.getAttribute('id') === id);
+}
+
+/**
+ * The names a page's code knows a form's elements by, for `instanceof`: `$forms` takes only an event whose
+ * element is an `HTMLFormElement`. They tell the native tree's nodes by their tag, and make none.
+ */
+export function installFormGlobals(): void {
+  for (const [name, tag] of [
+    ['HTMLFormElement', 'form'], ['HTMLInputElement', 'input'], ['HTMLTextAreaElement', 'textarea'],
+    ['HTMLSelectElement', 'select'], ['HTMLButtonElement', 'button'],
+  ] as const) {
+    (globalThis as unknown as Record<string, unknown>)[name] ??= class {
+      static [Symbol.hasInstance](value: unknown): boolean {
+        return typeof value === 'object' && value !== null && (value as { localName?: unknown }).localName === tag;
+      }
+    };
+  }
+}
+
+// ---- The sheet a <select> opens ------------------------------------------------------------
+
+let closeOpen: (() => void) | null = null;
+
+/** Close the sheet that is open, for the phone's back button. False when none is. */
+export function closeSheet(): boolean {
+  const close = closeOpen;
+  close?.();
+  return close !== null;
+}
+
+function openSheet(select: FieldNode, options: readonly FieldNode[], current: FieldNode | undefined, choose: (option: FieldNode) => void): void {
+  closeSheet();
+  const page = rootOf(select);
+  if (!page.isPage || options.length === 0) {
+    return;
+  }
+
+  const pageId = select.pageId!;
+  const layer = __CreateView(pageId);
+  __SetClasses(layer, 'aw-sheet-layer');
+  const sheet = __CreateScrollView(pageId);
+  __SetAttribute(sheet, 'scroll-orientation', 'vertical');
+  __SetClasses(sheet, 'aw-sheet');
+
+  const close = () => {
+    closeOpen = null;
+    removeOnceEmptied(page.element!, layer);
+    flushPage();
+  };
+  closeOpen = close;
+  __AddEventListener(layer, 'tap', close, { bind_type: 4 });
+
+  for (const option of options) {
+    const row = __CreateView(pageId);
+    const off = option.hasAttribute('disabled');
+    __SetClasses(row, `aw-sheet-row${option === current ? ' aw-sheet-current' : ''}${off ? ' aw-sheet-off' : ''}`);
+    __SetAttribute(row, 'accessibility-element', true);
+    __SetAttribute(row, 'accessibility-label', option.textContent);
+    __SetAttribute(row, 'accessibility-status', option === current ? 'selected' : '');
+    const words = __CreateText(pageId);
+    __SetClasses(words, 'aw-sheet-words');
+    __AppendElement(words, __CreateRawText(option.textContent));
+    __AppendElement(row, words);
+    __AddEventListener(row, 'tap', () => {
+      if (!off) {
+        close();
+        choose(option);
+      }
+    }, { bind_type: 4 });
+    __AppendElement(sheet, row);
+  }
+  __AppendElement(layer, sheet);
+  __AppendElement(page.element!, layer);
+}

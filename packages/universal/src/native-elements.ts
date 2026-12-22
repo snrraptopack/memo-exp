@@ -78,6 +78,14 @@ export const NATIVE_ELEMENTS: readonly NativeElement[] = [
 ];
 
 /** The elements `code` uses, and whether its style sheets blur what is behind a view. */
-export function usedNativeElements(code: string, blurs = false): NativeElement[] {
-  return NATIVE_ELEMENTS.filter(({ usedAs }) => (usedAs === 'blurs' ? blurs : usedAs.test(code)));
+export function usedNativeElements(code: string, blurs = false, drawsText = false): NativeElement[] {
+  return NATIVE_ELEMENTS.filter(({ name, usedAs }) => (usedAs === 'blurs' ? blurs : usedAs.test(code) || (name === 'svg' && drawsText)));
+}
+
+/**
+ * Whether `code`, an app's own modules, has a drawing written as text, for an element's `innerHTML`. Not to be
+ * asked of a bundle: the page's own code writes drawings so too.
+ */
+export function drawsSvgText(code: string): boolean {
+  return /["'`]\s*<svg[\s>]/.test(code);
 }

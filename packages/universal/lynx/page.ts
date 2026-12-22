@@ -67,11 +67,14 @@ import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
 import type { NativeRouter, PageHistory, startRouter } from './router';
 import type { prepareFirstPage } from './first-page';
+import { ResizeObserver } from './resize-observer';
+import { defineMissing } from './web-platform/define';
+import { closeSheet, installFormGlobals } from './fields';
 import { flushPage } from './flush';
 import { mountApp, type CompiledApp, type MountedApp } from './mount-app';
 import type { NativeNode } from './native-tree';
 import { setLinkOpener } from './open-link';
-import { setBackdropBlurs, type BackdropBlur } from './backdrop';
+import { setStyleNotes, type StyleNotes } from './style-notes';
 import { setSafeArea, type SafeArea } from './safe-area';
 // The initial values a browser falls back to when a rule stops matching.
 import './initial-values.css';
@@ -140,8 +143,8 @@ export interface NativeApp {
    * (`apis/`). The build finds which those are (`src/native-apis.ts`), so a bundle has no others.
    */
   readonly apis?: Readonly<Record<string, (navigator: Record<string, unknown>, state: unknown) => void>>;
-  /** For an app whose style sheets blur what is behind a view: those rules (`backdrop.ts`). */
-  readonly blurs?: readonly BackdropBlur[];
+  /** What the page has to know of the app's CSS (`style-notes.ts`). */
+  readonly styles?: StyleNotes;
   /** For an app with any of them: `connectHostCalls` (`apis/host-calls.ts`), their way to the host. */
   readonly hostCalls?: typeof connectHostCalls;
 }
@@ -205,6 +208,10 @@ interface StartData {
   readonly pageMotion?: boolean;
 }
 
+/** Whether the app writes HTML tags (`native-tree.ts`). */
+declare const __AUWLA_HTML__: boolean;
+const HTML = typeof __AUWLA_HTML__ === 'undefined' || __AUWLA_HTML__;
+
 /** Main thread: mount the app, send its title and menus, run menu clicks and checks. */
 export function renderPage(app: NativeApp): void {
   if (app.router !== undefined && app.network === undefined) {
@@ -213,6 +220,10 @@ export function renderPage(app: NativeApp): void {
 
   app.network?.();
   installNetworkStubs();
+  if (HTML) {
+    installFormGlobals();
+  }
+  defineMissing('ResizeObserver', ResizeObserver);
   const page = __CreatePage('0', 0);
 
   // The startup data carries the app's server and the saved values the host read from its file.
@@ -258,7 +269,7 @@ export function renderPage(app: NativeApp): void {
       sendMessage(OPEN_LINK, { url });
     });
 
-    setBackdropBlurs(app.blurs ?? []);
+    setStyleNotes(app.styles);
     // Before the app mounts, so its first layout already keeps clear of the phone's bars.
     if (data.safeArea !== undefined) {
       setSafeArea(page, data.safeArea);
@@ -337,7 +348,7 @@ export function renderPage(app: NativeApp): void {
       // Back before a check, so a check that came with it reads the page it went back to.
       if (request.back === true) {
         // A dialog over the page is what the person means to leave.
-        const wentBack = mounted?.root.closeDialog() === true || (router?.back() ?? false);
+        const wentBack = (HTML && closeSheet()) || mounted?.root.closeDialog() === true || (router?.back() ?? false);
         if (!wentBack) {
           sendMessage(LEAVE, {});
         }

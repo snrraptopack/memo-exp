@@ -9,6 +9,7 @@
  */
 import type { TemplateNode } from '@auwla/runtime/client';
 import { DRAWING_TAG } from './drawing';
+import { isFlowTag } from './flow';
 import { activePageId, NativeNode, nativeComment, nativeFragment, nativeText } from './native-tree';
 
 export * from '@auwla/runtime/client';
@@ -58,7 +59,8 @@ function createNode(pageId: number, template: TemplateNode, parentTag: string | 
       return nativeText(template, false);
     }
     const insideText = parentTag === 'text';
-    if (template !== '' && !insideText && parentTag !== 'title') {
+    const mayHoldWords = insideText || (parentTag !== null && (isFlowTag(parentTag) || parentTag === 'title' || parentTag === 'option'));
+    if (template !== '' && !mayHoldWords && parentTag !== null) {
       throw new Error(`auwla: the text "${template}" is not inside a <Text>. Native hosts show text only in <Text>.`);
     }
 

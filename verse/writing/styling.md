@@ -10,7 +10,8 @@ browser, give the class `box-sizing: border-box`.
 
 ## Layout
 
-Use flexbox. Things that must scroll go in a `ScrollView`: `overflow: auto` does not scroll in a native app.
+Use flexbox or grid. Things that must scroll go in a `ScrollView`: `overflow: auto` scrolls on [HTML tags](./html.md) alone, not on
+a `View`.
 
 A `ScrollView` needs a height to scroll in. In a column, `flex: 1` gives it what is left:
 
@@ -47,7 +48,7 @@ class it has from the start: a class added later does not begin to blur, and one
 
 ## Selectors
 
-Classes, `:disabled`, `::placeholder`, `[aria-disabled="true"]` and `[aria-current="page"]` work. Other attribute selectors do not.
+Classes, `:disabled`, `::placeholder`, `[aria-disabled="true"]` and `[aria-current="page"]` work. So do other attributes, tags and places such as `:first-child` on [HTML tags](./html.md).
 
 ## One style that changes often
 

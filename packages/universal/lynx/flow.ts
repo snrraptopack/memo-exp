@@ -1,0 +1,473 @@
+/**
+ * How an HTML element and its children become Lynx elements.
+ *
+ * In a browser, words may stand in any element, `<strong>` is part of a line, and a `<span>` with an icon in
+ * it is not. Lynx is stricter: words show only in a `<text>`, whatever is in a `<text>` is part of its lines,
+ * and everything else is a box. So an element here is one of two things, by what is in it and by its CSS:
+ *
+ * - **Words**: a Lynx `<text>`, for an element that holds words and nothing but parts of a line.
+ *
+ *       <p>"Hello " <strong>"Ama"</strong></p>     →   <text>Hello <text>Ama</text></text>
+ *
+ * - **A box**: a Lynx `<view>`, for every other. Words straight in it get a `<text>` of their own, as a browser
+ *   gives them an anonymous box:
+ *
+ *       <li><Icon /> "Real-time chat"</li>         →   <view><view …/><text>Real-time chat</text></view>
+ *
+ *   One that scrolls (`overflow: auto`) is a `<scroll-view>` with such a box in it.
+ *
+ * What an element is may change with what is in it. It is worked out with the next flush, once for all that
+ * changed since the last one, the innermost first (`settle`).
+ */
+import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
+import type { ElementRef } from '@lynx-js/type-element-api';
+import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../src/html-tags';
+import { beforeFlush, removeOnceEmptied } from './flush';
+import { hintsFor, selectedPlaces, type Hints } from './style-notes';
+
+/** The tags whose content this lays out. */
+const FLOW_TAGS: ReadonlySet<string> = new Set([...BLOCK_TAGS, ...INLINE_TAGS, 'button']);
+const LINE_TAGS: ReadonlySet<string> = new Set(INLINE_TAGS);
+/** What stands in a line as one piece. */
+const PIECE_TAGS: ReadonlySet<string> = new Set(['button', 'img', 'input', 'select', 'svg', 'textarea']);
+
+/** The pieces Lynx has no room for in a text: a line with one is a row of pieces, words among them. */
+const CONTROL_TAGS: ReadonlySet<string> = new Set(['input', 'select', 'textarea']);
+
+const TEXT = 3;
+
+/** Whether the native tree lays out what is in this tag as HTML. */
+export function isFlowTag(tag: string): boolean {
+  return FLOW_TAGS.has(tag);
+}
+
+/** The part of a `NativeNode` this works on. */
+export interface FlowNode {
+  readonly nodeType: number;
+  readonly localName: string;
+  readonly data: string;
+  element?: ElementRef;
+  readonly outerElement: ElementRef | undefined;
+  readonly childNodes: readonly FlowNode[];
+  readonly parentNode: FlowNode | null;
+  readonly pageId: number | undefined;
+  readonly flow: Flow | undefined;
+  /** Every class the Lynx element has. */
+  readonly allClasses: string;
+  /** Have another Lynx element in place of this node's, with all the old one had but its children. */
+  swapElement(next: ElementRef, wasShown: boolean): void;
+  /** Have these classes for the place among its siblings. */
+  setPlaceClasses(classes: string): void;
+}
+
+/** A Lynx element in its place, and for one made here, what is in it. */
+interface Placed {
+  readonly element: ElementRef;
+  readonly inside?: readonly Placed[];
+}
+
+/** An element of this file's own: the `<text>` around some words, or a row of pieces. */
+interface Wrapper {
+  readonly sort: 'words' | 'row';
+  readonly element: ElementRef;
+}
+
+const ROW = 'display: flex; flex-direction: row; flex-wrap: wrap; align-items: center;';
+
+/** The box in a `<scroll-view>`: it has the element's own classes, for how it lays out what is in it. */
+const SCROLLED = 'margin: 0px; position: relative; top: 0px; left: 0px; border-width: 0px; border-radius: 0px; box-shadow: none; '
+  + 'background: transparent; opacity: 1; transform: none; animation: none; transition: none; flex: none; max-height: none; max-width: none;';
+const SCROLLED_DOWN = `${SCROLLED} width: 100%; min-width: 0px; height: auto; min-height: 100%;`;
+const SCROLLED_ACROSS = `${SCROLLED} height: 100%; min-height: 0px; width: max-content; min-width: 100%;`;
+/** And the `<scroll-view>` itself, whose space inside is the box's. */
+export const SCROLLER = 'padding: 0px;';
+
+export class Flow {
+  /** Whether this element is words, and not a box. */
+  isWords = false;
+  /** Which way it scrolls, if it does. */
+  scrolls: 'x' | 'y' | undefined;
+  /** The box in a scroll view, which holds the children. */
+  inner: ElementRef | undefined;
+
+  private placed: readonly Placed[] = [];
+  private readonly wrappers = new Map<FlowNode, Wrapper>();
+  private changed = false;
+  /** Whether it stands among words, where a box can only be one piece of the line. */
+  private amongWords = false;
+  /** Set while the node is off the page and its children are out of it. */
+  private released = false;
+  private hints: Hints = {};
+
+  constructor(private readonly node: FlowNode) {}
+
+  /** The Lynx element the children go in. */
+  private get holder(): ElementRef {
+    return this.inner ?? this.node.element!;
+  }
+
+  /** What is in the element has changed, or its classes: work it out with the next flush. */
+  update(): void {
+    if (!this.changed) {
+      this.changed = true;
+      beforeFlush(() => {
+        if (this.changed) {
+          this.settle(this.amongWords);
+        }
+      });
+    }
+  }
+
+  /** The classes are others: only one that is built another way by them is news. */
+  classesChanged(): void {
+    if (hintsFor(this.node.allClasses) !== this.hints) {
+      this.update();
+      this.node.parentNode?.flow?.update();
+    }
+  }
+
+  /** The Lynx element that holds `element` now, if one of this node's does. */
+  holderOf(element: ElementRef): ElementRef | undefined {
+    return parentsOf(this.placed, this.holder).get(element);
+  }
+
+  /** `element` is out of its place already. */
+  forget(element: ElementRef): void {
+    this.placed = changedIn(this.placed, element, undefined);
+  }
+
+  /** `next` stands where `previous` did. */
+  replaced(previous: ElementRef, next: ElementRef): void {
+    this.placed = changedIn(this.placed, previous, next);
+  }
+
+  /** Take everything out of the element, before it leaves the page. */
+  release(): void {
+    this.clear();
+    this.released = true;
+  }
+
+  /** It is back on the page: put everything in again. */
+  restore(): void {
+    this.released = false;
+    this.changed = false;
+    this.update();
+  }
+
+  get isReleased(): boolean {
+    return this.released;
+  }
+
+  private clear(): void {
+    for (const [element, parent] of [...parentsOf(this.placed, this.holder)].reverse()) {
+      __RemoveElement(parent, element);
+    }
+    this.placed = [];
+    this.wrappers.clear();
+  }
+
+  /** Work out what this element is, and put its children where they belong. */
+  settle(amongWords: boolean): void {
+    if (this.released || isDestroyed() || (!this.changed && amongWords === this.amongWords)) {
+      return;
+    }
+    this.changed = false;
+    this.amongWords = amongWords;
+    this.hints = hintsFor(this.node.allClasses);
+
+    const { childNodes } = this.node;
+    const hasWords = childNodes.some((child) => child.nodeType === TEXT && child.data !== '');
+    const shown = childNodes.filter((child) => child.outerElement !== undefined && child.nodeType !== TEXT);
+    this.markPlaces(shown);
+
+    const flex = this.isFlex;
+    for (const child of shown) {
+      child.flow?.settle(hasWords && !flex);
+    }
+
+    const was = this.isWords;
+    this.become(this.canBeWords(shown, hasWords, flex));
+    this.place(this.isWords ? this.pieces(childNodes) : this.boxes(childNodes, flex));
+    if (was !== this.isWords) {
+      this.node.parentNode?.flow?.update();
+    }
+  }
+
+  private get isFlex(): boolean {
+    const { display } = this.hints;
+    // A `<button>` puts what is in it in its middle, as a browser does.
+    return display === 'flex' || display === 'inline-flex' || (this.node.localName === 'button' && !this.amongWords);
+  }
+
+  private canBeWords(shown: readonly FlowNode[], hasWords: boolean, flex: boolean): boolean {
+    const { hints } = this;
+    if (flex || hints.scroll !== undefined || shown.some(({ localName }) => CONTROL_TAGS.has(localName)) || (this.amongWords && hints.boxed === true)) {
+      return false;
+    }
+    if (hasWords) {
+      return shown.every(isInLine);
+    }
+    if (shown.length === 0) {
+      // Empty for now: what it was, as the words may be back in a moment.
+      return this.isWords;
+    }
+    return shown.every((child) => child.localName === BREAK_TAG || (child.flow?.isWords === true && isInLine(child) && child.flow.hints.boxed !== true));
+  }
+
+  /** Have the Lynx element that words, a box or a scroll view needs. */
+  private become(words: boolean): void {
+    const scrolls = words ? undefined : this.hints.scroll;
+    if (words === this.isWords && scrolls === this.scrolls) {
+      return;
+    }
+
+    const wasShown = this.placed.length > 0;
+    this.clear();
+    this.isWords = words;
+    this.scrolls = scrolls;
+    this.inner = undefined;
+    const pageId = this.node.pageId!;
+    let element: ElementRef;
+    if (words) {
+      element = __CreateText(pageId);
+    } else if (scrolls === undefined) {
+      element = __CreateView(pageId);
+    } else {
+      element = __CreateScrollView(pageId);
+      __SetAttribute(element, 'scroll-orientation', scrolls === 'x' ? 'horizontal' : 'vertical');
+      this.inner = __CreateView(pageId);
+      __SetInlineStyles(this.inner, scrolls === 'x' ? SCROLLED_ACROSS : SCROLLED_DOWN);
+      __AppendElement(element, this.inner);
+    }
+    this.node.swapElement(element, wasShown);
+  }
+
+  /** The children of words, each part of the line. */
+  private pieces(children: readonly FlowNode[]): Placed[] {
+    return children.flatMap((child) => {
+      const element = child.nodeType === TEXT ? this.rawText(child) : child.outerElement;
+      return element === undefined ? [] : [{ element }];
+    });
+  }
+
+  /**
+   * The children of a box. In flexbox each is a box of its own, and so are words between them. Otherwise what
+   * stands in one line goes together, and what begins a line of its own ends it.
+   */
+  private boxes(children: readonly FlowNode[], flex: boolean): Placed[] {
+    const placed: Placed[] = [];
+    const used = new Set<FlowNode>();
+    let line: FlowNode[] = [];
+
+    const endLine = () => {
+      const words = line.some(isWord);
+      const pieces = line.filter((child) => child.nodeType !== TEXT && child.outerElement !== undefined);
+      if (words && !pieces.some(({ localName }) => CONTROL_TAGS.has(localName))) {
+        used.add(line[0]!);
+        placed.push({ element: this.wrapper(line[0]!, 'words'), inside: this.pieces(line) });
+      } else if (words) {
+        // Each run of words is a piece of the row too.
+        const inside: Placed[] = [];
+        for (const run of runsOf(line)) {
+          if (isWord(run[0]!)) {
+            used.add(run[0]!);
+            inside.push({ element: this.wrapper(run[0]!, 'words'), inside: this.pieces(run) });
+          } else if (run[0]!.outerElement !== undefined && run[0]!.nodeType !== TEXT) {
+            inside.push({ element: run[0]!.outerElement });
+          }
+        }
+        const key = pieces.find(({ localName }) => CONTROL_TAGS.has(localName))!;
+        used.add(key);
+        placed.push({ element: this.wrapper(key, 'row'), inside });
+      } else if (pieces.length === 1 && !needsRow(pieces[0]!)) {
+        placed.push({ element: pieces[0]!.outerElement! });
+      } else if (pieces.length > 0) {
+        used.add(pieces[0]!);
+        placed.push({ element: this.wrapper(pieces[0]!, 'row'), inside: pieces.map((child) => ({ element: child.outerElement! })) });
+      }
+      line = [];
+    };
+
+    for (const child of children) {
+      if (child.nodeType === TEXT) {
+        line.push(child);
+      } else if (child.outerElement !== undefined) {
+        if (!flex && isInLine(child)) {
+          line.push(child);
+        } else {
+          endLine();
+          placed.push({ element: child.outerElement });
+        }
+      }
+    }
+    endLine();
+
+    for (const key of [...this.wrappers.keys()].filter((node) => !used.has(node))) {
+      this.wrappers.delete(key);
+    }
+    return placed;
+  }
+
+  /** The element around the line that begins with `first`: the one it had, if it is of the same sort. */
+  private wrapper(first: FlowNode, sort: Wrapper['sort']): ElementRef {
+    const known = this.wrappers.get(first);
+    if (known?.sort === sort) {
+      return known.element;
+    }
+    const pageId = this.node.pageId!;
+    const element = sort === 'words' ? __CreateText(pageId) : __CreateView(pageId);
+    if (sort === 'row') {
+      __SetInlineStyles(element, `${ROW} justify-content: ${this.alignment()};`);
+    }
+    this.wrappers.set(first, { sort, element });
+    return element;
+  }
+
+  /** Where the pieces of a row stand, by the nearest `text-align`. */
+  private alignment(): string {
+    for (let node: FlowNode | null = this.node; node !== null; node = node.parentNode) {
+      const align = node.flow === undefined ? undefined : hintsFor(node.allClasses).align;
+      if (align !== undefined) {
+        return align === 'center' ? 'center' : align === 'right' || align === 'end' ? 'flex-end' : 'flex-start';
+      }
+    }
+    return 'flex-start';
+  }
+
+  /** The Lynx text of a text node, made the first time it has a place. */
+  private rawText(node: FlowNode): ElementRef | undefined {
+    if (node.element === undefined && node.data !== '') {
+      node.element = __CreateRawText(node.data);
+    }
+    return node.element;
+  }
+
+  /** Have exactly `next` in this element, moving as little as can be. */
+  private place(next: readonly Placed[]): void {
+    const before = parentsOf(this.placed, this.holder);
+    const after = parentsOf(next, this.holder);
+    const wrappers = new Set([...before.values()].filter((parent) => parent !== this.holder));
+
+    // Out first, the innermost before what holds them: an element has one place at a time.
+    for (const [element, parent] of [...before].reverse()) {
+      if (after.get(element) !== parent) {
+        // A wrapper was emptied just now, so Lynx has to show that first (`flush.ts`).
+        takeOut(parent, element, wrappers.has(element));
+      }
+    }
+    const kept = (list: readonly Placed[], parent: ElementRef) => list.map(({ element }) => element).filter((element) => after.get(element) === parent);
+
+    const fill = (parent: ElementRef, wanted: readonly Placed[], had: readonly Placed[]) => {
+      const now = kept(had, parent);
+      wanted.forEach(({ element, inside }, index) => {
+        if (now[index] !== element) {
+          const from = now.indexOf(element);
+          if (from !== -1) {
+            __RemoveElement(parent, element);
+            now.splice(from, 1);
+          }
+          if (inside !== undefined) {
+            // A new wrapper is filled before it is put in, and one that stays, below.
+            fill(element, inside, had.find((one) => one.element === element)?.inside ?? []);
+          }
+          const following = now[index];
+          if (following === undefined) {
+            __AppendElement(parent, element);
+          } else {
+            __InsertElementBefore(parent, element, following);
+          }
+          now.splice(index, 0, element);
+        } else if (inside !== undefined) {
+          fill(element, inside, had.find((one) => one.element === element)?.inside ?? []);
+        }
+      });
+    };
+    fill(this.holder, next, this.placed);
+    this.placed = next;
+  }
+
+  /** Tell each child which of the places it has that some style selects by. */
+  private markPlaces(shown: readonly FlowNode[]): void {
+    const places = selectedPlaces();
+    if (places.length > 0) {
+      shown.forEach((child, index) => {
+        child.setPlaceClasses(places.filter((place) => isAt(place, index, shown.length)).map(placeClass).join(' '));
+      });
+    }
+  }
+}
+
+/** Take a Lynx element that has shown children until now out of `parent`. */
+export function takeOut(parent: ElementRef, element: ElementRef, wasShown: boolean): void {
+  if (wasShown) {
+    removeOnceEmptied(parent, element);
+  } else {
+    __RemoveElement(parent, element);
+  }
+}
+
+/** Whether `node` stands in a line, with the words beside it. */
+function isInLine(node: FlowNode): boolean {
+  const { display, apart } = hintsFor(node.allClasses);
+  if (apart === true || display === 'flex' || display === 'block') {
+    return false;
+  }
+  return LINE_TAGS.has(node.localName) || PIECE_TAGS.has(node.localName) || node.localName === BREAK_TAG || display !== undefined;
+}
+
+/** Whether one piece alone in a box would be drawn wider than it is, without a row around it. */
+function needsRow(node: FlowNode): boolean {
+  return node.localName === 'button' || (node.flow !== undefined && hintsFor(node.allClasses).boxed === true);
+}
+
+function isWord(node: FlowNode): boolean {
+  return node.nodeType === TEXT && node.data !== '';
+}
+
+/** A line in pieces: words that follow one another together, and each other thing by itself. */
+function runsOf(line: readonly FlowNode[]): FlowNode[][] {
+  const runs: FlowNode[][] = [];
+  for (const child of line) {
+    const last = runs.at(-1);
+    if (last !== undefined && isWord(last[0]!) && child.nodeType === TEXT) {
+      last.push(child);
+    } else {
+      runs.push([child]);
+    }
+  }
+  return runs;
+}
+
+/** Every element in `placed`, with the one it is in: what is inside comes after. */
+function parentsOf(placed: readonly Placed[], holder: ElementRef, parents = new Map<ElementRef, ElementRef>()): Map<ElementRef, ElementRef> {
+  for (const { element, inside = [] } of placed) {
+    parents.set(element, holder);
+    parentsOf(inside, element, parents);
+  }
+  return parents;
+}
+
+/** `placed` with `next` where `previous` is, or without it. */
+function changedIn(placed: readonly Placed[], previous: ElementRef, next: ElementRef | undefined): Placed[] {
+  return placed.flatMap((one) => {
+    if (one.element === previous) {
+      return next === undefined ? [] : [{ ...one, element: next }];
+    }
+    return [one.inside === undefined ? one : { ...one, inside: changedIn(one.inside, previous, next) }];
+  });
+}
+
+/** Whether the child at `index` of `count` is at `place`: `first-child`, `nth-child(2n+1)`. */
+export function isAt(place: string, index: number, count: number): boolean {
+  if (place === 'first-child') {
+    return index === 0;
+  }
+  if (place === 'last-child') {
+    return index === count - 1;
+  }
+  const formula = /\((.*)\)/.exec(place)?.[1]?.replace(/\s+/g, '') ?? '';
+  const [, step, start] = /^(?:([+-]?\d*)n)?([+-]?\d+)?$/.exec({ odd: '2n+1', even: '2n' }[formula] ?? formula) ?? [];
+  const every = step === undefined ? 0 : step === '' || step === '+' ? 1 : step === '-' ? -1 : Number(step);
+  const offset = index + 1 - Number(start ?? 0);
+  return every === 0 ? offset === 0 : offset % every === 0 && offset / every >= 0;
+}

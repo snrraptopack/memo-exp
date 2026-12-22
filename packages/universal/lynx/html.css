@@ -1,0 +1,191 @@
+/*
+  The first styles a browser gives HTML, for a native page. The build adds them for an app that writes HTML tags,
+  before the app's own styles, which win over these (`src/lynx-css.ts`).
+
+  Lynx knows none of the tags by name, so each is a class here. Boxes count their padding outside their size, as
+  in a browser, until the app says `box-sizing: border-box`. Two margins that meet do not become one, as they do in
+  a browser.
+*/
+.aw-html {
+  box-sizing: content-box;
+}
+
+.aw-strong, .aw-b, .aw-h1, .aw-h2, .aw-h3, .aw-h4, .aw-h5, .aw-h6 {
+  font-weight: bold;
+}
+
+.aw-em, .aw-i, .aw-cite, .aw-var, .aw-address {
+  font-style: italic;
+}
+
+.aw-u, .aw-ins {
+  text-decoration: underline;
+}
+
+.aw-s, .aw-del {
+  text-decoration: line-through;
+}
+
+.aw-code, .aw-kbd, .aw-samp, .aw-pre {
+  font-family: monospace;
+}
+
+.aw-mark {
+  background-color: #ffff00;
+  color: #000000;
+}
+
+.aw-small, .aw-sub, .aw-sup {
+  font-size: 0.83em;
+}
+
+.aw-h1 { font-size: 2em; margin: 0.67em 0; }
+.aw-h2 { font-size: 1.5em; margin: 0.83em 0; }
+.aw-h3 { font-size: 1.17em; margin: 1em 0; }
+.aw-h4 { margin: 1.33em 0; }
+.aw-h5 { font-size: 0.83em; margin: 1.67em 0; }
+.aw-h6 { font-size: 0.67em; margin: 2.33em 0; }
+
+.aw-p, .aw-ul, .aw-ol, .aw-dl, .aw-pre {
+  margin: 1em 0;
+}
+
+.aw-blockquote, .aw-figure {
+  margin: 1em 40px;
+}
+
+.aw-ul, .aw-ol, .aw-dd {
+  padding-left: 40px;
+}
+
+.aw-hr {
+  margin: 8px 0;
+  border-top: 1px solid #808080;
+}
+
+.aw-fieldset {
+  margin: 0 2px;
+  padding: 6px 12px 10px;
+  border: 1px solid #a0a0a0;
+}
+
+/* A button puts what is in it in its middle. It has no edge or color of its own here. */
+.aw-button {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 1px 6px;
+}
+
+/* The fields, as plain as a browser's. */
+.aw-field {
+  box-sizing: border-box;
+  height: 1.8em;
+  padding: 2px 6px;
+  border: 1px solid #8a8a8a;
+  border-radius: 3px;
+}
+
+.aw-textarea {
+  height: 3.6em;
+}
+
+.aw-hidden {
+  display: none;
+}
+
+.aw-toggle {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid #8a8a8a;
+  border-radius: 4px;
+}
+
+.aw-radio {
+  border-radius: 10px;
+}
+
+.aw-toggle.aw-checked {
+  border-color: #1a73e8;
+  background-color: #1a73e8;
+}
+
+.aw-toggle-mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background-color: #ffffff;
+  opacity: 0;
+}
+
+.aw-radio .aw-toggle-mark {
+  border-radius: 4px;
+}
+
+.aw-checked .aw-toggle-mark {
+  opacity: 1;
+}
+
+.aw-select {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.aw-select-words {
+  flex: 1;
+  text-overflow: ellipsis;
+}
+
+.aw-select-arrow {
+  margin-left: 6px;
+}
+
+/* What a select opens: its options, from the bottom of the page. */
+.aw-sheet-layer {
+  position: fixed;
+  top: 0px;
+  right: 0px;
+  bottom: 0px;
+  left: 0px;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background-color: rgba(0, 0, 0, 0.45);
+}
+
+.aw-sheet {
+  max-height: 60%;
+  padding: 8px 0;
+  border-radius: 18px 18px 0 0;
+  background-color: #ffffff;
+}
+
+.aw-sheet-row {
+  padding: 14px 22px;
+}
+
+.aw-sheet-words {
+  font-size: 17px;
+  color: #1c1c1e;
+}
+
+.aw-sheet-current {
+  background-color: rgba(26, 115, 232, 0.12);
+}
+
+.aw-sheet-off {
+  opacity: 0.4;
+}
+
+@media (prefers-color-scheme: dark) {
+  .aw-sheet { background-color: #26272b; }
+  .aw-sheet-words { color: #f2f2f4; }
+}

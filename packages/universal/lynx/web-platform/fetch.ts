@@ -18,6 +18,7 @@ import type {
   NetworkRequest,
   NetworkResponseHead,
 } from '../network/messages';
+import { currentLanguages } from './device';
 import { base64ToBytes, bytesToBase64 } from './bytes';
 import { currentLocation } from './location';
 import { Request, type RequestInfo, type RequestInit } from './request';
@@ -45,6 +46,12 @@ interface Exchange {
  * base64. The decoder keeps a leading byte order mark, so those bytes arrive too.
  */
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/** `en-GH, en;q=0.9, ak;q=0.8`: the languages in the order the person prefers them. */
+export function acceptedLanguages(languages: readonly string[]): string {
+  const all = [...new Set(languages.flatMap((tag) => [tag, tag.split('-')[0]!]))];
+  return all.map((tag, index) => (index === 0 ? tag : `${tag};q=${Math.max(0.1, 1 - index / 10)}`)).join(', ');
+}
 
 /** A `fetch` sending its requests on `channel`. */
 export function createFetch(channel: NetworkChannel): Fetch {
@@ -125,7 +132,10 @@ export function createFetch(channel: NetworkChannel): Fetch {
       id,
       url: request.url,
       method: request.method,
-      headers: [...request.headers],
+      // As a browser does, so a server can answer in the person's language.
+      headers: request.headers.has('accept-language')
+        ? [...request.headers]
+        : [...request.headers, ['accept-language', acceptedLanguages(currentLanguages())]],
       body,
       redirect: request.redirect,
       cookies: cookiesFor(request),

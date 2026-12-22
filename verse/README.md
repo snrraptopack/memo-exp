@@ -13,6 +13,7 @@ These pages cover only what is different from a web app. For everything else, re
 | Page | What it covers |
 | --- | --- |
 | [Components](./writing/components.md) | `View`, `Text`, `Image`, `ScrollView`, icons, and reaching an element |
+| [HTML tags](./writing/html.md) | `div`, `p`, `button`, forms and the rest, as on the web |
 | [Dialogs and sheets](./writing/dialogs.md) | over the page |
 | [Films and web pages](./writing/video-and-web-pages.md) | `Video` and `WebView` |
 | [Events](./writing/events.md) | pressing, long presses, scrolling |

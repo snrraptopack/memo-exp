@@ -30,6 +30,47 @@ const LONG_TEXT = 500_000;
 
 /** Each app's window, and what its checks must report. */
 const APPS = {
+  html: {
+    width: 360,
+    height: 640,
+    expected: {
+      results: {
+        // As Chromium lays the same page out.
+        boxes: {
+          title: '10 10 300 30',
+          para: '10 40 300 20',
+          plain: '10 60 300 20',
+          card: '10 80 300 66',
+          sub: '23 93 274 20',
+          p2: '23 113 274 20',
+          row: '10 146 300 24',
+          center: '10 170 300 60',
+          stack: '10 230 300 46',
+          s1: '10 230 300 20',
+          s2: '10 256 300 20',
+          list: '10 276 300 50',
+          li1: '15 281 290 36',
+          li2: '15 317 290 30',
+          li4: '15 377 290 30',
+          clip: '10 326 100 20',
+          over: '10 390 300 40',
+          abs: '16 394 288 32',
+          limit: '10 430 200 8',
+          tall: '10 438 300 21',
+          thirds: '10 459 300 20',
+          t1: '10 459 97 20',
+        },
+        empty: 'name , on false, kind b, sent nothing, changes 0',
+        typed: 'name Ama, on false, kind b, sent nothing, changes 1',
+        agreed: 'name Ama, on true, kind b, sent nothing, changes 1',
+        sent: 'name Ama, on true, kind b, sent name=Ama&agree=on&size=s&kind=b&note=&by=button, changes 1',
+        entered: 'name Kofi, on true, kind b, sent name=Kofi&agree=on&size=s&kind=b&note=&by=button, changes 1',
+        kinds: [true, true, true],
+        counted: 'You have 2 new notes.',
+      },
+      titles: [],
+    },
+  },
   counter: {
     width: 420,
     height: 460,

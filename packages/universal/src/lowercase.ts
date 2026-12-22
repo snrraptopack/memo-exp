@@ -1,6 +1,12 @@
 import { resolveBuiltIns } from './resolve.ts';
 
 /**
+ * The built-ins whose lowercase name is an HTML tag, which means something else: `<textarea>` has `onInput` where
+ * `<TextArea>` has `onChangeText`. They keep a capital, so the native page can tell them apart.
+ */
+const NAMED_APART: Readonly<Record<string, string>> = { TextArea: 'textArea', Dialog: 'diaLog' };
+
+/**
  * Replace each bare tag of one of `names` with its lowercase form, keeping every offset: `<View>`
  * becomes `<view>`, `<MenuItem>` becomes `<menuitem>`. A tag bound to something in scope, such as
  * an imported `Text` component, is the author's and stays as written.
@@ -27,7 +33,8 @@ export function lowercaseTags(code: string, names: readonly string[]): string {
   const parts: string[] = [];
   let cursor = 0;
   for (const range of ranges) {
-    parts.push(code.slice(cursor, range.start), code.slice(range.start, range.end).toLowerCase());
+    const name = code.slice(range.start, range.end);
+    parts.push(code.slice(cursor, range.start), NAMED_APART[name] ?? name.toLowerCase());
     cursor = range.end;
   }
   parts.push(code.slice(cursor));

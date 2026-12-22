@@ -10,6 +10,7 @@
  * Lynx element API: https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
+import { BREAK_TAG, HTML_TAGS } from '../src/html-tags';
 import { DRAWING_TAG, drawingSize } from './drawing';
 import { afterFlush } from './flush';
 
@@ -31,6 +32,10 @@ export interface NativeEventSource {
    * (`native-events.ts`).
    */
   argument?(element: ElementRef, event: ElementEvent): unknown;
+  /** What the event does to the element, before the handlers hear of it. */
+  before?(element: ElementRef, event: ElementEvent): void;
+  /** What the handlers' event has beside what every event has: a key's name. */
+  readonly more?: Readonly<Record<string, unknown>>;
   /** Whether `event` is only Lynx's echo of something the app did, which no handler should hear of. */
   isEcho?(element: ElementRef, event: ElementEvent): boolean;
   /** What the element does once the handlers have run and the page has been flushed. */
@@ -106,19 +111,6 @@ const text: NativeKind = {
 };
 
 /**
- * `<a>`: Auwla's link, as on the web (`<a route-to="/notes">`), here a view holding the link's
- * content. The compiler writes its `route-to` as `href`, and as `aria-current="page"` while it
- * leads to the page shown. Pressing it follows `href` unless a handler calls `preventDefault()`,
- * as a browser follows a link (`native-tree.ts`, links).
- */
-const link: NativeKind = {
-  create(pageId) {
-    return __CreateView(pageId);
-  },
-  events: SHOWN_EVENTS,
-};
-
-/**
  * `<TextInput>` and `<TextArea>`: Lynx's `<input>` and `<textarea>`. Neither has a `value`
  * attribute: the text is set with the `setValue` method, and each edit arrives as an `input` event
  * whose `detail.value` is the text. Enter arrives as `confirm`.
@@ -177,17 +169,7 @@ function textField(tag: 'input' | 'textarea'): NativeKind {
         __SetAttribute(element, attribute.native, attribute.read(value));
       }
     },
-    applyValue(element, value) {
-      if (shownText.get(element) === value) {
-        return;
-      }
-
-      shownText.set(element, value);
-      // Lynx answers with an `input` event, perhaps before the call returns (`flush.ts`).
-      afterFlush(() => {
-        __InvokeUIMethod(element, 'setValue', { value }, () => {});
-      });
-    },
+    applyValue: setInputText,
   };
 }
 
@@ -346,7 +328,7 @@ const webView: NativeKind = {
 };
 
 /** The tag of `<Dialog>`. */
-export const DIALOG_TAG = 'dialog';
+export const DIALOG_TAG = 'diaLog';
 
 /**
  * `<Dialog>`: a view over the whole page, wherever it is written, for as long as it is there. Its class
@@ -371,18 +353,78 @@ const dialog: NativeKind = {
   attributeStyle: () => 'position: fixed; top: 0px; right: 0px; bottom: 0px; left: 0px; z-index: 1000; ',
 };
 
+/** The events of an HTML element that Lynx has. It takes any other too, and then never sends it. */
+const HTML_EVENTS = {
+  ...SHOWN_EVENTS,
+  scroll: { native: 'scroll' },
+  scrollend: { native: 'scrollend' },
+} satisfies Readonly<Record<string, NativeEventSource>>;
+
+/** An HTML element that holds others, or words: a box to begin with (`flow.ts`). */
+const htmlBox: NativeKind = {
+  create: (pageId) => __CreateView(pageId),
+  events: HTML_EVENTS,
+};
+
+/** `<br>`: the next line, among words. */
+const lineBreak: NativeKind = {
+  create: () => __CreateRawText('\n'),
+  events: {},
+};
+
+/** `<img>`: as `<Image>`, as big as the picture where the CSS gives it no size. */
+const htmlImage: NativeKind = {
+  ...image,
+  create(pageId) {
+    const element = image.create(pageId);
+    __SetAttribute(element, 'auto-size', true);
+    return element;
+  },
+  events: { ...image.events, ...HTML_EVENTS },
+};
+
+/** An HTML field for text: the same Lynx fields, with the events the web has for them. */
+function htmlTextField(tag: 'input' | 'textarea'): NativeKind {
+  const field = textField(tag);
+  return {
+    ...field,
+    events: {
+      ...HTML_EVENTS,
+      input: {
+        native: 'input',
+        bubbles: true,
+        isEcho: (element, event) => typedValue(event) === shownText.get(element),
+        before: (element, event) => {
+          shownText.set(element, typedValue(event));
+        },
+      },
+      // The one key a phone's keyboard says it was: a browser's `keydown` comes for all of them.
+      keydown: { native: 'confirm', bubbles: true, more: { key: 'Enter', code: 'Enter', keyCode: 13, isComposing: false } },
+      focus: { native: 'focus' },
+      blur: { native: 'blur' },
+    },
+  };
+}
+
+/** The fields for text an HTML form has. Its other controls are boxes (`fields.ts`). */
+export const htmlTextFields = { input: htmlTextField('input'), textarea: htmlTextField('textarea') };
+export { htmlBox };
+
 const KINDS: Readonly<Record<string, NativeKind>> = {
   view,
   text,
-  a: link,
   textinput: textField('input'),
-  textarea: textField('textarea'),
+  textArea: textField('textarea'),
   scrollview: scrollView,
   image,
   [DRAWING_TAG]: drawing,
   [DIALOG_TAG]: dialog,
   video,
   webview: webView,
+  [BREAK_TAG]: lineBreak,
+  img: htmlImage,
+  input: htmlTextFields.input,
+  textarea: htmlTextFields.textarea,
 };
 
 /**
@@ -394,18 +436,31 @@ export const HEAD_TAGS: ReadonlySet<string> = new Set(['title', 'meta', 'link', 
 
 /** The kind for `tag`. Shared markup only has built-ins, so anything else is a mistake. */
 export function nativeKind(tag: string): NativeKind {
-  const kind = KINDS[tag];
+  const kind = KINDS[tag] ?? (HTML_TAGS.has(tag) ? htmlBox : undefined);
   if (kind === undefined) {
     throw new Error(
-      `auwla: <${tag}> has no native element. Shared markup uses the built-in components `
-        + '(View, Text, TextInput, TextArea, ScrollView, Image, Dialog, Video, WebView), <a> and <svg>; keep web-only elements out of it.',
+      `auwla: <${tag}> has no native element. There are the usual HTML tags for boxes, words, lists, forms and pictures, <svg>, `
+        + 'and the built-in components (View, Text, TextInput, TextArea, ScrollView, Image, Dialog, Video, WebView).',
     );
   }
 
   return kind;
 }
 
-/** The text the input shows, as far as this file knows: for checks. */
+/** The text the input shows, as far as this file knows. */
 export function inputText(element: ElementRef): string | undefined {
   return shownText.get(element);
+}
+
+/** Show `value` in a text field. */
+export function setInputText(element: ElementRef, value: string): void {
+  if (shownText.get(element) === value) {
+    return;
+  }
+
+  shownText.set(element, value);
+  // Lynx answers with an `input` event, perhaps before the call returns (`flush.ts`).
+  afterFlush(() => {
+    __InvokeUIMethod(element, 'setValue', { value }, () => {});
+  });
 }

@@ -23,6 +23,17 @@
  *   `.aw-current`, the class such a link gets on a native host.
  * - `body` and `html` become `page`, Lynx's root element, so a global page background applies.
  *
+ * And those of HTML, which Lynx has none of. The native tree gives each element the class instead:
+ *
+ * - A tag: `h1` becomes `.aw-h1` (`html-tags.ts`). A tag weighs less than a class, so where an app styles
+ *   tags, every class is written three times, which Lynx counts as three.
+ * - `:checked`, and an element's place among its siblings: `:first-child`, `:last-child`, `:nth-child(2)`.
+ * - Any other attribute, `[data-kind="note"]`. Only the ones some style selects are looked for
+ *   (`CssNotes.attributes`).
+ *
+ * What a declaration says that Lynx has no words for is said in others (`css-values.ts`), and what the
+ * native tree must know to build an element right is noted for it (`StyleHint`).
+ *
  * And one value: `env(safe-area-inset-top)` and the other three edges, which Lynx on Android gives
  * no size, become variables the page sets (`lynx/safe-area.ts`).
  *
@@ -30,12 +41,18 @@
  *
  * Everything else is passed on as written.
  */
-import { generate, List, parse, walk, type CssNode, type ListItem } from 'css-tree';
+import { Features, transform } from 'lightningcss';
+import { generate, List, parse, walk, type CssNode, type ListItem, type Rule } from 'css-tree';
+import { declarationOf, nativeDeclarations, valueOf, type Pair } from './css-values.ts';
+import { HTML_TAGS, placeClass, tagClass } from './html-tags.ts';
 
 const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
 const SCOPE_CLASS_PREFIX = 'aw-s-';
 const DISABLED_CLASS = 'aw-disabled';
 const CURRENT_CLASS = 'aw-current';
+const CHECKED_CLASS = 'aw-checked';
+/** The class every HTML element has on a native page. */
+const HTML_CLASS = 'aw-html';
 /** An edge of the safe area, as `env()` names it, and the variable that holds its size here. */
 const SAFE_AREA_NAME = /^safe-area-inset-(?:top|right|bottom|left)$/;
 const SAFE_AREA_VARIABLE_PREFIX = '--auwla-';
@@ -47,8 +64,71 @@ export interface BackdropBlur {
   readonly radius: string;
 }
 
-/** `css` as Lynx takes it. What it can't take, but the native tree can do, is added to `blurs`. */
-export function toLynxCss(css: string, blurs: BackdropBlur[] = []): string {
+/**
+ * What a rule says that decides how an HTML element is built, and not only how it looks: a `<span>` is
+ * words in a line, unless its class makes it a box (`lynx/flow.ts`).
+ */
+export interface StyleHint {
+  /** The classes of the element the rule selects. */
+  readonly classes: readonly string[];
+  /** `flex` is grid too: every child of either is a box of its own. */
+  readonly display?: 'flex' | 'inline-flex' | 'block' | 'inline';
+  /** Which way it scrolls, for `overflow: auto`. */
+  readonly scroll?: 'x' | 'y';
+  /** Whether it has a size or an edge of its own, which words in a line do not. */
+  readonly boxed?: true;
+  /** Whether it is taken out of the line: `position: absolute`. */
+  readonly apart?: true;
+  readonly align?: string;
+  readonly fit?: string;
+}
+
+/** What the page has to know of the app's CSS, beside the CSS itself. */
+export interface CssNotes {
+  readonly blurs: BackdropBlur[];
+  readonly hints: StyleHint[];
+  /** The attributes some style selects by, and the class that stands for each. */
+  readonly attributes: { readonly name: string; readonly value: string | null; readonly className: string }[];
+  /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */
+  readonly places: string[];
+}
+
+export function cssNotes(): CssNotes {
+  return { blurs: [], hints: [], attributes: [], places: [] };
+}
+
+/** What all of an app's CSS says together, which each file is rewritten by. */
+export interface CssContext {
+  readonly notes: CssNotes;
+  /** What each variable is first set to, for the colors Lynx cannot mix. */
+  readonly variables: ReadonlyMap<string, string>;
+  /** Whether a style selects a tag, so classes have to be made to weigh more. */
+  readonly stylesTags: boolean;
+}
+
+export function cssContext(files: readonly string[]): CssContext {
+  const variables = new Map<string, string>();
+  let stylesTags = false;
+  for (const css of files) {
+    walk(parse(css, { parseCustomProperty: false }), (node) => {
+      if (node.type === 'Declaration' && node.property.startsWith('--') && !variables.has(node.property)) {
+        variables.set(node.property, valueOf(node).trim());
+      }
+      stylesTags ||= node.type === 'TypeSelector' && HTML_TAGS.has(node.name);
+    });
+  }
+  return { notes: cssNotes(), variables, stylesTags };
+}
+
+/** `css` without rules inside rules, which Lynx knows nothing of: `.card { h2 { … } }` as `.card h2 { … }`. */
+export function flatCss(css: string): string {
+  const { code } = transform({ filename: 'style.css', code: Buffer.from(css), include: Features.Nesting, errorRecovery: true });
+  return code.toString();
+}
+
+/** `css` as Lynx takes it. What it can't take, but the native tree can do, is noted in the context. */
+export function toLynxCss(css: string, context: CssContext = cssContext([css])): string {
+  const { notes: { blurs }, notes } = context;
   const ast = parse(css);
 
   walk(ast, {
@@ -57,7 +137,7 @@ export function toLynxCss(css: string, blurs: BackdropBlur[] = []): string {
         return;
       }
 
-      const replacement = nativeSelector(node) ?? safeAreaVariable(node);
+      const replacement = nativeSelector(node, notes) ?? safeAreaVariable(node);
       if (replacement !== null) {
         list.replace(item, list.createItem(replacement));
       }
@@ -68,14 +148,20 @@ export function toLynxCss(css: string, blurs: BackdropBlur[] = []): string {
   walk(ast, {
     visit: 'Rule',
     enter(rule) {
+      starsForTags(rule);
       const radius = takeBackdropBlur(rule.block.children);
       if (radius !== undefined && rule.prelude.type === 'SelectorList') {
         rule.prelude.children.forEach((selector) => {
           blurs.push({ classes: classesOfSubject(selector), radius });
         });
       }
+      rewriteDeclarations(rule, context);
+      noteHints(rule, notes);
     },
   });
+  if (context.stylesTags) {
+    weighClasses(ast);
+  }
 
   return generate(ast);
 }
@@ -92,6 +178,127 @@ function takeBackdropBlur(declarations: List<CssNode>): string | undefined {
   return radius;
 }
 
+/**
+ * `*` weighs nothing, and the first styles of HTML's tags are a class here (`lynx/html.css`), which would win
+ * over it. So a rule for `*` is one for that class too.
+ */
+function starsForTags(rule: Rule): void {
+  if (rule.prelude.type !== 'SelectorList') {
+    return;
+  }
+  const { children } = rule.prelude;
+  children.forEach((selector, item) => {
+    if (selector.type !== 'Selector' || selector.children.last?.type !== 'TypeSelector' || selector.children.last.name !== '*') {
+      return;
+    }
+    const parts = selector.children.toArray();
+    children.insert(children.createItem({
+      type: 'Selector',
+      children: new List<CssNode>().fromArray([...parts.slice(0, -1), { type: 'ClassSelector', name: HTML_CLASS }]),
+    }), item);
+  });
+}
+
+/** Say what the rule's declarations say in Lynx's words. */
+function rewriteDeclarations(rule: Rule, { variables }: CssContext): void {
+  const { children } = rule.block;
+  children.forEach((node, item) => {
+    if (node.type !== 'Declaration' || node.property.startsWith('--')) {
+      return;
+    }
+    const value = valueOf(node);
+    const native = nativeDeclarations(node.property, value, variables);
+    if (native.length !== 1 || native[0]![0] !== node.property || native[0]![1] !== value) {
+      native.forEach((pair) => children.insert(children.createItem(declarationOf(pair)), item));
+      children.remove(item);
+    }
+  });
+  centerInColumn(children);
+}
+
+/**
+ * A grid without columns or rows of its own that places what is in it, as `place-items: center` does,
+ * said as a column of flexbox. Lynx's grid does not place a text: it makes it as big as its cell.
+ */
+function centerInColumn(declarations: List<CssNode>): void {
+  const said = new Map<string, ListItem<CssNode>>();
+  declarations.forEach((node, item) => {
+    if (node.type === 'Declaration') {
+      said.set(node.property, item);
+    }
+  });
+  const read = (name: string) => {
+    const node = said.get(name)?.data;
+    return node?.type === 'Declaration' ? valueOf(node) : undefined;
+  };
+  const places = ['align-items', 'justify-items', 'align-content', 'justify-content'].filter((name) => said.has(name));
+  if (!/^(?:inline-)?grid$/.test(read('display') ?? '') || places.length === 0 || [...said.keys()].some((name) => /^grid-(?:template|auto)/.test(name))) {
+    return;
+  }
+
+  const shown = read('display');
+  const across = read('justify-items') ?? read('justify-content') ?? 'stretch';
+  const down = read('align-content') ?? read('align-items') ?? 'flex-start';
+  for (const name of ['display', ...places]) {
+    declarations.remove(said.get(name)!);
+  }
+  const pairs: Pair[] = [['display', shown === 'inline-grid' ? 'inline-flex' : 'flex'], ['flex-direction', 'column'], ['align-items', across], ['justify-content', down === 'stretch' ? 'flex-start' : down]];
+  pairs.forEach((pair) => declarations.appendData(declarationOf(pair)));
+}
+
+/** What gives an element a size or an edge of its own. */
+const BOX_PROPERTY = /^(?:padding|border|width|height|min-width|min-height|background-image|box-shadow|margin|transform|aspect-ratio)(?!-(?:color|collapse))/;
+
+/** Note what a rule says of how its elements are built. */
+function noteHints(rule: Rule, notes: CssNotes): void {
+  const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
+  rule.block.children.forEach((node) => {
+    if (node.type !== 'Declaration') {
+      return;
+    }
+    const value = valueOf(node);
+    if (node.property === 'display' && value !== 'none') {
+      const inline = value.startsWith('inline');
+      hint.display = /flex|grid/.test(value) ? (inline ? 'inline-flex' : 'flex') : inline ? 'inline' : 'block';
+      if (value === 'inline-block') {
+        hint.boxed = true;
+      }
+    } else if (node.property === 'position' && /absolute|fixed/.test(value)) {
+      hint.apart = true;
+    } else if (/^overflow(?:-[xy])?$/.test(node.property) && /auto|scroll/.test(value)) {
+      hint.scroll = node.property === 'overflow-x' ? 'x' : 'y';
+    } else if (node.property === 'text-align') {
+      hint.align = value;
+    } else if (node.property === 'object-fit') {
+      hint.fit = value;
+    } else if (BOX_PROPERTY.test(node.property) && !/^(?:0(?:px)?|none|static|relative|auto)$/.test(value)) {
+      hint.boxed = true;
+    }
+  });
+  if (Object.keys(hint).length > 0 && rule.prelude.type === 'SelectorList') {
+    rule.prelude.children.forEach((selector) => {
+      const classes = classesOfSubject(selector);
+      if (classes.length > 0) {
+        notes.hints.push({ classes, ...hint });
+      }
+    });
+  }
+}
+
+/** Write each of the app's own classes three times, so that it wins over the class of a tag. */
+function weighClasses(ast: CssNode): void {
+  walk(ast, {
+    visit: 'ClassSelector',
+    enter(node, item, list) {
+      if (item !== null && list !== null && !node.name.startsWith(SCOPE_CLASS_PREFIX) && !node.name.startsWith('aw-')) {
+        // Before it, where the walk has been already.
+        list.insert(list.createItem({ type: 'ClassSelector', name: node.name }), item);
+        list.insert(list.createItem({ type: 'ClassSelector', name: node.name }), item);
+      }
+    },
+  });
+}
+
 /** The classes of the element a selector is about: those after its last space, `>` and the like. */
 function classesOfSubject(selector: CssNode): string[] {
   if (selector.type !== 'Selector') {
@@ -103,7 +310,7 @@ function classesOfSubject(selector: CssNode): string[] {
 }
 
 /** The native counterpart of one simple selector, or null to keep it as written. */
-function nativeSelector(node: CssNode): CssNode | null {
+function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
   if (node.type === 'PseudoClassSelector' && node.name === 'where') {
     const scope = scopeAttribute(node);
     return scope === null ? null : { type: 'ClassSelector', name: SCOPE_CLASS_PREFIX + scope };
@@ -123,6 +330,33 @@ function nativeSelector(node: CssNode): CssNode | null {
 
   if (node.type === 'TypeSelector' && DOCUMENT_ELEMENTS.has(node.name)) {
     return { type: 'TypeSelector', name: 'page' };
+  }
+
+  if (node.type === 'TypeSelector' && HTML_TAGS.has(node.name)) {
+    return { type: 'ClassSelector', name: tagClass(node.name) };
+  }
+
+  if (node.type === 'PseudoClassSelector' && node.name === 'checked') {
+    return { type: 'ClassSelector', name: CHECKED_CLASS };
+  }
+
+  if (node.type === 'PseudoClassSelector' && /^(?:first|last|nth)-child$/.test(node.name)) {
+    const place = generate(node).slice(1);
+    if (!notes.places.includes(place)) {
+      notes.places.push(place);
+    }
+    return { type: 'ClassSelector', name: placeClass(place) };
+  }
+
+  if (node.type === 'AttributeSelector' && (node.matcher === null || node.matcher === '=') && !node.name.name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
+    const { name } = node.name;
+    const value = node.value === null ? null : node.value.type === 'String' ? node.value.value : node.value.name;
+    let known = notes.attributes.find((attribute) => attribute.name === name && attribute.value === value);
+    if (known === undefined) {
+      known = { name, value, className: `aw-at-${notes.attributes.length}` };
+      notes.attributes.push(known);
+    }
+    return { type: 'ClassSelector', name: known.className };
   }
 
   return null;

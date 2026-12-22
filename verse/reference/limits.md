@@ -8,7 +8,8 @@
 | Notifications from your server | [the app's own](../features/notifications.md) work while it runs |
 | Links that open the app | |
 | Sharing files | [texts and links](../features/share.md) work |
-| `<select>`, checkboxes | build them from `View` and `Text` |
+| `<dialog>`, `<table>`, `<audio>` | [other HTML tags](../writing/html.md) work |
+| `::before`, `::after` | write an element |
 | Films and web pages on the desktop | `Video` and `WebView` are for Android |
 | A film from the app's own files | one on the internet works |
 | `<Transition>` | [Android moves pages itself](../writing/motion.md) |

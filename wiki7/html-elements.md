@@ -1,65 +1,80 @@
-# Writing HTML tags for the native target
+# HTML tags on the native target
 
-**Status: an idea, not started.** The universal components and the missing language features come first.
-This page keeps the plan until then.
+An app may write HTML tags, and an app that exists already can keep its markup. The web build does not change: the
+tags are already what a browser wants. This is how the native target makes something of them.
+[How to write them](../verse/writing/html.md) is in the native docs.
 
-## The idea
-
-Today an app for the phone is written with `<View>` and `<Text>`, which are a `<div>` and a `<span>` in a
-browser. The idea is to write the web's own tags instead, and have the native build give each one its
-native element:
-
-```auwla
-<main>
-  <h1>"Rooms"</h1>
-  <button onClick={open}>"Open"</button>
-</main>
+```text
+<li><Icon /> "Real-time chat"</li>
+      │ compiled as on the web: ["li", 0, …]
+      ▼
+NativeNode "li"  ──▶  Flow decides: words, or a box  ──▶  <view> <view …/> <text>Real-time chat</text> </view>
 ```
 
-It has two gains:
+## Words or a box
 
-- **The web keeps its meaning.** A `<button>`, a `<nav>` and an `<h1>` tell a browser and a screen reader
-  what they are. A `<div>` says nothing.
-- **An app that exists already is easier to bring to the phone.** Its markup stays as it is.
+Lynx shows words only in a `<text>`, and what is in a `<text>` is part of its lines. A browser is not so strict, so
+[flow.ts](../packages/universal/lynx/flow.ts) decides for each element, by what is in it and by its CSS:
 
-The web build would not change at all: the tags are already what a browser wants.
+- **Words**, a Lynx `<text>`: it holds words, and nothing but parts of a line.
+- **A box**, a `<view>`: all others. Words straight in it get a `<text>` of their own, as a browser gives them an anonymous
+  box. Pieces that stand in one line without words, such as two buttons, get a row.
+- **A `<scroll-view>`** with a box in it, for `overflow: auto`.
+- **A line with a field in it** is a row, with its words as pieces: Lynx has no room for an `<input>` in a text.
 
-## Which tag becomes what
+It is worked out before a flush, once for all that changed, the innermost element first. An element can become the
+other sort: `NativeNode.swapElement` puts another Lynx element in its place, with its classes and listeners.
 
-| Tags | Native element |
-| --- | --- |
-| `div`, `section`, `article`, `main`, `nav`, `header`, `footer`, `aside`, `form`, `ul`, `ol`, `li` | what `View` is |
-| `p`, `h1` to `h6`, `span`, `strong`, `em`, `small`, `label` | what `Text` is |
-| `button` | what `View` is, with the role `button` |
-| `a` | the link the native target has already |
-| `input`, `textarea` | what `TextInput` and `TextArea` are |
-| `img` | what `Image` is |
+## What the CSS says
 
-A tag's meaning goes to the phone's screen reader through the roles in `lynx/accessibility.ts`: a
-`<button>` is a button, an `<h1>` a heading.
+Lynx applies the CSS and does not say which rules an element got. The build therefore notes the rules that decide how an
+element is made (`StyleHint` in [lynx-css.ts](../packages/universal/src/lynx-css.ts)): `display`, `overflow`, a size or an edge
+of its own, `position: absolute`, `text-align`, `object-fit`. The page compares only the element's own classes with
+them ([style-notes.ts](../packages/universal/lynx/style-notes.ts)), so `.card h2 { display: flex }` counts for every `<h2>` of that
+component. A box in place of a line looks the same in most cases.
 
-`View`, `Text` and the others keep working. `ScrollView` stays needed: `overflow: auto` does not scroll
-on Lynx.
+- **A tag is a class**: `h1` is `.aw-h1`. A tag must weigh less than a class, so when an app styles tags, each of its own classes is
+  written three times (`.card.card.card`), which Lynx counts as three.
+- **The first styles** a browser gives the tags are in [html.css](../packages/universal/lynx/html.css).
+- **Nested rules** are taken apart by Lightning CSS, before the rest.
+- **What Lynx lacks** is said in other words by [css-values.ts](../packages/universal/src/css-values.ts). Lynx leaves out a
+  declaration it does not know without a word.
+- **Rsbuild's own Lightning CSS step is off.** It joins `top`, `right`, `bottom` and `left` into `inset`, which Lynx does not know.
+  Such an element had no size at all.
 
-## What has to be solved first
+## Forms
 
-- **Text straight inside a box.** `<div>"Hi"</div>` is normal HTML, but a native view cannot hold text.
-  The build has to put a text element around it.
-- **Styles that name a tag.** Lynx has no `p { … }` for these tags. The build would rewrite it to a class,
-  as it does for a component's scope.
-- **What a browser gives for free.** Headings have a size, paragraphs a margin, `span`s stand side by side
-  in a line. A native view has none of this, so either the native page gets the same first styles, or the
-  app says them itself.
-- **Fields.** HTML uses `onInput` and `event.currentTarget.value`, where `TextInput` has `onChangeText`. A
-  `<form>` sends itself on Enter. Both have to work on the phone.
-- **Tags with no native match:** `select`, `table`, `svg`, `video`, and `input` as a checkbox, radio or
-  file. The build has to stop with a message that names the tag and says what to use. It must never leave
-  one out in silence.
+[fields.ts](../packages/universal/lynx/fields.ts) holds the state of each control and what pressing it does. Text fields are Lynx's
+own. A checkbox, a radio button and a `<select>` are made of boxes and words, since Lynx has none.
 
-## The order to build it in
+`$forms` in core takes an event whose element is an `HTMLFormElement`, and reads it with `new FormData(form)`. The page has both:
+the name is a class that knows a native `<form>` by its tag, and `FormData` asks the form for its entries.
 
-1. The boxes and texts, with text straight inside a box.
-2. `button`, `a`, `img` and the headings, with their roles.
-3. Styles that name a tag, and the first styles.
-4. Fields and forms.
-5. A real web app, brought to the phone, to find what is missing.
+## Only for apps that use it
+
+The build looks for HTML tags in the compiled templates. Without any, `__AUWLA_HTML__` is false, and the bundle has neither the
+fields nor the first styles.
+
+`TextArea` and `Dialog` are `textArea` and `diaLog` inside the native build, so that they are not taken for the `<textarea>` and `<dialog>` of
+HTML ([lowercase.ts](../packages/universal/src/lowercase.ts)).
+
+## Tried on Kasa
+
+Kasa is a chat app of about 700 tags, written for browsers alone. Its sign-in, chat list, people and conversation ran on
+Lynxtron from their own source, against its own server: signing up, opening a chat and sending a message. The boxes of the sign-in screen
+are within a pixel of Chromium's. Four files that talk to the browser itself got a `.native.ts` version: the theme on `<html>`,
+the color of the browser's bar, the install banner, and the cookie with the time zone.
+
+What it still needs, in the order it is missed:
+
+1. `<dialog>` with `showModal()`, and `window.confirm`.
+2. `::before` and `::after`.
+3. A theme the app switches on `:root[data-theme]`, as there is no `document.documentElement`.
+4. Recording and playing sound: `MediaRecorder`, `<audio>`, `AudioContext`.
+5. Calls: WebRTC.
+
+## Checks
+
+`tests/fixtures/html` is a page of HTML alone. Its check in Lynxtron compares each box with what Chromium measured, and fills in and
+sends its form (`bun run smoke`). On a phone it has not been tried yet. What to look at there first: pressing a button that stands among
+words, and the sheet of a `<select>`.

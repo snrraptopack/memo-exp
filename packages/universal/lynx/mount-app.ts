@@ -11,7 +11,7 @@ import {
   setScheduler,
   type ApplicationRuntime,
 } from '@auwla/runtime/client';
-import { flushPage } from './flush';
+import { flushPage, prepareFlush } from './flush';
 import { windowHead, type WindowHead } from './head';
 import { attachNativePage } from './native-runtime';
 import { NativeNode, nativeRuntimeDocument } from './native-tree';
@@ -59,10 +59,13 @@ export function mountApp(page: ElementRef, App: CompiledApp, window: WindowHead,
 
     return App('app', null);
   });
+  // An app may begin with more than one element, or with a `<Group>` whose content comes later.
+  const top = root.nodeName === '#document-fragment' ? host : root;
   host.appendChild(root);
+  prepareFlush();
 
   return {
-    root,
+    root: top,
     selectMenuItem(id: number): boolean {
       const ran = runWithApplicationRuntime(runtime, () => {
         const found = selectHeadMenuItem(id);
@@ -76,7 +79,7 @@ export function mountApp(page: ElementRef, App: CompiledApp, window: WindowHead,
     },
     dispose(): void {
       runtime.dispose();
-      root.remove();
+      host.replaceChildren();
     },
   };
 }
