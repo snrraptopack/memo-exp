@@ -118,11 +118,8 @@ interface EventBinding {
 export interface TreeWatcher {
   /** `node` is now in `parent`. */
   entered(parent: NativeNode, node: NativeNode): void;
-  /**
-   * `node` is about to leave `parent`. True keeps what it shows on the screen as it is
-   * (`NativeNode.freeze`), for the watcher to take away.
-   */
-  leaves(parent: NativeNode, node: NativeNode): boolean;
+  /** `node` is about to leave `parent`, and with it all it holds. */
+  leaves(parent: NativeNode, node: NativeNode): void;
 }
 
 let watcher: TreeWatcher | null = null;
@@ -131,21 +128,6 @@ let watcher: TreeWatcher | null = null;
 export function watchTree(next: TreeWatcher | null): void {
   watcher = next;
 }
-
-/**
- * A view that has left the app's tree and is still on the screen, as it was. Nothing the app does
- * with its node changes it any more.
- */
-export interface FrozenView {
-  readonly node: NativeNode;
-  readonly parent: NativeNode;
-  readonly element: ElementRef;
-  /** Take it off the screen. It is gone after the next flush. */
-  release(): void;
-}
-
-/** The frozen views still on the screen, by their node. */
-const frozenViews = new Map<NativeNode, FrozenView>();
 
 export class NativeNode {
   readonly childNodes: NativeNode[] = [];
@@ -171,8 +153,6 @@ export class NativeNode {
   /** The inline styles, made the first time the runtime asks for them. */
   private inlineStyle: NativeStyle | undefined;
   private text: string;
-  /** The styles laid over the element's own (`overlayStyle`). */
-  private styleOverlay = '';
   /** Set while a removed node's native children are out of its Lynx element. */
   private nativeChildrenReleased = false;
   /** A scroll view's position, from its last `scroll` event. */
@@ -377,7 +357,6 @@ export class NativeNode {
 
     node.parentNode?.detach(node);
     if (node.element !== undefined) {
-      frozenViews.get(node)?.release();
       removeNow(node.element);
     }
     node.restoreNativeChildren();
@@ -413,66 +392,13 @@ export class NativeNode {
     }
 
     if (!isDestroyed()) {
-      // A frozen view cannot outlive the view it is in.
-      for (const frozen of frozenViews.values()) {
-        if (ancestorsOf(frozen.parent).includes(node)) {
-          frozen.release();
-        }
-      }
-      if (node.element !== undefined && this.holdsNativeChildren && this.isConnected && watcher?.leaves(this, node) === true) {
-        node.freeze(this);
-        return node;
+      if (watcher !== null && node.element !== undefined && this.holdsNativeChildren && this.isConnected) {
+        watcher.leaves(this, node);
       }
       node.releaseNativeChildren();
     }
     this.detach(node);
     return node;
-  }
-
-  /**
-   * Take this node out of the tree and leave its Lynx element, with all it holds, in `parent`'s.
-   * Every node in it counts as emptied, as after `releaseNativeChildren`, so the app's cleanups
-   * change nothing on the screen.
-   */
-  private freeze(parent: NativeNode): void {
-    const held: { readonly parent: ElementRef; readonly element: ElementRef }[] = [];
-    const letGo = (node: NativeNode) => {
-      if (!node.holdsNativeChildren) {
-        return;
-      }
-      for (const child of node.childNodes) {
-        letGo(child);
-        if (child.element !== undefined) {
-          held.push({ parent: node.element!, element: child.element });
-        }
-      }
-      node.nativeChildrenReleased = true;
-    };
-    letGo(this);
-
-    const element = this.element!;
-    parent.childNodes.splice(parent.childNodes.indexOf(this), 1);
-    this.parentNode = null;
-    frozenViews.set(this, {
-      node: this,
-      parent,
-      element,
-      release: () => {
-        if (!frozenViews.delete(this) || isDestroyed()) {
-          return;
-        }
-        // Innermost first, as any view leaves.
-        for (const view of held) {
-          __RemoveElement(view.parent, view.element);
-        }
-        removeOnceEmptied(parent.element!, element);
-      },
-    });
-  }
-
-  /** This node's frozen view, while it is on the screen. */
-  get frozen(): FrozenView | undefined {
-    return frozenViews.get(this);
   }
 
   remove(): void {
@@ -606,21 +532,6 @@ export class NativeNode {
    * The element's inline styles, as the runtime writes a `style={…}` value: its `cssText`, or one
    * property at a time.
    */
-  /**
-   * Styles laid over the element's own for a while, such as its place while the page moves
-   * (`page-motion.ts`). Null takes them away again.
-   */
-  overlayStyle(text: string | null): void {
-    this.styleOverlay = text ?? '';
-    this.showStyle();
-  }
-
-  /** Give Lynx the element's inline styles: its own, then any laid over them. */
-  private showStyle(): void {
-    const own = withSafeAreaVariables(this.getAttribute('style') ?? '');
-    __SetInlineStyles(this.element!, `${own} ${this.styleOverlay}`.trim());
-  }
-
   get style(): NativeStyle {
     // It starts from the `style` a template may have set, and keeps the attribute up to date, so
     // the attribute and the style object always agree.
@@ -709,7 +620,7 @@ export class NativeNode {
       this.applyClasses();
     }
     if (name === 'style') {
-      this.showStyle();
+      __SetInlineStyles(this.element!, withSafeAreaVariables(this.getAttribute('style') ?? ''));
       return;
     }
     if (name !== 'class') {

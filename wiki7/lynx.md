@@ -664,10 +664,10 @@ its second window), and makes it the active one. The app's compiled route table 
   which `<Transition>` uses in a browser) goes to
   [page-motion.ts](../packages/universal/lynx/page-motion.ts). It publishes the new page just after the
   handler that navigated, and watches what the tree swaps (`TreeWatcher`). With `pageMotion` in the
-  start data, as the Android app gives it, the old page stays on the screen as a frozen view
-  (`NativeNode.freeze`): out of the app's tree, so its cleanups change nothing shown. It is measured,
-  taken out of the layout at its place, and both move with `__ElementAnimate`
-  ([animate.ts](../packages/universal/lynx/animate.ts)). Lists are put back where they were left by
+  start data, as the Android app gives it, the new page comes in with `__ElementAnimate`
+  ([animate.ts](../packages/universal/lynx/animate.ts)), by its `opacity` and `transform` alone. The old
+  page goes at once: keeping it beside the new one needs it out of the layout, and on a phone the two
+  then shared the screen, half each. Lists are put back where they were left by
   the page's entry in the history ([scroll-memory.ts](../packages/universal/lynx/scroll-memory.ts)).
 - **A link to the page before** goes back to it in place of adding it again (`follow` in
   [router.ts](../packages/universal/lynx/router.ts)).

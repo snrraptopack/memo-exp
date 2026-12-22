@@ -4,8 +4,8 @@ How things move in a native app: from page to page, as they appear, and as they 
 
 ## From page to page
 
-**On Android this is done for you.** The page you leave slides a little and fades, and the next one
-follows it in. Going back plays the other way. Only the part that changes moves, so a bar that is the
+**On Android this is done for you.** The next page slides in a little from the side as it
+appears. Going back, it comes from the other side. Only the part that changes moves, so a bar that is the
 same on both pages stays still.
 
 - Going back also finds your lists where you left them.

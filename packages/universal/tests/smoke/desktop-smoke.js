@@ -290,10 +290,10 @@ const APPS = {
     expected: {
       results: {
         barStays: true,
-        bothWhileMoving: true,
+        aloneWhileMoving: true,
         samePlace: true,
-        oldOneGone: true,
-        lynxPlayed: ['animationstart', 'animationend'],
+        // Heard from just after it began.
+        lynxPlayed: ['animationend'],
         title: 'Second',
       },
       titles: [],

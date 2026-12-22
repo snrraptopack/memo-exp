@@ -24,16 +24,16 @@ const after = (milliseconds: number) => new Promise((resolve) => { setTimeout(re
 
 /** Go from page to page and back, and say what was on the screen in between and after. */
 async function exerciseMotion(root: NativeNode) {
-  const [bar, firstId] = shownViews(root);
+  const [bar] = shownViews(root);
   const first = oneWithClass(root, 'first');
   const firstBox = await boxOf(first);
-  const leaving = hearAnimations(first);
   (oneWithClass(root, 'list') as NativeNode).scrollTo({ top: 240 });
   await waitFor('the list to scroll', () => (oneWithClass(root, 'list').scrollTop === 240 ? true : undefined));
 
   oneWithClass(root, 'bar').dispatchNative('click');
   const second = await waitFor('the second page', () => withClass(root, 'second')[0]);
-  await after(150);
+  const heard = hearAnimations(second);
+  await after(100);
   const during = shownViews(root);
   const secondBox = await boxOf(second);
   await after(400);
@@ -41,11 +41,10 @@ async function exerciseMotion(root: NativeNode) {
 
   return {
     barStays: during[0] === bar && landed[0] === bar,
-    bothWhileMoving: during.length === 3 && during.includes(firstId!),
-    // The new page is laid out where the old one was, although the old one is still there.
+    // The old page goes at once, so the new one has all of its room while it moves.
+    aloneWhileMoving: during.length === 2 && landed.length === 2,
     samePlace: secondBox.top === firstBox.top && secondBox.height === firstBox.height,
-    oldOneGone: landed.length === 2 && !landed.includes(firstId!),
-    lynxPlayed: leaving,
+    lynxPlayed: heard,
     title: labelOf(oneWithClass(root, 'title')),
   };
 }
