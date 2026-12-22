@@ -176,6 +176,7 @@ it('takes a removed subtree apart innermost first, and puts it back when inserte
   const label = NativeNode.element('text', 0);
   label.appendChild(nativeText('Buy milk', true));
   row.appendChild(label);
+  row.setAttribute('style', 'width: 40%;');
   view.appendChild(row);
 
   calls = [];
@@ -184,6 +185,8 @@ it('takes a removed subtree apart innermost first, and puts it back when inserte
   // The raw text leaves its label, then the label leaves the row. Nothing is flushed in the middle
   // of the app's update: Lynx would run waiting callbacks there, and start another inside it.
   expect(calls).toEqual([`remove ${rawId} from ${labelId}`, `remove ${labelId} from ${rowId}`]);
+  // It takes no room in the layout from then on, or the next page would share the screen with it.
+  expect(fake(row).attributes.get('inline-styles')).toBe('display: none;');
   // The row itself leaves once a flush has shown that.
   flushPage();
   expect(calls.slice(2)).toEqual(['flush', `remove ${rowId} from ${viewId}`, 'flush']);
@@ -194,6 +197,8 @@ it('takes a removed subtree apart innermost first, and puts it back when inserte
   expect(fake(row).children).toEqual([fake(label)]);
   expect(fake(label).children).toEqual([fake(label.firstChild!)]);
   expect(fake(view).children).toEqual([fake(row)]);
+  // Seen again, with the styles it had.
+  expect(fake(row).attributes.get('inline-styles')).toBe('width: 40%;');
 });
 
 it('puts an emptied view back when it is inserted again before the flush', () => {

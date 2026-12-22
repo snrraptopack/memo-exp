@@ -2,7 +2,7 @@
 import { expect, it } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NATIVE_APIS, usedNativeApis } from '../src/native-apis.ts';
+import { NATIVE_APIS, usedNativeApis, usesNetwork } from '../src/native-apis.ts';
 
 const used = (code: string, leaveOut?: readonly string[]) => usedNativeApis(code, leaveOut).map(({ name }) => name);
 
@@ -45,5 +45,14 @@ it('has the page side and the Java of each', () => {
   for (const { name, install, javaClass } of NATIVE_APIS) {
     expect(readFileSync(join(root, 'lynx/apis', `${name}.ts`), 'utf8')).toContain(`export function ${install}(`);
     expect(existsSync(join(root, 'android-apis', name, `${javaClass}.java`))).toBe(true);
+  }
+});
+
+it('knows an app that uses the network without a server of its own', () => {
+  for (const code of ['await fetch("https://api.example.com")', 'globalThis.fetch(url)', 'new WebSocket(url)', 'const f=new FormData']) {
+    expect([code, usesNetwork(code)]).toEqual([code, true]);
+  }
+  for (const code of ['store.fetch(1)', 'prefetch(1)', 'const names=["fetch","WebSocket"]', 'new BlobStore']) {
+    expect([code, usesNetwork(code)]).toEqual([code, false]);
   }
 });

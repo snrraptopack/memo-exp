@@ -17,8 +17,8 @@
  *    and imports of files the compiler does not write (pictures) pointed at the project's own.
  *    Each module's scoped CSS is rewritten for Lynx beside it (`lynx-css.ts`).
  * 3. **The page.** A generated entry hands the root component to the page code (`lynx/page.ts`),
- *    with the router when the app has routes, the network when it has a server or routes, and the
- *    native APIs it uses (`native-apis.ts`).
+ *    with the router when the app has routes, the network when it has a server or routes or
+ *    calls `fetch` itself, and the native APIs it uses (`native-apis.ts`).
  * 4. **Bundle.** Rsbuild with Lynx's plugins makes `<outDir>/<name>.bundle`: both of Lynx's
  *    threads' code, the CSS and the pictures, in one file.
  */
@@ -27,7 +27,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates } from '@auwla/compiler';
 import { toLynxCss } from './lynx-css.ts';
-import { usedNativeApis, type NativeApi } from './native-apis.ts';
+import { usedNativeApis, usesNetwork, type NativeApi } from './native-apis.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from './native.ts';
 
@@ -158,10 +158,11 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
   }
 
   // 3. The page. The router comes with routes; the network with a server or with routes, as the
-  //    router makes a `Request` for each page it prepares.
+  //    router makes a `Request` for each page it prepares. An app with neither may still call
+  //    another site's API, which only its bundle tells (4).
   const code = Object.values(build.client.output).join('\n');
   const router = code.includes('@auwla/router');
-  const network = options.server !== undefined || router;
+  let network = options.server !== undefined || router;
   const entry = join(work, 'page.js');
   const writeEntry = (apis: readonly NativeApi[]) => writeFile(entry, pageEntry({
     name,
@@ -182,11 +183,14 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
     networkLog: options.networkLog === true,
   });
 
-  // 4. Bundle. What is left in the bundle says which native APIs the app uses; an app that uses
-  //    any is bundled once more, with those in it.
+  // 4. Bundle. What is left in the bundle says which native APIs the app uses, and whether it needs
+  //    the network after all; an app that uses any is bundled once more, with those in it.
   writeEntry([]);
-  const apis = usedNativeApis(await bundle(), options.leaveOut);
-  if (apis.length > 0) {
+  const bundled = await bundle();
+  const apis = usedNativeApis(bundled, options.leaveOut);
+  const callsNetwork = !network && usesNetwork(bundled);
+  if (apis.length > 0 || callsNetwork) {
+    network ||= callsNetwork;
     writeEntry(apis);
     await bundle();
   }

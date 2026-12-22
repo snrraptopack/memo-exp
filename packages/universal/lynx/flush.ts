@@ -15,7 +15,9 @@
  * One thing needs two flushes. A view that leaves must have its children's removal shown first, or
  * Lynx destroys it with children it still knows. So an emptied view stays, unseen, until the flush
  * that takes its children, and leaves right after it (`removeOnceEmptied`). Nothing is drawn in
- * between.
+ * between, but Lynx does lay the page out, and on Android it does not do so again when the view
+ * leaves: an emptied page as tall as the screen left the next one half of it. So the view is hidden
+ * (`display: none`) as it is emptied, and takes no room from the first flush on.
  */
 import { flushElementTree, isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
@@ -29,8 +31,12 @@ interface EmptiedView {
 /** The emptied views, in the order they were removed: one inside another comes first. */
 let emptied: EmptiedView[] = [];
 
-/** Take `element` out of `parent` once a flush has shown that its children are gone. */
+/**
+ * Hide `element`, and take it out of `parent` once a flush has shown that its children are gone. If
+ * it is put back somewhere, its own inline styles must be set again (`NativeNode.insertBefore`).
+ */
 export function removeOnceEmptied(parent: ElementRef, element: ElementRef): void {
+  __SetInlineStyles(element, 'display: none;');
   emptied.push({ parent, element });
 }
 

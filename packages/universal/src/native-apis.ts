@@ -97,6 +97,15 @@ export function usedNativeApis(code: string, leaveOut: readonly string[] = []): 
   ));
 }
 
+/** The web's names that come with the network (`lynx/web-platform/network.ts`), used with `new`. */
+const NETWORK_CLASSES = ['Blob', 'File', 'FormData', 'Headers', 'ReadableStream', 'Request', 'Response', 'WebSocket'];
+
+/** Whether `code`, an app's bundle without the network, calls `fetch` or makes one of the network's own things. */
+export function usesNetwork(code: string): boolean {
+  return /(?<![\w$.])fetch\s*\(|\b(?:globalThis|window|self)\s*\.\s*fetch\b/.test(code)
+    || new RegExp(`\\bnew\\s+(?:(?:globalThis|window|self)\\s*\\.\\s*)?(?:${NETWORK_CLASSES.join('|')})\\b`).test(code);
+}
+
 /**
  * Whether `code` uses the global called `name`, and has no variable of its own by that name:
  * `new Notification(…)`, `Notification.permission`, `typeof Notification`.

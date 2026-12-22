@@ -119,7 +119,7 @@ export class File extends Blob {
 
   constructor(parts: readonly BlobPart[], name: string, options: FilePropertyBag = {}) {
     if (arguments.length < 2) {
-      throw new TypeError("auwla: File needs its parts and a name, as in new File(['hi'], 'note.txt').");
+      throw new TypeError("auwla: File needs its parts and a name, such as ['hi'] and 'note.txt'.");
     }
 
     super(parts, options);

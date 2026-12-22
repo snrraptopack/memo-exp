@@ -162,6 +162,8 @@ export class NativeNode {
   private text: string;
   /** Set while a removed node's native children are out of its Lynx element. */
   private nativeChildrenReleased = false;
+  /** Set while the view is hidden, as it is emptied before it leaves (`removeOnceEmptied`). */
+  private hiddenAsItLeft = false;
   /** A scroll view's position, from its last `scroll` event. */
   private scrollPosition: ScrollPosition = { scrollTop: 0, scrollLeft: 0, scrollHeight: 0, scrollWidth: 0 };
 
@@ -374,6 +376,7 @@ export class NativeNode {
     }
     if (node.element !== undefined) {
       removeNow(node.element);
+      node.showAgain();
     }
     node.restoreNativeChildren();
 
@@ -464,6 +467,7 @@ export class NativeNode {
       const justEmptied = node.nativeChildrenReleased && node.childNodes.some((child) => child.element !== undefined);
       if (justEmptied || holdsEmptiedView(node.element)) {
         removeOnceEmptied(this.element!, node.element);
+        node.hiddenAsItLeft = true;
       } else {
         __RemoveElement(this.element!, node.element);
       }
@@ -567,6 +571,19 @@ export class NativeNode {
    * The element's inline styles, as the runtime writes a `style={…}` value: its `cssText`, or one
    * property at a time.
    */
+  /** Give the Lynx element this node's own inline styles, and no others. */
+  private showStyle(): void {
+    __SetInlineStyles(this.element!, withSafeAreaVariables(this.getAttribute('style') ?? ''));
+  }
+
+  /** Show the view again, as it comes back to the page after it was hidden to leave (`flush.ts`). */
+  private showAgain(): void {
+    if (this.hiddenAsItLeft) {
+      this.hiddenAsItLeft = false;
+      this.showStyle();
+    }
+  }
+
   get style(): NativeStyle {
     // It starts from the `style` a template may have set, and keeps the attribute up to date, so
     // the attribute and the style object always agree.
@@ -655,7 +672,7 @@ export class NativeNode {
       this.applyClasses();
     }
     if (name === 'style') {
-      __SetInlineStyles(this.element!, withSafeAreaVariables(this.getAttribute('style') ?? ''));
+      this.showStyle();
       return;
     }
     if (name !== 'class') {
