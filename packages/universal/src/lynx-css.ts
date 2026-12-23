@@ -65,6 +65,14 @@ export interface BackdropBlur {
   readonly radius: string;
 }
 
+/** A rule's `color`, used to resolve `currentColor` in Lynx `<svg>` elements (`lynx/style-notes.ts`). */
+export interface ColorNote {
+  readonly classes: readonly string[];
+  readonly under?: readonly (readonly string[])[];
+  readonly media?: string;
+  readonly color: string;
+}
+
 /**
  * What a rule says that decides how an HTML element is built, and not only how it looks: a `<span>` is
  * words in a line, unless its class makes it a box (`lynx/flow.ts`).
@@ -94,6 +102,8 @@ export interface StyleHint {
   readonly fit?: string;
   /** `appearance: none`: a checkbox that the app draws itself. */
   readonly plain?: true;
+  /** Whether this rule sets a `z-index`, so Lynxtron can hide it cleanly when its ancestor leaves. */
+  readonly zIndex?: true;
 }
 
 /** A rule that gives an element one of them, by its `content`. */
@@ -109,6 +119,7 @@ export interface GeneratedBox {
 export interface CssNotes {
   readonly blurs: BackdropBlur[];
   readonly hints: StyleHint[];
+  readonly colors?: ColorNote[];
   /** The attributes some style selects by, and the class that stands for each. */
   readonly attributes: { readonly name: string; readonly value: string | null; readonly className: string }[];
   /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */
@@ -122,7 +133,7 @@ export interface CssNotes {
 }
 
 export function cssNotes(): CssNotes {
-  return { blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
+  return { blurs: [], hints: [], colors: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
 }
 
 /** What all of an app's CSS says together, which each file is rewritten by. */
@@ -192,10 +203,11 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
     },
   });
 
+  const cursorRules: { readonly list: List<CssNode>; readonly item: ListItem<CssNode>; readonly rule: Rule }[] = [];
   // Once the scopes are classes.
   walk(ast, {
     visit: 'Rule',
-    enter(rule) {
+    enter(rule, item, list) {
       noteScheme(rule, this.atrule === null || this.atrule.prelude === null ? '' : generate(this.atrule.prelude), notes);
       generatedAsClasses(rule, notes);
       starsForTags(rule);
@@ -205,13 +217,22 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
           blurs.push({ classes: classesOfSubject(selector), radius });
         });
       }
-      rewriteDeclarations(rule, context);
       const media = this.atrule !== null && this.atrule.name === 'media' && this.atrule.prelude !== null
         ? generate(this.atrule.prelude)
         : '';
-      noteHints(rule, media, notes);
+      // Note layout hints before rewriting declarations (e.g. `inline-flex` → `flex`) so Flow
+      // still knows whether an element stands inline among words.
+      noteHints(rule, media, notes, context.variables);
+      rewriteDeclarations(rule, context);
+      const textCursor = cursorTextRule(rule);
+      if (textCursor !== null && list !== null && item !== null) {
+        cursorRules.push({ list, item, rule: textCursor });
+      }
     },
   });
+  for (const { list, item, rule } of cursorRules) {
+    list.insert(list.createItem(rule), item.next);
+  }
   if (context.stylesTags) {
     weighClasses(ast);
   }
@@ -422,7 +443,7 @@ function centerInColumn(declarations: List<CssNode>): void {
   for (const name of ['display', ...places]) {
     declarations.remove(said.get(name)!);
   }
-  const pairs: Pair[] = [['display', shown === 'inline-grid' ? 'inline-flex' : 'flex'], ['flex-direction', 'column'], ['align-items', across], ['justify-content', down === 'stretch' ? 'flex-start' : down]];
+  const pairs: Pair[] = [['display', 'flex'], ['flex-direction', 'column'], ['align-items', across], ['justify-content', down === 'stretch' ? 'flex-start' : down]];
   pairs.forEach((pair) => declarations.appendData(declarationOf(pair)));
 }
 
@@ -459,8 +480,9 @@ function acrossBy(property: string, value: string): StyleHint['across'] {
 }
 
 /** Note what a rule says of how its elements are built. */
-function noteHints(rule: Rule, media: string, notes: CssNotes): void {
+function noteHints(rule: Rule, media: string, notes: CssNotes, variables: ReadonlyMap<string, string>): void {
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
+  let color: string | undefined;
   rule.block.children.forEach((node) => {
     if (node.type !== 'Declaration') {
       return;
@@ -488,6 +510,10 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
       if (/absolute|fixed/.test(value)) {
         hint.apart = true;
       }
+    } else if (node.property === 'z-index' && value !== 'auto') {
+      hint.zIndex = true;
+    } else if (node.property === 'color' && value !== 'inherit' && value !== 'currentColor' && value !== 'currentcolor') {
+      color = resolveColorValue(value, variables);
     } else if (/^overflow(?:-[xy])?$/.test(node.property) && /auto|scroll/.test(value)) {
       hint.scroll = node.property === 'overflow-x' ? 'x' : 'y';
     } else if (node.property === 'text-align') {
@@ -500,20 +526,81 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
       hint.boxed = true;
     }
   });
-  if (Object.keys(hint).length > 0 && rule.prelude.type === 'SelectorList') {
-    rule.prelude.children.forEach((selector) => {
-      const classes = classesOfSubject(selector);
-      if (classes.length > 0) {
-        const under = classesAround(selector);
-        notes.hints.push({
-          classes,
-          ...(under.length === 0 ? {} : { under }),
-          ...(media === '' ? {} : { media }),
-          ...hint,
-        });
-      }
-    });
+  if (rule.prelude.type !== 'SelectorList') {
+    return;
   }
+  const hasHint = Object.keys(hint).length > 0;
+  if (!hasHint && color === undefined) {
+    return;
+  }
+  rule.prelude.children.forEach((selector) => {
+    const classes = classesOfSubject(selector);
+    if (classes.length === 0) {
+      return;
+    }
+    const under = classesAround(selector);
+    const placement = {
+      classes,
+      ...(under.length === 0 ? {} : { under }),
+      ...(media === '' ? {} : { media }),
+    };
+    if (hasHint) {
+      notes.hints.push({ ...placement, ...hint });
+    }
+    if (color !== undefined) {
+      notes.colors?.push({ ...placement, color });
+    }
+  });
+}
+
+/** Resolve a concrete CSS color (or a known `var(--x)` from `variables`) for `<svg>` `currentColor`. */
+function resolveColorValue(value: string, variables: ReadonlyMap<string, string>, depth = 0): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed.includes('var(')) {
+    return trimmed;
+  }
+  if (depth >= 4) {
+    return undefined;
+  }
+  const match = /^var\(\s*(--[\w-]+)(?:\s*,\s*([^)]+))?\s*\)$/.exec(trimmed);
+  if (match === null) {
+    return undefined;
+  }
+  const known = variables.get(match[1]!);
+  if (known !== undefined) {
+    return resolveColorValue(known, variables, depth + 1);
+  }
+  return match[2] !== undefined ? resolveColorValue(match[2], variables, depth + 1) : undefined;
+}
+
+/**
+ * Lynxtron's `<text>` elements do not inherit `cursor` from their parent `<view>`, so hovering
+ * the words inside a clickable element loses the pointer cursor. Emit a sibling cursor-only rule
+ * for descendant `<text>` elements whenever a rule declares `cursor`.
+ */
+function cursorTextRule(rule: Rule): Rule | null {
+  if (rule.prelude.type !== 'SelectorList') {
+    return null;
+  }
+  const cursor = rule.block.children.toArray().findLast((node) => node.type === 'Declaration' && node.property === 'cursor');
+  if (cursor?.type !== 'Declaration') {
+    return null;
+  }
+  const selectors: string[] = [];
+  rule.prelude.children.forEach((selector) => {
+    if (selector.type !== 'Selector') {
+      return;
+    }
+    const last = selector.children.last;
+    if (last?.type === 'TypeSelector' && last.name === 'text') {
+      return;
+    }
+    selectors.push(`${generate(selector)} text`);
+  });
+  if (selectors.length === 0) {
+    return null;
+  }
+  return parse(`${selectors.join(', ')} { cursor: ${valueOf(cursor)}; }`, { context: 'rule' }) as Rule;
 }
 
 /** Write each of the app's own classes three times, so that it wins over the class of a tag. */

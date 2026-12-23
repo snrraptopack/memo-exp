@@ -34,7 +34,7 @@ import {
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { RouteHistory } from '@auwla/router';
 import { ElementAnimation, type Frame } from './animate';
-import { flushPage } from './flush';
+import { beforeFlush, flushPage } from './flush';
 import { watchTree, type NativeNode } from './native-tree';
 import { rememberScroll, restoreScroll } from './scroll-memory';
 import { setMoving } from './still';
@@ -224,44 +224,54 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
     let incoming: ElementAnimation | undefined;
     let fading: ElementAnimation | undefined;
 
-    /** Settle `node`'s own element first so `outerElement` is final before attaching a Lynx animation. */
-    function finalElement(node: NativeNode) {
-      node.flow?.settle(false);
-      return node.outerElement;
+    /**
+     * Attach an animation once the current flush's dirty `Flow`s have settled, so we never run
+     * `Flow.settle()` synchronously inside a commit/update and `node.outerElement` is already final.
+     */
+    function onceSettled(run: () => void): void {
+      beforeFlush(() => {
+        if (!ended) {
+          run();
+        }
+      });
     }
 
     /** Slide `node` in from the start, or join the slide already in progress. */
     function slide(node: NativeNode, joinDelay?: number): void {
-      const element = finalElement(node);
-      if (element === undefined) {
-        return;
-      }
-      incoming = new ElementAnimation(element, framesIn(direction), {
-        duration: DURATION,
-        easing: EASING,
-        fill: 'backwards',
-        delay: joinDelay ?? 0,
+      onceSettled(() => {
+        const element = node.outerElement;
+        if (element === undefined) {
+          return;
+        }
+        incoming = new ElementAnimation(element, framesIn(direction), {
+          duration: DURATION,
+          easing: EASING,
+          fill: 'backwards',
+          delay: joinDelay ?? 0,
+        });
       });
     }
 
     /** Cross-fade suspended content arriving after the page container has already slid in. */
     function fadeIn(node: NativeNode): void {
-      const element = finalElement(node);
-      if (element === undefined) {
-        return;
-      }
-      fading?.cancel();
-      fading = new ElementAnimation(element, framesFade(), {
-        duration: FADE_DURATION,
-        easing: EASING,
-        fill: 'backwards',
-      });
-      clearTimeout(fadeTimer);
-      fadeTimer = setTimeout(() => {
-        if (!ended) {
-          next.end();
+      onceSettled(() => {
+        const element = node.outerElement;
+        if (element === undefined) {
+          return;
         }
-      }, FADE_DURATION + LAST_FRAMES);
+        fading?.cancel();
+        fading = new ElementAnimation(element, framesFade(), {
+          duration: FADE_DURATION,
+          easing: EASING,
+          fill: 'backwards',
+        });
+        clearTimeout(fadeTimer);
+        fadeTimer = setTimeout(() => {
+          if (!ended) {
+            next.end();
+          }
+        }, FADE_DURATION + LAST_FRAMES);
+      });
     }
 
     const next: Move = {

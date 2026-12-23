@@ -124,3 +124,18 @@ it('gives a box with a ratio the width it fills its place with', () => {
   expect(toLynxCss('.tile{aspect-ratio:1}')).toBe('.tile{width:100%;aspect-ratio:1}');
   expect(toLynxCss('.photo{width:80px;aspect-ratio:1}')).toBe('.photo{width:80px;aspect-ratio:1}');
 });
+
+it('rewrites inline-flex, propagates cursor to text, and notes color and z-index hints', () => {
+  const css = '.pill{display:inline-flex;cursor:pointer;color:white}.bar{z-index:2}';
+  const context = cssContext([css]);
+  const out = toLynxCss(css, context);
+  expect(out).toContain('.pill{display:flex;cursor:pointer;color:white}');
+  expect(out).toContain('.pill text{cursor:pointer}');
+  expect(context.notes.hints).toEqual([
+    { classes: ['pill'], display: 'inline-flex' },
+    { classes: ['bar'], zIndex: true },
+  ]);
+  expect(context.notes.colors).toEqual([
+    { classes: ['pill'], color: 'white' },
+  ]);
+});

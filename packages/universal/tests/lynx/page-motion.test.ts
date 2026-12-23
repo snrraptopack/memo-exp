@@ -98,6 +98,7 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
 const { NativeNode, attachNativePage, nativeRuntimeDocument } = await import('../../lynx/native-tree');
 const { setStyleNotes } = await import('../../lynx/style-notes');
 const { startPageMotion } = await import('../../lynx/page-motion');
+const { flushPage } = await import('../../lynx/flush');
 const { readRouteTransition, runWithApplicationRuntime } = await import('@auwla/runtime/client');
 
 function transition(
@@ -275,6 +276,7 @@ describe('page-motion', () => {
       const content = NativeNode.element('div', pageEl.id);
       host.removeChild(skeleton);
       host.appendChild(content);
+      flushPage();
 
       const allStarts = startAnimations();
       expect(allStarts).toHaveLength(2);

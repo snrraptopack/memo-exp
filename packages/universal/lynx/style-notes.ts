@@ -7,7 +7,7 @@
  * For how an element is built, the app's classes around it are compared too: `.system span { text-align: center }`
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
-import type { CssNotes, GeneratedBox, StyleHint } from '../src/lynx-css';
+import type { ColorNote, CssNotes, GeneratedBox, StyleHint } from '../src/lynx-css';
 import type { GeneratedPlace } from '../src/lynx-names';
 
 export type StyleNotes = CssNotes;
@@ -29,7 +29,7 @@ interface Said {
   readonly generated: Readonly<Partial<Record<GeneratedPlace, GeneratedBox['content']>>>;
 }
 
-const NO_NOTES: StyleNotes = { blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
+const NO_NOTES: StyleNotes = { blurs: [], hints: [], colors: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
 
 let notes = NO_NOTES;
 
@@ -85,6 +85,7 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   differentHints = new Map();
   nodeHints.clear();
   hintRules = new RulesByClass(notes.hints);
+  colorRules = new RulesByClass(notes.colors ?? []);
   telling = new Set(notes.hints.flatMap(({ under = [] }) => under.flat()));
   boxRules = new RulesByClass(notes.generated);
   blurRules = new RulesByClass(notes.blurs);
@@ -157,6 +158,7 @@ class RulesByClass<Rule extends { readonly classes: readonly string[] }> {
 }
 
 let hintRules = new RulesByClass(NO_NOTES.hints);
+let colorRules = new RulesByClass<ColorNote>([]);
 let boxRules = new RulesByClass(NO_NOTES.generated);
 let blurRules = new RulesByClass(NO_NOTES.blurs);
 
@@ -202,6 +204,21 @@ function together(rules: readonly StyleHint[]): Hints {
 export function backdropBlurOf(classes: string): string | undefined {
   // Most apps have none, and this runs for each view made.
   return notes.blurs.length === 0 ? undefined : saidOf(classes).blur;
+}
+
+/** The CSS `color` declared for `node` by the last matching rule, used to fill `<svg>` `currentColor`. */
+export function colorOf(node: PlacedNode): string | undefined {
+  if ((notes.colors?.length ?? 0) === 0 || node.allClasses === '') {
+    return undefined;
+  }
+  const rules = colorRules.for(new Set(node.allClasses.split(/\s+/)));
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const rule = rules[i]!;
+    if ((rule.media === undefined || matchesMedia(rule.media)) && (rule.under === undefined || standsIn(node, rule.under))) {
+      return rule.color;
+    }
+  }
+  return undefined;
 }
 
 /** What the CSS says of how an element with these classes is built: the same object each time. */

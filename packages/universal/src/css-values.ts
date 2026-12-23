@@ -64,6 +64,13 @@ export function nativeDeclarations(
     // block does: one under another, each as wide as the box.
     return [[property, 'linear']];
   }
+  if (property === 'display' && value === 'inline-flex') {
+    // Lynx does not support `inline-flex` and silently drops it; `flex` preserves horizontal row layout and alignment.
+    return [[property, 'flex']];
+  }
+  if (property === 'display' && value === 'inline-grid') {
+    return [[property, 'grid']];
+  }
 
   if (property === 'grid-area' && /^[\w-]+(?: \d+)?(?:\s*\/\s*[\w-]+(?: \d+)?)*$/.test(value) && value !== 'auto') {
     // A build that makes the CSS short writes `grid-row: 1; grid-column: 1` as `grid-area: 1 / 1`.

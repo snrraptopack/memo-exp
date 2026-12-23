@@ -79,6 +79,11 @@
   padding: 1px 6px;
 }
 
+/* Links default to a pointer cursor, as in a browser; any app rule overrides it. */
+.aw-a, .aw-a text {
+  cursor: pointer;
+}
+
 /* One that the app lays out itself, as a flexbox or a grid, begins at its start, as any other box does. */
 .aw-button.aw-laid-out {
   align-items: stretch;

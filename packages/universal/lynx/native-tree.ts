@@ -74,7 +74,7 @@ import { withSafeAreaVariables } from './safe-area';
 import { matcher } from './select';
 import { Sound } from './sound';
 import { noteCapture, noteEvent, noteScroll } from './touch-notes';
-import { backdropBlurOf, generatedIn, hintsFor, invalidateHintsPass, selectedAttributes, tellsThoseWithin } from './style-notes';
+import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, selectedAttributes, tellsThoseWithin } from './style-notes';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -533,9 +533,49 @@ export class NativeNode {
     beforeFlush(() => {
       drawing.redrawing = false;
       if (!isDestroyed()) {
-        __SetAttribute(drawing.element!, 'content', drawing.written ?? drawingOf(drawing));
+        const raw = drawing.written ?? drawingOf(drawing);
+        const content = /currentcolor/i.test(raw)
+          ? withCurrentColor(raw, drawing.inheritedColor())
+          : raw;
+        __SetAttribute(drawing.element!, 'content', content);
       }
     });
+  }
+
+  /** The nearest CSS `color` on this node or its ancestors, used to fill `currentColor` in `<svg>`. */
+  private inheritedColor(): string | undefined {
+    for (let current: NativeNode | null = this; current !== null; current = current.parentNode) {
+      const inline = current.getAttribute('style');
+      if (inline !== null) {
+        const match = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(inline);
+        if (match !== null) {
+          const value = match[1]!.trim();
+          if (value !== '' && !/^inherit$|^currentcolor$/i.test(value) && !value.includes('var(')) {
+            return value;
+          }
+        }
+      }
+      if (current.allClasses !== '') {
+        const color = colorOf(current);
+        if (color !== undefined) {
+          return color;
+        }
+      }
+    }
+    return undefined;
+  }
+
+  /** Re-render any descendant `<svg>` elements after an ancestor's color classes change. */
+  private redrawDrawings(): void {
+    if (this.localName === DRAWING_TAG) {
+      this.redraw();
+      return;
+    }
+    for (const child of this.childNodes) {
+      if (child.nodeType === ELEMENT) {
+        child.redrawDrawings();
+      }
+    }
   }
 
   /**
@@ -975,6 +1015,9 @@ export class NativeNode {
     const index = before === null ? this.childNodes.length : this.childNodes.indexOf(before);
     this.childNodes.splice(index, 0, node);
     node.parentNode = this;
+    if (HTML && node.isToggle && this.nodeType === ELEMENT) {
+      node.applyClasses();
+    }
 
     if (this.holdsShapes) {
       this.redraw();
@@ -1103,6 +1146,12 @@ export class NativeNode {
       const elements = new Set([this.element, this.outerElement, this.flow?.inner].filter((element) => element !== undefined));
       this.away = [...elements].map((element) => ({ element, all: silence(element) }));
     }
+    if (this.element !== undefined && !this.hiddenAsItLeft && this.hasZIndex()) {
+      // On desktop Lynx (Lynxtron), removing an ancestor can leave a deep `z-index` descendant
+      // painted on screen unless the `z-index` element itself is hidden as it leaves.
+      __SetInlineStyles(this.element, 'display: none;');
+      this.hiddenAsItLeft = true;
+    }
     this.sound?.close();
     this.list?.close();
     this.pager?.close();
@@ -1110,11 +1159,21 @@ export class NativeNode {
     this.shownNodes.forEach((child) => child.putAway());
   }
 
+  /** Whether this element is placed in its own stacking layer via `z-index`. */
+  private hasZIndex(): boolean {
+    if (this.allClasses !== '' && hintsOf(this).zIndex === true) {
+      return true;
+    }
+    const inline = this.getAttribute('style');
+    return inline !== null && /(?:^|;)\s*z-index\s*:/i.test(inline);
+  }
+
   /** It is back on the page, with all that is in it. */
   private takeBack(): void {
     if (this.away !== undefined) {
       this.away.forEach(({ element, all }) => listenAgain(element, all));
       this.away = undefined;
+      this.showAgain();
       this.list?.reopen();
       this.pager?.reopen();
       this.flow?.comeBack();
@@ -1612,7 +1671,8 @@ export class NativeNode {
       }
     }
 
-    if (toggle > 0 && hintsFor(classes.join(' ')).plain === true) {
+    const joined = classes.join(' ');
+    if (toggle > 0 && hintsOf({ allClasses: joined, shownClasses: joined, parentNode: this.parentNode }).plain === true) {
       // The app draws it itself (`appearance: none`).
       classes.splice(toggle - 2, 2);
     }
@@ -1634,6 +1694,7 @@ export class NativeNode {
     if (watcher?.changingClasses !== undefined && before !== '' && this.isConnected) {
       watcher.changingClasses(this);
     }
+    const previousColor = before !== '' && this.allClasses !== '' ? colorOf(this) : undefined;
     this.shownClasses = all;
     __SetClasses(this.element!, all);
     if (HTML && before !== '' && tellsThoseWithin(before, all)) {
@@ -1651,6 +1712,9 @@ export class NativeNode {
       if (this.localName === 'img' && fit !== undefined) {
         this.kind!.applyAttribute!(this.element!, 'fit', fit);
       }
+    }
+    if (before !== '' && this.allClasses !== '' && colorOf(this) !== previousColor) {
+      this.redrawDrawings();
     }
     this.blurBackdrop(all);
     if (this.frame !== undefined) {
@@ -2576,6 +2640,11 @@ const lastHeard = new Map<string, { readonly by: readonly NativeNode[]; readonly
 
 /** Lynx goes on to the next element at once. Nobody touches twice within this many milliseconds. */
 const SAME_EVENT = 40;
+
+/** Replace `currentColor` in an SVG string with the resolved CSS color when one is known. */
+function withCurrentColor(svg: string, color: string | undefined): string {
+  return color === undefined ? svg : svg.replace(/currentColor/gi, color);
+}
 
 /** `node`, then its parent, and so on up to the page. */
 function ancestorsOf(node: NativeNode): NativeNode[] {

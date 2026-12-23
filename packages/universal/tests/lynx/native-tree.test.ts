@@ -558,3 +558,52 @@ it('keeps a window menu item logical, and runs its select listeners when the hea
   item.dispatchEvent({ type: 'select' });
   expect(selected).toEqual(['select']);
 });
+
+it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nodes, and strips aw-toggle for descendant appearance: none', async () => {
+  const { setStyleNotes } = await import('../../lynx/style-notes');
+  const { cssContext, toLynxCss } = await import('../../src/lynx-css');
+  const css = '.brand{color:white}.bar{z-index:2}.toggle input{appearance:none}';
+  const ctx = cssContext([css]);
+  toLynxCss(css, ctx);
+  setStyleNotes(ctx.notes);
+
+  try {
+    const page = NativeNode.page(fakeElement('page') as never);
+
+    // 1. SVG `currentColor` resolves from ancestor `.brand { color: white }`.
+    const brand = NativeNode.element('div', 0);
+    brand.className = 'brand';
+    const icon = NativeNode.element('span', 0);
+    icon.innerHTML = '<svg viewBox="0 0 24 24" stroke="currentColor"><path d="M1 1"/></svg>';
+    brand.appendChild(icon);
+    page.appendChild(brand);
+    flushPage();
+    const svg = icon.childNodes[0]!;
+    expect(fake(svg).attributes.get('content')).toBe('<svg viewBox="0 0 24 24" stroke="white"><path d="M1 1"/></svg>');
+
+    // 2. Leaving ancestor hides deep `z-index` descendant so Lynxtron never leaves it painted.
+    const chat = NativeNode.element('div', 0);
+    const bar = NativeNode.element('header', 0);
+    bar.className = 'bar';
+    chat.appendChild(bar);
+    page.appendChild(chat);
+    flushPage();
+    page.removeChild(chat);
+    expect(fake(bar).attributes.get('inline-styles')).toBe('display: none;');
+
+    // Re-inserting restores its inline styles.
+    page.appendChild(chat);
+    expect(fake(bar).attributes.get('inline-styles')).toBe('');
+
+    // 3. Descendant `.toggle input { appearance: none }` strips `.aw-toggle` once inserted.
+    const label = NativeNode.element('label', 0);
+    label.className = 'toggle';
+    const checkbox = NativeNode.element('input', 0);
+    checkbox.setAttribute('type', 'checkbox');
+    label.appendChild(checkbox);
+    page.appendChild(label);
+    expect(fake(checkbox).classes).not.toContain('aw-toggle');
+  } finally {
+    setStyleNotes(undefined);
+  }
+});
