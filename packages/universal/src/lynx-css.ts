@@ -115,10 +115,12 @@ export interface CssNotes {
   readonly generated: GeneratedBox[];
   /** The widths and heights, in pixels, at which some `@media` begins or ends. */
   readonly breakpoints: number[];
+  /** Each `color-scheme` that a style gives the page: with which of its classes, and whether only on a phone set to dark or light. */
+  readonly schemes: { readonly classes: readonly string[]; readonly on?: 'dark' | 'light'; readonly scheme: 'dark' | 'light' }[];
 }
 
 export function cssNotes(): CssNotes {
-  return { blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [] };
+  return { blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
 }
 
 /** What all of an app's CSS says together, which each file is rewritten by. */
@@ -192,6 +194,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   walk(ast, {
     visit: 'Rule',
     enter(rule) {
+      noteScheme(rule, this.atrule === null || this.atrule.prelude === null ? '' : generate(this.atrule.prelude), notes);
       generatedAsClasses(rule, notes);
       starsForTags(rule);
       const radius = takeBackdropBlur(rule.block.children);
@@ -420,6 +423,23 @@ function centerInColumn(declarations: List<CssNode>): void {
 
 /** What gives an element a size or an edge of its own. */
 const BOX_PROPERTY = /^(?:padding|border|width|height|min-width|min-height|background-image|box-shadow|margin|transform|aspect-ratio)(?!-(?:color|collapse))/;
+
+/** Note a rule that says whether the page itself is light or dark: `:root[data-theme='dark'] { color-scheme: dark }`. */
+function noteScheme(rule: Rule, media: string, notes: CssNotes): void {
+  const said = rule.block.children.toArray().findLast((node) => node.type === 'Declaration' && node.property === 'color-scheme');
+  const scheme = said?.type === 'Declaration' ? /^(?:only )?(dark|light)$/.exec(valueOf(said))?.[1] : undefined;
+  if (scheme === undefined || rule.prelude.type !== 'SelectorList') {
+    return;
+  }
+  const on = /prefers-color-scheme:\s*(dark|light)/.exec(media)?.[1];
+  rule.prelude.children.forEach((selector) => {
+    const parts = selector.type === 'Selector' ? selector.children.toArray() : [];
+    const isPage = parts.some((part) => (part.type === 'PseudoClassSelector' && part.name === 'root') || (part.type === 'TypeSelector' && part.name === 'page'));
+    if (isPage && !parts.some((part) => part.type === 'Combinator')) {
+      notes.schemes.push({ classes: classesIn(parts), ...(on === undefined ? {} : { on: on as 'dark' | 'light' }), scheme: scheme as 'dark' | 'light' });
+    }
+  });
+}
 
 /** Where the margins a declaration gives put a box across. Undefined where they say nothing of it. */
 function acrossBy(property: string, value: string): StyleHint['across'] {

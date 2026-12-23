@@ -84,6 +84,20 @@ they are `0`, so the same CSS is right everywhere.
 This is standard CSS, not an Auwla invention: browsers have it for phones with a notch. To use it on
 the web version too, add `viewport-fit=cover` to the page's `<meta name="viewport">`.
 
+## The color of the clock and battery
+
+They are light on a dark page and dark on a light one. By default they follow the phone's own setting. An app with a dark look of its
+own is followed too, when its styles say so with `color-scheme`:
+
+```css
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+```
+
+They go by the `background` in [`native.config.ts`](../reference/settings.md) for that look. For another color, name it in the page's head:
+`<meta name="theme-color" content="#18181b" />`.
+
 ## The keyboard
 
 When the keyboard opens, the page gets shorter to make room, so a field at the bottom stays in

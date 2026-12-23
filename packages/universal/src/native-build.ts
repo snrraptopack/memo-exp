@@ -724,6 +724,20 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
     },
   };
 
+  /** Have the runtime itself make native nodes of a compiled template too (`lynx/native-markup.ts`). */
+  const pluginNativeMarkup: RsbuildPlugin = {
+    name: 'auwla:native-markup',
+    setup(api) {
+      api.modifyRspackConfig((config, { rspack }) => {
+        (config.plugins ??= []).push(new rspack.NormalModuleReplacementPlugin(/^\.\/markup(?:\.[jt]s)?$/, (resource) => {
+          if (/[\\/](?:@auwla[\\/])?runtime[\\/](?:dist|src)$/.test(resource.context)) {
+            resource.request = join(LYNX_FOLDER, 'native-markup.ts');
+          }
+        }));
+      });
+    },
+  };
+
   /** Give the app, and its libraries, the page's own `window` and `document` members. */
   const pluginPageMembers: RsbuildPlugin = {
     name: 'auwla:page-members',
@@ -810,6 +824,7 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
         }),
         pluginAuwlaLynxCss,
         pluginCompiledAuwla,
+        pluginNativeMarkup,
         pluginPageMembers,
         pluginKeepScripts,
       ],

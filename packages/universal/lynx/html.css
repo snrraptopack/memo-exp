@@ -130,6 +130,12 @@
   height: 3.6em;
 }
 
+/* The box around a `<textarea>` on the desktop (`NativeNode.frame`). */
+.aw-frame {
+  display: flex;
+  flex-direction: column;
+}
+
 /* `rows="1"`: it grows with what is typed, up to the app's `max-height`. */
 .aw-textarea.aw-one-row {
   height: auto;

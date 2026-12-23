@@ -172,9 +172,21 @@ public final class MainActivity extends Activity implements PageHost {
      */
     private void showBackground() {
         String own = getPreferences(MODE_PRIVATE).getString(THEME_COLOR, null);
-        int background = own == null ? getColor(R.color.auwla_background) : Color.parseColor(own);
+        int background = own == null ? getColor(R.color.auwla_background) : colorOf(own);
         frame.setBackgroundColor(background);
         SystemBars.drawBehind(this, SystemBars.needsDarkIcons(background));
+    }
+
+    /** A color the page named, or for `dark` and `light`, the app's own background for that look. */
+    private int colorOf(String color) {
+        boolean dark = color.equals("dark");
+        if (!dark && !color.equals("light")) {
+            return Color.parseColor(color);
+        }
+        Configuration look = new Configuration(getResources().getConfiguration());
+        look.uiMode = (look.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
+                | (dark ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+        return createConfigurationContext(look).getColor(R.color.auwla_background);
     }
 
     /** The view the page runs in, with what the page needs of the app around it. */

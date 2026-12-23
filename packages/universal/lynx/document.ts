@@ -10,7 +10,7 @@ import { attachedPage, onPage } from './attached-page';
 import { flushPage } from './flush';
 import { NativeStyle } from './native-tree';
 import { setOwnPageStyle } from './safe-area';
-import { selectedAttributes } from './style-notes';
+import { schemeOfPage, selectedAttributes } from './style-notes';
 
 /** An attribute's name for a key of `dataset`: `chatId` is `data-chat-id`. */
 function dataAttribute(key: string): string {
@@ -57,6 +57,7 @@ class DocumentElement implements WithAttributes {
   });
   readonly dataset = datasetOf(this);
   private showing = false;
+  private shownClasses: readonly string[] = [];
 
   getAttribute(name: string): string | null {
     return this.attributes.get(name) ?? null;
@@ -132,8 +133,17 @@ class DocumentElement implements WithAttributes {
     const forAttributes = selectedAttributes()
       .filter(({ name, value }) => this.hasAttribute(name) && (value === null || this.getAttribute(name) === value))
       .map(({ className }) => className);
-    __SetClasses(page, [...this.classes(), ...forAttributes].join(' '));
+    this.shownClasses = [...this.classes(), ...forAttributes];
+    __SetClasses(page, this.shownClasses.join(' '));
+    this.tellScheme();
     this.showSoon();
+  }
+
+  /** Tell the page whether it is light or dark, if the app has a look of its own and does not just follow the phone. */
+  tellScheme(): void {
+    const system = darkPhone().matches ? 'dark' : 'light';
+    const scheme = schemeOfPage(this.shownClasses, system);
+    onScheme(scheme === system ? undefined : scheme);
   }
 
   /** An app may set it outside any of its handlers, where no flush follows by itself. */
@@ -146,6 +156,24 @@ class DocumentElement implements WithAttributes {
       }, 0);
     }
   }
+}
+
+/** The part of `matchMedia`'s answer used here. */
+interface MediaList extends EventTarget {
+  readonly matches: boolean;
+}
+
+/** `matchMedia('(prefers-color-scheme: dark)')`, which `web-platform` installs before the app runs. */
+function darkPhone(): MediaList {
+  return (globalThis as unknown as { matchMedia(query: string): MediaList }).matchMedia('(prefers-color-scheme: dark)');
+}
+
+let onScheme: (scheme: 'dark' | 'light' | undefined) => void = () => {};
+
+/** Have `listener` told of the page's own look: `undefined` while it is the phone's. */
+export function watchScheme(listener: typeof onScheme): void {
+  onScheme = listener;
+  darkPhone().addEventListener('change', () => documentElement.tellScheme());
 }
 
 const documentElement = new DocumentElement();

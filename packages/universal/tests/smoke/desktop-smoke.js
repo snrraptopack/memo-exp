@@ -418,7 +418,7 @@ const APPS = {
         swapped: ['GridList small', 'ListList big'],
         tree: ['abcd', 'abcxd'],
         returning: ['Waiting', 'Ready', 'Waiting'],
-        builtins: ['Hi quiet you none', 'Hi loud you refs'],
+        builtins: ['Hi quiet you refs', 'Hi loud you refs'],
         pager: ['two 200 x 60, page 1', 'three 200 x 60, page 2', 'one 200 x 60, page 0', 'zero 200 x 60, page 0'],
         // Over the whole page, though it is written in a list that scrolls.
         dialog: [

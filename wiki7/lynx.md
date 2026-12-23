@@ -407,6 +407,27 @@ A `ref` on a `ScrollView` or a `TextInput` gives its element, as on the web. A s
 `scrollTop`, to read and to set, and `scrollTo({ top, behavior })`; a distance past the end stops at
 the end. A text input has `focus()` and `blur()`, which open and close the phone's keyboard.
 
+### Look at the page, and touch it, without a phone or a graphics card
+
+Lynxtron runs without a window (`windowless: true`), and its developer tools work there: `devtool.setDevToolEnabled(true)`, then
+`devtool.connectDevtool('lynx://remote_debug_lynx/enable?url=<a WebSocket server of ours>&room=1')`. The server answers `Initialize` and
+`Registered`, and then sends commands as `Customized` messages of the type `CDP`. `Input.emulateTouchFromMouseEvent` is a real touch, which
+goes through Lynx's own hit testing. `Lynx.getScreenshot` gives a picture, though without `<svg>`.
+
+**Its developer mode stays on for the next runs**, and makes each call into Lynx some ten to thirty times slower. Turn it off
+(`devtool.setDevToolEnabled(false)`) before measuring anything.
+
+**Test presses this way, and not by calling a node's listeners** (`dispatchNative`). Called directly, Kasa's emoji button worked for days
+while no finger could open its panel: Lynx told both the button and the page around it of the tap, and each of the two ran the button's handler. So it
+opened and closed. Lynx does that although the first listener catches the event (`isHeardCloser` in `native-tree.ts`).
+
+### Where the runtime makes elements itself
+
+The compiled code gets its elements from `cloneTemplate`, which the native build has always replaced. Since "lean emission" the runtime
+calls it itself too (`staticBranch`, `staticProgram` in `mount-slot.ts`), and got the browser's: a page with such an `if` failed with "cannot read
+property 'length' of undefined". So the build now replaces the runtime's `markup` module as a whole
+([native-markup.ts](../packages/universal/lynx/native-markup.ts), `pluginNativeMarkup`), for whatever uses it.
+
 ### What makes a page slow, and what kept the app slower and slower
 
 Measured with Kasa and as much data as a real account has (23 chats, 46 people, 70 messages in a chat), in Lynx on Linux, on
@@ -490,6 +511,9 @@ much too far to the right. With 12 px of padding, Kasa's message bar ended 12 px
 
 A gradient's stops are only percentages in Lynx, and with a length it leaves the gradient out. A dotted background is such a
 gradient in a small tile, so the build works the lengths out from its `background-size` (`stopsInPercent`).
+
+The desktop's Lynx writes in a `<textarea>` from its corner, whatever its padding, so there a box around it has the padding, the edge and the
+size (`NativeNode.frame`). It also passes over `outline: none`, which becomes an outline of no width.
 
 `grid-area: 1 / 2`, which a build makes of `grid-row` and `grid-column` to save room, is taken apart again.
 

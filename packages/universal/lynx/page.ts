@@ -73,6 +73,7 @@ import { ResizeObserver } from './resize-observer';
 import { defineMissing } from './web-platform/define';
 import { installFormGlobals } from './fields';
 import { closeLayer } from './layer';
+import { watchScheme } from './document';
 import { flushPage } from './flush';
 import { prepareApp, type CompiledApp, type MountedApp } from './mount-app';
 import type { NativeNode } from './native-tree';
@@ -271,6 +272,20 @@ export function renderPage(app: NativeApp): void {
 
     // Not before: an app's modules may read a saved value, or ask how things are, as they load. A browser has all of it
     // by then.
+    // The bars follow the color the app names, or else its look, where that is not the phone's. The host has a
+    // background for each (`background` in `native.config.ts`).
+    const colors: { own?: string | null; scheme?: 'dark' | 'light' | undefined; told?: string | null } = {};
+    const tellColor = () => {
+      const color = colors.own ?? colors.scheme ?? null;
+      if (color !== colors.told && !isDestroyed()) {
+        colors.told = color;
+        sendMessage(THEME_COLOR, { color });
+      }
+    };
+    watchScheme((scheme) => {
+      colors.scheme = scheme;
+      tellColor();
+    });
     const prepared = prepareApp(page, {
       onTitle(title) {
         // Unmounting while the host closes takes the <head> away too; there is no window to tell.
@@ -279,9 +294,8 @@ export function renderPage(app: NativeApp): void {
         }
       },
       onThemeColor(color) {
-        if (!isDestroyed()) {
-          sendMessage(THEME_COLOR, { color });
-        }
+        colors.own = color;
+        tellColor();
       },
       onMenus(menus: readonly HeadMenu[]) {
         if (!isDestroyed()) {

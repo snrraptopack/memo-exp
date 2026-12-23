@@ -234,7 +234,7 @@ it('drives a film as the web does', async () => {
 });
 
 it('makes a view that blurs its backdrop of Lynx\'s element for it', () => {
-  setStyleNotes({ blurs: [{ classes: ['bar', 'aw-s-ab'], radius: '12px' }], hints: [], attributes: [], places: [], generated: [], breakpoints: [] });
+  setStyleNotes({ blurs: [{ classes: ['bar', 'aw-s-ab'], radius: '12px' }], hints: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
   const bar = NativeNode.element('view', 0);
   bar.setAttribute('class', 'bar');
   expect(fake(bar).tag).toBe('view');
@@ -310,7 +310,7 @@ function html(tag: string, className: string, parent: InstanceType<typeof Native
 }
 
 it('counts a style for an element within another only there', () => {
-  setStyleNotes({ blurs: [], hints: [{ classes: ['aw-span'], under: [['notice']], boxed: true, display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [] });
+  setStyleNotes({ blurs: [], hints: [{ classes: ['aw-span'], under: [['notice']], boxed: true, display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
   const { view } = pageWithView();
   const box = html('div', 'notice', view);
   const spans = [html('span', '', box), html('span', '', html('div', 'line', view))];
@@ -325,7 +325,7 @@ it('counts a style for an element within another only there', () => {
 });
 
 it('draws what is laid over the others after them, up to the next one with a position', () => {
-  setStyleNotes({ blurs: [], hints: [{ classes: ['over'], layered: true, apart: true }, { classes: ['above'], layered: true }], attributes: [], places: [], generated: [], breakpoints: [] });
+  setStyleNotes({ blurs: [], hints: [{ classes: ['over'], layered: true, apart: true }, { classes: ['above'], layered: true }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
   const { view } = pageWithView();
   const box = html('div', 'box', view);
   const [over, plain, above] = ['over', 'plain', 'above'].map((name) => html('div', name, box));
@@ -334,7 +334,7 @@ it('draws what is laid over the others after them, up to the next one with a pos
 });
 
 it('puts a box with auto margins across its parent, unless that is a flexbox', () => {
-  setStyleNotes({ blurs: [], hints: [{ classes: ['middle'], across: 'center' }, { classes: ['row'], display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [] });
+  setStyleNotes({ blurs: [], hints: [{ classes: ['middle'], across: 'center' }, { classes: ['row'], display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
   const { view } = pageWithView();
   const inBox = html('div', 'middle', html('div', 'box', view));
   const inRow = html('div', 'middle', html('div', 'row', view));
@@ -394,11 +394,25 @@ it('gives a list whose scrolling the app follows all its rows at once', () => {
 
 it('works the styles out again only where the page passes a size of a `@media`', async () => {
   const { stylesDiffer } = await import('../../lynx/style-notes');
-  setStyleNotes({ blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [760] });
+  setStyleNotes({ blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [760], schemes: [] });
   expect(stylesDiffer({ width: 390, height: 900 }, { width: 500, height: 900 })).toBe(false);
   expect(stylesDiffer({ width: 390, height: 900 }, { width: 800, height: 900 })).toBe(true);
   // A phone that is turned.
   expect(stylesDiffer({ width: 300, height: 600 }, { width: 600, height: 300 })).toBe(true);
+});
+
+it('knows whether the page is dark by the `color-scheme` its styles give it', async () => {
+  const { schemeOfPage } = await import('../../lynx/style-notes');
+  const { cssContext, toLynxCss } = await import('../../src/lynx-css.ts');
+  const css = ":root { color-scheme: light } :root[data-theme='dark'] { color-scheme: dark } @media (prefers-color-scheme: dark) { :root[data-theme='system'] { color-scheme: dark } }";
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const [dark, system] = context.notes.attributes.map(({ className }) => className);
+  expect(schemeOfPage([], 'light')).toBe('light');
+  expect(schemeOfPage([dark!], 'light')).toBe('dark');
+  expect(schemeOfPage([system!], 'light')).toBe('light');
+  expect(schemeOfPage([system!], 'dark')).toBe('dark');
 });
 
 it('cancels deferred first-look placement when a list leaves the page', async () => {
@@ -414,11 +428,16 @@ it('cancels deferred first-look placement when a list leaves the page', async ()
   flushPage();
   await new Promise((resolve) => setTimeout(resolve, 60));
   expect(fake(list).children).toHaveLength(60);
+  // Back in the page, it has them all.
+  view.appendChild(list);
+  flushPage();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(fake(list).children).toHaveLength(100);
 });
 
 it('clones text-only flow templates directly as text and still swaps if a descendant rule makes them flex', () => {
   setStyleNotes({
-    blurs: [], attributes: [], places: [], generated: [], breakpoints: [],
+    blurs: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [],
     hints: [{ classes: ['aw-span'], under: [['flex-parent']], display: 'flex' }],
   });
   const { view } = pageWithView();
@@ -441,4 +460,36 @@ it('clones text-only flow templates directly as text and still swaps if a descen
   flushPage();
   expect(fake(plain).tag).toBe('text');
   expect(fake(inFlex).tag).toBe('view');
+});
+
+it('runs a handler once for a tap that Lynx tells both a button and the page around it of', () => {
+  const { view } = pageWithView();
+  const around = html('section', '', view);
+  const button = html('button', '', around);
+  const heard: string[] = [];
+  around.addEventListener('click', () => heard.push('section'));
+  button.addEventListener('click', () => heard.push('button'));
+  flushPage();
+  // The same tap, with the button as its target each time.
+  const tap = { target: { uid: fake(button).id }, detail: {} };
+  for (const node of [button, around]) {
+    for (const listener of fake(node).listeners.tap ?? []) {
+      listener(tap);
+    }
+  }
+  expect(heard).toEqual(['button', 'section']);
+});
+
+it('keeps the list around a swiped row still until the finger is lifted', () => {
+  setStyleNotes({ blurs: [], hints: [{ classes: ['scroll'], scroll: 'y' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
+  const { view } = pageWithView();
+  const list = html('div', 'scroll', view);
+  const row = html('div', 'row', list);
+  flushPage();
+  row.setPointerCapture(1);
+  expect(row.hasPointerCapture(1)).toBe(true);
+  expect(fake(list).attributes['enable-scroll']).toBe(false);
+  happen(fake(row), 'touchend');
+  expect(row.hasPointerCapture(1)).toBe(false);
+  expect(fake(list).attributes['enable-scroll']).toBe(true);
 });

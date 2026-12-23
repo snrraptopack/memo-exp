@@ -140,6 +140,8 @@ export class Flow implements GrowingBox {
   private wanted: readonly Placed[] = [];
   private readonly wrappers = new Map<FlowNode, Wrapper>();
   private changed = false;
+  /** Whether it left the page with something still to do. */
+  private unfinished = false;
   /** Whether it stands among words, where a box can only be one piece of the line. */
   private amongWords = false;
   private hints: Hints = {};
@@ -204,9 +206,18 @@ export class Flow implements GrowingBox {
 
   /** Stop any deferred first-look placement when this element leaves the page (`NativeNode.putAway`). */
   leavePage(): void {
+    this.unfinished = this.changed || isGrowing(this);
     isWhole(this);
     dirtyFlows.delete(this);
     this.changed = false;
+  }
+
+  /** It is back in the page: do what was still to be done as it left, such as the rest of a list. */
+  comeBack(): void {
+    if (this.unfinished) {
+      this.unfinished = false;
+      this.update();
+    }
   }
 
   private clear(): void {

@@ -29,7 +29,7 @@ svg {
 /* What `:focus` may give a field, and leaves with it. */
 input,
 textarea {
-  outline: none;
+  outline-width: 0px;
   box-shadow: none;
 }
 

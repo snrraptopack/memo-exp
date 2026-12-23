@@ -72,6 +72,11 @@ export function nativeDeclarations(
       .flatMap(([side, line]) => (line === undefined ? [] : [[side, line] as const]));
   }
 
+  if (property === 'outline' && /^(?:none|0(?:px)?)$/.test(value)) {
+    // Lynx passes over `outline: none`, and an outline another rule gives would stay.
+    return [['outline', '0px solid transparent']];
+  }
+
   if (property === 'inset') {
     const [top, right = top, bottom = top, left = right] = words(value);
     return [['top', top!], ['right', right!], ['bottom', bottom!], ['left', left!]];

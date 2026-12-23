@@ -170,3 +170,12 @@ function touchOf(event: ElementEvent): LynxTouch {
   const detail = event.detail as LynxTouch | undefined;
   return changed?.[0] ?? touches?.[0] ?? detail ?? {};
 }
+
+/*
+  The runtime does not look into what belongs to the page, and knows it by `EventTarget` (`runtime/src/handles.ts`). A
+  browser's event has nothing in it to look at. This one has fields, and after each handler the runtime went through
+  those of every touch that was not yet cleared from the memory.
+*/
+if (typeof EventTarget === 'function') {
+  Object.setPrototypeOf(NativeEvent.prototype, EventTarget.prototype);
+}

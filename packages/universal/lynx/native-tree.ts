@@ -143,6 +143,8 @@ type Listener = (this: NativeNode, argument?: unknown) => void;
  */
 const BUBBLE_CATCH = 4;
 
+declare const SystemInfo: { readonly platform: string };
+
 /**
  * Every native element by its Lynx unique id, so an event can name the element it happened on
  * (`event.target`). Held weakly where the engine has `WeakRef`, so a node the app dropped can go.
@@ -284,6 +286,10 @@ export class NativeNode {
   /** Whether it is a box that stands among words (`flow.ts`). */
   private isPiece = false;
   private isLaidOut = false;
+  /** The touch this element has for itself, and the lists that do not scroll meanwhile. */
+  private captured: { readonly pointerId: number; readonly scrollers: readonly NativeNode[] } | undefined;
+  /** The box around a `<textarea>` on the desktop, which has its padding, its edge and its size (`ignoresPadding`). */
+  private frame: ElementRef | undefined;
   private across: string | undefined;
   /** Every class the Lynx element was given last. */
   allClasses = '';
@@ -376,6 +382,10 @@ export class NativeNode {
         this.field.dress();
       }
     } else if (localName === 'input' || localName === 'textarea') {
+      if (localName === 'textarea' && ignoresPadding()) {
+        this.frame = __CreateView(this.pageId!);
+        __AppendElement(this.frame, this.element!);
+      }
       this.becomeField('text');
     }
     if (!deferClasses) {
@@ -529,7 +539,7 @@ export class NativeNode {
    * about where the node is goes by this one.
    */
   get outerElement(): ElementRef | undefined {
-    return this.pull?.element ?? this.modal?.layer ?? this.element;
+    return this.pull?.element ?? this.modal?.layer ?? this.frame ?? this.element;
   }
 
   /** What holds this scroll view's children, when that is not the element itself. */
@@ -556,6 +566,16 @@ export class NativeNode {
         this.shownHeight = height;
       }
     }, {});
+    // Lynx says how large the content is only as it scrolls. A chat asks for it before, to open at its end.
+    const content = this.flow?.inner;
+    if (content !== undefined) {
+      listen(content, 'layoutchange', (event) => {
+        const { width, height } = (event.detail ?? {}) as { readonly width?: unknown; readonly height?: unknown };
+        if (typeof width === 'number' && typeof height === 'number') {
+          this.scrollPosition = { ...this.scrollPosition, scrollWidth: width, scrollHeight: height };
+        }
+      }, {});
+    }
   }
 
   /**
@@ -1057,7 +1077,7 @@ export class NativeNode {
    */
   private putAway(): void {
     if (this.away === undefined) {
-      const elements = new Set([this.element, this.outerElement].filter((element) => element !== undefined));
+      const elements = new Set([this.element, this.outerElement, this.flow?.inner].filter((element) => element !== undefined));
       this.away = [...elements].map((element) => ({ element, all: silence(element) }));
     }
     this.sound?.close();
@@ -1074,6 +1094,7 @@ export class NativeNode {
       this.away = undefined;
       this.list?.reopen();
       this.pager?.reopen();
+      this.flow?.comeBack();
       this.shownNodes.forEach((child) => child.takeBack());
     }
   }
@@ -1287,6 +1308,10 @@ export class NativeNode {
     const style = fromAttributes + withSafeAreaVariables(this.getAttribute('style') ?? '');
     if (this.flow?.scrolls !== undefined) {
       __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
+    } else if (this.frame !== undefined) {
+      __SetInlineStyles(this.frame, style);
+      // One row is as tall as its text: this Lynx would make it two.
+      __SetInlineStyles(this.element!, `${FRAMED} ${this.getAttribute('rows') === '1' ? 'height: 1.5em;' : ''}`);
     } else if (this.pull === undefined) {
       __SetInlineStyles(this.element!, style);
     } else {
@@ -1380,8 +1405,10 @@ export class NativeNode {
     if (this.kind !== undefined && this.element !== undefined) {
       this.shownClasses = '';
       __SetClasses(this.element, '');
-      if (this.flow?.inner !== undefined) {
-        __SetClasses(this.flow.inner, '');
+      for (const element of [this.flow?.inner, this.frame]) {
+        if (element !== undefined) {
+          __SetClasses(element, '');
+        }
       }
     }
     for (const child of this.childNodes) {
@@ -1570,6 +1597,11 @@ export class NativeNode {
       }
     }
     this.blurBackdrop(all);
+    if (this.frame !== undefined) {
+      __SetClasses(this.frame, `aw-frame ${all}`);
+      // It may have become one of a single row.
+      this.showStyle();
+    }
     if (this.pull !== undefined) {
       __SetClasses(this.pull.element, all);
     }
@@ -1848,6 +1880,52 @@ export class NativeNode {
     __SetAttribute(this.element!, 'initial-scroll-offset', Math.round(top));
   }
 
+  /**
+   * Have the rest of this touch for this element, as on the web: what it is in does not scroll meanwhile.
+   *
+   * A row that is swiped to the side takes the pointer for itself. The list around it would go on listening to the
+   * finger, which never moves quite straight, and a list that scrolls a little closes the row again.
+   */
+  setPointerCapture(pointerId: number): void {
+    if (this.captured !== undefined) {
+      return;
+    }
+    const scrollers = ancestorsOf(this).filter((node) => node.flow?.scrolls !== undefined || node.localName === 'scrollview');
+    this.captured = { pointerId, scrollers };
+    for (const { element } of scrollers) {
+      __SetAttribute(element!, 'enable-scroll', false);
+    }
+    // It ends with the touch, whether the app listens for that or not.
+    for (const event of ['pointerup', 'pointercancel']) {
+      if (!this.events.has(event)) {
+        this.bind(event);
+      }
+    }
+  }
+
+  releasePointerCapture(_pointerId?: number): void {
+    for (const scroller of this.captured?.scrollers ?? []) {
+      if (scroller.element !== undefined) {
+        scroller.applyScrolling();
+      }
+    }
+    this.captured = undefined;
+  }
+
+  hasPointerCapture(pointerId: number): boolean {
+    return this.captured?.pointerId === pointerId;
+  }
+
+  /** Whether it can be scrolled, by the app's own attribute if it has one. */
+  private applyScrolling(): void {
+    __SetAttribute(this.element!, 'enable-scroll', true);
+    for (const name of ['scrollenabled', 'scrollEnabled', 'enable-scroll']) {
+      if (this.hasAttribute(name)) {
+        this.applyAttribute(name);
+      }
+    }
+  }
+
   /** How far a `horizontal` `<ScrollView>` is scrolled. */
   get scrollLeft(): number {
     return this.scrollPosition.scrollLeft;
@@ -2062,7 +2140,7 @@ export class NativeNode {
   }
 
   /**
-   * The height of a `<ScrollView>`'s content, as its last `scroll` event said.
+   * The height of a `<ScrollView>`'s content, as its last `scroll` event said, or as an HTML element's was laid out.
    *
    * Lynx does not say how tall what is typed in a `<textarea>` is, so there it is no number. A script that has a field
    * grow (`field.style.height = 'auto'`, then `field.scrollHeight` in pixels) then sets a height that is none, which
@@ -2098,6 +2176,12 @@ export class NativeNode {
 
     const listeners = new Set<Listener>();
     const native = (lynxEvent: ElementEvent) => {
+      if (source.bubbles === true) {
+        stopInLynx(lynxEvent);
+        if (this.isHeardCloser(event, lynxEvent)) {
+          return;
+        }
+      }
       // Input can still be queued for a view that has left the page.
       if (!this.isConnected || ancestorsOf(this).some((node) => node.inert) || source.isEcho?.(this.element!, lynxEvent) === true) {
         return;
@@ -2132,6 +2216,10 @@ export class NativeNode {
         commit();
       });
 
+      if (event === 'pointerup' || event === 'pointercancel') {
+        this.releasePointerCapture();
+      }
+
       // Show what the handlers changed now, before the next frame.
       flushPage();
 
@@ -2140,12 +2228,27 @@ export class NativeNode {
     };
 
     // A bubbling event is caught here, so Lynx does not deliver it to an ancestor too: the
-    // ancestors' handlers run from `deliver`, in order.
+    // ancestors' handlers run from `deliver`, in order. For a tap that is not enough (`isHeardCloser`).
     const options = source.bubbles === true ? { bind_type: BUBBLE_CATCH } : {};
     listen(this.element, source.native, native, options);
     const binding = { listeners, native, nativeName: source.native, options };
     this.events.set(event, binding);
     return binding;
+  }
+
+  /**
+   * Whether an element closer to where it happened listens for this event too. That one was told of it before, and has
+   * passed it on to this one.
+   *
+   * Lynx delivers a tap to each element that listens, though the first one catches it. Each would pass it on again, so
+   * the button of a panel, in a page that listens for clicks as well, opened its panel and closed it with one press.
+   */
+  private isHeardCloser(event: string, lynxEvent: ElementEvent): boolean {
+    const path = ancestorsOf(this.targetOf(lynxEvent));
+    return path.slice(0, path.indexOf(this)).some((node) => {
+      const nativeName = node.events.get(event)?.nativeName;
+      return nativeName !== undefined && nativeName !== '';
+    });
   }
 
   /** Run this element's own listeners for `event` with `argument`, unless it is disabled. */
@@ -2323,6 +2426,22 @@ export class NativeNode {
 
 /** How many watchers of a size there were, for a name for each. */
 let sizeWatchers = 0;
+
+/** Whether this Lynx writes in a `<textarea>` from its very corner, whatever its padding, as the desktop's does. */
+function ignoresPadding(): boolean {
+  return !/^(?:Android|iOS)$/i.test(SystemInfo.platform);
+}
+
+/** A `<textarea>` in a frame of its own: the frame has all that is drawn around the text. */
+const FRAMED = 'flex: 1 1 auto; width: 100%; height: auto; min-width: 0px; min-height: 0px; max-height: none; margin: 0px; padding: 0px; '
+  + 'border-width: 0px; border-radius: 0px; background: transparent; box-shadow: none; outline-width: 0px; opacity: 1; transform: none; animation: none;';
+
+/** Tell Lynx itself to pass this event on to no other element. */
+function stopInLynx({ ref }: ElementEvent): void {
+  if (ref !== undefined && typeof __StopPropagation === 'function') {
+    __StopPropagation(ref);
+  }
+}
 
 /** `node`, then its parent, and so on up to the page. */
 function ancestorsOf(node: NativeNode): NativeNode[] {

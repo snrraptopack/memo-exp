@@ -29,7 +29,7 @@ interface Said {
   readonly generated: Readonly<Partial<Record<GeneratedPlace, GeneratedBox['content']>>>;
 }
 
-const NO_NOTES: StyleNotes = { blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [] };
+const NO_NOTES: StyleNotes = { blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
 
 let notes = NO_NOTES;
 
@@ -321,6 +321,15 @@ export function generatedIn(classes: string, place: GeneratedPlace): GeneratedBo
 /** The attributes some style selects by, each with the class that stands for it. */
 export function selectedAttributes(): StyleNotes['attributes'] {
   return notes.attributes;
+}
+
+/**
+ * Whether the page is light or dark with these classes, on a phone that is set to `system`. Undefined where no style
+ * says so. A rule that asks for a class wins over one that asks for none, and otherwise the later one.
+ */
+export function schemeOfPage(classes: readonly string[], system: 'dark' | 'light'): 'dark' | 'light' | undefined {
+  const matching = notes.schemes.filter((one) => (one.on ?? system) === system && one.classes.every((name) => classes.includes(name)));
+  return (matching.findLast((one) => one.classes.length > 0) ?? matching.at(-1))?.scheme;
 }
 
 /** Whether the page's styles may be others once it has another size: it went past a size that a `@media` names, or turned. */
