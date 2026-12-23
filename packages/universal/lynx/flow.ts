@@ -61,6 +61,8 @@ export interface FlowNode {
   readonly flow: Flow | undefined;
   /** Give a text's words to its Lynx element, with the letters its style asks for (`text-transform`). */
   showText(): void;
+  /** Have a new Lynx element for a text the next time it is shown. */
+  renewText(): void;
   /** Every class the Lynx element has. */
   readonly allClasses: string;
   /** The classes the Lynx element has, which are kept for any sort of element. */
@@ -361,6 +363,10 @@ export class Flow implements GrowingBox {
 
     const wasShown = this.placed.length > 0;
     this.clear();
+    if (wasShown) {
+      // Lynx does not show a text that goes straight from one element to another, as these would now.
+      this.node.shownNodes.forEach((child) => child.nodeType === TEXT && child.renewText());
+    }
     this.isWords = words;
     this.scrolls = scrolls;
     this.inner = undefined;

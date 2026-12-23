@@ -106,6 +106,16 @@ it('gives the phone another background for the dark look, when the app has one',
   expect(existsSync(join(project, dark))).toBe(false);
 });
 
+it('gives the app its web fonts as files, by the names of their families', () => {
+  const root = mkdtempSync(join(tmpdir(), 'auwla-android-fonts-'));
+  writeFileSync(join(root, 'app.bundle'), '');
+  writeFileSync(join(root, 'plus.ttf'), 'font');
+  const fonts = [{ family: 'Plus Jakarta Sans', path: join(root, 'plus.ttf') }];
+  const project = writeProject({ root, settings: settingsOf({}, root), bundle: join(root, 'app.bundle'), sdk: '/sdk', fonts });
+  expect(readFileSync(join(project, 'app/src/main/assets/fonts/Plus Jakarta Sans.ttf'), 'utf8')).toBe('font');
+  rmSync(root, { recursive: true, force: true });
+});
+
 it('puts in only the elements the app uses, with Lynx\'s libraries for them', () => {
   const root = projectFolder();
   writeFileSync(join(root, 'app.bundle'), '');

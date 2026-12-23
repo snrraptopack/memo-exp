@@ -26,6 +26,11 @@ svg {
   background-color: transparent;
 }
 
+/* A browser's letters are 16 pixels, and so is its `rem`. Lynx's are 14. An app's own `html { font-size }` wins. */
+page {
+  font-size: 16px;
+}
+
 /*
   Lynx hangs an element with a `z-index` in the nearest one that has a stacking context, wherever that is. A scroll view
   is none by itself, so such an element left it for the page: it did not scroll, and on Android a sticky header moved

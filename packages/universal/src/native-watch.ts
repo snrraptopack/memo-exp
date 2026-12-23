@@ -156,9 +156,10 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
   /** Build what `paths` changed. Undefined when that takes a new beginning. */
   async function update(state: Warm, paths: readonly string[]): Promise<NativeBuild | undefined> {
     const { build } = await state.application.update(paths.map((path) => `./${path}`));
-    const app = compiledApp(build, root, await fontsOf(build, root));
+    const fonts = await fontsOf(build, root);
+    const app = compiledApp(build, root, fonts, options.fontsApart);
     const files = filesOf(app, state.component, state.found);
-    if (app.html !== state.html || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
+    if (fonts.map(({ path }) => path).join() !== state.found.fonts.map(({ path }) => path).join() || app.html !== state.html || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
       return undefined;
     }
 

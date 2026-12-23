@@ -11,9 +11,12 @@ interface Box {
 type Hear = (event: { detail: { scrollTop: number } }) => void;
 
 let listeners: Hear[] = [];
+/** How far the scroller is scrolled, as Lynx knows it. */
+let scrolled = 0;
 
 beforeEach(() => {
   listeners = [];
+  scrolled = 0;
   stubGlobal('SystemInfo', { platform: 'Windows' });
   stubGlobal('__FlushElementTree', () => {});
   stubGlobal('__AddEventListener', (_element: unknown, _name: string, listener: Hear) => listeners.push(listener));
@@ -21,8 +24,8 @@ beforeEach(() => {
     listeners = listeners.filter((one) => one !== listener);
   });
   // An element here is the box Lynx would give for it.
-  stubGlobal('__InvokeUIMethod', (element: Box, _method: string, _parameters: object, tell: (answer: object) => void) => {
-    tell({ code: 0, data: { ...element } });
+  stubGlobal('__InvokeUIMethod', (element: Box, method: string, _parameters: object, tell: (answer: object) => void) => {
+    tell({ code: 0, data: method === 'getScrollInfo' ? { scrollTop: scrolled } : { ...element } });
   });
 });
 afterEach(unstubAllGlobals);
@@ -35,7 +38,9 @@ function page(top: number, parentHeight = 1000) {
   const moves: number[] = [];
   const sticky = new Sticky(() => element as never, () => parent as never, scroller as never, top, (by) => moves.push(by));
   const scrollTo = async (scrollTop: number) => {
-    element.top = 100 - scrollTop + (moves.at(-1) ?? 0);
+    scrolled = scrollTop;
+    // As it is laid out: Lynx leaves out how far the element was moved.
+    element.top = 100 - scrollTop;
     parent.top = -scrollTop;
     listeners.forEach((hear) => hear({ detail: { scrollTop } }));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -51,6 +56,21 @@ it('stays at its `top` once the page has scrolled that far, and goes back', asyn
   expect(moves.at(-1)).toBe(120);
   await scrollTo(0);
   expect(moves.at(-1)).toBe(0);
+});
+
+it('stays where it is when Lynx is asked again', async () => {
+  const { scrollTo, moves } = page(0);
+  await scrollTo(200);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(moves).toEqual([100]);
+});
+
+it('finds its place in a page that opens where the one before was scrolled to', async () => {
+  scrolled = 300;
+  const { moves } = page(0);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  // Lynx has the element at 100 in the window, so 400 down the page: nothing to do.
+  expect(moves).toEqual([]);
 });
 
 it('does not leave its parent', async () => {
@@ -70,5 +90,5 @@ it('is forgotten by the scroller when it sticks no more', async () => {
 it('leaves it to Lynx on a phone', () => {
   expect(pageVariables()).toBe('');
   stubGlobal('SystemInfo', { platform: 'Android' });
-  expect(pageVariables()).toBe('--aw-sticky: sticky;');
+  expect(pageVariables()).toContain('--aw-sticky: sticky;');
 });

@@ -23,7 +23,7 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createKey, findKey, keyEnvironment, keysFolder, type SigningKey } from './android-key.ts';
 import { ask, canAsk } from './ask.ts';
@@ -32,6 +32,7 @@ import { serveUpdates, watchProject } from './live-updates.ts';
 import { buildNative, type NativeBuild, type NativeBuildOptions } from './native-build.ts';
 import { watchNative, type NativeWatch } from './native-watch.ts';
 import type { NativeApi } from './native-apis.ts';
+import type { FontFile } from './google-fonts.ts';
 import type { NativeElement } from './native-elements.ts';
 import { readNativeConfig, type NativeSettings } from './native-config.ts';
 import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, run, startServer, type NativeCommandOptions } from './run-app.ts';
@@ -139,6 +140,7 @@ function bundleOptions(options: AndroidOptions, settings: NativeSettings, server
     leaveOut: settings.leaveOut,
     keepData: settings.keepData,
     outDir: join('dist', 'native-android'),
+    fontsApart: true,
   };
 }
 
@@ -155,8 +157,8 @@ async function buildAndroidApp({ options, settings, built, java, sdk, signing, w
   readonly signing?: NodeJS.ProcessEnv;
   readonly watchPort?: number;
 }): Promise<string> {
-  const { bundle, apis, elements } = built;
-  const project = writeProject({ root: options.root, settings, bundle, sdk, apis, elements, ...(watchPort === undefined ? {} : { watchPort }) });
+  const { bundle, apis, elements, fonts } = built;
+  const project = writeProject({ root: options.root, settings, bundle, sdk, apis, elements, fonts, ...(watchPort === undefined ? {} : { watchPort }) });
   if (apis.length > 0) {
     console.log(`\nNative APIs the app uses: ${apis.map((api) => api.title).join(', ')}`);
   }
@@ -486,14 +488,14 @@ function tellReport(root: string, text: string): void {
 export interface AndroidParts {
   /** Its settings and its icon, as text to compare. */
   readonly settings: string;
-  /** The native APIs and the elements in it. */
+  /** The native APIs, the elements and the fonts in it. */
   readonly names: readonly string[];
 }
 
-export function androidParts(settings: NativeSettings, { apis, elements }: Pick<NativeBuild, 'apis' | 'elements'>): AndroidParts {
+export function androidParts(settings: NativeSettings, { apis, elements, fonts = [] }: Pick<NativeBuild, 'apis' | 'elements'> & Partial<Pick<NativeBuild, 'fonts'>>): AndroidParts {
   return {
     settings: JSON.stringify([settings, settings.icon === undefined ? '' : readFileSync(settings.icon, 'base64')]),
-    names: [...apis.map(({ name }) => `api ${name}`), ...elements.map(({ name }) => `element ${name}`)],
+    names: [...apis.map(({ name }) => `api ${name}`), ...elements.map(({ name }) => `element ${name}`), ...fonts.map(({ path }) => `font ${basename(path)}`)],
   };
 }
 
@@ -515,7 +517,7 @@ export function connectedPhones(output: string): { serial: string; state: string
  * Write the Android project for the app into `.auwla/android/`, and give its folder. What Gradle
  * built there before stays, so the next build redoes only what changed.
  */
-export function writeProject({ root, settings, bundle, sdk, apis = [], elements = [], watchPort = 0 }: {
+export function writeProject({ root, settings, bundle, sdk, apis = [], elements = [], fonts = [], watchPort = 0 }: {
   readonly root: string;
   readonly settings: NativeSettings;
   readonly bundle: string;
@@ -524,6 +526,8 @@ export function writeProject({ root, settings, bundle, sdk, apis = [], elements 
   readonly apis?: readonly NativeApi[];
   /** The elements the app uses that come as libraries, likewise. */
   readonly elements?: readonly NativeElement[];
+  /** The web fonts the app links to. */
+  readonly fonts?: readonly FontFile[];
   /** The phone's port that leads to this PC's bundles (`WATCH_PORT`), for `--watch` alone. */
   readonly watchPort?: number;
 }): string {
@@ -535,6 +539,11 @@ export function writeProject({ root, settings, bundle, sdk, apis = [], elements 
 
   mkdirSync(join(main, 'assets'), { recursive: true });
   copyFileSync(bundle, join(main, 'assets', 'app.bundle'));
+  mkdirSync(join(main, 'assets', 'fonts'));
+  for (const { family, path } of fonts) {
+    // By the family's name, which `AppFonts.java` finds it by.
+    copyFileSync(path, join(main, 'assets', 'fonts', `${family}.ttf`));
+  }
   if (settings.icon !== undefined) {
     writeIcon(join(main, 'res'), settings.icon);
   }

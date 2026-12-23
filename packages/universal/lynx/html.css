@@ -12,6 +12,8 @@
 
 .aw-strong, .aw-b, .aw-h1, .aw-h2, .aw-h3, .aw-h4, .aw-h5, .aw-h6 {
   font-weight: bold;
+  /* As the build writes it for the app's own styles (`weightByAxis` in `src/lynx-css.ts`). */
+  font-variation-settings: var(--aw-bold, "wght" 700);
 }
 
 .aw-em, .aw-i, .aw-cite, .aw-var, .aw-address {
@@ -344,6 +346,28 @@
 .aw-sheet-words {
   font-size: 17px;
   color: #1c1c1e;
+}
+
+/* The same in a window: a list right below the `<select>`, with nothing over the rest of the page (`menuPlace`). */
+.aw-menu-layer {
+  background-color: transparent;
+}
+
+.aw-menu {
+  position: absolute;
+  padding: 4px 0;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 6px;
+  box-shadow: 0px 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+.aw-menu-row {
+  box-sizing: border-box;
+  padding: 7px 14px;
+}
+
+.aw-menu-words {
+  font-size: 14px;
 }
 
 .aw-sheet-current {

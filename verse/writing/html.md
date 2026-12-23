@@ -54,7 +54,7 @@ const form = $forms(async (fields: FormData) => {
   `range`, `color`, `file` and `hidden`. The checkbox, the radio button and the slider take your `accent-color`. A color field
   opens a sheet with three sliders, as Lynx has no color picker.
 - **`type="file"`** opens the phone's own picker, as [`pickFiles`](../features/photos-and-files.md) does.
-- **`<select>`** opens a list from the bottom of the screen.
+- **`<select>`** opens a list from the bottom of the screen on a phone, and right below itself in a desktop window.
 - **`<fieldset disabled>`** turns off all that is in it.
 - **`onKeyDown`** runs only for Enter in an `<input>`. A phone's keyboard does not report its other keys.
 
@@ -123,7 +123,8 @@ What is different:
 
 - **Two margins that meet both count.** In a browser the larger one wins. Most apps set margins to 0 and use `gap`.
 - **A `color` changes at once.** `transition: color` is left out: while Lynx fades the color of a box, the words in it keep the old one.
-- **Of a [Google font](#google-fonts) only the regular letters are brought in**, and bold and italic are drawn from them.
+- **Italic letters are the upright ones, slanted**, also of a [Google font](#google-fonts) that has its own.
+- **`ch`** is taken as 0.6 of the letters' size, which is near to most fonts.
 - **`position: sticky` keeps to its `top`** and to nothing else: `bottom` is not followed on the desktop. There it also needs an HTML
   tag, not a `View`.
 - **`:hover`** does nothing.
@@ -144,8 +145,9 @@ Link to them as on the web, in `index.html` or with an `@import` in your CSS:
 
 - **The first build with a font needs the internet.** After that it is kept in `node_modules/.cache/auwla-fonts`. If Google cannot be
   reached, the build says so and goes on, and the next font of your `font-family` is used.
-- **Each family adds its font file to the app.** Leave out the ones you do not use.
-- **Bold and italic are drawn from the regular letters**, so they look a little different from the website where a font has its own.
+- **Weights work as in a browser** (`font-weight: 500`) for a family that you ask more weights of and that has one file with all of them,
+  as most have. For the others, and those larger than 700 KB, bold is drawn from the regular letters. On a phone, bold always is.
+- **Each family adds its font file to the app**, some hundred KB with all weights. Leave out the ones you do not use.
 - **Font files of your own**, with `@font-face` and a `url(…)`, are not brought in yet.
 
 ## A theme on `<html>`

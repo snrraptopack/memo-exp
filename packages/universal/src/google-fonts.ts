@@ -5,9 +5,12 @@
  * reads the same address, gets the fonts itself, and puts them in the app: they are there without a network, and from
  * the first frame on.
  *
- * Lynx takes one file for a family, and makes its bold and its italic from that by itself. So of each family only the
- * regular one goes in, which also keeps the app small. The files are kept in `node_modules/.cache/auwla-fonts`, so
- * only the first build with a font asks Google for it.
+ * Lynx takes one file for a family. For a family that the app asks more weights of than the regular one, that is the
+ * file with all of them, a "variable" font, and `font-weight` picks one (`weightByAxis` in `lynx-css.ts`). Google's own
+ * address gives a file for each weight only, so this one comes from where Google keeps its fonts, on GitHub. Without
+ * such a file, or with a very large one, it is the regular one, which Lynx makes a bold of by itself.
+ *
+ * The files are kept in `node_modules/.cache/auwla-fonts`, so only the first build with a font needs a network.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,76 +18,147 @@ import { join } from 'node:path';
 /** An address that asks for fonts: `https://fonts.googleapis.com/css2?family=Syne:wght@600&family=Fraunces`. */
 const FONT_ADDRESS = /https:\/\/fonts\.googleapis\.com\/css2?\?[^"'\s)<>]+/g;
 
-/** How long to wait for Google, in milliseconds. */
+/** Where Google keeps its fonts: a folder for each family, by its license. */
+const FONT_FOLDERS = ['ofl', 'apache', 'ufl'].map((license) => `https://raw.githubusercontent.com/google/fonts/main/${license}`);
+
+/** The largest file with all weights that goes in, in bytes. Each one makes the app that much larger. */
+const LARGEST = 700_000;
+
+/** How long to wait for an answer, in milliseconds. */
 const PATIENCE = 15_000;
 
+/** A font family that an app asks Google for. */
+export interface AskedFont {
+  readonly family: string;
+  /** Whether it asks for more weights than the regular one. */
+  readonly weights: boolean;
+}
+
+/** The file of a font family, on this PC. */
+export interface FontFile {
+  readonly family: string;
+  readonly path: string;
+}
+
 /** The families that `texts`, an app's `index.html` and its CSS, ask Google for, each once. */
-export function linkedFamilies(texts: readonly string[]): string[] {
-  const families = new Set<string>();
+export function linkedFonts(texts: readonly string[]): AskedFont[] {
+  const fonts = new Map<string, boolean>();
   for (const text of texts) {
     for (const [address] of text.matchAll(FONT_ADDRESS)) {
       const { searchParams } = new URL(address.replaceAll('&amp;', '&'));
       // The newer address has a `family` for each, the older one all of them in one, with a `|` between.
       for (const asked of searchParams.getAll('family').flatMap((value) => value.split('|'))) {
-        const name = asked.split(':')[0]!.trim();
-        if (name !== '') {
-          families.add(name);
+        const [name = '', styles = ''] = asked.split(':');
+        if (name.trim() !== '') {
+          fonts.set(name.trim(), (fonts.get(name.trim()) ?? false) || asksForWeights(styles));
         }
       }
     }
   }
-  return [...families];
+  return [...fonts].map(([family, weights]) => ({ family, weights }));
+}
+
+/** Whether `ital,wght@0,400;0,600`, `wght@400;500` or the older `400,700` names a weight other than the regular one. */
+function asksForWeights(styles: string): boolean {
+  const [axes, values] = styles.includes('@') ? styles.split('@') as [string, string] : ['wght', styles.replaceAll(',', ';')];
+  const place = axes.split(',').indexOf('wght');
+  return place !== -1 && values.split(';').some((value) => {
+    const weight = value.split(',')[place] ?? '';
+    return /^\d+\.\.|^[1-9]\d\d/.test(weight) && !/^400(?!\.\.)/.test(weight);
+  });
 }
 
 /** The fonts this command has asked for already: `--watch` builds again on each save, and does not wait for one twice. */
-const known = new Map<string, Promise<string>>();
+const known = new Map<string, Promise<FontFile | undefined>>();
 
 /**
- * The CSS with the fonts of `families` in it, for a project in `root`. A font that cannot be had is left out with a
- * warning, and its text is shown in the next font of its `font-family`: a build must work without a network too.
+ * The files of `fonts`, for a project in `root`. A font that cannot be had is left out with a warning, and its text is
+ * shown in the next font of its `font-family`: a build must work without a network too.
  */
-export async function fontStyles(families: readonly string[], root: string, get: typeof fetch = fetch): Promise<string> {
+export async function fontFiles(fonts: readonly AskedFont[], root: string, get: typeof fetch = fetch): Promise<FontFile[]> {
   const cache = join(root, 'node_modules', '.cache', 'auwla-fonts');
-  const rules = await Promise.all(families.map((family) => {
-    const key = join(cache, family);
-    const rule = known.get(key) ?? fontRule(family, cache, get);
-    known.set(key, rule);
-    return rule;
+  const files = await Promise.all(fonts.map((font) => {
+    const key = join(cache, `${font.family} ${font.weights}`);
+    const file = known.get(key) ?? fontFile(font, cache, get);
+    known.set(key, file);
+    return file;
   }));
-  return rules.filter((rule) => rule !== '').join('\n');
+  return files.filter((file) => file !== undefined);
 }
 
-/** The families whose fonts are in `styles`, as `fontStyles` wrote them. */
-export function familiesIn(styles: string): string[] {
-  return [...styles.matchAll(/@font-face\{font-family:"([^"]+)"/g)].map(([, family]) => family!);
+/** The files of the fonts that the project in `root` links to in its `index.html`, or in `styles`. */
+export async function projectFonts(root: string, styles: readonly string[] = []): Promise<FontFile[]> {
+  const page = join(root, 'index.html');
+  return await fontFiles(linkedFonts([...(existsSync(page) ? [readFileSync(page, 'utf8')] : []), ...styles]), root);
 }
 
-/** The `@font-face` of one family, or nothing when its font cannot be had. */
-async function fontRule(family: string, cache: string, get: typeof fetch): Promise<string> {
+/** The CSS with these fonts in it, for a host that takes them with the page. */
+export function fontStyles(fonts: readonly FontFile[]): string {
+  return fonts
+    .map(({ family, path }) => `@font-face{font-family:"${family}";src:url(data:font/ttf;base64,${readFileSync(path, 'base64')}) format("truetype")}`)
+    .join('\n');
+}
+
+/** The file of one family: the one kept from an earlier build, or Google's. Nothing when it cannot be had. */
+async function fontFile({ family, weights }: AskedFont, cache: string, get: typeof fetch): Promise<FontFile | undefined> {
+  const name = family.replace(/[^\w-]+/g, '-');
+  const regular = join(cache, `${name}.ttf`);
+  // Which file it came to be is only settled once GitHub has answered, so it has a name of its own.
+  const settled = join(cache, `${name}-weights.ttf`);
+  const kept = weights ? settled : regular;
+  if (existsSync(kept)) {
+    return { family, path: kept };
+  }
+
   try {
-    const font = await fontFile(family, cache, get);
-    return `@font-face{font-family:"${family}";src:url(data:font/ttf;base64,${font.toString('base64')}) format("truetype")}`;
+    let path = kept;
+    let font: Buffer | undefined;
+    if (weights) {
+      try {
+        font = await variableFont(family, get);
+      } catch {
+        // No answer. The regular one for now, and the next build asks again.
+        path = regular;
+      }
+    }
+    if (font === undefined && existsSync(regular)) {
+      font = readFileSync(regular);
+    }
+    font ??= await regularFont(family, get);
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(path, font);
+    return { family, path };
   } catch (error) {
     console.warn(`auwla: the font "${family}" could not be had from Google Fonts, so the app shows the next one of its \`font-family\`. ${error instanceof Error ? error.message : String(error)}`);
-    return '';
+    return undefined;
   }
 }
 
-/** The file of a family's regular font: the one kept from an earlier build, or Google's. */
-async function fontFile(family: string, cache: string, get: typeof fetch): Promise<Buffer> {
-  const kept = join(cache, `${family.replace(/[^\w-]+/g, '-')}.ttf`);
-  if (existsSync(kept)) {
-    return readFileSync(kept);
+/** The font with all weights of a family. Nothing when there is none, or only a very large one. Throws without an answer. */
+async function variableFont(family: string, get: typeof fetch): Promise<Buffer | undefined> {
+  const folder = family.toLowerCase().replace(/[^a-z0-9]/g, '');
+  for (const folders of FONT_FOLDERS) {
+    const about = await ask(`${folders}/${folder}/METADATA.pb`, get);
+    if (about === undefined) {
+      continue;
+    }
+    // Its files, as in `filename: "Syne[wght].ttf"`, the upright one first.
+    const file = [...(await about.text()).matchAll(/filename: "([^"]+\[[^"\]]*wght[^"\]]*\]\.ttf)"/g)]
+      .map(([, name]) => name!)
+      .find((name) => !name.includes('-Italic'));
+    const answer = file === undefined ? undefined : await ask(`${folders}/${folder}/${encodeURIComponent(file)}`, get);
+    const font = answer === undefined ? undefined : Buffer.from(await answer.arrayBuffer());
+    return font === undefined || font.length > LARGEST ? undefined : font;
   }
+  return undefined;
+}
 
+/** The regular font of a family, as Google Fonts gives it. */
+async function regularFont(family: string, get: typeof fetch): Promise<Buffer> {
   const read = async (address: string): Promise<Response> => {
-    const answer = await get(address, {
-      signal: AbortSignal.timeout(PATIENCE),
-      // Google looks at who asks. A browser gets a format that Lynx cannot read, and a plain tool gets TrueType.
-      headers: { 'user-agent': 'auwla' },
-    });
-    if (!answer.ok) {
-      throw new Error(`${address} answered with ${answer.status}.`);
+    const answer = await ask(address, get);
+    if (answer === undefined) {
+      throw new Error(`There is nothing at ${address}.`);
     }
     return answer;
   };
@@ -93,15 +167,21 @@ async function fontFile(family: string, cache: string, get: typeof fetch): Promi
   if (file === undefined) {
     throw new Error('Its styles name no TrueType file.');
   }
-
-  const font = Buffer.from(await (await read(file)).arrayBuffer());
-  mkdirSync(cache, { recursive: true });
-  writeFileSync(kept, font);
-  return font;
+  return Buffer.from(await (await read(file)).arrayBuffer());
 }
 
-/** The CSS with the fonts that the project in `root` links to in its `index.html`, or in `styles`. */
-export async function projectFontStyles(root: string, styles: readonly string[] = []): Promise<string> {
-  const page = join(root, 'index.html');
-  return await fontStyles(linkedFamilies([...(existsSync(page) ? [readFileSync(page, 'utf8')] : []), ...styles]), root);
+/** What is at `address`, or nothing when nothing is. Throws for any other answer, and for none. */
+async function ask(address: string, get: typeof fetch): Promise<Response | undefined> {
+  const answer = await get(address, {
+    signal: AbortSignal.timeout(PATIENCE),
+    // Google looks at who asks. A browser gets a format that Lynx cannot read, and a plain tool gets TrueType.
+    headers: { 'user-agent': 'auwla' },
+  });
+  if (answer.status === 404) {
+    return undefined;
+  }
+  if (!answer.ok) {
+    throw new Error(`${address} answered with ${answer.status}.`);
+  }
+  return answer;
 }

@@ -412,11 +412,19 @@ notices nothing. The places of pages are kept by their entry in the history, lik
 on Android a sticky header with a `z-index` moved down by as much as the page scrolled. Every scroll view of ours has the class
 `aw-holds-layers`, a `transform` that moves nothing, which makes it a stacking context.
 
+**A box that becomes a layer takes what is in it along.** A `transform` or an `opacity` below 1 makes a stacking context as well. When a
+class adds one, Lynx moves every element with a `z-index` in the box to it, as views (`MoveZChildrenRecursively`). A text field that is
+moved loses the keyboard: `.search.focused { transform: translateY(-2px) }` made a search field that took no letter. So a box that has such
+a state is a layer all the time on a phone (`steadyLayers` in `lynx-css.ts`, `--aw-steady`). And as the field loses the focus in the middle
+of Lynx's update, its `blur` came there too, and what the page changed then broke Lynx's list of what to draw, which it went through
+without an end. Events that come during a flush now wait for its end (`isFlushing` in `flush.ts`).
+
 **`position: sticky`** is Lynx's own on a phone. `enableNewSticky` in the template options makes it work at any depth. The desktop's
 engine, Clay, stops the whole app at the first sticky element in a scroll view: `BaseView::CheckStickyOnParentScrollAndReset` writes to
 `post_translation_`, an empty `std::optional` (Lynxtron 0.0.34). One with a `z-index` only escaped that because it had left the scroll
 view. So the CSS says `position: var(--aw-sticky, relative)`: a phone's page sets the variable, and on the desktop
-[sticky.ts](../packages/universal/lynx/sticky.ts) moves the element as its scroller scrolls. When a newer Lynxtron has this right,
+[sticky.ts](../packages/universal/lynx/sticky.ts) moves the element as its scroller scrolls. `boundingClientRect` there does not count
+that movement. When a newer Lynxtron has this right,
 `hasSticky` can say yes there too, and the file can go.
 
 An app's own `<Transition>` installs itself as the router's way between pages, which took it away from `page-motion.ts`, and the
@@ -591,9 +599,15 @@ order and weight stay as written.
 
 ### Fonts
 
-[google-fonts.ts](../packages/universal/src/google-fonts.ts) reads the Google Fonts addresses in `index.html` and the CSS, gets each
-family's regular TrueType file, and writes it as an `@font-face` with a `data:` address into the module `web-fonts.css`. Lynx takes one
-file for a family and makes bold and italic itself. Google sends TrueType to whoever is no browser, so the build names itself `auwla`.
+[google-fonts.ts](../packages/universal/src/google-fonts.ts) reads the Google Fonts addresses in `index.html` and the CSS, and gets one
+TrueType file for each family, as Lynx takes no more. For a family with more weights than the regular one, that is the variable font from
+`github.com/google/fonts`; Google Fonts itself sends a file for each weight to whoever is no browser. `lynx-css.ts` then writes
+`font-variation-settings: "wght" 500` beside `font-weight: 500`, and the property is among those that are inherited
+(`customCSSInheritanceList`). Android makes its own bold on top of that, so for 600 and up a phone gets `normal` there (`--aw-bold`).
+
+**On the desktop** the fonts are in the bundle, as `@font-face` with a `data:` address in the module `web-fonts.css`. **On Android** they are
+files in the app's assets (`fontsApart`), which `AppFonts.java` gives to Lynx by their names. In the bundle they made the app stand still for
+seconds: Lynx knows such a font by its address, here the whole font as text, and compares it for each piece of text it draws.
 
 `lynx-css.ts` puts three more things in Lynx's words:
 
@@ -601,6 +615,13 @@ file for a family and makes bold and italic itself. Google sends TrueType to who
 - `font-family: inherit` is left out, for Lynx looks for a font of that name.
 - Of a list that begins with a font the app brings, only that one stays, in variables too. The desktop's text field takes a whole list for
   the name of one font (`EditableView::SetFontFamily`). Letters the font does not have still come from the system's.
+
+### Sizes, and values Lynx does not have
+
+A `rem` is 16 pixels, as `initial-values.css` sets on the page; Lynx's own is 14. `display: inline`, `max-width: none` and
+`aspect-ratio: auto` mean nothing to Lynx, and what a rule for smaller windows said stayed. They are written as `linear`, a very large size
+and `-1`. The desktop's Lynx does not know the window's size before the first layout, so the host sends it (`StartData.size`): the page was
+built for a window of no width first, and then again.
 
 ### Elements made by a call
 

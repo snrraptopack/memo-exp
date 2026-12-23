@@ -159,6 +159,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
     const data = {
       storage: readSavedValues(file),
       device: device.now(),
+      size: contentSize(window),
       ...(report === undefined ? {} : { notes: true }),
       ...startData,
       network: 'host',
@@ -199,6 +200,12 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
     menuBarNow,
     readSavedValues: () => readSavedValues(file),
   };
+}
+
+/** The size of the page in `window`: the window without its frame. */
+function contentSize(window) {
+  const [width, height] = window.getContentSize();
+  return { width, height };
 }
 
 /**

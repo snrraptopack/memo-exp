@@ -170,8 +170,15 @@ let colorRules = new RulesByClass<ColorNote>([]);
 let boxRules = new RulesByClass(NO_NOTES.generated);
 let blurRules = new RulesByClass(NO_NOTES.blurs);
 
+/** How much a rule weighs against others: a class more than a tag, which is a class with `aw-` before it here. */
+function weightOf({ classes, under = [] }: { readonly classes: readonly string[]; readonly under?: readonly (readonly string[])[] }): number {
+  const sum = (names: readonly string[]) => names.reduce((total, name) => total + (name.startsWith('aw-') ? 1 : 3), 0);
+  return sum(classes) + under.reduce((total, part) => total + sum(part), 0);
+}
+
 function readNotes(own: ReadonlySet<string>): Said {
-  const rules = hintRules.for(own);
+  // As CSS has it: the rule that names more wins, and of two that name as much the later one.
+  const rules = hintRules.for(own).sort((one, other) => weightOf(one) - weightOf(other));
   const generated: { [Place in GeneratedPlace]?: GeneratedBox['content'] } = {};
   for (const { place, content } of boxRules.for(own)) {
     generated[place] = content;
@@ -225,16 +232,14 @@ export function colorOf(node: PlacedNode): string | undefined {
   for (let i = 0; i < rules.length; i++) {
     const rule = rules[i]!;
     if ((rule.media === undefined || matchesMedia(rule.media)) && (rule.under === undefined || standsIn(node, rule.under))) {
-      const specificity = rule.classes.reduce((sum, name) => sum + (name.startsWith('aw-') ? 1 : 3), 0)
-        + (rule.under?.reduce((sum, part) => sum + part.reduce((s, n) => s + (n.startsWith('aw-') ? 1 : 3), 0), 0) ?? 0);
-      const score = (rule.important ? 1_000_000 : 0) + specificity;
+      const score = (rule.important ? 1_000_000 : 0) + weightOf(rule);
       if (score >= bestScore) {
         bestScore = score;
         best = rule;
       }
     }
   }
-  return best === undefined ? undefined : resolveThemeColor(best.color);
+  return best === undefined ? undefined : resolveThemeColor(best.color, node);
 }
 
 /** The page's own `color` (`body` / `:root`), as a fallback when no closer ancestor sets one. */
@@ -243,8 +248,11 @@ export function pageColor(): string | undefined {
   return colorOf({ allClasses: classes, shownClasses: classes, parentNode: null });
 }
 
-/** Resolve a concrete color or a `:root` `var(--x)` for the active page classes and `@media` state. */
-function resolveThemeColor(value: string, depth = 0): string | undefined {
+/**
+ * The color that `value` is at `node`: itself, or for a `var(--x)` what the nearest `style` around it sets, and else
+ * what `:root` does, for the active page classes and `@media` state.
+ */
+function resolveThemeColor(value: string, node: PlacedNode, depth = 0): string | undefined {
   const trimmed = value.trim();
   if (!trimmed.includes('var(')) {
     return trimmed;
@@ -257,6 +265,12 @@ function resolveThemeColor(value: string, depth = 0): string | undefined {
     return undefined;
   }
   const name = match[1]!;
+  for (let around: PlacedNode | null = node; around !== null; around = around.parentNode) {
+    const own = around.ownVariable?.(name);
+    if (own !== undefined) {
+      return resolveThemeColor(own, around, depth + 1);
+    }
+  }
   const vars = notes.vars ?? [];
   for (let i = vars.length - 1; i >= 0; i--) {
     const entry = vars[i]!;
@@ -264,10 +278,10 @@ function resolveThemeColor(value: string, depth = 0): string | undefined {
       continue;
     }
     if (entry.classes.every((cls) => pageClasses.has(cls)) && (entry.media === undefined || matchesMedia(entry.media))) {
-      return resolveThemeColor(entry.value, depth + 1);
+      return resolveThemeColor(entry.value, node, depth + 1);
     }
   }
-  return match[2] !== undefined ? resolveThemeColor(match[2], depth + 1) : undefined;
+  return match[2] !== undefined ? resolveThemeColor(match[2], node, depth + 1) : undefined;
 }
 
 /** What the CSS says of how an element with these classes is built: the same object each time. */
@@ -315,6 +329,8 @@ export interface PlacedNode {
   /** The classes its Lynx element has: `allClasses` is only for HTML. */
   readonly shownClasses: string;
   readonly parentNode: PlacedNode | null;
+  /** The value of a variable its own `style` sets. */
+  ownVariable?(name: string): string | undefined;
 }
 
 /** What the CSS says of how this element is built, where it stands: the same object each time. */

@@ -242,3 +242,25 @@ it('names only the font the app brings, not those a browser has instead', () => 
   expect(out).toContain('.a{font-family:"Syne"}');
   expect(out).toContain('.b{font-family:Georgia,serif}');
 });
+
+it('asks a font the app brings for the weight itself', () => {
+  const css = '.a{font-weight:500}.b{font-weight:bold}';
+  expect(toLynxCss(css, cssContext([css], ['Syne'])))
+    .toBe('.a{font-variation-settings:"wght"500;font-weight:500}.b{font-variation-settings:var(--aw-bold, "wght" 700);font-weight:bold}');
+  expect(toLynxCss(css)).toBe('.a{font-weight:500}.b{font-weight:bold}');
+});
+
+it('takes back what a smaller window has: `inline`, `none` and `auto`', () => {
+  expect(toLynxCss('.a{display:inline}')).toBe('.a{display:linear}');
+  expect(toLynxCss('.a{max-width:none}')).toBe('.a{max-width:100000px}');
+  expect(toLynxCss('.a{max-width:50ch}')).toBe('.a{max-width:30em}');
+});
+
+it('has a box that moves in some state be a layer always', () => {
+  // Or a text field with a `z-index` in it would be moved to another place as it gets the focus, and lose the keyboard.
+  const steady = 'transform:var(--aw-steady, none)';
+  expect(toLynxCss('.a{color:red}.a.on{transform:scale(2)}')).toBe(`.a{${steady};color:red}.a.on{transform:scale(2)}`);
+  expect(toLynxCss('.a{color:red}.a.on{opacity:.5}')).toContain(steady);
+  expect(toLynxCss('.a{transform:scale(1)}.a.on{transform:scale(2)}')).not.toContain(steady);
+  expect(toLynxCss('.a{color:red}.a.on{color:blue}')).not.toContain(steady);
+});

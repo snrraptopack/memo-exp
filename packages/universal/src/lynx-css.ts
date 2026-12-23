@@ -118,6 +118,8 @@ export interface StyleHint {
   readonly tall?: true;
   /** Whether it is as wide and as tall as what it is in. */
   readonly fills?: true;
+  /** Whether it has a least height of its own. */
+  readonly heightAtLeast?: boolean;
   /** Its `aspect-ratio`, as its width divided by its height. False for `auto`. */
   readonly ratio?: number | false;
   /** Whether what is in it stands in a grid. */
@@ -276,6 +278,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   });
   stackSingleColumns(ast);
   raiseSticky(ast);
+  steadyLayers(ast);
   for (const { list, item, rule } of cursorRules) {
     list.insert(list.createItem(rule), item.next);
   }
@@ -421,6 +424,9 @@ function rewriteDeclarations(rule: Rule, { variables, mixes, rings, fonts }: Css
   const { children } = rule.block;
   fontByPart(children);
   sayFamilies(children, fonts);
+  if (fonts.size > 0) {
+    weightByAxis(children);
+  }
   setMixes(children, variables, mixes);
   children.forEach((node, item) => {
     if (node.type !== 'Declaration' || node.property.startsWith('--')) {
@@ -483,6 +489,26 @@ function fontByPart(declarations: List<CssNode>): void {
     } else if (/^(?:inherit|unset)$/.test(valueOf(node))) {
       // Letters are as those around them anyway.
       declarations.remove(item);
+    }
+  });
+}
+
+/**
+ * Lynx has one file for a font family, and makes only a bold from it. Where that file holds all weights
+ * (`google-fonts.ts`), it draws the one that the font's `wght` axis asks for: `font-weight: 500`, a real 700.
+ *
+ * Android would make a real bold bolder still, so a phone keeps the bold it makes (`--aw-bold`, `lynx/sticky.ts`).
+ */
+function weightByAxis(declarations: List<CssNode>): void {
+  declarations.forEach((node, item) => {
+    if (node.type !== 'Declaration' || node.property !== 'font-weight') {
+      return;
+    }
+    const said = valueOf(node);
+    const weight = Number({ normal: '400', bold: '700', bolder: '700', lighter: '300' }[said] ?? said);
+    if (weight >= 1 && weight <= 1000) {
+      const axis = `"wght" ${weight}`;
+      declarations.insert(declarations.createItem(declarationOf(['font-variation-settings', weight < 600 ? axis : `var(--aw-bold, ${axis})`])), item);
     }
   });
 }
@@ -730,6 +756,36 @@ const MORE_THAN_A_STACK = /^(?:height|min-height|max-height|flex|grid-template-(
 
 /** `position: sticky`, as it is written for Lynx: its own on a phone, and none on the desktop (`lynx/sticky.ts`). */
 const STICKY = 'var(--aw-sticky, relative)';
+
+/** Whether a rule makes its element a layer of its own to Lynx, as a `transform` and an `opacity` do. */
+function makesLayer({ said }: ReadRule): boolean {
+  return !/^(?:none)?$/.test(said.get('transform') ?? '') || !/^(?:1(?:\.0*)?|100%)?$/.test(said.get('opacity') ?? '');
+}
+
+/**
+ * Have a box that is a layer in some state, as `.search.focused { transform: translateY(-2px) }` makes it, be one always.
+ *
+ * Lynx hangs an element with a `z-index` in the nearest layer around it. As a box becomes one, all such elements in it
+ * are moved there, and moved out again after. On Android a moved text field loses the keyboard: a search field whose box
+ * was lifted a little by the focus took no letter. So on a phone the box has a `transform` from the start, which moves
+ * nothing (`--aw-steady`, `lynx/sticky.ts`).
+ */
+function steadyLayers(ast: CssNode): void {
+  const rules = rulesIn(ast);
+  for (const state of rules.filter(makesLayer)) {
+    const own = state.subjects.flatMap((classes) => rules.filter(({ subjects }) => (
+      subjects.some((names) => names.length < classes.length
+        // Not for a tag, which would be all of them.
+        && names.some((name) => !name.startsWith('aw-'))
+        && names.every((name) => classes.includes(name)))
+    )));
+    if (own.length > 0 && !own.some(({ said }) => said.has('transform'))) {
+      own[0]!.block.prependData(declarationOf(['transform', 'var(--aw-steady, none)']));
+      // The next state of the same box finds it done.
+      (own[0]!.said as Map<string, string>).set('transform', '');
+    }
+  }
+}
 
 /** A rule as it is read to compare it with others: what it says, and the classes of the elements it is for. */
 interface ReadRule {
@@ -1057,6 +1113,9 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
     }
     if (node.property === 'height' && value !== 'auto') {
       hint.tall = true;
+    }
+    if (node.property === 'min-height') {
+      hint.heightAtLeast = parseFloat(value) > 0;
     }
     if (node.property === 'aspect-ratio') {
       const [, across, down = '1'] = /^([\d.]+)(?:\s*\/\s*([\d.]+))?$/.exec(value) ?? [];

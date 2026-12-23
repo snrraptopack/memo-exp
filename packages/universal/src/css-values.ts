@@ -92,6 +92,24 @@ export function nativeDeclarations(
     // block does: one under another, each as wide as the box.
     return [[property, 'linear']];
   }
+  if (/^max-(?:width|height)$/.test(property) && value === 'none') {
+    // Lynx has no such value, and kept the limit that a smaller window has.
+    return [[property, '100000px']];
+  }
+  if (property === 'aspect-ratio' && value === 'auto') {
+    // Likewise. This is what it has for "none" itself.
+    return [[property, '-1']];
+  }
+  if (/\dch\b/.test(value)) {
+    // How wide the font's "0" is, which Lynx does not tell. In most fonts that is about 0.6 of the size of the letters.
+    const wide = value.replace(/([\d.]+)ch\b/g, (_whole, count: string) => `${Math.round(Number(count) * 600) / 1000}em`);
+    return nativeDeclarations(property, wide, variables, mixes);
+  }
+  if (property === 'display' && /^inline(?:-block)?$/.test(value)) {
+    // Lynx passes over these, and a label with `display: none` stayed hidden where a wider window says `inline`. Which
+    // boxes stand in a line is worked out by the page (`lynx/flow.ts`), so here it only has to be shown.
+    return [[property, 'linear']];
+  }
   if (property === 'display' && value === 'inline-flex') {
     // Lynx does not support `inline-flex` and silently drops it; `flex` preserves horizontal row layout and alignment.
     return [[property, 'flex']];

@@ -36,6 +36,9 @@ export function endOf(code: number | null, signal: string | null): string | unde
   return `it ended with code ${code}`;
 }
 
+/** Lines Lynx prints by the hundred that say nothing of the app. */
+const CHATTER = /^.*(?:VERBOSE:|target view: \d+ not found|ExtensionModuleImpl).*\r?\n?/gm;
+
 /** Lynxtron says so in the terminal when a signal ended the app, and gives 1 itself. */
 const ENDED_BY_SIGNAL = /exited with signal (\w+)/;
 
@@ -54,7 +57,7 @@ export function runReported(command: string, args: readonly string[], root: stri
     for (const [from, to] of [[child.stdout, process.stdout], [child.stderr, process.stderr]] as const) {
       from.on('data', (text: Buffer) => {
         to.write(text);
-        appendFileSync(file, text);
+        appendFileSync(file, text.toString().replace(CHATTER, ''));
         signal ??= ENDED_BY_SIGNAL.exec(text.toString())?.[1];
       });
     }

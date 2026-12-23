@@ -20,10 +20,12 @@ function* descendants(node: NativeNode): Generator<NativeNode> {
 }
 
 /** Open a `<select>`'s list, look at it as Lynx has it, and close it as the phone's back button does. */
-function openList(select: NativeNode) {
+async function openList(select: NativeNode) {
   const page = pageOf(select).element!;
   const before = __GetChildren(page).length;
   select.dispatchNative('click');
+  // In a window, Lynx first says where the `<select>` is.
+  await new Promise((resolve) => setTimeout(resolve, 100));
   const layer = __GetChildren(page)[before]!;
   const [sheet] = __GetChildren(layer);
   const options = __GetChildren(sheet!);
@@ -83,7 +85,7 @@ async function exercise(root: NativeNode) {
   // A button in a sentence stands with its middle at the letters' middle, and one by itself is no such piece.
   const besideWords = [byId('help'), byId('send')].map((button) => nativeClasses(button).includes('aw-piece'));
 
-  const list = openList(byId('kind'));
+  const list = await openList(byId('kind'));
 
   await press('send');
   return { boxes, besideWords, list, empty, typed, agreed, sent, entered, kinds, counted: byId('para').textContent };

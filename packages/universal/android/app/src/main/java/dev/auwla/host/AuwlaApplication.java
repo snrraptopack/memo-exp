@@ -9,6 +9,7 @@ import com.facebook.imagepipeline.memory.PoolFactory;
 import com.lynx.service.image.LynxImageService;
 import com.lynx.service.log.LynxLogService;
 import com.lynx.tasm.LynxEnv;
+import com.lynx.tasm.behavior.shadow.text.TypefaceCache;
 import com.lynx.tasm.service.LynxServiceCenter;
 
 /**
@@ -28,6 +29,7 @@ public final class AuwlaApplication extends Application {
         // Lynx itself. Each LynxView brings its own bundle loader and elements (`MainActivity`),
         // so none are given here.
         LynxEnv.inst().init(this, null, null, null);
+        TypefaceCache.addLazyProvider(new AppFonts(getAssets()));
     }
 
     /** The services Lynx asks for: pictures, and its log. */

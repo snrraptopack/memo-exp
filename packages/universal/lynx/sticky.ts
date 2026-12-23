@@ -12,21 +12,25 @@ import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { flushPage } from './flush';
 import { listen, unlisten } from './listeners';
-
-declare const SystemInfo: { readonly platform: string };
+import { isPhone } from './platform';
 
 /** Whether this Lynx has a `position: sticky` that works. */
 export function hasSticky(): boolean {
-  return /^(?:Android|iOS)$/i.test(SystemInfo.platform);
+  return isPhone();
 }
 
 /** What the page's own element says for all in it. */
 export function pageVariables(): string {
-  return hasSticky() ? '--aw-sticky: sticky;' : '';
+  // The second: a phone makes a bold itself (`weightByAxis` in `src/lynx-css.ts`).
+  // The third: a box stays the one layer it may become (`steadyLayers`, there too).
+  return hasSticky() ? '--aw-sticky: sticky; --aw-bold: normal; --aw-steady: translateX(0px);' : '';
 }
 
 /** How old a measure may be, in milliseconds, before it is taken again: what is above the element may have grown. */
 const FRESH = 250;
+
+/** How long the scroller must be still, in milliseconds, before a last look at where everything is. */
+const STILL = 120;
 
 /** Where an element lies in what is scrolled, in pixels. */
 interface Place {
@@ -44,6 +48,8 @@ export class Sticky {
   /** How far it is moved now. */
   private moved = 0;
   private stopped = false;
+  /** The last look, once the scroller is still. */
+  private lastLook: ReturnType<typeof setTimeout> | undefined;
 
   /** `move` puts the element so many pixels lower than it would be. */
   constructor(
@@ -55,11 +61,14 @@ export class Sticky {
     private readonly move: (by: number) => void,
   ) {
     listen(scroller, 'scroll', this.scrolledTo, {});
+    // The page's scroller is one for all pages, and may still be where the one before was.
+    this.lookLater();
   }
 
   /** It sticks no more. The scroller must forget it, or it would keep the element in memory after it left the page. */
   stop(): void {
     this.stopped = true;
+    clearTimeout(this.lastLook);
     unlisten(this.scroller, 'scroll', this.scrolledTo);
   }
 
@@ -73,7 +82,18 @@ export class Sticky {
       this.measure();
     }
     this.follow();
+    this.lookLater();
   };
+
+  /** While it moves, what Lynx answers is often about a moment ago. So there is one more look once all is still. */
+  private lookLater(): void {
+    clearTimeout(this.lastLook);
+    this.lastLook = setTimeout(() => {
+      if (!this.stopped) {
+        this.measure();
+      }
+    }, STILL);
+  }
 
   /** Be where it should be, and show that. */
   private follow(): void {
@@ -89,7 +109,7 @@ export class Sticky {
     }
   }
 
-  /** Ask Lynx where the element, its parent and the scroller are. It answers a moment later. */
+  /** Ask Lynx where the element, its parent and the scroller are, and how far it is scrolled. It answers a moment later. */
   private measure(): void {
     const element = this.elementNow();
     const parent = this.parentNow();
@@ -97,14 +117,15 @@ export class Sticky {
       return;
     }
     this.measuredAt = Date.now();
-    const { moved } = this;
-    void Promise.all([element, parent, this.scroller].map(boxOf)).then(([own, around, view]) => {
-      if (own === undefined || around === undefined || view === undefined || moved !== this.moved) {
-        // Moved meanwhile, so the answer is about two places at once. The next one comes with the next scroll.
+    const scroller = ask<{ readonly scrollTop: number }>(this.scroller, 'getScrollInfo');
+    void Promise.all([boxOf(element), boxOf(parent), boxOf(this.scroller), scroller]).then(([own, around, view, scroll]) => {
+      if (own === undefined || around === undefined || view === undefined || scroll === undefined || this.stopped) {
         return;
       }
-      const natural = own.top - moved - view.top + this.scrolled;
-      this.place = { natural, room: Math.max(0, around.top + around.height - (own.top - moved) - own.height) };
+      // How far it is scrolled as Lynx looked, which the last event we heard may not say.
+      this.scrolled = scroll.scrollTop;
+      // Lynx gives the box as it is laid out, without what `move` adds.
+      this.place = { natural: own.top - view.top + scroll.scrollTop, room: Math.max(0, around.top + around.height - own.top - own.height) };
       this.follow();
     });
   }
@@ -116,9 +137,14 @@ interface Box {
 }
 
 function boxOf(element: ElementRef): Promise<Box | undefined> {
+  return ask<Box>(element, 'boundingClientRect');
+}
+
+/** What one of an element's own methods answers, or nothing when it is gone. */
+function ask<Answer>(element: ElementRef, method: string): Promise<Answer | undefined> {
   return new Promise((resolve) => {
-    __InvokeUIMethod(element, 'boundingClientRect', {}, ({ code, data }) => {
-      resolve(code === 0 ? data as Box : undefined);
+    __InvokeUIMethod(element, method, {}, ({ code, data }) => {
+      resolve(code === 0 ? data as Answer : undefined);
     });
   });
 }

@@ -62,7 +62,7 @@ import { DRAWING_TAG, drawingOf } from './drawing';
 import { controlsIn, Field, formEntries, inputSort, isDisabled, labelledBy, requestSubmit, resetForm, formOf } from './fields';
 import { Flow, isFlowTag, SCROLLER, takeOut } from './flow';
 import { placeRest } from './first-look';
-import { beforeFlush, flushPage, holdsEmptiedView, removeNow, removeOnceEmptied } from './flush';
+import { beforeFlush, flushPage, holdsEmptiedView, removeNow, removeOnceEmptied, afterFlush, isFlushing as lynxIsFlushing } from './flush';
 import { RowList } from './list';
 import { mediaAddress } from './media-address';
 import { Modal } from './modal';
@@ -739,6 +739,20 @@ export class NativeNode {
     return pageColor();
   }
 
+  /** The colors in what is here may be others now, as this element's `style` sets variables or a color. */
+  private recolorDrawings(): void {
+    if (!this.recolors && /--|(?:^|;)\s*color\s*:/.test(this.getAttribute('style') ?? '')) {
+      this.recolors = true;
+      beforeFlush(() => {
+        this.recolors = false;
+        this.redrawDrawings();
+      });
+    }
+  }
+
+  /** Whether that is to come with the next flush. */
+  private recolors = false;
+
   /** Re-render any descendant `<svg>` elements after an ancestor's color or page theme changes. */
   redrawDrawings(): void {
     if (this.localName === DRAWING_TAG) {
@@ -1141,6 +1155,16 @@ export class NativeNode {
       __SetAttribute(this.element, 'text', words);
     }
     this.shownWords = words;
+  }
+
+  renewText(): void {
+    this.element = undefined;
+  }
+
+  /** The value of a variable that this element's own `style` sets: `style="--accent: #b85d43"`. */
+  ownVariable(name: string): string | undefined {
+    const inline = this.attributes.get('style');
+    return inline === undefined || !inline.includes(name) ? undefined : variablesIn(inline).get(name);
   }
 
   get textContent(): string {
@@ -1857,6 +1881,9 @@ export class NativeNode {
     }
     if (name === 'style' || (this.kind.attributeStyle !== undefined && /^(?:width|height)$/.test(name))) {
       this.showStyle();
+      if (name === 'style') {
+        this.recolorDrawings();
+      }
       return;
     }
     if (isAccessibilityAttribute(name)) {
@@ -2052,8 +2079,8 @@ export class NativeNode {
   private fillFrame(): void {
     const frame = this.parentNode;
     const { fills } = this.allClasses === '' ? {} as Hints : hintsOf(this);
-    const { ratio, tall, display } = frame === null || frame.allClasses === '' ? {} as Hints : hintsOf(frame);
-    const hasHeight = typeof ratio === 'number' || (tall === true && display?.endsWith('flex') !== true);
+    const { ratio, tall, heightAtLeast, display } = frame === null || frame.allClasses === '' ? {} as Hints : hintsOf(frame);
+    const hasHeight = typeof ratio === 'number' || ((tall === true || heightAtLeast === true) && display?.endsWith('flex') !== true);
     const over = fills === true && hasHeight;
     if (over !== this.fillsFrame) {
       this.fillsFrame = over;
@@ -2750,6 +2777,10 @@ export class NativeNode {
 
     const listeners = new Set<Listener>();
     const hear = (lynxEvent: ElementEvent) => {
+      if (lynxIsFlushing()) {
+        afterFlush(() => hear(lynxEvent));
+        return;
+      }
       if (source.bubbles === true && this.isHeardCloser(event, lynxEvent)) {
         return;
       }
@@ -3035,6 +3066,21 @@ const lastHeard = new Map<string, { readonly by: readonly NativeNode[]; readonly
 
 /** Lynx goes on to the next element at once. Nobody touches twice within this many milliseconds. */
 const SAME_EVENT = 40;
+
+/** The variables a `style` text sets, by their names. The last few texts are kept: each icon of a page asks for the same. */
+function variablesIn(style: string): ReadonlyMap<string, string> {
+  let variables = knownVariables.get(style);
+  if (variables === undefined) {
+    variables = new Map([...style.matchAll(/(?:^|;)\s*(--[\w-]+)\s*:\s*([^;]+)/g)].map(([, name, value]) => [name!, value!.trim()]));
+    if (knownVariables.size > 20) {
+      knownVariables.clear();
+    }
+    knownVariables.set(style, variables);
+  }
+  return variables;
+}
+
+const knownVariables = new Map<string, ReadonlyMap<string, string>>();
 
 /** Replace `currentColor` in an SVG string with the resolved CSS color when one is known. */
 function withCurrentColor(svg: string, color: string | undefined): string {

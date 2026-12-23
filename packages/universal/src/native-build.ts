@@ -30,7 +30,7 @@ import { createApplication, fileSystemHost, importCandidates, type Application, 
 import { HTML_TAGS } from './html-tags.ts';
 import { cssContext, flatCss, toLynxCss, type CssNotes } from './lynx-css.ts';
 import { namedLocales, usedNativeApis, usesNetwork, type NativeApi } from './native-apis.ts';
-import { familiesIn, projectFontStyles } from './google-fonts.ts';
+import { fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
 import { drawsSvgText, usedNativeElements, type NativeElement } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from './native.ts';
@@ -72,6 +72,11 @@ export interface NativeBuildOptions {
   /** Say only what went wrong. */
   readonly quiet?: boolean;
   /**
+   * Leave the web fonts out of the bundle, for a host that has them as files beside it (`NativeBuild.fonts`): Android
+   * compares the whole of a font in a bundle for each text it draws.
+   */
+  readonly fontsApart?: boolean;
+  /**
    * A module exporting `checks`, for the smoke tests: the page runs one when the desktop host
    * asks (`tests/smoke/`). Apps leave it out.
    */
@@ -90,6 +95,8 @@ export interface NativeBuild {
   readonly apis: readonly NativeApi[];
   /** The elements the app uses that Android has as libraries of their own (`native-elements.ts`). */
   readonly elements: readonly NativeElement[];
+  /** The web fonts the app links to, as files on this PC (`google-fonts.ts`). */
+  readonly fonts: readonly FontFile[];
 }
 
 /** The bundle's name when a build gives none. */
@@ -180,7 +187,8 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
   //    removed module leaves nothing behind.
   const application = nativeApplication(options, component);
   const build = await application.build();
-  const compiled = compiledApp(build, root, await fontsOf(build, root));
+  const fonts = await fontsOf(build, root);
+  const compiled = compiledApp(build, root, fonts, options.fontsApart);
   rmSync(work, { recursive: true, force: true });
   for (const [path, text] of compiled.files) {
     writeFile(join(work, path), text);
@@ -237,6 +245,7 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     network,
     apis,
     elements: usedNativeElements(bundled + compiled.madeByCall, styles.blurs.length > 0, compiled.drawsText),
+    fonts,
   };
   return { built, component, application, app: compiled, ...(localesCode === undefined ? {} : { localesCode }) };
 }
@@ -308,9 +317,9 @@ export interface CompiledApp {
 /** The module with the web fonts of the app (`google-fonts.ts`). */
 const FONTS_MODULE = 'web-fonts.css';
 
-/** The CSS with the web fonts that the app links to. */
-export async function fontsOf({ client }: ApplicationBuild, root: string): Promise<string> {
-  return await projectFontStyles(root, client.ok ? Object.values(client.css ?? {}) : []);
+/** The web fonts that the app links to. */
+export async function fontsOf({ client }: ApplicationBuild, root: string): Promise<readonly FontFile[]> {
+  return await projectFonts(root, client.ok ? Object.values(client.css ?? {}) : []);
 }
 
 /**
@@ -320,7 +329,7 @@ export async function fontsOf({ client }: ApplicationBuild, root: string): Promi
 const MADE_BY_CALL = /\bcreate(?:Source)?ComponentValue\(\s*["']([a-z][\w-]*)["']/g;
 
 /** What the compiler made of the app, as Lynx needs it. Throws the app's mistake when it has one. */
-export function compiledApp({ client }: ApplicationBuild, root: string, fonts = ''): CompiledApp {
+export function compiledApp({ client }: ApplicationBuild, root: string, fonts: readonly FontFile[] = [], fontsApart = false): CompiledApp {
   if (!client.ok) {
     const { error } = client;
     throw new Error(`auwla: the app did not compile for its native bundle.\n${readPath(root, error.path)}:${error.line}:${error.column}: ${error.message}`);
@@ -348,13 +357,13 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts = 
   }
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
   const sheets = Object.entries(client.css ?? {}).map(([path, css]) => [path, flatCss(css)] as const);
-  const context = cssContext(sheets.map(([, css]) => css), familiesIn(fonts));
+  const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family));
   for (const [path, css] of sheets) {
     files.set(path, toLynxCss(css, context));
   }
 
-  if (fonts !== '') {
-    files.set(FONTS_MODULE, fonts);
+  if (fonts.length > 0 && !fontsApart) {
+    files.set(FONTS_MODULE, fontStyles(fonts));
   }
 
   const modules = Object.values(client.output).join('\n');
@@ -717,11 +726,13 @@ const TEMPLATE_CSS_OPTIONS = {
     'font-family',
     'font-size',
     'font-style',
+    'font-variation-settings',
     'font-weight',
     'letter-spacing',
     'line-height',
     'text-align',
     'text-shadow',
+    'white-space',
   ],
   enableCSSInvalidation: true,
   /**

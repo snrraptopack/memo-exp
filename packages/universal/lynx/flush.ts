@@ -97,11 +97,33 @@ export function afterFlush(call: () => void): void {
   waitingCalls.push(call);
 }
 
+/** Whether Lynx is taking over the page's changes right now. */
+let flushing = false;
+
+/**
+ * Whether it is. Android tells some things in the middle of it: a text field that is taken off the page, or moved to
+ * another place in it, loses the focus right then. What the page changes there would go into Lynx's half-done update,
+ * which it does not survive, so such an event waits (`NativeNode.bind`).
+ */
+export function isFlushing(): boolean {
+  return flushing;
+}
+
+function flushTree(): void {
+  const within = flushing;
+  flushing = true;
+  try {
+    flushElementTree();
+  } finally {
+    flushing = within;
+  }
+}
+
 /** Show every change so far. Only from outside an update (above). */
 export function flushPage(): void {
   prepareFlush();
 
-  flushElementTree();
+  flushTree();
 
   while (emptied.length > 0 && !isDestroyed()) {
     // One that holds another waits for the next round, when that one's removal has been shown.
@@ -119,7 +141,7 @@ export function flushPage(): void {
       }
     }
     emptied = nextEmptied;
-    flushElementTree();
+    flushTree();
   }
 
   // Taken off the list first: a call may lead to another flush, which must not repeat them.

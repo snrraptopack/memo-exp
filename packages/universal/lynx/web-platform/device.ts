@@ -338,6 +338,11 @@ export function updateDevice(state: Partial<DeviceState>): void {
   }
 }
 
+/** The page's size, or nothing as long as nobody has said it. */
+export function pageSize(): { readonly width: number; readonly height: number } | undefined {
+  return size.width === 0 ? undefined : size;
+}
+
 /** The page now has this size. */
 export function setPageSize(width: number, height: number): void {
   if (width === size.width && height === size.height) {

@@ -55,7 +55,7 @@
  */
 // First of all: the web platform's built-ins must be in place before any module below runs, and
 // Auwla's router makes a `URL` as it loads. Imports run in the order they are written.
-import { installNetworkStubs, setServer, setPageSize, startDevice, updateDevice, type DeviceState } from './web-platform';
+import { installNetworkStubs, setServer, pageSize, setPageSize, startDevice, updateDevice, type DeviceState } from './web-platform';
 import { isDestroyed, onDestroy, onMessage, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
@@ -214,6 +214,8 @@ interface StartData {
   readonly notes?: boolean;
   /** What the phone draws over at each edge of the page (`safe-area.ts`). None when not given. */
   readonly safeArea?: SafeArea;
+  /** The window's size, in CSS pixels, for a host whose Lynx does not tell (`SystemInfo`): the desktop's. */
+  readonly size?: { readonly width: number; readonly height: number };
   /** The names of the APIs the host has (`apis/`). */
   readonly apis?: readonly string[];
   /** What some of them must know before they can ask, by name: whether notifications are allowed. */
@@ -340,6 +342,10 @@ export function renderPage(app: NativeApp): void {
     });
 
     setStyleNotes(app.styles);
+    // Before the app mounts too, or it would be built for a window of no width first, and then once more.
+    if (data.size !== undefined) {
+      setPageSize(data.size.width, data.size.height);
+    }
     // Before the app mounts, so its first layout already keeps clear of the phone's bars.
     if (data.safeArea !== undefined) {
       setSafeArea(page, data.safeArea);
@@ -365,7 +371,7 @@ export function renderPage(app: NativeApp): void {
     }
 
     // A turned phone, a window made wider: the size the app asks for, and its `@media` styles.
-    let shown: { readonly width: number; readonly height: number } | undefined;
+    let shown = pageSize();
     let restyling: ReturnType<typeof setTimeout> | undefined;
     __AddEventListener(page, 'layoutchange', (event) => {
       const { width, height } = (event.detail ?? {}) as { readonly width?: number; readonly height?: number };
