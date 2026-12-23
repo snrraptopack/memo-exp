@@ -7,39 +7,11 @@
  * names here read from the page's own object (`PAGE_MEMBERS` in `src/native-build.ts`).
  */
 import { attachedPage, onPage } from './attached-page';
+import { ClassList, datasetOf, type WithAttributes } from './element-members';
 import { flushPage, pageChanged } from './flush';
 import { NativeStyle } from './native-tree';
 import { setOwnPageStyle } from './safe-area';
 import { schemeOfPage, selectedAttributes, setPageClasses, tellsThoseWithin } from './style-notes';
-
-/** An attribute's name for a key of `dataset`: `chatId` is `data-chat-id`. */
-function dataAttribute(key: string): string {
-  return `data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
-}
-
-/** The part of an element `dataset` is made of. */
-interface WithAttributes {
-  getAttribute(name: string): string | null;
-  hasAttribute(name: string): boolean;
-  setAttribute(name: string, value: string): void;
-  removeAttribute(name: string): void;
-}
-
-/** `element.dataset`: its `data-` attributes as an object's members. */
-function datasetOf(element: WithAttributes): Record<string, string | undefined> {
-  return new Proxy({}, {
-    get: (_target, key) => (typeof key === 'string' ? element.getAttribute(dataAttribute(key)) ?? undefined : undefined),
-    has: (_target, key) => typeof key === 'string' && element.hasAttribute(dataAttribute(key)),
-    set: (_target, key, value) => {
-      element.setAttribute(dataAttribute(String(key)), String(value));
-      return true;
-    },
-    deleteProperty: (_target, key) => {
-      element.removeAttribute(dataAttribute(String(key)));
-      return true;
-    },
-  });
-}
 
 /**
  * `<html>`. The styles for `:root`, `html` and `body` are the Lynx page's, so what is set here goes on the page: its
@@ -93,27 +65,7 @@ class DocumentElement implements WithAttributes {
     this.setAttribute('class', classes);
   }
 
-  readonly classList = {
-    contains: (name: string) => this.classes().includes(name),
-    add: (...names: string[]) => {
-      this.className = [...new Set([...this.classes(), ...names])].join(' ');
-    },
-    remove: (...names: string[]) => {
-      this.className = this.classes().filter((name) => !names.includes(name)).join(' ');
-    },
-    toggle: (name: string, on = !this.classes().includes(name)) => {
-      if (on) {
-        this.classList.add(name);
-      } else {
-        this.classList.remove(name);
-      }
-      return on;
-    },
-  };
-
-  private classes(): string[] {
-    return this.className.split(/\s+/).filter((name) => name !== '');
-  }
+  readonly classList = new ClassList(this);
 
   private changed(name: string): void {
     if (name === 'style') {
@@ -133,7 +85,7 @@ class DocumentElement implements WithAttributes {
       .filter(({ name, value }) => this.hasAttribute(name) && (value === null || this.getAttribute(name) === value))
       .map(({ className }) => className);
     const before = this.shownClasses.join(' ');
-    this.shownClasses = [...this.classes(), ...forAttributes];
+    this.shownClasses = [...this.classList, ...forAttributes];
     const now = this.shownClasses.join(' ');
     setPageClasses(this.shownClasses);
     __SetClasses(page, now);

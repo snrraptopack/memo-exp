@@ -59,6 +59,7 @@ import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { attachPage } from './attached-page';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
 import { DRAWING_TAG, drawingOf } from './drawing';
+import { ElementMembers } from './element-members';
 import { controlsIn, Field, formEntries, inputSort, isDisabled, labelledBy, requestSubmit, resetForm, formOf } from './fields';
 import { Flow, isFlowTag, isSummary, SCROLLER, takeOut } from './flow';
 import { placeRest } from './first-look';
@@ -229,7 +230,7 @@ const NODE_NAMES: Readonly<Record<number, string>> = {
   [FRAGMENT]: '#document-fragment',
 };
 
-export class NativeNode {
+export class NativeNode extends ElementMembers {
   readonly childNodes: NativeNode[] = [];
   readonly ownerDocument = nativeDocument;
   parentNode: NativeNode | null = null;
@@ -332,6 +333,7 @@ export class NativeNode {
     data = '',
     kind?: NativeKind,
   ) {
+    super();
     this.text = data;
     this.shownWords = data;
     this.kind = kind;
@@ -1236,6 +1238,18 @@ export class NativeNode {
       .join('');
   }
 
+  /** Put these words where all that is in the element was, as in the DOM. */
+  set textContent(value: unknown) {
+    const words = value == null ? '' : String(value);
+    if (this.nodeType === TEXT || this.nodeType === COMMENT) {
+      this.data = words;
+    } else if (words === '') {
+      this.replaceChildren();
+    } else {
+      this.replaceChildren(words);
+    }
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Structure
   // ---------------------------------------------------------------------------------------------
@@ -1372,37 +1386,6 @@ export class NativeNode {
 
   remove(): void {
     this.parentNode?.removeChild(this);
-  }
-
-  /**
-   * Put `nodes` where this node is, and take it out. Compiled code marks the place of a small
-   * component with an empty text, and puts the component's element there.
-   */
-  replaceWith(...nodes: NativeNode[]): void {
-    const parent = this.parentNode;
-    if (parent === null) {
-      return;
-    }
-    for (const node of nodes) {
-      if (node !== this) {
-        parent.insertBefore(node, this);
-      }
-    }
-    if (!nodes.includes(this)) {
-      parent.removeChild(this);
-    }
-  }
-
-  /** Replace every child with `nodes`, as a list clearing itself does. */
-  replaceChildren(...nodes: NativeNode[]): void {
-    for (const child of [...this.childNodes]) {
-      if (!nodes.includes(child)) {
-        this.removeChild(child);
-      }
-    }
-    for (const node of nodes) {
-      this.appendChild(node);
-    }
   }
 
   /**
@@ -1839,20 +1822,6 @@ export class NativeNode {
    * element that is on its way out.
    */
   inert = false;
-
-  /** The classes one by one, as on the web: `leave` adds its own. */
-  get classList(): { add(...names: string[]): void; remove(...names: string[]): void; contains(name: string): boolean } {
-    const names = () => this.className.split(/\s+/).filter((name) => name !== '');
-    return {
-      add: (...added) => {
-        this.className = [...new Set([...names(), ...added])].join(' ');
-      },
-      remove: (...removed) => {
-        this.className = names().filter((name) => !removed.includes(name)).join(' ');
-      },
-      contains: (name) => names().includes(name),
-    };
-  }
 
   /** Animate the element, as on the web (`animate.ts`). */
   animate(frames: Frames, options?: number | AnimateOptions): ElementAnimation {
@@ -2496,7 +2465,7 @@ export class NativeNode {
       const count = this.list.count;
       // Scrolling to or past the end (e.g. `el.scrollTop = el.scrollHeight` in a chat) jumps
       // directly to the last row so Lynx does not lay out every earlier row from 0.
-      if (count > 0 && (top >= 1e5 || (this.scrollHeight > 0 && top >= this.scrollHeight - this.clientHeight))) {
+      if (count > 0 && (top >= 1e5 || (this.scrollHeight > 0 && top >= this.scrollHeight - this.shownHeight))) {
         if (!this.list.hasFlushed) {
           this.list.startAt(count - 1);
         }
@@ -2507,8 +2476,8 @@ export class NativeNode {
       this.invoke('scrollToPosition', { position: 0, offset: -top, smooth });
       return;
     }
-    const limit = this.scrollHeight > 0 && this.clientHeight > 0
-      ? Math.max(0, this.scrollHeight - this.clientHeight)
+    const limit = this.scrollHeight > 0 && this.shownHeight > 0
+      ? Math.max(0, this.scrollHeight - this.shownHeight)
       : offset;
     this.invoke('scrollTo', { offset: Math.max(0, Math.min(offset, limit)), smooth });
   }
@@ -2928,9 +2897,14 @@ export class NativeNode {
     return this.scrollPosition.scrollHeight || this.list?.estimatedHeight || 0;
   }
 
-  /** The height a `<ScrollView>` shows of its content at once, as its last layout gave it. */
+  /** The height a `<ScrollView>` shows of its content at once, as its last layout gave it. Any other element is asked for its own. */
   get clientHeight(): number {
-    return this.shownHeight;
+    return this.shownHeight || super.clientHeight;
+  }
+
+  /** On the desktop a `<textarea>` stands in a box that has its edge. */
+  protected get measuredElement(): ElementRef | undefined {
+    return this.frame?.element ?? this.element;
   }
 
   get scrollWidth(): number {

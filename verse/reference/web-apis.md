@@ -12,10 +12,11 @@ Your code runs in a native app without a web page around it. This is what is the
 | `crypto.randomUUID`, `crypto.getRandomValues` | yes; `crypto.subtle` no |
 | `navigator.onLine`, `navigator.language`, and [the features](../features/README.md) | yes |
 | `localStorage` | yes; [`storage`](../writing/storage.md) keeps values other than text too |
-| `document.cookie` | no; [cookies themselves work](../features/sign-in.md) |
+| `document.cookie` | [yes](../features/sign-in.md) |
 | `document.documentElement` | [its attributes, classes and variables](../writing/html.md#a-theme-on-html) |
 | `document.querySelector`, `getElementById` | by a tag, class, id or attribute |
-| `getBoundingClientRect` | no |
+| `append`, `before`, `textContent`, `children`, `dataset`, `classList`, `closest` and the like | [yes](../writing/components.md#reach-an-element) |
+| `getBoundingClientRect`, `offsetWidth`, `offsetHeight` | [as last shown](../writing/components.md#where-an-element-is) |
 | `ResizeObserver`, `performance.now()` | yes |
 | `IntersectionObserver`, `MutationObserver` | no |
 | `indexedDB`, `Worker`, `EventSource`, `XMLHttpRequest`, `BroadcastChannel` | no |

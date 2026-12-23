@@ -84,6 +84,17 @@ HTML ([lowercase.ts](../packages/universal/src/lowercase.ts)).
 (`BROWSER_PARTS` in [native-build.ts](../packages/universal/src/native-build.ts)), which only an app that uses them gets. So does
 `document.cookie` ([native APIs](native-apis.md#the-devices-state-and-cookies)).
 
+**An element's own members** that the tree does not need itself are in [element-members.ts](../packages/universal/lynx/element-members.ts):
+`children`, `append`, `before`, `replaceWith`, `insertAdjacentElement`, `dataset`, `classList`, `toggleAttribute`, `innerText` and more. They
+only use what the tree has (`insertBefore`, `removeChild`, `setAttribute`), so Lynx hears of nothing new. The tests do the same steps in a
+DOM beside it and compare. `textContent` could once be read and not set, and an app that set it saw nothing change and no error.
+
+**`getBoundingClientRect` gives Lynx's last layout.** Lynx answers `boundingClientRect` before the call returns, on the desktop. A browser
+lays the page out anew first, which here would be a flush inside a handler ([lynx.md](lynx.md)). So what the handler has just changed
+is not in the answer, and is there in the second frame after. `offsetWidth` and `clientWidth` come from the same answer, and `clientWidth`
+has the edge in it, as Lynx does not say how thick that is. **Whether Android answers at once too has not been tried on a device.** If it
+does not, the element says so in a warning, once, and gives zeros.
+
 **Selectors** are read by [select.ts](../packages/universal/lynx/select.ts), for `querySelector`, `matches()` and `closest()`: tags, classes, ids,
 attribute tests, descendants and children.
 

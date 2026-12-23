@@ -1,0 +1,247 @@
+/**
+ * The members every element has in a browser (`element-members.ts`), each beside a real DOM: the same steps on both must
+ * leave the same tree. What Lynx was given is looked at too, as a tree that is right and not shown is of no use.
+ */
+import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
+import { Window } from 'happy-dom';
+import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
+
+/** A Lynx element as the fake API keeps it. */
+interface FakeElement {
+  readonly id: number;
+  readonly children: FakeElement[];
+  parent: FakeElement | undefined;
+  words: string | undefined;
+}
+
+let nextId = 1;
+/** What Lynx says of where an element is. Undefined for a device that says so later. */
+let answer: { readonly code: number; readonly data?: unknown } | undefined;
+
+function fakeElement(words?: string): FakeElement {
+  return { id: nextId++, children: [], parent: undefined, words };
+}
+
+mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestroyed: () => false }));
+
+const { NativeNode } = await import('../../lynx/native-tree');
+const { flushPage } = await import('../../lynx/flush');
+
+beforeEach(() => {
+  nextId = 1;
+  answer = { code: 0, data: { left: 12, top: 40.5, width: 100.4, height: 20.6 } };
+  stubGlobal('SystemInfo', { platform: 'Linux' });
+  for (const name of ['__CreateView', '__CreateText', '__CreateElement', '__CreateScrollView', '__CreateImage']) {
+    stubGlobal(name, () => fakeElement());
+  }
+  stubGlobal('__CreateRawText', (text: string) => fakeElement(text));
+  stubGlobal('__AppendElement', (parent: FakeElement, child: FakeElement) => {
+    parent.children.push(child);
+    child.parent = parent;
+  });
+  stubGlobal('__InsertElementBefore', (parent: FakeElement, child: FakeElement, before: FakeElement) => {
+    // Lynx refuses a place that is not there.
+    expect(parent.children).toContain(before);
+    parent.children.splice(parent.children.indexOf(before), 0, child);
+    child.parent = parent;
+  });
+  stubGlobal('__RemoveElement', (parent: FakeElement, child: FakeElement) => {
+    expect(parent.children).toContain(child);
+    parent.children.splice(parent.children.indexOf(child), 1);
+    child.parent = undefined;
+  });
+  stubGlobal('__GetParent', (child: FakeElement) => child.parent);
+  stubGlobal('__SetAttribute', (element: FakeElement, name: string, value: unknown) => {
+    if (name === 'text') {
+      element.words = String(value);
+    }
+  });
+  for (const name of ['__SetClasses', '__SetInlineStyles', '__AddEventListener', '__RemoveEventListener']) {
+    stubGlobal(name, () => {});
+  }
+  stubGlobal('__GetElementUniqueID', (element: FakeElement) => element.id);
+  stubGlobal('__InvokeUIMethod', (_element: FakeElement, _method: string, _parameters: object, answered: (said: unknown) => void) => {
+    if (answer !== undefined) {
+      answered(answer);
+    }
+  });
+});
+
+afterEach(unstubAllGlobals);
+
+/** What the steps below use of an element, which both kinds have. */
+interface Tree {
+  readonly nodeType: number;
+  readonly localName: string;
+  readonly childNodes: Iterable<Tree>;
+  readonly children: ArrayLike<Tree>;
+  readonly firstElementChild: Tree | null;
+  readonly lastElementChild: Tree | null;
+  readonly nextElementSibling: Tree | null;
+  readonly previousElementSibling: Tree | null;
+  readonly childElementCount: number;
+  readonly dataset: Record<string, string | undefined>;
+  readonly classList: Pick<DOMTokenList, 'add' | 'remove' | 'toggle' | 'replace' | 'contains' | 'length'> & Iterable<string>;
+  className: string;
+  title: string;
+  textContent: string;
+  append(...nodes: (Tree | string)[]): void;
+  prepend(...nodes: (Tree | string)[]): void;
+  before(...nodes: (Tree | string)[]): void;
+  after(...nodes: (Tree | string)[]): void;
+  replaceWith(...nodes: (Tree | string)[]): void;
+  replaceChildren(...nodes: (Tree | string)[]): void;
+  replaceChild(node: Tree, old: Tree): Tree;
+  insertAdjacentElement(where: string, element: Tree): Tree | null;
+  insertAdjacentText(where: string, text: string): void;
+  hasChildNodes(): boolean;
+  getAttribute(name: string): string | null;
+  getAttributeNames(): string[];
+  setAttribute(name: string, value: string): void;
+  toggleAttribute(name: string, on?: boolean): boolean;
+}
+
+type Make = (tag: string) => Tree;
+
+/** Every element and text inside `root`: `<b>one</b> two`. */
+function written(root: Tree): string {
+  return [...root.childNodes].map((node) => (
+    node.nodeType === 3 ? node.textContent : `<${node.localName}>${written(node)}</${node.localName}>`
+  )).join('');
+}
+
+/** The words Lynx shows, in the order it has them. */
+function shownWords(element: FakeElement): string {
+  return `${element.words ?? ''}${element.children.map(shownWords).join('')}`;
+}
+
+/** Do `steps` in a browser's DOM and on a native page. Gives what each says, and compares what each has then. */
+function onBoth(steps: (root: Tree, make: Make) => unknown): unknown {
+  const { document } = new Window();
+  const web = document.createElement('div') as unknown as Tree;
+  document.body.append(web as never);
+  const saidByWeb = steps(web, (tag) => document.createElement(tag) as unknown as Tree);
+
+  const element = fakeElement();
+  const page = NativeNode.page(element as never);
+  const native = NativeNode.element('div', 0);
+  page.appendChild(native);
+  const saidByNative = steps(native as unknown as Tree, (tag) => NativeNode.element(tag, 0) as unknown as Tree);
+  flushPage();
+
+  expect(written(native as unknown as Tree)).toBe(written(web));
+  expect(shownWords(element)).toBe(web.textContent);
+  expect(saidByNative).toEqual(saidByWeb);
+  return saidByNative;
+}
+
+it('puts nodes and texts where the DOM puts them', () => {
+  const cases: ((root: Tree, make: Make) => unknown)[] = [
+    (root, make) => { root.append(make('p'), 'two', make('i')); },
+    (root, make) => { root.append('one'); root.prepend(make('b'), 'zero'); },
+    // Some of what goes in is there already.
+    (root, make) => { const [a, b, c] = [make('p'), make('i'), make('b')]; root.append(a, b, c); root.prepend(c, a); },
+    (root, make) => { const [a, b, c] = [make('p'), make('i'), make('b')]; root.append(a, b, c); a.before(c, 'x', a); },
+    (root, make) => { const [a, b, c] = [make('p'), make('i'), make('b')]; root.append(a, b, c); a.after('x', c, b); },
+    (root, make) => { const [a, b] = [make('p'), make('i')]; root.append(a, b); b.after('end'); a.before('start'); },
+    (root, make) => { const [a, b] = [make('p'), make('i')]; root.append(a, b); a.replaceWith('one', make('b'), 'two'); },
+    (root, make) => { const [a, b] = [make('p'), make('i')]; root.append(a, b, 'x'); root.replaceChildren('new', b); },
+    (root, make) => { const [a, b] = [make('p'), make('i')]; root.append(a, 'x', b); return root.replaceChild(b, a) === a; },
+    (root, make) => {
+      const middle = make('p');
+      root.append(middle);
+      const inner = make('i');
+      const given = middle.insertAdjacentElement('beforebegin', make('b')) !== null;
+      middle.insertAdjacentText('afterbegin', '1');
+      middle.insertAdjacentText('beforeend', '2');
+      return [given, middle.insertAdjacentElement('afterend', inner) === inner, make('p').insertAdjacentElement('afterend', make('p'))];
+    },
+    // One on no page has nothing beside it.
+    (_root, make) => { const alone = make('p'); alone.before('x'); alone.after('y'); alone.replaceWith('z'); return alone.hasChildNodes(); },
+  ];
+  for (const steps of cases) {
+    onBoth(steps);
+  }
+
+  // An element among those it is replaced with stays, as the DOM's standard has it. happy-dom loses it.
+  const root = NativeNode.element('div', 0);
+  const [a, b] = [NativeNode.element('p', 0), NativeNode.element('i', 0)];
+  root.append(a, b);
+  a.replaceWith(b, a);
+  expect(root.childNodes).toEqual([b, a]);
+});
+
+it('takes new words for an element or a text', () => {
+  onBoth((root, make) => {
+    const line = make('p');
+    root.append(line);
+    line.textContent = 'Not sent';
+    line.append(make('b'));
+    line.textContent = 'Sent';
+    return [line.textContent, line.childElementCount];
+  });
+  onBoth((root) => {
+    root.append('one');
+    [...root.childNodes][0]!.textContent = 'two';
+  });
+  expect(onBoth((root) => {
+    root.textContent = 'gone';
+    (root as { textContent: string | null }).textContent = null;
+    return root.hasChildNodes();
+  })).toBe(false);
+});
+
+it('knows the elements around one, without the texts', () => {
+  expect(onBoth((root, make) => {
+    const [a, b] = [make('p'), make('i')];
+    root.append('x', a, 'y', b, 'z');
+    return [
+      root.children.length, root.childElementCount, root.firstElementChild === a, root.lastElementChild === b,
+      a.nextElementSibling === b, b.previousElementSibling === a, a.previousElementSibling, b.nextElementSibling, make('p').nextElementSibling,
+    ];
+  })).toEqual([2, 2, true, true, true, true, null, null, null]);
+});
+
+it('has its attributes and classes by their other names', () => {
+  onBoth((root) => {
+    root.dataset.chatId = '12';
+    root.dataset.open = '';
+    const has = ['chatId' in root.dataset, 'other' in root.dataset, root.dataset.other, root.getAttribute('data-chat-id')];
+    delete root.dataset.open;
+    root.title = 'A chat';
+    const toggled = [root.toggleAttribute('hidden'), root.toggleAttribute('hidden'), root.toggleAttribute('inert', true), root.toggleAttribute('inert', true), root.toggleAttribute('lang', false)];
+    return [has, toggled, root.title, root.getAttributeNames().sort()];
+  });
+  onBoth((root) => {
+    root.className = 'card  open';
+    const { classList } = root;
+    classList.add('big', 'card');
+    const said = [classList.toggle('open'), classList.toggle('open'), classList.toggle('big', true), classList.toggle('none', false), classList.replace('big', 'small'), classList.replace('none', 'other')];
+    classList.remove('card');
+    return [said, root.className, classList.length, [...classList], classList.contains('small')];
+  });
+});
+
+it('says where it is, as Lynx last laid it out', () => {
+  const page = NativeNode.page(fakeElement() as never);
+  const box = NativeNode.element('div', 0);
+  const none = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  // On no page it is nowhere, as in a browser.
+  expect(box.getBoundingClientRect()).toEqual(none);
+  page.appendChild(box);
+  expect(box.getBoundingClientRect()).toEqual({ x: 12, y: 40.5, left: 12, top: 40.5, right: 112.4, bottom: 61.1, width: 100.4, height: 20.6 });
+  expect([box.offsetWidth, box.offsetHeight, box.clientWidth, box.clientHeight]).toEqual([100, 21, 100, 21]);
+  // Not laid out yet.
+  answer = { code: 1 };
+  expect(box.getBoundingClientRect()).toEqual(none);
+
+  // A device that does not answer at once is told of, once.
+  answer = undefined;
+  const warned = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    expect([box.getBoundingClientRect(), box.getBoundingClientRect()]).toEqual([none, none]);
+    expect(warned).toHaveBeenCalledTimes(1);
+  } finally {
+    warned.mockRestore();
+  }
+});
