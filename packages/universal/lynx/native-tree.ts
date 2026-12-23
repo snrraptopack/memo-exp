@@ -48,7 +48,7 @@ import {
   type ApplicationRuntime,
   type DocumentLike,
 } from '@auwla/runtime/client';
-import { HTML_TAGS, tagClass } from '../src/html-tags';
+import { HTML_TAGS, SILENT_TAGS, tagClass } from '../src/html-tags';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, type GeneratedPlace } from '../src/lynx-names';
 import { afterDrawing, isSentWhileDrawing } from './after-drawing';
 import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, POINTER_EVENTS, type NativeEventSource, type NativeKind, keepTextSelection, textSelection } from './elements';
@@ -60,7 +60,7 @@ import { attachPage } from './attached-page';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
 import { DRAWING_TAG, drawingOf } from './drawing';
 import { controlsIn, Field, formEntries, inputSort, isDisabled, labelledBy, requestSubmit, resetForm, formOf } from './fields';
-import { Flow, isFlowTag, SCROLLER, takeOut } from './flow';
+import { Flow, isFlowTag, isSummary, SCROLLER, takeOut } from './flow';
 import { placeRest } from './first-look';
 import { beforeFlush, flushPage, holdsEmptiedView, removeNow, removeOnceEmptied, afterFlush, isFlushing as lynxIsFlushing } from './flush';
 import { RowList } from './list';
@@ -103,8 +103,8 @@ const HTML_CLASS = 'aw-html';
 declare const __AUWLA_HTML__: boolean;
 const HTML = typeof __AUWLA_HTML__ === 'undefined' || __AUWLA_HTML__;
 
-/** The tags that do something themselves when they are pressed: follow, close, turn on, send. */
-const PRESSED_TAGS: ReadonlySet<string> = new Set(['a', DIALOG_TAG, 'button', 'input', 'label', 'select']);
+/** The tags that do something themselves when they are pressed: follow, close, turn on, send, unfold. */
+const PRESSED_TAGS: ReadonlySet<string> = new Set(['a', DIALOG_TAG, 'button', 'input', 'label', 'select', 'summary']);
 
 /**
  * HTML flow tags that usually hold text rather than layout containers: when cloned from a
@@ -118,7 +118,7 @@ const TEXT_FIRST_TAGS: ReadonlySet<string> = new Set([
 
 /** What a screen reader calls a tag that says no `role` of its own. */
 const TAG_ROLES: Readonly<Record<string, string>> = {
-  button: 'button', select: 'button', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading',
+  button: 'button', select: 'button', summary: 'button', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading',
 };
 
 /** How soon a second press makes two a double click. */
@@ -339,7 +339,7 @@ export class NativeNode {
 
   /** A native element for `tag`, made on the page with this unique id. */
   static element(tag: string, pageId: number, deferClasses = false, initialWords = false): NativeNode {
-    if (HEAD_TAGS.has(tag)) {
+    if (HEAD_TAGS.has(tag) || (HTML && SILENT_TAGS.has(tag))) {
       return new NativeNode(ELEMENT, undefined, tag);
     }
     if (HTML && tag === 'option') {
@@ -1740,8 +1740,16 @@ export class NativeNode {
   /** Tell the phone's screen reader what this is. */
   private describe(): void {
     const role = this.field?.sort === 'checkbox' || this.field?.sort === 'radio' ? this.field.sort : TAG_ROLES[this.localName];
-    describeElement(this.element!, (name) => this.getAttribute(name)
-      ?? (name === 'role' ? role ?? null : name === 'aria-checked' && role !== undefined && role === this.field?.sort ? String(this.checked) : null));
+    const ofItself = (name: string): string | null => {
+      if (name === 'role') {
+        return role ?? null;
+      }
+      if (name === 'aria-checked' && role !== undefined && role === this.field?.sort) {
+        return String(this.checked);
+      }
+      return name === 'aria-expanded' && isSummary(this) ? String(this.parentNode!.open) : null;
+    };
+    describeElement(this.element!, (name) => this.getAttribute(name) ?? ofItself(name));
   }
 
   /**
@@ -1904,6 +1912,9 @@ export class NativeNode {
 
     if (this.modal !== undefined && name === 'open') {
       this.modal.show(this.open);
+    }
+    if (HTML && this.localName === 'details' && name === 'open') {
+      this.unfold();
     }
     if (this.sound !== undefined && name === 'src') {
       this.sound.changed();
@@ -2275,7 +2286,7 @@ export class NativeNode {
    * that the app knows nothing of: it is laid out with the children and is none of them.
    */
   private generate(place: GeneratedPlace): void {
-    const content = generatedIn(this.allClasses, place);
+    const content = generatedIn(this.allClasses, place) ?? (place === 'before' ? this.marker : undefined);
     let box = this.generated.get(place);
     if (content === undefined) {
       if (box !== undefined) {
@@ -2597,9 +2608,65 @@ export class NativeNode {
     this.invoke('scrollToPosition', () => ({ position: this.list!.indexOf(row), ...options }));
   }
 
+  // ---- An HTML `<details>` ---------------------------------------------------------------------
+
+  /**
+   * The triangle before the words of a `<summary>`. A style takes it away with `list-style: none`, and with any `display`
+   * but `list-item`, as in a browser.
+   */
+  private get marker(): readonly string[] | undefined {
+    if (!HTML || !isSummary(this)) {
+      return undefined;
+    }
+    const { marker, display } = hintsOf(this);
+    return marker ?? (display === undefined || display === 'none') ? [this.parentNode!.open ? '▾ ' : '▸ '] : undefined;
+  }
+
+  /** @internal Show whether the `<details>` that this `<summary>` is for is open. */
+  showMarker(): void {
+    this.describe();
+    this.generate('before');
+  }
+
+  /** Whether a `<details>` was open as its last `toggle` event told of it. */
+  private toldOpen = false;
+  private isToggling = false;
+
+  /** Show what a `<details>` holds, or only its `<summary>` (`flow.ts`). The `toggle` event comes a moment later, as on the web. */
+  private unfold(): void {
+    this.flow?.update();
+
+    // Of several with one name, one is open at a time.
+    const name = this.getAttribute('name') ?? '';
+    if (this.open && name !== '' && this.isConnected) {
+      let root: NativeNode = this;
+      while (root.parentNode !== null) {
+        root = root.parentNode;
+      }
+      for (const other of root.querySelectorAll('details[open]')) {
+        if (other !== this && other.getAttribute('name') === name) {
+          other.open = false;
+        }
+      }
+    }
+
+    if (!this.isToggling) {
+      this.isToggling = true;
+      setTimeout(() => {
+        this.isToggling = false;
+        const { open, toldOpen } = this;
+        if (open !== toldOpen) {
+          this.toldOpen = open;
+          const [oldState, newState] = [toldOpen, open].map((isOpen) => (isOpen ? 'open' : 'closed'));
+          this.runFromPage(() => this.fire('toggle', false, { oldState, newState }));
+        }
+      }, 0);
+    }
+  }
+
   // ---- An HTML `<dialog>` ----------------------------------------------------------------------
 
-  /** Whether a `<dialog>` is shown. */
+  /** Whether a `<dialog>` is shown, or a `<details>` unfolded. */
   get open(): boolean {
     return this.hasAttribute('open');
   }
@@ -2695,6 +2762,17 @@ export class NativeNode {
 
   querySelector(selector: string): NativeNode | null {
     return this.querySelectorAll(selector)[0] ?? null;
+  }
+
+  /** Whether this element is one a selector asks for. */
+  matches(selector: string): boolean {
+    return this.nodeType === ELEMENT && matcher(selector)(this);
+  }
+
+  /** The nearest element that a selector asks for: this one, or one it is in. */
+  closest(selector: string): NativeNode | null {
+    const matches = matcher(selector);
+    return ancestorsOf(this).find((node) => node.nodeType === ELEMENT && matches(node)) ?? null;
   }
 
   // ---- A film or a sound -----------------------------------------------------------------------
@@ -3086,11 +3164,14 @@ export class NativeNode {
       return;
     }
 
-    const control = path.find((node) => node.localName === 'a' || node.localName === 'label' || (node.field !== undefined));
+    const control = path.find((node) => node.localName === 'a' || node.localName === 'label' || node.field !== undefined || (HTML && isSummary(node)));
     if (control === undefined) {
       return;
     }
-    if (control.field !== undefined) {
+    if (HTML && control.localName === 'summary') {
+      const details = control.parentNode!;
+      details.open = !details.open;
+    } else if (control.field !== undefined) {
       control.field.press();
     } else if (HTML && control.localName === 'label') {
       labelledBy(control)?.field?.press();

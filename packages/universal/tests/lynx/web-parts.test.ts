@@ -17,8 +17,11 @@ it('keeps a slider within its limits and on its steps', () => {
 });
 
 it('finds elements by tag, class, id and attribute', () => {
+  const plain = { classList: { contains: (_name: string) => false }, getAttribute: (_name: string) => null };
+  const nav = { ...plain, localName: 'nav', parentNode: null };
   const element = {
     localName: 'button',
+    parentNode: { ...plain, localName: 'div', classList: { contains: (name: string) => name === 'bar' }, parentNode: nav },
     classList: { contains: (name: string) => ['primary', 'big'].includes(name) },
     getAttribute: (name: string) => ({ id: 'send', 'data-kind': 'a b' } as Record<string, string>)[name] ?? null,
   };
@@ -28,6 +31,14 @@ it('finds elements by tag, class, id and attribute', () => {
   for (const selector of ['audio', '.small', 'button.small', '#other', '[data-kind=a]', '[title]']) {
     expect(matcher(selector)(element)).toBe(false);
   }
-  expect(() => matcher('ul > li')).toThrow('"ul > li" asks for more');
+  for (const [selector, isOne] of Object.entries({
+    '.bar button': true, 'nav button': true, 'nav > button': false, 'nav > .bar > button': true, 'nav>.bar>.primary': true, 'nav   > .bar   .big': true,
+    '.other button': false, 'button nav': false, 'nav .bar .bar button': false, 'p, nav .big': true,
+    '[data-kind^="a "]': true, '[data-kind$=b]': true, "[data-kind*=' ']": true, '[data-kind~=b]': true, '[data-kind^=b]': false, '[data-kind="a, b"]': false,
+  })) {
+    expect([selector, matcher(selector)(element)]).toEqual([selector, isOne]);
+  }
+  expect(() => matcher('ul + li')).toThrow('"ul + li" asks for more');
+  expect(() => matcher('ul >')).toThrow('asks for more');
   expect(() => matcher('')).toThrow('asks for more');
 });

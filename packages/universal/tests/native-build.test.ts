@@ -8,7 +8,7 @@ import { afterAll, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildNative, findRootComponent, loadPagesWithTheApp, withPageMembers } from '../src/native-build.ts';
+import { buildNative, findRootComponent, loadPagesWithTheApp, tagsWithoutNative, withPageMembers } from '../src/native-build.ts';
 
 const folders: string[] = [];
 afterAll(() => {
@@ -42,6 +42,19 @@ it('says what it needs when the entry mounts nothing, or a component of its own'
   expect(() => findRootComponent(own, 'main.ts')).toThrow('its own module');
 
   expect(() => findRootComponent(nothing, 'missing.ts')).toThrow('does not exist');
+});
+
+it('says where the app has a tag that a native page shows as a plain box', () => {
+  const root = projectWith('src/Prices.auwla', 'component Prices() {\n  <main>\n    <table><tr><td>1</td></tr></table>\n  </main>\n}\n');
+  const compiled = 'const $t0 = ["main",0,["table",0,["tr",0,["td",0,"1"]]]];\n';
+  expect(tagsWithoutNative({ './src/Prices.auwla': compiled }, root)).toEqual([
+    './src/Prices.auwla:3: <table>',
+    './src/Prices.auwla:3: <tr>',
+    './src/Prices.auwla:3: <td>',
+  ]);
+
+  // A list of words in the app's own code is no template.
+  expect(tagsWithoutNative({ './src/words.ts': 'const kinds = ["table", "chair"];\n' }, root)).toEqual([]);
 });
 
 it('loads every page with the app, registering each with the router', () => {

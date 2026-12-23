@@ -134,6 +134,8 @@ export interface StyleHint {
   readonly padBottom?: string;
   /** `appearance: none`: a checkbox that the app draws itself. */
   readonly plain?: true;
+  /** Whether a `<summary>` has its triangle, where the rule says so: not with `list-style: none`. */
+  readonly marker?: boolean;
   /** Whether this rule sets a `z-index`, so Lynxtron can hide it cleanly when its ancestor leaves. */
   readonly zIndex?: true;
   /** That `z-index`. */
@@ -289,6 +291,10 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       const media = this.atrule !== null && this.atrule.name === 'media' && this.atrule.prelude !== null
         ? generate(this.atrule.prelude)
         : '';
+      if (takeMarkers(rule, media, notes) && item !== null && list !== null) {
+        list.remove(item);
+        return;
+      }
       notePageVars(rule, media, notes);
       // Note layout hints before rewriting declarations (e.g. `inline-flex` → `flex`) so Flow
       // still knows whether an element stands inline among words.
@@ -362,6 +368,35 @@ function restorePercentSpaces(css: string): string {
     /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|url\([^)]*\)|(\d%)(?=[+-]?(?:\d|\.\d))/gi,
     (match, percent?: string) => (percent === undefined ? match : `${percent} `),
   );
+}
+
+/**
+ * Take the selectors of a `<summary>`'s triangle out of a rule, and note where it says there is none:
+ * `summary::-webkit-details-marker { display: none }`. True when the rule was for nothing else.
+ */
+function takeMarkers(rule: Rule, media: string, notes: CssNotes): boolean {
+  if (rule.prelude.type !== 'SelectorList') {
+    return false;
+  }
+  const { children } = rule.prelude;
+  const isNone = rule.block.children.toArray().some((node) => (
+    node.type === 'Declaration' && /^(?:display:none|content:(?:none|normal|""|''))$/.test(`${node.property}:${valueOf(node)}`)
+  ));
+  children.forEach((selector, item) => {
+    const isMarker = selector.type === 'Selector' && selector.children.toArray().some((part) => (
+      part.type === 'PseudoElementSelector' && /^(?:marker|-webkit-details-marker)$/.test(part.name)
+    ));
+    if (!isMarker) {
+      return;
+    }
+    children.remove(item);
+    const classes = classesOfSubject(selector);
+    if (isNone && classes.length > 0) {
+      const under = classesAround(selector);
+      notes.hints.push({ classes, ...(under.length === 0 ? {} : { under }), ...(media === '' ? {} : { media }), marker: false });
+    }
+  });
+  return children.isEmpty;
 }
 
 /** Take `backdrop-filter` out of a rule's declarations, and give how far it blurs. */
@@ -1246,7 +1281,12 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
         if (value === 'inline-block') {
           hint.boxed = true;
         }
+        if (value === 'list-item') {
+          hint.marker = true;
+        }
       }
+    } else if (/^list-style(?:-type)?$/.test(node.property) && /\bnone\b/.test(value)) {
+      hint.marker = false;
     } else if (node.property === 'position' && value !== 'static') {
       hint.layered = true;
       if (/absolute|fixed/.test(value)) {

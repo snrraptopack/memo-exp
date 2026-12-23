@@ -47,6 +47,7 @@ export interface FlowNode {
   readonly nodeType: number;
   readonly localName: string;
   readonly data: string;
+  hasAttribute(name: string): boolean;
   element?: ElementRef;
   readonly outerElement: ElementRef | undefined;
   readonly childNodes: readonly FlowNode[];
@@ -59,6 +60,8 @@ export interface FlowNode {
   /** Whether the app listens to how it scrolls. */
   readonly hearsScrolling: boolean;
   readonly flow: Flow | undefined;
+  /** For a `<summary>`: show whether its `<details>` is open. */
+  showMarker(): void;
   /** Give a text's words to its Lynx element, with the letters its style asks for (`text-transform`). */
   showText(): void;
   /** Have a new Lynx element for a text the next time it is shown. */
@@ -282,7 +285,10 @@ export class Flow implements GrowingBox {
       return;
     }
 
-    const childNodes = this.node.shownNodes;
+    if (this.node.localName === 'details') {
+      this.node.childNodes.find(isSummary)?.showMarker();
+    }
+    const childNodes = unfolded(this.node);
     const hasWords = childNodes.some((child) => child.nodeType === TEXT && child.data !== '');
     const shown = childNodes.filter((child) => child.outerElement !== undefined && child.nodeType !== TEXT);
     this.markPlaces(shown.filter((child) => !child.isGenerated));
@@ -580,6 +586,20 @@ export class Flow implements GrowingBox {
       shown[index]!.setPlaceClasses(classes);
     }
   }
+}
+
+/** The children that show: all but those of a closed `<details>`, which shows its `<summary>` alone. */
+function unfolded(node: FlowNode): readonly FlowNode[] {
+  return node.localName !== 'details' || node.hasAttribute('open')
+    ? node.shownNodes
+    : node.shownNodes.filter((child) => child.isGenerated || isSummary(child));
+}
+
+/** Whether this is what opens and closes the `<details>` it is in: the first `<summary>` straight in it. */
+export function isSummary(node: Pick<FlowNode, 'localName' | 'parentNode'>): boolean {
+  const { parentNode } = node;
+  return node.localName === 'summary' && parentNode?.localName === 'details'
+    && parentNode.childNodes.find(({ localName }) => localName === 'summary') === node;
 }
 
 /** Take a Lynx element that has shown children until now out of `parent`. */

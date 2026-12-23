@@ -500,7 +500,7 @@ it('stops text that is not inside a <Text>, which a native host would not show',
   expect(() => {
     anchor.data = 'Hello';
   }).toThrow('the text "Hello" is not inside a <Text>');
-  expect(() => NativeNode.element('table', 0)).toThrow('<table> has no native element');
+  expect(() => NativeNode.element('marquee', 0)).toThrow('<marquee> has no native element');
 });
 
 it('gives an element the inline styles its style attribute or style object sets', () => {

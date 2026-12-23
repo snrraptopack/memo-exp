@@ -81,6 +81,11 @@
   padding: 1px 6px;
 }
 
+.aw-th {
+  font-weight: bold;
+  font-variation-settings: var(--aw-bold, "wght" 700);
+}
+
 /* Links default to a pointer cursor and a line below their words, as in a browser; any app rule overrides it. */
 .aw-a, .aw-a text {
   cursor: pointer;

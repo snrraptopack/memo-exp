@@ -27,7 +27,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates, type Application, type ApplicationBuild } from '@auwla/compiler';
-import { HTML_TAGS } from './html-tags.ts';
+import { HTML_TAGS, PLAIN_TAGS } from './html-tags.ts';
 import { cssContext, flatCss, toLynxCss, type CssNotes } from './lynx-css.ts';
 import { namedLocales, usedNativeApis, usesNetwork, type NativeApi } from './native-apis.ts';
 import { fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
@@ -259,9 +259,35 @@ export const LOCALES_MODULE = 'locales.js';
 
 /**
  * An HTML tag in a compiled template, `["button", …`. `<a>` and `<textarea>` are also what the universal
- * components have, so they alone tell nothing.
+ * components have, so they alone tell nothing. Nor do words that any list in an app's own code may begin with.
  */
-const HTML_IN_TEMPLATE = new RegExp(`\\[["'](?:${[...HTML_TAGS].filter((tag) => tag !== 'a' && tag !== 'textarea').join('|')})["'][,\\]]`);
+const TELLS_NOTHING: ReadonlySet<string> = new Set(['a', 'textarea', 'data', 'search', ...PLAIN_TAGS]);
+const HTML_IN_TEMPLATE = new RegExp(`\\[["'](?:${[...HTML_TAGS].filter((tag) => !TELLS_NOTHING.has(tag)).join('|')})["'][,\\]]`);
+
+/** A tag that is no more than a box here, in a compiled template: `["table",0,…`. */
+const PLAIN_IN_TEMPLATE = new RegExp(`\\[["'](${PLAIN_TAGS.join('|')})["'],\\s*(?:\\d|null)`, 'g');
+/** Where the build has said so already: it builds again after each change. */
+const toldOf = new Set<string>();
+
+/**
+ * Where an app has a tag that a native page has no counterpart for, as `src/Prices.auwla:12: <table>`. What is in it
+ * shows all the same, one below the other.
+ */
+export function tagsWithoutNative(output: Readonly<Record<string, string>>, root: string): string[] {
+  return Object.entries(output).flatMap(([path, code]) => {
+    const tags = new Set([...code.matchAll(PLAIN_IN_TEMPLATE)].map(([, tag]) => tag!));
+    if (tags.size === 0) {
+      return [];
+    }
+    const file = readPath(root, path);
+    const source = join(resolve(root), file);
+    const lines = existsSync(source) ? readFileSync(source, 'utf8').split('\n') : [];
+    return [...tags].map((tag) => {
+      const line = lines.findIndex((text) => new RegExp(`<${tag}\\b`).test(text));
+      return `${file}${line === -1 ? '' : `:${line + 1}`}: <${tag}>`;
+    });
+  });
+}
 
 /**
  * What a browser has and few apps use, each with the file that brings it to a native page (`lynx/`), and how its use
@@ -346,6 +372,12 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   if (!client.ok) {
     const { error } = client;
     throw new Error(`auwla: the app did not compile for its native bundle.\n${readPath(root, error.path)}:${error.line}:${error.column}: ${error.message}`);
+  }
+
+  const untold = tagsWithoutNative(client.output, root).filter((place) => !toldOf.has(place));
+  if (untold.length > 0) {
+    untold.forEach((place) => toldOf.add(place));
+    console.warn(`auwla: a native page has no element for these tags, and shows what is in them as plain boxes:\n  ${untold.join('\n  ')}`);
   }
 
   // The compiled modules are free of side effects but for their CSS and the languages the page

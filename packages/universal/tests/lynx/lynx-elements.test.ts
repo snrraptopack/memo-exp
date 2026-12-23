@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, expect, it, jest, mock } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
+import { cssContext, toLynxCss } from '../../src/lynx-css';
 
 interface FakeElement {
   readonly id: number;
@@ -37,7 +38,7 @@ function stubAndroid(): void {
     stubGlobal(name, () => fakeElement(tag));
   }
   stubGlobal('__CreateElement', (tag: string) => fakeElement(tag));
-  stubGlobal('__CreateRawText', () => fakeElement('raw-text'));
+  stubGlobal('__CreateRawText', (text: string) => Object.assign(fakeElement('raw-text'), { attributes: { text } }));
   stubGlobal('__GetElementUniqueID', (element: FakeElement) => element.id);
   stubGlobal('__SetInlineStyles', (element: FakeElement, styles: string) => { element.styles = styles; });
   stubGlobal('__SetClasses', (element: FakeElement, classes: string) => { element.classes = classes; });
@@ -314,6 +315,80 @@ function html(tag: string, className: string, parent: InstanceType<typeof Native
   parent.appendChild(node);
   return node;
 }
+
+it('unfolds a <details> by its <summary>, as a browser does', () => {
+  jest.useFakeTimers();
+  const { page, view } = pageWithView();
+  const text = (words: string) => nativeRuntimeDocument.createTextNode(words) as never;
+  const words = (element: FakeElement): string => `${String(element.attributes.text ?? '')}${element.children.map(words).join('')}`;
+  const section = (name: string, title: string) => {
+    const details = html('details', '', view);
+    details.setAttribute('name', name);
+    const summary = html('summary', '', details);
+    summary.appendChild(text(title));
+    details.appendChild(text('Loose words'));
+    html('p', '', details).appendChild(text(`About ${title}`));
+    return { details, summary };
+  };
+  const press = (node: unknown) => {
+    fake(node as never).listeners.tap!.forEach((listener) => listener({ target: { uid: fake(node as never).id }, detail: {} }));
+    jest.advanceTimersByTime(100);
+    flushPage();
+  };
+  const first = section('faq', 'Prices');
+  const second = section('faq', 'Returns');
+  const told: string[] = [];
+  first.details.addEventListener('toggle', (event: unknown) => told.push(`${(event as { oldState: string }).oldState} ${(event as { newState: string }).newState}`));
+  flushPage();
+  expect(fake(first.details).children).toEqual([fake(first.summary)]);
+  expect(words(fake(first.details))).toBe('▸ Prices');
+
+  press(first.summary);
+  expect(first.details.open).toBe(true);
+  expect(words(fake(first.details))).toBe('▾ PricesLoose wordsAbout Prices');
+  expect(told).toEqual(['closed open']);
+
+  // Of those with one name, one is open.
+  press(second.summary);
+  expect([first.details.open, second.details.open]).toEqual([false, true]);
+  expect(words(fake(first.details))).toBe('▸ Prices');
+  expect(told).toEqual(['closed open', 'open closed']);
+
+  // A handler that prevents the press keeps it as it is.
+  second.summary.addEventListener('click', (event: unknown) => (event as Event).preventDefault());
+  press(second.summary);
+  expect(second.details.open).toBe(true);
+  expect(page.isConnected).toBe(true);
+});
+
+it('leaves the triangle of a <summary> out where a style does', () => {
+  const css = '.plain{list-style:none}.row{display:flex}.old::-webkit-details-marker{display:none}.item{display:list-item}';
+  const context = cssContext([css]);
+  expect(toLynxCss(css, context)).not.toContain('marker');
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const shown = ['', 'plain', 'row', 'old', 'item'].map((name) => {
+    const summary = html('summary', name, html('details', '', view));
+    summary.appendChild(nativeRuntimeDocument.createTextNode('More') as never);
+    flushPage();
+    return summary.shownNodes.length === 2;
+  });
+  expect(shown).toEqual([true, false, false, false, true]);
+});
+
+it('shows what is in a tag it has no counterpart for, and nothing for one that shows nothing itself', () => {
+  const { view } = pageWithView();
+  const cell = html('td', '', html('tr', '', html('table', '', view)));
+  cell.appendChild(nativeRuntimeDocument.createTextNode('12') as never);
+  const picture = html('picture', '', view);
+  html('source', '', picture);
+  html('img', '', picture);
+  flushPage();
+  expect(drawn(fake(view))).toBe('view(view(view(text(raw-text))), view(image))');
+  expect(cell.closest('table tr')?.localName).toBe('tr');
+  expect(cell.matches('tr > td')).toBe(true);
+  expect(cell.closest('p')).toBeNull();
+});
 
 it('counts a style for an element within another only there', () => {
   setStyleNotes({ blurs: [], hints: [{ classes: ['aw-span'], under: [['notice']], boxed: true, display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });

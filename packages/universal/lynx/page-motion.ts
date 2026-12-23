@@ -169,6 +169,8 @@ export function startPageMotion(
         try {
           resolve(swapTo(to.href, publish));
         } catch (error) {
+          // A browser tells of a navigation that failed where nobody waits for it. Here it left a blank page and no word.
+          console.error(`auwla: the page at ${to.href} could not be shown.`, error);
           reject(error);
         }
         flushPage();
