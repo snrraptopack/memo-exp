@@ -267,6 +267,8 @@ export class NativeNode {
   private inputType: string | null = null;
   /** Natural pixel dimensions reported by Lynx's `load` event on desktop `<img>` (where `auto-size` is ignored). */
   private intrinsicImage: { readonly width: number; readonly height: number } | undefined;
+  /** Whether Lynx's `auto-size` is currently enabled on this HTML `<img>` (`elements.ts` starts it true). */
+  private autoSizedImage = true;
   /** The listeners of this node's elements, while it is off the page (`listeners.ts`). */
   private away: readonly { readonly element: ElementRef; readonly all: readonly Listening[] }[] | undefined;
   /** Set while the view is hidden, as it is emptied before it leaves (`removeOnceEmptied`). */
@@ -1902,8 +1904,14 @@ export class NativeNode {
       this.showStyle();
       if (name === 'style') {
         this.recolorDrawings();
+        if (this.localName === 'img') {
+          this.applyImageFit();
+        }
       }
       return;
+    }
+    if (this.localName === 'img' && /^(?:width|height)$/i.test(name)) {
+      this.applyImageFit();
     }
     if (isAccessibilityAttribute(name)) {
       this.describe();
@@ -2055,23 +2063,29 @@ export class NativeNode {
     }
   }
 
-  /** Apply CSS `object-fit` (including descendant rules) to `<img>`, avoiding stretch on intrinsic images. */
+  /** Apply CSS `object-fit` (including descendant rules) and `auto-size` to `<img>`, avoiding stretch on intrinsic images. */
   private applyImageFit(): void {
     if (this.localName !== 'img' || this.element === undefined) {
       return;
     }
     const hints = this.allClasses !== '' ? hintsOf(this) : {};
+    const inline = this.getAttribute('style') ?? '';
+    const hasHeight = hints.tall === true || this.hasAttribute('height') || /(?:^|;)\s*height\s*:/i.test(inline);
+    const hasWidth = hints.wide === true || this.hasAttribute('width') || /(?:^|;)\s*width\s*:/i.test(inline);
+    // An `<img>` whose box already has both width and height in CSS/attributes does not need Lynx's
+    // `auto-size`; leaving `auto-size` on forces Android Fresco to decode the full raw bitmap instead
+    // of decoding at the rendered view size, which exhausts the bitmap pool on image-heavy pages.
+    const wantsAutoSize = !(hasWidth && hasHeight);
+    if (wantsAutoSize !== this.autoSizedImage) {
+      this.autoSizedImage = wantsAutoSize;
+      __SetAttribute(this.element, 'auto-size', wantsAutoSize);
+    }
     if (hints.fit !== undefined) {
       this.kind!.applyAttribute!(this.element, 'fit', hints.fit);
       return;
     }
-    if (this.intrinsicImage !== undefined) {
-      const inline = this.getAttribute('style') ?? '';
-      const hasHeight = hints.tall === true || this.hasAttribute('height') || /(?:^|;)\s*height\s*:/i.test(inline);
-      const hasWidth = hints.wide === true || this.hasAttribute('width') || /(?:^|;)\s*width\s*:/i.test(inline);
-      if (!hasWidth || !hasHeight) {
-        this.kind!.applyAttribute!(this.element, 'fit', 'contain');
-      }
+    if (this.intrinsicImage !== undefined && (!hasWidth || !hasHeight)) {
+      this.kind!.applyAttribute!(this.element, 'fit', 'contain');
     }
   }
 

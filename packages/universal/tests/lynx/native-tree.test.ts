@@ -686,8 +686,9 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     expect(fake(img).attributes.get('inline-styles')).toContain('width: 800px; aspect-ratio: 2;');
     expect(fake(img).attributes.get('mode')).toBe('aspectFit');
 
-    // 9. Descendant `object-fit` rules (`.stage img`, `.photo img`) apply when `<img>` is inserted under its ancestor.
-    const fitCss = '.stage img{max-width:100%;max-height:100%;object-fit:contain}.photo img{object-fit:cover}';
+    // 9. Descendant `object-fit` rules (`.stage img`, `.photo img`) apply when `<img>` is inserted under its ancestor,
+    // and `auto-size` turns off only when both width and height are explicitly given so Fresco can decode at view size.
+    const fitCss = '.stage img{max-width:100%;max-height:100%;object-fit:contain}.photo img{object-fit:cover}.card img{width:100%;height:100%;object-fit:cover}';
     const fitCtx = cssContext([fitCss]);
     toLynxCss(fitCss, fitCtx);
     setStyleNotes(fitCtx.notes);
@@ -697,12 +698,21 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     stage.appendChild(stageImg);
     page.appendChild(stage);
     expect(fake(stageImg).attributes.get('mode')).toBe('aspectFit');
+    expect(fake(stageImg).attributes.get('auto-size')).toBe(true);
     const photo = NativeNode.element('button', 0);
     photo.className = 'photo';
     const photoImg = NativeNode.element('img', 0);
     photo.appendChild(photoImg);
     page.appendChild(photo);
     expect(fake(photoImg).attributes.get('mode')).toBe('aspectFill');
+    expect(fake(photoImg).attributes.get('auto-size')).toBe(true);
+    const card = NativeNode.element('div', 0);
+    card.className = 'card';
+    const cardImg = NativeNode.element('img', 0);
+    card.appendChild(cardImg);
+    page.appendChild(card);
+    expect(fake(cardImg).attributes.get('mode')).toBe('aspectFill');
+    expect(fake(cardImg).attributes.get('auto-size')).toBe(false);
   } finally {
     setStyleNotes(undefined);
   }
