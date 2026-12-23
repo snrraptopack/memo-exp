@@ -1117,7 +1117,7 @@ export class NativeNode {
       : node.outerElement === undefined ? undefined : this.flow.holderOf(node.outerElement);
     this.keeper?.update();
     if (holder !== undefined && node.outerElement !== undefined && !isDestroyed()) {
-      if (holdsEmptiedView(node.element!)) {
+      if (holdsEmptiedView(node.element!) || node.hasHiddenZIndex()) {
         removeOnceEmptied(holder, node.outerElement);
         node.hiddenAsItLeft = true;
       } else {
@@ -1166,6 +1166,19 @@ export class NativeNode {
     }
     const inline = this.getAttribute('style');
     return inline !== null && /(?:^|;)\s*z-index\s*:/i.test(inline);
+  }
+
+  /** Whether this node or any descendant was hidden in `putAway()` to clear a `z-index` layer. */
+  private hasHiddenZIndex(): boolean {
+    if (this.hiddenAsItLeft) {
+      return true;
+    }
+    for (const child of this.shownNodes) {
+      if (child.hasHiddenZIndex()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** It is back on the page, with all that is in it. */
@@ -1315,8 +1328,16 @@ export class NativeNode {
     return this.getAttribute('name') ?? '';
   }
 
+  set name(value: string) {
+    this.setAttribute('name', value == null ? '' : String(value));
+  }
+
   get type(): string {
     return this.getAttribute('type') ?? { button: 'submit', input: 'text', select: 'select-one', textarea: 'textarea' }[this.localName] ?? '';
+  }
+
+  set type(value: string) {
+    this.setAttribute('type', value == null ? '' : String(value));
   }
 
   /** The form a control is in. */

@@ -581,7 +581,7 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     const svg = icon.childNodes[0]!;
     expect(fake(svg).attributes.get('content')).toBe('<svg viewBox="0 0 24 24" stroke="white"><path d="M1 1"/></svg>');
 
-    // 2. Leaving ancestor hides deep `z-index` descendant so Lynxtron never leaves it painted.
+    // 2. Leaving ancestor hides deep `z-index` descendant and defers removal to the second flush.
     const chat = NativeNode.element('div', 0);
     const bar = NativeNode.element('header', 0);
     bar.className = 'bar';
@@ -590,6 +590,11 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     flushPage();
     page.removeChild(chat);
     expect(fake(bar).attributes.get('inline-styles')).toBe('display: none;');
+    expect(fake(chat).attributes.get('inline-styles')).toBe('display: none;');
+    // Still attached until flushPage() completes the two-flush teardown.
+    expect(fake(page).children).toContain(fake(chat));
+    flushPage();
+    expect(fake(page).children).not.toContain(fake(chat));
 
     // Re-inserting restores its inline styles.
     page.appendChild(chat);
@@ -603,6 +608,13 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     label.appendChild(checkbox);
     page.appendChild(label);
     expect(fake(checkbox).classes).not.toContain('aw-toggle');
+
+    // 4. Setting `input.type` as a property updates Lynx's native `type` attribute (e.g. password eye toggle).
+    const password = NativeNode.element('input', 0);
+    password.type = 'password';
+    expect(fake(password).attributes.get('type')).toBe('password');
+    password.type = 'text';
+    expect(fake(password).attributes.get('type')).toBe('text');
   } finally {
     setStyleNotes(undefined);
   }

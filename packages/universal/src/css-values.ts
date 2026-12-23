@@ -127,6 +127,13 @@ function limited(property: string, value: string): Pair[] | null {
   if (side === undefined) {
     return [[property, fixed]];
   }
+  // When `min(100vw, …)` or `min(100%, …)` bounds a smaller intrinsic/calc size, use the smaller
+  // expression as `width`/`height` and cap it with `max-width: 100vw` so Lynx flexbox centering
+  // measures the actual box width instead of `100vw`.
+  const full = /^100(?:%|vw|vh|dvh|svh|lvh|dvw|svw|lvw)$/;
+  if (whole[1] === 'min' && full.test(first!) && !full.test(second!)) {
+    return [[side, second!], [`max-${side}`, first!]];
+  }
   return [[side, first!], [`${whole[1] === 'min' ? 'max' : 'min'}-${side}`, second!]];
 }
 

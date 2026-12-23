@@ -139,3 +139,9 @@ it('rewrites inline-flex, propagates cursor to text, and notes color and z-index
     { classes: ['pill'], color: 'white' },
   ]);
 });
+
+it('rewrites width: min(100vw, calc(...)) with the bounded size as width so flexbox centers it', () => {
+  expect(toLynxCss('.frame{width:min(100vw, calc(100dvh * 0.5625))}')).toBe(
+    '.frame{width:calc(100vh*0.5625);max-width:100vw}',
+  );
+});

@@ -266,6 +266,9 @@ export class Flow implements GrowingBox {
     this.changed = false;
     this.amongWords = amongWords;
     this.hints = hintsOf(this.node);
+    if (this.hints.display === 'none' && this.placed.length > 0) {
+      return;
+    }
 
     const childNodes = this.node.shownNodes;
     const hasWords = childNodes.some((child) => child.nodeType === TEXT && child.data !== '');
