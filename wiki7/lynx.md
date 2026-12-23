@@ -405,8 +405,19 @@ both fields itself, from Lynx's `xelement-input` library (`TextFieldBehavior.jav
 
 **The page itself.** On the web a page taller than the window scrolls. A Lynx page does not, so an app that writes HTML stands
 in a `<scroll-view>` as big as the page ([page-scroll.ts](../packages/universal/lynx/page-scroll.ts)). One that fits in the page
-notices nothing. `enableNewSticky` in the template options makes `position: sticky` work at any depth in it; without it, only a
-direct child of the scroll view sticks. The places of pages are kept by their entry in the history, like those of lists.
+notices nothing. The places of pages are kept by their entry in the history, like those of lists.
+
+**`z-index` in a scroll view.** Lynx hangs an element with a `z-index` in the nearest stacking context
+(`Element::IsStackingContextNode`), and a scroll view is none by itself. So the element left it for the page: it did not scroll, and
+on Android a sticky header with a `z-index` moved down by as much as the page scrolled. Every scroll view of ours has the class
+`aw-holds-layers`, a `transform` that moves nothing, which makes it a stacking context.
+
+**`position: sticky`** is Lynx's own on a phone. `enableNewSticky` in the template options makes it work at any depth. The desktop's
+engine, Clay, stops the whole app at the first sticky element in a scroll view: `BaseView::CheckStickyOnParentScrollAndReset` writes to
+`post_translation_`, an empty `std::optional` (Lynxtron 0.0.34). One with a `z-index` only escaped that because it had left the scroll
+view. So the CSS says `position: var(--aw-sticky, relative)`: a phone's page sets the variable, and on the desktop
+[sticky.ts](../packages/universal/lynx/sticky.ts) moves the element as its scroller scrolls. When a newer Lynxtron has this right,
+`hasSticky` can say yes there too, and the file can go.
 
 An app's own `<Transition>` installs itself as the router's way between pages, which took it away from `page-motion.ts`, and the
 scrolling with it. So the native page keeps the hook (`installForGood`).
@@ -577,6 +588,26 @@ An element's Lynx classes are its scope classes, its authored `class`, then `aw-
 it is disabled. The scope class counts for one class of specificity, where `:where` counts for
 none, so a scoped rule weighs slightly more on Lynx than in a browser. Between two scoped rules,
 order and weight stay as written.
+
+### Fonts
+
+[google-fonts.ts](../packages/universal/src/google-fonts.ts) reads the Google Fonts addresses in `index.html` and the CSS, gets each
+family's regular TrueType file, and writes it as an `@font-face` with a `data:` address into the module `web-fonts.css`. Lynx takes one
+file for a family and makes bold and italic itself. Google sends TrueType to whoever is no browser, so the build names itself `auwla`.
+
+`lynx-css.ts` puts three more things in Lynx's words:
+
+- `font`, which Lynx does not have, as `font-style`, `font-weight`, `font-size`, `line-height` and `font-family`.
+- `font-family: inherit` is left out, for Lynx looks for a font of that name.
+- Of a list that begins with a font the app brings, only that one stays, in variables too. The desktop's text field takes a whole list for
+  the name of one font (`EditableView::SetFontFamily`). Letters the font does not have still come from the system's.
+
+### Elements made by a call
+
+The native parts an app needs, such as `svg`, are found in its compiled code (`usedNativeElements`). An element whose attributes come from
+props is not in a template there but in a call, `createSourceComponentValue("svg", …)`, so those calls are read as well (`madeByCall` in
+[native-build.ts](../packages/universal/src/native-build.ts)). A part that is missed is worse than one icon less: Android stops at the
+unknown tag and leaves out the rest of what it was building, such as the text field beside the icon.
 
 ## One copy of the app per bundle
 
@@ -1061,6 +1092,13 @@ them, and Android closes an app that draws more than 100 MB. The file is not tou
 
 Android shows the app's icon until the app draws its first frame. An Auwla page is laid out a second or two after that, so there was an empty
 screen in between. `MainActivity` now draws nothing until Lynx says that the page is laid out (`waitForPage`), for 6 s at most.
+
+### Read why the desktop app closed
+
+`auwla desktop` writes `.auwla/desktop-report.txt`. The window's side is [report.js](../packages/universal/hosts/report.js): pages, clicks,
+mistakes and windows that are gone, each written at once, as nothing can be written after a crash. What the program prints and its exit code
+are added by [desktop-report.ts](../packages/universal/src/desktop-report.ts), which also puts Windows' codes in words. The page tells its
+clicks because the start data has `notes: true`.
 
 ### Read how the app starts, and why it froze
 

@@ -13,7 +13,7 @@
 import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  compiledApp, inspectNative, lynxBundler, pageOf, writeFile,
+  compiledApp, fontsOf, inspectNative, lynxBundler, pageOf, writeFile,
   LOCALES_MODULE, PAGE_ENTRY, RUNTIME_PATH,
   type CompiledApp, type NativeBuild, type NativeBuildOptions, type RootComponent,
 } from './native-build.ts';
@@ -156,7 +156,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
   /** Build what `paths` changed. Undefined when that takes a new beginning. */
   async function update(state: Warm, paths: readonly string[]): Promise<NativeBuild | undefined> {
     const { build } = await state.application.update(paths.map((path) => `./${path}`));
-    const app = compiledApp(build, root);
+    const app = compiledApp(build, root, await fontsOf(build, root));
     const files = filesOf(app, state.component, state.found);
     if (app.html !== state.html || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
       return undefined;
@@ -199,7 +199,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
   function usesMore(code: string, app: CompiledApp, { found, known }: Warm): boolean {
     const { apis, elements, network } = found;
     return usedNativeApis(code, options.leaveOut).some((api) => !apis.includes(api))
-      || usedNativeElements(code, app.styles.blurs.length > 0, app.drawsText).some((element) => !elements.includes(element))
+      || usedNativeElements(code + app.madeByCall, app.styles.blurs.length > 0, app.drawsText).some((element) => !elements.includes(element))
       || (!network && usesNetwork(code))
       // Another language, for an app that carries some.
       || (apis.some((api) => api.name === 'locales') && namedLocales(code).some((tag) => !known.locales.has(tag)))

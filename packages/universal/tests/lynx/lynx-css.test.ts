@@ -154,7 +154,7 @@ it('skips :hover in hints/colors, expands padding calc(), and rewrites outline +
   expect(out).toContain('padding-right:0');
   expect(out).toContain('padding-bottom:16px');
   expect(out).toContain('padding-left:0');
-  expect(out).toContain('box-shadow:0 0 0 2px rgba(255,255,255,0.85),0 0 0 4.5px var(--swatch)');
+  expect(out).toContain('--aw-ring:0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 0 4.5px var(--swatch);box-shadow:var(--aw-ring)');
   expect(context.notes.colors).toEqual([
     { classes: ['icon-button'], color: '#444' },
     { classes: ['new'], color: 'white', important: true },
@@ -207,4 +207,38 @@ it('has the page count the columns of a grid that takes as many as fit', () => {
 it('gives a box with a ratio its width where it is moved a little too', () => {
   expect(toLynxCss('.a{position:relative;aspect-ratio:4/3}')).toBe('.a{width:100%;position:relative;aspect-ratio:4/3}');
   expect(toLynxCss('.a{position:absolute;aspect-ratio:4/3}')).toBe('.a{position:absolute;aspect-ratio:4/3}');
+});
+
+it('takes the ring of an outline away again where another rule says there is none', () => {
+  const out = toLynxCss('input:focus-visible{outline:2px solid red;outline-offset:2px}.search input{outline:none}');
+  expect(out).toContain('--aw-ring:0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 0 4px red;box-shadow:var(--aw-ring)');
+  expect(out).toContain('outline:0px solid transparent;--aw-ring:0 0 0 0px transparent');
+  // An app without such rings has nothing to take away.
+  expect(toLynxCss('.a{outline:none}')).toBe('.a{outline:0px solid transparent}');
+});
+
+it("asks for Lynx's sticky only where it works, and gives the element a level", () => {
+  expect(toLynxCss('.a{position:sticky;top:0}')).toBe('.a{position:var(--aw-sticky, relative);top:0;z-index:1}');
+  expect(toLynxCss('.a{position:sticky;z-index:auto}')).toBe('.a{position:var(--aw-sticky, relative);z-index:1}');
+  // One that has its own keeps it, also from another rule.
+  expect(toLynxCss('.a{position:sticky;z-index:40}')).toBe('.a{position:var(--aw-sticky, relative);z-index:40}');
+  expect(toLynxCss('.a{z-index:40}.a{position:sticky}')).toBe('.a{z-index:40}.a{position:var(--aw-sticky, relative)}');
+});
+
+it('says each part of a `font` by itself, as Lynx has none', () => {
+  expect(toLynxCss('.a{font:italic 700 2rem/1.1 Syne, serif}'))
+    .toBe('.a{font-style:italic;font-weight:700;font-size:2rem;line-height:1.1;font-family:Syne,serif}');
+  expect(toLynxCss('.a{font:14px "Plus Jakarta Sans"}'))
+    .toBe('.a{font-style:normal;font-weight:normal;font-size:14px;font-family:"Plus Jakarta Sans"}');
+  // Lynx would look for a font with the name "inherit".
+  expect(toLynxCss('.a{font:inherit;font-family:inherit;color:red}')).toBe('.a{color:red}');
+});
+
+it('names only the font the app brings, not those a browser has instead', () => {
+  const css = ':root{--body:"Plus Jakarta Sans",sans-serif}.a{font-family:Syne,serif}.b{font-family:Georgia,serif}';
+  const out = toLynxCss(css, cssContext([css], ['Plus Jakarta Sans', 'Syne']));
+  expect(out).toContain('--body:"Plus Jakarta Sans"');
+  expect(out).not.toContain('sans-serif');
+  expect(out).toContain('.a{font-family:"Syne"}');
+  expect(out).toContain('.b{font-family:Georgia,serif}');
 });

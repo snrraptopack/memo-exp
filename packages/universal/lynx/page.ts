@@ -210,6 +210,8 @@ interface StartData {
    * the first time. The page then sends them each time they change.
    */
   readonly history?: string;
+  /** Tell the host of each click and each page at once, for the desktop's report (`hosts/report.js`). */
+  readonly notes?: boolean;
   /** What the phone draws over at each edge of the page (`safe-area.ts`). None when not given. */
   readonly safeArea?: SafeArea;
   /** The names of the APIs the host has (`apis/`). */
@@ -325,6 +327,12 @@ export function renderPage(app: NativeApp): void {
       router?.onHistory((history) => {
         sendMessage(PAGE_HISTORY, { history: JSON.stringify(history) });
       });
+    }
+
+    if (data.notes === true) {
+      const tell = (text: string) => sendMessage(PAGE_NOTE, { text });
+      startTouchNotes(tell, true);
+      router?.onHistory(({ entries, index }) => tell(`Page: ${entries[index]?.href}`));
     }
 
     setLinkOpener((url) => {

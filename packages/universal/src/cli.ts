@@ -18,6 +18,7 @@ import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runReported } from './desktop-report.ts';
 import { lynxtronCommandLine } from './lynxtron.ts';
 import { buildNative } from './native-build.ts';
 import { readNativeConfig } from './native-config.ts';
@@ -60,7 +61,7 @@ export async function runDesktop(asked: NativeCommandOptions): Promise<number> {
   process.once('SIGTERM', stop);
   try {
     const lynxtron = lynxtronCommandLine(join(options.root, 'package.json'));
-    return await run(process.execPath, [
+    return await runReported(process.execPath, [
       lynxtron,
       DESKTOP_HOST,
       '--bundle',

@@ -47,12 +47,18 @@ interface ScrollTarget {
   readonly behavior?: string;
 }
 
+/**
+ * The class that keeps elements with a `z-index` inside the scroll view they are in (`initial-values.css`).
+ */
+export const HOLDS_LAYERS = 'aw-holds-layers';
+
 /** Put a scroller in `page`, and give it: the app's elements go in there. */
 export function addPageScroller(page: ElementRef): ElementRef {
   const added = __CreateScrollView(__GetElementUniqueID(page));
   __SetAttribute(added, 'scroll-orientation', 'vertical');
   __SetAttribute(added, 'scroll-bar-enable', false);
   __SetInlineStyles(added, AS_BIG_AS_THE_PAGE);
+  __SetClasses(added, HOLDS_LAYERS);
   __AppendElement(page, added);
   listen(added, 'scroll', heard, {});
 
@@ -60,6 +66,11 @@ export function addPageScroller(page: ElementRef): ElementRef {
   top = 0;
   installOnWindow();
   return added;
+}
+
+/** The page's scroll view, for what follows it (`sticky.ts`). */
+export function pageScroller(): ElementRef | undefined {
+  return scroller;
 }
 
 /** Lynx says where the page is now. */

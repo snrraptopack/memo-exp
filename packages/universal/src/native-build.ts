@@ -30,6 +30,7 @@ import { createApplication, fileSystemHost, importCandidates, type Application, 
 import { HTML_TAGS } from './html-tags.ts';
 import { cssContext, flatCss, toLynxCss, type CssNotes } from './lynx-css.ts';
 import { namedLocales, usedNativeApis, usesNetwork, type NativeApi } from './native-apis.ts';
+import { familiesIn, projectFontStyles } from './google-fonts.ts';
 import { drawsSvgText, usedNativeElements, type NativeElement } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from './native.ts';
@@ -178,7 +179,8 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
   // 2. Compile, into `.auwla/native/` at the project's own paths. A fresh folder each build, so a
   //    removed module leaves nothing behind.
   const application = nativeApplication(options, component);
-  const compiled = compiledApp(await application.build(), root);
+  const build = await application.build();
+  const compiled = compiledApp(build, root, await fontsOf(build, root));
   rmSync(work, { recursive: true, force: true });
   for (const [path, text] of compiled.files) {
     writeFile(join(work, path), text);
@@ -234,7 +236,7 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     router,
     network,
     apis,
-    elements: usedNativeElements(bundled, styles.blurs.length > 0, compiled.drawsText),
+    elements: usedNativeElements(bundled + compiled.madeByCall, styles.blurs.length > 0, compiled.drawsText),
   };
   return { built, component, application, app: compiled, ...(localesCode === undefined ? {} : { localesCode }) };
 }
@@ -247,7 +249,7 @@ export const LOCALES_MODULE = 'locales.js';
  * An HTML tag in a compiled template, `["button", …`. `<a>` and `<textarea>` are also what the universal
  * components have, so they alone tell nothing.
  */
-const HTML_IN_TEMPLATE = new RegExp(`\\[["'](?:${[...HTML_TAGS].filter((tag) => tag !== 'a' && tag !== 'textarea').join('|')})["'],`);
+const HTML_IN_TEMPLATE = new RegExp(`\\[["'](?:${[...HTML_TAGS].filter((tag) => tag !== 'a' && tag !== 'textarea').join('|')})["'][,\\]]`);
 
 /**
  * What a browser has and few apps use, each with the file that brings it to a native page (`lynx/`), and how its use
@@ -293,6 +295,8 @@ export interface CompiledApp {
   readonly picksFiles: boolean;
   /** Whether it has a drawing written as text (`innerHTML`). */
   readonly drawsText: boolean;
+  /** The elements that no template has, as one would have them: `["svg"]`. */
+  readonly madeByCall: string;
   /** The files of `BROWSER_PARTS` that it needs. */
   readonly browserParts: readonly string[];
   /** Whether it asks a server for data through Auwla's data layer. */
@@ -301,8 +305,22 @@ export interface CompiledApp {
   readonly fingerprint: string;
 }
 
+/** The module with the web fonts of the app (`google-fonts.ts`). */
+const FONTS_MODULE = 'web-fonts.css';
+
+/** The CSS with the web fonts that the app links to. */
+export async function fontsOf({ client }: ApplicationBuild, root: string): Promise<string> {
+  return await projectFontStyles(root, client.ok ? Object.values(client.css ?? {}) : []);
+}
+
+/**
+ * An element that the compiler makes by a call, as it does for one with attributes that come from elsewhere:
+ * `createSourceComponentValue("svg", { … })`. Every other is in a template.
+ */
+const MADE_BY_CALL = /\bcreate(?:Source)?ComponentValue\(\s*["']([a-z][\w-]*)["']/g;
+
 /** What the compiler made of the app, as Lynx needs it. Throws the app's mistake when it has one. */
-export function compiledApp({ client }: ApplicationBuild, root: string): CompiledApp {
+export function compiledApp({ client }: ApplicationBuild, root: string, fonts = ''): CompiledApp {
   if (!client.ok) {
     const { error } = client;
     throw new Error(`auwla: the app did not compile for its native bundle.\n${readPath(root, error.path)}:${error.line}:${error.column}: ${error.message}`);
@@ -330,23 +348,30 @@ export function compiledApp({ client }: ApplicationBuild, root: string): Compile
   }
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
   const sheets = Object.entries(client.css ?? {}).map(([path, css]) => [path, flatCss(css)] as const);
-  const context = cssContext(sheets.map(([, css]) => css));
+  const context = cssContext(sheets.map(([, css]) => css), familiesIn(fonts));
   for (const [path, css] of sheets) {
     files.set(path, toLynxCss(css, context));
   }
 
-  const code = Object.values(client.output).join('\n');
+  if (fonts !== '') {
+    files.set(FONTS_MODULE, fonts);
+  }
+
+  const modules = Object.values(client.output).join('\n');
+  // Those made by a call, written as the templates have them, so that both are found alike.
+  const madeByCall = [...new Set([...modules.matchAll(MADE_BY_CALL)].map(([, tag]) => `["${tag}"]`))].join();
+  const code = `${modules}\n${madeByCall}`;
   const browserParts = [
     ...BROWSER_PARTS.filter(({ usedAs }) => usedAs.test(code)).map(({ file }): string => file),
     ...(asks ? [ASK_PART] : []),
   ];
   const readsData = /@auwla\/data\b/.test(code);
-  const fingerprint = createHash('sha256').update(code).digest('hex').slice(0, 16);
-  return { browserParts, readsData, fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["'],\s*["']file["']/.test(code), drawsText: drawsSvgText(code) };
+  const fingerprint = createHash('sha256').update(modules).digest('hex').slice(0, 16);
+  return { browserParts, readsData, fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), madeByCall };
 }
 
 /** The text of the page's entry, for a compiled app in the folder `work`. */
-export function pageOf({ router, preparesPages, styles, html, picksFiles, browserParts, readsData }: CompiledApp, { options, component, work, network, apis }: {
+export function pageOf({ files, router, preparesPages, styles, html, picksFiles, browserParts, readsData }: CompiledApp, { options, component, work, network, apis }: {
   readonly options: Pick<NativeBuildOptions, 'root' | 'name' | 'checks' | 'keepData'>;
   readonly component: RootComponent;
   readonly work: string;
@@ -365,6 +390,7 @@ export function pageOf({ router, preparesPages, styles, html, picksFiles, browse
     styles,
     html,
     picksFiles,
+    ...(files.has(FONTS_MODULE) ? { fonts: join(work, FONTS_MODULE) } : {}),
     browserParts,
     keepsData: network && readsData && options.keepData !== false,
     ...(options.checks === undefined ? {} : { checks: resolve(options.root, options.checks) }),
@@ -519,6 +545,8 @@ interface PageEntry {
   readonly html: boolean;
   /** Whether it has an `<input type="file">`. */
   readonly picksFiles: boolean;
+  /** The module with its web fonts, as a file, if it has any. */
+  readonly fonts?: string;
   /** The files that bring what it uses of the browser (`BROWSER_PARTS`). */
   readonly browserParts: readonly string[];
   /** Whether the page keeps the last data it showed. */
@@ -544,6 +572,9 @@ function pageEntry(entry: PageEntry): string {
   if (entry.html) {
     // Before the app's own styles, which win over these.
     lines.push(`import ${lynx('html.css')};`);
+  }
+  if (entry.fonts !== undefined) {
+    lines.push(`import ${JSON.stringify(entry.fonts.replaceAll('\\', '/'))};`);
   }
   // What they add to the page is there before the app's modules too, which may use it as they load.
   for (const file of entry.browserParts) {

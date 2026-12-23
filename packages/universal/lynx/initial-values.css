@@ -26,6 +26,15 @@ svg {
   background-color: transparent;
 }
 
+/*
+  Lynx hangs an element with a `z-index` in the nearest one that has a stacking context, wherever that is. A scroll view
+  is none by itself, so such an element left it for the page: it did not scroll, and on Android a sticky header moved
+  down the screen by as much as the page scrolled. A `transform`, though it moves nothing, makes it one.
+*/
+.aw-holds-layers {
+  transform: translateX(0px);
+}
+
 /* What `:focus` may give a field, and leaves with it. */
 input,
 textarea {

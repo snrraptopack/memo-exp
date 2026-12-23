@@ -22,9 +22,13 @@ interface Touch {
 let send: ((text: string) => void) | undefined;
 let touch: Touch | undefined;
 
-/** Give `sendNote` a text for each touch from now on. */
-export function startTouchNotes(sendNote: (text: string) => void): void {
+/** Whether each click is told by itself, as it is heard: what comes after it may end the app. */
+let clicksAtOnce = false;
+
+/** Give `sendNote` a text for each touch from now on, or with `atOnce` for each click alone. */
+export function startTouchNotes(sendNote: (text: string) => void, atOnce = false): void {
   send = sendNote;
+  clicksAtOnce = atOnce;
 }
 
 /** An element, as far as a note names it. */
@@ -44,6 +48,13 @@ export function noteScroll(moved: boolean): void {
 /** `node` was told of `event`, and its handlers took `took` milliseconds. */
 export function noteEvent(event: string, node: Named, lynxEvent: ElementEvent, took: number): void {
   if (send === undefined) {
+    return;
+  }
+  if (clicksAtOnce) {
+    if (event === 'click') {
+      const { clientX, clientY } = touchOf(lynxEvent);
+      send(`Click at ${rounded(clientX)},${rounded(clientY)} on ${nameOf(node)} (${took} ms)`);
+    }
     return;
   }
   if (event === 'pointerdown' || touch === undefined && event === 'click') {

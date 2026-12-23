@@ -79,6 +79,8 @@ export interface FlowNode {
   keepRatio(hints: Hints): void;
   /** Lie over the `position: fixed` element it is in, if it is one too. */
   keepOver(hints: Hints): void;
+  /** Keep to the top as the page scrolls, where Lynx has no such thing. */
+  keepSticky(hints: Hints): void;
   /** Where it stands across its parent, if its margins are to say so, and whether it is as wide as there is room. */
   setAcross(classes: string | undefined): void;
 }
@@ -292,6 +294,7 @@ export class Flow implements GrowingBox {
     this.node.fillColumns(this.hints, shown.length);
     this.node.keepRatio(this.hints);
     this.node.keepOver(this.hints);
+    this.node.keepSticky(this.hints);
     this.node.setLaidOut(this.node.localName === 'button' && this.hints.display?.endsWith('flex') === true);
 
     const was = this.isWords;

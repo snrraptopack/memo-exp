@@ -13,6 +13,7 @@
  * which is what a browser gives a screen with nothing over it.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { pageVariables } from './sticky';
 
 /** The size of each edge the phone draws over, in CSS pixels. */
 export interface SafeArea {
@@ -32,13 +33,18 @@ const SAFE_AREA_ENV = /\benv\(\s*safe-area-inset-(top|right|bottom|left)\s*(?:,[
 let sizes = '';
 let own = '';
 
+/** Give the page's root element its inline styles, all at once: they replace those from before. */
+export function showPageStyle(page: ElementRef): void {
+  __SetInlineStyles(page, `${pageVariables()} ${sizes} ${own}`.trim());
+}
+
 /** Set the sizes on the page's root element, where every element's style finds them. */
 export function setSafeArea(page: ElementRef, area: SafeArea): void {
   const { top, right, bottom, left } = area;
   const declarations = Object.entries({ top, right, bottom, left })
     .map(([edge, size]) => `${VARIABLE_PREFIX}${edge}: ${size}px;`);
   sizes = declarations.join(' ');
-  __SetInlineStyles(page, `${sizes} ${own}`);
+  showPageStyle(page);
 }
 
 /** Set the app's own styles there, `document.documentElement.style`. Kept for when there is a page. */
@@ -46,7 +52,7 @@ export function setOwnPageStyle(page: ElementRef | undefined, style: string): vo
   if (style !== own) {
     own = style;
     if (page !== undefined) {
-      __SetInlineStyles(page, `${sizes} ${own}`);
+      showPageStyle(page);
     }
   }
 }

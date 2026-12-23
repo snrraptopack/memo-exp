@@ -55,9 +55,10 @@ export const DEFAULT_TITLE = 'Auwla';
  * - `windowless`: open windows without showing them, as the smoke checks do.
  * - `startData`: more of the page's start data (`lynx/page.ts`, `StartData`), which the smoke checks
  *   give to play a phone.
+ * - `report(text)`: gets a line for each click the page heard, and each page it went to.
  * - `fail(...message)`: called with what went wrong when the bundle cannot load.
  */
-export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, server, dataFolder, width, height, windowless = false, startData = {}, fail }) {
+export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, server, dataFolder, width, height, windowless = false, startData = {}, report, fail }) {
   mkdirSync(dataFolder, { recursive: true });
   const file = join(dataFolder, `${name}.storage.json`);
   const values = readSavedValues(file);
@@ -95,6 +96,12 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
   lynxBridge.on('window-menu', ({ menus }) => {
     menuBar.show(menus ?? []);
   });
+
+  if (report !== undefined) {
+    lynxBridge.on('page-note', ({ text }) => {
+      report(text);
+    });
+  }
 
   /**
    * Hand the page's main thread `data` (`lynx/page.ts`, `HostRequest`). Each request carries a
@@ -152,6 +159,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
     const data = {
       storage: readSavedValues(file),
       device: device.now(),
+      ...(report === undefined ? {} : { notes: true }),
       ...startData,
       network: 'host',
       sockets: 'host',

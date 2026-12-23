@@ -3,7 +3,7 @@
  *
  *     lynxtron hosts/desktop.js --bundle dist/native/app.bundle --name my-app [--title "My App"]
  *                               [--server http://localhost:3000] [--data-dir <folder>]
- *                               [--width 480] [--height 720]
+ *                               [--width 480] [--height 720] [--report <file>]
  *
  * The command line (`src/cli.ts`) builds the app and starts its server first, then runs this with
  * Lynxtron. The host's work, the window's title and menus, saved values and the network, is
@@ -11,6 +11,7 @@
  */
 import { app } from '@lynx-js/lynxtron';
 import { hostApp } from './app-host.js';
+import { openReport, reportMistakes, reportWindow } from './report.js';
 
 /** The window's size when the command line gives none. */
 const DEFAULT_WIDTH = 480;
@@ -21,8 +22,13 @@ function argumentAfter(flag) {
   return index === -1 ? undefined : process.argv[index + 1];
 }
 
+/** What happened in the window, for finding out why something went wrong (`report.js`). */
+const report = openReport(argumentAfter('--report'));
+reportMistakes(report);
+
 function fail(...message) {
   console.error(...message);
+  report(`Stopped: ${message.map((part) => (typeof part === 'string' ? part : JSON.stringify(part))).join(' ')}`);
   app.exit(1);
 }
 
@@ -48,6 +54,7 @@ app.whenReady().then(() => {
     width: Number(argumentAfter('--width') ?? DEFAULT_WIDTH),
     height: Number(argumentAfter('--height') ?? DEFAULT_HEIGHT),
     fail,
+    ...(argumentAfter('--report') === undefined ? {} : { report }),
   });
-  host.open();
+  reportWindow(host.open(), app, report);
 });

@@ -123,12 +123,30 @@ What is different:
 
 - **Two margins that meet both count.** In a browser the larger one wins. Most apps set margins to 0 and use `gap`.
 - **A `color` changes at once.** `transition: color` is left out: while Lynx fades the color of a box, the words in it keep the old one.
-- **Web fonts are not loaded.** A `<link>` to Google Fonts does nothing, and the next font of your `font-family` is used.
+- **Of a [Google font](#google-fonts) only the regular letters are brought in**, and bold and italic are drawn from them.
+- **`position: sticky` keeps to its `top`** and to nothing else: `bottom` is not followed on the desktop. There it also needs an HTML
+  tag, not a `View`.
 - **`:hover`** does nothing.
 - **How tall the text in a `<textarea>` is** cannot be read: its `scrollHeight` is no number (`NaN`). The usual script that has a field
   grow, `height = 'auto'` and then `scrollHeight` in pixels, leaves it at `auto`. On the desktop such a field keeps its height and
   scrolls inside. On a phone it is not tried yet.
 - **An element with `translate` and `scale`** gets only the last of them. Write both in one `transform`.
+
+## Google Fonts
+
+Link to them as on the web, in `index.html` or with an `@import` in your CSS:
+
+```html
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700&family=Fraunces&display=swap" rel="stylesheet">
+```
+
+`auwla desktop` and `auwla android` get the fonts and put them in the app, so they are there without a network and from the first moment.
+
+- **The first build with a font needs the internet.** After that it is kept in `node_modules/.cache/auwla-fonts`. If Google cannot be
+  reached, the build says so and goes on, and the next font of your `font-family` is used.
+- **Each family adds its font file to the app.** Leave out the ones you do not use.
+- **Bold and italic are drawn from the regular letters**, so they look a little different from the website where a font has its own.
+- **Font files of your own**, with `@font-face` and a `url(…)`, are not brought in yet.
 
 ## A theme on `<html>`
 

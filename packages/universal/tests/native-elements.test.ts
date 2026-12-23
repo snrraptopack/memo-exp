@@ -19,3 +19,10 @@ it.each([
 it('takes blurring from the style sheets', () => {
   expect(usedNativeElements('', true).map(({ name }) => name)).toEqual(['blur']);
 });
+
+it('finds a drawing that the compiler makes by a call, as for one whose attributes come from elsewhere', async () => {
+  const { compiledApp } = await import('../src/native-build.ts');
+  const output = { './Icon.auwla': 'const v = _data.createSourceComponentValue("svg", { "width": size }); createSourceComponentValue(Child, {});' };
+  const app = compiledApp({ client: { ok: true, output, css: {} } } as never, '/app');
+  expect(used(app.madeByCall)).toEqual(['svg']);
+});

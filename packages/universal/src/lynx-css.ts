@@ -116,6 +116,8 @@ export interface StyleHint {
   readonly wide?: true;
   /** Whether it has a height of its own. */
   readonly tall?: true;
+  /** Whether it is as wide and as tall as what it is in. */
+  readonly fills?: true;
   /** Its `aspect-ratio`, as its width divided by its height. False for `auto`. */
   readonly ratio?: number | false;
   /** Whether what is in it stands in a grid. */
@@ -130,6 +132,10 @@ export interface StyleHint {
   readonly zIndex?: true;
   /** That `z-index`. */
   readonly level?: number;
+  /** Whether it keeps to the top of what scrolls it: `position: sticky`. */
+  readonly sticky?: boolean;
+  /** Its `top`, in pixels, when that is not 0. */
+  readonly top?: number;
   /** Whether it stands in the window: `position: fixed`. */
   readonly fixed?: true;
 }
@@ -174,9 +180,14 @@ export interface CssContext {
   readonly mixes: ReadonlyMap<string, string>;
   /** Whether a style selects a tag, so classes have to be made to weigh more. */
   readonly stylesTags: boolean;
+  /** Whether a style draws an outline at a distance, which is a shadow here (`outlineWithOffsetAsShadow`). */
+  readonly rings: boolean;
+  /** The font families that the app brings with it (`google-fonts.ts`). */
+  readonly fonts: ReadonlySet<string>;
 }
 
-export function cssContext(files: readonly string[]): CssContext {
+/** What `files` have to know of each other. `fonts` are the families the app brings with it. */
+export function cssContext(files: readonly string[], fonts: readonly string[] = []): CssContext {
   const variables = new Map<string, string>();
   const mixes = new Map<string, string>();
   let stylesTags = false;
@@ -194,7 +205,7 @@ export function cssContext(files: readonly string[]): CssContext {
       stylesTags ||= node.type === 'TypeSelector' && HTML_TAGS.has(node.name);
     });
   }
-  return { notes: cssNotes(), variables, mixes, stylesTags };
+  return { notes: cssNotes(), variables, mixes, stylesTags, rings: files.some((css) => css.includes('outline-offset')), fonts: new Set(fonts) };
 }
 
 /** `css` without rules inside rules, which Lynx knows nothing of: `.card { h2 { … } }` as `.card h2 { … }`. */
@@ -264,6 +275,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
     },
   });
   stackSingleColumns(ast);
+  raiseSticky(ast);
   for (const { list, item, rule } of cursorRules) {
     list.insert(list.createItem(rule), item.next);
   }
@@ -405,8 +417,10 @@ function setMixes(declarations: List<CssNode>, variables: ReadonlyMap<string, st
 }
 
 /** Say what the rule's declarations say in Lynx's words. */
-function rewriteDeclarations(rule: Rule, { variables, mixes }: CssContext, paddedInsetRings: ReadonlySet<string>): void {
+function rewriteDeclarations(rule: Rule, { variables, mixes, rings, fonts }: CssContext, paddedInsetRings: ReadonlySet<string>): void {
   const { children } = rule.block;
+  fontByPart(children);
+  sayFamilies(children, fonts);
   setMixes(children, variables, mixes);
   children.forEach((node, item) => {
     if (node.type !== 'Declaration' || node.property.startsWith('--')) {
@@ -420,7 +434,7 @@ function rewriteDeclarations(rule: Rule, { variables, mixes }: CssContext, padde
     }
   });
   centerInColumn(children);
-  outlineWithOffsetAsShadow(children);
+  outlineWithOffsetAsShadow(children, rings);
   insetRingAsBorder(rule, paddedInsetRings);
   children.forEach((node, item) => {
     if (node.type === 'Declaration' && node.property === 'grid-template-columns' && AS_MANY_AS_FIT.test(valueOf(node))) {
@@ -428,9 +442,73 @@ function rewriteDeclarations(rule: Rule, { variables, mixes }: CssContext, padde
       children.replace(item, children.createItem(declarationOf(['grid-template-columns', 'repeat(1, 1fr)'])));
     }
   });
+  children.forEach((node, item) => {
+    if (node.type === 'Declaration' && node.property === 'position' && /^(?:-webkit-)?sticky$/.test(valueOf(node))) {
+      children.replace(item, children.createItem(declarationOf(['position', STICKY])));
+    }
+  });
   widthForRatio(children);
   marginsBySide(children);
   patternInPercent(children);
+}
+
+/** One word of a value: a text in quotes, a function with what is in it, a plain word, or a `,` or `/`. */
+const VALUE_WORD = /"[^"]*"|'[^']*'|[\w-]*\((?:[^()]|\([^()]*\))*\)|[^\s"',/()]+|[,/]/g;
+
+/** What says how large letters are. All before it in a `font` is their style and weight. */
+const LETTER_SIZE = /^(?:[\d.]+(?:[a-z]+|%)|(?:var|calc|min|max|clamp)\(.*\)|(?:xx?-)?(?:small|large)|medium|smaller|larger)$/i;
+
+/** Lynx has no `font`, and passes over it. So each of its parts is said by itself: `font: 700 2rem/1.1 Syne, serif`. */
+function fontByPart(declarations: List<CssNode>): void {
+  declarations.forEach((node, item) => {
+    if (node.type !== 'Declaration' || node.property !== 'font') {
+      return;
+    }
+    const words = valueOf(node).match(VALUE_WORD) ?? [];
+    const size = words.findIndex((word) => LETTER_SIZE.test(word));
+    if (words.length > 1 && size !== -1) {
+      const before = words.slice(0, size);
+      const hasHeight = words[size + 1] === '/';
+      const family = words.slice(size + (hasHeight ? 3 : 1));
+      const parts: [string, string][] = [
+        // What a `font` does not say, it sets back.
+        ['font-style', before.find((word) => /^(?:italic|oblique)$/i.test(word)) ?? 'normal'],
+        ['font-weight', before.find((word) => /^(?:bold|bolder|lighter|\d+)$/i.test(word)) ?? 'normal'],
+        ['font-size', words[size]!],
+        ...(hasHeight ? [['line-height', words[size + 2]!] as [string, string]] : []),
+        ['font-family', family.join(' ').replaceAll(' ,', ',')],
+      ];
+      parts.forEach((part) => declarations.insert(declarations.createItem(declarationOf(part)), item));
+      declarations.remove(item);
+    } else if (/^(?:inherit|unset)$/.test(valueOf(node))) {
+      // Letters are as those around them anyway.
+      declarations.remove(item);
+    }
+  });
+}
+
+/**
+ * Name font families as Lynx reads them.
+ *
+ * - `font-family: inherit` goes: Lynx looks for a font of that name. Without it the element has the font around it.
+ * - Of a list that begins with a font the app brings, only that one stays. The rest is for a browser that could not load
+ *   it, and a text field on the desktop takes a whole list for the name of one font.
+ */
+function sayFamilies(declarations: List<CssNode>, fonts: ReadonlySet<string>): void {
+  declarations.forEach((node, item) => {
+    if (node.type !== 'Declaration' || (node.property !== 'font-family' && !node.property.startsWith('--'))) {
+      return;
+    }
+    const value = valueOf(node).trim();
+    if (node.property === 'font-family' && /^(?:inherit|unset)$/.test(value)) {
+      declarations.remove(item);
+      return;
+    }
+    const first = /^(["']?)([^"',()]+)\1\s*,/.exec(value)?.[2]?.trim();
+    if (first !== undefined && fonts.has(first)) {
+      declarations.replace(item, declarations.createItem(declarationOf([node.property, `"${first}"`])));
+    }
+  });
 }
 
 /** A pattern, which is a gradient in a small tile, with its stops as Lynx takes them (`stopsInPercent`). */
@@ -465,8 +543,11 @@ function widthForRatio(declarations: List<CssNode>): void {
  * Lynx ignores `outline-offset` and always draws `outline` as a sharp rectangle even on
  * `border-radius: 50%` circles. When a rule sets both `outline` and `outline-offset` (without a
  * `box-shadow` of its own), rewrite them as a rounded `box-shadow` ring that follows `border-radius`.
+ *
+ * The ring is in a variable, so that `outline: none` in another rule for the same element takes it away again, and leaves
+ * a shadow of the app's own alone.
  */
-function outlineWithOffsetAsShadow(declarations: List<CssNode>): void {
+function outlineWithOffsetAsShadow(declarations: List<CssNode>, hasRings: boolean): void {
   let outlineItem: ListItem<CssNode> | undefined;
   let offsetItem: ListItem<CssNode> | undefined;
   let hasShadow = false;
@@ -478,10 +559,15 @@ function outlineWithOffsetAsShadow(declarations: List<CssNode>): void {
     else if (node.property === 'outline-offset') offsetItem = item;
     else if (node.property === 'box-shadow') hasShadow = true;
   });
+  const outlineValue = outlineItem?.data.type === 'Declaration' ? valueOf(outlineItem.data) : '';
+  // `none`, as `nativeDeclarations` has written it.
+  if (hasRings && /^0px solid transparent$/.test(outlineValue)) {
+    declarations.appendData(declarationOf([RING, '0 0 0 0px transparent']));
+    return;
+  }
   if (outlineItem === undefined || offsetItem === undefined || hasShadow) {
     return;
   }
-  const outlineValue = outlineItem.data.type === 'Declaration' ? valueOf(outlineItem.data) : '';
   const offsetValue = offsetItem.data.type === 'Declaration' ? valueOf(offsetItem.data) : '';
   const widthMatch = /^([\d.]+)px\s+solid\s+(.+)$/i.exec(outlineValue.trim());
   const offsetMatch = /^([\d.]+)px$/i.exec(offsetValue.trim());
@@ -494,8 +580,12 @@ function outlineWithOffsetAsShadow(declarations: List<CssNode>): void {
   declarations.remove(outlineItem);
   declarations.remove(offsetItem);
   const total = Math.round((offset + width) * 100) / 100;
-  declarations.appendData(declarationOf(['box-shadow', `0 0 0 ${offset}px rgba(255, 255, 255, 0.85), 0 0 0 ${total}px ${color}`]));
+  declarations.appendData(declarationOf([RING, `0 0 0 ${offset}px rgba(255, 255, 255, 0.85), 0 0 0 ${total}px ${color}`]));
+  declarations.appendData(declarationOf(['box-shadow', `var(${RING})`]));
 }
+
+/** The variable with the ring of `outlineWithOffsetAsShadow`. */
+const RING = '--aw-ring';
 
 /** Parse a single zero-offset, zero-blur inset ring `inset 0 0 0 <w>px <color>`. */
 function parseInsetRing(value: string): { readonly width: number; readonly color: string } | null {
@@ -638,18 +728,18 @@ const ONE_COLUMN = /^(?:1fr|100%|minmax\(0(?:px)?,\s*1fr\))$/;
 /** What makes a grid of one column more than its children one below the other. */
 const MORE_THAN_A_STACK = /^(?:height|min-height|max-height|flex|grid-template-(?:rows|areas)|grid-auto-.+|align-content)$/;
 
-/**
- * A grid of one column, said as a column of flexbox. Phones have most of an app's grids like that:
- *
- *     .cards { display: grid; grid-template-columns: 1fr; @700 { grid-template-columns: 1fr 1fr; } }
- *
- * Lynx's grid works out how tall such a row is before it knows how wide its column is. A picture then counts with its
- * own width, not the one it is shown with, and leaves hundreds of empty pixels below it. In flexbox it does not.
- *
- * A rule for the same elements that asks for several columns, as the one for wide windows does, makes it a grid again.
- */
-function stackSingleColumns(ast: CssNode): void {
-  const rules: { readonly said: ReadonlyMap<string, string>; readonly subjects: readonly (readonly string[])[]; readonly block: List<CssNode> }[] = [];
+/** `position: sticky`, as it is written for Lynx: its own on a phone, and none on the desktop (`lynx/sticky.ts`). */
+const STICKY = 'var(--aw-sticky, relative)';
+
+/** A rule as it is read to compare it with others: what it says, and the classes of the elements it is for. */
+interface ReadRule {
+  readonly said: ReadonlyMap<string, string>;
+  readonly subjects: readonly (readonly string[])[];
+  readonly block: List<CssNode>;
+}
+
+function rulesIn(ast: CssNode): ReadRule[] {
+  const rules: ReadRule[] = [];
   walk(ast, {
     visit: 'Rule',
     enter(rule) {
@@ -661,10 +751,42 @@ function stackSingleColumns(ast: CssNode): void {
       }
     },
   });
-  /** Whether every element of `one` may be one of `other` too: `.cards.wide` is a `.cards`. */
-  const isAlso = (one: readonly (readonly string[])[], other: readonly (readonly string[])[]) => (
-    one.some((classes) => other.some((needed) => needed.length > 0 && needed.every((name) => classes.includes(name))))
-  );
+  return rules;
+}
+
+/** Whether an element of `one` may be one of `other` too: `.cards.wide` is a `.cards`. */
+function isAlso(one: ReadRule['subjects'], other: ReadRule['subjects']): boolean {
+  return one.some((classes) => other.some((needed) => needed.length > 0 && needed.every((name) => classes.includes(name))));
+}
+
+/**
+ * A sticky element without a `z-index` gets one. In a browser it lies over what scrolls by under it anyway. On the
+ * desktop it is an ordinary element here (`lynx/sticky.ts`), which would lie under what comes after it.
+ */
+function raiseSticky(ast: CssNode): void {
+  const rules = rulesIn(ast);
+  for (const sticky of rules.filter(({ said }) => said.get('position') === STICKY)) {
+    const levels = rules.filter(({ said, subjects }) => said.has('z-index') && (isAlso(sticky.subjects, subjects) || isAlso(subjects, sticky.subjects)));
+    // `auto` and 0 are none to Lynx.
+    if (!levels.some(({ said }) => !/^(?:auto|0)$/.test(said.get('z-index')!))) {
+      takeDeclaration(sticky.block, 'z-index');
+      sticky.block.appendData(declarationOf(['z-index', '1']));
+    }
+  }
+}
+
+/**
+ * A grid of one column, said as a column of flexbox. Phones have most of an app's grids like that:
+ *
+ *     .cards { display: grid; grid-template-columns: 1fr; @700 { grid-template-columns: 1fr 1fr; } }
+ *
+ * Lynx's grid works out how tall such a row is before it knows how wide its column is. A picture then counts with its
+ * own width, not the one it is shown with, and leaves hundreds of empty pixels below it. In flexbox it does not.
+ *
+ * A rule for the same elements that asks for several columns, as the one for wide windows does, makes it a grid again.
+ */
+function stackSingleColumns(ast: CssNode): void {
+  const rules = rulesIn(ast);
   const columnsOf = (rule: (typeof rules)[number]) => rule.said.get('grid-template-columns');
 
   for (const grid of rules.filter(({ said }) => said.get('display') === 'grid')) {
@@ -961,6 +1083,16 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
       if (value === 'fixed') {
         hint.fixed = true;
       }
+      hint.sticky = /^(?:-webkit-)?sticky$/.test(value);
+      if (!hint.sticky && !notes.hints.some(({ sticky }) => sticky === true)) {
+        // Said only where it takes back what another rule may have said.
+        delete hint.sticky;
+      }
+    } else if (node.property === 'top') {
+      const [, size, unit] = /^(-?[\d.]+)(px|rem)?$/.exec(value) ?? [];
+      if (size !== undefined && Number(size) !== 0) {
+        hint.top = Number(size) * (unit === 'rem' ? 16 : 1);
+      }
     } else if (node.property === 'z-index' && value !== 'auto') {
       hint.zIndex = true;
       if (/^-?\d+$/.test(value)) {
@@ -1006,6 +1138,12 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
       hint.boxed = true;
     }
   });
+  const full = rule.block.children.toArray().filter((node) => (
+    node.type === 'Declaration' && /^(?:width|height)$/.test(node.property) && valueOf(node) === '100%'
+  ));
+  if (full.length === 2) {
+    hint.fills = true;
+  }
   if (rule.prelude.type !== 'SelectorList') {
     return;
   }

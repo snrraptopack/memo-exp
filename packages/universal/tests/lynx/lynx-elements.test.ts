@@ -117,7 +117,8 @@ it('puts pull to refresh around a scroll view, in its place', async () => {
 
   // Both have the class. The outer one has the place on the page, the inner one the content's.
   const outer = fake(view).children[1]!;
-  expect([outer.classes, fake(list).classes]).toEqual(['list', 'list']);
+  // On a phone it also keeps the elements with a `z-index` in it.
+  expect([outer.classes, fake(list).classes]).toEqual(['list aw-holds-layers', 'list aw-holds-layers']);
   expect(outer.styles).toBe('height: 300px; padding: 0px;');
   expect(fake(list).styles).toStartWith('height: 300px; margin: 0px; width: 100%; height: 100%;');
 

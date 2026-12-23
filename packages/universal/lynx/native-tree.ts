@@ -52,7 +52,8 @@ import { HTML_TAGS, tagClass } from '../src/html-tags';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, type GeneratedPlace } from '../src/lynx-names';
 import { afterDrawing, isSentWhileDrawing } from './after-drawing';
 import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, POINTER_EVENTS, type NativeEventSource, type NativeKind, keepTextSelection, textSelection } from './elements';
-import { addPageScroller, letPageScroll } from './page-scroll';
+import { hasSticky, Sticky } from './sticky';
+import { addPageScroller, HOLDS_LAYERS, letPageScroll, pageScroller } from './page-scroll';
 import { hearOutside, passOutside, setActiveElement } from './web-platform/device';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { attachPage } from './attached-page';
@@ -71,7 +72,7 @@ import { PagedView } from './pages';
 import { listen, listenAgain, silence, unlisten, type Listening } from './listeners';
 import { Playback } from './playback';
 import { canPull, INSIDE, OUTSIDE, PullToRefresh } from './refresh';
-import { withSafeAreaVariables } from './safe-area';
+import { showPageStyle, withSafeAreaVariables } from './safe-area';
 import { matcher } from './select';
 import { Sound } from './sound';
 import { noteCapture, noteEvent, noteScroll } from './touch-notes';
@@ -534,6 +535,49 @@ export class NativeNode {
     }
   }
 
+  /** For an element that keeps to the top as the page scrolls, where Lynx itself has no such thing (`sticky.ts`). */
+  private stuck: Sticky | undefined;
+  /** How many pixels lower it is for that. */
+  private stuckBy = 0;
+
+  /** Stick to the top of what scrolls this element, if its style says so. */
+  keepSticky({ sticky, top = 0 }: Hints): void {
+    const scroller = sticky === true && !hasSticky() ? this.scrollerAround() : undefined;
+    if (scroller !== this.stuck?.scroller) {
+      this.letGo();
+      if (scroller !== undefined) {
+        this.stuck = new Sticky(() => this.element, () => this.parentNode?.element, scroller, top, (by) => {
+          this.stuckBy = by;
+          this.showStyle();
+        });
+      }
+      this.showStyle();
+    }
+    if (this.stuck !== undefined) {
+      this.stuck.top = top;
+    }
+  }
+
+  /** Stick no more. */
+  private letGo(): void {
+    this.stuck?.stop();
+    this.stuck = undefined;
+    this.stuckBy = 0;
+  }
+
+  /** The nearest scroll view around this element, or the page's. None for one in a list, whose rows Lynx places itself. */
+  private scrollerAround(): ElementRef | undefined {
+    for (const node of ancestorsOf(this).slice(1)) {
+      if (node.list !== undefined) {
+        return undefined;
+      }
+      if (node.isScrollable) {
+        return node.element;
+      }
+    }
+    return pageScroller();
+  }
+
   /** The `z-index` it has in place of its own, to lie over the fixed element it is in. */
   private raisedTo: number | undefined;
 
@@ -956,6 +1000,7 @@ export class NativeNode {
   static page(element: ElementRef): NativeNode {
     const page = new NativeNode(ELEMENT, element, 'page');
     page.isPage = true;
+    showPageStyle(element);
     if (HTML) {
       page.scroller = addPageScroller(element);
     }
@@ -1319,6 +1364,7 @@ export class NativeNode {
     this.sound?.close();
     this.list?.close();
     this.pager?.close();
+    this.letGo();
     this.flow?.leavePage();
     this.shownNodes.forEach((child) => child.putAway());
   }
@@ -1354,6 +1400,10 @@ export class NativeNode {
       this.list?.reopen();
       this.pager?.reopen();
       this.flow?.comeBack();
+      if (this.flow !== undefined && !hasSticky() && this.allClasses !== '') {
+        // Once it is in its place again, for what scrolls it may be another.
+        beforeFlush(() => this.keepSticky(this.isConnected ? hintsOf(this) : {}));
+      }
       this.shownNodes.forEach((child) => child.takeBack());
     }
   }
@@ -1616,7 +1666,10 @@ export class NativeNode {
     const columns = this.filling === undefined ? '' : `grid-template-columns: repeat(${this.filling.count}, 1fr); `;
     const tall = this.ratioBox === undefined || this.ratioBox.width === 0 ? '' : `height: ${Math.round((this.ratioBox.width / this.ratioBox.ratio) * 100) / 100}px; `;
     const raised = this.raisedTo === undefined ? '' : `z-index: ${this.raisedTo}; `;
-    const style = raised + tall + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + withSafeAreaVariables(this.getAttribute('style') ?? '');
+    const filled = this.fillsFrame ? 'position: absolute; top: 0px; left: 0px; ' : '';
+    // Its `top` says where it stops, and must not also move it down from the start.
+    const stuck = this.stuck === undefined ? '' : `top: 0px; ${this.stuckBy === 0 ? '' : `transform: translateY(${this.stuckBy}px); `}`;
+    const style = stuck + filled + raised + tall + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + withSafeAreaVariables(this.getAttribute('style') ?? '');
     if (this.flow?.scrolls !== undefined) {
       __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
     } else if (this.frame !== undefined) {
@@ -1880,6 +1933,9 @@ export class NativeNode {
     if (this.isLaidOut) {
       classes.push('aw-laid-out');
     }
+    if ((this.localName === 'scrollview' || this.flow?.scrolls !== undefined) && this.list === undefined) {
+      classes.push(HOLDS_LAYERS);
+    }
     if (this.localName === 'textarea' && this.getAttribute('rows') === '1') {
       classes.push('aw-one-row');
     }
@@ -1986,12 +2042,31 @@ export class NativeNode {
   /** Whether `followStyle` is to run with the next flush. */
   private isFollowing = false;
 
+  /** Whether it is a picture that is laid over the box it fills (`fillFrame`). */
+  private fillsFrame = false;
+
   /**
-   * A text field gets its height from the page (`heightByPadding`). That waits for the flush: a style may ask for what
-   * the field stands in (`.search input`), and that is there only then.
+   * A picture that is as wide and as tall as its frame lies over it, where the frame's own height is known. Beside
+   * nothing it looks the same, and in the column of a grid Lynx otherwise makes it no pixel wide.
+   */
+  private fillFrame(): void {
+    const frame = this.parentNode;
+    const { fills } = this.allClasses === '' ? {} as Hints : hintsOf(this);
+    const { ratio, tall, display } = frame === null || frame.allClasses === '' ? {} as Hints : hintsOf(frame);
+    const hasHeight = typeof ratio === 'number' || (tall === true && display?.endsWith('flex') !== true);
+    const over = fills === true && hasHeight;
+    if (over !== this.fillsFrame) {
+      this.fillsFrame = over;
+      this.showStyle();
+    }
+  }
+
+  /**
+   * A text field gets its height from the page (`heightByPadding`), and a picture its place in its frame. That waits for
+   * the flush: a style may ask for what they stand in (`.search input`), and that is there only then.
    */
   private followStyle(): void {
-    if (this.isFollowing || !this.isTextField) {
+    if (this.isFollowing || !(this.isTextField || this.localName === 'img')) {
       return;
     }
     this.isFollowing = true;
@@ -2000,7 +2075,11 @@ export class NativeNode {
       if (this.element === undefined || isDestroyed()) {
         return;
       }
-      this.showStyle();
+      if (this.localName === 'img') {
+        this.fillFrame();
+      } else {
+        this.showStyle();
+      }
     });
   }
 
