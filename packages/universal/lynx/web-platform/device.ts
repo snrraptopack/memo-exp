@@ -130,11 +130,32 @@ export function hearOutside(call: (type: string) => void): void {
   outsideTypes.forEach(call);
 }
 
-/** The page's size, in CSS pixels. Zero until its first layout. */
-let size = { width: 0, height: 0 };
+/** The page's size, in CSS pixels. Falls back to `SystemInfo` before the first `layoutchange`. */
+function initialSize(): { width: number; height: number } {
+  const info = (globalThis as { readonly SystemInfo?: { readonly pixelWidth?: number; readonly pixelHeight?: number; readonly pixelRatio?: number } }).SystemInfo;
+  const ratio = typeof info?.pixelRatio === 'number' && info.pixelRatio > 0 ? info.pixelRatio : 1;
+  if (typeof info?.pixelWidth === 'number' && info.pixelWidth > 0 && typeof info?.pixelHeight === 'number' && info.pixelHeight > 0) {
+    return { width: info.pixelWidth / ratio, height: info.pixelHeight / ratio };
+  }
+  return { width: 0, height: 0 };
+}
+
+let size = initialSize();
 
 /** One condition of a query: `(name: value)`. */
 const CONDITION = /^\(\s*([a-z-]+)\s*:\s*([^()]+?)\s*\)$/;
+/** A Media Queries Level 4 range: `(width >= 760px)`, `(760px <= width)`, or `(600px <= width <= 1200px)`. */
+const RANGE_ONE = /^\(\s*(width|height)\s*(<=|>=|<|>|=)\s*([\d.]+(?:px|r?em))\s*\)$/;
+const RANGE_REV = /^\(\s*([\d.]+(?:px|r?em))\s*(<=|>=|<|>|=)\s*(width|height)\s*\)$/;
+const RANGE_TWO = /^\(\s*([\d.]+(?:px|r?em))\s*(<=|<)\s*(width|height)\s*(<=|<)\s*([\d.]+(?:px|r?em))\s*\)$/;
+
+function compareRange(left: number, op: string, right: number): boolean {
+  if (op === '>=') return left >= right;
+  if (op === '<=') return left <= right;
+  if (op === '>') return left > right;
+  if (op === '<') return left < right;
+  return left === right;
+}
 
 /** What a query may ask here, each with whether `value` holds now. Sizes are in pixels. */
 const CONDITIONS: Readonly<Record<string, (value: string) => boolean>> = {
@@ -157,11 +178,41 @@ function readQuery(query: string): (() => boolean) | null {
   const checks: (() => boolean)[] = [];
   for (const condition of conditions) {
     const [, name, value] = CONDITION.exec(condition) ?? [];
-    const check = name === undefined ? undefined : CONDITIONS[name];
-    if (check === undefined) {
-      return null;
+    if (name !== undefined) {
+      const check = CONDITIONS[name];
+      if (check === undefined) {
+        return null;
+      }
+      checks.push(() => check(value!));
+      continue;
     }
-    checks.push(() => check(value!));
+    const one = RANGE_ONE.exec(condition);
+    if (one !== null) {
+      const axis = one[1] as 'width' | 'height';
+      const op = one[2]!;
+      const limit = pixels(one[3]!);
+      checks.push(() => compareRange(size[axis], op, limit));
+      continue;
+    }
+    const rev = RANGE_REV.exec(condition);
+    if (rev !== null) {
+      const limit = pixels(rev[1]!);
+      const op = rev[2]!;
+      const axis = rev[3] as 'width' | 'height';
+      checks.push(() => compareRange(limit, op, size[axis]));
+      continue;
+    }
+    const two = RANGE_TWO.exec(condition);
+    if (two !== null) {
+      const low = pixels(two[1]!);
+      const lowOp = two[2]!;
+      const axis = two[3] as 'width' | 'height';
+      const highOp = two[4]!;
+      const high = pixels(two[5]!);
+      checks.push(() => compareRange(low, lowOp, size[axis]) && compareRange(size[axis], highOp, high));
+      continue;
+    }
+    return null;
   }
   return () => checks.every((check) => check());
 }

@@ -10,7 +10,7 @@ import { attachedPage, onPage } from './attached-page';
 import { flushPage } from './flush';
 import { NativeStyle } from './native-tree';
 import { setOwnPageStyle } from './safe-area';
-import { schemeOfPage, selectedAttributes } from './style-notes';
+import { schemeOfPage, selectedAttributes, setPageClasses } from './style-notes';
 
 /** An attribute's name for a key of `dataset`: `chatId` is `data-chat-id`. */
 function dataAttribute(key: string): string {
@@ -134,7 +134,9 @@ class DocumentElement implements WithAttributes {
       .filter(({ name, value }) => this.hasAttribute(name) && (value === null || this.getAttribute(name) === value))
       .map(({ className }) => className);
     this.shownClasses = [...this.classes(), ...forAttributes];
+    setPageClasses(this.shownClasses);
     __SetClasses(page, this.shownClasses.join(' '));
+    attachedPage()?.redrawDrawings();
     this.tellScheme();
     this.showSoon();
   }
@@ -173,7 +175,11 @@ let onScheme: (scheme: 'dark' | 'light' | undefined) => void = () => {};
 /** Have `listener` told of the page's own look: `undefined` while it is the phone's. */
 export function watchScheme(listener: typeof onScheme): void {
   onScheme = listener;
-  darkPhone().addEventListener('change', () => documentElement.tellScheme());
+  darkPhone().addEventListener('change', () => {
+    documentElement.tellScheme();
+    attachedPage()?.redrawDrawings();
+    flushPage();
+  });
 }
 
 const documentElement = new DocumentElement();

@@ -88,6 +88,12 @@ it("answers for the page's size, and says when an answer turns", () => {
 
   setPageSize(800, 400);
   setPageSize(800, 400);
+  expect([
+    matchMedia('(width >= 760px)').matches,
+    matchMedia('(width>=760px)').matches,
+    matchMedia('(width < 760px)').matches,
+    matchMedia('(600px <= width <= 900px)').matches,
+  ]).toEqual([true, true, false, true]);
   setPageSize(900, 400);
   expect([wide.matches, innerWidth]).toEqual([true, 900]);
   expect(turns).toEqual([true]);

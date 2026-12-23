@@ -363,13 +363,15 @@ export function renderPage(app: NativeApp): void {
       setPageSize(width, height);
       const before = shown;
       shown = { width, height };
-      if (before !== undefined && mounted !== undefined && stylesDiffer(before, shown)) {
+      if (mounted !== undefined && stylesDiffer(before ?? { width: 0, height: 0 }, shown)) {
         // Not in the middle of Lynx's own layout, where it still has the old size.
         clearTimeout(restyling);
         restyling = setTimeout(() => {
           if (!isDestroyed()) {
-            mounted?.root.undress();
-            flushPage();
+            if (before !== undefined) {
+              mounted?.root.undress();
+              flushPage();
+            }
             mounted?.root.restyle();
             flushPage();
           }

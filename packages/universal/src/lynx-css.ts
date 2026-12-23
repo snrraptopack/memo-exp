@@ -73,6 +73,14 @@ export interface ColorNote {
   readonly color: string;
 }
 
+/** A `:root`/`page` custom property declaration, used to resolve `var(--x)` colors per active theme. */
+export interface CssVarNote {
+  readonly classes: readonly string[];
+  readonly media?: string;
+  readonly name: string;
+  readonly value: string;
+}
+
 /**
  * What a rule says that decides how an HTML element is built, and not only how it looks: a `<span>` is
  * words in a line, unless its class makes it a box (`lynx/flow.ts`).
@@ -120,6 +128,7 @@ export interface CssNotes {
   readonly blurs: BackdropBlur[];
   readonly hints: StyleHint[];
   readonly colors?: ColorNote[];
+  readonly vars?: CssVarNote[];
   /** The attributes some style selects by, and the class that stands for each. */
   readonly attributes: { readonly name: string; readonly value: string | null; readonly className: string }[];
   /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */
@@ -133,7 +142,7 @@ export interface CssNotes {
 }
 
 export function cssNotes(): CssNotes {
-  return { blurs: [], hints: [], colors: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
+  return { blurs: [], hints: [], colors: [], vars: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
 }
 
 /** What all of an app's CSS says together, which each file is rewritten by. */
@@ -220,9 +229,10 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       const media = this.atrule !== null && this.atrule.name === 'media' && this.atrule.prelude !== null
         ? generate(this.atrule.prelude)
         : '';
+      notePageVars(rule, media, notes);
       // Note layout hints before rewriting declarations (e.g. `inline-flex` → `flex`) so Flow
       // still knows whether an element stands inline among words.
-      noteHints(rule, media, notes, context.variables);
+      noteHints(rule, media, notes);
       rewriteDeclarations(rule, context);
       const textCursor = cursorTextRule(rule);
       if (textCursor !== null && list !== null && item !== null) {
@@ -479,8 +489,34 @@ function acrossBy(property: string, value: string): StyleHint['across'] {
   return property === 'margin-left' && value === 'auto' ? 'end' : undefined;
 }
 
+/** Note custom properties set on `:root` or `page` so `var(--x)` SVG colors follow the active theme. */
+function notePageVars(rule: Rule, media: string, notes: CssNotes): void {
+  if (rule.prelude.type !== 'SelectorList') {
+    return;
+  }
+  const declarations: { readonly name: string; readonly value: string }[] = [];
+  rule.block.children.forEach((node) => {
+    if (node.type === 'Declaration' && node.property.startsWith('--')) {
+      declarations.push({ name: node.property, value: valueOf(node).trim() });
+    }
+  });
+  if (declarations.length === 0) {
+    return;
+  }
+  rule.prelude.children.forEach((selector) => {
+    const parts = selector.type === 'Selector' ? selector.children.toArray() : [];
+    const isPage = parts.some((part) => (part.type === 'PseudoClassSelector' && part.name === 'root') || (part.type === 'TypeSelector' && part.name === 'page'));
+    if (isPage && !parts.some((part) => part.type === 'Combinator')) {
+      const classes = classesIn(parts);
+      for (const { name, value } of declarations) {
+        notes.vars?.push({ classes, ...(media === '' ? {} : { media }), name, value });
+      }
+    }
+  });
+}
+
 /** Note what a rule says of how its elements are built. */
-function noteHints(rule: Rule, media: string, notes: CssNotes, variables: ReadonlyMap<string, string>): void {
+function noteHints(rule: Rule, media: string, notes: CssNotes): void {
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
   let color: string | undefined;
   rule.block.children.forEach((node) => {
@@ -513,7 +549,7 @@ function noteHints(rule: Rule, media: string, notes: CssNotes, variables: Readon
     } else if (node.property === 'z-index' && value !== 'auto') {
       hint.zIndex = true;
     } else if (node.property === 'color' && value !== 'inherit' && value !== 'currentColor' && value !== 'currentcolor') {
-      color = resolveColorValue(value, variables);
+      color = value.trim();
     } else if (/^overflow(?:-[xy])?$/.test(node.property) && /auto|scroll/.test(value)) {
       hint.scroll = node.property === 'overflow-x' ? 'x' : 'y';
     } else if (node.property === 'text-align') {
@@ -551,26 +587,6 @@ function noteHints(rule: Rule, media: string, notes: CssNotes, variables: Readon
       notes.colors?.push({ ...placement, color });
     }
   });
-}
-
-/** Resolve a concrete CSS color (or a known `var(--x)` from `variables`) for `<svg>` `currentColor`. */
-function resolveColorValue(value: string, variables: ReadonlyMap<string, string>, depth = 0): string | undefined {
-  const trimmed = value.trim();
-  if (!trimmed.includes('var(')) {
-    return trimmed;
-  }
-  if (depth >= 4) {
-    return undefined;
-  }
-  const match = /^var\(\s*(--[\w-]+)(?:\s*,\s*([^)]+))?\s*\)$/.exec(trimmed);
-  if (match === null) {
-    return undefined;
-  }
-  const known = variables.get(match[1]!);
-  if (known !== undefined) {
-    return resolveColorValue(known, variables, depth + 1);
-  }
-  return match[2] !== undefined ? resolveColorValue(match[2], variables, depth + 1) : undefined;
 }
 
 /**

@@ -638,6 +638,31 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     rail.className = '';
     flushPage();
     expect(fake(shell).children).toContain(fake(rail));
+
+    // 6. Theme-aware SVG `currentColor`: `var(--ink-2)` resolves to light or dark theme dynamically.
+    const { setPageClasses } = await import('../../lynx/style-notes');
+    const themeCss = ":root{--ink-2:#4b5565}:root[data-theme='dark']{--ink-2:#b4bccb}.icon-button{color:var(--ink-2)}";
+    const themeCtx = cssContext([themeCss]);
+    toLynxCss(themeCss, themeCtx);
+    setStyleNotes(themeCtx.notes);
+    const darkClass = themeCtx.notes.attributes.find((a) => a.name === 'data-theme' && a.value === 'dark')!.className;
+
+    const btn = NativeNode.element('button', 0);
+    btn.className = 'icon-button';
+    const ic = NativeNode.element('span', 0);
+    ic.innerHTML = '<svg viewBox="0 0 24 24" stroke="currentColor"><path d="M1 1"/></svg>';
+    btn.appendChild(ic);
+    page.appendChild(btn);
+
+    setPageClasses([]);
+    flushPage();
+    expect(fake(ic.childNodes[0]!).attributes.get('content')).toContain('stroke="#4b5565"');
+
+    setPageClasses([darkClass]);
+    page.redrawDrawings();
+    flushPage();
+    expect(fake(ic.childNodes[0]!).attributes.get('content')).toContain('stroke="#b4bccb"');
+    setPageClasses([]);
   } finally {
     setStyleNotes(undefined);
   }

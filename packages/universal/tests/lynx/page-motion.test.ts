@@ -179,7 +179,7 @@ describe('page-motion', () => {
       const forward = startAnimations();
       expect(forward).toHaveLength(1);
       expect(forward[0]!.element).toBe(detailPane.outerElement as unknown as FakeElement);
-      expect(forward[0]!.keyframes?.['0%']?.transform).toBe('translateX(96px)');
+      expect(forward[0]!.keyframes?.['0%']?.transform).toBe('translateX(64px)');
 
       // Back: /chat/1 -> / hides detailPane (with EmptyPane inside) and reveals listPane.
       animations = [];
@@ -194,7 +194,7 @@ describe('page-motion', () => {
       const back = startAnimations();
       expect(back).toHaveLength(1);
       expect(back[0]!.element).toBe(listPane.outerElement as unknown as FakeElement);
-      expect(back[0]!.keyframes?.['0%']?.transform).toBe('translateX(-96px)');
+      expect(back[0]!.keyframes?.['0%']?.transform).toBe('translateX(-64px)');
     } finally {
       stop();
     }
@@ -281,7 +281,7 @@ describe('page-motion', () => {
       const allStarts = startAnimations();
       expect(allStarts).toHaveLength(2);
       expect(allStarts[1]!.element).toBe(content.outerElement as unknown as FakeElement);
-      expect(allStarts[1]!.keyframes).toEqual({ '0%': { opacity: 0 }, '100%': { opacity: 1 } });
+      expect(allStarts[1]!.keyframes).toEqual({ '0%': { opacity: 0.75 }, '100%': { opacity: 1 } });
     } finally {
       stop();
     }

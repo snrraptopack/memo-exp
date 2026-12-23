@@ -29,9 +29,16 @@ interface Said {
   readonly generated: Readonly<Partial<Record<GeneratedPlace, GeneratedBox['content']>>>;
 }
 
-const NO_NOTES: StyleNotes = { blurs: [], hints: [], colors: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
+const NO_NOTES: StyleNotes = { blurs: [], hints: [], colors: [], vars: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
 
 let notes = NO_NOTES;
+/** The page's active `:root` classes (e.g. `aw-at-0` for `[data-theme="dark"]`), for theme variables. */
+let pageClasses: ReadonlySet<string> = new Set();
+
+/** Record the page element's active classes so `colorOf` resolves `:root` variables for the current theme. */
+export function setPageClasses(classes: readonly string[]): void {
+  pageClasses = new Set(classes);
+}
 
 /**
  * What was found, by the classes as they are written. A page has thousands of elements and few different sets of
@@ -215,10 +222,37 @@ export function colorOf(node: PlacedNode): string | undefined {
   for (let i = rules.length - 1; i >= 0; i--) {
     const rule = rules[i]!;
     if ((rule.media === undefined || matchesMedia(rule.media)) && (rule.under === undefined || standsIn(node, rule.under))) {
-      return rule.color;
+      return resolveThemeColor(rule.color);
     }
   }
   return undefined;
+}
+
+/** Resolve a concrete color or a `:root` `var(--x)` for the active page classes and `@media` state. */
+function resolveThemeColor(value: string, depth = 0): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed.includes('var(')) {
+    return trimmed;
+  }
+  if (depth >= 4) {
+    return undefined;
+  }
+  const match = /^var\(\s*(--[\w-]+)(?:\s*,\s*([^)]+))?\s*\)$/.exec(trimmed);
+  if (match === null) {
+    return undefined;
+  }
+  const name = match[1]!;
+  const vars = notes.vars ?? [];
+  for (let i = vars.length - 1; i >= 0; i--) {
+    const entry = vars[i]!;
+    if (entry.name !== name) {
+      continue;
+    }
+    if (entry.classes.every((cls) => pageClasses.has(cls)) && (entry.media === undefined || matchesMedia(entry.media))) {
+      return resolveThemeColor(entry.value, depth + 1);
+    }
+  }
+  return match[2] !== undefined ? resolveThemeColor(match[2], depth + 1) : undefined;
 }
 
 /** What the CSS says of how an element with these classes is built: the same object each time. */

@@ -44,7 +44,7 @@ import { hintsOf } from './style-notes';
 declare function requestAnimationFrame(callback: (time: number) => void): number;
 
 /** How long it takes, in milliseconds. */
-const DURATION = 300;
+const DURATION = 220;
 
 /** Time for Lynx to draw the end of it, before the animation is let go. */
 const LAST_FRAMES = 60;
@@ -53,10 +53,10 @@ const LAST_FRAMES = 60;
 const SUSPEND_WINDOW = 2500;
 
 /** How long a suspended page's content takes to fade in once the slide has already settled. */
-const FADE_DURATION = 180;
+const FADE_DURATION = 140;
 
-/** How far a page slides, in CSS pixels: as far as Android's own screens do. */
-const DISTANCE = 96;
+/** How far a page slides, in CSS pixels: crisp native screen shift without exposing a blank flash. */
+const DISTANCE = 64;
 
 /** How deep beneath a class-changing ancestor to look for panes switching `display: none`. */
 const VISIBILITY_DEPTH = 3;
@@ -395,20 +395,29 @@ function sizeOf(node: NativeNode): number {
   return node.childNodes.reduce((sum, child) => sum + sizeOf(child), 1);
 }
 
-/** The new page: from the side it comes from to its place, and seen before it gets there. */
+/**
+ * The new page: slides in nearly solid from the side it comes from. Starting at `opacity: 0`
+ * when the old page is already gone exposes the bare page background as a white flash.
+ */
 function framesIn(direction: Direction): Frame[] {
   const way = { forward: 1, back: -1, replace: 0 }[direction];
+  if (way === 0) {
+    return [
+      { offset: 0, opacity: 0.85 },
+      { offset: 1, opacity: 1 },
+    ];
+  }
   return [
-    { offset: 0, opacity: 0, transform: `translateX(${way * DISTANCE}px)` },
+    { offset: 0, opacity: 0.92, transform: `translateX(${way * DISTANCE}px)` },
     { offset: SEEN, opacity: 1 },
     { offset: 1, opacity: 1, transform: 'translateX(0px)' },
   ];
 }
 
-/** Suspended content arriving after the page container is already in place fades in without jumping. */
+/** Suspended content arriving after the page container is already in place settles in without flashing blank. */
 function framesFade(): Frame[] {
   return [
-    { offset: 0, opacity: 0 },
+    { offset: 0, opacity: 0.75 },
     { offset: 1, opacity: 1 },
   ];
 }

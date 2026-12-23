@@ -567,8 +567,8 @@ export class NativeNode {
     return undefined;
   }
 
-  /** Re-render any descendant `<svg>` elements after an ancestor's color classes change. */
-  private redrawDrawings(): void {
+  /** Re-render any descendant `<svg>` elements after an ancestor's color or page theme changes. */
+  redrawDrawings(): void {
     if (this.localName === DRAWING_TAG) {
       this.redraw();
       return;
@@ -1558,6 +1558,10 @@ export class NativeNode {
   restyle(): void {
     if (this.kind !== undefined) {
       this.applyClasses();
+      this.flow?.classesChanged();
+      if (this.localName === DRAWING_TAG) {
+        this.redraw();
+      }
     }
     for (const child of this.childNodes) {
       child.restyle();
