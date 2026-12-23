@@ -85,6 +85,63 @@ describe('reloading the page shown', () => {
     }
   });
 
+  // `reloadData(); navigate(…)`, as after signing in or out: the navigation takes the reload's place.
+  describe('with a navigation right after it', () => {
+    /** Ben signs in where Ana was, and the app goes to `path`. What the shell shows, and whether it was built anew. */
+    async function reloadAndGo(path: string, options: { readonly replace?: boolean; readonly hash?: string } = {}) {
+      server.who = 'ana';
+      const runtime = runtimeAt('/');
+      try {
+        await settle(runtime.navigate('/admin'));
+        const shell = routeRegionIdentity(runtime.route, 'shell');
+        server.who = 'ben';
+        runtime.reloadPage();
+        await settle(runtime.navigate(path, options));
+        const renewed = routeRegionIdentity(runtime.route, 'shell');
+        const shown = {
+          pathname: runtime.route.pathname,
+          shell: readRoutedPreparation(runtime, 'reload-shell'),
+          isNew: renewed !== shell,
+        };
+        // Once is enough: the navigation after that keeps the layout again.
+        await settle(runtime.navigate('/other'));
+        expect(routeRegionIdentity(runtime.route, 'shell')).toBe(renewed);
+        return shown;
+      } finally {
+        runtime.dispose();
+      }
+    }
+
+    it('builds the page shown anew when it goes there again', async () => {
+      expect(await reloadAndGo('/admin', { replace: true })).toEqual({ pathname: '/admin', shell: { name: 'ben' }, isNew: true });
+    });
+
+    it('builds a layout anew that stays on screen', async () => {
+      expect(await reloadAndGo('/')).toEqual({ pathname: '/', shell: { name: 'ben' }, isNew: true });
+    });
+
+    it('prepares the page again for a part of it too', async () => {
+      expect(await reloadAndGo('/admin', { hash: 'orders' })).toEqual({ pathname: '/admin', shell: { name: 'ben' }, isNew: true });
+    });
+
+    it('still builds it anew when another navigation overtakes that one', async () => {
+      server.who = 'ana';
+      const runtime = runtimeAt('/');
+      try {
+        await settle(runtime.navigate('/other'));
+        const shell = routeRegionIdentity(runtime.route, 'shell');
+        runtime.reloadPage();
+        const overtaken = runtime.navigate('/admin');
+        const latest = runtime.navigate('/other');
+        await settle(overtaken).catch(() => {});
+        await settle(latest);
+        expect(routeRegionIdentity(runtime.route, 'shell')).not.toBe(shell);
+      } finally {
+        runtime.dispose();
+      }
+    });
+  });
+
   it('builds a page without $routed anew too', async () => {
     const runtime = createRouteRuntime({
       environment: { location: { href: 'https://app.test/' } as Location },

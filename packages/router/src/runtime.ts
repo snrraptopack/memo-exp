@@ -260,6 +260,12 @@ export function createRouteRuntime(
   if (resolver === null && options.routes !== undefined) {
     resolver = resolveDefinitions!(options.routes);
   }
+  /**
+   * The page is still to be built anew: `reloadPage` was asked for and nothing was published since. A navigation that
+   * takes the reload's place (`reloadData(); navigate('/')`) builds every region anew then. Going to the page shown
+   * would otherwise change nothing, and a layout that stays would keep the values of the person signed in before.
+   */
+  let renewalOwed = false;
   /** A resolver or a blocker is running: it must not change router state. */
   let resolving = false;
   let blocking = false;
@@ -302,8 +308,9 @@ export function createRouteRuntime(
     scrollCoordinator.cancel();
   }
 
+  /** Whether going to `next` only moves within the page shown, which then needs no preparation. */
   function isHashOnlyDestination(next: URL, nextState: unknown): boolean {
-    return next.pathname === url.pathname && next.search === url.search &&
+    return !renewalOwed && next.pathname === url.pathname && next.search === url.search &&
       next.hash !== url.hash && Object.is(nextState, state);
   }
   let emitting = false;
@@ -450,6 +457,15 @@ export function createRouteRuntime(
     params = initialPrepared.params;
   }
 
+  /** Have these matches with a new identity for every region, so each is built anew. The caller emits. */
+  function publishRenewed(prepared: PreparedRouteMatches): void {
+    renewalOwed = false;
+    renewRouteRegions(route);
+    // A new array: region identities are kept per array (`region-identity.ts`).
+    matches = Object.freeze([...prepared.matches]);
+    params = prepared.params;
+  }
+
   function setLocation(
     href: string | URL,
     type: NavigationType = 'replace',
@@ -460,7 +476,8 @@ export function createRouteRuntime(
     const next = typeof href === 'string' ? new URL(href, url) : href;
     const nextPathname = requiredPathname(next);
     placeholderLocation = false;
-    const changed = next.href !== url.href || !Object.is(nextState, state);
+    const renews = renewalOwed;
+    const changed = renews || next.href !== url.href || !Object.is(nextState, state);
     if (!changed) return;
 
     const previousURL = url;
@@ -496,7 +513,9 @@ export function createRouteRuntime(
     // A query or hash change matches the same routes. Keeping the published arrays keeps them the
     // same objects for whatever reads them, so no route region works out its identity again
     // (`region-identity.ts`).
-    if (!sameMatchesAndTable(previousMatches, prepared.matches)) {
+    if (renews) {
+      publishRenewed(prepared);
+    } else if (!sameMatchesAndTable(previousMatches, prepared.matches)) {
       matches = prepared.matches;
       params = prepared.params;
     }
@@ -507,7 +526,7 @@ export function createRouteRuntime(
       ready = collectRenderReadiness(emit);
       // Query/hash publication retains the route instance. Its unfinished
       // first activation still matters even if no new atomic region is made.
-      if (previousReady !== undefined && sameMatches(previousMatches, matches)) {
+      if (previousReady !== undefined && !renews && sameMatches(previousMatches, matches)) {
         ready = ready === undefined ? previousReady : Promise.all([previousReady, ready]).then(() => {});
       }
     } catch (error) {
@@ -971,22 +990,20 @@ export function createRouteRuntime(
    * built, and a layout that stays on screen would keep the previous person's. Preparation runs as
    * a navigation's does: a route that now fails shows what matches without it, a redirect goes
    * there, and `route.pending` holds meanwhile. History, scroll and blockers are left alone: the
-   * person stays where they are.
+   * person stays where they are. A navigation that starts meanwhile takes its place, and builds every
+   * region anew instead (`renewalOwed`).
    */
   function reloadPage(): RouteNavigationResult {
     assertMutable('Cannot reload a disposed route runtime');
     supersedePreparation();
+    renewalOwed = true;
     const options = { replace: true, state } as const;
     const navigation = navigationRecord(++navigationId, navigationLocation(url, state), url, options, 'replace');
     const prepared = { status: 'ready', next: url, options, navigation, redirects: 0 } as const;
     // The preparation below may skip routes again; the earlier ones get another try.
     skipped = null;
     const renew = (): RouteNavigationResult => {
-      renewRouteRegions(route);
-      const next = resolver === null ? prepareMatches([]) : runResolver(resolver);
-      // A new array: region identities are kept per array (`region-identity.ts`).
-      matches = Object.freeze([...next.matches]);
-      params = next.params;
+      publishRenewed(resolver === null ? prepareMatches([]) : runResolver(resolver));
       emit();
       return finishNavigation(navigation, 0, preparation, true);
     };

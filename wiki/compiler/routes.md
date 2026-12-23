@@ -164,7 +164,9 @@ blockers alone. On success it renews the regions: `routeRegionIdentity` includes
 route state once a page was renewed, and the runtime publishes a new matches array, so every
 routed region remounts and reads its `$routed` value again. A later navigation keeps an unchanged
 layout, as the generation stays. `reloadData(); navigate(...)` lets the navigation supersede the
-reload's preparation. `packages/router/tests/reload-page.test.ts`, `packages/data/tests/reload.test.ts`
+reload's preparation, and the navigation then builds every region anew (`renewalOwed`,
+`runtime.ts`). Until 2026-12-23 it did not: signing out on `/` and going to `/` kept the page of the
+person who had left, and a layout that stayed on screen kept their values. `packages/router/tests/reload-page.test.ts`, `packages/data/tests/reload.test.ts`
 and `packages/vite/tests/reload-data-built.test.ts` (a built app in a browser) check it.
 
 ## A route that can't show (FINALIZE D7, 2026-11-27)
