@@ -12,7 +12,7 @@
  *
  * https://websockets.spec.whatwg.org/
  */
-import type { EncodedBody, SocketChannel, SocketEvent } from '../network/messages';
+import type { EncodedBytes, SocketChannel, SocketEvent } from '../network/messages';
 import { base64ToBytes, bytesToBase64, copyBytes, isBinary } from './bytes';
 import { Blob } from './blob';
 import { Event, EventTarget, type EventInit } from './events';
@@ -200,7 +200,14 @@ export function createWebSocketClass(channel: () => SocketChannel) {
       if (typeof data === 'string') {
         connection().send({ id: this.id, data: { text: data } });
       } else if (data instanceof Blob) {
-        connection().send({ id: this.id, data: { base64: bytesToBase64(data.bytesValue) } });
+        const sendBytes = (bytes: Uint8Array) => connection().send({ id: this.id, data: { base64: bytesToBase64(bytes) } });
+        const bytes = data.bytesHere;
+        if (bytes !== null) {
+          sendBytes(bytes);
+        } else {
+          // A picked file, which the host keeps, so it goes once it is read.
+          void data.bytes().then(sendBytes);
+        }
       } else if (isBinary(data)) {
         connection().send({ id: this.id, data: { base64: bytesToBase64(copyBytes(data)) } });
       } else {
@@ -273,7 +280,7 @@ export function createWebSocketClass(channel: () => SocketChannel) {
     }
 
     /** A message's data as `onmessage` gets it: text, or bytes as the `binaryType` says. */
-    private messageData(data: EncodedBody): MessageData {
+    private messageData(data: EncodedBytes): MessageData {
       if ('text' in data) {
         return data.text;
       }

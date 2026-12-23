@@ -1018,6 +1018,18 @@ a file is saved ─▶ watchProject() ─▶ watchNative() ─▶ publish() ─�
 It runs in Google's emulator, from Windows. The checks here run on Linux with a stand-in for `adb` and the phone,
 which runs `LiveUpdates.java` itself in plain Java, and the pages in the Huddle check on Lynxtron.
 
+### A picked file stays with the host
+
+The page's script shares its thread with the screen on Android, and goes through bytes one by one. A photo of some MB was turned from
+base64 into bytes, copied into a form and turned into base64 again, and the phone stood still for ten seconds: Android closed the app.
+
+So the page has only a picked file's number, name, type and size (`HostPiece` in
+[blob.ts](../packages/universal/lynx/web-platform/blob.ts)). A request body with one goes to the host in `parts`, and the host puts the
+file's bytes in ([PartsBody.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PartsBody.java),
+[picked-files.js](../packages/universal/hosts/picked-files.js)). An `<Image>` gets its `file:` address. `createImageBitmap` and
+`OffscreenCanvas` have the host draw ([pictures.ts](../packages/universal/lynx/apis/pictures.ts)). The bytes come to the page only when the app
+reads them, 48 KB at a time.
+
 ### The app's icon stays until the page is there
 
 Android shows the app's icon until the app draws its first frame. An Auwla page is laid out a second or two after that, so there was an empty

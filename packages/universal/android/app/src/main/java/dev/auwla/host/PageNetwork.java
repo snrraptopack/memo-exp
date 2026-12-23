@@ -1,11 +1,16 @@
 package dev.auwla.host;
 
+import android.content.Context;
+
 import com.lynx.react.bridge.JavaOnlyArray;
 import com.lynx.react.bridge.JavaOnlyMap;
 import com.lynx.react.bridge.ReadableArray;
 import com.lynx.react.bridge.ReadableMap;
 
+import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -71,6 +76,9 @@ final class PageNetwork {
         void send(String name, JavaOnlyArray arguments);
     }
 
+    /** Where the files are that the person picked. */
+    private final Context context;
+
     private final Events events;
 
     /** The app's cookies, which go with its requests. */
@@ -79,7 +87,8 @@ final class PageNetwork {
     /** The requests still running, by number. */
     private final Map<Integer, Call> running = new ConcurrentHashMap<>();
 
-    PageNetwork(Events events, Cookies cookies) {
+    PageNetwork(Context context, Events events, Cookies cookies) {
+        this.context = context;
         this.events = events;
         this.cookies = cookies;
     }
@@ -163,7 +172,7 @@ final class PageNetwork {
 
     // ---- The request ---------------------------------------------------------------------------
 
-    private static Request requestFrom(ReadableMap message) {
+    private Request requestFrom(ReadableMap message) {
         Headers.Builder headers = new Headers.Builder();
         ReadableArray pairs = message.getArray("headers");
         for (int index = 0; pairs != null && index < pairs.size(); index++) {
@@ -184,17 +193,41 @@ final class PageNetwork {
      * the headers, so none is given here. OkHttp wants a body with POST, PUT and PATCH even when
      * the page sends none, and refuses one with GET and HEAD.
      */
-    private static RequestBody bodyFrom(String method, ReadableMap body) {
+    private RequestBody bodyFrom(String method, ReadableMap body) {
+        if (body != null && body.hasKey("parts")) {
+            return new PartsBody(partsIn(body.getArray("parts")));
+        }
         byte[] bytes = null;
-        if (body != null && body.hasKey("text")) {
-            bytes = ByteString.encodeUtf8(body.getString("text")).toByteArray();
-        } else if (body != null) {
-            ByteString decoded = ByteString.decodeBase64(body.getString("base64"));
-            bytes = decoded == null ? NO_BYTES : decoded.toByteArray();
+        if (body != null) {
+            bytes = bytesIn(body);
         } else if (method.equals("POST") || method.equals("PUT") || method.equals("PATCH")) {
             bytes = NO_BYTES;
         }
         return bytes == null ? null : RequestBody.create((MediaType) null, bytes);
+    }
+
+    /** Bytes the page sent: a text's as UTF-8, or the ones base64 stands for. */
+    private static byte[] bytesIn(ReadableMap sent) {
+        if (sent.hasKey("text")) {
+            return ByteString.encodeUtf8(sent.getString("text")).toByteArray();
+        }
+        ByteString decoded = ByteString.decodeBase64(sent.getString("base64"));
+        return decoded == null ? NO_BYTES : decoded.toByteArray();
+    }
+
+    /** The parts of a body that has a picked file in it, such as a form with a photo. */
+    private List<PartsBody.Part> partsIn(ReadableArray sent) {
+        List<PartsBody.Part> parts = new ArrayList<>();
+        for (int index = 0; index < sent.size(); index++) {
+            ReadableMap part = sent.getMap(index);
+            if (part.hasKey("file")) {
+                File file = PickedFiles.file(context, part.getInt("file"));
+                parts.add(new PartsBody.Part(file, part.getInt("from"), part.getInt("to")));
+            } else {
+                parts.add(new PartsBody.Part(bytesIn(part)));
+            }
+        }
+        return parts;
     }
 
     // ---- The response --------------------------------------------------------------------------

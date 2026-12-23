@@ -28,8 +28,18 @@ export const NETWORK_ABORT = 'network-abort';
 /** The channel the parts of each response come back on. */
 export const NETWORK_RESPONSE = 'network-response';
 
-/** A request body: UTF-8 text as it is, or any other bytes as base64. */
-export type EncodedBody = { readonly text: string } | { readonly base64: string };
+/** Bytes: UTF-8 text as it is, or any others as base64. */
+export type EncodedBytes = { readonly text: string } | { readonly base64: string };
+
+/** Bytes `from` up to `to` of a file the person picked, which the host keeps (`web-platform/blob.ts`). */
+export interface HostFilePart {
+  readonly file: number;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** A request body: its bytes, or parts of it in their order when the host has some. Only a host that keeps files gets those. */
+export type EncodedBody = EncodedBytes | { readonly parts: readonly (EncodedBytes | HostFilePart)[] };
 
 /** A request, as the main thread sends it. */
 export interface NetworkRequest {
@@ -149,7 +159,7 @@ export interface SocketOpen {
 /** Send a message on socket `id`: text as it is, or bytes as base64. */
 export interface SocketSend {
   readonly id: number;
-  readonly data: EncodedBody;
+  readonly data: EncodedBytes;
 }
 
 /** Close socket `id`, with the close code and reason to give the server, when the page gave them. */
@@ -162,7 +172,7 @@ export interface SocketClose {
 /** What happened to a socket. */
 export type SocketEvent =
   | { readonly id: number; readonly kind: 'open'; readonly protocol: string; readonly extensions: string }
-  | { readonly id: number; readonly kind: 'message'; readonly data: EncodedBody }
+  | { readonly id: number; readonly kind: 'message'; readonly data: EncodedBytes }
   | { readonly id: number; readonly kind: 'error'; readonly message: string }
   | { readonly id: number; readonly kind: 'close'; readonly code: number; readonly reason: string; readonly wasClean: boolean };
 

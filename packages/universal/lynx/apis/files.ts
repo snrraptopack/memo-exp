@@ -1,50 +1,48 @@
 /**
  * `pickFiles` and `takePhoto` on a native host (`src/files.ts`). The host opens its picker or the
- * camera and gives a list of what was chosen; the page then takes each file's bytes a piece at a time,
- * as one message with a whole photo in it would hold up everything else.
+ * camera and keeps what was chosen. The page has only the files' names, types and sizes, until the app reads one
+ * (`HostPiece` in `web-platform/blob.ts`). The host sends their bytes, shows them and makes them smaller itself.
  */
 import { setFilesBackend, type PhotoOptions, type PickOptions } from '@auwla/universal/files';
+import { File as PageFile, HostPiece, setHostReader } from '../web-platform/blob';
 import { installBlobGlobals } from '../web-platform/blob-globals';
 import { base64ToBytes } from '../web-platform/bytes';
 import { callHost } from './host-calls';
+import { installPictures } from './pictures';
 
 /** One file, as the host describes it. */
-interface HostFile {
+export interface HostFile {
   /** The host's number for it. */
   readonly file: number;
   readonly name: string;
   readonly type: string;
   readonly size: number;
+  /** Where it is, for an `<Image>`. */
+  readonly address: string;
 }
 
 export function installFiles(): void {
   installBlobGlobals();
+  installPictures();
+  setHostReader(async (file, from, to) => base64ToBytes(String(await callHost('files', 'read', { file, from, to }))));
   setFilesBackend({
     async pickFiles({ accept = '', multiple = false, maxSize = 0 }: PickOptions): Promise<File[]> {
-      return await take(await callHost('files', 'pick', { accept, multiple, maxSize }));
+      return filesIn(await callHost('files', 'pick', { accept, multiple, maxSize }));
     },
 
     async takePhoto({ maxSize = 0 }: PhotoOptions): Promise<File | null> {
-      const [photo] = await take(await callHost('files', 'photo', { maxSize }));
+      const [photo] = filesIn(await callHost('files', 'photo', { maxSize }));
       return photo ?? null;
     },
   });
 }
 
-/** Take over the files in the host's list. */
-async function take(list: unknown): Promise<File[]> {
-  const files: File[] = [];
-  for (const { file, name, type, size } of list as readonly HostFile[]) {
-    const pieces: Uint8Array<ArrayBuffer>[] = [];
-    let taken = 0;
-    // Asked for once even when it is empty, so that the host lets go of it.
-    do {
-      const piece = base64ToBytes(String(await callHost('files', 'read', { file, from: taken }))) as Uint8Array<ArrayBuffer>;
-      pieces.push(piece);
-      taken += piece.length;
-      if (piece.length === 0) break;
-    } while (taken < size);
-    files.push(new File(pieces, name, { type }));
-  }
-  return files;
+/** The files in the host's list, as the web's. */
+function filesIn(list: unknown): File[] {
+  return (list as readonly HostFile[]).map((file) => fileOf(file));
+}
+
+/** A file the host keeps, as the web's. */
+export function fileOf({ file, name, type, size, address }: HostFile): File {
+  return new PageFile([new HostPiece(file, 0, size, address)], name, { type }) as unknown as File;
 }

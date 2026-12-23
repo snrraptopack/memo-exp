@@ -14,10 +14,12 @@
  */
 import type {
   EncodedBody,
+  EncodedBytes,
   NetworkChannel,
   NetworkRequest,
   NetworkResponseHead,
 } from '../network/messages';
+import { HostPiece, type Piece } from './blob';
 import { currentLanguages } from './device';
 import { base64ToBytes, bytesToBase64 } from './bytes';
 import { currentLocation } from './location';
@@ -122,8 +124,9 @@ export function createFetch(channel: NetworkChannel): Fetch {
       throw new TypeError(`auwla: a native app can only fetch http and https URLs, not ${request.url}.`);
     }
 
-    // The whole body is read first: the network gets it in one message.
-    const body = request.bodyContent === null ? null : encodeBody(await request.consumeBytes());
+    // The whole body is read first: the network gets it in one message. What the host keeps, it adds itself.
+    const pieces = request.consumePieces();
+    const body = pieces !== null ? encodePieces(pieces) : request.bodyContent === null ? null : encodeBody(await request.consumeBytes());
     // The signal may have aborted while a stream body was read.
     request.signal.throwIfAborted();
 
@@ -193,8 +196,15 @@ function cookiesFor(request: Request): NetworkRequest['cookies'] {
   return request.credentials;
 }
 
+/** A body of which the host has a part, such as a form with a photo. */
+function encodePieces(pieces: readonly Piece[]): EncodedBody {
+  return {
+    parts: pieces.map((piece) => (piece instanceof HostPiece ? { file: piece.file, from: piece.from, to: piece.to } : encodeBody(piece))),
+  };
+}
+
 /** A body's bytes for the request message: as text when they are UTF-8, as base64 otherwise. */
-function encodeBody(bytes: Uint8Array): EncodedBody {
+function encodeBody(bytes: Uint8Array): EncodedBytes {
   try {
     return { text: strictUtf8.decode(bytes) };
   } catch {

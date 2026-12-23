@@ -192,6 +192,10 @@ export function lynxNetwork(fetch: LynxFetch, log?: (line: string) => void): Net
   async function run(request: NetworkRequest, cancel: Cancel): Promise<void> {
     const name = `#${request.id} ${request.method} ${request.url}`;
     log?.(`${name}: sent`);
+    if (request.body !== null && request.body !== undefined && 'parts' in request.body) {
+      // Only a host with files of its own has the page send parts of them, and that host makes the requests itself.
+      throw new TypeError('this host keeps no files to send.');
+    }
 
     const response = await fetch(request.url, {
       method: request.method,

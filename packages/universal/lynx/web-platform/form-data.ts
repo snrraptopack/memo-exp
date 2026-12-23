@@ -8,8 +8,7 @@
  * https://xhr.spec.whatwg.org/#interface-formdata
  * https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart-form-data
  */
-import { Blob, File } from './blob';
-import { concatBytes } from './bytes';
+import { Blob, File, type Piece } from './blob';
 import { utf8Decoder, utf8Encoder } from './text';
 
 /** A field's value: text, or a file. A plain `Blob` is kept as a `File` named "blob". */
@@ -126,9 +125,9 @@ function entry(name: string, value: string | Blob, filename?: string): [string, 
   return [String(name), file];
 }
 
-/** A `multipart/form-data` body: its bytes and the content type naming its boundary. */
+/** A `multipart/form-data` body: its bytes, some of which the host may keep, and the content type naming its boundary. */
 export interface MultipartBody {
-  readonly bytes: Uint8Array;
+  readonly content: Blob;
   readonly contentType: string;
 }
 
@@ -139,7 +138,7 @@ export interface MultipartBody {
  */
 export function encodeMultipart(form: FormData): MultipartBody {
   const boundary = `----AuwlaFormBoundary${randomHex(16)}`;
-  const parts: Uint8Array[] = [];
+  const parts: Piece[] = [];
 
   for (const [name, value] of form.entries()) {
     let head = `--${boundary}\r\nContent-Disposition: form-data; name="${escapeName(name)}"`;
@@ -148,12 +147,12 @@ export function encodeMultipart(form: FormData): MultipartBody {
       parts.push(utf8Encoder.encode(head), utf8Encoder.encode(crlf(value)), utf8Encoder.encode('\r\n'));
     } else {
       head += `; filename="${escapeName(value.name)}"\r\nContent-Type: ${value.type || 'application/octet-stream'}\r\n\r\n`;
-      parts.push(utf8Encoder.encode(head), value.bytesValue, utf8Encoder.encode('\r\n'));
+      parts.push(utf8Encoder.encode(head), ...value.pieces, utf8Encoder.encode('\r\n'));
     }
   }
 
   parts.push(utf8Encoder.encode(`--${boundary}--\r\n`));
-  return { bytes: concatBytes(parts), contentType: `multipart/form-data; boundary=${boundary}` };
+  return { content: new Blob(parts), contentType: `multipart/form-data; boundary=${boundary}` };
 }
 
 /** The fields of an `application/x-www-form-urlencoded` body, read into a `FormData`. */

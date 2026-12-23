@@ -13,6 +13,8 @@
  * https://lynxjs.org/lynxtron/learn/communication-between-node-and-lynx
  */
 
+import { readPicked } from './picked-files.js';
+
 /** The channels of `lynx/network/messages.ts`. */
 const NETWORK_REQUEST = 'network-request';
 const NETWORK_ABORT = 'network-abort';
@@ -115,7 +117,7 @@ async function fetchWithCookies(request, cookies, signal) {
   let url = request.url;
   let method = request.method;
   // The bridge delivers a null as undefined: a request without a body.
-  let body = bodyOf(request.body);
+  let body = await bodyOf(request.body);
 
   for (let redirects = 0; ; redirects++) {
     // A request for its own origin's cookies has none where it is redirected to another.
@@ -169,10 +171,14 @@ async function fetchWithCookies(request, cookies, signal) {
   }
 }
 
-/** A request body from its message: text as it is, base64 as the bytes it stands for. */
-function bodyOf(body) {
+/** A request body from its message: text as it is, base64 as the bytes it stands for, and its parts joined. */
+async function bodyOf(body) {
   if (body === undefined || body === null) {
     return undefined;
+  }
+  if (body.parts !== undefined) {
+    const parts = await Promise.all(body.parts.map(async (part) => (part.file === undefined ? Buffer.from(await bodyOf(part)) : readPicked(part))));
+    return Buffer.concat(parts);
   }
   return typeof body.text === 'string' ? body.text : Buffer.from(body.base64, 'base64');
 }

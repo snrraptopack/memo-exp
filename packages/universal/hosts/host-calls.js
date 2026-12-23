@@ -6,10 +6,9 @@
  * missing from `navigator` as it is in a desktop browser.
  */
 import { randomBytes } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
-import { basename, extname } from 'node:path';
 import { clipboard, dialog, Notification, shell } from '@lynx-js/lynxtron';
 import { localeData } from './locale-data.js';
+import { drawPicture, MEDIA_TYPES, measurePicture, readPicked, takeFile } from './picked-files.js';
 
 /** The channels of `lynx/apis/host-calls.ts` and `lynx/page.ts`. */
 const HOST_CALL = 'host-call';
@@ -19,16 +18,6 @@ const OPEN_LINK = 'open-link';
 
 /** What a link may open. Any other, such as `file:`, could start a program on the PC. */
 const LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:', 'sms:']);
-
-/** The bytes of one piece of a file. A multiple of three, so that the pieces' base64 needs no padding. */
-const PIECE = 192 * 1024;
-
-/** The largest file taken: the page keeps files in memory. */
-const LARGEST = 50 * 1024 * 1024;
-
-/** The files picked that a page has not taken yet, by number. */
-const pickedFiles = new Map();
-let lastFile = 0;
 
 /** The notifications shown, by the page's name for each. */
 const notifications = new Map();
@@ -72,18 +61,11 @@ const APIS = {
         properties: ['openFile', ...(multiple ? ['multiSelections'] : [])],
         filters: filtersFor(accept),
       });
-      return canceled ? [] : await Promise.all(filePaths.map(describeFile));
+      return canceled ? [] : await Promise.all(filePaths.map((path) => takeFile(path)));
     },
-    async read({ file, from }) {
-      const bytes = pickedFiles.get(file);
-      if (bytes === undefined) {
-        throw new Error('the file is gone.');
-      }
-      if (from + PIECE >= bytes.length) {
-        pickedFiles.delete(file);
-      }
-      return bytes.subarray(from, from + PIECE).toString('base64');
-    },
+    read: async (part) => (await readPicked(part)).toString('base64'),
+    measure: measurePicture,
+    draw: drawPicture,
     // A PC has no camera app to open, so the person picks a photo, as in a browser on a PC.
     photo: (_value, window) => APIS.files.pick({ accept: 'image/*', multiple: false }, window),
   },
@@ -142,22 +124,6 @@ async function answerTo({ id, api, method, value }, window, tell) {
   }
 }
 
-/** The media types of the files people pick most, by their extension. */
-const MEDIA_TYPES = {
-  '.csv': 'text/csv',
-  '.gif': 'image/gif',
-  '.jpeg': 'image/jpeg',
-  '.jpg': 'image/jpeg',
-  '.json': 'application/json',
-  '.mp3': 'audio/mpeg',
-  '.mp4': 'video/mp4',
-  '.pdf': 'application/pdf',
-  '.png': 'image/png',
-  '.txt': 'text/plain',
-  '.webp': 'image/webp',
-  '.zip': 'application/zip',
-};
-
 /** The web's `accept`, such as `image/*,.pdf`, as the dialog takes it: a list of extensions. */
 function filtersFor(accept) {
   const extensions = accept.split(',').map((part) => part.trim().toLowerCase()).filter((part) => part !== '').flatMap((part) => {
@@ -170,16 +136,6 @@ function filtersFor(accept) {
       .map(([extension]) => extension.slice(1));
   });
   return extensions.length === 0 ? [] : [{ name: 'Files', extensions }];
-}
-
-/** Read a file, keep it for the page, and say what it is. */
-async function describeFile(path) {
-  if ((await stat(path)).size > LARGEST) {
-    throw new Error(`${basename(path)} is larger than ${LARGEST / 1024 / 1024} MB.`);
-  }
-  const bytes = await readFile(path);
-  pickedFiles.set(++lastFile, bytes);
-  return { file: lastFile, name: basename(path), type: MEDIA_TYPES[extname(path).toLowerCase()] ?? '', size: bytes.length };
 }
 
 /** Open `url` in the app the person uses for it: their browser, their mail. */

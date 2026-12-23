@@ -7,7 +7,7 @@
  *
  * https://fetch.spec.whatwg.org/#body-mixin
  */
-import { Blob } from './blob';
+import { Blob, type Piece } from './blob';
 import { concatBytes, copyBytes, isBinary } from './bytes';
 import { FormData, decodeMultipart, decodeUrlEncoded, encodeMultipart } from './form-data';
 import type { Headers } from './headers';
@@ -25,10 +25,11 @@ export type BodyInit =
   | ReadableStream<Uint8Array>;
 
 /**
- * A body's content: its whole bytes when they are known, or a stream of them. A body made from
- * bytes makes its stream only when asked for one (`Body.body`).
+ * A body's content: its whole bytes when they are known, a blob some of whose bytes the host keeps, or a stream of
+ * them. A body made from bytes or a blob makes its stream only when asked for one (`Body.body`).
  */
 export interface BodyContent {
+  readonly blob?: Blob;
   bytes: Uint8Array | null;
   stream: ReadableStream<Uint8Array> | null;
 }
@@ -48,11 +49,11 @@ export function extractBody(init: BodyInit): ExtractedBody {
     return bytesBody(utf8Encoder.encode(init.toString()), 'application/x-www-form-urlencoded;charset=UTF-8');
   }
   if (init instanceof Blob) {
-    return bytesBody(init.bytesValue, init.type === '' ? null : init.type);
+    return blobBody(init, init.type === '' ? null : init.type);
   }
   if (init instanceof FormData) {
     const multipart = encodeMultipart(init);
-    return bytesBody(multipart.bytes, multipart.contentType);
+    return blobBody(multipart.content, multipart.contentType);
   }
   if (isBinary(init)) {
     return bytesBody(copyBytes(init), null);
@@ -70,6 +71,11 @@ export function extractBody(init: BodyInit): ExtractedBody {
 
 function bytesBody(bytes: Uint8Array, contentType: string | null): ExtractedBody {
   return { content: { bytes, stream: null }, contentType };
+}
+
+function blobBody(blob: Blob, contentType: string | null): ExtractedBody {
+  const bytes = blob.bytesHere;
+  return bytes === null ? { content: { bytes: null, stream: null, blob }, contentType } : bytesBody(bytes, contentType);
 }
 
 /** A stream of `bytes` as one chunk. */
@@ -102,7 +108,7 @@ export abstract class Body {
       return null;
     }
 
-    content.stream ??= streamOf(content.bytes!);
+    content.stream ??= content.blob?.stream() ?? streamOf(content.bytes!);
     return content.stream;
   }
 
@@ -164,7 +170,7 @@ export abstract class Body {
       return new Uint8Array(0);
     }
     if (content.stream === null) {
-      return content.bytes!;
+      return content.bytes ?? await content.blob!.bytes();
     }
     if (content.stream.locked) {
       throw new TypeError('auwla: the body\'s stream is locked to a reader.');
@@ -186,6 +192,19 @@ export abstract class Body {
   }
 
   /**
+   * @internal The body's bytes in pieces, marking it used, when the host keeps some of them and can send them itself.
+   * Null for any other body.
+   */
+  consumePieces(): readonly Piece[] | null {
+    const content = this.bodyContent;
+    if (this.bodyUsed || content?.blob === undefined || content.stream !== null) {
+      return null;
+    }
+    this.consumed = true;
+    return content.blob.pieces;
+  }
+
+  /**
    * @internal A second content for `clone()`. A stream splits in two (`tee`), and this body keeps
    * one half; bytes are shared, since a body never changes them.
    */
@@ -199,7 +218,7 @@ export abstract class Body {
       return null;
     }
     if (content.stream === null) {
-      return { bytes: content.bytes, stream: null };
+      return { ...content };
     }
 
     const [kept, copy] = content.stream.tee();

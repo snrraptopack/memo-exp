@@ -245,7 +245,7 @@ describe('Blob, File and FormData', () => {
     form.append('photo', new Blob([new Uint8Array([0, 255])], { type: 'image/png' }), 'photo.png');
     const encoded = encodeMultipart(form);
 
-    const read = await new globalThis.Response(encoded.bytes as Uint8Array<ArrayBuffer>, {
+    const read = await new globalThis.Response(encoded.content.bytesHere! as Uint8Array<ArrayBuffer>, {
       headers: { 'content-type': encoded.contentType },
     }).formData();
     const photo = read.get('photo') as globalThis.File;
