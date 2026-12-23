@@ -37,15 +37,19 @@ import { ElementAnimation, type Frame } from './animate';
 import { flushPage } from './flush';
 import { watchTree, type NativeNode } from './native-tree';
 import { rememberScroll, restoreScroll } from './scroll-memory';
+import { setMoving } from './still';
+
+/** Lynx calls back at its next frame, as a browser does. */
+declare function requestAnimationFrame(callback: (time: number) => void): number;
 
 /** How long it takes, in milliseconds. */
-const DURATION = 250;
+const DURATION = 300;
 
 /** Time for Lynx to draw the end of it, before the animation is let go. */
 const LAST_FRAMES = 60;
 
-/** How far a page slides, in CSS pixels. */
-const DISTANCE = 30;
+/** How far a page slides, in CSS pixels: as far as Android's own screens do. */
+const DISTANCE = 96;
 
 /** The part of the time, from 0 to 1, after which the page is fully seen. */
 const SEEN = 0.5;
@@ -186,24 +190,29 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
 
   /** Bring the new page of `page` in. */
   function begin({ entered, parent }: Page, direction: Direction): Move {
-    const started = Date.now();
+    /** When it was first seen. Building and laying out a page may take longer than the whole motion does. */
+    let started: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let ended = false;
     let incoming: ElementAnimation;
 
     /** Move `node` as the new page moves by now: from the start, or from where it has got to. */
     function join(node: NativeNode): void {
       incoming = new ElementAnimation(node.outerElement!, framesIn(direction), {
-        duration: DURATION, easing: EASING, fill: 'backwards', delay: started - Date.now(),
+        duration: DURATION, easing: EASING, fill: 'backwards', delay: started === undefined ? 0 : started - Date.now(),
       });
     }
 
     const next: Move = {
       end() {
+        ended = true;
         clearTimeout(timer);
         watchTree(null);
         if (move === next) {
           move = undefined;
         }
         incoming.cancel();
+        setMoving(false);
       },
     };
 
@@ -217,7 +226,14 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
       leaves: () => undefined,
     });
     join(entered);
-    const timer = setTimeout(() => next.end(), DURATION + LAST_FRAMES);
+    setMoving(true);
+    // The first frame is the one Lynx draws the new page in, and the motion begins with it.
+    requestAnimationFrame(() => {
+      if (!ended) {
+        started = Date.now();
+        timer = setTimeout(() => next.end(), DURATION + LAST_FRAMES);
+      }
+    });
     return next;
   }
 

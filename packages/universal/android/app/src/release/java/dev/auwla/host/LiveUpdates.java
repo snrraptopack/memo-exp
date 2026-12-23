@@ -1,6 +1,7 @@
 package dev.auwla.host;
 
 import android.app.Activity;
+import android.view.MotionEvent;
 
 /**
  * In a released app, nothing: it shows the bundle it was published with. The class that follows
@@ -27,4 +28,8 @@ final class LiveUpdates {
     }
 
     void keepHistory(String pages) {}
+
+    void touched(MotionEvent event, long waited, long took, boolean leftOut) {}
+
+    void note(String text) {}
 }

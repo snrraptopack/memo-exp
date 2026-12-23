@@ -63,6 +63,10 @@ public final class HostBridgeModule extends LynxModule {
                 host.keepHistory(message.getString("history"));
                 break;
 
+            case "page-note":
+                host.note(message.getString("text"));
+                break;
+
             case "leave":
                 host.leave();
                 break;

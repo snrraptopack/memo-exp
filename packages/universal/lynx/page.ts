@@ -80,6 +80,7 @@ import type { NativeNode } from './native-tree';
 import { setLinkOpener } from './open-link';
 import { setStyleNotes, stylesDiffer, type StyleNotes } from './style-notes';
 import { setSafeArea, type SafeArea } from './safe-area';
+import { startTouchNotes } from './touch-notes';
 // The initial values a browser falls back to when a rule stops matching.
 import './initial-values.css';
 
@@ -101,6 +102,9 @@ const LEAVE = 'leave';
 
 /** The pages the person went through, for a host that starts the page again on them (`StartData.history`). */
 const PAGE_HISTORY = 'page-history';
+
+/** A note for whoever works on the app (`touch-notes.ts`). */
+const PAGE_NOTE = 'page-note';
 
 /** The channels of the app's calls to the host, of their answers, and of the host's own news (`apis/background.ts`). */
 const HOST_CALL = 'host-call';
@@ -313,6 +317,7 @@ export function renderPage(app: NativeApp): void {
       ...(data.history ? { history: JSON.parse(data.history) as PageHistory } : {}),
     });
     if (data.history !== undefined) {
+      startTouchNotes((text) => sendMessage(PAGE_NOTE, { text }));
       router?.onHistory((history) => {
         sendMessage(PAGE_HISTORY, { history: JSON.stringify(history) });
       });
@@ -428,7 +433,7 @@ export function runBackground(name: string, options: BackgroundOptions = {}): vo
   const page = bindPage();
   const send = hostBridgeSend();
 
-  for (const channel of [WINDOW_TITLE, WINDOW_MENU, THEME_COLOR, STORAGE_CHANGE, OPEN_LINK, LEAVE, PAGE_HISTORY, `${name}-probe`]) {
+  for (const channel of [WINDOW_TITLE, WINDOW_MENU, THEME_COLOR, STORAGE_CHANGE, OPEN_LINK, LEAVE, PAGE_HISTORY, PAGE_NOTE, `${name}-probe`]) {
     page.onMessage(channel, (message) => {
       send?.(channel, message);
     });

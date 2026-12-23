@@ -13,6 +13,7 @@
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import { afterFlush, flushPage } from './flush';
+import { whenStill } from './still';
 
 /** A box whose children are not all in the page yet. */
 export interface GrowingBox {
@@ -55,10 +56,12 @@ export function placeRestOf(box: GrowingBox): void {
   growing.add(box);
   timer ??= setTimeout(() => {
     timer = undefined;
-    if (growing.size > 0 && !isDestroyed()) {
-      placeRest();
-      flushPage();
-    }
+    whenStill(() => {
+      if (growing.size > 0 && !isDestroyed()) {
+        placeRest();
+        flushPage();
+      }
+    });
   }, REST_AFTER);
 }
 

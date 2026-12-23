@@ -3,6 +3,7 @@ package dev.auwla.host;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.util.Log;
+import android.view.MotionEvent;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -14,6 +15,8 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Shows each change to the app as it is saved, while `auwla android --watch` runs on the PC. The
@@ -22,7 +25,8 @@ import java.nio.file.Files;
  * - The page starts with the PC's bundle, rather than the one the app was installed with.
  * - The app then asks for the next one, and starts its screen again when there is one, on the page
  *   the person was on.
- * - It tells the PC how long the start took, and where the app stood still (`StartReport`).
+ * - It tells the PC how long the start took, and where the app stood still (`StartReport`), why it closed the last
+ *   time (`LastEnd`), how each touch went (`TouchReport`), and what else the page or Lynx has to say (`note`).
  *
  * Only in builds for trying the app, and only in those made with `--watch`. A released app has
  * another class by this name, which does nothing (`app/src/release/`).
@@ -47,6 +51,13 @@ final class LiveUpdates {
      */
     private static volatile String history = "";
 
+    /** Sends the notes, one after the other. A thread of the system's own kind would keep the app from ending. */
+    private static final ExecutorService NOTES = Executors.newSingleThreadExecutor(work -> {
+        Thread thread = new Thread(work, "auwla-notes");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     private final Activity activity;
 
     /** The port of the phone that leads to the PC, or 0 in an app built without `--watch`. */
@@ -61,6 +72,9 @@ final class LiveUpdates {
     /** Tells the PC how the start went. Null in an app built without `--watch`. */
     private final StartReport report;
 
+    /** Tells the PC how each touch went. Null in an app built without `--watch`. */
+    private final TouchReport touches;
+
     /** Asks for the next bundle while the app is in front. */
     private Watcher watcher;
 
@@ -69,6 +83,12 @@ final class LiveUpdates {
         this.port = activity.getResources().getInteger(R.integer.auwla_watch_port);
         this.kept = new File(activity.getCacheDir(), "live.bundle");
         this.report = port == 0 ? null : new StartReport(this::tell);
+        this.touches = port == 0 ? null
+                : new TouchReport(this::note, activity.getResources().getDisplayMetrics().density);
+        if (port != 0) {
+            LastEnd.followErrors(activity.getApplicationContext());
+            new Thread(() -> LastEnd.tellTo(activity.getApplicationContext(), this::tell), "auwla-last-end").start();
+        }
     }
 
     /**
@@ -149,6 +169,20 @@ final class LiveUpdates {
     void close() {
         if (report != null) {
             report.stop();
+        }
+    }
+
+    /** One part of a touch: how long it waited and took, and whether the page was not told of it. */
+    void touched(MotionEvent event, long waited, long took, boolean leftOut) {
+        if (touches != null) {
+            touches.add(event, waited, took, leftOut);
+        }
+    }
+
+    /** Something the page or Lynx has to say, for the report. Called on any thread. */
+    void note(String text) {
+        if (port != 0) {
+            NOTES.execute(() -> tell(text));
         }
     }
 

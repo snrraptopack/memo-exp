@@ -19,6 +19,7 @@
  * the server setting or removing a cookie (`isSignInChange`).
  */
 import type { NetworkRequest, NetworkResponsePart } from './network/messages';
+import { whenStill } from './still';
 
 /** One request's answer, as `serializeState` writes it. */
 interface SourceRecord {
@@ -270,7 +271,7 @@ export class SavedData {
       this.taken = true;
       // Once the page that takes it is on the screen: asking has the app work out that page again, which holds the
       // first look at a long one back.
-      this.asking = setTimeout(() => this.askAnew(), this.askAfter);
+      this.asking = setTimeout(() => whenStill(() => this.askAnew()), this.askAfter);
     }
     return true;
   }

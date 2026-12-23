@@ -480,6 +480,21 @@ it('runs a handler once for a tap that Lynx tells both a button and the page aro
   expect(heard).toEqual(['button', 'section']);
 });
 
+it('does so too when the first handler takes its button off the page', () => {
+  const { view } = pageWithView();
+  const around = html('section', '', view);
+  const item = html('button', '', around);
+  let count = 0;
+  around.addEventListener('click', () => { count += 1; });
+  item.addEventListener('click', () => item.remove());
+  flushPage();
+  const tap = { target: { uid: fake(item).id }, detail: {} };
+  const [first, second] = [item, around].map((node) => [...(fake(node).listeners.tap ?? [])]);
+  first!.forEach((listener) => listener(tap));
+  second!.forEach((listener) => listener(tap));
+  expect(count).toBe(1);
+});
+
 it('keeps the list around a swiped row still until the finger is lifted', () => {
   setStyleNotes({ blurs: [], hints: [{ classes: ['scroll'], scroll: 'y' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
   const { view } = pageWithView();
@@ -492,4 +507,34 @@ it('keeps the list around a swiped row still until the finger is lifted', () => 
   happen(fake(row), 'touchend');
   expect(row.hasPointerCapture(1)).toBe(false);
   expect(fake(list).attributes['enable-scroll']).toBe(true);
+});
+
+it('tells no one of a scroll event when nothing has moved, as a browser does', () => {
+  const { view } = pageWithView();
+  const list = NativeNode.element('scrollview', 0);
+  view.appendChild(list);
+  let count = 0;
+  list.addEventListener('scroll', () => { count += 1; });
+  flushPage();
+  const scrollTo = (scrollTop: number) => {
+    fake(list).listeners.scroll!.forEach((listener) => listener({ detail: { scrollTop, scrollLeft: 0, scrollHeight: 900, scrollWidth: 100 } }));
+  };
+  scrollTo(40);
+  scrollTo(40);
+  expect(count).toBe(1);
+});
+
+it('gives a finger one number from its press to its lift, whatever Lynx calls it', () => {
+  const { view } = pageWithView();
+  const row = html('div', 'row', view);
+  const numbers: number[] = [];
+  for (const event of ['pointerdown', 'pointermove', 'pointerup']) {
+    row.addEventListener(event, (heard: unknown) => { numbers.push((heard as { pointerId: number }).pointerId); });
+  }
+  flushPage();
+  // With one finger, Lynx gives a place in its memory, which is another one for each event on Android.
+  for (const [name, identifier] of [['touchstart', 549755813000], ['touchmove', 549755813200], ['touchend', 549755813400]] as const) {
+    fake(row).listeners[name]!.forEach((listener) => listener({ target: { uid: fake(row).id }, changedTouches: [{ identifier, clientX: 0, clientY: 0 }] }));
+  }
+  expect(numbers).toEqual([1, 1, 1]);
 });

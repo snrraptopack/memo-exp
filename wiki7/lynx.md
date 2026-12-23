@@ -421,6 +421,17 @@ goes through Lynx's own hit testing. `Lynx.getScreenshot` gives a picture, thoug
 while no finger could open its panel: Lynx told both the button and the page around it of the tap, and each of the two ran the button's handler. So it
 opened and closed. Lynx does that although the first listener catches the event (`isHeardCloser` in `native-tree.ts`).
 
+Do not call `__StopPropagation` on an event. Lynx answers some of them with `FiberStopPropagation param 0 should be RefCounted`, an
+error that ends the listener before the app's handlers run. Which events, depends on the platform, and Linux had none. The tree
+remembers instead which elements were around the last one told, for 40 ms.
+
+**The `identifier` of a touch is no number to go by.** With one finger, Lynx gives a place in its own memory
+(`reinterpret_cast<int64_t>(&touch)` in its `touch_event.cc`). On Linux it happens to stay the same from the press to the lift, so swipes worked there.
+On Android it need not, and an app that compares `event.pointerId`, as it should, then follows no finger. `fingerOf` in
+[native-events.ts](../packages/universal/lynx/native-events.ts) gives one number for the whole touch.
+
+**Lynx sends `scroll` when nothing has moved, too.** The tree leaves those out, as a browser sends none, and an app may close a menu on each.
+
 ### Where the runtime makes elements itself
 
 The compiled code gets its elements from `cloneTemplate`, which the native build has always replaced. Since "lean emission" the runtime
@@ -844,7 +855,10 @@ its second window), and makes it the active one. The app's compiled route table 
   start data, as the Android app gives it, the new page comes in with `__ElementAnimate`
   ([animate.ts](../packages/universal/lynx/animate.ts)), by its `opacity` and `transform` alone. The old
   page goes at once: keeping it beside the new one needs it out of the layout, and on a phone the two
-  then shared the screen, half each. Lists are put back where they were left by
+  then shared the screen, half each. The motion's time runs from the first frame the new page is drawn in. A long page takes
+  longer to build and lay out than the whole motion lasts, and counted from the press it was over before anyone saw it. Work
+  that can wait, such as the rest of a long list or asking the server again, waits until the page stands still
+  ([still.ts](../packages/universal/lynx/still.ts)). Lists are put back where they were left by
   the page's entry in the history ([scroll-memory.ts](../packages/universal/lynx/scroll-memory.ts)).
   A link in a `<nav>` moves nothing (`switchAtOnce`): tabs are pages beside one another.
 - **A link to the page before** goes back to it in place of adding it again (`follow` in
@@ -1004,6 +1018,15 @@ While `auwla android --watch` runs, the app reports of itself
 
 - **Its start**, once for each time its screen is made: the time to open, for its screen, to get the bundle, and for the page.
 - **Each stop** of its main thread of more than 0.4 s: how long, and the three places in the code it was seen in most.
+- **Why it closed the last time**, at its next start, from Android 11 on
+  ([LastEnd.java](../packages/universal/android/app/src/debug/java/dev/auwla/host/LastEnd.java)). Android keeps the reason, and for a
+  crash in native code also which code each thread was in. An error in Java code comes with its place.
+- **Errors Lynx reports**, the ones the red bar shows on the desktop.
+- **Each touch, twice**: as the phone saw it
+  ([TouchReport.java](../packages/universal/android/app/src/debug/java/dev/auwla/host/TouchReport.java)) and as the page heard it
+  ([touch-notes.ts](../packages/universal/lynx/touch-notes.ts)). When a press or a swipe does nothing, compare the two. No second line
+  means that Lynx told no element. A `pointerup` missing after a `pointerdown` means that the app cannot follow the
+  finger. The number after the `#` is Lynx's own, and may differ. These go to the file only, not to the terminal.
 
 The command prints a line or two of each and adds the whole to `.auwla/app-report.txt` in the app's own folder, such as
 `examples/parts/.auwla/app-report.txt`. The app writes it by itself; nobody is told, so whoever looks into a problem opens the file.

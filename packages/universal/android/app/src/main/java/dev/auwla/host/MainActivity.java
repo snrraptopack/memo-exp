@@ -129,10 +129,13 @@ public final class MainActivity extends Activity implements PageHost {
             leavesTouchOut = isOld && event.getEventTime() < lastTouchDone;
         }
         if (leavesTouchOut) {
+            updates.touched(event, 0, 0, true);
             return true;
         }
 
+        long began = SystemClock.uptimeMillis();
         boolean handled = super.dispatchTouchEvent(event);
+        updates.touched(event, began - event.getEventTime(), SystemClock.uptimeMillis() - began, false);
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             lastTouchDone = SystemClock.uptimeMillis();
         }
@@ -470,6 +473,11 @@ public final class MainActivity extends Activity implements PageHost {
     }
 
     @Override
+    public void note(String text) {
+        updates.note(text);
+    }
+
+    @Override
     public void leave() {
         runOnUiThread(this::finish);
     }
@@ -499,6 +507,7 @@ public final class MainActivity extends Activity implements PageHost {
         @Override
         public void onReceivedError(LynxError error) {
             Log.e(TAG, "Lynx reported an error: " + error);
+            updates.note("Lynx reported an error: " + error);
         }
     }
 

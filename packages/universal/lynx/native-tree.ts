@@ -72,6 +72,7 @@ import { canPull, INSIDE, OUTSIDE, PullToRefresh } from './refresh';
 import { withSafeAreaVariables } from './safe-area';
 import { matcher } from './select';
 import { Sound } from './sound';
+import { noteCapture, noteEvent, noteScroll } from './touch-notes';
 import { backdropBlurOf, generatedIn, hintsFor, invalidateHintsPass, selectedAttributes, tellsThoseWithin } from './style-notes';
 
 const ELEMENT = 1;
@@ -1892,6 +1893,7 @@ export class NativeNode {
     }
     const scrollers = ancestorsOf(this).filter((node) => node.flow?.scrolls !== undefined || node.localName === 'scrollview');
     this.captured = { pointerId, scrollers };
+    noteCapture(scrollers.length);
     for (const { element } of scrollers) {
       __SetAttribute(element!, 'enable-scroll', false);
     }
@@ -2176,11 +2178,8 @@ export class NativeNode {
 
     const listeners = new Set<Listener>();
     const native = (lynxEvent: ElementEvent) => {
-      if (source.bubbles === true) {
-        stopInLynx(lynxEvent);
-        if (this.isHeardCloser(event, lynxEvent)) {
-          return;
-        }
+      if (source.bubbles === true && this.isHeardCloser(event, lynxEvent)) {
+        return;
       }
       // Input can still be queued for a view that has left the page.
       if (!this.isConnected || ancestorsOf(this).some((node) => node.inert) || source.isEcho?.(this.element!, lynxEvent) === true) {
@@ -2188,16 +2187,23 @@ export class NativeNode {
       }
 
       if (event === 'scroll') {
-        this.scrollPosition = scrollPositionOf(lynxEvent, this.scrollPosition);
+        const before = this.scrollPosition;
+        this.scrollPosition = scrollPositionOf(lynxEvent, before);
         this.topRow = topRowOf(lynxEvent);
         if (this.pull?.allow(this.scrollTop <= 0) === true) {
           flushPage();
         }
-        if (listeners.size === 0) {
+        // Lynx also sends one when nothing moved. A browser does not, and an app may close a menu on each.
+        const moved = this.scrollPosition.scrollTop !== before.scrollTop || this.scrollPosition.scrollLeft !== before.scrollLeft;
+        noteScroll(moved);
+        if (listeners.size === 0 || !moved) {
           return;
         }
       }
 
+      const began = Date.now();
+      // As they are now: a handler may take this element off the page.
+      const ancestorsBefore = source.bubbles === true ? ancestorsOf(this).slice(1) : [];
       runWithApplicationRuntime(this.runtime!, () => {
         if (event === 'click' && this.localName === DIALOG_TAG && this.targetOf(lynxEvent) === this) {
           this.runOwnListeners('close', undefined);
@@ -2222,6 +2228,11 @@ export class NativeNode {
 
       // Show what the handlers changed now, before the next frame.
       flushPage();
+      noteEvent(event, this, lynxEvent, Date.now() - began);
+
+      if (source.bubbles === true) {
+        lastHeard.set(event, { by: ancestorsBefore, at: Date.now() });
+      }
 
       // Anything the element does after its handlers: a text input keeps the focus on submit.
       source.after?.(this.element!);
@@ -2242,8 +2253,14 @@ export class NativeNode {
    *
    * Lynx delivers a tap to each element that listens, though the first one catches it. Each would pass it on again, so
    * the button of a panel, in a page that listens for clicks as well, opened its panel and closed it with one press.
+   * (`__StopPropagation` is no way out: Lynx answers some events with an error, and the handlers never ran.)
    */
   private isHeardCloser(event: string, lynxEvent: ElementEvent): boolean {
+    // Right after an element within this one was told. That one may have left the page by now, as a menu does.
+    const last = lastHeard.get(event);
+    if (last !== undefined && Date.now() - last.at < SAME_EVENT && last.by.includes(this)) {
+      return true;
+    }
     const path = ancestorsOf(this.targetOf(lynxEvent));
     return path.slice(0, path.indexOf(this)).some((node) => {
       const nativeName = node.events.get(event)?.nativeName;
@@ -2436,12 +2453,11 @@ function ignoresPadding(): boolean {
 const FRAMED = 'flex: 1 1 auto; width: 100%; height: auto; min-width: 0px; min-height: 0px; max-height: none; margin: 0px; padding: 0px; '
   + 'border-width: 0px; border-radius: 0px; background: transparent; box-shadow: none; outline-width: 0px; opacity: 1; transform: none; animation: none;';
 
-/** Tell Lynx itself to pass this event on to no other element. */
-function stopInLynx({ ref }: ElementEvent): void {
-  if (ref !== undefined && typeof __StopPropagation === 'function') {
-    __StopPropagation(ref);
-  }
-}
+/** For each event that bubbles: which elements were around the last one told of it, and when its handlers were done. */
+const lastHeard = new Map<string, { readonly by: readonly NativeNode[]; readonly at: number }>();
+
+/** Lynx goes on to the next element at once. Nobody touches twice within this many milliseconds. */
+const SAME_EVENT = 40;
 
 /** `node`, then its parent, and so on up to the page. */
 function ancestorsOf(node: NativeNode): NativeNode[] {

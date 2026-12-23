@@ -97,7 +97,7 @@ export class NativeEvent {
     this.clientY = point.clientY ?? point.y ?? 0;
     this.pageX = point.pageX ?? this.clientX;
     this.pageY = point.pageY ?? this.clientY;
-    this.pointerId = point.identifier ?? 1;
+    this.pointerId = fingerOf(point);
     // A finger is down from `pointerdown` until `pointerup` or `pointercancel`.
     this.buttons = type === 'pointerdown' || type === 'pointermove' ? 1 : 0;
   }
@@ -160,11 +160,25 @@ export class NativeEvent {
   }
 }
 
+/** The highest number a phone gives a finger, of those that are down at once. */
+const LAST_FINGER = 31;
+
+/**
+ * The number of the finger `touch` is about, the same from its press to its lift. An app that follows a finger compares it.
+ *
+ * Lynx has such numbers only for a page that asks for several fingers. For one finger it gives a place in its own memory,
+ * which may be another one for each event. On Android it was, and no swipe that compared the numbers followed the finger.
+ */
+function fingerOf(touch: LynxTouch): number {
+  const { identifier } = touch;
+  return identifier !== undefined && identifier >= 0 && identifier <= LAST_FINGER ? identifier : 1;
+}
+
 /**
  * The touch an event is about: the one that changed (the finger lifted, for a `touchend`), else
  * the first one down, else the position in `detail`, which a `tap` carries.
  */
-function touchOf(event: ElementEvent): LynxTouch {
+export function touchOf(event: ElementEvent): LynxTouch {
   const changed = event.changedTouches as readonly LynxTouch[] | undefined;
   const touches = event.touches as readonly LynxTouch[] | undefined;
   const detail = event.detail as LynxTouch | undefined;
