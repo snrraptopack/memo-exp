@@ -111,20 +111,20 @@ export const RUNTIME_PATH = 'auwla-native-runtime';
  */
 const HYDRATION_IMPORT = "import '@auwla/runtime/hydrate';\n";
 
-/** The members of `window` and `document` a native page has, as code names them. */
-const PAGE_MEMBERS = /(?<![\w$.])(window|document)(\??\.)(addEventListener|removeEventListener|matchMedia|navigator|innerWidth|innerHeight|Notification|localStorage|visibilityState|hidden|activeElement|documentElement|querySelector|querySelectorAll|getElementById)\b/g;
+/** What code reads of `window`, whatever it is, and what it reads of `document` that a native page has. */
+const PAGE_MEMBERS = /(?<![\w$.])(?:(window)(\??\.)([A-Za-z_$][\w$]*)|(document)(\??\.)(addEventListener|removeEventListener|visibilityState|hidden|activeElement|documentElement|querySelector|querySelectorAll|getElementById))\b/g;
 
-/** Which of them each has, and where it is there. */
-const PAGE_OBJECTS = {
-  window: { global: 'globalThis', members: ['addEventListener', 'removeEventListener', 'matchMedia', 'navigator', 'innerWidth', 'innerHeight', 'Notification', 'localStorage'] },
-  document: { global: 'globalThis.__auwlaDocument', members: ['addEventListener', 'removeEventListener', 'visibilityState', 'hidden', 'activeElement', 'documentElement', 'querySelector', 'querySelectorAll', 'getElementById'] },
-};
+/** Where a native page has them. */
+const PAGE_OBJECTS = { window: 'globalThis', document: 'globalThis.__auwlaDocument' };
 
 /**
  * `code` with those members read from where a native page has them:
  *
+ *     window.setInterval(…)         →   globalThis.setInterval(…)
  *     document.visibilityState      →   globalThis.__auwlaDocument.visibilityState
- *     window.addEventListener(…)    →   globalThis.addEventListener(…)
+ *
+ * In a browser `window` is the global object, so any member of it is one of that. What a native page lacks is
+ * `undefined` there, as code expects that asks for it first.
  *
  * `window` and `document` themselves are left undefined, which is how code tells that there is no
  * DOM (`lynx/web-platform/device.ts`). A module with a variable of its own by either name keeps it.
@@ -132,12 +132,15 @@ const PAGE_OBJECTS = {
 export function withPageMembers(written: string): string {
   // The compiler's own mention of the two, which follows what is read of them.
   const code = written.replace(/\btrackGlobal\(("|')(window|document)\1,\s*\2\)/g, (_whole, quote: string, name: keyof typeof PAGE_OBJECTS) => (
-    `trackGlobal(${quote}${name}${quote}, ${PAGE_OBJECTS[name].global})`
+    `trackGlobal(${quote}${name}${quote}, ${PAGE_OBJECTS[name]})`
   ));
-  return code.replace(PAGE_MEMBERS, (whole, name: keyof typeof PAGE_OBJECTS, dot: string, member: string) => {
-    const { global, members } = PAGE_OBJECTS[name];
-    const ownVariable = new RegExp(`\\b(?:const|let|var|function|class)\\s+${name}\\b|[(,]\\s*${name}\\s*(?:[,):]|=(?!=))`);
-    return members.includes(member) && !ownVariable.test(code) ? `${global}${dot}${member}` : whole;
+  const hasOwn = (name: string) => new RegExp(`\\b(?:const|let|var|function|class)\\s+${name}\\b|[(,]\\s*${name}\\s*(?:[,):]|=(?!=))`).test(code);
+  const own = { window: hasOwn('window'), document: hasOwn('document') };
+  return code.replace(PAGE_MEMBERS, (whole: string, ...found: (string | undefined)[]) => {
+    const name = (found[0] ?? found[3]) as keyof typeof PAGE_OBJECTS;
+    const dot = found[1] ?? found[4];
+    const member = found[2] ?? found[5];
+    return own[name] ? whole : `${PAGE_OBJECTS[name]}${dot}${member}`;
   });
 }
 
@@ -695,6 +698,11 @@ const TEMPLATE_CSS_OPTIONS = {
    * something with `display: none` was still drawn on Android, at the top left corner of the screen.
    */
   targetSdkVersion: ENGINE_VERSION,
+  /**
+   * `position: sticky` for whatever is in a scroller, however deep, as on the web. Without it, only a direct child of
+   * the scroll view keeps to the edge, and the header of an app never is one.
+   */
+  enableNewSticky: true,
 };
 
 /**

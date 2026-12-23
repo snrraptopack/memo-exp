@@ -88,7 +88,7 @@ it('notes what a style says of how an element is built', () => {
   expect(context.notes.hints).toEqual([
     { classes: ['list'], scroll: 'y' },
     { classes: ['aw-span'], under: [['row']], display: 'inline-flex' },
-    { classes: ['pill'], boxed: true },
+    { classes: ['pill'], boxed: true, padTop: '2px', padBottom: '2px' },
     { classes: ['over'], layered: true, apart: true },
   ]);
 });
@@ -133,7 +133,7 @@ it('rewrites inline-flex, propagates cursor to text, and notes color and z-index
   expect(out).toContain('.pill text{cursor:pointer}');
   expect(context.notes.hints).toEqual([
     { classes: ['pill'], display: 'inline-flex' },
-    { classes: ['bar'], zIndex: true },
+    { classes: ['bar'], zIndex: true, level: 2 },
   ]);
   expect(context.notes.colors).toEqual([
     { classes: ['pill'], color: 'white' },
@@ -168,4 +168,43 @@ it('rewrites padded solid inset box-shadow rings and overrides as crisp borders'
   expect(out).toContain('.ring-seen{border:2px solid var(--line-strong)}');
   // Unpadded focus rings stay as box-shadow so they do not shift layout on focus.
   expect(out).toContain('.input.aw-focus{box-shadow:inset 0 0 0 1.5px var(--accent)}');
+});
+
+it('says a grid of one column as a stack, and as a grid again where a wide window asks for more', () => {
+  expect(toLynxCss('.a{display:grid;grid-template-columns:1fr;align-items:center}@media (min-width:700px){.a{grid-template-columns:1fr 1fr}}')).toBe(
+    '.a{grid-template-columns:1fr;display:flex;flex-direction:column;align-items:stretch}'
+      + '@media (min-width:700px){.a{grid-template-columns:1fr 1fr;display:grid;align-items:center}}',
+  );
+  // Also where the columns come with another class of the same element.
+  expect(toLynxCss('.a{display:grid;grid-template-columns:1fr}.a.wide{grid-template-columns:1fr 1fr}')).toContain('.a.wide{grid-template-columns:1fr 1fr;display:grid;');
+  // One with rows of its own stays as it is.
+  const rows = '.a{display:grid;grid-template-columns:1fr;grid-template-rows:auto 1fr}';
+  expect(toLynxCss(rows)).toBe(rows);
+});
+
+it('writes out what :is() chooses between', () => {
+  expect(toLynxCss('.a :is(.b .c,.d).e{top:0}')).toBe('.a .b .c.e,.a .d.e{top:0}');
+});
+
+it('lets a size grow with the window as clamp() does', () => {
+  expect(toLynxCss('.a{font-size:calc(clamp(2rem,5vw,4rem)*var(--s))}')).toBe(
+    '.a{font-size:calc(2rem*var(--s))}@media (min-width:640px){.a{font-size:calc(5vw*var(--s))}}@media (min-width:1280px){.a{font-size:calc(4rem*var(--s))}}',
+  );
+});
+
+it('gives a margin below zero side by side', () => {
+  expect(toLynxCss('.a{margin:0 -20px 56px}')).toBe('.a{margin-top:0;margin-right:-20px;margin-bottom:56px;margin-left:-20px}');
+  expect(toLynxCss('.a{margin:0 20px}')).toBe('.a{margin:0 20px}');
+});
+
+it('has the page count the columns of a grid that takes as many as fit', () => {
+  const css = '.a{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}';
+  const context = cssContext([css]);
+  expect(toLynxCss(css, context)).toBe('.a{display:grid;gap:10px;grid-template-columns:repeat(1,1fr)}');
+  expect(context.notes.hints).toEqual([{ classes: ['a'], display: 'flex', grid: true, gap: 10, columns: { least: 84 } }]);
+});
+
+it('gives a box with a ratio its width where it is moved a little too', () => {
+  expect(toLynxCss('.a{position:relative;aspect-ratio:4/3}')).toBe('.a{width:100%;position:relative;aspect-ratio:4/3}');
+  expect(toLynxCss('.a{position:absolute;aspect-ratio:4/3}')).toBe('.a{position:absolute;aspect-ratio:4/3}');
 });

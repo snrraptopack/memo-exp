@@ -60,3 +60,9 @@ it('says the stops of a pattern in percent of its tile, as Lynx takes no lengths
   // One with a size of its own stays.
   expect(stopsInPercent('radial-gradient(30px 30px, red 1px, blue)', [6, 8])).toBe('radial-gradient(30px 30px, red 1px, blue)');
 });
+
+it('moves everything but the color of words', () => {
+  expect(native('transition', 'color .2s, opacity .2s ease')).toEqual(['transition: opacity .2s ease']);
+  expect(native('transition', 'color .2s')).toEqual(['transition: none']);
+  expect(native('transition', 'all .2s')[0]).toStartWith('transition: opacity .2s, transform .2s, background-color .2s');
+});

@@ -38,6 +38,34 @@ const PAIRED: Readonly<Record<string, readonly [string, string]>> = {
   'place-self': ['align-self', 'justify-self'],
 };
 
+/** What `transition: all` moves here: what an app changes with it, but for the color of its words. */
+const ALL_BUT_COLOR = [
+  'opacity', 'transform', 'background-color', 'border-color', 'width', 'height', 'top', 'right', 'bottom', 'left',
+];
+
+/**
+ * A transition, or its `transition-property`, without `color`. While Lynx moves the color of a box, the words in it
+ * keep the one from before, and for good: the word on a button that turns black stayed black too. So a color changes
+ * at once here.
+ */
+function withoutColor(transition: string): string {
+  if (/^(?:none|inherit|initial|unset)$/.test(transition)) {
+    return transition;
+  }
+  const kept = commaParts(transition).flatMap((one) => {
+    const parts = words(one);
+    // Without a name, as in `transition: 200ms`, it is for all.
+    const at = parts.findIndex((part) => /^[a-z-]+$/.test(part) && !/^(?:ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end|allow-discrete|normal)$/.test(part));
+    const name = at === -1 ? 'all' : parts[at]!;
+    if (name === 'color') {
+      return [];
+    }
+    const others = parts.filter((_part, index) => index !== at);
+    return (name === 'all' ? ALL_BUT_COLOR : [name]).map((moved) => [moved, ...others].join(' '));
+  });
+  return kept.length === 0 ? 'none' : kept.join(', ');
+}
+
 /** What Lynx takes for one declaration: one or more, or none. */
 export function nativeDeclarations(
   property: string,
@@ -56,7 +84,7 @@ export function nativeDeclarations(
     return [['--aw-accent', value]];
   }
   if (/^transition(?:-property)?$/.test(property)) {
-    return [[property, value.replace(/(^|[\s,])(?:translate|rotate|scale)(?=$|[\s,])/g, '$1transform')]];
+    return [[property, withoutColor(value.replace(/(^|[\s,])(?:translate|rotate|scale)(?=$|[\s,])/g, '$1transform'))]];
   }
 
   if (property === 'display' && /^(?:block|flow-root|list-item)$/.test(value)) {

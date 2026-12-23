@@ -93,6 +93,7 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   nodeHints.clear();
   hintRules = new RulesByClass(notes.hints);
   colorRules = new RulesByClass(notes.colors ?? []);
+  changesLetters = notes.hints.some(({ letters }) => letters !== undefined && letters !== 'none');
   telling = new Set(notes.hints.flatMap(({ under = [] }) => under.flat()));
   boxRules = new RulesByClass(notes.generated);
   blurRules = new RulesByClass(notes.blurs);
@@ -272,6 +273,40 @@ function resolveThemeColor(value: string, depth = 0): string | undefined {
 /** What the CSS says of how an element with these classes is built: the same object each time. */
 export function hintsFor(classes: string): Hints {
   return saidOf(classes).hints;
+}
+
+/** Whether some style changes the letters of a text, which most apps have none of. */
+let changesLetters = false;
+
+export function stylesChangeLetters(): boolean {
+  return changesLetters;
+}
+
+/** `text` as the nearest `text-transform` around it shows it. `element` is what the text is in. */
+export function lettersAsShown(text: string, element: PlacedNode | null): string {
+  if (!changesLetters || text === '') {
+    return text;
+  }
+  for (let around = element; around !== null; around = around.parentNode) {
+    const letters = around.allClasses === '' ? undefined : hintsOf(around).letters;
+    if (letters !== undefined && letters !== 'inherit') {
+      return changeLetters(text, letters);
+    }
+  }
+  return text;
+}
+
+function changeLetters(text: string, letters: string): string {
+  switch (letters) {
+    case 'uppercase':
+      return text.toUpperCase();
+    case 'lowercase':
+      return text.toLowerCase();
+    case 'capitalize':
+      return text.replace(/(^|[\s(\[{"'“‘-])(\p{L})/gu, (_whole, before: string, letter: string) => before + letter.toUpperCase());
+    default:
+      return text;
+  }
 }
 
 /** An element of the page, as far as its place among the others goes. */

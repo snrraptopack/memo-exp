@@ -10,6 +10,7 @@
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { inputText, setInputText } from './elements';
+import { addColorMark, colorValue, openColorSheet } from './color-field';
 import { flushPage } from './flush';
 import { onPress, openLayer } from './layer';
 import { middleOf, Range, valueInRange, type RangeLimits } from './range';
@@ -46,10 +47,10 @@ export function inputSort(type: string | null): Field['sort'] {
   if (TEXT_TYPES.has(name)) {
     return 'text';
   }
-  if (name === 'checkbox' || name === 'radio' || name === 'range' || name === 'file' || name === 'hidden') {
+  if (name === 'checkbox' || name === 'radio' || name === 'range' || name === 'color' || name === 'file' || name === 'hidden') {
     return name;
   }
-  throw new Error(`auwla: <input type="${name}"> has no native counterpart. There are text, password, email, number, tel, search, url, checkbox, radio, range, file and hidden; for a button, use <button>.`);
+  throw new Error(`auwla: <input type="${name}"> has no native counterpart. There are text, password, email, number, tel, search, url, checkbox, radio, range, color, file and hidden; for a button, use <button>.`);
 }
 
 /** How the page picks files, once the app has an `<input type="file">` (`src/native-build.ts`). */
@@ -75,12 +76,14 @@ export class Field {
   private range: Range | undefined;
   /** Whether the finger that is on it has moved it. */
   private wasMoved = false;
+  /** What shows the color of an `<input type="color">`. */
+  private mark: ElementRef | undefined;
   /** The words a `<select>` shows. */
   private label: ElementRef | undefined;
 
   constructor(
     private readonly node: FieldNode,
-    readonly sort: 'text' | 'checkbox' | 'radio' | 'range' | 'file' | 'hidden' | 'select' | 'option' | 'button',
+    readonly sort: 'text' | 'checkbox' | 'radio' | 'range' | 'color' | 'file' | 'hidden' | 'select' | 'option' | 'button',
   ) {}
 
   get value(): string {
@@ -92,6 +95,8 @@ export class Field {
         return this.given ?? this.node.getAttribute('value') ?? 'on';
       case 'range':
         return String(this.stand);
+      case 'color':
+        return colorValue(this.given ?? this.node.getAttribute('value'));
       case 'select':
         return this.option?.field!.value ?? '';
       case 'option':
@@ -115,6 +120,7 @@ export class Field {
     } else {
       this.given = String(value);
       this.showRange();
+      this.showColor();
     }
   }
 
@@ -157,6 +163,8 @@ export class Field {
           this.changed();
         }
       });
+    } else if (this.sort === 'color') {
+      this.pickColor();
     } else if (this.sort === 'file') {
       void this.pick();
     } else if (this.sort === 'button') {
@@ -203,9 +211,10 @@ export class Field {
   reset(): void {
     this.on = null;
     this.chosen = null;
-    if (this.sort === 'range') {
+    if (this.sort === 'range' || this.sort === 'color') {
       this.given = null;
       this.showRange();
+      this.showColor();
     }
     this.files = [];
     if (this.sort === 'text') {
@@ -257,6 +266,44 @@ export class Field {
   /** Show where it stands, as its value or its limits have changed. */
   showRange(): void {
     this.range?.show(this.stand, this.limits);
+  }
+
+  // ---- A color, `<input type="color">` ---------------------------------------------------------
+
+  /** Show the color in `element`. */
+  colorIn(element: ElementRef): void {
+    this.mark = addColorMark(element, this.node.pageId!);
+    this.showColor();
+  }
+
+  /** Show the color it has, as that has changed. */
+  showColor(): void {
+    if (this.mark !== undefined) {
+      __SetInlineStyles(this.mark, `background-color: ${this.value};`);
+    }
+  }
+
+  /** Open the picker. As in a browser, `input` comes for each color on the way, and `change` at the end. */
+  private pickColor(): void {
+    const page = rootOf(this.node);
+    if (!page.isPage) {
+      return;
+    }
+    const before = this.value;
+    openColorSheet({
+      page: page.element!,
+      pageId: this.node.pageId!,
+      hex: before,
+      changed: (hex) => {
+        this.value = hex;
+        this.node.runFromPage(() => this.node.fire('input', true));
+      },
+      closed: () => {
+        if (this.value !== before) {
+          this.node.runFromPage(() => this.node.fire('change', true));
+        }
+      },
+    });
   }
 
   // ---- A <select> ----------------------------------------------------------------------------

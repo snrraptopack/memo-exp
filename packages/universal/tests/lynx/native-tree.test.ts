@@ -592,9 +592,10 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     expect(fake(bar).attributes.get('inline-styles')).toBe('display: none;');
     expect(fake(chat).attributes.get('inline-styles')).toBe('display: none;');
     // Still attached until flushPage() completes the two-flush teardown.
-    expect(fake(page).children).toContain(fake(chat));
+    // The app stands in what scrolls the page.
+    expect(fake(page).children[0]!.children).toContain(fake(chat));
     flushPage();
-    expect(fake(page).children).not.toContain(fake(chat));
+    expect(fake(page).children[0]!.children).not.toContain(fake(chat));
 
     // Re-inserting restores its inline styles.
     page.appendChild(chat);
@@ -705,4 +706,67 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
   } finally {
     setStyleNotes(undefined);
   }
+});
+
+/** Run `check` with the notes of this CSS, and without them again after it. */
+async function withStyles(css: string, check: () => void): Promise<void> {
+  const { setStyleNotes } = await import('../../lynx/style-notes');
+  const { cssContext, toLynxCss } = await import('../../src/lynx-css');
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  try {
+    check();
+  } finally {
+    setStyleNotes(undefined);
+  }
+}
+
+it('puts the app of a page in what scrolls it', () => {
+  const page = NativeNode.page(fakeElement('page') as never);
+  const app = NativeNode.element('main', 0);
+  page.appendChild(app);
+  flushPage();
+  const [scroller] = fake(page).children;
+  expect(scroller!.tag).toBe('scroll-view');
+  expect(scroller!.children).toEqual([fake(app)]);
+  page.removeChild(app);
+  flushPage();
+  expect(scroller!.children).toEqual([]);
+});
+
+it('shows words with the letters their style asks for, and keeps them as they were written', async () => {
+  await withStyles('.loud{text-transform:uppercase}.plain{text-transform:none}', () => {
+    const box = NativeNode.element('p', 0);
+    box.className = 'loud';
+    const words = nativeText('Open a store', false);
+    box.appendChild(words);
+    const inner = NativeNode.element('b', 0);
+    inner.className = 'plain';
+    const own = nativeText('@kanso', false);
+    inner.appendChild(own);
+    box.appendChild(inner);
+    NativeNode.page(fakeElement('page') as never).appendChild(box);
+    flushPage();
+    expect(fake(words).attributes.get('text')).toBe('OPEN A STORE');
+    expect(words.data).toBe('Open a store');
+    expect(fake(own).attributes.get('text')).toBe('@kanso');
+
+    words.data = 'Closed';
+    expect(fake(words).attributes.get('text')).toBe('CLOSED');
+  });
+});
+
+it('lays a fixed element over the fixed element it is in', async () => {
+  await withStyles('.outer{position:fixed;z-index:95}.inner{position:fixed;z-index:90}', () => {
+    const outer = NativeNode.element('div', 0);
+    outer.className = 'outer';
+    const inner = NativeNode.element('div', 0);
+    inner.className = 'inner';
+    outer.appendChild(inner);
+    NativeNode.page(fakeElement('page') as never).appendChild(outer);
+    flushPage();
+    expect(fake(inner).attributes.get('inline-styles')).toContain('z-index: 95;');
+    expect(fake(outer).attributes.get('inline-styles') ?? '').not.toContain('z-index');
+  });
 });

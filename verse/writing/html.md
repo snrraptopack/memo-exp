@@ -51,7 +51,8 @@ const form = $forms(async (fields: FormData) => {
 
 - **Pressing the button, or Enter in a field**, sends the form. A `required` field left empty gets the focus instead.
 - **`<input>`** has the types `text`, `password`, `email`, `number`, `tel`, `search`, `url`, `checkbox`, `radio`,
-  `range`, `file` and `hidden`. The last three controls take your `accent-color`.
+  `range`, `color`, `file` and `hidden`. The checkbox, the radio button and the slider take your `accent-color`. A color field
+  opens a sheet with three sliders, as Lynx has no color picker.
 - **`type="file"`** opens the phone's own picker, as [`pickFiles`](../features/photos-and-files.md) does.
 - **`<select>`** opens a list from the bottom of the screen.
 - **`<fieldset disabled>`** turns off all that is in it.
@@ -109,6 +110,9 @@ Write CSS as you would for a browser. These work on HTML tags beside what [Styli
 - `:root[data-theme='dark']`, for [a theme on `<html>`](#a-theme-on-html)
 - `display: grid`
 - `overflow: auto` and `overflow-y: auto`, which scroll
+- a page taller than the window, which scrolls as a whole, with `position: sticky`, `window.scrollTo`, `window.scrollY` and links to
+  `#a-part-of-it`. A new page starts at its top, and going back finds a page where it was left
+- `text-transform`, `:is()`, `clamp()` that grows with the window, and `repeat(auto-fill, minmax(…, 1fr))`
 - `:focus`, `:focus-visible` and `:focus-within`, for the field a person types in. Nothing else gets the focus on a phone.
 - a pattern of gradients with a `background-size` in pixels
 
@@ -118,7 +122,8 @@ knows.
 What is different:
 
 - **Two margins that meet both count.** In a browser the larger one wins. Most apps set margins to 0 and use `gap`.
-- **The page itself does not scroll.** Give the part that should a height and `overflow-y: auto`.
+- **A `color` changes at once.** `transition: color` is left out: while Lynx fades the color of a box, the words in it keep the old one.
+- **Web fonts are not loaded.** A `<link>` to Google Fonts does nothing, and the next font of your `font-family` is used.
 - **`:hover`** does nothing.
 - **How tall the text in a `<textarea>` is** cannot be read: its `scrollHeight` is no number (`NaN`). The usual script that has a field
   grow, `height = 'auto'` and then `scrollHeight` in pixels, leaves it at `auto`. On the desktop such a field keeps its height and

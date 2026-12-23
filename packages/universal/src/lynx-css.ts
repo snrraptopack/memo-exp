@@ -104,17 +104,34 @@ export interface StyleHint {
   /** Whether it has a `position`, and so is drawn over those that have none. */
   readonly layered?: boolean;
   readonly align?: string;
+  /** A grid with as many columns as fit, each at least so many pixels wide. `stretch`: no more than it has children. */
+  readonly columns?: { readonly least: number; readonly stretch?: true } | null;
+  /** The space between its columns, in pixels. */
+  readonly gap?: number;
+  /** `text-transform`, which Lynx does not know: the page changes the words themselves. */
+  readonly letters?: string;
   /** Where its `auto` margins put it across: `margin: 0 auto`, or `margin-left: auto`. */
   readonly across?: 'center' | 'end' | 'start';
   /** Whether it has a width of its own. */
   readonly wide?: true;
   /** Whether it has a height of its own. */
   readonly tall?: true;
+  /** Its `aspect-ratio`, as its width divided by its height. False for `auto`. */
+  readonly ratio?: number | false;
+  /** Whether what is in it stands in a grid. */
+  readonly grid?: true;
   readonly fit?: string;
+  /** Its padding above and below: a text field with some is that much taller. */
+  readonly padTop?: string;
+  readonly padBottom?: string;
   /** `appearance: none`: a checkbox that the app draws itself. */
   readonly plain?: true;
   /** Whether this rule sets a `z-index`, so Lynxtron can hide it cleanly when its ancestor leaves. */
   readonly zIndex?: true;
+  /** That `z-index`. */
+  readonly level?: number;
+  /** Whether it stands in the window: `position: fixed`. */
+  readonly fixed?: true;
 }
 
 /** A rule that gives an element one of them, by its `content`. */
@@ -190,6 +207,8 @@ export function flatCss(css: string): string {
 export function toLynxCss(css: string, context: CssContext = cssContext([css])): string {
   const { notes: { blurs }, notes } = context;
   const ast = parse(css);
+  writeOutChoices(ast);
+  growWithWindow(ast);
 
   walk(ast, {
     enter(node: CssNode, item: ListItem<CssNode> | null, list: List<CssNode> | null) {
@@ -244,6 +263,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       }
     },
   });
+  stackSingleColumns(ast);
   for (const { list, item, rule } of cursorRules) {
     list.insert(list.createItem(rule), item.next);
   }
@@ -402,7 +422,14 @@ function rewriteDeclarations(rule: Rule, { variables, mixes }: CssContext, padde
   centerInColumn(children);
   outlineWithOffsetAsShadow(children);
   insetRingAsBorder(rule, paddedInsetRings);
+  children.forEach((node, item) => {
+    if (node.type === 'Declaration' && node.property === 'grid-template-columns' && AS_MANY_AS_FIT.test(valueOf(node))) {
+      // The page counts them, once it knows how wide the grid is (`NativeNode.fillColumns`).
+      children.replace(item, children.createItem(declarationOf(['grid-template-columns', 'repeat(1, 1fr)'])));
+    }
+  });
   widthForRatio(children);
+  marginsBySide(children);
   patternInPercent(children);
 }
 
@@ -427,8 +454,9 @@ function patternInPercent(declarations: List<CssNode>): void {
  * in a grid does. So such a rule gives the width that filling it means.
  */
 function widthForRatio(declarations: List<CssNode>): void {
-  const said = new Set(declarations.toArray().flatMap((node) => (node.type === 'Declaration' ? [node.property] : [])));
-  if (said.has('aspect-ratio') && !['width', 'height', 'min-width', 'min-height', 'flex', 'position'].some((name) => said.has(name))) {
+  const said = new Map(declarations.toArray().flatMap((node) => (node.type === 'Declaration' ? [[node.property, valueOf(node)] as const] : [])));
+  const isApart = /absolute|fixed/.test(said.get('position') ?? '');
+  if (said.has('aspect-ratio') && !isApart && !['width', 'height', 'min-width', 'min-height', 'flex'].some((name) => said.has(name))) {
     declarations.prependData(declarationOf(['width', '100%']));
   }
 }
@@ -604,6 +632,206 @@ function centerInColumn(declarations: List<CssNode>): void {
   pairs.forEach((pair) => declarations.appendData(declarationOf(pair)));
 }
 
+/** One column that takes all the room there is. */
+const ONE_COLUMN = /^(?:1fr|100%|minmax\(0(?:px)?,\s*1fr\))$/;
+
+/** What makes a grid of one column more than its children one below the other. */
+const MORE_THAN_A_STACK = /^(?:height|min-height|max-height|flex|grid-template-(?:rows|areas)|grid-auto-.+|align-content)$/;
+
+/**
+ * A grid of one column, said as a column of flexbox. Phones have most of an app's grids like that:
+ *
+ *     .cards { display: grid; grid-template-columns: 1fr; @700 { grid-template-columns: 1fr 1fr; } }
+ *
+ * Lynx's grid works out how tall such a row is before it knows how wide its column is. A picture then counts with its
+ * own width, not the one it is shown with, and leaves hundreds of empty pixels below it. In flexbox it does not.
+ *
+ * A rule for the same elements that asks for several columns, as the one for wide windows does, makes it a grid again.
+ */
+function stackSingleColumns(ast: CssNode): void {
+  const rules: { readonly said: ReadonlyMap<string, string>; readonly subjects: readonly (readonly string[])[]; readonly block: List<CssNode> }[] = [];
+  walk(ast, {
+    visit: 'Rule',
+    enter(rule) {
+      if (rule.prelude.type === 'SelectorList') {
+        const said = new Map(rule.block.children.toArray().flatMap((node) => (
+          node.type === 'Declaration' ? [[node.property, valueOf(node)] as const] : []
+        )));
+        rules.push({ said, subjects: rule.prelude.children.toArray().map(classesOfSubject), block: rule.block.children });
+      }
+    },
+  });
+  /** Whether every element of `one` may be one of `other` too: `.cards.wide` is a `.cards`. */
+  const isAlso = (one: readonly (readonly string[])[], other: readonly (readonly string[])[]) => (
+    one.some((classes) => other.some((needed) => needed.length > 0 && needed.every((name) => classes.includes(name))))
+  );
+  const columnsOf = (rule: (typeof rules)[number]) => rule.said.get('grid-template-columns');
+
+  for (const grid of rules.filter(({ said }) => said.get('display') === 'grid')) {
+    const same = rules.filter(({ subjects }) => isAlso(subjects, grid.subjects));
+    const stacks = same.filter((rule) => ONE_COLUMN.test(columnsOf(rule) ?? ''));
+    if (stacks.length === 0 || same.some(({ said }) => [...said.keys()].some((name) => MORE_THAN_A_STACK.test(name)))) {
+      continue;
+    }
+    // Down a grid's row and across it are the other way around in a column of flexbox.
+    const down = grid.said.get('align-items');
+    const across = grid.said.get('justify-items') ?? 'stretch';
+    for (const rule of same.filter((one) => columnsOf(one) !== undefined)) {
+      const pairs: Pair[] = stacks.includes(rule)
+        ? [['display', 'flex'], ['flex-direction', 'column'], ['align-items', across]]
+        : [['display', 'grid'], ['align-items', rule.said.get('align-items') ?? down ?? 'stretch']];
+      for (const [property] of pairs) {
+        takeDeclaration(rule.block, property);
+      }
+      pairs.forEach((pair) => rule.block.appendData(declarationOf(pair)));
+    }
+  }
+}
+
+/** Take what a rule says of `property` out of it. */
+function takeDeclaration(declarations: List<CssNode>, property: string): void {
+  declarations.forEach((node, item) => {
+    if (node.type === 'Declaration' && node.property === property) {
+      declarations.remove(item);
+    }
+  });
+}
+
+/** A length that grows with the window between two others: `clamp(2rem, 5vw, 4rem)`. */
+const GROWING = /\bclamp\(\s*([\d.]+)(px|rem)\s*,\s*([\d.]+)vw\s*,\s*([\d.]+)(px|rem)\s*\)/;
+
+/**
+ * Lynx has no `clamp()`. The usual one, a size that grows with the window, is the smallest size, then in windows wide
+ * enough for more a part of their width, and from some width on the largest:
+ *
+ *     font-size: clamp(2rem, 5vw, 4rem)   →   font-size: 2rem
+ *                                             @media (width >= 640px)  { font-size: 5vw }
+ *                                             @media (width >= 1280px) { font-size: 4rem }
+ */
+function growWithWindow(ast: CssNode): void {
+  const added: { readonly list: List<CssNode>; readonly after: ListItem<CssNode>; readonly css: string }[] = [];
+  let outer: { readonly item: ListItem<CssNode>; readonly list: List<CssNode>; readonly query: string } | undefined;
+
+  walk(ast, {
+    enter(node: CssNode, item: ListItem<CssNode> | null, list: List<CssNode> | null) {
+      if (node.type === 'Atrule' && node.name === 'media' && item !== null && list !== null) {
+        outer = { item, list, query: node.prelude === null ? '' : generate(node.prelude) };
+      }
+      if (node.type !== 'Rule' || item === null || list === null) {
+        return;
+      }
+      node.block.children.forEach((declaration, at) => {
+        const value = declaration.type === 'Declaration' && !/^(?:width|height)$/.test(declaration.property) ? valueOf(declaration) : '';
+        const found = GROWING.exec(value);
+        // A query of several, `print, (width > 9px)`, is not put together with another.
+        if (declaration.type !== 'Declaration' || found === null || outer?.query.includes(',') === true) {
+          return;
+        }
+        const [, least, leastUnit, share, most, mostUnit] = found;
+        const reaches = (size: string, unit: string) => Number(((Number(size) * (unit === 'px' ? 1 : 16) * 100) / Number(share)).toFixed(2));
+        const wider = (from: number, size: string) => {
+          const query = `${outer === undefined ? '' : `${outer.query} and `}(min-width: ${from}px)`;
+          const css = `@media ${query}{${generate(node.prelude)}{${declaration.property}:${value.replace(GROWING, size)}}}`;
+          added.push({ list: outer?.list ?? list, after: outer?.item ?? item, css });
+        };
+        wider(reaches(least!, leastUnit!), `${share}vw`);
+        wider(reaches(most!, mostUnit!), `${most}${mostUnit}`);
+        node.block.children.replace(at, node.block.children.createItem(declarationOf([declaration.property, value.replace(GROWING, `${least}${leastUnit}`)])));
+      });
+    },
+    leave(node: CssNode) {
+      if (node.type === 'Atrule' && node.name === 'media') {
+        outer = undefined;
+      }
+    },
+  });
+
+  // The last first, as each goes right after its rule.
+  for (const { list, after, css } of added.reverse()) {
+    const sheet = parse(css);
+    if (sheet.type === 'StyleSheet' && sheet.children.first !== null) {
+      list.insert(list.createItem(sheet.children.first), after.next);
+    }
+  }
+}
+
+/** As many columns as fit, each at least so wide: `repeat(auto-fill, minmax(84px, 1fr))`. */
+const AS_MANY_AS_FIT = /^repeat\(\s*auto-(fill|fit)\s*,\s*minmax\(\s*(?:min\(\s*100%\s*,\s*)?([\d.]+)(px|rem)\s*\)?\s*,\s*1fr\s*\)\s*\)$/;
+
+/**
+ * Lynx has no `:is()`, which nested rules become when several stand around several:
+ *
+ *     .field { :is(input, textarea) { … } }   →   .field input, .field textarea
+ *
+ * So each choice is written out as a selector of its own.
+ */
+function writeOutChoices(ast: CssNode): void {
+  walk(ast, {
+    visit: 'SelectorList',
+    leave(list: CssNode) {
+      if (list.type !== 'SelectorList') {
+        return;
+      }
+      list.children.forEach((selector, item) => {
+        const written = choicesOf(selector);
+        if (written.length > 1 || written[0] !== selector) {
+          written.forEach((one) => list.children.insert(list.children.createItem(one), item));
+          list.children.remove(item);
+        }
+      });
+    },
+  });
+}
+
+/** The selectors that one with an `:is()` in it stands for. The compiler's own `:where()`, for its scopes, is no such choice. */
+function choicesOf(selector: CssNode): CssNode[] {
+  const parts = selector.type === 'Selector' ? selector.children.toArray() : [];
+  const at = parts.findIndex((part) => part.type === 'PseudoClassSelector' && part.name === 'is');
+  const choice = parts[at];
+  if (choice?.type !== 'PseudoClassSelector') {
+    return [selector];
+  }
+  const list = choice.children?.first;
+  if (list?.type !== 'SelectorList') {
+    return [selector];
+  }
+  return list.children.toArray().flatMap((one) => {
+    const chosen = one.type === 'Selector' ? one.children.toArray() : [];
+    // What is written beside the choice belongs to the last element of it: `:is(.a .b).c` is `.a .b.c`.
+    // A tag has to stand first in its element: `.c:is(button)` is `button.c`.
+    const begins = parts.slice(0, at).findLastIndex((part) => part.type === 'Combinator') + 1;
+    const beside = parts.slice(begins, at);
+    const [first, ...others] = chosen;
+    const joined = first?.type === 'TypeSelector' ? [first, ...beside, ...others] : [...beside, ...chosen];
+    const written: CssNode = { type: 'Selector', children: new List<CssNode>().fromArray([...parts.slice(0, begins), ...joined, ...parts.slice(at + 1)]) };
+    return choicesOf(written);
+  });
+}
+
+/** The sides of a box, in the order that `margin` names them. */
+const SIDES = ['top', 'right', 'bottom', 'left'] as const;
+
+/**
+ * `margin: 0 -20px 56px`, side by side. Lynx's packager saves the space before the minus, which leaves `0-20px`, and
+ * Lynx itself then reads something else.
+ */
+function marginsBySide(declarations: List<CssNode>): void {
+  declarations.forEach((node, item) => {
+    if (node.type !== 'Declaration' || node.property !== 'margin') {
+      return;
+    }
+    const values = valueOf(node).replace(/(?<=[\da-z%])(?=-\.?\d)/gi, ' ').trim().split(/\s+/);
+    if (!values.some((value, index) => index > 0 && value.startsWith('-')) || values.some((value) => value.includes('('))) {
+      return;
+    }
+    const [top, right = top, bottom = top, left = right] = values;
+    [top, right, bottom, left].forEach((value, index) => {
+      declarations.insert(declarations.createItem(declarationOf([`margin-${SIDES[index]!}`, value!])), item);
+    });
+    declarations.remove(item);
+  });
+}
+
 /** What gives an element a size or an edge of its own. */
 const BOX_PROPERTY = /^(?:padding|border|width|height|min-width|min-height|background-image|box-shadow|margin|transform|aspect-ratio)(?!-(?:color|collapse))/;
 
@@ -708,11 +936,18 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
     if (node.property === 'height' && value !== 'auto') {
       hint.tall = true;
     }
+    if (node.property === 'aspect-ratio') {
+      const [, across, down = '1'] = /^([\d.]+)(?:\s*\/\s*([\d.]+))?$/.exec(value) ?? [];
+      hint.ratio = across === undefined ? false : Number(across) / Number(down);
+    }
     if (node.property === 'display') {
       if (value === 'none') {
         hint.display = 'none';
       } else {
         const inline = value.startsWith('inline');
+        if (/grid$/.test(value)) {
+          hint.grid = true;
+        }
         hint.display = /flex|grid/.test(value) ? (inline ? 'inline-flex' : 'flex') : inline ? 'inline' : 'block';
         if (value === 'inline-block') {
           hint.boxed = true;
@@ -723,18 +958,50 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
       if (/absolute|fixed/.test(value)) {
         hint.apart = true;
       }
+      if (value === 'fixed') {
+        hint.fixed = true;
+      }
     } else if (node.property === 'z-index' && value !== 'auto') {
       hint.zIndex = true;
+      if (/^-?\d+$/.test(value)) {
+        hint.level = Number(value);
+      }
     } else if (node.property === 'color' && value !== 'inherit' && value !== 'currentColor' && value !== 'currentcolor') {
       color = { value: value.trim(), important: node.important !== false && node.important !== undefined };
     } else if (/^overflow(?:-[xy])?$/.test(node.property) && /auto|scroll/.test(value)) {
       hint.scroll = node.property === 'overflow-x' ? 'x' : 'y';
     } else if (node.property === 'text-align') {
       hint.align = value;
+    } else if (node.property === 'grid-template-columns') {
+      const [, sort, least, unit] = AS_MANY_AS_FIT.exec(value) ?? [];
+      // None for a rule that asks for other columns, as in wide windows: it takes back what the first said.
+      hint.columns = least === undefined ? null : { least: Number(least) * (unit === 'px' ? 1 : 16), ...(sort === 'fit' ? { stretch: true } : {}) };
+      if (least === undefined && !notes.hints.some(({ columns }) => columns !== undefined)) {
+        delete hint.columns;
+      }
+    } else if (/^(?:gap|column-gap)$/.test(node.property)) {
+      const [first, across = first] = value.split(/\s+/);
+      const [, size, unit] = /^([\d.]+)(px|rem)?$/.exec(across!) ?? [];
+      if (size !== undefined) {
+        hint.gap = Number(size) * (unit === 'rem' ? 16 : 1);
+      }
+    } else if (node.property === 'text-transform') {
+      hint.letters = value;
     } else if (/^(?:-webkit-)?appearance$/.test(node.property) && value === 'none') {
       hint.plain = true;
     } else if (node.property === 'object-fit') {
       hint.fit = value;
+    } else if (/^padding(?:-top|-bottom|-block)?$/.test(node.property) && !value.includes('(')) {
+      const [above = '0px', , below = above] = value.split(/\s+/);
+      if (node.property !== 'padding-bottom') {
+        hint.padTop = above;
+      }
+      if (node.property !== 'padding-top') {
+        hint.padBottom = node.property === 'padding-bottom' ? above : below;
+      }
+      if (!/^(?:0(?:px)?\s*)+$/.test(value)) {
+        hint.boxed = true;
+      }
     } else if (BOX_PROPERTY.test(node.property) && !/^(?:0(?:px)?|none|static|relative|auto)$/.test(value)) {
       hint.boxed = true;
     }

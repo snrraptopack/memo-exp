@@ -72,8 +72,11 @@ it("points window's and document's few members at the page's own", () => {
   expect(withPageMembers("window.addEventListener('online', f); if (document.visibilityState === 'hidden') window.matchMedia?.(q);"))
     .toBe("globalThis.addEventListener('online', f); if (globalThis.__auwlaDocument.visibilityState === 'hidden') globalThis.matchMedia?.(q);");
 
+  // Any member of the window is one of the global object, as in a browser.
+  expect(withPageMembers('window.setInterval(f, 90); window.location.href;')).toBe('globalThis.setInterval(f, 90); globalThis.location.href;');
+
   // How code tells that there is no DOM stays as it was, and so does what a native page lacks.
-  const kept = "typeof document === 'undefined' ? app.window.navigator : document.body, window.hidden, $window.navigator";
+  const kept = "typeof document === 'undefined' ? app.window.navigator : document.body, $window.navigator";
   expect(withPageMembers(kept)).toBe(kept);
   // A module's own variable is not the page's.
   const own = 'function listen(document) { document.addEventListener(type, f); }';

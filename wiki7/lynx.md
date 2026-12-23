@@ -403,6 +403,14 @@ both fields itself, from Lynx's `xelement-input` library (`TextFieldBehavior.jav
 
 ### Scrolling and focus
 
+**The page itself.** On the web a page taller than the window scrolls. A Lynx page does not, so an app that writes HTML stands
+in a `<scroll-view>` as big as the page ([page-scroll.ts](../packages/universal/lynx/page-scroll.ts)). One that fits in the page
+notices nothing. `enableNewSticky` in the template options makes `position: sticky` work at any depth in it; without it, only a
+direct child of the scroll view sticks. The places of pages are kept by their entry in the history, like those of lists.
+
+An app's own `<Transition>` installs itself as the router's way between pages, which took it away from `page-motion.ts`, and the
+scrolling with it. So the native page keeps the hook (`installForGood`).
+
 A `ref` on a `ScrollView` or a `TextInput` gives its element, as on the web. A scroll view has
 `scrollTop`, to read and to set, and `scrollTo({ top, behavior })`; a distance past the end stops at
 the end. A text input has `focus()` and `blur()`, which open and close the phone's keyboard.
@@ -536,6 +544,21 @@ The desktop's Lynx writes in a `<textarea>` from its corner, whatever its paddin
 size (`NativeNode.frame`). It also passes over `outline: none`, which becomes an outline of no width.
 
 `grid-area: 1 / 2`, which a build makes of `grid-row` and `grid-column` to save room, is taken apart again.
+
+What the Stores app needed, each for every app:
+
+| On the web | In Lynx | Here |
+| --- | --- | --- |
+| A grid's row is as tall as what is in it | Its height is worked out before the column's width is known: a picture counts with its own size, an `aspect-ratio` not at all | One column is said as a stack (`stackSingleColumns`). In a grid, a box with a ratio gets its height in pixels once it is laid out (`NativeNode.keepRatio`) |
+| `repeat(auto-fill, minmax(84px, 1fr))` | None | The page counts the columns (`NativeNode.fillColumns`) |
+| `text-transform` | None | The page changes the words it gives Lynx (`lettersAsShown`). A class that changes on an element further out is not followed |
+| `clamp(2rem, 5vw, 4rem)` | None | Two `@media` rules (`growWithWindow`) |
+| `:is(a, b)` | None | A selector for each (`writeOutChoices`) |
+| `margin: 0 -20px` | The packager saves the space, and `0-20px` is read as something else | Side by side (`marginsBySide`) |
+| `transition: color` | The words in the box keep the color from before | Left out, and `all` is written out without it (`withoutColor`) |
+| A fixed element in a fixed one lies over it | They are side by side, by their `z-index` alone | The inner one gets at least the outer one's (`NativeNode.keepOver`) |
+| A text field is as tall as its text and padding | It needs a height | Worked out from the padding (`heightByPadding`) |
+| `window.anything` | No `window` | Read from the global object (`withPageMembers`) |
 
 Lynx draws elements in the order they come. A browser draws what has a `position` over what has none, so an "@" laid over the
 start of a field may come before it. `inDrawingOrder` in `flow.ts` puts it after.

@@ -255,15 +255,17 @@ it('asks a question over the page, and gives the answer that is pressed', async 
   const page = fakeElement('page');
   Tree.page(page as never);
   const { __auwlaConfirm: confirm } = globalThis as unknown as { __auwlaConfirm(message: string): Promise<boolean> };
-  const labels = () => page.children[0]!.children[0]!.children[1]!.children;
+  // The first is what scrolls the page, with the app in it.
+  const question = () => page.children[1]!;
+  const labels = () => question().children[0]!.children[1]!.children;
 
   const yes = confirm('Delete it?');
   const [cancel, ok] = labels();
   expect([cancel, ok].map((button) => button!.attributes['accessibility-label'])).toEqual(['Cancel', 'OK']);
-  expect(page.children[0]!.attributes['native-interaction-enabled']).toBe(true);
+  expect(question().attributes['native-interaction-enabled']).toBe(true);
   ok!.listeners.tap![0]!({});
   expect(await yes).toBe(true);
-  expect(page.children).toHaveLength(0);
+  expect(page.children).toHaveLength(1);
 
   const no = confirm('Really?');
   labels()[0]!.listeners.tap![0]!({});
@@ -271,9 +273,9 @@ it('asks a question over the page, and gives the answer that is pressed', async 
 
   // A press beside it is a no as well, and one on the question itself is no answer.
   const beside = confirm('Sure?');
-  const layer = page.children[0]!;
+  const layer = question();
   layer.listeners.tap![0]!({ target: { uid: layer.children[0]!.id } });
-  expect(page.children).toHaveLength(1);
+  expect(page.children).toHaveLength(2);
   layer.listeners.tap![0]!({ target: { uid: layer.id } });
   expect(await beside).toBe(false);
 });
@@ -285,7 +287,7 @@ it('makes the player of an <audio> as it is played, and takes it away with the e
   const audio = NativeNode.element('audio', 1);
   audio.setAttribute('src', 'https://kasa.dev/media/12');
   tree.appendChild(audio);
-  expect(page.children.map((child) => child.tag)).toEqual(['view']);
+  expect(page.children.map((child) => child.tag)).toEqual(['scroll-view']);
   audio.pause();
   expect(audio.paused).toBe(true);
 
@@ -300,7 +302,8 @@ it('makes the player of an <audio> as it is played, and takes it away with the e
 
   audio.remove();
   flushPage();
-  expect(page.children).toHaveLength(0);
+  // What scrolls the page stays.
+  expect(page.children).toHaveLength(1);
 });
 
 /** An HTML element with a class, in `parent`. */

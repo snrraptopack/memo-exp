@@ -52,6 +52,7 @@ import { HTML_TAGS, tagClass } from '../src/html-tags';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, type GeneratedPlace } from '../src/lynx-names';
 import { afterDrawing, isSentWhileDrawing } from './after-drawing';
 import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, POINTER_EVENTS, type NativeEventSource, type NativeKind, keepTextSelection, textSelection } from './elements';
+import { addPageScroller, letPageScroll } from './page-scroll';
 import { hearOutside, passOutside, setActiveElement } from './web-platform/device';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { attachPage } from './attached-page';
@@ -74,7 +75,7 @@ import { withSafeAreaVariables } from './safe-area';
 import { matcher } from './select';
 import { Sound } from './sound';
 import { noteCapture, noteEvent, noteScroll } from './touch-notes';
-import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, pageColor, selectedAttributes, tellsThoseWithin } from './style-notes';
+import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, pageColor, selectedAttributes, stylesChangeLetters, tellsThoseWithin, type Hints } from './style-notes';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -238,6 +239,8 @@ export class NativeNode {
   kind: NativeKind | undefined;
   /** Whether this node is the page itself, the root of everything shown. */
   isPage = false;
+  /** For the page of an app that writes HTML: what scrolls it, and holds the app (`page-scroll.ts`). */
+  private scroller: ElementRef | undefined;
   /** The unique id of the page a native element was made on, for its copies (`cloneNode`). */
   pageId: number | undefined;
 
@@ -249,6 +252,8 @@ export class NativeNode {
   /** The inline styles, made the first time the runtime asks for them. */
   private inlineStyle: NativeStyle | undefined;
   private text: string;
+  /** A text node's words as Lynx was given them last. */
+  private shownWords: string;
   /** Whether this is a shape inside an `<svg>`. */
   private isShape = false;
   /** The text of a drawing that was given as text (`innerHTML`). */
@@ -324,6 +329,7 @@ export class NativeNode {
     kind?: NativeKind,
   ) {
     this.text = data;
+    this.shownWords = data;
     this.kind = kind;
     this.runtime = kind === undefined ? undefined : getActiveApplicationRuntime();
   }
@@ -449,6 +455,8 @@ export class NativeNode {
       __AppendElement(box, mark);
     } else if (sort === 'range') {
       this.field.slideIn(box);
+    } else if (sort === 'color') {
+      this.field.colorIn(box);
     }
     this.swapElement(box, false);
     this.describe();
@@ -524,6 +532,111 @@ export class NativeNode {
       this.across = classes;
       this.applyClasses();
     }
+  }
+
+  /** The `z-index` it has in place of its own, to lie over the fixed element it is in. */
+  private raisedTo: number | undefined;
+
+  /**
+   * On the web, a `position: fixed` element within another lies over it, whatever its `z-index` is: that counts only
+   * within the outer one. Lynx has all of them side by side, so an outer one with a higher `z-index` covered what is in
+   * it, and took every touch.
+   */
+  keepOver({ fixed, level = 0 }: Hints): void {
+    let least = level;
+    if (fixed === true) {
+      for (const node of ancestorsOf(this).slice(1)) {
+        const around = node.allClasses === '' ? {} as Hints : hintsOf(node);
+        if (around.fixed === true) {
+          least = Math.max(least, around.level ?? 0);
+        }
+      }
+    }
+    const raised = least > level ? least : undefined;
+    if (raised !== this.raisedTo) {
+      this.raisedTo = raised;
+      this.showStyle();
+    }
+  }
+
+  /** For a box in a grid whose height comes from its `aspect-ratio`: that, and how wide it was laid out. */
+  private ratioBox: { ratio: number; width: number } | undefined;
+
+  /**
+   * Have the height that the box's `aspect-ratio` gives it, in pixels.
+   *
+   * Lynx's grid works out how tall its rows are before it knows how wide its columns are, so a box like this has no
+   * height there yet, and what is below it was cut off. A height in pixels it counts right.
+   */
+  keepRatio({ ratio }: Hints): void {
+    const inGrid = typeof ratio === 'number' && ancestorsOf(this).some((node) => node !== this && node.allClasses !== '' && hintsOf(node).grid === true);
+    if (!inGrid) {
+      if (this.ratioBox !== undefined) {
+        this.ratioBox = undefined;
+        this.showStyle();
+      }
+      return;
+    }
+    if (this.ratioBox !== undefined) {
+      this.ratioBox.ratio = ratio as number;
+      return;
+    }
+    this.ratioBox = { ratio: ratio as number, width: 0 };
+    listen(this.element!, 'layoutchange', (event) => {
+      const { width } = (event.detail ?? {}) as { readonly width?: unknown };
+      if (this.ratioBox === undefined || typeof width !== 'number' || Math.abs(width - this.ratioBox.width) < 0.5) {
+        return;
+      }
+      this.ratioBox.width = width;
+      this.showStyle();
+      flushSoon();
+    }, {});
+  }
+
+  /** For a grid with as many columns as fit (`repeat(auto-fill, minmax(84px, 1fr))`): what it asks for, and what it has. */
+  private filling: { columns: NonNullable<Hints['columns']>; gap: number; children: number; width: number | undefined; count: number } | undefined;
+
+  /**
+   * Have as many columns as fit. Lynx cannot count them itself, so the page does as the grid is laid out. Until then
+   * it takes the grid to be as wide as the page.
+   */
+  fillColumns({ columns, gap = 0 }: Hints, children: number): void {
+    if (columns === undefined || columns === null) {
+      if (this.filling !== undefined) {
+        this.filling = undefined;
+        this.showStyle();
+      }
+      return;
+    }
+    const isNew = this.filling === undefined;
+    this.filling = { columns, gap, children, width: this.filling?.width, count: this.filling?.count ?? 0 };
+    this.countColumns();
+    if (isNew) {
+      listen(this.element!, 'layoutchange', (event) => {
+        const { width } = (event.detail ?? {}) as { readonly width?: unknown };
+        if (this.filling === undefined || typeof width !== 'number' || width === this.filling.width || width === 0) {
+          return;
+        }
+        this.filling.width = width;
+        if (this.countColumns()) {
+          flushSoon();
+        }
+      }, {});
+    }
+  }
+
+  /** Count the columns, and show them. Whether they are others than before. */
+  private countColumns(): boolean {
+    const filling = this.filling!;
+    const { columns, gap, children, count } = filling;
+    const width = filling.width ?? (globalThis as { readonly innerWidth?: number }).innerWidth ?? 0;
+    const fitting = Math.max(1, Math.floor((width + gap) / (columns.least + gap)));
+    filling.count = columns.stretch === true ? Math.max(1, Math.min(fitting, children)) : fitting;
+    if (filling.count === count) {
+      return false;
+    }
+    this.showStyle();
+    return true;
   }
 
   /** The `<select>` this is, or is an option of. */
@@ -808,6 +921,9 @@ export class NativeNode {
       if (HTML && this.field?.sort === 'range' && /^(?:value|min|max|step)$/.test(name)) {
         this.field.showRange();
       }
+      if (HTML && this.field?.sort === 'color' && name === 'value') {
+        this.field.showColor();
+      }
       if (name === 'class' || name === 'disabled' || name === 'checked' || name === 'rows' || name === 'aria-current'
         || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)
         || (attrFilters.length > 0 && attrFilters.some((attribute) => attribute.name === name))) {
@@ -840,6 +956,9 @@ export class NativeNode {
   static page(element: ElementRef): NativeNode {
     const page = new NativeNode(ELEMENT, element, 'page');
     page.isPage = true;
+    if (HTML) {
+      page.scroller = addPageScroller(element);
+    }
     attachPage(page);
     hearOutside((type) => page.listenOnPage(type));
     return page;
@@ -946,7 +1065,7 @@ export class NativeNode {
     const flow = this.parentNode?.flow;
     if (flow !== undefined) {
       if (this.element !== undefined) {
-        __SetAttribute(this.element, 'text', value);
+        this.showText();
       }
       // Words where there were none, or none where there were.
       flow.update();
@@ -954,13 +1073,29 @@ export class NativeNode {
       this.parentNode.choice?.showChoice();
     } else if (this.element !== undefined) {
       // A raw text inside <Text>: Lynx updates the label in place.
-      __SetAttribute(this.element, 'text', value);
+      this.showText();
     } else if (value !== '' && this.nodeType === TEXT && this.parentNode?.element !== undefined) {
       // Lynx shows text only inside a text element; outside one it would silently vanish.
       throw new Error(
         `auwla: the text "${value}" is not inside a <Text>. Native hosts show text only in <Text>.`,
       );
     }
+  }
+
+  /**
+   * Have the Lynx text of this text node show its words, with the letters that the style around it asks for
+   * (`text-transform`). `data` keeps them as the app wrote them, as on the web.
+   */
+  showText(): void {
+    const words = lettersAsShown(this.text, this.parentNode);
+    if (this.element === undefined) {
+      if (words !== '') {
+        this.element = __CreateRawText(words);
+      }
+    } else if (words !== this.shownWords) {
+      __SetAttribute(this.element, 'text', words);
+    }
+    this.shownWords = words;
   }
 
   get textContent(): string {
@@ -1021,6 +1156,10 @@ export class NativeNode {
       // Made without knowing where it would go, as the runtime makes a `<Text {...props}>` whole.
       node.element = __CreateRawText(node.text);
     }
+    if (node.nodeType === TEXT && this.localName === 'text' && !this.isShape && stylesChangeLetters()) {
+      // Once the classes around it are there too.
+      beforeFlush(() => node.showText());
+    }
     if (node.nodeType === TEXT && node.element === undefined && node.text !== '' && this.element !== undefined && this.flow === undefined && !this.holdsShapes) {
       throw new Error(`auwla: the text "${node.text}" is not inside a <Text>. Native hosts show text only in <Text>, and in HTML tags.`);
     }
@@ -1054,10 +1193,11 @@ export class NativeNode {
     } else if (this.element !== undefined && node.outerElement !== undefined) {
       // Logical anchors may sit between native siblings: insert before the next native one.
       const next = node.nextNativeSibling();
+      const holder = this.scroller ?? this.element;
       if (next === null) {
-        __AppendElement(this.element!, node.outerElement);
+        __AppendElement(holder, node.outerElement);
       } else {
-        __InsertElementBefore(this.element!, node.outerElement, next.outerElement);
+        __InsertElementBefore(holder, node.outerElement, next.outerElement);
       }
       if (watcher !== null && (this.parentNode !== null || this.isPage) && this.isConnected) {
         watcher.entered(this, node);
@@ -1134,7 +1274,7 @@ export class NativeNode {
     }
     // In an element laid out as HTML, it may stand in a line of its own (`flow.ts`).
     const holder = this.flow === undefined
-      ? (this.keeper === undefined ? this.element : undefined)
+      ? (this.keeper === undefined ? this.scroller ?? this.element : undefined)
       : node.outerElement === undefined ? undefined : this.flow.holderOf(node.outerElement);
     this.keeper?.update();
     if (holder !== undefined && node.outerElement !== undefined && !isDestroyed()) {
@@ -1473,7 +1613,10 @@ export class NativeNode {
         intrinsic = `${hasWidth ? '' : `width: ${width}px; `}aspect-ratio: ${width / height}; `;
       }
     }
-    const style = fromAttributes + intrinsic + withSafeAreaVariables(this.getAttribute('style') ?? '');
+    const columns = this.filling === undefined ? '' : `grid-template-columns: repeat(${this.filling.count}, 1fr); `;
+    const tall = this.ratioBox === undefined || this.ratioBox.width === 0 ? '' : `height: ${Math.round((this.ratioBox.width / this.ratioBox.ratio) * 100) / 100}px; `;
+    const raised = this.raisedTo === undefined ? '' : `z-index: ${this.raisedTo}; `;
+    const style = raised + tall + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + withSafeAreaVariables(this.getAttribute('style') ?? '');
     if (this.flow?.scrolls !== undefined) {
       __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
     } else if (this.frame !== undefined) {
@@ -1645,6 +1788,9 @@ export class NativeNode {
     if (HTML && this.field?.sort === 'range' && /^(?:value|min|max|step)$/.test(name)) {
       this.field.showRange();
     }
+    if (HTML && this.field?.sort === 'color' && name === 'value') {
+      this.field.showColor();
+    }
     if (HTML && name === 'disabled' && this.localName === 'fieldset') {
       for (const { element, field } of this.elements) {
         if (field?.sort === 'text') {
@@ -1693,6 +1839,8 @@ export class NativeNode {
         toggle = classes.push('aw-toggle', `aw-${sort}`);
       } else if (sort === 'range') {
         classes.push('aw-range');
+      } else if (sort === 'color') {
+        classes.push('aw-color');
       } else if (sort === 'file' || sort === 'hidden') {
         classes.push('aw-hidden');
       }
@@ -1784,6 +1932,7 @@ export class NativeNode {
       if (this.localName === 'img') {
         this.applyImageFit();
       }
+      this.followStyle();
     }
     if (before !== '' && this.allClasses !== '' && colorOf(this) !== previousColor) {
       this.redrawDrawings();
@@ -1834,6 +1983,47 @@ export class NativeNode {
     }
   }
 
+  /** Whether `followStyle` is to run with the next flush. */
+  private isFollowing = false;
+
+  /**
+   * A text field gets its height from the page (`heightByPadding`). That waits for the flush: a style may ask for what
+   * the field stands in (`.search input`), and that is there only then.
+   */
+  private followStyle(): void {
+    if (this.isFollowing || !this.isTextField) {
+      return;
+    }
+    this.isFollowing = true;
+    beforeFlush(() => {
+      this.isFollowing = false;
+      if (this.element === undefined || isDestroyed()) {
+        return;
+      }
+      this.showStyle();
+    });
+  }
+
+  /** Whether it is a field of a form with a line of text in it: an `<input>`, a `<textarea>` or a `<select>`. */
+  private get isTextField(): boolean {
+    return this.field?.sort === 'text' || this.localName === 'select';
+  }
+
+  /**
+   * How tall a text field is that says nothing of it, but has a padding of its own: its lines and that. Lynx gives a
+   * field only a height that is set, and the one in `html.css` is for a field as a browser first shows it.
+   */
+  private get heightByPadding(): string {
+    const { tall, padTop, padBottom } = this.allClasses === '' ? {} as Hints : hintsOf(this);
+    const rows = this.localName === 'textarea' ? Number(this.getAttribute('rows') ?? 2) : 1;
+    if (tall === true || (padTop === undefined && padBottom === undefined) || (this.localName === 'textarea' && rows === 1)) {
+      return '';
+    }
+    // A line, and an edge of a pixel above and below.
+    const lines = this.localName === 'textarea' ? rows * 1.5 : 1.3;
+    return `height: calc(${lines}em + ${padTop ?? '2px'} + ${padBottom ?? '2px'} + 2px); `;
+  }
+
   /** Classes that styles of the elements within ask for have come or gone: those may be built another way now. */
   private tellThoseWithin(): void {
     invalidateHintsPass();
@@ -1842,6 +2032,7 @@ export class NativeNode {
       if (child.localName === 'img') {
         child.applyImageFit();
       }
+      child.followStyle();
       child.tellThoseWithin();
     }
   }
@@ -2136,6 +2327,7 @@ export class NativeNode {
     for (const { element } of scrollers) {
       __SetAttribute(element!, 'enable-scroll', false);
     }
+    letPageScroll(false);
     // It ends with the touch, whether the app listens for that or not.
     for (const event of ['pointerup', 'pointercancel']) {
       if (!this.events.has(event)) {
@@ -2149,6 +2341,9 @@ export class NativeNode {
       if (scroller.element !== undefined) {
         scroller.applyScrolling();
       }
+    }
+    if (this.captured !== undefined) {
+      letPageScroll(true);
     }
     this.captured = undefined;
   }
@@ -2932,6 +3127,23 @@ const nativeDocument = {
 
 /** The document a native application runtime is created with (`mount-app.ts`). */
 export const nativeRuntimeDocument = nativeDocument as unknown as DocumentLike;
+
+/** Whether a flush is on its way (`flushSoon`). */
+let isFlushing = false;
+
+/** Show what changed as Lynx laid the page out: once for all of it, and not in the middle of that. */
+function flushSoon(): void {
+  if (isFlushing) {
+    return;
+  }
+  isFlushing = true;
+  setTimeout(() => {
+    isFlushing = false;
+    if (!isDestroyed()) {
+      flushPage();
+    }
+  }, 0);
+}
 
 /** A text node, which owns a Lynx raw text when it sits inside a `<Text>`. */
 export function nativeText(value: string, insideText: boolean): NativeNode {

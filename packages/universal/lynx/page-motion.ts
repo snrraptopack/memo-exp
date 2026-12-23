@@ -36,6 +36,7 @@ import type { RouteHistory } from '@auwla/router';
 import { ElementAnimation, type Frame } from './animate';
 import { beforeFlush, flushPage } from './flush';
 import { watchTree, type NativeNode } from './native-tree';
+import { pageScrollTop, rememberPagePlace, showPagePlace } from './page-scroll';
 import { rememberScroll, restoreScroll } from './scroll-memory';
 import { setMoving } from './still';
 import { hintsOf } from './style-notes';
@@ -108,6 +109,25 @@ export interface MotionOptions {
 }
 
 /**
+ * Install `goTo` as how `app` goes from page to page, whatever comes later.
+ *
+ * The app's own `<Transition>` installs itself there once it is shown. In a browser it has the page's
+ * `startViewTransition` to work with. Here there is none, so it would only take the hook away from the motion of this
+ * file, and from the places that pages were scrolled to.
+ */
+function installForGood(app: ApplicationRuntime, goTo: Parameters<typeof installRouteTransition>[0]): () => void {
+  const remove = installRouteTransition(goTo);
+  const extensions = app.state.extensions as Map<unknown, unknown>;
+  const place = [...extensions].find(([, value]) => value === goTo)?.[0];
+  const set = extensions.set.bind(extensions);
+  extensions.set = (key, value) => (key === place ? extensions : set(key, value));
+  return () => {
+    extensions.set = set;
+    remove();
+  };
+}
+
+/**
  * Take over going between `app`'s pages from now on. Without `moves`, a page takes the other's place
  * at once. Returns how to stop.
  *
@@ -119,7 +139,7 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
   let shownIndex = history.location.index;
   let shownKey = history.location.key;
 
-  const removals = [installRouteTransition(goTo), runWithApplicationRuntime(app, () => installRouteTransition(goTo))];
+  const removals = [installRouteTransition(goTo), runWithApplicationRuntime(app, () => installForGood(app, goTo))];
 
   /**
    * Publish the page just after the code that navigated is done, as a browser's view transition
@@ -147,6 +167,7 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
     move?.end();
     options.leaves?.();
 
+    const wasAt = pageScrollTop();
     const swap: Swap = { left: [], entered: [] };
     const wasHidden = new Map<NativeNode, boolean>();
     watchTree({
@@ -176,6 +197,8 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
         rememberScroll(shownKey, page.old);
         restoreScroll(history.location.key, page.entered);
       }
+      rememberPagePlace(shownKey, wasAt);
+      showPagePlace(history.location.key, href);
       shownIndex = history.location.index;
       shownKey = history.location.key;
       const moves = options.moves && atOnce !== href;

@@ -59,6 +59,8 @@ export interface FlowNode {
   /** Whether the app listens to how it scrolls. */
   readonly hearsScrolling: boolean;
   readonly flow: Flow | undefined;
+  /** Give a text's words to its Lynx element, with the letters its style asks for (`text-transform`). */
+  showText(): void;
   /** Every class the Lynx element has. */
   readonly allClasses: string;
   /** The classes the Lynx element has, which are kept for any sort of element. */
@@ -71,6 +73,12 @@ export interface FlowNode {
   setPiece(isPiece: boolean): void;
   /** Whether it is a button that the app lays out itself, as a flexbox or a grid. */
   setLaidOut(isLaidOut: boolean): void;
+  /** Have as many columns as fit, for a grid whose style asks for that. */
+  fillColumns(hints: Hints, count: number): void;
+  /** Have the height its `aspect-ratio` gives it, where Lynx does not. */
+  keepRatio(hints: Hints): void;
+  /** Lie over the `position: fixed` element it is in, if it is one too. */
+  keepOver(hints: Hints): void;
   /** Where it stands across its parent, if its margins are to say so, and whether it is as wide as there is room. */
   setAcross(classes: string | undefined): void;
 }
@@ -281,6 +289,9 @@ export class Flow implements GrowingBox {
       child.flow?.settle(hasWords && !flex);
     }
 
+    this.node.fillColumns(this.hints, shown.length);
+    this.node.keepRatio(this.hints);
+    this.node.keepOver(this.hints);
     this.node.setLaidOut(this.node.localName === 'button' && this.hints.display?.endsWith('flex') === true);
 
     const was = this.isWords;
@@ -465,9 +476,8 @@ export class Flow implements GrowingBox {
 
   /** The Lynx text of a text node, made the first time it has a place. */
   private rawText(node: FlowNode): ElementRef | undefined {
-    if (node.element === undefined && node.data !== '') {
-      node.element = __CreateRawText(node.data);
-    }
+    // Each time, as the classes around it may be others now, and ask for other letters.
+    node.showText();
     return node.element;
   }
 

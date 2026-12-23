@@ -249,6 +249,57 @@
   background-color: var(--aw-accent, #1a73e8);
 }
 
+/* A color field, and the sheet it opens (`lynx/color-field.ts`). */
+.aw-color {
+  box-sizing: border-box;
+  width: 48px;
+  height: 28px;
+  padding: 3px;
+  border: 1px solid #8a8a8a;
+  border-radius: 4px;
+}
+
+.aw-color-mark {
+  width: 100%;
+  height: 100%;
+}
+
+.aw-color-sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.aw-color-sample {
+  width: 88%;
+  max-width: 420px;
+  height: 56px;
+  margin: 14px 0 10px;
+  border-radius: 10px;
+}
+
+.aw-range.aw-color-range {
+  width: 84%;
+  max-width: 400px;
+  margin: 8px 0;
+}
+
+.aw-color-hue .aw-range-line {
+  background-image: linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
+}
+
+.aw-color-hue .aw-range-fill {
+  background-color: transparent;
+}
+
+.aw-color-lightness .aw-range-line {
+  background-image: linear-gradient(to right, #000000 0%, #ffffff 100%);
+}
+
+.aw-color-lightness .aw-range-fill {
+  background-color: transparent;
+}
+
 .aw-select {
   display: flex;
   flex-direction: row;
