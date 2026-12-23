@@ -7,7 +7,7 @@
  * names here read from the page's own object (`PAGE_MEMBERS` in `src/native-build.ts`).
  */
 import { attachedPage, onPage } from './attached-page';
-import { flushPage } from './flush';
+import { flushPage, pageChanged } from './flush';
 import { NativeStyle } from './native-tree';
 import { setOwnPageStyle } from './safe-area';
 import { schemeOfPage, selectedAttributes, setPageClasses, tellsThoseWithin } from './style-notes';
@@ -53,10 +53,9 @@ class DocumentElement implements WithAttributes {
   private readonly attributes = new Map<string, string>();
   readonly style = new NativeStyle('', (text) => {
     setOwnPageStyle(attachedPage()?.element, text);
-    this.showSoon();
+    pageChanged();
   });
   readonly dataset = datasetOf(this);
-  private showing = false;
   private shownClasses: readonly string[] = [];
 
   getAttribute(name: string): string | null {
@@ -143,7 +142,7 @@ class DocumentElement implements WithAttributes {
     }
     attachedPage()?.redrawDrawings();
     this.tellScheme();
-    this.showSoon();
+    pageChanged();
   }
 
   /** Tell the page whether it is light or dark, if the app has a look of its own and does not just follow the phone. */
@@ -151,17 +150,6 @@ class DocumentElement implements WithAttributes {
     const system = darkPhone().matches ? 'dark' : 'light';
     const scheme = schemeOfPage(this.shownClasses, system);
     onScheme(scheme === system ? undefined : scheme);
-  }
-
-  /** An app may set it outside any of its handlers, where no flush follows by itself. */
-  private showSoon(): void {
-    if (!this.showing && attachedPage() !== undefined) {
-      this.showing = true;
-      setTimeout(() => {
-        this.showing = false;
-        flushPage();
-      }, 0);
-    }
   }
 }
 

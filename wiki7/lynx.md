@@ -356,6 +356,10 @@ through [flush.ts](../packages/universal/lynx/flush.ts), from outside an update,
 after it waits there: an emptied view's own removal (`removeOnceEmptied`), and calls such as
 `setValue` (`afterFlush`).
 
+**What changes the page need not flush it.** An app may change an element in a timer or after an `await`: `box.style.color = 'red'`. No
+flush followed that, and it stayed unseen until something else happened. So every change says that there is one (`pageChanged`), and what no
+flush has shown by the next frame is shown then, all of it at once. A handler's flush comes sooner, and leaves nothing for the frame to do.
+
 ## Events
 
 The universal built-ins take the web's pointer events (`elements.md`, Events). Lynx has its own
@@ -576,7 +580,11 @@ A gradient's stops are only percentages in Lynx, and with a length it leaves the
 gradient in a small tile, so the build works the lengths out from its `background-size` (`stopsInPercent`).
 
 The desktop's Lynx writes in a `<textarea>` from its corner, whatever its padding, so there a box around it has the padding, the edge and the
-size (`NativeNode.frame`). It also passes over `outline: none`, which becomes an outline of no width.
+size ([text-frame.ts](../packages/universal/lynx/text-frame.ts)). Behind the field in it lies a copy of its text that nobody sees, and that
+gives the box its height where it has none: so a field with `rows="1"` or `height: auto` grows as a person types, up to its `max-height`.
+The desktop also passes over `outline: none`, which becomes an outline of no width.
+
+It breaks a line after an "@", where a browser keeps `@name` whole. A word joiner (U+2060) does not stop it.
 
 `grid-area: 1 / 2`, which a build makes of `grid-row` and `grid-column` to save room, is taken apart again.
 

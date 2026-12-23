@@ -173,7 +173,7 @@
   height: 3.6em;
 }
 
-/* The box around a `<textarea>` on the desktop (`NativeNode.frame`). */
+/* The box around a `<textarea>` on the desktop (`lynx/text-frame.ts`). */
 .aw-frame {
   display: flex;
   flex-direction: column;

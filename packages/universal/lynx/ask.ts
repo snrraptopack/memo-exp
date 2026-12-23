@@ -7,7 +7,7 @@
  */
 import './ask.css';
 import { nativePage } from './attached-page';
-import { flushPage } from './flush';
+import { pageChanged } from './flush';
 import { onPress, openLayer } from './layer';
 
 /** Show `message` with these answers, each with what it gives. Closing it otherwise gives `closed`. */
@@ -36,7 +36,7 @@ function ask<T>(message: unknown, answers: readonly { readonly label: string; re
       __AppendElement(row, button);
     }
     // Not at once: this runs inside the handler that asks, whose own changes come first (`flush.ts`).
-    setTimeout(flushPage, 0);
+    pageChanged();
   });
 }
 

@@ -11,7 +11,7 @@ import {
   setScheduler,
   type ApplicationRuntime,
 } from '@auwla/runtime/client';
-import { flushPage, prepareFlush } from './flush';
+import { flushPage, pageMounted, prepareFlush } from './flush';
 import { windowHead, type WindowHead } from './head';
 import { attachNativePage } from './native-runtime';
 import { NativeNode, nativeRuntimeDocument } from './native-tree';
@@ -80,6 +80,7 @@ function mountIn(runtime: ApplicationRuntime, host: NativeNode, App: CompiledApp
   const top = root.nodeName === '#document-fragment' ? host : root;
   host.appendChild(root);
   prepareFlush();
+  pageMounted();
 
   return {
     root: top,
@@ -95,6 +96,7 @@ function mountIn(runtime: ApplicationRuntime, host: NativeNode, App: CompiledApp
       return ran;
     },
     dispose(): void {
+      pageMounted(false);
       runtime.dispose();
       host.replaceChildren();
     },

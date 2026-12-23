@@ -128,6 +128,19 @@ const text: NativeKind = {
  */
 const shownText = new WeakMap<ElementRef, string>();
 
+/** Who wants to know of each new text in a field (`text-frame.ts`). */
+const textFollowers = new WeakMap<ElementRef, (text: string) => void>();
+
+/** Have `follow` told of the text in a field, whenever the person or the app changes it. */
+export function followText(element: ElementRef, follow: (text: string) => void): void {
+  textFollowers.set(element, follow);
+}
+
+function noteText(element: ElementRef, text: string): void {
+  shownText.set(element, text);
+  textFollowers.get(element)?.(text);
+}
+
 function textField(tag: 'input' | 'textarea'): NativeKind {
   // A browser keeps the focus in a text field when Enter submits it. Lynx's `<input>` on Android
   // does too with `confirm-enter`, and the keyboard stays open. The desktop's has no such
@@ -149,7 +162,7 @@ function textField(tag: 'input' | 'textarea'): NativeKind {
         isEcho: (element, event) => typedValue(event) === shownText.get(element),
         argument(element, event) {
           const typed = typedValue(event);
-          shownText.set(element, typed);
+          noteText(element, typed);
           return typed;
         },
       },
@@ -439,7 +452,7 @@ function htmlTextField(tag: 'input' | 'textarea'): NativeKind {
         bubbles: true,
         isEcho: (element, event) => typedValue(event) === shownText.get(element),
         before: (element, event) => {
-          shownText.set(element, typedValue(event));
+          noteText(element, typedValue(event));
         },
       },
       // The one key a phone's keyboard says it was: a browser's `keydown` comes for all of them.
@@ -503,7 +516,7 @@ export function setInputText(element: ElementRef, value: string): void {
     return;
   }
 
-  shownText.set(element, value);
+  noteText(element, value);
   // Lynx answers with an `input` event, perhaps before the call returns (`flush.ts`).
   afterFlush(() => {
     __InvokeUIMethod(element, 'setValue', { value }, () => {});

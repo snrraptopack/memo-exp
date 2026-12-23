@@ -133,8 +133,9 @@ What is different:
   tag, not a `View`.
 - **`:hover`** does nothing.
 - **How tall the text in a `<textarea>` is** cannot be read: its `scrollHeight` is no number (`NaN`). The usual script that has a field
-  grow, `height = 'auto'` and then `scrollHeight` in pixels, leaves it at `auto`. On the desktop such a field keeps its height and
-  scrolls inside. On a phone it is not tried yet.
+  grow, `height = 'auto'` and then `scrollHeight` in pixels, leaves it at `auto`. The field then grows with what is typed by itself,
+  up to its `max-height`, and so does one with `rows="1"`. Give it a `max-height` in your CSS: one that only the script knows is not
+  seen. This works on the desktop, and is not tried on a phone yet.
 - **An element with `translate` and `scale`** gets only the last of them. Write both in one `transform`.
 
 ## Google Fonts

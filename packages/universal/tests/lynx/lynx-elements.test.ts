@@ -649,6 +649,34 @@ it('gives a finger one number from its press to its lift, whatever Lynx calls it
   expect(numbers).toEqual([1, 1, 1]);
 });
 
+it('has a copy of the text behind a `<textarea>` on the desktop, which makes its box as tall', () => {
+  const { view } = pageWithView();
+  stubGlobal('SystemInfo', { platform: 'windows' });
+  const field = html('textarea', '', view);
+  stubGlobal('SystemInfo', { platform: 'Android' });
+  flushPage();
+  const box = fake(view).children[0]!;
+  const [inside] = box.children;
+  const [copy, written] = inside!.children;
+  const copied = () => copy!.children[0]!.attributes.text;
+  expect(written).toBe(fake(field));
+  // An empty line has no height by itself.
+  expect(copied()).toBe('x');
+
+  happen(fake(field), 'input', { value: 'Two\nlines' });
+  expect(copied()).toBe('Two\nlines');
+  field.value = 'A new one\n';
+  expect(copied()).toBe('A new one\nx');
+  field.value = '';
+  expect(copied()).toBe('x');
+
+  // Once a script has it grow, it is never less than its rows.
+  field.setAttribute('rows', '3');
+  expect(inside!.styles).not.toContain('min-height: 4.5em');
+  field.setAttribute('style', 'height: auto; max-height: 160px');
+  expect(inside!.styles).toContain('min-height: 4.5em');
+});
+
 it('says where the cursor of an HTML field stands, and puts it elsewhere', async () => {
   const { view } = pageWithView();
   const field = html('textarea', '', view);

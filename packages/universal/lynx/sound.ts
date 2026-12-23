@@ -9,7 +9,7 @@
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { nativePage } from './attached-page';
-import { flushPage } from './flush';
+import { flushPage, pageChanged } from './flush';
 import { Playback } from './playback';
 import { listen, silence } from './listeners';
 
@@ -60,7 +60,7 @@ export class Sound {
     this.speed = speed;
     if (this.element !== undefined) {
       __SetAttribute(this.element, 'speed', speed);
-      setTimeout(flushPage, 0);
+      pageChanged();
     }
   }
 

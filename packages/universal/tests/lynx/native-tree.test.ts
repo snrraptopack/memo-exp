@@ -84,7 +84,7 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
   isDestroyed: () => false,
 }));
 
-const { flushPage } = await import('../../lynx/flush');
+const { flushPage, pageMounted } = await import('../../lynx/flush');
 const { NativeNode, nativeComment, nativeRuntimeDocument, nativeText } = await import('../../lynx/native-tree');
 const { inputText } = await import('../../lynx/elements');
 const { installDevice } = await import('../../lynx/web-platform/device');
@@ -827,6 +827,56 @@ it('takes letters and the color of an icon from the look around them, also once 
     store.setAttribute('data-look', 'a');
     expect(shown()).toEqual(['VOLT KIOSK', '#a00']);
   });
+});
+
+it('shows what a timer or a promise changes with the next frame, once, and nothing that a flush has shown', async () => {
+  const flushes = () => calls.filter((call) => call === 'flush').length;
+  const frame = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+  // Another test may have left its app on the page, with a frame still to come.
+  pageMounted(false);
+  await frame();
+  calls = [];
+  const { page } = pageWithView();
+  const title = NativeNode.element('p', 0);
+  const words = nativeText('One', false);
+  title.appendChild(words);
+  page.appendChild(title);
+  await frame();
+  // Until the app is mounted, Lynx shows it all by itself.
+  expect(flushes()).toBe(0);
+  flushPage();
+
+  pageMounted();
+  try {
+    calls = [];
+    const changes: (() => void)[] = [
+      () => { words.data = 'Two'; },
+      () => { title.setAttribute('style', 'color: red'); },
+      () => { title.className = 'large'; },
+      () => { title.setAttribute('aria-label', 'A title'); },
+      () => { page.appendChild(NativeNode.element('div', 0)); },
+      () => { title.remove(); },
+    ];
+    for (const change of changes) {
+      calls = [];
+      change();
+      expect(flushes()).toBe(0);
+      await frame();
+      expect(flushes()).toBe(1);
+    }
+
+    // Many at once are one, and none is left where a handler's flush came first.
+    calls = [];
+    changes.slice(0, 4).forEach((change) => change());
+    page.appendChild(title);
+    flushPage();
+    await frame();
+    expect(flushes()).toBe(1);
+    await frame();
+    expect(flushes()).toBe(1);
+  } finally {
+    pageMounted(false);
+  }
 });
 
 it('has a color of the element itself in the variable that `currentColor` is', async () => {

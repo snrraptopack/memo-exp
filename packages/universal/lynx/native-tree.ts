@@ -62,7 +62,7 @@ import { DRAWING_TAG, drawingOf } from './drawing';
 import { controlsIn, Field, formEntries, inputSort, isDisabled, labelledBy, requestSubmit, resetForm, formOf } from './fields';
 import { Flow, isFlowTag, isSummary, SCROLLER, takeOut } from './flow';
 import { placeRest } from './first-look';
-import { beforeFlush, flushPage, holdsEmptiedView, removeNow, removeOnceEmptied, afterFlush, isFlushing as lynxIsFlushing } from './flush';
+import { beforeFlush, flushPage, holdsEmptiedView, pageChanged, removeNow, removeOnceEmptied, afterFlush, isFlushing as lynxIsFlushing } from './flush';
 import { RowList } from './list';
 import { mediaAddress } from './media-address';
 import { Modal } from './modal';
@@ -75,6 +75,7 @@ import { canPull, INSIDE, OUTSIDE, PullToRefresh } from './refresh';
 import { showPageStyle, withSafeAreaVariables } from './safe-area';
 import { matcher } from './select';
 import { Sound } from './sound';
+import { TextFrame } from './text-frame';
 import { noteCapture, noteEvent, noteScroll } from './touch-notes';
 import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, pageColor, selectedAttributes, stylesChangeLetters, tellsThoseWithin, withColorVariable, type Hints } from './style-notes';
 
@@ -304,8 +305,8 @@ export class NativeNode {
   private isLaidOut = false;
   /** The touch this element has for itself, and the lists that do not scroll meanwhile. */
   private captured: { readonly pointerId: number; readonly scrollers: readonly NativeNode[] } | undefined;
-  /** The box around a `<textarea>` on the desktop, which has its padding, its edge and its size (`ignoresPadding`). */
-  private frame: ElementRef | undefined;
+  /** The box around a `<textarea>` on the desktop, which has its padding, its edge and its size. */
+  private frame: TextFrame | undefined;
   private across: string | undefined;
   /** Every class the Lynx element was given last. */
   allClasses = '';
@@ -414,8 +415,7 @@ export class NativeNode {
       }
     } else if (localName === 'input' || localName === 'textarea') {
       if (localName === 'textarea' && ignoresPadding()) {
-        this.frame = __CreateView(this.pageId!);
-        __AppendElement(this.frame, this.element!);
+        this.frame = new TextFrame(this.pageId!, this.element!);
       }
       this.becomeField('text');
     }
@@ -826,7 +826,7 @@ export class NativeNode {
    * about where the node is goes by this one.
    */
   get outerElement(): ElementRef | undefined {
-    return this.pull?.element ?? this.modal?.layer ?? this.frame ?? this.element;
+    return this.pull?.element ?? this.modal?.layer ?? this.frame?.element ?? this.element;
   }
 
   /** What holds this scroll view's children, when that is not the element itself. */
@@ -1208,6 +1208,7 @@ export class NativeNode {
       }
     } else if (words !== this.shownWords) {
       __SetAttribute(this.element, 'text', words);
+      pageChanged();
     }
     this.shownWords = words;
   }
@@ -1256,6 +1257,7 @@ export class NativeNode {
       return node;
     }
 
+    pageChanged();
     if (node.nodeType === FRAGMENT) {
       for (const child of [...node.childNodes]) {
         this.insertBefore(child, before);
@@ -1411,6 +1413,7 @@ export class NativeNode {
    * A view with a wrapper in it that was just emptied leaves with the next flush (`flush.ts`).
    */
   private detach(node: NativeNode, isKept = false): void {
+    pageChanged();
     if (this.holdsShapes) {
       this.redraw();
     }
@@ -1740,6 +1743,7 @@ export class NativeNode {
 
   /** Tell the phone's screen reader what this is. */
   private describe(): void {
+    pageChanged();
     const role = this.field?.sort === 'checkbox' || this.field?.sort === 'radio' ? this.field.sort : TAG_ROLES[this.localName];
     const ofItself = (name: string): string | null => {
       if (name === 'role') {
@@ -1759,6 +1763,7 @@ export class NativeNode {
    */
   /** Give the Lynx element this node's own inline styles, and no others. */
   private showStyle(): void {
+    pageChanged();
     const fromAttributes = this.kind?.attributeStyle?.((name) => this.getAttribute(name)) ?? '';
     let intrinsic = '';
     if (this.intrinsicImage !== undefined) {
@@ -1786,9 +1791,7 @@ export class NativeNode {
     if (this.flow?.scrolls !== undefined) {
       __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
     } else if (this.frame !== undefined) {
-      __SetInlineStyles(this.frame, style);
-      // One row is as tall as its text: this Lynx would make it two.
-      __SetInlineStyles(this.element!, `${FRAMED} ${this.getAttribute('rows') === '1' ? 'height: 1.5em;' : ''}`);
+      this.frame.showStyle(style, Number(this.getAttribute('rows') ?? 2));
     } else if (this.pull === undefined) {
       __SetInlineStyles(this.element!, style);
     } else {
@@ -1882,11 +1885,10 @@ export class NativeNode {
     if (this.kind !== undefined && this.element !== undefined) {
       this.shownClasses = '';
       __SetClasses(this.element, '');
-      for (const element of [this.flow?.inner, this.frame]) {
-        if (element !== undefined) {
-          __SetClasses(element, '');
-        }
+      if (this.flow?.inner !== undefined) {
+        __SetClasses(this.flow.inner, '');
       }
+      this.frame?.showClasses('');
     }
     for (const child of this.childNodes) {
       child.undress();
@@ -1911,6 +1913,7 @@ export class NativeNode {
       return;
     }
 
+    pageChanged();
     if (this.modal !== undefined && name === 'open') {
       this.modal.show(this.open);
     }
@@ -2093,6 +2096,7 @@ export class NativeNode {
     if (all === before) {
       return;
     }
+    pageChanged();
     if (watcher?.changingClasses !== undefined && before !== '' && this.isConnected) {
       watcher.changingClasses(this);
     }
@@ -2120,7 +2124,7 @@ export class NativeNode {
     }
     this.blurBackdrop(all);
     if (this.frame !== undefined) {
-      __SetClasses(this.frame, `aw-frame ${all}`);
+      this.frame.showClasses(all);
       // It may have become one of a single row.
       this.showStyle();
     }
@@ -3242,10 +3246,6 @@ let sizeWatchers = 0;
 function ignoresPadding(): boolean {
   return !/^(?:Android|iOS)$/i.test(SystemInfo.platform);
 }
-
-/** A `<textarea>` in a frame of its own: the frame has all that is drawn around the text. */
-const FRAMED = 'flex: 1 1 auto; width: 100%; height: auto; min-width: 0px; min-height: 0px; max-height: none; margin: 0px; padding: 0px; '
-  + 'border-width: 0px; border-radius: 0px; background: transparent; box-shadow: none; outline-width: 0px; opacity: 1; transform: none; animation: none;';
 
 /** For each event that bubbles: which elements were around the last one told of it, and when its handlers were done. */
 const lastHeard = new Map<string, { readonly by: readonly NativeNode[]; readonly at: number }>();
