@@ -46,7 +46,7 @@ import { KeptPages } from './kept-pages';
 declare function requestAnimationFrame(callback: (time: number) => void): number;
 
 /** How long it takes, in milliseconds. */
-const DURATION = 180;
+const DURATION = 240;
 
 /** Time for Lynx to draw the end of it, before the animation is let go. */
 const LAST_FRAMES = 60;
@@ -438,15 +438,22 @@ function sizeOf(node: NativeNode): number {
 }
 
 /**
- * A page that begins `scale` as large as it is, and grows or shrinks around the middle of the screen. Lynx takes the middle
- * of the page itself, which for a long one is far below the screen: its top then came down into place from above.
+ * A page that enters from the leading side (`shiftX` positive for forward, negative for back) while
+ * scaled slightly above 1 around the middle of the visible viewport.
  *
- * `middle` is how far down the page the middle of the screen is, in pixels. The page's own height is not known yet, so
- * its part of the way back is in percent of it.
+ * Because the old page leaves immediately, a bare `translateX` exposes a vertical strip of the bare
+ * window background on the leading edge. Pairing `translateX(±shiftX%)` with `scale >= 1 + 2 * |shiftX|`
+ * keeps all four edges at or past the viewport bounds (`-0.3%`..`108.7%` forward, `-6.7%`..`100.3%` back)
+ * so no white strip can ever flash while still delivering clear directional forward and back motion.
+ *
+ * `middle` is how far down the page the middle of the screen is, in pixels, so long scrolling pages
+ * stay anchored around the visible viewport instead of dropping from above.
  */
-function around(middle: number, scale: number): string {
+function enterTransform(direction: 'forward' | 'back', middle: number): string {
+  const scale = direction === 'forward' ? 1.09 : 1.07;
+  const shiftX = direction === 'forward' ? 4.2 : -3.2;
   const more = scale - 1;
-  return `translateY(${rounded(more * 50)}%) translateY(${rounded(-more * middle)}px) scale(${scale})`;
+  return `translateX(${shiftX}%) translateY(${rounded(more * 50)}%) translateY(${rounded(-more * middle)}px) scale(${scale})`;
 }
 
 function rounded(value: number): number {
@@ -454,21 +461,19 @@ function rounded(value: number): number {
 }
 
 /**
- * The new page: settles smoothly into place with a subtle `scale` above 1 (`>= 1`). Because the
- * old page leaves immediately, a horizontal `translateX` shift exposes a bare background strip on
- * the leading edge; scaling slightly above 1 keeps all four edges covered so no white strip can
- * flash while staying pure GPU `transform` (`opacity: 1`).
+ * The new page: enters directionally (from the right going forward, from the left going back) with a
+ * subtle fade-in and edge-safe over-scale so neither edge exposes a bare background strip.
  */
 function framesIn(direction: Direction, middle: number): Frame[] {
   if (direction === 'replace') {
     return [
-      { offset: 0, opacity: 0.94 },
+      { offset: 0, opacity: 0.88 },
       { offset: 1, opacity: 1 },
     ];
   }
   return [
-    { offset: 0, transform: around(middle, direction === 'forward' ? 1.03 : 1.02) },
-    { offset: 1, transform: 'translateY(0%) translateY(0px) scale(1)' },
+    { offset: 0, opacity: direction === 'forward' ? 0.86 : 0.88, transform: enterTransform(direction, middle) },
+    { offset: 1, opacity: 1, transform: 'translateX(0%) translateY(0%) translateY(0px) scale(1)' },
   ];
 }
 

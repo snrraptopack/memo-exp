@@ -606,10 +606,17 @@ export class NativeNode {
 
   /** Stick no more. */
   private letGo(): void {
+    const wasFixed = this.stuckState.kind === 'fixed';
     this.stuck?.stop();
     this.stuck = undefined;
     this.removeStickySpacer();
     this.stuckState = { kind: 'flow', by: 0 };
+    if (wasFixed && this.element !== undefined && !isDestroyed()) {
+      // Desktop Lynx (Clay) crashes with an access violation (0xC0000005) if an ancestor is detached
+      // or hidden in the same flush as unpinning a `position: fixed` descendant. Flush the unpin first.
+      this.showStyle();
+      flushPage();
+    }
   }
 
   /** The nearest scroll view around this element, or the page's. None for one in a list, whose rows Lynx places itself. */
@@ -1336,7 +1343,7 @@ export class NativeNode {
     }
 
     if (!isDestroyed()) {
-      if (watcher !== null && node.element !== undefined && this.element !== undefined && this.isConnected) {
+      if (watcher !== null && node.kind !== undefined && this.element !== undefined && this.isConnected) {
         watcher.leaves(this, node);
       }
       node.putAway();
@@ -1352,7 +1359,7 @@ export class NativeNode {
    */
   setAside(node: NativeNode): void {
     if (!isDestroyed()) {
-      if (watcher !== null && node.element !== undefined && this.element !== undefined && this.isConnected) {
+      if (watcher !== null && node.kind !== undefined && this.element !== undefined && this.isConnected) {
         watcher.leaves(this, node);
       }
       node.putAway(true);
@@ -1445,18 +1452,20 @@ export class NativeNode {
     if (this.typing === 'here') {
       setActiveElement(null);
     }
+    // Unpin any desktop `position: fixed` sticky elements (here and in descendants) and flush BEFORE
+    // hiding (`display: none`) or detaching any ancestor.
+    this.letGo();
+    this.sound?.close();
+    this.list?.close();
+    this.pager?.close();
+    this.flow?.leavePage();
+    this.shownNodes.forEach((child) => child.putAway(isKept));
     if (!isKept && ignoresPadding() && this.element !== undefined && !this.hiddenAsItLeft && this.hasZIndex()) {
       // On desktop Lynx (Lynxtron), removing an ancestor can leave a deep `z-index` descendant
       // painted on screen unless the `z-index` element itself is hidden as it leaves.
       __SetInlineStyles(this.element, 'display: none;');
       this.hiddenAsItLeft = true;
     }
-    this.sound?.close();
-    this.list?.close();
-    this.pager?.close();
-    this.letGo();
-    this.flow?.leavePage();
-    this.shownNodes.forEach((child) => child.putAway(isKept));
   }
 
   /** Whether this element is placed in its own stacking layer via `z-index`. */

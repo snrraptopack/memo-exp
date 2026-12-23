@@ -180,7 +180,8 @@ describe('page-motion', () => {
       const forward = startAnimations();
       expect(forward).toHaveLength(1);
       expect(forward[0]!.element).toBe(detailPane.outerElement as unknown as FakeElement);
-      expect(forward[0]!.keyframes?.['0%']?.transform).toBe('translateY(1.5%) translateY(-12px) scale(1.03)');
+      expect(forward[0]!.keyframes?.['0%']?.transform).toBe('translateX(4.2%) translateY(4.5%) translateY(-36px) scale(1.09)');
+      expect(forward[0]!.keyframes?.['0%']?.opacity).toBe(0.86);
 
       // Back: /chat/1 -> / hides detailPane (with EmptyPane inside) and reveals listPane.
       animations = [];
@@ -195,7 +196,8 @@ describe('page-motion', () => {
       const back = startAnimations();
       expect(back).toHaveLength(1);
       expect(back[0]!.element).toBe(listPane.outerElement as unknown as FakeElement);
-      expect(back[0]!.keyframes?.['0%']?.transform).toBe('translateY(1%) translateY(-8px) scale(1.02)');
+      expect(back[0]!.keyframes?.['0%']?.transform).toBe('translateX(-3.2%) translateY(3.5%) translateY(-28px) scale(1.07)');
+      expect(back[0]!.keyframes?.['0%']?.opacity).toBe(0.88);
     } finally {
       stop();
     }
@@ -283,6 +285,53 @@ describe('page-motion', () => {
       expect(allStarts).toHaveLength(2);
       expect(allStarts[1]!.element).toBe(content.outerElement as unknown as FakeElement);
       expect(allStarts[1]!.keyframes).toEqual({ '0%': { opacity: 0.75 }, '100%': { opacity: 1 } });
+    } finally {
+      stop();
+    }
+  });
+
+  it('ignores removed text siblings when matching a page swap', async () => {
+    const app = createApplicationRuntime('page-motion', { document: nativeRuntimeDocument });
+    const pageEl = fakeElement('page');
+    attachNativePage(app, pageEl.id);
+    const page = NativeNode.page(pageEl as never);
+
+    const host = NativeNode.element('div', pageEl.id);
+    const spacerText = nativeRuntimeDocument.createTextNode(' ') as unknown as InstanceType<typeof NativeNode>;
+    const home = NativeNode.element('div', pageEl.id);
+    host.appendChild(spacerText);
+    host.appendChild(home);
+    page.appendChild(host);
+    spacerText.showText();
+
+    const history = createMemoryRouteHistory();
+    const stop = startPageMotion(app, history, { moves: true });
+
+    try {
+      history.push('/store/kanso');
+      const store = NativeNode.element('div', pageEl.id);
+      await transition(app, '/', '/store/kanso', () => {
+        host.removeChild(spacerText);
+        host.removeChild(home);
+        host.appendChild(store);
+      });
+
+      const forward = startAnimations();
+      expect(forward).toHaveLength(1);
+      expect(forward[0]!.element).toBe(store.outerElement as unknown as FakeElement);
+      expect(forward[0]!.keyframes?.['0%']?.transform).toContain('translateX(4.2%)');
+
+      animations = [];
+      history.go(-1);
+      await transition(app, '/store/kanso', '/', () => {
+        host.removeChild(store);
+        host.appendChild(home);
+      });
+
+      const back = startAnimations();
+      expect(back).toHaveLength(1);
+      expect(back[0]!.element).toBe(home.outerElement as unknown as FakeElement);
+      expect(back[0]!.keyframes?.['0%']?.transform).toContain('translateX(-3.2%)');
     } finally {
       stop();
     }
