@@ -402,7 +402,8 @@ export class NativeNode {
           this.intrinsicImage = { width, height };
           this.applyImageFit();
           this.showStyle();
-          flushPage();
+          // Once for all the pictures that are ready by the next frame.
+          afterDrawing(flushPage, flushPage);
         }
       }, {});
     }

@@ -15,6 +15,7 @@
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
+import { afterDrawing } from './after-drawing';
 import { afterFlush, flushPage } from './flush';
 import { listen, unlisten } from './listeners';
 import { isPhone } from './platform';
@@ -141,7 +142,9 @@ export class Sticky {
     if (this.place === undefined && !this.measuring) {
       this.measure();
     }
-    this.follow();
+    // Not now: Lynx is moving what is in the scroller, and going from `static` to `fixed` takes an element out of it.
+    // Lynxtron then went on with one that was gone, and closed (0xC0000005).
+    afterDrawing(this, this.follow);
     this.lookLater();
   };
 
@@ -156,7 +159,7 @@ export class Sticky {
   }
 
   /** Be where it should be, and show that. */
-  private follow(): void {
+  private readonly follow = (): void => {
     if (this.stopped || this.place === undefined || isDestroyed()) {
       return;
     }
@@ -172,7 +175,7 @@ export class Sticky {
       this.apply(next);
       flushPage();
     }
-  }
+  };
 
   /** Ask Lynx where the element, its parent and the scroller are, and how far it is scrolled. It answers a moment later. */
   private measure(): void {

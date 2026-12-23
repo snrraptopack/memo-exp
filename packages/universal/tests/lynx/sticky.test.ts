@@ -152,6 +152,22 @@ it('pins `position: fixed` on the page scroller with zero updates while scrollin
   }
 });
 
+it('changes nothing while Lynx tells of a scroll, which closes Lynxtron, and does it right after', async () => {
+  const { sticky, scrollTo, states } = page(0, { canPin: true });
+  try {
+    await scrollTo(50);
+    listeners.forEach((hear) => hear({ detail: { scrollTop: 150 } }));
+    // A microtask still runs before Lynx is done.
+    await Promise.resolve();
+    expect(states).toEqual([]);
+    listeners.forEach((hear) => hear({ detail: { scrollTop: 160 } }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(states.map(({ kind }) => kind)).toEqual(['fixed']);
+  } finally {
+    sticky.stop();
+  }
+});
+
 it('re-measures width and position cleanly on window resize while pinned', async () => {
   const { sticky, scrollTo, states, element, spacer } = page(0, { canPin: true, left: 0, width: 480 });
   try {

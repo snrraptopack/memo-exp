@@ -6,6 +6,10 @@
  * off the page then takes a view away that Android is about to draw, and the app closes with "Attempt to read from field
  * 'View.mViewFlags' on a null object reference". A browser runs its `scroll` handlers before it draws the next frame, once
  * for each frame, and so does this.
+ *
+ * The desktop has the same in another way: Lynxtron tells of a scroll while it moves what is in the scroller. A flush
+ * right there that takes an element out of it, as `position: fixed` does, closes the app (0xC0000005). A microtask is
+ * too soon as well. So whatever hears of a scroll may note things at once, but changes the page only from here.
  */
 
 /** Lynx calls back before it draws its next frame, as a browser does. A test has none. */
