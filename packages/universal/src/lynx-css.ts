@@ -163,8 +163,8 @@ export interface CssNotes {
   readonly places: string[];
   /** The rules for `::before` and `::after`. */
   readonly generated: GeneratedBox[];
-  /** The widths and heights, in pixels, at which some `@media` begins or ends. */
-  readonly breakpoints: number[];
+  /** The widths, and apart from them the heights, in pixels, at which some `@media` begins or ends. */
+  readonly breakpoints: { readonly of: 'width' | 'height'; readonly at: number }[];
   /** Each `color-scheme` that a style gives the page: with which of its classes, and whether only on a phone set to dark or light. */
   readonly schemes: { readonly classes: readonly string[]; readonly on?: 'dark' | 'light'; readonly scheme: 'dark' | 'light' }[];
 }
@@ -240,8 +240,11 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
     visit: 'Atrule',
     enter({ name, prelude }) {
       if (name === 'media' && prelude !== null) {
-        for (const [, size, unit] of generate(prelude).matchAll(/([\d.]+)(px|r?em)/g)) {
-          notes.breakpoints.push(Number(size) * (unit === 'px' ? 1 : 16));
+        for (const [condition] of generate(prelude).matchAll(/\([^()]*\)/g)) {
+          const of = /\b(width|height)\b/.exec(condition)?.[1] as 'width' | 'height' | undefined;
+          for (const [, size, unit] of of === undefined ? [] : condition.matchAll(/([\d.]+)(px|r?em)/g)) {
+            notes.breakpoints.push({ of: of!, at: Number(size) * (unit === 'px' ? 1 : 16) });
+          }
         }
       }
     },
@@ -762,6 +765,13 @@ function makesLayer({ said }: ReadRule): boolean {
   return !/^(?:none)?$/.test(said.get('transform') ?? '') || !/^(?:1(?:\.0*)?|100%)?$/.test(said.get('opacity') ?? '');
 }
 
+/** What has Lynx on Android make a view of its own of a box that it otherwise draws into the one around it. */
+const MAKES_VIEW = ['box-shadow', 'outline', 'filter', 'visibility', 'clip-path', 'transform-origin'];
+
+function makesView({ said }: ReadRule): boolean {
+  return MAKES_VIEW.some((property) => said.has(property));
+}
+
 /**
  * Have a box that is a layer in some state, as `.search.focused { transform: translateY(-2px) }` makes it, be one always.
  *
@@ -769,20 +779,26 @@ function makesLayer({ said }: ReadRule): boolean {
  * are moved there, and moved out again after. On Android a moved text field loses the keyboard: a search field whose box
  * was lifted a little by the focus took no letter. So on a phone the box has a `transform` from the start, which moves
  * nothing (`--aw-steady`, `lynx/sticky.ts`).
+ *
+ * A box that gets a shadow or an outline in some state becomes a view of its own the first time, and what is in it is
+ * moved there too. Naming the middle it has anyway, with `transform-origin`, makes it one from the start.
  */
 function steadyLayers(ast: CssNode): void {
   const rules = rulesIn(ast);
-  for (const state of rules.filter(makesLayer)) {
+  for (const state of rules.filter((rule) => makesLayer(rule) || makesView(rule))) {
     const own = state.subjects.flatMap((classes) => rules.filter(({ subjects }) => (
       subjects.some((names) => names.length < classes.length
         // Not for a tag, which would be all of them.
         && names.some((name) => !name.startsWith('aw-'))
         && names.every((name) => classes.includes(name)))
     )));
-    if (own.length > 0 && !own.some(({ said }) => said.has('transform'))) {
-      own[0]!.block.prependData(declarationOf(['transform', 'var(--aw-steady, none)']));
+    // A `transform` does for both.
+    const isSteady = own.some((rule) => rule.said.has('transform') || (!makesLayer(state) && makesView(rule)));
+    if (own.length > 0 && !isSteady) {
+      const [property, value] = makesLayer(state) ? ['transform', 'var(--aw-steady, none)'] : ['transform-origin', '50% 50%'];
+      own[0]!.block.prependData(declarationOf([property!, value!]));
       // The next state of the same box finds it done.
-      (own[0]!.said as Map<string, string>).set('transform', '');
+      (own[0]!.said as Map<string, string>).set(property!, '');
     }
   }
 }

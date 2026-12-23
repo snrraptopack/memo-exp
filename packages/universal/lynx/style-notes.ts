@@ -456,9 +456,11 @@ export function schemeOfPage(classes: readonly string[], system: 'dark' | 'light
 
 /** Whether the page's styles may be others once it has another size: it went past a size that a `@media` names, or turned. */
 export function stylesDiffer(before: PageSize, now: PageSize): boolean {
-  const between = (one: number, other: number) => notes.breakpoints.some((size) => size >= Math.min(one, other) && size <= Math.max(one, other));
-  return between(before.width, now.width) || between(before.height, now.height)
-    || (before.width > before.height) !== (now.width > now.height);
+  const isPassed = notes.breakpoints.some(({ of, at }) => {
+    const [least, most] = [before[of], now[of]].sort((one, other) => one - other) as [number, number];
+    return least !== most && at >= least && at <= most;
+  });
+  return isPassed || (before.width > before.height) !== (now.width > now.height);
 }
 
 interface PageSize {

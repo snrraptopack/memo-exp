@@ -30,7 +30,7 @@ import './builtins';
 import { Location } from './location';
 import { defineMissing } from './define';
 
-export { pageSize, setPageSize, startDevice, updateDevice, type DeviceState } from './device';
+export { isTyping, pageSize, setPageSize, startDevice, updateDevice, type DeviceState } from './device';
 export { setLocationHandlers, setLocationPath, type LocationHandlers } from './location';
 
 /**

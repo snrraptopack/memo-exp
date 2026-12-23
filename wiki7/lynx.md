@@ -419,6 +419,13 @@ a state is a layer all the time on a phone (`steadyLayers` in `lynx-css.ts`, `--
 of Lynx's update, its `blur` came there too, and what the page changed then broke Lynx's list of what to draw, which it went through
 without an end. Events that come during a flush now wait for its end (`isFlushing` in `flush.ts`).
 
+The same happens the first time a box gets a `box-shadow` or an `outline`: Android then makes a view of what it drew into the one around it.
+Such a box is one from the start (`transform-origin: 50% 50%`, also in `steadyLayers`).
+
+**The keyboard is no other window size.** It takes its room from the page, which may then pass a height that a `@media` names. The page takes
+all classes off and on again for that (`undress`, `restyle` in `page.ts`), and with them the field from the keyboard. So a page that only
+becomes shorter while a field has the focus keeps its styles, as in a browser. Widths and heights are kept apart in the notes (`breakpoints`).
+
 **`position: sticky`** is Lynx's own on a phone. `enableNewSticky` in the template options makes it work at any depth. The desktop's
 engine, Clay, stops the whole app at the first sticky element in a scroll view: `BaseView::CheckStickyOnParentScrollAndReset` writes to
 `post_translation_`, an empty `std::optional` (Lynxtron 0.0.34). One with a `z-index` only escaped that because it had left the scroll

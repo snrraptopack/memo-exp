@@ -338,6 +338,11 @@ export function updateDevice(state: Partial<DeviceState>): void {
   }
 }
 
+/** Whether something on the page has the focus, which on a phone is a field with the keyboard open. */
+export function isTyping(): boolean {
+  return focusedElement !== null;
+}
+
 /** The page's size, or nothing as long as nobody has said it. */
 export function pageSize(): { readonly width: number; readonly height: number } | undefined {
   return size.width === 0 ? undefined : size;

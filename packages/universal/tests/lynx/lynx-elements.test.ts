@@ -400,7 +400,7 @@ it('gives a list whose scrolling the app follows all its rows at once', () => {
 
 it('works the styles out again only where the page passes a size of a `@media`', async () => {
   const { stylesDiffer } = await import('../../lynx/style-notes');
-  setStyleNotes({ blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [760], schemes: [] });
+  setStyleNotes({ blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [{ of: 'width', at: 760 }], schemes: [] });
   expect(stylesDiffer({ width: 390, height: 900 }, { width: 500, height: 900 })).toBe(false);
   expect(stylesDiffer({ width: 390, height: 900 }, { width: 800, height: 900 })).toBe(true);
   // A phone that is turned.

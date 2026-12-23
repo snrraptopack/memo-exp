@@ -55,7 +55,7 @@
  */
 // First of all: the web platform's built-ins must be in place before any module below runs, and
 // Auwla's router makes a `URL` as it loads. Imports run in the order they are written.
-import { installNetworkStubs, setServer, pageSize, setPageSize, startDevice, updateDevice, type DeviceState } from './web-platform';
+import { installNetworkStubs, isTyping, setServer, pageSize, setPageSize, startDevice, updateDevice, type DeviceState } from './web-platform';
 import { isDestroyed, onDestroy, onMessage, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
@@ -74,6 +74,7 @@ import { defineMissing } from './web-platform/define';
 import { installFormGlobals } from './fields';
 import { closeLayer } from './layer';
 import { watchScheme } from './document';
+import { isPhone } from './platform';
 import { flushPage } from './flush';
 import { prepareApp, type CompiledApp, type MountedApp } from './mount-app';
 import type { NativeNode } from './native-tree';
@@ -379,6 +380,11 @@ export function renderPage(app: NativeApp): void {
         return;
       }
       setPageSize(width, height);
+      if (isPhone() && shown?.width === width && isTyping()) {
+        // The phone's keyboard, which takes its room from the page. In a browser that is no other size to a `@media`
+        // either, and giving the page its styles anew takes the keyboard away from the field.
+        return;
+      }
       const before = shown;
       shown = { width, height };
       if (mounted !== undefined && stylesDiffer(before ?? { width: 0, height: 0 }, shown)) {

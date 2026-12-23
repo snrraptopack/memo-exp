@@ -1,5 +1,6 @@
 import { expect, it } from 'bun:test';
 import { cssContext, flatCss, toLynxCss } from '../../src/lynx-css.ts';
+import { setStyleNotes, stylesDiffer } from '../../lynx/style-notes';
 
 it('turns scope selectors into the classes the native tree sets', () => {
   const css = `
@@ -263,4 +264,23 @@ it('has a box that moves in some state be a layer always', () => {
   expect(toLynxCss('.a{color:red}.a.on{opacity:.5}')).toContain(steady);
   expect(toLynxCss('.a{transform:scale(1)}.a.on{transform:scale(2)}')).not.toContain(steady);
   expect(toLynxCss('.a{color:red}.a.on{color:blue}')).not.toContain(steady);
+});
+
+it('knows widths from heights, so that a keyboard is not taken for a narrower window', () => {
+  const css = '@media (width >= 640px){.a{color:red}}@media (max-height: 30em) and (min-width: 900px){.a{color:blue}}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  expect(context.notes.breakpoints).toEqual([{ of: 'width', at: 640 }, { of: 'height', at: 480 }, { of: 'width', at: 900 }]);
+  setStyleNotes(context.notes);
+  // A phone of 393 by 851 as its keyboard opens, past 640 but not in its width.
+  expect(stylesDiffer({ width: 393, height: 851 }, { width: 393, height: 520 })).toBe(false);
+  expect(stylesDiffer({ width: 393, height: 851 }, { width: 393, height: 470 })).toBe(true);
+  expect(stylesDiffer({ width: 630, height: 700 }, { width: 650, height: 700 })).toBe(true);
+  setStyleNotes(undefined);
+});
+
+it('has a box with a shadow in some state be a view of its own always', () => {
+  expect(toLynxCss('.a{color:red}.a.on{box-shadow:0 0 1px red}')).toBe('.a{transform-origin:50% 50%;color:red}.a.on{box-shadow:0 0 1px red}');
+  expect(toLynxCss('.a{box-shadow:none}.a.on{box-shadow:0 0 1px red}')).not.toContain('transform-origin');
+  expect(toLynxCss('.a{color:red}.a.on{box-shadow:0 0 1px red;transform:scale(2)}')).not.toContain('transform-origin');
 });
