@@ -15,6 +15,7 @@ import { mediaAddress } from './media-address';
 import { BREAK_TAG, HTML_TAGS } from '../src/html-tags';
 import { DRAWING_TAG, drawingSize } from './drawing';
 import { afterFlush } from './flush';
+import { listen } from './listeners';
 
 /** What Lynx says of the device it runs on, on every thread. */
 declare const SystemInfo: { readonly platform: string };
@@ -393,11 +394,44 @@ const htmlImage: NativeKind = {
   events: { ...image.events, ...HTML_EVENTS },
 };
 
+/** The part of a field's text that is selected, or twice the place of the cursor. */
+export interface TextSelection {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** What is selected in each HTML field, as Lynx last said. */
+const selections = new WeakMap<ElementRef, TextSelection>();
+
+/** What is selected in `element`: until Lynx has said, the cursor is after the text, as in a browser. */
+export function textSelection(element: ElementRef): TextSelection {
+  const { length } = shownText.get(element) ?? '';
+  const { start, end } = selections.get(element) ?? { start: length, end: length };
+  // The app may have given it a shorter text since.
+  return { start: Math.min(start, length), end: Math.min(end, length) };
+}
+
+/** Keep what is selected, for the app to read at once: Lynx gives it only in an answer that comes later. */
+export function keepTextSelection(element: ElementRef, selection: TextSelection): void {
+  selections.set(element, selection);
+}
+
 /** An HTML field for text: the same Lynx fields, with the events the web has for them. */
 function htmlTextField(tag: 'input' | 'textarea'): NativeKind {
   const field = textField(tag);
   return {
     ...field,
+    create(pageId) {
+      const element = field.create(pageId);
+      listen(element, 'selection', (event) => {
+        const { selectionStart: start, selectionEnd: end } = (event.detail ?? {}) as { readonly selectionStart?: number; readonly selectionEnd?: number };
+        // Less than 0 in a field that has no cursor.
+        if (start !== undefined && end !== undefined && start >= 0 && end >= 0) {
+          keepTextSelection(element, { start, end });
+        }
+      });
+      return element;
+    },
     events: {
       ...HTML_EVENTS,
       input: {

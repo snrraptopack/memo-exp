@@ -13,6 +13,7 @@ import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.window.OnBackInvokedDispatcher;
@@ -99,6 +100,12 @@ public final class MainActivity extends Activity implements PageHost {
     /** Whether the page has started, so it can answer the back button. */
     private boolean pageStarted = false;
 
+    /** How long the phone may show the app's icon, in milliseconds. A page that takes longer shows its background meanwhile. */
+    private static final long LONGEST_WAIT_FOR_PAGE = 6000;
+
+    /** Whether there is something to draw (`waitForPage`). */
+    private boolean pageShown = false;
+
     /**
      * How many requests the page was sent. Each carries its number, so two alike, such as two
      * presses of back, are two changes of the page's data.
@@ -161,10 +168,39 @@ public final class MainActivity extends Activity implements PageHost {
         frame.addView(page, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(frame);
+        waitForPage();
 
         showBackground();
         SystemBars.follow(frame, getResources().getBoolean(R.bool.auwla_edge_to_edge), this::onSafeArea);
         followBackButton();
+    }
+
+    /**
+     * Draw nothing until the page is there, so that the phone goes on showing the app's icon until then. It takes the icon
+     * away with the first frame the app draws, and that one would be empty while the page is still being built.
+     *
+     * https://developer.android.com/develop/ui/views/launch/splash-screen#suspend-drawing
+     */
+    private void waitForPage() {
+        long until = SystemClock.uptimeMillis() + LONGEST_WAIT_FOR_PAGE;
+        frame.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                if (!pageShown && SystemClock.uptimeMillis() < until) {
+                    return false;
+                }
+                frame.getViewTreeObserver().removeOnPreDrawListener(this);
+                return true;
+            }
+        });
+        // A screen where nothing changes is not drawn again by itself.
+        frame.postDelayed(frame::invalidate, LONGEST_WAIT_FOR_PAGE);
+    }
+
+    /** The page is laid out, or a text about why there is none: draw it. */
+    private void showPage() {
+        pageShown = true;
+        frame.invalidate();
     }
 
     /**
@@ -495,6 +531,7 @@ public final class MainActivity extends Activity implements PageHost {
         @Override
         public void onFirstScreen() {
             updates.pageShown();
+            showPage();
         }
 
         /** The bundle could not be read or run: say so on the screen, which would stay blank. */
@@ -526,5 +563,6 @@ public final class MainActivity extends Activity implements PageHost {
         text.setGravity(Gravity.CENTER);
         text.setPadding(margin, margin, margin, margin);
         frame.addView(text);
+        showPage();
     }
 }

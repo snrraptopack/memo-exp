@@ -430,6 +430,15 @@ remembers instead which elements were around the last one told, for 40 ms.
 On Android it need not, and an app that compares `event.pointerId`, as it should, then follows no finger. `fingerOf` in
 [native-events.ts](../packages/universal/lynx/native-events.ts) gives one number for the whole touch.
 
+**Never change the page while Android draws it.** A list that glides on is moved while it is drawn, and Lynx sends its `scroll` right
+there, on the same thread. A handler that took a view away then closed the app: `Attempt to read from field 'View.mViewFlags' on a null
+object reference`, in `ViewGroup.dispatchDraw`. So the handlers of `scroll`, `scrollend`, `load` and `error` run before the next frame, as
+in a browser ([after-drawing.ts](../packages/universal/lynx/after-drawing.ts)). Do the same with any other event Lynx may send while it draws.
+
+**Lynx takes a delay with a fraction for none**: `setTimeout(call, 300.5)` calls at once. Ours cuts the fraction off
+([timers.ts](../packages/universal/lynx/web-platform/timers.ts)). Without that, live data without a network tried again some five times a second
+in place of once in 30 s, used a whole processor core, and Android ended the app in the background.
+
 **Lynx sends `scroll` when nothing has moved, too.** The tree leaves those out, as a browser sends none, and an app may close a menu on each.
 
 ### Where the runtime makes elements itself
@@ -1008,6 +1017,11 @@ a file is saved ─▶ watchProject() ─▶ watchNative() ─▶ publish() ─�
 
 It runs in Google's emulator, from Windows. The checks here run on Linux with a stand-in for `adb` and the phone,
 which runs `LiveUpdates.java` itself in plain Java, and the pages in the Huddle check on Lynxtron.
+
+### The app's icon stays until the page is there
+
+Android shows the app's icon until the app draws its first frame. An Auwla page is laid out a second or two after that, so there was an empty
+screen in between. `MainActivity` now draws nothing until Lynx says that the page is laid out (`waitForPage`), for 6 s at most.
 
 ### Read how the app starts, and why it froze
 

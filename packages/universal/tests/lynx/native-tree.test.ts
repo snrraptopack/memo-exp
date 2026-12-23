@@ -343,7 +343,7 @@ it('stops bubbling at stopPropagation, and at a disabled element', () => {
   expect(seen).toEqual([]);
 });
 
-it('keeps a scroll view\'s position for its handlers to read', () => {
+it('keeps a scroll view\'s position for its handlers to read', async () => {
   const { view } = pageWithView();
   const list = NativeNode.element('scrollview', 0);
   view.appendChild(list);
@@ -353,6 +353,7 @@ it('keeps a scroll view\'s position for its handlers to read', () => {
     positions.push((event as { currentTarget: { scrollTop: number } }).currentTarget.scrollTop);
   });
   fake(list).listeners.get('scroll')!({ detail: { scrollTop: 120, scrollHeight: 900 } });
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
   expect(positions).toEqual([120]);
   expect([list.scrollTop, list.scrollHeight]).toEqual([120, 900]);
 });

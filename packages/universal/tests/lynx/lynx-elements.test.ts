@@ -135,8 +135,10 @@ it('puts pull to refresh around a scroll view, in its place', async () => {
 
   // Only at its top can it be pulled.
   happen(fake(list), 'scroll', { scrollTop: 40 });
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
   expect(outer.attributes['enable-refresh']).toBe(false);
   happen(fake(list), 'scroll', { scrollTop: 0 });
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
   expect(outer.attributes['enable-refresh']).toBe(true);
 
   // It leaves and comes back whole.
@@ -509,7 +511,7 @@ it('keeps the list around a swiped row still until the finger is lifted', () => 
   expect(fake(list).attributes['enable-scroll']).toBe(true);
 });
 
-it('tells no one of a scroll event when nothing has moved, as a browser does', () => {
+it('tells of scrolling as a browser does: outside the drawing, once a frame, and only when something moved', async () => {
   const { view } = pageWithView();
   const list = NativeNode.element('scrollview', 0);
   view.appendChild(list);
@@ -520,8 +522,18 @@ it('tells no one of a scroll event when nothing has moved, as a browser does', (
     fake(list).listeners.scroll!.forEach((listener) => listener({ detail: { scrollTop, scrollLeft: 0, scrollHeight: 900, scrollWidth: 100 } }));
   };
   scrollTo(40);
+  // Lynx sends it while the phone draws. A handler that took a view away then would close the app.
+  expect(count).toBe(0);
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
   scrollTo(40);
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
   expect(count).toBe(1);
+
+  // Several before the next frame are one, as in a browser.
+  scrollTo(50);
+  scrollTo(60);
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  expect(count).toBe(2);
 });
 
 it('gives a finger one number from its press to its lift, whatever Lynx calls it', () => {
@@ -537,4 +549,24 @@ it('gives a finger one number from its press to its lift, whatever Lynx calls it
     fake(row).listeners[name]!.forEach((listener) => listener({ target: { uid: fake(row).id }, changedTouches: [{ identifier, clientX: 0, clientY: 0 }] }));
   }
   expect(numbers).toEqual([1, 1, 1]);
+});
+
+it('says where the cursor of an HTML field stands, and puts it elsewhere', async () => {
+  const { view } = pageWithView();
+  const field = html('textarea', '', view);
+  field.value = 'Hello';
+  flushPage();
+  // After the text, as in a browser, until the person puts it elsewhere.
+  expect([field.selectionStart, field.selectionEnd]).toEqual([5, 5]);
+  happen(fake(field), 'selection', { selectionStart: 1, selectionEnd: 3 });
+  expect([field.selectionStart, field.selectionEnd]).toEqual([1, 3]);
+
+  called = [];
+  field.setSelectionRange(2, 99);
+  expect([field.selectionStart, field.selectionEnd]).toEqual([2, 5]);
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  expect(called).toEqual(['setSelectionRange {"selectionStart":2,"selectionEnd":5}']);
+
+  // What is no field has none.
+  expect(html('div', '', view).selectionStart).toBeNull();
 });

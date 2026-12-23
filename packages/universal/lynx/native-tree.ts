@@ -50,7 +50,8 @@ import {
 } from '@auwla/runtime/client';
 import { HTML_TAGS, tagClass } from '../src/html-tags';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, type GeneratedPlace } from '../src/lynx-names';
-import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, POINTER_EVENTS, type NativeEventSource, type NativeKind } from './elements';
+import { afterDrawing, isSentWhileDrawing } from './after-drawing';
+import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, POINTER_EVENTS, type NativeEventSource, type NativeKind, keepTextSelection, textSelection } from './elements';
 import { hearOutside, passOutside } from './web-platform/device';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { attachPage } from './attached-page';
@@ -2111,6 +2112,40 @@ export class NativeNode {
     this.invoke('focus');
   }
 
+  /** Where the selected part of a field's text begins, or the cursor stands. Null for what is no field for text. */
+  get selectionStart(): number | null {
+    return this.field?.sort === 'text' ? textSelection(this.element!).start : null;
+  }
+
+  set selectionStart(start: number | null) {
+    this.setSelectionRange(start, Math.max(start ?? 0, this.selectionEnd ?? 0));
+  }
+
+  get selectionEnd(): number | null {
+    return this.field?.sort === 'text' ? textSelection(this.element!).end : null;
+  }
+
+  set selectionEnd(end: number | null) {
+    this.setSelectionRange(Math.min(this.selectionStart ?? 0, end ?? 0), end);
+  }
+
+  /** Select a part of a field's text, or put the cursor between two letters. */
+  setSelectionRange(start: number | null, end: number | null): void {
+    if (this.field?.sort !== 'text') {
+      return;
+    }
+    const { length } = this.value;
+    const last = Math.min(Math.max(end ?? 0, 0), length);
+    const first = Math.min(Math.max(start ?? 0, 0), last);
+    keepTextSelection(this.element!, { start: first, end: last });
+    this.invoke('setSelectionRange', { selectionStart: first, selectionEnd: last });
+  }
+
+  /** Select all of a field's text. */
+  select(): void {
+    this.setSelectionRange(0, this.value.length);
+  }
+
   /** Take the focus from a `<TextInput>`, which closes the phone's keyboard. */
   blur(): void {
     this.invoke('blur');
@@ -2169,6 +2204,19 @@ export class NativeNode {
     return this.nodeType === ELEMENT && this.element === undefined && !this.isPage;
   }
 
+  /**
+   * Keep where a `scroll` event says this element stands, for the app to read. Gives whether it moved: Lynx also sends
+   * one when it did not. A browser sends none then, and an app may close a menu on each.
+   */
+  private keepScroll(lynxEvent: ElementEvent): boolean {
+    const before = this.scrollPosition;
+    this.scrollPosition = scrollPositionOf(lynxEvent, before);
+    this.topRow = topRowOf(lynxEvent);
+    const moved = this.scrollPosition.scrollTop !== before.scrollTop || this.scrollPosition.scrollLeft !== before.scrollLeft;
+    noteScroll(moved);
+    return moved;
+  }
+
   /** Register the Lynx listener behind one of this element's events. */
   private bind(event: string): EventBinding {
     const source = this.kind?.events[event];
@@ -2177,7 +2225,7 @@ export class NativeNode {
     }
 
     const listeners = new Set<Listener>();
-    const native = (lynxEvent: ElementEvent) => {
+    const hear = (lynxEvent: ElementEvent) => {
       if (source.bubbles === true && this.isHeardCloser(event, lynxEvent)) {
         return;
       }
@@ -2187,16 +2235,10 @@ export class NativeNode {
       }
 
       if (event === 'scroll') {
-        const before = this.scrollPosition;
-        this.scrollPosition = scrollPositionOf(lynxEvent, before);
-        this.topRow = topRowOf(lynxEvent);
         if (this.pull?.allow(this.scrollTop <= 0) === true) {
           flushPage();
         }
-        // Lynx also sends one when nothing moved. A browser does not, and an app may close a menu on each.
-        const moved = this.scrollPosition.scrollTop !== before.scrollTop || this.scrollPosition.scrollLeft !== before.scrollLeft;
-        noteScroll(moved);
-        if (listeners.size === 0 || !moved) {
+        if (listeners.size === 0) {
           return;
         }
       }
@@ -2236,6 +2278,17 @@ export class NativeNode {
 
       // Anything the element does after its handlers: a text input keeps the focus on submit.
       source.after?.(this.element!);
+    };
+
+    const native = (lynxEvent: ElementEvent) => {
+      if (event === 'scroll' && !this.keepScroll(lynxEvent)) {
+        return;
+      }
+      if (isSentWhileDrawing(event)) {
+        afterDrawing(listeners, () => hear(lynxEvent));
+      } else {
+        hear(lynxEvent);
+      }
     };
 
     // A bubbling event is caught here, so Lynx does not deliver it to an ancestor too: the
