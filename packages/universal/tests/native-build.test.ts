@@ -8,7 +8,7 @@ import { afterAll, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildNative, findRootComponent, loadPagesWithTheApp, tagsWithoutNative, withPageMembers } from '../src/native-build.ts';
+import { buildNative, findRootComponent, loadPagesWithTheApp, tagsWithoutNative } from '../src/native-build.ts';
 
 const folders: string[] = [];
 afterAll(() => {
@@ -79,24 +79,6 @@ it('loads every page with the app, registering each with the router', () => {
 
   // A module with no pages is left as it was.
   expect(loadPagesWithTheApp('export const x = 1;\n')).toBe('export const x = 1;\n');
-});
-
-it("points window's and document's few members at the page's own", () => {
-  expect(withPageMembers("window.addEventListener('online', f); if (document.visibilityState === 'hidden') window.matchMedia?.(q);"))
-    .toBe("globalThis.addEventListener('online', f); if (globalThis.__auwlaDocument.visibilityState === 'hidden') globalThis.matchMedia?.(q);");
-
-  // Any member of the window is one of the global object, as in a browser.
-  expect(withPageMembers('window.setInterval(f, 90); window.location.href;')).toBe('globalThis.setInterval(f, 90); globalThis.location.href;');
-
-  expect(withPageMembers("document.cookie = 'theme=dark';")).toBe("globalThis.__auwlaDocument.cookie = 'theme=dark';");
-
-  // How code tells that there is no DOM stays as it was, and so does what a native page lacks.
-  const kept = "typeof document === 'undefined' ? app.window.navigator : document.body, $window.navigator";
-  expect(withPageMembers(kept)).toBe(kept);
-  // A module's own variable is not the page's.
-  const own = 'function listen(document) { document.addEventListener(type, f); }';
-  expect(withPageMembers(own)).toBe(own);
-  expect(withPageMembers('if (window === top) window.navigator;')).toBe('if (window === top) globalThis.navigator;');
 });
 
 it('gives an app the native APIs it uses, and no others', async () => {

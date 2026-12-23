@@ -84,6 +84,13 @@ HTML ([lowercase.ts](../packages/universal/src/lowercase.ts)).
 (`BROWSER_PARTS` in [native-build.ts](../packages/universal/src/native-build.ts)), which only an app that uses them gets. So does
 `document.cookie` ([native APIs](native-apis.md#the-devices-state-and-cookies)).
 
+**`window.x` and `document.x`** are read from where a native page has them by [page-members.ts](../packages/universal/src/page-members.ts), which
+asks the parser which `window` is meant. A pattern used to guess whether a module has a variable by that name, and took the compiler's own
+`callHanded(methodOf(window, "prompt"), [link])` for one. The compiler writes a call so where an app has any package, the handler is `async` and the
+call is given the app's data. The whole module then kept its `window`, and ended with "window is not defined". `confirm()` and `alert()`
+([waited-calls.ts](../packages/universal/src/waited-calls.ts)) come in the same form (`callHanded(calleeOf(confirm), …)`), and so may whatever else
+the build looks for in compiled code.
+
 **An element's own members** that the tree does not need itself are in [element-members.ts](../packages/universal/lynx/element-members.ts):
 `children`, `append`, `before`, `replaceWith`, `insertAdjacentElement`, `dataset`, `classList`, `toggleAttribute`, `innerText` and more. They
 only use what the tree has (`insertBefore`, `removeChild`, `setAttribute`), so Lynx hears of nothing new. The tests do the same steps in a

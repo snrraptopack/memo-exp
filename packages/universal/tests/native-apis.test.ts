@@ -30,6 +30,7 @@ it.each([
   ['a(b(crypto,"randomUUID"),[],[],!0)', ['random']],
   ['a(b(Intl,"DateTimeFormat"),[],[],!0)', ['locales']],
   ['a(b(navigator,"canShare"),[t],[],!0)', ['share']],
+  ['a(Notification,[title],[0])', ['notification']],
   ['throw Error("auwla: [auwla-files] files can be picked only…")', ['files']],
 ])('finds what %s uses', (code, expected) => {
   expect(used(code)).toEqual(expected);
@@ -59,10 +60,10 @@ it('has the page side and the Java of each', () => {
 });
 
 it('knows an app that uses the network without a server of its own', () => {
-  for (const code of ['await fetch("https://api.example.com")', 'globalThis.fetch(url)', 'new WebSocket(url)', 'a(fetch,[u],[],!0)', 'const f=new FormData']) {
+  for (const code of ['await fetch("https://api.example.com")', 'globalThis.fetch(url)', 'new WebSocket(url)', 'a(fetch,[u],[],!0)', 'const f=new FormData', 'a(Blob,[[text]],[0])']) {
     expect([code, usesNetwork(code)]).toEqual([code, true]);
   }
-  for (const code of ['store.fetch(1)', 'prefetch(1)', 'const names=["fetch","WebSocket"]', 'new BlobStore']) {
+  for (const code of ['store.fetch(1)', 'prefetch(1)', 'const names=["fetch","WebSocket"]', 'new BlobStore', 'a(blob,[1])']) {
     expect([code, usesNetwork(code)]).toEqual([code, false]);
   }
 });

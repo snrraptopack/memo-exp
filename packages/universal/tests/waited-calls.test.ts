@@ -16,6 +16,17 @@ it('has a handler wait for the answer, and be async', () => {
   expect(waited('const c = { ask() { confirm(1); } };')).toBe('const c = { async ask() { (await globalThis.__auwlaConfirm(1)); } };');
 });
 
+it('waits where the compiler has the runtime make the call, as in an app with any package', () => {
+  expect(waited('async function a() { if (!_MD.callHanded(_MD.calleeOf(confirm), [question], [0], false)) return; }'))
+    .toBe('async function a() { if (!(await _MD.callHanded(_MD.calleeOf(globalThis.__auwlaConfirm), [question], [0], false))) return; }');
+  expect(waited('async () => { _MD.callHanded(_MD.methodOf(window, "alert"), [text], [0], true); }'))
+    .toBe('async () => { (await _MD.callHanded(_MD.methodOf(globalThis, "__auwlaAlert"), [text], [0], true)); }');
+  // Another function, one of the app's own, and one that is only named.
+  for (const code of ['_MD.callHanded(_MD.calleeOf(ask), [confirm])', 'function a(confirm) { _MD.callHanded(_MD.calleeOf(confirm), [1]); }', '_MD.callHanded(_MD.methodOf(form, "confirm"), [1])']) {
+    expect(waited(code)).toBe(code);
+  }
+});
+
 it('only makes the function that asks async, and not the one around it', () => {
   expect(waited('function App() { return html(() => { confirm(1); }); }')).toBe('function App() { return html(async () => { (await globalThis.__auwlaConfirm(1)); }); }');
 });

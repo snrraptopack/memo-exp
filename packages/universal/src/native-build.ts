@@ -34,6 +34,7 @@ import { fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
 import { drawsSvgText, usedNativeElements, type NativeElement } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from './native.ts';
+import { usesDocument, withPageMembers } from './page-members.ts';
 import { withWaitedCalls } from './waited-calls.ts';
 
 /** What `buildNative` builds, and how. */
@@ -120,39 +121,6 @@ export const RUNTIME_PATH = 'auwla-native-runtime';
  * (`createApplication`). A native page has no server HTML, so it is left out.
  */
 const HYDRATION_IMPORT = "import '@auwla/runtime/hydrate';\n";
-
-/** What code reads of `window`, whatever it is, and what it reads of `document` that a native page has. */
-const PAGE_MEMBERS = /(?<![\w$.])(?:(window)(\??\.)([A-Za-z_$][\w$]*)|(document)(\??\.)(addEventListener|removeEventListener|visibilityState|hidden|activeElement|cookie|documentElement|querySelector|querySelectorAll|getElementById))\b/g;
-
-/** Where a native page has them. */
-const PAGE_OBJECTS = { window: 'globalThis', document: 'globalThis.__auwlaDocument' };
-
-/**
- * `code` with those members read from where a native page has them:
- *
- *     window.setInterval(…)         →   globalThis.setInterval(…)
- *     document.visibilityState      →   globalThis.__auwlaDocument.visibilityState
- *
- * In a browser `window` is the global object, so any member of it is one of that. What a native page lacks is
- * `undefined` there, as code expects that asks for it first.
- *
- * `window` and `document` themselves are left undefined, which is how code tells that there is no
- * DOM (`lynx/web-platform/device.ts`). A module with a variable of its own by either name keeps it.
- */
-export function withPageMembers(written: string): string {
-  // The compiler's own mention of the two, which follows what is read of them.
-  const code = written.replace(/\btrackGlobal\(("|')(window|document)\1,\s*\2\)/g, (_whole, quote: string, name: keyof typeof PAGE_OBJECTS) => (
-    `trackGlobal(${quote}${name}${quote}, ${PAGE_OBJECTS[name]})`
-  ));
-  const hasOwn = (name: string) => new RegExp(`\\b(?:const|let|var|function|class)\\s+${name}\\b|[(,]\\s*${name}\\s*(?:[,):]|=(?!=))`).test(code);
-  const own = { window: hasOwn('window'), document: hasOwn('document') };
-  return code.replace(PAGE_MEMBERS, (whole: string, ...found: (string | undefined)[]) => {
-    const name = (found[0] ?? found[3]) as keyof typeof PAGE_OBJECTS;
-    const dot = found[1] ?? found[4];
-    const member = found[2] ?? found[5];
-    return own[name] ? whole : `${PAGE_OBJECTS[name]}${dot}${member}`;
-  });
-}
 
 /** What `inspectNative` hands to `watchNative` so it reuses the compilation instead of compiling and bundling twice. */
 export interface PreparedNative {
@@ -294,7 +262,7 @@ export function tagsWithoutNative(output: Readonly<Record<string, string>>, root
  * shows. An app without it has none of it in its bundle.
  */
 const BROWSER_PARTS = [
-  { file: 'document.ts', usedAs: /\bdocument\s*\??\.\s*(?:documentElement|querySelector|querySelectorAll|getElementById)\b/ },
+  { file: 'document.ts', usedAs: usesDocument('documentElement', 'querySelector', 'querySelectorAll', 'getElementById') },
   { file: 'local-storage.ts', usedAs: /\blocalStorage\b/ },
   { file: 'segmenter.ts', usedAs: /\bIntl\s*\.\s*Segmenter\b/ },
 ] as const;
@@ -303,7 +271,7 @@ const BROWSER_PARTS = [
 const ASK_PART = 'ask.ts';
 
 /** The use of `document.cookie`, which has a half in each thread (`lynx/document-cookie.ts`). */
-const COOKIES_IN_CODE = /\bdocument\s*\??\.\s*cookie\b/;
+const COOKIES_IN_CODE = usesDocument('cookie');
 
 /** The app as Auwla's compiler takes it for a native build. */
 export function nativeApplication(options: Pick<NativeBuildOptions, 'root' | 'server'>, component: RootComponent): Application {
@@ -894,7 +862,7 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
   const pluginPageMembers: RsbuildPlugin = {
     name: 'auwla:page-members',
     setup(api) {
-      api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/ }, ({ code }) => withPageMembers(code));
+      api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/ }, ({ code, resourcePath }) => withPageMembers(code, resourcePath));
     },
   };
 

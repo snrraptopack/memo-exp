@@ -4,7 +4,7 @@
  * (`web-platform/device.ts`).
  *
  * `document` itself stays undefined, as code asks for it to know whether there is a DOM. The build has each of the
- * names here read from the page's own object (`PAGE_MEMBERS` in `src/native-build.ts`).
+ * names here read from the page's own object (`src/page-members.ts`).
  */
 import { attachedPage, onPage } from './attached-page';
 import { ClassList, datasetOf, type WithAttributes } from './element-members';

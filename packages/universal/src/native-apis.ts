@@ -143,6 +143,7 @@ export function usedNativeApis(code: string, leaveOut: readonly string[] = []): 
  *     day.toLocaleDateString('en-GB')   →   m(m(day, "toLocaleDateString"), ["en-GB"])
  *     crypto.randomUUID()               →   m(m(crypto, "randomUUID"), [])
  *     fetch(url)                        →   m(fetch, [url])
+ *     new Blob(parts)                   →   m(Blob, [parts])
  */
 
 /** The web's names that come with the network (`lynx/web-platform/network.ts`), used with `new`. */
@@ -151,7 +152,7 @@ const NETWORK_CLASSES = ['Blob', 'File', 'FormData', 'Headers', 'ReadableStream'
 /** Whether `code`, an app's bundle without the network, calls `fetch` or makes one of the network's own things. */
 export function usesNetwork(code: string): boolean {
   return /(?<![\w$.])fetch\s*\(|[(,]\s*fetch\s*[,)]|\b(?:globalThis|window|self)\s*\.\s*fetch\b/.test(code)
-    || new RegExp(`\\bnew\\s+(?:(?:globalThis|window|self)\\s*\\.\\s*)?(?:${NETWORK_CLASSES.join('|')})\\b`).test(code);
+    || new RegExp(`(?:\\bnew\\s+(?:(?:globalThis|window|self)\\s*\\.\\s*)?(?:${NETWORK_CLASSES.join('|')})\\b|\\(\\s*(?:${NETWORK_CLASSES.join('|')})\\s*,\\s*\\[)`).test(code);
 }
 
 /**
@@ -159,7 +160,7 @@ export function usesNetwork(code: string): boolean {
  * `new Notification(…)`, `Notification.permission`, `typeof Notification`.
  */
 function usesGlobal(code: string, name: string): boolean {
-  const used = new RegExp(`\\bnew\\s+(?:(?:globalThis|window|self)\\s*\\.\\s*)?${name}\\b|(?<![\\w$.])${name}\\s*\\.|\\b(?:globalThis|window|self)\\s*\\.\\s*${name}\\b|\\btypeof\\s+${name}\\b|\\(\\s*${name}\\s*,\\s*["'\`]`);
+  const used = new RegExp(`\\bnew\\s+(?:(?:globalThis|window|self)\\s*\\.\\s*)?${name}\\b|(?<![\\w$.])${name}\\s*\\.|\\b(?:globalThis|window|self)\\s*\\.\\s*${name}\\b|\\btypeof\\s+${name}\\b|\\(\\s*${name}\\s*,\\s*["'\`[]`);
   const own = new RegExp(`\\b(?:class|function|const|let|var)\\s+${name}\\b`);
   return used.test(code) && !own.test(code);
 }

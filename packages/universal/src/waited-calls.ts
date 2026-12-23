@@ -12,13 +12,14 @@
  * The rest of the function runs once the person has answered, as in a browser. The function becomes `async`, so one that
  * gives its caller something cannot be changed so: that caller would get a promise. It is refused with a message.
  */
-import { parse, type Node } from 'yuku';
+import { parse, type Node, type SourceFile } from 'yuku';
+import { calledName, textOf } from './page-members.ts';
 
 /** What a native page has in their place (`lynx/ask.ts`). */
-const NATIVE: Readonly<Record<string, string>> = { confirm: 'globalThis.__auwlaConfirm', alert: 'globalThis.__auwlaAlert' };
+const NATIVE: Readonly<Record<string, string>> = { confirm: '__auwlaConfirm', alert: '__auwlaAlert' };
 
 /** Whether `code` may call one of them at all, which most modules do not. */
-const MAY_ASK = /\b(?:confirm|alert)\s*(?:\?\.)?\(/;
+const MAY_ASK = /\b(?:confirm|alert)\b/;
 
 type FunctionNode = Extract<Node, { type: 'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression' }>;
 
@@ -37,11 +38,13 @@ export function withWaitedCalls(code: string, path: string): { readonly code: st
 
   const changes: Change[] = [];
   const madeAsync = new Set<Node>();
-  visit(parse(code, { lang: 'ts', sourceType: 'module' }).program as Node, [], (node, parents) => {
-    const name = askedBy(node, code);
-    if (name === undefined || node.type !== 'CallExpression') {
+  const file = parse(code, { lang: 'ts', sourceType: 'module', analyze: true });
+  visit(file.program as Node, [], (node, parents) => {
+    const asked = askedBy(node, file);
+    if (asked === undefined) {
       return;
     }
+    const { name } = asked;
 
     const index = parents.findLastIndex(isFunction);
     const around = parents[index] as FunctionNode | undefined;
@@ -64,7 +67,11 @@ export function withWaitedCalls(code: string, path: string): { readonly code: st
     }
 
     // In brackets, as what follows may be a member of the answer: `confirm(…).toString()`.
-    changes.push({ start: node.start, end: node.callee.end, text: `(await ${NATIVE[name]}` });
+    if (asked.start === node.start) {
+      changes.push({ start: node.start, end: asked.end, text: `(await ${asked.text}` });
+    } else {
+      changes.push({ start: node.start, end: node.start, text: '(await ' }, asked);
+    }
     changes.push({ start: node.end, end: node.end, text: ')' });
   });
   if (changes.length === 0) {
@@ -79,19 +86,49 @@ export function withWaitedCalls(code: string, path: string): { readonly code: st
   return { code: result, asks: true };
 }
 
-/** Which of the two a node calls: `confirm(…)`, `window.confirm(…)` or `globalThis.confirm(…)`. */
-function askedBy(node: Node, code: string): string | undefined {
+/** A call of one of the two: which, and what to have where it is named. */
+interface Asked extends Change {
+  readonly name: string;
+}
+
+/**
+ * Which of the two a node calls, if any: `confirm(…)`, `window.confirm(…)` or `globalThis.confirm(…)`. In a handler that
+ * is async, of an app with a package, the compiler has the runtime make the call, and gives it what to call:
+ *
+ *     callHanded(calleeOf(confirm), [question], …)
+ *     callHanded(methodOf(window, "confirm"), [question], …)
+ */
+function askedBy(node: Node, file: SourceFile): Asked | undefined {
   if (node.type !== 'CallExpression') {
     return undefined;
   }
-  const called = code.slice(node.callee.start, node.callee.end).replace(/\s+/g, '');
-  const [, owner, name] = /^(?:(window|globalThis|self)\.)?(confirm|alert)$/.exec(called) ?? [];
-  if (name === undefined) {
+  // A function of the app's own by that name, or a parameter, is not the browser's.
+  const isGlobal = (named: Node | undefined, names: readonly string[]): boolean => (
+    named?.type === 'Identifier' && names.includes(named.name) && file.referenceOf(named)?.binding === null
+  );
+  const isOwner = (named: Node | undefined) => isGlobal(named, ['window', 'globalThis', 'self']);
+  const asks = (name: string | undefined): name is string => name !== undefined && Object.hasOwn(NATIVE, name);
+
+  const callee = node.callee as Node;
+  if (isGlobal(callee, Object.keys(NATIVE)) || (callee.type === 'MemberExpression' && isOwner(callee.object as Node))) {
+    const name = calledName(callee);
+    return asks(name) ? { name, start: callee.start, end: callee.end, text: `globalThis.${NATIVE[name]}` } : undefined;
+  }
+
+  const found = node.arguments[0] as Node | undefined;
+  if (calledName(callee) !== 'callHanded' || found?.type !== 'CallExpression') {
     return undefined;
   }
-  // A function of the app's own by that name, or a parameter, is not the browser's.
-  const own = new RegExp(`\\b(?:const|let|var|function|class)\\s+${name}\\b|[{(,]\\s*(?:[\\w$]+\\s+as\\s+|[\\w$]+\\s*:\\s*)?${name}\\s*(?=[,)}=])`);
-  return owner === undefined && own.test(code) ? undefined : name;
+  const [first, second] = found.arguments as readonly Node[];
+  if (calledName(found.callee as Node) === 'calleeOf' && isGlobal(first, Object.keys(NATIVE))) {
+    const { name } = first as Extract<Node, { type: 'Identifier' }>;
+    return { name, start: first!.start, end: first!.end, text: `globalThis.${NATIVE[name]}` };
+  }
+  if (calledName(found.callee as Node) === 'methodOf' && isOwner(first) && second !== undefined) {
+    const name = textOf(second);
+    return asks(name) ? { name, start: first!.start, end: second.end, text: `globalThis, "${NATIVE[name]}"` } : undefined;
+  }
+  return undefined;
 }
 
 function isFunction(node: Node): node is FunctionNode {
