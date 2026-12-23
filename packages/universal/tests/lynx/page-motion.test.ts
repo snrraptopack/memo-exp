@@ -34,6 +34,7 @@ function fakeElement(tag: string): FakeElement {
 
 function stubHost(): void {
   stubGlobal('SystemInfo', { platform: 'Android' });
+  stubGlobal('innerHeight', 800);
   stubGlobal('requestAnimationFrame', (cb: (time: number) => void) => {
     cb(0);
     return 1;
@@ -179,7 +180,7 @@ describe('page-motion', () => {
       const forward = startAnimations();
       expect(forward).toHaveLength(1);
       expect(forward[0]!.element).toBe(detailPane.outerElement as unknown as FakeElement);
-      expect(forward[0]!.keyframes?.['0%']?.transform).toBe('scale(1.03)');
+      expect(forward[0]!.keyframes?.['0%']?.transform).toBe('translateY(1.5%) translateY(-12px) scale(1.03)');
 
       // Back: /chat/1 -> / hides detailPane (with EmptyPane inside) and reveals listPane.
       animations = [];
@@ -194,7 +195,7 @@ describe('page-motion', () => {
       const back = startAnimations();
       expect(back).toHaveLength(1);
       expect(back[0]!.element).toBe(listPane.outerElement as unknown as FakeElement);
-      expect(back[0]!.keyframes?.['0%']?.transform).toBe('scale(1.02)');
+      expect(back[0]!.keyframes?.['0%']?.transform).toBe('translateY(1%) translateY(-8px) scale(1.02)');
     } finally {
       stop();
     }

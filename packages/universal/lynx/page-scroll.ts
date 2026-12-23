@@ -113,6 +113,11 @@ export function rememberPagePlace(key: string, at: number): void {
   places.set(key, at);
 }
 
+/** How far down the page with this key was left. 0 for a new one. */
+export function pagePlace(key: string): number {
+  return places.get(key) ?? 0;
+}
+
 /** What ends the wait for a page that is not tall enough yet. */
 let stopTrying: () => void = () => {};
 

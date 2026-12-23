@@ -138,6 +138,8 @@ export class ElementAnimation {
     this.stop('finished');
     this.onfinish?.();
     this.settle.resolve(this);
+    // Whoever waited for it may change the page now, where nothing else brings a flush.
+    showSoon();
   }
 
   private stop(state: 'paused' | 'finished' | 'idle'): void {
@@ -257,6 +259,8 @@ export function comingAnimations(element: ElementRef): Promise<void> {
         }
       }
       resolve();
+      // What waited for it, an element that leaves, is taken off the page now, where nothing else brings a flush.
+      showSoon();
     };
     const ended = () => {
       going--;

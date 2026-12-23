@@ -963,11 +963,21 @@ its second window), and makes it the active one. The app's compiled route table 
   86 bytes (gzip). Each route's page is mounted with an entity of its own, by which all that belongs to it is found. While it
   waits, the `render` of each entity only notes that it was asked for, and an effect is cleaned up (`Entity.rest`). On its
   return what was missed runs once. Its nodes wait in a fragment, where they stay put away
-  (`insertBefore` in [native-tree.ts](../packages/universal/lynx/native-tree.ts)). Its data's connections stay open.
-  Measured in Lynx on Linux, without the desktop's own hiding of `z-index` (which phones do not have), as the time a press holds the thread:
+  (`setAside` and `insertBefore` in [native-tree.ts](../packages/universal/lynx/native-tree.ts)). **Nothing may be written to the Lynx
+  elements of a page as it is set aside.** Elsewhere the desktop hides an element with a `z-index` as it leaves. With pages that came
+  back, that had Lynxtron go round in a flush for ever after a few times (100 % of a processor, no way out). Its data's connections stay open.
+  Measured in Lynx on Linux, as the time a press holds the thread:
   Kasa's chats tab 1,700 ms before and 90 to 125 now, its people tab 1,350 and 140; in Stores, back to a store 340 and 53, back to the
-  home page 380 and 44. On the desktop that hiding has Lynx style the page again, and the chats tab takes 575 ms.
+  home page 380 and 44.
   A page opened for the first time costs what it did.
+- **The first press after a swipe back.** Lynx (4.3.0) notes that a finger drags a scroll view as it comes down, and forgets it as it is
+  lifted, but not when Android cancels the touch, which it does as it takes the swipe over. Once the page then scrolled by itself, to where it was left,
+  the next press counted as part of a drag and was dropped. [CanceledDrags.java](../packages/universal/android/app/src/main/java/com/lynx/tasm/behavior/ui/scroll/CanceledDrags.java)
+  clears that note, from Lynx's own package, as nothing else can reach it.
+- **The motion of a long page.** `transform` works around the middle of the element, which for a page of several screens is far below what is seen:
+  a page that came in at 1.03 of its size began too high, and came down. `around` in page-motion.ts moves it back, so the middle of the screen stands still.
+- **The phone's icons over the page.** [BarIcons.java](../packages/universal/android/app/src/main/java/dev/auwla/host/BarIcons.java) looks at what an edge-to-edge app has
+  drawn under the bars (`PixelCopy`), 200 ms after it drew, and makes the icons dark or light to suit.
 - **A link to the page before** goes back to it in place of adding it again (`follow` in
   [router.ts](../packages/universal/lynx/router.ts)).
 - **Back.** In the Android app, the phone's back button goes back a page, through `$routed`

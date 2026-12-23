@@ -1298,6 +1298,21 @@ export class NativeNode {
     return node;
   }
 
+  /**
+   * Take `node` off the page as a page that rests is (`kept-pages.ts`): it will be back as it is. So nothing is written to
+   * its Lynx elements. Desktop Lynx did not survive a page whose elements were hidden as they left, and shown again as they
+   * came back: after a few times it went round in its next flush for ever.
+   */
+  setAside(node: NativeNode): void {
+    if (!isDestroyed()) {
+      if (watcher !== null && node.element !== undefined && this.element !== undefined && this.isConnected) {
+        watcher.leaves(this, node);
+      }
+      node.putAway(true);
+    }
+    this.detach(node, true);
+  }
+
   remove(): void {
     this.parentNode?.removeChild(this);
   }
@@ -1340,7 +1355,7 @@ export class NativeNode {
    *
    * A view with a wrapper in it that was just emptied leaves with the next flush (`flush.ts`).
    */
-  private detach(node: NativeNode): void {
+  private detach(node: NativeNode, isKept = false): void {
     if (this.holdsShapes) {
       this.redraw();
     }
@@ -1350,7 +1365,8 @@ export class NativeNode {
       : node.outerElement === undefined ? undefined : this.flow.holderOf(node.outerElement);
     this.keeper?.update();
     if (holder !== undefined && node.outerElement !== undefined && !isDestroyed()) {
-      if (holdsEmptiedView(node.element!) || node.hasHiddenZIndex()) {
+      // One that is kept is not destroyed, so what is still to leave it can do so later.
+      if (!isKept && (holdsEmptiedView(node.element!) || node.hasHiddenZIndex())) {
         removeOnceEmptied(holder, node.outerElement);
         node.hiddenAsItLeft = true;
       } else {
@@ -1374,7 +1390,7 @@ export class NativeNode {
    * So all there is to do is to stop what goes on by itself: a sound, a list's news, a pager's timer. And to take the
    * listeners off, or none of it would ever leave the memory (`listeners.ts`).
    */
-  private putAway(): void {
+  private putAway(isKept = false): void {
     if (this.away === undefined) {
       const elements = new Set([this.element, this.outerElement, this.flow?.inner].filter((element) => element !== undefined));
       this.away = [...elements].map((element) => ({ element, all: silence(element) }));
@@ -1382,7 +1398,7 @@ export class NativeNode {
     if (this.typing === 'here') {
       setActiveElement(null);
     }
-    if (ignoresPadding() && this.element !== undefined && !this.hiddenAsItLeft && this.hasZIndex()) {
+    if (!isKept && ignoresPadding() && this.element !== undefined && !this.hiddenAsItLeft && this.hasZIndex()) {
       // On desktop Lynx (Lynxtron), removing an ancestor can leave a deep `z-index` descendant
       // painted on screen unless the `z-index` element itself is hidden as it leaves.
       __SetInlineStyles(this.element, 'display: none;');
@@ -1393,7 +1409,7 @@ export class NativeNode {
     this.pager?.close();
     this.letGo();
     this.flow?.leavePage();
-    this.shownNodes.forEach((child) => child.putAway());
+    this.shownNodes.forEach((child) => child.putAway(isKept));
   }
 
   /** Whether this element is placed in its own stacking layer via `z-index`. */

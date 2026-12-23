@@ -62,8 +62,11 @@ final class SystemBars {
         return brightness > 150;
     }
 
-    /** Let the window fill the screen, with bars that show what is behind them. */
-    static void drawBehind(Activity activity, boolean darkIcons) {
+    /**
+     * Let the window fill the screen, with bars that show what is behind them. `darkStatus` is for the icons at the top,
+     * `darkNavigation` for the buttons at the bottom.
+     */
+    static void drawBehind(Activity activity, boolean darkStatus, boolean darkNavigation) {
         Window window = activity.getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
@@ -80,23 +83,27 @@ final class SystemBars {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false);
-            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            int status = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+            int navigation = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             // The window has a controller only once it has its view, which this makes.
-            window.getDecorView().getWindowInsetsController().setSystemBarsAppearance(darkIcons ? light : 0, light);
+            window.getDecorView().getWindowInsetsController().setSystemBarsAppearance(
+                    (darkStatus ? status : 0) | (darkNavigation ? navigation : 0), status | navigation);
         } else {
-            drawBehindBeforeAndroid11(window, darkIcons);
+            drawBehindBeforeAndroid11(window, darkStatus, darkNavigation);
         }
     }
 
     /** The same on Android 8.1 to 10, which take it as flags on the window's view. */
     @SuppressWarnings("deprecation")
-    private static void drawBehindBeforeAndroid11(Window window, boolean darkIcons) {
+    private static void drawBehindBeforeAndroid11(Window window, boolean darkStatus, boolean darkNavigation) {
         int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-        if (darkIcons) {
-            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        if (darkStatus) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        }
+        if (darkNavigation) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         }
         window.getDecorView().setSystemUiVisibility(flags);
     }

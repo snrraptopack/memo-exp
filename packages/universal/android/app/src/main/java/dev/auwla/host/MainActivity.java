@@ -24,6 +24,7 @@ import com.lynx.tasm.LynxError;
 import com.lynx.tasm.LynxView;
 import com.lynx.tasm.LynxViewBuilder;
 import com.lynx.tasm.LynxViewClient;
+import com.lynx.tasm.behavior.ui.scroll.CanceledDrags;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -64,6 +65,9 @@ public final class MainActivity extends Activity implements PageHost {
      */
     private static final List<String> LINK_SCHEMES =
             Arrays.asList("http", "https", "mailto", "tel", "sms", "geo");
+
+    /** Keeps the phone's icons readable over the page. */
+    private BarIcons barIcons;
 
     /** What the page sits in, which keeps it clear of the keyboard and the bars. */
     private FrameLayout frame;
@@ -143,6 +147,9 @@ public final class MainActivity extends Activity implements PageHost {
         long began = SystemClock.uptimeMillis();
         boolean handled = super.dispatchTouchEvent(event);
         updates.touched(event, began - event.getEventTime(), SystemClock.uptimeMillis() - began, false);
+        if (action == MotionEvent.ACTION_CANCEL && page != null) {
+            CanceledDrags.forget(page);
+        }
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             lastTouchDone = SystemClock.uptimeMillis();
         }
@@ -170,6 +177,7 @@ public final class MainActivity extends Activity implements PageHost {
         setContentView(frame);
         waitForPage();
 
+        barIcons = new BarIcons(this);
         showBackground();
         SystemBars.follow(frame, getResources().getBoolean(R.bool.auwla_edge_to_edge), this::onSafeArea);
         followBackButton();
@@ -213,7 +221,7 @@ public final class MainActivity extends Activity implements PageHost {
         String own = getPreferences(MODE_PRIVATE).getString(THEME_COLOR, null);
         int background = own == null ? getColor(R.color.auwla_background) : colorOf(own);
         frame.setBackgroundColor(background);
-        SystemBars.drawBehind(this, SystemBars.needsDarkIcons(background));
+        barIcons.showOn(background);
     }
 
     /** A color the page named, or for `dark` and `light`, the app's own background for that look. */
@@ -287,6 +295,7 @@ public final class MainActivity extends Activity implements PageHost {
         }
 
         safeArea = edges;
+        barIcons.setBars(edges.top, edges.bottom);
         if (first) {
             page.renderTemplateUrl(BUNDLE, startData());
         } else {

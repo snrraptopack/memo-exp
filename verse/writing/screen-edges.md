@@ -102,6 +102,9 @@ own is followed too, when its styles say so with `color-scheme`:
 They go by the `background` in [`native.config.ts`](../reference/settings.md) for that look. For another color, name it in the page's head:
 `<meta name="theme-color" content="#18181b" />`.
 
+**With `edgeToEdge` the clock and battery stay readable by themselves.** The app looks at what your page shows under them: they turn light on
+a dark page and dark on a light one, also when one page of the app is dark and the next is light.
+
 ## The keyboard
 
 When the keyboard opens, the page gets shorter to make room, so a field at the bottom stays in

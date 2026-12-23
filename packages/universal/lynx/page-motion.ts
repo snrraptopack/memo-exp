@@ -36,7 +36,7 @@ import type { RouteHistory } from '@auwla/router';
 import { ElementAnimation, type Frame } from './animate';
 import { beforeFlush, flushPage } from './flush';
 import { watchTree, type NativeNode } from './native-tree';
-import { pageScrollTop, rememberPagePlace, showPagePlace } from './page-scroll';
+import { pagePlace, pageScrollTop, rememberPagePlace, showPagePlace } from './page-scroll';
 import { rememberScroll, restoreScroll } from './scroll-memory';
 import { setMoving } from './still';
 import { hintsOf } from './style-notes';
@@ -228,7 +228,8 @@ export function startPageMotion(
       if (moves) {
         const target = transitionTarget(page, revealed);
         if (target !== undefined) {
-          move = begin(target.node, target.watchParent, target.initialChild, direction);
+          const middle = pagePlace(history.location.key) + (globalThis as unknown as { readonly innerHeight: number }).innerHeight / 2;
+          move = begin(target.node, target.watchParent, target.initialChild, direction, middle);
         }
       }
     }
@@ -251,6 +252,7 @@ export function startPageMotion(
     watchParent: NativeNode | undefined,
     initialChild: NativeNode | undefined,
     direction: Direction,
+    middle: number,
   ): Move {
     /** When the first frame drew `target`. Building and laying out a page may take longer than the whole motion does. */
     let started: number | undefined;
@@ -282,7 +284,7 @@ export function startPageMotion(
         if (element === undefined) {
           return;
         }
-        incoming = new ElementAnimation(element, framesIn(direction), {
+        incoming = new ElementAnimation(element, framesIn(direction, middle), {
           duration: DURATION,
           easing: EASING,
           fill: 'backwards',
@@ -436,22 +438,37 @@ function sizeOf(node: NativeNode): number {
 }
 
 /**
+ * A page that begins `scale` as large as it is, and grows or shrinks around the middle of the screen. Lynx takes the middle
+ * of the page itself, which for a long one is far below the screen: its top then came down into place from above.
+ *
+ * `middle` is how far down the page the middle of the screen is, in pixels. The page's own height is not known yet, so
+ * its part of the way back is in percent of it.
+ */
+function around(middle: number, scale: number): string {
+  const more = scale - 1;
+  return `translateY(${rounded(more * 50)}%) translateY(${rounded(-more * middle)}px) scale(${scale})`;
+}
+
+function rounded(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
  * The new page: settles smoothly into place with a subtle `scale` above 1 (`>= 1`). Because the
  * old page leaves immediately, a horizontal `translateX` shift exposes a bare background strip on
  * the leading edge; scaling slightly above 1 keeps all four edges covered so no white strip can
  * flash while staying pure GPU `transform` (`opacity: 1`).
  */
-function framesIn(direction: Direction): Frame[] {
+function framesIn(direction: Direction, middle: number): Frame[] {
   if (direction === 'replace') {
     return [
       { offset: 0, opacity: 0.94 },
       { offset: 1, opacity: 1 },
     ];
   }
-  const start = direction === 'forward' ? 'scale(1.03)' : 'scale(1.02)';
   return [
-    { offset: 0, transform: start },
-    { offset: 1, transform: 'scale(1)' },
+    { offset: 0, transform: around(middle, direction === 'forward' ? 1.03 : 1.02) },
+    { offset: 1, transform: 'translateY(0%) translateY(0px) scale(1)' },
   ];
 }
 

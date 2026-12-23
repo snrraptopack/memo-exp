@@ -203,8 +203,7 @@ export class KeptPages {
     page.visit = this.going.from;
     page.holder = getActiveEnvironment().document.createDocumentFragment() as unknown as NativeNode;
     for (const node of nodes) {
-      // Taken out first, so the page hears that it left (`native-tree.ts`), and its motion with it.
-      node.parentNode!.removeChild(node);
+      node.parentNode!.setAside(node);
       page.holder.appendChild(node);
     }
     this.pages.push(page);

@@ -14,6 +14,9 @@ import { compileModules } from '../../compiler/src/pipeline';
 import { KeptPages } from '../lynx/kept-pages';
 import type { Direction } from '../lynx/page-motion';
 
+/** The native tree's own way to take a page out (`native-tree.ts`). A browser's has no more to do than this. */
+Object.assign(Node.prototype, { setAside(this: Node, node: Node) { this.removeChild(node); } });
+
 /** What the pages of the test apps tell, in order. */
 const told: string[] = [];
 let sequence = 0;
