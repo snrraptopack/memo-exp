@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { androidParts, needsNewApp } from '../src/android.ts';
+import { androidParts, keepClear, needsNewApp } from '../src/android.ts';
 import { isSourceFile, serveUpdates, watchProject } from '../src/live-updates.ts';
 import { NATIVE_APIS } from '../src/native-apis.ts';
 import { nativeSettings } from '../src/native-config.ts';
@@ -166,4 +166,18 @@ it('builds the Android app again only for what its bundle cannot bring', () => {
   expect(needsNewApp(installed, androidParts(settings, { apis: [], elements: [] }))).toBe(false);
   expect(needsNewApp(installed, androidParts(settings, { apis: [first!, second!], elements: [element] }))).toBe(true);
   expect(needsNewApp(installed, androidParts({ ...settings, name: 'My Notes' }, { apis: [first!], elements: [element] }))).toBe(true);
+});
+
+it('keeps a page below the clock that asks for the whole screen and leaves no room there', () => {
+  const settings = nativeSettings(tmpdir(), { name: 'Notes', edgeToEdge: true }, undefined);
+  expect(keepClear(settings, { leavesRoom: false }).edgeToEdge).toBe(false);
+  expect(keepClear(settings, { leavesRoom: true })).toBe(settings);
+
+  // Leaving room later takes a new build of the app, as the choice is in it and not in its bundle.
+  const parts = (leavesRoom: boolean) => androidParts(keepClear(settings, { leavesRoom }), { apis: [], elements: [] });
+  expect(needsNewApp(parts(false), parts(true))).toBe(true);
+
+  // An app that did not ask for it has nothing to be told.
+  const plain = nativeSettings(tmpdir(), { name: 'Notes' }, undefined);
+  expect(keepClear(plain, { leavesRoom: false })).toBe(plain);
 });

@@ -65,7 +65,8 @@ export interface NativeConfig {
   /**
    * Whether the page fills the whole screen, under the phone's bars too, as `viewport-fit=cover`
    * makes a web page do. The page then keeps clear of them with `env(safe-area-inset-top)` and the
-   * other three edges. Default false: the page gets the space between the bars.
+   * other three edges. An app whose styles never name that one is kept between the bars all the same, and the
+   * build says so. Default false: the page gets the space between the bars.
    */
   readonly edgeToEdge?: boolean;
   /**

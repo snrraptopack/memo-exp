@@ -1173,6 +1173,9 @@ and their icons dark or light to show on it. That is what a page gets in a brows
 With `edgeToEdge: true` the page gets the whole screen, as `viewport-fit=cover` gives it on the
 web, and keeps clear of the bars with the same CSS:
 
+An app that asks for it and has `env(safe-area-inset-top)` in none of its styles is built without it (`keepClear` in
+[android.ts](../packages/universal/src/android.ts)), and the command says so.
+
 ```css
 .header {
   padding-top: env(safe-area-inset-top);

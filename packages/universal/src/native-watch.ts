@@ -13,7 +13,7 @@
 import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  compiledApp, fontsOf, inspectNative, lynxBundler, pageOf, writeFile,
+  compiledApp, fontsOf, inspectNative, lynxBundler, pageOf, withoutComments, writeFile,
   LOCALES_MODULE, PAGE_ENTRY, RUNTIME_PATH,
   type CompiledApp, type NativeBuild, type NativeBuildOptions, type RootComponent,
 } from './native-build.ts';
@@ -159,7 +159,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
     const fonts = await fontsOf(build, root);
     const app = compiledApp(build, root, fonts, options.fontsApart);
     const files = filesOf(app, state.component, state.found);
-    if (fonts.map(({ path }) => path).join() !== state.found.fonts.map(({ path }) => path).join() || app.html !== state.html || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
+    if (fonts.map(({ path }) => path).join() !== state.found.fonts.map(({ path }) => path).join() || app.leavesRoom !== state.found.leavesRoom || app.html !== state.html || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
       return undefined;
     }
 
@@ -226,11 +226,6 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
     },
     close,
   };
-}
-
-/** `code` without its comments, which may name what the code does not use. Texts are left as they are. */
-function withoutComments(code: string): string {
-  return code.replace(/(["'`])(?:\\[^]|(?!\1)[^\\])*\1|\/\/.*|\/\*[^]*?\*\//g, (part, quote?: string) => (quote === undefined ? ' ' : part));
 }
 
 /**

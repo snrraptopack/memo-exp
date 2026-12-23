@@ -106,3 +106,28 @@ it('gives an app the native APIs it uses, and no others', async () => {
     rmSync(outDir, { recursive: true, force: true });
   }
 }, 60_000);
+
+it('sees whether the styles leave room for the clock, and not only a comment', async () => {
+  const project = (component: string) => {
+    const root = join(import.meta.dir, 'fixtures', `.room-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, 'main.ts'), "import { mount } from '@auwla/runtime';\nimport { App } from './App.auwla';\nmount('app', App);\n");
+    writeFileSync(join(root, 'App.auwla'), component);
+    return root;
+  };
+  const app = (style: string, inline = '') => `export function App() {\n  return <header class="top"${inline}>"Notes"</header>;\n}\n<style>\n  .top { ${style} }\n</style>\n`;
+  const roots = [
+    project(app('padding-top: calc(env( safe-area-inset-top, 0px ) + 12px);')),
+    project(app('color: red;', ' style="padding-top: env(safe-area-inset-top)"')),
+    project(app('padding-bottom: env(safe-area-inset-bottom); /* not env(safe-area-inset-top) */')),
+  ];
+  try {
+    const rooms: boolean[] = [];
+    for (const root of roots) {
+      rooms.push((await buildNative({ root, clientEntry: 'main.ts', quiet: true })).leavesRoom);
+    }
+    expect(rooms).toEqual([true, true, false]);
+  } finally {
+    roots.forEach((root) => rmSync(root, { recursive: true, force: true }));
+  }
+}, 60_000);

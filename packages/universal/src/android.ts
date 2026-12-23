@@ -100,7 +100,7 @@ export async function runAndroid(asked: AndroidOptions): Promise<number> {
   const serverURL = options.serverURL ?? (servedHere ? `http://localhost:${port}` : settings.server);
 
   const built = await buildNative(bundleOptions(options, settings, serverURL));
-  const outputs = await buildAndroidApp({ options, settings, built, java, sdk, ...(release === undefined ? {} : { signing: release.environment }) });
+  const outputs = await buildAndroidApp({ options, settings: keepClear(settings, built), built, java, sdk, ...(release === undefined ? {} : { signing: release.environment }) });
   const file = join(options.root, 'dist', appName(options.root));
   if (release !== undefined) {
     copyFileSync(join(outputs, 'bundle', 'release', 'app-release.aab'), `${file}.aab`);
@@ -129,6 +129,20 @@ export async function runAndroid(asked: AndroidOptions): Promise<number> {
   return await openOnPhone({ adb: join(sdk, 'platform-tools', executable('adb')), apk, id, options, port, servedHere });
 }
 
+/** What to say of an app that asks for the whole screen and does not leave room for the bars. */
+const NO_ROOM = [
+  'Your app has `edgeToEdge: true`, but its styles never leave room for the clock and the battery, so the page stays below them.',
+  'To fill the whole screen, add this to what is at the top of your pages: `padding-top: env(safe-area-inset-top)`.',
+].join('\n');
+
+/**
+ * The settings, with the page kept between the phone's bars when it would run under them unprepared: the app asks for
+ * the whole screen (`edgeToEdge`), and no style of it leaves room at the top.
+ */
+export function keepClear(settings: NativeSettings, { leavesRoom }: Pick<NativeBuild, 'leavesRoom'>): NativeSettings & { readonly leftNoRoom?: true } {
+  return settings.edgeToEdge && !leavesRoom ? { ...settings, edgeToEdge: false, leftNoRoom: true } : settings;
+}
+
 /** How the app's bundle is built for its Android app, on the server at `serverURL`. */
 function bundleOptions(options: AndroidOptions, settings: NativeSettings, serverURL: string | undefined): NativeBuildOptions {
   return {
@@ -150,7 +164,7 @@ function bundleOptions(options: AndroidOptions, settings: NativeSettings, server
  */
 async function buildAndroidApp({ options, settings, built, java, sdk, signing, watchPort }: {
   readonly options: AndroidOptions;
-  readonly settings: NativeSettings;
+  readonly settings: ReturnType<typeof keepClear>;
   readonly built: NativeBuild;
   readonly java: Java;
   readonly sdk: string;
@@ -158,6 +172,9 @@ async function buildAndroidApp({ options, settings, built, java, sdk, signing, w
   readonly watchPort?: number;
 }): Promise<string> {
   const { bundle, apis, elements, fonts } = built;
+  if (settings.leftNoRoom === true) {
+    console.log(`\n${NO_ROOM}`);
+  }
   const project = writeProject({ root: options.root, settings, bundle, sdk, apis, elements, fonts, ...(watchPort === undefined ? {} : { watchPort }) });
   if (apis.length > 0) {
     console.log(`\nNative APIs the app uses: ${apis.map((api) => api.title).join(', ')}`);
@@ -401,13 +418,14 @@ async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
    * what to say of it.
    */
   const show = async (changed?: readonly string[]): Promise<string> => {
-    const settings = await readNativeConfig(root);
-    const how = JSON.stringify(settings);
+    const asked = await readNativeConfig(root);
+    const how = JSON.stringify(asked);
     if (builder?.settings !== how) {
       await builder?.watch.close();
-      builder = { settings: how, watch: watchNative({ ...bundleOptions(options, settings, serverURL), quiet: true }) };
+      builder = { settings: how, watch: watchNative({ ...bundleOptions(options, asked, serverURL), quiet: true }) };
     }
     const next = await builder.watch.build(changed);
+    const settings = keepClear(asked, next);
     const id = idOf(root, settings);
     const bundle = readFileSync(next.bundle);
     const parts = androidParts(settings, next);

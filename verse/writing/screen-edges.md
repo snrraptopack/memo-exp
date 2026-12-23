@@ -78,6 +78,10 @@ Add your own spacing with `calc`:
 }
 ```
 
+If you turn on `edgeToEdge` and write `env(safe-area-inset-top)` nowhere, Auwla keeps the page below the clock anyway, and
+`auwla android` tells you. Once it is anywhere in your styles, the whole screen is yours. So check each page: one that you forget goes
+under the clock.
+
 The sizes update when the phone is turned. Where nothing covers the page, as in a desktop window,
 they are `0`, so the same CSS is right everywhere.
 

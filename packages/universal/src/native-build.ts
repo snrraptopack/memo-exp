@@ -95,6 +95,8 @@ export interface NativeBuild {
   readonly apis: readonly NativeApi[];
   /** The elements the app uses that Android has as libraries of their own (`native-elements.ts`). */
   readonly elements: readonly NativeElement[];
+  /** Whether its styles leave room for the phone's status bar anywhere: `env(safe-area-inset-top)`. */
+  readonly leavesRoom: boolean;
   /** The web fonts the app links to, as files on this PC (`google-fonts.ts`). */
   readonly fonts: readonly FontFile[];
 }
@@ -245,6 +247,7 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     network,
     apis,
     elements: usedNativeElements(bundled + compiled.madeByCall, styles.blurs.length > 0, compiled.drawsText),
+    leavesRoom: compiled.leavesRoom,
     fonts,
   };
   return { built, component, application, app: compiled, ...(localesCode === undefined ? {} : { localesCode }) };
@@ -304,6 +307,8 @@ export interface CompiledApp {
   readonly picksFiles: boolean;
   /** Whether it has a drawing written as text (`innerHTML`). */
   readonly drawsText: boolean;
+  /** Whether its styles leave room for the phone's status bar (`NativeBuild`). */
+  readonly leavesRoom: boolean;
   /** The elements that no template has, as one would have them: `["svg"]`. */
   readonly madeByCall: string;
   /** The files of `BROWSER_PARTS` that it needs. */
@@ -327,6 +332,14 @@ export async function fontsOf({ client }: ApplicationBuild, root: string): Promi
  * `createSourceComponentValue("svg", { … })`. Every other is in a template.
  */
 const MADE_BY_CALL = /\bcreate(?:Source)?ComponentValue\(\s*["']([a-z][\w-]*)["']/g;
+
+/** `code` without its comments, which may name what the code does not use. Texts are left as they are. */
+export function withoutComments(code: string): string {
+  return code.replace(/(["'`])(?:\\[^]|(?!\1)[^\\])*\1|\/\/.*|\/\*[^]*?\*\//g, (part, quote?: string) => (quote === undefined ? ' ' : part));
+}
+
+/** The room a style leaves for the phone's status bar. */
+const ROOM_AT_TOP = /\benv\(\s*safe-area-inset-top\b/;
 
 /** What the compiler made of the app, as Lynx needs it. Throws the app's mistake when it has one. */
 export function compiledApp({ client }: ApplicationBuild, root: string, fonts: readonly FontFile[] = [], fontsApart = false): CompiledApp {
@@ -376,7 +389,7 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   ];
   const readsData = /@auwla\/data\b/.test(code);
   const fingerprint = createHash('sha256').update(modules).digest('hex').slice(0, 16);
-  return { browserParts, readsData, fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), madeByCall };
+  return { browserParts, readsData, fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), leavesRoom: ROOM_AT_TOP.test([...sheets.map(([, css]) => css), withoutComments(code)].join('\n')), madeByCall };
 }
 
 /** The text of the page's entry, for a compiled app in the folder `work`. */
