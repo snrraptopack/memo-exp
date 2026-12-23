@@ -787,6 +787,60 @@ it('shows words with the letters their style asks for, and keeps them as they we
 
     words.data = 'Closed';
     expect(fake(words).attributes.get('text')).toBe('CLOSED');
+
+    // A class that comes or goes changes the words that are there.
+    box.className = '';
+    flushPage();
+    expect(fake(words).attributes.get('text')).toBe('Closed');
+    box.className = 'loud';
+    flushPage();
+    expect(fake(words).attributes.get('text')).toBe('CLOSED');
+  });
+});
+
+it('takes letters and the color of an icon from the look around them, also once that is another', async () => {
+  const css = ':root{--ink:#111;--letters:none}[data-look="a"]{--ink:#a00;--letters:uppercase}[data-look="b"]{--ink:#0b0}'
+    + '.title{color:var(--ink);text-transform:var(--letters)}';
+  await withStyles(css, () => {
+    const store = NativeNode.element('div', 0);
+    store.setAttribute('data-look', 'a');
+    const title = NativeNode.element('h1', 0);
+    title.className = 'title';
+    const words = nativeText('Volt Kiosk', false);
+    title.appendChild(words);
+    const icon = NativeNode.element('span', 0);
+    icon.className = 'title';
+    icon.innerHTML = '<svg viewBox="0 0 24 24" stroke="currentColor"><path d="M1 1"/></svg>';
+    store.appendChild(title);
+    store.appendChild(icon);
+    NativeNode.page(fakeElement('page') as never).appendChild(store);
+    const shown = () => {
+      flushPage();
+      return [fake(words).attributes.get('text'), /stroke="([^"]*)"/.exec(String(fake(icon.childNodes[0]!).attributes.get('content')))?.[1]];
+    };
+    expect(shown()).toEqual(['VOLT KIOSK', '#a00']);
+
+    store.setAttribute('data-look', 'b');
+    expect(shown()).toEqual(['Volt Kiosk', '#0b0']);
+    store.removeAttribute('data-look');
+    expect(shown()).toEqual(['Volt Kiosk', '#111']);
+    store.setAttribute('data-look', 'a');
+    expect(shown()).toEqual(['VOLT KIOSK', '#a00']);
+  });
+});
+
+it('has a color of the element itself in the variable that `currentColor` is', async () => {
+  await withStyles('.dot{background-color:currentColor}', () => {
+    const box = NativeNode.element('div', 0);
+    box.setAttribute('style', 'width: 4px; color: teal');
+    expect(fake(box).attributes.get('inline-styles')).toBe('--aw-color: teal; width: 4px; color: teal');
+    box.setAttribute('style', 'border-color: currentColor');
+    expect(fake(box).attributes.get('inline-styles')).toBe('border-color: var(--aw-color, black)');
+  });
+  await withStyles('.dot{color:red}', () => {
+    const box = NativeNode.element('div', 0);
+    box.setAttribute('style', 'color: teal');
+    expect(fake(box).attributes.get('inline-styles')).toBe('color: teal');
   });
 });
 

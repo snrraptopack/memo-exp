@@ -44,6 +44,7 @@
 import { Features, transform } from 'lightningcss';
 import { generate, List, parse, walk, type CssNode, type ListItem, type Rule } from 'css-tree';
 import { dropNames, gridByPart, namedGrids, numberPlaces, rowPlaces, type NamedGrid, type RowPlaces } from './css-areas.ts';
+import { followColor, takesColorHere, variablesWithin, weightByAxis } from './css-companions.ts';
 import { gatherRules } from './css-rules.ts';
 import { growWithWindow } from './css-sizes.ts';
 import {
@@ -85,6 +86,14 @@ export interface CssVarNote {
   readonly media?: string;
   readonly name: string;
   readonly value: string;
+}
+
+/**
+ * The variables that a rule sets on an element other than the page, `[data-theme="kiosk"] { --title-letters: uppercase }`:
+ * only those that a `color` or a `text-transform` takes its value from, as the page has to know these itself.
+ */
+export interface ScopedVars extends Pick<StyleHint, 'classes' | 'under' | 'media'> {
+  readonly vars: Readonly<Record<string, string>>;
 }
 
 /**
@@ -172,6 +181,9 @@ export interface CssNotes {
   readonly hints: StyleHint[];
   readonly colors?: ColorNote[];
   readonly vars?: CssVarNote[];
+  readonly scopedVars?: ScopedVars[];
+  /** Whether the app draws something in the color of the words, which is a variable then (`css-companions.ts`). */
+  followsColor?: true;
   /** The attributes some style selects by, and the class that stands for each. */
   readonly attributes: { readonly name: string; readonly value: string | null; readonly className: string }[];
   /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */
@@ -185,7 +197,7 @@ export interface CssNotes {
 }
 
 export function cssNotes(): CssNotes {
-  return { blurs: [], hints: [], colors: [], vars: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
+  return { blurs: [], hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
 }
 
 /** What all of an app's CSS says together, which each file is rewritten by. */
@@ -203,6 +215,10 @@ export interface CssContext {
   readonly rings: boolean;
   /** The font families that the app brings with it (`google-fonts.ts`). */
   readonly fonts: ReadonlySet<string>;
+  /** The variables that some `font-weight` takes its number from. */
+  readonly weights: ReadonlySet<string>;
+  /** The variables that some `color` or `text-transform` takes its value from. */
+  readonly asked: ReadonlySet<string>;
   /** The grids that name their places, for an element whose grid is in another file (`css-areas.ts`). */
   readonly grids: readonly NamedGrid[];
   /**
@@ -220,6 +236,9 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   const definitions = new Map<string, string[]>();
   const mixes = new Map<string, string>();
   const grids: NamedGrid[] = [];
+  const weights: string[] = [];
+  const asked: string[] = [];
+  const notes = cssNotes();
   let stylesTags = false;
   let placesOwn = files.some((css) => /\b(?:align|justify|place)-self\b/.test(css));
   for (const css of files) {
@@ -243,6 +262,15 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
           values.push(valueOf(node).trim());
         }
       }
+      if (node.type === 'Declaration') {
+        if (node.property === 'font-weight') {
+          weights.push(valueOf(node));
+        } else if (/^(?:color|text-transform)$/.test(node.property)) {
+          asked.push(valueOf(node));
+        } else if (notes.followsColor === undefined && takesColorHere(node.property, valueOf(node).trim())) {
+          notes.followsColor = true;
+        }
+      }
       if (!placesOwn && node.type === 'Block') {
         const said = node.children.toArray().flatMap((one) => (one.type === 'Declaration' ? [one.property] : []));
         placesOwn = said.some((name) => /^(?:justify|place)-items$/.test(name)) && !said.includes('display');
@@ -251,13 +279,15 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     });
   }
   return {
-    notes: cssNotes(),
+    notes,
     variables: new Map([...definitions].map(([name, [first]]) => [name, first!])),
     mixes,
     paints: paintsOf(definitions),
     stylesTags,
     rings: files.some((css) => css.includes('outline-offset')),
     fonts: new Set(fonts),
+    weights: variablesWithin(weights, definitions),
+    asked: variablesWithin(asked, definitions),
     grids,
     placesOwn,
   };
@@ -320,7 +350,9 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       const radius = takeBackdropBlur(rule.block.children);
       if (radius !== undefined && rule.prelude.type === 'SelectorList') {
         rule.prelude.children.forEach((selector) => {
-          blurs.push({ classes: classesOfSubject(selector), radius });
+          if (!isForPart(selector)) {
+            blurs.push({ classes: classesOfSubject(selector), radius });
+          }
         });
       }
       const media = this.atrule !== null && this.atrule.name === 'media' && this.atrule.prelude !== null
@@ -331,6 +363,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
         return;
       }
       notePageVars(rule, media, notes);
+      noteScopedVars(rule, media, context);
       // Note layout hints before rewriting declarations (e.g. `inline-flex` → `flex`) so Flow
       // still knows whether an element stands inline among words.
       noteHints(rule, media, notes, context.placesOwn);
@@ -571,12 +604,15 @@ function setMixes(declarations: List<CssNode>, variables: ReadonlyMap<string, st
 }
 
 /** Say what the rule's declarations say in Lynx's words. */
-function rewriteDeclarations(rule: Rule, { variables, mixes, paints, rings, fonts }: CssContext, paddedInsetRings: ReadonlySet<string>): void {
+function rewriteDeclarations(rule: Rule, { notes, variables, mixes, paints, rings, fonts, weights }: CssContext, paddedInsetRings: ReadonlySet<string>): void {
   const { children } = rule.block;
   fontByPart(children);
   sayFamilies(children, fonts);
   if (fonts.size > 0) {
-    weightByAxis(children);
+    weightByAxis(children, weights);
+  }
+  if (notes.followsColor === true) {
+    followColor(children);
   }
   setMixes(children, variables, mixes);
   children.forEach((node, item) => {
@@ -647,26 +683,6 @@ function fontByPart(declarations: List<CssNode>): void {
     } else if (/^(?:inherit|unset)$/.test(valueOf(node))) {
       // Letters are as those around them anyway.
       declarations.remove(item);
-    }
-  });
-}
-
-/**
- * Lynx has one file for a font family, and makes only a bold from it. Where that file holds all weights
- * (`google-fonts.ts`), it draws the one that the font's `wght` axis asks for: `font-weight: 500`, a real 700.
- *
- * Android would make a real bold bolder still, so a phone keeps the bold it makes (`--aw-bold`, `lynx/sticky.ts`).
- */
-function weightByAxis(declarations: List<CssNode>): void {
-  declarations.forEach((node, item) => {
-    if (node.type !== 'Declaration' || node.property !== 'font-weight') {
-      return;
-    }
-    const said = valueOf(node);
-    const weight = Number({ normal: '400', bold: '700', bolder: '700', lighter: '300' }[said] ?? said);
-    if (weight >= 1 && weight <= 1000) {
-      const axis = `"wght" ${weight}`;
-      declarations.insert(declarations.createItem(declarationOf(['font-variation-settings', weight < 600 ? axis : `var(--aw-bold, ${axis})`])), item);
     }
   });
 }
@@ -1270,10 +1286,8 @@ function notePageVars(rule: Rule, media: string, notes: CssNotes): void {
     return;
   }
   rule.prelude.children.forEach((selector) => {
-    const parts = selector.type === 'Selector' ? selector.children.toArray() : [];
-    const isPage = parts.some((part) => (part.type === 'PseudoClassSelector' && part.name === 'root') || (part.type === 'TypeSelector' && part.name === 'page'));
-    if (isPage && !parts.some((part) => part.type === 'Combinator')) {
-      const classes = classesIn(parts);
+    if (isForPage(selector)) {
+      const classes = classesOfSubject(selector);
       for (const { name, value } of declarations) {
         notes.vars?.push({ classes, ...(media === '' ? {} : { media }), name, value });
       }
@@ -1287,6 +1301,37 @@ function notePageVars(rule: Rule, media: string, notes: CssNotes): void {
       }
     }
   });
+}
+
+/** Whether a selector is about the page itself: `:root`, `html`, `body.wide`. */
+function isForPage(selector: CssNode): boolean {
+  const parts = selector.type === 'Selector' ? selector.children.toArray() : [];
+  const subject = parts.slice(parts.findLastIndex((part) => part.type === 'Combinator') + 1);
+  return subject.some((part) => (part.type === 'PseudoClassSelector' && part.name === 'root') || (part.type === 'TypeSelector' && part.name === 'page'));
+}
+
+/**
+ * Whether a selector is about something that a browser has in an element, and not about the element:
+ * `input::-webkit-search-cancel-button { display: none }` hides the cross in a search field, and not the field.
+ */
+function isForPart(selector: CssNode): boolean {
+  return selector.type === 'Selector' && selector.children.toArray().some(({ type }) => type === 'PseudoElementSelector');
+}
+
+/** Note the variables a rule sets on elements in the page, as far as the page has to know them (`ScopedVars`). */
+function noteScopedVars(rule: Rule, media: string, { asked, notes }: CssContext): void {
+  if (asked.size === 0) {
+    return;
+  }
+  const vars: Record<string, string> = {};
+  rule.block.children.forEach((node) => {
+    if (node.type === 'Declaration' && asked.has(node.property)) {
+      vars[node.property] = valueOf(node).trim();
+    }
+  });
+  if (Object.keys(vars).length > 0) {
+    notes.scopedVars?.push(...placementsOf(rule, media).map((placement) => ({ ...placement, vars })));
+  }
 }
 
 /** Transient pointer/focus pseudo-classes that never apply to an element's resting layout or icon color. */
@@ -1444,7 +1489,8 @@ function noteHints(rule: Rule, media: string, notes: CssNotes, placesOwn: boolea
 function placementsOf(rule: Rule, media: string): Pick<StyleHint, 'classes' | 'under' | 'media'>[] {
   const selectors = rule.prelude.type === 'SelectorList' ? rule.prelude.children.toArray() : [];
   return selectors.flatMap((selector) => {
-    const classes = isTransientSelector(selector) ? [] : classesOfSubject(selector);
+    // What is for the page, `:root[data-theme="dark"]`, is not for an element in it that has the attribute too.
+    const classes = isTransientSelector(selector) || isForPage(selector) || isForPart(selector) ? [] : classesOfSubject(selector);
     if (classes.length === 0) {
       return [];
     }

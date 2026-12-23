@@ -35,6 +35,7 @@
 .aw-mark {
   background-color: #ffff00;
   color: #000000;
+  --aw-color: #000000;
 }
 
 .aw-small, .aw-sub, .aw-sup {

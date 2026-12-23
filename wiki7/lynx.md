@@ -588,7 +588,10 @@ What the Stores app needed, each for every app:
 | A grid without columns | Its rows are too low for a text of two lines, which is drawn over what is below | A column of flexbox (`stackPlainGrids`), but for one with a height of its own, one whose children lie over each other, and `grid-auto-flow: column`. `justify-items` is its `align-items`, and `justify-self` a class that the page gives (`acrossStack`, `flow.ts`) |
 | `grid-template-areas`, `[name]` in columns, `grid-template`, `grid` | Passed over, and a variable in a grid's lines too | Numbers, which the build works out, for each `@media` that has other areas ([css-areas.ts](../packages/universal/src/css-areas.ts)) |
 | `repeat(auto-fill, minmax(84px, 1fr))` | None | The page counts the columns (`NativeNode.fillColumns`) |
-| `text-transform` | None | The page changes the words it gives Lynx (`lettersAsShown`). A class that changes on an element further out is not followed |
+| `text-transform` | None | The page changes the words it gives Lynx (`lettersAsShown`), and again as a class or an attribute further out changes them. Where the value is a variable, it looks for the nearest rule that sets it (`valueAt`, `style-notes.ts`), as for the color of an icon |
+| `currentColor`, and an edge or a shadow without a color | Nothing is drawn | Each rule with a `color` sets `--aw-color` too, and these take it, in an app that has one of them ([css-companions.ts](../packages/universal/src/css-companions.ts)) |
+| `font-weight: var(--heavy)` | The font's weights are chosen by a number that the build writes, and there is none | Where the variable is set, so is one with the number (there too). Letters without a weight get 400, as a font may begin at a lighter one |
+| `input::-webkit-search-cancel-button { display: none }` | None | It says nothing of the field itself (`isForPart`) |
 | `clamp(2rem, 5vw, 4rem)` | None | Two `@media` rules (`growWithWindow`) |
 | `:is(a, b)` | None | A selector for each (`writeOutChoices`) |
 | `margin: 0 -20px` | The packager saves the space, and `0-20px` is read as something else | Side by side (`marginsBySide`) |

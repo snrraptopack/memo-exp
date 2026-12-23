@@ -7,8 +7,8 @@
  * For how an element is built, the app's classes around it are compared too: `.system span { text-align: center }`
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
-import type { ColorNote, CssNotes, GeneratedBox, StyleHint } from '../src/lynx-css';
-import type { GeneratedPlace } from '../src/lynx-names';
+import type { ColorNote, CssNotes, GeneratedBox, ScopedVars, StyleHint } from '../src/lynx-css';
+import { COLOR_VARIABLE, type GeneratedPlace } from '../src/lynx-names';
 
 export type StyleNotes = CssNotes;
 
@@ -94,7 +94,15 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   hintRules = new RulesByClass(notes.hints);
   colorRules = new RulesByClass(notes.colors ?? []);
   changesLetters = notes.hints.some(({ letters }) => letters !== undefined && letters !== 'none');
-  telling = new Set([...notes.hints, ...(notes.colors ?? [])].flatMap(({ under = [] }) => under.flat()));
+  scopeRules = new RulesByClass(notes.scopedVars ?? []);
+  knownScopes = new Map();
+  telling = new Set([
+    ...[...notes.hints, ...(notes.colors ?? []), ...(notes.scopedVars ?? [])].flatMap(({ under = [] }) => under.flat()),
+    // What sets a variable tells all that is in it.
+    ...(notes.scopedVars ?? []).flatMap(({ classes }) => classes),
+    // And so does what changes the letters of a text.
+    ...notes.hints.flatMap(({ classes, letters }) => (letters === undefined ? [] : classes)),
+  ]);
   boxRules = new RulesByClass(notes.generated);
   blurRules = new RulesByClass(notes.blurs);
 }
@@ -138,7 +146,10 @@ interface Placed<Rule> {
 class RulesByClass<Rule extends { readonly classes: readonly string[] }> {
   private readonly byClass = new Map<string, Placed<Rule>[]>();
 
+  readonly isEmpty: boolean;
+
   constructor(rules: readonly Rule[]) {
+    this.isEmpty = rules.length === 0;
     rules.forEach((rule, index) => {
       // The last is the most telling: the first ones are the tag's and the component's.
       const key = rule.classes.findLast((name) => !name.startsWith('aw-')) ?? rule.classes.at(-1)!;
@@ -169,6 +180,10 @@ let hintRules = new RulesByClass(NO_NOTES.hints);
 let colorRules = new RulesByClass<ColorNote>([]);
 let boxRules = new RulesByClass(NO_NOTES.generated);
 let blurRules = new RulesByClass(NO_NOTES.blurs);
+let scopeRules = new RulesByClass<ScopedVars>([]);
+
+/** The rules that set variables on an element, by its classes: this is asked of everything around a text or an icon. */
+let knownScopes = new Map<string, ScopedVars[]>();
 
 /** How much a rule weighs against others: a class more than a tag, which is a class with `aw-` before it here. */
 function weightOf({ classes, under = [] }: { readonly classes: readonly string[]; readonly under?: readonly (readonly string[])[] }): number {
@@ -239,7 +254,19 @@ export function colorOf(node: PlacedNode): string | undefined {
       }
     }
   }
-  return best === undefined ? undefined : resolveThemeColor(best.color, node);
+  return best === undefined ? undefined : valueAt(best.color, node);
+}
+
+/** An element's own `style`, with its color in the variable that `currentColor` is here (`src/css-companions.ts`). */
+export function withColorVariable(style: string): string {
+  if (notes.followsColor !== true || !style.includes('olor')) {
+    return style;
+  }
+  const followed = style.replace(/\bcurrentcolor\b/gi, `var(${COLOR_VARIABLE}, black)`);
+  const color = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(followed)?.[1]?.trim();
+  return color === undefined || /^(?:inherit|initial|unset|var\(--aw-color, black\))$/.test(color)
+    ? followed
+    : `${COLOR_VARIABLE}: ${color.replace(/\s*!important$/, '')}; ${followed}`;
 }
 
 /** The page's own `color` (`body` / `:root`), as a fallback when no closer ancestor sets one. */
@@ -249,10 +276,10 @@ export function pageColor(): string | undefined {
 }
 
 /**
- * The color that `value` is at `node`: itself, or for a `var(--x)` what the nearest `style` around it sets, and else
- * what `:root` does, for the active page classes and `@media` state.
+ * What `value` is at `node`: itself, or for a `var(--x)` what the nearest element around it sets, by its `style` or by a
+ * rule for it, and else what `:root` does, for the active page classes and `@media` state.
  */
-function resolveThemeColor(value: string, node: PlacedNode, depth = 0): string | undefined {
+function valueAt(value: string, node: PlacedNode, depth = 0): string | undefined {
   const trimmed = value.trim();
   if (!trimmed.includes('var(')) {
     return trimmed;
@@ -266,22 +293,42 @@ function resolveThemeColor(value: string, node: PlacedNode, depth = 0): string |
   }
   const name = match[1]!;
   for (let around: PlacedNode | null = node; around !== null; around = around.parentNode) {
-    const own = around.ownVariable?.(name);
+    const own = around.ownVariable?.(name) ?? scopedVariable(name, around);
     if (own !== undefined) {
-      return resolveThemeColor(own, around, depth + 1);
+      return valueAt(own, around, depth + 1);
     }
   }
   const vars = notes.vars ?? [];
+  // `[data-theme="dark"]` alone may be for the page too, and names more than `:root` does.
+  const ofPage = scopedVariable(name, { allClasses: '', shownClasses: [...pageClasses].join(' '), parentNode: null });
+  if (ofPage !== undefined) {
+    return valueAt(ofPage, node, depth + 1);
+  }
   for (let i = vars.length - 1; i >= 0; i--) {
     const entry = vars[i]!;
     if (entry.name !== name) {
       continue;
     }
     if (entry.classes.every((cls) => pageClasses.has(cls)) && (entry.media === undefined || matchesMedia(entry.media))) {
-      return resolveThemeColor(entry.value, node, depth + 1);
+      return valueAt(entry.value, node, depth + 1);
     }
   }
-  return match[2] !== undefined ? resolveThemeColor(match[2], node, depth + 1) : undefined;
+  return match[2] !== undefined ? valueAt(match[2], node, depth + 1) : undefined;
+}
+
+/** The value that a rule for `node` gives a variable: `[data-theme="kiosk"] { --title-letters: uppercase }`. */
+function scopedVariable(name: string, node: PlacedNode): string | undefined {
+  if (scopeRules.isEmpty || node.shownClasses === '') {
+    return undefined;
+  }
+  let rules = knownScopes.get(node.shownClasses);
+  if (rules === undefined) {
+    rules = scopeRules.for(new Set(node.shownClasses.split(/\s+/))).sort((one, other) => weightOf(one) - weightOf(other));
+    knownScopes.set(node.shownClasses, rules);
+  }
+  return rules.findLast(({ vars, media, under }) => (
+    name in vars && (media === undefined || matchesMedia(media)) && (under === undefined || standsIn(node, under))
+  ))?.vars[name];
 }
 
 /** What the CSS says of how an element with these classes is built: the same object each time. */
@@ -302,7 +349,8 @@ export function lettersAsShown(text: string, element: PlacedNode | null): string
     return text;
   }
   for (let around = element; around !== null; around = around.parentNode) {
-    const letters = around.allClasses === '' ? undefined : hintsOf(around).letters;
+    const said = around.allClasses === '' ? undefined : hintsOf(around).letters;
+    const letters = said === undefined ? undefined : valueAt(said, around);
     if (letters !== undefined && letters !== 'inherit') {
       return changeLetters(text, letters);
     }

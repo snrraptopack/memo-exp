@@ -439,7 +439,7 @@ function part(text: string): string {
 }
 
 /** The parts of a value that spaces keep apart, with what is in brackets left whole. */
-function words(value: string): string[] {
+export function words(value: string): string[] {
   // `css-tree`'s `generate()` can omit spaces after `)` (e.g. `calc(…)0`) or before a signed
   // second length/percentage (e.g. `translate: 0 -50%` → `0-50%`). Split outside parentheses only.
   const spaced = value.trim()

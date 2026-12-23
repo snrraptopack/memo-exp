@@ -76,7 +76,7 @@ import { showPageStyle, withSafeAreaVariables } from './safe-area';
 import { matcher } from './select';
 import { Sound } from './sound';
 import { noteCapture, noteEvent, noteScroll } from './touch-notes';
-import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, pageColor, selectedAttributes, stylesChangeLetters, tellsThoseWithin, type Hints } from './style-notes';
+import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, pageColor, selectedAttributes, stylesChangeLetters, tellsThoseWithin, withColorVariable, type Hints } from './style-notes';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -1782,7 +1782,7 @@ export class NativeNode {
     const stuckFixed = this.stuck !== undefined && this.stuckState.kind === 'fixed'
       ? `; position: fixed; top: ${this.stuckState.top}px; left: ${this.stuckState.left}px; width: ${this.stuckState.width}px; margin: 0px;`
       : '';
-    const style = stuckFlow + filled + raised + tall + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + withSafeAreaVariables(this.getAttribute('style') ?? '') + stuckFixed;
+    const style = stuckFlow + filled + raised + tall + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? '')) + stuckFixed;
     if (this.flow?.scrolls !== undefined) {
       __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
     } else if (this.frame !== undefined) {
@@ -2241,6 +2241,12 @@ export class NativeNode {
   tellThoseWithin(): void {
     invalidateHintsPass();
     for (const child of this.shownNodes) {
+      if (child.nodeType === TEXT) {
+        if (child.element !== undefined && stylesChangeLetters()) {
+          child.showText();
+        }
+        continue;
+      }
       child.flow?.classesChanged();
       if (child.localName === 'img') {
         child.applyImageFit();

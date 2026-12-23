@@ -350,8 +350,14 @@ export interface CompiledApp {
   readonly fingerprint: string;
 }
 
-/** The module with the web fonts of the app (`google-fonts.ts`). */
+/** The module with the web fonts of the app (`google-fonts.ts`), if the host does not have those apart, and what goes with them. */
 const FONTS_MODULE = 'web-fonts.css';
+
+/**
+ * The weight of letters that no style gives one. A font with all weights begins at one of its own, which is a light one
+ * for Space Grotesk: 300. The app's own styles win over this (`weightByAxis`, `css-companions.ts`).
+ */
+const REGULAR_WEIGHT = 'page{font-variation-settings:"wght" 400}';
 
 /** The web fonts that the app links to. */
 export async function fontsOf({ client }: ApplicationBuild, root: string): Promise<readonly FontFile[]> {
@@ -412,8 +418,8 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
     files.set(path, toLynxCss(css, context));
   }
 
-  if (fonts.length > 0 && !fontsApart) {
-    files.set(FONTS_MODULE, fontStyles(fonts));
+  if (fonts.length > 0) {
+    files.set(FONTS_MODULE, `${fontsApart ? '' : fontStyles(fonts)}\n${REGULAR_WEIGHT}\n`);
   }
 
   const modules = Object.values(client.output).join('\n');
@@ -686,7 +692,7 @@ function pageEntry(entry: PageEntry): string {
     `checks: ${entry.checks === undefined ? '{}' : 'checks'}`,
     ...(entry.router ? ['router: startRouter'] : []),
     ...(entry.preparesPages ? ['prepareFirstPage'] : []),
-    ...(Object.values(entry.styles).some((notes) => notes.length > 0) ? [`styles: ${JSON.stringify(entry.styles)}`] : []),
+    ...(Object.values(entry.styles).some((notes) => notes === true || notes.length > 0) ? [`styles: ${JSON.stringify(entry.styles)}`] : []),
     ...(entry.network ? ['network: pageNetwork'] : []),
     ...(entry.usesCookies ? ['cookies: startCookies'] : []),
     ...(entry.keepsPages ? ['keepsPages: true'] : []),

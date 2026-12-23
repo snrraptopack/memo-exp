@@ -115,6 +115,8 @@ Write CSS as you would for a browser. These work on HTML tags beside what [Styli
 - a page taller than the window, which scrolls as a whole, with `position: sticky`, `window.scrollTo`, `window.scrollY` and links to
   `#a-part-of-it`. A new page starts at its top, and going back finds a page where it was left
 - `text-transform`, `:is()`, `clamp()` that grows with the window, and `repeat(auto-fill, minmax(…, 1fr))`
+- `currentColor`, for an edge, a shadow or a background in the color of the words
+- variables that a part of the page sets for itself, `[data-theme="kiosk"] { --title-weight: 700 }`, in any property
 - `:focus`, `:focus-visible` and `:focus-within`, for the field a person types in. Nothing else gets the focus on a phone.
 - a pattern of gradients with a `background-size` in pixels
 

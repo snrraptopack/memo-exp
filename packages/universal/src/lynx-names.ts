@@ -11,6 +11,9 @@ export function generatedClass(name: string, place: GeneratedPlace | 'backdrop')
   return `${name}--${place}`;
 }
 
+/** The variable with the color of the words, where an app draws something else in it (`css-companions.ts`). */
+export const COLOR_VARIABLE = '--aw-color';
+
 /** `:focus` and `:focus-visible`: the field the person types in. Lynx tells of no other focus. */
 export const FOCUS_CLASS = 'aw-focus';
 
