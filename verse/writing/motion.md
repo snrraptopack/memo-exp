@@ -17,8 +17,9 @@ same on both pages stays still.
 - The desktop shows the next page at once, as desktop apps do.
 
 In the browser nothing changes. There, use
-[`<Transition>`](../../docs-next/view-transitions.md) as usual. An app that wraps its pages in
-`<Transition change=…>` handles page changes itself, and then Android doesn't move them.
+[`<Transition>`](../../docs-next/view-transitions.md) as usual. Wrapping your routes in
+`<Transition change=…>` works on both: the browser runs your View Transitions, and Android keeps its own
+page motion and kept pages automatically (since native hosts have no `document.startViewTransition`).
 
 ## With CSS
 
@@ -69,5 +70,8 @@ for (const note of notes) {
 
 ## Not yet
 
-- `<Transition>` and `createTransition()` show their change without motion in a native app.
+- In-page View Transitions (`createTransition().run(…)` and `::view-transition-*` CSS) apply their update
+  immediately without motion in a native app, and `::view-transition-*` rules are stripped from the native
+  CSS bundle. For in-page motion that works on both web and mobile, use CSS `transition`, `@keyframes`,
+  `element.animate()`, or `leave`.
 - `@starting-style` does nothing. For something that fades in, use a `@keyframes` animation.

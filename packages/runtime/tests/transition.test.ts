@@ -2,6 +2,7 @@ import { expect, it, vi } from 'bun:test';
 import { Window } from 'happy-dom';
 import { createApplicationRuntime, runWithApplicationRuntime } from '../src/kernel';
 import { createValueSlot } from '../src/render-value';
+import { installRouteTransition, readRouteTransition } from '../src/route-transition';
 import { createTransition, Transition } from '../src/transition';
 
 it('captures a local region on entry and exit and restores its temporary name', async () => {
@@ -41,4 +42,21 @@ it('captures a local region on entry and exit and restores its temporary name', 
   });
   expect(document.body.textContent).toBe('');
   expect(captures).toEqual([[], ['notice'], ['notice'], []]);
+});
+
+it('keeps a host route transition intact when document.startViewTransition is unavailable', () => {
+  const document = new Window().document as unknown as Document;
+  const runtime = createApplicationRuntime('transition-native-host', { document });
+  const hostTransition = vi.fn(() => undefined);
+  const anchor = document.createTextNode('');
+  document.body.appendChild(anchor);
+
+  runWithApplicationRuntime(runtime, () => {
+    installRouteTransition(hostTransition);
+    const slot = createValueSlot(anchor, { id: 'fixture', entity: undefined, batch: null });
+    slot.write(Transition({ name: 'page', change: (loc) => loc.pathname, children: 'Home' }));
+    expect(readRouteTransition()).toBe(hostTransition);
+    slot.dispose();
+    expect(readRouteTransition()).toBe(hostTransition);
+  });
 });

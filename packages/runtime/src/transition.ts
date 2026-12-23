@@ -66,7 +66,11 @@ const program: RenderProgram = {
 
     update(values);
     if (mounted) {
-      mounted.disconnectRoute ??= installRouteTransition(transitionRoute);
+      // Only take over route transitions where View Transitions exist; on native hosts (Lynx),
+      // leaving the host's own route transition intact keeps native page motion and kept pages working.
+      if (typeof (getActiveEnvironment().document as Document | undefined)?.startViewTransition === 'function') {
+        mounted.disconnectRoute ??= installRouteTransition(transitionRoute);
+      }
       mounted.items.add(region);
     }
     return {
