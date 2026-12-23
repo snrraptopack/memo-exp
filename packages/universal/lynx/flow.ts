@@ -416,6 +416,11 @@ export class Flow implements GrowingBox {
       if (child.nodeType === TEXT) {
         line.push(child);
       } else if (child.outerElement !== undefined) {
+        // Detach `display: none` children from the native parent so Lynx's CSS Grid immediately
+        // collapses `auto` tracks instead of leaving stale whitespace until a window resize.
+        if (child.allClasses !== '' && hintsOf(child).display === 'none') {
+          continue;
+        }
         if (!flex && isInLine(child)) {
           line.push(child);
         } else {

@@ -52,7 +52,7 @@ import { HTML_TAGS, tagClass } from '../src/html-tags';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, type GeneratedPlace } from '../src/lynx-names';
 import { afterDrawing, isSentWhileDrawing } from './after-drawing';
 import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, POINTER_EVENTS, type NativeEventSource, type NativeKind, keepTextSelection, textSelection } from './elements';
-import { hearOutside, passOutside } from './web-platform/device';
+import { hearOutside, passOutside, setActiveElement } from './web-platform/device';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { attachPage } from './attached-page';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
@@ -257,6 +257,8 @@ export class NativeNode {
   private redrawing = false;
   /** Whether the person types in this field, or in one within this element. */
   private typing: 'here' | 'within' | undefined;
+  /** The last `type` applied to an `<input>` text field, to swap the native input on `password` toggles. */
+  private inputType: string | null = null;
   /** The listeners of this node's elements, while it is off the page (`listeners.ts`). */
   private away: readonly { readonly element: ElementRef; readonly all: readonly Listening[] }[] | undefined;
   /** Set while the view is hidden, as it is emptied before it leaves (`removeOnceEmptied`). */
@@ -766,7 +768,8 @@ export class NativeNode {
       return;
     }
     if (HTML && this.localName === 'input' && this.attributes.has('type')) {
-      this.becomeField(inputSort(this.getAttribute('type')));
+      this.inputType = this.getAttribute('type');
+      this.becomeField(inputSort(this.inputType));
     }
 
     for (const [name, value] of this.attributes) {
@@ -1145,6 +1148,9 @@ export class NativeNode {
     if (this.away === undefined) {
       const elements = new Set([this.element, this.outerElement, this.flow?.inner].filter((element) => element !== undefined));
       this.away = [...elements].map((element) => ({ element, all: silence(element) }));
+    }
+    if (this.typing === 'here') {
+      setActiveElement(null);
     }
     if (this.element !== undefined && !this.hiddenAsItLeft && this.hasZIndex()) {
       // On desktop Lynx (Lynxtron), removing an ancestor can leave a deep `z-index` descendant
@@ -1588,7 +1594,20 @@ export class NativeNode {
       return;
     }
     if (HTML && name === 'type' && this.localName === 'input') {
-      this.becomeField(inputSort(this.getAttribute(name)));
+      const nextType = this.getAttribute(name);
+      const nextSort = inputSort(nextType);
+      const wasPassword = this.inputType === 'password';
+      const isPassword = nextType === 'password';
+      if (this.field?.sort === 'text' && nextSort === 'text' && this.inputType !== null && wasPassword !== isPassword) {
+        const current = this.value;
+        this.inputType = nextType;
+        this.swapElement(this.kind.create(this.pageId!), false);
+        this.kind.applyAttribute?.(this.element!, 'type', nextType);
+        this.kind.applyValue?.(this.element!, current);
+        return;
+      }
+      this.inputType = nextType;
+      this.becomeField(nextSort);
     }
     if (HTML && this.field?.sort === 'range' && /^(?:value|min|max|step)$/.test(name)) {
       this.field.showRange();
@@ -1764,6 +1783,7 @@ export class NativeNode {
 
   /** The person types in this field, or no more: `:focus` on it, and `:focus-within` on all it stands in. */
   private showFocus(has: boolean): void {
+    setActiveElement(has ? this : null);
     for (const node of ancestorsOf(this)) {
       if (!node.isPage) {
         node.typing = has ? (node === this ? 'here' : 'within') : undefined;

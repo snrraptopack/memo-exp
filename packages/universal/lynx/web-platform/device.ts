@@ -91,7 +91,15 @@ class OutsideTarget extends EventTarget {
 /** Where the window's own events go: `online`, `offline`. */
 const windowEvents = new OutsideTarget();
 
-/** What `document` still means on a page without a DOM: whether the app is in front. */
+/** The element that currently holds focus on the page, for `document.activeElement`. */
+let focusedElement: unknown = null;
+
+/** Record which element currently holds focus (`native-tree.ts`). */
+export function setActiveElement(element: unknown): void {
+  focusedElement = element;
+}
+
+/** What `document` still means on a page without a DOM: whether the app is in front, and what is focused. */
 class PageDocument extends OutsideTarget {
   get visibilityState(): 'visible' | 'hidden' {
     return device.visible ? 'visible' : 'hidden';
@@ -99,6 +107,10 @@ class PageDocument extends OutsideTarget {
 
   get hidden(): boolean {
     return !device.visible;
+  }
+
+  get activeElement(): unknown {
+    return focusedElement;
   }
 }
 const pageDocument = new PageDocument();

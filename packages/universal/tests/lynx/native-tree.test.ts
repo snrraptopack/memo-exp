@@ -609,12 +609,35 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     page.appendChild(label);
     expect(fake(checkbox).classes).not.toContain('aw-toggle');
 
-    // 4. Setting `input.type` as a property updates Lynx's native `type` attribute (e.g. password eye toggle).
+    // 4. Toggling `input.type` between `password` and `text` swaps the native `<input>` element
+    //    and preserves its value so hosts that only read `type="password"` at creation unmask it.
     const password = NativeNode.element('input', 0);
     password.type = 'password';
-    expect(fake(password).attributes.get('type')).toBe('password');
+    const firstEl = fake(password);
+    expect(firstEl.attributes.get('type')).toBe('password');
     password.type = 'text';
+    expect(fake(password)).not.toBe(firstEl);
     expect(fake(password).attributes.get('type')).toBe('text');
+
+    // 5. Detaching `display: none` children from Flow parent and re-attaching when visible again.
+    const shell = NativeNode.element('div', 0);
+    const rail = NativeNode.element('nav', 0);
+    shell.appendChild(rail);
+    page.appendChild(shell);
+    flushPage();
+    expect(fake(shell).children).toContain(fake(rail));
+
+    const hideCss = '.hidden-mobile{display:none}';
+    const hideCtx = cssContext([hideCss]);
+    toLynxCss(hideCss, hideCtx);
+    setStyleNotes(hideCtx.notes);
+    rail.className = 'hidden-mobile';
+    flushPage();
+    expect(fake(shell).children).not.toContain(fake(rail));
+
+    rail.className = '';
+    flushPage();
+    expect(fake(shell).children).toContain(fake(rail));
   } finally {
     setStyleNotes(undefined);
   }
