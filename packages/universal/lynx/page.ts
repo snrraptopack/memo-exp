@@ -78,6 +78,7 @@ import { flushPage } from './flush';
 import { prepareApp, type CompiledApp, type MountedApp } from './mount-app';
 import type { NativeNode } from './native-tree';
 import { setLinkOpener } from './open-link';
+import { setMediaBase } from './media-address';
 import { setStyleNotes, stylesDiffer, type StyleNotes } from './style-notes';
 import { setSafeArea, type SafeArea } from './safe-area';
 import { startTouchNotes } from './touch-notes';
@@ -199,6 +200,8 @@ interface HostRequest {
 interface StartData {
   /** The app's server, for relative URLs and Auwla's data layer. */
   readonly server?: string;
+  /** Desktop host loopback proxy base URL so Lynxtron media loaders include session cookies. */
+  readonly mediaBase?: string;
   /** The page the app opens at, `/` when not given: `/notes/7`. */
   readonly path?: string;
   /**
@@ -245,6 +248,7 @@ export function renderPage(app: NativeApp): void {
     // The host's server wins over the one the bundle was built with; with neither, there is none.
     const server = data.server ?? (__AUWLA_SERVER__ === '' ? undefined : __AUWLA_SERVER__);
     setServer(server);
+    setMediaBase(data.mediaBase);
     startDevice(data.device ?? {});
 
     // Only what this host can do is on `navigator`, so an app asks as it does in a browser:

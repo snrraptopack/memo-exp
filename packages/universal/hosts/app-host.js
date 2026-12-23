@@ -37,6 +37,7 @@ import { openCookies } from './cookies.js';
 import { followDevice } from './device.js';
 import { HOST_APIS, hostApiStates, serveHostCalls } from './host-calls.js';
 import { serveNetwork } from './host-network.js';
+import { startMediaProxy } from './media-proxy.js';
 
 /** The title a window shows until the app's `<head>` sets one, for an app that names none. */
 export const DEFAULT_TITLE = 'Auwla';
@@ -61,6 +62,8 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
   const file = join(dataFolder, `${name}.storage.json`);
   const values = readSavedValues(file);
   const cookies = openCookies(join(dataFolder, `${name}.cookies.json`));
+  // Proxy same-origin media through loopback with `cookies`, since Lynxtron's image loader sends none.
+  const mediaProxy = server === undefined ? Promise.resolve(undefined) : startMediaProxy(server, cookies).catch(() => undefined);
 
   // Each change the page saves, written at once. The bridge delivers a null as undefined, so a
   // removal arrives without text.
@@ -161,9 +164,12 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
       fail(`There is no ${bundle}. Build the app first: \`auwla build\`, with \`universal: true\` in its Vite config.`);
       return window;
     }
-    if (!window.loadFile(bundle, { data })) {
-      fail(`Lynx rejected the ${name} bundle (${bundle}).`);
-    }
+    void mediaProxy.then((proxy) => {
+      const start = proxy === undefined ? data : { ...data, mediaBase: proxy.base };
+      if (!window.loadFile(bundle, { data: start })) {
+        fail(`Lynx rejected the ${name} bundle (${bundle}).`);
+      }
+    });
     return window;
   }
 
