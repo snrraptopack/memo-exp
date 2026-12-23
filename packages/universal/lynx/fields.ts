@@ -111,7 +111,7 @@ export class Field {
 
   set value(value: string) {
     if (this.sort === 'text') {
-      setInputText(this.node.element!, value);
+      setInputText(this.node, value);
     } else if (this.sort === 'select') {
       this.chosen = value;
       this.showChoice();

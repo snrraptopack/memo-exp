@@ -1582,7 +1582,7 @@ export class NativeNode extends ElementMembers {
       this.field.value = value == null ? '' : String(value);
       this.choice?.showChoice();
     } else if (this.element !== undefined) {
-      this.kind?.applyValue?.(this.element, value == null ? '' : String(value));
+      this.kind?.applyValue?.(this, value == null ? '' : String(value));
     }
   }
 
@@ -1920,7 +1920,7 @@ export class NativeNode extends ElementMembers {
         this.inputType = nextType;
         this.swapElement(this.kind.create(this.pageId!), false);
         this.kind.applyAttribute?.(this.element!, 'type', nextType);
-        this.kind.applyValue?.(this.element!, current);
+        this.kind.applyValue?.(this, current);
         return;
       }
       this.inputType = nextType;

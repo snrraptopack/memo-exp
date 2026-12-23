@@ -14,7 +14,7 @@ import { keepTouches } from './layer';
 import { mediaAddress } from './media-address';
 import { BREAK_TAG, HTML_TAGS } from '../src/html-tags';
 import { DRAWING_TAG, drawingSize } from './drawing';
-import { afterFlush } from './flush';
+import { afterAnyFlush, afterFlush } from './flush';
 import { listen } from './listeners';
 
 /** What Lynx says of the device it runs on, on every thread. */
@@ -85,7 +85,12 @@ export interface NativeKind {
   /** The CSS some attributes of this element stand for, which goes before its own `style`. */
   attributeStyle?(attribute: (name: string) => string | null): string;
   /** Show `value`, written by the compiled code as the element's `value` property. */
-  applyValue?(element: ElementRef, value: string): void;
+  applyValue?(owner: ElementOwner, value: string): void;
+}
+
+/** What has a Lynx element, and may have another in its place later: a node of the tree. */
+export interface ElementOwner {
+  readonly element?: ElementRef;
 }
 
 /** `<View>`: a container, and with `onClick`, something to press. */
@@ -511,14 +516,45 @@ export function inputText(element: ElementRef): string | undefined {
 }
 
 /** Show `value` in a text field. */
-export function setInputText(element: ElementRef, value: string): void {
+export function setInputText(owner: ElementOwner, value: string): void {
+  const element = owner.element!;
   if (shownText.get(element) === value) {
     return;
   }
 
   noteText(element, value);
-  // Lynx answers with an `input` event, perhaps before the call returns (`flush.ts`).
-  afterFlush(() => {
-    __InvokeUIMethod(element, 'setValue', { value }, () => {});
+  if (!untold.has(element)) {
+    untold.add(element);
+    // Lynx answers with an `input` event, perhaps before the call returns (`flush.ts`).
+    afterFlush(() => tellText(owner, element));
+  }
+}
+
+/** The fields whose text Lynx is still to be told. */
+const untold = new WeakSet<ElementRef>();
+
+/**
+ * Tell Lynx the text of a field, as it is by now. Lynx refuses it for a field that has never been on the page ("node not
+ * found"), as those of a form are while the data around it loads. Then the text waits for the flush that brings the
+ * field, or for ever if none does. That must not keep the field in memory, so its node is held weakly: Lynx's engine takes
+ * no `WeakRef` of an element itself.
+ */
+function tellText(owner: ElementOwner, element: ElementRef): void {
+  untold.delete(element);
+  if (owner.element !== element) {
+    // It has another now, which has been given its text itself.
+    return;
+  }
+  __InvokeUIMethod(element, 'setValue', { value: shownText.get(element) ?? '' }, ({ code }) => {
+    if (code !== 0 && !untold.has(element)) {
+      untold.add(element);
+      const held = typeof WeakRef === 'function' ? new WeakRef(owner) : { deref: () => owner };
+      afterAnyFlush(() => {
+        const field = held.deref();
+        if (field?.element !== undefined) {
+          tellText(field, field.element);
+        }
+      });
+    }
   });
 }

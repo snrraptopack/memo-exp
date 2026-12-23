@@ -236,16 +236,31 @@
   background-color: var(--aw-accent, #1a73e8);
 }
 
+/* A tick: two sides of a box, on its corner. */
 .aw-toggle-mark {
-  width: 8px;
-  height: 8px;
-  border-radius: 1px;
-  background-color: #ffffff;
+  box-sizing: border-box;
+  width: 6px;
+  height: 11px;
+  margin-top: -3px;
+  border-style: solid;
+  border-color: #ffffff;
+  border-width: 0px 2px 2px 0px;
+  transform: rotate(45deg);
   opacity: 0;
 }
 
+/* A browser fills a round one with a dot, and leaves a ring around it. */
+.aw-toggle.aw-radio.aw-checked {
+  background-color: transparent;
+}
+
 .aw-toggle.aw-radio .aw-toggle-mark {
-  border-radius: 4px;
+  width: 10px;
+  height: 10px;
+  margin-top: 0px;
+  border-width: 0px;
+  border-radius: 5px;
+  background-color: var(--aw-accent, #1a73e8);
 }
 
 .aw-toggle.aw-checked .aw-toggle-mark {

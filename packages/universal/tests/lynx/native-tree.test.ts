@@ -829,6 +829,63 @@ it('takes letters and the color of an icon from the look around them, also once 
   });
 });
 
+it('gives a field its text once it is on the page, where Lynx refused it before', async () => {
+  const frame = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+  const onPage = new Set<unknown>();
+  let asked = 0;
+  // Lynx's engine takes no element of Lynx's here, and throws.
+  stubGlobal('WeakRef', class<T extends object> {
+    constructor(private readonly held: T) {
+      if ('classes' in held) {
+        throw new TypeError('WeakRef: target must be an object');
+      }
+    }
+
+    deref(): T {
+      return this.held;
+    }
+  });
+  stubGlobal('__InvokeUIMethod', (element: FakeElement, method: string, params: { value: unknown }, answered: (said: { code: number }) => void) => {
+    asked += 1;
+    const isThere = onPage.has(element);
+    if (method === 'setValue' && isThere) setValues.push(params.value);
+    answered({ code: isThere ? 0 : 2 });
+  });
+  const { page } = pageWithView();
+  // As a form is made while the data around it loads: its texts are there, and it is not.
+  const form = NativeNode.element('form', 0);
+  const field = NativeNode.element('input', 0);
+  const other = NativeNode.element('textarea', 0);
+  form.append(field, other);
+  pageMounted();
+  try {
+    field.value = 'Saddle';
+    other.value = 'Leather';
+    other.value = 'Tan leather';
+    flushPage();
+    expect(setValues).toEqual([]);
+    // Waiting asks for no flush of its own, or it would go on for ever.
+    await frame();
+    calls = [];
+    asked = 0;
+    await frame();
+    expect([calls, asked]).toEqual([[], 0]);
+
+    onPage.add(field.element).add(other.element);
+    page.appendChild(form);
+    await frame();
+    expect(setValues).toEqual(['Saddle', 'Tan leather']);
+    flushPage();
+    expect(setValues).toHaveLength(2);
+    // It can still be emptied.
+    field.value = '';
+    flushPage();
+    expect(setValues).toEqual(['Saddle', 'Tan leather', '']);
+  } finally {
+    pageMounted(false);
+  }
+});
+
 it('shows what a timer or a promise changes with the next frame, once, and nothing that a flush has shown', async () => {
   const flushes = () => calls.filter((call) => call === 'flush').length;
   const frame = () => new Promise((resolve) => { setTimeout(resolve, 5); });

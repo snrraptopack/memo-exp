@@ -356,6 +356,11 @@ through [flush.ts](../packages/universal/lynx/flush.ts), from outside an update,
 after it waits there: an emptied view's own removal (`removeOnceEmptied`), and calls such as
 `setValue` (`afterFlush`).
 
+**A field takes its text only once it is on the page.** Lynx answers `setValue` with code 2, "node not found", for one that has never been
+there, as are those of a form that is made while the data around it loads. Nobody read the answer, and a form for saved data opened empty,
+with the values in the page and only the placeholders on the screen. A text that is refused now waits, and is told again after the next flush
+(`tellText` in `elements.ts`). The wait asks for no flush itself, or it would go on for as long as the field stays away.
+
 **What changes the page need not flush it.** An app may change an element in a timer or after an `await`: `box.style.color = 'red'`. No
 flush followed that, and it stayed unseen until something else happened. So every change says that there is one (`pageChanged`), and what no
 flush has shown by the next frame is shown then, all of it at once. A handler's flush comes sooner, and leaves nothing for the frame to do.

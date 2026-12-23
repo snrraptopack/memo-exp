@@ -132,6 +132,14 @@ export function afterFlush(call: () => void): void {
   pageChanged();
 }
 
+/**
+ * Run `call` after the next flush that something else asks for. For what Lynx refused as the element is not on the page
+ * yet: it is no change to show, and asking for a flush would go on for as long as the element stays away.
+ */
+export function afterAnyFlush(call: () => void): void {
+  waitingCalls.push(call);
+}
+
 /** Whether Lynx is taking over the page's changes right now. */
 let flushing = false;
 
