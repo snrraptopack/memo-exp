@@ -416,6 +416,7 @@ async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
       // Given out before the app opens, which starts with what is given out.
       updates.publish(id, bundle);
       connectPhone();
+      console.log('Installing on the phone…');
       for (const command of [['install', '-r', apk], ['shell', 'am', 'start', '-n', `${id}/${MAIN_ACTIVITY}`]]) {
         const { worked, says } = onPhone(...command);
         if (!worked) {
@@ -433,6 +434,7 @@ async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
     return isNew ? 'shown in the app' : 'nothing new in the app itself';
   };
 
+  console.log(`Building ${firstSettings.name} for Android…`);
   try {
     await show();
   } catch (error) {

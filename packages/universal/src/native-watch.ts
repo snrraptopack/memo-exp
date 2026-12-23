@@ -10,13 +10,14 @@
  * those import from a package. When it finds something the app was not given, or a save is of a file this
  * cannot follow, it begins again.
  */
-import { readFileSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  buildNative, compiledApp, findRootComponent, lynxBundler, nativeApplication, pageOf, writeFile,
+  compiledApp, inspectNative, lynxBundler, pageOf, writeFile,
   LOCALES_MODULE, PAGE_ENTRY, RUNTIME_PATH,
   type CompiledApp, type NativeBuild, type NativeBuildOptions, type RootComponent,
 } from './native-build.ts';
+import type { Application } from '@auwla/compiler';
 import { namedLocales, usedNativeApis, usesNetwork } from './native-apis.ts';
 import { usedNativeElements } from './native-elements.ts';
 
@@ -41,7 +42,7 @@ interface Warm {
   /** Bundle again, once these files have changed. */
   rebuild(changed: ReadonlySet<string>, removed: ReadonlySet<string>): Promise<void>;
   close(): Promise<void>;
-  readonly application: ReturnType<typeof nativeApplication>;
+  readonly application: Application;
   readonly component: RootComponent;
   /** Whether the app writes HTML tags. */
   readonly html: boolean;
@@ -74,18 +75,14 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
     const earlier = warm?.found;
     await close();
     unbuilt.clear();
-    const built = await buildNative({ ...options, ...(earlier === undefined ? {} : { earlier }) });
-
-    const component = findRootComponent(root, options.clientEntry);
-    const application = nativeApplication(options, component);
-    const app = compiledApp(await application.build(), root);
+    const { built, component, application, app, localesCode } = await inspectNative({ ...options, ...(earlier === undefined ? {} : { earlier }) });
     const files = filesOf(app, component, built);
     rmSync(work, { recursive: true, force: true });
     for (const [path, text] of files) {
       writeFile(join(work, path), text);
     }
-    if (built.apis.some((api) => api.name === 'locales')) {
-      writeFile(join(work, LOCALES_MODULE), readFileSync(join(root, '.auwla', 'native', LOCALES_MODULE), 'utf8'));
+    if (localesCode !== undefined) {
+      writeFile(join(work, LOCALES_MODULE), localesCode);
     }
 
     const bundler = await startBundler(app.html);
@@ -242,6 +239,11 @@ function withoutComments(code: string): string {
  */
 function packageImports(code: string): string[] {
   return Array.from(code.matchAll(/^\s*(?:import|export)\b[^;"']*["']([^"'.\/][^"']*)["']/gm))
-    .filter(([, name]) => name !== RUNTIME_PATH && (!name!.startsWith('@auwla/') || name!.startsWith('@auwla/universal/')))
+    .filter(([, name]) => (
+      name !== RUNTIME_PATH
+      // `forLynx` rewrites relative asset/file imports to absolute paths (`C:/...` on Windows).
+      && !/^[A-Za-z]:[\\/]/.test(name!)
+      && (!name!.startsWith('@auwla/') || name!.startsWith('@auwla/universal/'))
+    ))
     .map(([line]) => line.trim());
 }

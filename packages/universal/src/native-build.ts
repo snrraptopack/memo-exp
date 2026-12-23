@@ -141,8 +141,29 @@ export function withPageMembers(written: string): string {
   });
 }
 
+/** What `inspectNative` hands to `watchNative` so it reuses the compilation instead of compiling and bundling twice. */
+export interface PreparedNative {
+  readonly built: NativeBuild;
+  readonly component: RootComponent;
+  readonly application: Application;
+  readonly app: CompiledApp;
+  readonly localesCode?: string;
+}
+
 /** Build the app's Lynx bundle. */
 export async function buildNative(options: NativeBuildOptions): Promise<NativeBuild> {
+  return (await prepareNative(options, false)).built;
+}
+
+/**
+ * Compile the app and run one shortened bundle pass to discover its native APIs, elements, network
+ * use and locales, without building a second minified bundle that a watch session would discard.
+ */
+export async function inspectNative(options: NativeBuildOptions): Promise<PreparedNative> {
+  return await prepareNative(options, true);
+}
+
+async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boolean): Promise<PreparedNative> {
   const root = resolve(options.root);
   const name = options.name ?? DEFAULT_NAME;
   const outDir = resolve(root, options.outDir ?? 'dist/native');
@@ -153,7 +174,8 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
 
   // 2. Compile, into `.auwla/native/` at the project's own paths. A fresh folder each build, so a
   //    removed module leaves nothing behind.
-  const compiled = compiledApp(await nativeApplication(options, component).build(), root);
+  const application = nativeApplication(options, component);
+  const compiled = compiledApp(await application.build(), root);
   rmSync(work, { recursive: true, force: true });
   for (const [path, text] of compiled.files) {
     writeFile(join(work, path), text);
@@ -190,16 +212,28 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
   const used = usedNativeApis(bundled, options.leaveOut);
   const apis = [...new Set([...expected, ...used])];
   const callsNetwork = !network && usesNetwork(bundled);
+  const localesCode = apis.some((api) => api.name === 'locales')
+    ? await localesModule(namedLocales(bundled))
+    : undefined;
   if (apis.length > expected.length || callsNetwork) {
     network ||= callsNetwork;
-    if (apis.some((api) => api.name === 'locales')) {
-      writeFile(locales, await localesModule(namedLocales(bundled)));
+    if (localesCode !== undefined) {
+      writeFile(locales, localesCode);
     }
-    writeEntry(apis);
-    await bundle();
+    if (!skipFinalBundle) {
+      writeEntry(apis);
+      await bundle();
+    }
   }
 
-  return { bundle: join(outDir, `${name}.bundle`), router, network, apis, elements: usedNativeElements(bundled, styles.blurs.length > 0, compiled.drawsText) };
+  const built: NativeBuild = {
+    bundle: join(outDir, `${name}.bundle`),
+    router,
+    network,
+    apis,
+    elements: usedNativeElements(bundled, styles.blurs.length > 0, compiled.drawsText),
+  };
+  return { built, component, application, app: compiled, ...(localesCode === undefined ? {} : { localesCode }) };
 }
 
 /** The page's entry and the languages it carries, in the folder a build works in. */
