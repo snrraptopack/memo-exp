@@ -171,6 +171,24 @@ it('rewrites padded solid inset box-shadow rings and overrides as crisp borders'
   expect(out).toContain('.input.aw-focus{box-shadow:inset 0 0 0 1.5px var(--accent)}');
 });
 
+it('keeps spaces after percentages before numbers and strips web-only view-transition rules', () => {
+  const css = [
+    ':root{view-transition-name:none}',
+    '::view-transition{pointer-events:none}',
+    '::view-transition-group(page){animation-duration:240ms}',
+    '.keep,::view-transition-old(page){opacity:0}',
+    '@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}',
+    '.pic{background-image:url("data:image/svg+xml,%3Csvg%20width=%27100%25%27");background-position:50% 0}',
+  ].join('');
+  const out = toLynxCss(css);
+  expect(out).not.toContain('view-transition');
+  expect(out).toContain('.keep{opacity:0}');
+  expect(out).toContain('background-position:200% 0');
+  expect(out).toContain('background-position:-200% 0');
+  expect(out).toContain('background-position:50% 0');
+  expect(out).toContain('url(data:image/svg+xml,%3Csvg%20width=%27100%25%27)');
+});
+
 it('says a grid of one column as a stack, and as a grid again where a wide window asks for more', () => {
   expect(toLynxCss('.a{display:grid;grid-template-columns:1fr;align-items:center}@media (min-width:700px){.a{grid-template-columns:1fr 1fr}}')).toBe(
     '.a{grid-template-columns:1fr;display:flex;flex-direction:column;align-items:stretch}'

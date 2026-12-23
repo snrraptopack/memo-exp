@@ -220,6 +220,7 @@ export function flatCss(css: string): string {
 export function toLynxCss(css: string, context: CssContext = cssContext([css])): string {
   const { notes: { blurs }, notes } = context;
   const ast = parse(css);
+  stripViewTransitions(ast);
   writeOutChoices(ast);
   growWithWindow(ast);
 
@@ -289,7 +290,57 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
     weighClasses(ast);
   }
 
-  return generate(ast);
+  return restorePercentSpaces(generate(ast));
+}
+
+/**
+ * Strip web-only View Transitions rules (`::view-transition*`) and properties (`view-transition-name`,
+ * `view-transition-class`), which Lynx does not support.
+ */
+function stripViewTransitions(ast: CssNode): void {
+  walk(ast, {
+    visit: 'Rule',
+    enter(rule, item, list) {
+      if (item === null || list === null) {
+        return;
+      }
+      if (rule.prelude.type === 'SelectorList') {
+        rule.prelude.children.forEach((selector, selectorItem) => {
+          if (selector.type === 'Selector' && selector.children.toArray().some((part) => (
+            part.type === 'PseudoElementSelector' && part.name.startsWith('view-transition')
+          ))) {
+            rule.prelude.type === 'SelectorList' && rule.prelude.children.remove(selectorItem);
+          }
+        });
+        if (rule.prelude.children.isEmpty) {
+          list.remove(item);
+          return;
+        }
+      }
+      let removed = false;
+      rule.block.children.forEach((declaration, declItem) => {
+        if (declaration.type === 'Declaration' && (declaration.property === 'view-transition-name' || declaration.property === 'view-transition-class')) {
+          rule.block.children.remove(declItem);
+          removed = true;
+        }
+      });
+      if (removed && rule.block.children.isEmpty) {
+        list.remove(item);
+      }
+    },
+  });
+}
+
+/**
+ * `css-tree`'s `generate()` omits spaces between a percentage and a following number/length (e.g.
+ * `background-position: 200% 0` → `200%0`), which Lynx's stricter CSS parser can fail to split.
+ * Restore that space outside strings and `url(...)` values.
+ */
+function restorePercentSpaces(css: string): string {
+  return css.replace(
+    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|url\([^)]*\)|(\d%)(?=[+-]?(?:\d|\.\d))/gi,
+    (match, percent?: string) => (percent === undefined ? match : `${percent} `),
+  );
 }
 
 /** Take `backdrop-filter` out of a rule's declarations, and give how far it blurs. */
