@@ -138,6 +138,11 @@ type Common<T> = JSX.IntrinsicAttributes &
      * function whose promise it waits for (`leave={(element) => element.animate(…).finished}`).
      */
     leave?: string | ((element: T) => unknown) | null | false;
+    /**
+     * Render only the rows near the viewport on native hosts (Lynx `<list>`). Ignored in browsers,
+     * which lay out the container normally.
+     */
+    virtualize?: boolean;
     role?: string;
     [attribute: `data-${string}`]: Scalar;
     [attribute: `aria-${string}`]: Scalar;

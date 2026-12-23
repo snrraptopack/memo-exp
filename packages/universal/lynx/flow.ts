@@ -140,6 +140,8 @@ export class Flow implements GrowingBox {
   private wanted: readonly Placed[] = [];
   private readonly wrappers = new Map<FlowNode, Wrapper>();
   private changed = false;
+  /** Whether this flow belongs to an off-screen virtualized row waiting to be materialized. */
+  private paused = false;
   /** Whether it left the page with something still to do. */
   private unfinished = false;
   /** Whether it stands among words, where a box can only be one piece of the line. */
@@ -157,6 +159,10 @@ export class Flow implements GrowingBox {
 
   /** What is in the element has changed, or its classes: work it out with the next flush. */
   update(): void {
+    if (this.paused) {
+      this.unfinished = true;
+      return;
+    }
     if (!this.changed) {
       this.changed = true;
       dirtyFlows.add(this);
@@ -206,15 +212,38 @@ export class Flow implements GrowingBox {
 
   /** Stop any deferred first-look placement when this element leaves the page (`NativeNode.putAway`). */
   leavePage(): void {
-    this.unfinished = this.changed || isGrowing(this);
+    this.unfinished = this.changed || this.unfinished || isGrowing(this);
     isWhole(this);
     dirtyFlows.delete(this);
     this.changed = false;
   }
 
+  /** Hold off settling while this node lives inside an unmaterialized virtualized row (`RowList`). */
+  pause(): void {
+    this.paused = true;
+    this.leavePage();
+  }
+
+  /** Resume settling when a virtualized row is materialized or moved back into normal flow. */
+  resume(): void {
+    if (!this.paused) {
+      return;
+    }
+    this.paused = false;
+    if (this.unfinished) {
+      this.unfinished = false;
+      this.changed = true;
+      dirtyFlows.add(this);
+      if (!settleScheduled) {
+        settleScheduled = true;
+        beforeFlush(settleDirtyFlows);
+      }
+    }
+  }
+
   /** It is back in the page: do what was still to be done as it left, such as the rest of a list. */
   comeBack(): void {
-    if (this.unfinished) {
+    if (this.unfinished && !this.paused) {
       this.unfinished = false;
       this.update();
     }
@@ -610,7 +639,7 @@ function isScrolledByApp(node: FlowNode): boolean {
 /** Whether `node` stands in a line, with the words beside it. */
 function isInLine(node: FlowNode): boolean {
   const { display, apart } = hintsOf(node);
-  if (apart === true || display === 'flex' || display === 'block') {
+  if (apart === true || display === 'flex' || display === 'block' || display === 'none') {
     return false;
   }
   return LINE_TAGS.has(node.localName) || PIECE_TAGS.has(node.localName) || node.localName === BREAK_TAG || display !== undefined;

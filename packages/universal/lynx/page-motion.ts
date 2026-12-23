@@ -38,6 +38,7 @@ import { flushPage } from './flush';
 import { watchTree, type NativeNode } from './native-tree';
 import { rememberScroll, restoreScroll } from './scroll-memory';
 import { setMoving } from './still';
+import { hintsOf } from './style-notes';
 
 /** Lynx calls back at its next frame, as a browser does. */
 declare function requestAnimationFrame(callback: (time: number) => void): number;
@@ -48,8 +49,17 @@ const DURATION = 300;
 /** Time for Lynx to draw the end of it, before the animation is let go. */
 const LAST_FRAMES = 60;
 
+/** How long a suspended page's content may arrive after a loading view and still fade in smoothly. */
+const SUSPEND_WINDOW = 2500;
+
+/** How long a suspended page's content takes to fade in once the slide has already settled. */
+const FADE_DURATION = 180;
+
 /** How far a page slides, in CSS pixels: as far as Android's own screens do. */
 const DISTANCE = 96;
+
+/** How deep beneath a class-changing ancestor to look for panes switching `display: none`. */
+const VISIBILITY_DEPTH = 3;
 
 /** The part of the time, from 0 to 1, after which the page is fully seen. */
 const SEEN = 0.5;
@@ -144,12 +154,16 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
     options.leaves?.();
 
     const swap: Swap = { left: [], entered: [] };
+    const wasHidden = new Map<NativeNode, boolean>();
     watchTree({
       entered: (parent, node) => {
         swap.entered.push({ parent, node });
       },
       leaves: (parent, node) => {
         swap.left.push({ parent, node });
+      },
+      changingClasses: (node) => {
+        recordVisibility(node, wasHidden, VISIBILITY_DEPTH);
       },
     });
     try {
@@ -163,6 +177,7 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
       options.left?.();
       const direction = directionTo(href);
       const page = pageIn(swap);
+      const revealed = revealedIn(wasHidden);
       if (page !== undefined) {
         rememberScroll(shownKey, page.old);
         restoreScroll(history.location.key, page.entered);
@@ -171,8 +186,11 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
       shownKey = history.location.key;
       const moves = options.moves && atOnce !== href;
       atOnce = undefined;
-      if (moves && page !== undefined) {
-        move = begin(page, direction);
+      if (moves) {
+        const target = transitionTarget(page, revealed);
+        if (target !== undefined) {
+          move = begin(target.node, target.watchParent, target.initialChild, direction);
+        }
       }
     }
   }
@@ -188,50 +206,129 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
     return index === shownIndex + 1 && history.peek(-2)?.href === href ? 'back' : 'forward';
   }
 
-  /** Bring the new page of `page` in. */
-  function begin({ entered, parent }: Page, direction: Direction): Move {
-    /** When it was first seen. Building and laying out a page may take longer than the whole motion does. */
+  /** Bring `target` in, and smoothly transition suspended content that replaces `initialChild` in `watchParent`. */
+  function begin(
+    target: NativeNode,
+    watchParent: NativeNode | undefined,
+    initialChild: NativeNode | undefined,
+    direction: Direction,
+  ): Move {
+    /** When the first frame drew `target`. Building and laying out a page may take longer than the whole motion does. */
     let started: number | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let slideDone = false;
+    let initialLeft = false;
+    let slideTimer: ReturnType<typeof setTimeout> | undefined;
+    let suspendTimer: ReturnType<typeof setTimeout> | undefined;
+    let fadeTimer: ReturnType<typeof setTimeout> | undefined;
     let ended = false;
-    let incoming: ElementAnimation;
+    let incoming: ElementAnimation | undefined;
+    let fading: ElementAnimation | undefined;
 
-    /** Move `node` as the new page moves by now: from the start, or from where it has got to. */
-    function join(node: NativeNode): void {
-      incoming = new ElementAnimation(node.outerElement!, framesIn(direction), {
-        duration: DURATION, easing: EASING, fill: 'backwards', delay: started === undefined ? 0 : started - Date.now(),
+    /** Settle `node`'s own element first so `outerElement` is final before attaching a Lynx animation. */
+    function finalElement(node: NativeNode) {
+      node.flow?.settle(false);
+      return node.outerElement;
+    }
+
+    /** Slide `node` in from the start, or join the slide already in progress. */
+    function slide(node: NativeNode, joinDelay?: number): void {
+      const element = finalElement(node);
+      if (element === undefined) {
+        return;
+      }
+      incoming = new ElementAnimation(element, framesIn(direction), {
+        duration: DURATION,
+        easing: EASING,
+        fill: 'backwards',
+        delay: joinDelay ?? 0,
       });
+    }
+
+    /** Cross-fade suspended content arriving after the page container has already slid in. */
+    function fadeIn(node: NativeNode): void {
+      const element = finalElement(node);
+      if (element === undefined) {
+        return;
+      }
+      fading?.cancel();
+      fading = new ElementAnimation(element, framesFade(), {
+        duration: FADE_DURATION,
+        easing: EASING,
+        fill: 'backwards',
+      });
+      clearTimeout(fadeTimer);
+      fadeTimer = setTimeout(() => {
+        if (!ended) {
+          next.end();
+        }
+      }, FADE_DURATION + LAST_FRAMES);
     }
 
     const next: Move = {
       end() {
+        if (ended) {
+          return;
+        }
         ended = true;
-        clearTimeout(timer);
+        clearTimeout(slideTimer);
+        clearTimeout(suspendTimer);
+        clearTimeout(fadeTimer);
         watchTree(null);
         if (move === next) {
           move = undefined;
         }
-        incoming.cancel();
+        incoming?.cancel();
+        fading?.cancel();
         setMoving(false);
       },
     };
 
-    // What takes the new page's place while it comes in, comes in with it.
-    watchTree({
-      entered: (into, node) => {
-        if (into === parent) {
-          join(node);
+    if (watchParent !== undefined && initialChild !== undefined) {
+      // A suspended page removes its loading view (`initialChild`) and inserts its real content
+      // in `watchParent` once its data arrives.
+      watchTree({
+        entered: (into, node) => {
+          if (into !== watchParent || !initialLeft || ended || isHiddenTree(node)) {
+            return;
+          }
+          watchTree(null);
+          clearTimeout(suspendTimer);
+          if (slideDone || target === watchParent || target.contains(watchParent)) {
+            fadeIn(node);
+          } else {
+            const elapsed = started === undefined ? 0 : Date.now() - started;
+            slide(node, -Math.min(elapsed, DURATION * 0.5));
+          }
+        },
+        leaves: (from, node) => {
+          if (from === watchParent && node === initialChild) {
+            initialLeft = true;
+          }
+        },
+      });
+      suspendTimer = setTimeout(() => {
+        watchTree(null);
+        if (slideDone && fading === undefined) {
+          next.end();
         }
-      },
-      leaves: () => undefined,
-    });
-    join(entered);
+      }, SUSPEND_WINDOW);
+    }
+
+    slide(target);
     setMoving(true);
     // The first frame is the one Lynx draws the new page in, and the motion begins with it.
     requestAnimationFrame(() => {
       if (!ended) {
         started = Date.now();
-        timer = setTimeout(() => next.end(), DURATION + LAST_FRAMES);
+        slideTimer = setTimeout(() => {
+          slideDone = true;
+          incoming?.cancel();
+          incoming = undefined;
+          setMoving(false);
+          if (watchParent === undefined && fading === undefined) {
+            next.end();
+          }
+        }, DURATION + LAST_FRAMES);
       }
     });
     return next;
@@ -296,4 +393,80 @@ function framesIn(direction: Direction): Frame[] {
     { offset: SEEN, opacity: 1 },
     { offset: 1, opacity: 1, transform: 'translateX(0px)' },
   ];
+}
+
+/** Suspended content arriving after the page container is already in place fades in without jumping. */
+function framesFade(): Frame[] {
+  return [
+    { offset: 0, opacity: 0 },
+    { offset: 1, opacity: 1 },
+  ];
+}
+
+/** Whether `node` itself is hidden by CSS `display: none`. */
+function isHidden(node: NativeNode): boolean {
+  return node.allClasses !== '' && hintsOf(node).display === 'none';
+}
+
+/** Whether `node` or any of its ancestors is currently `display: none`. */
+function isHiddenTree(node: NativeNode): boolean {
+  for (let current: NativeNode | null = node; current !== null; current = current.parentNode) {
+    if (isHidden(current)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Snapshot visibility of `node` and nearby element descendants before its classes change. */
+function recordVisibility(node: NativeNode, map: Map<NativeNode, boolean>, depth: number): void {
+  if (node.outerElement !== undefined && !map.has(node)) {
+    map.set(node, isHidden(node));
+  }
+  if (depth <= 0) {
+    return;
+  }
+  for (const child of node.childNodes) {
+    if (child.outerElement !== undefined) {
+      recordVisibility(child, map, depth - 1);
+    }
+  }
+}
+
+/** The largest element that switched from `display: none` to visible during this navigation swap. */
+function revealedIn(wasHidden: ReadonlyMap<NativeNode, boolean>): NativeNode | undefined {
+  let best: NativeNode | undefined;
+  let largest = 0;
+  for (const [node, hiddenBefore] of wasHidden) {
+    if (!hiddenBefore || !node.isConnected || isHiddenTree(node)) {
+      continue;
+    }
+    const size = sizeOf(node);
+    if (size > largest) {
+      best = node;
+      largest = size;
+    }
+  }
+  return best;
+}
+
+/** Pick the visible view to animate, handling both direct route swaps and responsive master-detail panes. */
+function transitionTarget(
+  page: Page | undefined,
+  revealed: NativeNode | undefined,
+): { readonly node: NativeNode; readonly watchParent: NativeNode | undefined; readonly initialChild: NativeNode | undefined } | undefined {
+  if (page !== undefined) {
+    if (isHiddenTree(page.entered)) {
+      // The swapped route view sits in a pane that just became `display: none` (e.g. going back
+      // from a detail view to a list pane): slide the newly revealed sibling pane instead.
+      return revealed === undefined ? undefined : { node: revealed, watchParent: undefined, initialChild: undefined };
+    }
+    if (revealed !== undefined && (revealed === page.parent || revealed.contains(page.parent))) {
+      // A hidden detail pane just became visible with the new route inside it: slide the pane
+      // itself so a suspended skeleton→content swap inside it does not restart the slide.
+      return { node: revealed, watchParent: page.parent, initialChild: page.entered };
+    }
+    return { node: page.entered, watchParent: page.parent, initialChild: page.entered };
+  }
+  return revealed === undefined ? undefined : { node: revealed, watchParent: undefined, initialChild: undefined };
 }

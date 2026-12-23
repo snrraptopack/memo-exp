@@ -71,5 +71,5 @@ function stopWaiting(view: NativeNode, top: number): void {
 }
 
 function scrollViewsIn(node: NativeNode): NativeNode[] {
-  return node.localName === 'scrollview' ? [node] : node.childNodes.flatMap(scrollViewsIn);
+  return node.localName === 'scrollview' || node.isScrollable === true ? [node] : node.childNodes.flatMap(scrollViewsIn);
 }

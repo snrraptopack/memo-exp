@@ -75,7 +75,9 @@ export interface StyleHint {
   /** The app's classes on what the element has to stand in, from the outside in: `.system span` has `[['system']]`. */
   readonly under?: readonly (readonly string[])[];
   /** `flex` is grid too: every child of either is a box of its own. */
-  readonly display?: 'flex' | 'inline-flex' | 'block' | 'inline';
+  readonly display?: 'flex' | 'inline-flex' | 'block' | 'inline' | 'none';
+  /** The `@media` condition this rule applies under, when it is inside one. */
+  readonly media?: string;
   /** Which way it scrolls, for `overflow: auto`. */
   readonly scroll?: 'x' | 'y';
   /** Whether it has a size or an edge of its own, which words in a line do not. */
@@ -204,7 +206,10 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
         });
       }
       rewriteDeclarations(rule, context);
-      noteHints(rule, notes);
+      const media = this.atrule !== null && this.atrule.name === 'media' && this.atrule.prelude !== null
+        ? generate(this.atrule.prelude)
+        : '';
+      noteHints(rule, media, notes);
     },
   });
   if (context.stylesTags) {
@@ -454,7 +459,7 @@ function acrossBy(property: string, value: string): StyleHint['across'] {
 }
 
 /** Note what a rule says of how its elements are built. */
-function noteHints(rule: Rule, notes: CssNotes): void {
+function noteHints(rule: Rule, media: string, notes: CssNotes): void {
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
   rule.block.children.forEach((node) => {
     if (node.type !== 'Declaration') {
@@ -468,11 +473,15 @@ function noteHints(rule: Rule, notes: CssNotes): void {
     if (node.property === 'width' && value !== 'auto') {
       hint.wide = true;
     }
-    if (node.property === 'display' && value !== 'none') {
-      const inline = value.startsWith('inline');
-      hint.display = /flex|grid/.test(value) ? (inline ? 'inline-flex' : 'flex') : inline ? 'inline' : 'block';
-      if (value === 'inline-block') {
-        hint.boxed = true;
+    if (node.property === 'display') {
+      if (value === 'none') {
+        hint.display = 'none';
+      } else {
+        const inline = value.startsWith('inline');
+        hint.display = /flex|grid/.test(value) ? (inline ? 'inline-flex' : 'flex') : inline ? 'inline' : 'block';
+        if (value === 'inline-block') {
+          hint.boxed = true;
+        }
       }
     } else if (node.property === 'position' && value !== 'static') {
       hint.layered = true;
@@ -496,7 +505,12 @@ function noteHints(rule: Rule, notes: CssNotes): void {
       const classes = classesOfSubject(selector);
       if (classes.length > 0) {
         const under = classesAround(selector);
-        notes.hints.push({ classes, ...(under.length === 0 ? {} : { under }), ...hint });
+        notes.hints.push({
+          classes,
+          ...(under.length === 0 ? {} : { under }),
+          ...(media === '' ? {} : { media }),
+          ...hint,
+        });
       }
     });
   }

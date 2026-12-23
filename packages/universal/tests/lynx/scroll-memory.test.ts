@@ -67,3 +67,12 @@ it('opens a page never seen before at its top', () => {
   jest.advanceTimersByTime(1000);
   expect(view.asked).toEqual([]);
 });
+
+it('remembers and restores HTML scrollable containers too', () => {
+  const htmlList = { ...scrollView(420), localName: 'div', isScrollable: true };
+  rememberScroll('html-list', pageWith(htmlList));
+
+  const next = { ...scrollView(0), localName: 'div', isScrollable: true };
+  restoreScroll('html-list', pageWith(next));
+  expect(next.asked).toEqual(['open at 420']);
+});

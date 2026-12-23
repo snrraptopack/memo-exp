@@ -13,7 +13,7 @@ import type { GeneratedPlace } from '../src/lynx-names';
 export type StyleNotes = CssNotes;
 
 /** What the rules for some classes say together: the last one that says something wins. */
-export type Hints = Omit<StyleHint, 'classes' | 'under'>;
+export type Hints = Omit<StyleHint, 'classes' | 'under' | 'media'>;
 
 /** All that the notes say of an element with some classes. */
 interface Said {
@@ -166,21 +166,27 @@ function readNotes(own: ReadonlySet<string>): Said {
   for (const { place, content } of boxRules.for(own)) {
     generated[place] = content;
   }
-  const hasPlace = rules.some(({ under }) => under !== undefined);
-  const unconditional = hasPlace ? rules.filter(({ under }) => under === undefined) : rules;
+  const hasCondition = rules.some(({ under, media }) => under !== undefined || media !== undefined);
+  const unconditional = hasCondition ? rules.filter(({ under, media }) => under === undefined && media === undefined) : rules;
   return {
     hints: together(unconditional),
-    byPlace: hasPlace ? rules : undefined,
-    byMask: hasPlace ? new Map() : undefined,
+    byPlace: hasCondition ? rules : undefined,
+    byMask: hasCondition ? new Map() : undefined,
     blur: blurRules.for(own).at(-1)?.radius,
     generated,
   };
 }
 
+/** Whether a rule's `@media` query currently holds on this host. */
+function matchesMedia(query: string): boolean {
+  const match = (globalThis as { readonly matchMedia?: (query: string) => { readonly matches: boolean } }).matchMedia;
+  return match !== undefined && match(query).matches;
+}
+
 /** What some rules say together: the same object for the same answer. */
 function together(rules: readonly StyleHint[]): Hints {
   const hints: Hints = {};
-  for (const { classes: _classes, under: _under, ...said } of rules) {
+  for (const { classes: _classes, under: _under, media: _media, ...said } of rules) {
     Object.assign(hints, said);
   }
   const written = JSON.stringify(hints);
@@ -227,8 +233,8 @@ export function hintsOf(node: PlacedNode): Hints {
   if (byPlace.length <= 30) {
     let mask = 0;
     for (let i = 0; i < byPlace.length; i++) {
-      const under = byPlace[i]!.under;
-      if (under === undefined || standsIn(node, under)) {
+      const { under, media } = byPlace[i]!;
+      if ((media === undefined || matchesMedia(media)) && (under === undefined || standsIn(node, under))) {
         mask |= 1 << i;
       }
     }
@@ -250,7 +256,7 @@ export function hintsOf(node: PlacedNode): Hints {
     let key = '';
     for (let i = 0; i < byPlace.length; i++) {
       const rule = byPlace[i]!;
-      if (rule.under === undefined || standsIn(node, rule.under)) {
+      if ((rule.media === undefined || matchesMedia(rule.media)) && (rule.under === undefined || standsIn(node, rule.under))) {
         matched.push(rule);
         key += `${i},`;
       }

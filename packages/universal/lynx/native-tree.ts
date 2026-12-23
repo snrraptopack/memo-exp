@@ -195,6 +195,8 @@ export interface TreeWatcher {
   entered(parent: NativeNode, node: NativeNode): void;
   /** `node` is about to leave `parent`, and with it all it holds. */
   leaves(parent: NativeNode, node: NativeNode): void;
+  /** `node`'s classes are about to change while it is on the page. */
+  changingClasses?(node: NativeNode): void;
 }
 
 let watcher: TreeWatcher | null = null;
@@ -554,6 +556,11 @@ export class NativeNode {
     return this.isShape || this.localName === DRAWING_TAG;
   }
 
+  /** Whether this node scrolls its content: a `<ScrollView>`, a virtualized list, or an HTML box with `overflow: auto`. */
+  get isScrollable(): boolean {
+    return this.localName === 'scrollview' || this.list !== undefined || this.flow?.scrolls !== undefined;
+  }
+
   get hearsScrolling(): boolean {
     return (this.events.get('scroll')?.listeners.size ?? 0) > 0;
   }
@@ -581,12 +588,17 @@ export class NativeNode {
   }
 
   /**
-   * Make this scroll view Lynx's list. `virtualize` is written in the markup, so it is set on an element
-   * just made, before it has children, listeners or a place: the new Lynx element takes the old one's.
+   * Make this container Lynx's list. `virtualize` is written in the markup (on `<ScrollView>` or any
+   * HTML scroll container such as `<div>` or `<ul>`), so it is set on an element just made, before it
+   * has children, listeners or a place: the new Lynx `<list>` takes the old element's place.
    */
   private becomeList(): void {
     if (this.list === undefined) {
       this.mustBeNew('virtualize');
+      if (this.flow !== undefined) {
+        this.flow.leavePage();
+        this.flow = undefined;
+      }
       this.list = new RowList(this.pageId!, () => this.childNodes.filter((child) => child.element !== undefined));
       this.becomeElement(this.list.element, 'virtualize');
     }
@@ -607,7 +619,8 @@ export class NativeNode {
 
   private mustBeNew(attribute: string): void {
     if (this.childNodes.length > 0 || this.parentNode !== null) {
-      throw new Error(`auwla: \`${attribute}\` is part of how a <ScrollView> is made. Write it as \`${attribute}\`, not as a value that changes.`);
+      const tag = this.localName === 'scrollview' ? 'ScrollView' : this.localName;
+      throw new Error(`auwla: \`${attribute}\` is part of how a <${tag}> is made. Write it as \`${attribute}\`, not as a value that changes.`);
     }
   }
 
@@ -617,7 +630,7 @@ export class NativeNode {
     this.shownClasses = '';
     nodesById?.set(__GetElementUniqueID(this.element), new WeakRef(this));
     this.events.clear();
-    if (this.localName === 'scrollview') {
+    if (this.localName === 'scrollview' || this.list !== undefined) {
       this.followScrolling();
     }
     for (const name of this.attributes.keys()) {
@@ -934,9 +947,17 @@ export class NativeNode {
     }
 
     node.parentNode?.detach(node);
-    if ((this.list ?? this.pager) !== undefined) {
-      // A row is put in as it is: it must be what it is going to be.
+    if (this.list !== undefined) {
+      // Off-screen virtualized rows defer `flow.settle()` until Lynx asks for them (`prepareForList`).
+      if (!this.list.hasItem(node)) {
+        node.pauseFlows();
+      }
+    } else if (this.pager !== undefined) {
+      // A page is put in as it is: it must be what it is going to be.
+      node.resumeFlows();
       node.flow?.settle(false);
+    } else {
+      node.resumeFlows();
     }
     if (node.nodeType === TEXT && node.element === undefined && this.localName === 'text' && !this.isShape) {
       // Made without knowing where it would go, as the runtime makes a `<Text {...props}>` whole.
@@ -1098,6 +1119,36 @@ export class NativeNode {
       this.pager?.reopen();
       this.flow?.comeBack();
       this.shownNodes.forEach((child) => child.takeBack());
+    }
+  }
+
+  /** @internal Called by `RowList` (`componentAtIndex`) just before attaching this row to a `list-item`. */
+  prepareForList(): void {
+    this.resumeFlows();
+    this.settleFlows();
+  }
+
+  private pauseFlows(): void {
+    this.flow?.pause();
+    for (const child of this.shownNodes) {
+      child.pauseFlows();
+    }
+  }
+
+  private resumeFlows(): void {
+    this.flow?.resume();
+    for (const child of this.shownNodes) {
+      child.resumeFlows();
+    }
+  }
+
+  private settleFlows(): void {
+    if (this.flow !== undefined) {
+      this.flow.settle(false);
+      return;
+    }
+    for (const child of this.shownNodes) {
+      child.settleFlows();
     }
   }
 
@@ -1580,6 +1631,9 @@ export class NativeNode {
     if (all === before) {
       return;
     }
+    if (watcher?.changingClasses !== undefined && before !== '' && this.isConnected) {
+      watcher.changingClasses(this);
+    }
     this.shownClasses = all;
     __SetClasses(this.element!, all);
     if (HTML && before !== '' && tellsThoseWithin(before, all)) {
@@ -1851,8 +1905,19 @@ export class NativeNode {
 
     const smooth = options.behavior === 'smooth';
     if (this.list !== undefined) {
+      const top = Math.max(0, offset);
+      const count = this.list.count;
+      // Scrolling to or past the end (e.g. `el.scrollTop = el.scrollHeight` in a chat) jumps
+      // directly to the last row so Lynx does not lay out every earlier row from 0.
+      if (count > 0 && (top >= 1e5 || (this.scrollHeight > 0 && top >= this.scrollHeight - this.clientHeight))) {
+        if (!this.list.hasFlushed) {
+          this.list.startAt(count - 1);
+        }
+        this.invoke('scrollToPosition', () => ({ position: Math.max(0, this.list!.count - 1), alignTo: 'bottom', smooth }));
+        return;
+      }
       // A list goes to a row: so far past the top of the first.
-      this.invoke('scrollToPosition', { position: 0, offset: -Math.max(0, offset), smooth });
+      this.invoke('scrollToPosition', { position: 0, offset: -top, smooth });
       return;
     }
     this.invoke('scrollTo', { offset: Math.max(0, offset), smooth });
@@ -1892,7 +1957,7 @@ export class NativeNode {
     if (this.captured !== undefined) {
       return;
     }
-    const scrollers = ancestorsOf(this).filter((node) => node.flow?.scrolls !== undefined || node.localName === 'scrollview');
+    const scrollers = ancestorsOf(this).filter((node) => node.isScrollable);
     this.captured = { pointerId, scrollers };
     noteCapture(scrollers.length);
     for (const { element } of scrollers) {
@@ -2187,7 +2252,7 @@ export class NativeNode {
     if (this.localName === 'textarea') {
       return NaN;
     }
-    return this.scrollPosition.scrollHeight;
+    return this.scrollPosition.scrollHeight || this.list?.estimatedHeight || 0;
   }
 
   /** The height a `<ScrollView>` shows of its content at once, as its last layout gave it. */

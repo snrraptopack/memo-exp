@@ -26,6 +26,8 @@ import { afterFlush, beforeFlush } from './flush';
 /** One direct child of the scroll view: something with a Lynx element of its own. */
 export interface Row {
   readonly outerElement?: ElementRef;
+  /** Settle this row's Lynx subtree just before the list attaches it (`componentAtIndex`). */
+  prepareForList?(): void;
 }
 
 /** What a row holds a place with until it has been laid out, in CSS pixels: a guess at its height. */
@@ -66,6 +68,8 @@ export class RowList {
   private readonly left: ElementRef[] = [];
   /** Whether the rows may have changed since the list was last told. */
   private changed = false;
+  /** Whether the list has told Lynx about its rows at least once. */
+  private flushed = false;
   /** Whether the list is on the page. One that has left it asks for nothing. */
   private open = true;
 
@@ -126,6 +130,26 @@ export class RowList {
     this.update();
   }
 
+  /** Whether `row` has already been materialized into a Lynx `list-item`. */
+  hasItem(row: Row): boolean {
+    return this.items.has(row);
+  }
+
+  /** How many rows the list currently holds (including rows queued before the first flush). */
+  get count(): number {
+    return this.shown.length > 0 ? this.shown.length : this.rows().length;
+  }
+
+  /** Whether the list has sent its initial `update-list-info` to Lynx. */
+  get hasFlushed(): boolean {
+    return this.flushed;
+  }
+
+  /** Estimated total height in CSS pixels before Lynx reports a measured `scrollHeight`. */
+  get estimatedHeight(): number {
+    return this.count * GUESSED_SIZE;
+  }
+
   /** Show row `index` first, instead of the top. Only before the list is first shown. */
   startAt(index: number): void {
     __SetAttribute(this.element, 'initial-scroll-index', index);
@@ -151,6 +175,7 @@ export class RowList {
     }
 
     this.shown = now;
+    this.flushed = true;
     __SetAttribute(this.element, 'update-list-info', {
       // By their places before the change.
       removeAction: removed,
@@ -202,12 +227,16 @@ export class RowList {
   /** The list item with row `index` in it, in the list. */
   private itemFor(index: number): ElementRef | undefined {
     const row = this.shown[index];
-    if (row?.outerElement === undefined || !this.open) {
+    if (row === undefined || !this.open) {
       return undefined;
     }
 
     let item = this.items.get(row);
     if (item === undefined) {
+      row.prepareForList?.();
+      if (row.outerElement === undefined) {
+        return undefined;
+      }
       item = __CreateElement('list-item', this.pageId);
       __SetAttribute(item, 'item-key', this.keyOf(row));
       __AppendElement(item, row.outerElement);

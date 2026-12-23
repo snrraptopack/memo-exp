@@ -1,9 +1,10 @@
 # Long lists: `virtualize`
 
 **Status: native hosts have it; a browser does not.** On a phone and the desktop,
-`<ScrollView virtualize>` is Lynx's own list ([list.ts](../packages/universal/lynx/list.ts)): Auwla makes every
-row, and Lynx lays out and draws the ones near the screen. That needed nothing of core. In Dusk's journal, 13 of
-65 rows are drawn as it opens.
+`<ScrollView virtualize>` and HTML scroll containers with `virtualize` (such as `<div class="messages" virtualize>`)
+use Lynx's own `<list>` ([list.ts](../packages/universal/lynx/list.ts)): Auwla makes the row nodes, pauses off-screen
+HTML flow settlement until Lynx asks for a row (`componentAtIndex`), and jumps straight to the last row when an app
+scrolls to the bottom (`scrollTop = scrollHeight`). In Dusk's journal, 13 of 65 rows are drawn as it opens.
 
 What is left is for core Auwla: not making the far rows at all, and doing the same in a browser. It holds
 decisions, so it waits. The rest of this page is about that. None of it has been tried.
