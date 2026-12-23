@@ -17,14 +17,18 @@ import com.lynx.xelement.input.LynxUIInputShadowNode;
  */
 final class TextFieldBehavior extends Behavior {
 
-    TextFieldBehavior() {
+    private final FieldFocus.Listener focus;
+
+    /** `focus` hears of each time a field gets or loses the focus. */
+    TextFieldBehavior(FieldFocus.Listener focus) {
         super("input");
+        this.focus = focus;
     }
 
     /** The field on the screen. */
     @Override
     public LynxUI createUI(LynxContext context) {
-        return new LynxUIInput(context);
+        return FieldFocus.keep(new LynxUIInput(context), focus);
     }
 
     /** Its part in the layout, which measures it. */

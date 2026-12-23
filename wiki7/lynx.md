@@ -426,6 +426,9 @@ Such a box is one from the start (`transform-origin: 50% 50%`, also in `steadyLa
 all classes off and on again for that (`undress`, `restyle` in `page.ts`), and with them the field from the keyboard. So a page that only
 becomes shorter while a field has the focus keeps its styles, as in a browser. Widths and heights are kept apart in the notes (`breakpoints`).
 
+**A field that Lynx moves all the same keeps the focus** on Android: `FieldFocus.java` gives it back as the view is on the screen again, and the
+page hears of neither. While `auwla android --watch` runs, the report has each time a field got or lost the focus, with the calls that led to it.
+
 **`position: sticky`** is Lynx's own on a phone. `enableNewSticky` in the template options makes it work at any depth. The desktop's
 engine, Clay, stops the whole app at the first sticky element in a scroll view: `BaseView::CheckStickyOnParentScrollAndReset` writes to
 `post_translation_`, an empty `std::optional` (Lynxtron 0.0.34). One with a `z-index` only escaped that because it had left the scroll

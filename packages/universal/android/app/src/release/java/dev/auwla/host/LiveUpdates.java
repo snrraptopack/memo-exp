@@ -31,5 +31,7 @@ final class LiveUpdates {
 
     void touched(MotionEvent event, long waited, long took, boolean leftOut) {}
 
+    void fieldFocus(String what) {}
+
     void note(String text) {}
 }

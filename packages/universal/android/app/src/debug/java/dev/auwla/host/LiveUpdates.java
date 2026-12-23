@@ -2,6 +2,7 @@ package dev.auwla.host;
 
 import android.app.Activity;
 import android.content.pm.PackageManager;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.MotionEvent;
 
@@ -41,6 +42,9 @@ final class LiveUpdates {
     /** How long the PC may take to answer. It holds a question for the next bundle for 20 seconds. */
     private static final int CONNECT_TIMEOUT = 2_000;
     private static final int READ_TIMEOUT = 30_000;
+
+    /** How much of what led to a change of the focus is told. */
+    private static final int FOCUS_CALLS = 45;
 
     /** How long to wait before asking again, when the PC did not answer. */
     private static final int RETRY_AFTER = 1_000;
@@ -177,6 +181,21 @@ final class LiveUpdates {
         if (touches != null) {
             touches.add(event, waited, took, leftOut);
         }
+    }
+
+    /** A text field got or lost the focus: when, and what had it do so. */
+    void fieldFocus(String what) {
+        if (port == 0) {
+            return;
+        }
+        StringBuilder text = new StringBuilder(what);
+        text.append(" At ").append(SystemClock.uptimeMillis()).append(" ms, by:");
+        StackTraceElement[] calls = new Throwable().getStackTrace();
+        // The first ones are this and `FieldFocus` itself.
+        for (int index = 2; index < Math.min(calls.length, FOCUS_CALLS); index++) {
+            text.append("\n    ").append(calls[index]);
+        }
+        note(text.toString());
     }
 
     /** Something the page or Lynx has to say, for the report. Called on any thread. */

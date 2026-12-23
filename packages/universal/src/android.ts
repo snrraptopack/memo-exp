@@ -490,13 +490,14 @@ async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
 /**
  * Tell what the app on the phone reports of itself: how long its start took and where it stood still
  * (`StartReport.java`), why it closed the last time (`LastEnd.java`), and errors. All of it goes to a file, as only the
- * first line of a place in the code is of use at a glance. What happened to each touch is only in the file.
+ * first line of a place in the code is of use at a glance. What happened to each touch, and to the focus of a text
+ * field, is only in the file.
  */
 function tellReport(root: string, text: string): void {
   const [summary = '', place] = text.split('\n');
   const file = join('.auwla', 'app-report.txt');
   appendFileSync(join(root, file), `${new Date().toISOString()}  ${text.trimEnd()}\n\n`);
-  if (summary.startsWith('Touch, ')) {
+  if (/^(?:Touch, |A text field )/.test(summary)) {
     return;
   }
   console.log(place === undefined ? summary : `${summary}\n${place}\n    More in ${file}`);

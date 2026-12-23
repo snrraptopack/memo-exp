@@ -13,14 +13,18 @@ import com.lynx.xelement.input.LynxUITextAreaShadowNode;
  */
 final class TextAreaBehavior extends Behavior {
 
-    TextAreaBehavior() {
+    private final FieldFocus.Listener focus;
+
+    /** `focus` hears of each time a field gets or loses the focus. */
+    TextAreaBehavior(FieldFocus.Listener focus) {
         super("textarea");
+        this.focus = focus;
     }
 
     /** The field on the screen. */
     @Override
     public LynxUI createUI(LynxContext context) {
-        return new LynxUITextArea(context);
+        return FieldFocus.keep(new LynxUITextArea(context), focus);
     }
 
     /** Its part in the layout, which makes it as tall as its text. */

@@ -232,7 +232,7 @@ public final class MainActivity extends Activity implements PageHost {
     private LynxView createPage() {
         LynxViewBuilder builder = new LynxViewBuilder();
         builder.setTemplateProvider(new BundleProvider(this, updates));
-        builder.addBehaviors(Arrays.asList(new TextFieldBehavior(), new TextAreaBehavior()));
+        builder.addBehaviors(Arrays.asList(new TextFieldBehavior(updates::fieldFocus), new TextAreaBehavior(updates::fieldFocus)));
         builder.addBehaviors(NativeElements.all());
         builder.registerModule(HostBridgeModule.NAME, HostBridgeModule.class, this);
         builder.registerModule(WebSocketModule.NAME, WebSocketModule.class, cookies);
