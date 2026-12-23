@@ -121,7 +121,8 @@ export function nativeDeclarations(
   }
 
   if (property === 'grid-area' && /^[\w-]+(?: \d+)?(?:\s*\/\s*[\w-]+(?: \d+)?)*$/.test(value) && value !== 'auto') {
-    // A build that makes the CSS short writes `grid-row: 1; grid-column: 1` as `grid-area: 1 / 1`.
+    // A build that makes the CSS short writes `grid-row: 1; grid-column: 1` as `grid-area: 1 / 1`. One with a name is a
+    // number by now (`css-areas.ts`).
     const [row, column, rowEnd, columnEnd] = value.split('/').map((part) => part.trim());
     return ([['grid-row-start', row], ['grid-column-start', column], ['grid-row-end', rowEnd], ['grid-column-end', columnEnd]] as const)
       .flatMap(([side, line]) => (line === undefined ? [] : [[side, line] as const]));

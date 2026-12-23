@@ -437,6 +437,12 @@ view. So the CSS says `position: var(--aw-sticky, relative)`: a phone's page set
 that movement. When a newer Lynxtron has this right,
 `hasSticky` can say yes there too, and the file can go.
 
+**Nothing changes the page while Lynx tells of a scroll.** Lynxtron calls the listeners while it moves what is in the scroller. A flush
+right there that takes an element out of the scroller, as going to `position: fixed` does, closed the whole app with 0xC0000005: on a
+store's page, `scrollTo(0, 401)` was enough, one pixel past where its bar sticks. A microtask is too soon as well. The next frame is not,
+so `sticky.ts` follows from `afterDrawing` ([after-drawing.ts](../packages/universal/lynx/after-drawing.ts)), as whatever else hears of a
+scroll has to. On Android a flush at that moment closes an app too, for a reason of its own that the same file tells.
+
 An app's own `<Transition>` installs itself as the router's way between pages, which took it away from `page-motion.ts`, and the
 scrolling with it. So the native page keeps the hook (`installForGood`).
 
@@ -579,6 +585,8 @@ What the Stores app needed, each for every app:
 | On the web | In Lynx | Here |
 | --- | --- | --- |
 | A grid's row is as tall as what is in it | Its height is worked out before the column's width is known: a picture counts with its own size, an `aspect-ratio` not at all | One column is said as a stack (`stackSingleColumns`). In a grid, a box with a ratio gets its height in pixels once it is laid out (`NativeNode.keepRatio`) |
+| A grid without columns | Its rows are too low for a text of two lines, which is drawn over what is below | A column of flexbox (`stackPlainGrids`), but for one with a height of its own, one whose children lie over each other, and `grid-auto-flow: column`. `justify-items` is its `align-items`, and `justify-self` a class that the page gives (`acrossStack`, `flow.ts`) |
+| `grid-template-areas`, `[name]` in columns, `grid-template`, `grid` | Passed over, and a variable in a grid's lines too | Numbers, which the build works out, for each `@media` that has other areas ([css-areas.ts](../packages/universal/src/css-areas.ts)) |
 | `repeat(auto-fill, minmax(84px, 1fr))` | None | The page counts the columns (`NativeNode.fillColumns`) |
 | `text-transform` | None | The page changes the words it gives Lynx (`lettersAsShown`). A class that changes on an element further out is not followed |
 | `clamp(2rem, 5vw, 4rem)` | None | Two `@media` rules (`growWithWindow`) |
@@ -962,7 +970,8 @@ its second window), and makes it the active one. The app's compiled route table 
   an installed keeper to mount it, and offers it the page as it leaves. A browser installs none, and pays a null check and
   86 bytes (gzip). Each route's page is mounted with an entity of its own, by which all that belongs to it is found. While it
   waits, the `render` of each entity only notes that it was asked for, and an effect is cleaned up (`Entity.rest`). On its
-  return what was missed runs once. Its nodes wait in a fragment, where they stay put away
+  return what was missed runs once. Its `<head>` is out of the head for as long (`setHeadAside`), or the window would keep the title
+  of a page that nobody sees. Its nodes wait in a fragment, where they stay put away
   (`setAside` and `insertBefore` in [native-tree.ts](../packages/universal/lynx/native-tree.ts)). **Nothing may be written to the Lynx
   elements of a page as it is set aside.** Elsewhere the desktop hides an element with a `z-index` as it leaves. With pages that came
   back, that had Lynxtron go round in a flush for ever after a few times (100 % of a processor, no way out). Its data's connections stay open.

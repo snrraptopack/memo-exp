@@ -295,7 +295,7 @@ export class Flow implements GrowingBox {
 
     const flex = this.isFlex;
     for (const child of shown) {
-      child.setAcross(flex ? undefined : acrossOf(child));
+      child.setAcross(flex ? (this.hints.stack === true ? acrossStack(child, this.hints.items) : undefined) : acrossOf(child));
       child.flow?.settle(hasWords && !flex);
     }
 
@@ -656,6 +656,27 @@ function acrossOf(node: FlowNode): string | undefined {
     return undefined;
   }
   return `aw-across-${across}${wide === true ? '' : ' aw-across-full'}`;
+}
+
+const SELF: Readonly<Record<string, string>> = {
+  start: 'start', 'flex-start': 'start', 'self-start': 'start', left: 'start', baseline: 'start',
+  end: 'end', 'flex-end': 'end', 'self-end': 'end', right: 'end',
+  center: 'center',
+};
+
+/**
+ * The class that puts an element where its `justify-self` asks, in a grid that is a column of flexbox here
+ * (`stackPlainGrids`, `src/lynx-css.ts`). Across such a column it is `align-self` that does. One that the element has
+ * itself is meant for down the grid's row, where there is no more room than it takes, so it must not count.
+ */
+function acrossStack(node: FlowNode, items: string | undefined): string | undefined {
+  const { self, selfDown, apart } = node.allClasses === '' ? {} as Hints : hintsOf(node);
+  const said = (self === 'auto' ? undefined : self) ?? items ?? '';
+  if (apart === true || (said === '' && selfDown !== true)) {
+    return undefined;
+  }
+  // Without a word of its own, it stands where the grid's rule has it.
+  return `aw-self-${said === '' ? 'auto' : SELF[said] ?? 'stretch'}`;
 }
 
 /** How many texts are in each of these. */

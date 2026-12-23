@@ -110,7 +110,7 @@ Write CSS as you would for a browser. These work on HTML tags beside what [Styli
 - `:first-child`, `:last-child`, `:nth-child(…)`, `:checked`, and attributes such as `[data-kind="note"]`
 - `::before` and `::after`, with a text or `attr(…)` as their `content`
 - `:root[data-theme='dark']`, for [a theme on `<html>`](#a-theme-on-html)
-- `display: grid`
+- `display: grid`, with `grid-template-areas`, named lines, `justify-items` and `justify-self`
 - `overflow: auto` and `overflow-y: auto`, which scroll
 - a page taller than the window, which scrolls as a whole, with `position: sticky`, `window.scrollTo`, `window.scrollY` and links to
   `#a-part-of-it`. A new page starts at its top, and going back finds a page where it was left

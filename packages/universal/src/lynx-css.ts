@@ -43,6 +43,7 @@
  */
 import { Features, transform } from 'lightningcss';
 import { generate, List, parse, walk, type CssNode, type ListItem, type Rule } from 'css-tree';
+import { dropNames, gridByPart, namedGrids, numberPlaces, rowPlaces, type NamedGrid, type RowPlaces } from './css-areas.ts';
 import { gatherRules } from './css-rules.ts';
 import { growWithWindow } from './css-sizes.ts';
 import {
@@ -128,6 +129,14 @@ export interface StyleHint {
   readonly ratio?: number | false;
   /** Whether what is in it stands in a grid. */
   readonly grid?: true;
+  /** Whether that grid is a column of flexbox here (`stackPlainGrids`). */
+  readonly stack?: boolean;
+  /** Where the things in a grid stand across it: its `justify-items`. Empty where the rule that makes it a grid says so. */
+  readonly items?: string;
+  /** Where this one does: its `justify-self`. */
+  readonly self?: string;
+  /** Whether it has an `align-self`, which is across in a column of flexbox, and down in a grid. */
+  readonly selfDown?: true;
   readonly fit?: string;
   /** Its padding above and below: a text field with some is that much taller. */
   readonly padTop?: string;
@@ -194,13 +203,25 @@ export interface CssContext {
   readonly rings: boolean;
   /** The font families that the app brings with it (`google-fonts.ts`). */
   readonly fonts: ReadonlySet<string>;
+  /** The grids that name their places, for an element whose grid is in another file (`css-areas.ts`). */
+  readonly grids: readonly NamedGrid[];
+  /**
+   * Whether a style says where one element of a grid stands, `justify-self: end`, or where all do in a rule that does not
+   * say it is for a grid, `.mine { justify-items: end }`.
+   */
+  readonly placesOwn: boolean;
 }
+
+/** Notes whether a rule's grid is a column of flexbox here (`StyleHint.stack`). */
+type NoteStack = (rule: Rule, media: string, isStack: boolean) => void;
 
 /** What `files` have to know of each other. `fonts` are the families the app brings with it. */
 export function cssContext(files: readonly string[], fonts: readonly string[] = []): CssContext {
   const definitions = new Map<string, string[]>();
   const mixes = new Map<string, string>();
+  const grids: NamedGrid[] = [];
   let stylesTags = false;
+  let placesOwn = files.some((css) => /\b(?:align|justify|place)-self\b/.test(css));
   for (const css of files) {
     for (const [mix] of css.matchAll(COLOR_MIX)) {
       const written = sameMix(mix);
@@ -208,7 +229,12 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
         mixes.set(written, `--aw-mix-${mixes.size}`);
       }
     }
-    walk(parse(css, { parseCustomProperty: false }), (node) => {
+    const ast = parse(css, { parseCustomProperty: false });
+    if (/\bgrid-template/.test(css)) {
+      gridByPart(ast);
+      grids.push(...namedGrids(ast));
+    }
+    walk(ast, (node) => {
       if (node.type === 'Declaration' && node.property.startsWith('--')) {
         const values = definitions.get(node.property);
         if (values === undefined) {
@@ -216,6 +242,10 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
         } else {
           values.push(valueOf(node).trim());
         }
+      }
+      if (!placesOwn && node.type === 'Block') {
+        const said = node.children.toArray().flatMap((one) => (one.type === 'Declaration' ? [one.property] : []));
+        placesOwn = said.some((name) => /^(?:justify|place)-items$/.test(name)) && !said.includes('display');
       }
       stylesTags ||= node.type === 'TypeSelector' && HTML_TAGS.has(node.name);
     });
@@ -228,6 +258,8 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     stylesTags,
     rings: files.some((css) => css.includes('outline-offset')),
     fonts: new Set(fonts),
+    grids,
+    placesOwn,
   };
 }
 
@@ -244,6 +276,9 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   stripViewTransitions(ast);
   writeOutChoices(ast);
   gatherRules(ast);
+  gridByPart(ast);
+  const overlays = rowPlaces(ast);
+  numberPlaces(ast, context.grids);
   growWithWindow(ast);
 
   walk(ast, {
@@ -298,7 +333,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       notePageVars(rule, media, notes);
       // Note layout hints before rewriting declarations (e.g. `inline-flex` → `flex`) so Flow
       // still knows whether an element stands inline among words.
-      noteHints(rule, media, notes);
+      noteHints(rule, media, notes, context.placesOwn);
       rewriteDeclarations(rule, context, paddedInsetRings);
       const textCursor = cursorTextRule(rule);
       if (textCursor !== null && list !== null && item !== null) {
@@ -306,8 +341,14 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       }
     },
   });
-  centerInColumns(ast);
-  stackSingleColumns(ast);
+  const noteStack: NoteStack = (rule, media, stack) => {
+    if (context.placesOwn) {
+      pushHint(rule, media, { stack }, notes);
+    }
+  };
+  stackPlainGrids(ast, overlays, noteStack);
+  stackSingleColumns(ast, noteStack);
+  dropNames(ast);
   raiseSticky(ast);
   steadyLayers(ast);
   for (const { list, item, rule } of cursorRules) {
@@ -830,50 +871,59 @@ function insetRingAsBorder(rule: Rule, paddedInsetRings: ReadonlySet<string>): v
   declarations.remove(shadowItem);
 }
 
-/** Say each grid that only places what is in it as a column. One that gets columns elsewhere is for `stackSingleColumns`. */
-function centerInColumns(ast: CssNode): void {
+/** What says where the things in a grid stand. */
+const PLACES = ['align-items', 'justify-items', 'align-content', 'justify-content'];
+
+/**
+ * A grid that no rule gives columns or rows, said as a column of flexbox, which looks the same:
+ *
+ *     .card { display: grid; gap: 8px }   →   .card { gap: 8px; display: flex; flex-direction: column }
+ *
+ * Lynx's grid works out how tall a row is before it knows how wide its column is. A text that takes two lines then has
+ * the room of one, and the next thing is written over it. Nor does it place a text, as `place-items: center` asks: it
+ * makes it as big as its cell.
+ *
+ * One with a height shares that among its rows, so it stays a grid unless it says where they stand. And so does one that
+ * may have things over one another (`rowPlaces`). A grid that gets columns in some window is for `stackSingleColumns`.
+ */
+function stackPlainGrids(ast: CssNode, overlays: RowPlaces, noteStack: NoteStack): void {
   const rules = rulesIn(ast);
-  for (const rule of rules) {
-    const hasColumns = rules.some(({ said, subjects }) => said.has('grid-template-columns') && isAlso(subjects, rule.subjects));
-    if (!hasColumns) {
-      centerInColumn(rule.block);
+  const isRelated = (one: ReadRule, other: ReadRule) => isAlso(one.subjects, other.subjects) || isAlso(other.subjects, one.subjects);
+
+  for (const grid of rules.filter(({ said }) => said.get('display') === 'grid')) {
+    const same = rules.filter((rule) => rule === grid || isRelated(rule, grid));
+    const hasTracks = same.some(({ said }) => [...said.keys()].some((name) => /^grid-(?:template|auto)/.test(name)));
+    const isOverlay = overlays.within.some((classes) => grid.subjects.some((subject) => classes.every((name) => subject.includes(name))));
+    const isPlaced = PLACES.some((name) => grid.said.has(name));
+    if (hasTracks || isOverlay || (!isPlaced && (overlays.anywhere || same.some(isMoreThanAStack)))) {
+      continue;
+    }
+
+    stackPlainGrid(grid);
+    noteStack(grid.rule, grid.media, true);
+    if (!same.some(({ said }) => said.has('flex-direction'))) {
+      // Where another rule makes it a flexbox, that is a row still.
+      for (const { said, block } of same.filter((rule) => rule !== grid && /flex$/.test(rule.said.get('display') ?? ''))) {
+        if (!said.has('flex-direction')) {
+          block.appendData(declarationOf(['flex-direction', 'row']));
+          (said as Map<string, string>).set('flex-direction', 'row');
+        }
+      }
     }
   }
 }
 
-/**
- * A grid without columns or rows of its own that places what is in it, as `place-items: center` does,
- * said as a column of flexbox. Lynx's grid does not place a text: it makes it as big as its cell.
- */
-function centerInColumn(declarations: List<CssNode>): void {
-  const said = new Map<string, ListItem<CssNode>>();
-  declarations.forEach((node, item) => {
-    if (node.type === 'Declaration') {
-      said.set(node.property, item);
-    }
-  });
-  const read = (name: string) => {
-    const node = said.get(name)?.data;
-    return node?.type === 'Declaration' ? valueOf(node) : undefined;
-  };
-  const places = ['align-items', 'justify-items', 'align-content', 'justify-content'].filter((name) => said.has(name));
-  if (!/^(?:inline-)?grid$/.test(read('display') ?? '') || places.length === 0 || [...said.keys()].some((name) => /^grid-(?:template|auto)/.test(name))) {
-    return;
+function stackPlainGrid({ said, block }: ReadRule): void {
+  const pairs: Pair[] = [['display', 'flex'], ['flex-direction', 'column']];
+  if (PLACES.some((name) => said.has(name))) {
+    const across = said.get('justify-items') ?? said.get('justify-content') ?? 'stretch';
+    const down = said.get('align-content') ?? said.get('align-items') ?? 'flex-start';
+    pairs.push(['align-items', across], ['justify-content', down === 'stretch' ? 'flex-start' : down]);
   }
-
-  const shown = read('display');
-  const across = read('justify-items') ?? read('justify-content') ?? 'stretch';
-  const down = read('align-content') ?? read('align-items') ?? 'flex-start';
-  for (const name of ['display', ...places]) {
-    declarations.remove(said.get(name)!);
+  for (const name of ['display', ...PLACES]) {
+    takeDeclaration(block, name);
   }
-  const pairs: Pair[] = [['display', 'flex'], ['flex-direction', 'column'], ['align-items', across], ['justify-content', down === 'stretch' ? 'flex-start' : down]];
-  // A block `display: grid` fills its container width on the web; a flex column inside Lynx's
-  // linear layout shrinks to its content unless given `width: 100%` (e.g. a centered splash screen).
-  if (shown === 'grid' && !['width', 'flex', 'position', 'left', 'right'].some((name) => said.has(name)) && said.has('height')) {
-    pairs.push(['width', '100%']);
-  }
-  pairs.forEach((pair) => declarations.appendData(declarationOf(pair)));
+  pairs.forEach((pair) => block.appendData(declarationOf(pair)));
 }
 
 /** One column that takes all the room there is. */
@@ -881,6 +931,10 @@ const ONE_COLUMN = /^(?:1fr|100%|minmax\(0(?:px)?,\s*1fr\))$/;
 
 /** What makes a grid of one column more than its children one below the other. */
 const MORE_THAN_A_STACK = /^(?:height|min-height|max-height|flex|grid-template-(?:rows|areas)|grid-auto-.+|align-content)$/;
+
+function isMoreThanAStack({ said }: ReadRule): boolean {
+  return [...said].some(([name, value]) => MORE_THAN_A_STACK.test(name) && !/^(?:0(?:px)?|auto|none|0 0 auto)$/.test(value));
+}
 
 /** `position: sticky`, as it is written for Lynx: its own on a phone, and none on the desktop (`lynx/sticky.ts`). */
 const STICKY = 'var(--aw-sticky, relative)';
@@ -935,6 +989,7 @@ interface ReadRule {
   readonly block: List<CssNode>;
   /** The condition of the `@media` it is in, or ''. */
   readonly media: string;
+  readonly rule: Rule;
 }
 
 function rulesIn(ast: CssNode): ReadRule[] {
@@ -947,7 +1002,7 @@ function rulesIn(ast: CssNode): ReadRule[] {
         const said = new Map(rule.block.children.toArray().flatMap((node) => (
           node.type === 'Declaration' ? [[node.property, valueOf(node)] as const] : []
         )));
-        rules.push({ said, subjects: rule.prelude.children.toArray().map(classesOfSubject), block: rule.block.children, media });
+        rules.push({ said, subjects: rule.prelude.children.toArray().map(classesOfSubject), block: rule.block.children, media, rule });
       }
     },
   });
@@ -989,7 +1044,7 @@ function raiseSticky(ast: CssNode): void {
  * `align-items` is down a grid's row, and across a column of flexbox. So what any of the rules says of it goes to the
  * ones that make a grid, and out of the others, where it would push each child to the start and leave it narrow.
  */
-function stackSingleColumns(ast: CssNode): void {
+function stackSingleColumns(ast: CssNode, noteStack: NoteStack): void {
   const rules = rulesIn(ast);
   const grids = new Map<string, OneColumnGrid | null>();
   const gridOf = (subject: readonly string[]) => {
@@ -1010,7 +1065,9 @@ function stackSingleColumns(ast: CssNode): void {
       // Without columns of its own at first, the rule that makes it a grid is the one to make it a stack.
       const isUnsaid = found.isUnsaid && grid.media === '' && grid.subjects.every((one) => gridOf(one)?.isUnsaid === true);
       for (const rule of isUnsaid ? [grid, ...columns] : columns) {
-        const pairs: Pair[] = isOneColumn(rule) || (isUnsaid && rule === grid)
+        const isStack = isOneColumn(rule) || (isUnsaid && rule === grid);
+        noteStack(rule.rule, rule.media, isStack);
+        const pairs: Pair[] = isStack
           ? [['display', 'flex'], ['flex-direction', 'column'], ['align-items', placeThere(rule, 'justify-items', same)]]
           : [['display', 'grid'], ['align-items', placeThere(rule, 'align-items', same)]];
         for (const [property] of pairs) {
@@ -1047,8 +1104,7 @@ function oneColumnGrid(subject: readonly string[], rules: readonly ReadRule[]): 
   const same = rules.filter(({ subjects }) => isAlso(subjects, [subject]));
   const columns = same.filter(({ said }) => said.has('grid-template-columns'));
   const isUnsaid = columns.length > 0 && !columns.some((rule) => rule.media === '' && isAlso([subject], rule.subjects));
-  const isMore = same.some(({ said }) => [...said.keys()].some((name) => MORE_THAN_A_STACK.test(name)));
-  return isMore || (!isUnsaid && !columns.some(isOneColumn)) ? null : { same, columns, isUnsaid };
+  return same.some(isMoreThanAStack) || (!isUnsaid && !columns.some(isOneColumn)) ? null : { same, columns, isUnsaid };
 }
 
 function isOneColumn({ said }: ReadRule): boolean {
@@ -1244,7 +1300,7 @@ function isTransientSelector(selector: CssNode): boolean {
 }
 
 /** Note what a rule says of how its elements are built. */
-function noteHints(rule: Rule, media: string, notes: CssNotes): void {
+function noteHints(rule: Rule, media: string, notes: CssNotes, placesOwn: boolean): void {
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
   let color: { readonly value: string; readonly important: boolean } | undefined;
   rule.block.children.forEach((node) => {
@@ -1284,6 +1340,15 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
         if (value === 'list-item') {
           hint.marker = true;
         }
+      }
+    } else if (placesOwn && /^(?:align|justify|place)-(?:self|items)$/.test(node.property)) {
+      const [down, across = down] = value.split(/\s+/);
+      const isSelf = node.property.endsWith('self');
+      if (!node.property.startsWith('align')) {
+        hint[isSelf ? 'self' : 'items'] = across;
+      }
+      if (isSelf && !node.property.startsWith('justify') && down !== 'auto') {
+        hint.selfDown = true;
       }
     } else if (/^list-style(?:-type)?$/.test(node.property) && /\bnone\b/.test(value)) {
       hint.marker = false;
@@ -1356,6 +1421,10 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
   if (full.length === 2) {
     hint.fills = true;
   }
+  if (hint.items !== undefined && hint.grid === true) {
+    // The rule itself comes to say it, as `align-items`.
+    hint.items = '';
+  }
   if (rule.prelude.type !== 'SelectorList') {
     return;
   }
@@ -1363,27 +1432,40 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
   if (!hasHint && color === undefined) {
     return;
   }
-  rule.prelude.children.forEach((selector) => {
-    if (isTransientSelector(selector)) {
-      return;
-    }
-    const classes = classesOfSubject(selector);
+  if (hasHint) {
+    pushHint(rule, media, hint, notes);
+  }
+  for (const placement of color === undefined ? [] : placementsOf(rule, media)) {
+    notes.colors?.push({ ...placement, color: color!.value, ...(color!.important ? { important: true } : {}) });
+  }
+}
+
+/** The elements a rule is for, by each of its selectors, as the notes tell them. */
+function placementsOf(rule: Rule, media: string): Pick<StyleHint, 'classes' | 'under' | 'media'>[] {
+  const selectors = rule.prelude.type === 'SelectorList' ? rule.prelude.children.toArray() : [];
+  return selectors.flatMap((selector) => {
+    const classes = isTransientSelector(selector) ? [] : classesOfSubject(selector);
     if (classes.length === 0) {
-      return;
+      return [];
     }
     const under = classesAround(selector);
-    const placement = {
-      classes,
-      ...(under.length === 0 ? {} : { under }),
-      ...(media === '' ? {} : { media }),
-    };
-    if (hasHint) {
-      notes.hints.push({ ...placement, ...hint });
-    }
-    if (color !== undefined) {
-      notes.colors?.push({ ...placement, color: color.value, ...(color.important ? { important: true } : {}) });
-    }
+    return [{ classes, ...(under.length === 0 ? {} : { under }), ...(media === '' ? {} : { media }) }];
   });
+}
+
+/** The hints noted for each rule, so that what is found out later goes with them. */
+const hintsOfRule = new WeakMap<Rule, StyleHint[]>();
+
+/** Note a hint for a rule's elements. */
+function pushHint(rule: Rule, media: string, hint: Omit<StyleHint, 'classes' | 'under' | 'media'>, notes: CssNotes): void {
+  const noted = hintsOfRule.get(rule);
+  if (noted !== undefined) {
+    noted.forEach((one) => Object.assign(one, hint));
+    return;
+  }
+  const hints = placementsOf(rule, media).map((placement) => ({ ...placement, ...hint }));
+  hintsOfRule.set(rule, hints);
+  notes.hints.push(...hints);
 }
 
 /**

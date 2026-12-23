@@ -98,6 +98,36 @@ it('says a grid that only centers as a column, since Lynx makes a text as big as
   expect(toLynxCss('.a { display: grid; place-items: center; }')).toBe('.a{display:flex;flex-direction:column;align-items:center;justify-content:center}');
   // One with columns is a grid.
   expect(toLynxCss('.a { display: grid; align-items: center; grid-template-columns: 1fr 1fr; }')).toBe('.a{display:grid;align-items:center;grid-template-columns:1fr 1fr}');
+  // A small badge is as wide as what is in it, and not as what it stands in.
+  expect(toLynxCss('.a { display: inline-grid; place-items: center; height: 18px; }'))
+    .toBe('.a{height:18px;display:flex;flex-direction:column;align-items:center;justify-content:center}');
+});
+
+it('says a grid without columns as a stack, as Lynx has no room for the second line of a text in one', () => {
+  const stack = 'display:flex;flex-direction:column}';
+  expect(toLynxCss('.a{display:grid;gap:8px}')).toBe(`.a{gap:8px;${stack}`);
+  expect(toLynxCss('.a{display:grid;min-height:0}')).toBe(`.a{min-height:0;${stack}`);
+  // One that shares its height among its rows, and one with columns in the order of its children.
+  expect(toLynxCss('.a{height:100%;display:grid}')).toBe('.a{height:100%;display:grid}');
+  expect(toLynxCss('.a{display:grid;grid-auto-flow:column}')).toBe('.a{display:grid;grid-auto-flow:column}');
+  // Things over one another: in the grid that the selector names, or in any of the style's when it names none.
+  expect(toLynxCss('.a{display:grid}.a>.b{grid-area:1/1}.c{display:grid}')).toBe(`.a{display:grid}.a>.b{grid-row-start:1;grid-column-start:1}.c{${stack}`);
+  expect(toLynxCss('.a{display:grid}.b{grid-area:1/1}')).toContain('.a{display:grid}');
+  // It is a row where another rule makes it a flexbox.
+  expect(toLynxCss('.a{display:grid}@media (min-width:700px){.a{display:flex}}')).toBe(`.a{${stack}@media (min-width:700px){.a{display:flex;flex-direction:row}}`);
+});
+
+it('notes who asks for a place across such a stack', () => {
+  const css = '.a{display:grid;justify-items:center}.b{display:grid;grid-template-columns:1fr 1fr}.c{justify-self:end}.d{align-self:center}.e{place-self:start stretch}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  expect(context.notes.hints.map(({ classes, stack, items, self, selfDown }) => ({ of: classes[0], stack, items, self, selfDown }))).toEqual([
+    { of: 'a', stack: true, items: '', self: undefined, selfDown: undefined },
+    { of: 'b', stack: undefined, items: undefined, self: undefined, selfDown: undefined },
+    { of: 'c', stack: undefined, items: undefined, self: 'end', selfDown: undefined },
+    { of: 'd', stack: undefined, items: undefined, self: undefined, selfDown: true },
+    { of: 'e', stack: undefined, items: undefined, self: 'stretch', selfDown: true },
+  ]);
 });
 
 it('takes rules out of the rules they are written in', () => {

@@ -128,6 +128,27 @@
   width: 100%;
 }
 
+/* `justify-self` in a grid that is a column of flexbox here (`acrossStack`, `lynx/flow.ts`). */
+.aw-self-start.aw-self-start.aw-self-start.aw-self-start.aw-self-start.aw-self-start.aw-self-start.aw-self-start {
+  align-self: flex-start;
+}
+
+.aw-self-end.aw-self-end.aw-self-end.aw-self-end.aw-self-end.aw-self-end.aw-self-end.aw-self-end {
+  align-self: flex-end;
+}
+
+.aw-self-center.aw-self-center.aw-self-center.aw-self-center.aw-self-center.aw-self-center.aw-self-center.aw-self-center {
+  align-self: center;
+}
+
+.aw-self-stretch.aw-self-stretch.aw-self-stretch.aw-self-stretch.aw-self-stretch.aw-self-stretch.aw-self-stretch.aw-self-stretch {
+  align-self: stretch;
+}
+
+.aw-self-auto.aw-self-auto.aw-self-auto.aw-self-auto.aw-self-auto.aw-self-auto.aw-self-auto.aw-self-auto {
+  align-self: auto;
+}
+
 /* The fields, as plain as a browser's. */
 .aw-field {
   box-sizing: border-box;

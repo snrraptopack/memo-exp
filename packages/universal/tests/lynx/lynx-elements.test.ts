@@ -424,6 +424,25 @@ it('puts a box with auto margins across its parent, unless that is a flexbox', (
   expect(fake(inRow).classes).not.toContain('aw-across');
 });
 
+it("puts an element where its justify-self asks, in a grid that is a stack here", () => {
+  const css = '.run{display:grid}.grid{display:grid;grid-template-columns:1fr 1fr}.mine{justify-self:end;justify-items:end}.down{align-self:center}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const run = html('div', 'run', view);
+  const [mine, down, plain] = ['mine', 'down', 'plain'].map((name) => html('div', name, run));
+  const inMine = html('div', 'plain', html('div', 'run mine', view));
+  const inGrid = html('div', 'mine', html('div', 'grid', view));
+  flushPage();
+  expect(fake(mine!).classes).toContain('aw-self-end');
+  // Down the row of a grid there is no more room than it takes. Across the stack it must not count.
+  expect(fake(down!).classes).toContain('aw-self-auto');
+  expect(fake(plain!).classes).not.toContain('aw-self');
+  expect(fake(inMine).classes).toContain('aw-self-end');
+  expect(fake(inGrid).classes).not.toContain('aw-self');
+});
+
 it('gives the field that is typed in, and what it stands in, the classes of :focus', () => {
   const { view } = pageWithView();
   const label = html('label', 'name', view);
