@@ -156,6 +156,14 @@ export function hearOutside(call: (type: string) => void): void {
   outsideTypes.forEach(call);
 }
 
+/** The page itself was scrolled (`page-scroll.ts`). As in a browser, `document` hears of it first and then `window`. */
+export function tellPageScrolled(): void {
+  if (outsideTypes.has('scroll')) {
+    pageDocument.dispatchEvent(new Event('scroll'));
+    windowEvents.dispatchEvent(new Event('scroll'));
+  }
+}
+
 /** The page's size, in CSS pixels. Falls back to `SystemInfo` before the first `layoutchange`. */
 function initialSize(): { width: number; height: number } {
   const info = (globalThis as { readonly SystemInfo?: { readonly pixelWidth?: number; readonly pixelHeight?: number; readonly pixelRatio?: number } }).SystemInfo;

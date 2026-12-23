@@ -414,7 +414,8 @@ both fields itself, from Lynx's `xelement-input` library (`TextFieldBehavior.jav
 
 **The page itself.** On the web a page taller than the window scrolls. A Lynx page does not, so an app that writes HTML stands
 in a `<scroll-view>` as big as the page ([page-scroll.ts](../packages/universal/lynx/page-scroll.ts)). One that fits in the page
-notices nothing. The places of pages are kept by their entry in the history, like those of lists.
+notices nothing. The places of pages are kept by their entry in the history, like those of lists. `document` and `window` get their
+`scroll` event from it, once for a frame, after Lynx has drawn (`tellPageScrolled`).
 
 **`z-index` in a scroll view.** Lynx hangs an element with a `z-index` in the nearest stacking context
 (`Element::IsStackingContextNode`), and a scroll view is none by itself. So the element left it for the page: it did not scroll, and

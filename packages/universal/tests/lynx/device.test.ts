@@ -3,7 +3,9 @@
  * what the host says, and each change sends the event a browser would.
  */
 import { afterAll, beforeEach, expect, it } from 'bun:test';
+import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { waitToReconnect } from '../../../data/src/live-reconnect';
+import { addPageScroller } from '../../lynx/page-scroll';
 import { hearOutside, installDevice, passOutside, setPageSize, startDevice, updateDevice } from '../../lynx/web-platform/device';
 
 const NAMES = ['navigator', 'matchMedia', '__auwlaDocument', 'addEventListener', 'removeEventListener', 'dispatchEvent', 'innerWidth', 'innerHeight'];
@@ -117,6 +119,44 @@ it("ends the live data's wait to reconnect when the network or the person comes 
   const person = wait();
   updateDevice(USUAL);
   await person;
+});
+
+it("sends the window's scroll event as the page scrolls, once for a frame and not while Lynx draws it", () => {
+  let lynxScrolled: (event: { detail: { scrollTop: number } }) => void = () => {};
+  let drawNext: () => void = () => {};
+  stubGlobal('__CreateScrollView', () => ({}));
+  for (const name of ['__GetElementUniqueID', '__SetAttribute', '__SetInlineStyles', '__SetClasses', '__AppendElement']) {
+    stubGlobal(name, () => 0);
+  }
+  stubGlobal('__AddEventListener', (_element: unknown, _name: string, listener: typeof lynxScrolled) => { lynxScrolled = listener; });
+  stubGlobal('requestAnimationFrame', (draw: () => void) => { drawNext = draw; });
+  // The page's scroller adds these itself. They go again with the stubs.
+  for (const name of ['scrollTo', 'scroll', 'scrollBy', 'scrollX', 'scrollY', 'pageYOffset']) {
+    stubGlobal(name, undefined);
+  }
+  addPageScroller({} as never);
+
+  const heard: string[] = [];
+  const onWindow = () => heard.push(`window ${scrollY}`);
+  addEventListener('scroll', onWindow);
+  pageDocument.addEventListener('scroll', () => heard.push(`document ${scrollY}`));
+  lynxScrolled({ detail: { scrollTop: 40 } });
+  lynxScrolled({ detail: { scrollTop: 90 } });
+  expect(heard).toEqual([]);
+  drawNext();
+  expect(heard.splice(0)).toEqual(['document 90', 'window 90']);
+
+  // Lynx may say again where the page is. It has not moved.
+  drawNext = () => {};
+  lynxScrolled({ detail: { scrollTop: 90 } });
+  drawNext();
+  expect(heard).toEqual([]);
+
+  removeEventListener('scroll', onWindow);
+  lynxScrolled({ detail: { scrollTop: 10 } });
+  drawNext();
+  expect(heard).toEqual(['document 10']);
+  unstubAllGlobals();
 });
 
 it('hears of an element\'s event last of all, document before window', () => {

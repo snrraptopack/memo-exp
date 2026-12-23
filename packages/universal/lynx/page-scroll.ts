@@ -15,9 +15,11 @@
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
+import { afterDrawing } from './after-drawing';
 import { attachedPage } from './attached-page';
 import { afterFlush, flushPage } from './flush';
 import { listen } from './listeners';
+import { tellPageScrolled } from './web-platform/device';
 
 /** The scroll view is as big as the page, and lays out what is in it as the page did. */
 const AS_BIG_AS_THE_PAGE = 'width: 100%; height: 100%;';
@@ -36,9 +38,6 @@ let top = 0;
 
 /** Where each page of the history was, by the key of its entry. */
 const places = new Map<string, number>();
-
-/** Tells the app of each scroll, once it listens for them (`window.addEventListener('scroll', …)`). */
-let tellApp: () => void = () => {};
 
 /** What `window.scrollTo` takes: how far across and down, or an object with `top`. */
 interface ScrollTarget {
@@ -78,13 +77,16 @@ function heard(event: ElementEvent): void {
   const { scrollTop } = (event.detail ?? {}) as { readonly scrollTop?: unknown };
   if (typeof scrollTop === 'number' && scrollTop !== top) {
     top = scrollTop;
-    tellApp();
+    // Lynx tells of a scroll while it draws, where the app may not change the page.
+    afterDrawing(heard, tellApp);
   }
 }
 
-/** Have `call` run each time the page scrolled. */
-export function onPageScroll(call: () => void): void {
-  tellApp = call;
+/** Run the app's `scroll` listeners on `window` and `document`, once for each frame. */
+function tellApp(): void {
+  if (!isDestroyed()) {
+    tellPageScrolled();
+  }
 }
 
 /** How far down the page is scrolled. */
