@@ -82,6 +82,7 @@ import { setLinkOpener } from './open-link';
 import { setMediaBase } from './media-address';
 import { setStyleNotes, stylesDiffer, type StyleNotes } from './style-notes';
 import { setSafeArea, type SafeArea } from './safe-area';
+import { recheckSticky } from './sticky';
 import { startTouchNotes } from './touch-notes';
 // The initial values a browser falls back to when a rule stops matching.
 import './initial-values.css';
@@ -406,8 +407,11 @@ export function renderPage(app: NativeApp): void {
             }
             mounted?.root.restyle();
             flushPage();
+            recheckSticky();
           }
         }, 0);
+      } else if (before !== undefined && (before.width !== width || before.height !== height)) {
+        recheckSticky();
       }
     }, {});
 

@@ -52,7 +52,7 @@ import { HTML_TAGS, tagClass } from '../src/html-tags';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, type GeneratedPlace } from '../src/lynx-names';
 import { afterDrawing, isSentWhileDrawing } from './after-drawing';
 import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, POINTER_EVENTS, type NativeEventSource, type NativeKind, keepTextSelection, textSelection } from './elements';
-import { hasSticky, Sticky } from './sticky';
+import { hasSticky, Sticky, type StickyState } from './sticky';
 import { addPageScroller, HOLDS_LAYERS, letPageScroll, pageScroller } from './page-scroll';
 import { hearOutside, passOutside, setActiveElement } from './web-platform/device';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
@@ -539,8 +539,10 @@ export class NativeNode {
 
   /** For an element that keeps to the top as the page scrolls, where Lynx itself has no such thing (`sticky.ts`). */
   private stuck: Sticky | undefined;
-  /** How many pixels lower it is for that. */
-  private stuckBy = 0;
+  /** Current desktop sticky positioning state (in-flow offset or `position: fixed` pin). */
+  private stuckState: StickyState = { kind: 'flow', by: 0 };
+  /** Native-only in-flow spacer inserted before `this.element` while pinned `position: fixed`. */
+  private stuckSpacer: ElementRef | undefined;
 
   /** Stick to the top of what scrolls this element, if its style says so. */
   keepSticky({ sticky, top = 0 }: Hints): void {
@@ -548,10 +550,16 @@ export class NativeNode {
     if (scroller !== this.stuck?.scroller) {
       this.letGo();
       if (scroller !== undefined) {
-        this.stuck = new Sticky(() => this.element, () => this.parentNode?.element, scroller, top, (by) => {
-          this.stuckBy = by;
-          this.showStyle();
-        });
+        const canPin = scroller === pageScroller();
+        this.stuck = new Sticky(
+          () => this.element,
+          () => this.parentNode?.element,
+          () => this.stuckSpacer,
+          scroller,
+          canPin,
+          top,
+          (state) => this.applySticky(state),
+        );
       }
       this.showStyle();
     }
@@ -560,11 +568,48 @@ export class NativeNode {
     }
   }
 
+  /** Apply a desktop sticky state change, keeping an in-flow native spacer whenever pinned `position: fixed`. */
+  private applySticky(state: StickyState): void {
+    if (this.element === undefined || isDestroyed()) {
+      return;
+    }
+    if (state.kind === 'fixed') {
+      const spacerStyle = `width: ${state.width}px; height: ${state.height}px; flex-shrink: 0; pointer-events: none;`;
+      if (this.stuckSpacer === undefined) {
+        const holder = __GetParent(this.element);
+        if (holder === null || holder === undefined) {
+          return;
+        }
+        this.stuckSpacer = __CreateView(this.pageId!);
+        __SetInlineStyles(this.stuckSpacer, spacerStyle);
+        __InsertElementBefore(holder, this.stuckSpacer, this.element);
+      } else {
+        __SetInlineStyles(this.stuckSpacer, spacerStyle);
+      }
+    } else {
+      this.removeStickySpacer();
+    }
+    this.stuckState = state;
+    this.showStyle();
+  }
+
+  /** Remove the temporary native spacer used while a desktop sticky element is pinned `position: fixed`. */
+  private removeStickySpacer(): void {
+    if (this.stuckSpacer !== undefined) {
+      const holder = __GetParent(this.stuckSpacer);
+      if (holder !== null && holder !== undefined) {
+        __RemoveElement(holder, this.stuckSpacer);
+      }
+      this.stuckSpacer = undefined;
+    }
+  }
+
   /** Stick no more. */
   private letGo(): void {
     this.stuck?.stop();
     this.stuck = undefined;
-    this.stuckBy = 0;
+    this.removeStickySpacer();
+    this.stuckState = { kind: 'flow', by: 0 };
   }
 
   /** The nearest scroll view around this element, or the page's. None for one in a list, whose rows Lynx places itself. */
@@ -1713,8 +1758,13 @@ export class NativeNode {
     const raised = this.raisedTo === undefined ? '' : `z-index: ${this.raisedTo}; `;
     const filled = this.fillsFrame ? 'position: absolute; top: 0px; left: 0px; ' : '';
     // Its `top` says where it stops, and must not also move it down from the start.
-    const stuck = this.stuck === undefined ? '' : `top: 0px; ${this.stuckBy === 0 ? '' : `transform: translateY(${this.stuckBy}px); `}`;
-    const style = stuck + filled + raised + tall + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + withSafeAreaVariables(this.getAttribute('style') ?? '');
+    const stuckFlow = this.stuck === undefined || this.stuckState.kind !== 'flow'
+      ? ''
+      : `top: 0px; ${this.stuckState.by === 0 ? '' : `transform: translateY(${this.stuckState.by}px); `}`;
+    const stuckFixed = this.stuck !== undefined && this.stuckState.kind === 'fixed'
+      ? `; position: fixed; top: ${this.stuckState.top}px; left: ${this.stuckState.left}px; width: ${this.stuckState.width}px; margin: 0px;`
+      : '';
+    const style = stuckFlow + filled + raised + tall + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + withSafeAreaVariables(this.getAttribute('style') ?? '') + stuckFixed;
     if (this.flow?.scrolls !== undefined) {
       __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
     } else if (this.frame !== undefined) {
