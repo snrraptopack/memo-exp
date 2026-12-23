@@ -74,6 +74,8 @@ const ASK_AFTER = 300;
 const SERVER_PAGE = 'aw-fetch/v1:page:1';
 
 export class SavedData {
+  /** Runs as someone signs in or out, after everything kept here was dropped. */
+  onForget: (() => void) | undefined;
   /** Each kept answer, by the request's id. The one used last is at the end. */
   private kept = new Map<string, Answer>();
   /** The ones the data runtime has now, waiting for a request that asks for them. */
@@ -154,6 +156,7 @@ export class SavedData {
     this.kept.clear();
     this.offered.clear();
     this.place.remove(SAVED_DATA_KEY);
+    this.onForget?.();
   }
 
   /**

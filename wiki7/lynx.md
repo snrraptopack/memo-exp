@@ -955,6 +955,19 @@ its second window), and makes it the active one. The app's compiled route table 
   ([still.ts](../packages/universal/lynx/still.ts)). Lists are put back where they were left by
   the page's entry in the history ([scroll-memory.ts](../packages/universal/lynx/scroll-memory.ts)).
   A link in a `<nav>` moves nothing (`switchAtOnce`): tabs are pages beside one another.
+- **Pages that wait behind the one shown.** Building a page is most of what moving around costs, as Lynx has no
+  compiler for JavaScript on its main thread. So [kept-pages.ts](../packages/universal/lynx/kept-pages.ts) keeps a
+  page that another was opened from, and the pages of tabs, five at most. The router has no part in it. The core runtime
+  has one opening for it, [page-keeper.ts](../packages/runtime/src/page-keeper.ts): the slot or list that shows a page asks
+  an installed keeper to mount it, and offers it the page as it leaves. A browser installs none, and pays a null check and
+  86 bytes (gzip). Each route's page is mounted with an entity of its own, by which all that belongs to it is found. While it
+  waits, the `render` of each entity only notes that it was asked for, and an effect is cleaned up (`Entity.rest`). On its
+  return what was missed runs once. Its nodes wait in a fragment, where they stay put away
+  (`insertBefore` in [native-tree.ts](../packages/universal/lynx/native-tree.ts)). Its data's connections stay open.
+  Measured in Lynx on Linux, without the desktop's own hiding of `z-index` (which phones do not have), as the time a press holds the thread:
+  Kasa's chats tab 1,700 ms before and 90 to 125 now, its people tab 1,350 and 140; in Stores, back to a store 340 and 53, back to the
+  home page 380 and 44. On the desktop that hiding has Lynx style the page again, and the chats tab takes 575 ms.
+  A page opened for the first time costs what it did.
 - **A link to the page before** goes back to it in place of adding it again (`follow` in
   [router.ts](../packages/universal/lynx/router.ts)).
 - **Back.** In the Android app, the phone's back button goes back a page, through `$routed`

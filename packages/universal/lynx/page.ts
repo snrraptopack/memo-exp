@@ -159,6 +159,8 @@ export interface NativeApp {
    * is there, and Auwla's data runtime for it.
    */
   readonly keepData?: { readonly start: typeof keepData; readonly runtime: () => Parameters<typeof keepData>[0] };
+  /** Whether pages may rest behind the one shown (`kept-pages.ts`). Not with `keepData: false` in `native.config.ts`. */
+  readonly keepsPages?: boolean;
   /** What the page has to know of the app's CSS (`style-notes.ts`). */
   readonly styles?: StyleNotes;
   /** For an app with any of them: `connectHostCalls` (`apis/host-calls.ts`), their way to the host. */
@@ -355,6 +357,12 @@ export function renderPage(app: NativeApp): void {
     const mount = () => prepared.mount(App, (runtime) => {
       router?.startMotion(runtime, {
         moves: data.pageMotion === true,
+        keepsPages: app.keepsPages === true,
+        onKeep: (endAll) => {
+          if (kept !== undefined) {
+            kept.onForget = endAll;
+          }
+        },
         ...(kept === undefined ? {} : { leaves: () => kept.pageLeaves(), left: () => kept.pageLeft() }),
       });
     });

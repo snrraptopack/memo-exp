@@ -17,6 +17,7 @@ import {
   removeNode, removeOwnedNode, removeUnlessEnclosed, staysToLeave, takeDeferredRemovals,
 } from './leave-bridge';
 import { createComputation } from './computation';
+import { pageKeeper } from './page-keeper';
 
 export interface RenderOwner {
   readonly id: string;
@@ -171,6 +172,8 @@ export interface ValueSlot {
   moveBefore(reference: Node): void;
   dispose(): void;
   remove(): void;
+  /** Offer what it shows to the renderer's keeper, before it is removed (`page-keeper.ts`). */
+  handToKeeper?(): void;
 }
 
 /**
@@ -288,8 +291,16 @@ function insertRanges(entries: readonly { row: Row }[], start: number, end: numb
   }
 }
 
+/** Mount what a slot or a list at `place` shows. A renderer that keeps pages may have it already. */
+function mountShown(captured: CapturedRender, owner: RenderOwner, place: Text): RenderEntry {
+  return pageKeeper === null
+    ? captured.program.mount(captured.values, owner)
+    : pageKeeper.mount(captured, owner, place);
+}
+
 function removeRow(row: Row, listEnd: Text): void {
   if (row.slot !== null) {
+    row.slot.handToKeeper?.();
     row.slot.remove();
     return;
   }
@@ -297,7 +308,15 @@ function removeRow(row: Row, listEnd: Text): void {
   if (entry === null) return;
   row.entry = null;
   row.value = undefined;
+  if (pageKeeper !== null && pageKeeper.keep(entry, nodesFrom(entry.nodes[0], entry.nodes.at(-1)))) return;
   removeBounded(entry, listEnd);
+}
+
+/** The nodes from `first` to `last` as they are now: a component may have changed what is between them. */
+function nodesFrom(first: Node | undefined, last: Node | undefined): Node[] {
+  const nodes: Node[] = [];
+  for (let node: Node | null = first ?? null; node !== null; node = node === last ? null : node.nextSibling) nodes.push(node);
+  return nodes;
 }
 
 function removeBounded(entry: RenderEntry, end: Text): void {
@@ -500,7 +519,13 @@ export function childSlot(
 let anySiteScope = false;
 const siteScopes = new WeakMap<Text, CreationScope>();
 
-function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = reserveCreationScope()): ValueSlot {
+/**
+ * `place` tells the slot from another where a renderer keeps pages (`page-keeper.ts`): its own text, or, for
+ * a row, the text that ends the list, as the row's slot goes with the row.
+ */
+function createSlot(
+  text: Text, owner: RenderOwner, indexed: boolean, scope = reserveCreationScope(), place = text,
+): ValueSlot {
   /** Rows made so far: each row's slot is numbered under this one by the order it was made. */
   let rowsMade = 0;
   let currentProgram: RenderProgram | null = null;
@@ -595,6 +620,13 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     text.parentNode!.insertBefore(openingAnchor, text);
   }
 
+  /** Offer the component shown now to the keeper. When it takes it, `clear` finds nothing left to end. */
+  function handToKeeper(): void {
+    if (pageKeeper === null || entry === null) return;
+    const nodes = openingAnchor === null ? nodesFrom(entry.nodes[0], entry.nodes.at(-1)) : range();
+    if (pageKeeper.keep(entry, nodes)) entry = null;
+  }
+
   function writeProgram(captured: CapturedRender): void {
     // Re-evaluating one JSX expression changes its captures, not its DOM
     // identity. Each consuming slot still owns a separate mounted entry. A
@@ -604,6 +636,8 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
       return;
     }
 
+    // A renderer may keep the page that is left (`page-keeper.ts`). A browser has no keeper.
+    handToKeeper();
     clear();
     if (indexed && scope === undefined && captured.bounded) setTextData(text, '');
     else open('aw:value');
@@ -611,7 +645,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     const namespace = renderNamespace(parent, owner.namespace);
     const mountOwner = namespace === owner.namespace ? owner : { ...owner, namespace };
     entry = scope === undefined
-      ? captured.program.mount(captured.values, mountOwner)
+      ? mountShown(captured, mountOwner, place)
       : buildInScope(scope, 'v', () => captured.program.mount(captured.values, mountOwner));
     currentProgram = captured.program;
     currentKey = captured.key;
@@ -658,7 +692,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         const anchor = text.ownerDocument.createTextNode('');
         parent.insertBefore(anchor, before);
         row.text = anchor;
-        row.slot = createSlot(anchor, owner, indexed);
+        row.slot = createSlot(anchor, owner, indexed, undefined, place);
         row.slot.write(value);
         continue;
       }
@@ -666,7 +700,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         const namespace = renderNamespace(parent, owner.namespace);
         destination = namespace === owner.namespace ? owner : { ...owner, namespace };
       }
-      const mounted = captured.program.mount(captured.values, destination);
+      const mounted = mountShown(captured, destination, place);
       if (writing !== revision) {
         mounted.dispose();
         return;
@@ -704,7 +738,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         } else {
           allBounded = false;
           const anchor = text.ownerDocument.createTextNode('');
-          freshRows.push({ identity, slot: createSlot(anchor, owner, indexed), text: anchor, entry: null, value: undefined });
+          freshRows.push({ identity, slot: createSlot(anchor, owner, indexed, undefined, place), text: anchor, entry: null, value: undefined });
         }
         freshValues.push(item);
       }
@@ -725,7 +759,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
           const row = freshRows[i]!;
           const value = freshValues[i];
           const captured = capturedOf(value)!;
-          const mounted = captured.program.mount(captured.values, destination);
+          const mounted = mountShown(captured, destination, place);
           if (writing !== revision) {
             mounted.dispose();
             return;
@@ -760,7 +794,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         const anchor = text.ownerDocument.createTextNode('');
         // Keep this detached until matching succeeds. A later getter can throw.
         const rowScope = scope === undefined ? undefined : { creations: scope.creations, id: `${scope.id}r${rowsMade++}` };
-        return { identity, slot: createSlot(anchor, owner, indexed, rowScope), text: anchor, entry: null, value: undefined };
+        return { identity, slot: createSlot(anchor, owner, indexed, rowScope, place), text: anchor, entry: null, value: undefined };
       },
       remove(row) {
         removeRow(row, text);
@@ -769,7 +803,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         const opening = openingAnchor;
         const parent = opening !== null ? text.parentElement : null;
         const leavingActive = leaveInUse();
-        const canBulk = opening !== null && parent !== null && parent.firstChild === opening && parent.lastChild === text
+        const canBulk = pageKeeper?.swapping !== true && opening !== null && parent !== null && parent.firstChild === opening && parent.lastChild === text
           && (!leavingActive || !removed.some((row) => row.slot !== null || (row.entry !== null && row.entry.nodes.some(staysToLeave))));
         if (!canBulk) {
           for (const row of removed) {
@@ -890,6 +924,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     const captured = capturedOf(value);
 
     if (captured === undefined) {
+      handToKeeper();
       clear();
       setTextData(text, value);
       currentValue = undefined;
@@ -937,10 +972,12 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     dispose() {
       revision++;
       clear();
+      if (pageKeeper !== null && place === text) pageKeeper.end(text);
       lastReadyValue = undefined;
       hasReadyValue = false;
       disposed = true;
     },
+    handToKeeper,
     /** Dispose, and remove the end anchor too. */
     remove() {
       slot.dispose();

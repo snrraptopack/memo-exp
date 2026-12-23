@@ -27,6 +27,21 @@ It has `aria-current="page"`, so you can style it:
 .tab[aria-current="page"] { font-weight: 700; }
 ```
 
+## Pages stay ready to go back to
+
+You write nothing for this. When a link opens a page, the page it was opened from stays behind it. Going back shows it at once, as it
+was: the same place in its list, the same text in its form. The pages of your tabs (links in a `<nav>`) stay ready too.
+
+- **At most five pages wait.** After that, the one left the longest ago ends, and is built again if someone goes back to it.
+- **A page left by going back ends.** So does its state. A link always opens a new page.
+- **An `$effect` stops while its page is behind another**, and runs again when the page returns. Its cleanup runs as the page is left, so a
+  timer or a camera does not go on unseen. Put what must happen only once in the page's own code, not in an `$effect`.
+- `$cleanup` runs once, when the page ends for good.
+- Signing in or out ends every page that waits.
+- `keepData: false` in [`native.config.ts`](../reference/settings.md) turns this off too.
+
+In a browser nothing changes: a page ends as it is left.
+
 ## See also
 
 - [Data before a page shows](./data-and-server.md#data-before-a-page-shows), for `$routed`.

@@ -157,7 +157,7 @@ export function startRouter(options: {
       });
     },
     startMotion(app, motion) {
-      stopMotion = startPageMotion(app, routeHistory, motion);
+      stopMotion = startPageMotion(app, routeHistory, motion, () => runtime.route.matches.map(({ id }) => id));
     },
     dispose() {
       stopMotion?.();

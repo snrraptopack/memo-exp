@@ -123,16 +123,6 @@ each time, three to five times for each chat opened (Lynx on Linux, 22 December 
 **Ideas, not tried.** Compare a new answer with the one shown before publishing it. Skip the readiness checks for a row whose
 sources are all settled.
 
-## A page that is left ends, so a tab is built again each time
-
-This is a decision more than a bug. A phone's own apps keep the pages of their tabs, so going back to one is immediate. Auwla ends
-the page's component as its route is left, and builds a new one on the return: 1.5 to 2 s for Kasa's list of chats in Lynx on Linux. To put
-back a finished page takes Lynx 7 ms.
-
-**What it would take.** A way to keep a route's page while another is shown, for example in the layout that holds the tabs. Then to
-decide: whether its effects and live connections rest meanwhile, whether its data is asked for again on the return, and how many pages are
-kept. The native target can already take a whole page out and put it back (`putAway` and `takeBack` in `native-tree.ts`).
-
 ## Adding one
 
 Say what happens, with the smallest example that shows it, what was expected, and where it was checked. Then

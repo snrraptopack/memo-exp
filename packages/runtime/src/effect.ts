@@ -82,6 +82,14 @@ export function registerEffect(
     id,
     parent,
     phase: 'effect' as const,
+    rest() {
+      // A cleanup that an async run has yet to give belongs to the run that ends here (`accept`).
+      generation++;
+      ran = false;
+      const previous = disposer;
+      disposer = undefined;
+      if (previous !== undefined) batch.listener(previous)();
+    },
     render() {
       if (!execute) return;
       if (tracking !== undefined && (isBuilding() || hasPendingRefs())) {

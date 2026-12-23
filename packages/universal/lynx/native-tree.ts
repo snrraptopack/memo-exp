@@ -1232,11 +1232,14 @@ export class NativeNode {
     if (node.nodeType === TEXT && node.element === undefined && node.text !== '' && this.element !== undefined && this.flow === undefined && !this.holdsShapes) {
       throw new Error(`auwla: the text "${node.text}" is not inside a <Text>. Native hosts show text only in <Text>, and in HTML tags.`);
     }
-    if (node.outerElement !== undefined) {
-      removeNow(node.outerElement);
-      node.showAgain();
+    // In a fragment it is still off the page, as a page that rests there is (`kept-pages.ts`).
+    if (this.nodeType !== FRAGMENT) {
+      if (node.outerElement !== undefined) {
+        removeNow(node.outerElement);
+        node.showAgain();
+      }
+      node.takeBack();
     }
-    node.takeBack();
 
     const index = before === null ? this.childNodes.length : this.childNodes.indexOf(before);
     this.childNodes.splice(index, 0, node);

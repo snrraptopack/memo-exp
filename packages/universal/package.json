@@ -83,7 +83,7 @@
   },
   "scripts": {
     "build": "bun run ./scripts/clean.ts && rolldown -c rolldown.config.ts",
-    "test": "bun test ./tests",
+    "test": "bun test ./tests && bun test ./dom-tests",
     "smoke": "node tests/smoke/run.ts",
     "typecheck": "tsc -p lynx/tsconfig.json && tsc -p tests/lynx/tsconfig.json"
   },

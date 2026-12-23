@@ -40,6 +40,7 @@ import { pageScrollTop, rememberPagePlace, showPagePlace } from './page-scroll';
 import { rememberScroll, restoreScroll } from './scroll-memory';
 import { setMoving } from './still';
 import { hintsOf } from './style-notes';
+import { KeptPages } from './kept-pages';
 
 /** Lynx calls back at its next frame, as a browser does. */
 declare function requestAnimationFrame(callback: (time: number) => void): number;
@@ -106,6 +107,10 @@ export interface MotionOptions {
   /** Runs just before a page gives way to another, and just after. */
   readonly leaves?: () => void;
   readonly left?: () => void;
+  /** Whether a page that is left may rest behind the next, in place of ending (`kept-pages.ts`). */
+  readonly keepsPages?: boolean;
+  /** Gets how to end the pages that rest, for when someone signs in or out. */
+  readonly onKeep?: (endAll: () => void) => void;
 }
 
 /**
@@ -134,10 +139,19 @@ function installForGood(app: ApplicationRuntime, goTo: Parameters<typeof install
  * The router asks the active application runtime how to move. That is the app's inside its handlers,
  * and the page's own once the router has waited for a page's data, so both are told.
  */
-export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, options: MotionOptions): () => void {
+export function startPageMotion(
+  app: ApplicationRuntime,
+  history: RouteHistory,
+  options: MotionOptions,
+  /** The ids of the routes the address leads to now. */
+  routeIds: () => readonly string[] = () => [],
+): () => void {
   let move: Move | undefined;
   let shownIndex = history.location.index;
   let shownKey = history.location.key;
+
+  const kept = options.keepsPages === true ? new KeptPages(app, routeIds) : undefined;
+  options.onKeep?.(() => kept?.endAll());
 
   const removals = [installRouteTransition(goTo), runWithApplicationRuntime(app, () => installForGood(app, goTo))];
 
@@ -182,10 +196,18 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
       },
     });
     try {
-      return runWithApplicationRuntime(app, () => {
+      const show = (): T => {
         const published = publish();
         commit();
         return published;
+      };
+      return runWithApplicationRuntime(app, () => {
+        return kept === undefined ? show() : kept.during({
+          from: shownKey,
+          to: () => history.location.key,
+          direction: () => directionTo(href),
+          byTab: atOnce === href,
+        }, show);
       });
     } finally {
       watchTree(null);
@@ -363,6 +385,7 @@ export function startPageMotion(app: ApplicationRuntime, history: RouteHistory, 
 
   return () => {
     move?.end();
+    kept?.close();
     for (const remove of removals) {
       remove();
     }

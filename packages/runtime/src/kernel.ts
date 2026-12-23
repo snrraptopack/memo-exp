@@ -42,6 +42,11 @@ export interface Entity {
   render: () => void;
   /** Effects drain only after all ordinary render work is complete. */
   phase?: 'render' | 'effect';
+  /**
+   * @internal An effect's: run its cleanup, and have it run anew the next time it renders. For a page
+   * that a renderer keeps while it is not shown (`page-keeper.ts`).
+   */
+  rest?: () => void;
   depth?: number;
   children?: Set<EntityId>;
   /** @internal How many child components this entity has mounted: the next one's id (`components.ts`). */

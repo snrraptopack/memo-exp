@@ -59,6 +59,9 @@ export {
 export { formTag, setFormAction } from './server-form-action';
 export { encodePageHtml, decodePageHtml, encodePageFrame, encodePageFailure, decodePageFrames } from './page-html';
 export { collectRenderReadiness, isRenderReady } from './render-readiness';
+export { installPageKeeper, type PageKeeper } from './page-keeper';
+export type { RenderEntry, RenderOwner } from './render-value';
+export type { CapturedRender } from './render-capture';
 export { installRouteTransition, readRouteTransition } from './route-transition';
 export { toPresentationError, type PresentationError, type PresentationErrorKind } from './presentation-error';
 export type { CleanupDisposer } from './cleanup';

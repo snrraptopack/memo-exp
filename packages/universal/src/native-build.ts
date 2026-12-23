@@ -415,6 +415,7 @@ export function pageOf({ files, router, preparesPages, styles, html, picksFiles,
     ...(files.has(FONTS_MODULE) ? { fonts: join(work, FONTS_MODULE) } : {}),
     browserParts,
     keepsData: network && readsData && options.keepData !== false,
+    keepsPages: router && options.keepData !== false,
     ...(options.checks === undefined ? {} : { checks: resolve(options.root, options.checks) }),
   });
 }
@@ -573,6 +574,8 @@ interface PageEntry {
   readonly browserParts: readonly string[];
   /** Whether the page keeps the last data it showed. */
   readonly keepsData: boolean;
+  /** Whether a page that is left may rest behind the next (`lynx/kept-pages.ts`). */
+  readonly keepsPages: boolean;
   /** The generated module with the languages the app names, for an app that uses `locales`. */
   readonly locales: string;
   /** The smoke tests' checks module, as a file. */
@@ -642,6 +645,7 @@ function pageEntry(entry: PageEntry): string {
     ...(entry.preparesPages ? ['prepareFirstPage'] : []),
     ...(Object.values(entry.styles).some((notes) => notes.length > 0) ? [`styles: ${JSON.stringify(entry.styles)}`] : []),
     ...(entry.network ? ['network: pageNetwork'] : []),
+    ...(entry.keepsPages ? ['keepsPages: true'] : []),
     ...(entry.keepsData ? ['keepData: { start: keepData, runtime: getActiveDataRuntime }'] : []),
     ...(entry.apis.length > 0 ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
   ];
