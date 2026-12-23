@@ -611,6 +611,7 @@ What the Stores app needed, each for every app:
 | `transition: color` | The words in the box keep the color from before | Left out, and `all` is written out without it (`withoutColor`) |
 | A fixed element in a fixed one lies over it | They are side by side, by their `z-index` alone | The inner one gets at least the outer one's (`NativeNode.keepOver`) |
 | A text field is as tall as its text and padding | It needs a height | Worked out from the padding (`heightByPadding`) |
+| A text field in a flexbox's row is about 180 pixels wide by itself | The desktop's asks for all the room there is, and pushes the rest of the row away | The class `aw-in-row` gives it 180 pixels to start from (`Flow.settle`). Any `width` or `flex` of the app's counts before it |
 | `window.anything` | No `window` | Read from the global object (`withPageMembers`) |
 
 Lynx draws elements in the order they come. A browser draws what has a `position` over what has none, so an "@" laid over the

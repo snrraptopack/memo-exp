@@ -78,6 +78,8 @@ export interface FlowNode {
   setPiece(isPiece: boolean): void;
   /** Whether it is a button that the app lays out itself, as a flexbox or a grid. */
   setLaidOut(isLaidOut: boolean): void;
+  /** Whether it stands in a flexbox's row, where a field has a width of its own to start from. */
+  setInRow(isInRow: boolean): void;
   /** Have as many columns as fit, for a grid whose style asks for that. */
   fillColumns(hints: Hints, count: number): void;
   /** Have the height its `aspect-ratio` gives it, where Lynx does not. */
@@ -294,7 +296,11 @@ export class Flow implements GrowingBox {
     this.markPlaces(shown.filter((child) => !child.isGenerated));
 
     const flex = this.isFlex;
+    const isRow = flex && this.hints.grid !== true && this.hints.column !== true;
     for (const child of shown) {
+      if (child.localName === 'input') {
+        child.setInRow(isRow);
+      }
       child.setAcross(flex ? (this.hints.stack === true ? acrossStack(child, this.hints.items) : undefined) : acrossOf(child));
       child.flow?.settle(hasWords && !flex);
     }

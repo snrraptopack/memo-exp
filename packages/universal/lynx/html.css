@@ -169,6 +169,14 @@
   max-width: 100vw;
 }
 
+/*
+  One in a row, as wide as a browser's is by itself. The desktop's would ask for all the room there is, and a search
+  field then left half of the row's buttons out of sight. The app's own `width` and `flex` count as ever.
+*/
+.aw-in-row {
+  width: 180px;
+}
+
 .aw-textarea {
   height: 3.6em;
 }

@@ -424,6 +424,32 @@ it('puts a box with auto margins across its parent, unless that is a flexbox', (
   expect(fake(inRow).classes).not.toContain('aw-across');
 });
 
+it("gives a text field in a flexbox's row a width to start from, and one that is stretched none", () => {
+  const css = '.row{display:flex}.column{display:flex;flex-direction:column}.back{flex-direction:row}'
+    + '.wraps{display:flex;flex-flow:column wrap}.grid{display:grid;grid-template-columns:1fr 1fr}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const boxes = ['row', 'column', 'column back', 'wraps', 'grid', 'box'].map((name) => html('div', name, view));
+  const fields = boxes.map((box) => html('input', 'search', box));
+  const tick = html('input', '', boxes[0]);
+  tick.setAttribute('type', 'checkbox');
+  flushPage();
+
+  const isInRow = (field: (typeof fields)[number]) => fake(field).classes.split(' ').includes('aw-in-row');
+  expect(fields.map(isInRow)).toEqual([true, false, true, false, false, false]);
+  // Only what is typed in has no size of its own.
+  expect(isInRow(tick)).toBe(false);
+
+  // It goes with the box, whether that gets another class or the field another box.
+  boxes[0]!.setAttribute('class', 'column');
+  boxes[1]!.setAttribute('class', 'row');
+  boxes[5]!.appendChild(fields[2]!);
+  flushPage();
+  expect(fields.slice(0, 3).map(isInRow)).toEqual([false, true, false]);
+});
+
 it("puts an element where its justify-self asks, in a grid that is a stack here", () => {
   const css = '.run{display:grid}.grid{display:grid;grid-template-columns:1fr 1fr}.mine{justify-self:end;justify-items:end}.down{align-self:center}';
   const context = cssContext([css]);

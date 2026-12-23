@@ -107,6 +107,8 @@ export interface StyleHint {
   readonly under?: readonly (readonly string[])[];
   /** `flex` is grid too: every child of either is a box of its own. */
   readonly display?: 'flex' | 'inline-flex' | 'block' | 'inline' | 'none';
+  /** Whether what is in it stands in a column, where it is a flexbox. */
+  readonly column?: boolean;
   /** The `@media` condition this rule applies under, when it is inside one. */
   readonly media?: string;
   /** Which way it scrolls, for `overflow: auto`. */
@@ -1409,6 +1411,12 @@ function noteHints(rule: Rule, media: string, notes: CssNotes, placesOwn: boolea
       if (!hint.sticky && !notes.hints.some(({ sticky }) => sticky === true)) {
         // Said only where it takes back what another rule may have said.
         delete hint.sticky;
+      }
+    } else if (node.property === 'flex-direction' || node.property === 'flex-flow') {
+      hint.column = value.includes('column');
+      if (!hint.column && !notes.hints.some(({ column }) => column === true)) {
+        // A row is what it is without.
+        delete hint.column;
       }
     } else if (node.property === 'top') {
       const [, size, unit] = /^(-?[\d.]+)(px|rem)?$/.exec(value) ?? [];

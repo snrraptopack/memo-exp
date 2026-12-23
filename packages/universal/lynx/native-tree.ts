@@ -304,6 +304,8 @@ export class NativeNode extends ElementMembers {
   /** Whether it is a box that stands among words (`flow.ts`). */
   private isPiece = false;
   private isLaidOut = false;
+  /** Whether it stands in a flexbox's row (`Flow.settle`). */
+  private isInRow = false;
   /** The touch this element has for itself, and the lists that do not scroll meanwhile. */
   private captured: { readonly pointerId: number; readonly scrollers: readonly NativeNode[] } | undefined;
   /** The box around a `<textarea>` on the desktop, which has its padding, its edge and its size. */
@@ -529,6 +531,13 @@ export class NativeNode extends ElementMembers {
   setLaidOut(isLaidOut: boolean): void {
     if (isLaidOut !== this.isLaidOut) {
       this.isLaidOut = isLaidOut;
+      this.applyClasses();
+    }
+  }
+
+  setInRow(isInRow: boolean): void {
+    if (isInRow !== this.isInRow) {
+      this.isInRow = isInRow;
       this.applyClasses();
     }
   }
@@ -1985,6 +1994,9 @@ export class NativeNode extends ElementMembers {
       const sort = this.field?.sort;
       if (sort === 'text' || sort === 'select') {
         classes.push('aw-field');
+        if (this.isInRow) {
+          classes.push('aw-in-row');
+        }
       } else if (this.isToggle) {
         toggle = classes.push('aw-toggle', `aw-${sort}`);
       } else if (sort === 'range') {
