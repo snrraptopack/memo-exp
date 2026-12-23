@@ -215,6 +215,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
     },
   });
 
+  const paddedInsetRings = collectPaddedInsetRingClasses(ast);
   const cursorRules: { readonly list: List<CssNode>; readonly item: ListItem<CssNode>; readonly rule: Rule }[] = [];
   // Once the scopes are classes.
   walk(ast, {
@@ -236,7 +237,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       // Note layout hints before rewriting declarations (e.g. `inline-flex` → `flex`) so Flow
       // still knows whether an element stands inline among words.
       noteHints(rule, media, notes);
-      rewriteDeclarations(rule, context);
+      rewriteDeclarations(rule, context, paddedInsetRings);
       const textCursor = cursorTextRule(rule);
       if (textCursor !== null && list !== null && item !== null) {
         cursorRules.push({ list, item, rule: textCursor });
@@ -384,7 +385,7 @@ function setMixes(declarations: List<CssNode>, variables: ReadonlyMap<string, st
 }
 
 /** Say what the rule's declarations say in Lynx's words. */
-function rewriteDeclarations(rule: Rule, { variables, mixes }: CssContext): void {
+function rewriteDeclarations(rule: Rule, { variables, mixes }: CssContext, paddedInsetRings: ReadonlySet<string>): void {
   const { children } = rule.block;
   setMixes(children, variables, mixes);
   children.forEach((node, item) => {
@@ -400,6 +401,7 @@ function rewriteDeclarations(rule: Rule, { variables, mixes }: CssContext): void
   });
   centerInColumn(children);
   outlineWithOffsetAsShadow(children);
+  insetRingAsBorder(rule, paddedInsetRings);
   widthForRatio(children);
   patternInPercent(children);
 }
@@ -465,6 +467,106 @@ function outlineWithOffsetAsShadow(declarations: List<CssNode>): void {
   declarations.remove(offsetItem);
   const total = Math.round((offset + width) * 100) / 100;
   declarations.appendData(declarationOf(['box-shadow', `0 0 0 ${offset}px rgba(255, 255, 255, 0.85), 0 0 0 ${total}px ${color}`]));
+}
+
+/** Parse a single zero-offset, zero-blur inset ring `inset 0 0 0 <w>px <color>`. */
+function parseInsetRing(value: string): { readonly width: number; readonly color: string } | null {
+  const match = /^inset\s+0(?:px)?\s+0(?:px)?\s+0(?:px)?\s+([\d.]+)px\s+([^,]+)$/i.exec(value.trim());
+  if (match === null) {
+    return null;
+  }
+  const width = Number(match[1]);
+  return Number.isFinite(width) && width > 0 ? { width, color: match[2]!.trim() } : null;
+}
+
+/**
+ * Find classes styled with a padded solid inset ring (`padding: <p>px` + `box-shadow: inset 0 0 0 <w>px <color>`
+ * with `<p> >= <w>`). Desktop Lynx (Clay) draws `inset` box-shadows slightly shifted on circles; turning these
+ * padded rings into crisp `border` (with `padding` reduced by `<w>`) keeps the exact layout box and centers cleanly.
+ */
+function collectPaddedInsetRingClasses(ast: CssNode): Set<string> {
+  const classes = new Set<string>();
+  walk(ast, {
+    visit: 'Rule',
+    enter(rule) {
+      if (rule.prelude.type !== 'SelectorList') {
+        return;
+      }
+      let ring: { readonly width: number; readonly color: string } | null = null;
+      let paddingPx: number | undefined;
+      let hasBorder = false;
+      for (const node of rule.block.children.toArray()) {
+        if (node.type !== 'Declaration') {
+          continue;
+        }
+        if (node.property === 'box-shadow') {
+          ring = parseInsetRing(valueOf(node));
+        } else if (node.property === 'padding') {
+          const match = /^([\d.]+)px$/i.exec(valueOf(node).trim());
+          paddingPx = match === null ? undefined : Number(match[1]);
+        } else if (node.property === 'border' || node.property === 'border-width') {
+          hasBorder = true;
+        }
+      }
+      if (ring === null || paddingPx === undefined || hasBorder || paddingPx < ring.width) {
+        return;
+      }
+      rule.prelude.children.forEach((selector) => {
+        for (const name of classesOfSubject(selector)) {
+          if (!name.startsWith('aw-')) {
+            classes.add(name);
+          }
+        }
+      });
+    },
+  });
+  return classes;
+}
+
+/** Rewrite padded solid inset `box-shadow` rings (and sibling overrides on the same classes) to `border`. */
+function insetRingAsBorder(rule: Rule, paddedInsetRings: ReadonlySet<string>): void {
+  if (paddedInsetRings.size === 0 || rule.prelude.type !== 'SelectorList') {
+    return;
+  }
+  const declarations = rule.block.children;
+  let shadowItem: ListItem<CssNode> | undefined;
+  let paddingItem: ListItem<CssNode> | undefined;
+  let hasBorder = false;
+  declarations.forEach((node, item) => {
+    if (node.type !== 'Declaration') {
+      return;
+    }
+    if (node.property === 'box-shadow') shadowItem = item;
+    else if (node.property === 'padding') paddingItem = item;
+    else if (node.property === 'border' || node.property === 'border-width') hasBorder = true;
+  });
+  if (shadowItem === undefined || hasBorder || shadowItem.data.type !== 'Declaration') {
+    return;
+  }
+  const ring = parseInsetRing(valueOf(shadowItem.data));
+  if (ring === null) {
+    return;
+  }
+  let matchesRingClass = false;
+  rule.prelude.children.forEach((selector) => {
+    if (classesOfSubject(selector).some((name) => paddedInsetRings.has(name))) {
+      matchesRingClass = true;
+    }
+  });
+  if (!matchesRingClass) {
+    return;
+  }
+  if (paddingItem !== undefined && paddingItem.data.type === 'Declaration') {
+    const match = /^([\d.]+)px$/i.exec(valueOf(paddingItem.data).trim());
+    if (match === null || Number(match[1]) < ring.width) {
+      return;
+    }
+    const remaining = Math.round((Number(match[1]) - ring.width) * 100) / 100;
+    declarations.insert(declarations.createItem(declarationOf(['padding', `${remaining}px`])), paddingItem);
+    declarations.remove(paddingItem);
+  }
+  declarations.insert(declarations.createItem(declarationOf(['border', `${ring.width}px solid ${ring.color}`])), shadowItem);
+  declarations.remove(shadowItem);
 }
 
 /**

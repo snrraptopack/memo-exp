@@ -160,3 +160,12 @@ it('skips :hover in hints/colors, expands padding calc(), and rewrites outline +
     { classes: ['new'], color: 'white', important: true },
   ]);
 });
+
+it('rewrites padded solid inset box-shadow rings and overrides as crisp borders', () => {
+  const css = '.ring-new,.ring-seen{padding:2.5px;box-shadow:inset 0 0 0 2.5px var(--accent)}.ring-seen{box-shadow:inset 0 0 0 2px var(--line-strong)}.input:focus{box-shadow:inset 0 0 0 1.5px var(--accent)}';
+  const out = toLynxCss(css);
+  expect(out).toContain('.ring-new,.ring-seen{padding:0px;border:2.5px solid var(--accent)}');
+  expect(out).toContain('.ring-seen{border:2px solid var(--line-strong)}');
+  // Unpadded focus rings stay as box-shadow so they do not shift layout on focus.
+  expect(out).toContain('.input.aw-focus{box-shadow:inset 0 0 0 1.5px var(--accent)}');
+});

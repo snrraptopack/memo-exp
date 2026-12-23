@@ -56,13 +56,10 @@ const SUSPEND_WINDOW = 2500;
 const FADE_DURATION = 140;
 
 /** How far a page slides, in CSS pixels: crisp native screen shift without exposing a blank flash. */
-const DISTANCE = 64;
+const DISTANCE = 36;
 
 /** How deep beneath a class-changing ancestor to look for panes switching `display: none`. */
 const VISIBILITY_DEPTH = 3;
-
-/** The part of the time, from 0 to 1, after which the page is fully seen. */
-const SEEN = 0.5;
 
 /** Material's standard easing: quick to start, slow to settle. */
 const EASING = 'cubic-bezier(0.2, 0, 0, 1)';
@@ -396,21 +393,21 @@ function sizeOf(node: NativeNode): number {
 }
 
 /**
- * The new page: slides in nearly solid from the side it comes from. Starting at `opacity: 0`
- * when the old page is already gone exposes the bare page background as a white flash.
+ * The new page: slides in solid (`opacity: 1`) from the side it comes from. Keeping opacity at 1
+ * avoids forcing an offscreen alpha layer over Android `<scroll-view>` content and prevents exposing
+ * the bare page background as a white flash.
  */
 function framesIn(direction: Direction): Frame[] {
   const way = { forward: 1, back: -1, replace: 0 }[direction];
   if (way === 0) {
     return [
-      { offset: 0, opacity: 0.85 },
+      { offset: 0, opacity: 0.92 },
       { offset: 1, opacity: 1 },
     ];
   }
   return [
-    { offset: 0, opacity: 0.92, transform: `translateX(${way * DISTANCE}px)` },
-    { offset: SEEN, opacity: 1 },
-    { offset: 1, opacity: 1, transform: 'translateX(0px)' },
+    { offset: 0, transform: `translateX(${way * DISTANCE}px)` },
+    { offset: 1, transform: 'translateX(0px)' },
   ];
 }
 

@@ -678,11 +678,30 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     flushPage();
     expect(fake(plusIcon.childNodes[0]!).attributes.get('content')).toContain('stroke="white"');
 
-    // 8. Desktop HTML `<img>` without explicit height applies intrinsic width and aspect-ratio on load.
+    // 8. Desktop HTML `<img>` without explicit height applies intrinsic width, aspect-ratio, and non-stretching mode on load.
     const img = NativeNode.element('img', 0);
     page.appendChild(img);
     fake(img).listeners.get('load')!({ detail: { width: 800, height: 400 } });
     expect(fake(img).attributes.get('inline-styles')).toContain('width: 800px; aspect-ratio: 2;');
+    expect(fake(img).attributes.get('mode')).toBe('aspectFit');
+
+    // 9. Descendant `object-fit` rules (`.stage img`, `.photo img`) apply when `<img>` is inserted under its ancestor.
+    const fitCss = '.stage img{max-width:100%;max-height:100%;object-fit:contain}.photo img{object-fit:cover}';
+    const fitCtx = cssContext([fitCss]);
+    toLynxCss(fitCss, fitCtx);
+    setStyleNotes(fitCtx.notes);
+    const stage = NativeNode.element('div', 0);
+    stage.className = 'stage';
+    const stageImg = NativeNode.element('img', 0);
+    stage.appendChild(stageImg);
+    page.appendChild(stage);
+    expect(fake(stageImg).attributes.get('mode')).toBe('aspectFit');
+    const photo = NativeNode.element('button', 0);
+    photo.className = 'photo';
+    const photoImg = NativeNode.element('img', 0);
+    photo.appendChild(photoImg);
+    page.appendChild(photo);
+    expect(fake(photoImg).attributes.get('mode')).toBe('aspectFill');
   } finally {
     setStyleNotes(undefined);
   }

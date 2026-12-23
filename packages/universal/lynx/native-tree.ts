@@ -391,6 +391,7 @@ export class NativeNode {
         const { width, height } = (event.detail ?? {}) as { readonly width?: unknown; readonly height?: unknown };
         if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) {
           this.intrinsicImage = { width, height };
+          this.applyImageFit();
           this.showStyle();
           flushPage();
         }
@@ -1035,6 +1036,9 @@ export class NativeNode {
     if (HTML && node.isToggle && this.nodeType === ELEMENT) {
       node.applyClasses();
     }
+    if (HTML && this.nodeType === ELEMENT) {
+      node.refreshImageFits();
+    }
 
     if (this.holdsShapes) {
       this.redraw();
@@ -1166,7 +1170,7 @@ export class NativeNode {
     if (this.typing === 'here') {
       setActiveElement(null);
     }
-    if (this.element !== undefined && !this.hiddenAsItLeft && this.hasZIndex()) {
+    if (ignoresPadding() && this.element !== undefined && !this.hiddenAsItLeft && this.hasZIndex()) {
       // On desktop Lynx (Lynxtron), removing an ancestor can leave a deep `z-index` descendant
       // painted on screen unless the `z-index` element itself is hidden as it leaves.
       __SetInlineStyles(this.element, 'display: none;');
@@ -1777,9 +1781,8 @@ export class NativeNode {
       this.flow.classesChanged();
     } else if (HTML_TAGS.has(this.localName) || this.localName === DRAWING_TAG) {
       this.allClasses = all;
-      const { fit } = hintsFor(all);
-      if (this.localName === 'img' && fit !== undefined) {
-        this.kind!.applyAttribute!(this.element!, 'fit', fit);
+      if (this.localName === 'img') {
+        this.applyImageFit();
       }
     }
     if (before !== '' && this.allClasses !== '' && colorOf(this) !== previousColor) {
@@ -1801,11 +1804,44 @@ export class NativeNode {
     }
   }
 
+  /** Apply CSS `object-fit` (including descendant rules) to `<img>`, avoiding stretch on intrinsic images. */
+  private applyImageFit(): void {
+    if (this.localName !== 'img' || this.element === undefined) {
+      return;
+    }
+    const hints = this.allClasses !== '' ? hintsOf(this) : {};
+    if (hints.fit !== undefined) {
+      this.kind!.applyAttribute!(this.element, 'fit', hints.fit);
+      return;
+    }
+    if (this.intrinsicImage !== undefined) {
+      const inline = this.getAttribute('style') ?? '';
+      const hasHeight = hints.tall === true || this.hasAttribute('height') || /(?:^|;)\s*height\s*:/i.test(inline);
+      const hasWidth = hints.wide === true || this.hasAttribute('width') || /(?:^|;)\s*width\s*:/i.test(inline);
+      if (!hasWidth || !hasHeight) {
+        this.kind!.applyAttribute!(this.element, 'fit', 'contain');
+      }
+    }
+  }
+
+  /** Re-evaluate descendant `object-fit` rules once an `<img>` or its container is attached to an ancestor. */
+  private refreshImageFits(): void {
+    if (this.localName === 'img') {
+      this.applyImageFit();
+    }
+    for (const child of this.shownNodes) {
+      child.refreshImageFits();
+    }
+  }
+
   /** Classes that styles of the elements within ask for have come or gone: those may be built another way now. */
   private tellThoseWithin(): void {
     invalidateHintsPass();
     for (const child of this.shownNodes) {
       child.flow?.classesChanged();
+      if (child.localName === 'img') {
+        child.applyImageFit();
+      }
       child.tellThoseWithin();
     }
   }
@@ -2054,7 +2090,10 @@ export class NativeNode {
       this.invoke('scrollToPosition', { position: 0, offset: -top, smooth });
       return;
     }
-    this.invoke('scrollTo', { offset: Math.max(0, offset), smooth });
+    const limit = this.scrollHeight > 0 && this.clientHeight > 0
+      ? Math.max(0, this.scrollHeight - this.clientHeight)
+      : offset;
+    this.invoke('scrollTo', { offset: Math.max(0, Math.min(offset, limit)), smooth });
   }
 
   /** Where this scroll view is now (`scroll-memory.ts`). */

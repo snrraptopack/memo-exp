@@ -32,6 +32,8 @@ it('gives units and colors in the words Lynx knows', () => {
 
 it('says a transform by itself, an accent color and a sum in Lynx\'s words', () => {
   expect(native('translate', '0 -50%')).toEqual(['transform: translate(0, -50%)']);
+  // `css-tree` compacts `0 -50%` to `0-50%` before `nativeDeclarations` runs.
+  expect(native('translate', '0-50%')).toEqual(['transform: translate(0, -50%)']);
   expect(native('scale', '1.2')).toEqual(['transform: scale(1.2)']);
   expect(native('transition', 'translate 0.15s, opacity 1s')).toEqual(['transition: transform 0.15s, opacity 1s']);
   expect(native('accent-color', 'var(--accent)')).toEqual(['--aw-accent: var(--accent)']);
