@@ -71,6 +71,7 @@ export interface ColorNote {
   readonly under?: readonly (readonly string[])[];
   readonly media?: string;
   readonly color: string;
+  readonly important?: true;
 }
 
 /** A `:root`/`page` custom property declaration, used to resolve `var(--x)` colors per active theme. */
@@ -107,6 +108,8 @@ export interface StyleHint {
   readonly across?: 'center' | 'end' | 'start';
   /** Whether it has a width of its own. */
   readonly wide?: true;
+  /** Whether it has a height of its own. */
+  readonly tall?: true;
   readonly fit?: string;
   /** `appearance: none`: a checkbox that the app draws itself. */
   readonly plain?: true;
@@ -396,6 +399,7 @@ function rewriteDeclarations(rule: Rule, { variables, mixes }: CssContext): void
     }
   });
   centerInColumn(children);
+  outlineWithOffsetAsShadow(children);
   widthForRatio(children);
   patternInPercent(children);
 }
@@ -428,6 +432,42 @@ function widthForRatio(declarations: List<CssNode>): void {
 }
 
 /**
+ * Lynx ignores `outline-offset` and always draws `outline` as a sharp rectangle even on
+ * `border-radius: 50%` circles. When a rule sets both `outline` and `outline-offset` (without a
+ * `box-shadow` of its own), rewrite them as a rounded `box-shadow` ring that follows `border-radius`.
+ */
+function outlineWithOffsetAsShadow(declarations: List<CssNode>): void {
+  let outlineItem: ListItem<CssNode> | undefined;
+  let offsetItem: ListItem<CssNode> | undefined;
+  let hasShadow = false;
+  declarations.forEach((node, item) => {
+    if (node.type !== 'Declaration') {
+      return;
+    }
+    if (node.property === 'outline') outlineItem = item;
+    else if (node.property === 'outline-offset') offsetItem = item;
+    else if (node.property === 'box-shadow') hasShadow = true;
+  });
+  if (outlineItem === undefined || offsetItem === undefined || hasShadow) {
+    return;
+  }
+  const outlineValue = outlineItem.data.type === 'Declaration' ? valueOf(outlineItem.data) : '';
+  const offsetValue = offsetItem.data.type === 'Declaration' ? valueOf(offsetItem.data) : '';
+  const widthMatch = /^([\d.]+)px\s+solid\s+(.+)$/i.exec(outlineValue.trim());
+  const offsetMatch = /^([\d.]+)px$/i.exec(offsetValue.trim());
+  if (widthMatch === null || offsetMatch === null) {
+    return;
+  }
+  const width = Number(widthMatch[1]);
+  const offset = Number(offsetMatch[1]);
+  const color = widthMatch[2]!.trim();
+  declarations.remove(outlineItem);
+  declarations.remove(offsetItem);
+  const total = Math.round((offset + width) * 100) / 100;
+  declarations.appendData(declarationOf(['box-shadow', `0 0 0 ${offset}px rgba(255, 255, 255, 0.85), 0 0 0 ${total}px ${color}`]));
+}
+
+/**
  * A grid without columns or rows of its own that places what is in it, as `place-items: center` does,
  * said as a column of flexbox. Lynx's grid does not place a text: it makes it as big as its cell.
  */
@@ -454,6 +494,11 @@ function centerInColumn(declarations: List<CssNode>): void {
     declarations.remove(said.get(name)!);
   }
   const pairs: Pair[] = [['display', 'flex'], ['flex-direction', 'column'], ['align-items', across], ['justify-content', down === 'stretch' ? 'flex-start' : down]];
+  // A block `display: grid` fills its container width on the web; a flex column inside Lynx's
+  // linear layout shrinks to its content unless given `width: 100%` (e.g. a centered splash screen).
+  if (shown === 'grid' && !['width', 'flex', 'position', 'left', 'right'].some((name) => said.has(name)) && said.has('height')) {
+    pairs.push(['width', '100%']);
+  }
   pairs.forEach((pair) => declarations.appendData(declarationOf(pair)));
 }
 
@@ -489,18 +534,27 @@ function acrossBy(property: string, value: string): StyleHint['across'] {
   return property === 'margin-left' && value === 'auto' ? 'end' : undefined;
 }
 
-/** Note custom properties set on `:root` or `page` so `var(--x)` SVG colors follow the active theme. */
+/** Note custom properties and `color` set on `:root` or `page` so `var(--x)` SVG colors follow the active theme. */
 function notePageVars(rule: Rule, media: string, notes: CssNotes): void {
   if (rule.prelude.type !== 'SelectorList') {
     return;
   }
   const declarations: { readonly name: string; readonly value: string }[] = [];
+  let pageColor: { readonly value: string; readonly important: boolean } | undefined;
   rule.block.children.forEach((node) => {
-    if (node.type === 'Declaration' && node.property.startsWith('--')) {
+    if (node.type !== 'Declaration') {
+      return;
+    }
+    if (node.property.startsWith('--')) {
       declarations.push({ name: node.property, value: valueOf(node).trim() });
+    } else if (node.property === 'color') {
+      const value = valueOf(node).trim();
+      if (value !== 'inherit' && !/^currentcolor$/i.test(value)) {
+        pageColor = { value, important: node.important !== false && node.important !== undefined };
+      }
     }
   });
-  if (declarations.length === 0) {
+  if (declarations.length === 0 && pageColor === undefined) {
     return;
   }
   rule.prelude.children.forEach((selector) => {
@@ -511,14 +565,32 @@ function notePageVars(rule: Rule, media: string, notes: CssNotes): void {
       for (const { name, value } of declarations) {
         notes.vars?.push({ classes, ...(media === '' ? {} : { media }), name, value });
       }
+      if (pageColor !== undefined) {
+        notes.colors?.push({
+          classes: ['aw-page', ...classes],
+          ...(media === '' ? {} : { media }),
+          color: pageColor.value,
+          ...(pageColor.important ? { important: true } : {}),
+        });
+      }
     }
   });
+}
+
+/** Transient pointer/focus pseudo-classes that never apply to an element's resting layout or icon color. */
+const TRANSIENT_PSEUDOS = new Set(['hover', 'active', 'focus', 'focus-visible', 'focus-within']);
+
+function isTransientSelector(selector: CssNode): boolean {
+  if (selector.type !== 'Selector') {
+    return false;
+  }
+  return selector.children.toArray().some((part) => part.type === 'PseudoClassSelector' && TRANSIENT_PSEUDOS.has(part.name));
 }
 
 /** Note what a rule says of how its elements are built. */
 function noteHints(rule: Rule, media: string, notes: CssNotes): void {
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
-  let color: string | undefined;
+  let color: { readonly value: string; readonly important: boolean } | undefined;
   rule.block.children.forEach((node) => {
     if (node.type !== 'Declaration') {
       return;
@@ -530,6 +602,9 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
     }
     if (node.property === 'width' && value !== 'auto') {
       hint.wide = true;
+    }
+    if (node.property === 'height' && value !== 'auto') {
+      hint.tall = true;
     }
     if (node.property === 'display') {
       if (value === 'none') {
@@ -549,7 +624,7 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
     } else if (node.property === 'z-index' && value !== 'auto') {
       hint.zIndex = true;
     } else if (node.property === 'color' && value !== 'inherit' && value !== 'currentColor' && value !== 'currentcolor') {
-      color = value.trim();
+      color = { value: value.trim(), important: node.important !== false && node.important !== undefined };
     } else if (/^overflow(?:-[xy])?$/.test(node.property) && /auto|scroll/.test(value)) {
       hint.scroll = node.property === 'overflow-x' ? 'x' : 'y';
     } else if (node.property === 'text-align') {
@@ -570,6 +645,9 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
     return;
   }
   rule.prelude.children.forEach((selector) => {
+    if (isTransientSelector(selector)) {
+      return;
+    }
     const classes = classesOfSubject(selector);
     if (classes.length === 0) {
       return;
@@ -584,7 +662,7 @@ function noteHints(rule: Rule, media: string, notes: CssNotes): void {
       notes.hints.push({ ...placement, ...hint });
     }
     if (color !== undefined) {
-      notes.colors?.push({ ...placement, color });
+      notes.colors?.push({ ...placement, color: color.value, ...(color.important ? { important: true } : {}) });
     }
   });
 }

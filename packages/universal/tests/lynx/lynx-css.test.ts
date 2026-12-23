@@ -145,3 +145,18 @@ it('rewrites width: min(100vw, calc(...)) with the bounded size as width so flex
     '.frame{width:calc(100vh*0.5625);max-width:100vw}',
   );
 });
+
+it('skips :hover in hints/colors, expands padding calc(), and rewrites outline + outline-offset as box-shadow', () => {
+  const css = '.icon-button{color:#444}.icon-button:hover:not(:disabled){color:#111}.new{color:white !important}.rail{padding:calc(16px + env(safe-area-inset-top)) 0 16px}.swatch{outline:2.5px solid var(--swatch);outline-offset:2px}';
+  const context = cssContext([css]);
+  const out = toLynxCss(css, context);
+  expect(out).toContain('padding-top:calc(16px + var(--auwla-safe-area-inset-top,0px))');
+  expect(out).toContain('padding-right:0');
+  expect(out).toContain('padding-bottom:16px');
+  expect(out).toContain('padding-left:0');
+  expect(out).toContain('box-shadow:0 0 0 2px rgba(255,255,255,0.85),0 0 0 4.5px var(--swatch)');
+  expect(context.notes.colors).toEqual([
+    { classes: ['icon-button'], color: '#444' },
+    { classes: ['new'], color: 'white', important: true },
+  ]);
+});

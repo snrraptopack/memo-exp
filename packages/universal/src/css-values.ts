@@ -84,6 +84,18 @@ export function nativeDeclarations(
     return [['outline', '0px solid transparent']];
   }
 
+  if (property === 'padding' || property === 'margin') {
+    if (value.includes('calc(')) {
+      const [top, right = top, bottom = top, left = right] = words(value);
+      return [
+        [`${property}-top`, top!],
+        [`${property}-right`, right!],
+        [`${property}-bottom`, bottom!],
+        [`${property}-left`, left!],
+      ];
+    }
+  }
+
   if (property === 'inset') {
     const [top, right = top, bottom = top, left = right] = words(value);
     return [['top', top!], ['right', right!], ['bottom', bottom!], ['left', left!]];
@@ -280,7 +292,9 @@ function part(text: string): string {
 
 /** The parts of a value that spaces keep apart, with what is in brackets left whole. */
 function words(value: string): string[] {
-  return value.trim().match(/(?:[^\s(]|\((?:[^()]|\([^()]*\))*\))+/g) ?? [];
+  // `css-tree`'s `generate()` can omit the space between a closing `)` and the next token (e.g. `calc(…)0`).
+  const spaced = value.trim().replace(/\)(?=[^\s),/])/g, ') ');
+  return spaced.match(/(?:[^\s(]|\((?:[^()]|\([^()]*\))*\))+/g) ?? [];
 }
 
 /** The same for commas. */

@@ -213,19 +213,33 @@ export function backdropBlurOf(classes: string): string | undefined {
   return notes.blurs.length === 0 ? undefined : saidOf(classes).blur;
 }
 
-/** The CSS `color` declared for `node` by the last matching rule, used to fill `<svg>` `currentColor`. */
+/** The CSS `color` declared for `node` by the highest-priority matching rule (`!important`, specificity, order). */
 export function colorOf(node: PlacedNode): string | undefined {
   if ((notes.colors?.length ?? 0) === 0 || node.allClasses === '') {
     return undefined;
   }
   const rules = colorRules.for(new Set(node.allClasses.split(/\s+/)));
-  for (let i = rules.length - 1; i >= 0; i--) {
+  let best: ColorNote | undefined;
+  let bestScore = -1;
+  for (let i = 0; i < rules.length; i++) {
     const rule = rules[i]!;
     if ((rule.media === undefined || matchesMedia(rule.media)) && (rule.under === undefined || standsIn(node, rule.under))) {
-      return resolveThemeColor(rule.color);
+      const specificity = rule.classes.reduce((sum, name) => sum + (name.startsWith('aw-') ? 1 : 3), 0)
+        + (rule.under?.reduce((sum, part) => sum + part.reduce((s, n) => s + (n.startsWith('aw-') ? 1 : 3), 0), 0) ?? 0);
+      const score = (rule.important ? 1_000_000 : 0) + specificity;
+      if (score >= bestScore) {
+        bestScore = score;
+        best = rule;
+      }
     }
   }
-  return undefined;
+  return best === undefined ? undefined : resolveThemeColor(best.color);
+}
+
+/** The page's own `color` (`body` / `:root`), as a fallback when no closer ancestor sets one. */
+export function pageColor(): string | undefined {
+  const classes = ['aw-page', ...pageClasses].join(' ');
+  return colorOf({ allClasses: classes, shownClasses: classes, parentNode: null });
 }
 
 /** Resolve a concrete color or a `:root` `var(--x)` for the active page classes and `@media` state. */

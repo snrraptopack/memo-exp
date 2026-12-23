@@ -74,7 +74,7 @@ import { withSafeAreaVariables } from './safe-area';
 import { matcher } from './select';
 import { Sound } from './sound';
 import { noteCapture, noteEvent, noteScroll } from './touch-notes';
-import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, selectedAttributes, tellsThoseWithin } from './style-notes';
+import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, pageColor, selectedAttributes, tellsThoseWithin } from './style-notes';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -259,6 +259,8 @@ export class NativeNode {
   private typing: 'here' | 'within' | undefined;
   /** The last `type` applied to an `<input>` text field, to swap the native input on `password` toggles. */
   private inputType: string | null = null;
+  /** Natural pixel dimensions reported by Lynx's `load` event on desktop `<img>` (where `auto-size` is ignored). */
+  private intrinsicImage: { readonly width: number; readonly height: number } | undefined;
   /** The listeners of this node's elements, while it is off the page (`listeners.ts`). */
   private away: readonly { readonly element: ElementRef; readonly all: readonly Listening[] }[] | undefined;
   /** Set while the view is hidden, as it is emptied before it leaves (`removeOnceEmptied`). */
@@ -381,6 +383,18 @@ export class NativeNode {
     }
     if (localName === 'dialog') {
       this.modal = new Modal(this.pageId!, this.element!, () => this.pressedBeside());
+    }
+    if (localName === 'img' && ignoresPadding()) {
+      // Lynxtron (desktop) ignores `auto-size` on `<image>`, so responsive `<img>`s without an
+      // explicit height collapse to 0px. Listen for `load` once decoded and apply its aspect ratio.
+      listen(this.element!, 'load', (event) => {
+        const { width, height } = (event.detail ?? {}) as { readonly width?: unknown; readonly height?: unknown };
+        if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) {
+          this.intrinsicImage = { width, height };
+          this.showStyle();
+          flushPage();
+        }
+      }, {});
     }
     if (localName === 'button' || localName === 'select') {
       this.field = new Field(this, localName);
@@ -564,7 +578,7 @@ export class NativeNode {
         }
       }
     }
-    return undefined;
+    return pageColor();
   }
 
   /** Re-render any descendant `<svg>` elements after an ancestor's color or page theme changes. */
@@ -1444,7 +1458,18 @@ export class NativeNode {
   /** Give the Lynx element this node's own inline styles, and no others. */
   private showStyle(): void {
     const fromAttributes = this.kind?.attributeStyle?.((name) => this.getAttribute(name)) ?? '';
-    const style = fromAttributes + withSafeAreaVariables(this.getAttribute('style') ?? '');
+    let intrinsic = '';
+    if (this.intrinsicImage !== undefined) {
+      const { width, height } = this.intrinsicImage;
+      const hints = this.allClasses !== '' ? hintsOf(this) : {};
+      const inline = this.getAttribute('style') ?? '';
+      const hasHeight = hints.tall === true || this.hasAttribute('height') || /(?:^|;)\s*height\s*:/i.test(inline);
+      const hasWidth = hints.wide === true || this.hasAttribute('width') || /(?:^|;)\s*width\s*:/i.test(inline);
+      if (!hasHeight) {
+        intrinsic = `${hasWidth ? '' : `width: ${width}px; `}aspect-ratio: ${width / height}; `;
+      }
+    }
+    const style = fromAttributes + intrinsic + withSafeAreaVariables(this.getAttribute('style') ?? '');
     if (this.flow?.scrolls !== undefined) {
       __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
     } else if (this.frame !== undefined) {
@@ -2168,6 +2193,18 @@ export class NativeNode {
     if (!this.open) {
       this.open = true;
       this.querySelectorAll('[autofocus]')[0]?.focus();
+      if (ignoresPadding()) {
+        // Lynxtron can cache `display: linear` on a closed `<dialog>` until classes are re-applied
+        // after it becomes visible, leaving `display: flex; align-items: center` off-center.
+        setTimeout(() => {
+          if (!isDestroyed() && this.open && this.isConnected) {
+            this.undress();
+            flushPage();
+            this.restyle();
+            flushPage();
+          }
+        }, 0);
+      }
     }
   }
 

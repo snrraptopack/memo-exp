@@ -663,6 +663,26 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     flushPage();
     expect(fake(ic.childNodes[0]!).attributes.get('content')).toContain('stroke="#b4bccb"');
     setPageClasses([]);
+
+    // 7. `!important` icon color wins over `.icon-button`, and `:hover` does not overwrite resting color.
+    const hoverCss = '.new{color:white !important}.icon-button{color:#4b5565}.icon-button:hover{color:#000}';
+    const hoverCtx = cssContext([hoverCss]);
+    toLynxCss(hoverCss, hoverCtx);
+    setStyleNotes(hoverCtx.notes);
+    const plusBtn = NativeNode.element('a', 0);
+    plusBtn.className = 'icon-button new';
+    const plusIcon = NativeNode.element('span', 0);
+    plusIcon.innerHTML = '<svg viewBox="0 0 24 24" stroke="currentColor"><path d="M1 1"/></svg>';
+    plusBtn.appendChild(plusIcon);
+    page.appendChild(plusBtn);
+    flushPage();
+    expect(fake(plusIcon.childNodes[0]!).attributes.get('content')).toContain('stroke="white"');
+
+    // 8. Desktop HTML `<img>` without explicit height applies intrinsic width and aspect-ratio on load.
+    const img = NativeNode.element('img', 0);
+    page.appendChild(img);
+    fake(img).listeners.get('load')!({ detail: { width: 800, height: 400 } });
+    expect(fake(img).attributes.get('inline-styles')).toContain('width: 800px; aspect-ratio: 2;');
   } finally {
     setStyleNotes(undefined);
   }
