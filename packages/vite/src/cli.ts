@@ -88,7 +88,7 @@ function readArguments() {
         target: { type: 'string' }, prod: { type: 'boolean' }, 'skip-build': { type: 'boolean' },
         // `auwla phone`: the PC's address the phone reaches, and logging its network.
         ip: { type: 'string' }, 'log-network': { type: 'boolean' },
-        // `auwla android`: the app's deployed server, and a build for a store.
+        // `auwla android` and `auwla desktop`: the app's deployed server. `auwla android`: a build for a store.
         server: { type: 'string' }, release: { type: 'boolean' },
         // `auwla android` too: show each change on the phone as it is saved.
         watch: { type: 'boolean' },
@@ -150,8 +150,11 @@ async function main(): Promise<void> {
   if (values['log-network'] && command !== 'phone' && command !== 'android') {
     throw new UsageError('auwla: --log-network is only valid with `auwla phone` and `auwla android`');
   }
-  if ((values.server !== undefined || values.release) && command !== 'android') {
-    throw new UsageError('auwla: --server and --release are only valid with `auwla android`');
+  if (values.server !== undefined && command !== 'android' && command !== 'desktop') {
+    throw new UsageError('auwla: --server is only valid with `auwla android` and `auwla desktop`');
+  }
+  if (values.release && command !== 'android') {
+    throw new UsageError('auwla: --release is only valid with `auwla android`');
   }
   if (values.watch && (command !== 'android' || values.release)) {
     throw new UsageError('auwla: --watch is only valid with `auwla android`, and not with --release');
@@ -211,7 +214,10 @@ async function main(): Promise<void> {
       ...(values.port === undefined ? {} : { port: Number(values.port) }),
     };
     if (command === 'desktop') {
-      process.exitCode = await nativeCommand(() => commands.runDesktop(options));
+      process.exitCode = await nativeCommand(() => commands.runDesktop({
+        ...options,
+        ...(values.server === undefined ? {} : { serverURL: values.server }),
+      }));
     } else if (command === 'android') {
       process.exitCode = await nativeCommand(() => commands.runAndroid({
         ...options,

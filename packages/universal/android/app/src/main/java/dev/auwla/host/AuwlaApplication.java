@@ -33,9 +33,13 @@ public final class AuwlaApplication extends Application {
     /** The services Lynx asks for: pictures, and its log. */
     private void registerServices() {
         // Pictures (`Image`) are loaded with Fresco, which must start first.
+        // It shows a picture with 2048 pixels on its longer side at most. An `<img>` as large as its picture has Lynx ask for
+        // all of them, and a photo of 50 megapixels then takes 200 MB, more than Android draws: the app would close. The
+        // file itself stays as it is.
         PoolFactory pools = new PoolFactory(PoolConfig.newBuilder().build());
         ImagePipelineConfig pictures = ImagePipelineConfig.newBuilder(getApplicationContext())
                 .setPoolFactory(pools)
+                .setDownsampleEnabled(true)
                 .build();
         Fresco.initialize(getApplicationContext(), pictures);
         LynxServiceCenter.inst().registerService(LynxImageService.getInstance());

@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { clipboard, dialog, Notification, shell } from '@lynx-js/lynxtron';
 import { localeData } from './locale-data.js';
-import { drawPicture, MEDIA_TYPES, measurePicture, readPicked, takeFile } from './picked-files.js';
+import { MEDIA_TYPES, readPicked, takeFile } from './picked-files.js';
 
 /** The channels of `lynx/apis/host-calls.ts` and `lynx/page.ts`. */
 const HOST_CALL = 'host-call';
@@ -64,8 +64,6 @@ const APIS = {
       return canceled ? [] : await Promise.all(filePaths.map((path) => takeFile(path)));
     },
     read: async (part) => (await readPicked(part)).toString('base64'),
-    measure: measurePicture,
-    draw: drawPicture,
     // A PC has no camera app to open, so the person picks a photo, as in a browser on a PC.
     photo: (_value, window) => APIS.files.pick({ accept: 'image/*', multiple: false }, window),
   },

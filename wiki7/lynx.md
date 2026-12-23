@@ -81,7 +81,7 @@ starts the built server the way `auwla start` does when the app has one:
 
 | Command | What it does |
 | --- | --- |
-| `auwla desktop` | Opens the app in a Lynxtron desktop window, on its server at `http://localhost:3001` (`--port` changes the port). Needs `@lynx-js/lynxtron` in the project, as a development dependency. Lynxtron sets up its desktop runtime when it is installed, or on its first run where the package manager skipped its install script (Bun does by default). |
+| `auwla desktop` | Opens the app in a Lynxtron desktop window, on its server at `http://localhost:3001` (`--port` changes the port), or on a deployed one with `--server <url>`. Needs `@lynx-js/lynxtron` in the project, as a development dependency. Lynxtron sets up its desktop runtime when it is installed, or on its first run where the package manager skipped its install script (Bun does by default). |
 | `auwla phone` | Builds the bundle again with the server's address in it, serves it on port 3000 and shows a QR code for Lynx Explorer ([phone](#try-an-app-in-lynx-explorer)). `--ip` picks the PC's address; `--log-network` logs the phone's requests. |
 | `auwla android` | Builds the app as an Android app of its own (an APK), and installs and opens it on the phone connected by USB ([Android app](#the-android-app)). `--watch` shows each change there as it is saved ([how](#show-each-change-as-it-is-saved)); `--server <url>` names a deployed server; `--release` builds it signed for a store ([release](#release-the-android-app)); `--log-network` logs the phone's requests. |
 
@@ -111,7 +111,7 @@ export default defineNative({
 | `id` | The app's id in a store, which can never change. Default while developing: `dev.auwla.app.<name>`. |
 | `version` | Three numbers. A store orders uploads by a number made from it (1.4.0 is 1004000), or by `android.versionCode`. |
 | `icon` | A square PNG of 512 pixels or more. |
-| `server` | Where the app's server is deployed. A release uses it; `auwla desktop`, `phone` and `android` use the one they start on the PC. |
+| `server` | Where the app's server is deployed. A release uses it; `auwla desktop`, `phone` and `android` use the one they start on the PC. `{ development, release }` names one for each (`onDevelopmentServer` in [run-app.ts](../packages/universal/src/run-app.ts)). |
 | `background` | The color behind the page: while the app opens, and behind the phone's bars. |
 | `edgeToEdge` | Whether the page also fills the space under the phone's bars ([phone's bars](#the-phones-bars-and-keyboard)). |
 
@@ -1026,9 +1026,13 @@ base64 into bytes, copied into a form and turned into base64 again, and the phon
 So the page has only a picked file's number, name, type and size (`HostPiece` in
 [blob.ts](../packages/universal/lynx/web-platform/blob.ts)). A request body with one goes to the host in `parts`, and the host puts the
 file's bytes in ([PartsBody.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PartsBody.java),
-[picked-files.js](../packages/universal/hosts/picked-files.js)). An `<Image>` gets its `file:` address. `createImageBitmap` and
-`OffscreenCanvas` have the host draw ([pictures.ts](../packages/universal/lynx/apis/pictures.ts)). The bytes come to the page only when the app
-reads them, 48 KB at a time.
+[picked-files.js](../packages/universal/hosts/picked-files.js)). An `<Image>` gets its `file:` address. The bytes come to the
+page only when the app reads them, 48 KB at a time.
+
+Nothing of this is on the screen's thread: a picked file is copied on a thread of its own, and OkHttp reads and sends it on its own. No
+picture is made smaller unless the app gives a `maxSize`. What the phone draws is another matter: Fresco decodes a picture with 2048 pixels on
+its longer side at most (`setDownsampleEnabled` in `AuwlaApplication.java`), as `auto-size`, which an HTML `<img>` needs, has Lynx ask for all of
+them, and Android closes an app that draws more than 100 MB. The file is not touched.
 
 ### The app's icon stays until the page is there
 

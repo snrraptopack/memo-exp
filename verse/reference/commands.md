@@ -25,6 +25,7 @@ If the app has a server, `desktop`, `phone` and `android` start it on your PC fo
 
 | Option | What it does |
 | --- | --- |
+| `--server <url>` | Uses this server, and starts none on your PC. |
 | `--port <number>` | Runs the server on your PC on another port. The default is 3001. |
 
 ## `auwla phone`

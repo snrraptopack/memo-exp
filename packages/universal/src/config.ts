@@ -20,6 +20,14 @@
  * API key or a signing key.
  */
 
+/** Which server the app talks to, by how it is built. */
+export interface NativeServers {
+  /** For `auwla desktop`, `phone` and `android`. Left out, they start the app's server on this PC and use that. */
+  readonly development?: string;
+  /** For `auwla android --release`. */
+  readonly release?: string;
+}
+
 /** An app's `native.config.ts`. */
 export interface NativeConfig {
   /** The name people see: under the app's icon, and on its window until a `<head>` sets a title. */
@@ -36,8 +44,15 @@ export interface NativeConfig {
    * its own shape, often a circle, so keep what matters away from the corners.
    */
   readonly icon?: string;
-  /** Where the app's server is deployed: what a released app talks to. */
-  readonly server?: string;
+  /**
+   * The server the app talks to. One address is where it is deployed: a release uses it, and while developing the app
+   * uses the server started on this PC. To develop on a deployed server too, name one for each:
+   *
+   *     server: { development: 'https://yourapp.com', release: 'https://yourapp.com' }
+   *
+   * `--server <url>` on the command line goes before both.
+   */
+  readonly server?: string | NativeServers;
   /**
    * The color behind the page: what shows while the app opens, and behind the phone's status and
    * navigation bars unless the app is `edgeToEdge`. The bars' icons turn dark or light to show on

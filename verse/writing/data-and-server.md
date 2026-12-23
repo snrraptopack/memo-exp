@@ -11,9 +11,22 @@ A browser asks the server its page came from. A native app came from no server, 
 | --- | --- |
 | `auwla desktop`, `auwla phone`, `auwla android` | the server on your PC |
 | `auwla android --release` | `server` in [`native.config.ts`](../reference/settings.md) |
-| any `auwla android` with `--server <url>` | that address |
+| `auwla desktop` or `auwla android` with `--server <url>` | that address |
 
 So you can put your real server in `native.config.ts` early on. It is not touched while you develop.
+
+To develop on a server on the internet too, name one for each:
+
+```ts
+server: {
+  development: 'https://yourapp.com', // `auwla desktop`, `phone` and `android`
+  release: 'https://yourapp.com',     // `auwla android --release`
+},
+```
+
+Leave out `development`, and the server on your PC is used again. The command says which server the app
+talks to. **If it is your real one, what you do in the app is real too:** messages go to real people. Your changes
+to server functions show only once you deploy them.
 
 ## Data before a page shows
 

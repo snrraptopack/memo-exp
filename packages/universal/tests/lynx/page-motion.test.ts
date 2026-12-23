@@ -146,7 +146,7 @@ describe('page-motion', () => {
   });
 
   it('slides the revealed pane on phone master-detail forward and back navigation', async () => {
-    const app = createApplicationRuntime({ document: nativeRuntimeDocument });
+    const app = createApplicationRuntime('page-motion', { document: nativeRuntimeDocument });
     const pageEl = fakeElement('page');
     attachNativePage(app, pageEl.id);
     const page = NativeNode.page(pageEl as never);
@@ -163,7 +163,7 @@ describe('page-motion', () => {
     layout.appendChild(detailPane);
     page.appendChild(layout);
 
-    const history = createMemoryRouteHistory('/');
+    const history = createMemoryRouteHistory();
     const stop = startPageMotion(app, history, { moves: true });
 
     try {
@@ -202,7 +202,7 @@ describe('page-motion', () => {
 
   it('animates the detail view directly on desktop where both panes stay visible', async () => {
     viewportWidth = 900;
-    const app = createApplicationRuntime({ document: nativeRuntimeDocument });
+    const app = createApplicationRuntime('page-motion', { document: nativeRuntimeDocument });
     const pageEl = fakeElement('page');
     attachNativePage(app, pageEl.id);
     const page = NativeNode.page(pageEl as never);
@@ -219,7 +219,7 @@ describe('page-motion', () => {
     layout.appendChild(detailPane);
     page.appendChild(layout);
 
-    const history = createMemoryRouteHistory('/');
+    const history = createMemoryRouteHistory();
     const stop = startPageMotion(app, history, { moves: true });
 
     try {
@@ -240,7 +240,7 @@ describe('page-motion', () => {
   });
 
   it('cross-fades suspended content that replaces a loading view after the slide settles', async () => {
-    const app = createApplicationRuntime({ document: nativeRuntimeDocument });
+    const app = createApplicationRuntime('page-motion', { document: nativeRuntimeDocument });
     const pageEl = fakeElement('page');
     attachNativePage(app, pageEl.id);
     const page = NativeNode.page(pageEl as never);
@@ -250,7 +250,7 @@ describe('page-motion', () => {
     host.appendChild(home);
     page.appendChild(host);
 
-    const history = createMemoryRouteHistory('/');
+    const history = createMemoryRouteHistory();
     const stop = startPageMotion(app, history, { moves: true });
 
     try {

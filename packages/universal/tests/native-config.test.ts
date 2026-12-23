@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NativeConfig } from '../src/config.ts';
 import { nativeSettings, readNativeConfig } from '../src/native-config.ts';
+import { onDevelopmentServer } from '../src/run-app.ts';
 
 const folders: string[] = [];
 afterAll(() => {
@@ -41,6 +42,7 @@ it('gives an app without the file its defaults', async () => {
     versionCode: 1_000_000,
     icon: undefined,
     server: undefined,
+    developmentServer: undefined,
     background: '#ffffff',
     darkBackground: '#ffffff',
     edgeToEdge: false,
@@ -67,6 +69,7 @@ it('reads the settings from the file', async () => {
     icon: join(root, 'icon.png'),
     // Without the slash at its end, which would double the one a request's path starts with.
     server: 'https://api.notes.com',
+    developmentServer: undefined,
     background: '#18181b',
     darkBackground: '#18181b',
     edgeToEdge: true,
@@ -88,7 +91,28 @@ it('orders versions by their code, or takes the one given', () => {
   expect(() => check({ version: '0.0.0' })).toThrow('the version code must be');
 });
 
+it('takes a server to develop on, and one for a release', () => {
+  const servers = (server: NativeConfig['server']) => {
+    const settings = check({ server });
+    return [settings.developmentServer, settings.server];
+  };
+  // One address is the release's: while developing, the server on this PC is used.
+  expect(servers('https://notes.com')).toEqual([undefined, 'https://notes.com']);
+  expect(servers({ development: 'https://try.notes.com/', release: 'https://notes.com' })).toEqual(['https://try.notes.com', 'https://notes.com']);
+  expect(servers({ development: 'https://notes.com' })).toEqual(['https://notes.com', undefined]);
+});
+
+it('develops on the server the settings name, unless the command line names another', () => {
+  const settings = check({ server: { development: 'https://try.notes.com' } });
+  const options = { root: '.', clientEntry: '', commandLine: '', configArguments: [] };
+  expect(onDevelopmentServer(options, settings).serverURL).toBe('https://try.notes.com');
+  expect(onDevelopmentServer({ ...options, serverURL: 'https://other.com' }, settings).serverURL).toBe('https://other.com');
+  expect(onDevelopmentServer(options, check({ server: 'https://notes.com' })).serverURL).toBeUndefined();
+});
+
 it.each([
+  [{ server: { develop: 'https://x.y' } }, 'there is no setting called "server.develop"'],
+  [{ server: { development: 'x.y' } }, "`server.development` must be your server's address"],
   [{ nmae: 'x' }, 'there is no setting called "nmae"'],
   [{ android: { permission: [] } }, 'there is no setting called "android.permission"'],
   [{ name: ' ' }, '`name` must be'],

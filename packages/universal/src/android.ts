@@ -34,12 +34,10 @@ import { watchNative, type NativeWatch } from './native-watch.ts';
 import type { NativeApi } from './native-apis.ts';
 import type { NativeElement } from './native-elements.ts';
 import { readNativeConfig, type NativeSettings } from './native-config.ts';
-import { appName, buildApp, DEFAULT_SERVER_PORT, run, startServer, type NativeCommandOptions } from './run-app.ts';
+import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, run, startServer, type NativeCommandOptions } from './run-app.ts';
 
 /** What `auwla android` takes besides. */
 export interface AndroidOptions extends NativeCommandOptions {
-  /** The app's server where it is deployed. Without it, the app uses one started on this PC. */
-  readonly serverURL?: string;
   /** Log the phone's requests and sockets to its system log (`adb logcat`). */
   readonly logNetwork?: boolean;
   /** Build the app for a store: signed, and on its deployed server. */
@@ -77,10 +75,11 @@ const SDK_PACKAGES = ['platform-tools', 'platforms;android-36', 'build-tools;36.
 const SDK_TOOLS_PAGE = 'https://developer.android.com/studio#command-line-tools-only';
 
 /** `auwla android`: build the app's APK, and run it on the connected phone, or build a release. */
-export async function runAndroid(options: AndroidOptions): Promise<number> {
+export async function runAndroid(asked: AndroidOptions): Promise<number> {
   // Everything that could stop the build is checked first, as the app's own build takes a while.
-  const settings = await readNativeConfig(options.root);
-  const releaseId = options.release === true ? checkRelease(options, settings) : undefined;
+  const settings = await readNativeConfig(asked.root);
+  const releaseId = asked.release === true ? checkRelease(asked, settings) : undefined;
+  const options = releaseId === undefined ? onDevelopmentServer(asked, settings) : asked;
   const java = findJava();
   const sdk = await sdkOrInstall(java);
   const release = releaseId === undefined ? undefined : {

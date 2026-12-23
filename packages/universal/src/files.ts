@@ -30,7 +30,7 @@ export interface PickOptions {
 }
 
 export interface PhotoOptions {
-  /** The longest side the photo may have, in pixels. 2048 when left out. */
+  /** The longest side the photo may have, in pixels. Left out, the photo is as the camera made it. */
   readonly maxSize?: number;
 }
 
@@ -73,9 +73,6 @@ const browser = globalThis as unknown as {
   createImageBitmap(file: Blob): Promise<Picture>;
 };
 
-/** Enough to fill any screen, at a tenth of the size a phone's camera gives. */
-const PHOTO_SIZE = 2048;
-
 /** How good a photo stays when it is made smaller, from 0 to 1. */
 const QUALITY = 0.85;
 
@@ -97,7 +94,7 @@ export async function pickFiles(options: PickOptions = {}): Promise<File[]> {
  * PC has no camera app, and opens its file picker instead.
  */
 export async function takePhoto(options: PhotoOptions = {}): Promise<File | null> {
-  return await backendNow().takePhoto({ maxSize: PHOTO_SIZE, ...options });
+  return await backendNow().takePhoto(options);
 }
 
 function backendNow(): FilesBackend {
@@ -121,13 +118,16 @@ const browserFiles: FilesBackend = {
     return maxSize === undefined ? files : await Promise.all(files.map((file) => smaller(file, maxSize)));
   },
 
-  async takePhoto({ maxSize = PHOTO_SIZE }) {
+  async takePhoto({ maxSize }) {
     const [photo] = await askBrowser((input) => {
       input.accept = 'image/*';
       // The camera at the back, on a phone. A PC takes no notice.
       input.setAttribute('capture', 'environment');
     });
-    return photo === undefined ? null : await smaller(photo, maxSize);
+    if (photo === undefined) {
+      return null;
+    }
+    return maxSize === undefined ? photo : await smaller(photo, maxSize);
   },
 };
 

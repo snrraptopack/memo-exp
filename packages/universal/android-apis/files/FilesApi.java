@@ -6,25 +6,19 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
 import android.graphics.ImageDecoder;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.graphics.RectF;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
-import android.util.Size;
 import android.webkit.MimeTypeMap;
 
 import androidx.core.content.FileProvider;
 
 import com.lynx.react.bridge.JavaOnlyArray;
 import com.lynx.react.bridge.JavaOnlyMap;
-import com.lynx.react.bridge.ReadableArray;
 import com.lynx.react.bridge.ReadableMap;
 
 import java.io.File;
@@ -47,8 +41,7 @@ import java.util.concurrent.Executors;
  * permission: it sees only what the person gave it.
  *
  * The files stay here (`PickedFiles`), and the page gets a list of what was picked. A file it sends or shows is taken from
- * here. Only an app that reads one gets its bytes, a piece at a time. The page's canvas is drawn here too
- * (`lynx/apis/pictures.ts`).
+ * here. Only an app that reads one gets its bytes, a piece at a time.
  */
 final class FilesApi implements NativeApi {
 
@@ -56,9 +49,6 @@ final class FilesApi implements NativeApi {
 
     /** The largest file taken. An app that reads one has it in memory, and a phone has little. */
     private static final int LARGEST = 50 * 1024 * 1024;
-
-    /** The longest side of a picture the page may ask for, in pixels. More would not fit in memory. */
-    private static final int LONGEST_SIDE = 8192;
 
     /** How good a photo stays when it is made smaller, from 0 to 100. */
     private static final int QUALITY = 85;
@@ -85,12 +75,6 @@ final class FilesApi implements NativeApi {
                 break;
             case "read":
                 work(answer, () -> read(call.getMap("value")));
-                break;
-            case "measure":
-                work(answer, () -> measure(call.getMap("value").getInt("file")));
-                break;
-            case "draw":
-                work(answer, () -> draw(call.getMap("value")));
                 break;
             default:
                 answer.refuse("NotSupportedError", "there is no files." + method + ".");
@@ -318,12 +302,20 @@ final class FilesApi implements NativeApi {
         File whole = File.createTempFile("picture", null, activity.getCacheDir());
         try {
             copy(file, whole);
-            Size size = sizeOf(whole);
-            int half = 1;
-            while (Math.max(size.getWidth(), size.getHeight()) / half > maxSize) {
-                half *= 2;
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(whole.getPath(), options);
+            options.inSampleSize = 1;
+            while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > maxSize) {
+                options.inSampleSize *= 2;
             }
-            return decode(whole, half);
+
+            options.inJustDecodeBounds = false;
+            Bitmap picture = BitmapFactory.decodeFile(whole.getPath(), options);
+            if (picture == null) {
+                throw new IOException("it is no picture this phone can read.");
+            }
+            return picture;
         } finally {
             whole.delete();
         }
@@ -350,104 +342,5 @@ final class FilesApi implements NativeApi {
             file.readFully(bytes);
         }
         return Base64.encodeToString(bytes, Base64.NO_WRAP);
-    }
-
-    // ---- The page's canvas -----------------------------------------------------------------------
-
-    /** `createImageBitmap`: how large a picture is, the right way up. */
-    private JavaOnlyMap measure(int number) throws IOException {
-        Size size = sizeOf(PickedFiles.file(activity, number));
-        JavaOnlyMap answer = new JavaOnlyMap();
-        answer.putInt("width", size.getWidth());
-        answer.putInt("height", size.getHeight());
-        return answer;
-    }
-
-    /** `convertToBlob`: a new picture with others drawn on it. */
-    private JavaOnlyMap draw(ReadableMap value) throws IOException {
-        int width = value.getInt("width");
-        int height = value.getInt("height");
-        if (width < 1 || height < 1 || width > LONGEST_SIDE || height > LONGEST_SIDE) {
-            throw new IOException("a picture of " + width + " by " + height + " pixels cannot be made.");
-        }
-
-        Bitmap made = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(made);
-        ReadableArray drawings = value.getArray("drawings");
-        for (int index = 0; index < drawings.size(); index++) {
-            ReadableMap drawing = drawings.getMap(index);
-            drawPicture(canvas, PickedFiles.file(activity, drawing.getInt("file")), placeIn(drawing.getArray("from")), placeIn(drawing.getArray("to")));
-        }
-
-        String asked = value.getString("type");
-        // As in a browser, a type it does not know gives a PNG.
-        String type = asked.equals("image/jpeg") || asked.equals("image/webp") ? asked : "image/png";
-        int number = PickedFiles.add(activity);
-        write(number, made, type, value.getInt("quality"));
-        return describe(number, "blob", type);
-    }
-
-    /** Draw the part `from` of the picture in `file` where `to` says, as large as that is. */
-    private static void drawPicture(Canvas canvas, File file, RectF from, RectF to) throws IOException {
-        if (from.isEmpty() || to.isEmpty()) {
-            return;
-        }
-        // A camera's photo has many times the pixels it is drawn with. Taking every second one, or fourth, saves the memory.
-        int half = 1;
-        while (from.width() / (half * 2) >= to.width() && from.height() / (half * 2) >= to.height()) {
-            half *= 2;
-        }
-        Size whole = sizeOf(file);
-        Bitmap picture = decode(file, half);
-        float acrossScale = (float) picture.getWidth() / whole.getWidth();
-        float downScale = (float) picture.getHeight() / whole.getHeight();
-        Rect part = new Rect(Math.round(from.left * acrossScale), Math.round(from.top * downScale),
-                Math.round(from.right * acrossScale), Math.round(from.bottom * downScale));
-        canvas.drawBitmap(picture, part, to, new Paint(Paint.FILTER_BITMAP_FLAG));
-        picture.recycle();
-    }
-
-    /** `[left, top, width, height]` as a rectangle. */
-    private static RectF placeIn(ReadableArray numbers) {
-        float left = (float) numbers.getDouble(0);
-        float top = (float) numbers.getDouble(1);
-        return new RectF(left, top, left + (float) numbers.getDouble(2), top + (float) numbers.getDouble(3));
-    }
-
-    /** A picture's size in pixels, the right way up. */
-    private static Size sizeOf(File file) throws IOException {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Size[] size = new Size[1];
-            // It says the size only on the way to the picture, so that one is made as small as can be.
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file), (decoder, info, source) -> {
-                size[0] = info.getSize();
-                decoder.setTargetSize(1, 1);
-            }).recycle();
-            return size[0];
-        }
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inJustDecodeBounds = true;
-        BitmapFactory.decodeFile(file.getPath(), options);
-        if (options.outWidth < 1 || options.outHeight < 1) {
-            throw new IOException("it is no picture this phone can read.");
-        }
-        return new Size(options.outWidth, options.outHeight);
-    }
-
-    /** The picture in `file`, with one pixel for each `half` across and down. */
-    private static Bitmap decode(File file, int half) throws IOException {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file), (decoder, info, source) -> {
-                decoder.setTargetSampleSize(half);
-                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-            });
-        }
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = half;
-        Bitmap picture = BitmapFactory.decodeFile(file.getPath(), options);
-        if (picture == null) {
-            throw new IOException("it is no picture this phone can read.");
-        }
-        return picture;
     }
 }

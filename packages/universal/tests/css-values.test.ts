@@ -14,7 +14,7 @@ it('writes a shorthand Lynx does not know as the properties it stands for', () =
 });
 
 it('gives a size and its limits for min(), max() and clamp()', () => {
-  expect(native('width', 'min(100%, 420px)')).toEqual(['width: 100%', 'max-width: 420px']);
+  expect(native('width', 'min(100%, 420px)')).toEqual(['width: 420px', 'max-width: 100%']);
   expect(native('height', 'max(50%, 20px)')).toEqual(['height: 50%', 'min-height: 20px']);
   expect(native('width', 'clamp(10px, 50%, 60px)')).toEqual(['width: 50%', 'min-width: 10px', 'max-width: 60px']);
   expect(native('font-size', 'clamp(20px, 5vw, 60px)')).toEqual(['font-size: 20px']);

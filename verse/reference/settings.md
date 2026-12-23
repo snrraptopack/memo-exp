@@ -19,7 +19,7 @@ export default defineNative({
 | `icon` | A square PNG, 512 pixels or more. Phones often cut it to a circle, so keep the corners empty. | Auwla's icon |
 | `version` | Three numbers, such as `'1.2.0'`. Raise it for each update you publish. | `'1.0.0'` |
 | `id` | The app's permanent id, such as `'com.yourcompany.myapp'`. You can't change it after publishing. | one made for you while developing; a release needs its own |
-| `server` | Your server's address on the internet. | needed for a release, if the app has a server |
+| `server` | Your server's address on the internet, for a release. To use one while you develop too: `{ development: 'https://…', release: 'https://…' }`. | needed for a release, if the app has a server |
 | `edgeToEdge` | Whether the page goes under the phone's bars. See [Screen edges](../writing/screen-edges.md). | `false` |
 | `keepData` | Whether the app keeps the last data it showed, on the phone too. See [Data from your server](../writing/data-and-server.md#pages-open-with-what-they-showed-last). | `true` |
 | `leaveOut` | [Features](../features/README.md) you don't want in the app, such as `['vibrate']`. | the app has the ones it uses |

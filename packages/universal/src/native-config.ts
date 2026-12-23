@@ -15,6 +15,7 @@ const CONFIG_FILES = ['native.config.ts', 'native.config.js', 'native.config.mjs
 /** Every setting `native.config.ts` may have, to catch a misspelled one. */
 const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'android']);
 const ANDROID_SETTINGS = new Set(['versionCode']);
+const SERVER_SETTINGS = new Set(['development', 'release']);
 
 /** The most a part of a version may be, so each has three digits of the version code to itself. */
 const LARGEST_VERSION_PART = 999;
@@ -34,8 +35,10 @@ export interface NativeSettings {
   readonly versionCode: number;
   /** The icon's file, or undefined for Auwla's own. */
   readonly icon: string | undefined;
-  /** The deployed server, without a slash at its end. */
+  /** The deployed server a release talks to, without a slash at its end. */
   readonly server: string | undefined;
+  /** The deployed server to develop on. Undefined for the one started on this PC. */
+  readonly developmentServer: string | undefined;
   readonly background: string;
   /** The background while the phone is set to dark: the same one unless the app gives another. */
   readonly darkBackground: string;
@@ -110,6 +113,14 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     refuse('`keepData` must be true or false.');
   }
 
+  // One address is the release's.
+  const servers = typeof config.server === 'object' && config.server !== null ? config.server : { release: config.server };
+  for (const name of Object.keys(servers)) {
+    if (!SERVER_SETTINGS.has(name)) {
+      refuse(`there is no setting called "server.${name}". There are: ${[...SERVER_SETTINGS].join(', ')}.`);
+    }
+  }
+
   const apis = NATIVE_APIS.map((api) => api.name);
   for (const name of leaveOut) {
     if (!apis.includes(name)) {
@@ -134,7 +145,8 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     version,
     versionCode,
     icon: config.icon === undefined ? undefined : iconFile(root, config.icon, refuse),
-    server: config.server === undefined ? undefined : serverAddress(config.server, refuse),
+    server: servers.release === undefined ? undefined : serverAddress('server', servers.release, refuse),
+    developmentServer: servers.development === undefined ? undefined : serverAddress('server.development', servers.development, refuse),
     background: light.toLowerCase(),
     darkBackground: dark.toLowerCase(),
     edgeToEdge,
@@ -144,9 +156,9 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
 }
 
 /** The server's address, checked, without the slash a person may end it with. */
-function serverAddress(server: string, refuse: (message: string) => never): string {
+function serverAddress(setting: string, server: string, refuse: (message: string) => never): string {
   if (!URL.canParse(server) || !/^https?:$/.test(new URL(server).protocol)) {
-    return refuse('`server` must be your server\'s address, such as "https://api.yourapp.com".');
+    return refuse(`\`${setting}\` must be your server's address, such as "https://api.yourapp.com".`);
   }
   return server.replace(/\/+$/, '');
 }

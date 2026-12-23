@@ -32,13 +32,15 @@ export interface NativeCommandOptions {
   readonly commandLine: string;
   readonly configArguments: readonly string[];
   readonly port?: number;
+  /** The app's deployed server (`--server`). */
+  readonly serverURL?: string;
 }
 
 /** What `@auwla/universal/cli` gives the command line: `auwla desktop`, `phone` and `android`. */
 export interface UniversalCommands {
   runDesktop(options: NativeCommandOptions): Promise<number>;
   runPhone(options: NativeCommandOptions & { readonly ip?: string; readonly logNetwork?: boolean }): Promise<void>;
-  runAndroid(options: NativeCommandOptions & { readonly serverURL?: string; readonly logNetwork?: boolean; readonly release?: boolean; readonly watch?: boolean }): Promise<number>;
+  runAndroid(options: NativeCommandOptions & { readonly logNetwork?: boolean; readonly release?: boolean; readonly watch?: boolean }): Promise<number>;
 }
 
 /** Load the project's `@auwla/universal`, or say how to install it. */

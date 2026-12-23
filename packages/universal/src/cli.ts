@@ -5,6 +5,7 @@
  * (`packages/vite/src/cli.ts`), with where the app is.
  *
  *     auwla desktop                 build the app, start its server, open it in a desktop window
+ *     auwla desktop --server <url>  the same, on the app's deployed server
  *     auwla phone                   build the app, start its server, and serve its bundle to Lynx
  *                                   Explorer on a phone, with a QR code to scan
  *
@@ -20,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { lynxtronCommandLine } from './lynxtron.ts';
 import { buildNative } from './native-build.ts';
 import { readNativeConfig } from './native-config.ts';
-import { appName, buildApp, DEFAULT_SERVER_PORT, run, startServer, type NativeCommandOptions } from './run-app.ts';
+import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, run, startServer, type NativeCommandOptions } from './run-app.ts';
 
 export { runAndroid, type AndroidOptions } from './android.ts';
 export type { NativeCommandOptions } from './run-app.ts';
@@ -39,13 +40,16 @@ const DESKTOP_HOST = fileURLToPath(new URL('../hosts/desktop.js', import.meta.ur
 /** The port the phone fetches the bundle from. A fixed one, so a QR code scanned before still works. */
 const BUNDLE_PORT = 3000;
 
-/** `auwla desktop`: build the app, start its server, and open it in a desktop window. */
-export async function runDesktop(options: NativeCommandOptions): Promise<number> {
-  const settings = await readNativeConfig(options.root);
+/** `auwla desktop`: build the app, start its server unless it is told of a deployed one, and open it in a desktop window. */
+export async function runDesktop(asked: NativeCommandOptions): Promise<number> {
+  const settings = await readNativeConfig(asked.root);
+  const options = onDevelopmentServer(asked, settings);
   await buildApp(options);
   const bundle = join(options.root, 'dist', 'native', 'app.bundle');
 
-  const server = options.server === undefined ? undefined : await startServer(options, 'localhost');
+  const startsServer = options.server !== undefined && options.serverURL === undefined;
+  const server = startsServer ? await startServer(options, 'localhost') : undefined;
+  const serverURL = options.serverURL ?? server?.url;
   // Ctrl+C reaches the window and the server too, but a command stopped another way leaves no
   // server behind either.
   const stop = () => {
@@ -65,7 +69,7 @@ export async function runDesktop(options: NativeCommandOptions): Promise<number>
       appName(options.root),
       '--title',
       settings.name,
-      ...(server === undefined ? [] : ['--server', server.url]),
+      ...(serverURL === undefined ? [] : ['--server', serverURL]),
     ], options.root);
   } finally {
     server?.stop();
@@ -76,17 +80,20 @@ export async function runDesktop(options: NativeCommandOptions): Promise<number>
  * `auwla phone`: build the app, start its server, and serve its bundle to Lynx Explorer on a phone
  * on the same network, or over USB (`--ip localhost` with `adb reverse`). Runs until Ctrl+C.
  */
-export async function runPhone(options: PhoneOptions): Promise<void> {
+export async function runPhone(asked: PhoneOptions): Promise<void> {
   const addresses = networkAddresses();
-  const ip = options.ip ?? addresses[0]?.address;
+  const ip = asked.ip ?? addresses[0]?.address;
   if (ip === undefined) {
     throw new Error('auwla: this PC has no network address a phone could reach. Connect it to Wi-Fi, or use a USB cable with `--ip localhost` (see below).');
   }
 
-  const { leaveOut, keepData } = await readNativeConfig(options.root);
+  const settings = await readNativeConfig(asked.root);
+  const { leaveOut, keepData } = settings;
+  const options = onDevelopmentServer(asked, settings);
   await buildApp(options);
   const serverPort = options.port ?? DEFAULT_SERVER_PORT;
-  const serverURL = options.server === undefined ? undefined : `http://${ip}:${serverPort}`;
+  const startsServer = options.server !== undefined && options.serverURL === undefined;
+  const serverURL = options.serverURL ?? (startsServer ? `http://${ip}:${serverPort}` : undefined);
 
   // The phone's bundle is built again with the app's server in it, as Lynx Explorer has no way to
   // tell the page where its server is.
@@ -101,7 +108,7 @@ export async function runPhone(options: PhoneOptions): Promise<void> {
     outDir: join('dist', 'native-phone'),
   });
 
-  const server = options.server === undefined ? undefined : await startServer({ ...options, port: serverPort }, ip);
+  const server = startsServer ? await startServer({ ...options, port: serverPort }, ip) : undefined;
   process.on('exit', () => server?.stop());
   process.on('SIGINT', () => process.exit(0));
   process.on('SIGTERM', () => process.exit(0));
@@ -128,7 +135,7 @@ export async function runPhone(options: PhoneOptions): Promise<void> {
   console.log([
     '',
     'The phone must be on the same Wi-Fi as this PC. Over a USB cable instead, forward the ports',
-    `and use \`--ip localhost\`: adb reverse tcp:${BUNDLE_PORT} tcp:${BUNDLE_PORT}${serverURL === undefined ? '' : ` and adb reverse tcp:${serverPort} tcp:${serverPort}`}.`,
+    `and use \`--ip localhost\`: adb reverse tcp:${BUNDLE_PORT} tcp:${BUNDLE_PORT}${!startsServer ? '' : ` and adb reverse tcp:${serverPort} tcp:${serverPort}`}.`,
     'Press Ctrl+C to stop.',
     '',
   ].join('\n'));

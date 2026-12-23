@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { basename, join, resolve as resolvePath } from 'node:path';
+import type { NativeSettings } from './native-config.ts';
 
 /** Where the app is, and how to run Auwla's own command line on it. */
 export interface NativeCommandOptions {
@@ -20,6 +21,20 @@ export interface NativeCommandOptions {
   readonly configArguments: readonly string[];
   /** The app server's port. */
   readonly port?: number;
+  /** The app's server where it is deployed (`--server`). Without it, the app uses one started on this PC. */
+  readonly serverURL?: string;
+}
+
+/**
+ * `options` with the server to develop on: the command line's, or else `server.development` in `native.config.ts`. It says
+ * when that is the one, as what is done in the app then happens on a real server.
+ */
+export function onDevelopmentServer<Options extends NativeCommandOptions>(options: Options, settings: NativeSettings): Options {
+  if (options.serverURL !== undefined || settings.developmentServer === undefined) {
+    return options;
+  }
+  console.log(`The app's server: ${settings.developmentServer} (\`server.development\` in ${settings.file}). None is started on this PC.`);
+  return { ...options, serverURL: settings.developmentServer };
 }
 
 /** The port the app's server listens on when the command line names none. */

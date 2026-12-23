@@ -213,50 +213,30 @@ it("leaves a picked file with the host, as the web's File, and reads it only whe
   expect(await files[0]!.slice(2, 8).text()).toBe('longer');
   expect(await files[1]!.text()).toBe('');
 
-  // Nothing taken, and a photo smaller than the camera's own unless the app says otherwise.
+  // Nothing taken, and the photo as the camera makes it unless the app says otherwise.
   answerTo = () => ({ value: [] });
   expect(await takePhoto()).toBeNull();
-  expect(calls.at(-1)!.value).toEqual({ maxSize: 2048 });
+  expect(calls.at(-1)!.value).toEqual({ maxSize: 0 });
   setFilesBackend(null);
 });
 
-it('has the host send, show and shrink a picked photo, and never takes its bytes', async () => {
+it('has the host send a picked photo, and never takes its bytes', async () => {
   installFiles();
   answerTo = ({ method }) => ({
     pick: { value: [{ file: 7, name: 'photo.png', type: 'image/png', size: 5_000_000, address: 'file:///picked/7' }] },
-    measure: { value: { width: 4000, height: 3000 } },
-    draw: { value: { file: 8, name: 'blob', type: 'image/jpeg', size: 300_000, address: 'file:///picked/8' } },
   })[method]!;
   const [photo] = await pickFiles({ accept: 'image/*' });
-
-  // As web apps make a photo smaller before they send it.
-  const page = globalThis as unknown as {
-    createImageBitmap(file: unknown): Promise<{ width: number; height: number }>;
-    OffscreenCanvas: new (width: number, height: number) => {
-      getContext(kind: '2d'): { drawImage(picture: unknown, ...places: number[]): void };
-      convertToBlob(options: object): Promise<Blob>;
-    };
-  };
-  const picture = await page.createImageBitmap(photo);
-  expect([picture.width, picture.height]).toEqual([4000, 3000]);
-  const canvas = new page.OffscreenCanvas(1600, 1200);
-  canvas.getContext('2d').drawImage(picture, 0, 0, 1600, 1200);
-  const smaller = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
-  expect(calls.at(-1)!.value).toEqual({
-    width: 1600, height: 1200, type: 'image/jpeg', quality: 85,
-    drawings: [{ file: 7, from: [0, 0, 4000, 3000], to: [0, 0, 1600, 1200] }],
-  });
 
   // In a form, only its number goes to the network, between the form's own text.
   const sent: NetworkRequest[] = [];
   const fetchOnPage = createFetch({ send: (request) => { sent.push(request); }, abort: () => {}, onResponse: () => () => {} });
   const form = new PageFormData();
   form.append('text', 'hello');
-  form.append('photo', new PageFile([smaller as never], 'photo.jpg', { type: 'image/jpeg' }));
+  form.append('photo', new PageFile([photo as never], 'photo.jpg', { type: 'image/jpeg' }));
   void fetchOnPage('https://kasa.test/upload', { method: 'POST', body: form });
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const { parts } = sent[0]!.body as { parts: ({ text: string } | object)[] };
-  expect(parts[1]).toEqual({ file: 8, from: 0, to: 300_000 });
+  expect(parts[1]).toEqual({ file: 7, from: 0, to: 5_000_000 });
   expect((parts[0] as { text: string }).text).toContain('filename="photo.jpg"');
   expect((parts[2] as { text: string }).text).toEndWith('--\r\n');
   expect(calls.some(({ method }) => method === 'read')).toBe(false);
