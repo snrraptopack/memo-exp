@@ -41,7 +41,8 @@ function AnalysisPage() {
   window, gives the application a head target (`setHeadTarget`): after each change the winners go
   to it as plain data (`HeadTag`: key, tag, attributes, text), and an empty list once no block is
   left, so the renderer can go back to its own default. The Lynx experiment shows the title as the
-  window's title (`wiki7/lynx.md`).
+  window's title (`wiki7/lynx.md`). A renderer that keeps a page mounted behind another takes that
+  page's blocks out while it waits, and brings them back with it (`setHeadAside`).
 - **Server** (`server/src/page-head.ts`, `session.ts`'s `pageHead`): after the first render the
   session reads the winners (`serverPageHead`), and the handler writes them before `</head>`, in
   both deliveries. Streaming waits only for that first render, which runs at once after

@@ -30,7 +30,7 @@
  * and a page's File items show as one menu. The renderer reports a chosen item by its id
  * (`selectHeadMenuItem`), which runs the item's `onSelect`.
  */
-import { getActiveApplicationRuntime, getExtensionStore } from './kernel';
+import { getActiveApplicationRuntime, getExtensionStore, type Entity } from './kernel';
 import { getActiveEnvironment } from './kernel';
 import { childSlot, createRenderValue, disposeSlot, type RenderOwner, type RenderProgram, type ValueSlot } from './render-value';
 import { isServerView, rendersViews, type ServerView } from './view';
@@ -38,6 +38,8 @@ import { serverViews } from './view-bridge';
 
 /** One mounted `<head>` block. */
 interface Block {
+  /** The entity it belongs to. */
+  readonly entity: RenderOwner['entity'];
   readonly holder: DocumentFragment | ServerView;
   readonly depth: number;
   readonly order: number;
@@ -186,7 +188,7 @@ const HEAD_PROGRAM: RenderProgram = {
     }
     show(values[0]);
     const state = store();
-    const block: Block = { holder, depth: depthOf(owner), order: ++state.order };
+    const block: Block = { entity: owner.entity, holder, depth: depthOf(owner), order: ++state.order };
     state.blocks.add(block);
     reconcile(state);
     return {
@@ -203,6 +205,26 @@ const HEAD_PROGRAM: RenderProgram = {
     };
   },
 };
+
+/**
+ * Take the blocks of a part of the application out of the head, while a renderer has that part wait behind another
+ * (`PageKeeper`): the title is that of the page shown. `isOf` tells the part's entities. Gives how to bring them back.
+ */
+export function setHeadAside(isOf: (entity: Entity) => boolean): () => void {
+  const state = store();
+  const aside = [...state.blocks].filter(({ entity }) => entity != null && isOf(entity));
+  aside.forEach((block) => state.blocks.delete(block));
+  if (aside.length > 0) {
+    reconcile(state);
+  }
+
+  return () => {
+    aside.forEach((block) => state.blocks.add(block));
+    if (aside.length > 0) {
+      reconcile(state);
+    }
+  };
+}
 
 /** What `<head>…</head>` in markup compiles to. */
 export function headValue(children: unknown): object {

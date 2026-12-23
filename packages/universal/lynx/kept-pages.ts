@@ -28,6 +28,7 @@ import {
   invalidateEntity,
   registerEntity,
   runWithApplicationRuntime,
+  setHeadAside,
   unregisterSubtree,
   type ApplicationRuntime,
   type CapturedRender,
@@ -272,11 +273,14 @@ function putToRest(id: string): () => void {
     }
   }
   rest(getEntity(id));
+  // Its title and its menus are not those of the page shown.
+  const bringHeadBack = setHeadAside((entity) => resting.has(entity));
 
   return () => {
     resting.forEach((render, entity) => {
       entity.render = render;
     });
+    bringHeadBack();
     missed.forEach((entity) => {
       if (getEntity(entity.id) === entity) {
         invalidateEntity(entity.id);

@@ -95,6 +95,7 @@ export {
   headValue,
   selectHeadMenuItem,
   serverPageHead,
+  setHeadAside,
   setHeadTarget,
   type HeadMenu,
   type HeadMenuItem,

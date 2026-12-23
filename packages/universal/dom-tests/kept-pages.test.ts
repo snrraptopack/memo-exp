@@ -216,6 +216,32 @@ for (const [name, source] of [['side by side', SIDE_BY_SIDE], ['in a list, in wr
   });
 }
 
+it('has the title of the page shown, and not of a deeper one behind it', async () => {
+  const { go, back } = await show(`
+    import { route } from '@auwla/router';
+    function Heading() { let opened = 1; return <section><head><title>"Home {opened}"</title></head><button onClick={() => { opened++; }}>"open"</button></section>; }
+    function Home() { return <main class="home"><Heading /></main>; }
+    function Store() { return <main><head><title>"Store {route.params.id}"</title></head></main>; }
+    function Plain() { return <main>"plain"</main>; }
+    export function App() {
+      return <div><head><title>"Stall"</title></head><Home route="/" /><Store route="/store/:id" /><Plain route="/plain" /></div>;
+    }`);
+  expect(document.title).toBe('Home 1');
+  document.querySelector('button')!.click();
+  await settled();
+  expect(document.title).toBe('Home 2');
+
+  await go('/store/a');
+  expect(document.title).toBe('Store a');
+  // One without a title has that of what is around it.
+  await go('/plain');
+  expect(document.title).toBe('Stall');
+  await back();
+  expect(document.title).toBe('Store a');
+  await back();
+  expect(document.title).toBe('Home 2');
+});
+
 it('has a page left end as ever where nothing keeps pages', async () => {
   const { kept, go, back, root } = await show(SIDE_BY_SIDE);
   const home = root.querySelector('.home')!;
