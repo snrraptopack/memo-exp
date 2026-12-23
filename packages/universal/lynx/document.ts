@@ -10,7 +10,7 @@ import { attachedPage, onPage } from './attached-page';
 import { flushPage } from './flush';
 import { NativeStyle } from './native-tree';
 import { setOwnPageStyle } from './safe-area';
-import { schemeOfPage, selectedAttributes, setPageClasses } from './style-notes';
+import { schemeOfPage, selectedAttributes, setPageClasses, tellsThoseWithin } from './style-notes';
 
 /** An attribute's name for a key of `dataset`: `chatId` is `data-chat-id`. */
 function dataAttribute(key: string): string {
@@ -133,9 +133,14 @@ class DocumentElement implements WithAttributes {
     const forAttributes = selectedAttributes()
       .filter(({ name, value }) => this.hasAttribute(name) && (value === null || this.getAttribute(name) === value))
       .map(({ className }) => className);
+    const before = this.shownClasses.join(' ');
     this.shownClasses = [...this.classes(), ...forAttributes];
+    const now = this.shownClasses.join(' ');
     setPageClasses(this.shownClasses);
-    __SetClasses(page, this.shownClasses.join(' '));
+    __SetClasses(page, now);
+    if (tellsThoseWithin(before, now)) {
+      attachedPage()?.tellThoseWithin();
+    }
     attachedPage()?.redrawDrawings();
     this.tellScheme();
     this.showSoon();

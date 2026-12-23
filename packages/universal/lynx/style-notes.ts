@@ -94,7 +94,7 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   hintRules = new RulesByClass(notes.hints);
   colorRules = new RulesByClass(notes.colors ?? []);
   changesLetters = notes.hints.some(({ letters }) => letters !== undefined && letters !== 'none');
-  telling = new Set(notes.hints.flatMap(({ under = [] }) => under.flat()));
+  telling = new Set([...notes.hints, ...(notes.colors ?? [])].flatMap(({ under = [] }) => under.flat()));
   boxRules = new RulesByClass(notes.generated);
   blurRules = new RulesByClass(notes.blurs);
 }
@@ -411,7 +411,8 @@ function standsIn(node: PlacedNode, under: readonly (readonly string[])[]): bool
       left -= 1;
     }
   }
-  return left === 0;
+  // The outermost may be the page itself, as in `:root[data-theme="dark"] .logo`. Its classes are not on a node.
+  return left === 0 || (left === 1 && under[0]!.every((name) => pageClasses.has(name)));
 }
 
 /** Whether an element whose classes were `before` and are `now` may change how those in it are built. */

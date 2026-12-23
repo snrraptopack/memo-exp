@@ -43,7 +43,11 @@
  */
 import { Features, transform } from 'lightningcss';
 import { generate, List, parse, walk, type CssNode, type ListItem, type Rule } from 'css-tree';
-import { COLOR_MIX, colorOfMix, declarationOf, nativeDeclarations, sameMix, stopsInPercent, valueOf, type Pair } from './css-values.ts';
+import { gatherRules } from './css-rules.ts';
+import { growWithWindow } from './css-sizes.ts';
+import {
+  COLOR_MIX, colorOfMix, declarationOf, nativeDeclarations, nativeVariable, paintsOf, sameMix, stopsInPercent, valueOf, type Paint, type Pair,
+} from './css-values.ts';
 import { HTML_TAGS, placeClass, tagClass } from './html-tags.ts';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, type GeneratedPlace } from './lynx-names.ts';
 
@@ -89,7 +93,7 @@ export interface CssVarNote {
 export interface StyleHint {
   /** The classes of the element the rule selects. */
   readonly classes: readonly string[];
-  /** The app's classes on what the element has to stand in, from the outside in: `.system span` has `[['system']]`. */
+  /** The classes on what the element has to stand in, from the outside in: `.system span` has `[['system']]`. */
   readonly under?: readonly (readonly string[])[];
   /** `flex` is grid too: every child of either is a box of its own. */
   readonly display?: 'flex' | 'inline-flex' | 'block' | 'inline' | 'none';
@@ -180,6 +184,8 @@ export interface CssContext {
   readonly variables: ReadonlyMap<string, string>;
   /** Each `color-mix()` of variables, and the variable that has the color it gives (`setMixes`). */
   readonly mixes: ReadonlyMap<string, string>;
+  /** Whether each variable holds a color or an image, where that is sure. */
+  readonly paints: ReadonlyMap<string, Paint>;
   /** Whether a style selects a tag, so classes have to be made to weigh more. */
   readonly stylesTags: boolean;
   /** Whether a style draws an outline at a distance, which is a shadow here (`outlineWithOffsetAsShadow`). */
@@ -190,7 +196,7 @@ export interface CssContext {
 
 /** What `files` have to know of each other. `fonts` are the families the app brings with it. */
 export function cssContext(files: readonly string[], fonts: readonly string[] = []): CssContext {
-  const variables = new Map<string, string>();
+  const definitions = new Map<string, string[]>();
   const mixes = new Map<string, string>();
   let stylesTags = false;
   for (const css of files) {
@@ -201,13 +207,26 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
       }
     }
     walk(parse(css, { parseCustomProperty: false }), (node) => {
-      if (node.type === 'Declaration' && node.property.startsWith('--') && !variables.has(node.property)) {
-        variables.set(node.property, valueOf(node).trim());
+      if (node.type === 'Declaration' && node.property.startsWith('--')) {
+        const values = definitions.get(node.property);
+        if (values === undefined) {
+          definitions.set(node.property, [valueOf(node).trim()]);
+        } else {
+          values.push(valueOf(node).trim());
+        }
       }
       stylesTags ||= node.type === 'TypeSelector' && HTML_TAGS.has(node.name);
     });
   }
-  return { notes: cssNotes(), variables, mixes, stylesTags, rings: files.some((css) => css.includes('outline-offset')), fonts: new Set(fonts) };
+  return {
+    notes: cssNotes(),
+    variables: new Map([...definitions].map(([name, [first]]) => [name, first!])),
+    mixes,
+    paints: paintsOf(definitions),
+    stylesTags,
+    rings: files.some((css) => css.includes('outline-offset')),
+    fonts: new Set(fonts),
+  };
 }
 
 /** `css` without rules inside rules, which Lynx knows nothing of: `.card { h2 { … } }` as `.card h2 { … }`. */
@@ -222,6 +241,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   const ast = parse(css);
   stripViewTransitions(ast);
   writeOutChoices(ast);
+  gatherRules(ast);
   growWithWindow(ast);
 
   walk(ast, {
@@ -280,6 +300,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       }
     },
   });
+  centerInColumns(ast);
   stackSingleColumns(ast);
   raiseSticky(ast);
   steadyLayers(ast);
@@ -474,7 +495,7 @@ function setMixes(declarations: List<CssNode>, variables: ReadonlyMap<string, st
 }
 
 /** Say what the rule's declarations say in Lynx's words. */
-function rewriteDeclarations(rule: Rule, { variables, mixes, rings, fonts }: CssContext, paddedInsetRings: ReadonlySet<string>): void {
+function rewriteDeclarations(rule: Rule, { variables, mixes, paints, rings, fonts }: CssContext, paddedInsetRings: ReadonlySet<string>): void {
   const { children } = rule.block;
   fontByPart(children);
   sayFamilies(children, fonts);
@@ -483,17 +504,24 @@ function rewriteDeclarations(rule: Rule, { variables, mixes, rings, fonts }: Css
   }
   setMixes(children, variables, mixes);
   children.forEach((node, item) => {
-    if (node.type !== 'Declaration' || node.property.startsWith('--')) {
+    if (node.type !== 'Declaration') {
       return;
     }
     const value = valueOf(node);
-    const native = nativeDeclarations(node.property, value, variables, mixes);
+    const native: Pair[] = node.property.startsWith('--')
+      ? [[node.property, nativeVariable(value, variables, mixes)]]
+      : nativeDeclarations(node.property, value, variables, mixes, paints);
     if (native.length !== 1 || native[0]![0] !== node.property || native[0]![1] !== value) {
-      native.forEach((pair) => children.insert(children.createItem(declarationOf(pair)), item));
+      native.forEach((pair) => {
+        const written = declarationOf(pair);
+        if (written.type === 'Declaration') {
+          written.important = node.important;
+        }
+        children.insert(children.createItem(written), item);
+      });
       children.remove(item);
     }
   });
-  centerInColumn(children);
   outlineWithOffsetAsShadow(children, rings);
   insetRingAsBorder(rule, paddedInsetRings);
   children.forEach((node, item) => {
@@ -767,6 +795,17 @@ function insetRingAsBorder(rule: Rule, paddedInsetRings: ReadonlySet<string>): v
   declarations.remove(shadowItem);
 }
 
+/** Say each grid that only places what is in it as a column. One that gets columns elsewhere is for `stackSingleColumns`. */
+function centerInColumns(ast: CssNode): void {
+  const rules = rulesIn(ast);
+  for (const rule of rules) {
+    const hasColumns = rules.some(({ said, subjects }) => said.has('grid-template-columns') && isAlso(subjects, rule.subjects));
+    if (!hasColumns) {
+      centerInColumn(rule.block);
+    }
+  }
+}
+
 /**
  * A grid without columns or rows of its own that places what is in it, as `place-items: center` does,
  * said as a column of flexbox. Lynx's grid does not place a text: it makes it as big as its cell.
@@ -859,6 +898,8 @@ interface ReadRule {
   readonly said: ReadonlyMap<string, string>;
   readonly subjects: readonly (readonly string[])[];
   readonly block: List<CssNode>;
+  /** The condition of the `@media` it is in, or ''. */
+  readonly media: string;
 }
 
 function rulesIn(ast: CssNode): ReadRule[] {
@@ -866,11 +907,12 @@ function rulesIn(ast: CssNode): ReadRule[] {
   walk(ast, {
     visit: 'Rule',
     enter(rule) {
+      const media = this.atrule?.name === 'media' && this.atrule.prelude !== null ? generate(this.atrule.prelude) : '';
       if (rule.prelude.type === 'SelectorList') {
         const said = new Map(rule.block.children.toArray().flatMap((node) => (
           node.type === 'Declaration' ? [[node.property, valueOf(node)] as const] : []
         )));
-        rules.push({ said, subjects: rule.prelude.children.toArray().map(classesOfSubject), block: rule.block.children });
+        rules.push({ said, subjects: rule.prelude.children.toArray().map(classesOfSubject), block: rule.block.children, media });
       }
     },
   });
@@ -906,31 +948,93 @@ function raiseSticky(ast: CssNode): void {
  * Lynx's grid works out how tall such a row is before it knows how wide its column is. A picture then counts with its
  * own width, not the one it is shown with, and leaves hundreds of empty pixels below it. In flexbox it does not.
  *
- * A rule for the same elements that asks for several columns, as the one for wide windows does, makes it a grid again.
+ * A rule for the same elements that asks for several columns, as the one for wide windows does, makes it a grid again. A
+ * grid that says nothing of its columns until the window is wide has one column until then.
+ *
+ * `align-items` is down a grid's row, and across a column of flexbox. So what any of the rules says of it goes to the
+ * ones that make a grid, and out of the others, where it would push each child to the start and leave it narrow.
  */
 function stackSingleColumns(ast: CssNode): void {
   const rules = rulesIn(ast);
-  const columnsOf = (rule: (typeof rules)[number]) => rule.said.get('grid-template-columns');
+  const grids = new Map<string, OneColumnGrid | null>();
+  const gridOf = (subject: readonly string[]) => {
+    const name = subject.join(' ');
+    if (!grids.has(name)) {
+      grids.set(name, oneColumnGrid(subject, rules));
+    }
+    return grids.get(name)!;
+  };
 
   for (const grid of rules.filter(({ said }) => said.get('display') === 'grid')) {
-    const same = rules.filter(({ subjects }) => isAlso(subjects, grid.subjects));
-    const stacks = same.filter((rule) => ONE_COLUMN.test(columnsOf(rule) ?? ''));
-    if (stacks.length === 0 || same.some(({ said }) => [...said.keys()].some((name) => MORE_THAN_A_STACK.test(name)))) {
-      continue;
-    }
-    // Down a grid's row and across it are the other way around in a column of flexbox.
-    const down = grid.said.get('align-items');
-    const across = grid.said.get('justify-items') ?? 'stretch';
-    for (const rule of same.filter((one) => columnsOf(one) !== undefined)) {
-      const pairs: Pair[] = stacks.includes(rule)
-        ? [['display', 'flex'], ['flex-direction', 'column'], ['align-items', across]]
-        : [['display', 'grid'], ['align-items', rule.said.get('align-items') ?? down ?? 'stretch']];
-      for (const [property] of pairs) {
-        takeDeclaration(rule.block, property);
+    for (const subject of grid.subjects) {
+      const found = gridOf(subject);
+      if (found === null) {
+        continue;
       }
-      pairs.forEach((pair) => rule.block.appendData(declarationOf(pair)));
+      const { same, columns } = found;
+      // Without columns of its own at first, the rule that makes it a grid is the one to make it a stack.
+      const isUnsaid = found.isUnsaid && grid.media === '' && grid.subjects.every((one) => gridOf(one)?.isUnsaid === true);
+      for (const rule of isUnsaid ? [grid, ...columns] : columns) {
+        const pairs: Pair[] = isOneColumn(rule) || (isUnsaid && rule === grid)
+          ? [['display', 'flex'], ['flex-direction', 'column'], ['align-items', placeThere(rule, 'justify-items', same)]]
+          : [['display', 'grid'], ['align-items', placeThere(rule, 'align-items', same)]];
+        for (const [property] of pairs) {
+          takeDeclaration(rule.block, property);
+        }
+        pairs.forEach((pair) => rule.block.appendData(declarationOf(pair)));
+      }
+
+      // The other rules that count whenever the element is there, if they are for no other grid.
+      const others = same.filter((rule) => !columns.includes(rule) && !(isUnsaid && rule === grid) && isAlso([subject], rule.subjects));
+      for (const rule of others.filter(({ subjects }) => subjects.every((one) => gridOf(one) !== null))) {
+        const isGridThere = rule.media !== ''
+          && columns.some((one) => !isOneColumn(one) && (one.media === rule.media || startsBefore(one.media, rule.media)));
+        if (!isGridThere) {
+          takeDeclaration(rule.block, 'align-items');
+        }
+      }
     }
   }
+}
+
+/** The rules of a grid that has one column in some window. */
+interface OneColumnGrid {
+  /** All rules for its elements. */
+  readonly same: readonly ReadRule[];
+  /** Those that say its columns. */
+  readonly columns: readonly ReadRule[];
+  /** Whether it has one column at first only because no rule says how many. */
+  readonly isUnsaid: boolean;
+}
+
+/** The elements with these classes as such a grid, or null when they are none, or more than a stack. */
+function oneColumnGrid(subject: readonly string[], rules: readonly ReadRule[]): OneColumnGrid | null {
+  const same = rules.filter(({ subjects }) => isAlso(subjects, [subject]));
+  const columns = same.filter(({ said }) => said.has('grid-template-columns'));
+  const isUnsaid = columns.length > 0 && !columns.some((rule) => rule.media === '' && isAlso([subject], rule.subjects));
+  const isMore = same.some(({ said }) => [...said.keys()].some((name) => MORE_THAN_A_STACK.test(name)));
+  return isMore || (!isUnsaid && !columns.some(isOneColumn)) ? null : { same, columns, isUnsaid };
+}
+
+function isOneColumn({ said }: ReadRule): boolean {
+  return ONE_COLUMN.test(said.get('grid-template-columns') ?? '');
+}
+
+/** What `property` is where `rule` counts: what the last of the rules that count there too says of it. */
+function placeThere(rule: ReadRule, property: 'align-items' | 'justify-items', same: readonly ReadRule[]): string {
+  const there = same.filter((one) => (
+    one.said.has(property) && (one === rule || ((one.media === '' || one.media === rule.media) && isAlso(rule.subjects, one.subjects)))
+  ));
+  return there.at(-1)?.said.get(property) ?? 'stretch';
+}
+
+/** Whether one `@media` counts from a narrower window on than another. */
+function startsBefore(one: string, other: string): boolean {
+  const [from, otherFrom] = [one, other].map((media) => {
+    const [, size, unit] = /(?:min-width\s*:|\bwidth\s*>=)\s*([\d.]+)(px|r?em)/.exec(media) ?? [];
+    return size === undefined ? undefined : Number(size) * (unit === 'px' ? 1 : 16);
+  });
+  return from !== undefined && otherFrom !== undefined && from <= otherFrom;
 }
 
 /** Take what a rule says of `property` out of it. */
@@ -940,64 +1044,6 @@ function takeDeclaration(declarations: List<CssNode>, property: string): void {
       declarations.remove(item);
     }
   });
-}
-
-/** A length that grows with the window between two others: `clamp(2rem, 5vw, 4rem)`. */
-const GROWING = /\bclamp\(\s*([\d.]+)(px|rem)\s*,\s*([\d.]+)vw\s*,\s*([\d.]+)(px|rem)\s*\)/;
-
-/**
- * Lynx has no `clamp()`. The usual one, a size that grows with the window, is the smallest size, then in windows wide
- * enough for more a part of their width, and from some width on the largest:
- *
- *     font-size: clamp(2rem, 5vw, 4rem)   →   font-size: 2rem
- *                                             @media (width >= 640px)  { font-size: 5vw }
- *                                             @media (width >= 1280px) { font-size: 4rem }
- */
-function growWithWindow(ast: CssNode): void {
-  const added: { readonly list: List<CssNode>; readonly after: ListItem<CssNode>; readonly css: string }[] = [];
-  let outer: { readonly item: ListItem<CssNode>; readonly list: List<CssNode>; readonly query: string } | undefined;
-
-  walk(ast, {
-    enter(node: CssNode, item: ListItem<CssNode> | null, list: List<CssNode> | null) {
-      if (node.type === 'Atrule' && node.name === 'media' && item !== null && list !== null) {
-        outer = { item, list, query: node.prelude === null ? '' : generate(node.prelude) };
-      }
-      if (node.type !== 'Rule' || item === null || list === null) {
-        return;
-      }
-      node.block.children.forEach((declaration, at) => {
-        const value = declaration.type === 'Declaration' && !/^(?:width|height)$/.test(declaration.property) ? valueOf(declaration) : '';
-        const found = GROWING.exec(value);
-        // A query of several, `print, (width > 9px)`, is not put together with another.
-        if (declaration.type !== 'Declaration' || found === null || outer?.query.includes(',') === true) {
-          return;
-        }
-        const [, least, leastUnit, share, most, mostUnit] = found;
-        const reaches = (size: string, unit: string) => Number(((Number(size) * (unit === 'px' ? 1 : 16) * 100) / Number(share)).toFixed(2));
-        const wider = (from: number, size: string) => {
-          const query = `${outer === undefined ? '' : `${outer.query} and `}(min-width: ${from}px)`;
-          const css = `@media ${query}{${generate(node.prelude)}{${declaration.property}:${value.replace(GROWING, size)}}}`;
-          added.push({ list: outer?.list ?? list, after: outer?.item ?? item, css });
-        };
-        wider(reaches(least!, leastUnit!), `${share}vw`);
-        wider(reaches(most!, mostUnit!), `${most}${mostUnit}`);
-        node.block.children.replace(at, node.block.children.createItem(declarationOf([declaration.property, value.replace(GROWING, `${least}${leastUnit}`)])));
-      });
-    },
-    leave(node: CssNode) {
-      if (node.type === 'Atrule' && node.name === 'media') {
-        outer = undefined;
-      }
-    },
-  });
-
-  // The last first, as each goes right after its rule.
-  for (const { list, after, css } of added.reverse()) {
-    const sheet = parse(css);
-    if (sheet.type === 'StyleSheet' && sheet.children.first !== null) {
-      list.insert(list.createItem(sheet.children.first), after.next);
-    }
-  }
 }
 
 /** As many columns as fit, each at least so wide: `repeat(auto-fill, minmax(84px, 1fr))`. */
@@ -1357,7 +1403,11 @@ function classesOfSubject(selector: CssNode): string[] {
   return classesIn(parts.slice(last + 1));
 }
 
-/** The app's own classes on each element a selector's subject has to stand in, from the outside in. */
+/**
+ * The classes on each element a selector's subject has to stand in, from the outside in: the app's own, and those that
+ * stand for a tag, an attribute or a state. Without one of them a rule would count everywhere, as the color of
+ * `[data-theme] .btn` did for every button. Only a component's scope is left out, as the subject has it too.
+ */
 function classesAround(selector: CssNode): string[][] {
   const around: string[][] = [];
   let parts: CssNode[] = [];
@@ -1367,7 +1417,7 @@ function classesAround(selector: CssNode): string[][] {
       continue;
     }
     // In `.a + .b`, the first stands beside the second and not around it.
-    const classes = /^[+~]$/.test(part.name) ? [] : classesIn(parts).filter((name) => !name.startsWith('aw-'));
+    const classes = /^[+~]$/.test(part.name) ? [] : classesIn(parts).filter((name) => !name.startsWith(SCOPE_CLASS_PREFIX));
     if (classes.length > 0) {
       around.push(classes);
     }

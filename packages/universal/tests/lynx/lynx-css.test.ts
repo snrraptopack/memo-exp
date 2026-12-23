@@ -211,6 +211,59 @@ it('lets a size grow with the window as clamp() does', () => {
   );
 });
 
+it('lets a size in a variable grow, and one that begins with a fixed part', () => {
+  expect(toLynxCss(':root{--t:clamp(2.1rem, 1.6rem + 2vw, 3rem)}')).toBe(
+    ':root{--t:2.1rem}@media (min-width:400px){:root{--t:calc(1.6rem + 2vw)}}@media (min-width:1120px){:root{--t:3rem}}',
+  );
+  expect(toLynxCss('.a{padding:0 max(1rem, (100vw - 1000px) / 2)}')).toBe(
+    '.a{padding:0 1rem}@media (min-width:1032px){.a{padding-top:0;padding-right:calc((100vw - 1000px)/2);padding-bottom:0;padding-left:calc((100vw - 1000px)/2)}}',
+  );
+  // Two in one declaration, each with its own turns.
+  expect(toLynxCss('.a{gap:min(5vw, 20px) min(10vw, 20px)}')).toBe(
+    '.a{gap:5vw 10vw}@media (min-width:200px){.a{gap:5vw 20px}}@media (min-width:400px){.a{gap:20px 20px}}',
+  );
+  // A part of the box around is a part of the window at most.
+  expect(toLynxCss('.a{max-width:min(80%, 32rem)}')).toBe('.a{max-width:80%}@media (min-width:640px){.a{max-width:32rem}}');
+  // Within a `@media`, and an animation, which has no windows.
+  expect(toLynxCss('@media (min-width:500px){.a{top:min(10vw, 80px)}}')).toBe(
+    '@media (min-width:500px){.a{top:10vw}}@media (min-width:500px) and (min-width:800px){.a{top:80px}}',
+  );
+  expect(toLynxCss('@keyframes k{to{top:clamp(1px, 2vw, 9px)}}')).not.toContain('clamp');
+});
+
+it('puts a rule back together that a value for wide windows broke in pieces', () => {
+  const written = '.a{display:grid;grid-template-columns:1fr;@media (min-width:960px){grid-template-columns:1fr 1fr}align-items:start;'
+    + 'padding:10px;@media (min-width:960px){padding:20px}gap:4px}';
+  expect(toLynxCss(flatCss(written))).toBe(
+    '.a{grid-template-columns:1fr;padding:10px;gap:4px;display:flex;flex-direction:column;align-items:stretch}'
+      + '@media (width>=960px){.a{grid-template-columns:1fr 1fr;padding:20px;display:grid;align-items:start}}',
+  );
+  // What a rule between the two says something of has to stay behind it.
+  expect(toLynxCss('.a{color:red;top:0}.b{color:blue}.a{color:green;left:0}')).toBe('.a{color:red;top:0;left:0}.b{color:blue}.a{color:green}');
+  expect(toLynxCss('.a{top:0}.b{margin-left:1px}.a{margin:2px}')).toBe('.a{top:0}.b{margin-left:1px}.a{margin:2px}');
+  expect(toLynxCss('.a{top:0}.b{all:unset}.a{color:red}')).toContain('.b{all:unset}.a{color:red}');
+});
+
+it('has the children of a stack fill it, whichever rule places them in the grid of a wide window', () => {
+  const wide = '@media (min-width:960px){.a{grid-template-columns:1fr 1fr;display:grid;align-items:center}}';
+  // The rule that makes it a grid is for others too.
+  expect(toLynxCss('.a,.b{display:grid;gap:1px}.a{grid-template-columns:1fr;align-items:center}@media (min-width:960px){.a{grid-template-columns:1fr 1fr}}'))
+    .toBe(`.a,.b{display:grid;gap:1px}.a{grid-template-columns:1fr;display:flex;flex-direction:column;align-items:stretch}${wide}`);
+  // Nothing is said of the columns until the window is wide.
+  expect(toLynxCss('.a{display:grid;align-items:center}@media (min-width:960px){.a{grid-template-columns:1fr 1fr}}'))
+    .toBe(`.a{display:flex;flex-direction:column;align-items:stretch}${wide}`);
+  // Said in a `@media` of its own: gone where it is a stack, and kept where it is a grid.
+  const placed = (from: number) => `.a{display:grid;grid-template-columns:1fr}@media (min-width:900px){.a{grid-template-columns:1fr 1fr}}@media (min-width:${from}px){.a{align-items:end}}`;
+  expect(toLynxCss(placed(500))).not.toContain('align-items:end');
+  expect(toLynxCss(placed(1000))).toContain('@media (min-width:1000px){.a{align-items:end}}');
+});
+
+it("keeps a button's quiet kind over the plain one, whose color is a variable", () => {
+  const css = ':root{--surface:#fff}.btn{background:var(--surface)}.quiet{background:transparent}';
+  expect(toLynxCss(css)).toBe(':root{--surface:#fff}.btn{background-color:var(--surface);background-image:none}.quiet{background:transparent}');
+  expect(toLynxCss('.a{margin:0 var(--b) !important}')).toContain('margin-right:var(--b)!important');
+});
+
 it('gives a margin below zero side by side', () => {
   expect(toLynxCss('.a{margin:0 -20px 56px}')).toBe('.a{margin-top:0;margin-right:-20px;margin-bottom:56px;margin-left:-20px}');
   expect(toLynxCss('.a{margin:0 20px}')).toBe('.a{margin:0 20px}');
@@ -241,7 +294,7 @@ it("asks for Lynx's sticky only where it works, and gives the element a level", 
   expect(toLynxCss('.a{position:sticky;z-index:auto}')).toBe('.a{position:var(--aw-sticky, relative);z-index:1}');
   // One that has its own keeps it, also from another rule.
   expect(toLynxCss('.a{position:sticky;z-index:40}')).toBe('.a{position:var(--aw-sticky, relative);z-index:40}');
-  expect(toLynxCss('.a{z-index:40}.a{position:sticky}')).toBe('.a{z-index:40}.a{position:var(--aw-sticky, relative)}');
+  expect(toLynxCss('.a{z-index:40}.a.b{position:sticky}')).toBe('.a{z-index:40}.a.b{position:var(--aw-sticky, relative)}');
 });
 
 it('says each part of a `font` by itself, as Lynx has none', () => {

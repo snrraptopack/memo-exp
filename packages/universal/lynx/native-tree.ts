@@ -2222,13 +2222,19 @@ export class NativeNode {
     return `height: calc(${lines}em + ${padTop ?? '2px'} + ${padBottom ?? '2px'} + 2px); `;
   }
 
-  /** Classes that styles of the elements within ask for have come or gone: those may be built another way now. */
-  private tellThoseWithin(): void {
+  /**
+   * @internal Classes that styles of the elements within ask for have come or gone: those may be built another way now,
+   * and drawn in another color.
+   */
+  tellThoseWithin(): void {
     invalidateHintsPass();
     for (const child of this.shownNodes) {
       child.flow?.classesChanged();
       if (child.localName === 'img') {
         child.applyImageFit();
+      }
+      if (child.localName === DRAWING_TAG) {
+        child.redraw();
       }
       child.followStyle();
       child.tellThoseWithin();

@@ -665,6 +665,29 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     expect(fake(ic.childNodes[0]!).attributes.get('content')).toContain('stroke="#b4bccb"');
     setPageClasses([]);
 
+    // A rule for what stands in something else is for that alone, also where an attribute or a tag says in what.
+    const placedCss = ".icon-button{color:#111}[data-look] .icon-button{color:#222}:root[data-theme='dark'] nav .icon-button{color:#333}";
+    const placedCtx = cssContext([placedCss]);
+    toLynxCss(placedCss, placedCtx);
+    setStyleNotes(placedCtx.notes);
+    const stroke = () => {
+      flushPage();
+      return /stroke="([^"]*)"/.exec(String(fake(ic.childNodes[0]!).attributes.get('content')))?.[1];
+    };
+    page.redrawDrawings();
+    expect(stroke()).toBe('#111');
+    const nav = NativeNode.element('nav', 0);
+    page.appendChild(nav);
+    nav.appendChild(btn);
+    nav.setAttribute('data-look', '');
+    expect(stroke()).toBe('#222');
+    nav.removeAttribute('data-look');
+    expect(stroke()).toBe('#111');
+    setPageClasses([placedCtx.notes.attributes.find((a) => a.name === 'data-theme')!.className]);
+    page.tellThoseWithin();
+    expect(stroke()).toBe('#333');
+    setPageClasses([]);
+
     // 7. `!important` icon color wins over `.icon-button`, and `:hover` does not overwrite resting color.
     const hoverCss = '.new{color:white !important}.icon-button{color:#4b5565}.icon-button:hover{color:#000}';
     const hoverCtx = cssContext([hoverCss]);

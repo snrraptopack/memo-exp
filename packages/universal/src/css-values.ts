@@ -3,6 +3,7 @@
  * a declaration it does not know, in silence.
  */
 import { generate, parse, type CssNode, type Declaration } from 'css-tree';
+import { chosenSize, commaParts, partsBy, withPlainChoices } from './css-sizes.ts';
 
 /** A declaration, as its name and its value. */
 export type Pair = readonly [property: string, value: string];
@@ -72,8 +73,9 @@ export function nativeDeclarations(
   written: string,
   variables: ReadonlyMap<string, string>,
   mixes: ReadonlyMap<string, string> = new Map(),
+  paints: ReadonlyMap<string, Paint> = new Map(),
 ): Pair[] {
-  const value = nativeValue(written, variables, mixes);
+  const value = withPlainChoices(nativeValue(written, variables, mixes));
 
   // `translate`, `rotate` and `scale` by themselves are a `transform` here. An element with two of them keeps the last.
   if (/^(?:translate|rotate|scale)$/.test(property) && value !== 'none') {
@@ -103,7 +105,7 @@ export function nativeDeclarations(
   if (/\dch\b/.test(value)) {
     // How wide the font's "0" is, which Lynx does not tell. In most fonts that is about 0.6 of the size of the letters.
     const wide = value.replace(/([\d.]+)ch\b/g, (_whole, count: string) => `${Math.round(Number(count) * 600) / 1000}em`);
-    return nativeDeclarations(property, wide, variables, mixes);
+    return nativeDeclarations(property, wide, variables, mixes, paints);
   }
   if (property === 'display' && /^inline(?:-block)?$/.test(value)) {
     // Lynx passes over these, and a label with `display: none` stayed hidden where a wider window says `inline`. Which
@@ -130,21 +132,19 @@ export function nativeDeclarations(
     return [['outline', '0px solid transparent']];
   }
 
-  if (property === 'padding' || property === 'margin') {
-    if (value.includes('calc(')) {
-      const [top, right = top, bottom = top, left = right] = words(value);
-      return [
-        [`${property}-top`, top!],
-        [`${property}-right`, right!],
-        [`${property}-bottom`, bottom!],
-        [`${property}-left`, left!],
-      ];
+  if (value.includes('var(')) {
+    const parts = withVariableByPart(property, value, paints);
+    if (parts !== undefined) {
+      return parts;
     }
   }
 
+  if ((property === 'padding' || property === 'margin') && value.includes('calc(')) {
+    return bySide(value, (side) => `${property}-${side}`);
+  }
+
   if (property === 'inset') {
-    const [top, right = top, bottom = top, left = right] = words(value);
-    return [['top', top!], ['right', right!], ['bottom', bottom!], ['left', left!]];
+    return bySide(value, (side) => side);
   }
   const paired = PAIRED[property];
   if (paired !== undefined) {
@@ -156,35 +156,127 @@ export function nativeDeclarations(
     const [first, second = first] = words(value);
     return logical.map((side, index) => [side, (index === 0 ? first : second)!] as const);
   }
-  return limited(property, value) ?? [[property, value]];
+  // The columns of a grid keep theirs: the page counts them itself (`AS_MANY_AS_FIT` in `lynx-css.ts`).
+  return limited(property, value) ?? [[property, property.startsWith('grid-') ? value : chosenSize(value)]];
+}
+
+/** What a variable holds, as far as `background: var(--it)` has to know. */
+export type Paint = 'color' | 'image';
+
+/**
+ * A shorthand with a variable in it, as the properties it stands for. Lynx reads such a one only once it knows the
+ * variable, and then has it win over every rule there is, whatever their weight and order: a button's
+ * `background: var(--surface)` showed through the `background: transparent` of its quiet kind. It does so for
+ * `background`, `border-color` and `margin`, and for none of the properties they stand for.
+ *
+ * Undefined for any other property, and for a background with a part that is neither a color nor an image for sure.
+ */
+function withVariableByPart(property: string, value: string, paints: ReadonlyMap<string, Paint>): Pair[] | undefined {
+  if (property === 'margin') {
+    return bySide(value, (side) => `margin-${side}`);
+  }
+  if (property === 'border-color') {
+    return bySide(value, (side) => `border-${side}-color`);
+  }
+  return property === 'background' ? backgroundByPart(value, paints) : undefined;
+}
+
+/** One to four values, for the four sides of a box. */
+function bySide(value: string, nameOf: (side: string) => string): Pair[] {
+  const [top, right = top, bottom = top, left = right] = words(value);
+  return [[nameOf('top'), top!], [nameOf('right'), right!], [nameOf('bottom'), bottom!], [nameOf('left'), left!]];
+}
+
+/** A `background` as its color and its image, with the image's place and size. Undefined where a part is unknown. */
+function backgroundByPart(value: string, paints: ReadonlyMap<string, Paint>): Pair[] | undefined {
+  const layers = commaParts(value);
+  if (layers.length > 1) {
+    const areImages = layers.every((layer) => words(layer).length === 1 && paintOf(layer, paints) === 'image');
+    return areImages ? [['background-color', 'transparent'], ['background-image', layers.join(', ')]] : undefined;
+  }
+
+  // `center / cover`: where the image is, and how large.
+  const [placed = '', size] = partsBy(/\//, value);
+  let color = 'transparent';
+  let image = 'none';
+  let repeat: string | undefined;
+  const place: string[] = [];
+  for (const word of words(placed)) {
+    const paint = paintOf(word, paints);
+    if (paint === 'color') {
+      color = word;
+    } else if (paint === 'image') {
+      image = word;
+    } else if (/^(?:no-repeat|repeat(?:-[xy])?|space|round)$/.test(word)) {
+      repeat = word;
+    } else if (/^(?:left|right|top|bottom|center|-?[\d.]+(?:px|rem|em|%)?|calc\(.*\))$/.test(word)) {
+      place.push(word);
+    } else if (word !== 'none' && word !== 'scroll') {
+      return undefined;
+    }
+  }
+  return [
+    ['background-color', color],
+    ['background-image', image],
+    ...(place.length === 0 ? [] : [['background-position', place.join(' ')] as const]),
+    ...(size === undefined ? [] : [['background-size', size] as const]),
+    ...(repeat === undefined ? [] : [['background-repeat', repeat] as const]),
+  ];
+}
+
+/** Whether one word of a background is a color or an image, by its look or by what its variable holds. */
+function paintOf(word: string, paints: ReadonlyMap<string, Paint>): Paint | undefined {
+  const variable = /^var\(\s*(--[\w-]+)\s*(?:,(.*))?\)$/s.exec(word);
+  if (variable !== null) {
+    return paints.get(variable[1]!) ?? (variable[2] === undefined ? undefined : paintOf(variable[2].trim(), paints));
+  }
+  if (/^(?:url|(?:repeating-)?(?:linear|radial|conic)-gradient)\(/.test(word)) {
+    return 'image';
+  }
+  return /^(?:#[\da-f]{3,8}|(?:rgba?|hsla?|color-mix)\(.*\)|transparent|black|white|currentcolor)$/is.test(word) ? 'color' : undefined;
+}
+
+/** What each variable holds in all the places that set it: a color, an image, or left out where that is not sure. */
+export function paintsOf(definitions: ReadonlyMap<string, readonly string[]>): Map<string, Paint> {
+  const paints = new Map<string, Paint>();
+  // A variable may hold another one, so this goes on until nothing new is learned.
+  for (let known = -1; known !== paints.size;) {
+    known = paints.size;
+    for (const [name, values] of definitions) {
+      const [first, ...others] = values.map((value) => paintOf(value, paints));
+      if (first !== undefined && others.every((paint) => paint === first)) {
+        paints.set(name, first);
+      }
+    }
+  }
+  return paints;
+}
+
+/** The value of a variable, in Lynx's words as far as those do not depend on where it is used. */
+export function nativeVariable(written: string, variables: ReadonlyMap<string, string>, mixes: ReadonlyMap<string, string>): string {
+  // A text or an address is no size and no color.
+  return /["']|\burl\(/.test(written) ? written : chosenSize(withPlainChoices(nativeValue(written, variables, mixes)));
 }
 
 /**
- * `width: min(100%, 420px)` as `width: 100%; max-width: 420px`, and `max()` and `clamp()` likewise. Any
- * other property gets the one length that suits a phone. Null when there is none of these.
+ * `width: min(100%, 420px)` as `width: 100%; max-width: 420px`, and `max()` and `clamp()` likewise. Null for any
+ * property but the width and the height, and when there is none of these.
  */
-function limited(property: string, value: string): Pair[] | null {
+function limited(side: string, value: string): Pair[] | null {
   const whole = /^(min|max|clamp)\((.*)\)$/s.exec(value);
-  if (whole === null) {
+  if (whole === null || !/^(?:width|height)$/.test(side)) {
     return null;
   }
   // A sum needs no `calc()` in here, and does outside: `min(440px, 100vw - 24px)`.
   const parts = commaParts(whole[2]!).map((text) => (/\s[-+*/]\s/.test(text) && !/^[\w-]+\(/.test(text) ? `calc(${text})` : text));
-  // Lengths alone Lynx compares itself, but not with a share of the parent among them.
-  if (whole[1] !== 'clamp' && parts.every((part) => /^[\d.]+(?:px|rem|em)$/.test(part))) {
-    return null;
-  }
-
-  const side = /^(?:width|height)$/.test(property) ? property : undefined;
   if (whole[1] === 'clamp') {
     const [least, wanted, most] = parts;
-    return side === undefined ? [[property, least!]] : [[side, wanted!], [`min-${side}`, least!], [`max-${side}`, most!]];
+    return [[side, wanted!], [`min-${side}`, least!], [`max-${side}`, most!]];
   }
-  const [first, second] = parts.length === 2 ? parts : [value, value];
-  const fixed = parts.find((part) => /^[\d.]+(?:px|rem|em)$/.test(part)) ?? first!;
-  if (side === undefined) {
-    return [[property, fixed]];
+  if (parts.length !== 2) {
+    return null;
   }
+  const [first, second] = parts;
   // When `min(100vw, …)` or `min(100%, …)` bounds a smaller intrinsic/calc size, use the smaller
   // expression as `width`/`height` and cap it with `max-width: 100vw` so Lynx flexbox centering
   // measures the actual box width instead of `100vw`.
@@ -270,7 +362,7 @@ export function colorOfMix(mix: string, variables: ReadonlyMap<string, string>):
 
 /** A mix as it is written everywhere, however its spaces were. */
 export function sameMix(mix: string): string {
-  return mix.replace(/\s+/g, ' ').replace(/\s*([(),])\s*/g, '$1');
+  return mix.replace(/\s+/g, ' ').replace(/\s*([(),])\s*/g, '$1').replace(/%\s+/g, '%');
 }
 
 interface Color {
@@ -288,18 +380,27 @@ function mixOf(parts: readonly string[], variables: ReadonlyMap<string, string>)
     return null;
   }
   const [first, second] = parts.map((text) => {
-    const share = /\s([\d.]+)%\s*$/.exec(text);
-    return { color: colorOf(text.replace(/\s[\d.]+%\s*$/, '').trim(), variables), share: share === null ? undefined : Number(share[1]) / 100 };
+    // The share stands before the color or after it. `css-tree` leaves no space behind a bracket: `var(--paper)92%`.
+    const [, before, color, after] = /^(?:([\d.]+)%\s*)?(.*?)(?:(?:\s+|(?<=\)))([\d.]+)%)?$/s.exec(text.trim())!;
+    const share = before ?? after;
+    return { color: colorOf(color!.trim(), variables), share: share === undefined ? undefined : Number(share) / 100 };
   }) as [{ color: Color | null; share: number | undefined }, { color: Color | null; share: number | undefined }];
   if (first.color === null || second.color === null) {
     return null;
   }
 
-  const share = first.share ?? (second.share === undefined ? 0.5 : 1 - second.share);
-  const alpha = first.color.alpha * share + second.color.alpha * (1 - share);
-  const channel = (name: 'red' | 'green' | 'blue') => (alpha === 0
+  const wanted = first.share ?? (second.share === undefined ? 0.5 : 1 - second.share);
+  const total = wanted + (second.share ?? 1 - wanted);
+  if (total === 0) {
+    return null;
+  }
+  // Two shares that make more than a whole are parts of what they make. Two that make less leave the rest see-through.
+  const share = wanted / total;
+  const covered = first.color.alpha * share + second.color.alpha * (1 - share);
+  const alpha = covered * Math.min(total, 1);
+  const channel = (name: 'red' | 'green' | 'blue') => (covered === 0
     ? 0
-    : Math.round((first.color![name] * first.color!.alpha * share + second.color![name] * second.color!.alpha * (1 - share)) / alpha));
+    : Math.round((first.color![name] * first.color!.alpha * share + second.color![name] * second.color!.alpha * (1 - share)) / covered));
   return `rgba(${channel('red')}, ${channel('green')}, ${channel('blue')}, ${Math.round(alpha * 1000) / 1000})`;
 }
 
@@ -342,15 +443,10 @@ function words(value: string): string[] {
   // second length/percentage (e.g. `translate: 0 -50%` → `0-50%`). Split outside parentheses only.
   const spaced = value.trim()
     .replace(/\)(?=[^\s),/])/g, ') ')
-    .replace(/\((?:[^()]|\([^()]*\))*\)|(\d|%|(?:px|em|rem|vw|vh|dvh|svh|lvh|vmin|vmax|ch|ex|cm|mm|in|pt|pc))(?=-\d|-\.\d)/g, (match, unit?: string) => (
+    .replace(/\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|(\d|%|(?:px|em|rem|vw|vh|dvh|svh|lvh|vmin|vmax|ch|ex|cm|mm|in|pt|pc))(?=-\d|-\.\d)/g, (match, unit?: string) => (
       unit === undefined ? match : `${unit} `
     ));
-  return spaced.match(/(?:[^\s(]|\((?:[^()]|\([^()]*\))*\))+/g) ?? [];
-}
-
-/** The same for commas. */
-function commaParts(value: string): string[] {
-  return (value.match(/(?:[^,(]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/g) ?? []).map((text) => text.trim());
+  return partsBy(/\s/, spaced);
 }
 
 /** A declaration's value as text. */

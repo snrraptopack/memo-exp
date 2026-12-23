@@ -1,6 +1,6 @@
 /** CSS that Lynx lacks, written with what it has (`src/css-values.ts`). */
 import { expect, it } from 'bun:test';
-import { nativeDeclarations, stopsInPercent } from '../src/css-values.ts';
+import { nativeDeclarations, paintsOf, stopsInPercent } from '../src/css-values.ts';
 
 const variables = new Map([['--accent', '#2f6bff']]);
 const native = (property: string, value: string) => nativeDeclarations(property, value, variables).map((pair) => pair.join(': '));
@@ -18,7 +18,52 @@ it('gives a size and its limits for min(), max() and clamp()', () => {
   expect(native('height', 'max(50%, 20px)')).toEqual(['height: 50%', 'min-height: 20px']);
   expect(native('width', 'clamp(10px, 50%, 60px)')).toEqual(['width: 50%', 'min-width: 10px', 'max-width: 60px']);
   expect(native('font-size', 'clamp(20px, 5vw, 60px)')).toEqual(['font-size: 20px']);
-  expect(native('width', 'min(50px, 30px)')).toEqual(['width: min(50px, 30px)']);
+  // Lynx has none of the three, not even between plain lengths.
+  expect(native('width', 'min(50px, 30px)')).toEqual(['width: 30px']);
+  expect(native('gap', 'max(20px, 1rem) min(20px, 1rem)')).toEqual(['gap: 20px 1rem']);
+  expect(native('padding-top', 'calc(clamp(1rem, 4px, 3rem) + 2px)')).toEqual(['padding-top: calc(1rem + 2px)']);
+  // The columns of a grid are counted by the page, from what they were written as.
+  expect(native('grid-template-columns', 'repeat(auto-fit, minmax(min(100%, 80px), 1fr))'))
+    .toEqual(['grid-template-columns: repeat(auto-fit, minmax(min(100%, 80px), 1fr))']);
+});
+
+it('says a shorthand with a variable by its parts, as Lynx has the whole one win over every other rule', () => {
+  const paints = paintsOf(new Map([
+    ['--surface', ['#fff', 'rgb(0 0 0)']], ['--button', ['var(--surface)']], ['--sky', ['linear-gradient(red, blue)']],
+    ['--either', ['#fff', 'url(a.png)']], ['--loop', ['var(--loop)']],
+  ]));
+  expect([...paints]).toEqual([['--surface', 'color'], ['--button', 'color'], ['--sky', 'image']]);
+  const said = (property: string, value: string) => nativeDeclarations(property, value, variables, new Map(), paints).map((pair) => pair.join(': '));
+
+  expect(said('background', 'var(--button)')).toEqual(['background-color: var(--button)', 'background-image: none']);
+  expect(said('background', 'var(--sky)')).toEqual(['background-color: transparent', 'background-image: var(--sky)']);
+  expect(said('background', 'linear-gradient(to top, rgba(0, 0, 0, calc(var(--a) * 1)), red)'))
+    .toEqual(['background-color: transparent', 'background-image: linear-gradient(to top, rgba(0, 0, 0, calc(var(--a) * 1)), red)']);
+  expect(said('background', 'var(--surface) url(a.png) no-repeat center / 20px 30px')).toEqual([
+    'background-color: var(--surface)', 'background-image: url(a.png)', 'background-position: center', 'background-size: 20px 30px', 'background-repeat: no-repeat',
+  ]);
+  // One that may be either stays, and so does one that only the page itself sets.
+  expect(said('background', 'var(--either)')).toEqual(['background: var(--either)']);
+  expect(said('background', 'var(--set-by-the-app)')).toEqual(['background: var(--set-by-the-app)']);
+  expect(said('background', 'var(--set-by-the-app, #eee)')).toEqual(['background-color: var(--set-by-the-app, #eee)', 'background-image: none']);
+
+  expect(said('border-color', 'var(--surface) transparent')).toEqual([
+    'border-top-color: var(--surface)', 'border-right-color: transparent', 'border-bottom-color: var(--surface)', 'border-left-color: transparent',
+  ]);
+  expect(said('margin', '0 var(--gap)')).toEqual(['margin-top: 0', 'margin-right: var(--gap)', 'margin-bottom: 0', 'margin-left: var(--gap)']);
+  expect(said('background', '#fff')).toEqual(['background: #fff']);
+});
+
+it('mixes colors by their shares, wherever those are written', () => {
+  const mix = (inside: string) => native('color', `color-mix(in srgb, ${inside})`)[0]!.replace('color: ', '');
+  expect(mix('var(--accent) 92%, transparent')).toBe('rgba(47, 107, 255, 0.92)');
+  // As `css-tree` writes it.
+  expect(mix('var(--accent)92%,transparent')).toBe('rgba(47, 107, 255, 0.92)');
+  expect(mix('92% var(--accent), transparent')).toBe('rgba(47, 107, 255, 0.92)');
+  expect(mix('white, black 25%')).toBe('rgba(191, 191, 191, 1)');
+  // More than a whole, and less than one.
+  expect(mix('white 100%, black 100%')).toBe('rgba(128, 128, 128, 1)');
+  expect(mix('white 20%, white 20%')).toBe('rgba(255, 255, 255, 0.4)');
 });
 
 it('gives units and colors in the words Lynx knows', () => {
