@@ -44,7 +44,7 @@ import { hintsOf } from './style-notes';
 declare function requestAnimationFrame(callback: (time: number) => void): number;
 
 /** How long it takes, in milliseconds. */
-const DURATION = 220;
+const DURATION = 180;
 
 /** Time for Lynx to draw the end of it, before the animation is let go. */
 const LAST_FRAMES = 60;
@@ -52,11 +52,8 @@ const LAST_FRAMES = 60;
 /** How long a suspended page's content may arrive after a loading view and still fade in smoothly. */
 const SUSPEND_WINDOW = 2500;
 
-/** How long a suspended page's content takes to fade in once the slide has already settled. */
+/** How long a suspended page's content takes to fade in once the transition has already settled. */
 const FADE_DURATION = 140;
-
-/** How far a page slides, in CSS pixels: crisp native screen shift without exposing a blank flash. */
-const DISTANCE = 36;
 
 /** How deep beneath a class-changing ancestor to look for panes switching `display: none`. */
 const VISIBILITY_DEPTH = 3;
@@ -393,21 +390,22 @@ function sizeOf(node: NativeNode): number {
 }
 
 /**
- * The new page: slides in solid (`opacity: 1`) from the side it comes from. Keeping opacity at 1
- * avoids forcing an offscreen alpha layer over Android `<scroll-view>` content and prevents exposing
- * the bare page background as a white flash.
+ * The new page: settles smoothly into place with a subtle `scale` above 1 (`>= 1`). Because the
+ * old page leaves immediately, a horizontal `translateX` shift exposes a bare background strip on
+ * the leading edge; scaling slightly above 1 keeps all four edges covered so no white strip can
+ * flash while staying pure GPU `transform` (`opacity: 1`).
  */
 function framesIn(direction: Direction): Frame[] {
-  const way = { forward: 1, back: -1, replace: 0 }[direction];
-  if (way === 0) {
+  if (direction === 'replace') {
     return [
-      { offset: 0, opacity: 0.92 },
+      { offset: 0, opacity: 0.94 },
       { offset: 1, opacity: 1 },
     ];
   }
+  const start = direction === 'forward' ? 'scale(1.03)' : 'scale(1.02)';
   return [
-    { offset: 0, transform: `translateX(${way * DISTANCE}px)` },
-    { offset: 1, transform: 'translateX(0px)' },
+    { offset: 0, transform: start },
+    { offset: 1, transform: 'scale(1)' },
   ];
 }
 
