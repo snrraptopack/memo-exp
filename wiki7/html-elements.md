@@ -32,9 +32,13 @@ other sort: `NativeNode.swapElement` puts another Lynx element in its place, wit
 
 Lynx applies the CSS and does not say which rules an element got. The build therefore notes the rules that decide how an
 element is made (`StyleHint` in [lynx-css.ts](../packages/universal/src/lynx-css.ts)): `display`, `overflow`, a size or an edge
-of its own, `position: absolute`, `text-align`, `object-fit`. The page compares only the element's own classes with
-them ([style-notes.ts](../packages/universal/lynx/style-notes.ts)), so `.card h2 { display: flex }` counts for every `<h2>` of that
-component. A box in place of a line looks the same in most cases.
+of its own, `position: absolute`, `text-align`, `object-fit`. The page compares the element's own classes with them, and where a
+rule asks for classes further out, such as `.hero h1`, those of the elements around it
+([style-notes.ts](../packages/universal/lynx/style-notes.ts)).
+
+- **A rule is read as a whole** ([css-rules.ts](../packages/universal/src/css-rules.ts)). A value for wide windows written inside a rule breaks
+  it in pieces once the rules are flat, and what `align-items` has to become depends on `display` and the columns. So the pieces are
+  put back together first, as far as no rule between them says something of the same.
 
 - **A tag is a class**: `h1` is `.aw-h1`. A tag must weigh less than a class, so when an app styles tags, each of its own classes is
   written three times (`.card.card.card`), which Lynx counts as three.
@@ -77,7 +81,14 @@ HTML ([lowercase.ts](../packages/universal/src/lowercase.ts)).
 ## A browser's globals
 
 `document.documentElement`, `document.querySelector`, `localStorage`, `confirm()` and `alert()` each come in a file of their own
-(`BROWSER_PARTS` in [native-build.ts](../packages/universal/src/native-build.ts)), which only an app that uses them gets.
+(`BROWSER_PARTS` in [native-build.ts](../packages/universal/src/native-build.ts)), which only an app that uses them gets. So does
+`document.cookie` ([native APIs](native-apis.md#the-devices-state-and-cookies)).
+
+**Selectors** are read by [select.ts](../packages/universal/lynx/select.ts), for `querySelector`, `matches()` and `closest()`: tags, classes, ids,
+attribute tests, descendants and children.
+
+**A tag without a counterpart**, such as `<table>`, is a plain box (`PLAIN_TAGS` in [html-tags.ts](../packages/universal/src/html-tags.ts)). It used to
+end the page. The build names where an app has one (`tagsWithoutNative`).
 
 **The app's modules load inside the app, once the page has the host's data** (`App: () => require(…)`, `prepareApp`). They used to load with the
 bundle. A module that read a saved value then found none, and a module's own `$effect` belonged to no app, so it ran once and never
@@ -86,8 +97,8 @@ again.
 ## Pictures and sounds from the server
 
 `src="/media/12"` gets the server's address ([media-address.ts](../packages/universal/lynx/media-address.ts)). Android's loaders for pictures and films ask the
-process's `CookieHandler`, which is [MediaCookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/MediaCookies.java). The desktop
-sends no cookie with them yet. An `<audio>` has Lynx's `<video>` as its player, made when it is first played
+process's `CookieHandler`, which is [MediaCookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/MediaCookies.java). On the
+desktop they come through a small server of the host's own, which adds it ([media-proxy.js](../packages/universal/hosts/media-proxy.js)). An `<audio>` has Lynx's `<video>` as its player, made when it is first played
 ([sound.ts](../packages/universal/lynx/sound.ts)).
 
 ## Tried on Kasa

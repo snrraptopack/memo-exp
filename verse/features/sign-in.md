@@ -12,4 +12,5 @@ setCookie(response, 'session', id, { maxAge: 60 * 60 * 24 * 30 }); // 30 days
 
 - Requests to your app's own server carry cookies by themselves. For another server, ask for it:
   `fetch(url, { credentials: 'include' })`.
-- `document.cookie` does not exist in a native app. For a value the page itself reads, use [`storage`](../writing/storage.md).
+- `document.cookie` works as in a browser. A cookie you set there goes to your server with the next request, such as
+  the person's time zone. The session cookie is not in it when your server marks it `HttpOnly`, and it should.

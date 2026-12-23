@@ -24,7 +24,8 @@
  *
  * The host also makes the page's network requests and opens its sockets: Lynxtron's own `fetch`
  * is not implemented yet, so the page sends them here, and Node makes them (`host-network.js`).
- * It keeps the app's cookies too, in `<name>.cookies.json` (`cookies.js`).
+ * It keeps the app's cookies too, in `<name>.cookies.json`, and gives the page those that scripts may
+ * read, for `document.cookie` (`cookies.js`).
  * The startup data says so (`network: 'host'`, `sockets: 'host'`), and names the app's server when there is one:
  * relative URLs and Auwla's data layer resolve against it (`lynx/web-platform/location.ts`).
  *
@@ -33,7 +34,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { lynxBridge, LynxWindow, Menu } from '@lynx-js/lynxtron';
-import { openCookies } from './cookies.js';
+import { cookiesForPage, openCookies, serveCookies } from './cookies.js';
 import { followDevice } from './device.js';
 import { HOST_APIS, hostApiStates, serveHostCalls } from './host-calls.js';
 import { serveNetwork } from './host-network.js';
@@ -142,6 +143,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
     });
 
     serveNetwork(window, cookies);
+    serveCookies(window, cookies);
     serveHostCalls(window);
 
     // The network's and the window's comings and goings, for the window the app shows in.
@@ -158,6 +160,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
     // The page's startup data (`lynx/page.ts`, `StartData`).
     const data = {
       storage: readSavedValues(file),
+      cookies: cookiesForPage(cookies),
       device: device.now(),
       size: contentSize(window),
       ...(report === undefined ? {} : { notes: true }),

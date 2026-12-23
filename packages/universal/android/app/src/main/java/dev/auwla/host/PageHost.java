@@ -9,6 +9,9 @@ interface PageHost {
     /** Keep `text` as the saved value of `key`, or forget the key when `text` is null. */
     void saveValue(String key, String text);
 
+    /** Keep what the page at `url` set with `document.cookie`, its write number `number`. */
+    void writeCookie(String url, String text, int number);
+
     /** The page's requests, which it sends to be made and calls off. */
     PageNetwork network();
 

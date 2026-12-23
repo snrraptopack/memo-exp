@@ -8,6 +8,8 @@
  * - how large the page is: `innerWidth`, `innerHeight`, the `resize` event, and
  *   `matchMedia('(min-width: 600px)')`.
  *
+ * `document.cookie` is here too, for an app that uses it (`document-cookie.ts`).
+ *
  * The host says how things are in the page's start data, and again whenever something changes
  * (`page.ts`). The style sheets' own `@media (prefers-color-scheme: dark)` needs nothing from here:
  * Lynx's engine reads those, and the host tells it directly.
@@ -99,8 +101,32 @@ export function setActiveElement(element: unknown): void {
   focusedElement = element;
 }
 
-/** What `document` still means on a page without a DOM: whether the app is in front, and what is focused. */
+/** The cookies behind `document.cookie`. */
+export interface PageCookies {
+  /** Those that go to the page's address, as `a=1; b=2`. */
+  read(): string;
+  /** Set one, from a text such as `theme=dark; path=/; max-age=3600`. */
+  write(text: string): void;
+}
+
+/** None in an app that never asks for them (`document-cookie.ts`). */
+let pageCookies: PageCookies = { read: () => '', write() {} };
+
+/** Give `document` its cookies. */
+export function setPageCookies(cookies: PageCookies): void {
+  pageCookies = cookies;
+}
+
+/** What `document` still means on a page without a DOM: whether the app is in front, what is focused, and its cookies. */
 class PageDocument extends OutsideTarget {
+  get cookie(): string {
+    return pageCookies.read();
+  }
+
+  set cookie(text: string) {
+    pageCookies.write(String(text));
+  }
+
   get visibilityState(): 'visible' | 'hidden' {
     return device.visible ? 'visible' : 'hidden';
   }

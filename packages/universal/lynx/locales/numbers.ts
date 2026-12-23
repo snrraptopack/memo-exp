@@ -177,7 +177,8 @@ export class NumberFormat {
   #withCurrency(body: Part[], data: LocaleData): Part[] {
     const { currencyDisplay = 'symbol' } = this.#options;
     const code = this.#options.currency!.toUpperCase();
-    const symbol = currencyDisplay === 'symbol' || currencyDisplay === 'narrowSymbol' ? data.currencies[code] ?? code : code;
+    const narrow = currencyDisplay === 'narrowSymbol' ? data.narrowCurrencies?.[code] : undefined;
+    const symbol = narrow ?? (currencyDisplay === 'symbol' || currencyDisplay === 'narrowSymbol' ? data.currencies[code] ?? code : code);
 
     // A symbol that ends in a letter keeps a space from the digits: `GHS 5.00`, but `$5.00`.
     const pattern = data.number.currency

@@ -94,6 +94,12 @@ These need no call to the host, so every app has them.
   at a time, as Node's `fetch` hides the cookies set on them. Each request says which it may use
   (`cookies` in its message, from `credentials`). Only cookies with a lifetime are written to a file, on
   Android one that the phone's backups leave out.
+- **`document.cookie`** answers at once, so the page has a copy of the cookies it may read
+  ([document-cookie.ts](../packages/universal/lynx/document-cookie.ts)): from its start data, and from the host again when a
+  server sets or removes one. What it writes counts in its copy at once and goes to the host, which has the last word.
+  The host never gives it a cookie marked `HttpOnly`, and takes no such one from it. On the desktop both sides use
+  [cookie-rules.js](../packages/universal/hosts/cookie-rules.js); on Android the host has OkHttp's rules. Only an app
+  that names `document.cookie` gets the page's part.
 
 ## First: what almost every app needs
 

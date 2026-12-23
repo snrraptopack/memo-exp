@@ -19,6 +19,7 @@ import android.widget.TextView;
 import android.window.OnBackInvokedDispatcher;
 
 import com.lynx.react.bridge.JavaOnlyArray;
+import com.lynx.react.bridge.JavaOnlyMap;
 import com.lynx.tasm.LynxColorScheme;
 import com.lynx.tasm.LynxError;
 import com.lynx.tasm.LynxView;
@@ -163,6 +164,7 @@ public final class MainActivity extends Activity implements PageHost {
 
         // Whoever has a sign-in cookie is signed in, so these stay out of the phone's backups.
         cookies = Cookies.open(new File(getNoBackupFilesDir(), "cookies.txt"));
+        cookies.watch(this::onCookiesChange);
         CookieHandler.setDefault(new MediaCookies(cookies));
         network = new PageNetwork(getApplicationContext(), this::sendToPage, cookies);
         screen = new AppScreen(this, this::sendToPage);
@@ -262,6 +264,7 @@ public final class MainActivity extends Activity implements PageHost {
         try {
             return new JSONObject()
                     .put("storage", savedValues.all())
+                    .put("cookies", cookies.readable())
                     .put("network", "host")
                     .put("apis", new JSONArray(calls.names()))
                     .put("apiStates", calls.states())
@@ -474,6 +477,21 @@ public final class MainActivity extends Activity implements PageHost {
     @Override
     public void saveValue(String key, String text) {
         savedValues.change(key, text);
+    }
+
+    @Override
+    public void writeCookie(String url, String text, int number) {
+        cookies.write(url, text, number);
+    }
+
+    /** The cookies the page may read have changed (`lynx/document-cookie.ts`, `CookiesNow`). Called on any thread. */
+    private void onCookiesChange(String readable, int written) {
+        JavaOnlyMap now = new JavaOnlyMap();
+        now.putString("cookies", readable);
+        now.putInt("written", written);
+        JavaOnlyArray arguments = new JavaOnlyArray();
+        arguments.pushMap(now);
+        sendToPage("cookies", arguments);
     }
 
     @Override

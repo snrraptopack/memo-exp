@@ -1,5 +1,9 @@
 package dev.auwla.host;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -21,6 +25,9 @@ import okhttp3.HttpUrl;
  *
  * A cookie with a lifetime (`Max-Age` or `Expires`) is kept in a file. One without lasts until the
  * app is closed, as it does until a browser is.
+ *
+ * The page reads and writes them with `document.cookie`, except those marked `HttpOnly`, which it is
+ * never given.
  */
 final class Cookies implements CookieJar {
 
@@ -94,15 +101,31 @@ final class Cookies implements CookieJar {
             return;
         }
 
+        boolean readableChanged = false;
         for (Cookie cookie : set) {
-            cookies.removeIf((known) -> known.name().equals(cookie.name())
-                    && known.domain().equals(cookie.domain())
-                    && known.path().equals(cookie.path()));
+            Cookie before = sameAs(cookie);
+            readableChanged |= !cookie.httpOnly() || (before != null && !before.httpOnly());
+            cookies.remove(before);
             // One already expired is how a server removes a cookie, which the next step does.
             cookies.add(cookie);
         }
         dropExpired();
         write();
+        if (readableChanged) {
+            tellWatcher();
+        }
+    }
+
+    /** The cookie that `cookie` takes the place of, or null. */
+    private Cookie sameAs(Cookie cookie) {
+        for (Cookie known : cookies) {
+            if (known.name().equals(cookie.name())
+                    && known.domain().equals(cookie.domain())
+                    && known.path().equals(cookie.path())) {
+                return known;
+            }
+        }
+        return null;
     }
 
     /** The cookies that go with a request to `url`. Called on OkHttp's threads. */
@@ -125,6 +148,75 @@ final class Cookies implements CookieJar {
         // The most specific path first, as servers expect where two cookies share a name.
         sent.sort((one, other) -> other.path().length() - one.path().length());
         return sent;
+    }
+
+    // ---- What the page asks for (`lynx/document-cookie.ts`) ---------------------------------------
+
+    /** Hears of what the page may read, each time that has changed. */
+    interface Watcher {
+        /** `readable` is `Cookies.readable()`, and `written` the number of the page's last write that is in it. */
+        void changed(String readable, int written);
+    }
+
+    private Watcher watcher;
+
+    /** The number of the page's last write that the jar has. */
+    private int written = 0;
+
+    synchronized void watch(Watcher watcher) {
+        this.watcher = watcher;
+    }
+
+    /** Told while the jar is held, so that two changes reach the page in their order. */
+    private void tellWatcher() {
+        if (watcher != null) {
+            watcher.changed(readable(), written);
+        }
+    }
+
+    /**
+     * The cookies the page's scripts may read, as JSON: those not marked `HttpOnly`. The page has the same rules for them
+     * as the desktop's host (`hosts/cookie-rules.d.ts`, `Cookie`).
+     */
+    synchronized String readable() {
+        dropExpired();
+        JSONArray found = new JSONArray();
+        try {
+            for (Cookie cookie : cookies) {
+                if (!cookie.httpOnly()) {
+                    found.put(new JSONObject()
+                            .put("name", cookie.name())
+                            .put("value", cookie.value())
+                            .put("domain", cookie.domain())
+                            .put("ownHostOnly", cookie.hostOnly())
+                            .put("path", cookie.path())
+                            .put("secure", cookie.secure())
+                            .put("httpOnly", false)
+                            .put("expires", cookie.persistent() ? (Object) cookie.expiresAt() : JSONObject.NULL));
+                }
+            }
+        } catch (JSONException error) {
+            // `put` refuses only a null name.
+            throw new IllegalStateException(error);
+        }
+        return found.toString();
+    }
+
+    /**
+     * Keep what the page at `url` set with `document.cookie`, its write number `number`. A script can neither make a
+     * cookie that scripts may not read nor replace one.
+     */
+    synchronized void write(String url, String text, int number) {
+        written = number;
+        HttpUrl from = HttpUrl.parse(url);
+        Cookie cookie = from == null ? null : Cookie.parse(from, text);
+        Cookie before = cookie == null ? null : sameAs(cookie);
+        if (cookie == null || cookie.httpOnly() || (before != null && before.httpOnly())) {
+            // The page has shown it since, and must hear that it is not there.
+            tellWatcher();
+        } else {
+            saveFromResponse(from, Collections.singletonList(cookie));
+        }
     }
 
     private void dropExpired() {

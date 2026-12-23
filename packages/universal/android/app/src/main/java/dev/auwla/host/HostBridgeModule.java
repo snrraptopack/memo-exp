@@ -43,6 +43,10 @@ public final class HostBridgeModule extends LynxModule {
                 host.saveValue(message.getString("key"), text);
                 break;
 
+            case "cookie-write":
+                host.writeCookie(message.getString("url"), message.getString("text"), message.getInt("number"));
+                break;
+
             case "network-request":
                 host.network().send(message);
                 break;

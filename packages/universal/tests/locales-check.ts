@@ -74,6 +74,8 @@ function numbers(): string[] {
     { style: 'currency', currency: 'USD' }, { style: 'currency', currency: 'GHS' }, { style: 'currency', currency: 'EUR' },
     { style: 'currency', currency: 'JPY' }, { style: 'currency', currency: 'KWD' },
     { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }, { style: 'currency', currency: 'EUR', currencyDisplay: 'code' },
+    { style: 'currency', currency: 'GHS', currencyDisplay: 'narrowSymbol' }, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol' },
+    { style: 'currency', currency: 'SEK', currencyDisplay: 'narrowSymbol' },
     { notation: 'compact' }, { notation: 'compact', maximumFractionDigits: 1 },
   ];
   const values = [0, 1, -1, 0.5, 1.005, 2.5, 9.995, 12, 99.99, 999, 1234.5, 12345.678, 999999, 1234567.891, -98765.4321, 1e21, 1.5e-7, 123456789012];

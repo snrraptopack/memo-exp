@@ -93,7 +93,7 @@ function readLocale(locale) {
     joins,
     hour12: dates({ hour: 'numeric' }).resolvedOptions().hour12,
     number,
-    currencies: readCurrencies(locale),
+    ...readCurrencies(locale),
     plurals: { cardinal: readPlurals(locale, 'cardinal'), ordinal: readPlurals(locale, 'ordinal') },
     relative: { long: readRelative(locale, 'long'), short: readRelative(locale, 'short') },
   };
@@ -218,15 +218,27 @@ function readCompact(locale) {
   });
 }
 
+/**
+ * The symbols of the currencies, and the narrow ones where those are others: Ghana's cedi is `GHS` in British English,
+ * which tells it from any other, and `GH₵` where the reader knows which is meant.
+ */
 function readCurrencies(locale) {
-  const symbols = {};
+  const symbolOf = (currency, currencyDisplay) => (
+    new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay }).formatToParts(1).find(({ type }) => type === 'currency').value
+  );
+  const currencies = {};
+  const narrowCurrencies = {};
   for (const currency of CURRENCIES) {
-    const symbol = new Intl.NumberFormat(locale, { style: 'currency', currency }).formatToParts(1).find(({ type }) => type === 'currency').value;
+    const symbol = symbolOf(currency, 'symbol');
+    const narrow = symbolOf(currency, 'narrowSymbol');
     if (symbol !== currency) {
-      symbols[currency] = symbol;
+      currencies[currency] = symbol;
+    }
+    if (narrow !== symbol) {
+      narrowCurrencies[currency] = narrow;
     }
   }
-  return symbols;
+  return { currencies, narrowCurrencies };
 }
 
 // ---- Words ----------------------------------------------------------------------------------------

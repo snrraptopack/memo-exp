@@ -88,6 +88,8 @@ it("points window's and document's few members at the page's own", () => {
   // Any member of the window is one of the global object, as in a browser.
   expect(withPageMembers('window.setInterval(f, 90); window.location.href;')).toBe('globalThis.setInterval(f, 90); globalThis.location.href;');
 
+  expect(withPageMembers("document.cookie = 'theme=dark';")).toBe("globalThis.__auwlaDocument.cookie = 'theme=dark';");
+
   // How code tells that there is no DOM stays as it was, and so does what a native page lacks.
   const kept = "typeof document === 'undefined' ? app.window.navigator : document.body, $window.navigator";
   expect(withPageMembers(kept)).toBe(kept);

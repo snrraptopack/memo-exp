@@ -66,6 +66,7 @@ import type { serveHostCalls } from './apis/background';
 import type { connectHostCalls, HostAnswer, HostEvent } from './apis/host-calls';
 import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
+import { COOKIES, COOKIE_WRITE, type CookiesNow, type passCookies, type startCookies } from './document-cookie';
 import type { keepData } from './keep-data';
 import type { NativeRouter, PageHistory, startRouter } from './router';
 import type { prepareFirstPage } from './first-page';
@@ -166,6 +167,8 @@ export interface NativeApp {
   readonly styles?: StyleNotes;
   /** For an app with any of them: `connectHostCalls` (`apis/host-calls.ts`), their way to the host. */
   readonly hostCalls?: typeof connectHostCalls;
+  /** For an app that uses `document.cookie`: `startCookies` (`document-cookie.ts`). */
+  readonly cookies?: typeof startCookies;
 }
 
 /** What the background thread does for an app, besides passing its messages to the host. */
@@ -177,6 +180,8 @@ export interface BackgroundOptions {
   readonly network?: typeof serveNetwork;
   /** For an app that uses the host's APIs: `serveHostCalls` (`apis/background.ts`). */
   readonly apis?: typeof serveHostCalls;
+  /** For an app that uses `document.cookie`: `passCookies` (`document-cookie.ts`). */
+  readonly cookies?: typeof passCookies;
 }
 
 /**
@@ -226,6 +231,8 @@ interface StartData {
   readonly apiStates?: Readonly<Record<string, unknown>>;
   /** How things are with the device: its network, its languages and more (`web-platform/device.ts`). */
   readonly device?: Partial<DeviceState>;
+  /** The cookies that the page's scripts may read (`document-cookie.ts`), as JSON. */
+  readonly cookies?: string;
   /**
    * Whether pages move into one another, as they do in a phone's apps (`page-motion.ts`). A person
    * can turn such motion off for their whole phone, and the host then leaves it out.
@@ -278,6 +285,16 @@ export function renderPage(app: NativeApp): void {
         install(navigator, data.apiStates?.[name]);
       }
     }
+    app.cookies?.(data.cookies, {
+      send(write) {
+        if (!isDestroyed()) {
+          sendMessage(COOKIE_WRITE, write);
+        }
+      },
+      onChange(receive) {
+        onMessage<CookiesNow>(COOKIES, receive);
+      },
+    });
     // Installed before the app's modules run, so its first `storage.get` already sees them.
     const saved = hostStorage(savedValuesIn(data), (change) => {
       sendMessage(STORAGE_CHANGE, change);
@@ -479,4 +496,5 @@ export function runBackground(name: string, options: BackgroundOptions = {}): vo
 
   options.network?.(page);
   options.apis?.(page);
+  options.cookies?.(page);
 }

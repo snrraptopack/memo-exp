@@ -68,6 +68,8 @@ export interface LocaleData {
   };
   /** The symbols of the currencies, by their codes. One it has no symbol for is left out. */
   readonly currencies: Readonly<Record<string, string>>;
+  /** The narrow symbols, where they are others: `GH₵` for `GHS`. An older Android has none to give. */
+  readonly narrowCurrencies?: Readonly<Record<string, string>>;
   readonly plurals: { readonly cardinal: PluralTable; readonly ordinal: PluralTable };
   readonly relative: {
     readonly long: Readonly<Record<string, RelativeWords>>;

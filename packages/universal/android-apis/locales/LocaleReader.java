@@ -13,6 +13,7 @@ import android.icu.text.RelativeDateTimeFormatter;
 import android.icu.text.SimpleDateFormat;
 import android.icu.util.Currency;
 import android.icu.util.ULocale;
+import android.os.Build;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -81,6 +82,7 @@ final class LocaleReader {
                 .put("hour12", reader.countsToTwelve())
                 .put("number", reader.number())
                 .put("currencies", reader.currencies())
+                .put("narrowCurrencies", reader.narrowCurrencies())
                 .put("plurals", new JSONObject()
                         .put("cardinal", kinds(reader.plurals))
                         .put("ordinal", kinds(PluralRules.forLocale(reader.locale, PluralRules.PluralType.ORDINAL))))
@@ -228,6 +230,22 @@ final class LocaleReader {
             String symbol = Currency.getInstance(code).getSymbol(locale);
             if (!symbol.equals(code)) {
                 found.put(code, symbol);
+            }
+        }
+        return found;
+    }
+
+    /** The narrow symbols, where they are others: `GH₵` for `GHS`. Android has them from version 11. */
+    private JSONObject narrowCurrencies() throws JSONException {
+        JSONObject found = new JSONObject();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return found;
+        }
+        for (String code : CURRENCIES) {
+            Currency currency = Currency.getInstance(code);
+            String narrow = currency.getName(locale, Currency.NARROW_SYMBOL_NAME, null);
+            if (!narrow.equals(currency.getSymbol(locale))) {
+                found.put(code, narrow);
             }
         }
         return found;

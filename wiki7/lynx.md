@@ -1028,7 +1028,8 @@ that then ends (`endStream`). That is a gap in the data layer (`verse/auwla-bugs
 The host keeps the cookies, as a browser does, and sends them with requests to the app's server
 ([cookies.js](../packages/universal/hosts/cookies.js) on the desktop,
 [Cookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Cookies.java) on Android).
-A page cannot read them: there is no `document.cookie`.
+A page reads and writes them with `document.cookie`, but for those marked `HttpOnly`
+([native APIs](native-apis.md#the-devices-state-and-cookies)).
 
 ## The Android app
 

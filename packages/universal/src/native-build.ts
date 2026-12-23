@@ -122,7 +122,7 @@ export const RUNTIME_PATH = 'auwla-native-runtime';
 const HYDRATION_IMPORT = "import '@auwla/runtime/hydrate';\n";
 
 /** What code reads of `window`, whatever it is, and what it reads of `document` that a native page has. */
-const PAGE_MEMBERS = /(?<![\w$.])(?:(window)(\??\.)([A-Za-z_$][\w$]*)|(document)(\??\.)(addEventListener|removeEventListener|visibilityState|hidden|activeElement|documentElement|querySelector|querySelectorAll|getElementById))\b/g;
+const PAGE_MEMBERS = /(?<![\w$.])(?:(window)(\??\.)([A-Za-z_$][\w$]*)|(document)(\??\.)(addEventListener|removeEventListener|visibilityState|hidden|activeElement|cookie|documentElement|querySelector|querySelectorAll|getElementById))\b/g;
 
 /** Where a native page has them. */
 const PAGE_OBJECTS = { window: 'globalThis', document: 'globalThis.__auwlaDocument' };
@@ -302,6 +302,9 @@ const BROWSER_PARTS = [
 /** The one for `confirm()` and `alert()`, whose calls the build rewrites (`waited-calls.ts`). */
 const ASK_PART = 'ask.ts';
 
+/** The use of `document.cookie`, which has a half in each thread (`lynx/document-cookie.ts`). */
+const COOKIES_IN_CODE = /\bdocument\s*\??\.\s*cookie\b/;
+
 /** The app as Auwla's compiler takes it for a native build. */
 export function nativeApplication(options: Pick<NativeBuildOptions, 'root' | 'server'>, component: RootComponent): Application {
   return createApplication({
@@ -341,6 +344,8 @@ export interface CompiledApp {
   readonly browserParts: readonly string[];
   /** Whether it asks a server for data through Auwla's data layer. */
   readonly readsData: boolean;
+  /** Whether it uses `document.cookie`. */
+  readonly usesCookies: boolean;
   /** A short text that is another for each app whose code is another. */
   readonly fingerprint: string;
 }
@@ -421,11 +426,11 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   ];
   const readsData = /@auwla\/data\b/.test(code);
   const fingerprint = createHash('sha256').update(modules).digest('hex').slice(0, 16);
-  return { browserParts, readsData, fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), leavesRoom: ROOM_AT_TOP.test([...sheets.map(([, css]) => css), withoutComments(code)].join('\n')), madeByCall };
+  return { browserParts, readsData, usesCookies: COOKIES_IN_CODE.test(code), fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), leavesRoom: ROOM_AT_TOP.test([...sheets.map(([, css]) => css), withoutComments(code)].join('\n')), madeByCall };
 }
 
 /** The text of the page's entry, for a compiled app in the folder `work`. */
-export function pageOf({ files, router, preparesPages, styles, html, picksFiles, browserParts, readsData }: CompiledApp, { options, component, work, network, apis }: {
+export function pageOf({ files, router, preparesPages, styles, html, picksFiles, browserParts, readsData, usesCookies }: CompiledApp, { options, component, work, network, apis }: {
   readonly options: Pick<NativeBuildOptions, 'root' | 'name' | 'checks' | 'keepData'>;
   readonly component: RootComponent;
   readonly work: string;
@@ -446,6 +451,7 @@ export function pageOf({ files, router, preparesPages, styles, html, picksFiles,
     picksFiles,
     ...(files.has(FONTS_MODULE) ? { fonts: join(work, FONTS_MODULE) } : {}),
     browserParts,
+    usesCookies,
     keepsData: network && readsData && options.keepData !== false,
     keepsPages: router && options.keepData !== false,
     ...(options.checks === undefined ? {} : { checks: resolve(options.root, options.checks) }),
@@ -604,6 +610,8 @@ interface PageEntry {
   readonly fonts?: string;
   /** The files that bring what it uses of the browser (`BROWSER_PARTS`). */
   readonly browserParts: readonly string[];
+  /** Whether it uses `document.cookie`. */
+  readonly usesCookies: boolean;
   /** Whether the page keeps the last data it showed. */
   readonly keepsData: boolean;
   /** Whether a page that is left may rest behind the next (`lynx/kept-pages.ts`). */
@@ -653,6 +661,9 @@ function pageEntry(entry: PageEntry): string {
     lines.push(`import { pageNetwork } from ${lynx('network/main-thread.ts')};`);
     lines.push(`import { serveNetwork } from ${lynx('network/background.ts')};`);
   }
+  if (entry.usesCookies) {
+    lines.push(`import { passCookies, startCookies } from ${lynx('document-cookie.ts')};`);
+  }
   if (entry.keepsData) {
     lines.push("import { getActiveDataRuntime } from '@auwla/data';", `import { keepData } from ${lynx('keep-data.ts')};`);
   }
@@ -677,6 +688,7 @@ function pageEntry(entry: PageEntry): string {
     ...(entry.preparesPages ? ['prepareFirstPage'] : []),
     ...(Object.values(entry.styles).some((notes) => notes.length > 0) ? [`styles: ${JSON.stringify(entry.styles)}`] : []),
     ...(entry.network ? ['network: pageNetwork'] : []),
+    ...(entry.usesCookies ? ['cookies: startCookies'] : []),
     ...(entry.keepsPages ? ['keepsPages: true'] : []),
     ...(entry.keepsData ? ['keepData: { start: keepData, runtime: getActiveDataRuntime }'] : []),
     ...(entry.apis.length > 0 ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
@@ -684,6 +696,7 @@ function pageEntry(entry: PageEntry): string {
   const background = [
     ...(entry.network ? ['network: serveNetwork'] : []),
     ...(entry.apis.length > 0 ? ['apis: serveHostCalls'] : []),
+    ...(entry.usesCookies ? ['cookies: passCookies'] : []),
   ];
   lines.push(
     '',

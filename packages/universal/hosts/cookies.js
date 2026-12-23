@@ -3,14 +3,22 @@
  * back with later requests to it. So signing in works as it does on the web, with nothing for the
  * app to do.
  *
- * Node's `fetch` keeps none. This follows the rules for browsers (RFC 6265, section 5): which
+ * Node's `fetch` keeps none. This follows the rules for browsers (`cookie-rules.js`): which
  * server a cookie goes back to, under which paths, and until when. The Android app's counterpart is
  * `Cookies.java`.
  *
  * A cookie with a lifetime (`Max-Age` or `Expires`) is kept in a file. One without lasts until the
  * app is closed, as it does until a browser is.
+ *
+ * The page reads and writes them with `document.cookie`, except those marked `HttpOnly`, which it is
+ * never given (`serveCookies`).
  */
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { cookiesAt, isOver, keyOf, parseCookie } from './cookie-rules.js';
+
+/** The channels of `lynx/document-cookie.ts`. */
+const COOKIE_WRITE = 'cookie-write';
+const COOKIES = 'cookies';
 
 /**
  * Open the jar kept in `file`. A missing file, or one that can't be read, is an empty jar: the
@@ -23,12 +31,34 @@ export function openCookies(file) {
     cookies.set(keyOf(cookie), cookie);
   }
 
+  /** Those who hear when what a page may read has changed. */
+  const watchers = new Set();
+
   function dropExpired() {
-    const now = Date.now();
     for (const [key, cookie] of cookies) {
-      if (cookie.expires !== null && cookie.expires <= now) {
+      if (isOver(cookie)) {
         cookies.delete(key);
       }
+    }
+  }
+
+  /** Put `added` in the jar. */
+  function add(added) {
+    if (added.length === 0) {
+      return;
+    }
+
+    let readableChanged = false;
+    for (const cookie of added) {
+      const before = cookies.get(keyOf(cookie));
+      readableChanged ||= isReadable(cookie) || (before !== undefined && isReadable(before));
+      // One already expired is how a server removes a cookie, which the next step does.
+      cookies.set(keyOf(cookie), cookie);
+    }
+    dropExpired();
+    writeCookies(file, [...cookies.values()].filter((cookie) => cookie.expires !== null));
+    if (readableChanged) {
+      watchers.forEach((tell) => tell());
     }
   }
 
@@ -36,137 +66,70 @@ export function openCookies(file) {
     /** The `Cookie` header for a request to `url`, or undefined when none go with it. */
     headerFor(url) {
       dropExpired();
-      const target = new URL(url);
-      const sent = [...cookies.values()].filter((cookie) => goesTo(cookie, target));
-      // The most specific path first, as servers expect where two cookies share a name.
-      sent.sort((one, other) => other.path.length - one.path.length);
-      return sent.length === 0 ? undefined : sent.map(({ name, value }) => `${name}=${value}`).join('; ');
+      return cookiesAt([...cookies.values()], new URL(url)) || undefined;
     },
 
     /** Keep what a response from `url` sets: its `Set-Cookie` headers, one text each. */
     keep(url, setCookies) {
       const from = new URL(url);
-      let changed = false;
-      for (const text of setCookies) {
-        const cookie = parseCookie(text, from);
-        if (cookie !== null) {
-          // One already expired is how a server removes a cookie, which the next step does.
-          cookies.set(keyOf(cookie), cookie);
-          changed = true;
-        }
-      }
+      add(setCookies.map((text) => parseCookie(text, from)).filter((cookie) => cookie !== null));
+    },
 
-      if (changed) {
-        dropExpired();
-        writeCookies(file, [...cookies.values()].filter((cookie) => cookie.expires !== null));
+    /**
+     * Keep what the page at `url` set with `document.cookie`. A script can neither make a cookie that scripts
+     * may not read nor replace one.
+     */
+    write(url, text) {
+      const cookie = parseCookie(text, new URL(url));
+      const before = cookie === null ? undefined : cookies.get(keyOf(cookie));
+      if (cookie !== null && isReadable(cookie) && (before === undefined || isReadable(before))) {
+        add([cookie]);
+      } else {
+        // The page has shown it since, and must hear that it is not there.
+        watchers.forEach((tell) => tell());
       }
+    },
+
+    /** The cookies a page may read. */
+    readable() {
+      dropExpired();
+      return [...cookies.values()].filter(isReadable);
+    },
+
+    /** Have `tell` called when those have changed. Returns a function that stops it. */
+    watch(tell) {
+      watchers.add(tell);
+      return () => watchers.delete(tell);
     },
   };
 }
 
-/** What tells one cookie from another. A tab can be in none of the three. */
-function keyOf({ domain, path, name }) {
-  return `${domain}\t${path}\t${name}`;
+/** Whether scripts may read `cookie`. A file from before this was kept does not say, and then they may not. */
+function isReadable(cookie) {
+  return cookie.httpOnly === false;
+}
+
+/** The cookies the page may read, as the text its start data has. */
+export function cookiesForPage(cookies) {
+  return JSON.stringify(cookies.readable());
 }
 
 /**
- * One `Set-Cookie` text as a cookie, or null when it is not one the server at `from` may set.
- * `ownHostOnly` is a cookie that named no `Domain`: it goes back to that very host, and to none
- * under it.
+ * Keep what the page in `window` writes with `document.cookie`, and tell it each time a server, or the page itself, has
+ * changed what it may read, until the window closes.
  */
-function parseCookie(text, from) {
-  const [pair, ...attributes] = text.split(';');
-  const separator = pair.indexOf('=');
-  const name = pair.slice(0, separator).trim();
-  if (separator === -1 || name === '') {
-    return null;
-  }
+export function serveCookies(window, cookies) {
+  // The number of the page's last write that the jar has. The page still shows its later ones (`document-cookie.ts`).
+  let written = 0;
+  const tell = () => window.sendGlobalEvent(COOKIES, { cookies: cookiesForPage(cookies), written });
 
-  const cookie = {
-    name,
-    value: pair.slice(separator + 1).trim(),
-    domain: from.hostname,
-    ownHostOnly: true,
-    path: defaultPath(from.pathname),
-    secure: false,
-    expires: null,
-  };
-
-  let maxAge = null;
-  for (const attribute of attributes) {
-    const [key, ...rest] = attribute.split('=');
-    const value = rest.join('=').trim();
-    switch (key.trim().toLowerCase()) {
-      case 'domain': {
-        const domain = value.replace(/^\./, '').toLowerCase();
-        // A server may name itself or a domain it is under, but not a whole ending such as `com`.
-        if (domain !== '' && domain !== from.hostname) {
-          if (!domain.includes('.') || !isUnder(from.hostname, domain)) {
-            return null;
-          }
-        }
-        if (domain !== '') {
-          cookie.domain = domain;
-          cookie.ownHostOnly = false;
-        }
-        break;
-      }
-      case 'path':
-        if (value.startsWith('/')) {
-          cookie.path = value;
-        }
-        break;
-      case 'secure':
-        cookie.secure = true;
-        break;
-      case 'max-age':
-        if (/^-?\d+$/.test(value)) {
-          maxAge = Number(value);
-        }
-        break;
-      case 'expires': {
-        const time = Date.parse(value);
-        if (!Number.isNaN(time)) {
-          cookie.expires = time;
-        }
-        break;
-      }
-      // `HttpOnly` hides a cookie from the page's scripts, which see none of these; `SameSite` is
-      // about other sites' pages, and an app shows no page but its own.
+  window.on('-lynx-message', (channel, message) => {
+    if (channel === COOKIE_WRITE) {
+      written = message.number;
+      cookies.write(message.url, message.text);
     }
-  }
-
-  // `Max-Age` wins over `Expires`.
-  if (maxAge !== null) {
-    cookie.expires = maxAge <= 0 ? 0 : Date.now() + maxAge * 1000;
-  }
-  return cookie;
-}
-
-/** Whether `cookie` goes with a request to `url`. */
-function goesTo(cookie, url) {
-  const host = url.hostname === cookie.domain || (!cookie.ownHostOnly && isUnder(url.hostname, cookie.domain));
-  const path = url.pathname === cookie.path
-    || (url.pathname.startsWith(cookie.path) && (cookie.path.endsWith('/') || url.pathname[cookie.path.length] === '/'));
-  return host && path && (!cookie.secure || isSecure(url));
-}
-
-/** HTTPS, or this PC itself, which browsers trust as much: a server being developed. */
-function isSecure(url) {
-  return url.protocol === 'https:'
-    || url.protocol === 'wss:'
-    || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-}
-
-/** Whether `host` is under `domain`: `api.example.com` is under `example.com`. An address is not. */
-function isUnder(host, domain) {
-  return host.endsWith(`.${domain}`) && !/^[\d.]+$/.test(host) && !host.startsWith('[');
-}
-
-/** The path a cookie without one gets: the folder of the page that set it. */
-function defaultPath(pathname) {
-  const end = pathname.lastIndexOf('/');
-  return end <= 0 ? '/' : pathname.slice(0, end);
+  });
+  window.once('closed', cookies.watch(tell));
 }
 
 /** The cookies in `file`: a list, as `writeCookies` left it. */

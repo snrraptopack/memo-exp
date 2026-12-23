@@ -28,10 +28,12 @@ text, laid out as a browser would.
 | Pressing | `button`, `a` |
 | Pictures | `img`, `svg` |
 | Forms | `form`, `fieldset`, `legend`, `label`, `input`, `textarea`, `select`, `option` |
+| Opening and closing | `details`, `summary`. With the same `name`, one of them is open at a time |
 | Over the page | `dialog` |
 | Sound | `audio` |
 
-Any other tag, such as `<table>` or `<iframe>`, stops the app with a message that names it.
+Any other tag, such as `<table>` or `<iframe>`, is a plain box that shows what is in it: a table's cells stand one below the other. The
+build names each place where your app has one.
 
 ## Forms
 
@@ -98,7 +100,7 @@ already. Anywhere else, the build says so.
 ## Pictures and sounds behind a sign-in
 
 `<img src="/media/12">` is on your app's server, as in a browser, and gets the person's sign-in cookie. This is so for `<audio>` and
-`<Video>` as well. On the desktop the cookie is not sent.
+`<Video>` as well.
 
 ## Styles
 
@@ -170,6 +172,6 @@ $effect(() => {
 
 ## Browser-only code
 
-`document.documentElement`, `document.querySelector` and `localStorage` are there. `querySelector` finds an element by its tag, class,
-id or attribute, and not by where it stands (`ul > li`). For anything else of the browser's, put a phone version in a
-[`.native.ts` file](./native-files.md) beside the browser's.
+`document.documentElement`, `document.querySelector`, `document.cookie` and `localStorage` are there. `querySelector`, `matches` and
+`closest` know tags, classes, ids, attributes (`[href^="/s/"]`) and what an element is in (`ul > li`, `.card a`). For anything else
+of the browser's, put a phone version in a [`.native.ts` file](./native-files.md) beside the browser's.
