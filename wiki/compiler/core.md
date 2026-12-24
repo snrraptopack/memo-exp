@@ -228,6 +228,7 @@ in `core/emit/shared.ts`).
 | `functions.ts` | one summary per function (captured reads, writes, calls, `this` use), built in one pass per module; `functionValue` follows immutable aliases and imports to a function |
 | `edit-roots.ts` | `isEditRoot`: an identifier that is only the root of an edit (`x.a = v`, `delete x.a`, a known editing call, a `Map`/`Set` edit on a `const x = new Map()`) is no static read, in `functions.ts` and `graph/inputs.ts` (`handlers.md`, "Edits are not reads"); `edit-roots.test.ts` |
 | `escapes.ts` | escaping functions: stored, passed, returned, exported, aliased, methods and accessors; not those only ever called directly (`output.md`, "Phase 3 design", rule 5) |
+| `route-loads.ts` | `isRouteModuleLoad`: the `import()` the compiler writes for a route's lazy page, whose namespace goes straight to the router (`sources/reach.ts`, `handlers/foreign-values.ts`) |
 | `resolve.test.ts` | unit tests |
 
 - yuku gives bindings, references (with `isWrite`), scopes, imports, exports and

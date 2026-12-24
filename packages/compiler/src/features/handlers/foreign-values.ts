@@ -37,9 +37,9 @@ import { is } from 'yuku/utils';
 import { findAll, isNamespaceImport, type Module, outerParent, unresolvedReferences } from '../../core/syntax';
 import { importedDefinition } from '../../core/resolve';
 import { forwardedSpecifiers, importOf, namespaceModule, outsideSpecifiers, valueExport } from '../../core/resolve/exports';
+import { isRouteModuleLoad } from '../../core/resolve/route-loads';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { methodFact } from '../../optimize/method-facts';
-import { isRouteModuleLoad } from '../sources/reach';
 import { isHostGlobal } from './host-globals';
 import { resolveConstructedClass } from './store-methods';
 
