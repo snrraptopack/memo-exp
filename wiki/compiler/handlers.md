@@ -757,6 +757,16 @@ go.
   is made there (`observedCrossing`, `mutations.ts`). The host's own objects are never values to
   register (`window`, `document.body`): handing `window['sdk'](item)` once registered the global
   object as the receiver, and every boundary then compared the whole page.
+- **How foreign code gets in** (`foreignSources`): a package's import, a global no host defines, code
+  from text, `import('lib')`, and a module passing a package on (`export { sdk } from 'lib'`,
+  `export *`, `export * as`), found through any number of the program's own barrels
+  (`outsideSpecifiers`, `core/resolve/exports.ts`). Until 2026-12-24 the last two did not count, so
+  a program with nothing else foreign was compiled as having none, and what the package changed
+  later stayed old on the page. An `import()` whose name is worked out as it runs may load
+  anything, so it counts. One of the program's own module counts if an export of it may hold a
+  foreign value, as a namespace import of it does. One whose result is dropped
+  (`await import('./theme.css');`) does not, as `import './theme.css'` does not, and nor does the
+  framework's. Tests: `handlers.foreign-entries.test.ts`, `foreign-values.test.ts`.
 - **Which calls are foreign code** (`handsToForeign`): unless known by name (`wiki/rules.md`,
   rule 3): the program's own functions (an inline function called at once too), an object
   literal's method nothing replaces (`programMethod`), the host's functions (`hostPath`, which looks

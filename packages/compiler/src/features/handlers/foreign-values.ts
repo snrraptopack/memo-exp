@@ -34,9 +34,9 @@
 import type { Binding, Node } from 'yuku';
 import { walk } from 'yuku';
 import { is } from 'yuku/utils';
-import { type Module, outerParent, unresolvedReferences } from '../../core/syntax';
+import { findAll, isNamespaceImport, type Module, outerParent, unresolvedReferences } from '../../core/syntax';
 import { importedDefinition } from '../../core/resolve';
-import { importOf } from '../../core/resolve/exports';
+import { forwardedSpecifiers, importOf, namespaceModule, outsideSpecifiers, valueExport } from '../../core/resolve/exports';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { methodFact } from '../../optimize/method-facts';
 import { isHostGlobal } from './host-globals';
@@ -77,8 +77,8 @@ function decide(binding: Binding): boolean {
   if (imported !== undefined) {
     if (imported.typeOnly) return false;
     if (imported.resolvedFile === null) return foreignSpecifier(imported.specifier);
-    const definition = importedDefinition(binding);
-    return definition !== null && holdsForeignValue(definition);
+    if (imported.name === null) return isNamespaceImport(imported) && exportsForeign(imported.resolvedFile);
+    return exportHoldsForeign(imported.resolvedFile, imported.name);
   }
   const module = binding.file;
   return valuesOf(binding).some((value) => mayBeForeign(module, value))
@@ -94,6 +94,76 @@ function decide(binding: Binding): boolean {
  */
 function foreignSpecifier(specifier: string): boolean {
   return !specifier.startsWith('@auwla/');
+}
+
+/**
+ * Whether what a module of the program exports as `name` may be a foreign value: one its module
+ * holds, a package's passed on (`export { sdk } from 'lib'`), or an unnamed default made of one.
+ */
+function exportHoldsForeign(module: Module, name: string): boolean {
+  if (forwardsForeign(module, name)) return true;
+  const exported = valueExport(module, name);
+  if (exported === null) return false;
+  if (exported.kind === 'binding') return holdsForeignValue(exported.binding);
+  if (exported.kind === 'namespace') return exportsForeign(exported.module);
+  const declared = exported.exported.node;
+  return is.ExportDefaultDeclaration(declared) && mayBeForeign(exported.exported.file, declared.declaration);
+}
+
+/** `kit.sdk` where `kit` is a namespace import of a module of the program: that module's export. */
+function namespaceMember(module: Module, member: Extract<Node, { type: 'MemberExpression' }>): { module: Module; name: string } | null {
+  const object = unwrapExpression(member.object);
+  const binding = is.Identifier(object) ? module.referenceOf(object)?.binding ?? null : null;
+  const namespace = binding === null ? null : namespaceModule(binding);
+  const name = memberName(member);
+  return namespace === null || name === null ? null : { module: namespace, name };
+}
+
+/** Whether a module of the program forwards `name` from a package, through any number of barrels. */
+function forwardsForeign(module: Module, name: string): boolean {
+  return outsideSpecifiers(module, name).some(foreignSpecifier);
+}
+
+/** Whether a module's namespace (`import * as kit`, `await import('./kit')`) gives any foreign value. */
+function exportsForeign(module: Module): boolean {
+  const known = namespaceVerdicts.get(module);
+  if (known !== undefined) return known;
+  // A module exporting its own namespace holds what the rest of it does.
+  namespaceVerdicts.set(module, false);
+  const verdict = forwardedSpecifiers(module).some(foreignSpecifier)
+    || module.exportedNames().some((name) => exportHoldsForeign(module, name));
+  namespaceVerdicts.set(module, verdict);
+  return verdict;
+}
+
+const namespaceVerdicts = new WeakMap<Module, boolean>();
+
+/**
+ * The module an `import()` loads: one of the program's, or `'foreign'` or `'framework'` as for a
+ * static import. One whose name is worked out as it runs (`import(url)`) may be any, so foreign.
+ */
+function loadedModule(module: Module, load: Extract<Node, { type: 'ImportExpression' }>): Module | 'foreign' | 'framework' {
+  if (!is.Literal(load.source) || typeof load.source.value !== 'string') return 'foreign';
+  const specifier = load.source.value;
+  const entry = module.imports.find((imported) => imported.kind === 'dynamic' && imported.specifier === specifier);
+  if (entry !== undefined && entry.resolvedFile !== null) return entry.resolvedFile;
+  return foreignSpecifier(specifier) ? 'foreign' : 'framework';
+}
+
+/** Whether what an `import()` loads may give a foreign value. */
+function loadsForeign(module: Module, load: Extract<Node, { type: 'ImportExpression' }>): boolean {
+  const loaded = loadedModule(module, load);
+  return loaded === 'foreign' || (loaded !== 'framework' && exportsForeign(loaded));
+}
+
+/**
+ * Whether the program takes what an `import()` gives. One it drops (`await import('./theme.css');`)
+ * brings no value in, as `import './theme.css'` does not.
+ */
+function takesLoaded(module: Module, load: Node): boolean {
+  let parent = outerParent(module, load);
+  while (is.AwaitExpression(parent) || (is.UnaryExpression(parent) && parent.operator === 'void')) parent = outerParent(module, parent);
+  return !is.ExpressionStatement(parent);
 }
 
 /** A name imported from the framework (`@auwla/…`): its functions are the framework's own code. */
@@ -125,7 +195,10 @@ function frameworkMade(binding: Binding): boolean {
  */
 export function mayBeForeign(module: Module, expression: Node): boolean {
   if (is.Identifier(expression)) return foreignName(module, expression);
+  if (is.ImportExpression(expression)) return loadsForeign(module, expression);
   if (is.MemberExpression(expression)) {
+    const exported = namespaceMember(module, expression);
+    if (exported !== null) return exportHoldsForeign(exported.module, exported.name);
     if (mayBeForeign(module, expression.object) || foreignGlobalMember(module, expression)) return true;
     // `document.sdk`: what the program put there, or unknown (`hostMember`).
     const path = hostSteps(module, expression);
@@ -192,6 +265,8 @@ function onlyForeign(module: Module, expression: Node, deciding: Set<Binding>): 
     return holdsOnlyForeign(binding, deciding);
   }
   if (is.AwaitExpression(value)) return onlyForeign(module, value.argument, deciding);
+  // Not one whose name is worked out as it runs: that may be the program's own module.
+  if (is.ImportExpression(value)) return is.Literal(value.source) && loadedModule(module, value) === 'foreign';
   if (is.MemberExpression(value)) {
     if (onlyForeign(module, value.object, deciding)) return true;
     // `window.analytics`: a global, unless the module writes it.
@@ -211,7 +286,9 @@ function holdsOnlyForeign(binding: Binding, deciding: Set<Binding>): boolean {
   if (imported !== undefined) {
     if (imported.resolvedFile === null) return holdsForeignValue(binding);
     const definition = importedDefinition(binding);
-    return definition !== null && holdsOnlyForeign(definition, deciding);
+    if (definition !== null) return holdsOnlyForeign(definition, deciding);
+    const outside = imported.name === null ? [] : outsideSpecifiers(imported.resolvedFile, imported.name);
+    return outside.length > 0 && outside.every(foreignSpecifier);
   }
   if (deciding.has(binding)) return true;
   const module = binding.file;
@@ -285,18 +362,24 @@ export function foreignNamesIn(module: Module, code: Node): Binding[] {
 }
 
 /**
- * Where foreign code enters a module: its package imports (values, not types), the globals no host
- * defines that it reads, and whether it runs code from text. The runtime watches the first two
- * (`watchForeign`): what they hold, and what they hold later, is foreign code's.
+ * Where foreign code enters a module: its package imports (values, not types), also through the
+ * program's own barrels, the globals no host defines that it reads, whether it runs code from
+ * text, and whether it takes a package in with no import to name it: `import('lib')`,
+ * `export { sdk } from 'lib'`. The runtime watches the first two (`watchForeign`): what they hold,
+ * and what they hold later, is foreign code's. What an `import()` gives crosses where it is taken.
  */
-export function foreignSources(module: Module): { imports: Binding[]; globals: string[]; codeFromText: boolean } {
+export function foreignSources(module: Module): { imports: Binding[]; globals: string[]; codeFromText: boolean; unnamed: boolean } {
   const imports: Binding[] = [];
   for (const entry of module.imports) {
     // The same test `holdsForeignValue` makes of an imported binding.
     const local = entry.local;
-    if (entry.typeOnly || local === null || entry.resolvedFile !== null || !foreignSpecifier(entry.specifier)) continue;
-    if (!imports.includes(local) && holdsForeignValue(local)) imports.push(local);
+    if (entry.typeOnly || local === null) continue;
+    const foreign = entry.resolvedFile === null ? foreignSpecifier(entry.specifier)
+      : entry.name !== null && forwardsForeign(entry.resolvedFile, entry.name);
+    if (foreign && !imports.includes(local) && holdsForeignValue(local)) imports.push(local);
   }
+  const unnamed = forwardedSpecifiers(module).some(foreignSpecifier)
+    || findAll(module.program, 'ImportExpression').some((load) => loadsForeign(module, load) && takesLoaded(module, load));
   const globals: string[] = [];
   let codeFromText = false;
   for (const reference of unresolvedReferences(module)) {
@@ -316,7 +399,7 @@ export function foreignSources(module: Module): { imports: Binding[]; globals: s
       }
     },
   });
-  return { imports, globals, codeFromText };
+  return { imports, globals, codeFromText, unnamed };
 }
 
 /**
@@ -378,7 +461,7 @@ export function markForeignProgram(modules: readonly Module[], apart: (module: M
   const any = modules.some((module) => {
     if (apart(module)) return false;
     const sources = foreignSources(module);
-    return sources.imports.length > 0 || sources.globals.length > 0 || sources.codeFromText;
+    return sources.imports.length > 0 || sources.globals.length > 0 || sources.codeFromText || sources.unnamed;
   });
   for (const module of modules) foreignPrograms.set(module, any);
   const facts = hostFactsOf(modules.filter((module) => !apart(module)));
@@ -924,6 +1007,10 @@ function visitForeign(
         return;
       }
       if (is.MemberExpression(node) && foreignGlobalMember(module, node)) {
+        if (!found(null)) going = false;
+        return;
+      }
+      if (is.ImportExpression(node) && loadsForeign(module, node) && takesLoaded(module, node)) {
         if (!found(null)) going = false;
         return;
       }
