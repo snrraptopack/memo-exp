@@ -7,6 +7,7 @@ import { DEFAULT_RUNTIME_PATH } from '../../options';
 import type { ComponentPlan, ModulePlan, Site } from '../plan';
 import type { BindingNode } from '../graph';
 import { siteNotes, type SiteNotes } from './site-notes';
+import { keepObservedChains } from './chains';
 import { copy, finishCopy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import { Names, type ComponentBitmask } from './names';
@@ -156,6 +157,8 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   if (snapshots) emitSnapshots(module, runtime, lifecycle);
   // An id unique to the component instance (`features/ids/instance-id.ts`).
   emitInstanceIds(module, runtime, (component) => names.of(component, '_id'), lifecycle);
+  // Before any edit is emitted: an observed call inside an optional chain wraps the rewritten link.
+  const chains = keepObservedChains(plan, lifecycle, names, hoisted);
   const shared = emitShared(plan, names, runtime, lifecycle, plan.sourceFlow === undefined ? undefined : data, serverState, plan.serverOnly === true && !hasRenderWork);
   if (shared.usesRuntime && !usesRuntime) {
     hoisted.unshift(statement(`import * as $$runtime from ${runtimePath};`, { runtime }));
@@ -191,7 +194,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   const composed = new Set<Node>([...plan.components.keys(), ...plan.sharedOwners.flatMap((owner) => owner.fn ?? [])]);
   emitCallbackBoundaries(planCallbackBoundaries(module, writeOperations(plan), composed), names, runtime, replacements);
   const trailing: Statement[] = [];
-  for (const crossing of crossings) crossing({ runtime, names, replacements, trailing });
+  for (const crossing of crossings) crossing({ runtime, names, replacements, trailing, chains });
   for (const reference of module.references) {
     if (reference.isWrite || reference.inTypePosition) {
       continue;

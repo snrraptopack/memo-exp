@@ -47,14 +47,14 @@ Compiler bugs and cases live on their `compiler/` page, under "Cases to test".
   Narrowing to `models[index]` would miss a package that was given the whole list earlier
   and edits it when handed one element, which the full snapshot catches. Left as it is.
   Not when every argument is a primitive (2026-12-24, `handlers.md`, "Where values cross"),
-  `sdk?.log(rows[5].id)` included. Three shapes still pay for all of `rows`: an optional call on the
-  program's own object (`props.onPick?.(rows[5].id)`; the destructured `onPick?.(…)` does not), a
-  link inside a longer chain (`sdk?.log(rows[5].id).then(f)`), and a call containing markup.
-- **A chain that continues after an observed foreign call throws where it should stop**
-  (found 2026-12-24, on `main` before it). `sdk?.track(rows[0].id).catch(f)` with `sdk` null gives
-  `undefined` in JavaScript. The observation wraps the link, `finish(sdk?.track(…)).catch(f)`, which
-  ends the short-circuit, so `.catch` is read from `undefined`. Seen in a handler of a program with
-  foreign code. The observation belongs around the whole chain, or the chain needs lowering.
+  `sdk?.log(rows[5].id)` included. Two shapes still pay for all of `rows`: an optional call on the
+  program's own object (`props.onPick?.(rows[5].id)`; the destructured `onPick?.(…)` does not), and
+  a call containing markup.
+- **`delete` of an optional chain throws where it should do nothing** (found 2026-12-24).
+  `delete own?.data.gone` with `own` null is `true` in JavaScript, and `delete sdk?.self(rows).x` too.
+  The first is emitted as `deleteMutation(own?.data, "gone", …)`, which deletes from undefined; the
+  second is a chain an observed call cuts, which `keepObservedChains` (`core/emit/chains.ts`) leaves
+  alone under `delete`, whose operand must stay a property. The tests belong around the `delete`.
 - **A receiver chosen in an optional call is not registered** (found 2026-12-24, on `main` before
   it): `(own ? box : lib)?.attach()`, where `attach` keeps its receiver and edits it later. The
   same call without `?.` works. Case shape: `handlers.foreign-values.test.ts`, "a receiver chosen

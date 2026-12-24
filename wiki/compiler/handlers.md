@@ -730,8 +730,10 @@ go.
   on one call, and the later one adds its observation to the call already handed over. An optional call stays the program's own, since its chain may
   skip it, and its observations start from its arguments (`observeOptional`, `optionalCall`):
   `o.finish(sdk?.log(...o.args([rows[5].id], [0])))`. That needs a receiver that is registered
-  already. `box.tick?.()`, a link inside a longer chain (`sdk?.log(x).then(f)`) and a call containing
-  markup are observed from outside instead, by an observation that registers what its reads hold.
+  already. `box.tick?.()` and a call containing markup are observed from outside instead, by an
+  observation that registers what its reads hold. Where the chain goes on after an observed call
+  (`sdk?.track(x).catch(f)`, `list?.push(x).toFixed()`), its optional link is tested first, so
+  the wrapper cannot end the skip (`core.md`, "Optional chains").
   Tests: `foreign-code.test.ts`, `mutations.test.ts`, `handlers.foreign-values.test.ts`. Where the
   runtime cannot make the call as written (an optional
   chain, which may skip it, around the call or inside its callee, as `(sdk?.methods.send)(…)`,
