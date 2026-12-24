@@ -1054,7 +1054,7 @@ export class NativeNode extends TagMembers {
 
   /**
    * Whether Lynx hangs this element's view further out than where it stands: one with a `z-index`, and on a phone a sticky
-   * one, which gets a `z-index` (`raiseSticky`, `src/css/lynx-css.ts`), and one in the window.
+   * one, which gets a `z-index` (`raiseSticky`, `src/css/css-layers.ts`), and one in the window.
    */
   private isHungElsewhere(): boolean {
     const { zIndex, fixed, sticky } = this.allClasses === '' ? {} as Hints : hintsOf(this);

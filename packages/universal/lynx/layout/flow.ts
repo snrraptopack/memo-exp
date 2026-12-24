@@ -676,7 +676,7 @@ const SELF: Readonly<Record<string, string>> = {
 
 /**
  * The class that puts an element where its `justify-self` asks, in a grid that is a column of flexbox here
- * (`stackPlainGrids`, `src/css/lynx-css.ts`). Across such a column it is `align-self` that does. One that the element has
+ * (`stackPlainGrids`, `src/css/css-grids.ts`). Across such a column it is `align-self` that does. One that the element has
  * itself is meant for down the grid's row, where there is no more room than it takes, so it must not count.
  */
 function acrossStack(node: NativeNode, items: string | undefined): string | undefined {

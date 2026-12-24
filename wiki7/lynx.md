@@ -74,7 +74,7 @@ alone knows where they are.
 | at its top | What apps and `@auwla/vite` import: `web.ts`, `native.ts`, `storage.ts`, `config.ts`, `cli.ts` and the like |
 | `language/` | The universal languages, and the checks an editor shows |
 | `build/` | An app as a Lynx bundle |
-| `css/` | Its CSS as Lynx takes it |
+| `css/` | Its CSS as Lynx takes it: `lynx-css.ts` is the way through, and each topic has a file (`css-grids.ts`, `css-layers.ts`) |
 | `android/`, `desktop/`, `commands/` | `auwla android`, `auwla desktop`, and what the commands share |
 | `shared/` | Names that both the build and the page go by |
 
@@ -496,7 +496,7 @@ is hidden as it leaves, and taken out after that update, also a page that is kep
 **A box that becomes a layer takes what is in it along.** A `transform` or an `opacity` below 1 makes a stacking context as well. When a
 class adds one, Lynx moves every element with a `z-index` in the box to it, as views (`MoveZChildrenRecursively`). A text field that is
 moved loses the keyboard: `.search.focused { transform: translateY(-2px) }` made a search field that took no letter. So a box that has such
-a state is a layer all the time on a phone (`steadyLayers` in `lynx-css.ts`, `--aw-steady`). And as the field loses the focus in the middle
+a state is a layer all the time on a phone (`steadyLayers` in `css-layers.ts`, `--aw-steady`). And as the field loses the focus in the middle
 of Lynx's update, its `blur` came there too, and what the page changed then broke Lynx's list of what to draw, which it went through
 without an end. Events that come during a flush now wait for its end (`isFlushing` in `flush.ts`).
 
@@ -1199,7 +1199,7 @@ its second window), and makes it the active one. The app's compiled route table 
   before returned in its old colors: every variable of `<html>` or of an element around it, and every rule such as `.dark .card`. Only what is
   inherited had followed. Now the page notes what was around each page as it left, and compares as the next swap begins
   ([surroundings.ts](../packages/universal/lynx/styles/surroundings.ts)): the classes that matter to those within (the build lists them,
-  `noteSurroundings` in [lynx-css.ts](../packages/universal/src/css/lynx-css.ts)), variables set by a `style`, a phone set to dark, and a window that a
+  `noteSurroundings` in [css-themes.ts](../packages/universal/src/css/css-themes.ts)), variables set by a `style`, a phone set to dark, and a window that a
   `@media` answers for otherwise. Where they differ, the page that waits loses its classes, has a flush without them, and
   gets them back as it returns. Giving it the same classes, or others beside them, does not do: Lynx keeps what the old
   rules gave until a flush has seen none. Nothing differs on most swaps, and those cost only the comparison.

@@ -158,7 +158,7 @@ export function nativeDeclarations(
     const [first, second = first] = words(value);
     return logical.map((side, index) => [side, (index === 0 ? first : second)!] as const);
   }
-  // The columns of a grid keep theirs: the page counts them itself (`AS_MANY_AS_FIT` in `lynx-css.ts`).
+  // The columns of a grid keep theirs: the page counts them itself (`AS_MANY_AS_FIT` in `css-hints.ts`).
   return limited(property, value) ?? [[property, property.startsWith('grid-') ? value : chosenSize(value)]];
 }
 

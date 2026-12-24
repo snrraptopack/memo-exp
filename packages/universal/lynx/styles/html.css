@@ -12,7 +12,7 @@
 
 .aw-strong, .aw-b, .aw-h1, .aw-h2, .aw-h3, .aw-h4, .aw-h5, .aw-h6 {
   font-weight: bold;
-  /* As the build writes it for the app's own styles (`weightByAxis` in `src/css/lynx-css.ts`). */
+  /* As the build writes it for the app's own styles (`weightByAxis` in `src/css/css-companions.ts`). */
   font-variation-settings: var(--aw-bold, "wght" 700);
 }
 

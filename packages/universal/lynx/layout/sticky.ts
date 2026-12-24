@@ -29,7 +29,7 @@ export function hasSticky(): boolean {
 
 /** What the page's own element says for all in it. */
 export function pageVariables(): string {
-  // The second: a phone makes a bold itself (`weightByAxis` in `src/css/lynx-css.ts`).
+  // The second: a phone makes a bold itself (`weightByAxis` in `src/css/css-companions.ts`).
   // The third: a box stays the one layer it may become (`steadyLayers`, there too).
   return hasSticky() ? '--aw-sticky: sticky; --aw-bold: normal; --aw-steady: translateX(0px);' : '';
 }

@@ -8,7 +8,7 @@
  * color that is inherited does follow.
  *
  * So the page notes what was around a page as it left, and compares as another swap begins. This gives it as one text.
- * The build says which classes matter (`noteSurroundings` in `src/css/lynx-css.ts`): an app gives its elements many more, and
+ * The build says which classes matter (`noteSurroundings` in `src/css/css-themes.ts`): an app gives its elements many more, and
  * styling a page anew for `.menu-open` would cost each time what is hardly ever needed.
  */
 import type { NativeNode } from '../tree/native-tree';

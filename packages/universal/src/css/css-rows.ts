@@ -1,6 +1,6 @@
 /**
  * How a grid of one column shares its height among its rows, for the column of flexbox that it is here
- * (`stackSingleColumns`, `lynx-css.ts`):
+ * (`stackSingleColumns`, `css-grids.ts`):
  *
  *     .shell { display: grid; height: 100%; grid-template-rows: auto minmax(0, 1fr) }
  *

@@ -29,7 +29,8 @@ import { pathToFileURL } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates, type Application, type ApplicationBuild } from '@auwla/compiler';
 import { asOnDisk } from './disk-path.ts';
 import { HTML_TAGS, PLAIN_TAGS } from '../shared/html-tags.ts';
-import { cssContext, flatCss, toLynxCss, type CssNotes } from '../css/lynx-css.ts';
+import type { CssNotes } from '../css/css-notes.ts';
+import { cssContext, flatCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
 import type { NativeElement } from '../../elements/index.ts';
 import { namedLocales, usedNativeApis, usesNetwork } from './native-apis.ts';
@@ -576,7 +577,7 @@ interface PageEntry {
   readonly network: boolean;
   /** The native APIs the app uses. */
   readonly apis: readonly NativeApi[];
-  /** What the page has to know of the app's CSS (`lynx-css.ts`). */
+  /** What the page has to know of the app's CSS (`css-notes.ts`). */
   readonly styles: CssNotes;
   /** Whether the app writes HTML tags. */
   readonly html: boolean;

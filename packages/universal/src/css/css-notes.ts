@@ -1,0 +1,172 @@
+/**
+ * What the page has to know of the app's CSS, beside the CSS itself. The build notes it as it rewrites the styles, and
+ * `lynx/styles/style-notes.ts` finds in it what counts for an element.
+ */
+import type { RowShares } from './css-rows.ts';
+import type { SideHints } from './css-sides.ts';
+import type { GeneratedPlace, LeastInset } from '../shared/lynx-names.ts';
+
+/** What the page has to know of the app's CSS, beside the CSS itself. */
+export interface CssNotes {
+  readonly blurs: BackdropBlur[];
+  readonly hints: StyleHint[];
+  readonly colors?: ColorNote[];
+  readonly vars?: CssVarNote[];
+  readonly scopedVars?: ScopedVars[];
+  /** Whether the app draws something in the color of the words, which is a variable then (`css-companions.ts`). */
+  followsColor?: true;
+  /** The attributes some style selects by, and the class that stands for each. */
+  readonly attributes: { readonly name: string; readonly value: string | null; readonly className: string }[];
+  /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */
+  readonly places: string[];
+  /** What some style wants to stand before an element, `input:checked` in `input:checked + .chip` (`siblingsAsClasses`). */
+  readonly siblings?: SiblingNote[];
+  /** The rules for `::before` and `::after`. */
+  readonly generated: GeneratedBox[];
+  /** The widths, and apart from them the heights, in pixels, at which some `@media` begins or ends. */
+  readonly breakpoints: { readonly of: 'width' | 'height'; readonly at: number }[];
+  /** Each `color-scheme` that a style gives the page: with which of its classes, and whether only on a phone set to dark or light. */
+  readonly schemes: { readonly classes: readonly string[]; readonly on?: 'dark' | 'light'; readonly scheme: 'dark' | 'light' }[];
+  /** The classes by which an element changes the styles of those in it (`noteSurroundings`). */
+  readonly around?: string[];
+  /** Whether the hints say what boxes have beside their width (`css-sides.ts`). */
+  sides?: true;
+  /** Each edge of the safe area that a style wants to be some pixels at least (`css-insets.ts`). */
+  insets?: LeastInset[];
+}
+
+/**
+ * What a rule says that decides how an HTML element is built, and not only how it looks: a `<span>` is
+ * words in a line, unless its class makes it a box (`lynx/layout/flow.ts`).
+ */
+export interface StyleHint extends SideHints {
+  /** The classes of the element the rule selects. */
+  readonly classes: readonly string[];
+  /** The classes on what the element has to stand in, from the outside in: `.system span` has `[['system']]`. */
+  readonly under?: readonly (readonly string[])[];
+  /** `flex` is grid too: every child of either is a box of its own. */
+  readonly display?: 'flex' | 'inline-flex' | 'block' | 'inline' | 'none';
+  /** Whether what is in it stands in a column, where it is a flexbox. */
+  readonly column?: boolean;
+  /** The `@media` condition this rule applies under, when it is inside one. */
+  readonly media?: string;
+  /** Which way it scrolls, for `overflow: auto`. */
+  readonly scroll?: 'x' | 'y';
+  /** Whether it has a size or an edge of its own, which words in a line do not. */
+  readonly boxed?: true;
+  /** Whether it is taken out of the line: `position: absolute`. */
+  readonly apart?: true;
+  /** Whether it has a `position`, and so is drawn over those that have none. */
+  readonly layered?: boolean;
+  readonly align?: string;
+  /** A grid with as many columns as fit, each at least so many pixels wide. `stretch`: no more than it has children. */
+  readonly columns?: { readonly least: number; readonly stretch?: true } | null;
+  /** The space between its columns, in pixels. */
+  readonly gap?: number;
+  /** `text-transform`, which Lynx does not know: the page changes the words themselves. */
+  readonly letters?: string;
+  /** Where its `auto` margins put it across: `margin: 0 auto`, or `margin-left: auto`. */
+  readonly across?: 'center' | 'end' | 'start';
+  /** Whether it has a width of its own. */
+  readonly wide?: true;
+  /** Whether it has a height of its own. */
+  readonly tall?: true;
+  /** Whether that is `100%`. */
+  readonly full?: boolean;
+  /** Whether it is as wide and as tall as what it is in. */
+  readonly fills?: true;
+  /** Whether it has a least height of its own. */
+  readonly heightAtLeast?: boolean;
+  /** Its `aspect-ratio`, as its width divided by its height. False for `auto`. */
+  readonly ratio?: number | false;
+  /** Whether what is in it stands in a grid. */
+  readonly grid?: true;
+  /** Whether that grid is a column of flexbox here (`stackPlainGrids`). */
+  readonly stack?: boolean;
+  /** What each row of such a grid takes of its height, for one that has one. False where it is a grid again. */
+  readonly rows?: RowShares | false;
+  /** Its rows by a class of their own, which no rule says is the grid's (`joinLooseTracks`). They count over those. */
+  readonly tracks?: RowShares['tracks'];
+  /** The row that this one stands in, by its `grid-row`. */
+  readonly row?: number;
+  /** Where the things in a grid stand across it: its `justify-items`. Empty where the rule that makes it a grid says so. */
+  readonly items?: string;
+  /** Where this one does: its `justify-self`. */
+  readonly self?: string;
+  /** Its `align-self`, which is across in a column of flexbox, and down in a grid. */
+  readonly selfDown?: string;
+  readonly fit?: string;
+  /** Its padding above and below: a text field with some is that much taller. */
+  readonly padTop?: string;
+  readonly padBottom?: string;
+  /** `appearance: none`: a checkbox that the app draws itself. */
+  readonly plain?: true;
+  /** Whether a `<summary>` has its triangle, where the rule says so: not with `list-style: none`. */
+  readonly marker?: boolean;
+  /** Whether this rule sets a `z-index`, so Lynxtron can hide it cleanly when its ancestor leaves. */
+  readonly zIndex?: true;
+  /** That `z-index`. */
+  readonly level?: number;
+  /** Whether it keeps to the top of what scrolls it: `position: sticky`. */
+  readonly sticky?: boolean;
+  /** Its `top`, in pixels, when that is not 0. */
+  readonly top?: number;
+  /** Whether it stands in the window: `position: fixed`. */
+  readonly fixed?: true;
+  /** Whether it is a layer of its own, by its `opacity` or `transform`. Only for an app that has something sticky or fixed. */
+  readonly layer?: boolean;
+}
+
+/** A rule's `backdrop-filter: blur(…)`: the classes of the element it selects, and how far (`elements/blur/blur.ts`). */
+export interface BackdropBlur {
+  readonly classes: readonly string[];
+  readonly radius: string;
+}
+
+/** A rule's `color`, used to resolve `currentColor` in Lynx `<svg>` elements (`lynx/styles/style-notes.ts`). */
+export interface ColorNote {
+  readonly classes: readonly string[];
+  readonly under?: readonly (readonly string[])[];
+  readonly media?: string;
+  readonly color: string;
+  readonly important?: true;
+}
+
+/** A `:root`/`page` custom property declaration, used to resolve `var(--x)` colors per active theme. */
+export interface CssVarNote {
+  readonly classes: readonly string[];
+  readonly media?: string;
+  readonly name: string;
+  readonly value: string;
+}
+
+/**
+ * The variables that a rule sets on an element other than the page, `[data-theme="kiosk"] { --title-letters: uppercase }`:
+ * only those that a `color` or a `text-transform` takes its value from, as the page has to know these itself.
+ */
+export interface ScopedVars extends Pick<StyleHint, 'classes' | 'under' | 'media'> {
+  readonly vars: Readonly<Record<string, string>>;
+}
+
+/** A rule that gives an element one of them, by its `content`. */
+export interface GeneratedBox {
+  readonly place: GeneratedPlace;
+  /** The classes of the element it is in. */
+  readonly classes: readonly string[];
+  /** Its words: each a text, or the name of the element's attribute that has it (`attr(data-count)`). */
+  readonly content: readonly (string | { readonly attribute: string })[];
+}
+
+/** An element that gives those after it a class. */
+export interface SiblingNote {
+  /** The classes it has, and those it has not. */
+  readonly needs: readonly string[];
+  readonly lacks: readonly string[];
+  /** Whether all that come after it get the class (`~`), or only the next one (`+`). */
+  readonly anywhere: boolean;
+  readonly className: string;
+}
+
+export function cssNotes(): CssNotes {
+  return { blurs: [], hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], siblings: [], generated: [], breakpoints: [], schemes: [], around: [] };
+}

@@ -1,0 +1,210 @@
+/**
+ * What a rule says of how an element is built, noted for the page (`StyleHint`): whether it stands in a line, scrolls, is
+ * taken out of the line, and the like.
+ */
+import type { Rule } from 'css-tree';
+import type { CssContext } from './css-context.ts';
+import { isLayerBy } from './css-layers.ts';
+import type { CssNotes, StyleHint } from './css-notes.ts';
+import { classesAround, classesOfSubject, isForPage, isForPart, isTransientSelector } from './css-selectors.ts';
+import { valueOf } from './css-values.ts';
+
+/** What gives an element a size or an edge of its own. */
+const BOX_PROPERTY = /^(?:padding|border|width|height|min-width|min-height|background-image|box-shadow|margin|transform|aspect-ratio)(?!-(?:color|collapse))/;
+
+/** As many columns as fit, each at least so wide: `repeat(auto-fill, minmax(84px, 1fr))`. */
+export const AS_MANY_AS_FIT = /^repeat\(\s*auto-(fill|fit)\s*,\s*minmax\(\s*(?:min\(\s*100%\s*,\s*)?([\d.]+)(px|rem)\s*\)?\s*,\s*1fr\s*\)\s*\)$/;
+
+/** Note what a rule says of how its elements are built. */
+export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays }: CssContext): void {
+  const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
+  let color: { readonly value: string; readonly important: boolean } | undefined;
+  /** Say that something is so. That it is not is said only where it takes back what another rule may have said. */
+  const say = (name: 'layer' | 'full' | 'sticky' | 'column', isSo: boolean) => {
+    if (isSo || notes.hints.some((other) => other[name] === true)) {
+      hint[name] = isSo;
+    } else {
+      delete hint[name];
+    }
+  };
+  rule.block.children.forEach((node) => {
+    if (node.type !== 'Declaration') {
+      return;
+    }
+    const value = valueOf(node);
+    if (stays && /^(?:opacity|transform)$/.test(node.property)) {
+      say('layer', hint.layer === true || isLayerBy(node.property, value));
+    }
+    const across = acrossBy(node.property, value);
+    if (across !== undefined && (across !== 'start' || node.property !== 'margin' || value !== '0')) {
+      hint.across = across;
+    }
+    if (node.property === 'width' && value !== 'auto') {
+      hint.wide = true;
+    }
+    if (node.property === 'height' && value !== 'auto') {
+      hint.tall = true;
+      say('full', value === '100%');
+    }
+    if (node.property === 'min-height') {
+      hint.heightAtLeast = parseFloat(value) > 0;
+    }
+    if (node.property === 'aspect-ratio') {
+      const [, across, down = '1'] = /^([\d.]+)(?:\s*\/\s*([\d.]+))?$/.exec(value) ?? [];
+      hint.ratio = across === undefined ? false : Number(across) / Number(down);
+    }
+    if (node.property === 'display') {
+      if (value === 'none') {
+        hint.display = 'none';
+      } else {
+        const inline = value.startsWith('inline');
+        if (/grid$/.test(value)) {
+          hint.grid = true;
+        }
+        hint.display = /flex|grid/.test(value) ? (inline ? 'inline-flex' : 'flex') : inline ? 'inline' : 'block';
+        if (value === 'inline-block') {
+          hint.boxed = true;
+        }
+        if (value === 'list-item') {
+          hint.marker = true;
+        }
+      }
+    } else if (placesOwn && /^(?:align|justify|place)-(?:self|items)$/.test(node.property)) {
+      const [down, across = down] = value.split(/\s+/);
+      const isSelf = node.property.endsWith('self');
+      if (!node.property.startsWith('align')) {
+        hint[isSelf ? 'self' : 'items'] = across;
+      }
+      if (isSelf && !node.property.startsWith('justify') && down !== 'auto') {
+        hint.selfDown = down!;
+      }
+    } else if (node.property === 'grid-row' && /^[1-9]/.test(value)) {
+      hint.row = parseInt(value, 10);
+    } else if (/^list-style(?:-type)?$/.test(node.property) && /\bnone\b/.test(value)) {
+      hint.marker = false;
+    } else if (node.property === 'position' && value !== 'static') {
+      hint.layered = true;
+      if (/absolute|fixed/.test(value)) {
+        hint.apart = true;
+      }
+      if (value === 'fixed') {
+        hint.fixed = true;
+      }
+      say('sticky', /^(?:-webkit-)?sticky$/.test(value));
+    } else if (node.property === 'flex-direction' || node.property === 'flex-flow') {
+      say('column', value.includes('column'));
+    } else if (node.property === 'top') {
+      const [, size, unit] = /^(-?[\d.]+)(px|rem)?$/.exec(value) ?? [];
+      if (size !== undefined && Number(size) !== 0) {
+        hint.top = Number(size) * (unit === 'rem' ? 16 : 1);
+      }
+    } else if (node.property === 'z-index' && value !== 'auto') {
+      hint.zIndex = true;
+      if (/^-?\d+$/.test(value)) {
+        hint.level = Number(value);
+      }
+    } else if (node.property === 'color' && value !== 'inherit' && value !== 'currentColor' && value !== 'currentcolor') {
+      color = { value: value.trim(), important: node.important !== false && node.important !== undefined };
+    } else if (/^overflow(?:-[xy])?$/.test(node.property) && /auto|scroll/.test(value)) {
+      hint.scroll = node.property === 'overflow-x' ? 'x' : 'y';
+    } else if (node.property === 'text-align') {
+      hint.align = value;
+    } else if (node.property === 'grid-template-columns') {
+      const [, sort, least, unit] = AS_MANY_AS_FIT.exec(value) ?? [];
+      // None for a rule that asks for other columns, as in wide windows: it takes back what the first said.
+      hint.columns = least === undefined ? null : { least: Number(least) * (unit === 'px' ? 1 : 16), ...(sort === 'fit' ? { stretch: true } : {}) };
+      if (least === undefined && !notes.hints.some(({ columns }) => columns !== undefined)) {
+        delete hint.columns;
+      }
+    } else if (/^(?:gap|column-gap)$/.test(node.property)) {
+      const [first, across = first] = value.split(/\s+/);
+      const [, size, unit] = /^([\d.]+)(px|rem)?$/.exec(across!) ?? [];
+      if (size !== undefined) {
+        hint.gap = Number(size) * (unit === 'rem' ? 16 : 1);
+      }
+    } else if (node.property === 'text-transform') {
+      hint.letters = value;
+    } else if (/^(?:-webkit-)?appearance$/.test(node.property) && value === 'none') {
+      hint.plain = true;
+    } else if (node.property === 'object-fit') {
+      hint.fit = value;
+    } else if (/^padding(?:-top|-bottom|-block)?$/.test(node.property) && !value.includes('(')) {
+      const [above = '0px', , below = above] = value.split(/\s+/);
+      if (node.property !== 'padding-bottom') {
+        hint.padTop = above;
+      }
+      if (node.property !== 'padding-top') {
+        hint.padBottom = node.property === 'padding-bottom' ? above : below;
+      }
+      if (!/^(?:0(?:px)?\s*)+$/.test(value)) {
+        hint.boxed = true;
+      }
+    } else if (BOX_PROPERTY.test(node.property) && !/^(?:0(?:px)?|none|static|relative|auto)$/.test(value)) {
+      hint.boxed = true;
+    }
+  });
+  const full = rule.block.children.toArray().filter((node) => (
+    node.type === 'Declaration' && /^(?:width|height)$/.test(node.property) && valueOf(node) === '100%'
+  ));
+  if (full.length === 2) {
+    hint.fills = true;
+  }
+  if (hint.items !== undefined && hint.grid === true) {
+    // The rule itself comes to say it, as `align-items`.
+    hint.items = '';
+  }
+  if (rule.prelude.type !== 'SelectorList') {
+    return;
+  }
+  const hasHint = Object.keys(hint).length > 0;
+  if (!hasHint && color === undefined) {
+    return;
+  }
+  if (hasHint) {
+    pushHint(rule, media, hint, notes);
+  }
+  for (const placement of color === undefined ? [] : placementsOf(rule, media)) {
+    notes.colors?.push({ ...placement, color: color!.value, ...(color!.important ? { important: true } : {}) });
+  }
+}
+
+/** Where the margins a declaration gives put a box across. Undefined where they say nothing of it. */
+function acrossBy(property: string, value: string): StyleHint['across'] {
+  if (property === 'margin') {
+    const [top, right = top, , left = right] = value.split(/\s+/);
+    return left !== 'auto' ? 'start' : right === 'auto' ? 'center' : 'end';
+  }
+  if (property === 'margin-inline') {
+    return value === 'auto' ? 'center' : 'start';
+  }
+  return property === 'margin-left' && value === 'auto' ? 'end' : undefined;
+}
+
+/** The elements a rule is for, by each of its selectors, as the notes tell them. */
+export function placementsOf(rule: Rule, media: string): Pick<StyleHint, 'classes' | 'under' | 'media'>[] {
+  const selectors = rule.prelude.type === 'SelectorList' ? rule.prelude.children.toArray() : [];
+  return selectors.flatMap((selector) => {
+    // What is for the page, `:root[data-theme="dark"]`, is not for an element in it that has the attribute too.
+    const classes = isTransientSelector(selector) || isForPage(selector) || isForPart(selector) ? [] : classesOfSubject(selector);
+    if (classes.length === 0) {
+      return [];
+    }
+    const under = classesAround(selector);
+    return [{ classes, ...(under.length === 0 ? {} : { under }), ...(media === '' ? {} : { media }) }];
+  });
+}
+
+/** The hints noted for each rule, so that what is found out later goes with them. */
+const hintsOfRule = new WeakMap<Rule, StyleHint[]>();
+
+/** Note a hint for a rule's elements. */
+export function pushHint(rule: Rule, media: string, hint: Omit<StyleHint, 'classes' | 'under' | 'media'>, notes: CssNotes): void {
+  const noted = hintsOfRule.get(rule);
+  if (noted !== undefined) {
+    noted.forEach((one) => Object.assign(one, hint));
+    return;
+  }
+  const hints = placementsOf(rule, media).map((placement) => ({ ...placement, ...hint }));
+  hintsOfRule.set(rule, hints);
+  notes.hints.push(...hints);
+}

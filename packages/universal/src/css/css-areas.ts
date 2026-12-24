@@ -18,6 +18,7 @@
  * https://drafts.csswg.org/css-grid/#line-placement
  */
 import { clone, generate, List, parse, walk, type CssNode, type ListItem, type Rule } from 'css-tree';
+import { mediaOf } from './css-read.ts';
 import { declarationOf, valueOf, type Pair } from './css-values.ts';
 
 type Axis = 'row' | 'column';
@@ -193,7 +194,7 @@ export function namedGrids(ast: CssNode): NamedGrid[] {
       if ((areas ?? row ?? column) === undefined || rule.prelude.type !== 'SelectorList') {
         return;
       }
-      const media = this.atrule?.name === 'media' && this.atrule.prelude !== null ? generate(this.atrule.prelude) : '';
+      const media = mediaOf(this.atrule);
       rule.prelude.children.forEach((selector) => {
         if (selector.type === 'Selector') {
           grids.push({ selector, text: generate(selector), parts: ownParts(selector), media, areas, row, column });

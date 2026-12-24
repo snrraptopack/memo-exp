@@ -2,12 +2,12 @@
  * What the page knows of the app's CSS. Lynx applies the CSS itself, and does not say which rules an
  * element has got. A few things have to be known here, though, to make the right element at all: whether it
  * blurs what is behind it, whether a `<span>` is a box, which way a `<ul>` scrolls. The build notes the rules
- * that say so (`src/css/lynx-css.ts`), and this finds the ones for an element's classes.
+ * that say so (`src/css/css-notes.ts`), and this finds the ones for an element's classes.
  *
  * For how an element is built, the app's classes around it are compared too: `.system span { text-align: center }`
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
-import type { ColorNote, CssNotes, GeneratedBox, ScopedVars, StyleHint } from '../../src/css/lynx-css';
+import type { ColorNote, CssNotes, GeneratedBox, ScopedVars, StyleHint } from '../../src/css/css-notes';
 import { COLOR_VARIABLE, NO_LIMIT, type GeneratedPlace, type LeastInset } from '../../src/shared/lynx-names';
 import { isPhone } from '../platform';
 
@@ -610,7 +610,7 @@ export function selectsSiblings(): boolean {
   return notes.siblings !== undefined && notes.siblings.length > 0;
 }
 
-/** The classes that an element with these ones gives to those after it (`siblingsAsClasses`, `src/css/lynx-css.ts`). */
+/** The classes that an element with these ones gives to those after it (`siblingsAsClasses`, `src/css/css-siblings.ts`). */
 export function classesForThoseAfter(classes: string): ForThoseAfter {
   if (!selectsSiblings()) {
     return NOTHING_AFTER;

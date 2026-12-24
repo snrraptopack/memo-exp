@@ -31,7 +31,7 @@ other sort: `NativeNode.swapElement` puts another Lynx element in its place, wit
 ## What the CSS says
 
 Lynx applies the CSS and does not say which rules an element got. The build therefore notes the rules that decide how an
-element is made (`StyleHint` in [lynx-css.ts](../packages/universal/src/css/lynx-css.ts)): `display`, `overflow`, a size or an edge
+element is made (`StyleHint` in [css-notes.ts](../packages/universal/src/css/css-notes.ts)): `display`, `overflow`, a size or an edge
 of its own, `position: absolute`, `text-align`, `object-fit`. The page compares the element's own classes with them, and where a
 rule asks for classes further out, such as `.hero h1`, those of the elements around it
 ([style-notes.ts](../packages/universal/lynx/styles/style-notes.ts)).

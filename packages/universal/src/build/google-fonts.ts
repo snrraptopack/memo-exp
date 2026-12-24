@@ -6,7 +6,7 @@
  * the first frame on.
  *
  * Lynx takes one file for a family. For a family that the app asks more weights of than the regular one, that is the
- * file with all of them, a "variable" font, and `font-weight` picks one (`weightByAxis` in `lynx-css.ts`). Google's own
+ * file with all of them, a "variable" font, and `font-weight` picks one (`weightByAxis` in `css-companions.ts`). Google's own
  * address gives a file for each weight only, so this one comes from where Google keeps its fonts, on GitHub. Without
  * such a file, or with a very large one, it is the regular one, which Lynx makes a bold of by itself.
  *
