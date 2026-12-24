@@ -85,6 +85,26 @@ it('recognizes only the intrinsic Array.from with an items argument and a row ca
   expect(strategy(app('Array.from(rows, (row) => <li>{Math.random()}</li>)'))).toBe('general');
 });
 
+it('gives one cache to a list of what a component and its module have', async () => {
+  // The module's `end` and the component's `kind` each plan this call. Written for both, the second took the first
+  // one's cache for the callback.
+  const source = `
+    const end = 'the end'.repeat(1);
+    let kinds = ['plain', 'list', 'other'];
+    export function App() {
+      return <main>
+        <ul>{kinds.map((kind) => <div key={kind}>
+          {kind === 'plain' ? <li>{kind}</li> : <div>{Array.from([kind, end], (piece) => <li key={piece}>{piece}</li>)}</div>}
+        </div>)}</ul>
+        <button id="next" onClick={() => { kinds = [...kinds.slice(1), 'new']; }}>next</button>
+      </main>;
+    }`;
+  expect(compile(source, true).match(/createRowCache\(/g)?.length).toBe(1);
+  const optimized = await trace(source, true, 2);
+  expect(optimized).toEqual(await trace(source, false, 2));
+  expect(optimized[0]).toBe('1:plain 2:list 3:the end 4:other 5:the end');
+});
+
 const steps = `
   let rows = [{ id: 1, l: 'a' }, { id: 2, l: 'b' }, { id: 3, l: 'c' }];
   const changes = [

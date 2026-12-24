@@ -322,6 +322,29 @@ function loweredOwner<T extends ComponentPlan | SharedOwnerPlan>(owner: T, gener
     : { ...owner, mutations, replayMutations, memos };
 }
 
+/** The calls of an owner that a row cache or a row list stands in for. */
+function rowCachedCalls(owner: ComponentPlan | SharedOwnerPlan): Node[] {
+  return [...owner.mutations, ...owner.replayMutations]
+    .filter((plan) => plan.method?.rowReuse !== undefined)
+    .map((plan) => plan.operation);
+}
+
+/**
+ * A call that reads what two owners have is planned by both: `Array.from([kind, end], row)` in a component, with `end` the
+ * module's. One of them writes its row cache, the component where there is one. Each would rewrite what the other had
+ * written, and take that one's cache for the callback. To the others it is the read it is.
+ */
+function withoutCachesOf(cached: ReadonlySet<Node>, owner: SharedOwnerPlan): SharedOwnerPlan {
+  const asReads = (plans: readonly MutationPlan[]): readonly MutationPlan[] => (
+    plans.some((plan) => plan.method?.rowReuse !== undefined && cached.has(plan.operation))
+      ? plans.map((plan) => (plan.method !== undefined && cached.has(plan.operation) ? { ...plan, method: { kind: plan.method.kind } } : plan))
+      : plans
+  );
+  const mutations = asReads(owner.mutations);
+  const replayMutations = asReads(owner.replayMutations);
+  return mutations === owner.mutations && replayMutations === owner.replayMutations ? owner : { ...owner, mutations, replayMutations };
+}
+
 export const methodCalls: Optimization = {
   name: 'method-calls',
   match(general: ModulePlan, graph: SemanticGraph): ModulePlan | null {
@@ -334,8 +357,10 @@ export const methodCalls: Optimization = {
         components.set(fn, next);
       }
     }
+    const cached = new Set([...components.values()].flatMap(rowCachedCalls));
     const sharedOwners = general.sharedOwners.map((owner) => {
-      const next = loweredOwner(owner, general, graph);
+      const next = withoutCachesOf(cached, loweredOwner(owner, general, graph));
+      rowCachedCalls(next).forEach((operation) => cached.add(operation));
       changed ||= next !== owner;
       return next;
     });

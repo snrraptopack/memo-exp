@@ -207,6 +207,15 @@ scope, and a folded tail that never updated.
   callback results still use a weak map. See the `render-value` and
   `list-map` runtime tests.
 
+  A call has one row cache, even when two owners plan it.
+  `Array.from([kind, end], row)` in a component, with `end` the module's,
+  is a read of both the component's and the module's data. The component
+  writes the cache, and the module's plan keeps the call as a plain read
+  (`withoutCachesOf` in `optimize/methods.ts`). When both wrote one, the
+  second rewrote the first's output and took its cache for the callback, so
+  the page failed with "not a function" and stayed empty. Covered in
+  `optimize/mapping-calls.dom.test.ts`.
+
   When a compiled list shares a parent with an earlier child or text
   anchor, first check whether the list owns the first child. An unrelated
   sibling rules out bulk removal without reading a live `childNodes` list.
