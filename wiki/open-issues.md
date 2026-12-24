@@ -59,6 +59,15 @@ Compiler bugs and cases live on their `compiler/` page, under "Cases to test".
   it): `(own ? box : lib)?.attach()`, where `attach` keeps its receiver and edits it later. The
   same call without `?.` works. Case shape: `handlers.foreign-values.test.ts`, "a receiver chosen
   between the program's object and a library".
+- **A package loaded only with `import('lib')` is not seen as foreign code** (found 2026-12-24, on
+  `main` before it). `sdk = await import('lib'); … sdk.keep(rows[0]); … sdk.poke();`, where `poke`
+  edits the row `keep` was given, leaves the old row on the page. With a static import of any
+  package, or `new Function`, in the program it works. Such a call also keeps the full snapshot of
+  what it names. `mayBeForeign` and `certainlyForeign` know no `ImportExpression`.
+- **An object holding a library's function hides an edit when the library also edits itself**
+  (found 2026-12-24, on `main` before it). `own['att' + 'ach'] = lib.attach`, then a call that does
+  `this.sent++` and edits `own.count`: the page keeps the old `own.count`. Without `sent++`, or
+  without the library's function on `own`, it shows.
 - **A package editing state during setup makes later edits of it vanish** (found 2026-12-24, on
   `main` before it). `lib.keep(rows[0]); const d = lib.poke(rows[1].n);`, where `poke` edits the row
   it kept: `d` counts as building `rows`, so `rows[1].n++` in a handler makes `rows` again and the

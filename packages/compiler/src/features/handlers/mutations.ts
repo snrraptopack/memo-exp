@@ -30,6 +30,17 @@ interface MutationEmitOptions {
   readonly replayScope?: string;
 }
 
+/** A foreign call the runtime makes, or starts observing, with what it hands registered (`handOver`). */
+interface HandedCall {
+  readonly made: (observing: readonly Node[]) => Node;
+  /** The observations of the plans on the call so far, the widest first. */
+  readonly observing: readonly Node[];
+  readonly back: boolean;
+}
+
+/** By the node that replaced the call, which the owners emitted later find in their replacements. */
+const handedCalls = new WeakMap<Node, HandedCall>();
+
 export function emitMutations(
   plans: readonly MutationPlan[],
   versions: ReadonlyMap<BindingNode, string>,
@@ -170,16 +181,23 @@ export function emitMutations(
   // Calls the runtime makes once it has registered what they hand (`foreign-crossings.ts`,
   // `callHanded`): each plan on the same call adds its observation, which the runtime starts after
   // the call's arguments are evaluated and finishes with its result. A plan seen later is wider,
-  // so its observation goes outside the others, as `finish` wrappers nested.
-  const handedCalls = new Map<Node, { readonly made: (observing: readonly Node[]) => Node; readonly observing: Node[]; readonly back: boolean }>();
-  const handOver = (operation: Node, made: ((observing: readonly Node[]) => Node) | null, back: boolean, observing: Node): boolean => {
-    const known = handedCalls.get(operation);
-    const entry = known ?? (made === null ? undefined : { made, observing: [], back });
-    if (entry === undefined) return false;
-    if (known === undefined) handedCalls.set(operation, entry);
-    entry.observing.unshift(observing);
+  // so its observation goes outside the others, as `finish` wrappers nested. The earlier plan may
+  // be another owner's: a handler's `sdk?.log(row.id)` is the module's for `sdk`, then the
+  // component's for `row`.
+  const handedCallOf = (operation: Node): HandedCall | undefined => {
+    const replacement = replacements.get(operation);
+    return replacement === undefined ? undefined : handedCalls.get(replacement);
+  };
+  const handOver = (operation: Node, made: HandedCall['made'] | null, back: boolean, observing: Node): boolean => {
+    const known = handedCallOf(operation) ?? (made === null ? undefined : { made, observing: [], back });
+    if (known === undefined) return false;
+    // A new list, since each owner copies the replacements it starts from: two of them may add
+    // their own observation to the same earlier call.
+    const entry: HandedCall = { ...known, observing: [observing, ...known.observing] };
     const call = entry.made(entry.observing);
-    replacements.set(operation, entry.back ? expression('$$runtime.touchedByForeign($$call)', { runtime, call }) : call);
+    const replacement = entry.back ? expression('$$runtime.touchedByForeign($$call)', { runtime, call }) : call;
+    handedCalls.set(replacement, entry);
+    replacements.set(operation, replacement);
     return true;
   };
 
@@ -230,7 +248,7 @@ export function emitMutations(
       // observation, given the receiver, after the arguments (`callHanded`).
       const file = plan.targets[0]!.binding.binding.file;
       if (handsToForeign(file, plan.operation)) {
-        const crossing = handedCalls.has(plan.operation)
+        const crossing = handedCallOf(plan.operation) !== undefined
           ? { made: null, back: false }
           : observedCrossing(file, plan.operation, copy(plan.operation, replacements), runtime, holdObservations);
         const packageValue = holdsForeignValue(plan.targets[0]!.binding.binding);
@@ -374,7 +392,7 @@ export function emitMutations(
     if (plan.kind === 'call') {
       // What the call hands to foreign code, and what it gets back, cross as values
       // (`foreign-crossings.ts`): `remember(current())` hands what `current()` returns.
-      const crossing = module === undefined || handedCalls.has(plan.operation)
+      const crossing = module === undefined || handedCallOf(plan.operation) !== undefined
         ? { call: copy(plan.operation, replacements), back: false, made: null }
         : observedCrossing(module, plan.operation, copy(plan.operation, replacements), runtime, holdObservations);
       const observe = foreign !== undefined
