@@ -13,6 +13,8 @@
  * - A pressed link (`<a route-to>`) navigates (`native-tree.ts`, links). One that leads to the page
  *   before this one goes back to it, and one that leads out of the app opens outside it
  *   (`open-link.ts`).
+ * - The page and its links are marked while another page loads, as in a browser: `data-navigating`
+ *   on `document.documentElement`, `aria-busy` on the links to it (`document.ts`).
  * - The page's `location` follows the page shown, and going somewhere with `location` navigates
  *   (`web-platform/location.ts`).
  * - The system's back button, on a phone, goes back a page while there is one (`back`, which the
@@ -25,6 +27,7 @@ import {
   setActiveRouteRuntime,
   type RouteHistory,
   type RouteRuntime,
+  type RouteRuntimeOptions,
 } from '@auwla/router';
 import type { ApplicationRuntime } from '@auwla/runtime/client';
 import { setLinkFollower } from './native-tree';
@@ -88,10 +91,16 @@ export function startRouter(options: {
       : { initialEntries: options.history.entries, initialIndex: options.history.index }),
     ...(options.origin === undefined ? {} : { origin: options.origin }),
   });
-  const runtime = createRouteRuntime({ routeHistory });
+  // The page it marks while another loads (`html[data-navigating]`, `a[aria-busy]`), as it marks a browser's.
+  const { __auwlaDocument: page } = globalThis as unknown as { __auwlaDocument: NonNullable<RouteRuntimeOptions['page']> };
+  const runtime = createRouteRuntime({ routeHistory, page });
   let stopMotion: (() => void) | undefined;
   let stopReporting: (() => void) | undefined;
   setActiveRouteRuntime(runtime);
+  // This router drives the page until it is disposed of. In a browser the route table connects the active router as
+  // it loads and as the app mounts. A native app's table loads before there is this router, and its page mounts the
+  // app itself (`page.ts`), so nothing else would.
+  runtime.connect();
 
   function go(href: string, settings: { readonly replace?: boolean } = {}): void {
     // Relative to the page shown, as a link's `href` is in a browser.
@@ -129,7 +138,7 @@ export function startRouter(options: {
     }
     go(href);
   }
-  setLinkFollower(follow);
+  setLinkFollower(follow, () => runtime.snapshot().href);
   setLocationHandlers({
     navigate(url, settings) {
       go(url.pathname + url.search + url.hash, settings);

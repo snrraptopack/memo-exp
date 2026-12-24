@@ -3,7 +3,7 @@
  * (`src/waiting.ts`).
  */
 import { afterEach, describe, expect, it } from 'bun:test';
-import { createRouteRuntime, registerRoutedPreparation } from '../src/internal';
+import { createMemoryRouteHistory, createRouteRuntime, registerRoutedPreparation } from '../src/internal';
 
 /** A microtask later, when a change of the router's preparation is published. */
 const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -136,6 +136,43 @@ describe('a navigation waiting for its page', () => {
       expect(busy('nav')).toBeNull();
       expect(busy('card')).toBeNull();
       expect(busy('own')).toBe('false');
+    } finally {
+      disconnect();
+      runtime.dispose();
+    }
+  });
+
+  it('marks the page it is given in place of the global document', async () => {
+    let release!: (value: string) => void;
+    registerRoutedPreparation({
+      id: 'waiting-given', server: false,
+      prepare: () => new Promise<string>((resolve) => { release = resolve; }),
+    });
+    const page = document.implementation.createHTMLDocument('');
+    page.body.innerHTML = '<a id="given" href="https://shop.test/orders">Orders</a>';
+    const link = page.getElementById('given')!;
+    const runtime = createRouteRuntime({
+      page,
+      routeHistory: createMemoryRouteHistory({ origin: 'https://shop.test' }),
+      routes: [
+        { id: 'home', pattern: '/' },
+        { id: 'orders', pattern: '/orders', metadata: { preparations: ['waiting-given'] } },
+      ],
+    });
+    const disconnect = runtime.connect();
+    try {
+      const result = runtime.navigate('/orders');
+      if (result.status !== 'preparing') throw new Error('Expected preparation');
+      await settled();
+      expect(page.documentElement.hasAttribute('data-navigating')).toBe(true);
+      expect(link.getAttribute('aria-busy')).toBe('true');
+      expect(document.documentElement.hasAttribute('data-navigating')).toBe(false);
+
+      release('orders');
+      await result.finished;
+      await settled();
+      expect(page.documentElement.hasAttribute('data-navigating')).toBe(false);
+      expect(link.hasAttribute('aria-busy')).toBe(false);
     } finally {
       disconnect();
       runtime.dispose();

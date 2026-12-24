@@ -20,7 +20,8 @@ export function createRouteRuntime(
       'resolver' in optionsOrEnvironment ||
       'environment' in optionsOrEnvironment ||
       'routeHistory' in optionsOrEnvironment ||
-      'basePath' in optionsOrEnvironment);
+      'basePath' in optionsOrEnvironment ||
+      'page' in optionsOrEnvironment);
   const options: RouteRuntimeOptions = isOptions
     ? (optionsOrEnvironment as RouteRuntimeOptions)
     : { environment: optionsOrEnvironment as RouteEnvironment };

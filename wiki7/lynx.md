@@ -631,7 +631,9 @@ CSS has class, id, type and combinator selectors, but no attribute selectors and
   the class such a link gets;
 - `:focus` and `:focus-visible` become `.aw-focus`, and `:focus-within` becomes `.aw-focus-within`. The native tree gives them as Lynx
   tells of a field's focus (`showFocus`);
-- `body` and `html` become `page`, Lynx's root element.
+- `body` and `html` become `page`, Lynx's root element;
+- `#main` stays as it is, and the native tree gives Lynx each element's `id` (`__SetID`, `showId`). An `id` that is only an attribute
+  matches no rule.
 
 `::placeholder` needs no rewriting: Lynx's engine matches it for an `input` that has a placeholder.
 Its default color on Android is a dark, mostly see-through grey, so `initial-values.css` gives it
@@ -1066,6 +1068,11 @@ its second window), and makes it the active one. The app's compiled route table 
   [first-page.ts](../packages/universal/lynx/first-page.ts) before it mounts the app. If the data can't
   be had, it tries again: when the network or the person comes back, and after 2 seconds, then 4, up to
   30. An app without a `$routed` mounts at once.
+- **While a page loads.** The page has `data-navigating` on `document.documentElement`, and each link to the page being loaded has
+  `aria-busy="true"`, so an app's own styles show the wait. The router marks a browser's `document` by itself; `startRouter` hands it the
+  native page (`RouteRuntimeOptions.page`). It also connects the router (`runtime.connect`), which a browser's route table does. The
+  table loads before `startRouter` here, so it connected the router that was active until then, and a native page was never marked. A
+  link's `href` gives its whole address, from the page shown, as in a browser; the attribute keeps what was written.
 - **`location`.** The page's `location` follows the current route, so code that reads
   `location.pathname` sees the page shown. `location.assign` and `location.replace` with a path on
   the app's server navigate; `location.reload()` loads the current page's data again

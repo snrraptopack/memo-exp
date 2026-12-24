@@ -12,6 +12,8 @@ interface FakeElement {
   readonly children: FakeElement[];
   parent: FakeElement | undefined;
   words: string | undefined;
+  /** The `id` that styles find it by (`__SetID`). */
+  styledId?: string | null;
 }
 
 let nextId = 1;
@@ -24,7 +26,7 @@ function fakeElement(words?: string): FakeElement {
 
 mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestroyed: () => false }));
 
-const { NativeNode } = await import('../../lynx/native-tree');
+const { NativeNode, setLinkFollower } = await import('../../lynx/native-tree');
 const { flushPage } = await import('../../lynx/flush');
 
 beforeEach(() => {
@@ -59,6 +61,9 @@ beforeEach(() => {
   for (const name of ['__SetClasses', '__SetInlineStyles', '__AddEventListener', '__RemoveEventListener']) {
     stubGlobal(name, () => {});
   }
+  stubGlobal('__SetID', (element: FakeElement, id: string | null) => {
+    element.styledId = id;
+  });
   stubGlobal('__GetElementUniqueID', (element: FakeElement) => element.id);
   stubGlobal('__InvokeUIMethod', (_element: FakeElement, _method: string, _parameters: object, answered: (said: unknown) => void) => {
     if (answer !== undefined) {
@@ -68,6 +73,50 @@ beforeEach(() => {
 });
 
 afterEach(unstubAllGlobals);
+
+it("gives a link's whole address, from the page shown, and the written one as an attribute", () => {
+  const link = NativeNode.element('a', 0);
+  expect(link.href).toBe('');
+
+  // An app with no server and no router: an address in full is itself, and any other stays as written.
+  link.setAttribute('href', '/orders');
+  expect(link.href).toBe('/orders');
+  link.href = 'https://shop.test';
+  expect(link.getAttribute('href')).toBe('https://shop.test');
+  expect(link.href).toBe('https://shop.test/');
+
+  setLinkFollower(() => {}, () => 'https://shop.test/orders/7?tab=1');
+  try {
+    link.href = '/stores';
+    expect(link.href).toBe('https://shop.test/stores');
+    link.href = '?tab=2';
+    expect(link.href).toBe('https://shop.test/orders/7?tab=2');
+    link.href = 'mailto:ama@example.com';
+    expect(link.href).toBe('mailto:ama@example.com');
+    expect(NativeNode.element('div', 0).href).toBeUndefined();
+  } finally {
+    setLinkFollower(null);
+  }
+});
+
+it('gives Lynx the id of an element, which the rules for `#id` ask for', () => {
+  const idOf = (node: InstanceType<typeof NativeNode>) => (node.element as unknown as FakeElement).styledId;
+
+  const main = NativeNode.element('main', 0);
+  expect(main.id).toBe('');
+  main.id = 'main';
+  expect(main.getAttribute('id')).toBe('main');
+  expect(idOf(main)).toBe('main');
+
+  // A template is made once and copied for each element of the page.
+  const copy = main.cloneNode(true);
+  expect(copy.element).not.toBe(main.element);
+  expect(idOf(copy)).toBe('main');
+
+  main.removeAttribute('id');
+  expect(idOf(main)).toBeNull();
+  expect(idOf(copy)).toBe('main');
+});
 
 /** What the steps below use of an element, which both kinds have. */
 interface Tree {

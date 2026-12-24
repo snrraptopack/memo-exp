@@ -7,7 +7,7 @@
  * can happen twice in one task, as a navigation with nothing to wait for starts and finishes at
  * once. So the change is looked at a microtask later, and a flip back reaches nobody.
  *
- * While a page loads, in a connected browser runtime:
+ * While a page loads, in a connected runtime with a page (a browser's, or a native app's):
  * - `<html>` has `data-navigating`;
  * - each link to the page being loaded has `aria-busy="true"`, which screen readers announce.
  * The framework writes attributes, never classes: `class` is the author's, and their components
@@ -16,8 +16,28 @@
 import { sameOrigin } from './path';
 import type { RouteNavigationLocation } from './types';
 
+/** A link as the marks use it. `href` is its whole address, as `HTMLAnchorElement.href` gives it. */
+export interface MarkedLink {
+  readonly href: string;
+  hasAttribute(name: string): boolean;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+}
+
+/**
+ * The page that is marked while another loads: what is used of a browser's `document`. An app
+ * without that global, such as a native one, gives its own page (`RouteRuntimeOptions.page`).
+ */
+export interface MarkedPage {
+  readonly documentElement: {
+    setAttribute(name: string, value: string): void;
+    removeAttribute(name: string): void;
+  };
+  querySelectorAll(selector: 'a[href]'): Iterable<MarkedLink>;
+}
+
 export interface WaitingOptions {
-  readonly document?: Document;
+  readonly page?: MarkedPage;
   /** Where the router's current preparation is going, or null when there is none. */
   readonly destination: () => RouteNavigationLocation | null;
   /** Whether the runtime drives a page: a server's runtime touches no document. */
@@ -42,7 +62,8 @@ export function createWaiting(options: WaitingOptions): Waiting {
   let queued = false;
   let disposed = false;
   /** Links this marked busy, so only those are cleared. */
-  let busy: Element[] = [];
+  let busy: MarkedLink[] = [];
+  let marked = false;
 
   function settle(): void {
     queued = false;
@@ -56,11 +77,12 @@ export function createWaiting(options: WaitingOptions): Waiting {
 
   function mark(): void {
     clear();
-    const document = options.document;
-    if (document === undefined || next === null || !options.connected()) return;
-    document.documentElement.setAttribute(NAVIGATING, '');
+    const page = options.page;
+    if (page === undefined || next === null || !options.connected()) return;
+    marked = true;
+    page.documentElement.setAttribute(NAVIGATING, '');
     const target = new URL(next.href);
-    for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+    for (const link of page.querySelectorAll('a[href]')) {
       if (link.hasAttribute(BUSY) || !sameDocument(link.href, target)) continue;
       link.setAttribute(BUSY, 'true');
       busy.push(link);
@@ -68,7 +90,9 @@ export function createWaiting(options: WaitingOptions): Waiting {
   }
 
   function clear(): void {
-    options.document?.documentElement.removeAttribute(NAVIGATING);
+    if (!marked) return;
+    marked = false;
+    options.page?.documentElement.removeAttribute(NAVIGATING);
     for (const link of busy) link.removeAttribute(BUSY);
     busy = [];
   }

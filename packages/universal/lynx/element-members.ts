@@ -334,6 +334,14 @@ export abstract class ElementMembers implements WithAttributes {
     return new ClassList(this);
   }
 
+  get id(): string {
+    return this.getAttribute('id') ?? '';
+  }
+
+  set id(id: string) {
+    this.setAttribute('id', id);
+  }
+
   get title(): string {
     return this.getAttribute('title') ?? '';
   }

@@ -55,6 +55,7 @@ import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, native
 import { hasSticky, Sticky, type StickyState } from './sticky';
 import { addPageScroller, HOLDS_LAYERS, letPageScroll, pageScroller } from './page-scroll';
 import { hearOutside, passOutside, setActiveElement } from './web-platform/device';
+import { currentLocation } from './web-platform/location';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { attachPage } from './attached-page';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
@@ -130,12 +131,19 @@ const DOUBLE_CLICK = 300;
  */
 let followLink: LinkFollower | null = null;
 
+/** The address of the page shown, which a link's `href` is relative to. Set beside `followLink`. */
+let shownAddress: () => string | undefined = () => currentLocation()?.href;
+
 /** Follows a link to `href`. `inMenu` says that it stands in a `<nav>`, as the tabs of an app do. */
 export type LinkFollower = (href: string, inMenu: boolean) => void;
 
-/** Set what following a link does, or clear it with null. */
-export function setLinkFollower(follow: LinkFollower | null): void {
+/**
+ * Set what following a link does, or clear it with null. `address` gives the page it follows them
+ * from: a router has one even where the app has no server, and so no `location`.
+ */
+export function setLinkFollower(follow: LinkFollower | null, address?: () => string): void {
   followLink = follow;
+  shownAddress = address ?? (() => currentLocation()?.href);
 }
 
 type Listener = (this: NativeNode, argument?: unknown) => void;
@@ -1099,6 +1107,9 @@ export class NativeNode extends ElementMembers {
       if (name === 'type' && HTML && this.localName === 'input') {
         continue;
       }
+      if (name === 'id') {
+        this.showId();
+      }
       if (this.modal !== undefined && name === 'open') {
         this.modal.show(this.open);
       }
@@ -1730,6 +1741,30 @@ export class NativeNode extends ElementMembers {
     this.setAttribute('name', value == null ? '' : String(value));
   }
 
+  /**
+   * Where a link leads, as a whole address: `/stores` is `https://shop.dev/stores` here, and
+   * `getAttribute('href')` gives it as written. Undefined for an element that is not a link.
+   */
+  get href(): string | undefined {
+    if (this.localName !== 'a') {
+      return undefined;
+    }
+    const written = this.getAttribute('href');
+    if (written === null) {
+      return '';
+    }
+    try {
+      return new URL(written, shownAddress()).href;
+    } catch {
+      // Not an address, or relative to a page that has none: a browser gives it as written.
+      return written;
+    }
+  }
+
+  set href(address: unknown) {
+    this.setAttribute('href', String(address));
+  }
+
   get type(): string {
     return this.getAttribute('type') ?? { button: 'submit', input: 'text', select: 'select-one', textarea: 'textarea' }[this.localName] ?? '';
   }
@@ -1988,12 +2023,20 @@ export class NativeNode extends ElementMembers {
     }
   }
 
+  /** Give Lynx the element's `id`, for the rules that ask for it (`#main { … }`). */
+  private showId(): void {
+    __SetID(this.element!, this.getAttribute('id'));
+  }
+
   private applyAttribute(name: string): void {
     if (this.element === undefined || this.kind === undefined) {
       return;
     }
 
     pageChanged();
+    if (name === 'id') {
+      this.showId();
+    }
     if (this.modal !== undefined && name === 'open') {
       this.modal.show(this.open);
     }

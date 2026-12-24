@@ -4,6 +4,8 @@
  * back button reaches through the page (`page.ts`).
  */
 import { afterEach, expect, it } from 'bun:test';
+import { installRouteTable, registerRoutedPreparation } from '@auwla/router/internal';
+import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { setLinkOpener } from '../../lynx/open-link';
 import { startRouter, type NativeRouter, type PageHistory } from '../../lynx/router';
 
@@ -99,6 +101,48 @@ it('opens a link that leads out of the app outside it, and stays where it is', a
   await settle();
   expect(opened).toHaveLength(3);
   expect(shown()).toBe('/r/two');
+});
+
+it('marks the page and its links to a page while that one loads', async () => {
+  let release!: (value: string) => void;
+  registerRoutedPreparation({
+    id: 'native-waiting', server: false,
+    prepare: () => new Promise<string>((resolve) => { release = resolve; }),
+  });
+  // The native page, as `document.ts` leaves it on `__auwlaDocument`.
+  const root = new Set<string>();
+  const attributesOf = (on: Set<string>) => ({
+    hasAttribute: (name: string) => on.has(name),
+    setAttribute: (name: string) => void on.add(name),
+    removeAttribute: (name: string) => void on.delete(name),
+  });
+  const links = ['https://banter.dev/orders', 'https://banter.dev/'].map((href) => ({ href, on: new Set<string>() }));
+  stubGlobal('__auwlaDocument', {
+    documentElement: attributesOf(root),
+    querySelectorAll: () => links.map(({ href, on }) => ({ href, ...attributesOf(on) })),
+  });
+  try {
+    // As a page does (`page.ts`): the app's modules load, with their routes, and then the router starts.
+    installRouteTable([
+      { id: 'home', pattern: '/' },
+      { id: 'orders', pattern: '/orders', metadata: { preparations: ['native-waiting'] } },
+    ]);
+    router = startRouter({ startPath: '/', origin: 'https://banter.dev' });
+
+    router.follow('/orders');
+    await settle();
+    expect([...root]).toEqual(['data-navigating']);
+    expect(links.map(({ on }) => [...on])).toEqual([['aria-busy'], []]);
+
+    release('orders');
+    await settle();
+    await settle();
+    expect(shown()).toBe('/orders');
+    expect([...root]).toEqual([]);
+    expect(links.map(({ on }) => [...on])).toEqual([[], []]);
+  } finally {
+    unstubAllGlobals();
+  }
 });
 
 it('says which pages the person went through, and starts again on them', async () => {

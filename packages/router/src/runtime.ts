@@ -12,7 +12,7 @@ import {
 } from './path';
 import { createScrollCoordinator } from './scroll';
 import { createPageAnnouncer } from './announce';
-import { createWaiting } from './waiting';
+import { createWaiting, type MarkedPage } from './waiting';
 import { registerRouteControlContext, type RouteControlContext,
   type PreparedRouteNavigation, type RouteNavigationPreparation, type PreparedRouteMatches } from './control-context';
 import { collectRenderReadiness, readRouteTransition } from '@auwla/runtime';
@@ -113,6 +113,11 @@ export interface RouteRuntimeOptions {
   readonly routes?: readonly (RoutePatternDefinition | string)[];
   /** Static URL prefix where the application is mounted, such as `/app`. */
   readonly basePath?: string;
+  /**
+   * The page to mark while another loads (`data-navigating`, `aria-busy`). A browser's `document`
+   * when left out. For an app that has a page and not that global, as a native app does.
+   */
+  readonly page?: MarkedPage;
 }
 
 /** `/app/` → `/app`; `/` stays. A base is a fixed prefix: no parameters, no wildcard. */
@@ -280,7 +285,7 @@ export function createRouteRuntime(
   let preparing: RouteNavigationLocation | null = null;
   const waitingListeners = new Set<() => void>();
   const loadingPage = createWaiting({
-    document: typeof document === 'undefined' ? undefined : document,
+    page: options.page ?? (typeof document === 'undefined' ? undefined : document),
     destination: () => preparing,
     connected: () => connectionCount > 0 && !disposed,
     publish: () => {

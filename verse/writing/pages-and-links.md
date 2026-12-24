@@ -27,6 +27,21 @@ It has `aria-current="page"`, so you can style it:
 .tab[aria-current="page"] { font-weight: 700; }
 ```
 
+## While a page loads
+
+The page shown stays until the next one has its data (`$routed`). Style the wait, so that a press is seen at once:
+
+```css
+/* Every link to the page that is loading. */
+.tab[aria-busy="true"] { opacity: 0.6; }
+
+/* The whole page. The delay keeps a quick change from flashing. */
+#main { transition: opacity 0.2s; }
+html[data-navigating] #main { opacity: 0.7; transition-delay: 150ms; }
+```
+
+The router sets both, as [in a browser](../../docs-next/routing.md). `route.pending` says the same in a component.
+
 ## Pages stay ready to go back to
 
 You write nothing for this. When a link opens a page, the page it was opened from stays behind it. Going back shows it at once, as it
