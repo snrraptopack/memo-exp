@@ -88,8 +88,48 @@ app.get('/api/users/:id', (context) => {
 });
 ```
 
-Add [route middleware](./server-middleware.md#scope) before a handler when it
-needs a check of its own.
+Add [route middleware](./server-middleware.md#scope) or a
+[guard](./server-middleware.md#guards) before a handler when it needs a check of its
+own.
+
+### Checking what a route is sent
+
+Give a route schemas for its `body`, `query` or `params`, right after its path. The
+handler gets the checked values, typed. Any Standard Schema works, such as Zod,
+Valibot or ArkType:
+
+```ts
+import { z } from 'zod';
+
+const Order = z.object({ item: z.string().trim().min(1), amount: z.number().int() });
+const Search = z.object({ q: z.string(), page: z.coerce.number().default(1) });
+
+app.post('/api/orders', { body: Order }, ({ body, services }) => {
+  return services.orders.add(body.item, body.amount);
+});
+
+app.get('/api/orders', { query: Search }, ({ query, services }) => {
+  return services.orders.search(query.q, query.page);
+});
+```
+
+A request that doesn't match answers 400, and the handler doesn't run:
+
+```json
+{
+  "error": "invalid_request",
+  "message": "The request's body is not valid",
+  "in": "body",
+  "issues": [{ "message": "Invalid input: expected number, received string", "path": ["amount"] }]
+}
+```
+
+- `body` is JSON, or the fields of a form. A route without a `body` schema reads
+  `request` itself, which a webhook needs to check a signature over the raw body.
+- `query` and `params` arrive as text, so use a coercing schema for a number. A name
+  or a form field sent more than once is an array.
+- Middleware goes between the schemas and the handler, and runs before the check:
+  `app.post('/api/orders', { body: Order }, member, handler)`.
 
 ## Running inside another HTTP server
 

@@ -264,6 +264,82 @@ interface ServerDefinitionRuntime {
   readonly buses: Set<LiveBusConnection>;
 }
 
+/**
+ * `TState` as a guard leaves it: what the guard returned replaces the fields of the same name. A
+ * guard that returns one of several things leaves one of several states. An application without a
+ * declared state (its keys are any `string`) has just what its guards found.
+ */
+export type GuardedState<TState extends object, TAdded> =
+  [TAdded] extends [never] ? TState
+    : TAdded extends object
+      ? string extends keyof TState
+        ? TAdded
+        : Flat<{ [TKey in keyof TState as TKey extends keyof TAdded ? never : TKey]: TState[TKey] } & TAdded>
+      : TState;
+
+/** An intersection written out as one object, as an editor shows it. */
+type Flat<TValue> = { [TKey in keyof TValue]: TValue[TKey] } & {};
+
+declare const GUARDED: unique symbol;
+
+/**
+ * A check that also says what it proved (`define.guard`). It is a middleware, so it goes wherever
+ * one does, and it makes functions whose `state` has what the check found.
+ */
+export interface ServerGuard<
+  TState extends object,
+  TGuarded extends object,
+  TPlatform,
+  TServices extends object,
+> {
+  (
+    context: ServerContext<TState, TPlatform, TServices>,
+    next: () => Promise<Response>,
+  ): Response | Promise<Response>;
+  readonly [GUARDED]?: TGuarded;
+  /** `define.function` with this guard before its own middleware. */
+  readonly function: DefineServerFunction<TGuarded, TPlatform, TServices>;
+  /** A guard that runs after this one, and reads what it found. */
+  guard<TAdded extends object | void>(
+    check: (context: ServerContext<TGuarded, TPlatform, TServices>) => TAdded | Response | Promise<TAdded | Response>,
+  ): ServerGuard<TState, GuardedState<TGuarded, Exclude<TAdded, Response>>, TPlatform, TServices>;
+}
+
+type GuardCheck = (context: ServerContext<object, unknown, object>) => unknown;
+
+/**
+ * What a guard returns is put on `context.state`; a `Response`, such as `error()`, answers the
+ * request instead. A guard runs once for a request however often it is listed: in a folder's
+ * `_middleware.ts` and again by the function made with it, its session is looked up once.
+ * A live read's later access checks each have a context of their own (`checkAccessAgain` in
+ * `http-router.ts`), so the guard runs for every one of them.
+ */
+function createGuard(
+  check: GuardCheck,
+  before: ServerMiddleware<object, unknown, object> | undefined,
+): ServerGuard<object, object, unknown, object> {
+  if (typeof check !== 'function') throw new TypeError('auwla: a guard is given its check, a function');
+  const passed = new WeakSet<object>();
+
+  const run: ServerMiddleware<object, unknown, object> = async (context, next) => {
+    if (passed.has(context)) return next();
+    const found = await check(context);
+    if (found instanceof Response) return found;
+    if (typeof found === 'object' && found !== null) Object.assign(context.state, found);
+    passed.add(context);
+    return next();
+  };
+  const middleware: ServerMiddleware<object, unknown, object> = before === undefined
+    ? run
+    : (context, next) => before(context, () => Promise.resolve(run(context, next)));
+
+  const define = createFunctionDefinition<object, unknown, object>([middleware]);
+  return Object.freeze(Object.assign(
+    ((context, next) => middleware(context, next)) as ServerMiddleware<object, unknown, object>,
+    { function: define, guard: (next: GuardCheck) => createGuard(next, middleware) },
+  )) as unknown as ServerGuard<object, object, unknown, object>;
+}
+
 export interface ServerDefinition<
   TState extends object = Record<string, never>,
   TPlatform = unknown,
@@ -280,6 +356,18 @@ export interface ServerDefinition<
   middleware<TMiddleware extends ServerMiddleware<TState, TPlatform, TServices>>(
     middleware: TMiddleware,
   ): TMiddleware;
+  /**
+   * A check before a handler that also types what the handler can count on. Return what it found,
+   * which goes on `state`, or a response, such as `error()`, to answer instead:
+   *
+   *     export const member = define.guard(({ state }) =>
+   *       state.session ? { session: state.session } : error({ message: 'Sign in.' }, { status: 401 }));
+   *
+   *     export const getOrders = member.function({ async get({ state }) { … state.session.userId … } });
+   */
+  guard<TAdded extends object | void>(
+    check: (context: ServerContext<TState, TPlatform, TServices>) => TAdded | Response | Promise<TAdded | Response>,
+  ): ServerGuard<TState, GuardedState<TState, Exclude<TAdded, Response>>, TPlatform, TServices>;
   service<TName extends string, TValue>(
     name: TName,
     create: () => TValue | Promise<TValue>,
@@ -308,7 +396,10 @@ function createFunctionDefinition<
   TState extends object,
   TPlatform,
   TServices extends object,
->(): DefineServerFunction<TState, TPlatform, TServices> {
+>(
+  /** Runs before the function's own middleware: the guard it was made with. */
+  first: readonly ServerMiddleware<TState, TPlatform, TServices>[] = [],
+): DefineServerFunction<TState, TPlatform, TServices> {
   return (<TArguments extends readonly unknown[], TResult>(
     descriptor:
       | ServerFunctionDescriptor<TState, TPlatform, TServices, TArguments, TResult>
@@ -331,7 +422,7 @@ function createFunctionDefinition<
       return Object.freeze({
         method: 'WEBSOCKET',
         handler: descriptor.websocket,
-        middleware: Object.freeze([...(descriptor.middleware ?? [])]),
+        middleware: Object.freeze([...first, ...(descriptor.middleware ?? [])]),
         input: descriptor.input,
         live: descriptor.live,
       });
@@ -361,7 +452,7 @@ function createFunctionDefinition<
     return Object.freeze({
       method: method.toUpperCase() as ServerFunctionMethod,
       handler,
-      middleware: Object.freeze([...(descriptor.middleware ?? [])]),
+      middleware: Object.freeze([...first, ...(descriptor.middleware ?? [])]),
       ...(descriptor.input === undefined ? {} : { input: descriptor.input }),
       ...(descriptor.live === undefined ? {} : { live: descriptor.live }),
       ...(descriptor.updates === undefined ? {} : { updates: descriptor.updates }),
@@ -433,6 +524,8 @@ export function createDefine<
     ): TMiddleware {
       return middleware;
     },
+    guard: ((check: GuardCheck) => createGuard(check, undefined)) as unknown as
+      ServerDefinition<TState, TPlatform, TServices>['guard'],
     service: registerService,
   }) as ServerDefinition<TState, TPlatform, TServices>;
 }
