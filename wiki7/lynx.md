@@ -1223,7 +1223,9 @@ screen in between. `MainActivity` now draws nothing until Lynx says that the pag
 Nor is a page that is laid out always one with something on it. An app whose first page loads its data with `$routed` mounts once the server has
 answered (`lynx/first-page.ts`). Lynx lays out the empty page before that and calls it the first screen, so Storefront showed white between
 the icon and its page, and Stores, whose pages have no `$routed`, did not. So the host also asks whether the page has an element with a size
-(`hasContent`).
+(`hasContent`). A scroll view does not count by itself, only what is in it: a page of HTML tags stands in one as big as the screen
+(`lynx/page-scroll.ts`), which is there before the app is. Counting it let the icon go too early in most starts, and not in those where the
+server answered before the first frame. So look at several starts, and at one with a slow server.
 
 ### Read why the desktop app closed
 

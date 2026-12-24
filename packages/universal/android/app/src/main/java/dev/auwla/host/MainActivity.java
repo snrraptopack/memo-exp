@@ -26,6 +26,7 @@ import com.lynx.tasm.LynxView;
 import com.lynx.tasm.LynxViewBuilder;
 import com.lynx.tasm.LynxViewClient;
 import com.lynx.tasm.behavior.ui.LynxBaseUI;
+import com.lynx.tasm.behavior.ui.scroll.AbsLynxUIScroll;
 import com.lynx.tasm.behavior.ui.scroll.CanceledDrags;
 
 import org.json.JSONArray;
@@ -213,11 +214,21 @@ public final class MainActivity extends Activity implements PageHost {
 
     /** Whether there is something to see: an element of the app's that has a size, or a text in place of the page. */
     private boolean hasContent() {
-        if (page == null) {
-            return true;
-        }
-        for (LynxBaseUI element : page.getLynxUIRoot().getChildren()) {
-            if (element.getWidth() > 0 && element.getHeight() > 0) {
+        return page == null || showsSomethingIn(page.getLynxUIRoot());
+    }
+
+    /**
+     * Whether something in `parent` can be seen. A scroll view counts by what is in it: a page of HTML tags stands in one
+     * that is as big as the screen, and is there before the app is (`lynx/page-scroll.ts`).
+     */
+    private static boolean showsSomethingIn(LynxBaseUI parent) {
+        for (LynxBaseUI element : parent.getChildren()) {
+            boolean hasSize = element.getWidth() > 0 && element.getHeight() > 0;
+            if (hasSize && !(element instanceof AbsLynxUIScroll)) {
+                return true;
+            }
+            // A box without a size may still hold one that has: `position: absolute`.
+            if (showsSomethingIn(element)) {
                 return true;
             }
         }
