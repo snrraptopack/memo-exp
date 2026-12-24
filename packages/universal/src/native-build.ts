@@ -36,6 +36,7 @@ import { drawsSvgText, usedNativeElements, type NativeElement } from './native-e
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from './native.ts';
 import { usesDocument, withPageMembers } from './page-members.ts';
+import { withPlainExports } from './plain-exports.ts';
 import { withWaitedCalls } from './waited-calls.ts';
 
 /** What `buildNative` builds, and how. */
@@ -785,6 +786,22 @@ const TEMPLATE_CSS_OPTIONS = {
 };
 
 /**
+ * What Lynx's plugin rewrites for ES2017 though the engine of the main thread, PrimJS, reads it: `name = value` and
+ * `#name` in a class. Rewritten, each field of each object is a call of `Object.defineProperty`'s stand-in and each
+ * private one a look in a `WeakMap`, in an engine that only interprets: opening a chat of 120 messages made 680,000 of
+ * those calls.
+ *
+ * The rest of the plugin's list stays. PrimJS does not parse `??=`, `#name in object`, `static { }` and `\p{…}` in a
+ * pattern. It parses `??` and `{ ...'text' }` and is wrong about them: `given ?? 'other'` is `null` for a `given` that is
+ * `null`, once the bundle is bytecode, and the text's letters are left out. So test a name in a finished bundle, not
+ * with `new Function`, before it joins this list.
+ */
+const READ_BY_THE_MAIN_THREAD: ReadonlySet<string> = new Set([
+  'transform-class-properties',
+  'transform-private-methods',
+]);
+
+/**
  * Bundle a Lynx page with Rsbuild and Lynx's plugins, into `<outDir>/<name>.bundle`. `buildNative`
  * bundles an app's page with it; the smoke checks bundle their network check's page. Gives the
  * JavaScript the bundle holds, with everything the app never runs already left out.
@@ -846,6 +863,31 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
     },
   };
 
+  /**
+   * Leave the syntax the main thread reads as it was written (`READ_BY_THE_MAIN_THREAD`). The background script keeps the
+   * whole list: on an iPhone it runs in the system's own engine, which can be older.
+   */
+  const pluginMainThreadSyntax: RsbuildPlugin = {
+    name: 'auwla:main-thread-syntax',
+    // After the vanilla Lynx plugin, which gives each of the two scripts its own transform.
+    enforce: 'post',
+    pre: ['lynx:rsbuild:vanilla'],
+    setup(api) {
+      api.modifyBundlerChain({
+        order: 'post',
+        handler(chain, { CHAIN_ID }) {
+          const scripts = chain.module.rule(CHAIN_ID.RULE.JS).oneOf(CHAIN_ID.ONE_OF.JS_MAIN);
+
+          scripts.oneOf('vanilla:main-thread').use(CHAIN_ID.USE.SWC).tap((options) => {
+            const include = (options.env?.include ?? []).filter((name: string) => !READ_BY_THE_MAIN_THREAD.has(name));
+
+            return { ...options, env: { ...options.env, include } };
+          });
+        },
+      });
+    },
+  };
+
   /** Have the runtime itself make native nodes of a compiled template too (`lynx/native-markup.ts`). */
   const pluginNativeMarkup: RsbuildPlugin = {
     name: 'auwla:native-markup',
@@ -865,6 +907,24 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
     name: 'auwla:page-members',
     setup(api) {
       api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/ }, ({ code, resourcePath }) => withPageMembers(code, resourcePath));
+    },
+  };
+
+  /** Calls between modules go straight to the function (`plain-exports.ts`). Before the script is minified. */
+  const pluginPlainExports: RsbuildPlugin = {
+    name: 'auwla:plain-exports',
+    setup(api) {
+      api.processAssets({ stage: 'optimize' }, ({ assets, compilation, sources }) => {
+        for (const [file, source] of Object.entries(assets)) {
+          if (file.endsWith('.js')) {
+            const code = source.source().toString();
+            const plain = withPlainExports(code);
+            if (plain !== code) {
+              compilation.updateAsset(file, new sources.RawSource(plain));
+            }
+          }
+        }
+      });
     },
   };
 
@@ -945,9 +1005,11 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
           enableCSSRule: true,
         }),
         pluginAuwlaLynxCss,
+        pluginMainThreadSyntax,
         pluginCompiledAuwla,
         pluginNativeMarkup,
         pluginPageMembers,
+        pluginPlainExports,
         pluginKeepScripts,
       ],
     },
