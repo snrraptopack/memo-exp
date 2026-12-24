@@ -142,7 +142,7 @@ it('notes what a box has beside its width, for an app that puts one in the middl
   const css = ':root{--pad:0 18px;--gap:24px}.page{max-width:900px;margin:0 auto}'
     + '.a{padding:1px 2px 3px 4px}.b{padding:0 20px;padding-left:5px}.c{padding-inline:1px 2px}.d{padding:var(--pad)}.e{padding:0 calc(var(--gap) + 4px)}'
     + '.f{border:solid red}.g{border:0}.h{border-left:4px solid red}.i{border-width:1px 2px}.j{box-sizing:border-box}'
-    + '.k{padding:0 max(16px,env(safe-area-inset-left))}';
+    + '.k{padding:0 max(16px,var(--gap))}.l{padding:0 max(16px,env(safe-area-inset-left))}';
   expect(sidesIn(css)).toMatchObject({
     a: ['4px', '2px', undefined, undefined, undefined],
     b: ['5px', '20px', undefined, undefined, undefined],
@@ -156,7 +156,29 @@ it('notes what a box has beside its width, for an app that puts one in the middl
     j: [undefined, undefined, undefined, undefined, true],
     // Lynx pads by the plain length of a `max()` that has a variable.
     k: ['16px', '16px', undefined, undefined, undefined],
+    // But the page works out one with an edge of the safe area.
+    l: ['var(--auwla-safe-area-inset-left-least-16,16px)', 'var(--auwla-safe-area-inset-left-least-16,16px)', undefined, undefined, undefined],
   });
+});
+
+it('has the page work out the most of a length and an edge of the safe area', () => {
+  const translated = (value: string) => {
+    const css = `:root{--gap:1rem}.a{top:${value}}`;
+    const context = cssContext([css]);
+    return [/\.a\{top:(.*)\}/.exec(toLynxCss(css, context))![1], ...(context.notes.insets ?? []).map(({ edge, least }) => `${edge} ${least}`)];
+  };
+  expect(translated('env(safe-area-inset-top)')).toEqual(['var(--auwla-safe-area-inset-top,0px)']);
+  expect(translated('max(16px, env(safe-area-inset-top))')).toEqual(['var(--auwla-safe-area-inset-top-least-16,16px)', 'top 16']);
+  expect(translated('max(env(safe-area-inset-bottom, 0px), var(--gap), 4px)')).toEqual(['var(--auwla-safe-area-inset-bottom-least-16,16px)', 'bottom 16']);
+  expect(translated('calc(max(20px, env(safe-area-inset-top)) + 8px)')).toEqual(['calc(var(--auwla-safe-area-inset-top-least-20,20px) + 8px)', 'top 20']);
+  expect(translated('max(20px, calc(env(safe-area-inset-top) + 8px))')).toEqual(['calc(var(--auwla-safe-area-inset-top-least-12,12px) + 8px)', 'top 12']);
+  // The edge with more is always the most here.
+  expect(translated('max(4px, env(safe-area-inset-top) + 8px)')).toEqual(['calc(var(--auwla-safe-area-inset-top,0px) + 8px)']);
+});
+
+it("translates the safe area in the app's own variables", () => {
+  expect(toLynxCss(':root{--top: env(safe-area-inset-top);--side: max(12px, env(safe-area-inset-left))}'))
+    .toBe(':root{--top:var(--auwla-safe-area-inset-top,0px);--side:var(--auwla-safe-area-inset-left-least-12,12px)}');
 });
 
 it('notes no sides where nothing is in the middle, or every box has its padding within its width', () => {

@@ -8,7 +8,7 @@
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
 import type { ColorNote, CssNotes, GeneratedBox, ScopedVars, StyleHint } from '../src/lynx-css';
-import { COLOR_VARIABLE, type GeneratedPlace } from '../src/lynx-names';
+import { COLOR_VARIABLE, type GeneratedPlace, type LeastInset } from '../src/lynx-names';
 
 export type StyleNotes = CssNotes;
 
@@ -516,6 +516,11 @@ export function pageClassesForThoseWithin(): string {
 /** Whether the hints say what boxes have beside their width. */
 export function notesSides(): boolean {
   return notes.sides === true;
+}
+
+/** Each edge of the safe area that a style wants to be some pixels at least. */
+export function leastInsets(): readonly LeastInset[] {
+  return notes.insets ?? [];
 }
 
 /** The attributes some style selects by, each with the class that stands for it. */

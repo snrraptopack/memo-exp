@@ -1294,10 +1294,14 @@ An app that asks for it and has `env(safe-area-inset-top)` in none of its styles
 ```
 
 Lynx on Android gives these no value, so the native build writes each as a CSS variable
-([lynx-css.ts](../packages/universal/src/lynx-css.ts)), and the page sets the variables from what
+([css-insets.ts](../packages/universal/src/css-insets.ts)), and the page sets the variables from what
 the app sends, at the start and whenever it changes
 ([safe-area.ts](../packages/universal/lynx/safe-area.ts)). They are zero on the desktop and in Lynx
-Explorer. They work in `calc()` and in an element's own `style`.
+Explorer. They work in `calc()`, in the app's own variables (`--top: env(safe-area-inset-top)`) and in an element's own `style`.
+
+`max(16px, env(safe-area-inset-top))` works too, and with `rem`, a variable that is a plain length, or a few pixels added to the
+edge. Lynx itself takes a `max()` with a variable in it for the plain length, so the page works these out and sets a variable for
+each. In an element's own `style` it is `px` and an edge.
 
 The keyboard takes its space from the page either way, so a field at the bottom stays in view.
 

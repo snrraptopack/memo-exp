@@ -20,6 +20,17 @@ export const SCOPE_CLASS_PREFIX = 'aw-s-';
 /** The variable with the color of the words, where an app draws something else in it (`css-companions.ts`). */
 export const COLOR_VARIABLE = '--aw-color';
 
+/** An edge of the safe area, and the pixels it is to be at least: `max(16px, env(safe-area-inset-top))`. */
+export interface LeastInset {
+  readonly edge: 'top' | 'right' | 'bottom' | 'left';
+  readonly least: number;
+}
+
+/** The variable with that size (`css-insets.ts`, `lynx/safe-area.ts`). */
+export function insetVariable({ edge, least }: LeastInset): string {
+  return `--auwla-safe-area-inset-${edge}${least === 0 ? '' : `-least-${String(least).replace('.', '_')}`}`;
+}
+
 /** `:focus` and `:focus-visible`: the field the person types in. Lynx tells of no other focus. */
 export const FOCUS_CLASS = 'aw-focus';
 

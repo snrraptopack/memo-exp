@@ -35,7 +35,7 @@
  * native tree must know to build an element right is noted for it (`StyleHint`).
  *
  * And one value: `env(safe-area-inset-top)` and the other three edges, which Lynx on Android gives
- * no size, become variables the page sets (`lynx/safe-area.ts`).
+ * no size, become variables the page sets (`css-insets.ts`).
  *
  * `backdrop-filter: blur(…)` is taken out, and noted for the native tree, which has Lynx's own element do it.
  *
@@ -45,6 +45,7 @@ import { Features, transform } from 'lightningcss';
 import { generate, List, parse, walk, type CssNode, type ListItem, type Rule } from 'css-tree';
 import { dropNames, gridByPart, namedGrids, numberPlaces, rowPlaces, type NamedGrid, type RowPlaces } from './css-areas.ts';
 import { followColor, takesColorHere, variablesWithin, weightByAxis } from './css-companions.ts';
+import { insetsAsVariables } from './css-insets.ts';
 import { heightRules, mayOverlap, rowShares, sharesOf, type RowShares } from './css-rows.ts';
 import { gatherRules } from './css-rules.ts';
 import { needsSides, sidesOf, type SideHints } from './css-sides.ts';
@@ -53,15 +54,12 @@ import {
   COLOR_MIX, colorOfMix, declarationOf, nativeDeclarations, nativeVariable, paintsOf, sameMix, stopsInPercent, valueOf, type Paint, type Pair,
 } from './css-values.ts';
 import { HTML_TAGS, placeClass, tagClass } from './html-tags.ts';
-import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, SCOPE_CLASS_PREFIX, type GeneratedPlace } from './lynx-names.ts';
+import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, SCOPE_CLASS_PREFIX, type GeneratedPlace, type LeastInset } from './lynx-names.ts';
 
 const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
 const DISABLED_CLASS = 'aw-disabled';
 const CURRENT_CLASS = 'aw-current';
 const CHECKED_CLASS = 'aw-checked';
-/** An edge of the safe area, as `env()` names it, and the variable that holds its size here. */
-const SAFE_AREA_NAME = /^safe-area-inset-(?:top|right|bottom|left)$/;
-const SAFE_AREA_VARIABLE_PREFIX = '--auwla-';
 const DOCUMENT_ELEMENTS = new Set(['body', 'html']);
 
 /** A rule's `backdrop-filter: blur(…)`: the classes of the element it selects, and how far (`lynx/backdrop.ts`). */
@@ -207,6 +205,8 @@ export interface CssNotes {
   readonly around?: string[];
   /** Whether the hints say what boxes have beside their width (`css-sides.ts`). */
   sides?: true;
+  /** Each edge of the safe area that a style wants to be some pixels at least (`css-insets.ts`). */
+  insets?: LeastInset[];
 }
 
 export function cssNotes(): CssNotes {
@@ -324,6 +324,11 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   const { notes: { blurs }, notes } = context;
   const ast = parse(css);
   stripViewTransitions(ast);
+  const insets = notes.insets ?? [];
+  insetsAsVariables(ast, context.variables, insets);
+  if (insets.length > 0) {
+    notes.insets = insets;
+  }
   writeOutChoices(ast);
   gatherRules(ast);
   gridByPart(ast);
@@ -337,7 +342,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
         return;
       }
 
-      const replacement = nativeSelector(node, notes) ?? safeAreaVariable(node);
+      const replacement = nativeSelector(node, notes);
       if (replacement !== null) {
         list.replace(item, list.createItem(replacement));
       }
@@ -1812,32 +1817,6 @@ function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
   }
 
   return null;
-}
-
-/**
- * `env(safe-area-inset-top)` as the variable that holds its size: `var(--auwla-safe-area-inset-top,
- * 0px)`. A fallback of its own is dropped, as a browser never uses it for a name it knows. Null for
- * anything else.
- */
-function safeAreaVariable(node: CssNode): CssNode | null {
-  if (node.type !== 'Function' || node.name !== 'env') {
-    return null;
-  }
-
-  const name = node.children.first;
-  if (name?.type !== 'Identifier' || !SAFE_AREA_NAME.test(name.name)) {
-    return null;
-  }
-
-  return {
-    type: 'Function',
-    name: 'var',
-    children: new List<CssNode>().fromArray([
-      { type: 'Identifier', name: SAFE_AREA_VARIABLE_PREFIX + name.name },
-      { type: 'Operator', value: ',' },
-      { type: 'Dimension', value: '0', unit: 'px' },
-    ]),
-  };
 }
 
 /**
