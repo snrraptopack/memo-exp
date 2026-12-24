@@ -2,8 +2,8 @@
  * The form fixture's smoke check, run on the Lynx main thread (`desktop-smoke.js`): what each field is
  * told, the text both kinds hold, the events beside a press, and a row that scrolls sideways.
  */
-import type { NativeNode } from '../../lynx/native-tree';
-import { inputText } from '../../lynx/elements';
+import type { NativeNode } from '../../lynx/tree/native-tree';
+import { inputText } from '../../lynx/tree/elements';
 import { boxOf, labelOf, oneWithClass, waitFor, withClass } from './probe-tree';
 
 /** An attribute as Lynx has it. */

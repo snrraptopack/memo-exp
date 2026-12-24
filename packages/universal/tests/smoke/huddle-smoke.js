@@ -37,8 +37,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { app, lynxBridge, LynxWindow } from '@lynx-js/lynxtron';
-import { openCookies } from '../../hosts/cookies.js';
-import { serveNetwork } from '../../hosts/host-network.js';
+import { openCookies } from '../../desktop/cookies.js';
+import { serveNetwork } from '../../desktop/host-network.js';
 
 const SERVER_FILE = fileURLToPath(new URL('../fixtures/huddle/dist/server.js', import.meta.url));
 

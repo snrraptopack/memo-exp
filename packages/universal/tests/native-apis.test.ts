@@ -1,8 +1,8 @@
-/** Which native APIs an app uses (`src/native-apis.ts`), found in its bundled code. */
+/** Which native APIs an app uses (`src/build/native-apis.ts`), found in its bundled code. */
 import { expect, it } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NATIVE_APIS, namedLocales, usedNativeApis, usesNetwork } from '../src/native-apis.ts';
+import { NATIVE_APIS, namedLocales, usedNativeApis, usesNetwork } from '../src/build/native-apis.ts';
 
 const used = (code: string, leaveOut?: readonly string[]) => usedNativeApis(code, leaveOut).map(({ name }) => name);
 
@@ -52,10 +52,10 @@ it('leaves out what the app says it does not want', () => {
 });
 
 it('has the page side and the Java of each', () => {
-  const root = join(import.meta.dir, '..');
   for (const { name, install, javaClass } of NATIVE_APIS) {
-    expect(readFileSync(join(root, 'lynx/apis', `${name}.ts`), 'utf8')).toContain(`export function ${install}(`);
-    expect(existsSync(join(root, 'android-apis', name, `${javaClass}.java`))).toBe(true);
+    const folder = join(import.meta.dir, '../apis', name);
+    expect(readFileSync(join(folder, 'page.ts'), 'utf8')).toContain(`export function ${install}(`);
+    expect(existsSync(join(folder, 'android', `${javaClass}.java`))).toBe(true);
   }
 });
 

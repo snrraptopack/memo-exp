@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 
 /**
  * Shows each change to the app as it is saved, while `auwla android --watch` runs on the PC. The
- * PC gives the app's bundle over the cable (`src/live-updates.ts`):
+ * PC gives the app's bundle over the cable (`src/android/live-updates.ts`):
  *
  * - The page starts with the PC's bundle, rather than the one the app was installed with.
  * - The app then asks for the next one, and starts its screen again when there is one, on the page

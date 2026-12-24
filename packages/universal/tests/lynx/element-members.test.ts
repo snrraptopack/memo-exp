@@ -26,10 +26,10 @@ function fakeElement(words?: string): FakeElement {
 
 mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestroyed: () => false }));
 
-const { NativeNode, setLinkFollower } = await import('../../lynx/native-tree');
-const { flushPage } = await import('../../lynx/flush');
-const { setStyleNotes } = await import('../../lynx/style-notes');
-const { cssContext, toLynxCss } = await import('../../src/lynx-css');
+const { NativeNode, setLinkFollower } = await import('../../lynx/tree/native-tree');
+const { flushPage } = await import('../../lynx/tree/flush');
+const { setStyleNotes } = await import('../../lynx/styles/style-notes');
+const { cssContext, toLynxCss } = await import('../../src/css/lynx-css');
 
 beforeEach(() => {
   nextId = 1;

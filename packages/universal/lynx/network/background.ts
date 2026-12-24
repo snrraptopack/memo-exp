@@ -7,7 +7,7 @@
  *
  * - The desktop host (Lynxtron) and the Android app say they make requests themselves, in the
  *   page's start data (`network: 'host'`). Requests go to the host over its bridge, and the parts
- *   come back as global events (`hostNetwork`; on the host's side, `hosts/host-network.js` and
+ *   come back as global events (`hostNetwork`; on the host's side, `desktop/host-network.js` and
  *   `PageNetwork.java`). Lynx's own `fetch` would not do on either: Lynxtron's fails with
  *   "request_func is unimplemented", and Android's never stops a request the page called off, and
  *   ends a live stream that stays quiet for 10 seconds.
@@ -16,7 +16,7 @@
  * - A host with neither fails each request with a message saying so (`noNetwork`).
  */
 import type { BTSPageRuntime } from '@lynx-js/lynx-runtime';
-import { hostBridgeSend } from '../bridge';
+import { hostBridgeSend } from '../host/bridge';
 import { base64ToBytes, bytesToBase64 } from '../web-platform/bytes';
 import { serveSockets } from './background-sockets';
 import {
@@ -174,7 +174,7 @@ interface LynxResponse {
  * and sent as one chunk.
  *
  * Lynx streams bodies because the bundle is built to ask for it (`enableFetchAPIStandardStreaming`,
- * `src/native-build.ts`). A request must not ask again with Lynx's older `useStreaming`: on
+ * `src/build/native-build.ts`). A request must not ask again with Lynx's older `useStreaming`: on
  * Android that selects a reader which takes only a body with its transfer's chunk lengths still
  * in it, and fails every ordinary one, so a JSON answer never arrives.
  */

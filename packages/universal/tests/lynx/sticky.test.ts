@@ -1,8 +1,8 @@
-/** `position: sticky` on the desktop (`lynx/sticky.ts`): where the element goes as its scroller scrolls. */
+/** `position: sticky` on the desktop (`lynx/layout/sticky.ts`): where the element goes as its scroller scrolls. */
 import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
-import { flushPage } from '../../lynx/flush';
-import { layersChanged, pageVariables, recheckSticky, Sticky, type StickyState } from '../../lynx/sticky';
+import { flushPage } from '../../lynx/tree/flush';
+import { layersChanged, pageVariables, recheckSticky, Sticky, type StickyState } from '../../lynx/layout/sticky';
 
 interface Box {
   top: number;

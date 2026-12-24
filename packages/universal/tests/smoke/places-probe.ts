@@ -5,7 +5,7 @@
  * Enter or tap to its element the way Lynx would (`NativeNode.dispatchNative`). The host also
  * clicks the window's menu items itself, between checks, and reads the app back with `read`.
  */
-import type { NativeNode } from '../../lynx/native-tree';
+import type { NativeNode } from '../../lynx/tree/native-tree';
 import { boxOf, labelOf, nativeClasses, oneWithClass, withClass } from './probe-tree';
 
 /** The pieces of the app the checks read, found by their authored classes. */

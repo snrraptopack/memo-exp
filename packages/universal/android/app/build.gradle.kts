@@ -19,7 +19,7 @@ fun setting(name: String): String =
     app.getProperty(name) ?: throw GradleException("auwla.properties has no $name.")
 
 // Lynx's Android libraries, all at one version. It runs bundles that target Lynx 3.2 and later,
-// which is what the native build makes (`src/native-build.ts`).
+// which is what the native build makes (`src/build/native-build.ts`).
 val lynxVersion = "4.3.0"
 
 android {

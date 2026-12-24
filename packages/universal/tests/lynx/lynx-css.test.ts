@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { cssContext, flatCss, toLynxCss } from '../../src/lynx-css.ts';
-import { setStyleNotes, stylesDiffer } from '../../lynx/style-notes';
+import { cssContext, flatCss, toLynxCss } from '../../src/css/lynx-css.ts';
+import { setStyleNotes, stylesDiffer } from '../../lynx/styles/style-notes';
 
 it('turns scope selectors into the classes the native tree sets', () => {
   const css = `

@@ -7,7 +7,7 @@
  *
  * Each app's bundle is built with its checks (`<app>-probe.ts`), which its page runs when this
  * asks (`lynx/page.ts`). The app runs in a windowless window of the desktop host
- * (`hosts/app-host.js`), from an empty data folder of its own, so the checks never see, or change,
+ * (`desktop/app-host.js`), from an empty data folder of its own, so the checks never see, or change,
  * what a real run saved.
  */
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { app, clipboard, dialog, Menu, Notification } from '@lynx-js/lynxtron';
-import { DEFAULT_TITLE, hostApp, menuBarNow, readSavedValues } from '../../hosts/app-host.js';
+import { DEFAULT_TITLE, hostApp, menuBarNow, readSavedValues } from '../../desktop/app-host.js';
 
 const appName = argumentAfter('--app');
 const bundle = argumentAfter('--bundle');
@@ -25,7 +25,7 @@ const server = argumentAfter('--server');
 /** A picture the person picks in the phone fixture's check. */
 const PICTURE = fileURLToPath(new URL('../fixtures/places/images/kyoto.jpg', import.meta.url));
 
-/** The size of the text file they pick with it: longer than one piece of a file (`hosts/host-calls.js`). */
+/** The size of the text file they pick with it: longer than one piece of a file (`desktop/host-calls.js`). */
 const LONG_TEXT = 500_000;
 
 /** Each app's window, and what its checks must report. */

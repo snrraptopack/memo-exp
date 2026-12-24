@@ -33,7 +33,7 @@ import okio.ByteString;
 
 /**
  * The page's requests (`fetch`), made with OkHttp. This is the phone's counterpart of the desktop
- * host's network (`hosts/host-network.js`), with the same messages (`lynx/network/messages.ts`).
+ * host's network (`desktop/host-network.js`), with the same messages (`lynx/network/messages.ts`).
  *
  * The page numbers each request. The response goes back in parts, as global events that carry the
  * number: the head as soon as it arrives, each chunk of the body as it comes, then the end, or an

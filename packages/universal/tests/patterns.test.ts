@@ -1,6 +1,6 @@
-/** Patterns with `\p{…}` that a function has, on a native page (`src/patterns.ts`). */
+/** Patterns with `\p{…}` that a function has, on a native page (`src/build/patterns.ts`). */
 import { expect, it } from 'bun:test';
-import { withPatternsKept } from '../src/patterns.ts';
+import { withPatternsKept } from '../src/build/patterns.ts';
 
 /** Run `code`, which exports nothing and ends in `return`, as a function's body. */
 function run(code: string): unknown {

@@ -2,7 +2,7 @@
  * The core fixture's smoke check, run on the Lynx main thread (`desktop-smoke.js`): what each part of the
  * app shows, and what it shows after each press.
  */
-import type { NativeNode } from '../../lynx/native-tree';
+import type { NativeNode } from '../../lynx/tree/native-tree';
 import { boxOf, nativeChildIds, oneWithClass, withClass } from './probe-tree';
 
 /** Longer than anything in the app takes. */

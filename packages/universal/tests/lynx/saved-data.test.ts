@@ -1,9 +1,9 @@
-/** The data a native page keeps for the next time (`lynx/saved-data.ts`), over Auwla's own data layer. */
+/** The data a native page keeps for the next time (`lynx/saved/saved-data.ts`), over Auwla's own data layer. */
 import { afterEach, expect, it } from 'bun:test';
 import { createDataRuntime } from '../../../data/src/client';
 import { disposeFetchResource } from '../../../data/src/resource';
 import { endDataStream } from '../../../data/src/restoration';
-import { isSignInChange, SAVED_DATA_KEY, SavedData, type KeptRuntime } from '../../lynx/saved-data';
+import { isSignInChange, SAVED_DATA_KEY, SavedData, type KeptRuntime } from '../../lynx/saved/saved-data';
 
 const wait = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 

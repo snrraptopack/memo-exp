@@ -1,6 +1,6 @@
-/** What code reads of `window` and `document`, on a native page (`src/page-members.ts`). */
+/** What code reads of `window` and `document`, on a native page (`src/build/page-members.ts`). */
 import { expect, it } from 'bun:test';
-import { usesDocument, withPageMembers } from '../src/page-members.ts';
+import { usesDocument, withPageMembers } from '../src/build/page-members.ts';
 
 /** `code` is left as it is. */
 function isKept(code: string, path?: string): void {

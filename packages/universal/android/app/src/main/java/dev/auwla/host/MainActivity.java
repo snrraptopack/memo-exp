@@ -41,7 +41,7 @@ import java.util.Locale;
 
 /**
  * The app's one screen: the Auwla app's page, in a LynxView that fills it. This is the phone's
- * counterpart of the desktop host (`hosts/app-host.js`), and speaks to the page the same way:
+ * counterpart of the desktop host (`desktop/app-host.js`), and speaks to the page the same way:
  *
  * - The page starts with its saved values (`SavedValues`), and sends each change to be kept.
  * - It sends each request here to be made (`PageNetwork`), and each call to one of the phone's own
@@ -196,7 +196,7 @@ public final class MainActivity extends Activity implements PageHost {
      * away with the first frame the app draws, and that one would be empty while the page is still being built.
      *
      * That Lynx has laid the page out is not enough. An app whose first page loads its data (`$routed`) puts nothing on it
-     * until the server has answered (`lynx/first-page.ts`), and Lynx lays out that empty page as well.
+     * until the server has answered (`lynx/pages/first-page.ts`), and Lynx lays out that empty page as well.
      *
      * https://developer.android.com/develop/ui/views/launch/splash-screen#suspend-drawing
      */
@@ -223,7 +223,7 @@ public final class MainActivity extends Activity implements PageHost {
 
     /**
      * Whether something in `parent` can be seen. A scroll view counts by what is in it: a page of HTML tags stands in one
-     * that is as big as the screen, and is there before the app is (`lynx/page-scroll.ts`).
+     * that is as big as the screen, and is there before the app is (`lynx/layout/page-scroll.ts`).
      */
     private static boolean showsSomethingIn(LynxBaseUI parent) {
         for (LynxBaseUI element : parent.getChildren()) {
@@ -521,7 +521,7 @@ public final class MainActivity extends Activity implements PageHost {
         cookies.write(url, text, number);
     }
 
-    /** The cookies the page may read have changed (`lynx/document-cookie.ts`, `CookiesNow`). Called on any thread. */
+    /** The cookies the page may read have changed (`lynx/saved/document-cookie.ts`, `CookiesNow`). Called on any thread. */
     private void onCookiesChange(String readable, int written) {
         JavaOnlyMap now = new JavaOnlyMap();
         now.putString("cookies", readable);

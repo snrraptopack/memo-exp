@@ -1,9 +1,9 @@
-/** The sizes of the screen's edges, which the page gives to an app's styles as variables (`lynx/safe-area.ts`). */
+/** The sizes of the screen's edges, which the page gives to an app's styles as variables (`lynx/layout/safe-area.ts`). */
 import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
-import { cssContext, toLynxCss } from '../../src/lynx-css';
-import { pageStyle, setSafeArea, withSafeAreaVariables } from '../../lynx/safe-area';
-import { setStyleNotes } from '../../lynx/style-notes';
+import { cssContext, toLynxCss } from '../../src/css/lynx-css';
+import { pageStyle, setSafeArea, withSafeAreaVariables } from '../../lynx/layout/safe-area';
+import { setStyleNotes } from '../../lynx/styles/style-notes';
 
 const page = {} as Parameters<typeof setSafeArea>[0];
 

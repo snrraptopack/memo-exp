@@ -7,7 +7,7 @@
  *     lynxtron tests/smoke/network-smoke.js --bundle <file>    (run by `run.ts`: `bun run smoke`)
  *
  * The requests travel as in any app: main thread → background thread → this host's Node `fetch`
- * (`hosts/host-network.js`) → the test server, and back in parts.
+ * (`desktop/host-network.js`) → the test server, and back in parts.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -15,8 +15,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { app, lynxBridge, LynxWindow } from '@lynx-js/lynxtron';
-import { openCookies } from '../../hosts/cookies.js';
-import { serveNetwork } from '../../hosts/host-network.js';
+import { openCookies } from '../../desktop/cookies.js';
+import { serveNetwork } from '../../desktop/host-network.js';
 
 /** Whether the server saw the endless response's request end, as an abort should make it. */
 let endlessClosed = false;

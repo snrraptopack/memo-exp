@@ -3,13 +3,13 @@
  * asks for, and what the app gets back.
  */
 import { beforeEach, expect, it } from 'bun:test';
-import { installClipboard } from '../../lynx/apis/clipboard';
-import { installFiles } from '../../lynx/apis/files';
-import { connectHostCalls } from '../../lynx/apis/host-calls';
-import { installGeolocation } from '../../lynx/apis/location';
-import { installNotification } from '../../lynx/apis/notification';
-import { installShare } from '../../lynx/apis/share';
-import { installVibrate } from '../../lynx/apis/vibrate';
+import { installClipboard } from '../../apis/clipboard/page';
+import { installFiles } from '../../apis/files/page';
+import { connectHostCalls } from '../../lynx/host/host-calls';
+import { installGeolocation } from '../../apis/location/page';
+import { installNotification } from '../../apis/notification/page';
+import { installShare } from '../../apis/share/page';
+import { installVibrate } from '../../apis/vibrate/page';
 import { File as PageFile } from '../../lynx/web-platform/blob';
 import { createFetch } from '../../lynx/web-platform/fetch';
 import { FormData as PageFormData } from '../../lynx/web-platform/form-data';

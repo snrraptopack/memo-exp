@@ -1,8 +1,8 @@
-/** `Intl.Segmenter` on a native page (`lynx/segmenter.ts`), against the one of the engine the tests run in. */
+/** `Intl.Segmenter` on a native page (`lynx/web-platform/segmenter.ts`), against the one of the engine the tests run in. */
 import { expect, it } from 'bun:test';
 
 (globalThis as { __MAIN_THREAD__?: boolean }).__MAIN_THREAD__ = false;
-const { Segmenter } = await import('../../lynx/segmenter');
+const { Segmenter } = await import('../../lynx/web-platform/segmenter');
 
 const TEXTS = ['Hello', '😂😂', '❤️‍🔥', '👨‍👩‍👧‍👦!', '👍🏽👍', '🇬🇭🇳🇬', 'é', 'a\r\nb', '한국어', '한', '☝️ 1️⃣', '', 'Ɛyɛ dɛ', '🏴󠁧󠁢󠁥󠁮󠁧󠁿'];
 

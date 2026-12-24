@@ -1,16 +1,16 @@
 /**
- * What `auwla android --watch` is made of (`src/live-updates.ts`): hearing of the files that are saved,
+ * What `auwla android --watch` is made of (`src/android/live-updates.ts`): hearing of the files that are saved,
  * and giving the phone each new bundle.
  */
 import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { androidParts, keepClear, needsNewApp } from '../src/android.ts';
-import { isSourceFile, serveUpdates, watchProject } from '../src/live-updates.ts';
-import { NATIVE_APIS } from '../src/native-apis.ts';
-import { nativeSettings } from '../src/native-config.ts';
-import { NATIVE_ELEMENTS } from '../src/native-elements.ts';
+import { androidParts, keepClear, needsNewApp } from '../src/android/android.ts';
+import { isSourceFile, serveUpdates, watchProject } from '../src/android/live-updates.ts';
+import { NATIVE_APIS } from '../src/build/native-apis.ts';
+import { nativeSettings } from '../src/build/native-config.ts';
+import { NATIVE_ELEMENTS } from '../src/build/native-elements.ts';
 
 /** What each test leaves to be ended. */
 const endings: (() => void)[] = [];

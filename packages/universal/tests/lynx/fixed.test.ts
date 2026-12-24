@@ -1,7 +1,7 @@
-/** What is `position: fixed` and has a `z-index` goes back to the window after a box around it was a layer (`lynx/fixed.ts`). */
+/** What is `position: fixed` and has a `z-index` goes back to the window after a box around it was a layer (`lynx/layout/fixed.ts`). */
 import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
-import { cssContext, toLynxCss } from '../../src/lynx-css';
+import { cssContext, toLynxCss } from '../../src/css/lynx-css';
 
 interface FakeElement {
   readonly children: FakeElement[];
@@ -21,10 +21,10 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
   isDestroyed: () => false,
 }));
 
-const { flushPage } = await import('../../lynx/flush');
-const { hangAgainSoon, LAYER_LINGERS } = await import('../../lynx/fixed');
-const { NativeNode } = await import('../../lynx/native-tree');
-const { setStyleNotes } = await import('../../lynx/style-notes');
+const { flushPage } = await import('../../lynx/tree/flush');
+const { hangAgainSoon, LAYER_LINGERS } = await import('../../lynx/layout/fixed');
+const { NativeNode } = await import('../../lynx/tree/native-tree');
+const { setStyleNotes } = await import('../../lynx/styles/style-notes');
 
 beforeEach(() => {
   shown = [];

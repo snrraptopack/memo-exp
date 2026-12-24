@@ -2,9 +2,9 @@
  * What the page knows of each language it can write dates and numbers in.
  *
  * A browser carries this for every language, which is megabytes. A page here has it for the ones the
- * person reads, which the host gives as the app starts (`hosts/locale-data.js` on the desktop,
+ * person reads, which the host gives as the app starts (`apis/locales/locale-data.js` on the desktop,
  * `LocalesApi.java` on Android), and for American English and the languages the app names in its code,
- * which the build puts in the bundle (`src/native-build.ts`).
+ * which the build puts in the bundle (`src/build/native-build.ts`).
  */
 
 /** The six kinds of number a language may have words for: 1 day, 2 days. */

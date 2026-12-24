@@ -1,7 +1,7 @@
 import type { SourceLanguage } from '@auwla/compiler';
 import { createAuwlaSource } from '@auwla/jsx-plus/language';
-import { BUILT_IN_NAMES, HEAD_BUILT_IN_NAMES } from './components.ts';
-import { lowercaseTags } from './lowercase.ts';
+import { BUILT_IN_NAMES, HEAD_BUILT_IN_NAMES } from './language/components.ts';
+import { lowercaseTags } from './language/lowercase.ts';
 
 /** Every built-in a native build lowercases: the shown ones, and the window menu's. */
 const LOWERCASED: readonly string[] = [...BUILT_IN_NAMES, ...HEAD_BUILT_IN_NAMES];

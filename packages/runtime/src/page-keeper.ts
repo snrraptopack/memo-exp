@@ -3,7 +3,7 @@
  *
  * In a browser nothing is installed here. A page that is left ends: its effects stop, its state goes
  * and its nodes are removed. A renderer for a phone's app can install a keeper instead
- * (`packages/universal/lynx/kept-pages.ts`). The keeper then holds the page while another is shown,
+ * (`packages/universal/lynx/pages/kept-pages.ts`). The keeper then holds the page while another is shown,
  * and gives it back when the person returns.
  *
  * The router is not part of this. It says which page to show, and the value slot or list that shows

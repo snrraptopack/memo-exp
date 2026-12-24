@@ -13,7 +13,7 @@
  *   response for its live queries.
  */
 import type { BTSPageRuntime } from '@lynx-js/lynx-runtime';
-import { hostBridgeSend } from '../bridge';
+import { hostBridgeSend } from '../host/bridge';
 import type { HostNetworkData } from './background';
 import {
   SOCKET_CLOSE,

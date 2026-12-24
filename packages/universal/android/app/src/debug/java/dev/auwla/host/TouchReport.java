@@ -8,7 +8,7 @@ import java.util.function.Consumer;
 /**
  * Tells the PC how each touch went, as the phone saw it, while `auwla android --watch` runs: where the finger went down
  * and up, and how long the app needed for it. What the page heard of the same touch is told by the page itself
- * (`lynx/touch-notes.ts`), so the two can be compared when a swipe or a press does nothing.
+ * (`lynx/tree/touch-notes.ts`), so the two can be compared when a swipe or a press does nothing.
  */
 final class TouchReport {
 

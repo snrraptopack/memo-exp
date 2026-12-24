@@ -1,12 +1,12 @@
 /**
- * Native route transitions (`lynx/page-motion.ts`): forward/back slides, responsive master-detail
+ * Native route transitions (`lynx/pages/page-motion.ts`): forward/back slides, responsive master-detail
  * panes toggling `display: none`, and suspended skeleton→content cross-fades.
  */
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { createApplicationRuntime } from '@auwla/runtime/client';
 import { createMemoryRouteHistory } from '@auwla/router';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
-import { toLynxCss, cssContext } from '../../src/lynx-css';
+import { toLynxCss, cssContext } from '../../src/css/lynx-css';
 
 interface FakeElement {
   readonly id: number;
@@ -96,11 +96,11 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
   sendMessage: () => {},
 }));
 
-const { NativeNode, attachNativePage, nativeRuntimeDocument } = await import('../../lynx/native-tree');
-const { setStyleNotes } = await import('../../lynx/style-notes');
-const { startPageMotion } = await import('../../lynx/page-motion');
-const { flushPage } = await import('../../lynx/flush');
-const { surroundingsOf, windowStylesChanged } = await import('../../lynx/surroundings');
+const { NativeNode, attachNativePage, nativeRuntimeDocument } = await import('../../lynx/tree/native-tree');
+const { setStyleNotes } = await import('../../lynx/styles/style-notes');
+const { startPageMotion } = await import('../../lynx/pages/page-motion');
+const { flushPage } = await import('../../lynx/tree/flush');
+const { surroundingsOf, windowStylesChanged } = await import('../../lynx/styles/surroundings');
 const { readRouteTransition, runWithApplicationRuntime } = await import('@auwla/runtime/client');
 
 function transition(

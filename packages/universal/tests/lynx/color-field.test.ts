@@ -1,6 +1,6 @@
-/** The colors of `<input type="color">` (`lynx/color-field.ts`). The sheet it opens is looked at in Lynxtron. */
+/** The colors of `<input type="color">` (`elements/form/color-field.ts`). The sheet it opens is looked at in Lynxtron. */
 import { expect, it } from 'bun:test';
-import { colorValue, toHex, toHueColor } from '../../lynx/color-field';
+import { colorValue, toHex, toHueColor } from '../../elements/form/color-field';
 
 it('has the value a browser gives', () => {
   expect(colorValue('#B85D43')).toBe('#b85d43');

@@ -5,7 +5,7 @@
  * The checks find nodes by their authored classes, as a reader of the app's markup would, and
  * read what Lynx itself holds: element ids, children and classes.
  */
-import type { NativeNode } from '../../lynx/native-tree';
+import type { NativeNode } from '../../lynx/tree/native-tree';
 
 /** Every node under `root`, `root` included, in document order. */
 function* descendants(root: NativeNode): Generator<NativeNode> {

@@ -1,6 +1,6 @@
 /**
  * One app's Lynx page. The native build writes each app's entry, which calls this module
- * (`pageEntry`, `src/native-build.ts`).
+ * (`pageEntry`, `src/build/native-build.ts`).
  *
  * Lynx runs a page's script on two threads, and builds each entry once for each of them:
  *
@@ -60,34 +60,34 @@ import { isDestroyed, onDestroy, onMessage, onRenderPage, onUpdateData, sendMess
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { setStorageBackend } from '@auwla/universal/storage';
-import { hostBridgeSend } from './bridge';
-import { hostStorage, savedValuesIn } from './host-storage';
-import type { serveHostCalls } from './apis/background';
-import type { connectHostCalls, HostAnswer, HostEvent } from './apis/host-calls';
+import { hostBridgeSend } from './host/bridge';
+import { hostStorage, savedValuesIn } from './saved/host-storage';
+import type { serveHostCalls } from './host/background';
+import type { connectHostCalls, HostAnswer, HostEvent } from './host/host-calls';
 import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
-import { COOKIES, COOKIE_WRITE, type CookiesNow, type passCookies, type startCookies } from './document-cookie';
-import type { keepData } from './keep-data';
-import type { NativeRouter, PageHistory, startRouter } from './router';
-import type { prepareFirstPage } from './first-page';
-import { ResizeObserver } from './resize-observer';
+import { COOKIES, COOKIE_WRITE, type CookiesNow, type passCookies, type startCookies } from './saved/document-cookie';
+import type { keepData } from './saved/keep-data';
+import type { NativeRouter, PageHistory, startRouter } from './pages/router';
+import type { prepareFirstPage } from './pages/first-page';
+import { ResizeObserver } from './layout/resize-observer';
 import { defineMissing } from './web-platform/define';
-import { installFormGlobals } from './fields';
-import { closeLayer } from './layer';
-import { watchScheme } from './document';
+import { installFormGlobals } from '../elements/form/fields';
+import { closeLayer } from '../elements/dialog/layer';
+import { watchScheme } from './tree/document';
 import { isPhone } from './platform';
-import { afterLayout, flushPage } from './flush';
+import { afterLayout, flushPage } from './tree/flush';
 import { prepareApp, type CompiledApp, type MountedApp } from './mount-app';
-import type { NativeNode } from './native-tree';
-import { setLinkOpener } from './open-link';
-import { setMediaBase } from './media-address';
-import { setStyleNotes, stylesDiffer, type StyleNotes } from './style-notes';
-import { setSafeArea, type SafeArea } from './safe-area';
-import { recheckSticky } from './sticky';
-import { windowStylesChanged } from './surroundings';
-import { startTouchNotes } from './touch-notes';
+import type { NativeNode } from './tree/native-tree';
+import { setLinkOpener } from './pages/open-link';
+import { setMediaBase } from './tree/media-address';
+import { setStyleNotes, stylesDiffer, type StyleNotes } from './styles/style-notes';
+import { setSafeArea, type SafeArea } from './layout/safe-area';
+import { recheckSticky } from './layout/sticky';
+import { windowStylesChanged } from './styles/surroundings';
+import { startTouchNotes } from './tree/touch-notes';
 // The initial values a browser falls back to when a rule stops matching.
-import './initial-values.css';
+import './styles/initial-values.css';
 
 /** The message carrying the window title to the host (`desktop.js`). */
 const WINDOW_TITLE = 'window-title';
@@ -154,7 +154,7 @@ export interface NativeApp {
   readonly network?: typeof pageNetwork;
   /**
    * The web's APIs the app uses that need the host, by name, each with what adds it to `navigator`
-   * (`apis/`). The build finds which those are (`src/native-apis.ts`), so a bundle has no others.
+   * (`apis/`). The build finds which those are (`src/build/native-apis.ts`), so a bundle has no others.
    */
   readonly apis?: Readonly<Record<string, (navigator: Record<string, unknown>, state: unknown) => void>>;
   /**
@@ -220,7 +220,7 @@ interface StartData {
    * the first time. The page then sends them each time they change.
    */
   readonly history?: string;
-  /** Tell the host of each click and each page at once, for the desktop's report (`hosts/report.js`). */
+  /** Tell the host of each click and each page at once, for the desktop's report (`desktop/report.js`). */
   readonly notes?: boolean;
   /** What the phone draws over at each edge of the page (`safe-area.ts`). None when not given. */
   readonly safeArea?: SafeArea;

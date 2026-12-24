@@ -97,7 +97,7 @@ which returns at once where there is data. The path for a page being taken over 
 **An idea, not tried.** Count a restored success with `revalidate` as a reason to force it.
 
 **Until then.** The native page offers its answers as part of a stream and ends the stream, which does start them
-(`packages/universal/lynx/saved-data.ts`).
+(`packages/universal/lynx/saved/saved-data.ts`).
 
 ## Looking for edits goes through elements, node by node
 
@@ -107,7 +107,7 @@ that holds a `ref` has the whole element looked at.
 
 **Where it shows.** Not in a browser, whose elements have no fields of their own to go through. On the native target one `ref` in Kasa's
 chat led to about 9,860 objects, at every check. The native nodes now hide their fields (`hideFields` in
-`packages/universal/lynx/native-tree.ts`), which ends it there. Anything else that a `ref` may hold still has it.
+`packages/universal/lynx/tree/native-tree.ts`), which ends it there. Anything else that a `ref` may hold still has it.
 
 **An idea, not tried.** The same `isHandle` check in `editedWithin`.
 

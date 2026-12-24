@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The page's calls to the phone's own features, and their answers (`lynx/apis/host-calls.ts`).
+ * The page's calls to the phone's own features, and their answers (`lynx/host/host-calls.ts`).
  * Each call has a number, which its answer carries back to the page as a global event.
  */
 final class HostCalls {

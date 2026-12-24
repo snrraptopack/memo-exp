@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'bun:test';
 import { setStorageBackend, storage } from '@auwla/universal/storage';
-import { hostStorage, savedValuesIn, type StorageChange } from '../../lynx/host-storage';
+import { hostStorage, savedValuesIn, type StorageChange } from '../../lynx/saved/host-storage';
 
 afterEach(() => {
   setStorageBackend(null);

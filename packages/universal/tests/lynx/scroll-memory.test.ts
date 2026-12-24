@@ -1,9 +1,9 @@
 /**
- * Coming back to a page finds its lists where they were (`lynx/scroll-memory.ts`). Lynx puts a list
+ * Coming back to a page finds its lists where they were (`lynx/pages/scroll-memory.ts`). Lynx puts a list
  * at its place itself; the smoke tests (`bun run smoke`, motion) check that in Lynxtron.
  */
 import { afterEach, beforeEach, expect, it, jest } from 'bun:test';
-import { rememberScroll, restoreScroll } from '../../lynx/scroll-memory';
+import { rememberScroll, restoreScroll } from '../../lynx/pages/scroll-memory';
 
 /** A scroll view as the memory sees one, which writes down what it is asked. */
 function scrollView(scrollTop: number, scrollHeight = 2000) {

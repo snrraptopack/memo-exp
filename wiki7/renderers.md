@@ -31,22 +31,22 @@ meaning across platforms. The build configuration supplies the target.
 
 | File | Responsibility |
 | --- | --- |
-| [components.ts](../packages/universal/src/components.ts) | The built-in names every renderer implements. |
+| [components.ts](../packages/universal/src/language/components.ts) | The built-in names every renderer implements. |
 | [resolve.ts](../packages/universal/src/resolve.ts) | Find built-in tags using the existing JSX binding analysis. |
-| [language.ts](../packages/universal/src/language.ts) | Normalize `.auwla` with the built-ins as styled host components and add the selected definitions, each given its module's scope attributes. |
-| [edits.ts](../packages/universal/src/edits.ts) | Keep source offsets through tag replacements. |
+| [language.ts](../packages/universal/src/language/language.ts) | Normalize `.auwla` with the built-ins as styled host components and add the selected definitions, each given its module's scope attributes. |
+| [edits.ts](../packages/universal/src/language/edits.ts) | Keep source offsets through tag replacements. |
 | [web.ts](../packages/universal/src/web.ts) | Define the browser components as ordinary TSX and opt in to them. |
 | [native.ts](../packages/universal/src/native.ts) | Lowercase the built-in tags for a native renderer, which creates their elements itself. |
-| [lowercase.ts](../packages/universal/src/lowercase.ts) | Lowercase bare, unbound tags of given names, keeping every offset: the native built-ins, and a `<head>`'s `Menu` and `MenuItem` in every build. |
+| [lowercase.ts](../packages/universal/src/language/lowercase.ts) | Lowercase bare, unbound tags of given names, keeping every offset: the native built-ins, and a `<head>`'s `Menu` and `MenuItem` in every build. |
 | [storage.ts](../packages/universal/src/storage.ts) | `storage`, over `localStorage` in a browser or a backend the renderer installs (`setStorageBackend`). |
 | [vite.ts](../packages/universal/src/vite.ts) | What `@auwla/vite` loads for `universal: true`: the web language and the native build. |
-| [native-build.ts](../packages/universal/src/native-build.ts) | Build the app's Lynx bundle from its client entry. |
-| [lynx-css.ts](../packages/universal/src/lynx-css.ts) | Rewrite a module's scoped CSS for Lynx. |
+| [native-build.ts](../packages/universal/src/build/native-build.ts) | Build the app's Lynx bundle from its client entry. |
+| [lynx-css.ts](../packages/universal/src/css/lynx-css.ts) | Rewrite a module's scoped CSS for Lynx. |
 | [cli.ts](../packages/universal/src/cli.ts) | `auwla desktop` and `auwla phone`, which Auwla's command line hands to this package. |
-| [android.ts](../packages/universal/src/android.ts) | `auwla android`: build the app as an Android app, and open it on a phone. |
-| [run-app.ts](../packages/universal/src/run-app.ts) | What those commands share: build the app and start its server. |
-| [lynxtron.ts](../packages/universal/src/lynxtron.ts) | Find Lynxtron's command line in the project. |
-| [checking.ts](../packages/universal/src/checking.ts) | Insert the same definitions into the TypeScript view and preserve authored spans. |
+| [android.ts](../packages/universal/src/android/android.ts) | `auwla android`: build the app as an Android app, and open it on a phone. |
+| [run-app.ts](../packages/universal/src/commands/run-app.ts) | What those commands share: build the app and start its server. |
+| [lynxtron.ts](../packages/universal/src/desktop/lynxtron.ts) | Find Lynxtron's command line in the project. |
+| [checking.ts](../packages/universal/src/language/checking.ts) | Insert the same definitions into the TypeScript view and preserve authored spans. |
 | [mapper.ts](../packages/universal/src/mapper.ts) | Connect the universal checking projection to JSX+'s mapper transport. |
 
 The definitions emit into the module that uses them. This makes the

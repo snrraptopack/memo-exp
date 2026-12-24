@@ -1,5 +1,5 @@
 /**
- * The desktop app's cookie jar (`hosts/cookies.js`): which cookies a server may set, where each goes
+ * The desktop app's cookie jar (`desktop/cookies.js`): which cookies a server may set, where each goes
  * back to, and which outlast the app. The Android app's follows the same rules (`Cookies.java`).
  */
 import { afterAll, beforeEach, expect, it, setSystemTime } from 'bun:test';
@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // @ts-expect-error The hosts are plain JavaScript, as Lynxtron runs them.
-import { openCookies } from '../hosts/cookies.js';
+import { openCookies } from '../desktop/cookies.js';
 
 interface Jar {
   headerFor(url: string): string | undefined;

@@ -1,9 +1,9 @@
-/** What `auwla desktop` says of an app that closed by itself (`src/desktop-report.ts`). */
+/** What `auwla desktop` says of an app that closed by itself (`src/desktop/desktop-report.ts`). */
 import { expect, it } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DESKTOP_REPORT, endOf, runReported } from '../src/desktop-report.ts';
+import { DESKTOP_REPORT, endOf, runReported } from '../src/desktop/desktop-report.ts';
 
 it('names the way an app ended', () => {
   expect(endOf(0, null)).toBeUndefined();

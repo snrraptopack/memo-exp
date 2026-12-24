@@ -1,6 +1,6 @@
 /**
- * `document.cookie` on a native page (`lynx/document-cookie.ts`), together with the jar of the desktop host that it
- * reads from and writes to (`hosts/cookies.js`).
+ * `document.cookie` on a native page (`lynx/saved/document-cookie.ts`), together with the jar of the desktop host that it
+ * reads from and writes to (`desktop/cookies.js`).
  */
 import { afterAll, beforeEach, expect, it } from 'bun:test';
 import { EventEmitter } from 'node:events';
@@ -8,8 +8,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // @ts-expect-error The hosts are plain JavaScript, as Lynxtron runs them.
-import { cookiesForPage, openCookies, serveCookies } from '../../hosts/cookies.js';
-import { COOKIES, startCookies, type CookiesNow, type CookieWrite } from '../../lynx/document-cookie';
+import { cookiesForPage, openCookies, serveCookies } from '../../desktop/cookies.js';
+import { COOKIES, startCookies, type CookiesNow, type CookieWrite } from '../../lynx/saved/document-cookie';
 import { installDevice } from '../../lynx/web-platform/device';
 import { Location } from '../../lynx/web-platform/location';
 

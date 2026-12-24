@@ -11,7 +11,7 @@ import com.lynx.react.bridge.ReadableMap;
 
 /**
  * The page's bridge to this app: `NativeModules.AuwlaHost.send(channel, message)`, which the
- * page's background thread calls (`lynx/bridge.ts`). The channels are the ones the page sends to
+ * page's background thread calls (`lynx/host/bridge.ts`). The channels are the ones the page sends to
  * the desktop host too (`lynx/page.ts`, `lynx/network/messages.ts`).
  *
  * Lynx makes the module itself, for each page, and hands it the `PageHost` it was registered

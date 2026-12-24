@@ -11,21 +11,21 @@
  *
  * Both build the app the way `auwla build` does (its web build, its server and its Lynx bundle),
  * by running `auwla build` itself, and start the built server the way `auwla start` does. The
- * desktop window is Lynxtron's (`hosts/desktop.js`); the phone runs the bundle in Lynx Explorer.
+ * desktop window is Lynxtron's (`desktop/desktop.js`); the phone runs the bundle in Lynx Explorer.
  */
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { runReported } from './desktop-report.ts';
-import { lynxtronCommandLine } from './lynxtron.ts';
-import { buildNative } from './native-build.ts';
-import { readNativeConfig } from './native-config.ts';
-import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, startServer, type NativeCommandOptions } from './run-app.ts';
+import { runReported } from './desktop/desktop-report.ts';
+import { lynxtronCommandLine } from './desktop/lynxtron.ts';
+import { buildNative } from './build/native-build.ts';
+import { readNativeConfig } from './build/native-config.ts';
+import { DESKTOP_HOST } from './package-folders.ts';
+import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, startServer, type NativeCommandOptions } from './commands/run-app.ts';
 
-export { runAndroid, type AndroidOptions } from './android.ts';
-export type { NativeCommandOptions } from './run-app.ts';
+export { runAndroid, type AndroidOptions } from './android/android.ts';
+export type { NativeCommandOptions } from './commands/run-app.ts';
 
 /** What `auwla phone` takes besides. */
 export interface PhoneOptions extends NativeCommandOptions {
@@ -34,9 +34,6 @@ export interface PhoneOptions extends NativeCommandOptions {
   /** Log the phone's requests and sockets to its system log (`adb logcat`). */
   readonly logNetwork?: boolean;
 }
-
-/** The desktop host's window script, run by Lynxtron. */
-const DESKTOP_HOST = fileURLToPath(new URL('../hosts/desktop.js', import.meta.url));
 
 /** The port the phone fetches the bundle from. A fixed one, so a QR code scanned before still works. */
 const BUNDLE_PORT = 3000;

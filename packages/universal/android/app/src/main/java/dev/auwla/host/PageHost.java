@@ -27,7 +27,7 @@ interface PageHost {
     /** Keep the pages the person went through, for the page's next start while the app is worked on. */
     void keepHistory(String history);
 
-    /** Something the page tells whoever works on the app (`lynx/touch-notes.ts`). Only sent with `--watch`. */
+    /** Something the page tells whoever works on the app (`lynx/tree/touch-notes.ts`). Only sent with `--watch`. */
     void note(String text);
 
     /** Leave the app: back was pressed, and the page has no page before this one. */

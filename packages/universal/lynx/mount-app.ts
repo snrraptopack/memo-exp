@@ -11,12 +11,12 @@ import {
   setScheduler,
   type ApplicationRuntime,
 } from '@auwla/runtime/client';
-import { flushPage, pageMounted, prepareFlush } from './flush';
-import { windowHead, type WindowHead } from './head';
+import { flushPage, pageMounted, prepareFlush } from './tree/flush';
+import { windowHead, type WindowHead } from './pages/head';
 import { attachNativePage } from './native-runtime';
-import { NativeNode, nativeRuntimeDocument } from './native-tree';
+import { NativeNode, nativeRuntimeDocument } from './tree/native-tree';
 
-/** A compiled root component, as the native build writes it (`src/native-build.ts`). */
+/** A compiled root component, as the native build writes it (`src/build/native-build.ts`). */
 export type CompiledApp = (id: string, parent: string | null) => NativeNode;
 
 export interface MountedApp {

@@ -1,0 +1,1034 @@
+/**
+ * The native build: an app's `.auwla` files as one Lynx bundle, which the desktop host
+ * (`auwla desktop`) and Lynx on a phone (`auwla phone`) run.
+ *
+ * `@auwla/vite` runs it after the web build when the app's config says `universal: true`
+ * (`vite.ts`). It compiles the same files the web build compiles, in four steps:
+ *
+ * 1. **The root component.** The browser's entry mounts it (`mount('root', App)`, as every Auwla
+ *    app's `main.ts` does). A native page has no element to mount into; it shows the component
+ *    itself, so the build starts from the module the entry imports it from (`findRootComponent`).
+ * 2. **Compile.** Auwla's own application build (`createApplication`, as the Vite plugin uses),
+ *    with the universal built-ins as native elements (`universalNativeLanguage`) and the native
+ *    runtime module (`lynx/native-runtime.ts`). An app with a server gets its server functions'
+ *    client modules, as on the web. A file written for native hosts, `share.native.ts`, is read in
+ *    place of the one beside it, `share.ts` (`native-files.ts`). The output goes to `.auwla/native/` in the project, with
+ *    three changes a Lynx bundle needs (`forLynx`): no hydration, every page loaded with the app,
+ *    and imports of files the compiler does not write (pictures) pointed at the project's own.
+ *    Each module's scoped CSS is rewritten for Lynx beside it (`lynx-css.ts`).
+ * 3. **The page.** A generated entry hands the root component to the page code (`lynx/page.ts`),
+ *    with the router when the app has routes, the network when it has a server or routes or
+ *    calls `fetch` itself, and the native APIs it uses (`native-apis.ts`).
+ * 4. **Bundle.** Rsbuild with Lynx's plugins makes `<outDir>/<name>.bundle`: both of Lynx's
+ *    threads' code, the CSS and the pictures, in one file.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, posix, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createApplication, fileSystemHost, importCandidates, type Application, type ApplicationBuild } from '@auwla/compiler';
+import { asOnDisk } from './disk-path.ts';
+import { HTML_TAGS, PLAIN_TAGS } from '../shared/html-tags.ts';
+import { cssContext, flatCss, toLynxCss, type CssNotes } from '../css/lynx-css.ts';
+import { namedLocales, usedNativeApis, usesNetwork, type NativeApi } from './native-apis.ts';
+import { fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
+import { drawsSvgText, usedNativeElements, type NativeElement } from './native-elements.ts';
+import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
+import { universalNativeLanguage } from '../native.ts';
+import { APIS_FOLDER, ELEMENTS_FOLDER, LYNX_FOLDER, packageFile } from '../package-folders.ts';
+import { usesDocument, withPageMembers } from './page-members.ts';
+import { withPatternsKept } from './patterns.ts';
+import { withPlainExports } from './plain-exports.ts';
+import { withWaitedCalls } from '../language/waited-calls.ts';
+
+/** What `buildNative` builds, and how. */
+export interface NativeBuildOptions {
+  /** The project's folder: where its `vite.config.ts` and `package.json` are. */
+  readonly root: string;
+  /** The browser's entry, as the Vite plugin's `clientEntry` names it: `main.ts`, `src/main.ts`. */
+  readonly clientEntry: string;
+  /** The app's server entry and its server-only folder, as the Vite plugin's options name them. */
+  readonly server?: { readonly entry: string; readonly folder?: string };
+  /** Where the bundle goes, relative to `root` or absolute. Default `dist/native`. */
+  readonly outDir?: string;
+  /** The bundle's name: `<name>.bundle`. Default `app`. */
+  readonly name?: string;
+  /**
+   * The app's server, built into the bundle, for a host that does not name one when it opens the
+   * page: Lynx Explorer on a phone (`auwla phone`). The desktop host names it itself.
+   */
+  readonly serverURL?: string;
+  /** Log each request and socket the phone's network makes, to the phone's system log. */
+  readonly networkLog?: boolean;
+  /** Native APIs to leave out, although the app's code mentions them (`native-apis.ts`). */
+  readonly leaveOut?: readonly string[];
+  /**
+   * Whether the app keeps the last data it showed, to show it at once the next time (`lynx/saved/saved-data.ts`).
+   * Default true, for an app that asks a server for any.
+   */
+  readonly keepData?: boolean;
+  /**
+   * An earlier build of the app, which this one most likely needs the same of: `auwla android
+   * --watch` builds after each save. It then takes half the time, as the first bundle is already the
+   * right one unless the app has come to use more. What it no longer uses stays until a build
+   * without this.
+   */
+  readonly earlier?: Pick<NativeBuild, 'apis' | 'network'>;
+  /** Say only what went wrong. */
+  readonly quiet?: boolean;
+  /**
+   * Leave the web fonts out of the bundle, for a host that has them as files beside it (`NativeBuild.fonts`): Android
+   * compares the whole of a font in a bundle for each text it draws.
+   */
+  readonly fontsApart?: boolean;
+  /**
+   * A module exporting `checks`, for the smoke tests: the page runs one when the desktop host
+   * asks (`tests/smoke/`). Apps leave it out.
+   */
+  readonly checks?: string;
+}
+
+/** What `buildNative` made. */
+export interface NativeBuild {
+  /** The bundle's file. */
+  readonly bundle: string;
+  /** Whether the app has routes, so the page starts the router. */
+  readonly router: boolean;
+  /** Whether the page has the network: `fetch`, `WebSocket` and the rest. */
+  readonly network: boolean;
+  /** The native APIs the app uses, which the page has and no others. */
+  readonly apis: readonly NativeApi[];
+  /** The elements the app uses that Android has as libraries of their own (`native-elements.ts`). */
+  readonly elements: readonly NativeElement[];
+  /** Whether its styles leave room for the phone's status bar anywhere: `env(safe-area-inset-top)`. */
+  readonly leavesRoom: boolean;
+  /** The web fonts the app links to, as files on this PC (`google-fonts.ts`). */
+  readonly fonts: readonly FontFile[];
+}
+
+/** The bundle's name when a build gives none. */
+const DEFAULT_NAME = 'app';
+
+/**
+ * The compiled modules import the runtime by this name, which the bundle points at
+ * `lynx/native-runtime.ts` (`resolve.alias`). A name rather than a path, as the modules sit in
+ * folders of the app's own choosing.
+ */
+export const RUNTIME_PATH = 'auwla-native-runtime';
+
+/**
+ * What an application's client entry gets for adopting the server's HTML in a browser
+ * (`createApplication`). A native page has no server HTML, so it is left out.
+ */
+const HYDRATION_IMPORT = "import '@auwla/runtime/hydrate';\n";
+
+/** What `inspectNative` hands to `watchNative` so it reuses the compilation instead of compiling and bundling twice. */
+export interface PreparedNative {
+  readonly built: NativeBuild;
+  readonly component: RootComponent;
+  readonly application: Application;
+  readonly app: CompiledApp;
+  readonly localesCode?: string;
+}
+
+/** Build the app's Lynx bundle. */
+export async function buildNative(options: NativeBuildOptions): Promise<NativeBuild> {
+  return (await prepareNative(options, false)).built;
+}
+
+/**
+ * Compile the app and run one shortened bundle pass to discover its native APIs, elements, network
+ * use and locales, without building a second minified bundle that a watch session would discard.
+ */
+export async function inspectNative(options: NativeBuildOptions): Promise<PreparedNative> {
+  return await prepareNative(options, true);
+}
+
+async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boolean): Promise<PreparedNative> {
+  const root = asOnDisk(options.root);
+  const name = options.name ?? DEFAULT_NAME;
+  const outDir = resolve(root, options.outDir ?? 'dist/native');
+  const work = join(root, '.auwla', 'native');
+
+  // 1. The root component, from the browser's entry.
+  const component = findRootComponent(root, options.clientEntry);
+
+  // 2. Compile, into `.auwla/native/` at the project's own paths. A fresh folder each build, so a
+  //    removed module leaves nothing behind.
+  const application = nativeApplication(options, component);
+  const build = await application.build();
+  const fonts = await fontsOf(build, root);
+  const compiled = compiledApp(build, root, fonts, options.fontsApart);
+  rmSync(work, { recursive: true, force: true });
+  for (const [path, text] of compiled.files) {
+    writeFile(join(work, path), text);
+  }
+
+  // 3. The page. The router comes with routes; the network with a server or with routes, as the
+  //    router makes a `Request` for each page it prepares. An app with neither may still call
+  //    another site's API, which only its bundle tells (4).
+  const { router, styles } = compiled;
+  let network = options.server !== undefined || router;
+  const entry = join(work, PAGE_ENTRY);
+  const locales = join(work, LOCALES_MODULE);
+  const writeEntry = (apis: readonly NativeApi[]) => writeFile(entry, pageOf(compiled, { options, component, work, network, apis }));
+  const bundle = () => bundleLynxPage({
+    work,
+    entry,
+    name,
+    outDir,
+    serverURL: options.serverURL ?? '',
+    networkLog: options.networkLog === true,
+    html: compiled.html,
+    fingerprint: compiled.fingerprint,
+    quiet: options.quiet === true,
+  });
+
+  // 4. Bundle. What is left in the bundle says which native APIs the app uses, and whether it needs
+  //    the network after all; an app that uses any is bundled once more, with those in it.
+  //    What an earlier build needed goes in from the start, but not its languages: which ones the
+  //    app names is only told by a bundle without them.
+  const expected = options.earlier?.apis.some((api) => api.name === 'locales') === true ? [] : options.earlier?.apis ?? [];
+  network ||= options.earlier?.network === true;
+  writeEntry(expected);
+  const bundled = await bundle();
+  const used = usedNativeApis(bundled, options.leaveOut);
+  const apis = [...new Set([...expected, ...used])];
+  const callsNetwork = !network && usesNetwork(bundled);
+  const localesCode = apis.some((api) => api.name === 'locales')
+    ? await localesModule(namedLocales(bundled))
+    : undefined;
+  if (apis.length > expected.length || callsNetwork) {
+    network ||= callsNetwork;
+    if (localesCode !== undefined) {
+      writeFile(locales, localesCode);
+    }
+    if (!skipFinalBundle) {
+      writeEntry(apis);
+      await bundle();
+    }
+  }
+
+  const built: NativeBuild = {
+    bundle: join(outDir, `${name}.bundle`),
+    router,
+    network,
+    apis,
+    elements: usedNativeElements(bundled + compiled.madeByCall, styles.blurs.length > 0, compiled.drawsText),
+    leavesRoom: compiled.leavesRoom,
+    fonts,
+  };
+  return { built, component, application, app: compiled, ...(localesCode === undefined ? {} : { localesCode }) };
+}
+
+/** The page's entry and the languages it carries, in the folder a build works in. */
+export const PAGE_ENTRY = 'page.js';
+export const LOCALES_MODULE = 'locales.js';
+
+/**
+ * An HTML tag in a compiled template, `["button", …`. `<a>` and `<textarea>` are also what the universal
+ * components have, so they alone tell nothing. Nor do words that any list in an app's own code may begin with.
+ */
+const TELLS_NOTHING: ReadonlySet<string> = new Set(['a', 'textarea', 'data', 'search', ...PLAIN_TAGS]);
+const HTML_IN_TEMPLATE = new RegExp(`\\[["'](?:${[...HTML_TAGS].filter((tag) => !TELLS_NOTHING.has(tag)).join('|')})["'][,\\]]`);
+
+/** A tag that is no more than a box here, in a compiled template: `["table",0,…`. */
+const PLAIN_IN_TEMPLATE = new RegExp(`\\[["'](${PLAIN_TAGS.join('|')})["'],\\s*(?:\\d|null)`, 'g');
+/** Where the build has said so already: it builds again after each change. */
+const toldOf = new Set<string>();
+
+/**
+ * Where an app has a tag that a native page has no counterpart for, as `src/Prices.auwla:12: <table>`. What is in it
+ * shows all the same, one below the other.
+ */
+export function tagsWithoutNative(output: Readonly<Record<string, string>>, root: string): string[] {
+  return Object.entries(output).flatMap(([path, code]) => {
+    const tags = new Set([...code.matchAll(PLAIN_IN_TEMPLATE)].map(([, tag]) => tag!));
+    if (tags.size === 0) {
+      return [];
+    }
+    const file = readPath(root, path);
+    const source = join(resolve(root), file);
+    const lines = existsSync(source) ? readFileSync(source, 'utf8').split('\n') : [];
+    return [...tags].map((tag) => {
+      const line = lines.findIndex((text) => new RegExp(`<${tag}\\b`).test(text));
+      return `${file}${line === -1 ? '' : `:${line + 1}`}: <${tag}>`;
+    });
+  });
+}
+
+/**
+ * What a browser has and few apps use, each with the file that brings it to a native page, and how its use shows. An
+ * app without it has none of it in its bundle.
+ */
+const BROWSER_PARTS = [
+  { file: 'lynx/tree/document.ts', usedAs: usesDocument('documentElement', 'querySelector', 'querySelectorAll', 'getElementById') },
+  { file: 'lynx/saved/local-storage.ts', usedAs: /\blocalStorage\b/ },
+  { file: 'lynx/web-platform/segmenter.ts', usedAs: /\bIntl\s*\.\s*Segmenter\b/ },
+] as const;
+
+/** The one for `confirm()` and `alert()`, whose calls the build rewrites (`waited-calls.ts`). */
+const ASK_PART = 'elements/dialog/ask.ts';
+
+/** The use of `document.cookie`, which has a half in each thread (`lynx/saved/document-cookie.ts`). */
+const COOKIES_IN_CODE = usesDocument('cookie');
+
+/** The app as Auwla's compiler takes it for a native build. */
+export function nativeApplication(options: Pick<NativeBuildOptions, 'root' | 'server'>, component: RootComponent): Application {
+  return createApplication({
+    client: component.module,
+    ...(options.server === undefined ? {} : {
+      server: {
+        entry: toProjectPath(options.server.entry),
+        ...(options.server.folder === undefined ? {} : { folder: toProjectPath(options.server.folder) }),
+      },
+    }),
+    host: withNativeFiles(fileSystemHost(resolve(options.root)), options.server),
+    languages: [universalNativeLanguage()],
+    runtimePath: RUNTIME_PATH,
+  });
+}
+
+/** A compiled app, as the files a Lynx bundle is made of. */
+export interface CompiledApp {
+  /** Each file's text, by its path in the folder the build works in. */
+  readonly files: ReadonlyMap<string, string>;
+  readonly router: boolean;
+  /** Whether a page of the app loads its data with `$routed`. */
+  readonly preparesPages: boolean;
+  /** What the page has to know of the app's CSS. */
+  readonly styles: CssNotes;
+  /** Whether the app writes HTML tags, which bring the first styles a browser gives them. */
+  readonly html: boolean;
+  /** Whether it has an `<input type="file">`, which the phone's picker is behind. */
+  readonly picksFiles: boolean;
+  /** Whether it has a drawing written as text (`innerHTML`). */
+  readonly drawsText: boolean;
+  /** Whether its styles leave room for the phone's status bar (`NativeBuild`). */
+  readonly leavesRoom: boolean;
+  /** The elements that no template has, as one would have them: `["svg"]`. */
+  readonly madeByCall: string;
+  /** The files of `BROWSER_PARTS` that it needs. */
+  readonly browserParts: readonly string[];
+  /** Whether it asks a server for data through Auwla's data layer. */
+  readonly readsData: boolean;
+  /** Whether it uses `document.cookie`. */
+  readonly usesCookies: boolean;
+  /** A short text that is another for each app whose code is another. */
+  readonly fingerprint: string;
+}
+
+/** The module with the web fonts of the app (`google-fonts.ts`), if the host does not have those apart, and what goes with them. */
+const FONTS_MODULE = 'web-fonts.css';
+
+/**
+ * The weight of letters that no style gives one. A font with all weights begins at one of its own, which is a light one
+ * for Space Grotesk: 300. The app's own styles win over this (`weightByAxis`, `css-companions.ts`).
+ */
+const REGULAR_WEIGHT = 'page{font-variation-settings:"wght" 400}';
+
+/** The web fonts that the app links to. */
+export async function fontsOf({ client }: ApplicationBuild, root: string): Promise<readonly FontFile[]> {
+  return await projectFonts(root, client.ok ? Object.values(client.css ?? {}) : []);
+}
+
+/**
+ * An element that the compiler makes by a call, as it does for one with attributes that come from elsewhere:
+ * `createSourceComponentValue("svg", { … })`. Every other is in a template.
+ */
+const MADE_BY_CALL = /\bcreate(?:Source)?ComponentValue\(\s*["']([a-z][\w-]*)["']/g;
+
+/** `code` without its comments, which may name what the code does not use. Texts are left as they are. */
+export function withoutComments(code: string): string {
+  return code.replace(/(["'`])(?:\\[^]|(?!\1)[^\\])*\1|\/\/.*|\/\*[^]*?\*\//g, (part, quote?: string) => (quote === undefined ? ' ' : part));
+}
+
+/** The room a style leaves for the phone's status bar. */
+const ROOM_AT_TOP = /\benv\(\s*safe-area-inset-top\b/;
+
+/** What the compiler made of the app, as Lynx needs it. Throws the app's mistake when it has one. */
+export function compiledApp({ client }: ApplicationBuild, root: string, fonts: readonly FontFile[] = [], fontsApart = false): CompiledApp {
+  if (!client.ok) {
+    const { error } = client;
+    throw new Error(`auwla: the app did not compile for its native bundle.\n${readPath(root, error.path)}:${error.line}:${error.column}: ${error.message}`);
+  }
+
+  const untold = tagsWithoutNative(client.output, root).filter((place) => !toldOf.has(place));
+  if (untold.length > 0) {
+    untold.forEach((place) => toldOf.add(place));
+    console.warn(`auwla: a native page has no element for these tags, and shows what is in them as plain boxes:\n  ${untold.join('\n  ')}`);
+  }
+
+  // The compiled modules are free of side effects but for their CSS and the languages the page
+  // carries, as the package of Lynx code declares its own (`package.json`): so the background
+  // thread's build, which runs no component, leaves the app out instead of keeping modules it
+  // never runs.
+  // One that another imports only to have it run (`import './theme.auwla'`) is there for what it does.
+  const files = new Map<string, string>();
+  const paths = new Set([...Object.keys(client.output), ...Object.keys(client.css ?? {})]);
+  const run = new Set<string>();
+  let asks = false;
+  for (const [path, code] of Object.entries(client.output)) {
+    const waited = withWaitedCalls(code, path);
+    asks ||= waited.asks;
+    files.set(path, forLynx(waited.code, path, paths, root));
+    for (const [, specifier] of code.matchAll(/^\s*import\s*["'](\.\.?\/[^"']+)["']/gm)) {
+      const module = (importCandidates(specifier!, path, ['.auwla']) ?? []).find((candidate) => candidate in client.output);
+      if (module !== undefined) {
+        run.add(module);
+      }
+    }
+  }
+  files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
+  const sheets = Object.entries(client.css ?? {}).map(([path, css]) => [path, flatCss(css)] as const);
+  const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family));
+  for (const [path, css] of sheets) {
+    files.set(path, toLynxCss(css, context));
+  }
+
+  if (fonts.length > 0) {
+    files.set(FONTS_MODULE, `${fontsApart ? '' : fontStyles(fonts)}\n${REGULAR_WEIGHT}\n`);
+  }
+
+  const modules = Object.values(client.output).join('\n');
+  // Those made by a call, written as the templates have them, so that both are found alike.
+  const madeByCall = [...new Set([...modules.matchAll(MADE_BY_CALL)].map(([, tag]) => `["${tag}"]`))].join();
+  const code = `${modules}\n${madeByCall}`;
+  const browserParts = [
+    ...BROWSER_PARTS.filter(({ usedAs }) => usedAs.test(code)).map(({ file }): string => file),
+    ...(asks ? [ASK_PART] : []),
+  ];
+  const readsData = /@auwla\/data\b/.test(code);
+  const fingerprint = createHash('sha256').update(modules).digest('hex').slice(0, 16);
+  return { browserParts, readsData, usesCookies: COOKIES_IN_CODE.test(code), fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), leavesRoom: ROOM_AT_TOP.test([...sheets.map(([, css]) => css), withoutComments(code)].join('\n')), madeByCall };
+}
+
+/** The text of the page's entry, for a compiled app in the folder `work`. */
+export function pageOf({ files, router, preparesPages, styles, html, picksFiles, browserParts, readsData, usesCookies }: CompiledApp, { options, component, work, network, apis }: {
+  readonly options: Pick<NativeBuildOptions, 'root' | 'name' | 'checks' | 'keepData'>;
+  readonly component: RootComponent;
+  readonly work: string;
+  readonly network: boolean;
+  readonly apis: readonly NativeApi[];
+}): string {
+  return pageEntry({
+    name: options.name ?? DEFAULT_NAME,
+    component: join(work, component.module),
+    exportName: component.exportName,
+    router,
+    preparesPages,
+    network,
+    apis,
+    locales: join(work, LOCALES_MODULE),
+    styles,
+    html,
+    picksFiles,
+    ...(files.has(FONTS_MODULE) ? { fonts: join(work, FONTS_MODULE) } : {}),
+    browserParts,
+    usesCookies,
+    keepsData: network && readsData && options.keepData !== false,
+    keepsPages: router && options.keepData !== false,
+    ...(options.checks === undefined ? {} : { checks: asOnDisk(resolve(options.root, options.checks)) }),
+  });
+}
+
+/** The module that exports the root component, as a project path, and the name it exports it by. */
+export interface RootComponent {
+  readonly module: string;
+  readonly exportName: string;
+}
+
+/**
+ * The component the browser's entry mounts, and the module it comes from:
+ *
+ *     import { App } from './App.auwla';
+ *     mount('root', App);
+ *
+ * gives `./App.auwla` (as a project path) and `App`.
+ */
+export function findRootComponent(root: string, clientEntry: string): RootComponent {
+  const entryFile = resolve(root, clientEntry);
+  if (!existsSync(entryFile)) {
+    throw new Error(`auwla: the client entry ${clientEntry} does not exist, so the native build has no app to build.`);
+  }
+  const source = readFileSync(entryFile, 'utf8');
+
+  const mounted = /\bmount\(\s*(['"`])[^'"`]*\1\s*,\s*([A-Za-z_$][\w$]*)\s*[,)]/.exec(source);
+  if (mounted === null) {
+    throw new Error(
+      `auwla: ${clientEntry} does not mount a component, so the native build cannot find the app. `
+      + "A universal app's entry imports its root component and mounts it: `mount('root', App)`.",
+    );
+  }
+  const local = mounted[2]!;
+
+  // The import that brings the mounted name: `import { App }` or `import { Main as App }`.
+  for (const statement of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*(['"])([^'"]+)\2/g)) {
+    for (const specifier of statement[1]!.split(',')) {
+      const [imported, alias] = specifier.trim().split(/\s+as\s+/).map((part) => part.trim());
+      if ((alias ?? imported) === local && imported !== undefined) {
+        const module = posix.normalize(posix.join(posix.dirname(toProjectPath(clientEntry)), statement[3]!));
+        return { module: toProjectPath(module), exportName: imported };
+      }
+    }
+  }
+
+  throw new Error(
+    `auwla: ${clientEntry} mounts ${local}, but does not import it from a module. `
+    + `The native build needs the root component in its own module: \`import { ${local} } from './App.auwla'\`.`,
+  );
+}
+
+/** A path inside the project as the compiler writes them: `./src/App.auwla`. */
+function toProjectPath(path: string): string {
+  const normalized = path.replaceAll('\\', '/').replace(/^\.\//, '');
+  return `./${normalized}`;
+}
+
+/**
+ * A compiled module as the Lynx bundle needs it:
+ *
+ * - **No hydration.** A native page starts empty: there is no server HTML to adopt.
+ * - **Pages load with the app** (`loadPagesWithTheApp`).
+ * - **Imports of what the compiler did not write**, such as a picture beside the module, point at
+ *   the project's own file: the module now sits in `.auwla/native/`, where the picture is not.
+ */
+function forLynx(code: string, path: string, compiled: ReadonlySet<string>, root: string): string {
+  const withoutHydration = code.replace(HYDRATION_IMPORT, '');
+  const withPages = loadPagesWithTheApp(withoutHydration);
+  return withPages.replace(/(\bfrom\s*|\bimport\s*)(['"])(\.\.?\/[^'"]+)\2/g, (whole, keyword: string, quote: string, specifier: string) => {
+    // The compiler's own reading of the import: `./places` may be `./places.ts`, and so on.
+    const candidates = importCandidates(specifier, path, ['.auwla']) ?? [];
+    if (candidates.some((candidate) => compiled.has(candidate))) {
+      return whole;
+    }
+    const file = nativeFile(join(root, posix.normalize(posix.join(posix.dirname(path), specifier))));
+    return `${keyword}${quote}${file.replaceAll('\\', '/')}${quote}`;
+  });
+}
+
+/** The line of a compiled module that waits for the first pages, or for their data as well. */
+const WAIT_FOR_FIRST_PAGES = /^.*\bawait\b.*\$prepareInitialRoute(?:Modules)?\(\).*\n/m;
+
+/** The same for their data alone, which only an app with a `$routed` waits for. */
+const WAIT_FOR_FIRST_DATA = /\bawait\b.*\$prepareInitialRoute\(\)/;
+
+/**
+ * The route table loads each page's module with `import()` when the page is first shown, so a
+ * browser downloads only the pages a visitor opens (the compiler's lazy route chunks,
+ * `moduleLoader`), and the app's module waits with a top-level `await` for the pages the first
+ * address shows (`prepareInitialRouteModules`). Neither suits a Lynx bundle: it is one file per
+ * thread, which holds every page already, and Lynx's main thread can load no chunk and runs no
+ * module that waits at its top level.
+ *
+ * An app with a `$routed` waits there for the first page's data too (`prepareInitialRoute`). Its
+ * native page does that before it mounts the app (`lynx/pages/first-page.ts`).
+ *
+ * So here every page loads with the app. Each `import("./Page.auwla")` becomes a static import of
+ * the same module; its component is registered with the router at once, under the key the route
+ * table names it by (`registerRouteComponent`), so any first address finds its page ready; and
+ * each loader hands the router the component it already has.
+ */
+export function loadPagesWithTheApp(code: string): string {
+  const LOADER = /componentKey: ("[^"]+"), moduleLoader: \(\) => import\(("[^"]+")\)\.then\(\(m\) => \[m\[("[^"]+")\]\]\)/g;
+
+  const imports: string[] = [];
+  const registrations: string[] = [];
+  const rewritten = code.replace(LOADER, (_loader, key: string, specifier: string, exportName: string) => {
+    const local = `__awPage${imports.length}`;
+    imports.push(`import * as ${local} from ${specifier};`);
+    registrations.push(`__awRegisterRoute(${key}, ${local}[${exportName}]);`);
+    return `componentKey: ${key}, moduleLoader: () => Promise.resolve([${local}[${exportName}]])`;
+  });
+
+  if (/\bimport\(/.test(rewritten)) {
+    throw new Error('auwla: a compiled module loads a module with import() in a way the native build does not know.');
+  }
+  if (imports.length === 0) {
+    return code.replace(WAIT_FOR_FIRST_PAGES, '');
+  }
+
+  // Where the module waited for the first pages, it now registers every page. A module that loads
+  // pages always waits for the first ones; without that line the compiler's output has changed
+  // shape, and the bundle would not register its pages.
+  if (!WAIT_FOR_FIRST_PAGES.test(rewritten)) {
+    throw new Error('auwla: a compiled module loads its pages without waiting for the first ones, which the native build does not know.');
+  }
+  const registered = rewritten.replace(WAIT_FOR_FIRST_PAGES, `${registrations.join('\n')}\n`);
+  return [
+    ...imports,
+    "import { registerRouteComponent as __awRegisterRoute } from '@auwla/router/internal';",
+    registered,
+  ].join('\n');
+}
+
+/** What the generated page entry needs. */
+interface PageEntry {
+  readonly name: string;
+  /** The compiled module exporting the root component, as a file. */
+  readonly component: string;
+  readonly exportName: string;
+  readonly router: boolean;
+  /** Whether a page of the app loads its data with `$routed`. */
+  readonly preparesPages: boolean;
+  readonly network: boolean;
+  /** The native APIs the app uses. */
+  readonly apis: readonly NativeApi[];
+  /** What the page has to know of the app's CSS (`lynx-css.ts`). */
+  readonly styles: CssNotes;
+  /** Whether the app writes HTML tags. */
+  readonly html: boolean;
+  /** Whether it has an `<input type="file">`. */
+  readonly picksFiles: boolean;
+  /** The module with its web fonts, as a file, if it has any. */
+  readonly fonts?: string;
+  /** The files that bring what it uses of the browser (`BROWSER_PARTS`). */
+  readonly browserParts: readonly string[];
+  /** Whether it uses `document.cookie`. */
+  readonly usesCookies: boolean;
+  /** Whether the page keeps the last data it showed. */
+  readonly keepsData: boolean;
+  /** Whether a page that is left may rest behind the next (`lynx/pages/kept-pages.ts`). */
+  readonly keepsPages: boolean;
+  /** The generated module with the languages the app names, for an app that uses `locales`. */
+  readonly locales: string;
+  /** The smoke tests' checks module, as a file. */
+  readonly checks?: string;
+}
+
+/**
+ * The page's entry: each half of `lynx/page.ts` in its own thread's branch. Lynx builds the entry
+ * once for each thread with `__MAIN_THREAD__` and `__BACKGROUND__` set, so each build keeps only
+ * its branch, and the background thread's build leaves out the app (`lynx/page.ts`).
+ */
+function pageEntry(entry: PageEntry): string {
+  const ours = (path: string) => JSON.stringify(packageFile(path));
+  const lines = [
+    '// The Lynx page of the app, generated by @auwla/universal (`native-build.ts`).',
+    '// The page code first: it brings the web platform the app\'s modules expect.',
+    `import { renderPage, runBackground } from ${ours('lynx/page.ts')};`,
+  ];
+  if (entry.html) {
+    // Before the app's own styles, which win over these.
+    lines.push(`import ${ours('lynx/styles/html.css')};`);
+  }
+  if (entry.fonts !== undefined) {
+    lines.push(`import ${JSON.stringify(entry.fonts.replaceAll('\\', '/'))};`);
+  }
+  // What they add to the page is there before the app's modules too, which may use it as they load.
+  for (const file of entry.browserParts) {
+    lines.push(`import ${ours(file)};`);
+  }
+  for (const { name, install } of entry.apis) {
+    lines.push(`import { ${install} } from ${ours(`apis/${name}/page.ts`)};`);
+    if (name === 'locales') {
+      lines.push(`import ${JSON.stringify(entry.locales.replaceAll('\\', '/'))};`);
+    }
+  }
+  if (entry.router) {
+    lines.push(`import { startRouter } from ${ours('lynx/pages/router.ts')};`);
+  }
+  if (entry.preparesPages) {
+    lines.push(`import { prepareFirstPage } from ${ours('lynx/pages/first-page.ts')};`);
+  }
+  if (entry.network) {
+    lines.push(`import { pageNetwork } from ${ours('lynx/network/main-thread.ts')};`);
+    lines.push(`import { serveNetwork } from ${ours('lynx/network/background.ts')};`);
+  }
+  if (entry.usesCookies) {
+    lines.push(`import { passCookies, startCookies } from ${ours('lynx/saved/document-cookie.ts')};`);
+  }
+  if (entry.keepsData) {
+    lines.push("import { getActiveDataRuntime } from '@auwla/data';", `import { keepData } from ${ours('lynx/saved/keep-data.ts')};`);
+  }
+  if (entry.apis.length > 0) {
+    lines.push(`import { connectHostCalls } from ${ours('lynx/host/host-calls.ts')};`);
+    lines.push(`import { serveHostCalls } from ${ours('lynx/host/background.ts')};`);
+  }
+  if (entry.picksFiles) {
+    // The build finds the native API behind it by this (`native-apis.ts`).
+    lines.push("import { pickFiles } from '@auwla/universal/files';", `import { setFilePicker } from ${ours('elements/form/fields.ts')};`);
+  }
+  if (entry.checks !== undefined) {
+    lines.push(`import { checks } from ${JSON.stringify(entry.checks.replaceAll('\\', '/'))};`);
+  }
+
+  const app = [
+    `name: ${JSON.stringify(entry.name)}`,
+    // Loaded by the page once it has what the app's modules may ask for: the saved values, the phone's state.
+    `App: () => require(${JSON.stringify(entry.component.replaceAll('\\', '/'))}).${entry.exportName}`,
+    `checks: ${entry.checks === undefined ? '{}' : 'checks'}`,
+    ...(entry.router ? ['router: startRouter'] : []),
+    ...(entry.preparesPages ? ['prepareFirstPage'] : []),
+    ...(Object.values(entry.styles).some((notes) => notes === true || notes.length > 0) ? [`styles: ${JSON.stringify(entry.styles)}`] : []),
+    ...(entry.network ? ['network: pageNetwork'] : []),
+    ...(entry.usesCookies ? ['cookies: startCookies'] : []),
+    ...(entry.keepsPages ? ['keepsPages: true'] : []),
+    ...(entry.keepsData ? ['keepData: { start: keepData, runtime: getActiveDataRuntime }'] : []),
+    ...(entry.apis.length > 0 ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
+  ];
+  const background = [
+    ...(entry.network ? ['network: serveNetwork'] : []),
+    ...(entry.apis.length > 0 ? ['apis: serveHostCalls'] : []),
+    ...(entry.usesCookies ? ['cookies: passCookies'] : []),
+  ];
+  lines.push(
+    '',
+    'if (__MAIN_THREAD__) {',
+    ...(entry.picksFiles ? ['  setFilePicker(pickFiles);'] : []),
+    `  renderPage({ ${app.join(', ')} });`,
+    '}',
+    '',
+    'if (__BACKGROUND__) {',
+    `  runBackground(${JSON.stringify(entry.name)}${background.length === 0 ? '' : `, { ${background.join(', ')} }`});`,
+    '}',
+    '',
+  );
+  return lines.join('\n');
+}
+
+/**
+ * The module that gives the page the languages its app names, after American English, for the main thread
+ * alone. Node knows them all (`apis/locales/locale-data.js`).
+ */
+async function localesModule(tags: readonly string[]): Promise<string> {
+  const { localeData } = await import(pathToFileURL(packageFile('apis/locales/locale-data.js')).href) as { localeData(tags: readonly string[]): unknown[] };
+  // A text that looks like a language may be none: `xx-XX`.
+  const known = tags.filter((tag) => {
+    try {
+      return Intl.DateTimeFormat.supportedLocalesOf(tag).length > 0;
+    } catch {
+      return false;
+    }
+  });
+  return [
+    '// The languages the app names, generated by @auwla/universal (`native-build.ts`).',
+    `import { setBundledLocales } from ${JSON.stringify(packageFile('lynx/locales/data.ts'))};`,
+    'if (__MAIN_THREAD__) {',
+    `  setBundledLocales(${JSON.stringify(localeData(['en-US', ...known]))});`,
+    '}',
+    '',
+  ].join('\n');
+}
+
+/** What the bundling step needs. */
+export interface LynxPageOptions {
+  /** A folder of the build's own, which Rsbuild works in. */
+  readonly work: string;
+  /** The page's entry, which calls `lynx/page.ts` in each thread's branch. */
+  readonly entry: string;
+  /** The bundle's name: `<name>.bundle`. */
+  readonly name: string;
+  readonly outDir: string;
+  readonly serverURL?: string;
+  readonly networkLog?: boolean;
+  /** Whether the app writes HTML tags. True when left out. */
+  readonly html?: boolean;
+  /** Another for each app whose code is another, for the data it saves. */
+  readonly fingerprint?: string;
+  /** Say only what went wrong. */
+  readonly quiet?: boolean;
+  /**
+   * For a bundler that stays, and bundles again as files change (`native-watch.ts`): it remembers each
+   * module, and leaves the code as long as it is, as making it short takes most of the time.
+   */
+  readonly stays?: boolean;
+}
+
+/** The first Lynx that lays out all that is used here as it should (`TEMPLATE_CSS_OPTIONS`). */
+const ENGINE_VERSION = '3.5';
+
+/**
+ * The CSS behavior Auwla's styles expect, as options of Lynx's template plugin, which encodes the
+ * bundle. Both are off by default.
+ *
+ * - `enableCSSInheritance` with `customCSSInheritanceList`: text inherits `font-family`, `color`,
+ *   `font-size` and the other properties CSS inherits from its ancestors, as in a browser.
+ *   Without it, a font set on the page never reaches the text.
+ *   https://lynxjs.org/api/rspeedy/react-rsbuild-plugin.pluginreactlynxoptions.enablecssinheritance
+ * - `enableCSSInvalidation`: a class change restyles the descendants a rule selects through it,
+ *   as `.row.done .title` does. Without it, finishing a task restyles the row but not its title.
+ *   https://lynxjs.org/api/rspeedy/react-rsbuild-plugin.pluginreactlynxoptions.enablecssinvalidation
+ */
+const TEMPLATE_CSS_OPTIONS = {
+  enableCSSInheritance: true,
+  /**
+   * The text properties CSS itself inherits. Lynx's default list also passes `text-decoration`
+   * down, which a browser never inherits; a strike set on a label shows without inheritance.
+   */
+  customCSSInheritanceList: [
+    'color',
+    'direction',
+    'font-family',
+    'font-size',
+    'font-style',
+    'font-variation-settings',
+    'font-weight',
+    'letter-spacing',
+    'line-height',
+    'text-align',
+    'text-shadow',
+    'white-space',
+  ],
+  enableCSSInvalidation: true,
+  /**
+   * The Lynx whose layout the page expects. The plugin's own, 3.2, keeps old mistakes for old pages: a text in
+   * something with `display: none` was still drawn on Android, at the top left corner of the screen.
+   */
+  targetSdkVersion: ENGINE_VERSION,
+  /**
+   * `position: sticky` for whatever is in a scroller, however deep, as on the web. Without it, only a direct child of
+   * the scroll view keeps to the edge, and the header of an app never is one.
+   */
+  enableNewSticky: true,
+};
+
+/**
+ * What Lynx's plugin rewrites for ES2017 though the engine of the main thread, PrimJS, reads it: `name = value` and
+ * `#name` in a class. Rewritten, each field of each object is a call of `Object.defineProperty`'s stand-in and each
+ * private one a look in a `WeakMap`, in an engine that only interprets: opening a chat of 120 messages made 680,000 of
+ * those calls.
+ *
+ * The rest of the plugin's list stays. PrimJS does not parse `??=`, `#name in object`, `static { }` and `\p{…}` in a
+ * pattern. It parses `??` and `{ ...'text' }` and is wrong about them: `given ?? 'other'` is `null` for a `given` that is
+ * `null`, once the bundle is bytecode, and the text's letters are left out. So test a name in a finished bundle, not
+ * with `new Function`, before it joins this list.
+ */
+const READ_BY_THE_MAIN_THREAD: ReadonlySet<string> = new Set([
+  'transform-class-properties',
+  'transform-private-methods',
+]);
+
+/**
+ * Bundle a Lynx page with Rsbuild and Lynx's plugins, into `<outDir>/<name>.bundle`. `buildNative`
+ * bundles an app's page with it; the smoke checks bundle their network check's page. Gives the
+ * JavaScript the bundle holds, with everything the app never runs already left out.
+ */
+export async function bundleLynxPage(options: LynxPageOptions): Promise<string> {
+  const { rsbuild, scripts } = await lynxBundler(options);
+  const result = await rsbuild.build();
+  await result.close?.();
+  return scripts.join('\n');
+}
+
+/** Rsbuild, set up to bundle a Lynx page. It leaves the JavaScript of each finished bundle in `scripts`. */
+export async function lynxBundler(options: LynxPageOptions): Promise<{
+  readonly rsbuild: import('@rsbuild/core').RsbuildInstance;
+  readonly scripts: readonly string[];
+}> {
+  // Imported here, not at the top: a project without `universal: true` never loads them.
+  const { createRsbuild } = await import('@rsbuild/core');
+  const { pluginLynx } = await import('@lynx-js/rsbuild-plugin');
+  const { pluginLynxConfig } = await import('@lynx-js/config-rsbuild-plugin');
+  type RsbuildPlugin = import('@rsbuild/core').RsbuildPlugin;
+  const work = asOnDisk(options.work);
+
+  /**
+   * Set `TEMPLATE_CSS_OPTIONS` on the bundle's template plugin. The vanilla Lynx plugin creates
+   * one per entry, named `lynx:rsbuild:vanilla:template:<entry>`, and has no option of its own for
+   * these (the React and Vue Lynx plugins do), so this adds them to the options it gives.
+   */
+  const pluginAuwlaLynxCss: RsbuildPlugin = {
+    name: 'auwla:lynx-css',
+    // The vanilla Lynx plugin adds the template plugins late, in its own `post` step; this plugin
+    // is set up after it, and its step runs after that one.
+    enforce: 'post',
+    pre: ['lynx:rsbuild:vanilla'],
+    setup(api) {
+      api.modifyBundlerChain({
+        order: 'post',
+        handler(chain) {
+          chain.plugin(`lynx:rsbuild:vanilla:template:${options.name}`).tap(([templateOptions, ...rest]) => {
+            return [{ ...templateOptions, ...TEMPLATE_CSS_OPTIONS }, ...rest];
+          });
+        },
+      });
+    },
+  };
+
+  /**
+   * Pass the compiled modules through the same JavaScript transform as the rest of the page. They
+   * are plain JavaScript under the `.auwla` name, which Rsbuild's rule for scripts does not match,
+   * so without this they reach Lynx as the compiler wrote them. Lynx's main thread does not parse
+   * everything a browser does: the transform lowers syntax such as `??=`, which compiled code uses.
+   */
+  const pluginCompiledAuwla: RsbuildPlugin = {
+    name: 'auwla:compiled-modules',
+    setup(api) {
+      api.modifyBundlerChain((chain) => {
+        chain.module.rule('js').test(/\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/);
+      });
+    },
+  };
+
+  /**
+   * Leave the syntax the main thread reads as it was written (`READ_BY_THE_MAIN_THREAD`). The background script keeps the
+   * whole list: on an iPhone it runs in the system's own engine, which can be older.
+   */
+  const pluginMainThreadSyntax: RsbuildPlugin = {
+    name: 'auwla:main-thread-syntax',
+    // After the vanilla Lynx plugin, which gives each of the two scripts its own transform.
+    enforce: 'post',
+    pre: ['lynx:rsbuild:vanilla'],
+    setup(api) {
+      api.modifyBundlerChain({
+        order: 'post',
+        handler(chain, { CHAIN_ID }) {
+          const scripts = chain.module.rule(CHAIN_ID.RULE.JS).oneOf(CHAIN_ID.ONE_OF.JS_MAIN);
+
+          scripts.oneOf('vanilla:main-thread').use(CHAIN_ID.USE.SWC).tap((options) => {
+            const include = (options.env?.include ?? []).filter((name: string) => !READ_BY_THE_MAIN_THREAD.has(name));
+
+            return { ...options, env: { ...options.env, include } };
+          });
+        },
+      });
+    },
+  };
+
+  /** Have the runtime itself make native nodes of a compiled template too (`lynx/tree/native-markup.ts`). */
+  const pluginNativeMarkup: RsbuildPlugin = {
+    name: 'auwla:native-markup',
+    setup(api) {
+      api.modifyRspackConfig((config, { rspack }) => {
+        (config.plugins ??= []).push(new rspack.NormalModuleReplacementPlugin(/^\.\/markup(?:\.[jt]s)?$/, (resource) => {
+          if (/[\\/](?:@auwla[\\/])?runtime[\\/](?:dist|src)$/.test(resource.context)) {
+            resource.request = join(LYNX_FOLDER, 'tree', 'native-markup.ts');
+          }
+        }));
+      });
+    },
+  };
+
+  /** Give the app, and its libraries, the page's own `window` and `document` members. */
+  const pluginPageMembers: RsbuildPlugin = {
+    name: 'auwla:page-members',
+    setup(api) {
+      api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/ }, ({ code, resourcePath }) => withPageMembers(code, resourcePath));
+    },
+  };
+
+  /** A pattern that is spelled out for the engine is made once (`patterns.ts`). Before Lynx's plugin does that. */
+  const pluginPatterns: RsbuildPlugin = {
+    name: 'auwla:patterns',
+    setup(api) {
+      api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/ }, ({ code, resourcePath }) => withPatternsKept(code, resourcePath));
+    },
+  };
+
+  /** Calls between modules go straight to the function (`plain-exports.ts`). Before the script is minified. */
+  const pluginPlainExports: RsbuildPlugin = {
+    name: 'auwla:plain-exports',
+    setup(api) {
+      api.processAssets({ stage: 'optimize' }, ({ assets, compilation, sources }) => {
+        for (const [file, source] of Object.entries(assets)) {
+          if (file.endsWith('.js')) {
+            const code = source.source().toString();
+            const plain = withPlainExports(code);
+            if (plain !== code) {
+              compilation.updateAsset(file, new sources.RawSource(plain));
+            }
+          }
+        }
+      });
+    },
+  };
+
+  /** Keep the page's JavaScript once it is finished, before Lynx's plugin turns it into bytecode. */
+  const scripts: string[] = [];
+  const pluginKeepScripts: RsbuildPlugin = {
+    name: 'auwla:keep-scripts',
+    setup(api) {
+      api.processAssets({ stage: 'optimize-size' }, ({ assets }) => {
+        scripts.length = 0;
+        for (const [file, source] of Object.entries(assets)) {
+          if (file.endsWith('.js')) {
+            scripts.push(source.source().toString());
+          }
+        }
+      });
+    },
+  };
+
+  const rsbuild = await createRsbuild({
+    cwd: work,
+    // The project's own Rsbuild config, if any, is not this bundle's.
+    loadEnv: false,
+    rsbuildConfig: {
+      // Minified, as an app ships it; Rsbuild's command line sets this, its API leaves it to us.
+      mode: 'production',
+      logLevel: options.quiet === true ? 'error' : 'info',
+      environments: { lynx: {} },
+      resolve: {
+        alias: { [RUNTIME_PATH]: join(LYNX_FOLDER, 'native-runtime.ts') },
+      },
+      source: {
+        entry: { [options.name]: asOnDisk(options.entry) },
+        // Transform what Lynx's main thread runs, wherever it is installed: Lynx's page runtime,
+        // this package's own code, and Auwla's packages, which use syntax the main thread lacks.
+        include: [
+          /[\\/]node_modules[\\/]@lynx-js[\\/]lynx-runtime[\\/]/,
+          /[\\/]node_modules[\\/]@auwla[\\/]/,
+          LYNX_FOLDER,
+          APIS_FOLDER,
+          ELEMENTS_FOLDER,
+          work,
+        ],
+        define: {
+          // The app's server, for a host that names none when it opens the page (`lynx/page.ts`).
+          __AUWLA_SERVER__: JSON.stringify(options.serverURL ?? ''),
+          // Whose saved data this is (`lynx/saved/saved-data.ts`).
+          __AUWLA_BUILD__: JSON.stringify(options.fingerprint ?? ''),
+          // Whether the page needs what HTML tags bring (`lynx/tree/native-tree.ts`).
+          __AUWLA_HTML__: JSON.stringify(options.html !== false),
+          // Log each request and socket of Lynx's own network (`lynx/network/background.ts`).
+          __AUWLA_NETWORK_LOG__: JSON.stringify(options.networkLog === true),
+        },
+      },
+      output: {
+        distPath: { root: options.outDir },
+        cleanDistPath: true,
+        minify: options.stays === true ? false : { css: false },
+        // Pictures go inside the bundle as data URLs. A bundle is one file the host loads from
+        // disk or a phone downloads, so there is no server to fetch a picture from beside it.
+        dataUriLimit: { image: Number.MAX_SAFE_INTEGER },
+      },
+      performance: {
+        chunkSplit: { strategy: 'all-in-one' },
+        printFileSize: false,
+      },
+      tools: { lightningcssLoader: false, ...(options.stays === true ? { rspack: { cache: true, incremental: 'advance-silent' as const } } : {}) },
+      plugins: [
+        pluginLynx({ output: { filename: { bundle: '[name].bundle' } } }),
+        pluginLynxConfig({
+          enableEventHandleRefactor: true,
+          // Lynx's own `fetch` gives a response body as a stream only with this on
+          // (`lynx/network/background.ts`).
+          enableFetchAPIStandardStreaming: true,
+          // An element's own `style` may read the safe area's sizes, which are CSS variables here
+          // (`lynx/layout/safe-area.ts`).
+          enableCSSInlineVariables: true,
+          // `@media` in the style sheets, which Lynx leaves out without this: above all
+          // `(prefers-color-scheme: dark)`, and sizes such as `(min-width: 600px)`.
+          enableCSSRule: true,
+        }),
+        pluginAuwlaLynxCss,
+        pluginMainThreadSyntax,
+        pluginCompiledAuwla,
+        pluginNativeMarkup,
+        pluginPageMembers,
+        pluginPatterns,
+        pluginPlainExports,
+        pluginKeepScripts,
+      ],
+    },
+  });
+
+  return { rsbuild, scripts };
+}
+
+/** Write `text` to `file`, making its folder. */
+export function writeFile(file: string, text: string): void {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}

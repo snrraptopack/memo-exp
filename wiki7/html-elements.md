@@ -14,7 +14,7 @@ NativeNode "li"  ──▶  Flow decides: words, or a box  ──▶  <view> <vi
 ## Words or a box
 
 Lynx shows words only in a `<text>`, and what is in a `<text>` is part of its lines. A browser is not so strict, so
-[flow.ts](../packages/universal/lynx/flow.ts) decides for each element, by what is in it and by its CSS:
+[flow.ts](../packages/universal/lynx/layout/flow.ts) decides for each element, by what is in it and by its CSS:
 
 - **Words**, a Lynx `<text>`: it holds words, and nothing but parts of a line.
 - **A box**, a `<view>`: all others. Words straight in it get a `<text>` of their own, as a browser gives them an anonymous
@@ -31,27 +31,27 @@ other sort: `NativeNode.swapElement` puts another Lynx element in its place, wit
 ## What the CSS says
 
 Lynx applies the CSS and does not say which rules an element got. The build therefore notes the rules that decide how an
-element is made (`StyleHint` in [lynx-css.ts](../packages/universal/src/lynx-css.ts)): `display`, `overflow`, a size or an edge
+element is made (`StyleHint` in [lynx-css.ts](../packages/universal/src/css/lynx-css.ts)): `display`, `overflow`, a size or an edge
 of its own, `position: absolute`, `text-align`, `object-fit`. The page compares the element's own classes with them, and where a
 rule asks for classes further out, such as `.hero h1`, those of the elements around it
-([style-notes.ts](../packages/universal/lynx/style-notes.ts)).
+([style-notes.ts](../packages/universal/lynx/styles/style-notes.ts)).
 
-- **A rule is read as a whole** ([css-rules.ts](../packages/universal/src/css-rules.ts)). A value for wide windows written inside a rule breaks
+- **A rule is read as a whole** ([css-rules.ts](../packages/universal/src/css/css-rules.ts)). A value for wide windows written inside a rule breaks
   it in pieces once the rules are flat, and what `align-items` has to become depends on `display` and the columns. So the pieces are
   put back together first, as far as no rule between them says something of the same.
 
 - **A tag is a class**: `h1` is `.aw-h1`. A tag must weigh less than a class, so when an app styles tags, each of its own classes is
   written three times (`.card.card.card`), which Lynx counts as three.
-- **The first styles** a browser gives the tags are in [html.css](../packages/universal/lynx/html.css).
+- **The first styles** a browser gives the tags are in [html.css](../packages/universal/lynx/styles/html.css).
 - **Nested rules** are taken apart by Lightning CSS, before the rest.
-- **What Lynx lacks** is said in other words by [css-values.ts](../packages/universal/src/css-values.ts). Lynx leaves out a
+- **What Lynx lacks** is said in other words by [css-values.ts](../packages/universal/src/css/css-values.ts). Lynx leaves out a
   declaration it does not know without a word.
 - **Rsbuild's own Lightning CSS step is off.** It joins `top`, `right`, `bottom` and `left` into `inset`, which Lynx does not know.
   Such an element had no size at all.
 
 ## Forms
 
-[fields.ts](../packages/universal/lynx/fields.ts) holds the state of each control and what pressing it does. Text fields are Lynx's
+[fields.ts](../packages/universal/elements/form/fields.ts) holds the state of each control and what pressing it does. Text fields are Lynx's
 own. A checkbox, a radio button and a `<select>` are made of boxes and words, since Lynx has none.
 
 The list of a `<select>`, and a `<Dialog>`, have Lynx's `native-interaction-enabled`. Android gives a finger to the view under one
@@ -66,14 +66,14 @@ The build looks for HTML tags in the compiled templates. Without any, `__AUWLA_H
 fields nor the first styles.
 
 `TextArea` and `Dialog` are `textArea` and `diaLog` inside the native build, so that they are not taken for the `<textarea>` and `<dialog>` of
-HTML ([lowercase.ts](../packages/universal/src/lowercase.ts)).
+HTML ([lowercase.ts](../packages/universal/src/language/lowercase.ts)).
 
 ## Dialogs, questions and generated boxes
 
-- **`<dialog>`** stands in a layer as big as the page, which has the classes of its `::backdrop` ([modal.ts](../packages/universal/lynx/modal.ts)).
+- **`<dialog>`** stands in a layer as big as the page, which has the classes of its `::backdrop` ([modal.ts](../packages/universal/elements/dialog/modal.ts)).
 - **`confirm()` and `alert()`** cannot stop the code, which runs on the thread that draws. The build puts `await` before each call and
-  makes the function around it `async` ([waited-calls.ts](../packages/universal/src/waited-calls.ts)). It refuses a function that returns something.
-  [ask.ts](../packages/universal/lynx/ask.ts) shows the question.
+  makes the function around it `async` ([waited-calls.ts](../packages/universal/src/language/waited-calls.ts)). It refuses a function that returns something.
+  [ask.ts](../packages/universal/elements/dialog/ask.ts) shows the question.
 - **`::before` and `::after`** are `<span>`s of the page's own (`NativeNode.generate`), laid out with the children. `.card::before` is the
   class `card--before` in the CSS, and the box has each class of its element with `--before` after it. The build notes the `content`.
 - **`color-mix()` of a variable** becomes a variable too, set wherever the app sets the first one. So it follows a theme.
@@ -81,17 +81,17 @@ HTML ([lowercase.ts](../packages/universal/src/lowercase.ts)).
 ## A browser's globals
 
 `document.documentElement`, `document.querySelector`, `localStorage`, `confirm()` and `alert()` each come in a file of their own
-(`BROWSER_PARTS` in [native-build.ts](../packages/universal/src/native-build.ts)), which only an app that uses them gets. So does
+(`BROWSER_PARTS` in [native-build.ts](../packages/universal/src/build/native-build.ts)), which only an app that uses them gets. So does
 `document.cookie` ([native APIs](native-apis.md#the-devices-state-and-cookies)).
 
-**`window.x` and `document.x`** are read from where a native page has them by [page-members.ts](../packages/universal/src/page-members.ts), which
+**`window.x` and `document.x`** are read from where a native page has them by [page-members.ts](../packages/universal/src/build/page-members.ts), which
 asks the parser which `window` is meant. A pattern used to guess whether a module has a variable by that name, and took the compiler's own
 `callHanded(methodOf(window, "prompt"), [link])` for one. The compiler writes a call so where an app has any package, the handler is `async` and the
 call is given the app's data. The whole module then kept its `window`, and ended with "window is not defined". `confirm()` and `alert()`
-([waited-calls.ts](../packages/universal/src/waited-calls.ts)) come in the same form (`callHanded(calleeOf(confirm), …)`), and so may whatever else
+([waited-calls.ts](../packages/universal/src/language/waited-calls.ts)) come in the same form (`callHanded(calleeOf(confirm), …)`), and so may whatever else
 the build looks for in compiled code.
 
-**An element's own members** that the tree does not need itself are in [element-members.ts](../packages/universal/lynx/element-members.ts):
+**An element's own members** that the tree does not need itself are in [element-members.ts](../packages/universal/lynx/tree/element-members.ts):
 `children`, `append`, `before`, `replaceWith`, `insertAdjacentElement`, `dataset`, `classList`, `toggleAttribute`, `innerText` and more. They
 only use what the tree has (`insertBefore`, `removeChild`, `setAttribute`), so Lynx hears of nothing new. The tests do the same steps in a
 DOM beside it and compare. `textContent` could once be read and not set, and an app that set it saw nothing change and no error.
@@ -102,10 +102,10 @@ is not in the answer, and is there in the second frame after. `offsetWidth` and 
 has the edge in it, as Lynx does not say how thick that is. **Whether Android answers at once too has not been tried on a device.** If it
 does not, the element says so in a warning, once, and gives zeros.
 
-**Selectors** are read by [select.ts](../packages/universal/lynx/select.ts), for `querySelector`, `matches()` and `closest()`: tags, classes, ids,
+**Selectors** are read by [select.ts](../packages/universal/lynx/tree/select.ts), for `querySelector`, `matches()` and `closest()`: tags, classes, ids,
 attribute tests, descendants and children.
 
-**A tag without a counterpart**, such as `<table>`, is a plain box (`PLAIN_TAGS` in [html-tags.ts](../packages/universal/src/html-tags.ts)). It used to
+**A tag without a counterpart**, such as `<table>`, is a plain box (`PLAIN_TAGS` in [html-tags.ts](../packages/universal/src/shared/html-tags.ts)). It used to
 end the page. The build names where an app has one (`tagsWithoutNative`).
 
 **The app's modules load inside the app, once the page has the host's data** (`App: () => require(…)`, `prepareApp`). They used to load with the
@@ -114,10 +114,10 @@ again.
 
 ## Pictures and sounds from the server
 
-`src="/media/12"` gets the server's address ([media-address.ts](../packages/universal/lynx/media-address.ts)). Android's loaders for pictures and films ask the
+`src="/media/12"` gets the server's address ([media-address.ts](../packages/universal/lynx/tree/media-address.ts)). Android's loaders for pictures and films ask the
 process's `CookieHandler`, which is [MediaCookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/MediaCookies.java). On the
-desktop they come through a small server of the host's own, which adds it ([media-proxy.js](../packages/universal/hosts/media-proxy.js)). An `<audio>` has Lynx's `<video>` as its player, made when it is first played
-([sound.ts](../packages/universal/lynx/sound.ts)).
+desktop they come through a small server of the host's own, which adds it ([media-proxy.js](../packages/universal/desktop/media-proxy.js)). An `<audio>` has Lynx's `<video>` as its player, made when it is first played
+([sound.ts](../packages/universal/elements/video/sound.ts)).
 
 ## Tried on Kasa
 

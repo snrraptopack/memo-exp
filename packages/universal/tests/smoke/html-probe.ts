@@ -1,9 +1,9 @@
 /**
- * The HTML fixture's checks: a page of plain HTML tags, laid out and sent as a browser would (`lynx/flow.ts`,
- * `lynx/fields.ts`). The boxes to expect were measured in Chromium, for what does not depend on its fonts.
+ * The HTML fixture's checks: a page of plain HTML tags, laid out and sent as a browser would (`lynx/layout/flow.ts`,
+ * `elements/form/fields.ts`). The boxes to expect were measured in Chromium, for what does not depend on its fonts.
  */
-import type { NativeNode } from '../../lynx/native-tree';
-import { closeLayer } from '../../lynx/layer';
+import type { NativeNode } from '../../lynx/tree/native-tree';
+import { closeLayer } from '../../elements/dialog/layer';
 import { boxOf, nativeClasses } from './probe-tree';
 
 /** The elements whose box a browser and Lynx must agree on. */

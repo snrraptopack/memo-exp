@@ -1,5 +1,5 @@
-import { BUILT_IN_NAMES, HEAD_BUILT_IN_NAMES } from './components.ts';
-import { componentInsertions, universalLanguage, type ComponentDefinitions, type PropUses } from './language.ts';
+import { BUILT_IN_NAMES, HEAD_BUILT_IN_NAMES } from './language/components.ts';
+import { componentInsertions, universalLanguage, type ComponentDefinitions, type PropUses } from './language/language.ts';
 
 /** One prop of a built-in, and what it is on the web element the built-in renders. */
 interface Prop {
@@ -31,7 +31,7 @@ function event(name: string, type: string): Prop {
 
 /**
  * What every built-in tells a screen reader, by the web's own names. A native host says the same to
- * the phone's (`lynx/accessibility.ts`).
+ * the phone's (`lynx/tree/accessibility.ts`).
  */
 const ACCESSIBILITY: readonly Prop[] = [
   { name: 'aria-label', type: 'string' },

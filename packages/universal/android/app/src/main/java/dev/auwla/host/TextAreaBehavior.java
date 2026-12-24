@@ -8,7 +8,7 @@ import com.lynx.xelement.input.LynxUITextArea;
 import com.lynx.xelement.input.LynxUITextAreaShadowNode;
 
 /**
- * Lynx's `<textarea>` element, which `TextArea` is on a native page (`lynx/elements.ts`): several
+ * Lynx's `<textarea>` element, which `TextArea` is on a native page (`lynx/tree/elements.ts`): several
  * lines of text. It comes from the same library as the one-line field (`TextFieldBehavior`).
  */
 final class TextAreaBehavior extends Behavior {

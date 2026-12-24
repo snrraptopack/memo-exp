@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The web fonts the app links to, which its build put in the app's assets: `fonts/<family>.ttf` (`src/google-fonts.ts`).
+ * The web fonts the app links to, which its build put in the app's assets: `fonts/<family>.ttf` (`src/build/google-fonts.ts`).
  *
  * Lynx asks for a font by the name of its family, as `font-family` has it, and keeps what it gets. A font in the page's
  * own CSS would work too, but Lynx knows such a one by the whole of its text, and compares that for each piece of text

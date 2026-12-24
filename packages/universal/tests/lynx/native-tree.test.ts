@@ -84,9 +84,9 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
   isDestroyed: () => false,
 }));
 
-const { flushPage, pageMounted } = await import('../../lynx/flush');
-const { NativeNode, nativeComment, nativeRuntimeDocument, nativeText } = await import('../../lynx/native-tree');
-const { inputText } = await import('../../lynx/elements');
+const { flushPage, pageMounted } = await import('../../lynx/tree/flush');
+const { NativeNode, nativeComment, nativeRuntimeDocument, nativeText } = await import('../../lynx/tree/native-tree');
+const { inputText } = await import('../../lynx/tree/elements');
 const { installDevice } = await import('../../lynx/web-platform/device');
 
 beforeEach(() => {
@@ -603,8 +603,8 @@ it('keeps a window menu item logical, and runs its select listeners when the hea
 });
 
 it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nodes, and strips aw-toggle for descendant appearance: none', async () => {
-  const { setStyleNotes } = await import('../../lynx/style-notes');
-  const { cssContext, toLynxCss } = await import('../../src/lynx-css');
+  const { setStyleNotes } = await import('../../lynx/styles/style-notes');
+  const { cssContext, toLynxCss } = await import('../../src/css/lynx-css');
   const css = '.brand{color:white}.bar{z-index:2}.toggle input{appearance:none}';
   const ctx = cssContext([css]);
   toLynxCss(css, ctx);
@@ -684,7 +684,7 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     expect(fake(shell).children).toContain(fake(rail));
 
     // 6. Theme-aware SVG `currentColor`: `var(--ink-2)` resolves to light or dark theme dynamically.
-    const { setPageClasses } = await import('../../lynx/style-notes');
+    const { setPageClasses } = await import('../../lynx/styles/style-notes');
     const themeCss = ":root{--ink-2:#4b5565}:root[data-theme='dark']{--ink-2:#b4bccb}.icon-button{color:var(--ink-2)}";
     const themeCtx = cssContext([themeCss]);
     toLynxCss(themeCss, themeCtx);
@@ -786,8 +786,8 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
 
 /** Run `check` with the notes of this CSS, and without them again after it. */
 async function withStyles(css: string, check: () => void): Promise<void> {
-  const { setStyleNotes } = await import('../../lynx/style-notes');
-  const { cssContext, toLynxCss } = await import('../../src/lynx-css');
+  const { setStyleNotes } = await import('../../lynx/styles/style-notes');
+  const { cssContext, toLynxCss } = await import('../../src/css/lynx-css');
   const context = cssContext([css]);
   toLynxCss(css, context);
   setStyleNotes(context.notes);

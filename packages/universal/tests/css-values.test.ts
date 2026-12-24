@@ -1,6 +1,6 @@
-/** CSS that Lynx lacks, written with what it has (`src/css-values.ts`). */
+/** CSS that Lynx lacks, written with what it has (`src/css/css-values.ts`). */
 import { expect, it } from 'bun:test';
-import { nativeDeclarations, paintsOf, stopsInPercent } from '../src/css-values.ts';
+import { nativeDeclarations, paintsOf, stopsInPercent } from '../src/css/css-values.ts';
 
 const variables = new Map([['--accent', '#2f6bff']]);
 const native = (property: string, value: string) => nativeDeclarations(property, value, variables).map((pair) => pair.join(': '));

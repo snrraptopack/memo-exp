@@ -1,5 +1,5 @@
 /**
- * The native build's own steps (`src/native-build.ts`): finding the app's root component from the
+ * The native build's own steps (`src/build/native-build.ts`): finding the app's root component from the
  * browser's entry, and loading every page with the app. Building whole bundles is the smoke
  * checks' part (`tests/smoke/run.ts`), and `vite build` with `universal: true` the browser
  * test's (`browser.test.ts`, Huddle).
@@ -8,7 +8,7 @@ import { afterAll, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildNative, findRootComponent, loadPagesWithTheApp, tagsWithoutNative } from '../src/native-build.ts';
+import { buildNative, findRootComponent, loadPagesWithTheApp, tagsWithoutNative } from '../src/build/native-build.ts';
 
 const folders: string[] = [];
 afterAll(() => {
@@ -110,7 +110,7 @@ it.if(process.platform === 'win32')('builds one app from either spelling of the 
   try {
     const bundleFrom = async (drive: string) => {
       const spelled = (path: string) => drive + path.slice(1).replaceAll('\\', '/');
-      const build = await import(`file:///${spelled(join(import.meta.dir, '../src/native-build.ts'))}`) as { buildNative: typeof buildNative };
+      const build = await import(`file:///${spelled(join(import.meta.dir, '../src/build/native-build.ts'))}`) as { buildNative: typeof buildNative };
       const { bundle } = await build.buildNative({
         root: spelled(join(import.meta.dir, 'fixtures/todo')),
         clientEntry: 'main.ts',

@@ -44,14 +44,14 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 
 ```text
 main thread            background thread         host
-navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCalls.java, or hosts/host-calls.js
+navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCalls.java, or desktop/host-calls.js
                   ◀─ host-answer ─
 ```
 
-- **The page's side** of each is in [lynx/apis/](../packages/universal/lynx/apis), which makes the
-  web's API of numbered calls ([host-calls.ts](../packages/universal/lynx/apis/host-calls.ts)).
-- **Android's side** is a class in [android-apis/](../packages/universal/android-apis), and the
-  desktop's a few lines in [host-calls.js](../packages/universal/hosts/host-calls.js).
+- **Each API has a folder** in [apis/](../packages/universal/apis). Its `page.ts` makes the web's API of
+  numbered calls ([host-calls.ts](../packages/universal/lynx/host/host-calls.ts)), and its `android/`
+  has the class that answers them. The desktop's answers are in
+  [host-calls.js](../packages/universal/desktop/host-calls.js).
 - **Some of it takes a while.** Android tells the app's screen, not whoever asked, when the person has
   answered a permission or come back from the camera.
   [AppScreen.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AppScreen.java) hands
@@ -62,7 +62,7 @@ navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCall
 
 **An app has only what it uses.** The build bundles the app, then looks in the finished code, its
 libraries' included, for each API: a member of `navigator`, a global, or a text that only a module's code
-holds ([native-apis.ts](../packages/universal/src/native-apis.ts)). If it
+holds ([native-apis.ts](../packages/universal/src/build/native-apis.ts)). If it
 finds any, it bundles once more with those. `auwla android` then copies only their Java into the app's
 project, with their resources and permissions. `leaveOut` in `native.config.ts` drops
 one that a library mentions and the app does not want.
@@ -78,10 +78,10 @@ These need no call to the host, so every app has them.
   sends all of it again when any part changes. [device.ts](../packages/universal/lynx/web-platform/device.ts)
   makes the web's names of it, and sends the web's events for what changed. On Android it comes from
   [Device.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Device.java), on the
-  desktop from [device.js](../packages/universal/hosts/device.js).
+  desktop from [device.js](../packages/universal/desktop/device.js).
 - **`window` and `document` stay undefined**, since libraries and Auwla itself look for them to tell that
   there is a DOM. The build rewrites only the members named in `withPageMembers`
-  ([native-build.ts](../packages/universal/src/native-build.ts)). `@auwla/data`'s live connections find
+  ([native-build.ts](../packages/universal/src/build/native-build.ts)). `@auwla/data`'s live connections find
   the page's stand-in as `__auwlaDocument`, so they reconnect as the app comes back.
 - **`@media`** is read by Lynx's engine, with the option `enableCSSRule` (Lynx 4.0). Android tells the
   engine of the dark look (`LynxView.updateColorScheme`). Lynxtron has no such call, so the desktop is
@@ -90,15 +90,15 @@ These need no call to the host, so every app has them.
   `@media` for a new width only when an element's classes are set again, so the page does that for the
   whole tree when its width changes (`NativeNode.restyle`).
 - **Cookies** are the host's: [Cookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Cookies.java)
-  for OkHttp, and [cookies.js](../packages/universal/hosts/cookies.js), which also follows redirects one
+  for OkHttp, and [cookies.js](../packages/universal/desktop/cookies.js), which also follows redirects one
   at a time, as Node's `fetch` hides the cookies set on them. Each request says which it may use
   (`cookies` in its message, from `credentials`). Only cookies with a lifetime are written to a file, on
   Android one that the phone's backups leave out.
 - **`document.cookie`** answers at once, so the page has a copy of the cookies it may read
-  ([document-cookie.ts](../packages/universal/lynx/document-cookie.ts)): from its start data, and from the host again when a
+  ([document-cookie.ts](../packages/universal/lynx/saved/document-cookie.ts)): from its start data, and from the host again when a
   server sets or removes one. What it writes counts in its copy at once and goes to the host, which has the last word.
   The host never gives it a cookie marked `HttpOnly`, and takes no such one from it. On the desktop both sides use
-  [cookie-rules.js](../packages/universal/hosts/cookie-rules.js); on Android the host has OkHttp's rules. Only an app
+  [cookie-rules.js](../packages/universal/desktop/cookie-rules.js); on Android the host has OkHttp's rules. Only an app
   that names `document.cookie` gets the page's part.
 
 ## First: what almost every app needs

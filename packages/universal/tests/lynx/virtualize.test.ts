@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
-import { cssContext, toLynxCss } from '../../src/lynx-css';
+import { cssContext, toLynxCss } from '../../src/css/lynx-css';
 
 interface FakeElement {
   readonly id: number;
@@ -79,9 +79,9 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
   sendMessage: () => {},
 }));
 
-const { NativeNode, nativeText } = await import('../../lynx/native-tree');
-const { setStyleNotes } = await import('../../lynx/style-notes');
-const { flushPage } = await import('../../lynx/flush');
+const { NativeNode, nativeText } = await import('../../lynx/tree/native-tree');
+const { setStyleNotes } = await import('../../lynx/styles/style-notes');
+const { flushPage } = await import('../../lynx/tree/flush');
 
 const MESSAGES_CSS = `
   .messages { overflow-y: auto; display: flex; flex-direction: column; }

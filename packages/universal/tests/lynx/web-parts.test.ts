@@ -1,7 +1,7 @@
 /** Small parts of what a native page has of a browser: a slider's steps (`range.ts`) and selectors (`select.ts`). */
 import { expect, it } from 'bun:test';
-import { middleOf, valueInRange } from '../../lynx/range';
-import { matcher } from '../../lynx/select';
+import { middleOf, valueInRange } from '../../elements/form/range';
+import { matcher } from '../../lynx/tree/select';
 
 const limits = (min: string | null, max: string | null, step: string | null) => ({ min, max, step });
 

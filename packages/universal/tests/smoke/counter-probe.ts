@@ -4,7 +4,7 @@
  * A windowless host delivers no taps, so the checks deliver each tap to the element the way Lynx
  * would (`NativeNode.dispatchNative`), then read the labels from the native raw text elements.
  */
-import type { NativeNode } from '../../lynx/native-tree';
+import type { NativeNode } from '../../lynx/tree/native-tree';
 import { elementId, labelOf, nativeChildIds, nativeClasses, oneWithClass, withClass } from './probe-tree';
 
 interface CounterView {

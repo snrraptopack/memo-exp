@@ -40,18 +40,43 @@ The browser build uses none of it: there the app runs on Auwla's own runtime, as
 
 | Folder | What is in it |
 | --- | --- |
-| [src/](../packages/universal/src) | What runs on the PC: the universal languages ([web.ts](../packages/universal/src/web.ts), [native.ts](../packages/universal/src/native.ts)), `storage`, the native build ([native-build.ts](../packages/universal/src/native-build.ts)) and its CSS translation ([lynx-css.ts](../packages/universal/src/lynx-css.ts)), `auwla desktop` and `auwla phone` ([cli.ts](../packages/universal/src/cli.ts)), `auwla android` ([android.ts](../packages/universal/src/android.ts)), and an app's settings ([config.ts](../packages/universal/src/config.ts)). |
-| [lynx/](../packages/universal/lynx) | What runs inside the Lynx bundle: the page, the native tree and its elements, the router, the saved values, and the main thread's web platform and network. |
-| [hosts/](../packages/universal/hosts) | The Lynxtron side of the desktop window: [desktop.js](../packages/universal/hosts/desktop.js) opens it, [app-host.js](../packages/universal/hosts/app-host.js) loads the page, keeps its saved values and builds its menu bar, and [host-network.js](../packages/universal/hosts/host-network.js) makes its requests and sockets. |
+| [src/](../packages/universal/src) | What runs on the PC: the universal languages ([web.ts](../packages/universal/src/web.ts), [native.ts](../packages/universal/src/native.ts)), `storage`, the native build ([native-build.ts](../packages/universal/src/build/native-build.ts)) and its CSS translation ([lynx-css.ts](../packages/universal/src/css/lynx-css.ts)), `auwla desktop` and `auwla phone` ([cli.ts](../packages/universal/src/cli.ts)), `auwla android` ([android.ts](../packages/universal/src/android/android.ts)), and an app's settings ([config.ts](../packages/universal/src/config.ts)). |
+| [lynx/](../packages/universal/lynx) | What every page has, inside the Lynx bundle ([its folders](#where-things-are)). |
+| [elements/](../packages/universal/elements) | The elements that take more than one of Lynx's own, each in a folder: a form's fields, `<dialog>`, `<Video>`, `<svg>`. Those that Android has as a library have their Java in `android/` there. |
+| [apis/](../packages/universal/apis) | What a page asks of the device, each API in a folder: its page's side, its Java in `android/`, and what the desktop needs for it ([native APIs](native-apis.md#how-it-works)). |
+| [desktop/](../packages/universal/desktop) | The Lynxtron side of the desktop window: [desktop.js](../packages/universal/desktop/desktop.js) opens it, [app-host.js](../packages/universal/desktop/app-host.js) loads the page, keeps its saved values and builds its menu bar, and [host-network.js](../packages/universal/desktop/host-network.js) makes its requests and sockets. |
 | [android/](../packages/universal/android) | The Android app that runs the bundle on a phone: a Gradle project `auwla android` copies and builds ([Android app](#the-android-app)). |
 | [tests/lynx/](../packages/universal/tests/lynx) | The native target's unit tests, run in Bun. |
 | [tests/smoke/](../packages/universal/tests/smoke) | The smoke checks, run in Lynxtron ([checks](#checks-in-lynxtron)). |
 
 The package is published like Auwla's others. `bun run build` turns `src/` into JavaScript in
 `dist/` ([rolldown.config.ts](../packages/universal/rolldown.config.ts)), which Node runs from an
-app's `node_modules`; Bun reads `src/` directly (the `bun` export condition). `lynx/`, `hosts/`
-and `android/` ship as they are: the native build bundles `lynx/` into each app's bundle, Lynxtron
-runs `hosts/`, and Gradle builds `android/`.
+app's `node_modules`; Bun reads `src/` directly (the `bun` export condition). The other folders ship
+as they are: the native build bundles `lynx/`, `elements/` and `apis/` into each app's bundle, Lynxtron
+runs `desktop/`, and Gradle builds `android/`. [package-folders.ts](../packages/universal/src/package-folders.ts)
+alone knows where they are.
+
+### Where things are
+
+| In `lynx/` | |
+| --- | --- |
+| `page.ts`, `mount-app.ts` | A page from its start to its end |
+| `tree/` | The part of the DOM that apps and the runtime work on, over Lynx's elements: nodes, attributes, events, and when a change goes to the screen (`flush.ts`) |
+| `layout/` | How HTML becomes Lynx elements that stand as in a browser: `flow.ts`, sticky and fixed elements, long lists, scrolling, the safe area |
+| `styles/` | What the page knows of the app's CSS (`style-notes.ts`), and a browser's first styles |
+| `pages/` | The router, going from page to page, and the pages kept behind |
+| `saved/` | What outlives the app: `storage`, `localStorage`, cookies, data shown before |
+| `host/` | The calls to the Android app or the desktop window around the page |
+| `web-platform/`, `network/`, `locales/` | What Lynx's main thread lacks of a browser: `fetch`, `URL`, `Blob`, timers, dates and numbers |
+
+| In `src/` | |
+| --- | --- |
+| at its top | What apps and `@auwla/vite` import: `web.ts`, `native.ts`, `storage.ts`, `config.ts`, `cli.ts` and the like |
+| `language/` | The universal languages, and the checks an editor shows |
+| `build/` | An app as a Lynx bundle |
+| `css/` | Its CSS as Lynx takes it |
+| `android/`, `desktop/`, `commands/` | `auwla android`, `auwla desktop`, and what the commands share |
+| `shared/` | Names that both the build and the page go by |
 
 ## Use it in an app
 
@@ -89,7 +114,7 @@ starts the built server the way `auwla start` does when the app has one:
 
 `native.config.ts`, beside `vite.config.ts`, holds what a native app must be told that a web app
 need not ([config.ts](../packages/universal/src/config.ts),
-[native-config.ts](../packages/universal/src/native-config.ts)):
+[native-config.ts](../packages/universal/src/build/native-config.ts)):
 
 ```ts
 import { defineNative } from '@auwla/universal/config';
@@ -111,7 +136,7 @@ export default defineNative({
 | `id` | The app's id in a store, which can never change. Default while developing: `dev.auwla.app.<name>`. |
 | `version` | Three numbers. A store orders uploads by a number made from it (1.4.0 is 1004000), or by `android.versionCode`. |
 | `icon` | A square PNG of 512 pixels or more. |
-| `server` | Where the app's server is deployed. A release uses it; `auwla desktop`, `phone` and `android` use the one they start on the PC. `{ development, release }` names one for each (`onDevelopmentServer` in [run-app.ts](../packages/universal/src/run-app.ts)). |
+| `server` | Where the app's server is deployed. A release uses it; `auwla desktop`, `phone` and `android` use the one they start on the PC. `{ development, release }` names one for each (`onDevelopmentServer` in [run-app.ts](../packages/universal/src/commands/run-app.ts)). |
 | `background` | The color behind the page: while the app opens, and behind the phone's bars. |
 | `edgeToEdge` | Whether the page also fills the space under the phone's bars ([phone's bars](#the-phones-bars-and-keyboard)). |
 
@@ -122,7 +147,7 @@ place for a secret.
 ### Files for native hosts
 
 `share.native.ts` beside `share.ts` takes its place in the native build
-([native-files.ts](../packages/universal/src/native-files.ts)). The app imports `./share`; the web
+([native-files.ts](../packages/universal/src/build/native-files.ts)). The app imports `./share`; the web
 build reads `share.ts` and the native build `share.native.ts`, and both export the same names. It
 works for `.ts`, `.auwla` and `.css` files and for pictures, but not in the server's folder, which
 only the web build runs. TypeScript checks the app against `share.ts`.
@@ -138,24 +163,24 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 
 | What | Lynx's own | Here |
 | --- | --- | --- |
-| Long lists | [`<list>`](https://lynxjs.org/api/elements/built-in/list) | `<ScrollView virtualize>`, [list.ts](../packages/universal/lynx/list.ts) |
-| Animations | `__ElementAnimate`, CSS | `animate()`, [animate.ts](../packages/universal/lynx/animate.ts) |
+| Long lists | [`<list>`](https://lynxjs.org/api/elements/built-in/list) | `<ScrollView virtualize>`, [list.ts](../packages/universal/lynx/layout/list.ts) |
+| Animations | `__ElementAnimate`, CSS | `animate()`, [animate.ts](../packages/universal/lynx/tree/animate.ts) |
 | Text fields | XElement's input and textarea | `TextInput`, `TextArea` |
-| The keyboard staying open after Enter | `confirm-enter`, on Android | `TextInput`, [elements.ts](../packages/universal/lynx/elements.ts) |
-| Opening a list where it was left | `initial-scroll-offset`, `initial-scroll-index` | [scroll-memory.ts](../packages/universal/lynx/scroll-memory.ts) |
+| The keyboard staying open after Enter | `confirm-enter`, on Android | `TextInput`, [elements.ts](../packages/universal/lynx/tree/elements.ts) |
+| Opening a list where it was left | `initial-scroll-offset`, `initial-scroll-index` | [scroll-memory.ts](../packages/universal/lynx/pages/scroll-memory.ts) |
 | What a screen reader says | the `accessibility-…` attributes | `role`, `aria-…` |
-| Pull to refresh | XElement `refresh`, on Android | `<ScrollView onRefresh>`, [refresh.ts](../packages/universal/lynx/refresh.ts) |
-| Pages to swipe between | `scroll-view` with `item-snap` | `<ScrollView pages>`, [pages.ts](../packages/universal/lynx/pages.ts) |
-| Something over the whole page | `position: fixed` | `<Dialog>`, [elements.ts](../packages/universal/lynx/elements.ts) |
-| Drawings | XElement `svg` | `<svg>`, [drawing.ts](../packages/universal/lynx/drawing.ts) |
-| Films | XElement `video`, on Android | `<Video>`, [playback.ts](../packages/universal/lynx/playback.ts) |
+| Pull to refresh | XElement `refresh`, on Android | `<ScrollView onRefresh>`, [refresh.ts](../packages/universal/elements/refresh/refresh.ts) |
+| Pages to swipe between | `scroll-view` with `item-snap` | `<ScrollView pages>`, [pages.ts](../packages/universal/lynx/layout/paged-view.ts) |
+| Something over the whole page | `position: fixed` | `<Dialog>`, [elements.ts](../packages/universal/lynx/tree/elements.ts) |
+| Drawings | XElement `svg` | `<svg>`, [drawing.ts](../packages/universal/elements/svg/drawing.ts) |
+| Films | XElement `video`, on Android | `<Video>`, [playback.ts](../packages/universal/elements/video/playback.ts) |
 | A web page | XElement `webview` | `<WebView>` |
-| Blurring what is behind | XElement `blur-view` | `backdrop-filter`, [backdrop.ts](../packages/universal/lynx/backdrop.ts) |
+| Blurring what is behind | XElement `blur-view` | `backdrop-filter`, `blurBackdrop` in [native-tree.ts](../packages/universal/lynx/tree/native-tree.ts) |
 | A row's or view's coming on the screen | exposure events, `IntersectionObserver` | not connected |
 
 The XElements are libraries of their own on Android. An app gets only the ones it uses, as the build finds them in
-its finished code: [native-elements.ts](../packages/universal/src/native-elements.ts) lists them, and
-`packages/universal/android-elements/` has the class that registers each. The desktop's Lynx has
+its finished code: [native-elements.ts](../packages/universal/src/build/native-elements.ts) lists them, and
+the `android/` folder of each in [elements/](../packages/universal/elements) has the class that registers it. The desktop's Lynx has
 `svg` and `blur-view` built in, and takes `refresh`, `viewpager`, `overlay` and `video` for plain views.
 
 Its sources are at [lynx-family/lynx](https://github.com/lynx-family/lynx): `platform/android/lynx_xelement` for
@@ -183,11 +208,11 @@ What is written here, because Lynx's own does not do the job:
   `androidx.viewpager2` one, and lists nothing. The app was built, and then every touch inside failed with
   `NoClassDefFoundError` and was lost, so it scrolled and answered only now and then. Compare the imports in its
   source with its list, and name what is missing in `needs`
-  ([native-elements.ts](../packages/universal/src/native-elements.ts)).
+  ([native-elements.ts](../packages/universal/src/build/native-elements.ts)).
 - **Read the phone's log before explaining a fault** ([how](../verse/reference/troubleshooting.md#read-the-phones-log)).
   Lynx catches such errors and goes on, so nothing shows in the app.
 - **See that it rests.** `blur-view` counts its own drawing as a change behind it, and so blurred the page again for
-  every frame. [RestingBlurView](../packages/universal/android-elements/blur/RestingBlurView.java) lets by the frames
+  every frame. [RestingBlurView](../packages/universal/elements/blur/android/RestingBlurView.java) lets by the frames
   it asked for itself. An animation nobody sees costs the same, so the ring of a pull to refresh turns only while
   it is seen.
 - `refresh` asks the innermost thing under the finger whether it can scroll up. A web page in a list answers for
@@ -195,13 +220,13 @@ What is written here, because Lynx's own does not do the job:
 
 ### A list keeps the rows that have left
 
-`RowList` ([list.ts](../packages/universal/lynx/list.ts)) holds the item of each removed row as long as the list is
+`RowList` ([list.ts](../packages/universal/lynx/layout/list.ts)) holds the item of each removed row as long as the list is
 there. Lynx's list goes on pointing at an item it has shown. Without that, the engine freed the item and the app
 ended with a SIGSEGV, now and then: 7 of 25 runs of the `core` check, and none of 30 since.
 
 ### How swiped pages work
 
-`<ScrollView pages>` is a sideways `scroll-view` ([pages.ts](../packages/universal/lynx/pages.ts)):
+`<ScrollView pages>` is a sideways `scroll-view` ([pages.ts](../packages/universal/lynx/layout/paged-view.ts)):
 
 ```text
 |  item 0  |  item 1  |  item 2  |     each as wide as the view, 358 here
@@ -263,14 +288,14 @@ bun run smoke
 
 ## How an app reaches Lynx
 
-[native-build.ts](../packages/universal/src/native-build.ts) (`buildNative`) makes the bundle in
+[native-build.ts](../packages/universal/src/build/native-build.ts) (`buildNative`) makes the bundle in
 five steps, in a work folder of its own (`.auwla/native/` in the project):
 
 | Step | What it does |
 | --- | --- |
 | Find the app | Reads the browser's entry (`client.entry`) for its `mount('root', App)` call and the import `App` comes from. That component is the native page's root. |
 | Compile | Compiles the app as Auwla's Vite plugin does (`createApplication` from `@auwla/compiler`, with the app's server when it has one), with [`universalNativeLanguage`](../packages/universal/src/native.ts) and the native runtime module. Files the compiler does not compile, such as `places.ts` and the pictures, are imported from where they are in the project. |
-| Translate CSS | Rewrites each module's scoped CSS for Lynx ([lynx-css.ts](../packages/universal/src/lynx-css.ts)) and writes it beside the module, which imports it ([styles](#styles)). |
+| Translate CSS | Rewrites each module's scoped CSS for Lynx ([lynx-css.ts](../packages/universal/src/css/lynx-css.ts)) and writes it beside the module, which imports it ([styles](#styles)). |
 | Write the page | Generates the page's entry, which calls [page.ts](../packages/universal/lynx/page.ts) in each thread's branch ([one copy of the app](#one-copy-of-the-app-per-bundle)). An app with routes gets the router, and an app with a server or routes, or that calls `fetch`, gets the network. |
 | Bundle | Bundles the page with Rsbuild and the Lynx plugin into `app.bundle`. Pictures go inside the bundle as data URLs: a bundle is one file the host loads or a phone downloads, with no server beside it for pictures. |
 
@@ -280,7 +305,7 @@ ordinary client output: templates, text writes, `className` and `value` writes, 
 event sites (`onClick` becomes `click`), keyed lists, conditions and the head.
 
 Every folder the build starts from goes to the bundler by the disk's own spelling
-([disk-path.ts](../packages/universal/src/disk-path.ts)). Windows takes `c:\Notes` and `C:\Notes` for one folder, and
+([disk-path.ts](../packages/universal/src/build/disk-path.ts)). Windows takes `c:\Notes` and `C:\Notes` for one folder, and
 VS Code's terminal opens in `c:\`. The bundler took them for two: the page put the saved values in one copy of `storage`,
 and the app read the other, which had nothing to save to.
 
@@ -305,11 +330,11 @@ The native build keeps that output and changes three things a Lynx bundle cannot
   bytecode. So try a piece of syntax in a finished bundle, never with `new Function` alone.
 - **`\p{…}` in a pattern.** The engine does not read it, so Lynx's plugin spells it out: `\p{L}` becomes ten thousand characters, read
   from text each time the code comes by. Two of them made writing one price take 5 to 9 ms on a desktop. The build keeps such a pattern
-  after its first use, where nothing can hold on to it ([patterns.ts](../packages/universal/src/patterns.ts)): 0.2 ms.
+  after its first use, where nothing can hold on to it ([patterns.ts](../packages/universal/src/build/patterns.ts)): 0.2 ms.
 - **Calls between modules.** Rspack cannot join modules that both the page and the app use, and then each call of another
   module's function first calls a getter for it. An interpreter pays for that each time: it was one call in six. The build
   gives a function that is declared and never assigned to as a plain value instead
-  ([plain-exports.ts](../packages/universal/src/plain-exports.ts), 456 of Kasa's 511 exports). A test holds the shape of
+  ([plain-exports.ts](../packages/universal/src/build/plain-exports.ts), 456 of Kasa's 511 exports). A test holds the shape of
   Rspack's output it reads (`plain-exports.test.ts`), and code it does not know stays as it was.
 
 ## The runtime on Lynx
@@ -318,12 +343,12 @@ The native build keeps that output and changes three things a Lynx bundle cannot
 runtime module. It re-exports Auwla's client runtime and replaces only template cloning, so
 compiled templates become native nodes.
 
-[native-tree.ts](../packages/universal/lynx/native-tree.ts) gives the runtime the part of
+[native-tree.ts](../packages/universal/lynx/tree/native-tree.ts) gives the runtime the part of
 the DOM it uses, on top of Lynx's element tree. The runtime's own code then runs unchanged on
 desktop: state, listeners and their batches, attribute writes, lists, conditions, cleanup and
 the head.
 
-- **Native elements** own a Lynx element. [elements.ts](../packages/universal/lynx/elements.ts)
+- **Native elements** own a Lynx element. [elements.ts](../packages/universal/lynx/tree/elements.ts)
   gives each built-in its element and events:
 
   | Built-in | Lynx element | Events |
@@ -368,7 +393,7 @@ compiler and runtime packages have no Lynx dependencies.
 **Nothing may flush, or call an element's own method, inside an update.** Lynx runs waiting promise
 callbacks during a flush, and may answer `setValue` with an `input` event before the call returns.
 Either starts a second update inside the first, which once left the screen empty. So every flush goes
-through [flush.ts](../packages/universal/lynx/flush.ts), from outside an update, and what must come
+through [flush.ts](../packages/universal/lynx/tree/flush.ts), from outside an update, and what must come
 after it waits there: an emptied view's own removal (`removeOnceEmptied`), and calls such as
 `setValue` (`afterFlush`).
 
@@ -400,7 +425,7 @@ mouse, arrives as touches, and a press as a `tap`. The tree sends each as the we
 | `onScroll`, `onScrollEnd` (ScrollView) | `scroll`, `scrollend` |
 | `onLoad`, `onError` (Image) | `load`, `error` |
 
-The handler receives a web-shaped event ([native-events.ts](../packages/universal/lynx/native-events.ts)):
+The handler receives a web-shaped event ([native-events.ts](../packages/universal/lynx/tree/native-events.ts)):
 `type`, `target`, `currentTarget`, `eventPhase`, `timeStamp`, the pointer's `clientX`,
 `clientY`, `pageX` and `pageY` (from Lynx's `touches`, or a tap's `detail`), `pointerId`,
 `pointerType` (`touch`: Lynx reports the mouse as a finger), `button` and `buttons`,
@@ -421,7 +446,7 @@ menu. For a press that no element listens for, the page's own element listens, o
 ### Text fields
 
 A text field's web attributes get Lynx's names and values in `FIELD_ATTRIBUTES`
-([elements.ts](../packages/universal/lynx/elements.ts)): `enterkeyhint` is `confirm-type`, and the type
+([elements.ts](../packages/universal/lynx/tree/elements.ts)): `enterkeyhint` is `confirm-type`, and the type
 `number` is `digit`, since Lynx's own `number` takes whole numbers only. On Android the app registers
 both fields itself, from Lynx's `xelement-input` library (`TextFieldBehavior.java`,
 `TextAreaBehavior.java`).
@@ -429,14 +454,14 @@ both fields itself, from Lynx's `xelement-input` library (`TextFieldBehavior.jav
 ### Scrolling and focus
 
 **The page itself.** On the web a page taller than the window scrolls. A Lynx page does not, so an app that writes HTML stands
-in a `<scroll-view>` as big as the page ([page-scroll.ts](../packages/universal/lynx/page-scroll.ts)). One that fits in the page
+in a `<scroll-view>` as big as the page ([page-scroll.ts](../packages/universal/lynx/layout/page-scroll.ts)). One that fits in the page
 notices nothing. The places of pages are kept by their entry in the history, like those of lists. `document` and `window` get their
 `scroll` event from it, once for a frame, after Lynx has drawn (`tellPageScrolled`).
 
 **A box that scrolls is two elements**, the `<scroll-view>` and a box in it that has the same classes (`flow.ts`). What the classes say
 of the size is for the outer one, so the inner one takes it back in its own style. Lynx has no `none` for `max-height`: it leaves that out,
 and the inner box kept the limit of the outer. It was then never taller, and a list with a `max-height` did not scroll. `NO_LIMIT`
-(`src/lynx-names.ts`) is what lifts a limit, in the CSS, in an element's own `style` and here.
+(`src/shared/lynx-names.ts`) is what lifts a limit, in the CSS, in an element's own `style` and here.
 
 **`z-index` in a scroll view.** Lynx hangs an element with a `z-index` in the nearest stacking context
 (`Element::IsStackingContextNode`), and a scroll view is none by itself. So the element left it for the page: it did not scroll, and
@@ -467,7 +492,7 @@ no rule is for the box without its state, `ruleWithoutState` writes one. A tag a
 **What is `position: fixed` has to be hung in the window again.** Lynx hangs such an element in the page itself, where nothing scrolls it. With
 a `z-index` it goes along as well when a box around it becomes a layer. As the box is one no more, Lynx hands it to the next layer out, which is
 the page's scroll view: a button in the corner of the window then scrolled away. Every page that slides in is such a box.
-[fixed.ts](../packages/universal/lynx/fixed.ts) knows the elements that are both. After a page's motion, a class that made or ended a layer
+[fixed.ts](../packages/universal/lynx/layout/fixed.ts) knows the elements that are both. After a page's motion, a class that made or ended a layer
 (`Flow.settle`) and an `element.animate()`, those in the box have a `z-index` of 0 for one flush and their own with the next, which has Lynx
 look for the right place. Both come before the drawing. An app with no such element does none of this.
 
@@ -489,7 +514,7 @@ first key that is pressed, and the whole app went darker. `MainActivity` turns t
 engine, Clay, stops the whole app at the first sticky element in a scroll view: `BaseView::CheckStickyOnParentScrollAndReset` writes to
 `post_translation_`, an empty `std::optional` (Lynxtron 0.0.34). One with a `z-index` only escaped that because it had left the scroll
 view. So the CSS says `position: var(--aw-sticky, relative)`: a phone's page sets the variable, and on the desktop
-[sticky.ts](../packages/universal/lynx/sticky.ts) moves the element as its scroller scrolls. `boundingClientRect` there does not count
+[sticky.ts](../packages/universal/lynx/layout/sticky.ts) moves the element as its scroller scrolls. `boundingClientRect` there does not count
 that movement. When a newer Lynxtron has this right,
 `hasSticky` can say yes there too, and the file can go.
 
@@ -500,7 +525,7 @@ that was scrolled: it left the page as that faded. So it is let go in the flush 
 **Nothing changes the page while Lynx tells of a scroll.** Lynxtron calls the listeners while it moves what is in the scroller. A flush
 right there that takes an element out of the scroller, as going to `position: fixed` does, closed the whole app with 0xC0000005: on a
 store's page, `scrollTo(0, 401)` was enough, one pixel past where its bar sticks. A microtask is too soon as well. The next frame is not,
-so `sticky.ts` follows from `afterDrawing` ([after-drawing.ts](../packages/universal/lynx/after-drawing.ts)), as whatever else hears of a
+so `sticky.ts` follows from `afterDrawing` ([after-drawing.ts](../packages/universal/lynx/tree/after-drawing.ts)), as whatever else hears of a
 scroll has to. On Android a flush at that moment closes an app too, for a reason of its own that the same file tells.
 
 An app's own `<Transition>` installs itself as the router's way between pages, which took it away from `page-motion.ts`, and the
@@ -520,7 +545,7 @@ the photos got their heights, and then right.
 | | |
 | --- | --- |
 | `requestAnimationFrame` | What it changes is flushed right after it, for the frame about to be drawn ([frames.ts](../packages/universal/lynx/web-platform/frames.ts)) |
-| `ResizeObserver` | Lynx tells of sizes in the middle of a flush (`updateLayout` sends `layoutchange`). The app hears of it as the next frame begins, before that is drawn (`hearSize`, `afterLayout` in [flush.ts](../packages/universal/lynx/flush.ts)) |
+| `ResizeObserver` | Lynx tells of sizes in the middle of a flush (`updateLayout` sends `layoutchange`). The app hears of it as the next frame begins, before that is drawn (`hearSize`, `afterLayout` in [flush.ts](../packages/universal/lynx/tree/flush.ts)) |
 | `scrollTo`, `scrollTop = …` | Lynx's own `scrollTo` goes by what is on the screen, so it can only follow the drawing. `initial-scroll-offset` can do what is needed at any time: Lynx looks at it **as it draws** (`handleComputeScroll`), and goes there if the content reaches that far. So an app that has read `scrollHeight` gets that first, and `scrollTo` after it (`drawAt` in `native-tree.ts`) |
 
 Three things to know of the last one:
@@ -576,12 +601,12 @@ remembers instead which elements were around the last one told, for 40 ms.
 **The `identifier` of a touch is no number to go by.** With one finger, Lynx gives a place in its own memory
 (`reinterpret_cast<int64_t>(&touch)` in its `touch_event.cc`). On Linux it happens to stay the same from the press to the lift, so swipes worked there.
 On Android it need not, and an app that compares `event.pointerId`, as it should, then follows no finger. `fingerOf` in
-[native-events.ts](../packages/universal/lynx/native-events.ts) gives one number for the whole touch.
+[native-events.ts](../packages/universal/lynx/tree/native-events.ts) gives one number for the whole touch.
 
 **Never change the page while Android draws it.** A list that glides on is moved while it is drawn, and Lynx sends its `scroll` right
 there, on the same thread. A handler that took a view away then closed the app: `Attempt to read from field 'View.mViewFlags' on a null
 object reference`, in `ViewGroup.dispatchDraw`. So the handlers of `scroll`, `scrollend`, `load` and `error` run before the next frame, as
-in a browser ([after-drawing.ts](../packages/universal/lynx/after-drawing.ts)). Do the same with any other event Lynx may send while it draws.
+in a browser ([after-drawing.ts](../packages/universal/lynx/tree/after-drawing.ts)). Do the same with any other event Lynx may send while it draws.
 
 **Lynx takes a delay with a fraction for none**: `setTimeout(call, 300.5)` calls at once. Ours cuts the fraction off
 ([timers.ts](../packages/universal/lynx/web-platform/timers.ts)). Without that, live data without a network tried again some five times a second
@@ -594,7 +619,7 @@ in place of once in 30 s, used a whole processor core, and Android ended the app
 The compiled code gets its elements from `cloneTemplate`, which the native build has always replaced. Since "lean emission" the runtime
 calls it itself too (`staticBranch`, `staticProgram` in `mount-slot.ts`), and got the browser's: a page with such an `if` failed with "cannot read
 property 'length' of undefined". So the build now replaces the runtime's `markup` module as a whole
-([native-markup.ts](../packages/universal/lynx/native-markup.ts), `pluginNativeMarkup`), for whatever uses it.
+([native-markup.ts](../packages/universal/lynx/tree/native-markup.ts), `pluginNativeMarkup`), for whatever uses it.
 
 ### What makes a page slow, and what kept the app slower and slower
 
@@ -605,7 +630,7 @@ Measured with Kasa and as much data as a real account has (23 chats, 46 people, 
   thread draws the app, so nothing answers meanwhile.
 - **A listener kept a page for good.** Lynx held the listener, the listener the node, and the node the Lynx element. So each page
   visited stayed in memory with all it held. Every listener is now taken off as its element leaves the page, and put back if it returns
-  ([listeners.ts](../packages/universal/lynx/listeners.ts)). On the desktop circles of objects are never freed, so there the
+  ([listeners.ts](../packages/universal/lynx/tree/listeners.ts)). On the desktop circles of objects are never freed, so there the
   gain cannot be seen in full; Android's Lynx collects them.
 - **The runtime walked through the whole page.** `$track` and in-place edits look at all an object holds, and a `ref` holds a node.
   In a browser an element shows no fields of its own; a native node showed its parent, children and listeners. Now it shows none
@@ -632,7 +657,7 @@ been called for nothing:
 A node is made with only what differs from node to node: the rest is on the prototype (`NativeNode.startAlike`), and a map of
 attributes or listeners comes with its first entry. That is 8 µs in place of 18, and reading it costs the same.
 
-**The first look at a long list** ([first-look.ts](../packages/universal/lynx/first-look.ts)) has about 60 texts, and the rest follows in one
+**The first look at a long list** ([first-look.ts](../packages/universal/lynx/layout/first-look.ts)) has about 60 texts, and the rest follows in one
 go 32 ms later. Kasa's list of people showed after 0.95 s in place of 1.75, and its emoji panel after 0.75 s in place of 1.4. The whole takes
 as long as before or a little longer. Many small steps were tried and were worse: Lynx lays out the whole page again for each. A list
 whose scrolling the app listens to gets all its rows at once, as a chat opens at its end.
@@ -697,11 +722,11 @@ them; its `linear` lays out as a browser's block does.
 
 `margin: 0 auto` in a `linear` box is wrong in Lynx: it forgets the padding of the box around it, so the element stands that
 much too far to the right. With 12 px of padding, Kasa's message bar ended 12 px outside its place. The build notes such margins
-(`StyleHint.across`), and [flow.ts](../packages/universal/lynx/flow.ts) says it with `align-self` where the parent is no flexbox.
+(`StyleHint.across`), and [flow.ts](../packages/universal/lynx/layout/flow.ts) says it with `align-self` where the parent is no flexbox.
 
 Such a box then has to be told how wide it is, and `100%` is too much for one with padding beside its width:
 `.page { max-width: 1100px; margin: 0 auto; padding: 0 20px }` ran 20 px over both edges of a phone's screen. So the build notes
-the padding and the edges too ([css-sides.ts](../packages/universal/src/css-sides.ts)), and the page takes them off (`besideWidth`).
+the padding and the edges too ([css-sides.ts](../packages/universal/src/css/css-sides.ts)), and the page takes them off (`besideWidth`).
 An app with `* { box-sizing: border-box }` needs none of that, and gets no such notes. A `<button>` and a `<table>` in the middle are
 as wide as what is in them, as in a browser.
 
@@ -709,7 +734,7 @@ A gradient's stops are only percentages in Lynx, and with a length it leaves the
 gradient in a small tile, so the build works the lengths out from its `background-size` (`stopsInPercent`).
 
 The desktop's Lynx writes in a `<textarea>` from its corner, whatever its padding, so there a box around it has the padding, the edge and the
-size ([text-frame.ts](../packages/universal/lynx/text-frame.ts)). Behind the field in it lies a copy of its text that nobody sees, and that
+size ([text-frame.ts](../packages/universal/elements/form/text-frame.ts)). Behind the field in it lies a copy of its text that nobody sees, and that
 gives the box its height where it has none: so a field with `rows="1"` or `height: auto` grows as a person types, up to its `max-height`.
 The desktop also passes over `outline: none`, which becomes an outline of no width.
 
@@ -727,12 +752,12 @@ What the Stores app needed, each for every app:
 | On the web | In Lynx | Here |
 | --- | --- | --- |
 | A grid's row is as tall as what is in it | Its height is worked out before the column's width is known: a picture counts with its own size, an `aspect-ratio` not at all | One column is said as a stack (`stackSingleColumns`). In a grid, a box with a ratio gets its height in pixels once it is laid out (`NativeNode.keepRatio`) |
-| A grid of one column with a height, whose rows share it | It measures what is in it once without a width, and a box with `max-width: 78%` in a flexbox keeps what that came to: a chat's message was as wide as its words, with a gap above it | A column of flexbox too. The build notes what each row takes ([css-rows.ts](../packages/universal/src/css-rows.ts)), and the page gives each child a class for its row (`row-shares.ts`): see below |
+| A grid of one column with a height, whose rows share it | It measures what is in it once without a width, and a box with `max-width: 78%` in a flexbox keeps what that came to: a chat's message was as wide as its words, with a gap above it | A column of flexbox too. The build notes what each row takes ([css-rows.ts](../packages/universal/src/css/css-rows.ts)), and the page gives each child a class for its row (`row-shares.ts`): see below |
 | A grid without columns | Its rows are too low for a text of two lines, which is drawn over what is below | A column of flexbox (`stackPlainGrids`), but for one whose children lie over each other, and `grid-auto-flow: column`. `justify-items` is its `align-items`, and `justify-self` a class that the page gives (`acrossStack`, `flow.ts`) |
-| `grid-template-areas`, `[name]` in columns, `grid-template`, `grid` | Passed over, and a variable in a grid's lines too | Numbers, which the build works out, for each `@media` that has other areas ([css-areas.ts](../packages/universal/src/css-areas.ts)) |
+| `grid-template-areas`, `[name]` in columns, `grid-template`, `grid` | Passed over, and a variable in a grid's lines too | Numbers, which the build works out, for each `@media` that has other areas ([css-areas.ts](../packages/universal/src/css/css-areas.ts)) |
 | `repeat(auto-fill, minmax(84px, 1fr))` | None | The page counts the columns (`NativeNode.fillColumns`) |
 | `text-transform` | None | The page changes the words it gives Lynx (`lettersAsShown`), and again as a class or an attribute further out changes them. Where the value is a variable, it looks for the nearest rule that sets it (`valueAt`, `style-notes.ts`), as for the color of an icon |
-| `currentColor`, and an edge or a shadow without a color | Nothing is drawn | Each rule with a `color` sets `--aw-color` too, and these take it, in an app that has one of them ([css-companions.ts](../packages/universal/src/css-companions.ts)) |
+| `currentColor`, and an edge or a shadow without a color | Nothing is drawn | Each rule with a `color` sets `--aw-color` too, and these take it, in an app that has one of them ([css-companions.ts](../packages/universal/src/css/css-companions.ts)) |
 | `font-weight: var(--heavy)` | The font's weights are chosen by a number that the build writes, and there is none | Where the variable is set, so is one with the number (there too). Letters without a weight get 400, as a font may begin at a lighter one |
 | `input::-webkit-search-cancel-button { display: none }` | None | It says nothing of the field itself (`isForPart`) |
 | `clamp(2rem, 5vw, 4rem)` | None | Two `@media` rules (`growWithWindow`) |
@@ -768,7 +793,7 @@ start of a field may come before it. `inDrawingOrder` in `flow.ts` puts it after
 When a rule stops matching, a browser falls back to the property's initial value; Lynx keeps the
 value the rule gave until another rule sets it. A reopened task kept its strike, since nothing but
 `.row.done .title` sets `text-decoration`. The page loads
-[initial-values.css](../packages/universal/lynx/initial-values.css) first: it gives the
+[initial-values.css](../packages/universal/lynx/styles/initial-values.css) first: it gives the
 elements the built-ins make the initial `text-decoration`, `opacity` and `background-color`.
 A type selector weighs less than any class, so authored rules always win over it.
 
@@ -782,7 +807,7 @@ order and weight stay as written.
 
 ### Fonts
 
-[google-fonts.ts](../packages/universal/src/google-fonts.ts) reads the Google Fonts addresses in `index.html` and the CSS, and gets one
+[google-fonts.ts](../packages/universal/src/build/google-fonts.ts) reads the Google Fonts addresses in `index.html` and the CSS, and gets one
 TrueType file for each family, as Lynx takes no more. For a family with more weights than the regular one, that is the variable font from
 `github.com/google/fonts`; Google Fonts itself sends a file for each weight to whoever is no browser. `lynx-css.ts` then writes
 `font-variation-settings: "wght" 500` beside `font-weight: 500`, and the property is among those that are inherited
@@ -810,7 +835,7 @@ built for a window of no width first, and then again.
 
 The native parts an app needs, such as `svg`, are found in its compiled code (`usedNativeElements`). An element whose attributes come from
 props is not in a template there but in a call, `createSourceComponentValue("svg", …)`, so those calls are read as well (`madeByCall` in
-[native-build.ts](../packages/universal/src/native-build.ts)). A part that is missed is worse than one icon less: Android stops at the
+[native-build.ts](../packages/universal/src/build/native-build.ts)). A part that is missed is worse than one icon less: Android stops at the
 unknown tag and leaves out the rest of what it was building, such as the text field beside the icon.
 
 ## One copy of the app per bundle
@@ -873,12 +898,12 @@ host reads the app's file before it loads the page and passes the saved values w
 startup data (`window.loadFile(bundle, { data: { storage } })`):
 
 1. On the main thread, `renderPage` installs a backend over those values
-   ([host-storage.ts](../packages/universal/lynx/host-storage.ts)) before the app mounts,
+   ([host-storage.ts](../packages/universal/lynx/saved/host-storage.ts)) before the app mounts,
    so the app's first `storage.get` already sees them.
 2. Reads come from that memory copy. Each write changes it at once and sends a `storage-change`
    message, which the background thread forwards to the host. A write that changes nothing sends
    nothing.
-3. The host ([app-host.js](../packages/universal/hosts/app-host.js)) applies the change and
+3. The host ([app-host.js](../packages/universal/desktop/app-host.js)) applies the change and
    writes the whole file, first to `<app>.storage.json.tmp` and then over the old file, so a crash
    mid-write leaves the previous file whole.
 
@@ -896,7 +921,7 @@ A `<head>`'s `<Menu>` and `<MenuItem>` become the window's menu bar
 page's head target the menus as data (`showMenus`, `HeadMenu` in `wiki/compiler/head.md`), with
 menus of the same label combined and each item's label, shortcut, disabled state and id:
 
-1. The target ([head.ts](../packages/universal/lynx/head.ts)) sends them as a
+1. The target ([head.ts](../packages/universal/lynx/pages/head.ts)) sends them as a
    `window-menu` message when they change, which the background thread forwards to the host.
 2. The host builds the menu bar with Lynxtron's `Menu.buildFromTemplate` and
    `Menu.setApplicationMenu`: a shortcut becomes the item's accelerator, a disabled item is
@@ -912,7 +937,7 @@ the bar at the top of the screen, whose first menu macOS names after the app.
 ## The window title
 
 The app's `<head>` sets the window's title. Lynx has no document head, so the page gives the
-application runtime a head target ([head.ts](../packages/universal/lynx/head.ts),
+application runtime a head target ([head.ts](../packages/universal/lynx/pages/head.ts),
 `setHeadTarget` in `wiki/compiler/head.md`). The runtime works out the winning tags as it does in
 a browser, and the target sends the title through the background thread
 ([page.ts](../packages/universal/lynx/page.ts)) to the host, which calls
@@ -996,7 +1021,7 @@ The main thread's `fetch` sends each request to the background thread as a messa
 host's network ([background.ts](../packages/universal/lynx/network/background.ts)):
 
 - The desktop host makes requests with Node's `fetch`, over Lynxtron's bridge
-  ([host-network.js](../packages/universal/hosts/host-network.js)). It says so in the page's
+  ([host-network.js](../packages/universal/desktop/host-network.js)). It says so in the page's
   start data (`network: 'host'`). Each window serves its own page's requests.
 - The Android app makes them with OkHttp, over its own bridge, and says so the same way
   ([PageNetwork.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PageNetwork.java)). Lynx's Android network ends a stream that stays quiet
@@ -1026,7 +1051,7 @@ opening, each message, an error, its close) ([messages.ts](../packages/universal
 [background-sockets.ts](../packages/universal/lynx/network/background-sockets.ts)).
 
 - The desktop host opens each socket with Node's `WebSocket`
-  ([host-network.js](../packages/universal/hosts/host-network.js)).
+  ([host-network.js](../packages/universal/desktop/host-network.js)).
 - A phone uses Lynx's native WebSocket module (`LynxWebSocketModule`, from Lynx 2.16), the one
   `@lynx-js/websocket` uses and Lynx Explorer's hot reload runs on. It sends text messages only;
   a byte message fails its socket with a message saying so.
@@ -1048,7 +1073,7 @@ builds the phone's bundle with the server's address in it (`serverURL`, which th
 overrides the built one. With neither, there is no `location`, and
 only absolute URLs can be fetched; a relative one fails with a message saying how to give the app
 its server. A link or a `location.assign` to another origin opens outside the app, in the person's
-browser, mail or phone, and the app stays as it is ([open-link.ts](../packages/universal/lynx/open-link.ts)).
+browser, mail or phone, and the app stays as it is ([open-link.ts](../packages/universal/lynx/pages/open-link.ts)).
 
 ### Checks
 
@@ -1086,7 +1111,7 @@ a stream quiet for 11 seconds, and calling requests off.
 ## Routing
 
 Auwla's router runs on the native page as it does in a browser, with a memory history in place
-of the browser's address bar ([router.ts](../packages/universal/lynx/router.ts)). The build
+of the browser's address bar ([router.ts](../packages/universal/lynx/pages/router.ts)). The build
 passes the router to `renderPage` only for an app whose compiled code uses `@auwla/router`, so
 apps with one page do not carry it:
 
@@ -1102,13 +1127,13 @@ its second window), and makes it the active one. The app's compiled route table 
 - **Links.** `<a route-to>` gets its `href` and `aria-current` from the router, as in a browser.
   On Lynx it is a view; a press on it, or on anything inside it, that no handler prevented, goes
   to the router as a navigation to its `href` (`setLinkFollower` in
-  [native-tree.ts](../packages/universal/lynx/native-tree.ts)). A disabled element between
+  [native-tree.ts](../packages/universal/lynx/tree/native-tree.ts)). A disabled element between
   the press and the link stops it.
 - **Data before a page (`$routed`).** It runs as in a browser: on the device, or on the server through
   the router's own request. For the page an app opens at, compiled code waits with an `await` at the top
   of its module, which Lynx's main thread cannot run. The build takes that line out
   (`loadPagesWithTheApp`), and `renderPage` waits for
-  [first-page.ts](../packages/universal/lynx/first-page.ts) before it mounts the app. If the data can't
+  [first-page.ts](../packages/universal/lynx/pages/first-page.ts) before it mounts the app. If the data can't
   be had, it tries again: when the network or the person comes back, and after 2 seconds, then 4, up to
   30. An app without a `$routed` mounts at once.
 - **While a page loads.** The page has `data-navigating` on `document.documentElement`, and each link to the page being loaded has
@@ -1122,19 +1147,19 @@ its second window), and makes it the active one. The app's compiled route table 
   (`reloadPage`).
 - **From page to page.** The router's own hook for moving between pages (`installRouteTransition`,
   which `<Transition>` uses in a browser) goes to
-  [page-motion.ts](../packages/universal/lynx/page-motion.ts). It publishes the new page just after the
+  [page-motion.ts](../packages/universal/lynx/pages/page-motion.ts). It publishes the new page just after the
   handler that navigated, and watches what the tree swaps (`TreeWatcher`). With `pageMotion` in the
   start data, as the Android app gives it, the new page comes in with `__ElementAnimate`
-  ([animate.ts](../packages/universal/lynx/animate.ts)), by its `opacity` and `transform` alone. The old
+  ([animate.ts](../packages/universal/lynx/tree/animate.ts)), by its `opacity` and `transform` alone. The old
   page goes at once: keeping it beside the new one needs it out of the layout, and on a phone the two
   then shared the screen, half each. The motion's time runs from the first frame the new page is drawn in. A long page takes
   longer to build and lay out than the whole motion lasts, and counted from the press it was over before anyone saw it. Work
   that can wait, such as the rest of a long list or asking the server again, waits until the page stands still
-  ([still.ts](../packages/universal/lynx/still.ts)). Lists are put back where they were left by
-  the page's entry in the history ([scroll-memory.ts](../packages/universal/lynx/scroll-memory.ts)).
+  ([still.ts](../packages/universal/lynx/pages/still.ts)). Lists are put back where they were left by
+  the page's entry in the history ([scroll-memory.ts](../packages/universal/lynx/pages/scroll-memory.ts)).
   A link in a `<nav>` moves nothing (`switchAtOnce`): tabs are pages beside one another.
 - **Pages that wait behind the one shown.** Building a page is most of what moving around costs, as Lynx has no
-  compiler for JavaScript on its main thread. So [kept-pages.ts](../packages/universal/lynx/kept-pages.ts) keeps a
+  compiler for JavaScript on its main thread. So [kept-pages.ts](../packages/universal/lynx/pages/kept-pages.ts) keeps a
   page that another was opened from, and the pages of tabs, five at most. The router has no part in it. The core runtime
   has one opening for it, [page-keeper.ts](../packages/runtime/src/page-keeper.ts): the slot or list that shows a page asks
   an installed keeper to mount it, and offers it the page as it leaves. A browser installs none, and pays a null check and
@@ -1142,7 +1167,7 @@ its second window), and makes it the active one. The app's compiled route table 
   waits, the `render` of each entity only notes that it was asked for, and an effect is cleaned up (`Entity.rest`). On its
   return what was missed runs once. Its `<head>` is out of the head for as long (`setHeadAside`), or the window would keep the title
   of a page that nobody sees. Its nodes wait in a fragment, where they stay put away
-  (`setAside` and `insertBefore` in [native-tree.ts](../packages/universal/lynx/native-tree.ts)). **Nothing may be written to the Lynx
+  (`setAside` and `insertBefore` in [native-tree.ts](../packages/universal/lynx/tree/native-tree.ts)). **Nothing may be written to the Lynx
   elements of a page as it is set aside.** Elsewhere the desktop hides an element with a `z-index` as it leaves. With pages that came
   back, that had Lynxtron go round in a flush for ever after a few times (100 % of a processor, no way out). Its data's connections stay open.
   Measured in Lynx on Linux, as the time a press holds the thread:
@@ -1153,8 +1178,8 @@ its second window), and makes it the active one. The app's compiled route table 
   what is in its tree, and does not look again as an element comes back into it. So after a change of the theme in the settings, the page
   before returned in its old colors: every variable of `<html>` or of an element around it, and every rule such as `.dark .card`. Only what is
   inherited had followed. Now the page notes what was around each page as it left, and compares as the next swap begins
-  ([surroundings.ts](../packages/universal/lynx/surroundings.ts)): the classes that matter to those within (the build lists them,
-  `noteSurroundings` in [lynx-css.ts](../packages/universal/src/lynx-css.ts)), variables set by a `style`, a phone set to dark, and a window that a
+  ([surroundings.ts](../packages/universal/lynx/styles/surroundings.ts)): the classes that matter to those within (the build lists them,
+  `noteSurroundings` in [lynx-css.ts](../packages/universal/src/css/lynx-css.ts)), variables set by a `style`, a phone set to dark, and a window that a
   `@media` answers for otherwise. Where they differ, the page that waits loses its classes, has a flush without them, and
   gets them back as it returns. Giving it the same classes, or others beside them, does not do: Lynx keeps what the old
   rules gave until a flush has seen none. Nothing differs on most swaps, and those cost only the comparison.
@@ -1168,7 +1193,7 @@ its second window), and makes it the active one. The app's compiled route table 
 - **The phone's icons over the page.** [BarIcons.java](../packages/universal/android/app/src/main/java/dev/auwla/host/BarIcons.java) looks at what an edge-to-edge app has
   drawn under the bars (`PixelCopy`), 200 ms after it drew, and makes the icons dark or light to suit.
 - **A link to the page before** goes back to it in place of adding it again (`follow` in
-  [router.ts](../packages/universal/lynx/router.ts)).
+  [router.ts](../packages/universal/lynx/pages/router.ts)).
 - **Back.** In the Android app, the phone's back button goes back a page, through `$routed`
   preparations and navigation blockers, and leaves the app on the first page. The app sends the page
   `back` in its data, and the page answers with a `leave` message when it has nowhere to go
@@ -1196,7 +1221,7 @@ WebSocket server functions use the same `WebSocket`.
 ### The data shown last
 
 A page that is opened again shows what it showed last, and asks the server for the new data behind it
-([saved-data.ts](../packages/universal/lynx/saved-data.ts)). The app also saves it with its other values, so it opens
+([saved-data.ts](../packages/universal/lynx/saved/saved-data.ts)). The app also saves it with its other values, so it opens
 with it too, and without a network. In Kasa a chat opened again is there within 60 ms, whatever the network does.
 
 It is Auwla's own transfer of data from a server's page to the browser, used from the page to itself: `serializeState`
@@ -1215,14 +1240,14 @@ before a page leaves, `restoreState` for the next. What that means:
 that then ends (`endStream`). That is a gap in the data layer (`verse/auwla-bugs.md`).
 
 The host keeps the cookies, as a browser does, and sends them with requests to the app's server
-([cookies.js](../packages/universal/hosts/cookies.js) on the desktop,
+([cookies.js](../packages/universal/desktop/cookies.js) on the desktop,
 [Cookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Cookies.java) on Android).
 A page reads and writes them with `document.cookie`, but for those marked `HttpOnly`
 ([native APIs](native-apis.md#the-devices-state-and-cookies)).
 
 ## The Android app
 
-`auwla android` ([android.ts](../packages/universal/src/android.ts)) makes the app an Android app of
+`auwla android` ([android.ts](../packages/universal/src/android/android.ts)) makes the app an Android app of
 its own, with its own icon, which runs without Lynx Explorer. It needs a JDK (Java 17 to 24) and the
 Android SDK, and not Android Studio. On a PC without the SDK's parts, the command offers to install
 them; nothing needs administrator rights.
@@ -1244,7 +1269,7 @@ its id is the one in `native.config.ts`, or `dev.auwla.app.<name>`. An app with 
 deployed one, and works without the cable.
 
 The JDK is the one `JAVA_HOME` names, or the `java` on the PATH, or one in the usual folders,
-Scoop's included: the first whose version will do ([java.ts](../packages/universal/src/java.ts)).
+Scoop's included: the first whose version will do ([java.ts](../packages/universal/src/android/java.ts)).
 The app is built for Android 16 (API 36), which Google Play asks for, and runs on Android 8.1 and
 later.
 
@@ -1275,7 +1300,7 @@ has run only with a stand-in: Lynxtron's gives nothing back on the Linux machine
 `auwla android --watch` installs the app once, and then gives it a new bundle for each file that is saved.
 The Android app itself is built again only for what a bundle cannot bring: a native API or an element it
 does not have yet, or a changed `native.config.ts` or icon (`needsNewApp` in
-[android.ts](../packages/universal/src/android.ts)).
+[android.ts](../packages/universal/src/android/android.ts)).
 
 ```text
 a file is saved ─▶ watchProject() ─▶ watchNative() ─▶ publish() ─▶ GET /next answers 200
@@ -1283,7 +1308,7 @@ a file is saved ─▶ watchProject() ─▶ watchNative() ─▶ publish() ─�
              the page opens where it was ◀─ GET /bundle ◀─ Activity.recreate()
 ```
 
-- **On the PC**, [live-updates.ts](../packages/universal/src/live-updates.ts) follows the project's files and serves
+- **On the PC**, [live-updates.ts](../packages/universal/src/android/live-updates.ts) follows the project's files and serves
   the bundle, on `127.0.0.1` alone. `adb reverse` leads the phone's port 3100 to whichever port that is, and
   is set again for each change, since pulling the cable out ends it.
 - **On the phone**, [LiveUpdates.java](../packages/universal/android/app/src/debug/java/dev/auwla/host/LiveUpdates.java) asks
@@ -1298,7 +1323,7 @@ a file is saved ─▶ watchProject() ─▶ watchNative() ─▶ publish() ─�
   module could be sent alone, for Auwla's own hot runtime
   ([hot.ts](../packages/runtime/src/hot.ts)) to swap its components. Styles are the open question: Lynx takes
   those in its own encoded form, so a change of them may still need the whole page.
-- **The build stays** between two saves ([native-watch.ts](../packages/universal/src/native-watch.ts)), so a save costs
+- **The build stays** between two saves ([native-watch.ts](../packages/universal/src/build/native-watch.ts)), so a save costs
   what it changed. Auwla's compiler compiles the modules it reaches (`Application.update`), and Rspack bundles
   again with every other module as it was. The code is not shortened, which took a third of the time. On the Linux
   machine the checks run on, a save of Parts went from 1.2 to 0.3 seconds. What is left is mostly the compiler
@@ -1324,7 +1349,7 @@ base64 into bytes, copied into a form and turned into base64 again, and the phon
 So the page has only a picked file's number, name, type and size (`HostPiece` in
 [blob.ts](../packages/universal/lynx/web-platform/blob.ts)). A request body with one goes to the host in `parts`, and the host puts the
 file's bytes in ([PartsBody.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PartsBody.java),
-[picked-files.js](../packages/universal/hosts/picked-files.js)). An `<Image>` gets its `file:` address. The bytes come to the
+[picked-files.js](../packages/universal/apis/files/picked-files.js)). An `<Image>` gets its `file:` address. The bytes come to the
 page only when the app reads them, 48 KB at a time.
 
 Nothing of this is on the screen's thread: a picked file is copied on a thread of its own, and OkHttp reads and sends it on its own. No
@@ -1338,17 +1363,17 @@ Android shows the app's icon until the app draws its first frame. An Auwla page 
 screen in between. `MainActivity` now draws nothing until Lynx says that the page is laid out (`waitForPage`), for 6 s at most.
 
 Nor is a page that is laid out always one with something on it. An app whose first page loads its data with `$routed` mounts once the server has
-answered (`lynx/first-page.ts`). Lynx lays out the empty page before that and calls it the first screen, so Storefront showed white between
+answered (`lynx/pages/first-page.ts`). Lynx lays out the empty page before that and calls it the first screen, so Storefront showed white between
 the icon and its page, and Stores, whose pages have no `$routed`, did not. So the host also asks whether the page has an element with a size
 (`hasContent`). A scroll view does not count by itself, only what is in it: a page of HTML tags stands in one as big as the screen
-(`lynx/page-scroll.ts`), which is there before the app is. Counting it let the icon go too early in most starts, and not in those where the
+(`lynx/layout/page-scroll.ts`), which is there before the app is. Counting it let the icon go too early in most starts, and not in those where the
 server answered before the first frame. So look at several starts, and at one with a slow server.
 
 ### Read why the desktop app closed
 
-`auwla desktop` writes `.auwla/desktop-report.txt`. The window's side is [report.js](../packages/universal/hosts/report.js): pages, clicks,
+`auwla desktop` writes `.auwla/desktop-report.txt`. The window's side is [report.js](../packages/universal/desktop/report.js): pages, clicks,
 mistakes and windows that are gone, each written at once, as nothing can be written after a crash. What the program prints and its exit code
-are added by [desktop-report.ts](../packages/universal/src/desktop-report.ts), which also puts Windows' codes in words. The page tells its
+are added by [desktop-report.ts](../packages/universal/src/desktop/desktop-report.ts), which also puts Windows' codes in words. The page tells its
 clicks because the start data has `notes: true`.
 
 ### Read how the app starts, and why it froze
@@ -1366,7 +1391,7 @@ While `auwla android --watch` runs, the app reports of itself
 - **Errors Lynx reports**, the ones the red bar shows on the desktop.
 - **Each touch, twice**: as the phone saw it
   ([TouchReport.java](../packages/universal/android/app/src/debug/java/dev/auwla/host/TouchReport.java)) and as the page heard it
-  ([touch-notes.ts](../packages/universal/lynx/touch-notes.ts)). When a press or a swipe does nothing, compare the two. No second line
+  ([touch-notes.ts](../packages/universal/lynx/tree/touch-notes.ts)). When a press or a swipe does nothing, compare the two. No second line
   means that Lynx told no element. A `pointerup` missing after a `pointerdown` means that the app cannot follow the
   finger. The number after the `#` is Lynx's own, and may differ. These go to the file only, not to the terminal.
 
@@ -1391,7 +1416,7 @@ How to read a stop, by the first lines of its place:
 bundle, 4.4 for the page), and 2.5 s opened again with the app in memory. Most of the longest stops after the page showed, of 1.5 to 3.4 s,
 were in `nSyncAndDrawFrame`. The browser engine took 3 to 4 s more the first time, after the page was there. The same was not measured on a phone.
 
-**The phone's languages** ([LocalesApi.java](../packages/universal/android-apis/locales/LocalesApi.java)) take half a second to a whole one to read. They are
+**The phone's languages** ([LocalesApi.java](../packages/universal/apis/locales/android/LocalesApi.java)) take half a second to a whole one to read. They are
 saved, but for the app as it was installed, so each update and each `auwla android` read them again, on the main thread. Now they are kept
 until the languages, Android or what is read of them changes (`LocaleReader.VERSION`), and are read on a thread of their own while the screen is made.
 
@@ -1410,7 +1435,7 @@ Measured on the emulator, 24 December 2026, with a chat app, the two builds in t
 So measure an app in a build without the mark: with it, reading the cookies looked like half a second, and takes 10 ms. Translating the whole
 app to machine code beforehand (`cmd package compile -m speed`) gained nothing more.
 
-A `<WebView>` is made after the page's first frame ([WebViewBehavior.java](../packages/universal/android-elements/webview/WebViewBehavior.java)).
+A `<WebView>` is made after the page's first frame ([WebViewBehavior.java](../packages/universal/elements/webview/android/WebViewBehavior.java)).
 Android starts a browser engine for the first one, on the main thread, and Lynx did so while it built the page.
 
 ### The phone's bars and keyboard
@@ -1423,7 +1448,7 @@ With `edgeToEdge: true` the page gets the whole screen, as `viewport-fit=cover` 
 web, and keeps clear of the bars with the same CSS:
 
 An app that asks for it and has `env(safe-area-inset-top)` in none of its styles is built without it (`keepClear` in
-[android.ts](../packages/universal/src/android.ts)), and the command says so.
+[android.ts](../packages/universal/src/android/android.ts)), and the command says so.
 
 ```css
 .header {
@@ -1432,9 +1457,9 @@ An app that asks for it and has `env(safe-area-inset-top)` in none of its styles
 ```
 
 Lynx on Android gives these no value, so the native build writes each as a CSS variable
-([css-insets.ts](../packages/universal/src/css-insets.ts)), and the page sets the variables from what
+([css-insets.ts](../packages/universal/src/css/css-insets.ts)), and the page sets the variables from what
 the app sends, at the start and whenever it changes
-([safe-area.ts](../packages/universal/lynx/safe-area.ts)). They are zero on the desktop and in Lynx
+([safe-area.ts](../packages/universal/lynx/layout/safe-area.ts)). They are zero on the desktop and in Lynx
 Explorer. They work in `calc()`, in the app's own variables (`--top: env(safe-area-inset-top)`) and in an element's own `style`.
 
 `max(16px, env(safe-area-inset-top))` works too, and with `rem`, a variable that is a plain length, or a few pixels added to the
@@ -1449,11 +1474,11 @@ The keyboard takes its space from the page either way, so a field at the bottom 
 2. Build it: `auwla android --release`.
 3. The first time, it offers to make the app's key. Android takes an update only when it is signed
    with the same key, so keep a copy somewhere safe
-   ([android-key.ts](../packages/universal/src/android-key.ts)). It is kept in
+   ([android-key.ts](../packages/universal/src/android/android-key.ts)). It is kept in
    `~/.auwla/keys/`, outside the project.
 
 Lynx's drawing library (`libserval_svg.so`) comes for phones only, so on the emulator an `<svg>` stayed empty. A debug build
-draws it there with AndroidSVG ([EmulatorSvg.java](../packages/universal/android-elements/svg/debug/EmulatorSvg.java)). A phone
+draws it there with AndroidSVG ([EmulatorSvg.java](../packages/universal/elements/svg/android/debug/EmulatorSvg.java)). A phone
 always has Lynx's own, and a release has no trace of the other. It draws in CSS pixels as Lynx's does, and not in the screen's, which made
 every icon tiny on the emulator.
 

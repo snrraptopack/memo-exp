@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { auwlaSource } from '@auwla/jsx-plus/language';
-import { projectUniversalWeb } from '../src/checking';
+import { projectUniversalWeb } from '../src/language/checking';
 
 /** The checking view of `authored`, as the TypeScript mapper projects it. */
 function project(authored: string) {

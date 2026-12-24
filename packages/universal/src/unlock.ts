@@ -13,7 +13,7 @@
  *
  * The web has no way to ask this without an account on a server (WebAuthn), and neither does the desktop
  * window here, so on both `canUnlock` says no. A native host that can installs a backend
- * (`lynx/apis/unlock.ts`).
+ * (`apis/unlock/page.ts`).
  */
 
 export interface UnlockOptions {

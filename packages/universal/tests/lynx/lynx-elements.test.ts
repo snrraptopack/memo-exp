@@ -1,11 +1,11 @@
 /**
  * The built-ins that are elements of Lynx's own on Android: pull to refresh, swiped pages, films and
- * blurred backdrops (`lynx/refresh.ts`, `pages.ts`, `playback.ts`, `style-notes.ts`). The desktop's Lynx
+ * blurred backdrops (`elements/refresh/refresh.ts`, `pages.ts`, `playback.ts`, `style-notes.ts`). The desktop's Lynx
  * lacks most of them, so this gives the native tree a stand-in for Android's.
  */
 import { afterEach, beforeEach, expect, it, jest, mock } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
-import { cssContext, toLynxCss } from '../../src/lynx-css';
+import { cssContext, toLynxCss } from '../../src/css/lynx-css';
 
 interface FakeElement {
   readonly id: number;
@@ -77,9 +77,9 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
   isDestroyed: () => false,
 }));
 
-const { flushPage } = await import('../../lynx/flush');
-const { setStyleNotes } = await import('../../lynx/style-notes');
-const { NativeNode, nativeRuntimeDocument } = await import('../../lynx/native-tree');
+const { flushPage } = await import('../../lynx/tree/flush');
+const { setStyleNotes } = await import('../../lynx/styles/style-notes');
+const { NativeNode, nativeRuntimeDocument } = await import('../../lynx/tree/native-tree');
 
 beforeEach(() => {
   nextId = 1;
@@ -259,9 +259,9 @@ it('makes a view that blurs its backdrop of Lynx\'s element for it', () => {
 });
 
 it('asks a question over the page, and gives the answer that is pressed', async () => {
-  const { NativeNode: Tree } = await import('../../lynx/native-tree');
+  const { NativeNode: Tree } = await import('../../lynx/tree/native-tree');
   stubGlobal('__MAIN_THREAD__', true);
-  await import('../../lynx/ask');
+  await import('../../elements/dialog/ask');
   const page = fakeElement('page');
   Tree.page(page as never);
   const { __auwlaConfirm: confirm } = globalThis as unknown as { __auwlaConfirm(message: string): Promise<boolean> };
@@ -592,7 +592,7 @@ it('gives a list whose scrolling the app follows all its rows at once', () => {
 });
 
 it('works the styles out again only where the page passes a size of a `@media`', async () => {
-  const { stylesDiffer } = await import('../../lynx/style-notes');
+  const { stylesDiffer } = await import('../../lynx/styles/style-notes');
   setStyleNotes({ blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [{ of: 'width', at: 760 }], schemes: [] });
   expect(stylesDiffer({ width: 390, height: 900 }, { width: 500, height: 900 })).toBe(false);
   expect(stylesDiffer({ width: 390, height: 900 }, { width: 800, height: 900 })).toBe(true);
@@ -601,8 +601,8 @@ it('works the styles out again only where the page passes a size of a `@media`',
 });
 
 it('knows whether the page is dark by the `color-scheme` its styles give it', async () => {
-  const { schemeOfPage } = await import('../../lynx/style-notes');
-  const { cssContext, toLynxCss } = await import('../../src/lynx-css.ts');
+  const { schemeOfPage } = await import('../../lynx/styles/style-notes');
+  const { cssContext, toLynxCss } = await import('../../src/css/lynx-css.ts');
   const css = ":root { color-scheme: light } :root[data-theme='dark'] { color-scheme: dark } @media (prefers-color-scheme: dark) { :root[data-theme='system'] { color-scheme: dark } }";
   const context = cssContext([css]);
   toLynxCss(css, context);
@@ -881,7 +881,7 @@ it('scrolls a row sideways as far as it is asked, however tall it is', async () 
 
 it('tells a `ResizeObserver` of a size once Lynx is done with the layout, and before it draws', async () => {
   const { chat } = scroller();
-  const { ResizeObserver } = await import('../../lynx/resize-observer');
+  const { ResizeObserver } = await import('../../lynx/layout/resize-observer');
   await nextTimers();
   const heights: number[] = [];
   let isInFlush = false;

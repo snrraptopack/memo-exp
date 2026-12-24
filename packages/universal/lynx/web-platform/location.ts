@@ -19,7 +19,7 @@
  * https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-location-interface
  */
 
-import { openLink } from '../open-link';
+import { openLink } from '../pages/open-link';
 
 /** What the app does when code goes somewhere with `location`. */
 export interface LocationHandlers {

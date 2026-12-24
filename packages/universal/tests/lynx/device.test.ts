@@ -5,7 +5,7 @@
 import { afterAll, beforeEach, expect, it } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { waitToReconnect } from '../../../data/src/live-reconnect';
-import { addPageScroller } from '../../lynx/page-scroll';
+import { addPageScroller } from '../../lynx/layout/page-scroll';
 import { hearOutside, installDevice, passOutside, setPageSize, startDevice, updateDevice } from '../../lynx/web-platform/device';
 
 const NAMES = ['navigator', 'matchMedia', '__auwlaDocument', 'addEventListener', 'removeEventListener', 'dispatchEvent', 'innerWidth', 'innerHeight'];

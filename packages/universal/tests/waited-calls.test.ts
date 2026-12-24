@@ -1,6 +1,6 @@
-/** `confirm()` and `alert()` waited for on a native page (`src/waited-calls.ts`). */
+/** `confirm()` and `alert()` waited for on a native page (`src/language/waited-calls.ts`). */
 import { expect, it } from 'bun:test';
-import { withWaitedCalls } from '../src/waited-calls.ts';
+import { withWaitedCalls } from '../src/language/waited-calls.ts';
 
 const waited = (code: string) => withWaitedCalls(code, './src/App.auwla').code;
 

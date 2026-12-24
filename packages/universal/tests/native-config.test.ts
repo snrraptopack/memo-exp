@@ -1,11 +1,11 @@
-/** An app's `native.config.ts` (`src/config.ts`), read and checked by `src/native-config.ts`. */
+/** An app's `native.config.ts` (`src/config.ts`), read and checked by `src/build/native-config.ts`. */
 import { afterAll, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NativeConfig } from '../src/config.ts';
-import { nativeSettings, readNativeConfig } from '../src/native-config.ts';
-import { onDevelopmentServer } from '../src/run-app.ts';
+import { nativeSettings, readNativeConfig } from '../src/build/native-config.ts';
+import { onDevelopmentServer } from '../src/commands/run-app.ts';
 
 const folders: string[] = [];
 afterAll(() => {

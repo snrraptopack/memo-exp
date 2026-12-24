@@ -12,7 +12,7 @@
  *
  * On the web this is `<input type="file">`, which has no place in a native page. So it is a module that
  * works on both: in a browser it uses such an input, and a native host installs a backend that opens
- * the phone's picker and its camera (`lynx/apis/files.ts`).
+ * the phone's picker and its camera (`apis/files/page.ts`).
  *
  * Call them from a press. A browser opens its picker only for one.
  */

@@ -1,9 +1,9 @@
-/** The Google Fonts an app links to, in its native build (`src/google-fonts.ts`). No test asks Google. */
+/** The Google Fonts an app links to, in its native build (`src/build/google-fonts.ts`). No test asks Google. */
 import { afterEach, expect, it, spyOn } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { fontFiles, fontStyles, linkedFonts } from '../src/google-fonts.ts';
+import { fontFiles, fontStyles, linkedFonts } from '../src/build/google-fonts.ts';
 
 const folders: string[] = [];
 const folder = () => {

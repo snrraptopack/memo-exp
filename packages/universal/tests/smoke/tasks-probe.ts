@@ -6,8 +6,8 @@
  * As in the other checks, a windowless host delivers no input: each keystroke, Enter and tap goes
  * to its element the way Lynx would deliver it (`NativeNode.dispatchNative`).
  */
-import { inputText } from '../../lynx/elements';
-import type { NativeNode } from '../../lynx/native-tree';
+import { inputText } from '../../lynx/tree/elements';
+import type { NativeNode } from '../../lynx/tree/native-tree';
 import { labelOf, nativeClasses, oneWithClass, withClass } from './probe-tree';
 
 /** The tasks on screen, top to bottom, each as its title, with " (done)" when it is ticked. */

@@ -21,7 +21,7 @@ import okhttp3.HttpUrl;
  * The app's cookies, which a browser would keep for the page: what each server sets, sent back with
  * later requests and sockets to it. So signing in works as it does on the web, with nothing for the
  * app to do. OkHttp knows the rules, such as which server a cookie goes back to; this keeps them.
- * The desktop's counterpart is `hosts/cookies.js`.
+ * The desktop's counterpart is `desktop/cookies.js`.
  *
  * A cookie with a lifetime (`Max-Age` or `Expires`) is kept in a file. One without lasts until the
  * app is closed, as it does until a browser is.
@@ -150,7 +150,7 @@ final class Cookies implements CookieJar {
         return sent;
     }
 
-    // ---- What the page asks for (`lynx/document-cookie.ts`) ---------------------------------------
+    // ---- What the page asks for (`lynx/saved/document-cookie.ts`) ---------------------------------------
 
     /** Hears of what the page may read, each time that has changed. */
     interface Watcher {
@@ -176,7 +176,7 @@ final class Cookies implements CookieJar {
 
     /**
      * The cookies the page's scripts may read, as JSON: those not marked `HttpOnly`. The page has the same rules for them
-     * as the desktop's host (`hosts/cookie-rules.d.ts`, `Cookie`).
+     * as the desktop's host (`desktop/cookie-rules.d.ts`, `Cookie`).
      */
     synchronized String readable() {
         dropExpired();

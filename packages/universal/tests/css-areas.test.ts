@@ -1,6 +1,6 @@
-/** Grids whose places have names, said with numbers (`src/css-areas.ts`). Lynx passes over the names. */
+/** Grids whose places have names, said with numbers (`src/css/css-areas.ts`). Lynx passes over the names. */
 import { expect, it } from 'bun:test';
-import { cssContext, flatCss, toLynxCss } from '../src/lynx-css.ts';
+import { cssContext, flatCss, toLynxCss } from '../src/css/lynx-css.ts';
 
 const native = (css: string) => toLynxCss(flatCss(css));
 /** The four sides of a place, as they are written: from row, from column, to row, to column. */

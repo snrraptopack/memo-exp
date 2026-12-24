@@ -17,7 +17,7 @@
  * **`window` and `document` do not exist on a native page.** Libraries, and Auwla itself, look for
  * them to tell that they are in a browser with a DOM, which this is not. The few members above are
  * the exception, so the build points code that names them here (`withPageMembers`,
- * `src/native-build.ts`):
+ * `src/build/native-build.ts`):
  *
  *     document.visibilityState      →   __auwlaDocument.visibilityState
  *     window.addEventListener(…)    →   globalThis.addEventListener(…)
@@ -61,7 +61,7 @@ const navigator = {
   },
 };
 
-/** An element's event, on its way out of the page (`lynx/native-events.ts`). */
+/** An element's event, on its way out of the page (`lynx/tree/native-events.ts`). */
 export interface LeavingEvent {
   readonly type: string;
   readonly propagationStopped: boolean;

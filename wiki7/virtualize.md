@@ -2,7 +2,7 @@
 
 **Status: native hosts have it; a browser does not.** On a phone and the desktop,
 `<ScrollView virtualize>` and HTML scroll containers with `virtualize` (such as `<div class="messages" virtualize>`)
-use Lynx's own `<list>` ([list.ts](../packages/universal/lynx/list.ts)): Auwla makes the row nodes, pauses off-screen
+use Lynx's own `<list>` ([list.ts](../packages/universal/lynx/layout/list.ts)): Auwla makes the row nodes, pauses off-screen
 HTML flow settlement until Lynx asks for a row (`componentAtIndex`), and jumps straight to the last row when an app
 scrolls to the bottom (`scrollTop = scrollHeight`). In Dusk's journal, 13 of 65 rows are drawn as it opens.
 

@@ -3,7 +3,7 @@ package dev.auwla.host;
 import com.lynx.react.bridge.ReadableMap;
 
 /**
- * Something the phone can do for the page, such as share a text (`src/native-apis.ts` lists them).
+ * Something the phone can do for the page, such as share a text (`src/build/native-apis.ts` lists them).
  * An app has only the ones it uses: the build copies each one's class beside this file, and names
  * it in `NativeApis`, which makes it with the app's `AppScreen`.
  */

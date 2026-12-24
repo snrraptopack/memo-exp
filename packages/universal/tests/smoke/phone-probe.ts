@@ -3,7 +3,7 @@
  * lays the app out around the bars a phone draws over it, which of the two `host` files the native
  * build read, copying and pasting, and picking files.
  */
-import type { NativeNode } from '../../lynx/native-tree';
+import type { NativeNode } from '../../lynx/tree/native-tree';
 import { boxOf, labelOf, oneWithClass, waitFor, withClass } from './probe-tree';
 
 /** The box of each part of the app, as `[left, top, height]`. */

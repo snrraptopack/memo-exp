@@ -1,5 +1,5 @@
 /**
- * Pages that rest behind the one shown (`lynx/kept-pages.ts`), with compiled apps and the real router. The page is a
+ * Pages that rest behind the one shown (`lynx/pages/kept-pages.ts`), with compiled apps and the real router. The page is a
  * browser's here, as nothing in this depends on Lynx. It has a folder, and so a process, of its own: the other tests here
  * check what a page has without a browser.
  */
@@ -11,8 +11,8 @@ import { pathToFileURL } from 'node:url';
 import { createMemoryRouteHistory, createRouteRuntime, setActiveRouteRuntime, type RouteHistory, type RouteRuntime } from '@auwla/router';
 import { commit, getActiveApplicationRuntime } from '@auwla/runtime';
 import { compileModules } from '../../compiler/src/pipeline';
-import { KeptPages } from '../lynx/kept-pages';
-import type { Direction } from '../lynx/page-motion';
+import { KeptPages } from '../lynx/pages/kept-pages';
+import type { Direction } from '../lynx/pages/page-motion';
 
 /** The native tree's own way to take a page out (`native-tree.ts`). A browser's has no more to do than this. */
 Object.assign(Node.prototype, { setAside(this: Node, node: Node) { this.removeChild(node); } });

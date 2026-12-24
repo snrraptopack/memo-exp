@@ -2,7 +2,7 @@
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { localeData } from '../hosts/locale-data.js';
+import { localeData } from '../apis/locales/locale-data.js';
 import { findLocale, setBundledLocales, setHostLocales } from '../lynx/locales/data';
 import { chacha20 } from '../lynx/web-platform/chacha20';
 import { DateTimeFormat } from '../lynx/locales/dates';

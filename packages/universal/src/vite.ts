@@ -3,8 +3,8 @@
  * (`packages/vite/src/universal.ts`): the universal components for the web build, and the native
  * build, which `vite build` runs after the web build.
  */
-import { buildNative as buildBundle, type NativeBuild, type NativeBuildOptions } from './native-build.ts';
-import { readNativeConfig } from './native-config.ts';
+import { buildNative as buildBundle, type NativeBuild, type NativeBuildOptions } from './build/native-build.ts';
+import { readNativeConfig } from './build/native-config.ts';
 
 export { universalWeb as webLanguage } from './web.ts';
 

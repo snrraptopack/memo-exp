@@ -1,5 +1,5 @@
 // The Android app that runs an Auwla app's Lynx bundle. `auwla android` copies this project into
-// the app's `.auwla/android/` folder, puts the bundle in it, and builds it (`src/android.ts`).
+// the app's `.auwla/android/` folder, puts the bundle in it, and builds it (`src/android/android.ts`).
 
 pluginManagement {
     repositories {

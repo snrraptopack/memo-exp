@@ -1,9 +1,9 @@
 /**
- * The web fixture's checks: what an app for browsers uses beside its tags (`lynx/document.ts`, `modal.ts`, `ask.ts`,
+ * The web fixture's checks: what an app for browsers uses beside its tags (`lynx/tree/document.ts`, `modal.ts`, `ask.ts`,
  * `local-storage.ts`), and the boxes of `::before` and `::after`.
  */
-import type { NativeNode } from '../../lynx/native-tree';
-import { closeLayer } from '../../lynx/layer';
+import type { NativeNode } from '../../lynx/tree/native-tree';
+import { closeLayer } from '../../elements/dialog/layer';
 import { boxOf } from './probe-tree';
 
 async function exercise(root: NativeNode) {

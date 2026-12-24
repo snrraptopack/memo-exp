@@ -20,7 +20,7 @@ import android.view.WindowManager;
  * - An app that did not ask for the whole screen gets the space between the bars, as a page in a
  *   browser does, with the app's background color behind them.
  * - An edge-to-edge app gets the whole screen, and the size of each bar to keep clear of
- *   (`env(safe-area-inset-top)` and the rest, `lynx/safe-area.ts`).
+ *   (`env(safe-area-inset-top)` and the rest, `lynx/layout/safe-area.ts`).
  *
  * The keyboard takes its space from the page either way, so a field being typed in stays in view.
  */

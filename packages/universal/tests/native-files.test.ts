@@ -1,10 +1,10 @@
-/** Files written for the native build, `share.native.ts` beside `share.ts` (`src/native-files.ts`). */
+/** Files written for the native build, `share.native.ts` beside `share.ts` (`src/build/native-files.ts`). */
 import { afterAll, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileSystemHost } from '@auwla/compiler';
-import { nativeFile, readPath, withNativeFiles } from '../src/native-files.ts';
+import { nativeFile, readPath, withNativeFiles } from '../src/build/native-files.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'auwla-native-files-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

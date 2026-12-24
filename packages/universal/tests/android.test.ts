@@ -1,18 +1,18 @@
 /**
- * `auwla android`'s own steps (`src/android.ts`): the app's Android project, and what it reads
+ * `auwla android`'s own steps (`src/android/android.ts`): the app's Android project, and what it reads
  * from Java and `adb`. Building the project needs the Android SDK, so it is done where that is.
  */
 import { afterAll, afterEach, beforeEach, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createKey, findKey, keyEnvironment } from '../src/android-key.ts';
-import { applicationId, checkRelease, connectedPhones, toolsURL, writeProject } from '../src/android.ts';
+import { createKey, findKey, keyEnvironment } from '../src/android/android-key.ts';
+import { applicationId, checkRelease, connectedPhones, toolsURL, writeProject } from '../src/android/android.ts';
 import type { NativeConfig } from '../src/config.ts';
-import { findJava, javaVersion } from '../src/java.ts';
-import { NATIVE_APIS } from '../src/native-apis.ts';
-import { NATIVE_ELEMENTS } from '../src/native-elements.ts';
-import { nativeSettings } from '../src/native-config.ts';
+import { findJava, javaVersion } from '../src/android/java.ts';
+import { NATIVE_APIS } from '../src/build/native-apis.ts';
+import { NATIVE_ELEMENTS } from '../src/build/native-elements.ts';
+import { nativeSettings } from '../src/build/native-config.ts';
 
 const folders: string[] = [];
 afterAll(() => {

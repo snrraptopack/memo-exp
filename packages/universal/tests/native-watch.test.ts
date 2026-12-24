@@ -1,12 +1,12 @@
 /**
- * The native build that stays between two saves (`src/native-watch.ts`): each quick build must give what
+ * The native build that stays between two saves (`src/build/native-watch.ts`): each quick build must give what
  * a build of everything gives, and notice when the app has come to use more.
  */
 import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { NativeBuild } from '../src/native-build.ts';
-import { watchNative, type NativeWatch } from '../src/native-watch.ts';
+import type { NativeBuild } from '../src/build/native-build.ts';
+import { watchNative, type NativeWatch } from '../src/build/native-watch.ts';
 
 const APP = `import { Card } from './Card.auwla';
 

@@ -1,7 +1,7 @@
 # Components and types
 
 [Universal components](README.md) use PascalCase. The built-in names are
-listed in [components.ts](../packages/universal/src/components.ts): `View`,
+listed in [components.ts](../packages/universal/src/language/components.ts): `View`,
 `Text`, `TextInput`, `TextArea`, `ScrollView` and `Image`. Authors can still
 define their own components.
 

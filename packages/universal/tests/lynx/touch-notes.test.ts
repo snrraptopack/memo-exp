@@ -1,6 +1,6 @@
 /** What the page tells of a touch, for the report `auwla android --watch` writes. */
 import { expect, it, jest } from 'bun:test';
-import { noteCapture, noteEvent, noteScroll, startTouchNotes } from '../../lynx/touch-notes';
+import { noteCapture, noteEvent, noteScroll, startTouchNotes } from '../../lynx/tree/touch-notes';
 
 /** An element, as far as a note names it. */
 const row = { localName: 'div', getAttribute: () => 'row active' };

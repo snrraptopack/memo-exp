@@ -2,11 +2,11 @@
  * Asks a native page's `Intl` (`lynx/locales/`) and Node's own the same questions, and prints every
  * difference as JSON. `locales.test.ts` runs it in Node, whose `Intl` is Chrome's.
  *
- * The page's data is read out of the same `Intl` (`hosts/locale-data.js`), or from the files named on
+ * The page's data is read out of the same `Intl` (`apis/locales/locale-data.js`), or from the files named on
  * the command line, which hold what Android's own library gave (`LocalesApi.java`).
  */
 import { readFileSync } from 'node:fs';
-import { localeData } from '../hosts/locale-data.js';
+import { localeData } from '../apis/locales/locale-data.js';
 import { setBundledLocales } from '../lynx/locales/data';
 import { DateTimeFormat, type DateOptions } from '../lynx/locales/dates';
 import { NumberFormat, type NumberOptions } from '../lynx/locales/numbers';

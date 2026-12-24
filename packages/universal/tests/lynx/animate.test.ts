@@ -1,5 +1,5 @@
 /**
- * The web's keyframes as Lynx takes them (`lynx/animate.ts`). The motion fixture's smoke check plays
+ * The web's keyframes as Lynx takes them (`lynx/tree/animate.ts`). The motion fixture's smoke check plays
  * them in Lynx itself (`tests/smoke/motion-probe.ts`).
  */
 import { expect, it, mock } from 'bun:test';
@@ -10,7 +10,7 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
   onMessage: () => () => {},
   sendMessage: () => {},
 }));
-const { toLynxKeyframes } = await import('../../lynx/animate');
+const { toLynxKeyframes } = await import('../../lynx/tree/animate');
 
 it('places a list of moments evenly, around the ones that say where they are', () => {
   expect(toLynxKeyframes([{ opacity: 0 }, { opacity: 1 }])).toEqual({ '0%': { opacity: 0 }, '100%': { opacity: 1 } });

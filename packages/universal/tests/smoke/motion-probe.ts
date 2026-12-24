@@ -1,9 +1,9 @@
 /**
  * The motion fixture's smoke check, run on the Lynx main thread (`desktop-smoke.js`): one page giving
- * way to the next and back (`lynx/page-motion.ts`), an element its code animates (`lynx/animate.ts`),
+ * way to the next and back (`lynx/pages/page-motion.ts`), an element its code animates (`lynx/tree/animate.ts`),
  * and rows that stay until they have left.
  */
-import type { NativeNode } from '../../lynx/native-tree';
+import type { NativeNode } from '../../lynx/tree/native-tree';
 import { boxOf, labelOf, oneWithClass, waitFor, withClass } from './probe-tree';
 
 /** The views the app's element holds now, on the screen, whether or not they are the app's still. */

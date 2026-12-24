@@ -1,13 +1,13 @@
 /**
- * The native page's router (`lynx/router.ts`): its history in memory, and the system's back
+ * The native page's router (`lynx/pages/router.ts`): its history in memory, and the system's back
  * button going back a page while there is one (`NativeRouter.back`), which the Android app's
  * back button reaches through the page (`page.ts`).
  */
 import { afterEach, expect, it } from 'bun:test';
 import { installRouteTable, registerRoutedPreparation } from '@auwla/router/internal';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
-import { setLinkOpener } from '../../lynx/open-link';
-import { startRouter, type NativeRouter, type PageHistory } from '../../lynx/router';
+import { setLinkOpener } from '../../lynx/pages/open-link';
+import { startRouter, type NativeRouter, type PageHistory } from '../../lynx/pages/router';
 
 let router: NativeRouter | undefined;
 

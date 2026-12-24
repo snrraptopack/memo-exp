@@ -22,7 +22,7 @@ import java.util.function.Consumer;
  */
 final class AppScreen {
 
-    /** The event that tells the page of something it did not just ask for (`lynx/apis/host-calls.ts`). */
+    /** The event that tells the page of something it did not just ask for (`lynx/host/host-calls.ts`). */
     private static final String EVENT = "host-event";
 
     /** What another app gave back: whether the person went through with it, and with what. */

@@ -1,6 +1,6 @@
-/** What a long list tells Lynx when its rows change (`lynx/list.ts`). */
+/** What a long list tells Lynx when its rows change (`lynx/layout/list.ts`). */
 import { expect, it } from 'bun:test';
-import { difference } from '../../lynx/list';
+import { difference } from '../../lynx/layout/list';
 
 /** Do to `before` what Lynx's list does with the answer: take out, then put in from the top. */
 function applied(before: string, now: string): string {

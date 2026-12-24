@@ -1,6 +1,6 @@
-/** Which of Lynx's elements an app's finished code uses (`src/native-elements.ts`). */
+/** Which of Lynx's elements an app's finished code uses (`src/build/native-elements.ts`). */
 import { expect, it } from 'bun:test';
-import { usedNativeElements } from '../src/native-elements.ts';
+import { usedNativeElements } from '../src/build/native-elements.ts';
 
 const used = (code: string) => usedNativeElements(code).map(({ name }) => name);
 
@@ -21,7 +21,7 @@ it('takes blurring from the style sheets', () => {
 });
 
 it('finds a drawing that the compiler makes by a call, as for one whose attributes come from elsewhere', async () => {
-  const { compiledApp } = await import('../src/native-build.ts');
+  const { compiledApp } = await import('../src/build/native-build.ts');
   const output = { './Icon.auwla': 'const v = _data.createSourceComponentValue("svg", { "width": size }); createSourceComponentValue(Child, {});' };
   const app = compiledApp({ client: { ok: true, output, css: {} } } as never, '/app');
   expect(used(app.madeByCall)).toEqual(['svg']);

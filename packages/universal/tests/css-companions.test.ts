@@ -1,6 +1,6 @@
-/** The variables that the build sets beside the app's own (`src/css-companions.ts`), and those the page has to know. */
+/** The variables that the build sets beside the app's own (`src/css/css-companions.ts`), and those the page has to know. */
 import { expect, it } from 'bun:test';
-import { cssContext, toLynxCss } from '../src/lynx-css.ts';
+import { cssContext, toLynxCss } from '../src/css/lynx-css.ts';
 
 /** `css` for Lynx in an app that brings a font. */
 function withFont(css: string): string {

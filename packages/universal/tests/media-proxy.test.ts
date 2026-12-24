@@ -1,5 +1,5 @@
 /**
- * Desktop media proxy (`hosts/media-proxy.js`) and `mediaAddress` (`lynx/media-address.ts`):
+ * Desktop media proxy (`desktop/media-proxy.js`) and `mediaAddress` (`lynx/tree/media-address.ts`):
  * forwarding Lynxtron's image/media requests through loopback with the host's cookie jar.
  */
 import { createServer } from 'node:http';
@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../test-support/helpers';
-import { openCookies } from '../hosts/cookies.js';
-import { startMediaProxy } from '../hosts/media-proxy.js';
-import { mediaAddress, setMediaBase } from '../lynx/media-address';
+import { openCookies } from '../desktop/cookies.js';
+import { startMediaProxy } from '../desktop/media-proxy.js';
+import { mediaAddress, setMediaBase } from '../lynx/tree/media-address';
 
 describe('desktop media proxy', () => {
   let folder: string | undefined;

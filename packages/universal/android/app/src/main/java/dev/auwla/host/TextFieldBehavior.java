@@ -8,7 +8,7 @@ import com.lynx.xelement.input.LynxUIInput;
 import com.lynx.xelement.input.LynxUIInputShadowNode;
 
 /**
- * Lynx's `<input>` element, which `TextInput` is on a native page (`lynx/elements.ts`).
+ * Lynx's `<input>` element, which `TextInput` is on a native page (`lynx/tree/elements.ts`).
  *
  * Lynx's engine draws views, text, pictures and scrolling itself; its other elements come from the
  * XElement libraries and are registered by the app. This one and `TextAreaBehavior`'s are the only

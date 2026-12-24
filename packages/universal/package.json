@@ -6,19 +6,19 @@
   "sideEffects": [
     "*.css",
     "./lynx/web-platform/builtins.ts",
-    "./lynx/ask.ts",
-    "./lynx/document.ts",
-    "./lynx/local-storage.ts",
-    "./lynx/segmenter.ts"
+    "./elements/dialog/ask.ts",
+    "./lynx/tree/document.ts",
+    "./lynx/saved/local-storage.ts",
+    "./lynx/web-platform/segmenter.ts"
   ],
   "files": [
     "dist",
     "src",
     "lynx",
-    "hosts",
+    "apis",
+    "elements",
     "android",
-    "android-apis",
-    "android-elements",
+    "desktop",
     "README.md"
   ],
   "publishConfig": {

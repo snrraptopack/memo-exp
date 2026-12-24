@@ -20,8 +20,8 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createProject, type Runtime, type Template } from '../../../create-auwla/src/create.ts';
-import { lynxtronCommandLine } from '../../src/lynxtron.ts';
-import { buildNative, bundleLynxPage } from '../../src/native-build.ts';
+import { lynxtronCommandLine } from '../../src/desktop/lynxtron.ts';
+import { buildNative, bundleLynxPage } from '../../src/build/native-build.ts';
 
 const SMOKE_FOLDER = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(SMOKE_FOLDER, '..', 'fixtures');

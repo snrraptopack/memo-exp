@@ -1,6 +1,6 @@
-/** The functions modules export, as plain values (`src/plain-exports.ts`). */
+/** The functions modules export, as plain values (`src/build/plain-exports.ts`). */
 import { expect, it } from 'bun:test';
-import { withPlainExports } from '../src/plain-exports.ts';
+import { withPlainExports } from '../src/build/plain-exports.ts';
 
 /** A script as Rspack writes it: a module that exports `exports`, each by a name of one letter, and has `body`. */
 function script(exports: Record<string, string>, body: string): string {

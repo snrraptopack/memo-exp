@@ -1,6 +1,6 @@
-/** What a native host is told of the page's head (`lynx/head.ts`). */
+/** What a native host is told of the page's head (`lynx/pages/head.ts`). */
 import { expect, it } from 'bun:test';
-import { windowHead } from '../../lynx/head';
+import { windowHead } from '../../lynx/pages/head';
 
 /** The head's color, as the runtime gives it. */
 const colored = (content: string) => [{ key: 'meta:name:theme-color', tag: 'meta', attributes: [['name', 'theme-color'], ['content', content]] as const, text: '' }];

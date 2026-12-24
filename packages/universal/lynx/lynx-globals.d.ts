@@ -17,13 +17,13 @@ declare const NativeModules: {
 
 /**
  * The app's server the bundle was built with (`AUWLA_SERVER`), or an empty string. The rsbuild
- * native build defines it (`src/native-build.ts`); the host's own setting wins over it (`page.ts`).
+ * native build defines it (`src/build/native-build.ts`); the host's own setting wins over it (`page.ts`).
  */
 declare const __AUWLA_SERVER__: string;
 
 /**
  * Whether the bundle logs the requests Lynx's own network makes (`AUWLA_NETWORK_LOG=1`,
- * `src/native-build.ts`, `network/background.ts`).
+ * `src/build/native-build.ts`, `network/background.ts`).
  */
 declare const __AUWLA_NETWORK_LOG__: boolean;
 
