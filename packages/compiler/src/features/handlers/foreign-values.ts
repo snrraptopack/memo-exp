@@ -171,34 +171,79 @@ export function mayBeForeign(module: Module, expression: Node): boolean {
 
 /**
  * Whether `expression` gives only what foreign code made or holds: a package's import, a global no
- * host defines, a member or a call's result of one, or a `const` holding one. `mayBeForeign` also
- * says yes to the program's own object where it may be either (`ready ? box : sdk`) or holds
- * something foreign (`{ run: sdk.run }`). Such a receiver must still be registered when foreign
- * code is called on it, and one this function accepts was registered where it came in.
+ * host defines, a member or a call's result of one, or a name that only ever holds one or nothing
+ * (`let sdk = null; … sdk = window.analytics`). `mayBeForeign` also says yes to the program's own
+ * object where it may be either (`ready ? box : sdk`) or holds something foreign
+ * (`{ run: sdk.run }`). Such a receiver must still be registered when foreign code is called on
+ * it, and one this function accepts was registered where it came in.
  */
 export function certainlyForeign(module: Module, expression: Node): boolean {
+  return onlyForeign(module, expression, new Set());
+}
+
+/** `certainlyForeign`, with the names being decided: one given itself (`sdk = sdk`) adds no value. */
+function onlyForeign(module: Module, expression: Node, deciding: Set<Binding>): boolean {
   const value = unwrapExpression(expression);
   if (is.Identifier(value)) {
     const reference = module.referenceOf(value);
     if (reference === undefined || reference === null || reference.inTypePosition) return false;
     const binding = reference.binding;
     if (binding === null) return foreignGlobal(module, value.name) && globalWrites(module, value.name) === null;
-    const imported = importOf(binding);
-    if (imported !== undefined) return imported.resolvedFile === null && holdsForeignValue(binding);
-    const declarator = variableDeclaration(binding);
-    if (declarator === null || declarator.id !== binding.declarations[0] || declarator.init === null) return false;
-    if (binding.declarations.length !== 1 || binding.references.some((entry) => entry.isWrite)) return false;
-    return certainlyForeign(module, declarator.init);
+    return holdsOnlyForeign(binding, deciding);
   }
-  if (is.AwaitExpression(value)) return certainlyForeign(module, value.argument);
+  if (is.AwaitExpression(value)) return onlyForeign(module, value.argument, deciding);
   if (is.MemberExpression(value)) {
-    if (certainlyForeign(module, value.object)) return true;
+    if (onlyForeign(module, value.object, deciding)) return true;
     // `window.analytics`: a global, unless the module writes it.
     return foreignGlobalMember(module, value) && !value.computed && is.Identifier(value.property)
       && globalWrites(module, value.property.name) === null;
   }
-  if (is.CallExpression(value) || is.NewExpression(value)) return certainlyForeign(module, value.callee);
+  if (is.CallExpression(value) || is.NewExpression(value)) return onlyForeign(module, value.callee, deciding);
   return false;
+}
+
+/**
+ * Whether every value a name is given is foreign code's, or a placeholder until it is. A name
+ * imported from the program's own module is decided where it is defined.
+ */
+function holdsOnlyForeign(binding: Binding, deciding: Set<Binding>): boolean {
+  const imported = importOf(binding);
+  if (imported !== undefined) {
+    if (imported.resolvedFile === null) return holdsForeignValue(binding);
+    const definition = importedDefinition(binding);
+    return definition !== null && holdsOnlyForeign(definition, deciding);
+  }
+  if (deciding.has(binding)) return true;
+  const module = binding.file;
+  const declarator = variableDeclaration(binding);
+  // Not a parameter, a `catch` binding, a destructured name or a loop's: what those hold is not
+  // written where they are declared.
+  if (declarator === null || declarator.id !== binding.declarations[0] || binding.declarations.length !== 1) return false;
+  const declaration = module.parentOf(declarator);
+  const loop = declaration === null ? null : module.parentOf(declaration);
+  if (is.ForOfStatement(loop) || is.ForInStatement(loop)) return false;
+
+  const values: Node[] = declarator.init === null ? [] : [declarator.init];
+  for (const reference of binding.references) {
+    if (!reference.isWrite || reference.inTypePosition) continue;
+    const write = module.parentOf(reference.node);
+    if (!is.AssignmentExpression(write) || write.left !== reference.node) return false;
+    values.push(write.right);
+  }
+  deciding.add(binding);
+  const given = values.filter((value) => !givesNothing(module, value));
+  const verdict = given.length > 0 && given.every((value) => onlyForeign(module, value, deciding));
+  deciding.delete(binding);
+  return verdict;
+}
+
+/** A placeholder with no data to register: `null`, `undefined`, `void 0`, or another primitive (`false`). */
+function givesNothing(module: Module, expression: Node): boolean {
+  const value = unwrapExpression(expression);
+  // A regular expression is a literal too, and an object.
+  if (is.Literal(value)) return value.raw === 'null' || (value.value !== null && typeof value.value !== 'object');
+  if (is.UnaryExpression(value)) return value.operator === 'void' && is.Literal(unwrapExpression(value.argument));
+  return is.Identifier(value) && value.name === 'undefined' && module.referenceOf(value)?.binding === null;
 }
 
 /**

@@ -945,6 +945,64 @@ behaves('foreign crossings: the program\'s own receiver of an optional call', {
   check: counts('0', '0', '1', '2'),
 });
 
+// A name filled in later (`let sdk = null; … sdk = lib`) holds foreign code's value or nothing, so
+// its calls register only what they hand (`certainlyForeign`). In module scope the call is in two
+// owners' plans, the module's for `sdk` and the component's for `rows` (`mutations.ts`, `handOver`).
+const latePage = (where: 'module' | 'component', first: string, then: string, load = 'sdk = lib;') => `
+  const lib = new Function(\`
+    let kept = null;
+    return {
+      sent: 0,
+      keep(value) { kept = value; },
+      poke(by) { this.sent++; if (kept !== null) kept.count = (kept.count || 0) + by; return by; },
+      add(by) { if (kept !== null) kept.count += by; },
+      async pokeLater(by) { await null; await null; kept.count += by; },
+      attach() { kept = this; },
+    };
+  \`)();
+  const own = { count: 0, sent: 0, attach() {} };
+  const put = (object) => { object['att' + 'ach'] = lib.attach; };
+  put(own);
+  let loads = 0;
+  ${where === 'module' ? 'let sdk = null;' : ''}
+  export function App() {
+    ${where === 'component' ? 'let sdk = null;' : ''}
+    const rows = [{ count: 1 }, { count: 10 }];
+    let seen = 0;
+    return (
+      <main>
+        <p>{rows[0].count}:{seen}:{sdk === null ? 'off' : sdk.sent}:{own.count}</p>
+        <button id="load" onClick={() => { ${load} }}>load</button>
+        <button id="first" onClick={() => { ${first} }}>first</button>
+        <button id="then" onClick={() => { ${then} }}>then</button>
+      </main>
+    );
+  }`;
+const beforeAndAfterLoad = [{ click: '#then' }, { click: '#load' }, { click: '#first' }, { click: '#then' }, { click: '#then' }];
+
+for (const where of ['module', 'component'] as const) {
+  behaves(`foreign crossings: a library a ${where} name receives later, called optionally`, {
+    source: latePage(where, 'sdk?.keep(rows[0]);', 'seen = sdk?.poke(rows[1].count) ?? -1;'),
+    steps: beforeAndAfterLoad,
+    check: counts('1:0:off:0', '1:-1:off:0', '1:-1:0:0', '1:-1:0:0', '11:10:1:0', '21:10:2:0'),
+  });
+  behaves(`foreign crossings: a library a ${where} name receives later, called once it is there`, {
+    source: latePage(where, 'sdk.keep(rows[0]);', 'if (sdk !== null) seen = sdk.poke(rows[1].count);'),
+    steps: beforeAndAfterLoad,
+    check: counts('1:0:off:0', '1:0:off:0', '1:0:0:0', '1:0:0:0', '11:10:1:0', '21:10:2:0'),
+  });
+  behaves(`foreign crossings: a library a ${where} name receives later edits a row once a promise settles`, {
+    source: latePage(where, 'sdk?.keep(rows[0]);', 'void sdk?.pokeLater(rows[1].count);'),
+    steps: beforeAndAfterLoad,
+    check: counts('1:0:off:0', '1:0:off:0', '1:0:0:0', '1:0:0:0', '11:0:0:0', '21:0:0:0'),
+  });
+}
+behaves('foreign crossings: a name that receives the program\'s own object, then a library', {
+  source: latePage('module', 'sdk.attach();', 'if (sdk !== null) lib.add(rows[1].count);', 'sdk = loads++ === 0 ? own : lib;'),
+  steps: beforeAndAfterLoad,
+  check: counts('1:0:off:0', '1:0:off:0', '1:0:0:0', '1:0:0:0', '1:0:0:10', '1:0:0:20'),
+});
+
 // The app's own timers, microtasks, promises and async functions calling foreign code. After an
 // `await` the app's code runs a stretch of its own, which ends with a check of what foreign code
 // changed; the check a foreign call makes before it runs must not stand for that one (six of these
