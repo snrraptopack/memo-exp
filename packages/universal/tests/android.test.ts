@@ -149,9 +149,9 @@ it('puts in only the elements the app uses, with Lynx\'s libraries for them', ()
   expect(emulatorSvg('debug')).toContain('com.caverock.androidsvg');
   expect(emulatorSvg('release')).not.toContain('com.caverock.androidsvg');
 
-  // One the app stopped using goes again, with its library.
+  // One the app stopped using goes again, with its library. The host's own stay.
   const none = write([]);
-  expect(none.java).toEqual(['TextAreaBehavior.java', 'TextFieldBehavior.java']);
+  expect(none.java).toEqual(['PictureBehavior.java', 'TextAreaBehavior.java', 'TextFieldBehavior.java']);
   expect(none.registry).not.toContain('elements.add');
   expect(none.gradle).not.toContain('xelement-svg');
   expect(none.gradle).not.toContain('androidsvg');

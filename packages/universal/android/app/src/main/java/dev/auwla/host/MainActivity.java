@@ -86,6 +86,9 @@ public final class MainActivity extends Activity implements PageHost {
     /** The app's cookies, for its requests and its sockets. */
     private Cookies cookies;
 
+    /** How large the app's pictures are, so that each has its room before it has loaded. */
+    private PictureSizes pictureSizes;
+
     /** The phone's network, its look, and whether the app is in front. */
     private Device device;
 
@@ -168,6 +171,7 @@ public final class MainActivity extends Activity implements PageHost {
         cookies = Cookies.open(new File(getNoBackupFilesDir(), "cookies.txt"));
         cookies.watch(this::onCookiesChange);
         CookieHandler.setDefault(new MediaCookies(cookies));
+        pictureSizes = PictureSizes.open(new File(getCacheDir(), "picture-sizes.txt"));
         network = new PageNetwork(getApplicationContext(), this::sendToPage, cookies);
         screen = new AppScreen(this, this::sendToPage);
         calls = new HostCalls(screen, this::sendToPage);
@@ -271,6 +275,7 @@ public final class MainActivity extends Activity implements PageHost {
         LynxViewBuilder builder = new LynxViewBuilder();
         builder.setTemplateProvider(new BundleProvider(this, updates));
         builder.addBehaviors(Arrays.asList(new TextFieldBehavior(updates::fieldFocus), new TextAreaBehavior(updates::fieldFocus)));
+        builder.addBehavior(new PictureBehavior());
         builder.addBehaviors(NativeElements.all());
         builder.registerModule(HostBridgeModule.NAME, HostBridgeModule.class, this);
         builder.registerModule(WebSocketModule.NAME, WebSocketModule.class, cookies);
@@ -279,6 +284,7 @@ public final class MainActivity extends Activity implements PageHost {
         builder.setColorScheme(shownScheme);
 
         LynxView view = builder.build(this);
+        view.getLynxContext().setRuntimeCacheManager(pictureSizes);
         view.addLynxViewClient(new PageClient());
         return view;
     }
@@ -497,6 +503,7 @@ public final class MainActivity extends Activity implements PageHost {
             LynxView closing = page;
             page = null;
             closing.destroy();
+            pictureSizes.close();
         }
     }
 
