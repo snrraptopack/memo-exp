@@ -57,6 +57,17 @@ async function exercise(root: NativeNode) {
     boxes[id] = [left, top, width, height].map(Math.round).join(' ');
   }
 
+  // Where the children of each tall grid stand in it, from its top, and how tall they are.
+  const rows: Record<string, string> = {};
+  for (const grid of byId('rows').childNodes.filter((node) => node.getAttribute('title') !== null)) {
+    const { top } = await boxOf(grid);
+    const children = await Promise.all(grid.childNodes.filter((node) => node.localName === 'div').map(boxOf));
+    rows[grid.getAttribute('title')!] = children.map((box) => `${Math.round(box.top - top)}+${Math.round(box.height)}`).join(' ');
+  }
+  // A message is as tall as the row it stands in, whose `max-width` is a part of that.
+  const [line, bubble] = [await boxOf(byId('line')), await boxOf(byId('bubble'))];
+  const isOneSize = Math.abs(line.height - bubble.height) < 1;
+
   // A required field left empty: nothing is sent.
   const empty = await press('go');
   byId('name').dispatchNative('focus');
@@ -88,7 +99,7 @@ async function exercise(root: NativeNode) {
   const list = await openList(byId('kind'));
 
   await press('send');
-  return { boxes, besideWords, list, empty, typed, agreed, sent, entered, kinds, counted: byId('para').textContent };
+  return { boxes, rows, isOneSize, besideWords, list, empty, typed, agreed, sent, entered, kinds, counted: byId('para').textContent };
 }
 
 export const checks = { exercise };

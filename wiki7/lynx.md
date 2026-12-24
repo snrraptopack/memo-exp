@@ -422,6 +422,11 @@ notices nothing. The places of pages are kept by their entry in the history, lik
 on Android a sticky header with a `z-index` moved down by as much as the page scrolled. Every scroll view of ours has the class
 `aw-holds-layers`, a `transform` that moves nothing, which makes it a stacking context.
 
+**What hangs further out can stay behind.** On Android, an element with a `z-index`, a fixed or a sticky one stayed on the screen when it
+was removed in the same update that hid the box around it. "Back" from a chat does both: the route takes the chat away, and
+`display: none` its half of the page. The chat's bar then lay over the list until the app was started again. So whatever holds such an element
+is hidden as it leaves, and taken out after that update, also a page that is kept to come back to (`NativeNode.detach`, `isHungElsewhere`).
+
 **A box that becomes a layer takes what is in it along.** A `transform` or an `opacity` below 1 makes a stacking context as well. When a
 class adds one, Lynx moves every element with a `z-index` in the box to it, as views (`MoveZChildrenRecursively`). A text field that is
 moved loses the keyboard: `.search.focused { transform: translateY(-2px) }` made a search field that took no letter. So a box that has such
@@ -599,7 +604,8 @@ What the Stores app needed, each for every app:
 | On the web | In Lynx | Here |
 | --- | --- | --- |
 | A grid's row is as tall as what is in it | Its height is worked out before the column's width is known: a picture counts with its own size, an `aspect-ratio` not at all | One column is said as a stack (`stackSingleColumns`). In a grid, a box with a ratio gets its height in pixels once it is laid out (`NativeNode.keepRatio`) |
-| A grid without columns | Its rows are too low for a text of two lines, which is drawn over what is below | A column of flexbox (`stackPlainGrids`), but for one with a height of its own, one whose children lie over each other, and `grid-auto-flow: column`. `justify-items` is its `align-items`, and `justify-self` a class that the page gives (`acrossStack`, `flow.ts`) |
+| A grid of one column with a height, whose rows share it | It measures what is in it once without a width, and a box with `max-width: 78%` in a flexbox keeps what that came to: a chat's message was as wide as its words, with a gap above it | A column of flexbox too. The build notes what each row takes ([css-rows.ts](../packages/universal/src/css-rows.ts)), and the page gives each child a class for its row (`row-shares.ts`): see below |
+| A grid without columns | Its rows are too low for a text of two lines, which is drawn over what is below | A column of flexbox (`stackPlainGrids`), but for one whose children lie over each other, and `grid-auto-flow: column`. `justify-items` is its `align-items`, and `justify-self` a class that the page gives (`acrossStack`, `flow.ts`) |
 | `grid-template-areas`, `[name]` in columns, `grid-template`, `grid` | Passed over, and a variable in a grid's lines too | Numbers, which the build works out, for each `@media` that has other areas ([css-areas.ts](../packages/universal/src/css-areas.ts)) |
 | `repeat(auto-fill, minmax(84px, 1fr))` | None | The page counts the columns (`NativeNode.fillColumns`) |
 | `text-transform` | None | The page changes the words it gives Lynx (`lettersAsShown`), and again as a class or an attribute further out changes them. Where the value is a variable, it looks for the nearest rule that sets it (`valueAt`, `style-notes.ts`), as for the color of an icon |
@@ -614,6 +620,24 @@ What the Stores app needed, each for every app:
 | A text field is as tall as its text and padding | It needs a height | Worked out from the padding (`heightByPadding`) |
 | A text field in a flexbox's row is about 180 pixels wide by itself | The desktop's asks for all the room there is, and pushes the rest of the row away | The class `aw-in-row` gives it 180 pixels to start from (`Flow.settle`). Any `width` or `flex` of the app's counts before it |
 | `window.anything` | No `window` | Read from the global object (`withPageMembers`) |
+
+**A grid that shares its height.** `grid-template-rows: auto minmax(0, 1fr)` becomes what each child does in a column of flexbox:
+
+| Row | Its child |
+| --- | --- |
+| `auto` beside a `1fr`, or with an `align-content` | `flex: 0 0 auto`: as tall as it is |
+| `auto` where no row is a `1fr`, and `1fr` | `flex: 1 0 auto`: that, and its part of the rest |
+| `minmax(0, 1fr)`, or either of those with a child that scrolls or has `min-height: 0` | `flex: 1 1 auto; min-height: 0` |
+| `56px`, `calc(…)` | `flex: 0 0 56px`, in a class that the build writes |
+
+`grid-row: 2` is an `order`, and `align-self` in a taller row is an `auto` margin. The page works this out anew as a child is
+hidden or put in. The rows may come with another class than the grid (`class="panel bars"`): `joinLooseTracks` passes them on, and
+makes the element a grid again where that class asks for columns. What flexbox can't do in the same way stays a grid: things over
+one another or in several rows, two rows with an `fr`, and rows in a variable. The smoke check of the HTML fixture has thirteen such
+grids, each with the boxes Chromium gives it.
+
+A grid with **several columns** still has the fault: a flexbox in it, with a `max-width` in percent on what it holds, gets a gap
+above that. In such a place, a `max-width` in pixels or `em` is right.
 
 Lynx draws elements in the order they come. A browser draws what has a `position` over what has none, so an "@" laid over the
 start of a field may come before it. `inDrawingOrder` in `flow.ts` puts it after.

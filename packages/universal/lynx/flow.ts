@@ -24,6 +24,8 @@ import type { ElementRef } from '@lynx-js/type-element-api';
 import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../src/html-tags';
 import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } from './first-look';
 import { beforeFlush, removeOnceEmptied } from './flush';
+import type { RowShares } from '../src/css-rows';
+import { rowClasses } from './row-shares';
 import { hintsOf, selectedPlaces, type Hints } from './style-notes';
 
 /** The tags whose content this lays out. */
@@ -297,11 +299,15 @@ export class Flow implements GrowingBox {
 
     const flex = this.isFlex;
     const isRow = flex && this.hints.grid !== true && this.hints.column !== true;
+    const shares = flex ? rowSharesOf(this.hints) : undefined;
+    const rows = shares === undefined ? undefined : classesByRow(shares, childNodes);
     for (const child of shown) {
       if (child.localName === 'input') {
         child.setInRow(isRow);
       }
-      child.setAcross(flex ? (this.hints.stack === true ? acrossStack(child, this.hints.items) : undefined) : acrossOf(child));
+      const across = flex ? (this.hints.stack === true ? acrossStack(child, this.hints.items) : undefined) : acrossOf(child);
+      const row = rows?.get(child);
+      child.setAcross(across === undefined || row === undefined ? across ?? row : `${across} ${row}`);
       child.flow?.settle(hasWords && !flex);
     }
 
@@ -678,11 +684,36 @@ const SELF: Readonly<Record<string, string>> = {
 function acrossStack(node: FlowNode, items: string | undefined): string | undefined {
   const { self, selfDown, apart } = node.allClasses === '' ? {} as Hints : hintsOf(node);
   const said = (self === 'auto' ? undefined : self) ?? items ?? '';
-  if (apart === true || (said === '' && selfDown !== true)) {
+  if (apart === true || (said === '' && selfDown === undefined)) {
     return undefined;
   }
   // Without a word of its own, it stands where the grid's rule has it.
   return `aw-self-${said === '' ? 'auto' : SELF[said] ?? 'stretch'}`;
+}
+
+/** The rows of a grid that is a column of flexbox here, if they share a height. */
+function rowSharesOf({ rows, tracks }: Hints): RowShares | undefined {
+  if (rows === false || (rows === undefined && tracks === undefined)) {
+    return undefined;
+  }
+  return tracks === undefined ? rows : { ...rows, tracks };
+}
+
+/** The classes that give each child its row of a grid that is a column of flexbox here (`row-shares.ts`). */
+function classesByRow(rows: RowShares, children: readonly FlowNode[]): Map<FlowNode, string> {
+  // Words between the elements stand in a row of their own.
+  const inRows = children.filter((child) => (child.nodeType === TEXT ? child.data !== '' : child.outerElement !== undefined));
+  const classes = rowClasses(rows, inRows.map((child) => {
+    const hints = child.nodeType === TEXT || child.allClasses === '' ? {} as Hints : hintsOf(child);
+    return {
+      isOut: hints.apart === true || hints.display === 'none',
+      row: hints.row,
+      down: hints.selfDown,
+      givesWay: hints.scroll !== undefined || hints.heightAtLeast === false,
+      height: hints.full === true ? 'full' as const : hints.tall === true ? 'own' as const : undefined,
+    };
+  }));
+  return new Map(inRows.flatMap((child, index) => (classes[index] === undefined ? [] : [[child, classes[index]!] as const])));
 }
 
 /** How many texts are in each of these. */

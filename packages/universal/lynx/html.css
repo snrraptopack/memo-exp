@@ -150,6 +150,57 @@
   align-self: auto;
 }
 
+/*
+  What a child takes of the height of a grid that is a column of flexbox here (`row-shares.ts`): as much as is in it,
+  that or less, that and its part of the rest, and the rest alone.
+*/
+.aw-row-own.aw-row-own.aw-row-own.aw-row-own.aw-row-own.aw-row-own.aw-row-own.aw-row-own {
+  flex: 0 0 auto;
+}
+
+.aw-row-yields.aw-row-yields.aw-row-yields.aw-row-yields.aw-row-yields.aw-row-yields.aw-row-yields.aw-row-yields {
+  flex: 0 1 auto;
+  min-height: 0px;
+}
+
+.aw-row-grow.aw-row-grow.aw-row-grow.aw-row-grow.aw-row-grow.aw-row-grow.aw-row-grow.aw-row-grow {
+  flex: 1 0 auto;
+}
+
+.aw-row-fill.aw-row-fill.aw-row-fill.aw-row-fill.aw-row-fill.aw-row-fill.aw-row-fill.aw-row-fill {
+  flex: 1 1 auto;
+  min-height: 0px;
+}
+
+/* `height: 100%` in a row that is as tall as what is in it. */
+.aw-row-free.aw-row-free.aw-row-free.aw-row-free.aw-row-free.aw-row-free.aw-row-free.aw-row-free {
+  height: auto;
+}
+
+/* Where it stands in a row that is taller. */
+.aw-row-top.aw-row-top.aw-row-top.aw-row-top.aw-row-top.aw-row-top.aw-row-top.aw-row-top {
+  margin-bottom: auto;
+}
+
+.aw-row-bottom.aw-row-bottom.aw-row-bottom.aw-row-bottom.aw-row-bottom.aw-row-bottom.aw-row-bottom.aw-row-bottom {
+  margin-top: auto;
+}
+
+.aw-row-middle.aw-row-middle.aw-row-middle.aw-row-middle.aw-row-middle.aw-row-middle.aw-row-middle.aw-row-middle {
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
+/* Where its `grid-row` puts it before one that is written first. */
+.aw-order-1 { order: 1; }
+.aw-order-2 { order: 2; }
+.aw-order-3 { order: 3; }
+.aw-order-4 { order: 4; }
+.aw-order-5 { order: 5; }
+.aw-order-6 { order: 6; }
+.aw-order-7 { order: 7; }
+.aw-order-8 { order: 8; }
+
 /* The fields, as plain as a browser's. */
 .aw-field {
   box-sizing: border-box;

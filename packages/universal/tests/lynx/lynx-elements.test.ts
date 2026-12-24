@@ -469,6 +469,42 @@ it("puts an element where its justify-self asks, in a grid that is a stack here"
   expect(fake(inGrid).classes).not.toContain('aw-self');
 });
 
+it('gives each child its row of the height of a grid that is a stack here', () => {
+  const css = '.shell{display:grid;height:100%;grid-template-rows:48px minmax(0,1fr) auto}.even{display:grid;height:100%}.first{grid-row:1}'
+    + '.last{grid-row:3}.gone{display:none}.over{position:absolute}.list{overflow:auto}.mid{align-self:center}'
+    + '.bars{grid-template-rows:auto 1fr}.all{height:100%}.low{height:30px}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const childrenOf = (box: string, names: readonly string[]) => {
+    const element = html('div', box, view);
+    return names.map((name) => html('div', name, element));
+  };
+  const rowsOf = (nodes: readonly ReturnType<typeof html>[]) => nodes.map((node) => (
+    fake(node).classes.split(' ').filter((name) => /^aw-(?:row|tall|order)-/.test(name)).join(' ')
+  ));
+  const inOrder = childrenOf('shell', ['over', 'bar', 'gone', 'page', 'foot', 'more']);
+  const named = childrenOf('shell', ['last', 'page', 'first']);
+  const even = childrenOf('even', ['x', 'list', 'mid']);
+  const bars = childrenOf('even bars', ['all', 'low']);
+  flushPage();
+
+  // What is hidden or stands by itself takes no row.
+  expect(rowsOf(inOrder)).toEqual(['', 'aw-tall-48px', '', 'aw-row-fill', 'aw-row-own', 'aw-row-own']);
+  expect(rowsOf(named)).toEqual(['aw-row-own aw-order-3', 'aw-row-fill aw-order-2', 'aw-tall-48px aw-order-1']);
+  expect(rowsOf(even)).toEqual(['aw-row-grow', 'aw-row-fill', 'aw-row-own aw-row-middle']);
+  // Its rows come with another class. One with a height of its own does not fill its row, and `100%` is of the row.
+  expect(rowsOf(bars)).toEqual(['aw-row-own aw-row-free', 'aw-row-own aw-row-top']);
+
+  // One that comes back moves the others on, and so does one that is put in.
+  inOrder[2]!.setAttribute('class', 'back');
+  even[0]!.setAttribute('class', 'gone');
+  flushPage();
+  expect(rowsOf(inOrder)).toEqual(['', 'aw-tall-48px', 'aw-row-fill', 'aw-row-own', 'aw-row-own', 'aw-row-own']);
+  expect(rowsOf(even)).toEqual(['', 'aw-row-fill', 'aw-row-own aw-row-middle']);
+});
+
 it('gives the field that is typed in, and what it stands in, the classes of :focus', () => {
   const { view } = pageWithView();
   const label = html('label', 'name', view);

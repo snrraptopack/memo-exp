@@ -45,21 +45,19 @@ import { Features, transform } from 'lightningcss';
 import { generate, List, parse, walk, type CssNode, type ListItem, type Rule } from 'css-tree';
 import { dropNames, gridByPart, namedGrids, numberPlaces, rowPlaces, type NamedGrid, type RowPlaces } from './css-areas.ts';
 import { followColor, takesColorHere, variablesWithin, weightByAxis } from './css-companions.ts';
+import { heightRules, mayOverlap, rowShares, sharesOf, type RowShares } from './css-rows.ts';
 import { gatherRules } from './css-rules.ts';
 import { growWithWindow } from './css-sizes.ts';
 import {
   COLOR_MIX, colorOfMix, declarationOf, nativeDeclarations, nativeVariable, paintsOf, sameMix, stopsInPercent, valueOf, type Paint, type Pair,
 } from './css-values.ts';
 import { HTML_TAGS, placeClass, tagClass } from './html-tags.ts';
-import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, type GeneratedPlace } from './lynx-names.ts';
+import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, SCOPE_CLASS_PREFIX, type GeneratedPlace } from './lynx-names.ts';
 
 const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
-const SCOPE_CLASS_PREFIX = 'aw-s-';
 const DISABLED_CLASS = 'aw-disabled';
 const CURRENT_CLASS = 'aw-current';
 const CHECKED_CLASS = 'aw-checked';
-/** The class every HTML element has on a native page. */
-const HTML_CLASS = 'aw-html';
 /** An edge of the safe area, as `env()` names it, and the variable that holds its size here. */
 const SAFE_AREA_NAME = /^safe-area-inset-(?:top|right|bottom|left)$/;
 const SAFE_AREA_VARIABLE_PREFIX = '--auwla-';
@@ -132,6 +130,8 @@ export interface StyleHint {
   readonly wide?: true;
   /** Whether it has a height of its own. */
   readonly tall?: true;
+  /** Whether that is `100%`. */
+  readonly full?: boolean;
   /** Whether it is as wide and as tall as what it is in. */
   readonly fills?: true;
   /** Whether it has a least height of its own. */
@@ -142,12 +142,18 @@ export interface StyleHint {
   readonly grid?: true;
   /** Whether that grid is a column of flexbox here (`stackPlainGrids`). */
   readonly stack?: boolean;
+  /** What each row of such a grid takes of its height, for one that has one. False where it is a grid again. */
+  readonly rows?: RowShares | false;
+  /** Its rows by a class of their own, which no rule says is the grid's (`joinLooseTracks`). They count over those. */
+  readonly tracks?: RowShares['tracks'];
+  /** The row that this one stands in, by its `grid-row`. */
+  readonly row?: number;
   /** Where the things in a grid stand across it: its `justify-items`. Empty where the rule that makes it a grid says so. */
   readonly items?: string;
   /** Where this one does: its `justify-self`. */
   readonly self?: string;
-  /** Whether it has an `align-self`, which is across in a column of flexbox, and down in a grid. */
-  readonly selfDown?: true;
+  /** Its `align-self`, which is across in a column of flexbox, and down in a grid. */
+  readonly selfDown?: string;
   readonly fit?: string;
   /** Its padding above and below: a text field with some is that much taller. */
   readonly padTop?: string;
@@ -232,8 +238,8 @@ export interface CssContext {
   readonly placesOwn: boolean;
 }
 
-/** Notes whether a rule's grid is a column of flexbox here (`StyleHint.stack`). */
-type NoteStack = (rule: Rule, media: string, isStack: boolean) => void;
+/** Notes whether a rule's grid is a column of flexbox here (`StyleHint.stack`), and what its rows take of its height. */
+type NoteStack = (rule: Rule, media: string, isStack: boolean | undefined, rows?: RowShares | false) => void;
 
 /** What `files` have to know of each other. `fonts` are the families the app brings with it. */
 export function cssContext(files: readonly string[], fonts: readonly string[] = []): CssContext {
@@ -379,13 +385,16 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       }
     },
   });
-  const noteStack: NoteStack = (rule, media, stack) => {
-    if (context.placesOwn) {
-      pushHint(rule, media, { stack }, notes);
+  const noteStack: NoteStack = (rule, media, stack, rows) => {
+    const hint = { ...(context.placesOwn && stack !== undefined ? { stack } : {}), ...(rows === undefined ? {} : { rows }) };
+    if (Object.keys(hint).length > 0) {
+      pushHint(rule, media, hint, notes);
     }
   };
+  const heights = new Map<string, string>();
+  joinLooseTracks(ast, heights, (rule, media, tracks) => pushHint(rule, media, { tracks }, notes));
   stackPlainGrids(ast, overlays, noteStack);
-  stackSingleColumns(ast, noteStack);
+  stackSingleColumns(ast, heights, noteStack);
   dropNames(ast);
   raiseSticky(ast);
   steadyLayers(ast);
@@ -396,7 +405,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
     weighClasses(ast);
   }
 
-  return restorePercentSpaces(generate(ast));
+  return restorePercentSpaces(generate(ast) + heightRules(heights));
 }
 
 /**
@@ -892,8 +901,38 @@ function insetRingAsBorder(rule: Rule, paddedInsetRings: ReadonlySet<string>): v
   declarations.remove(shadowItem);
 }
 
+/**
+ * The columns and rows that a class of their own gives, which may stand beside the one that makes the grid:
+ *
+ *     .grid { display: grid }  .two { grid-template-columns: 1fr 1fr }  .bars { grid-template-rows: auto 1fr }
+ *
+ * No rule says that one element has both, and `.grid` alone is a column of flexbox. So what needs a grid says that it is
+ * one, and of the rows of a column the page is told.
+ */
+function joinLooseTracks(ast: CssNode, heights: Map<string, string>, noteTracks: (rule: Rule, media: string, tracks: RowShares['tracks']) => void): void {
+  const rules = rulesIn(ast);
+  const grids = rules.filter(({ said }) => said.get('display') === 'grid');
+  const loose = grids.length === 0 ? [] : rules.filter((rule) => (
+    !rule.said.has('display') && [...rule.said.keys()].some((name) => /^grid-(?:template|auto)/.test(name)) && !grids.some((grid) => isRelated(rule, grid))
+  ));
+  for (const rule of loose) {
+    const rows = rule.said.get('grid-template-rows');
+    const tracks = rows === undefined ? undefined : sharesOf(rows, true, heights);
+    if (tracks === null || needsGrid(rule) || (rule.said.has('grid-template-columns') && !isOneColumn(rule))) {
+      rule.block.appendData(declarationOf(['display', 'grid']));
+    } else if (tracks !== undefined) {
+      noteTracks(rule.rule, rule.media, tracks);
+    }
+  }
+}
+
+/** Whether an element of one may be one of the other. */
+function isRelated(one: ReadRule, other: ReadRule): boolean {
+  return isAlso(one.subjects, other.subjects) || isAlso(other.subjects, one.subjects);
+}
+
 /** What says where the things in a grid stand. */
-const PLACES = ['align-items', 'justify-items', 'align-content', 'justify-content'];
+const PLACES = ['align-items', 'justify-items', 'align-content', 'justify-content'] as const;
 
 /**
  * A grid that no rule gives columns or rows, said as a column of flexbox, which looks the same:
@@ -904,12 +943,11 @@ const PLACES = ['align-items', 'justify-items', 'align-content', 'justify-conten
  * the room of one, and the next thing is written over it. Nor does it place a text, as `place-items: center` asks: it
  * makes it as big as its cell.
  *
- * One with a height shares that among its rows, so it stays a grid unless it says where they stand. And so does one that
- * may have things over one another (`rowPlaces`). A grid that gets columns in some window is for `stackSingleColumns`.
+ * One that may have things over one another stays a grid (`rowPlaces`). One with a height, which its rows share, is for
+ * `stackSingleColumns`, unless it says where they stand. And so is one that gets columns in some window.
  */
 function stackPlainGrids(ast: CssNode, overlays: RowPlaces, noteStack: NoteStack): void {
   const rules = rulesIn(ast);
-  const isRelated = (one: ReadRule, other: ReadRule) => isAlso(one.subjects, other.subjects) || isAlso(other.subjects, one.subjects);
 
   for (const grid of rules.filter(({ said }) => said.get('display') === 'grid')) {
     const same = rules.filter((rule) => rule === grid || isRelated(rule, grid));
@@ -950,11 +988,16 @@ function stackPlainGrid({ said, block }: ReadRule): void {
 /** One column that takes all the room there is. */
 const ONE_COLUMN = /^(?:1fr|100%|minmax\(0(?:px)?,\s*1fr\))$/;
 
-/** What makes a grid of one column more than its children one below the other. */
+/** What has a grid of one column share its height among its children, and not only stand them one below the other. */
 const MORE_THAN_A_STACK = /^(?:height|min-height|max-height|flex|grid-template-(?:rows|areas)|grid-auto-.+|align-content)$/;
 
 function isMoreThanAStack({ said }: ReadRule): boolean {
   return [...said].some(([name, value]) => MORE_THAN_A_STACK.test(name) && !/^(?:0(?:px)?|auto|none|0 0 auto)$/.test(value));
+}
+
+/** Whether a rule asks for what no column of flexbox does: named places, or rows and columns as they come. */
+function needsGrid({ said }: ReadRule): boolean {
+  return [...said].some(([name, value]) => /^grid-(?:template-areas|auto-.+)$/.test(name) && !/^(?:auto|none|row)$/.test(value));
 }
 
 /** `position: sticky`, as it is written for Lynx: its own on a phone, and none on the desktop (`lynx/sticky.ts`). */
@@ -1064,14 +1107,21 @@ function raiseSticky(ast: CssNode): void {
  *
  * `align-items` is down a grid's row, and across a column of flexbox. So what any of the rules says of it goes to the
  * ones that make a grid, and out of the others, where it would push each child to the start and leave it narrow.
+ *
+ * One with a height, as the box around a whole page has, shares it among its rows (`css-rows.ts`). It must not stay a
+ * grid either. Lynx measures what is in a grid once without a width, and of a box in it with a `max-width` in percent it
+ * keeps what that came to: a chat's message then was as wide as its words, had a gap above it, and grew as it was drawn
+ * again.
+ *
+ * The heights of the rows that have one of their own go to `heights`, each by its class.
  */
-function stackSingleColumns(ast: CssNode, noteStack: NoteStack): void {
+function stackSingleColumns(ast: CssNode, heights: Map<string, string>, noteStack: NoteStack): void {
   const rules = rulesIn(ast);
   const grids = new Map<string, OneColumnGrid | null>();
   const gridOf = (subject: readonly string[]) => {
     const name = subject.join(' ');
     if (!grids.has(name)) {
-      grids.set(name, oneColumnGrid(subject, rules));
+      grids.set(name, oneColumnGrid(subject, rules, heights));
     }
     return grids.get(name)!;
   };
@@ -1082,19 +1132,32 @@ function stackSingleColumns(ast: CssNode, noteStack: NoteStack): void {
       if (found === null) {
         continue;
       }
-      const { same, columns } = found;
+      const { same, columns, shares } = found;
       // Without columns of its own at first, the rule that makes it a grid is the one to make it a stack.
       const isUnsaid = found.isUnsaid && grid.media === '' && grid.subjects.every((one) => gridOf(one)?.isUnsaid === true);
-      for (const rule of isUnsaid ? [grid, ...columns] : columns) {
+      const makers = isUnsaid ? [grid, ...columns] : columns;
+      const placesRows = shares !== undefined && same.some(({ said }) => said.has('align-content'));
+      for (const rule of makers) {
         const isStack = isOneColumn(rule) || (isUnsaid && rule === grid);
-        noteStack(rule.rule, rule.media, isStack);
+        noteStack(rule.rule, rule.media, isStack, isStack ? shares?.get(rule) : shares && false);
         const pairs: Pair[] = isStack
           ? [['display', 'flex'], ['flex-direction', 'column'], ['align-items', placeThere(rule, 'justify-items', same)]]
           : [['display', 'grid'], ['align-items', placeThere(rule, 'align-items', same)]];
+        if (placesRows) {
+          pairs.push(['justify-content', placeThere(rule, isStack ? 'align-content' : 'justify-content', same)]);
+        }
         for (const [property] of pairs) {
           takeDeclaration(rule.block, property);
         }
         pairs.forEach((pair) => rule.block.appendData(declarationOf(pair)));
+      }
+      if (isUnsaid || columns.some(isOneColumn)) {
+        // The rules that only name its rows, as one for a high window does.
+        for (const [rule, rows] of shares ?? []) {
+          if (!makers.includes(rule) && rule.said.get('display') !== 'grid') {
+            noteStack(rule.rule, rule.media, undefined, rows);
+          }
+        }
       }
 
       // The other rules that count whenever the element is there, if they are for no other grid.
@@ -1118,14 +1181,40 @@ interface OneColumnGrid {
   readonly columns: readonly ReadRule[];
   /** Whether it has one column at first only because no rule says how many. */
   readonly isUnsaid: boolean;
+  /** What its rows take of its height, by the rules that are to say so, where it has one to share. */
+  readonly shares: ReadonlyMap<ReadRule, RowShares> | undefined;
 }
 
 /** The elements with these classes as such a grid, or null when they are none, or more than a stack. */
-function oneColumnGrid(subject: readonly string[], rules: readonly ReadRule[]): OneColumnGrid | null {
+function oneColumnGrid(subject: readonly string[], rules: readonly ReadRule[], heights: Map<string, string>): OneColumnGrid | null {
   const same = rules.filter(({ subjects }) => isAlso(subjects, [subject]));
   const columns = same.filter(({ said }) => said.has('grid-template-columns'));
-  const isUnsaid = columns.length > 0 && !columns.some((rule) => rule.media === '' && isAlso([subject], rule.subjects));
-  return same.some(isMoreThanAStack) || (!isUnsaid && !columns.some(isOneColumn)) ? null : { same, columns, isUnsaid };
+  const isUnsaid = !columns.some((rule) => rule.media === '' && isAlso([subject], rule.subjects));
+  if (!isUnsaid && !columns.some(isOneColumn)) {
+    return null;
+  }
+
+  // What a rule says for a window where it has several columns, or beside a class that gives it those, is said of a grid.
+  // Not what one says that always counts: another then only gives it one column in narrow windows.
+  const countsInStack = (rule: ReadRule) => !columns.some((one) => (
+    !isOneColumn(one) && (rule.media === ''
+      ? one === rule && !isAlso([subject], rule.subjects)
+      : one.media === rule.media || startsBefore(one.media, rule.media))
+  ));
+  const there = same.filter(countsInStack);
+  if (there.some(needsGrid)) {
+    return null;
+  }
+  if (!there.some(isMoreThanAStack)) {
+    // `stackPlainGrids` has been over those that no rule gives columns.
+    return columns.length === 0 ? null : { same, columns, isUnsaid, shares: undefined };
+  }
+  if (mayOverlap(subject, rules.filter(countsInStack))) {
+    return null;
+  }
+  const makers = same.filter((rule) => isOneColumn(rule) || (isUnsaid && rule.media === '' && rule.said.get('display') === 'grid'));
+  const shares = rowShares(makers, there, heights);
+  return shares === null ? null : { same, columns, isUnsaid, shares };
 }
 
 function isOneColumn({ said }: ReadRule): boolean {
@@ -1133,7 +1222,7 @@ function isOneColumn({ said }: ReadRule): boolean {
 }
 
 /** What `property` is where `rule` counts: what the last of the rules that count there too says of it. */
-function placeThere(rule: ReadRule, property: 'align-items' | 'justify-items', same: readonly ReadRule[]): string {
+function placeThere(rule: ReadRule, property: (typeof PLACES)[number], same: readonly ReadRule[]): string {
   const there = same.filter((one) => (
     one.said.has(property) && (one === rule || ((one.media === '' || one.media === rule.media) && isAlso(rule.subjects, one.subjects)))
   ));
@@ -1367,6 +1456,11 @@ function noteHints(rule: Rule, media: string, notes: CssNotes, placesOwn: boolea
     }
     if (node.property === 'height' && value !== 'auto') {
       hint.tall = true;
+      hint.full = value === '100%';
+      if (!hint.full && !notes.hints.some(({ full }) => full === true)) {
+        // Said only where it takes back what another rule may have said.
+        delete hint.full;
+      }
     }
     if (node.property === 'min-height') {
       hint.heightAtLeast = parseFloat(value) > 0;
@@ -1398,8 +1492,10 @@ function noteHints(rule: Rule, media: string, notes: CssNotes, placesOwn: boolea
         hint[isSelf ? 'self' : 'items'] = across;
       }
       if (isSelf && !node.property.startsWith('justify') && down !== 'auto') {
-        hint.selfDown = true;
+        hint.selfDown = down!;
       }
+    } else if (node.property === 'grid-row' && /^[1-9]/.test(value)) {
+      hint.row = parseInt(value, 10);
     } else if (/^list-style(?:-type)?$/.test(node.property) && /\bnone\b/.test(value)) {
       hint.marker = false;
     } else if (node.property === 'position' && value !== 'static') {

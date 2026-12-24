@@ -1,4 +1,4 @@
-import { expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { cssContext, flatCss, toLynxCss } from '../../src/lynx-css.ts';
 import { setStyleNotes, stylesDiffer } from '../../lynx/style-notes';
 
@@ -107,8 +107,7 @@ it('says a grid without columns as a stack, as Lynx has no room for the second l
   const stack = 'display:flex;flex-direction:column}';
   expect(toLynxCss('.a{display:grid;gap:8px}')).toBe(`.a{gap:8px;${stack}`);
   expect(toLynxCss('.a{display:grid;min-height:0}')).toBe(`.a{min-height:0;${stack}`);
-  // One that shares its height among its rows, and one with columns in the order of its children.
-  expect(toLynxCss('.a{height:100%;display:grid}')).toBe('.a{height:100%;display:grid}');
+  // One with columns in the order of its children.
   expect(toLynxCss('.a{display:grid;grid-auto-flow:column}')).toBe('.a{display:grid;grid-auto-flow:column}');
   // Things over one another: in the grid that the selector names, or in any of the style's when it names none.
   expect(toLynxCss('.a{display:grid}.a>.b{grid-area:1/1}.c{display:grid}')).toBe(`.a{display:grid}.a>.b{grid-row-start:1;grid-column-start:1}.c{${stack}`);
@@ -125,8 +124,8 @@ it('notes who asks for a place across such a stack', () => {
     { of: 'a', stack: true, items: '', self: undefined, selfDown: undefined },
     { of: 'b', stack: undefined, items: undefined, self: undefined, selfDown: undefined },
     { of: 'c', stack: undefined, items: undefined, self: 'end', selfDown: undefined },
-    { of: 'd', stack: undefined, items: undefined, self: undefined, selfDown: true },
-    { of: 'e', stack: undefined, items: undefined, self: 'stretch', selfDown: true },
+    { of: 'd', stack: undefined, items: undefined, self: undefined, selfDown: 'center' },
+    { of: 'e', stack: undefined, items: undefined, self: 'stretch', selfDown: 'start' },
   ]);
 });
 
@@ -226,9 +225,88 @@ it('says a grid of one column as a stack, and as a grid again where a wide windo
   );
   // Also where the columns come with another class of the same element.
   expect(toLynxCss('.a{display:grid;grid-template-columns:1fr}.a.wide{grid-template-columns:1fr 1fr}')).toContain('.a.wide{grid-template-columns:1fr 1fr;display:grid;');
-  // One with rows of its own stays as it is.
-  const rows = '.a{display:grid;grid-template-columns:1fr;grid-template-rows:auto 1fr}';
-  expect(toLynxCss(rows)).toBe(rows);
+});
+
+describe('a grid of one column that has a height', () => {
+  /** The CSS, and what the notes say of the rows by each rule: its classes, and its window. */
+  const rowsOf = (css: string) => {
+    const context = cssContext([css]);
+    const out = toLynxCss(css, context);
+    const rows = context.notes.hints.flatMap(({ classes, media, rows, row }) => (
+      rows === undefined && row === undefined ? [] : [[`${classes.join('.')}${media ?? ''}`, rows === false ? false : row ?? (rows as { tracks: unknown }).tracks]]
+    ));
+    return { out, rows: Object.fromEntries(rows) as Record<string, unknown>, notes: context.notes.hints };
+  };
+  const stack = 'display:flex;flex-direction:column;align-items:stretch';
+
+  it('is a stack too, whose rows share the height', () => {
+    expect(rowsOf('.a{height:100%;display:grid}')).toMatchObject({ out: `.a{height:100%;${stack}}`, rows: { a: ['grow'] } });
+    expect(rowsOf('.a{display:grid;grid-template-columns:1fr;flex:1}').rows).toEqual({ a: ['grow'] });
+    // `auto` takes what is in it where a `1fr` takes the rest, and the last is for the rows that come after.
+    expect(rowsOf('.a{display:grid;grid-template-rows:auto minmax(0,1fr) auto}').rows).toEqual({ a: ['own', 'fill', 'own', 'own'] });
+    expect(rowsOf('.a{display:grid;grid-template-rows:auto 1fr}').rows).toEqual({ a: ['own', 'grow', 'own'] });
+    expect(rowsOf('.a{display:grid;grid-template-rows:auto auto;height:9px}').rows).toEqual({ a: ['grow', 'grow', 'grow'] });
+    // Rows that stay together leave the rest.
+    const { out, rows } = rowsOf('.a{display:grid;grid-template-columns:1fr;height:100%;align-content:start}');
+    expect(rows).toEqual({ a: ['own'] });
+    expect(out).toContain('justify-content:start');
+  });
+
+  it('gives a row its own height with a class', () => {
+    const { out, rows } = rowsOf('.a{display:grid;height:100%;grid-template-rows:56px 1fr calc(2rem + 1px)}');
+    expect(rows).toEqual({ a: ['aw-tall-56px', 'grow', 'aw-tall-calc_282rem_20_2b_201px_29', 'own'] });
+    expect(out).toContain(`${'.aw-tall-56px'.repeat(8)}{flex:0 0 56px}`);
+  });
+
+  it('notes the rows for the windows where it is one', () => {
+    const shell = '.shell{display:grid;height:100%;grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}.page{grid-row:1}.rail{grid-row:2}'
+      + '@media (min-width:760px){.shell{grid-template-columns:76px 1fr;grid-template-rows:1fr}.page{grid-column:2}.rail{grid-column:1;grid-row:1}}';
+    const { out, rows } = rowsOf(shell);
+    expect(out).toContain('grid-template-rows:1fr;display:grid;');
+    expect(rows).toEqual({ 'shell': ['fill', 'own', 'own'], 'page': 1, 'rail': 2, 'shell(min-width:760px)': false, 'rail(min-width:760px)': 1 });
+    // Written for wide windows first.
+    expect(rowsOf('.a{display:grid;height:100%;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr}@media (max-width:700px){.a{grid-template-columns:1fr}}').rows)
+      .toEqual({ 'a': false, 'a(max-width:700px)': ['own', 'grow', 'own'] });
+    // By a rule of its own.
+    expect(rowsOf('.a{display:grid;grid-template-columns:1fr}@media (min-height:500px){.a{grid-template-rows:auto 1fr}}').rows)
+      .toEqual({ 'a': ['grow'], 'a(min-height:500px)': ['own', 'grow', 'own'] });
+  });
+
+  it('knows the columns and rows that a class of their own gives', () => {
+    const tracksOf = (css: string) => rowsOf(css).notes.flatMap(({ classes, tracks }) => (tracks === undefined ? [] : [[classes[0], tracks]]));
+    // The page finds both on one element. No rule says so.
+    const bars = '.panel{display:grid;height:100%}.bars{grid-template-rows:auto 1fr}';
+    expect(rowsOf(bars).rows).toEqual({ panel: ['grow'] });
+    expect(tracksOf(bars)).toEqual([['bars', ['own', 'grow', 'own']]]);
+    // What no column of flexbox does makes it a grid again.
+    for (const own of ['grid-template-columns:1fr 1fr', 'grid-template-rows:1fr 2fr', 'grid-auto-flow:column']) {
+      const { out } = rowsOf(`.panel{display:grid}.own{${own}}`);
+      expect(out).toContain('.panel{display:flex');
+      expect(out).toMatch(/\.own\{[^}]*display:grid/);
+    }
+    expect(rowsOf('.panel{display:grid}.own{grid-template-columns:1fr}').out).toContain('.own{grid-template-columns:1fr}');
+  });
+
+  it('stays a grid where a column of flexbox is not the same', () => {
+    const isGrid = (css: string) => /\.a\{[^}]*display:grid/.test(rowsOf(css).out) && !('a' in rowsOf(css).rows);
+    const grids = [
+      // Two that share, one in a variable, and one between two sizes.
+      '.a{display:grid;height:100%;grid-template-rows:1fr 2fr}',
+      '.a{display:grid;height:100%;grid-template-rows:var(--bar) 1fr}',
+      '.a{display:grid;height:100%;grid-template-rows:minmax(100px,auto) 1fr}',
+      '.a{display:grid;height:100%;grid-auto-rows:1fr}',
+      '.a{display:grid;height:100%;grid-template-columns:1fr;grid-template-areas:"x" "y"}',
+      // Things over one another, in more than one row, or perhaps in the same.
+      '.a{display:grid;height:100%}.a>.b{grid-area:1/1}',
+      '.a{display:grid;height:100%}.b{grid-area:1/1}',
+      '.a{display:grid;height:100%}.a>*{grid-row:1}',
+      '.a{display:grid;height:100%}.b{grid-row:1/3}',
+      '.a{display:grid;height:100%}.b{grid-row:1}.c{grid-row:1}',
+    ];
+    expect(grids.filter((css) => !isGrid(css))).toEqual([]);
+    // Said of the children of another grid.
+    expect(rowsOf('.a{display:grid;height:100%}.b>.c{grid-area:1/1}').rows).toEqual({ a: ['grow'] });
+  });
 });
 
 it('writes out what :is() chooses between', () => {

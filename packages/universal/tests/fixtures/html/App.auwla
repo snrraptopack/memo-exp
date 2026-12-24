@@ -28,6 +28,29 @@
   .help { line-height: 20px; padding: 6px 12px; border: none; }
   .icon { width: 24px; height: 24px; }
   .thirds { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+
+  /* Grids of one column that share a height among their rows. */
+  .tall { height: 120px; display: grid; overflow: hidden; }
+  .tall > div { background: #ddd; }
+  .shell { grid-template-columns: 1fr; grid-template-rows: 30px minmax(0, 1fr) auto; }
+  .named { grid-template-rows: minmax(0, 1fr) auto; gap: 6px; padding: 4px; }
+  .named > .second { grid-row: 2; }
+  .named > .first { grid-row: 1; }
+  .grows { grid-template-rows: auto 1fr; }
+  .low { height: 120px; display: grid; grid-template-columns: 100%; align-content: end; }
+  .mid { height: 120px; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
+  .halves { grid-template-columns: 1fr 1fr; }
+  .full { height: 100%; }
+  .self { align-self: end; }
+  .least { height: auto; min-height: 100px; grid-template-rows: auto 1fr auto; }
+  .h20 { padding-top: 20px; }
+  .h40 { padding-top: 40px; }
+  .h50 { padding-top: 50px; }
+  .h150 { padding-top: 150px; }
+  .is30 { height: 30px; }
+  .scrolls { overflow: auto; }
+  .line { display: flex; align-items: flex-end; }
+  .bubble { max-width: 78%; padding: 4px 10px; }
 </style>
 
 export function App() {
@@ -85,6 +108,21 @@ export function App() {
       </form>
       <p id="ask" class="ask">"Not sure? " <button id="help" class="help">"Help"</button> " me choose."</p>
       <p id="state">"name {name}, on {on}, kind {kind}, sent {sent}, changes {changes}"</p>
+      <div id="rows">
+        <div title="shell" class="tall shell"><div>"a"</div><div><div class="h150" /></div><div class="h20" /></div>
+        <div title="named" class="tall named"><div class="second h20" /><div class="first full"><div class="h150" /></div></div>
+        <div title="grows" class="tall grows"><div class="h20" /><div class="h150" /></div>
+        <div title="scrolls" class="tall"><div class="h20" /><div class="scrolls"><div class="h150" /></div></div>
+        <div title="even" class="tall"><div class="h20" /><div class="h20 full" /><div class="h50" /></div>
+        <div title="halves" class="tall halves"><div class="h20" /><div class="h20" /></div>
+        <div title="low" class="low"><div class="h20" /><div class="h40" /></div>
+        <div title="mid" class="mid"><div class="h20" /><div class="h20" /></div>
+        <div title="self" class="tall grows"><div class="h20 full" /><div class="h20 self" /></div>
+        <div title="is30" class="tall grows"><div class="h20" /><div class="is30" /></div>
+        <div title="least" class="tall least"><div class="h20" /><div class="h20" /><div class="h20" /></div>
+        <div title="grown" class="tall least"><div class="h20" /><div class="h150" /><div class="h20" /></div>
+        <div title="chat" class="tall"><div class="scrolls"><div id="line" class="line"><div id="bubble" class="bubble">"A message that is long enough to take two lines of the room it has."</div></div></div></div>
+      </div>
     </main>
   );
 }
