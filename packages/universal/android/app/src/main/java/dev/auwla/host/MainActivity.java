@@ -25,6 +25,7 @@ import com.lynx.tasm.LynxError;
 import com.lynx.tasm.LynxView;
 import com.lynx.tasm.LynxViewBuilder;
 import com.lynx.tasm.LynxViewClient;
+import com.lynx.tasm.behavior.ui.LynxBaseUI;
 import com.lynx.tasm.behavior.ui.scroll.CanceledDrags;
 
 import org.json.JSONArray;
@@ -108,7 +109,7 @@ public final class MainActivity extends Activity implements PageHost {
     /** How long the phone may show the app's icon, in milliseconds. A page that takes longer shows its background meanwhile. */
     private static final long LONGEST_WAIT_FOR_PAGE = 6000;
 
-    /** Whether there is something to draw (`waitForPage`). */
+    /** Whether the page is laid out, with or without something in it yet, or there is a text in its place (`waitForPage`). */
     private boolean pageShown = false;
 
     /**
@@ -189,6 +190,9 @@ public final class MainActivity extends Activity implements PageHost {
      * Draw nothing until the page is there, so that the phone goes on showing the app's icon until then. It takes the icon
      * away with the first frame the app draws, and that one would be empty while the page is still being built.
      *
+     * That Lynx has laid the page out is not enough. An app whose first page loads its data (`$routed`) puts nothing on it
+     * until the server has answered (`lynx/first-page.ts`), and Lynx lays out that empty page as well.
+     *
      * https://developer.android.com/develop/ui/views/launch/splash-screen#suspend-drawing
      */
     private void waitForPage() {
@@ -196,7 +200,7 @@ public final class MainActivity extends Activity implements PageHost {
         frame.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
-                if (!pageShown && SystemClock.uptimeMillis() < until) {
+                if (!(pageShown && hasContent()) && SystemClock.uptimeMillis() < until) {
                     return false;
                 }
                 frame.getViewTreeObserver().removeOnPreDrawListener(this);
@@ -205,6 +209,19 @@ public final class MainActivity extends Activity implements PageHost {
         });
         // A screen where nothing changes is not drawn again by itself.
         frame.postDelayed(frame::invalidate, LONGEST_WAIT_FOR_PAGE);
+    }
+
+    /** Whether there is something to see: an element of the app's that has a size, or a text in place of the page. */
+    private boolean hasContent() {
+        if (page == null) {
+            return true;
+        }
+        for (LynxBaseUI element : page.getLynxUIRoot().getChildren()) {
+            if (element.getWidth() > 0 && element.getHeight() > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The page is laid out, or a text about why there is none: draw it. */

@@ -1185,6 +1185,11 @@ them, and Android closes an app that draws more than 100 MB. The file is not tou
 Android shows the app's icon until the app draws its first frame. An Auwla page is laid out a second or two after that, so there was an empty
 screen in between. `MainActivity` now draws nothing until Lynx says that the page is laid out (`waitForPage`), for 6 s at most.
 
+Nor is a page that is laid out always one with something on it. An app whose first page loads its data with `$routed` mounts once the server has
+answered (`lynx/first-page.ts`). Lynx lays out the empty page before that and calls it the first screen, so Storefront showed white between
+the icon and its page, and Stores, whose pages have no `$routed`, did not. So the host also asks whether the page has an element with a size
+(`hasContent`).
+
 ### Read why the desktop app closed
 
 `auwla desktop` writes `.auwla/desktop-report.txt`. The window's side is [report.js](../packages/universal/hosts/report.js): pages, clicks,
