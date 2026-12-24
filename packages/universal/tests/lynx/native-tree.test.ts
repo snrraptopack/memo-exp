@@ -194,6 +194,49 @@ it('takes a removed subtree out as a whole, and puts it back when inserted again
   expect(fake(view).children).toEqual([fake(row)]);
 });
 
+it('takes what holds a z-index or a fixed element off a phone after the update that may hide the box around it', async () => {
+  stubGlobal('SystemInfo', { platform: 'Android' });
+  await withStyles('.bar{z-index:2}.sheet{position:fixed}.day{position:sticky}.box{position:absolute}', () => {
+    const page = NativeNode.page(fakeElement('page') as never);
+    const pane = NativeNode.element('div', 0);
+    page.appendChild(pane);
+    const chatWith = (name: string) => {
+      const chat = NativeNode.element('div', 0);
+      const inner = NativeNode.element('div', 0);
+      inner.className = name;
+      chat.appendChild(inner);
+      pane.appendChild(chat);
+      flushPage();
+      return chat;
+    };
+    type Chat = ReturnType<typeof chatWith>;
+    const isIn = (chat: Chat) => fake(pane).children.includes(fake(chat));
+    const isHidden = (chat: Chat) => fake(chat).attributes.get('inline-styles') === 'display: none;';
+
+    for (const name of ['bar', 'sheet', 'day']) {
+      // For good, and as a page that will be back.
+      for (const leave of ['removeChild', 'setAside'] as const) {
+        const chat = chatWith(name);
+        pane[leave](chat);
+        expect([isIn(chat), isHidden(chat)]).toEqual([true, true]);
+        flushPage();
+        expect(isIn(chat)).toBe(false);
+        // And it is seen when it is.
+        pane.appendChild(chat);
+        flushPage();
+        expect([isIn(chat), isHidden(chat)]).toEqual([true, false]);
+        pane.removeChild(chat);
+        flushPage();
+      }
+    }
+
+    // Others leave at once.
+    const plain = chatWith('box');
+    pane.removeChild(plain);
+    expect(isIn(plain)).toBe(false);
+  });
+});
+
 it('puts a view back when it is inserted again before the flush', () => {
   const { view } = pageWithView();
   const row = NativeNode.element('view', 0);

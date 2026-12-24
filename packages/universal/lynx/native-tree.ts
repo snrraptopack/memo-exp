@@ -49,7 +49,7 @@ import {
   type DocumentLike,
 } from '@auwla/runtime/client';
 import { HTML_TAGS, SILENT_TAGS, tagClass } from '../src/html-tags';
-import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, type GeneratedPlace } from '../src/lynx-names';
+import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, type GeneratedPlace } from '../src/lynx-names';
 import { afterDrawing, isSentWhileDrawing } from './after-drawing';
 import { DIALOG_TAG, HEAD_TAGS, htmlBox, htmlTextFields, inputText, isOn, nativeKind, POINTER_EVENTS, type NativeEventSource, type NativeKind, keepTextSelection, textSelection } from './elements';
 import { hasSticky, Sticky, type StickyState } from './sticky';
@@ -95,8 +95,6 @@ const DISABLED_CLASS = 'aw-disabled';
 const CURRENT_CLASS = 'aw-current';
 /** The class of a checkbox or a radio button that is on (`:checked`). */
 const CHECKED_CLASS = 'aw-checked';
-/** The class every HTML element has, for the first styles a browser gives them (`html.css`). */
-const HTML_CLASS = 'aw-html';
 
 /**
  * Whether the app writes HTML tags. The build says so (`src/native-build.ts`), and what only they need is left out of
@@ -1368,29 +1366,31 @@ export class NativeNode extends ElementMembers {
       throw new Error('auwla: the removed node must belong to its parent.');
     }
 
+    let holdsHung = false;
     if (!isDestroyed()) {
       if (watcher !== null && node.kind !== undefined && this.element !== undefined && this.isConnected) {
         watcher.leaves(this, node);
       }
-      node.putAway();
+      holdsHung = node.putAway();
     }
-    this.detach(node);
+    this.detach(node, holdsHung);
     return node;
   }
 
   /**
-   * Take `node` off the page as a page that rests is (`kept-pages.ts`): it will be back as it is. So nothing is written to
-   * its Lynx elements. Desktop Lynx did not survive a page whose elements were hidden as they left, and shown again as they
-   * came back: after a few times it went round in its next flush for ever.
+   * Take `node` off the page as a page that rests is (`kept-pages.ts`): it will be back as it is. So on the desktop nothing
+   * is written to its Lynx elements. Lynx there did not survive a page whose elements were hidden as they left, and shown
+   * again as they came back: after a few times it went round in its next flush for ever.
    */
   setAside(node: NativeNode): void {
+    let holdsHung = false;
     if (!isDestroyed()) {
       if (watcher !== null && node.kind !== undefined && this.element !== undefined && this.isConnected) {
         watcher.leaves(this, node);
       }
-      node.putAway(true);
+      holdsHung = node.putAway(true) && !isDesktop();
     }
-    this.detach(node, true);
+    this.detach(node, holdsHung, true);
   }
 
   remove(): void {
@@ -1402,9 +1402,11 @@ export class NativeNode extends ElementMembers {
    * host is closing, Lynx tears the layout down itself and rejects changes, so only the tree
    * here changes then.
    *
-   * A view with a wrapper in it that was just emptied leaves with the next flush (`flush.ts`).
+   * A view with a wrapper in it that was just emptied is hidden, and leaves after the next flush (`flush.ts`). And so does
+   * one with something in it that Lynx hangs further out (`isHungElsewhere`). When the box around it is hidden in the same
+   * update, as where a chat closes and its half of the page with it, Android's Lynx leaves that thing on the screen.
    */
-  private detach(node: NativeNode, isKept = false): void {
+  private detach(node: NativeNode, holdsHung = false, isKept = false): void {
     pageChanged();
     if (this.holdsShapes) {
       this.redraw();
@@ -1416,7 +1418,7 @@ export class NativeNode extends ElementMembers {
     this.keeper?.update();
     if (holder !== undefined && node.outerElement !== undefined && !isDestroyed()) {
       // One that is kept is not destroyed, so what is still to leave it can do so later.
-      if (!isKept && (holdsEmptiedView(node.element!) || node.hasHiddenZIndex())) {
+      if (holdsHung || (!isKept && holdsEmptiedView(node.element!))) {
         removeOnceEmptied(holder, node.outerElement);
         node.hiddenAsItLeft = true;
       } else {
@@ -1439,8 +1441,10 @@ export class NativeNode extends ElementMembers {
    *
    * So all there is to do is to stop what goes on by itself: a sound, a list's news, a pager's timer. And to take the
    * listeners off, or none of it would ever leave the memory (`listeners.ts`).
+   *
+   * Returns whether something in it is drawn from further out, for `detach`.
    */
-  private putAway(isKept = false): void {
+  private putAway(isKept = false): boolean {
     if (this.away === undefined) {
       const elements = new Set([this.element, this.outerElement, this.flow?.inner].filter((element) => element !== undefined));
       this.away = [...elements].map((element) => ({ element, all: silence(element) }));
@@ -1455,35 +1459,33 @@ export class NativeNode extends ElementMembers {
     this.list?.close();
     this.pager?.close();
     this.flow?.leavePage();
-    this.shownNodes.forEach((child) => child.putAway(isKept));
-    if (!isKept && ignoresPadding() && this.element !== undefined && !this.hiddenAsItLeft && this.hasZIndex()) {
-      // On desktop Lynx (Lynxtron), removing an ancestor can leave a deep `z-index` descendant
-      // painted on screen unless the `z-index` element itself is hidden as it leaves.
-      __SetInlineStyles(this.element, 'display: none;');
-      this.hiddenAsItLeft = true;
+    let holdsHung = false;
+    for (const child of this.shownNodes) {
+      holdsHung = child.putAway(isKept) || holdsHung;
     }
+    if (this.element !== undefined && this.isHungElsewhere()) {
+      holdsHung = true;
+      if (!isKept && isDesktop() && !this.hiddenAsItLeft) {
+        // On desktop Lynx (Lynxtron), removing an ancestor can leave a deep `z-index` descendant
+        // painted on screen unless the `z-index` element itself is hidden as it leaves.
+        __SetInlineStyles(this.element, 'display: none;');
+        this.hiddenAsItLeft = true;
+      }
+    }
+    return holdsHung;
   }
 
-  /** Whether this element is placed in its own stacking layer via `z-index`. */
-  private hasZIndex(): boolean {
-    if (this.allClasses !== '' && hintsOf(this).zIndex === true) {
+  /**
+   * Whether Lynx hangs this element's view further out than where it stands: one with a `z-index`, and on a phone a sticky
+   * one, which gets a `z-index` (`raiseSticky`, `src/lynx-css.ts`), and one in the window.
+   */
+  private isHungElsewhere(): boolean {
+    const { zIndex, fixed, sticky } = this.allClasses === '' ? {} as Hints : hintsOf(this);
+    if (zIndex === true || (!isDesktop() && (fixed === true || sticky === true))) {
       return true;
     }
     const inline = this.getAttribute('style');
-    return inline !== null && /(?:^|;)\s*z-index\s*:/i.test(inline);
-  }
-
-  /** Whether this node or any descendant was hidden in `putAway()` to clear a `z-index` layer. */
-  private hasHiddenZIndex(): boolean {
-    if (this.hiddenAsItLeft) {
-      return true;
-    }
-    for (const child of this.shownNodes) {
-      if (child.hasHiddenZIndex()) {
-        return true;
-      }
-    }
-    return false;
+    return inline !== null && (/(?:^|;)\s*z-index\s*:/i.test(inline) || (!isDesktop() && /(?:^|;)\s*position\s*:\s*(?:fixed|sticky)/i.test(inline)));
   }
 
   /** It is back on the page, with all that is in it. */
@@ -3233,9 +3235,14 @@ export class NativeNode extends ElementMembers {
 /** How many watchers of a size there were, for a name for each. */
 let sizeWatchers = 0;
 
+/** Whether this is the desktop's Lynx, and no phone's. */
+function isDesktop(): boolean {
+  return !/^(?:Android|iOS)$/i.test(SystemInfo.platform);
+}
+
 /** Whether this Lynx writes in a `<textarea>` from its very corner, whatever its padding, as the desktop's does. */
 function ignoresPadding(): boolean {
-  return !/^(?:Android|iOS)$/i.test(SystemInfo.platform);
+  return isDesktop();
 }
 
 /** For each event that bubbles: which elements were around the last one told of it, and when its handlers were done. */

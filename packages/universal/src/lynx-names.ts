@@ -11,6 +11,12 @@ export function generatedClass(name: string, place: GeneratedPlace | 'backdrop')
   return `${name}--${place}`;
 }
 
+/** The class every HTML element has on a native page, for the first styles a browser gives them (`lynx/html.css`). */
+export const HTML_CLASS = 'aw-html';
+
+/** What the class of a component's own styles begins with. */
+export const SCOPE_CLASS_PREFIX = 'aw-s-';
+
 /** The variable with the color of the words, where an app draws something else in it (`css-companions.ts`). */
 export const COLOR_VARIABLE = '--aw-color';
 
