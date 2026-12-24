@@ -242,12 +242,22 @@ export function emitMutations(
         if (handOver(plan.operation, crossing.made, crossing.back, start)) continue;
       }
       const call = copy(plan.operation, replacements);
-      if (!is.CallExpression(call) || !is.MemberExpression(call.callee)) continue;
-
-      const receiver = call.callee.object;
+      if (!is.CallExpression(call)) continue;
+      const callee = call.callee;
       const held = names.fresh('_receiver');
       const notify = notifierOf(plan.targets[0]!.binding);
-      call.callee.object = b.Identifier({ name: held });
+      let receiver: Node;
+      if (is.MemberExpression(callee)) {
+        receiver = callee.object;
+        callee.object = b.Identifier({ name: held });
+      } else if (is.CallExpression(callee) && callee.arguments.length === 1) {
+        // `list().sort?.()` inside a longer chain: its method, already read and tested, is bound
+        // to its receiver (`_chainHead.bind(_chainReceiver)`, `core/emit/chains.ts`).
+        receiver = callee.arguments[0]!;
+        callee.arguments[0] = b.Identifier({ name: held });
+      } else {
+        continue;
+      }
 
       // An `await` in the arguments cannot move into a function, so the receiver waits in a
       // variable instead. It is read before anything can suspend: the call takes it as `this`

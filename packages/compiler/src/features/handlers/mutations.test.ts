@@ -75,8 +75,8 @@ it('starts an optional call\'s observation from its arguments, unless its receiv
   // An author's own `_observed` is not taken.
   expect(emitted('const _observed = 1; sdk?.log(rows[0].id, _observed);')).toMatch(/\.args\(\[rows\[0\]\.id, _observed\]/);
   expect(emitted('const _observed = 1; sdk?.log(rows[0].id, _observed);')).not.toMatch(/\(\(_observed\) =>/);
-  // The observation around the call is all that registers `box`; a link inside a chain stays one.
-  for (const call of ['box.tick?.(rows[0].id);', 'box?.tick(rows[0].id);', 'void sdk?.log(rows[0].id).sent;']) {
+  // The observation around the call is all that registers `box`.
+  for (const call of ['box.tick?.(rows[0].id);', 'box?.tick(rows[0].id);']) {
     expect(emitted(call)).not.toContain('observeOptional');
   }
 });

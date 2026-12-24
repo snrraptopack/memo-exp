@@ -84,8 +84,7 @@ function clone<T>(value: T, replacements: ReadonlyMap<Node, Node>, applying: Set
   }
   if (output.type === 'ChainExpression' && !isChainElement(output.expression)) {
     // A rewrite inside a chain can leave no link of it at the top: `keepShortCircuits`
-    // (`features/sources/flow-dom.ts`) tests an optional link first, under a guard that keeps
-    // the chain. Nothing is left for the chain to cut short, and yuku's `print` accepts only a
+    // (`chains.ts`) tests an optional link first, under a guard that keeps the chain. Nothing is left for the chain to cut short, and yuku's `print` accepts only a
     // call or a member read in it, so its expression takes its place. `print` adds the
     // parentheses that place needs. A generated expression has no span of its own (`quote.ts`),
     // so it takes the chain's, and the source map still leads to the authored chain.
