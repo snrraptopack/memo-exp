@@ -4,7 +4,7 @@
  * reported, and the brand that marks a route as a server function's.
  */
 import { isServerPage } from './page-definition';
-import { assertNothingLost, inDevelopment } from './json-check';
+import { assertNothingLost, inDevelopment, jsonResponse, textResponse } from './json-check';
 import type { ServerContext, ServerRoute } from './http-router';
 
 /**
@@ -22,16 +22,45 @@ export type InternalServerFunctionRoute<TLocals extends object, TPlatform, TServ
     readonly __awSocket?: boolean;
   };
 
-const pageFetches = new WeakMap<object, typeof globalThis.fetch>();
+/** What the framework keeps with a server function's call, for an answer that goes on after the handler returned. */
+interface FunctionCall {
+  /** Reports a failure of a live or streamed body, which runs after the dispatch's `try` has ended. */
+  report?: (error: unknown) => Promise<void>;
+  /** The request's own dispatch, for the `$fetch` of a page the function returns. */
+  fetch?: typeof globalThis.fetch;
+}
+
+/** On the context, not enumerable. Native hosts may load several copies of this package. */
+const FUNCTION_CALL = Symbol.for('auwla:function-call');
+
+/** Give a context its call, before it is frozen. */
+export function startFunctionCall(context: object, report: (error: unknown) => Promise<void>): void {
+  Object.defineProperty(context, FUNCTION_CALL, { value: { report } satisfies FunctionCall });
+}
+
+function functionCall(context: object): FunctionCall | undefined {
+  return Reflect.get(context, FUNCTION_CALL) as FunctionCall | undefined;
+}
+
+export function streamErrorReporter(context: object): FunctionCall['report'] {
+  return functionCall(context)?.report;
+}
 
 /** @internal Same request dispatch capability already used by document SSR. */
 export function installServerPageFetch(context: object, fetch: typeof globalThis.fetch): void {
-  pageFetches.set(context, fetch);
+  const call = functionCall(context);
+  if (call !== undefined) call.fetch = fetch;
 }
 
-// Keep reporting request-scoped without adding public context fields or retaining
-// completed requests. Live bodies execute after the dispatch try/catch returns.
-export const streamErrorReporters = new WeakMap<object, (error: unknown) => Promise<void>>();
+/**
+ * Whether a function's value is sent as it is: not a page to render (`serverFunctionValue`). In
+ * development, also checks that JSON keeps all of it.
+ */
+export function isOrdinaryValue(value: unknown, context: ServerContext<object, unknown, object>): boolean {
+  if (isServerPage(value)) return false;
+  if (inDevelopment()) assertNothingLost(value, context.url.pathname);
+  return true;
+}
 
 /** A server page a function returned, rendered (or streamed) for this request; any other value as is. */
 export async function serverFunctionValue(
@@ -40,20 +69,18 @@ export async function serverFunctionValue(
   fetchContext: object = context,
   html = false,
 ): Promise<unknown> {
-  if (!isServerPage(value)) {
-    if (inDevelopment()) assertNothingLost(value, context.url.pathname);
-    return value;
-  }
+  if (isOrdinaryValue(value, context) || !isServerPage(value)) return value;
   const { renderServerPage, serverPageResponse, serverPageUpdates, serverPageStreamResponse } = await import('./page');
+  const pageFetch = functionCall(fetchContext)?.fetch;
   const options = {
     // The function's own path, at the root: a base the app is served below was taken off it
     // (`base-path.ts`), so the page reads its routes from `/`, not below the base.
     url: context.url.href, basePath: '/', signal: context.request.signal, routedContext: context,
-    ...(pageFetches.has(fetchContext) ? { fetch: pageFetches.get(fetchContext)! } : {}),
+    ...(pageFetch === undefined ? {} : { fetch: pageFetch }),
   };
   if (context.request.headers.get('x-aw-page-stream') === '1' && context.request.headers.get('x-aw-stream') !== 'snapshot') {
     const updates = serverPageUpdates(value, options);
-    return html ? serverPageStreamResponse(updates, context.request, streamErrorReporters.get(fetchContext)) : updates;
+    return html ? serverPageStreamResponse(updates, context.request, streamErrorReporter(fetchContext)) : updates;
   }
   const rendered = await renderServerPage(value, options);
   return html ? serverPageResponse(rendered) : rendered;
@@ -68,19 +95,38 @@ export async function discardServerFunctionValue(value: unknown): Promise<void> 
   }
 }
 
-function textResponse(value: string): Response {
-  return new Response(value, {
-    headers: { 'content-type': 'text/plain; charset=utf-8' },
-  });
+/**
+ * A handler's value as a response: nothing is a 204, a string is text, anything else JSON.
+ * `headers` are for a response made here, never for one the author returned.
+ */
+export function normalizeHandlerResult(value: unknown, headers?: Readonly<Record<string, string>>): Response {
+  if (value instanceof Response) return value;
+  if (value === undefined) return new Response(null, { status: 204, headers });
+  if (typeof value === 'string') {
+    return textResponse(value, { headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
+  }
+  if (value instanceof ReadableStream) return new Response(value, { headers });
+  return jsonResponse(value, headers === undefined ? undefined : { headers });
 }
 
-/** A handler's value as a response: nothing is a 204, a string is text, anything else JSON. */
-export function normalizeHandlerResult(value: unknown): Response {
-  if (value instanceof Response) return value;
-  if (value === undefined) return new Response(null, { status: 204 });
-  if (typeof value === 'string') return textResponse(value);
-  if (value instanceof ReadableStream) return new Response(value);
-  return Response.json(value);
+/** What a server function and `$routed` work answer is one person's own. */
+export const PRIVATE_RESPONSE = 'private, no-store';
+
+/**
+ * The response with `entries` among its headers. A response from `fetch` or `Response.redirect` has
+ * headers that can't change, so that one is copied. Copying every response instead would turn a
+ * short body into a stream.
+ */
+export function withHeaders(response: Response, entries: readonly (readonly [name: string, value: string])[]): Response {
+  if (entries.length === 0) return response;
+  try {
+    for (const [name, value] of entries) response.headers.set(name, value);
+    return response;
+  } catch {
+    const headers = new Headers(response.headers);
+    for (const [name, value] of entries) headers.set(name, value);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
 }
 
 /**
@@ -88,17 +134,7 @@ export function normalizeHandlerResult(value: unknown): Response {
  * for itself, and could keep one person's data for the next.
  */
 export function withCacheControl(response: Response, value: string): Response {
-  if (response.headers.has('cache-control')) return response;
-  // A response from `fetch` or `Response.redirect` has headers that can't change. Copying every
-  // response instead would turn a text body into a stream.
-  try {
-    response.headers.set('cache-control', value);
-    return response;
-  } catch {
-    const headers = new Headers(response.headers);
-    headers.set('cache-control', value);
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
-  }
+  return response.headers.has('cache-control') ? response : withHeaders(response, [['cache-control', value]]);
 }
 
 /**

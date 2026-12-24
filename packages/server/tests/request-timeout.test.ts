@@ -1,7 +1,7 @@
 /** How long a request may take to be answered: `serve({ requestTimeout })` (FINALIZE P3). */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { createDefine, serve } from '../src/index';
-import { DEFAULT_REQUEST_TIMEOUT, resolveRequestTimeout } from '../src/request-timeout';
+import { createAnswerLimit, DEFAULT_REQUEST_TIMEOUT, resolveRequestTimeout } from '../src/request-timeout';
 
 const quiet = spyOn(console, 'warn').mockImplementation(() => {});
 afterEach(() => quiet.mockClear());
@@ -69,6 +69,38 @@ describe('requestTimeout', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     release();
     expect(await (await pending).text()).toBe('late');
+  });
+
+  // One timer serves every request, set for the oldest; a Worker needs one each.
+  for (const shared of [true, false]) {
+    it(`gives each request its own limit, whenever it came (${shared ? 'one timer' : 'a timer each'})`, async () => {
+      const inTime = createAnswerLimit(60, shared);
+      const request = new Request('http://localhost/x');
+      const never = () => new Promise<Response>(() => {});
+      const started = performance.now();
+      const took = (answer: Promise<Response>) => answer.then((response) => ({ status: response.status, at: performance.now() - started }));
+      const first = took(inTime(request, never()));
+      const quick = took(inTime(request, Promise.resolve(new Response('quick'))));
+      await Bun.sleep(30);
+      const second = took(inTime(request, never()));
+      expect((await quick).status).toBe(200);
+      const [one, two] = [await first, await second];
+      expect([one.status, two.status]).toEqual([504, 504]);
+      expect(one.at).toBeGreaterThanOrEqual(59);
+      expect(two.at).toBeGreaterThanOrEqual(89);
+      // After both ran out, the next request gets a whole limit again.
+      const third = took(inTime(request, never()));
+      expect((await third).at - two.at).toBeGreaterThanOrEqual(59);
+      await expect(inTime(request, Promise.reject(new Error('failed')))).rejects.toThrow('failed');
+    });
+  }
+
+  it('does not keep an idle process running', async () => {
+    const script = `import { createAnswerLimit } from ${JSON.stringify(new URL('../src/request-timeout.ts', import.meta.url).href)};
+      const inTime = createAnswerLimit(60_000);
+      await inTime(new Request('http://localhost/x'), Promise.resolve(new Response('quick')));`;
+    const child = Bun.spawn([process.execPath, '-e', script], { stdout: 'ignore', stderr: 'inherit' });
+    expect(await Promise.race([child.exited, Bun.sleep(5_000).then(() => 'still running')])).toBe(0);
   });
 
   it('is a minute unless set, and refuses what is not a duration', () => {

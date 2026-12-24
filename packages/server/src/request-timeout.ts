@@ -7,9 +7,11 @@
  *
  * The limit is on the answer's start, its status and headers, not its body: a live read, a streamed
  * page or a download is answered at once and then streams for as long as it needs. The handler isn't
- * stopped; what it answers later is thrown away. Only a timer is added to each request: wrapping the
- * request to abort its signal would cost every request more than the timer does.
+ * stopped; what it answers later is thrown away. Its request isn't wrapped to abort its signal, which
+ * would cost every request more than the limit itself does.
  */
+import { IN_WORKER } from './live-refresh-identity';
+import { requestPath } from './request-path';
 import { warn } from './warning';
 
 /** One minute: a 10 MB body (the default `maxBodySize`) still arrives over a slow connection. */
@@ -24,29 +26,83 @@ export function resolveRequestTimeout(value: number | undefined): number {
   return value;
 }
 
-/** The answer, or a 504 when it hasn't started within `timeout` milliseconds. */
-export function answerInTime(request: Request, answer: Promise<Response>, timeout: number): Promise<Response> {
-  if (timeout === 0) return answer;
-  return new Promise<Response>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      warn({
-        what: `${request.method} ${new URL(request.url).pathname} took longer than ${timeout} ms, so it was answered 504`,
-        why: 'The server answers a request that hasn\'t started its response within `requestTimeout`, so a stuck handler can\'t hold the connection open.',
-        fix: 'Find what the handler waits on (a query, a fetch without a timeout), or raise the limit for slow work.',
-        example: { before: 'serve({ define })', after: 'serve({ define, requestTimeout: 120_000 })' },
-        code: 'AW-W009',
-      });
-      resolve(timedOut());
-      // Its answer, when it comes, goes nowhere; a failure was the handler's to report.
-      answer.then((response) => response.body?.cancel(), () => {});
-    }, timeout);
+interface Waiting {
+  readonly request: Request;
+  readonly answer: Promise<Response>;
+  readonly resolve: (response: Response) => void;
+  readonly deadline: number;
+}
+
+/** Bun's and Node's timers can be told not to keep the process running; a browser's or a Worker's is a number. */
+type Timer = ReturnType<typeof setTimeout> & { ref?(): unknown; unref?(): unknown };
+
+function expired(request: Request, answer: Promise<Response>, timeout: number, resolve: (response: Response) => void): void {
+  warn({
+    what: `${request.method} ${requestPath(request)} took longer than ${timeout} ms, so it was answered 504`,
+    why: 'The server answers a request that hasn\'t started its response within `requestTimeout`, so a stuck handler can\'t hold the connection open.',
+    fix: 'Find what the handler waits on (a query, a fetch without a timeout), or raise the limit for slow work.',
+    example: { before: 'serve({ define })', after: 'serve({ define, requestTimeout: 120_000 })' },
+    code: 'AW-W009',
+  });
+  resolve(timedOut());
+  // Its answer, when it comes, goes nowhere; a failure was the handler's to report.
+  answer.then((response) => response.body?.cancel(), () => {});
+}
+
+/**
+ * The limit for one server: each answer, or a 504 when it hasn't started within `timeout`
+ * milliseconds.
+ *
+ * Every request waits equally long, so they run out in the order they came, and one timer, set for
+ * the oldest, serves them all. A timer of its own for each request was a tenth of what a short
+ * answer costs (`bench/server`).
+ */
+export function createAnswerLimit(timeout: number, shared = !IN_WORKER): (request: Request, answer: Promise<Response>) => Promise<Response> {
+  if (timeout === 0) return (_request, answer) => answer;
+  // A Worker may not touch one request's work from another's, a timer included.
+  if (!shared) {
+    return (request, answer) => new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => expired(request, answer, timeout, resolve), timeout);
+      answer.then(resolve, reject);
+      const finish = (): void => clearTimeout(timer);
+      answer.then(finish, finish);
+    });
+  }
+  // In the order they came, as a `Set` keeps them.
+  const waiting = new Set<Waiting>();
+  let timer: Timer | undefined;
+
+  const watchOldest = (): void => {
+    timer = undefined;
+    const now = performance.now();
+    for (const entry of waiting) {
+      if (entry.deadline > now) {
+        timer = setTimeout(watchOldest, Math.ceil(entry.deadline - now));
+        return;
+      }
+      waiting.delete(entry);
+      expired(entry.request, entry.answer, timeout, entry.resolve);
+    }
+  };
+
+  return (request, answer) => new Promise<Response>((resolve, reject) => {
+    const entry: Waiting = { request, answer, resolve, deadline: performance.now() + timeout };
+    if (timer === undefined) timer = setTimeout(watchOldest, timeout);
+    else if (waiting.size === 0) timer.ref?.();
+    waiting.add(entry);
+    const finish = (): void => {
+      waiting.delete(entry);
+      // With nothing waiting, the timer keeps no process running. It isn't cleared: a server whose
+      // requests come one at a time would make one for each again.
+      if (waiting.size === 0) timer?.unref?.();
+    };
     answer.then(
       (response) => {
-        clearTimeout(timer);
+        finish();
         resolve(response);
       },
       (error: unknown) => {
-        clearTimeout(timer);
+        finish();
         reject(error);
       },
     );

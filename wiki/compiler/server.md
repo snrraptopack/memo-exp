@@ -94,6 +94,57 @@ the browser's `Sec-Fetch-Site`, then `Origin`. A request with neither is not fro
 left alone, since the other page can't read its answer, and so are the author's own routes
 (`app.post`), which webhooks call. Tests: `packages/server/tests/cross-origin.test.ts`.
 
+## What a request costs
+
+`bench/server` measures requests per second through what a build runs, beside bare Bun, Elysia and
+Hono. The first run (2026-12-24) found the server doing work per request that no request asked for.
+What to keep true when changing this path:
+
+- **An answer's body isn't touched.** The host counts running requests itself and passes the drain
+  `pending` ("Stopping", below), so only a live stream is read through a stream of our own.
+- **Nothing is made until it is read.** `context.url`, `context.requestId` and the trace are getters.
+  The path and a `get` function's arguments are cut from `request.url` as text
+  (`request-path.ts`), and the path is normalized only when it isn't a static route's own.
+- **What can't differ between requests is worked out once.** A static route's middleware list is kept
+  (`pipelineFor`, `http-router.ts`), and so is whether its route is a function.
+- **No promise without a reason.** `runMiddleware`, `answerOf` and the application's own request
+  scope return a handler's promise rather than wrap it in another.
+- **An ordinary function call takes a short path** (`server-function-routes.ts`): one with no
+  `live`, `updates` or stream skips the revision, snapshot and generator handling.
+- **On Node, a text answer goes out in one write** with its length: `json-check.ts` leaves a
+  response's text under `Symbol.for('auwla:body-text')`, and `sendNodeResponse` uses it unless the body was
+  read. A middleware that makes another response from it gets one that is streamed, as before. Most of
+  what is left on Node is its own `Request` and abort signal, kept because they cancel the work of a
+  browser that left.
+
+A `Host` header no address can be made of (`Host: a b`) answers 400. Tests:
+`packages/server/tests/request-path.test.ts`, `request-timeout.test.ts`,
+`packages/adapters/tests/adapters.test.ts`, `graceful.test.ts`.
+
+**A write whose browser left.** A `post`, `put`, `patch` or `delete` function that finished still
+tells live readers through `updates` when its caller has gone by then: the change was made. Until
+2026-12-24 the abort was checked after the handler and dropped the update, so other people's pages
+stayed out of date. Test: `packages/server/tests/live-functions.test.ts`.
+
+## Guards and a route's schemas
+
+Added 2026-12-24, after Elysia's `derive`/`guard` and schemas.
+
+`define.guard(check)` (`define.ts`, `createGuard`) is a middleware whose `check` returns what to put
+on `state`, or a response. Its type is a `ServerGuard<TState, TGuarded>`; `GuardedState` replaces the
+fields it returned, so `session?: Session` becomes `session: Session`. `member.function` is
+`define.function` with the guard first in the function's middleware, so `live`, `updates` and live
+access checks need nothing more, and the compiler needs no change: `definedFunction`
+(`server/functions.ts`) reads any `<name>.function({ … })` (`functions.test.ts`). It passes once per
+context, so listing it for a folder and a function costs one lookup; a live read's later access checks
+have contexts of their own and run it again (`guard.test.ts`).
+
+`app.post(path, { body, query, params }, ...middleware, handler)` (`route-input.ts`): checked after
+the middleware, so a caller who is refused learns nothing of the input. The 400 has `error:
+'invalid_request'`, `in` (the part) and `issues`. A wrong option, a schema that isn't a Standard Schema and a `body` on a
+`get` fail as the route is registered. `ServerRouteMethod` (`serve.ts`) types all seven methods.
+Tests: `packages/server/tests/route-input.test.ts`, types in `define.types.ts`.
+
 ## Behind a proxy
 
 `serve({ trustProxy: true })` gives the application the address the browser asked for: the
@@ -130,7 +181,9 @@ gives Bun its `maxRequestBodySize`. A file in a form reaches a function with an 
 | Live sessions | 5,000 per process, 429 | `serve({ maxLiveSessions })`, below |
 
 `requestTimeout` races the application's answer at its entry (`application-handler.ts`), so an
-in-memory dispatch isn't timed twice. It bounds the status and headers, not the body: live reads,
+in-memory dispatch isn't timed twice. Every waiting request shares one timer (`createAnswerLimit`),
+set for the oldest of them and not keeping the process alive; a Cloudflare Worker can't share a
+timer between requests, so there each has its own. It bounds the status and headers, not the body: live reads,
 streamed pages and downloads answer at once. The handler isn't aborted: wrapping each request to
 abort its signal costs about 1.4 µs, four times the timer, on every request; its late answer's body
 is cancelled. The 504's JSON (`request_timeout`, a message) is what a form shows. The Node host keeps
@@ -527,9 +580,12 @@ browser reconnect test in `websocket.app.test.ts` caught it, 2026-12-04), on Nod
 promise's rejection handler (no `try`, `../rules.md`, rule 5).
 
 **Stopping** (FINALIZE P1, 2026-11-27). Both hosts wrap the backend's `fetch` in
-`createServerDrain().track` (`@auwla/adapters`, `graceful.ts`), which counts a request until its
-body ends and keeps each live stream (`text/event-stream` with `x-aw-multiplex` or
-`x-aw-stream: live`) endable. Run directly, `SIGTERM` or `SIGINT` stops listening (Bun
+`createServerDrain({ pending }).track` (`@auwla/adapters`, `graceful.ts`), which keeps each live
+stream (`text/event-stream` with `x-aw-multiplex` or `x-aw-stream: live`) endable, one that opens while
+the server is stopping included. `pending` is the host's own count of requests it is still answering
+(Bun `server.pendingRequests`, Node's open responses), read every 10 ms while stopping. Without it, as
+for the Vercel listeners, the drain counts each request itself until its body ends, which means reading
+every body; that was every host until 2026-12-24 and took half of the requests per second. Run directly, `SIGTERM` or `SIGINT` stops listening (Bun
 `server.stop(false)`, the server taken from `fetch`'s second argument; Node `close` and
 `closeIdleConnections`), ends the live streams with a clean end (the browser reconnects at once),
 answers requests on kept-alive connections 503 with `connection: close`, waits for the running ones
@@ -541,7 +597,7 @@ The local Vercel listeners use the same shutdown sequence.
 
 **Work after the response** (FINALIZE P4, 2026-11-27). `after(work)` from `@auwla/server`
 (`application-handler.ts`, `after.ts`) queues work on the request's active context, which
-`serverContextMiddleware` creates; the middleware hooks the queue to its answer only when work was
+`requestScope` creates; the middleware hooks the queue to its answer only when work was
 asked for, so a request without any pays nothing. Once answered (or failed), the pieces start side by
 side after one timer turn, inside the request's context, each failure logged. With a platform that has
 `executionCtx.waitUntil` (a Worker, `{ platform: { env, executionCtx } }`) the run is handed to it;

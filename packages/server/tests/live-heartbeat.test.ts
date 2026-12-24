@@ -17,7 +17,8 @@ describe('live heartbeat policy', () => {
         // Generated routes can be loaded from a different server module copy.
         const makeRoutes = configured === undefined ? createServerFunctionRoutes
           : (await import('../src/http-router.ts?heartbeat-route-copy')).createServerFunctionRoutes;
-        const app = serve({ define: createDefine(), liveHeartbeatInterval: configured });
+        // The timers counted below are the live stream's; the request limit has one of its own.
+        const app = serve({ define: createDefine(), liveHeartbeatInterval: configured, requestTimeout: 0 });
         (app as unknown as { installServerFunctions: (routes: ReturnType<typeof createServerFunctionRoutes>) => void })
           .installServerFunctions(makeRoutes([{
             id: 'heartbeat', path: '/_fn/heartbeat', method: 'GET', parameters: [], live: () => ['heartbeat'],

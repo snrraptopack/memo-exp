@@ -136,6 +136,41 @@ describe('runtime adapters', () => {
     expect(await failed.promise).toBeInstanceOf(Error);
   });
 
+  // `@auwla/server` leaves a response's text on it (`json-check.ts`), under this symbol.
+  it('sends an answer whose text is known with its length, and any other as it streams', async () => {
+    const known = (text: string, init?: ResponseInit) =>
+      Object.defineProperty(new Response(text, init), Symbol.for('auwla:body-text'), { value: text });
+    const answers: Record<string, () => Response | Promise<Response>> = {
+      '/known': () => known('{"café":1}', { status: 201, headers: { 'content-type': 'application/json' } }),
+      '/empty': () => known(''),
+      '/copy': () => new Response(known('first').body, { headers: { 'x-copy': '1' } }),
+      '/read': async () => {
+        const response = known('first');
+        await response.text();
+        return response;
+      },
+      '/head': () => new Response(null, known('first')),
+    };
+    const server = createServer((request, response) => {
+      void createNodeHandler(async (asked) => answers[new URL(asked.url).pathname]!())(request, response).catch(() => response.end('failed'));
+    });
+    servers.push(server);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('Expected TCP server address');
+    const get = async (path: string) => {
+      const response = await fetch(`http://127.0.0.1:${address.port}${path}`);
+      return [response.status, response.headers.get('content-length'), await response.text()];
+    };
+
+    expect(await get('/known')).toEqual([201, '11', '{"café":1}']);
+    expect(await get('/empty')).toEqual([200, '0', '']);
+    expect(await get('/copy')).toEqual([200, null, 'first']);
+    expect((await get('/read'))[2]).not.toBe('first');
+    expect((await get('/head'))[2]).toBe('');
+  });
+
   it('ignores forwarded protocol unless proxy trust is enabled', async () => {
     const echo = async (request: Request) => new Response(request.url);
     const untrusted = createNodeHandler(echo);
