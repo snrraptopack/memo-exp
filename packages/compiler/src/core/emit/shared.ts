@@ -121,9 +121,9 @@ export function emitShared(
   skipReceivers = false,
 ) {
   const receivers = skipReceivers
-    ? new Map<Node, Node>()
-    : emitReceiverTargets(plan.receiverTargets, plan.module.module, names, runtime);
-  const state = emitSharedState(plan, names, runtime, new Map([...initial, ...receivers]), data, requestOwned);
+    ? initial
+    : emitReceiverTargets(plan.receiverTargets, plan.module.module, names, runtime, initial);
+  const state = emitSharedState(plan, names, runtime, new Map(receivers), data, requestOwned);
   // Only specialize a private class instance with a real module notifier.
   // Request-owned state must keep the receiver belonging to this render.
   if (!skipReceivers && requestOwned === undefined && plan.storeTargets?.size) {

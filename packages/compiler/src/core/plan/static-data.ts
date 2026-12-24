@@ -86,7 +86,8 @@ function safeArrayCallback(callback: Node | undefined, maxSafeParams: number): c
 function isNonMutatingMemberParent(member: Node, module: Module): boolean {
   let current: Node = member;
   let gp = module.parentOf(current);
-  while (gp !== null && (is.ParenthesizedExpression(gp) || is.TSNonNullExpression(gp) || is.TSAsExpression(gp))) {
+  while (gp !== null && (is.ParenthesizedExpression(gp) || is.TSNonNullExpression(gp) || is.TSAsExpression(gp)
+    || is.ChainExpression(gp))) {
     current = gp;
     gp = module.parentOf(current);
   }

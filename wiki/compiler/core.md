@@ -509,6 +509,14 @@ and runs the rest only past the test, where the link is a plain one and may be w
   (`observedLinks`: observed calls, and the receivers taken out of a chain to observe them), and
   the source flow for reads wrapped in `readSourceValue(…)` (`sources.md`). A chain with both is the
   source flow's.
+- `delete own?.data.gone` is a chain too, and gives true where it stops, without evaluating the key.
+  Its operand must stay a property, so the tests stand around the `delete`:
+  `(_chainHead = own) == null ? true : deleteMutation(_chainHead.data, "gone", …)`. The edit's own
+  emission adds them (`testedDelete`, `pastDeleteTests`). Until 2026-12-24 it deleted from
+  undefined and threw.
+- A pass that asks whether a member is deleted uses `deleteOf` (`core/syntax.ts`), which looks
+  through the chain. Each asked for a `delete` directly above the member before, so `closed-lists.ts`
+  and `static-data.ts` took `delete rows[1]?.tag` for a read, and the page kept the tag.
 - A chain that ends at the wrapped call, or that nothing wraps, stays as written.
 - The variable holds the last tested object until the code runs again.
 - Not under `delete` (`../open-issues.md`).

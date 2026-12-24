@@ -240,7 +240,9 @@ function planCallRootedEdits(graph: SemanticGraph, entry: ResolvedModule, owners
 
   const plan = (operation: Node, target: Node, kind: MutationPlan['kind']): void => {
     if (owners.has(runnerOf(module, operation))) return;
-    const member = unwrap(target);
+    // `delete rows.at(1)?.tag`: the property is the end of an optional chain.
+    const whole = unwrap(target);
+    const member = is.ChainExpression(whole) ? unwrap(whole.expression) : whole;
     if (!is.MemberExpression(member)) return;
     const root = callChainRoot(module, graph, member.object);
     if (root !== null) plans.push({ operation, kind, targets: [{ binding: root, member }], chained: kind === 'call' });

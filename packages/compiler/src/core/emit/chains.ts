@@ -9,11 +9,12 @@
 import type { Expression, Node, Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import type { MutationPlan, ModulePlan } from '../plan/model';
-import { findAll } from '../syntax';
+import { deleteOf, findAll } from '../syntax';
 import type { Names } from './names';
 import { expression, identifier, statement } from './quote';
 
 type Chain = Extract<Node, { type: 'ChainExpression' }>;
+type Delete = Extract<Node, { type: 'UnaryExpression' }>;
 type Link = Extract<Node, { type: 'MemberExpression' | 'CallExpression' }>;
 
 /** The next link down a chain of member reads and calls, or null at its start. */
@@ -32,19 +33,20 @@ export function hasLink(chain: Chain, ends: ReadonlySet<Node>): boolean {
   return false;
 }
 
+/** Every edit the module emits. */
+function mutationsOf(plan: ModulePlan): readonly MutationPlan[] {
+  const owners = [...plan.components.values(), ...plan.sharedOwners];
+  return [...owners.flatMap((owner) => [...owner.mutations, ...owner.replayMutations]), ...plan.importedMutations ?? []];
+}
+
 /**
  * The links an edit's emission wraps or takes out of their chain (`features/handlers/mutations.ts`):
  * an observed call, which stands inside `finish(…)`, and the receiver of a call observed by its
  * receiver, which is passed in from outside. Not a known read (`items?.map(row)`), emitted as written.
  */
 export function observedLinks(plan: ModulePlan): Set<Node> {
-  const owners = [...plan.components.values(), ...plan.sharedOwners];
-  const mutations: readonly MutationPlan[] = [
-    ...owners.flatMap((owner) => [...owner.mutations, ...owner.replayMutations]),
-    ...plan.importedMutations ?? [],
-  ];
   const links = new Set<Node>();
-  for (const { kind, operation, method, chained } of mutations) {
+  for (const { kind, operation, method, chained } of mutationsOf(plan)) {
     if (kind !== 'call' || method?.kind === 'read') continue;
     links.add(operation);
     if (chained === true && is.CallExpression(operation) && is.MemberExpression(operation.callee)) {
@@ -76,6 +78,7 @@ export function keepShortCircuits(
   names: Names,
   declarations: Statement[],
   own?: { readonly links: ReadonlySet<Node>; readonly wrap: (rest: Node) => Node },
+  deletes: ReadonlyMap<Chain, Delete> = new Map(),
 ): Set<Node> {
   const temporary = (hint: string): string => {
     const name = names.fresh(hint);
@@ -138,9 +141,30 @@ export function keepShortCircuits(
   const rewritten = new Set<Node>();
   for (const chain of chains) {
     const tests: Expression[] = [];
+    const deletion = deletes.get(chain);
+    if (deletion !== undefined && is.MemberExpression(chain.expression)) {
+      // `delete own?.data.gone`: true with no `own`, and the key is not evaluated. The operand must
+      // stay a property, so what holds it is tested, and the `delete` runs past the tests.
+      let member = chain.expression;
+      if (member.optional) {
+        const head = temporary('_chainHead');
+        lift(chainLink(member.object), false, tests);
+        tests.push(expression('$$head = $$object', { head, object: member.object }));
+        member = { ...member, object: identifier(head), optional: false };
+      } else {
+        lift(member.object, true, tests);
+      }
+      if (tests.length === 0) continue;
+      const rest: Delete = { ...deletion, argument: member };
+      // One planned as an edit is replaced again by its own emission, with the same tests.
+      testedDeletes.set(deletion, { tests, rest });
+      replacements.set(deletion, pastTests(tests, 'true', rest));
+      rewritten.add(chain);
+      continue;
+    }
     lift(chainLink(chain.expression), false, tests);
     if (tests.length === 0) continue;
-    const value = tests.reduceRight<Node>((rest, test) => expression('($$test) == null ? void 0 : $$rest', { test, rest }), chain.expression);
+    const value = pastTests(tests, 'void 0', chain.expression);
     // A wrapper around the whole chain (a guard) keeps its key; the rewrite goes inside it.
     replacements.set(replacements.has(chain) ? chain.expression : chain, value);
     rewritten.add(chain);
@@ -148,10 +172,30 @@ export function keepShortCircuits(
   return rewritten;
 }
 
+/** `rest` where every test finds a value, and `skipped` at the first that finds none. */
+function pastTests(tests: readonly Expression[], skipped: 'void 0' | 'true', rest: Node): Node {
+  return tests.reduceRight<Node>((then, test) => expression(`($$test) == null ? ${skipped} : $$rest`, { test, rest: then }), rest);
+}
+
+/** The tests a planned `delete` runs past, and that `delete`, reading what they found. */
+const testedDeletes = new WeakMap<Node, { readonly tests: readonly Expression[]; readonly rest: Delete }>();
+
+/** The edit `operation`, or for a `delete` with tests, what runs past them: `delete _chainHead.gone`. */
+export function testedDelete(operation: Node): Node {
+  return testedDeletes.get(operation)?.rest ?? operation;
+}
+
+/** `emitted`, which does the `delete` of `operation`, past the tests of its optional chain, if any. */
+export function pastDeleteTests(operation: Node, emitted: Node): Node {
+  const tested = testedDeletes.get(operation);
+  return tested === undefined ? emitted : pastTests(tested.tests, 'true', emitted);
+}
+
 /**
- * Keeps the short-circuits of the chains the module's observed calls are links of. Not a chain
- * under `delete`, whose operand must stay a property, nor one `sources` also cuts, which the
- * source flow rewrites with its own reads (`features/sources/flow-dom.ts`).
+ * Keeps the short-circuits of the chains the module's observed calls are links of, and of those a
+ * planned `delete` takes apart (`delete own?.data.gone`), whose emission adds the tests itself
+ * (`pastDeleteTests`). Not one `sources` also cuts, which the source flow rewrites with its own
+ * reads (`features/sources/flow-dom.ts`).
  */
 export function keepObservedChains(
   plan: ModulePlan,
@@ -160,13 +204,20 @@ export function keepObservedChains(
   declarations: Statement[],
 ): Set<Node> {
   const links = observedLinks(plan);
-  if (links.size === 0) return new Set();
   const module = plan.module.module;
+  // `delete this.data?.gone` in a class is no binding's edit (`features/handlers/receivers.ts`).
+  const planned = new Set<Node | null>([
+    ...mutationsOf(plan).flatMap((mutation) => mutation.kind === 'delete' ? [mutation.operation] : []),
+    ...plan.receiverTargets.map((target) => deleteOf(module, target)),
+  ]);
+  if (links.size === 0 && planned.size === 0) return new Set();
   const sources = new Set(plan.sourceFlow?.memberObjects ?? []);
+  const deletes = new Map<Chain, Delete>();
   const chains = findAll(module.program, 'ChainExpression').filter((chain) => {
-    const parent = module.parentOf(chain);
-    return hasLink(chain, links) && !hasLink(chain, sources)
-      && !(is.UnaryExpression(parent) && parent.operator === 'delete');
+    const deletion = deleteOf(module, chain);
+    if (hasLink(chain, sources) || !(hasLink(chain, links) || (deletion !== null && planned.has(deletion)))) return false;
+    if (deletion !== null) deletes.set(chain, deletion);
+    return true;
   });
-  return keepShortCircuits(chains, links, replacements, names, declarations);
+  return keepShortCircuits(chains, links, replacements, names, declarations, undefined, deletes);
 }
