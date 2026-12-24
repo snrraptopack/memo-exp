@@ -39,6 +39,7 @@ import { importedDefinition } from '../../core/resolve';
 import { forwardedSpecifiers, importOf, namespaceModule, outsideSpecifiers, valueExport } from '../../core/resolve/exports';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { methodFact } from '../../optimize/method-facts';
+import { isRouteModuleLoad } from '../sources/reach';
 import { isHostGlobal } from './host-globals';
 import { resolveConstructedClass } from './store-methods';
 
@@ -150,8 +151,12 @@ function loadedModule(module: Module, load: Extract<Node, { type: 'ImportExpress
   return foreignSpecifier(specifier) ? 'foreign' : 'framework';
 }
 
-/** Whether what an `import()` loads may give a foreign value. */
+/**
+ * Whether what an `import()` loads may give a foreign value. Not one the compiler wrote for a
+ * route's lazy page: the page is the program's, and goes straight to the router.
+ */
 function loadsForeign(module: Module, load: Extract<Node, { type: 'ImportExpression' }>): boolean {
+  if (isRouteModuleLoad(module, load)) return false;
   const loaded = loadedModule(module, load);
   return loaded === 'foreign' || (loaded !== 'framework' && exportsForeign(loaded));
 }

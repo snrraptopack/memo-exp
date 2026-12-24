@@ -1484,7 +1484,7 @@ function isFramework(specifier: string): boolean {
  * readiness wrapped code like an event handler's `event.preventDefault()`, shipping it to the
  * browser for nothing.
  */
-function isRouteModuleLoad(module: Module, load: Node): boolean {
+export function isRouteModuleLoad(module: Module, load: Node): boolean {
   return tableLoader(module, load) !== null;
 }
 
