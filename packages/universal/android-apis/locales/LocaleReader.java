@@ -30,6 +30,9 @@ import java.util.Map;
  */
 final class LocaleReader {
 
+    /** What `read` gives is saved (`LocalesApi`). Count this up when it gives something else. */
+    static final int VERSION = 1;
+
     /** The currencies whose symbols a page gets. Any other is written by its code. */
     private static final String[] CURRENCIES = (
             "AED ARS AUD BDT BRL CAD CDF CHF CLP CNY COP CZK DKK DZD EGP ETB EUR GBP GHS HKD HUF IDR ILS INR JPY KES "

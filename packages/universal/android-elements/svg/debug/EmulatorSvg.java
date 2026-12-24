@@ -113,7 +113,12 @@ final class EmulatorSvg extends LynxUI<EmulatorSvg.Drawing> {
                     return;
                 }
             }
-            drawing.renderToCanvas(canvas, new RenderOptions().viewPort(0, 0, getWidth(), getHeight()));
+            // A pixel of the drawing is one of the page, which is several of the screen's.
+            float density = getResources().getDisplayMetrics().density;
+            canvas.save();
+            canvas.scale(density, density);
+            drawing.renderToCanvas(canvas, new RenderOptions().viewPort(0, 0, getWidth() / density, getHeight() / density));
+            canvas.restore();
         }
     }
 }
