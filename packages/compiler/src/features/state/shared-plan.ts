@@ -9,7 +9,7 @@ import type { SharedReadPlan } from '../../core/plan/model';
 import { storageOwner } from '../../core/plan/storage';
 import { isImmutableStaticData } from '../../core/plan/static-data';
 import { methodFact, redefinedNames } from '../../optimize/method-facts';
-import { dataApi, internalSourceCall } from '../sources/classify';
+import { dataApi, internalSourceCall } from '../../core/graph/data-calls';
 import type { PlainFunctionValues } from '../../core/plan/plain-functions';
 import { findAll, type Module } from '../../core/syntax';
 import { primitiveConstants } from './primitive-constants';

@@ -3,14 +3,14 @@ import { walk, type Expression, type Node, type Statement, type VariableDeclarat
 import { is } from 'yuku/utils';
 import { findAll, referencesWithin } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
-import { dataExport } from '../../core/graph/data-calls';
+import { dataApi, dataExport } from '../../core/graph/data-calls';
 import type { InputQueries } from '../../core/graph/inputs';
 import type { Site, SourceBranchInputs, SourceBuilderPlan, SourceFlowPlan, SourceInputPlan } from '../../core/plan/model';
 import type { BindingNode } from '../../core/graph';
 import { intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { isParameter, runnerOf, type Module, type ResolvedModule } from '../../core/resolve';
 import { functionIn } from '../../core/resolve/functions';
-import { dataApi, SourceQueries } from './classify';
+import { SourceQueries } from './classify';
 import { sourceReach, type SourceReach } from './reach';
 
 const EMPTY_INPUTS: SourceInputPlan = { reads: [], branches: [] };

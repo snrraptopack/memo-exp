@@ -6,7 +6,8 @@ import { CompileError } from '../../core/diagnostics';
 import type { SemanticGraph } from '../../core/graph';
 import type { Module, ResolvedModule } from '../../core/resolve';
 import { functionValue } from '../../core/resolve/functions';
-import { dataApi, fetchMethod } from './classify';
+import { dataApi } from '../../core/graph/data-calls';
+import { fetchMethod } from './classify';
 
 export function validateSourceActions(graph: SemanticGraph, entry: ResolvedModule, components: ReadonlySet<Node>): void {
   const summaries = new Map(graph.functions.map((summary) => [summary.fn, summary]));

@@ -3,15 +3,13 @@ import type { Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
 import type { BindingFacts, ReadFact } from '../../core/graph';
-import { dataExport, formAction, importedValue, staticPropertyName } from '../../core/graph/data-calls';
+import { dataApi, formAction, importedValue, internalSourceCall, staticPropertyName } from '../../core/graph/data-calls';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { unwrap } from '../../core/plan/jsx';
 import { importedDefinition, runnerOf, type Binding, type Module } from '../../core/resolve';
-import { importOf } from '../../core/resolve/exports';
 import { functionValue, type FunctionNode, type FunctionSummary } from '../../core/resolve/functions';
 
 type SourceKind = 'fetch' | 'read';
-type DataApi = '$fetch' | '$read' | '$track';
 
 export interface SourceReadUse {
   readonly handle: boolean;
@@ -24,16 +22,6 @@ const PAYLOAD_READ: SourceReadUse = { handle: false, payload: true };
 const STATUS_READ: SourceReadUse = { handle: true, payload: false };
 /** The value moves on whole (`handsOn`): its payload isn't read here, and a request doesn't wait. */
 const HANDED_ON: SourceReadUse = { handle: true, payload: false, handed: true };
-
-export function dataApi(module: Module, value: Node): DataApi | null {
-  const name = dataExport(module, value);
-
-  if (name === '$fetch' || name === '$read' || name === '$track') {
-    return name;
-  }
-
-  return null;
-}
 
 /**
  * Whether `value` hands its whole value on, as JavaScript does, rather than reading it:
@@ -106,30 +94,6 @@ function takesRequestsWhole(module: Module, callee: Node): boolean {
   const init = declaration?.init == null ? null : unwrap(declaration.init as Expression);
   return declaration?.id === binding.declarations[0] && is.CallExpression(init)
     && importedValue(binding.file, init.callee)?.specifier === '@auwla/data/internal';
-}
-
-/**
- * The data package's internal source creators, which a server function's facade calls
- * (`server/generate.ts`): `getBoard()` returns `createPageSource(…)`, a live function
- * `createStreamingSource(…)`. Before 2026-11-22 they counted as unknown code, so their sources
- * were seen only where something else had made every unknown value a possible source. Until
- * 2026-11-26 only reach knew them (`reach.ts`), not `SourceQueries`: a live read at module level
- * (`export const me = getMe()`) was not described as a module source, so the server made its
- * request once, when the module loaded, outside every request, and every server render failed.
- */
-const INTERNAL_SOURCE_CREATORS = new Set([
-  'createPageSource',
-  'createServerPageSource',
-  'createStreamingSource',
-  'createServerStreamingSource',
-]);
-
-export function internalSourceCall(module: Module, callee: Node): boolean {
-  const value = unwrap(callee as Expression);
-  const binding = is.Identifier(value) ? module.referenceOf(value)?.binding ?? null : null;
-  const imported = binding === null ? undefined : importOf(binding);
-  return imported !== undefined && !imported.typeOnly && imported.specifier === '@auwla/data/internal'
-    && imported.name !== null && INTERNAL_SOURCE_CREATORS.has(imported.name);
 }
 
 /** Unknown request methods may be actions. Do not label their promises sources. */

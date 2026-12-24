@@ -22,7 +22,7 @@ import { walk, type Expression, type Node, type Binding } from 'yuku';
 import { is } from 'yuku/utils';
 import { enclosingFunction, findAll, type Module } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
-import { dataExport, formAction } from '../../core/graph/data-calls';
+import { dataExport, formAction, internalSourceCall } from '../../core/graph/data-calls';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { hasComputedImport, importedDefinition, namespaceModule, runnerOf } from '../../core/resolve';
@@ -31,7 +31,7 @@ import { importOf, isFrameworkMount } from '../../core/resolve/exports';
 import { functionValue, type FunctionNode } from '../../core/resolve/functions';
 import { lifecycleKind } from '../../core/resolve/ambient';
 import { methodFact, redefinedNames } from '../../optimize/method-facts';
-import { fetchMethod, internalSourceCall } from './classify';
+import { fetchMethod } from './classify';
 import {
   BUILTIN_GLOBALS, QUIET_STATIC_NAMESPACES, backendModules, contains, evaluatesNothingUnknown,
   exported, frameworkImport, frameworkValueCall, fromImportMeta, fromPureRouteMember, isArrayFrom,
