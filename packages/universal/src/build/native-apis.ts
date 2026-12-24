@@ -1,117 +1,12 @@
 /**
- * The web's APIs a native app needs its host for, and which of them an app uses.
+ * Which of the APIs that a native app needs its host for (`apis/index.ts`) an app uses.
  *
- * An app gets only the ones it uses: their code in the bundle, their Java in the Android app and
- * their permissions in its manifest. Nobody lists them. The build looks for each in the finished
- * bundle, where only code that runs is left, the app's own and its libraries' alike
- * (`usedNativeApis`), and then builds again with those in it (`native-build.ts`).
- *
- * To add one: its page side in `apis/<name>/page.ts`, its Java in `apis/<name>/android/`, its desktop side
- * in `desktop/host-calls.js` when the desktop can do it, and its line here.
+ * An app gets only those: their code in the bundle, their Java in the Android app and their
+ * permissions in its manifest. Nobody lists them. The build looks for each in the finished bundle,
+ * where only code that runs is left, the app's own and its libraries' alike (`usedNativeApis`), and
+ * then builds again with those in it (`native-build.ts`).
  */
-
-/** One of the APIs. */
-export interface NativeApi {
-  /** Its name in calls to the host, and its folder in `android-apis/`. */
-  readonly name: string;
-  /** What an app calls it, for messages. */
-  readonly title: string;
-  /** How the build knows, from an app's finished code, that the app uses it. */
-  readonly usedAs: {
-    /** The members of `navigator` it adds. */
-    readonly members?: readonly string[];
-    /** The global it adds. */
-    readonly global?: string;
-    /** For a module of this package: a text its code holds, which goes when the app does not use it. */
-    readonly text?: string;
-    /** Any other way its use shows. */
-    readonly pattern?: RegExp;
-  };
-  /** The function that adds it to the page, from `lynx/apis/<name>.ts`. */
-  readonly install: string;
-  /** Its class in the Android app. */
-  readonly javaClass: string;
-  /** The Android permissions it needs, without `android.permission.`. */
-  readonly permissions: readonly string[];
-}
-
-export const NATIVE_APIS: readonly NativeApi[] = [
-  {
-    name: 'clipboard',
-    title: 'navigator.clipboard',
-    usedAs: { members: ['clipboard'] },
-    install: 'installClipboard',
-    javaClass: 'ClipboardApi',
-    permissions: [],
-  },
-  {
-    name: 'share',
-    title: 'navigator.share',
-    usedAs: { members: ['share', 'canShare'] },
-    install: 'installShare',
-    javaClass: 'ShareApi',
-    permissions: [],
-  },
-  {
-    name: 'vibrate',
-    title: 'navigator.vibrate',
-    usedAs: { members: ['vibrate'] },
-    install: 'installVibrate',
-    javaClass: 'VibrateApi',
-    // One Android grants by itself: the person is not asked, and the store does not show it.
-    permissions: ['VIBRATE'],
-  },
-  {
-    name: 'location',
-    title: 'navigator.geolocation',
-    usedAs: { members: ['geolocation'] },
-    install: 'installGeolocation',
-    javaClass: 'LocationApi',
-    permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'],
-  },
-  {
-    name: 'notification',
-    title: 'Notification',
-    usedAs: { global: 'Notification' },
-    install: 'installNotification',
-    javaClass: 'NotificationApi',
-    permissions: ['POST_NOTIFICATIONS'],
-  },
-  {
-    name: 'files',
-    title: 'pickFiles and takePhoto',
-    usedAs: { text: '[auwla-files]' },
-    install: 'installFiles',
-    javaClass: 'FilesApi',
-    // The phone's own picker and camera app do it, so none.
-    permissions: [],
-  },
-  {
-    name: 'unlock',
-    title: 'unlock',
-    usedAs: { text: '[auwla-unlock]' },
-    install: 'installUnlock',
-    javaClass: 'UnlockApi',
-    // Android grants it by itself: the phone does the asking.
-    permissions: ['USE_BIOMETRIC'],
-  },
-  {
-    name: 'locales',
-    title: 'Intl and toLocaleString',
-    usedAs: { global: 'Intl', pattern: /[."'`]toLocale(?:Date|Time)?String\b/ },
-    install: 'installLocales',
-    javaClass: 'LocalesApi',
-    permissions: [],
-  },
-  {
-    name: 'random',
-    title: 'crypto',
-    usedAs: { global: 'crypto' },
-    install: 'installRandom',
-    javaClass: 'RandomApi',
-    permissions: [],
-  },
-];
+import { NATIVE_APIS, type NativeApi } from '../../apis/index.ts';
 
 /**
  * The languages `code` names where it writes a date or a number, such as `toLocaleDateString('en-GB')`,

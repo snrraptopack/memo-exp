@@ -5,10 +5,12 @@
  * A page is told which of these the desktop has, so one it lacks, such as sharing or vibration, is
  * missing from `navigator` as it is in a desktop browser.
  */
-import { randomBytes } from 'node:crypto';
-import { clipboard, dialog, Notification, shell } from '@lynx-js/lynxtron';
-import { localeData } from '../apis/locales/locale-data.js';
-import { MEDIA_TYPES, readPicked, takeFile } from '../apis/files/picked-files.js';
+import { shell } from '@lynx-js/lynxtron';
+import * as clipboard from '../apis/clipboard/desktop.js';
+import * as files from '../apis/files/desktop.js';
+import * as locales from '../apis/locales/desktop.js';
+import * as notification from '../apis/notification/desktop.js';
+import * as random from '../apis/random/desktop.js';
 
 /** The channels of `lynx/host/host-calls.ts` and `lynx/page.ts`. */
 const HOST_CALL = 'host-call';
@@ -19,72 +21,23 @@ const OPEN_LINK = 'open-link';
 /** What a link may open. Any other, such as `file:`, could start a program on the PC. */
 const LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:', 'sms:']);
 
-/** The notifications shown, by the page's name for each. */
-const notifications = new Map();
-
 /**
- * Each API's methods, by the name the page calls it by. A method gets the page's value, the window
- * the page is in, and `tell(value)`, which sends the page something of that API later.
+ * What the desktop has, by the name the page calls each by. Each module gives
+ *
+ *     methods    what the page can call. A method gets the page's value, the window the page is in, and
+ *                `tell(value)`, which sends the page something of that API later
+ *     state()    what a page must know of it as it starts, if anything
  */
-const APIS = {
-  clipboard: {
-    write: (text) => {
-      clipboard.writeText(text);
-    },
-    read: () => clipboard.readText(),
-  },
-
-  // The person allows an app's notifications in the system's own settings, which it does not say.
-  notification: {
-    ask: () => (Notification.isSupported() ? 'granted' : 'denied'),
-    show({ key, title, body, silent }, window, tell) {
-      notifications.get(key)?.close();
-      const notification = new Notification({ title, body, silent });
-      notifications.set(key, notification);
-      notification.on('click', () => {
-        notifications.delete(key);
-        window.show();
-        window.focus();
-        tell({ key });
-      });
-      notification.show();
-    },
-    close(key) {
-      notifications.get(key)?.close();
-      notifications.delete(key);
-    },
-  },
-
-  files: {
-    async pick({ accept, multiple }, window) {
-      const { canceled, filePaths } = await dialog.showOpenDialog(window, {
-        properties: ['openFile', ...(multiple ? ['multiSelections'] : [])],
-        filters: filtersFor(accept),
-      });
-      return canceled ? [] : await Promise.all(filePaths.map((path) => takeFile(path)));
-    },
-    read: async (part) => (await readPicked(part)).toString('base64'),
-    // A PC has no camera app to open, so the person picks a photo, as in a browser on a PC.
-    photo: (_value, window) => APIS.files.pick({ accept: 'image/*', multiple: false }, window),
-  },
-
-  // These two are only what a page gets as it starts (`hostApiStates`).
-  locales: {},
-  random: {},
-};
+const APIS = { clipboard, notification, files, locales, random };
 
 /** The names of the APIs this host has, for the page's start data. */
 export const HOST_APIS = Object.keys(APIS);
 
 /** What a page must know of them as it starts (`StartData.apiStates`). */
-export const hostApiStates = () => {
-  const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
-  return {
-    notification: APIS.notification.ask(),
-    locales: { languages: localeData([locale]), timeZone },
-    random: [...randomBytes(32)],
-  };
-};
+export function hostApiStates() {
+  const withState = Object.entries(APIS).filter(([, api]) => api.state !== undefined);
+  return Object.fromEntries(withState.map(([name, api]) => [name, api.state()]));
+}
 
 /** Answer the calls of the page in `window`, and open its links. */
 export function serveHostCalls(window) {
@@ -112,7 +65,7 @@ export function serveHostCalls(window) {
 /** The answer to one call: its value, or why there is none. */
 async function answerTo({ id, api, method, value }, window, tell) {
   try {
-    const run = APIS[api]?.[method];
+    const run = APIS[api]?.methods[method];
     if (run === undefined) {
       throw new Error(`the desktop app has no ${api}.${method}.`);
     }
@@ -120,20 +73,6 @@ async function answerTo({ id, api, method, value }, window, tell) {
   } catch (error) {
     return { id, error: { name: 'NotAllowedError', message: error instanceof Error ? error.message : String(error) } };
   }
-}
-
-/** The web's `accept`, such as `image/*,.pdf`, as the dialog takes it: a list of extensions. */
-function filtersFor(accept) {
-  const extensions = accept.split(',').map((part) => part.trim().toLowerCase()).filter((part) => part !== '').flatMap((part) => {
-    if (part.startsWith('.')) {
-      return [part.slice(1)];
-    }
-    const group = part.endsWith('/*') ? part.slice(0, -1) : undefined;
-    return Object.entries(MEDIA_TYPES)
-      .filter(([, type]) => (group === undefined ? type === part : type.startsWith(group)))
-      .map(([extension]) => extension.slice(1));
-  });
-  return extensions.length === 0 ? [] : [{ name: 'Files', extensions }];
 }
 
 /** Open `url` in the app the person uses for it: their browser, their mail. */

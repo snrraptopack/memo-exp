@@ -14,7 +14,7 @@ import { File as PageFile } from '../../lynx/web-platform/blob';
 import { createFetch } from '../../lynx/web-platform/fetch';
 import { FormData as PageFormData } from '../../lynx/web-platform/form-data';
 import type { NetworkRequest } from '../../lynx/network/messages';
-import { pickFiles, setFilesBackend, takePhoto } from '../../src/files';
+import { pickFiles, setFilesBackend, takePhoto } from '../../apis/files/app';
 
 interface Call {
   readonly id: number;

@@ -1,0 +1,38 @@
+/**
+ * What a page asks of the device: the web's APIs that a native app needs its host for, and the few of our own.
+ *
+ * Each has a folder with all that belongs to it:
+ *
+ *     about.ts      how the build finds that an app uses it, and what Android needs for it
+ *     page.ts       what it adds to the page, over calls to the host (`lynx/host/host-calls.ts`)
+ *     android/      the class that answers those calls on a phone, with its resources (`res/`) and its
+ *                   part of the app's manifest (`manifest.xml`)
+ *     desktop.js    the desktop's answers, if a PC can do it. A page there has none of it otherwise
+ *     app.ts        the module an app imports, for one the web has no name for
+ *
+ * To add one, make such a folder, and name it here and in `desktop/host-calls.js`.
+ */
+import type { NativeApi } from './api.ts';
+import { clipboard } from './clipboard/about.ts';
+import { files } from './files/about.ts';
+import { locales } from './locales/about.ts';
+import { location } from './location/about.ts';
+import { notification } from './notification/about.ts';
+import { random } from './random/about.ts';
+import { share } from './share/about.ts';
+import { unlock } from './unlock/about.ts';
+import { vibrate } from './vibrate/about.ts';
+
+export type { NativeApi };
+
+export const NATIVE_APIS: readonly NativeApi[] = [
+  clipboard,
+  share,
+  vibrate,
+  location,
+  notification,
+  files,
+  unlock,
+  locales,
+  random,
+];

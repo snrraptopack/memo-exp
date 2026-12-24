@@ -30,16 +30,18 @@ import { createApplication, fileSystemHost, importCandidates, type Application, 
 import { asOnDisk } from './disk-path.ts';
 import { HTML_TAGS, PLAIN_TAGS } from '../shared/html-tags.ts';
 import { cssContext, flatCss, toLynxCss, type CssNotes } from '../css/lynx-css.ts';
-import { namedLocales, usedNativeApis, usesNetwork, type NativeApi } from './native-apis.ts';
+import type { NativeApi } from '../../apis/index.ts';
+import type { NativeElement } from '../../elements/index.ts';
+import { namedLocales, usedNativeApis, usesNetwork } from './native-apis.ts';
 import { fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
-import { drawsSvgText, usedNativeElements, type NativeElement } from './native-elements.ts';
+import { drawsSvgText, usedNativeElements } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from '../native.ts';
 import { APIS_FOLDER, ELEMENTS_FOLDER, LYNX_FOLDER, packageFile } from '../package-folders.ts';
 import { usesDocument, withPageMembers } from './page-members.ts';
 import { withPatternsKept } from './patterns.ts';
 import { withPlainExports } from './plain-exports.ts';
-import { withWaitedCalls } from '../language/waited-calls.ts';
+import { withWaitedCalls } from './waited-calls.ts';
 
 /** What `buildNative` builds, and how. */
 export interface NativeBuildOptions {

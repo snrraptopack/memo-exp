@@ -6,7 +6,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { NativeConfig } from '../config.ts';
-import { NATIVE_APIS } from './native-apis.ts';
+import { NATIVE_APIS } from '../../apis/index.ts';
 import { appName } from '../commands/run-app.ts';
 
 /** The names the file may have, the first one found winning. */

@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { androidParts, keepClear, needsNewApp } from '../src/android/android.ts';
 import { isSourceFile, serveUpdates, watchProject } from '../src/android/live-updates.ts';
-import { NATIVE_APIS } from '../src/build/native-apis.ts';
+import { NATIVE_APIS } from '../apis/index.ts';
 import { nativeSettings } from '../src/build/native-config.ts';
-import { NATIVE_ELEMENTS } from '../src/build/native-elements.ts';
+import { NATIVE_ELEMENTS } from '../elements/index.ts';
 
 /** What each test leaves to be ended. */
 const endings: (() => void)[] = [];

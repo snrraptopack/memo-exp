@@ -1,5 +1,5 @@
 /**
- * `pickFiles` and `takePhoto` on a native host (`src/files.ts`). The host opens its picker or the
+ * `pickFiles` and `takePhoto` on a native host (`apis/files/app.ts`). The host opens its picker or the
  * camera and keeps what was chosen. The page has only the files' names, types and sizes, until the app reads one
  * (`HostPiece` in `web-platform/blob.ts`). The host sends their bytes and shows them itself.
  */

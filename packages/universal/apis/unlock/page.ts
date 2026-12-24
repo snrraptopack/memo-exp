@@ -1,4 +1,4 @@
-/** The phone's own lock, for `src/unlock.ts`. The phone asks (`UnlockApi.java`), and answers yes or no. */
+/** The phone's own lock, for `apis/unlock/app.ts`. The phone asks (`UnlockApi.java`), and answers yes or no. */
 import { setUnlockBackend } from '@auwla/universal/unlock';
 import { callHost } from '../../lynx/host/host-calls';
 

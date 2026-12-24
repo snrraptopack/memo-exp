@@ -13,7 +13,7 @@
  * gives its caller something cannot be changed so: that caller would get a promise. It is refused with a message.
  */
 import { parse, type Node, type SourceFile } from 'yuku';
-import { calledName, textOf } from '../build/page-members.ts';
+import { calledName, textOf } from './page-members.ts';
 
 /** What a native page has in their place (`elements/dialog/ask.ts`). */
 const NATIVE: Readonly<Record<string, string>> = { confirm: '__auwlaConfirm', alert: '__auwlaAlert' };

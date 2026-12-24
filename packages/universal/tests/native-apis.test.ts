@@ -1,8 +1,10 @@
 /** Which native APIs an app uses (`src/build/native-apis.ts`), found in its bundled code. */
 import { expect, it } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NATIVE_APIS, namedLocales, usedNativeApis, usesNetwork } from '../src/build/native-apis.ts';
+import { NATIVE_APIS } from '../apis/index.ts';
+import { NATIVE_ELEMENTS } from '../elements/index.ts';
+import { namedLocales, usedNativeApis, usesNetwork } from '../src/build/native-apis.ts';
 
 const used = (code: string, leaveOut?: readonly string[]) => usedNativeApis(code, leaveOut).map(({ name }) => name);
 
@@ -57,6 +59,20 @@ it('has the page side and the Java of each', () => {
     expect(readFileSync(join(folder, 'page.ts'), 'utf8')).toContain(`export function ${install}(`);
     expect(existsSync(join(folder, 'android', `${javaClass}.java`))).toBe(true);
   }
+});
+
+it('leaves no folder of an API or an element out of the lists', () => {
+  const foldersWith = (kind: string, file: string) => readdirSync(join(import.meta.dir, '..', kind))
+    .filter((name) => existsSync(join(import.meta.dir, '..', kind, name, file)))
+    .sort();
+
+  expect(NATIVE_APIS.map(({ name }) => name).sort()).toEqual(foldersWith('apis', 'about.ts'));
+  expect(NATIVE_ELEMENTS.map(({ name }) => name).sort()).toEqual(foldersWith('elements', 'about.ts'));
+
+  // The desktop's is plain JavaScript that only Lynxtron can load.
+  const host = readFileSync(join(import.meta.dir, '../desktop/host-calls.js'), 'utf8');
+  const onDesktop = [...host.matchAll(/from '\.\.\/apis\/(\w+)\/desktop\.js'/g)].map(([, name]) => name!);
+  expect(onDesktop.sort()).toEqual(foldersWith('apis', 'desktop.js'));
 });
 
 it('knows an app that uses the network without a server of its own', () => {

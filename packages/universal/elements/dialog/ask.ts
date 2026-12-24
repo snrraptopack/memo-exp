@@ -3,7 +3,7 @@
  *
  * In a browser they stop all code until the person has answered. Nothing can stop here: the code runs on the thread
  * that draws, and the question would never show. So the build has each call waited for instead, `await` before it
- * (`src/language/waited-calls.ts`), and these give a promise. An app that calls neither has none of this in its bundle.
+ * (`src/build/waited-calls.ts`), and these give a promise. An app that calls neither has none of this in its bundle.
  */
 import './ask.css';
 import { nativePage } from '../../lynx/tree/attached-page';

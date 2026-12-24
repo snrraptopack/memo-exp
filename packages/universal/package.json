@@ -50,14 +50,14 @@
       "default": "./dist/storage.js"
     },
     "./files": {
-      "bun": "./src/files.ts",
-      "types": "./src/files.ts",
+      "bun": "./apis/files/app.ts",
+      "types": "./apis/files/app.ts",
       "import": "./dist/files.js",
       "default": "./dist/files.js"
     },
     "./unlock": {
-      "bun": "./src/unlock.ts",
-      "types": "./src/unlock.ts",
+      "bun": "./apis/unlock/app.ts",
+      "types": "./apis/unlock/app.ts",
       "import": "./dist/unlock.js",
       "default": "./dist/unlock.js"
     },

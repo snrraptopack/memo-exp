@@ -15,7 +15,7 @@
 /** What the page asks: a method of one of the host's APIs, with its value. */
 export interface HostCall {
   readonly id: number;
-  /** The API, as `src/build/native-apis.ts` names it: `clipboard`. */
+  /** The API, by the name of its folder in `apis/`: `clipboard`. */
   readonly api: string;
   readonly method: string;
   readonly value: unknown;
@@ -34,7 +34,7 @@ export interface HostAnswer {
 
 /** What the host tells of by itself. */
 export interface HostEvent {
-  /** The API it belongs to, as `src/build/native-apis.ts` names it. */
+  /** The API it belongs to, likewise. */
   readonly api: string;
   readonly value: unknown;
 }

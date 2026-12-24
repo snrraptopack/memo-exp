@@ -179,8 +179,9 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 | A row's or view's coming on the screen | exposure events, `IntersectionObserver` | not connected |
 
 The XElements are libraries of their own on Android. An app gets only the ones it uses, as the build finds them in
-its finished code: [native-elements.ts](../packages/universal/src/build/native-elements.ts) lists them, and
-the `android/` folder of each in [elements/](../packages/universal/elements) has the class that registers it. The desktop's Lynx has
+its finished code ([native-elements.ts](../packages/universal/src/build/native-elements.ts)). Each has a folder in
+[elements/](../packages/universal/elements/index.ts): `about.ts` says how its use shows and which libraries it
+needs, and `android/` has the class that registers it. The desktop's Lynx has
 `svg` and `blur-view` built in, and takes `refresh`, `viewpager`, `overlay` and `video` for plain views.
 
 Its sources are at [lynx-family/lynx](https://github.com/lynx-family/lynx): `platform/android/lynx_xelement` for
@@ -208,7 +209,7 @@ What is written here, because Lynx's own does not do the job:
   `androidx.viewpager2` one, and lists nothing. The app was built, and then every touch inside failed with
   `NoClassDefFoundError` and was lost, so it scrolled and answered only now and then. Compare the imports in its
   source with its list, and name what is missing in `needs`
-  ([native-elements.ts](../packages/universal/src/build/native-elements.ts)).
+  of its `about.ts`.
 - **Read the phone's log before explaining a fault** ([how](../verse/reference/troubleshooting.md#read-the-phones-log)).
   Lynx catches such errors and goes on, so nothing shows in the app.
 - **See that it rests.** `blur-view` counts its own drawing as a change behind it, and so blurred the page again for

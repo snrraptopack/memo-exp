@@ -10,8 +10,8 @@ import { createKey, findKey, keyEnvironment } from '../src/android/android-key.t
 import { applicationId, checkRelease, connectedPhones, toolsURL, writeProject } from '../src/android/android.ts';
 import type { NativeConfig } from '../src/config.ts';
 import { findJava, javaVersion } from '../src/android/java.ts';
-import { NATIVE_APIS } from '../src/build/native-apis.ts';
-import { NATIVE_ELEMENTS } from '../src/build/native-elements.ts';
+import { NATIVE_APIS } from '../apis/index.ts';
+import { NATIVE_ELEMENTS } from '../elements/index.ts';
 import { nativeSettings } from '../src/build/native-config.ts';
 
 const folders: string[] = [];

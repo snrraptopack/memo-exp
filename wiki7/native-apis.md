@@ -48,10 +48,18 @@ navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCall
                   ◀─ host-answer ─
 ```
 
-- **Each API has a folder** in [apis/](../packages/universal/apis). Its `page.ts` makes the web's API of
-  numbered calls ([host-calls.ts](../packages/universal/lynx/host/host-calls.ts)), and its `android/`
-  has the class that answers them. The desktop's answers are in
-  [host-calls.js](../packages/universal/desktop/host-calls.js).
+- **Each API has a folder** in [apis/](../packages/universal/apis), with all that belongs to it:
+
+  | | |
+  | --- | --- |
+  | `about.ts` | How the build finds that an app uses it, and what Android needs for it |
+  | `page.ts` | The web's API, made of numbered calls ([host-calls.ts](../packages/universal/lynx/host/host-calls.ts)) |
+  | `android/` | The class that answers them on a phone, with its resources and its part of the manifest |
+  | `desktop.js` | The desktop's answers, where a PC can do it |
+  | `app.ts` | The module an app imports, where the web has no name for it: `pickFiles`, `unlock` |
+
+  To add one, make its folder and name it in [index.ts](../packages/universal/apis/index.ts), and in
+  [host-calls.js](../packages/universal/desktop/host-calls.js) if it has a `desktop.js`. A test tells of one left out.
 - **Some of it takes a while.** Android tells the app's screen, not whoever asked, when the person has
   answered a permission or come back from the camera.
   [AppScreen.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AppScreen.java) hands

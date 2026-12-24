@@ -72,7 +72,7 @@ HTML ([lowercase.ts](../packages/universal/src/language/lowercase.ts)).
 
 - **`<dialog>`** stands in a layer as big as the page, which has the classes of its `::backdrop` ([modal.ts](../packages/universal/elements/dialog/modal.ts)).
 - **`confirm()` and `alert()`** cannot stop the code, which runs on the thread that draws. The build puts `await` before each call and
-  makes the function around it `async` ([waited-calls.ts](../packages/universal/src/language/waited-calls.ts)). It refuses a function that returns something.
+  makes the function around it `async` ([waited-calls.ts](../packages/universal/src/build/waited-calls.ts)). It refuses a function that returns something.
   [ask.ts](../packages/universal/elements/dialog/ask.ts) shows the question.
 - **`::before` and `::after`** are `<span>`s of the page's own (`NativeNode.generate`), laid out with the children. `.card::before` is the
   class `card--before` in the CSS, and the box has each class of its element with `--before` after it. The build notes the `content`.
@@ -88,7 +88,7 @@ HTML ([lowercase.ts](../packages/universal/src/language/lowercase.ts)).
 asks the parser which `window` is meant. A pattern used to guess whether a module has a variable by that name, and took the compiler's own
 `callHanded(methodOf(window, "prompt"), [link])` for one. The compiler writes a call so where an app has any package, the handler is `async` and the
 call is given the app's data. The whole module then kept its `window`, and ended with "window is not defined". `confirm()` and `alert()`
-([waited-calls.ts](../packages/universal/src/language/waited-calls.ts)) come in the same form (`callHanded(calleeOf(confirm), …)`), and so may whatever else
+([waited-calls.ts](../packages/universal/src/build/waited-calls.ts)) come in the same form (`callHanded(calleeOf(confirm), …)`), and so may whatever else
 the build looks for in compiled code.
 
 **An element's own members** that the tree does not need itself are in [element-members.ts](../packages/universal/lynx/tree/element-members.ts):
