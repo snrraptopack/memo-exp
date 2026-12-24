@@ -5,7 +5,7 @@
  * test's (`browser.test.ts`, Huddle).
  */
 import { afterAll, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildNative, findRootComponent, loadPagesWithTheApp, tagsWithoutNative } from '../src/native-build.ts';
@@ -99,6 +99,32 @@ it('gives an app the native APIs it uses, and no others', async () => {
     // Nor the network, or a drawing library: the page's own code must not look like an app that uses them.
     const { network, elements } = await build('counter');
     expect([network, elements]).toEqual([false, []]);
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+// Windows only: elsewhere two spellings are two folders.
+it.if(process.platform === 'win32')('builds one app from either spelling of the drive', async () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'auwla-drive-'));
+  try {
+    const bundleFrom = async (drive: string) => {
+      const spelled = (path: string) => drive + path.slice(1).replaceAll('\\', '/');
+      const build = await import(`file:///${spelled(join(import.meta.dir, '../src/native-build.ts'))}`) as { buildNative: typeof buildNative };
+      const { bundle } = await build.buildNative({
+        root: spelled(join(import.meta.dir, 'fixtures/todo')),
+        clientEntry: 'main.ts',
+        outDir,
+        checks: spelled(join(import.meta.dir, 'smoke/todo-probe.ts')),
+        quiet: true,
+      });
+      return readFileSync(bundle);
+    };
+    // The todo app reads `storage`, and so does the page that fills it. Taken for two modules, the bundle differed,
+    // and the app found nothing to save to.
+    const upper = await bundleFrom(import.meta.dir[0]!.toUpperCase());
+    const lower = await bundleFrom(import.meta.dir[0]!.toLowerCase());
+    expect(lower.equals(upper)).toBe(true);
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }

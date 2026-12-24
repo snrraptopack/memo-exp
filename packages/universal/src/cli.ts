@@ -22,7 +22,7 @@ import { runReported } from './desktop-report.ts';
 import { lynxtronCommandLine } from './lynxtron.ts';
 import { buildNative } from './native-build.ts';
 import { readNativeConfig } from './native-config.ts';
-import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, run, startServer, type NativeCommandOptions } from './run-app.ts';
+import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, startServer, type NativeCommandOptions } from './run-app.ts';
 
 export { runAndroid, type AndroidOptions } from './android.ts';
 export type { NativeCommandOptions } from './run-app.ts';

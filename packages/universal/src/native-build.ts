@@ -27,6 +27,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates, type Application, type ApplicationBuild } from '@auwla/compiler';
+import { asOnDisk } from './disk-path.ts';
 import { HTML_TAGS, PLAIN_TAGS } from './html-tags.ts';
 import { cssContext, flatCss, toLynxCss, type CssNotes } from './lynx-css.ts';
 import { namedLocales, usedNativeApis, usesNetwork, type NativeApi } from './native-apis.ts';
@@ -106,7 +107,7 @@ export interface NativeBuild {
 const DEFAULT_NAME = 'app';
 
 /** This package's folder, which holds the code that runs in Lynx (`lynx/`). */
-const PACKAGE_FOLDER = fileURLToPath(new URL('..', import.meta.url));
+const PACKAGE_FOLDER = asOnDisk(fileURLToPath(new URL('..', import.meta.url)));
 const LYNX_FOLDER = join(PACKAGE_FOLDER, 'lynx');
 
 /**
@@ -145,7 +146,7 @@ export async function inspectNative(options: NativeBuildOptions): Promise<Prepar
 }
 
 async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boolean): Promise<PreparedNative> {
-  const root = resolve(options.root);
+  const root = asOnDisk(options.root);
   const name = options.name ?? DEFAULT_NAME;
   const outDir = resolve(root, options.outDir ?? 'dist/native');
   const work = join(root, '.auwla', 'native');
@@ -428,7 +429,7 @@ export function pageOf({ files, router, preparesPages, styles, html, picksFiles,
     usesCookies,
     keepsData: network && readsData && options.keepData !== false,
     keepsPages: router && options.keepData !== false,
-    ...(options.checks === undefined ? {} : { checks: resolve(options.root, options.checks) }),
+    ...(options.checks === undefined ? {} : { checks: asOnDisk(resolve(options.root, options.checks)) }),
   });
 }
 
@@ -805,6 +806,7 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
   const { pluginLynx } = await import('@lynx-js/rsbuild-plugin');
   const { pluginLynxConfig } = await import('@lynx-js/config-rsbuild-plugin');
   type RsbuildPlugin = import('@rsbuild/core').RsbuildPlugin;
+  const work = asOnDisk(options.work);
 
   /**
    * Set `TEMPLATE_CSS_OPTIONS` on the bundle's template plugin. The vanilla Lynx plugin creates
@@ -883,7 +885,7 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
   };
 
   const rsbuild = await createRsbuild({
-    cwd: options.work,
+    cwd: work,
     // The project's own Rsbuild config, if any, is not this bundle's.
     loadEnv: false,
     rsbuildConfig: {
@@ -895,14 +897,14 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
         alias: { [RUNTIME_PATH]: join(LYNX_FOLDER, 'native-runtime.ts') },
       },
       source: {
-        entry: { [options.name]: options.entry },
+        entry: { [options.name]: asOnDisk(options.entry) },
         // Transform what Lynx's main thread runs, wherever it is installed: Lynx's page runtime,
         // this package's Lynx code, and Auwla's packages, which use syntax the main thread lacks.
         include: [
           /[\\/]node_modules[\\/]@lynx-js[\\/]lynx-runtime[\\/]/,
           /[\\/]node_modules[\\/]@auwla[\\/]/,
           LYNX_FOLDER,
-          options.work,
+          work,
         ],
         define: {
           // The app's server, for a host that names none when it opens the page (`lynx/page.ts`).

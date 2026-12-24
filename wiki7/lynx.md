@@ -279,6 +279,11 @@ The native language lowercases each bare built-in tag: `<View>` reaches the comp
 ordinary client output: templates, text writes, `className` and `value` writes, attribute writes,
 event sites (`onClick` becomes `click`), keyed lists, conditions and the head.
 
+Every folder the build starts from goes to the bundler by the disk's own spelling
+([disk-path.ts](../packages/universal/src/disk-path.ts)). Windows takes `c:\Notes` and `C:\Notes` for one folder, and
+VS Code's terminal opens in `c:\`. The bundler took them for two: the page put the saved values in one copy of `storage`,
+and the app read the other, which had nothing to save to.
+
 ### What the build changes
 
 For a full-stack app, the compile step generates the client side of each server function

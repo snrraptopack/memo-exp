@@ -18,6 +18,7 @@ import {
   type CompiledApp, type NativeBuild, type NativeBuildOptions, type RootComponent,
 } from './native-build.ts';
 import type { Application } from '@auwla/compiler';
+import { asOnDisk } from './disk-path.ts';
 import { namedLocales, usedNativeApis, usesNetwork } from './native-apis.ts';
 import { usedNativeElements } from './native-elements.ts';
 
@@ -57,7 +58,7 @@ interface Warm {
 }
 
 export function watchNative(options: NativeBuildOptions): NativeWatch {
-  const root = resolve(options.root);
+  const root = asOnDisk(options.root);
   // Folders of its own: a build beside this one, as by `auwla build`, empties the usual ones.
   const work = join(root, '.auwla', 'native-watch');
   const outDir = `${resolve(root, options.outDir ?? 'dist/native')}-watch`;
