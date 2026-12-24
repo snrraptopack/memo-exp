@@ -1345,6 +1345,21 @@ were in `nSyncAndDrawFrame`. The browser engine took 3 to 4 s more the first tim
 saved, but for the app as it was installed, so each update and each `auwla android` read them again, on the main thread. Now they are kept
 until the languages, Android or what is read of them changes (`LocaleReader.VERSION`), and are read on a thread of their own while the screen is made.
 
+**The app is not marked debuggable** ([build.gradle.kts](../packages/universal/android/app/build.gradle.kts)). A debug build is by default, and
+Android then runs its Java without the usual speed-ups, so that a debugger can stop it anywhere. Lynx makes and lays out every element in Java, so
+it cost far more than any code of ours. A build that Android Studio starts still has the mark, which its debugger needs. The page's log and
+`--watch` do without it. A release never had it.
+
+Measured on the emulator, 24 December 2026, with a chat app, the two builds in turn, three times each:
+
+| | Debuggable | Not |
+| --- | --- | --- |
+| Until the first page is drawn | 4.5 to 4.8 s | 1.4 to 2.1 s |
+| Opening a chat of 120 messages | 4.7 to 5.5 s | 2.7 to 3 s, once 5 s |
+
+So measure an app in a build without the mark: with it, reading the cookies looked like half a second, and takes 10 ms. Translating the whole
+app to machine code beforehand (`cmd package compile -m speed`) gained nothing more.
+
 A `<WebView>` is made after the page's first frame ([WebViewBehavior.java](../packages/universal/android-elements/webview/WebViewBehavior.java)).
 Android starts a browser engine for the first one, on the main thread, and Lynx did so while it built the page.
 

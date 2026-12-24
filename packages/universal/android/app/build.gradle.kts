@@ -65,6 +65,12 @@ android {
 
     buildTypes {
         debug {
+            // Android runs the Java of an app marked debuggable without its usual speed-ups, so that a
+            // debugger can stop it anywhere. Lynx makes every element in Java: such an app took twice as
+            // long to open. So only a build that Android Studio makes is, whose debugger needs it.
+            // The page's own JavaScript is not affected, nor is its log.
+            isDebuggable = providers.gradleProperty("android.injected.invoked.from.ide").isPresent
+
             // The bundle in a debug build may reach a server on the PC over plain HTTP
             // (`http://localhost:3001`, with `adb reverse`).
             manifestPlaceholders["usesCleartextTraffic"] = "true"

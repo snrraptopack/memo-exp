@@ -56,6 +56,16 @@ it('writes the Android project with the bundle, the name and the SDK in it', () 
   expect(existsSync(join(project, 'app/src/main/old.txt'))).toBe(false);
 });
 
+it('marks the app debuggable for Android Studio alone, as it opens and draws far slower with the mark', () => {
+  const root = projectFolder();
+  writeFileSync(join(root, 'app.bundle'), '');
+  const project = writeProject({ root, settings: settingsOf({}, root), bundle: join(root, 'app.bundle'), sdk: '/sdk' });
+  const gradle = readFileSync(join(project, 'app/build.gradle.kts'), 'utf8');
+  // Without a line of its own, a debug build has the mark.
+  const marks = [...gradle.matchAll(/isDebuggable = (.+)/g)].map((match) => match[1]!.trim());
+  expect(marks).toEqual(['providers.gradleProperty("android.injected.invoked.from.ide").isPresent']);
+});
+
 it("puts the app's own name, id, colors and icon in the project", () => {
   const root = projectFolder();
   writeFileSync(join(root, 'app.bundle'), '');
