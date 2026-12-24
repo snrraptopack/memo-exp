@@ -587,6 +587,8 @@ export interface SourceBuilderPlan {
    * values it only may change wait.
    */
   readonly definite: readonly BindingNode[];
+  /** The targets it may give another value, though not for sure (`BodyBuilder.reassigns`). */
+  readonly reassigned: readonly BindingNode[];
   readonly owner: Node | null;
 }
 

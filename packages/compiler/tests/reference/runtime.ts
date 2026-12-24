@@ -123,6 +123,14 @@ interface LiteralFieldRecord {
   inputs: unknown;
 }
 
+/**
+ * Whether a call that is given `value`, or a method called on it, could change it. A string or a number has nothing to
+ * change, so it does not wait for a statement that only passes it on.
+ */
+function isChangeable(value: unknown): boolean {
+  return (typeof value === 'object' && value !== null) || typeof value === 'function';
+}
+
 function readValues(reads: Iterable<ReadValue>): unknown[] {
   return [...reads].map((read) => read.peek());
 }
@@ -567,7 +575,8 @@ export class Instance {
       this.blocked.set(key, {
         pending: current,
         targets: mayBuild().map((target, position) => [target, () => {
-          return !this.initializersRun.has(index) || this.confirmations.has(`${key}:${position}`);
+          return isChangeable(target.peek())
+            && (!this.initializersRun.has(index) || this.confirmations.has(`${key}:${position}`));
         }] as const),
       });
     } else {
@@ -799,7 +808,9 @@ export class Instance {
         pending,
         targets: [
           ...targets.map((slot) => [slot, () => true] as const),
-          ...mayBuild.map(([slot, observe, position]) => [slot, () => this.mayChange(observe, position)] as const),
+          ...mayBuild.map(([slot, observe, position]) => {
+            return [slot, () => isChangeable(slot.peek()) && this.mayChange(observe, position)] as const;
+          }),
         ],
       });
       return;

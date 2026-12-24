@@ -2383,6 +2383,44 @@ behaves('another binding\'s initializer that may change a value makes it wait', 
   },
 });
 
+behaves('a string passed along with a source does not wait for it', {
+  // A list with a search field over it. The field was away until the list had loaded, as the imported function might have
+  // changed what it was given. Nothing can change a string, a number or null.
+  modules: {
+    './filter.ts': `
+      export function filter(items, search, least, tag) {
+        return items.filter((item) => item.includes(search) && item.length >= least && tag === null);
+      }`,
+  },
+  source: `
+    import { $fetch, Group } from '@auwla/data';
+    import { filter } from './filter';
+    export function App() {
+      const items = $fetch('/items');
+      let search = '';
+      let least = 1;
+      let tag = null;
+      const visible = filter(items, search, least, tag);
+      return (
+        <main>
+          <input value={search} onInput={(event) => { search = event.currentTarget.value; }} />
+          <b title={least}>{search === '' ? 'all' : search}</b>
+          <i>{tag === null ? 'no tag' : tag}</i>
+          <button onClick={() => { search = 'b'; }}>only b</button>
+          <Group pending={() => <u>loading</u>}><p>{visible.join(' ')}</p></Group>
+        </main>
+      );
+    }`,
+  steps: [{ click: 'button' }, { respond: '/items', value: ['ab', 'c', 'b'] }],
+  check(container, observation) {
+    expect(container.querySelector('input')?.value).toBe(['', 'b', 'b'][observation]);
+    expect(container.querySelector('b')?.title).toBe('1');
+    expect(container.querySelector('b')?.textContent).toBe(['all', 'b', 'b'][observation]);
+    expect(container.querySelector('i')?.textContent).toBe('no tag');
+    expect(container.querySelector('main')?.lastElementChild?.textContent).toBe(['loading', 'loading', 'ab b'][observation]);
+  },
+});
+
 behaves('a statement that may change a value makes it wait for reads declared after the value', {
   source: `
     import { $fetch, Group } from '@auwla/data';

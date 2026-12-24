@@ -26,6 +26,12 @@ export interface BodyBuilder {
   /** The statement may invoke a callback now or retain it for later execution. */
   readonly invocation?: 'runtime';
   /**
+   * A possible builder that may give the binding another value, in a callback it passes on:
+   * `run(() => { count = 5; })`. Any other can only change the value itself, `sort(items)`, and a string or a number
+   * has nothing to change (`wiki/compiler/sources.md`, readiness).
+   */
+  readonly reassigns?: true;
+  /**
    * Whether the value waits while this builder waits for a source
    * (`wiki/compiler/sources.md`, readiness; decisions 2026-10-19): it writes
    * the value, calls a method on it, or passes the value itself to a call.

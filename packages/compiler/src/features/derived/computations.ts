@@ -21,15 +21,17 @@ export function collectComputations(
 
   function addBuilder(
     binding: Binding, statement: Node, certainty: BodyBuilder['certainty'], waits: boolean, invocation?: 'runtime',
+    reassigns = false,
   ) {
     const list = candidates.get(binding) ?? [];
     const existing = list.findIndex((builder) => builder.statement === statement);
     if (existing === -1) {
-      list.push({ statement, certainty, invocation, waits });
+      list.push({ statement, certainty, invocation, waits, ...(reassigns ? { reassigns } : {}) });
     } else {
       const previous = list[existing]!;
       list[existing] = {
         ...previous,
+        ...(reassigns ? { reassigns } : {}),
         certainty: certainty === 'definite' ? certainty : previous.certainty,
         waits: previous.waits || waits,
       };
@@ -94,7 +96,8 @@ export function collectComputations(
           const targetOwner = builderOwner(binding);
           const statement = bodyStatement(module, call, targetOwner);
           if (statement === null || cannotReplay(module, statement, targetOwner)) continue;
-          if (!ownedBy(binding, statement)) addBuilder(binding, statement, 'possible', true, 'runtime');
+          const reassigns = site.kind !== 'call' && site.kind !== 'argument';
+          if (!ownedBy(binding, statement)) addBuilder(binding, statement, 'possible', true, 'runtime', reassigns);
         }
       }
     }

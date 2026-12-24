@@ -205,6 +205,13 @@ export interface SourceBindingReadiness {
   readonly steps: readonly SourceBuilderReadiness[];
   /** The steps that only may change it (a method call, an argument). */
   readonly possible?: readonly SourceBuilderReadiness[];
+  /** Those of them that may give it another value, in a callback they pass on: `run(() => { count = 5; })`. */
+  readonly reassigns?: readonly SourceBuilderReadiness[];
+}
+
+/** Whether code that is given `value` could change it. Nothing can change a string, a number, a boolean or null. */
+function isChangeable(value: unknown): boolean {
+  return (typeof value === 'object' && value !== null) || typeof value === 'function';
 }
 
 export function sourceBindingInput(value: unknown, binding: SourceBindingReadiness, ignore?: SourceBuilderReadiness): unknown {
@@ -232,8 +239,16 @@ export function sourceBindingInput(value: unknown, binding: SourceBindingReadine
     // A statement that only may change the value makes it wait until it has
     // run once; after that, only if a run was seen to change it (decisions,
     // 2026-10-19; the reference's `mayChange`).
-    if (binding.possible?.includes(step) && step.ran && !step.changed?.has(binding)) {
-      return [];
+    if (binding.possible?.includes(step)) {
+      if (step.ran && !step.changed?.has(binding)) {
+        return [];
+      }
+
+      // `filter(products, search)` waits for the products, and `search` is a string: a search field that shows it has
+      // no reason to stay away until then.
+      if (!isChangeable(value) && !binding.reassigns?.includes(step)) {
+        return [];
+      }
     }
 
     const unsettled = step.waiting.sources.filter(isUnsettled);

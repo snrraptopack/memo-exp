@@ -326,6 +326,27 @@ describe("a suspension's inputs", () => {
     expect(code).not.toContain('whenSourceInputs(() => [], () => _data.createSourceComponentValue("div"');
   });
 
+  it('tells a call that may replace a value from one that may only change it', () => {
+    const code = compileModules({
+      './App.tsx': `
+        import { $fetch, Group } from '@auwla/data';
+        import { filter, run } from './unknown';
+        export function App() {
+          const settings = $fetch('/settings');
+          let search = '';
+          let count = 0;
+          const shown = filter(settings.items, search);
+          run(settings.on, () => { count = 5; });
+          return <Group pending={() => <i>loading</i>}><p>{search}</p><p>{count}</p><p>{shown}</p></Group>;
+        }
+      `,
+    })['./App.tsx']!;
+
+    // A string only given to a call cannot be another one after it. A number that a callback sets can.
+    expect(code).toMatch(/\{ taken: false, steps: \[\w+\], possible: \[\w+\], reassigns: \[\w+\] \}/);
+    expect(code).toMatch(/\{ taken: false, steps: \[\w+\], possible: \[\w+\] \}/);
+  });
+
   it('keeps non-source sites, local templates, and guarded helper parameters native in sourceFlow modules', () => {
     const code = compileModules({
       './Icon.tsx': `export function Icon({ name }: { name: string }) { return <i>{name}</i>; }`,

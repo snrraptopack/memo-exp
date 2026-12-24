@@ -571,11 +571,20 @@ export function sourceReadinessStorage(plan: ModulePlan, owner: Node | null, nam
     const stepOf = (step: Node) => expression('$$step', { step: names.of(step, '_sourceStep') });
     const possible = steps.filter((step) => !flow!.builders.get(step)!.definite.includes(binding));
 
-    declarations.push(statement('const $$cell = { taken: false, steps: $$steps, possible: $$possible };', {
+    const holes = {
       cell: names.of(binding.binding.declarations[0]!, '_sourceBinding'),
       steps: b.ArrayExpression({ elements: steps.map(stepOf) }),
       possible: b.ArrayExpression({ elements: possible.map(stepOf) }),
-    }));
+    };
+    // Rare, so only those that have some name them.
+    const reassigns = possible.filter((step) => flow!.builders.get(step)!.reassigned.includes(binding));
+
+    declarations.push(reassigns.length === 0
+      ? statement('const $$cell = { taken: false, steps: $$steps, possible: $$possible };', holes)
+      : statement('const $$cell = { taken: false, steps: $$steps, possible: $$possible, reassigns: $$reassigns };', {
+        ...holes,
+        reassigns: b.ArrayExpression({ elements: reassigns.map(stepOf) }),
+      }));
   }
 
   return declarations;

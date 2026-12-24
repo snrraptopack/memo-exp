@@ -143,7 +143,13 @@ export function planSourceFlow(
           definite.add(declaredNode);
         }
 
-        builders.set(step, { inputs, targets, definite: [...definite], owner });
+        const reassigned = new Set(previous?.reassigned ?? []);
+
+        if (builder.reassigns === true) {
+          reassigned.add(binding);
+        }
+
+        builders.set(step, { inputs, targets, definite: [...definite], reassigned: [...reassigned], owner });
 
         const owned = bindingBuilders.get(binding) ?? [];
 

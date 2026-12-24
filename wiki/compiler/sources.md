@@ -100,6 +100,20 @@ observation saw a run change it (`noteSourceChange`, passed to `emitMemos` as
 `observedChanges`). This is the reference's `mayChange` (2026-10-27, source
 generator seed -25242095).
 
+**A string does not wait for a call it is only given to** (2026-12-24). In
+`const visible = filter(products, search)`, with `filter` imported and `products` loading,
+`search` waited too, as the call might have changed it. So the search field over a list was
+away until the list had loaded, and with it the "All" chip that shows the category. Nothing can
+change a string, a number, a boolean, `null` or `undefined` that it is given, so for a step in `possible`
+such a value is ready at once (`isChangeable` in `source-readiness.ts`). Whether it is one is
+only known at run time, so the check is there. An array, an object or a function waits as before.
+
+One kind of possible step can do more: a callback passed to unknown code may give the binding another value,
+`run(settings.on, () => { count = 5; })`. The compiler tells these apart (`BodyBuilder.reassigns`) and lists them in the
+readiness cell as `reassigns`; for them the number waits too. Cells without such a step do not have the field.
+The reference does the same for what it is given (`isChangeable` in `reference/runtime.ts`); it has never traced a
+callback given to unknown code, so that part is pinned by `plan.test.ts` and `transparent.test.ts`.
+
 The reference tracks a memo's initializer separately from its slot value
 (`MemoSlot.initializer`): a later body write can replace a `Waiting` value while
 the initializer has still not run (generator seed 1932424307). A declarator
