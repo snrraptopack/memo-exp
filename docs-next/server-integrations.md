@@ -111,6 +111,10 @@ app.post('/api/orders', { body: Order }, ({ body, services }) => {
 app.get('/api/orders', { query: Search }, ({ query, services }) => {
   return services.orders.search(query.q, query.page);
 });
+
+app.get('/api/orders/:id', { params: z.object({ id: z.coerce.number() }) }, ({ params, services }) => {
+  return services.orders.find(params.id);
+});
 ```
 
 A request that doesn't match answers 400, and the handler doesn't run:
@@ -128,8 +132,14 @@ A request that doesn't match answers 400, and the handler doesn't run:
   `request` itself, which a webhook needs to check a signature over the raw body.
 - `query` and `params` arrive as text, so use a coercing schema for a number. A name
   or a form field sent more than once is an array.
-- Middleware goes between the schemas and the handler, and runs before the check:
-  `app.post('/api/orders', { body: Order }, member, handler)`.
+- Middleware and guards go between the schemas and the handler, and run before the
+  check, so a caller who isn't signed in gets the 401 and hears nothing about the body:
+
+```ts
+app.post('/api/orders', { body: Order }, member, ({ body, state, services }) => {
+  return services.orders.add(state.session.userId, body.item, body.amount);
+});
+```
 
 ## Running inside another HTTP server
 
