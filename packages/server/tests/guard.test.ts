@@ -1,5 +1,5 @@
 /** `define.guard`: a check that puts what it found on `state`, before routes and server functions. */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { waitFor } from '../../../test-support/helpers';
 import { createDefine, error, serve } from '../src';
 import { createServerFunctionRoutes, createServerRouter } from '../src/http-router';
@@ -130,8 +130,8 @@ describe('define.guard', () => {
     expect(rest).toContain('401');
   });
 
-  it('guards a WebSocket as it opens and before each message it is sent', async () => {
-    const signedIn = new Set(['ada', 'bob']);
+  it('guards a WebSocket as it opens, before each message it sends, and while it only listens', async () => {
+    const signedIn = new Set(['ada', 'bob', 'cy']);
     const member = define.guard(({ request }) => {
       const userId = request.headers.get('x-user') ?? '';
       return signedIn.has(userId) ? { session: { userId } } : error({ message: 'Signed out.' }, { status: 401 });
@@ -177,6 +177,21 @@ describe('define.guard', () => {
     expect(handled).toEqual(['hello']);
     bob.say(1, 'bye');
     await waitFor(() => expect(bob.frames.join()).toContain('bob: bye'));
+
+    // Signed out and only listening: gone before the room's next message, once the last check is 5 s old.
+    const cy = connect('cy');
+    await waitFor(() => expect(cy.frames).toHaveLength(1));
+    signedIn.delete('cy');
+    const real = performance.now.bind(performance);
+    const clock = spyOn(performance, 'now').mockImplementation(() => real() + 5_000);
+    try {
+      bob.say(2, 'secret');
+      expect(await cy.closed).toBe(1008);
+      await waitFor(() => expect(bob.frames.join()).toContain('bob: secret'));
+      expect(cy.frames.join()).not.toContain('secret');
+    } finally {
+      clock.mockRestore();
+    }
     bob.socket.close();
   });
 

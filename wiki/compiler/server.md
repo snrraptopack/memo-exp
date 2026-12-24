@@ -691,8 +691,18 @@ and a scheduled `refresh` check, which so notices a session that ended with no c
 throws `liveQueryRejection(answer)`, which ends the read with the middleware's status and body, as
 a function's own `error()` does. The socket room (`websocket/room.ts`) checks before each incoming
 message: a refusal answers that message with an error frame and closes with 1008, which the
-browser leaves closed. A socket that only listens is checked at its next message. Tests:
-`packages/server/tests/live-access.test.ts`.
+browser leaves closed.
+
+A socket that only listens is checked too, since 2026-12-24: until then it heard its room until it
+next sent something. Before anything goes to a room (a handler's result, a `close` handler's, a frame
+from another instance), `checkListeners` asks for every connection whose last check is `ACCESS_STANDS`
+(5 s) old, side by side, and a refused one is out of the room before the message is sent. Checking
+every listener for every message, as a live read does, would look up each session many times a second
+in a busy room. `checkDue` holds when the first is due, so any other message only compares a number,
+and a quiet room checks nobody. A check that fails instead of refusing (a 5xx, 429 or 408, a throw, or
+nothing for 5 s) also sends the listener nothing, but closes with 1013, so the browser connects again
+and reads the room afresh. Tests: `packages/server/tests/live-access.test.ts`, and over real
+sockets `guard.test.ts`.
 
 ## Live data on several instances (FINALIZE L5–L8, 2026-11-30)
 

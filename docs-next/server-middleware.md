@@ -105,8 +105,8 @@ the function is made with it.
 
 It also guards what stays open. A live read runs it again before each later update, so
 someone who signs out stops receiving them. A `websocket` function runs it as the socket
-opens and before each message the browser sends, and closes the socket when it refuses.
-A socket that only listens keeps receiving its room's messages until it sends one.
+opens and before each message the browser sends. Someone who only listens is checked
+before a message reaches them, at most once every 5 seconds. A refusal closes the socket.
 
 ## After the handler
 
