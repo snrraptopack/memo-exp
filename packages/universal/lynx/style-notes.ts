@@ -9,6 +9,7 @@
  */
 import type { ColorNote, CssNotes, GeneratedBox, ScopedVars, StyleHint } from '../src/lynx-css';
 import { COLOR_VARIABLE, NO_LIMIT, type GeneratedPlace, type LeastInset } from '../src/lynx-names';
+import { isPhone } from './platform';
 
 export type StyleNotes = CssNotes;
 
@@ -59,6 +60,9 @@ let knownAround = new Map<string, string>();
 /** Each different set of hints once, so that two elements built alike have the same object (`Flow.classesChanged`). */
 let differentHints = new Map<string, Hints>();
 
+/** Whether some style has something stand in the window: `position: fixed`. */
+let hasFixed = false;
+
 /** Per-flush cache of resolved descendant hints for each visited node (`beginHintsPass` / `endHintsPass`). */
 let hintsPassDepth = 0;
 const nodeHints = new Map<PlacedNode, { readonly classes: string; readonly hints: Hints }>();
@@ -92,6 +96,7 @@ export function invalidateHintsPass(): void {
 export function setStyleNotes(next: StyleNotes | undefined): void {
   notes = next ?? NO_NOTES;
   known = new Map();
+  knownAfter = new Map();
   tellingCache = new Map();
   around = new Set(notes.around);
   knownAround = new Map();
@@ -100,6 +105,7 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   hintRules = new RulesByClass(notes.hints);
   colorRules = new RulesByClass(notes.colors ?? []);
   changesLetters = notes.hints.some(({ letters }) => letters !== undefined && letters !== 'none');
+  hasFixed = notes.hints.some(({ fixed }) => fixed === true);
   scopeRules = new RulesByClass(notes.scopedVars ?? []);
   knownScopes = new Map();
   knownColors = new Map();
@@ -234,6 +240,10 @@ function together(rules: readonly StyleHint[]): Hints {
   const hints: Hints = {};
   for (const { classes: _classes, under: _under, media: _media, ...said } of rules) {
     Object.assign(hints, said);
+  }
+  if (isPhone() && !hasFixed) {
+    // Only the desktop's `sticky.ts` asks, and `fixed.ts`. Other than for that, a box need not be laid out again as it fades.
+    delete (hints as { layer?: boolean }).layer;
   }
   const written = JSON.stringify(hints);
   let canonical = differentHints.get(written);
@@ -580,4 +590,45 @@ interface PageSize {
 /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */
 export function selectedPlaces(): readonly string[] {
   return notes.places;
+}
+
+/** What an element gives those after it. */
+interface ForThoseAfter {
+  /** The classes for the next one: `+`. */
+  readonly next: string;
+  /** The classes for every one: `~`. */
+  readonly every: string;
+}
+
+const NOTHING_AFTER: ForThoseAfter = { next: '', every: '' };
+
+/** Found once for each different set of classes. */
+let knownAfter = new Map<string, ForThoseAfter>();
+
+/** Whether some style selects an element by what stands before it: `input:checked + .chip`. */
+export function selectsSiblings(): boolean {
+  return notes.siblings !== undefined && notes.siblings.length > 0;
+}
+
+/** The classes that an element with these ones gives to those after it (`siblingsAsClasses`, `src/lynx-css.ts`). */
+export function classesForThoseAfter(classes: string): ForThoseAfter {
+  if (!selectsSiblings()) {
+    return NOTHING_AFTER;
+  }
+  let found = knownAfter.get(classes);
+  if (found === undefined) {
+    const own = new Set(classes.split(' '));
+    const fitting = notes.siblings!.filter(({ needs, lacks }) => needs.every((name) => own.has(name)) && !lacks.some((name) => own.has(name)));
+    const given = (anywhere: boolean) => fitting.filter((one) => one.anywhere === anywhere).map(({ className }) => className).join(' ');
+    found = fitting.length === 0 ? NOTHING_AFTER : { next: given(false), every: given(true) };
+    knownAfter.set(classes, found);
+  }
+  return found;
+}
+
+/** Whether an element whose classes were `before` and are `now` gives those after it other ones. */
+export function tellsThoseAfter(before: string, now: string): boolean {
+  const had = classesForThoseAfter(before);
+  const has = classesForThoseAfter(now);
+  return had !== has && (had.next !== has.next || had.every !== has.every);
 }

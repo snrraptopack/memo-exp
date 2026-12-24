@@ -171,6 +171,8 @@ export interface StyleHint extends SideHints {
   readonly top?: number;
   /** Whether it stands in the window: `position: fixed`. */
   readonly fixed?: true;
+  /** Whether it is a layer of its own, by its `opacity` or `transform`. Only for an app that has something sticky or fixed. */
+  readonly layer?: boolean;
 }
 
 /** A rule that gives an element one of them, by its `content`. */
@@ -180,6 +182,16 @@ export interface GeneratedBox {
   readonly classes: readonly string[];
   /** Its words: each a text, or the name of the element's attribute that has it (`attr(data-count)`). */
   readonly content: readonly (string | { readonly attribute: string })[];
+}
+
+/** An element that gives those after it a class. */
+export interface SiblingNote {
+  /** The classes it has, and those it has not. */
+  readonly needs: readonly string[];
+  readonly lacks: readonly string[];
+  /** Whether all that come after it get the class (`~`), or only the next one (`+`). */
+  readonly anywhere: boolean;
+  readonly className: string;
 }
 
 /** What the page has to know of the app's CSS, beside the CSS itself. */
@@ -195,6 +207,8 @@ export interface CssNotes {
   readonly attributes: { readonly name: string; readonly value: string | null; readonly className: string }[];
   /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */
   readonly places: string[];
+  /** What some style wants to stand before an element, `input:checked` in `input:checked + .chip` (`siblingsAsClasses`). */
+  readonly siblings?: SiblingNote[];
   /** The rules for `::before` and `::after`. */
   readonly generated: GeneratedBox[];
   /** The widths, and apart from them the heights, in pixels, at which some `@media` begins or ends. */
@@ -210,7 +224,7 @@ export interface CssNotes {
 }
 
 export function cssNotes(): CssNotes {
-  return { blurs: [], hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [], around: [] };
+  return { blurs: [], hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], siblings: [], generated: [], breakpoints: [], schemes: [], around: [] };
 }
 
 /** What all of an app's CSS says together, which each file is rewritten by. */
@@ -239,6 +253,8 @@ export interface CssContext {
    * say it is for a grid, `.mine { justify-items: end }`.
    */
   readonly placesOwn: boolean;
+  /** Whether a style has something stay as the page scrolls: `position: sticky` or `fixed`. */
+  readonly stays: boolean;
 }
 
 /** Notes whether a rule's grid is a column of flexbox here (`StyleHint.stack`), and what its rows take of its height. */
@@ -310,6 +326,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     asked: variablesWithin(asked, definitions),
     grids,
     placesOwn,
+    stays: files.some((css) => /\bposition\s*:\s*(?:fixed|(?:-webkit-)?sticky)\b/.test(css)),
   };
 }
 
@@ -348,6 +365,9 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       }
     },
   });
+
+  idsAsClasses(ast, notes);
+  walk(ast, { visit: 'Rule', enter: (rule) => siblingsAsClasses(rule, notes, context.stylesTags) });
 
   walk(ast, {
     visit: 'Atrule',
@@ -392,7 +412,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       noteScopedVars(rule, media, context);
       // Note layout hints before rewriting declarations (e.g. `inline-flex` → `flex`) so Flow
       // still knows whether an element stands inline among words.
-      noteHints(rule, media, notes, context.placesOwn);
+      noteHints(rule, media, context);
       const sides = notes.sides === true ? sidesOf(rule, context.variables) : {};
       if (Object.keys(sides).length > 0) {
         pushHint(rule, media, sides, notes);
@@ -1024,7 +1044,12 @@ const STICKY = 'var(--aw-sticky, relative)';
 
 /** Whether a rule makes its element a layer of its own to Lynx, as a `transform` and an `opacity` do. */
 function makesLayer({ said }: ReadRule): boolean {
-  return !/^(?:none)?$/.test(said.get('transform') ?? '') || !/^(?:1(?:\.0*)?|100%)?$/.test(said.get('opacity') ?? '');
+  return isLayerBy('transform', said.get('transform') ?? '') || isLayerBy('opacity', said.get('opacity') ?? '');
+}
+
+/** Whether an element is a layer of its own with this `transform` or `opacity`. */
+function isLayerBy(property: string, value: string): boolean {
+  return property === 'transform' ? !/^(?:none)?$/.test(value) : !/^(?:1(?:\.0*)?|100%)?$/.test(value);
 }
 
 /** What has Lynx on Android make a view of its own of a box that it otherwise draws into the one around it. */
@@ -1044,31 +1069,113 @@ function makesView({ said }: ReadRule): boolean {
  *
  * A box that gets a shadow or an outline in some state becomes a view of its own the first time, and what is in it is
  * moved there too. Naming the middle it has anyway, with `transform-origin`, makes it one from the start.
+ *
+ * The state may also be of something around the box, as for a page in `html[data-navigating] #main { opacity: .7 }`. Lynx
+ * draws a `transition` of the `opacity` without looking at what else that changes, and in a box with nothing to draw it
+ * leaves the elements with a `z-index` where they were. So a page faded while the next one loaded, and its filter bar did
+ * not, until the page was a layer from the start. What is `position: fixed` in it stays in the window (`lynx/fixed.ts`).
  */
 function steadyLayers(ast: CssNode): void {
   const rules = rulesIn(ast);
   for (const state of rules.filter((rule) => makesLayer(rule) || makesView(rule))) {
-    const own = state.subjects.flatMap((classes) => rules.filter(({ subjects }) => (
-      subjects.some((names) => names.length < classes.length
-        // Not for a tag, which would be all of them.
-        && names.some((name) => !name.startsWith('aw-'))
-        && names.every((name) => classes.includes(name)))
-    )));
-    // A `transform` does for both.
-    const isSteady = own.some((rule) => rule.said.has('transform') || (!makesLayer(state) && makesView(rule)));
-    if (own.length > 0 && !isSteady) {
-      const [property, value] = makesLayer(state) ? ['transform', 'var(--aw-steady, none)'] : ['transform-origin', '50% 50%'];
-      own[0]!.block.prependData(declarationOf([property!, value!]));
+    const toLayer = makesLayer(state);
+    state.subjects.forEach((_names, at) => {
+      const own = rules.filter((rule) => (
+        (rule.media === '' || rule.media === state.media) && rule.subjects.some((_classes, index) => isWithoutState(state, at, rule, index))
+      ));
+      // A `transform` does for both.
+      const isSteady = own.some((rule) => rule.said.has('transform') || (!toLayer && makesView(rule)));
+      if (isSteady) {
+        return;
+      }
+
+      const box = own[0] ?? (toLayer ? ruleWithoutState(state, at) : undefined);
+      if (box === undefined) {
+        return;
+      }
+      const [property, value] = toLayer ? ['transform', 'var(--aw-steady, none)'] : ['transform-origin', '50% 50%'];
+      box.block.prependData(declarationOf([property!, value!]));
       // The next state of the same box finds it done.
-      (own[0]!.said as Map<string, string>).set(property!, '');
-    }
+      (box.said as Map<string, string>).set(property!, '');
+      if (own.length === 0) {
+        rules.push(box);
+      }
+    });
   }
+}
+
+/**
+ * Whether `rule`, by its selector `index`, is for the element that selector `at` of `state` is for, and also when that is
+ * not in its state: `.search` for `.search.focused`, and `.menu .panel` for `.menu.open .panel`.
+ */
+function isWithoutState(state: ReadRule, at: number, rule: ReadRule, index: number): boolean {
+  const [classes, names] = [state.subjects[at]!, rule.subjects[index]!];
+  if (!names.some(isForFew) || !names.every((name) => classes.includes(name))) {
+    return false;
+  }
+  if (names.length < classes.length) {
+    return true;
+  }
+  const [around, needed] = [state.arounds[at]!, rule.arounds[index]!.flat()];
+  return isStateAround(around)
+    && needed.length < around.flat().length
+    && needed.every((name) => around.some((part) => part.includes(name)));
+}
+
+/**
+ * Whether a class is for some elements the app chose, by a class, an id or an attribute. That of a tag or a component is
+ * for all of them, but of `<main>` a page has one.
+ */
+function isForFew(name: string): boolean {
+  return !name.startsWith('aw-') || name.startsWith(ATTRIBUTE_CLASS_PREFIX) || name.startsWith(ID_CLASS_PREFIX) || name === tagClass('main');
+}
+
+/**
+ * Whether what stands around an element says that something is in a state, as in `[data-navigating] #main` and
+ * `.menu.open .panel`. A class alone, as in `.hero .photo`, says where the element is, which does not change.
+ */
+function isStateAround(around: readonly (readonly string[])[]): boolean {
+  return around.some((part) => (
+    part.some((name) => name.startsWith('aw-') && !TAG_CLASSES.has(name) && !name.startsWith(ID_CLASS_PREFIX))
+    || new Set(part.filter((name) => !name.startsWith('aw-'))).size > 1
+  ));
+}
+
+/**
+ * A new rule for the box that selector `at` of `state` is for, without the state it is in. It stands before that one.
+ * Undefined where that would be for many elements, as all of a tag are.
+ */
+function ruleWithoutState(state: ReadRule, at: number): ReadRule | undefined {
+  const names = state.subjects[at]!;
+  const selector = state.rule.prelude.type === 'SelectorList' ? state.rule.prelude.children.toArray()[at] : undefined;
+  if (selector?.type !== 'Selector' || !isStateAround(state.arounds[at]!) || !names.some(isForFew)) {
+    return undefined;
+  }
+  const parts = selector.children.toArray();
+  const subject = parts.slice(parts.findLastIndex((part) => part.type === 'Combinator') + 1);
+  if (subject.some((part) => part.type !== 'ClassSelector')) {
+    return undefined;
+  }
+
+  const block = new List<CssNode>();
+  const own: CssNode = { type: 'Selector', children: new List<CssNode>().fromArray(subject.map((part) => ({ ...part }))) };
+  const rule: Rule = {
+    type: 'Rule',
+    prelude: { type: 'SelectorList', children: new List<CssNode>().fromArray([own]) },
+    block: { type: 'Block', children: block },
+  };
+  state.list.insertData(rule, state.item);
+  return { said: new Map(), subjects: [names], arounds: [[]], block, media: state.media, rule, item: state.item, list: state.list };
 }
 
 /** A rule as it is read to compare it with others: what it says, and the classes of the elements it is for. */
 interface ReadRule {
   readonly said: ReadonlyMap<string, string>;
   readonly subjects: readonly (readonly string[])[];
+  /** For each of those, the classes on the elements it has to stand in (`classesAround`). */
+  readonly arounds: readonly (readonly (readonly string[])[])[];
+  readonly item: ListItem<CssNode>;
+  readonly list: List<CssNode>;
   readonly block: List<CssNode>;
   /** The condition of the `@media` it is in, or ''. */
   readonly media: string;
@@ -1079,13 +1186,23 @@ function rulesIn(ast: CssNode): ReadRule[] {
   const rules: ReadRule[] = [];
   walk(ast, {
     visit: 'Rule',
-    enter(rule) {
+    enter(rule, item, list) {
       const media = this.atrule?.name === 'media' && this.atrule.prelude !== null ? generate(this.atrule.prelude) : '';
-      if (rule.prelude.type === 'SelectorList') {
+      if (rule.prelude.type === 'SelectorList' && item !== null && list !== null) {
         const said = new Map(rule.block.children.toArray().flatMap((node) => (
           node.type === 'Declaration' ? [[node.property, valueOf(node)] as const] : []
         )));
-        rules.push({ said, subjects: rule.prelude.children.toArray().map(classesOfSubject), block: rule.block.children, media, rule });
+        const selectors = rule.prelude.children.toArray();
+        rules.push({
+          said,
+          subjects: selectors.map(classesOfSubject),
+          arounds: selectors.map(classesAround),
+          item,
+          list,
+          block: rule.block.children,
+          media,
+          rule,
+        });
       }
     },
   });
@@ -1458,7 +1575,7 @@ function isTransientSelector(selector: CssNode): boolean {
 }
 
 /** Note what a rule says of how its elements are built. */
-function noteHints(rule: Rule, media: string, notes: CssNotes, placesOwn: boolean): void {
+function noteHints(rule: Rule, media: string, { notes, placesOwn, stays }: CssContext): void {
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
   let color: { readonly value: string; readonly important: boolean } | undefined;
   rule.block.children.forEach((node) => {
@@ -1466,6 +1583,13 @@ function noteHints(rule: Rule, media: string, notes: CssNotes, placesOwn: boolea
       return;
     }
     const value = valueOf(node);
+    if (stays && /^(?:opacity|transform)$/.test(node.property)) {
+      hint.layer = hint.layer === true || isLayerBy(node.property, value);
+      if (!hint.layer && !notes.hints.some(({ layer }) => layer === true)) {
+        // Said only where it takes back what another rule may have said.
+        delete hint.layer;
+      }
+    }
     const across = acrossBy(node.property, value);
     if (across !== undefined && (across !== 'start' || node.property !== 'margin' || value !== '0')) {
       hint.across = across;
@@ -1670,6 +1794,91 @@ function cursorTextRule(rule: Rule): Rule | null {
   return parse(`${selectors.join(', ')} { cursor: ${valueOf(cursor)}; }`, { context: 'rule' }) as Rule;
 }
 
+/**
+ * Select by a class what stands after another element: `input:checked + .chip` as `.aw-next-0.chip`, and `.a ~ .b` the
+ * same way. The page gives the class to each element that has such a one before it (`Flow.markPlaces`).
+ *
+ * Lynx knows both, but not as an app needs them. It goes by its own elements, where words and boxes in one line have a
+ * box around them that the app never wrote, so the two may not stand side by side there. And as an element's classes
+ * change it looks again at that element and at what is in it, never at the one after it: a chosen size was not marked.
+ */
+function siblingsAsClasses(rule: Rule, notes: CssNotes, stylesTags: boolean): void {
+  if (rule.prelude.type !== 'SelectorList' || notes.siblings === undefined) {
+    return;
+  }
+  const { siblings } = notes;
+  rule.prelude.children.forEach((selector) => {
+    if (selector.type !== 'Selector' || !selector.children.some(isSiblingCombinator)) {
+      return;
+    }
+    // From the left, so that in `.a + .b + .c` the second has its class as the third asks for it.
+    let done: CssNode[] = [];
+    let rest = selector.children.toArray();
+    while (rest.length > 0) {
+      const at = rest.findIndex(isSiblingCombinator);
+      if (at === -1) {
+        done.push(...rest);
+        break;
+      }
+      const before = [...done, ...rest.slice(0, at)];
+      const begins = before.findLastIndex((part) => part.type === 'Combinator') + 1;
+      const asked = classesAsked(before.slice(begins));
+      const isAfterAnother = begins > 0 && isSiblingCombinator(before[begins - 1]!);
+      if (asked === null || isAfterAnother) {
+        // It asks for more than classes, as `:hover` does. Lynx has a try at it.
+        done = [...before, rest[at]!];
+        rest = rest.slice(at + 1);
+        continue;
+      }
+
+      const anywhere = (rest[at] as { name: string }).name === '~';
+      // Each once: one may stand there more often for its weight.
+      const needs = [...new Set(asked.needs)];
+      let known = siblings.find((one) => (
+        one.anywhere === anywhere && one.needs.join(' ') === needs.join(' ') && one.lacks.join(' ') === asked.lacks.join(' ')
+      ));
+      if (known === undefined) {
+        known = { needs, lacks: asked.lacks, anywhere, className: `aw-next-${siblings.length}` };
+        siblings.push(known);
+      }
+      // As many times as the classes it stands for weigh (`weighClasses`), so the rule wins over the same ones as before.
+      const weight = asked.needs.reduce((sum, name) => sum + (stylesTags && !name.startsWith('aw-') ? 3 : 1), 0);
+      const marks = Array.from({ length: Math.max(1, weight) }, (): CssNode => ({ type: 'ClassSelector', name: known.className }));
+      const after = rest.slice(at + 1);
+      const isStar = after[0]?.type === 'TypeSelector' && after[0].name === '*';
+      done = before.slice(0, begins);
+      rest = [...marks, ...(isStar ? after.slice(1) : after)];
+    }
+    selector.children = new List<CssNode>().fromArray(done);
+  });
+}
+
+function isSiblingCombinator(node: CssNode): boolean {
+  return node.type === 'Combinator' && /^[+~]$/.test(node.name);
+}
+
+/** The classes that `parts` ask of one element, and those it must not have. Null if they ask for anything else. */
+function classesAsked(parts: readonly CssNode[]): { readonly needs: string[]; readonly lacks: string[] } | null {
+  const needs: string[] = [];
+  const lacks: string[] = [];
+  for (const part of parts) {
+    if (part.type === 'ClassSelector') {
+      needs.push(part.name);
+    } else if (part.type === 'PseudoClassSelector' && part.name === 'not' && part.children?.first?.type === 'SelectorList') {
+      for (const selector of part.children.first.children.toArray()) {
+        const [only, ...more] = selector.type === 'Selector' ? selector.children.toArray() : [];
+        if (only?.type !== 'ClassSelector' || more.length > 0) {
+          return null;
+        }
+        lacks.push(only.name);
+      }
+    } else if (part.type !== 'TypeSelector' || part.name !== '*') {
+      return null;
+    }
+  }
+  return { needs, lacks };
+}
+
 /** Write each of the app's own classes three times, so that it wins over the class of a tag. */
 function weighClasses(ast: CssNode): void {
   walk(ast, {
@@ -1751,15 +1960,15 @@ function noteSurroundings(rule: Rule, notes: CssNotes): void {
   });
 }
 
-/** The classes that a part of a selector asks of one element. */
+/** The classes that a part of a selector asks of one element. Each once, though one may stand there more often for its weight. */
 function classesIn(parts: readonly CssNode[]): string[] {
-  return parts.flatMap((part) => {
+  return [...new Set(parts.flatMap((part) => {
     if (part.type === 'ClassSelector') {
       return [part.name];
     }
     const scope = part.type === 'PseudoClassSelector' && part.name === 'where' ? scopeAttribute(part) : null;
     return scope === null ? [] : [SCOPE_CLASS_PREFIX + scope];
-  });
+  }))];
 }
 
 /** The native counterpart of one simple selector, or null to keep it as written. */
@@ -1808,15 +2017,46 @@ function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
   if (node.type === 'AttributeSelector' && (node.matcher === null || node.matcher === '=') && !node.name.name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
     const { name } = node.name;
     const value = node.value === null ? null : node.value.type === 'String' ? node.value.value : node.value.name;
-    let known = notes.attributes.find((attribute) => attribute.name === name && attribute.value === value);
-    if (known === undefined) {
-      known = { name, value, className: `aw-at-${notes.attributes.length}` };
-      notes.attributes.push(known);
-    }
-    return { type: 'ClassSelector', name: known.className };
+    return { type: 'ClassSelector', name: attributeClass(notes, ATTRIBUTE_CLASS_PREFIX, name, value) };
   }
 
   return null;
+}
+
+/** What the class begins with that stands for an attribute some style selects by, and that for an `id`. */
+const ATTRIBUTE_CLASS_PREFIX = 'aw-at-';
+const ID_CLASS_PREFIX = 'aw-id-';
+
+/** The class that stands for an attribute, noted for the page, which gives it to the elements that have that. */
+function attributeClass({ attributes }: CssNotes, prefix: string, name: string, value: string | null): string {
+  let known = attributes.find((attribute) => attribute.name === name && attribute.value === value && attribute.className.startsWith(prefix));
+  if (known === undefined) {
+    known = { name, value, className: `${prefix}${attributes.length}` };
+    attributes.push(known);
+  }
+  return known.className;
+}
+
+/** How many times the class for an `id` is written: more than the classes of any other rule weigh (`weighClasses`). */
+const ID_WEIGHT = 12;
+
+/**
+ * `#main` is `[id="main"]` in CSS, and wins over any classes. So it becomes a class as an attribute does. Lynx does know
+ * ids, but then the page would have to know them too: `#menu.open { display: flex }` was noted for every `.open`.
+ */
+function idsAsClasses(ast: CssNode, notes: CssNotes): void {
+  walk(ast, {
+    visit: 'IdSelector',
+    enter({ name }, item, list) {
+      if (item !== null && list !== null) {
+        const className = attributeClass(notes, ID_CLASS_PREFIX, 'id', name);
+        for (let count = 1; count < ID_WEIGHT; count += 1) {
+          list.insertData({ type: 'ClassSelector', name: className }, item);
+        }
+        list.replace(item, list.createItem({ type: 'ClassSelector', name: className }));
+      }
+    },
+  });
 }
 
 /**

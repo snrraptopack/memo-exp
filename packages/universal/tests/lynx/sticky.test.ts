@@ -1,7 +1,8 @@
 /** `position: sticky` on the desktop (`lynx/sticky.ts`): where the element goes as its scroller scrolls. */
 import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
-import { pageVariables, recheckSticky, Sticky, type StickyState } from '../../lynx/sticky';
+import { flushPage } from '../../lynx/flush';
+import { layersChanged, pageVariables, recheckSticky, Sticky, type StickyState } from '../../lynx/sticky';
 
 interface Box {
   top: number;
@@ -49,13 +50,15 @@ function page(top: number, options: { parentHeight?: number; canPin?: boolean; w
   const parent: Box = { top: 0, height: parentHeight };
   const scroller: Box = { top: 0, height: 500 };
   const states: StickyState[] = [];
+  /** Whether a box around the element is a layer now. */
+  const around = { isLayer: false };
   let hasSpacer = false;
   const sticky = new Sticky(
     () => element as never,
     () => parent as never,
     () => (hasSpacer ? (spacer as never) : undefined),
     scroller as never,
-    canPin,
+    () => canPin && !around.isLayer,
     top,
     (state) => {
       hasSpacer = state.kind === 'fixed';
@@ -71,8 +74,35 @@ function page(top: number, options: { parentHeight?: number; canPin?: boolean; w
     listeners.forEach((hear) => hear({ detail: { scrollTop } }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { sticky, scrollTo, states, element, spacer };
+  return { sticky, scrollTo, states, element, spacer, around };
 }
+
+it('is not `position: fixed` while a box around it is a layer, nor right after', async () => {
+  const { sticky, scrollTo, states, around } = page(0, { canPin: true });
+  try {
+    await scrollTo(200);
+    expect(states.at(-1)?.kind).toBe('fixed');
+
+    // The page fades. Fixed in there, it would go up by all that is scrolled.
+    around.isLayer = true;
+    layersChanged();
+    flushPage();
+    expect(states.at(-1)).toEqual({ kind: 'flow', by: 100 });
+
+    // It fades back, which takes a moment.
+    around.isLayer = false;
+    layersChanged();
+    flushPage();
+    await scrollTo(220);
+    expect(states.at(-1)).toEqual({ kind: 'flow', by: 120 });
+
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    await scrollTo(240);
+    expect(states.at(-1)?.kind).toBe('fixed');
+  } finally {
+    sticky.stop();
+  }
+});
 
 it('stays at its `top` once a nested scroller has scrolled that far, and goes back', async () => {
   const { sticky, scrollTo, states } = page(20);

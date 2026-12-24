@@ -34,6 +34,7 @@ import {
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { RouteHistory } from '@auwla/router';
 import { ElementAnimation, type Frame } from './animate';
+import { hangAgainSoon } from './fixed';
 import { beforeFlush, flushPage } from './flush';
 import { watchTree, type NativeNode } from './native-tree';
 import { pagePlace, pageScrollTop, rememberPagePlace, showPagePlace } from './page-scroll';
@@ -267,6 +268,17 @@ export function startPageMotion(
     let ended = false;
     let incoming: ElementAnimation | undefined;
     let fading: ElementAnimation | undefined;
+    /** The views those animate. */
+    const moved = new Set<NativeNode>();
+
+    /** Let both go. What is fixed in a view that moved goes back to the window then (`fixed.ts`). */
+    function letGo(): void {
+      incoming?.cancel();
+      incoming = undefined;
+      fading?.cancel();
+      moved.forEach(hangAgainSoon);
+      moved.clear();
+    }
 
     /**
      * Attach an animation once the current flush's dirty `Flow`s have settled, so we never run
@@ -287,6 +299,7 @@ export function startPageMotion(
         if (element === undefined) {
           return;
         }
+        moved.add(node);
         incoming = new ElementAnimation(element, framesIn(direction, middle), {
           duration: DURATION,
           easing: EASING,
@@ -304,6 +317,7 @@ export function startPageMotion(
           return;
         }
         fading?.cancel();
+        moved.add(node);
         fading = new ElementAnimation(element, framesFade(), {
           duration: FADE_DURATION,
           easing: EASING,
@@ -331,8 +345,7 @@ export function startPageMotion(
         if (move === next) {
           move = undefined;
         }
-        incoming?.cancel();
-        fading?.cancel();
+        letGo();
         setMoving(false);
       },
     };
@@ -381,6 +394,9 @@ export function startPageMotion(
           setMoving(false);
           if (watchParent === undefined && fading === undefined) {
             next.end();
+          } else {
+            // The page's content may come long after.
+            moved.forEach(hangAgainSoon);
           }
         }, DURATION + LAST_FRAMES);
       }

@@ -12,8 +12,8 @@ interface FakeElement {
   readonly children: FakeElement[];
   parent: FakeElement | undefined;
   words: string | undefined;
-  /** The `id` that styles find it by (`__SetID`). */
-  styledId?: string | null;
+  /** The classes that styles find it by (`__SetClasses`). */
+  classes?: string;
 }
 
 let nextId = 1;
@@ -28,6 +28,8 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestr
 
 const { NativeNode, setLinkFollower } = await import('../../lynx/native-tree');
 const { flushPage } = await import('../../lynx/flush');
+const { setStyleNotes } = await import('../../lynx/style-notes');
+const { cssContext, toLynxCss } = await import('../../src/lynx-css');
 
 beforeEach(() => {
   nextId = 1;
@@ -58,11 +60,11 @@ beforeEach(() => {
       element.words = String(value);
     }
   });
-  for (const name of ['__SetClasses', '__SetInlineStyles', '__AddEventListener', '__RemoveEventListener']) {
+  for (const name of ['__SetInlineStyles', '__AddEventListener', '__RemoveEventListener']) {
     stubGlobal(name, () => {});
   }
-  stubGlobal('__SetID', (element: FakeElement, id: string | null) => {
-    element.styledId = id;
+  stubGlobal('__SetClasses', (element: FakeElement, classes: string) => {
+    element.classes = classes;
   });
   stubGlobal('__GetElementUniqueID', (element: FakeElement) => element.id);
   stubGlobal('__InvokeUIMethod', (_element: FakeElement, _method: string, _parameters: object, answered: (said: unknown) => void) => {
@@ -99,23 +101,34 @@ it("gives a link's whole address, from the page shown, and the written one as an
   }
 });
 
-it('gives Lynx the id of an element, which the rules for `#id` ask for', () => {
-  const idOf = (node: InstanceType<typeof NativeNode>) => (node.element as unknown as FakeElement).styledId;
+it('gives an element the class that the rules for its `#id` ask for', () => {
+  const css = '#main { color: red }';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  try {
+    const hasClass = (node: InstanceType<typeof NativeNode>) => (
+      (node.element as unknown as FakeElement).classes?.split(' ').includes(context.notes.attributes[0]!.className) === true
+    );
 
-  const main = NativeNode.element('main', 0);
-  expect(main.id).toBe('');
-  main.id = 'main';
-  expect(main.getAttribute('id')).toBe('main');
-  expect(idOf(main)).toBe('main');
+    const main = NativeNode.element('main', 0);
+    expect(main.id).toBe('');
+    main.id = 'other';
+    expect(hasClass(main)).toBe(false);
+    main.id = 'main';
+    expect(main.getAttribute('id')).toBe('main');
+    expect(hasClass(main)).toBe(true);
 
-  // A template is made once and copied for each element of the page.
-  const copy = main.cloneNode(true);
-  expect(copy.element).not.toBe(main.element);
-  expect(idOf(copy)).toBe('main');
+    // A template is made once and copied for each element of the page.
+    const copy = main.cloneNode(true);
+    expect(copy.element).not.toBe(main.element);
+    expect(hasClass(copy)).toBe(true);
 
-  main.removeAttribute('id');
-  expect(idOf(main)).toBeNull();
-  expect(idOf(copy)).toBe('main');
+    main.removeAttribute('id');
+    expect([hasClass(main), hasClass(copy)]).toEqual([false, true]);
+  } finally {
+    setStyleNotes(undefined);
+  }
 });
 
 /** What the steps below use of an element, which both kinds have. */

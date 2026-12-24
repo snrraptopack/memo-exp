@@ -160,6 +160,36 @@ export function isFlushing(): boolean {
   return flushing;
 }
 
+/** What is to change now that Lynx has laid the page out, in the order the sizes were heard. */
+let changesAfterLayout: (() => void)[] = [];
+
+/**
+ * Run `change`, which goes by a size Lynx has just told of (`layoutchange`), before the next frame is drawn.
+ *
+ * **Such an event must never change the page where it is heard**, and right after the flush that brought it is too soon
+ * as well (`afterFlush`). Android tells of a size in the middle of placing the boxes of a layout, one after the other.
+ * Laid out again from there, the boxes that only move are left at the places of the layout before: Lynx itself has the
+ * new ones, and never tells Android. A shop's grid made room for its new pictures, and what stands under the grid was
+ * drawn over them. A list of chats had wide gaps and narrow ones. It stayed so until something else moved them.
+ */
+export function afterLayout(change: () => void): void {
+  changesAfterLayout.push(change);
+  afterDrawing(showChangesAfterLayout, showChangesAfterLayout);
+}
+
+/** Once for all the sizes that one layout told of. */
+function showChangesAfterLayout(): void {
+  const changes = changesAfterLayout;
+  changesAfterLayout = [];
+  if (isDestroyed()) {
+    return;
+  }
+  for (const change of changes) {
+    change();
+  }
+  showWhatChanged();
+}
+
 function flushTree(): void {
   const within = flushing;
   flushing = true;

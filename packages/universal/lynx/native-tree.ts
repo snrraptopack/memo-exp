@@ -60,11 +60,12 @@ import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { attachPage } from './attached-page';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
 import { DRAWING_TAG, drawingOf } from './drawing';
+import { boxChangedLayer, noteFixed } from './fixed';
 import { ElementMembers } from './element-members';
 import { controlsIn, Field, formEntries, inputSort, isDisabled, labelledBy, requestSubmit, resetForm, formOf } from './fields';
 import { Flow, isFlowTag, isSummary, SCROLLER, takeOut } from './flow';
 import { placeRest } from './first-look';
-import { beforeFlush, flushPage, holdsEmptiedView, pageChanged, removeNow, removeOnceEmptied, afterFlush, isFlushing as lynxIsFlushing } from './flush';
+import { afterFlush, afterLayout, beforeFlush, flushPage, holdsEmptiedView, isFlushing as lynxIsFlushing, pageChanged, removeNow, removeOnceEmptied } from './flush';
 import { RowList } from './list';
 import { mediaAddress } from './media-address';
 import { Modal } from './modal';
@@ -79,7 +80,7 @@ import { matcher } from './select';
 import { Sound } from './sound';
 import { TextFrame } from './text-frame';
 import { noteCapture, noteEvent, noteScroll } from './touch-notes';
-import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, pageColor, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from './style-notes';
+import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, pageColor, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin,withColorVariable, withLimitsLifted, type Hints } from './style-notes';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -374,6 +375,8 @@ export class NativeNode extends ElementMembers {
     every.inputType = null;
     every.autoSizedImage = true;
     every.hiddenAsItLeft = false;
+    every.isFixedOver = false;
+    every.isLevelOff = false;
     every.rate = 1;
     every.generated = NONE;
     every.blursBackdrop = false;
@@ -640,7 +643,7 @@ export class NativeNode extends ElementMembers {
     if (scroller !== this.stuck?.scroller) {
       this.letGo();
       if (scroller !== undefined) {
-        const canPin = scroller === pageScroller();
+        const canPin = () => scroller === pageScroller() && !this.isInLayer;
         this.stuck = new Sticky(
           () => this.element,
           () => this.parentNode?.element,
@@ -656,6 +659,11 @@ export class NativeNode extends ElementMembers {
     if (this.stuck !== undefined) {
       this.stuck.top = top;
     }
+  }
+
+  /** Whether a box around it is a layer of its own to Lynx, by its `opacity` or `transform`. */
+  private get isInLayer(): boolean {
+    return ancestorsOf(this).some((node) => node !== this && node.allClasses !== '' && hintsOf(node).layer === true);
   }
 
   /** Apply a desktop sticky state change, keeping an in-flow native spacer whenever pinned `position: fixed`. */
@@ -745,10 +753,41 @@ export class NativeNode extends ElementMembers {
       this.raisedTo = raised;
       this.showStyle();
     }
+    this.noteIfFixed();
   }
 
-  /** For a box in a grid whose height comes from its `aspect-ratio`: that, and how wide it was laid out. */
-  declare private ratioBox: { ratio: number; width: number } | undefined;
+  layerChanged(): void {
+    boxChangedLayer(this);
+  }
+
+  /** Whether it is `position: fixed` and has a `z-index`, so that it has to be kept in the window (`fixed.ts`). */
+  declare private isFixedOver: boolean;
+
+  /** Find that out, by its classes and its own `style`. */
+  private noteIfFixed(): void {
+    const { fixed, zIndex } = this.allClasses === '' ? {} as Hints : hintsOf(this);
+    const own = this.getAttribute('style') ?? '';
+    if (fixed !== true && !this.isFixedOver && !own.includes('fixed')) {
+      return;
+    }
+    const isFixed = fixed === true || /(?:^|;)\s*position\s*:\s*fixed/i.test(own);
+    const isFixedOver = isFixed && (zIndex === true || this.raisedTo !== undefined || /(?:^|;)\s*z-index\s*:/i.test(own));
+    if (isFixedOver !== this.isFixedOver) {
+      this.isFixedOver = isFixedOver;
+      noteFixed(this, isFixedOver);
+    }
+  }
+
+  /** Whether its `z-index` is 0 for this one flush, to be hung in the window again. */
+  declare private isLevelOff: boolean;
+
+  setLevelOff(isOff: boolean): void {
+    this.isLevelOff = isOff;
+    this.showStyle();
+  }
+
+  /** For a box in a grid whose height comes from its `aspect-ratio`: that, how wide it was laid out, and how to stop hearing of it. */
+  declare private ratioBox: { ratio: number; width: number; readonly stop: () => void } | undefined;
 
   /**
    * Have the height that the box's `aspect-ratio` gives it, in pixels.
@@ -760,29 +799,39 @@ export class NativeNode extends ElementMembers {
     const inGrid = typeof ratio === 'number' && ancestorsOf(this).some((node) => node !== this && node.allClasses !== '' && hintsOf(node).grid === true);
     if (!inGrid) {
       if (this.ratioBox !== undefined) {
+        this.ratioBox.stop();
         this.ratioBox = undefined;
         this.showStyle();
       }
       return;
     }
     if (this.ratioBox !== undefined) {
-      this.ratioBox.ratio = ratio as number;
+      if (this.ratioBox.ratio !== ratio) {
+        this.ratioBox.ratio = ratio as number;
+        this.showStyle();
+      }
       return;
     }
-    this.ratioBox = { ratio: ratio as number, width: 0 };
-    listen(this.element!, 'layoutchange', (event) => {
-      const { width } = (event.detail ?? {}) as { readonly width?: unknown };
+    const stop = this.hearSize(({ width }) => {
       if (this.ratioBox === undefined || typeof width !== 'number' || Math.abs(width - this.ratioBox.width) < 0.5) {
         return;
       }
       this.ratioBox.width = width;
       this.showStyle();
-      flushSoon();
-    }, {});
+    });
+    this.ratioBox = { ratio: ratio as number, width: 0, stop };
   }
 
   /** For a grid with as many columns as fit (`repeat(auto-fill, minmax(84px, 1fr))`): what it asks for, and what it has. */
-  declare private filling: { columns: NonNullable<Hints['columns']>; gap: number; children: number; width: number | undefined; count: number } | undefined;
+  declare private filling: {
+    columns: NonNullable<Hints['columns']>;
+    gap: number;
+    children: number;
+    width: number | undefined;
+    count: number;
+    /** Hear of its size no more. */
+    readonly stop: () => void;
+  } | undefined;
 
   /**
    * Have as many columns as fit. Lynx cannot count them itself, so the page does as the grid is laid out. Until then
@@ -791,40 +840,32 @@ export class NativeNode extends ElementMembers {
   fillColumns({ columns, gap = 0 }: Hints, children: number): void {
     if (columns === undefined || columns === null) {
       if (this.filling !== undefined) {
+        this.filling.stop();
         this.filling = undefined;
         this.showStyle();
       }
       return;
     }
-    const isNew = this.filling === undefined;
-    this.filling = { columns, gap, children, width: this.filling?.width, count: this.filling?.count ?? 0 };
-    this.countColumns();
-    if (isNew) {
-      listen(this.element!, 'layoutchange', (event) => {
-        const { width } = (event.detail ?? {}) as { readonly width?: unknown };
-        if (this.filling === undefined || typeof width !== 'number' || width === this.filling.width || width === 0) {
-          return;
-        }
+    const stop = this.filling?.stop ?? this.hearSize(({ width }) => {
+      if (this.filling !== undefined && typeof width === 'number' && width !== this.filling.width && width !== 0) {
         this.filling.width = width;
-        if (this.countColumns()) {
-          flushSoon();
-        }
-      }, {});
-    }
+        this.countColumns();
+      }
+    });
+    this.filling = { columns, gap, children, width: this.filling?.width, count: this.filling?.count ?? 0, stop };
+    this.countColumns();
   }
 
-  /** Count the columns, and show them. Whether they are others than before. */
-  private countColumns(): boolean {
+  /** Count the columns, and show them if they are others than before. */
+  private countColumns(): void {
     const filling = this.filling!;
     const { columns, gap, children, count } = filling;
     const width = filling.width ?? (globalThis as { readonly innerWidth?: number }).innerWidth ?? 0;
     const fitting = Math.max(1, Math.floor((width + gap) / (columns.least + gap)));
     filling.count = columns.stretch === true ? Math.max(1, Math.min(fitting, children)) : fitting;
-    if (filling.count === count) {
-      return false;
+    if (filling.count !== count) {
+      this.showStyle();
     }
-    this.showStyle();
-    return true;
   }
 
   /** The `<select>` this is, or is an option of. */
@@ -1107,9 +1148,6 @@ export class NativeNode extends ElementMembers {
       if (name === 'type' && HTML && this.localName === 'input') {
         continue;
       }
-      if (name === 'id') {
-        this.showId();
-      }
       if (this.modal !== undefined && name === 'open') {
         this.modal.show(this.open);
       }
@@ -1137,6 +1175,7 @@ export class NativeNode extends ElementMembers {
       }
       if (name === 'style' || (this.kind.attributeStyle !== undefined && /^(?:width|height)$/.test(name))) {
         needsStyle = true;
+        this.noteIfFixed();
         continue;
       }
       if (isAccessibilityAttribute(name)) {
@@ -1548,6 +1587,9 @@ export class NativeNode extends ElementMembers {
     this.list?.close();
     this.pager?.close();
     this.flow?.leavePage();
+    if (this.isFixedOver) {
+      noteFixed(this, false);
+    }
     let holdsHung = false;
     for (const child of this.shownNodes) {
       holdsHung = child.putAway(isKept) || holdsHung;
@@ -1586,6 +1628,9 @@ export class NativeNode extends ElementMembers {
       this.list?.reopen();
       this.pager?.reopen();
       this.flow?.comeBack();
+      if (this.isFixedOver) {
+        noteFixed(this, true);
+      }
       if (this.flow !== undefined && !hasSticky() && this.allClasses !== '') {
         // Once it is in its place again, for what scrolls it may be another.
         beforeFlush(() => this.keepSticky(this.isConnected ? hintsOf(this) : {}));
@@ -1836,12 +1881,21 @@ export class NativeNode extends ElementMembers {
         flushPage();
       }
     };
+    const stop = this.hearSize(tell);
+    this.invoke('boundingClientRect', {}, tell);
+    return stop;
+  }
+
+  /**
+   * Hear of each size that Lynx lays this element out with. `heard` may change the page: it runs when Lynx is done with
+   * that layout, and before the page is drawn (`afterLayout`). Gives how to stop.
+   */
+  private hearSize(heard: (size: { readonly width?: unknown; readonly height?: unknown }) => void): () => void {
     // Kept with the element's other listeners, so it stays when the element behind this node becomes another.
-    const native = (event: ElementEvent) => tell(event.detail as Parameters<typeof tell>[0]);
+    const native = (event: ElementEvent) => afterLayout(() => heard((event.detail ?? {}) as Parameters<typeof heard>[0]));
     const key = `layoutchange ${++sizeWatchers}`;
     this.events = withEntry(this.events, key, { listeners: new Set(), native, nativeName: 'layoutchange', options: {} });
-    listen(this.element, 'layoutchange', native);
-    this.invoke('boundingClientRect', {}, tell);
+    listen(this.element!, 'layoutchange', native);
     return () => {
       dropEntry(this.events, key);
       this.away = this.away?.map((one) => ({ ...one, all: one.all.filter(({ listener: other }) => other !== native) }));
@@ -1911,7 +1965,8 @@ export class NativeNode extends ElementMembers {
     // A class takes it from the width (`html.css`), as Lynx knows no variable in a `calc()` of an element's own style.
     const across = this.besideWidth === undefined ? '' : `--aw-beside: ${this.besideWidth}; `;
     const own = withLimitsLifted(withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? '')));
-    const style = stuckFlow + filled + raised + tall + across + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + own + stuckFixed;
+    const levelOff = this.isLevelOff ? '; z-index: 0;' : '';
+    const style = stuckFlow + filled + raised + tall + across + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + own + stuckFixed + levelOff;
     if (this.flow?.scrolls !== undefined) {
       __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
     } else if (this.frame !== undefined) {
@@ -1969,7 +2024,10 @@ export class NativeNode extends ElementMembers {
     if (this.element === undefined) {
       throw new TypeError(`auwla: <${this.localName}> is not shown, so it cannot be animated.`);
     }
-    return new ElementAnimation(this.element, frames, options);
+    const animation = new ElementAnimation(this.element, frames, options);
+    const isOver = () => boxChangedLayer(this);
+    animation.finished.then(isOver, isOver);
+    return animation;
   }
 
   /**
@@ -2023,20 +2081,12 @@ export class NativeNode extends ElementMembers {
     }
   }
 
-  /** Give Lynx the element's `id`, for the rules that ask for it (`#main { … }`). */
-  private showId(): void {
-    __SetID(this.element!, this.getAttribute('id'));
-  }
-
   private applyAttribute(name: string): void {
     if (this.element === undefined || this.kind === undefined) {
       return;
     }
 
     pageChanged();
-    if (name === 'id') {
-      this.showId();
-    }
     if (this.modal !== undefined && name === 'open') {
       this.modal.show(this.open);
     }
@@ -2100,6 +2150,7 @@ export class NativeNode extends ElementMembers {
     if (name === 'style' || (this.kind.attributeStyle !== undefined && /^(?:width|height)$/.test(name))) {
       this.showStyle();
       if (name === 'style') {
+        this.noteIfFixed();
         this.recolorDrawings();
         if (this.localName === 'img') {
           this.applyImageFit();
@@ -2236,6 +2287,9 @@ export class NativeNode extends ElementMembers {
     __SetClasses(this.element!, all);
     if (HTML && before !== '' && tellsThoseWithin(before, all)) {
       this.tellThoseWithin();
+    }
+    if (HTML && before !== '' && tellsThoseAfter(before, all)) {
+      this.parentNode?.flow?.siblingChanged();
     }
     if (this.flow !== undefined) {
       this.allClasses = all;
@@ -3668,23 +3722,6 @@ const nativeDocument = {
 
 /** The document a native application runtime is created with (`mount-app.ts`). */
 export const nativeRuntimeDocument = nativeDocument as unknown as DocumentLike;
-
-/** Whether a flush is on its way (`flushSoon`). */
-let isFlushing = false;
-
-/** Show what changed as Lynx laid the page out: once for all of it, and not in the middle of that. */
-function flushSoon(): void {
-  if (isFlushing) {
-    return;
-  }
-  isFlushing = true;
-  setTimeout(() => {
-    isFlushing = false;
-    if (!isDestroyed()) {
-      flushPage();
-    }
-  }, 0);
-}
 
 /** A text node, which owns a Lynx raw text when it sits inside a `<Text>`. */
 export function nativeText(value: string, insideText: boolean): NativeNode {

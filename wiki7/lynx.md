@@ -458,12 +458,32 @@ without an end. Events that come during a flush now wait for its end (`isFlushin
 The same happens the first time a box gets a `box-shadow` or an `outline`: Android then makes a view of what it drew into the one around it.
 Such a box is one from the start (`transform-origin: 50% 50%`, also in `steadyLayers`).
 
+The state may be of something around the box, as in `html[data-navigating] #main { opacity: 0.7 }`. Lynx draws a `transition` of the `opacity`
+on a short way that does not look at what else it changes, and in a box with nothing to draw of its own it leaves the elements with a `z-index`
+where they were. A store's page faded while the next one loaded, and its filter bar did not. So `#main` is a layer from the start too. Where
+no rule is for the box without its state, `ruleWithoutState` writes one. A tag alone gets none, which would make layers of all of them, but
+`main` does: a page has one.
+
+**What is `position: fixed` has to be hung in the window again.** Lynx hangs such an element in the page itself, where nothing scrolls it. With
+a `z-index` it goes along as well when a box around it becomes a layer. As the box is one no more, Lynx hands it to the next layer out, which is
+the page's scroll view: a button in the corner of the window then scrolled away. Every page that slides in is such a box.
+[fixed.ts](../packages/universal/lynx/fixed.ts) knows the elements that are both. After a page's motion, a class that made or ended a layer
+(`Flow.settle`) and an `element.animate()`, those in the box have a `z-index` of 0 for one flush and their own with the next, which has Lynx
+look for the right place. Both come before the drawing. An app with no such element does none of this.
+
+- Lynx's own setting for it, `enableFixedNew`, is no way out: a fixed element that is taken off the page and put back lays out what is new in it
+  as 0 by 0. The second time a chat was opened, it was empty.
+- Not noticed: a CSS `@keyframes` animation that makes a layer of a box around such an element.
+
 **The keyboard is no other window size.** It takes its room from the page, which may then pass a height that a `@media` names. The page takes
 all classes off and on again for that (`undress`, `restyle` in `page.ts`), and with them the field from the keyboard. So a page that only
 becomes shorter while a field has the focus keeps its styles, as in a browser. Widths and heights are kept apart in the notes (`breakpoints`).
 
 **A field that Lynx moves all the same keeps the focus** on Android: `FieldFocus.java` gives it back as the view is on the screen again, and the
 page hears of neither. While `auwla android --watch` runs, the report has each time a field got or lost the focus, with the calls that led to it.
+
+**A key of a keyboard shades nothing.** The view of the whole page has the focus when no field has. Android draws a grey over what has it, from the
+first key that is pressed, and the whole app went darker. `MainActivity` turns that off for this view (`setDefaultFocusHighlightEnabled`).
 
 **`position: sticky`** is Lynx's own on a phone. `enableNewSticky` in the template options makes it work at any depth. The desktop's
 engine, Clay, stops the whole app at the first sticky element in a scroll view: `BaseView::CheckStickyOnParentScrollAndReset` writes to
@@ -472,6 +492,10 @@ view. So the CSS says `position: var(--aw-sticky, relative)`: a phone's page set
 [sticky.ts](../packages/universal/lynx/sticky.ts) moves the element as its scroller scrolls. `boundingClientRect` there does not count
 that movement. When a newer Lynxtron has this right,
 `hasSticky` can say yes there too, and the file can go.
+
+In the page's scroller it stands still as `position: fixed`. In a layer that counts from the layer, not the window, and Lynx moved the bar by all
+that was scrolled: it left the page as that faded. So it is let go in the flush that makes a layer around it (`layersChanged`,
+`unpinInLayer`) and moved by `translateY` until 600 ms after the last such change.
 
 **Nothing changes the page while Lynx tells of a scroll.** Lynxtron calls the listeners while it moves what is in the scroller. A flush
 right there that takes an element out of the scroller, as going to `position: fixed` does, closed the whole app with 0xC0000005: on a
@@ -496,7 +520,7 @@ the photos got their heights, and then right.
 | | |
 | --- | --- |
 | `requestAnimationFrame` | What it changes is flushed right after it, for the frame about to be drawn ([frames.ts](../packages/universal/lynx/web-platform/frames.ts)) |
-| `ResizeObserver` | Lynx tells of sizes in the middle of a flush (`updateLayout` sends `layoutchange`). The app hears of it right after the flush, which is still before the drawing (`watchSize`) |
+| `ResizeObserver` | Lynx tells of sizes in the middle of a flush (`updateLayout` sends `layoutchange`). The app hears of it as the next frame begins, before that is drawn (`hearSize`, `afterLayout` in [flush.ts](../packages/universal/lynx/flush.ts)) |
 | `scrollTo`, `scrollTop = …` | Lynx's own `scrollTo` goes by what is on the screen, so it can only follow the drawing. `initial-scroll-offset` can do what is needed at any time: Lynx looks at it **as it draws** (`handleComputeScroll`), and goes there if the content reaches that far. So an app that has read `scrollHeight` gets that first, and `scrollTo` after it (`drawAt` in `native-tree.ts`) |
 
 Three things to know of the last one:
@@ -507,6 +531,11 @@ Three things to know of the last one:
   out. Here that is not possible in the middle of an update, so an app that reads it before the first layout gets 0, and still goes to the end.
 - **It is taken back after the drawing**, or a list would jump there when it grows later. Lynx may run the callback of a
   `requestAnimationFrame` in the very frame that asks for it, before the drawing. A `setTimeout` set in such a callback comes after it.
+
+**Nothing changes the page where a size is told**, and right after that flush is too soon as well. Android tells of a size in the middle of placing
+the boxes of a layout, one after the other. Laid out again from there, the boxes that only move stay at the places of the layout before: Lynx has
+the new ones, and never tells Android. In a store, going back and forth between the filters left "About" lying over the product cards. All that
+goes by a size, the framework's own grids and pictures too, waits for the next frame through `afterLayout`.
 
 To see it, take pictures of the emulator as fast as it can from the moment of the press (`screencap` to raw files), and look at each.
 A page that comes in looks too large and moved to the side in its first frame. That is the motion (`page-motion.ts`), and no missing padding.
@@ -635,8 +664,14 @@ CSS has class, id, type and combinator selectors, but no attribute selectors and
 - `:focus` and `:focus-visible` become `.aw-focus`, and `:focus-within` becomes `.aw-focus-within`. The native tree gives them as Lynx
   tells of a field's focus (`showFocus`);
 - `body` and `html` become `page`, Lynx's root element;
-- `#main` stays as it is, and the native tree gives Lynx each element's `id` (`__SetID`, `showId`). An `id` that is only an attribute
-  matches no rule.
+- `#main` becomes the class `.aw-id-<n>` (`idsAsClasses`), which the page gives to the element with that `id` as it does for an attribute some
+  style selects by. It is written twelve times over, so that it wins over any classes, as an `id` does. Lynx knows ids, but the page's own notes on
+  the CSS did not: `#menu.open { display: flex }` counted for every `.open`;
+- `input:checked + .chip` and `.a ~ .b` become a class on what comes after, `.aw-next-<n>.chip` (`siblingsAsClasses`). The page gives it by
+  the element's own classes (`classesForThoseAfter`), as they change and as the children do (`Flow.markPlaces`). Lynx has both selectors, but
+  as an element's classes change it looks again only at that element and what is in it: a chosen size was not filled. It also goes by its own
+  elements, where a line of words and boxes has a box around it that the app never wrote. A selector that asks for more than classes before
+  the `+`, such as `.a:hover + .b`, is left to Lynx.
 
 `::placeholder` needs no rewriting: Lynx's engine matches it for an `input` that has a placeholder.
 Its default color on Android is a dark, mostly see-through grey, so `initial-values.css` gives it

@@ -503,6 +503,56 @@ it('has a box that moves in some state be a layer always', () => {
   expect(toLynxCss('.a{color:red}.a.on{color:blue}')).not.toContain(steady);
 });
 
+it('has a box that something around it makes a layer be one always too', () => {
+  const steady = 'transform:var(--aw-steady, none)';
+  // A page that fades while the next one loads. What has a `z-index` in it did not fade with it.
+  expect(toLynxCss('#main{color:red}html[data-navigating] #main{opacity:.7}')).toMatch(/^[^{]*aw-id-\d+\{transform:var\(--aw-steady, none\);color:red\}/);
+  expect(toLynxCss('.menu .panel{color:red}.menu.open .panel{transform:scale(1)}')).toBe(`.menu .panel{${steady};color:red}.menu.open .panel{transform:scale(1)}`);
+  // One without a rule of its own gets one, once.
+  expect(toLynxCss('html[data-navigating] main{opacity:.7}')).toBe(`.aw-main{${steady}}page.aw-at-0 .aw-main{opacity:.7}`);
+  // Not all of a tag, and not a box that only stands somewhere: that is no state.
+  expect(toLynxCss('.menu.open p{opacity:.7}')).not.toContain(steady);
+  expect(toLynxCss('.hero .photo{opacity:.7}')).toBe('.hero .photo{opacity:.7}');
+});
+
+it('notes what is a layer for an app where something stays in the window as the page scrolls', () => {
+  const layers = (css: string) => {
+    const context = cssContext([css]);
+    toLynxCss(css, context);
+    return context.notes.hints.filter(({ layer }) => layer !== undefined).map(({ classes, layer }) => [classes.join('.'), layer]);
+  };
+  expect(layers('.bar{position:sticky}.a.on{opacity:.5}.a.off{opacity:1}')).toEqual([['a.on', true], ['a.off', false]]);
+  expect(layers('.add{position:fixed}.b{opacity:1}.a{transform:scale(2)}')).toEqual([['a', true]]);
+  expect(layers('.a{opacity:.5}')).toEqual([]);
+});
+
+it('selects by a class what stands after another element, as Lynx never looks at it again', () => {
+  const css = 'input:checked + .chip{color:red}.a.on ~ .b{color:blue}.a:not(.x) + .b + .c{margin:0}';
+  const context = cssContext([css]);
+  const out = toLynxCss(css, context);
+  expect(out).not.toMatch(/[+~]/);
+  expect(context.notes.siblings).toEqual([
+    { needs: ['aw-input', 'aw-checked'], lacks: [], anywhere: false, className: 'aw-next-0' },
+    { needs: ['a', 'on'], lacks: [], anywhere: true, className: 'aw-next-1' },
+    { needs: ['a'], lacks: ['x'], anywhere: false, className: 'aw-next-2' },
+    { needs: ['aw-next-2', 'b'], lacks: [], anywhere: false, className: 'aw-next-3' },
+  ]);
+  // Two rules that ask for the same share a class.
+  const same = '.a + .b{color:red}.a + .c{color:blue}';
+  expect(toLynxCss(same)).toBe('.aw-next-0.b{color:red}.aw-next-0.c{color:blue}');
+});
+
+it('selects an id by a class with the weight of one, which the page gives', () => {
+  const css = '#cart{color:red}#cart.open{display:block}.a.b.c{color:blue}';
+  const context = cssContext([css]);
+  const out = toLynxCss(css, context);
+  expect(out).not.toContain('#');
+  expect(context.notes.attributes).toEqual([{ name: 'id', value: 'cart', className: 'aw-id-0' }]);
+  // More than any list of classes a style has, and noted once all the same.
+  expect(out.slice(0, out.indexOf('{')).split('.').length - 1).toBe(12);
+  expect(context.notes.hints).toEqual([{ classes: ['aw-id-0', 'open'], display: 'block' }]);
+});
+
 it('knows widths from heights, so that a keyboard is not taken for a narrower window', () => {
   const css = '@media (width >= 640px){.a{color:red}}@media (max-height: 30em) and (min-width: 900px){.a{color:blue}}';
   const context = cssContext([css]);

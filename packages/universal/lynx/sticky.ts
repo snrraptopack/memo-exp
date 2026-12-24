@@ -9,14 +9,16 @@
  * For the page scroller, while an element is actively stuck between its natural spot and the bottom of its parent, it
  * switches to `position: fixed` with an in-flow native spacer holding its box. That lets Lynx composite the bar at the
  * exact viewport offset with zero scroll-event lag or jitter. Nested scroll views (where `position: fixed` would escape
- * to the window) fall back to `translateY`.
+ * to the window) fall back to `translateY`. So does an element in a layer, a box with an `opacity` or a `transform`:
+ * Lynx hangs it in there, and so moves it by all that is scrolled. A filter bar went off the page as that faded.
  *
  * It keeps to the `top` its style gives, and stays within its parent, as on the web. `bottom` is not followed.
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { afterDrawing } from './after-drawing';
-import { afterFlush, flushPage } from './flush';
+import { LAYER_LINGERS } from './fixed';
+import { afterFlush, beforeFlush, flushPage } from './flush';
 import { listen, unlisten } from './listeners';
 import { isPhone } from './platform';
 
@@ -56,6 +58,19 @@ export function recheckSticky(): void {
   }
 }
 
+/** When some box last became a layer, or stopped being one. */
+let layersChangedAt = -Infinity;
+
+/** Some box became a layer or stopped being one, by its classes (`flow.ts`). What is pinned in one is let go, in the same flush. */
+export function layersChanged(): void {
+  if (active.size === 0) {
+    return;
+  }
+  layersChangedAt = Date.now();
+  // Once all boxes know what they are.
+  beforeFlush(() => active.forEach((sticky) => sticky.unpinInLayer()));
+}
+
 /** Where an element lies in what is scrolled, in pixels. */
 interface Place {
   /** From the top of all that is scrolled to the element, where it would be if it did not stick. */
@@ -89,8 +104,8 @@ export class Sticky {
     /** When pinned `fixed`, the in-flow spacer holds the element's natural position and width. */
     private readonly spacerNow: () => ElementRef | undefined,
     readonly scroller: ElementRef,
-    /** Whether `position: fixed` pinning is valid (true for the top-level page scroller). */
-    private readonly canPin: boolean,
+    /** Whether `position: fixed` pinning is valid now: in the top-level page scroller, and in no layer. */
+    private readonly canPin: () => boolean,
     public top: number,
     private readonly apply: (state: StickyState) => void,
   ) {
@@ -158,16 +173,29 @@ export class Sticky {
     }, STILL);
   }
 
+  /** Stay in the same spot of the window without `position: fixed`, which counts for something else in a layer. */
+  unpinInLayer(): void {
+    if (this.stopped || this.state.kind !== 'fixed' || this.place === undefined || this.canPin()) {
+      return;
+    }
+    this.state = { kind: 'flow', by: this.offset(this.place) };
+    this.apply(this.state);
+  }
+
+  /** How far down it is from its natural spot, within its parent. */
+  private offset({ natural, room }: Place): number {
+    return Math.max(0, Math.min(this.scrolled + this.top - natural, room));
+  }
+
   /** Be where it should be, and show that. */
   private readonly follow = (): void => {
     if (this.stopped || this.place === undefined || isDestroyed()) {
       return;
     }
-    const { natural, room, viewTop, left, width, height } = this.place;
-    const raw = this.scrolled + this.top - natural;
-    const by = Math.max(0, Math.min(raw, room));
+    const { room, viewTop, left, width, height } = this.place;
+    const by = this.offset(this.place);
     const next: StickyState =
-      this.canPin && raw > 0 && raw < room && width > 0 && height > 0
+      by > 0 && by < room && width > 0 && height > 0 && Date.now() - layersChangedAt > LAYER_LINGERS && this.canPin()
         ? { kind: 'fixed', top: viewTop + this.top, left, width, height }
         : { kind: 'flow', by };
     if (!sameState(this.state, next)) {

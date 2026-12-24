@@ -898,5 +898,78 @@ it('tells a `ResizeObserver` of a size once Lynx is done with the layout, and be
   };
   flushPage();
   duringFlush = () => {};
+  // Android is still placing the boxes of that layout.
+  expect(heights).toEqual([]);
+  await nextTimers();
   expect(heights).toEqual([480]);
+});
+
+it('changes nothing for a size it hears of until the layout that told of it is done', async () => {
+  // A box in a grid has a height from its ratio, and a grid as many columns as fit. Android tells of both sizes while it
+  // places the boxes. Changed right there, the boxes below stayed where they were, over what had grown.
+  const css = '.fits{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}.photo{aspect-ratio:2}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const grid = html('div', 'fits', view);
+  const photo = html('div', 'photo', grid);
+  flushPage();
+  await nextTimers();
+  const before = [fake(grid).styles, fake(photo).styles];
+
+  duringFlush = () => {
+    duringFlush = () => {};
+    happen(fake(grid), 'layoutchange', { width: 320, height: 90 });
+    happen(fake(photo), 'layoutchange', { width: 100, height: 0 });
+    expect([fake(grid).styles, fake(photo).styles]).toEqual(before);
+  };
+  flushPage();
+  expect([fake(grid).styles, fake(photo).styles]).toEqual(before);
+
+  await nextTimers();
+  expect(fake(grid).styles).toContain('repeat(3, 1fr)');
+  expect(fake(photo).styles).toContain('height: 50px');
+});
+
+it('marks what stands after an element as its style asks, and again as that one changes', () => {
+  const css = 'input:checked + .chip{color:red}.on ~ p{color:blue}.a + .b::before{content:"x"}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const box = html('div', 'box', view);
+  const [first, one, second, two, last] = [
+    html('input', '', box), html('div', 'chip', box), html('input', '', box), html('div', 'chip', box), html('p', '', box),
+  ];
+  first.setAttribute('type', 'radio');
+  second.setAttribute('type', 'radio');
+  flushPage();
+  const marked = () => [one, two, last].map((node) => (/aw-next-\d/.exec(fake(node).classes) ?? [''])[0]);
+  expect(marked()).toEqual(['', '', '']);
+
+  // The chosen size is filled, and the one chosen before is not.
+  first.setAttribute('checked', '');
+  flushPage();
+  expect(marked()).toEqual(['aw-next-0', '', '']);
+  first.removeAttribute('checked');
+  second.setAttribute('checked', '');
+  flushPage();
+  expect(marked()).toEqual(['', 'aw-next-0', '']);
+
+  // All after it, however far, and no longer once it has left.
+  one.className = 'chip on';
+  flushPage();
+  expect(marked()).toEqual(['', 'aw-next-0', 'aw-next-1']);
+  one.remove();
+  flushPage();
+  expect(marked().slice(1)).toEqual(['aw-next-0', '']);
+
+  // What the style puts in one has the class too.
+  html('div', 'a', box);
+  const after = html('div', 'b', box);
+  flushPage();
+  expect(fake(after).classes).toContain('aw-next-2');
+  const words = after.shownNodes.find((node) => node.isGenerated);
+  expect(fake(words!).classes).toContain('aw-next-2--before');
 });

@@ -27,7 +27,8 @@ import { beforeFlush, removeOnceEmptied } from './flush';
 import type { RowShares } from '../src/css-rows';
 import { NO_LIMIT } from '../src/lynx-names';
 import { rowClasses } from './row-shares';
-import { hintsOf, notesSides, selectedPlaces, type Hints } from './style-notes';
+import { layersChanged } from './sticky';
+import { classesForThoseAfter, hintsOf, notesSides, selectedPlaces, selectsSiblings, type Hints } from './style-notes';
 
 /** The tags whose content this lays out. */
 const FLOW_TAGS: ReadonlySet<string> = new Set([...BLOCK_TAGS, ...INLINE_TAGS, 'button']);
@@ -89,6 +90,8 @@ export interface FlowNode {
   keepRatio(hints: Hints): void;
   /** Lie over the `position: fixed` element it is in, if it is one too. */
   keepOver(hints: Hints): void;
+  /** It became a layer by its style, or stopped being one: what is fixed in it goes back to the window. */
+  layerChanged(): void;
   /** Keep to the top as the page scrolls, where Lynx has no such thing. */
   keepSticky(hints: Hints): void;
   /**
@@ -288,7 +291,12 @@ export class Flow implements GrowingBox {
     }
     this.changed = false;
     this.amongWords = amongWords;
+    const wasLayer = this.hints.layer === true;
     this.hints = hintsOf(this.node);
+    if (wasLayer !== (this.hints.layer === true)) {
+      layersChanged();
+      this.node.layerChanged();
+    }
     if (this.hints.display === 'none' && this.placed.length > 0) {
       return;
     }
@@ -557,12 +565,42 @@ export class Flow implements GrowingBox {
     this.placed = next;
   }
 
-  /** Tell each child which of the places it has that some style selects by. */
+  /** Whether the children get their places right now, which may well change what the next one gets. */
+  private marking = false;
+
+  /** A child has other classes now, and some style selects those after it by them: `input:checked + .chip`. */
+  siblingChanged(): void {
+    if (!this.marking) {
+      this.update();
+    }
+  }
+
+  /** Tell each child which of the places it has that some style selects by, and what stands before it. */
   private markPlaces(shown: readonly FlowNode[]): void {
-    const places = selectedPlaces();
-    if (places.length === 0) {
+    if (!selectsSiblings()) {
+      if (selectedPlaces().length > 0) {
+        this.markOwnPlaces(shown, (child, own) => child.setPlaceClasses(own));
+      }
       return;
     }
+    this.marking = true;
+    let next = '';
+    const every = new Set<string>();
+    this.markOwnPlaces(shown, (child, own) => {
+      child.setPlaceClasses([own, next, ...every].filter((name) => name !== '').join(' '));
+      // With the classes it has just been given: in `.a + .b + .c` the third asks for them.
+      const given = classesForThoseAfter(child.allClasses);
+      next = given.next;
+      if (given.every !== '') {
+        every.add(given.every);
+      }
+    });
+    this.marking = false;
+  }
+
+  /** The places alone: `:first-child` and the like. `give` has each child in turn, with the classes for its own. */
+  private markOwnPlaces(shown: readonly FlowNode[], give: (child: FlowNode, classes: string) => void): void {
+    const places = selectedPlaces();
     const count = shown.length;
     // Common fast path: when CSS only selects `:first-child` and/or `:last-child`, middle siblings
     // have no place classes at all, avoiding per-sibling filter/map/join allocations on long lists.
@@ -585,9 +623,7 @@ export class Flow implements GrowingBox {
       for (let index = 0; index < count; index++) {
         const isFirst = index === 0;
         const isLast = index === count - 1;
-        shown[index]!.setPlaceClasses(
-          isFirst && isLast ? bothClass : isFirst ? firstClass : isLast ? lastClass : '',
-        );
+        give(shown[index]!, isFirst && isLast ? bothClass : isFirst ? firstClass : isLast ? lastClass : '');
       }
       return;
     }
@@ -600,7 +636,7 @@ export class Flow implements GrowingBox {
           classes = classes === '' ? name : `${classes} ${name}`;
         }
       }
-      shown[index]!.setPlaceClasses(classes);
+      give(shown[index]!, classes);
     }
   }
 }

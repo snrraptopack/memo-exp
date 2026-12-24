@@ -107,6 +107,7 @@ already. Anywhere else, the build says so.
 Write CSS as you would for a browser. These work on HTML tags beside what [Styling](./styling.md) lists:
 
 - tags: `h2 { … }`, `.card p { … }`
+- what comes after something else: `input:checked + .chip { … }` for the next element, `h2 ~ p { … }` for all that follow
 - `:first-child`, `:last-child`, `:nth-child(…)`, `:checked`, and attributes such as `[data-kind="note"]`
 - `::before` and `::after`, with a text or `attr(…)` as their `content`
 - `:root[data-theme='dark']`, for [a theme on `<html>`](#a-theme-on-html)

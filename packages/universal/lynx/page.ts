@@ -76,7 +76,7 @@ import { installFormGlobals } from './fields';
 import { closeLayer } from './layer';
 import { watchScheme } from './document';
 import { isPhone } from './platform';
-import { flushPage } from './flush';
+import { afterLayout, flushPage } from './flush';
 import { prepareApp, type CompiledApp, type MountedApp } from './mount-app';
 import type { NativeNode } from './native-tree';
 import { setLinkOpener } from './open-link';
@@ -431,7 +431,8 @@ export function renderPage(app: NativeApp): void {
           }
         }, 0);
       } else if (before !== undefined && (before.width !== width || before.height !== height)) {
-        recheckSticky();
+        // It may take a header off the window's edge, which is a change to the page.
+        afterLayout(recheckSticky);
       }
     }, {});
 
