@@ -241,7 +241,7 @@ function growing(sort: string, inside: string, ofWidth: boolean): Growing | null
  * `ofWidth`: a percentage in it is a part of the width of the box around. That width is not known here, only that it is
  * at most the window's. So `max-width: min(78%, 34rem)` is 78% until 78% of the window is 34rem.
  */
-export function sizesByWindow(
+function sizesByWindow(
   value: string,
   ofWidth = false,
 ): { readonly side: 'width' | 'height'; readonly sizes: readonly { readonly from: number; readonly value: string }[] } | null {

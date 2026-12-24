@@ -43,7 +43,7 @@ export function watchResponses(watch: ResponseWatcher | null): void {
 }
 
 /** The channel to the background thread, for `createFetch`. */
-export function backgroundChannel(): NetworkChannel {
+function backgroundChannel(): NetworkChannel {
   /** The requests under way, by their number. */
   const open = new Map<number, NetworkRequest>();
 
@@ -82,7 +82,7 @@ export function pageNetwork(): void {
 }
 
 /** The sockets' channel to the background thread, for `WebSocket`. */
-export function backgroundSockets(): SocketChannel {
+function backgroundSockets(): SocketChannel {
   return {
     open(request) {
       sendMessage<SocketOpen>(SOCKET_OPEN, request);

@@ -79,7 +79,7 @@ function escaped(text: string): string {
  * `initial-values.css` reads. A browser lets any CSS rule win over those attributes, and an inline
  * style of their own would win over every rule instead.
  */
-export function drawingSize(attribute: (name: string) => string | null): string {
+function drawingSize(attribute: (name: string) => string | null): string {
   return ['width', 'height'].map((side) => {
     const size = attribute(side)?.trim();
     if (size === undefined || size === '') {

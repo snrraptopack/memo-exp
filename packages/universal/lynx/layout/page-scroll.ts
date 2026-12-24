@@ -95,7 +95,7 @@ export function pageScrollTop(): number {
 }
 
 /** Scroll the page to this far down, once the changes being made now are shown. */
-export function scrollPageTo(offset: number, smooth = false): void {
+function scrollPageTo(offset: number, smooth = false): void {
   afterFlush(() => {
     if (scroller !== undefined && !isDestroyed()) {
       __InvokeUIMethod(scroller, 'scrollTo', { offset: Math.max(0, offset), smooth }, () => {});

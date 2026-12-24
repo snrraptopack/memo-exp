@@ -285,7 +285,7 @@ function phonesAt(adb: string): { serial: string; state: string }[] {
 }
 
 /** Why none of `phones` can take the app, and what to do about it. */
-export function noPhoneMessage(phones: readonly { readonly state: string }[]): string {
+function noPhoneMessage(phones: readonly { readonly state: string }[]): string {
   return phones.some(({ state }) => state === 'unauthorized')
     ? 'The phone has not allowed this PC yet: unlock it, accept "Allow USB debugging", and run this again.'
     : 'No phone is connected. Connect one by USB with USB debugging on, or start an emulator, and run this again to install and open the app.';

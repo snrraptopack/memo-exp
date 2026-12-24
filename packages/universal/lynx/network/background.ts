@@ -88,7 +88,7 @@ function lynxOwnFetch(): LynxFetch | undefined {
  * Requests made by the host: each goes over its bridge, and the host sends the parts of its
  * response back as global events.
  */
-export function hostNetwork(send: (channel: string, value: unknown) => void, page: BTSPageRuntime): NetworkChannel {
+function hostNetwork(send: (channel: string, value: unknown) => void, page: BTSPageRuntime): NetworkChannel {
   return {
     send(request) {
       send(NETWORK_REQUEST, request);

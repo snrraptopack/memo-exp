@@ -67,7 +67,7 @@ function chooseSockets(page: BTSPageRuntime, log?: (line: string) => void): Sock
  * Sockets opened by the desktop host: each request goes over Lynxtron's bridge, and what happens
  * to the socket comes back as a global event.
  */
-export function hostSockets(send: (channel: string, value: unknown) => void, page: BTSPageRuntime): SocketChannel {
+function hostSockets(send: (channel: string, value: unknown) => void, page: BTSPageRuntime): SocketChannel {
   return {
     open(request) {
       send(SOCKET_OPEN, request);

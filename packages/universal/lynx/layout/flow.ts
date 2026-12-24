@@ -814,7 +814,7 @@ function formulaOf(place: string): Formula {
 }
 
 /** Whether the child at `index` of `count` is at `place`: `first-child`, `nth-child(2n+1)`. */
-export function isAt(place: string, index: number, count: number): boolean {
+function isAt(place: string, index: number, count: number): boolean {
   if (place === 'first-child') {
     return index === 0;
   }

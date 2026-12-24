@@ -277,7 +277,7 @@ const ASK_PART = 'elements/dialog/ask.ts';
 const COOKIES_IN_CODE = usesDocument('cookie');
 
 /** The app as Auwla's compiler takes it for a native build. */
-export function nativeApplication(options: Pick<NativeBuildOptions, 'root' | 'server'>, component: RootComponent): Application {
+function nativeApplication(options: Pick<NativeBuildOptions, 'root' | 'server'>, component: RootComponent): Application {
   return createApplication({
     client: component.module,
     ...(options.server === undefined ? {} : {

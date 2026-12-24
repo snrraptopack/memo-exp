@@ -50,7 +50,7 @@ interface Exchange {
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** `en-GH, en;q=0.9, ak;q=0.8`: the languages in the order the person prefers them. */
-export function acceptedLanguages(languages: readonly string[]): string {
+function acceptedLanguages(languages: readonly string[]): string {
   const all = [...new Set(languages.flatMap((tag) => [tag, tag.split('-')[0]!]))];
   return all.map((tag, index) => (index === 0 ? tag : `${tag};q=${Math.max(0.1, 1 - index / 10)}`)).join(', ');
 }
