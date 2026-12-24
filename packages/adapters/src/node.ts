@@ -137,6 +137,9 @@ export function toWebRequest(
   return new Request(url, init);
 }
 
+/** A response's whole text, where it is known: shared with `@auwla/server` through this symbol. */
+const BODY_TEXT = Symbol.for('auwla:body-text');
+
 /** Stream a Web Response into a Node ServerResponse with backpressure. */
 export async function sendNodeResponse(
   response: Response,
@@ -153,6 +156,14 @@ export async function sendNodeResponse(
   if (cookies.length > 0) target.setHeader('set-cookie', cookies);
 
   target.once('finish', () => discardRest(target.req));
+  // All of it at once, where the framework made the response from a text (`@auwla/server`,
+  // `json-check.ts`), unless something has read it since.
+  const text = Reflect.get(response, BODY_TEXT) as string | undefined;
+  if (text !== undefined && !response.bodyUsed) {
+    target.setHeader('content-length', Buffer.byteLength(text));
+    target.end(text);
+    return;
+  }
   if (response.body === null) {
     target.end();
     return;

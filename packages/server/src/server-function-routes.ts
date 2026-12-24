@@ -32,12 +32,16 @@ import {
 } from './server-function-arguments';
 import {
   discardServerFunctionValue,
+  isOrdinaryValue,
   normalizeHandlerResult,
+  PRIVATE_RESPONSE,
   serverFunctionValue,
   SERVER_FUNCTION_ROUTE_KEY,
-  streamErrorReporters,
+  streamErrorReporter,
+  withHeaders,
   type InternalServerFunctionRoute,
 } from './handler-results';
+import { requestQuery } from './request-path';
 import type {
   RegisteredServerPlatform,
   RegisteredServerServices,
@@ -86,6 +90,41 @@ function isStaticallyStateFreeLiveSelector(fn: (...args: never[]) => unknown): b
   }
   return true;
 }
+
+/** A generator's values. A `ReadableStream` is async-iterable too, but it is a body to send (`normalizeHandlerResult`). */
+function isIterable(value: unknown): value is AsyncIterable<unknown> {
+  return value !== null && typeof value === 'object' && Symbol.asyncIterator in value && !(value instanceof ReadableStream);
+}
+
+/**
+ * What a call that doesn't stream gets of a generator. SSR and read preparation consume only one
+ * yield. A mutation's stream must run through its generated streaming client, never as a snapshot.
+ */
+async function onlyFirst(
+  definition: { readonly method: string },
+  values: AsyncIterable<unknown>,
+  stop: () => void = () => {},
+): Promise<unknown> {
+  const iterator = values[Symbol.asyncIterator]();
+  try {
+    if (definition.method !== 'GET') {
+      return new Response('Mutation streams require their streaming client', { status: 400 });
+    }
+    const first = await iterator.next();
+    if (first.done) throw new Error('Streaming functions must yield an initial value');
+    return first.value;
+  } finally {
+    stop();
+    void iterator.return?.().catch(() => {});
+  }
+}
+
+/** A function's value as its response, already saying that it is this person's own (`withCacheControl`). */
+function ownResponse(value: unknown): Response {
+  return normalizeHandlerResult(value, OWN_RESPONSE);
+}
+
+const OWN_RESPONSE: Readonly<Record<string, string>> = { 'cache-control': PRIVATE_RESPONSE };
 
 /** Convert discovered named HTTP functions into ordinary router definitions. */
 export function createServerFunctionRoutes<
@@ -139,7 +178,7 @@ export function createServerFunctionRoutes<
           let args: unknown[] | Response;
           try {
             args = definition.schemaInput
-              ? await validateServerFunctionArguments(definition.input!, querySchemaInput(context.url))
+              ? await validateServerFunctionArguments(definition.input!, querySchemaInput(requestQuery(context.request)))
               : socketArguments(context.url, definition.parameters);
           } catch (error) {
             if (error instanceof ServerFunctionInputError) return serverFunctionError(error);
@@ -212,7 +251,7 @@ export function createServerFunctionRoutes<
             const fields = form ? await context.request.formData().catch(() => undefined) : undefined;
             if (form && fields === undefined) throw new ServerFunctionInputError('Invalid form body');
             const input = definition.method === 'GET'
-              ? querySchemaInput(context.url)
+              ? querySchemaInput(requestQuery(context.request))
               : multipart ? await multipartPayload(context.request)
               : fields === undefined ? await bodySchemaInput(context.request) : formFields(fields);
             const validated = await validateServerFunctionArguments(definition.input!, input);
@@ -220,9 +259,19 @@ export function createServerFunctionRoutes<
             args = validated;
           } else {
             args = form && definition.parameters.length === 0 ? [] : definition.method === 'GET'
-              ? queryArguments(context.url, definition.parameters)
+              ? queryArguments(requestQuery(context.request), definition.parameters)
               : multipart ? await multipartArguments(context.request, definition.parameters)
               : await bodyArguments(context.request, definition.parameters);
+          }
+          const mode = context.request.headers.get('x-aw-stream');
+          if (mode === null && definition.live === undefined && definition.updates === undefined) {
+            // An ordinary call: nothing reads it again and it changes no live key. The rest below is
+            // for the others.
+            context.request.signal.throwIfAborted();
+            const result = await definition.handler(context, ...args);
+            const value = isOrdinaryValue(result, context) ? result : await serverFunctionValue(result, context, context, true);
+            if (!isIterable(value)) return ownResponse(value);
+            return await onlyFirst(definition, value);
           }
           const hub = liveHub(context.services);
           const key = definition.live?.(context, ...args);
@@ -236,7 +285,6 @@ export function createServerFunctionRoutes<
             busOf(hub)?.publish([{ key: changed, stamp }], partition);
             return [stamp];
           };
-          const mode = context.request.headers.get('x-aw-stream');
           if (key !== undefined && mode === 'live') {
             const liveKey = hub.key(scopedLiveKey(key, partition));
             // A timer's check can run for any reader. This reader's own reads, and the checks it
@@ -269,7 +317,7 @@ export function createServerFunctionRoutes<
             const timedRead = tracer === undefined ? read : (signal: AbortSignal) => tracer.time('live', definition.id, () => read(signal));
             const query = (signal: AbortSignal, sharedCheck = false) =>
               runInRequest === undefined || sharedCheck ? timedRead(signal) : runInRequest(timedRead, signal);
-            const report = streamErrorReporters.get(context);
+            const report = streamErrorReporter(context);
             // The reader's middleware, run again before each later read (`live-access.ts`).
             const access = liveAccessOf(context);
             // On the shared stream, the session takes the subscription; otherwise this request
@@ -328,7 +376,9 @@ export function createServerFunctionRoutes<
                 : context;
               value = await definition.handler(attemptContext, ...args);
               value = await serverFunctionValue(value, attemptContext, context, true);
-              context.request.signal.throwIfAborted();
+              // A read nobody waits for stops here. A write is done, whether or not its browser is
+              // still there: its live readers must hear of it, below.
+              if (definition.method === 'GET') context.request.signal.throwIfAborted();
               if (snapshotStamp === undefined || snapshotStamp.revision === hub.stamp(snapshotStamp.key).revision) break;
               cancellation.abort();
               const discarded = value;
@@ -345,36 +395,18 @@ export function createServerFunctionRoutes<
             if (releaseSnapshot) context.request.signal.removeEventListener('abort', releaseSnapshot);
             releaseSnapshot?.();
           }
-          // A `ReadableStream` is async-iterable too, but it is a body to send (`normalizeHandlerResult`).
-          if (value !== null && typeof value === 'object' && Symbol.asyncIterator in value && !(value instanceof ReadableStream)) {
-            const iterator = (value as AsyncIterable<unknown>)[Symbol.asyncIterator]();
-            if (mode === 'generator') {
-              return generatorResponse(context.request, iterator, () => cancellation.abort(), update, streamErrorReporters.get(context));
-            }
-            // SSR/read preparation only consumes one yield. POST streams must
-            // execute through their generated streaming client, never as snapshots.
-            if (definition.method !== 'GET') {
-              cancellation.abort();
-              void iterator.return?.().catch(() => {});
-              return new Response('Mutation streams require their streaming client', { status: 400 });
-            }
-            try {
-              const first = await iterator.next();
-              if (first.done) throw new Error('Streaming functions must yield an initial value');
-              return first.value;
-            } finally {
-              cancellation.abort();
-              void iterator.return?.().catch(() => {});
-            }
+          if (isIterable(value)) {
+            if (mode !== 'generator') return await onlyFirst(definition, value, () => cancellation.abort());
+            const iterator = value[Symbol.asyncIterator]();
+            return generatorResponse(context.request, iterator, () => cancellation.abort(), update, streamErrorReporter(context));
           }
-          const response = normalizeHandlerResult(value);
+          const response = ownResponse(value);
           if (!response.ok) return response;
           const stamps = update();
-          if (stamps.length === 0 && snapshotStamp === undefined) return response;
-          const headers = new Headers(response.headers);
-          if (stamps.length > 0) headers.set('x-aw-updates', JSON.stringify(stamps));
-          if (snapshotStamp !== undefined) headers.set('x-aw-live', JSON.stringify(snapshotStamp));
-          return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+          return withHeaders(response, [
+            ...(stamps.length > 0 ? [['x-aw-updates', JSON.stringify(stamps)] as const] : []),
+            ...(snapshotStamp !== undefined ? [['x-aw-live', JSON.stringify(snapshotStamp)] as const] : []),
+          ]);
         } catch (error) {
           if (error instanceof ServerFunctionInputError) {
             return serverFunctionError(error);

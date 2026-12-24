@@ -52,18 +52,17 @@ function scalarQueryValue(
 
 /** A GET's arguments, by name from the query, each read as its declared type. */
 export function queryArguments(
-  url: URL,
+  query: URLSearchParams,
   parameters: readonly ServerFunctionRouteParameter[],
 ): unknown[] {
-  const known = new Set(parameters.map(parameter => parameter.name));
-  for (const name of url.searchParams.keys()) {
-    if (!known.has(name)) {
+  for (const name of query.keys()) {
+    if (!parameters.some(parameter => parameter.name === name)) {
       serverFunctionInputError(`Unknown query parameter '${name}'`);
     }
   }
   return parameters.map((parameter) => {
     const kind = parameter.queryKind ?? 'string';
-    const values = url.searchParams.getAll(parameter.name);
+    const values = query.getAll(parameter.name);
     if (values.length === 0) {
       if (parameter.optional) return undefined;
       return serverFunctionInputError(`Missing query parameter '${parameter.name}'`);
@@ -153,11 +152,11 @@ export async function validateServerFunctionArguments(
 }
 
 /** A schema-owned GET input: JSON in its one `input` query parameter. */
-export function querySchemaInput(url: URL): unknown {
-  for (const name of url.searchParams.keys()) {
+export function querySchemaInput(query: URLSearchParams): unknown {
+  for (const name of query.keys()) {
     if (name !== 'input') serverFunctionInputError(`Unknown query parameter '${name}'`);
   }
-  const values = url.searchParams.getAll('input');
+  const values = query.getAll('input');
   if (values.length !== 1) {
     return serverFunctionInputError("Validated GET input must appear once as query parameter 'input'");
   }

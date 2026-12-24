@@ -76,6 +76,15 @@ describe('server functions', () => {
     expect(byName.searchSchema).toMatchObject({ method: 'GET', schemaInput: true });
   });
 
+  it('read a function made with a guard as one made with `define`', () => {
+    const source = (maker: string) => `
+      export const getOrders = ${maker}.function({ live: () => ['orders'], async get({ state }, page: number) { return state.orders(page); } });
+    `;
+    const made = analyzeServerFunctions('server/functions/orders.ts', source('member'));
+    expect(made.functions).toEqual(analyzeServerFunctions('server/functions/orders.ts', source('define')).functions);
+    expect(made.functions).toMatchObject([{ exported: 'getOrders', method: 'GET', live: true, parameters: [{ name: 'page', queryKind: 'number' }] }]);
+  });
+
   it('mark a function returning markup as a page, and a middleware module as having none', () => {
     expect(analyzed('server/functions/panel.tsx').functions.map((fn) => [fn.exported, fn.page])).toEqual([['panel', true], ['savePanel', true]]);
     expect(analyzed('server/functions/_middleware.ts')).toMatchObject({ moduleName: '_middleware', middlewareExport: true, functions: [] });

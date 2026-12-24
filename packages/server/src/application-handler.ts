@@ -5,7 +5,7 @@
  * same-origin in-memory `$fetch` bridge behind serve().
  */
 import { createStorage, rootFactoryStore } from '@auwla/runtime/server';
-import { normalizeRoutePath, resolveRoutePath } from '@auwla/router';
+import { resolveRoutePath } from '@auwla/router';
 import { RoutedPreparationRedirectError, withinBasePath } from '@auwla/router/internal';
 import { createDataRuntime, runWithDataRuntime } from '@auwla/data';
 import {
@@ -19,6 +19,7 @@ import {
   type ServerMiddlewareGroup,
   type ServerRoute,
   type ServerRouter,
+  type ServerRouterOptions,
   type ServerDispatchOptions,
 } from './http-router';
 import {
@@ -40,7 +41,8 @@ import { withCspNonce, withPageHead } from './page-head';
 import { enhancedFormResponse, isFormRequest, submitNativeForm } from './native-forms';
 import { bodyTooLarge, limitBody } from './request-body';
 import { forwardedRequest } from './forwarded';
-import { answerInTime } from './request-timeout';
+import { hasAddress, requestPath } from './request-path';
+import { createAnswerLimit } from './request-timeout';
 import { startAfterWork, type AfterWork } from './after';
 import { belowBase } from './base-path';
 import { traceOf, type TraceEvent, type TraceHook } from './trace';
@@ -284,43 +286,36 @@ function prepareDocument<
   return template;
 }
 
-function serverContextMiddleware<
+/** The scope each request runs in: its context, what `after()` and `beforeAnswer` keep, and its own `$fetch`. */
+function requestScope<
   TLocals extends object,
   TPlatform,
   TServices extends object,
 >(
   requestFetch: (context: ServerContext<TLocals, TPlatform, TServices>) => typeof globalThis.fetch,
-): ServerMiddleware<TLocals, TPlatform, TServices> {
-  return (context, next) => {
+): NonNullable<ServerRouterOptions<TLocals, TPlatform, TServices>['enclose']> {
+  const runRouted = async (context: ServerContext<TLocals, TPlatform, TServices>, next: () => Promise<Response>): Promise<Response> => {
+    const data = createDataRuntime({ fetch: requestFetch(context), baseURL: context.url });
+    const cancel = () => data.clear();
+    context.request.signal.addEventListener('abort', cancel, { once: true });
+    try {
+      context.request.signal.throwIfAborted();
+      return await runWithDataRuntime(data, next);
+    } finally {
+      context.request.signal.removeEventListener('abort', cancel);
+      data.clear();
+    }
+  };
+  return (context, next, kind) => {
     const inheritedDepth = activeServerContext.getStore()?.dispatchDepth ?? 0;
     const active: ActiveServerContext = {
       context: context as unknown as ServerContext<object, unknown, object>,
       dispatchDepth: inheritedDepth,
     };
-    const answer = activeServerContext.run(
-      active,
-      async () => {
-        let response: Response;
-        if (normalizeRoutePath(context.url.pathname).startsWith('/_fn/')) installServerPageFetch(context, requestFetch(context));
-        if (normalizeRoutePath(context.url.pathname) !== '/_aw/routed') {
-          response = await next();
-        } else {
-          const data = createDataRuntime({ fetch: requestFetch(context), baseURL: context.url });
-          const cancel = () => data.clear();
-          context.request.signal.addEventListener('abort', cancel, { once: true });
-          try {
-            context.request.signal.throwIfAborted();
-            response = await runWithDataRuntime(data, next);
-          } finally {
-            context.request.signal.removeEventListener('abort', cancel);
-            data.clear();
-          }
-        }
-        // Changes this request made reach the app's other instances before it answers (`beforeAnswer`).
-        if (active.sending !== undefined) await settleSending(active);
-        return response;
-      },
-    );
+    if (kind === 'function') installServerPageFetch(context, requestFetch(context));
+    const answer = activeServerContext.run(active, () => (kind === 'routed' ? runRouted(context, next) : next()))
+      // Changes this request made reach the app's other instances before it answers (`beforeAnswer`).
+      .then((response) => active.sending === undefined ? response : settleSending(active).then(() => response));
     active.answer = answer;
     // Work asked for before the handler first waited on anything.
     if (active.after !== undefined) startWhenAnswered(active);
@@ -643,8 +638,9 @@ export function createApplicationHandler<
   router = createServerRouter({
     routes: options.routes ?? [],
     groups: options.groups,
-    middleware: [serverContextMiddleware(context =>
-      createServerFetch(router, context, options.fetch ?? globalThis.fetch)), ...(options.middleware ?? [])],
+    enclose: requestScope(context =>
+      createServerFetch(router, context, options.fetch ?? globalThis.fetch)),
+    middleware: options.middleware ?? [],
     createState: options.createState,
     createPlatform: options.createPlatform,
     services: options.services,
@@ -662,9 +658,13 @@ export function createApplicationHandler<
   });
   const dispatch = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]) =>
     router.dispatch(request, dispatchOptions as ServerDispatchOptions<TLocals, TPlatform, TServices>);
-  const limitedDispatch = async (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]) => {
+  const limitedDispatch = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Promise<Response> => {
     const limit = options.maxBodySize;
-    if (limit === undefined || request.method === 'GET' || request.method === 'HEAD') return dispatch(request, dispatchOptions);
+    return limit === undefined || request.method === 'GET' || request.method === 'HEAD'
+      ? dispatch(request, dispatchOptions)
+      : dispatchWithin(limit, request, dispatchOptions);
+  };
+  const dispatchWithin = async (limit: number, request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Promise<Response> => {
     const limited = limitBody(request, limit);
     if (limited.exceeded()) return bodyTooLarge(limit);
     const response = await dispatch(limited.request, dispatchOptions);
@@ -673,17 +673,23 @@ export function createApplicationHandler<
     await response.body?.cancel();
     return bodyTooLarge(limit);
   };
+  const inTime = createAnswerLimit(options.requestTimeout ?? 0);
+  const answered = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Promise<Response> => {
+    const answer = inTime(request, limitedDispatch(request, dispatchOptions));
+    return nativeFormPaths.size > 0 && request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(requestPath(request))
+      ? answer.then((response) => enhancedFormResponse(request, response))
+      : answer;
+  };
+  if (options.trustProxy !== true && options.base === undefined && options.livePartition === undefined) {
+    // Outside any partition, also when another application's request reaches this one in memory.
+    return (request, dispatchOptions) => runWithLivePartition(undefined, () => answered(request, dispatchOptions));
+  }
   return async (received, dispatchOptions) => {
+    // Its `Host` made no URL, which everything below reads.
+    if (!hasAddress(received)) return new Response('Bad Request', { status: 400 });
     const proxied = options.trustProxy === true ? forwardedRequest(received) : received;
     const request = options.base === undefined ? proxied : belowBase(proxied, options.base);
     const partition = options.livePartition === undefined ? undefined : resolveLivePartition(options.livePartition(request));
-    return runWithLivePartition(partition, async () => {
-      const answer = limitedDispatch(request, dispatchOptions);
-      const response = await (options.requestTimeout === undefined ? answer : answerInTime(request, answer, options.requestTimeout));
-      if (request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(new URL(request.url).pathname)) {
-        return enhancedFormResponse(request, response);
-      }
-      return response;
-    });
+    return runWithLivePartition(partition, () => answered(request, dispatchOptions));
   };
 }

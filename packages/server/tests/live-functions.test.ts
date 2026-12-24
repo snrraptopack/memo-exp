@@ -424,6 +424,29 @@ describe('automatic live server functions', () => {
     } finally { await overview.cancel(); await mutation?.cancel(); }
   });
 
+  it('tells live readers of a write whose browser left before its answer', async () => {
+    const app = serve({ define: createDefine() });
+    let value = 1;
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    install(app, createServerFunctionRoutes([
+      { id: 'read', method: 'GET', path: '/_fn/left/read', parameters: [], live: () => ['left'], handler: async () => value },
+      { id: 'write', method: 'POST', path: '/_fn/left/write', parameters: [], updates: () => ['left'],
+        async handler() { started.resolve(); await finish.promise; value = 2; return value; } },
+    ]));
+    const reader = (await app.fetch(new Request('https://app.test/_fn/left/read', { headers: { 'x-aw-stream': 'live' } }))).body!.getReader();
+    try {
+      expect((await read(reader)).data.value).toBe(1);
+      const browser = new AbortController();
+      const write = app.fetch(new Request('https://app.test/_fn/left/write', { method: 'POST', signal: browser.signal }));
+      await started.promise;
+      browser.abort();
+      finish.resolve();
+      await write;
+      expect((await read(reader)).data.value).toBe(2);
+    } finally { await reader.cancel(); }
+  });
+
   it('cancels pending live queries on body cancellation', async () => {
     const hub = new LiveHub();
     let aborted = false;

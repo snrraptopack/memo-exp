@@ -76,6 +76,7 @@ latest measurements, limits, and interpretation.
 |---|---|---|
 | [`dom`](./dom/) | `bun run bench` | End-to-end list operations in real Chromium |
 | [`emitted`](./emitted/) | `bun bench/emitted/compare.ts <baseline checkout>` | Which bench and example modules a compiler change alters, and how their runtime observations moved; identical output cannot change a timing |
+| [`server`](./server/) | `bun run bench:server` | Requests per second of routes and server functions, beside Bun, Elysia, Hono and Node |
 | [`effects`](./effects/) | `bun run bench:effects` | Production receiver-bounded versus root invalidation |
 | [`invalidation`](./invalidation/) | `bun run bench:invalidation` | Dirty-reason mask update-evaluation prototype |
 | [`linker`](./linker/) | `bun run bench:linker` | Cross-module compiler/linker throughput |

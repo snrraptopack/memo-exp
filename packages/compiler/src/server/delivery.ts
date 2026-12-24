@@ -149,8 +149,9 @@ ${LAUNCH_OPTIONS}
 if (launchPort !== undefined) {
   host.port = launchPort;
 }
-const drain = createServerDrain();
 let server;
+// Bun counts the requests it is still answering, so a short answer goes out as it is.
+const drain = createServerDrain({ pending: () => server?.pendingRequests ?? 0 });
 host.fetch = (request, platform) => {
   server ??= platform;
   return drain.track(request, () => backend.fetch(request, backend.installIntegration ? { platform } : platform));
@@ -182,7 +183,8 @@ import { createServer } from 'node:http';
 import { toWebRequest, sendNodeResponse, createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, stopWithProcess } from '@auwla/adapters/node';
 if (import.meta.main) {
   ${LAUNCH_OPTIONS}
-  const drain = createServerDrain();
+  let pending = 0;
+  const drain = createServerDrain({ pending: () => pending });
   ${NODE_LIMITS_DOC}
   const options = { keepAliveTimeout: 65000, headersTimeout: 66000 };
   for (const key of ['keepAliveTimeout', 'headersTimeout', 'maxHeaderSize']) {
@@ -190,6 +192,9 @@ if (import.meta.main) {
   }
   const listener = createServer(options, (incoming, outgoing) => {
     const platform = { incoming, outgoing };
+    // Running until the answer is sent, or its connection is gone.
+    pending++;
+    outgoing.once('close', () => { pending--; });
     Promise.resolve()
       .then(() => {
         const request = toWebRequest(incoming);

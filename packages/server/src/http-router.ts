@@ -18,13 +18,15 @@ import { LIVE_HEARTBEAT_INTERVAL, resolveLiveHeartbeatInterval } from './live-he
 import { LIVE_ACCESS, type LiveAccessCheck } from './live-access';
 import {
   normalizeHandlerResult,
+  PRIVATE_RESPONSE,
   reportUnhandledError,
   SERVER_FUNCTION_ROUTE_KEY,
-  streamErrorReporters,
+  startFunctionCall,
   withCacheControl,
   type InternalServerFunctionRoute,
 } from './handler-results';
 import { BodyTooLargeError } from './request-body';
+import { hasAddress, requestPath } from './request-path';
 import { createTracer, requestIdOf, TRACE, type TraceHook } from './trace';
 import { CROSS_ORIGIN_CALL, fromAnotherOrigin } from './request-origin';
 import { isServerFunctionPath, missingFunctionResponse } from './missing-function';
@@ -230,6 +232,15 @@ export interface ServerRouterOptions<
   readonly createState?: (request: Request) => TLocals;
   readonly createPlatform?: (request: Request) => TPlatform | undefined;
   readonly services?: TServices;
+  /**
+   * Runs around every request's middleware: the application's own request scope
+   * (`application-handler.ts`). `kind` spares it from finding the route again.
+   */
+  readonly enclose?: (
+    context: ServerContext<TLocals, TPlatform, TServices>,
+    next: () => Promise<Response>,
+    kind: RouteKind,
+  ) => Promise<Response>;
   /** Handles paths that have no HTTP route, such as an application page fallback. */
   readonly fallback?: ServerHandler<TLocals, TPlatform, TServices>;
   /** Idle live SSE keep-alive interval in milliseconds; defaults to 15,000. */
@@ -264,12 +275,18 @@ export interface ServerRouter<
   allowedMethods(pathname: string): readonly string[];
 }
 
+/** A server function, server-backed `$routed` work, or anything else: the author's route, a page, a 404. */
+export type RouteKind = 'function' | 'routed' | 'other';
+
 interface PreparedRoute<TLocals extends object, TPlatform, TServices extends object> {
   readonly id: string;
   readonly method: string;
   readonly path: string;
   readonly middleware: readonly ServerMiddleware<TLocals, TPlatform, TServices>[];
   readonly handler: ServerHandler<TLocals, TPlatform, TServices>;
+  /** The handler's value, as the response it makes. */
+  readonly answer: (context: ServerContext<TLocals, TPlatform, TServices>) => Promise<Response>;
+  readonly kind: RouteKind;
   /** A route only this application's own pages call: a server function or `$routed` work. */
   readonly ownPages: boolean;
   /** A live server function or a WebSocket: what it opens checks access again (`live-access.ts`). */
@@ -301,6 +318,7 @@ const METHOD_TOKEN =/^[!#$%&'*+.^_`|~0-9A-Z-]+$/;
 const EMPTY_PARAMS: Readonly<Record<string, string>> = Object.freeze(
   Object.create(null) as Record<string, string>,
 );
+const NO_METHODS: readonly string[] = Object.freeze([]);
 const DEFAULT_METHOD_ORDER = [
   'GET',
   'HEAD',
@@ -311,6 +329,7 @@ const DEFAULT_METHOD_ORDER = [
   'OPTIONS',
 ];
 function normalizeMethod(method: string): string {
+  if (DEFAULT_METHOD_ORDER.includes(method)) return method;
   const normalized = method.toUpperCase();
   if (normalized === '' || !METHOD_TOKEN.test(normalized)) {
     throw new TypeError(`Invalid HTTP method '${method}'`);
@@ -331,7 +350,7 @@ function methodsFor(route: {
   return Object.freeze([...new Set(methods.map(normalizeMethod))]);
 }
 
-async function runMiddleware<
+function runMiddleware<
   TLocals extends object,
   TPlatform,
   TServices extends object,
@@ -342,17 +361,40 @@ async function runMiddleware<
   ) => Promise<Response>,
   context: ServerContext<TLocals, TPlatform, TServices>,
 ): Promise<Response> {
+  if (middleware.length === 0) return terminal(context);
   let activeIndex = -1;
-  const run = async (index: number): Promise<Response> => {
+  // Not an async function: each layer would add promises of its own to every request.
+  const run = (index: number): Promise<Response> => {
     if (index <= activeIndex) {
-      throw new Error('Server middleware called next() more than once');
+      return Promise.reject(new Error('Server middleware called next() more than once'));
     }
     activeIndex = index;
     const current = middleware[index];
     if (current === undefined) return terminal(context);
-    return current(context, () => run(index + 1));
+    try {
+      return Promise.resolve(current(context, () => run(index + 1)));
+    } catch (error) {
+      return Promise.reject(error);
+    }
   };
   return run(0);
+}
+
+/**
+ * What a handler answers. One that returns its value at once is answered at once, without the
+ * promises an `await` of it would add.
+ */
+function answerOf<TContext>(handler: (context: TContext) => unknown): (context: TContext) => Promise<Response> {
+  return (context) => {
+    try {
+      const value = handler(context);
+      return typeof (value as { then?: unknown } | null | undefined)?.then === 'function'
+        ? Promise.resolve(value).then((settled) => normalizeHandlerResult(settled))
+        : Promise.resolve(normalizeHandlerResult(value));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  };
 }
 
 function methodRank(method: string): number {
@@ -387,6 +429,7 @@ export function createServerRouter<
 >(
   options: ServerRouterOptions<TLocals, TPlatform, TServices>,
 ): ServerRouter<TLocals, TPlatform, TServices> {
+  const { enclose } = options;
   const liveHeartbeatInterval = resolveLiveHeartbeatInterval(options.liveHeartbeatInterval);
   // The live hub belongs to the router's services, even when the router has
   // no configured services. Request-specific data belongs in state.
@@ -431,6 +474,8 @@ export function createServerRouter<
         path,
         middleware: Object.freeze([...(declared.middleware ?? [])]),
         handler: declared.handler,
+        answer: answerOf(declared.handler),
+        kind: internal[SERVER_FUNCTION_ROUTE_KEY] === true ? 'function' : path === ROUTED_PATH ? 'routed' : 'other',
         ownPages: internal[SERVER_FUNCTION_ROUTE_KEY] === true || path === ROUTED_PATH,
         checksAccess: internal.__awLive === true || internal.__awSocket === true,
         functionId: internal[SERVER_FUNCTION_ROUTE_KEY] === true ? declared.id ?? path : undefined,
@@ -571,26 +616,67 @@ export function createServerRouter<
     };
   }
 
-  async function dispatch(
+  /** What runs around a route and the parameters it gets: the same for every request of a static route. */
+  interface Pipeline {
+    readonly middleware: readonly ServerMiddleware<TLocals, TPlatform, TServices>[];
+    readonly params: Readonly<Record<string, string>>;
+  }
+
+  const fixedPipelines = new Map<PreparedRoute<TLocals, TPlatform, TServices>, Pipeline>();
+
+  function pipelineFor(pathname: string, selection: RouteSelection<TLocals, TPlatform, TServices> | null): Pipeline {
+    if (selection === null) return matchingGroups(pathname);
+    const { route } = selection;
+    let fixed = fixedPipelines.get(route);
+    if (fixed !== undefined) {
+      return selection.params === EMPTY_PARAMS ? fixed : { middleware: fixed.middleware, params: selection.params };
+    }
+    const group = matchingGroups(pathname);
+    const pipeline: Pipeline = {
+      middleware: route.middleware.length === 0 ? group.middleware : Object.freeze([...group.middleware, ...route.middleware]),
+      params: group.params === EMPTY_PARAMS ? selection.params : Object.freeze({ ...group.params, ...selection.params }),
+    };
+    // A static route has one path, so the same groups match every time. With no groups, only the
+    // parameters differ from one request to the next.
+    if (selection.params === EMPTY_PARAMS || groups.length === 0) {
+      fixed = groups.length === 0 ? { middleware: pipeline.middleware, params: EMPTY_PARAMS } : pipeline;
+      fixedPipelines.set(route, fixed);
+    }
+    return pipeline;
+  }
+
+  function dispatch(
     request: Request,
     dispatchOptions: ServerDispatchOptions<TLocals, TPlatform, TServices> = {},
   ): Promise<Response> {
-    if (options.livePartition !== undefined) {
-      const partition = resolveLivePartition(options.livePartition(request));
-      return runWithLivePartition(partition, () => dispatchWithinPartition(request, dispatchOptions));
-    }
-    return dispatchWithinPartition(request, dispatchOptions);
+    const { livePartition } = options;
+    return livePartition === undefined
+      ? dispatchWithinPartition(request, dispatchOptions)
+      : dispatchInItsPartition(livePartition, request, dispatchOptions);
+  }
+
+  async function dispatchInItsPartition(
+    livePartition: (request: Request) => string | undefined,
+    request: Request,
+    dispatchOptions: ServerDispatchOptions<TLocals, TPlatform, TServices>,
+  ): Promise<Response> {
+    const partition = resolveLivePartition(livePartition(request));
+    return runWithLivePartition(partition, () => dispatchWithinPartition(request, dispatchOptions));
   }
 
   async function dispatchWithinPartition(
     request: Request,
     dispatchOptions: ServerDispatchOptions<TLocals, TPlatform, TServices> = {},
   ): Promise<Response> {
-    if(new URL(request.url).pathname===LIVE_SESSION_PATH)return liveSessions.handle(request,dispatchOptions.platform);
-    const url = new URL(request.url);
-    const pathname = normalizeRoutePath(url.pathname);
+    // Not from a browser: no URL can be made of what it asked for.
+    if (!hasAddress(request)) return new Response('Bad Request', { status: 400 });
+    const requestedPath = requestPath(request);
+    if (requestedPath === LIVE_SESSION_PATH) return liveSessions.handle(request, dispatchOptions.platform);
     const method = normalizeMethod(request.method);
-    const selection = select(pathname, method);
+    // A static route's own path needs no normalizing, which costs more than finding the route.
+    const exact = staticRoutes.get(method)?.get(requestedPath);
+    const pathname = exact === undefined ? normalizeRoutePath(requestedPath) : requestedPath;
+    const selection = exact === undefined ? select(pathname, method) : { route: exact, params: EMPTY_PARAMS };
     // Before any middleware, which may itself act for the user whose cookies came along. A read
     // is left alone: another origin's page can't see the answer unless the author's CORS lets it.
     if (selection?.route.ownPages === true &&
@@ -598,45 +684,56 @@ export function createServerRouter<
       fromAnotherOrigin(request, options.trustedOrigins)) {
       return new Response(CROSS_ORIGIN_CALL, { status: 403 });
     }
-    const allowed = selection === null ? allowedMethods(pathname) : [];
-    const groupMatch = matchingGroups(pathname);
-    const params = selection === null
-      ? groupMatch.params
-      : Object.freeze({ ...groupMatch.params, ...selection.params });
+    const allowed = selection === null ? allowedMethods(pathname) : NO_METHODS;
+    const { middleware, params } = pipelineFor(pathname, selection);
     const state = dispatchOptions.state ?? options.createState?.(request) ??
       (Object.create(null) as TLocals);
     const platform = dispatchOptions.platform ?? options.createPlatform?.(request);
     const services = dispatchOptions.services ?? defaultServices;
-    const middleware = selection === null
-      ? groupMatch.middleware
-      : [...groupMatch.middleware, ...selection.route.middleware];
-    // Made when first read (`trace.ts`); an in-memory dispatch has its page request's.
+    const checksAccess = selection?.route.checksAccess === true;
+    // Both made when first read: most handlers read neither. An in-memory dispatch has its page
+    // request's id (`trace.ts`).
+    let url: URL | undefined;
     let requestId = dispatchOptions.requestId;
     const idOfRequest = (): string => requestId ??= requestIdOf(request);
     const tracer = options.onTrace === undefined ? undefined : createTracer(options.onTrace, idOfRequest);
     const started = tracer === undefined ? 0 : performance.now();
     const contextOf = (current: Request, currentState: TLocals): ServerContext<TLocals, TPlatform, TServices> => {
-      const created = Object.defineProperty({
+      const created = {
         request: current,
-        url,
+        get url() { return url ??= new URL(request.url); },
         params,
         state: currentState,
         platform,
         services,
         get requestId() { return idOfRequest(); },
-      }, LIVE_HEARTBEAT_INTERVAL, {value: liveHeartbeatInterval});
+      };
       if (tracer !== undefined) Object.defineProperty(created, TRACE, { value: tracer });
       // A live read checks its access again before each later read (`live-access.ts`): the same
       // middleware, as a new request with these headers and fresh state. Nothing else pays for it.
-      if (selection?.route.checksAccess === true) {
+      if (checksAccess) {
+        Object.defineProperty(created, LIVE_HEARTBEAT_INTERVAL, { value: liveHeartbeatInterval });
         Object.defineProperty(created, LIVE_ACCESS, { value: checkAccessAgain });
+      }
+      // Only a server function answers with a stream the framework produces.
+      if (selection?.route.kind === 'function') {
+        startFunctionCall(created, async error => {
+          // Headers/status are already committed: use onError for server-side
+          // observation, discard its replacement response and release its body.
+          if (options.onError === undefined) { reportUnhandledError(request, error); return; }
+          const response = await options.onError(error, created);
+          await response.body?.cancel();
+        });
       }
       return Object.freeze(created);
     };
+    const enter: typeof runMiddleware<TLocals, TPlatform, TServices> = (layers, last, value) => enclose === undefined
+      ? runMiddleware(layers, last, value)
+      : enclose(value, () => runMiddleware(layers, last, value), selection?.route.kind ?? 'other');
     const checkAccessAgain: LiveAccessCheck = async (signal) => {
       const again = new Request(request.url, { method: request.method, headers: request.headers, signal });
       let reached = false;
-      const answer = await runMiddleware(middleware, async () => {
+      const answer = await enter(middleware, async () => {
         reached = true;
         return new Response(null, { status: 204 });
       }, contextOf(again, options.createState?.(again) ?? (Object.create(null) as TLocals)));
@@ -647,13 +744,6 @@ export function createServerRouter<
       return answer;
     };
     const context = contextOf(request, state);
-    streamErrorReporters.set(context, async error => {
-      // Headers/status are already committed: use onError for server-side
-      // observation, discard its replacement response and release its body.
-      if (options.onError === undefined) { reportUnhandledError(request, error); return; }
-      const response = await options.onError(error, context);
-      await response.body?.cancel();
-    });
 
     let terminal: (
       value: ServerContext<TLocals, TPlatform, TServices>,
@@ -663,11 +753,7 @@ export function createServerRouter<
       // A call, timed to its answer's start. A live read's reads are traced one by one instead.
       terminal = value => tracer.time('function', functionId, async () => normalizeHandlerResult(await selection.route.handler(value)));
     } else if (selection !== null) {
-      terminal = async value => {
-        return normalizeHandlerResult(
-          await selection.route.handler(value),
-        );
-      };
+      terminal = selection.route.answer;
     } else if (method === 'OPTIONS' && allowed.length > 0) {
       terminal = async () => new Response(null, {
         status: 204,
@@ -691,7 +777,7 @@ export function createServerRouter<
     const traced = (response: Response, error?: unknown): Response => {
       if (tracer === undefined || dispatchOptions.requestId !== undefined) return response;
       const outcome = error !== undefined || response.status >= 500 ? 'error' : 'ok';
-      tracer.emit('request', `${method} ${url.pathname}`, started, outcome, error === undefined ? { status: response.status } : { status: response.status, error });
+      tracer.emit('request', `${method} ${requestedPath}`, started, outcome, error === undefined ? { status: response.status } : { status: response.status, error });
       return response;
     };
     try {
@@ -699,9 +785,9 @@ export function createServerRouter<
       // route middleware runs once inside that Durable Object so one-use tickets are never spent twice.
       const answer = socketRoomProbe(request) !== undefined
         ? await terminal(context)
-        : await runMiddleware(middleware, terminal, context);
+        : await enter(middleware, terminal, context);
       // What a server function and `$routed` work answer is this person's own.
-      const response = selection?.route.ownPages === true ? withCacheControl(answer, 'private, no-store') : answer;
+      const response = selection?.route.ownPages === true ? withCacheControl(answer, PRIVATE_RESPONSE) : answer;
       return traced(method === 'HEAD' ? withoutBody(response) : response);
     } catch (error) {
       // Not the application's failure: `limitBody`'s caller answers it.
