@@ -6,7 +6,7 @@
  * after that is the app's real path: Auwla's handlers, its list and conditions, the native tree's
  * moves, and the Lynx elements the checks read back.
  */
-import { inputText } from '../../lynx/tree/elements';
+import { inputText } from '../../elements/form/text-field';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import { elementId, labelOf, nativeChildIds, nativeClasses, oneWithClass, withClass } from './probe-tree';
 

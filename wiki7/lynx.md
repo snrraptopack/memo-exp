@@ -42,7 +42,7 @@ The browser build uses none of it: there the app runs on Auwla's own runtime, as
 | --- | --- |
 | [src/](../packages/universal/src) | What runs on the PC: the universal languages ([web.ts](../packages/universal/src/web.ts), [native.ts](../packages/universal/src/native.ts)), `storage`, the native build ([native-build.ts](../packages/universal/src/build/native-build.ts)) and its CSS translation ([lynx-css.ts](../packages/universal/src/css/lynx-css.ts)), `auwla desktop` and `auwla phone` ([cli.ts](../packages/universal/src/cli.ts)), `auwla android` ([android.ts](../packages/universal/src/android/android.ts)), and an app's settings ([config.ts](../packages/universal/src/config.ts)). |
 | [lynx/](../packages/universal/lynx) | What every page has, inside the Lynx bundle ([its folders](#where-things-are)). |
-| [elements/](../packages/universal/elements) | The elements that take more than one of Lynx's own, each in a folder: a form's fields, `<dialog>`, `<Video>`, `<svg>`. Those that Android has as a library have their Java in `android/` there. |
+| [elements/](../packages/universal/elements) | The elements that are more than a box or some words, each in a folder with [all it does](#adding-an-element): a form's fields, `<dialog>`, `<Video>`, `<svg>`. Those that Android has as a library have their Java in `android/` there. |
 | [apis/](../packages/universal/apis) | What a page asks of the device, each API in a folder: its page's side, its Java in `android/`, and what the desktop needs for it ([native APIs](native-apis.md#how-it-works)). |
 | [desktop/](../packages/universal/desktop) | The Lynxtron side of the desktop window: [desktop.js](../packages/universal/desktop/desktop.js) opens it, [app-host.js](../packages/universal/desktop/app-host.js) loads the page, keeps its saved values and builds its menu bar, and [host-network.js](../packages/universal/desktop/host-network.js) makes its requests and sockets. |
 | [android/](../packages/universal/android) | The Android app that runs the bundle on a phone: a Gradle project `auwla android` copies and builds ([Android app](#the-android-app)). |
@@ -77,6 +77,25 @@ alone knows where they are.
 | `css/` | Its CSS as Lynx takes it |
 | `android/`, `desktop/`, `commands/` | `auwla android`, `auwla desktop`, and what the commands share |
 | `shared/` | Names that both the build and the page go by |
+
+### Adding an element
+
+An element's folder in `elements/` has its **kind** (`NativeKind`, [native-kind.ts](../packages/universal/lynx/tree/native-kind.ts)): how
+its Lynx element is made, which events it sends, and what its attributes mean. Two of a kind's functions are for one that does more:
+`made(node)` runs once the element is there, and `attributeChanged(node, name)` after an attribute of it is another.
+[elements.ts](../packages/universal/lynx/tree/elements.ts) names the kind by its tag, which is all that `lynx/tree/` has to be told.
+
+- **What the element does** is functions or a class in its folder, which take the `NativeNode`. What it has to remember stands in one
+  field of the node (`node.field`, `node.modal`, `node.player`), or in a `WeakMap` of its own when few elements have it.
+- **What an app calls on it** (`dialog.showModal()`, `video.play()`) is a line in
+  [tag-members.ts](../packages/universal/lynx/tree/tag-members.ts) that hands it on. What every element has is in
+  [element-members.ts](../packages/universal/lynx/tree/element-members.ts).
+- **One that stands in another Lynx element** (a dialog in its layer, a list in what is pulled to refresh) gives the node a `Frame`
+  ([frame.ts](../packages/universal/lynx/tree/frame.ts)): which of the two gets the classes and the style.
+- **One that only HTML has** is asked for behind `__AUWLA_HTML__`, by that name and where it is used. An app without HTML tags has
+  none of it then. Behind a constant made of that name, or after an early `return`, the bundler leaves it all in.
+- **One that Android has as a library** has an `about.ts` and an `android/` too, and is named in
+  [elements/index.ts](../packages/universal/elements/index.ts).
 
 ## Use it in an app
 
@@ -166,16 +185,16 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 | Long lists | [`<list>`](https://lynxjs.org/api/elements/built-in/list) | `<ScrollView virtualize>`, [list.ts](../packages/universal/lynx/layout/list.ts) |
 | Animations | `__ElementAnimate`, CSS | `animate()`, [animate.ts](../packages/universal/lynx/tree/animate.ts) |
 | Text fields | XElement's input and textarea | `TextInput`, `TextArea` |
-| The keyboard staying open after Enter | `confirm-enter`, on Android | `TextInput`, [elements.ts](../packages/universal/lynx/tree/elements.ts) |
+| The keyboard staying open after Enter | `confirm-enter`, on Android | `TextInput`, [text-field.ts](../packages/universal/elements/form/text-field.ts) |
 | Opening a list where it was left | `initial-scroll-offset`, `initial-scroll-index` | [scroll-memory.ts](../packages/universal/lynx/pages/scroll-memory.ts) |
 | What a screen reader says | the `accessibility-…` attributes | `role`, `aria-…` |
 | Pull to refresh | XElement `refresh`, on Android | `<ScrollView onRefresh>`, [refresh.ts](../packages/universal/elements/refresh/refresh.ts) |
 | Pages to swipe between | `scroll-view` with `item-snap` | `<ScrollView pages>`, [pages.ts](../packages/universal/lynx/layout/paged-view.ts) |
-| Something over the whole page | `position: fixed` | `<Dialog>`, [elements.ts](../packages/universal/lynx/tree/elements.ts) |
+| Something over the whole page | `position: fixed` | `<Dialog>`, [dialog.ts](../packages/universal/elements/dialog/dialog.ts) |
 | Drawings | XElement `svg` | `<svg>`, [drawing.ts](../packages/universal/elements/svg/drawing.ts) |
 | Films | XElement `video`, on Android | `<Video>`, [playback.ts](../packages/universal/elements/video/playback.ts) |
 | A web page | XElement `webview` | `<WebView>` |
-| Blurring what is behind | XElement `blur-view` | `backdrop-filter`, `blurBackdrop` in [native-tree.ts](../packages/universal/lynx/tree/native-tree.ts) |
+| Blurring what is behind | XElement `blur-view` | `backdrop-filter`, [blur.ts](../packages/universal/elements/blur/blur.ts) |
 | A row's or view's coming on the screen | exposure events, `IntersectionObserver` | not connected |
 
 The XElements are libraries of their own on Android. An app gets only the ones it uses, as the build finds them in
@@ -401,7 +420,7 @@ after it waits there: an emptied view's own removal (`removeOnceEmptied`), and c
 **A field takes its text only once it is on the page.** Lynx answers `setValue` with code 2, "node not found", for one that has never been
 there, as are those of a form that is made while the data around it loads. Nobody read the answer, and a form for saved data opened empty,
 with the values in the page and only the placeholders on the screen. A text that is refused now waits, and is told again after the next flush
-(`tellText` in `elements.ts`). The wait asks for no flush itself, or it would go on for as long as the field stays away.
+(`tellText` in `text-field.ts`). The wait asks for no flush itself, or it would go on for as long as the field stays away.
 
 **What changes the page need not flush it.** An app may change an element in a timer or after an `await`: `box.style.color = 'red'`. No
 flush followed that, and it stayed unseen until something else happened. So every change says that there is one (`pageChanged`), and what no
@@ -447,7 +466,7 @@ menu. For a press that no element listens for, the page's own element listens, o
 ### Text fields
 
 A text field's web attributes get Lynx's names and values in `FIELD_ATTRIBUTES`
-([elements.ts](../packages/universal/lynx/tree/elements.ts)): `enterkeyhint` is `confirm-type`, and the type
+([text-field.ts](../packages/universal/elements/form/text-field.ts)): `enterkeyhint` is `confirm-type`, and the type
 `number` is `digit`, since Lynx's own `number` takes whole numbers only. On Android the app registers
 both fields itself, from Lynx's `xelement-input` library (`TextFieldBehavior.java`,
 `TextAreaBehavior.java`).
@@ -593,7 +612,7 @@ goes through Lynx's own hit testing. `Lynx.getScreenshot` gives a picture, thoug
 
 **Test presses this way, and not by calling a node's listeners** (`dispatchNative`). Called directly, Kasa's emoji button worked for days
 while no finger could open its panel: Lynx told both the button and the page around it of the tap, and each of the two ran the button's handler. So it
-opened and closed. Lynx does that although the first listener catches the event (`isHeardCloser` in `native-tree.ts`).
+opened and closed. Lynx does that although the first listener catches the event (`isHeardCloser` in `event-delivery.ts`).
 
 Do not call `__StopPropagation` on an event. Lynx answers some of them with `FiberStopPropagation param 0 should be RefCounted`, an
 error that ends the listener before the app's handlers run. Which events, depends on the platform, and Linux had none. The tree
@@ -756,7 +775,7 @@ What the Stores app needed, each for every app:
 | A grid of one column with a height, whose rows share it | It measures what is in it once without a width, and a box with `max-width: 78%` in a flexbox keeps what that came to: a chat's message was as wide as its words, with a gap above it | A column of flexbox too. The build notes what each row takes ([css-rows.ts](../packages/universal/src/css/css-rows.ts)), and the page gives each child a class for its row (`row-shares.ts`): see below |
 | A grid without columns | Its rows are too low for a text of two lines, which is drawn over what is below | A column of flexbox (`stackPlainGrids`), but for one whose children lie over each other, and `grid-auto-flow: column`. `justify-items` is its `align-items`, and `justify-self` a class that the page gives (`acrossStack`, `flow.ts`) |
 | `grid-template-areas`, `[name]` in columns, `grid-template`, `grid` | Passed over, and a variable in a grid's lines too | Numbers, which the build works out, for each `@media` that has other areas ([css-areas.ts](../packages/universal/src/css/css-areas.ts)) |
-| `repeat(auto-fill, minmax(84px, 1fr))` | None | The page counts the columns (`NativeNode.fillColumns`) |
+| `repeat(auto-fill, minmax(84px, 1fr))` | None | The page counts the columns (`fillColumns` in `measured.ts`) |
 | `text-transform` | None | The page changes the words it gives Lynx (`lettersAsShown`), and again as a class or an attribute further out changes them. Where the value is a variable, it looks for the nearest rule that sets it (`valueAt`, `style-notes.ts`), as for the color of an icon |
 | `currentColor`, and an edge or a shadow without a color | Nothing is drawn | Each rule with a `color` sets `--aw-color` too, and these take it, in an app that has one of them ([css-companions.ts](../packages/universal/src/css/css-companions.ts)) |
 | `font-weight: var(--heavy)` | The font's weights are chosen by a number that the build writes, and there is none | Where the variable is set, so is one with the number (there too). Letters without a weight get 400, as a font may begin at a lighter one |
@@ -765,8 +784,8 @@ What the Stores app needed, each for every app:
 | `:is(a, b)` | None | A selector for each (`writeOutChoices`) |
 | `margin: 0 -20px` | The packager saves the space, and `0-20px` is read as something else | Side by side (`marginsBySide`) |
 | `transition: color` | The words in the box keep the color from before | Left out, and `all` is written out without it (`withoutColor`) |
-| A fixed element in a fixed one lies over it | They are side by side, by their `z-index` alone | The inner one gets at least the outer one's (`NativeNode.keepOver`) |
-| A text field is as tall as its text and padding | It needs a height | Worked out from the padding (`heightByPadding`) |
+| A fixed element in a fixed one lies over it | They are side by side, by their `z-index` alone | The inner one gets at least the outer one's (`keepOver` in `fixed.ts`) |
+| A text field is as tall as its text and padding | It needs a height | Worked out from the padding (`Field.style` in `fields.ts`) |
 | A text field in a flexbox's row is about 180 pixels wide by itself | The desktop's asks for all the room there is, and pushes the rest of the row away | The class `aw-in-row` gives it 180 pixels to start from (`Flow.settle`). Any `width` or `flex` of the app's counts before it |
 | `window.anything` | No `window` | Read from the global object (`withPageMembers`) |
 
@@ -1128,7 +1147,7 @@ its second window), and makes it the active one. The app's compiled route table 
 - **Links.** `<a route-to>` gets its `href` and `aria-current` from the router, as in a browser.
   On Lynx it is a view; a press on it, or on anything inside it, that no handler prevented, goes
   to the router as a navigation to its `href` (`setLinkFollower` in
-  [native-tree.ts](../packages/universal/lynx/tree/native-tree.ts)). A disabled element between
+  [default-actions.ts](../packages/universal/lynx/tree/default-actions.ts)). A disabled element between
   the press and the link stops it.
 - **Data before a page (`$routed`).** It runs as in a browser: on the device, or on the server through
   the router's own request. For the page an app opens at, compiled code waits with an `await` at the top

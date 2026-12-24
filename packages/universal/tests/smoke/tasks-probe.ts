@@ -6,7 +6,7 @@
  * As in the other checks, a windowless host delivers no input: each keystroke, Enter and tap goes
  * to its element the way Lynx would deliver it (`NativeNode.dispatchNative`).
  */
-import { inputText } from '../../lynx/tree/elements';
+import { inputText } from '../../elements/form/text-field';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import { labelOf, nativeClasses, oneWithClass, withClass } from './probe-tree';
 

@@ -10,7 +10,7 @@
  *     </refresh>
  *
  * So the scroll view gets a second element around it, which takes its place on the page: the two share
- * its classes, and `OUTSIDE` and `INSIDE` leave to each what is its own.
+ * its classes, and its styles but for what is each one's own (`showStyle`).
  *
  * The desktop's Lynx has no `<refresh>`, and nothing is pulled with a mouse, so there, as in a browser,
  * `onRefresh` does nothing.
@@ -18,42 +18,76 @@
  * https://lynxjs.org/api/elements/built-in/refresh
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { commit, runWithApplicationRuntime } from '@auwla/runtime/client';
+import { isAndroid } from '../../lynx/platform';
+import type { Listener } from '../../lynx/tree/event-delivery';
+import { flushPage } from '../../lynx/tree/flush';
+import type { Frame } from '../../lynx/tree/frame';
 import { listen } from '../../lynx/tree/listeners';
-
-/** What Lynx says of the device it runs on, on every thread. */
-declare const SystemInfo: { readonly platform: string };
+import type { NativeNode } from '../../lynx/tree/native-tree';
 
 /** The styles the outer element leaves to the scroll view: its place for the content. */
-export const OUTSIDE = 'padding: 0px;';
+const OUTSIDE = 'padding: 0px;';
 
 /** The styles the scroll view leaves to the outer element: its place on the page, and its look. */
-export const INSIDE = 'margin: 0px; width: 100%; height: 100%; min-height: 0px; max-height: 100%; position: relative; '
+const INSIDE = 'margin: 0px; width: 100%; height: 100%; min-height: 0px; max-height: 100%; position: relative; '
   + 'top: 0px; left: 0px; border-width: 0px; border-radius: 0px; box-shadow: none; background: transparent; '
   + 'opacity: 1; transform: none; animation: none; transition: none;';
 
-/** Whether a scroll view can be pulled here. */
-export function canPull(): boolean {
-  return SystemInfo.platform === 'Android';
+/** The `onRefresh` of each scroll view. */
+const listeners = new WeakMap<NativeNode, Set<Listener>>();
+
+/** Run `listener` as the person pulls this scroll view down. */
+export function hearRefresh(scrollView: NativeNode, listener: Listener): void {
+  const all = listeners.get(scrollView) ?? new Set();
+  listeners.set(scrollView, all.add(listener));
+  if (scrollView.pull === undefined && isAndroid()) {
+    pullToRefresh(scrollView);
+  }
 }
 
-export class PullToRefresh {
-  /** The element around the scroll view, which stands in its place. */
+export function forgetRefresh(scrollView: NativeNode, listener: Listener): void {
+  listeners.get(scrollView)?.delete(listener);
+}
+
+/** Ask the app for what is new. Gives what its handlers return: when it is there. */
+async function refresh(scrollView: NativeNode): Promise<void> {
+  const answers = runWithApplicationRuntime(scrollView.runtime!, () => {
+    const given = [...(listeners.get(scrollView) ?? [])].map((listener) => listener.call(scrollView) as unknown);
+    commit();
+    return given;
+  });
+  flushPage();
+  await Promise.all(answers);
+}
+
+/** Put Lynx's pull to refresh around a scroll view, which is in its parent already when the runtime adds its listener. */
+function pullToRefresh(scrollView: NativeNode): void {
+  // Nothing of it has been shown yet, so its element can simply give up its place for the new one.
+  scrollView.replaceOuterElement(() => {
+    scrollView.pull = new PullToRefresh(scrollView.pageId!, scrollView.element!, () => refresh(scrollView));
+    scrollView.frame = scrollView.pull;
+    scrollView.shownClasses = '';
+    scrollView.applyClasses();
+    scrollView.showStyle();
+  });
+}
+
+/** The element around a scroll view that is pulled to refresh. */
+export class PullToRefresh implements Frame {
   readonly element: ElementRef;
-  private readonly header: ElementRef;
   private allowed = true;
 
-  /**
-   * `refresh` runs when the person has pulled, and gives what to wait for. `show` puts a change on the
-   * screen.
-   */
-  constructor(pageId: number, private readonly scrollView: ElementRef, refresh: () => Promise<unknown>, show: () => void) {
+  /** `refresh` runs when the person has pulled, and gives what to wait for. */
+  constructor(pageId: number, private readonly scrollView: ElementRef, refresh: () => Promise<unknown>) {
     this.element = __CreateElement('refresh', pageId);
-    this.header = __CreateElement('refresh-header', pageId);
-    __SetClasses(this.header, 'auwla-refresh');
+    const header = __CreateElement('refresh-header', pageId);
+    __SetClasses(header, 'auwla-refresh');
     const ring = __CreateView(pageId);
     __SetClasses(ring, 'auwla-refresh-ring');
-    __AppendElement(this.header, ring);
-    this.hold();
+    __AppendElement(header, ring);
+    __AppendElement(this.element, header);
+    __AppendElement(this.element, scrollView);
 
     listen(this.element, 'startrefresh', () => {
       // It turns only now: an animation nobody sees would still have the phone draw every frame.
@@ -61,11 +95,21 @@ export class PullToRefresh {
       const done = () => {
         __InvokeUIMethod(this.element, 'finishRefresh', {}, () => {});
         __SetClasses(ring, 'auwla-refresh-ring');
-        show();
+        flushPage();
       };
-      show();
+      flushPage();
       void refresh().then(done, done);
     }, {});
+  }
+
+  showClasses(classes: string): void {
+    __SetClasses(this.element, classes);
+  }
+
+  /** Each has the scroll view's `style`, but for what it leaves to the other. */
+  showStyle(style: string): void {
+    __SetInlineStyles(this.element, `${style}; ${OUTSIDE}`);
+    __SetInlineStyles(this.scrollView, `${style}; ${INSIDE}`);
   }
 
   /**
@@ -80,11 +124,5 @@ export class PullToRefresh {
     this.allowed = atTop;
     __SetAttribute(this.element, 'enable-refresh', atTop);
     return true;
-  }
-
-  /** Put the scroll view and the ring in, as the view comes to the page. */
-  hold(): void {
-    __AppendElement(this.element, this.header);
-    __AppendElement(this.element, this.scrollView);
   }
 }

@@ -72,8 +72,9 @@ import type { NativeRouter, PageHistory, startRouter } from './pages/router';
 import type { prepareFirstPage } from './pages/first-page';
 import { ResizeObserver } from './layout/resize-observer';
 import { defineMissing } from './web-platform/define';
-import { installFormGlobals } from '../elements/form/fields';
+import { closeLastDialog } from '../elements/dialog/dialog';
 import { closeLayer } from '../elements/dialog/layer';
+import { installFormGlobals } from '../elements/form/forms';
 import { watchScheme } from './tree/document';
 import { isPhone } from './platform';
 import { afterLayout, flushPage } from './tree/flush';
@@ -241,10 +242,6 @@ interface StartData {
   readonly pageMotion?: boolean;
 }
 
-/** Whether the app writes HTML tags (`native-tree.ts`). */
-declare const __AUWLA_HTML__: boolean;
-const HTML = typeof __AUWLA_HTML__ === 'undefined' || __AUWLA_HTML__;
-
 /** Main thread: mount the app, send its title and menus, run menu clicks and checks. */
 export function renderPage(app: NativeApp): void {
   if (app.router !== undefined && app.network === undefined) {
@@ -253,7 +250,7 @@ export function renderPage(app: NativeApp): void {
 
   app.network?.();
   installNetworkStubs();
-  if (HTML) {
+  if (__AUWLA_HTML__) {
     installFormGlobals();
   }
   defineMissing('ResizeObserver', ResizeObserver);
@@ -454,7 +451,7 @@ export function renderPage(app: NativeApp): void {
       // Back before a check, so a check that came with it reads the page it went back to.
       if (request.back === true) {
         // A dialog over the page is what the person means to leave.
-        const wentBack = closeLayer() || mounted?.root.closeDialog() === true || (router?.back() ?? false);
+        const wentBack = closeLayer() || (mounted !== undefined && closeLastDialog(mounted.root)) || (router?.back() ?? false);
         if (!wentBack) {
           sendMessage(LEAVE, {});
         }

@@ -1,0 +1,4 @@
+# The code for a native page (`lynx/`, `elements/`) asks for names that the app's bundler fills in
+# (`src/build/native-build.ts`). The tests run that code as it is, for an app that writes HTML tags.
+[define]
+"__AUWLA_HTML__" = "true"

@@ -6,10 +6,11 @@
  * `document` itself stays undefined, as code asks for it to know whether there is a DOM. The build has each of the
  * names here read from the page's own object (`src/build/page-members.ts`).
  */
+import { redrawWithin } from '../../elements/svg/redraw';
 import { attachedPage, onPage } from './attached-page';
 import { ClassList, datasetOf, type WithAttributes } from './element-members';
 import { flushPage, pageChanged } from './flush';
-import { NativeStyle } from './native-tree';
+import { NativeStyle } from './native-style';
 import { setOwnPageStyle } from '../layout/safe-area';
 import { schemeOfPage, selectedAttributes, setPageClasses, tellsThoseWithin } from '../styles/style-notes';
 
@@ -77,8 +78,8 @@ class DocumentElement implements WithAttributes {
 
   /** Put its classes on the page, once there is one. */
   show(): void {
-    const page = attachedPage()?.element;
-    if (page === undefined) {
+    const page = attachedPage();
+    if (page?.element === undefined) {
       return;
     }
     const forAttributes = selectedAttributes()
@@ -88,11 +89,11 @@ class DocumentElement implements WithAttributes {
     this.shownClasses = [...this.classList, ...forAttributes];
     const now = this.shownClasses.join(' ');
     setPageClasses(this.shownClasses);
-    __SetClasses(page, now);
+    __SetClasses(page.element, now);
     if (tellsThoseWithin(before, now)) {
-      attachedPage()?.tellThoseWithin();
+      page.tellThoseWithin();
     }
-    attachedPage()?.redrawDrawings();
+    redrawWithin(page);
     this.tellScheme();
     pageChanged();
   }
@@ -122,7 +123,10 @@ export function watchScheme(listener: typeof onScheme): void {
   onScheme = listener;
   darkPhone().addEventListener('change', () => {
     documentElement.tellScheme();
-    attachedPage()?.redrawDrawings();
+    const page = attachedPage();
+    if (page !== undefined) {
+      redrawWithin(page);
+    }
     flushPage();
   });
 }

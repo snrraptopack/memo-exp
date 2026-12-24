@@ -15,9 +15,11 @@ function scrollView(scrollTop: number, scrollHeight = 2000) {
     clientHeight: 500,
     scrollHeight,
     scrollTop,
-    scrollPlace: { top: scrollTop },
-    openListAt: () => false,
-    openAt: (top: number) => asked.push(`open at ${top}`),
+    scrolling: {
+      place: { top: scrollTop },
+      openListAt: () => false,
+      openAt: (top: number) => asked.push(`open at ${top}`),
+    },
     scrollTo: ({ top }: { top: number }) => asked.push(`scroll to ${top}`),
   };
 }

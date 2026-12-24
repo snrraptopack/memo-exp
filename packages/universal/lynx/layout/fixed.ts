@@ -14,24 +14,19 @@
  * page and put back shows nothing: the second time a chat was opened, it was empty.
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
+import { hintsOf, type Hints } from '../styles/style-notes';
+import { ancestorsOf } from '../tree/ancestors';
 import { afterFlush, flushPage } from '../tree/flush';
-
-/** What this needs of an element of the page. */
-export interface FixedNode {
-  readonly parentNode: FixedNode | null;
-  readonly isConnected: boolean;
-  /** Have a `z-index` of 0 in place of its own, or its own again. */
-  setLevelOff(isOff: boolean): void;
-}
+import type { NativeNode } from '../tree/native-tree';
 
 /** How long a box may take to stop being a layer after its style says so, in milliseconds: an `opacity` that comes back. */
 export const LAYER_LINGERS = 600;
 
 /** The elements on the page that are fixed and have a `z-index`. Most pages have none, or a few. */
-const inWindow = new Set<FixedNode>();
+const inWindow = new Set<NativeNode>();
 
 /** `node` is on the page and is such an element, or it is one no more. */
-export function noteFixed(node: FixedNode, isFixed: boolean): void {
+export function noteFixed(node: NativeNode, isFixed: boolean): void {
   if (isFixed) {
     inWindow.add(node);
   } else {
@@ -39,8 +34,46 @@ export function noteFixed(node: FixedNode, isFixed: boolean): void {
   }
 }
 
+/** Find out whether `node` is such an element, by its classes and its own `style`. */
+export function noteIfFixed(node: NativeNode): void {
+  const { fixed, zIndex } = node.allClasses === '' ? {} as Hints : hintsOf(node);
+  const own = node.getAttribute('style') ?? '';
+  if (fixed !== true && !node.isFixedOver && !own.includes('fixed')) {
+    return;
+  }
+  const isFixed = fixed === true || /(?:^|;)\s*position\s*:\s*fixed/i.test(own);
+  const isFixedOver = isFixed && (zIndex === true || node.raisedTo !== undefined || /(?:^|;)\s*z-index\s*:/i.test(own));
+  if (isFixedOver !== node.isFixedOver) {
+    node.isFixedOver = isFixedOver;
+    noteFixed(node, isFixedOver);
+  }
+}
+
+/**
+ * On the web, a `position: fixed` element within another lies over it, whatever its `z-index` is: that counts only
+ * within the outer one. Lynx has all of them side by side, so an outer one with a higher `z-index` covered what is in
+ * it, and took every touch. So the inner one gets the `z-index` of the outer one at least.
+ */
+export function keepOver(node: NativeNode, { fixed, level = 0 }: Hints): void {
+  let least = level;
+  if (fixed === true) {
+    for (const outer of ancestorsOf(node).slice(1)) {
+      const around = outer.allClasses === '' ? {} as Hints : hintsOf(outer);
+      if (around.fixed === true) {
+        least = Math.max(least, around.level ?? 0);
+      }
+    }
+  }
+  const raised = least > level ? least : undefined;
+  if (raised !== node.raisedTo) {
+    node.raisedTo = raised;
+    node.showStyle();
+  }
+  noteIfFixed(node);
+}
+
 /** `box` became a layer or stopped being one by its style, at once or little by little. */
-export function boxChangedLayer(box: FixedNode): void {
+export function boxChangedLayer(box: NativeNode): void {
   if (inWindow.size === 0) {
     return;
   }
@@ -49,34 +82,26 @@ export function boxChangedLayer(box: FixedNode): void {
 }
 
 /** What moved `box` is over, and it is a layer no more once that has been shown. */
-export function hangAgainSoon(box: FixedNode): void {
+export function hangAgainSoon(box: NativeNode): void {
   if (inWindow.size > 0) {
     afterFlush(() => hangAgain(box));
   }
 }
 
 /** Have Lynx hang those in `box` in the window again. Only from outside an update, as it flushes. */
-function hangAgain(box: FixedNode): void {
+function hangAgain(box: NativeNode): void {
   if (isDestroyed()) {
     return;
   }
-  const moved = [...inWindow].filter((node) => node.isConnected && isWithin(node, box));
+  const moved = [...inWindow].filter((node) => node !== box && node.isConnected && box.contains(node));
   if (moved.length === 0) {
     return;
   }
   for (const isOff of [true, false]) {
     for (const node of moved) {
-      node.setLevelOff(isOff);
+      node.isLevelOff = isOff;
+      node.showStyle();
     }
     flushPage();
   }
-}
-
-function isWithin(node: FixedNode, box: FixedNode): boolean {
-  for (let around = node.parentNode; around !== null; around = around.parentNode) {
-    if (around === box) {
-      return true;
-    }
-  }
-  return false;
 }

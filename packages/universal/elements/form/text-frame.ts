@@ -10,8 +10,10 @@
  * app's `max-height` still counts, and from there on the field scrolls.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
+import type { Frame } from '../../lynx/tree/frame';
+import type { NativeNode } from '../../lynx/tree/native-tree';
 import { NO_LIMIT } from '../../src/shared/lynx-names';
-import { followText } from '../../lynx/tree/elements';
+import { followText } from './text-field';
 
 /** What the copy and the field are in: all of the box but its padding. */
 const INSIDE = 'position: relative; display: flex; flex-direction: column; flex: 1 1 auto; width: 100%; min-height: 0px; overflow: hidden;';
@@ -25,12 +27,14 @@ const FIELD = 'position: absolute; top: 0px; left: 0px; width: 100%; height: 100
   + 'margin: 0px; padding: 0px; border-width: 0px; border-radius: 0px; background: transparent; box-shadow: none; '
   + 'outline-width: 0px; opacity: 1; transform: none; animation: none;';
 
-export class TextFrame {
-  /** The box, which stands in the page for the field. */
+export class TextFrame implements Frame {
   readonly element: ElementRef;
   private readonly inside: ElementRef;
+  private readonly field: ElementRef;
 
-  constructor(pageId: number, private readonly field: ElementRef) {
+  constructor(private readonly textarea: NativeNode) {
+    const pageId = textarea.pageId!;
+    this.field = textarea.element!;
     this.element = __CreateView(pageId);
     this.inside = __CreateView(pageId);
     const copy = __CreateText(pageId);
@@ -38,19 +42,20 @@ export class TextFrame {
     const words = __CreateRawText(lastLineToo(''));
     __AppendElement(copy, words);
     __AppendElement(this.inside, copy);
-    __AppendElement(this.inside, field);
+    __AppendElement(this.inside, this.field);
     __AppendElement(this.element, this.inside);
-    followText(field, (text) => __SetAttribute(words, 'text', lastLineToo(text)));
+    followText(this.field, (text) => __SetAttribute(words, 'text', lastLineToo(text)));
   }
 
-  /** The classes of the field, which the box has too. */
   showClasses(classes: string): void {
     __SetClasses(this.element, classes === '' ? '' : `aw-frame ${classes}`);
+    // It may have become one of a single row.
+    this.textarea.showStyle();
   }
 
-  /** The field's own `style`, and how many `rows` it has at least. */
-  showStyle(style: string, rows: number): void {
+  showStyle(style: string): void {
     __SetInlineStyles(this.element, style);
+    const rows = Number(this.textarea.getAttribute('rows') ?? 2);
     // Elsewhere the box has a height for its rows already.
     const isLeast = rows > 1 && /(?:^|;)\s*height\s*:\s*auto\s*(?:;|$)/.test(style);
     __SetInlineStyles(this.inside, isLeast ? `${INSIDE} min-height: ${rows * 1.5}em;` : INSIDE);

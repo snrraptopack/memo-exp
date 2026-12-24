@@ -28,6 +28,13 @@ declare const __AUWLA_SERVER__: string;
 declare const __AUWLA_NETWORK_LOG__: boolean;
 
 /**
+ * Whether the app writes HTML tags (`src/build/native-build.ts`). What only they need is behind this, and an app without
+ * any has none of it in its bundle. Ask for it by this name, where the code is: the bundler reads it before it knows what
+ * a constant made of it is, and only then leaves out the modules that are asked for behind it.
+ */
+declare const __AUWLA_HTML__: boolean;
+
+/**
  * Lynx's `lynx` object, which each thread's code is given. The background thread's has Lynx's
  * own `fetch` (`network/background.ts`) and its JavaScript modules (`getJSModule`,
  * `network/background-sockets.ts`); its other members are not used here.

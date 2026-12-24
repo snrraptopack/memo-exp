@@ -82,6 +82,15 @@ export function removeOnceEmptied(parent: ElementRef, element: ElementRef): void
   emptied.push({ parent, element });
 }
 
+/** Take `element` out of `parent`: at once, or as above if it has shown children until now. */
+export function takeOut(parent: ElementRef, element: ElementRef, wasShown: boolean): void {
+  if (wasShown) {
+    removeOnceEmptied(parent, element);
+  } else {
+    __RemoveElement(parent, element);
+  }
+}
+
 /**
  * Take `element` out now if it was waiting, as the app is putting it back somewhere. Its children
  * go back with it, so there is nothing to wait for.

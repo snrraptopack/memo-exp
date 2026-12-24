@@ -9,18 +9,19 @@
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { nativePage } from '../../lynx/tree/attached-page';
-import { flushPage, pageChanged } from '../../lynx/tree/flush';
-import { Playback } from './playback';
+import { flushPage } from '../../lynx/tree/flush';
 import { listen, silence } from '../../lynx/tree/listeners';
+import { Playback } from './playback';
+import type { Player } from './player';
 
 const UNSEEN = 'position: fixed; left: 0px; top: 0px; width: 1px; height: 1px; opacity: 0;';
 
 /** Lynx's events, each with the name the web has for it. */
 const EVENTS = { playing: 'play', paused: 'pause', ended: 'ended', timeupdate: 'timeupdate', error: 'error' } as const;
 
-export class Sound {
-  private element: ElementRef | undefined;
-  private state: Playback | undefined;
+export class Sound implements Player {
+  /** Lynx's element and its player, once it has been played. */
+  private film: { readonly element: ElementRef; readonly playback: Playback } | undefined;
   /** Where it was sent before there was a player. */
   private startsAt = 0;
   private speed = 1;
@@ -29,26 +30,26 @@ export class Sound {
   constructor(private readonly address: () => string, private readonly send: (event: string) => void) {}
 
   get paused(): boolean {
-    return this.state?.paused ?? true;
+    return this.film?.playback.paused ?? true;
   }
 
   get ended(): boolean {
-    return this.state?.ended ?? false;
+    return this.film?.playback.ended ?? false;
   }
 
   get duration(): number {
-    return this.state?.duration ?? Number.NaN;
+    return this.film?.playback.duration ?? Number.NaN;
   }
 
   get currentTime(): number {
-    return this.state?.currentTime ?? this.startsAt;
+    return this.film?.playback.currentTime ?? this.startsAt;
   }
 
   set currentTime(seconds: number) {
-    if (this.state === undefined) {
+    if (this.film === undefined) {
       this.startsAt = seconds;
     } else {
-      this.state.currentTime = seconds;
+      this.film.playback.currentTime = seconds;
     }
   }
 
@@ -58,70 +59,67 @@ export class Sound {
 
   set playbackRate(speed: number) {
     this.speed = speed;
-    if (this.element !== undefined) {
-      __SetAttribute(this.element, 'speed', speed);
-      pageChanged();
+    if (this.film !== undefined) {
+      this.film.playback.playbackRate = speed;
     }
   }
 
   play(): void {
-    if (this.element === undefined) {
-      this.makePlayer();
+    if (this.film === undefined) {
+      this.film = this.makeFilm();
       if (this.startsAt > 0) {
-        this.state!.currentTime = this.startsAt;
+        this.film.playback.currentTime = this.startsAt;
       }
     }
-    this.call('play');
+    this.film.playback.play();
   }
 
   pause(): void {
-    if (this.element !== undefined) {
-      this.call('pause');
-    }
+    this.film?.playback.pause();
   }
 
-  /** The `<audio>` names another sound: the player is made anew when it is played. */
-  changed(): void {
-    this.close();
+  /** The player is made anew when it is played. */
+  sourceChanged(): void {
+    this.leavePage();
   }
 
-  /** The `<audio>` has left the page, and its sound with it. */
-  close(): void {
-    if (this.element !== undefined) {
-      silence(this.element);
-      __RemoveElement(nativePage().element, this.element);
-      this.element = undefined;
-      this.state = undefined;
+  /** The sound leaves with its element. */
+  leavePage(): void {
+    if (this.film !== undefined) {
+      const { element } = this.film;
+      silence(element);
+      __RemoveElement(nativePage().element, element);
+      this.film = undefined;
       this.startsAt = 0;
     }
   }
 
-  private makePlayer(): void {
+  private makeFilm(): { readonly element: ElementRef; readonly playback: Playback } {
     const { element: page, pageId } = nativePage();
     const element = __CreateElement('video', pageId);
     __SetInlineStyles(element, UNSEEN);
     __SetAttribute(element, 'src', this.address());
-    __SetAttribute(element, 'speed', this.speed);
     // Its own listeners first, so that a handler reads the state the event tells of.
-    this.state = new Playback(element, (method, parameters) => this.call(method, parameters));
+    const playback = new Playback(element, (method, parameters) => this.call(method, parameters));
+    playback.playbackRate = this.speed;
     for (const [event, name] of Object.entries(EVENTS)) {
       listen(element, event, () => {
         // One more may come from a player that has been closed.
-        if (this.element === element) {
+        if (this.film?.element === element) {
           this.send(name);
         }
       }, {});
     }
     __AppendElement(page, element);
-    this.element = element;
+    return { element, playback };
   }
 
   /** Call one of Lynx's methods, once the player is on the page. */
   private call(method: string, parameters: Record<string, unknown> = {}): void {
     setTimeout(() => {
-      if (this.element !== undefined) {
+      if (this.film !== undefined) {
         flushPage();
-        __InvokeUIMethod(this.element, method, parameters, () => {});
+        __InvokeUIMethod(this.film.element, method, parameters, () => {});
       }
     }, 0);
   }

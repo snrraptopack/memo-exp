@@ -51,7 +51,8 @@ function createNode(pageId: number, template: TemplateNode, parentTag: string | 
       return nativeText(template, false);
     }
     const insideText = parentTag === 'text';
-    const mayHoldWords = insideText || (parentTag !== null && (isFlowTag(parentTag) || parentTag === 'title' || parentTag === 'option'));
+    const mayHoldWords = insideText || parentTag === 'title' || parentTag === 'option'
+      || (__AUWLA_HTML__ && parentTag !== null && isFlowTag(parentTag));
     if (template !== '' && !mayHoldWords && parentTag !== null) {
       throw new Error(`auwla: the text "${template}" is not inside a <Text>. Native hosts show text only in <Text>.`);
     }

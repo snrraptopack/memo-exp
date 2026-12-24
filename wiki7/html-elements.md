@@ -51,7 +51,8 @@ rule asks for classes further out, such as `.hero h1`, those of the elements aro
 
 ## Forms
 
-[fields.ts](../packages/universal/elements/form/fields.ts) holds the state of each control and what pressing it does. Text fields are Lynx's
+[fields.ts](../packages/universal/elements/form/fields.ts) holds the state of each control and what pressing it does, and
+[forms.ts](../packages/universal/elements/form/forms.ts) reads, checks and sends a whole form. Text fields are Lynx's
 own. A checkbox, a radio button and a `<select>` are made of boxes and words, since Lynx has none.
 
 The list of a `<select>`, and a `<Dialog>`, have Lynx's `native-interaction-enabled`. Android gives a finger to the view under one
@@ -63,7 +64,7 @@ the name is a class that knows a native `<form>` by its tag, and `FormData` asks
 ## Only for apps that use it
 
 The build looks for HTML tags in the compiled templates. Without any, `__AUWLA_HTML__` is false, and the bundle has neither the
-fields nor the first styles.
+layout, the fields nor the first styles.
 
 `TextArea` and `Dialog` are `textArea` and `diaLog` inside the native build, so that they are not taken for the `<textarea>` and `<dialog>` of
 HTML ([lowercase.ts](../packages/universal/src/language/lowercase.ts)).

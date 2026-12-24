@@ -1,0 +1,129 @@
+/**
+ * How an `<img>` fills its box, as in a browser: as big as its picture where the CSS gives it no size, and by its
+ * `object-fit` where it does.
+ */
+import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
+import { isPhone } from '../../lynx/platform';
+import { hintsOf, type Hints } from '../../lynx/styles/style-notes';
+import { afterDrawing } from '../../lynx/tree/after-drawing';
+import { beforeFlush, flushPage } from '../../lynx/tree/flush';
+import { listen } from '../../lynx/tree/listeners';
+import type { NativeNode } from '../../lynx/tree/native-tree';
+
+export class Picture {
+  /** The size of the picture itself in pixels, on the desktop once it has loaded. */
+  private natural: { readonly width: number; readonly height: number } | undefined;
+  /** Whether Lynx's `auto-size` is on, as it is to begin with (`image.ts`). */
+  private isAutoSized = true;
+  /** Whether it is laid over the box it fills (`fillFrame`). */
+  private fillsFrame = false;
+  /** Whether `follow` is to run with the next flush. */
+  private isFollowing = false;
+
+  constructor(private readonly node: NativeNode) {
+    if (!isPhone()) {
+      this.hearNaturalSize();
+    }
+  }
+
+  /**
+   * Lynxtron (desktop) ignores `auto-size` on `<image>`, so responsive `<img>`s without an
+   * explicit height collapse to 0px. Listen for `load` once decoded and apply its aspect ratio.
+   */
+  private hearNaturalSize(): void {
+    listen(this.node.element!, 'load', (event) => {
+      const { width, height } = (event.detail ?? {}) as { readonly width?: unknown; readonly height?: unknown };
+      if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) {
+        this.natural = { width, height };
+        this.fit();
+        this.node.showStyle();
+        // Once for all the pictures that are ready by the next frame.
+        afterDrawing(flushPage, flushPage);
+      }
+    }, {});
+  }
+
+  /** Which sides its CSS or its attributes give a size. */
+  private sized({ wide, tall }: Hints): { readonly width: boolean; readonly height: boolean } {
+    const own = this.node.getAttribute('style') ?? '';
+    return {
+      width: wide === true || this.node.hasAttribute('width') || /(?:^|;)\s*width\s*:/i.test(own),
+      height: tall === true || this.node.hasAttribute('height') || /(?:^|;)\s*height\s*:/i.test(own),
+    };
+  }
+
+  /** What goes before the element's own `style`. */
+  get style(): string {
+    const over = this.fillsFrame ? 'position: absolute; top: 0px; left: 0px; ' : '';
+    if (this.natural === undefined) {
+      return over;
+    }
+    const { width, height } = this.sized(hintsFor(this.node));
+    return height ? over : `${over}${width ? '' : `width: ${this.natural.width}px; `}aspect-ratio: ${this.natural.width / this.natural.height}; `;
+  }
+
+  /** Apply CSS `object-fit` (including descendant rules) and `auto-size`, avoiding stretch on intrinsic images. */
+  fit(): void {
+    const { element, kind } = this.node;
+    if (element === undefined) {
+      return;
+    }
+    const hints = hintsFor(this.node);
+    const { width, height } = this.sized(hints);
+    // An `<img>` whose box already has both width and height in CSS/attributes does not need Lynx's
+    // `auto-size`; leaving `auto-size` on forces Android Fresco to decode the full raw bitmap instead
+    // of decoding at the rendered view size, which exhausts the bitmap pool on image-heavy pages.
+    const wantsAutoSize = !(width && height);
+    if (wantsAutoSize !== this.isAutoSized) {
+      this.isAutoSized = wantsAutoSize;
+      __SetAttribute(element, 'auto-size', wantsAutoSize);
+    }
+    if (hints.fit !== undefined) {
+      kind!.applyAttribute!(element, 'fit', hints.fit);
+    } else if (this.natural !== undefined && wantsAutoSize) {
+      kind!.applyAttribute!(element, 'fit', 'contain');
+    }
+  }
+
+  /** Its classes are others, or those around it: with the next flush, find its place in its frame, which is there only then. */
+  follow(): void {
+    if (this.isFollowing) {
+      return;
+    }
+    this.isFollowing = true;
+    beforeFlush(() => {
+      this.isFollowing = false;
+      if (this.node.element !== undefined && !isDestroyed()) {
+        this.fillFrame();
+      }
+    });
+  }
+
+  /**
+   * A picture that is as wide and as tall as its frame lies over it, where the frame's own height is known. Beside
+   * nothing it looks the same, and in the column of a grid Lynx otherwise makes it no pixel wide.
+   */
+  private fillFrame(): void {
+    const frame = this.node.parentNode;
+    const { fills } = hintsFor(this.node);
+    const { ratio, tall, heightAtLeast, display }: Hints = frame === null ? {} : hintsFor(frame);
+    const hasHeight = typeof ratio === 'number' || ((tall === true || heightAtLeast === true) && display?.endsWith('flex') !== true);
+    const over = fills === true && hasHeight;
+    if (over !== this.fillsFrame) {
+      this.fillsFrame = over;
+      this.node.showStyle();
+    }
+  }
+}
+
+function hintsFor(node: NativeNode): Hints {
+  return node.allClasses === '' ? {} : hintsOf(node);
+}
+
+/** What the pictures in `node` stand in is another now, and a style may ask for that (`.card img`). */
+export function fitWithin(node: NativeNode): void {
+  node.picture?.fit();
+  if (node.holdsImages) {
+    node.shownNodes.forEach(fitWithin);
+  }
+}

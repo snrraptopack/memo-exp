@@ -3,6 +3,7 @@
  * `local-storage.ts`), and the boxes of `::before` and `::after`.
  */
 import type { NativeNode } from '../../lynx/tree/native-tree';
+import { closeLastDialog } from '../../elements/dialog/dialog';
 import { closeLayer } from '../../elements/dialog/layer';
 import { boxOf } from './probe-tree';
 
@@ -52,9 +53,9 @@ async function exercise(root: NativeNode) {
   await press('yes');
   const closed = dialog.open;
   await press('open');
-  const wentBack = root.closeDialog();
+  const wentBack = closeLastDialog(root);
   await pause();
-  const nothingToClose = root.closeDialog();
+  const nothingToClose = closeLastDialog(root);
   await press('low');
   const low = await measure(byId('bottom'));
   byId('bottom').close();

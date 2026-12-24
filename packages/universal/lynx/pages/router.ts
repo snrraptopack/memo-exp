@@ -30,7 +30,7 @@ import {
   type RouteRuntimeOptions,
 } from '@auwla/router';
 import type { ApplicationRuntime } from '@auwla/runtime/client';
-import { setLinkFollower } from '../tree/native-tree';
+import { setLinkFollower } from '../tree/default-actions';
 import { openLink } from './open-link';
 import { startPageMotion, switchAtOnce, type MotionOptions } from './page-motion';
 import { setLocationHandlers, setLocationPath } from '../web-platform';

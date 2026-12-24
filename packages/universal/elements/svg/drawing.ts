@@ -8,15 +8,22 @@
  * Lynx draws one with a single element, which takes the whole drawing as a text (`content`), and
  * nothing in it is an element of its own. So the shapes inside an `<svg>` are nodes of the native
  * tree only, and the `<svg>` is given their text: once they are all there, and again with the flush
- * after any of them changes (`NativeNode.redraw`).
- *
- * `currentColor` is the CSS `color` of the `<svg>`, which Lynx fills in.
+ * after any of them changes (`redraw.ts`). It is pressed as a whole: a shape takes no events.
  *
  * https://lynxjs.org/api/elements/built-in/svg
  */
+import { SHOWN_EVENTS, type NativeKind } from '../../lynx/tree/native-kind';
 
 /** The tag of the drawing itself. */
 export const DRAWING_TAG = 'svg';
+
+export const drawing: NativeKind = {
+  create(pageId) {
+    return __CreateElement('svg', pageId);
+  },
+  events: SHOWN_EVENTS,
+  attributeStyle: drawingSize,
+};
 
 /** The part of a `NativeNode` a drawing is written from. */
 export interface DrawnNode {

@@ -26,7 +26,8 @@ function fakeElement(words?: string): FakeElement {
 
 mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestroyed: () => false }));
 
-const { NativeNode, setLinkFollower } = await import('../../lynx/tree/native-tree');
+const { NativeNode } = await import('../../lynx/tree/native-tree');
+const { setLinkFollower } = await import('../../lynx/tree/default-actions');
 const { flushPage } = await import('../../lynx/tree/flush');
 const { setStyleNotes } = await import('../../lynx/styles/style-notes');
 const { cssContext, toLynxCss } = await import('../../src/css/lynx-css');

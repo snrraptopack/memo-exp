@@ -6,7 +6,8 @@
  * entry in the history, not by its address: opening the same page from a link starts at the top, as
  * in a browser.
  */
-import type { NativeNode, ScrollPlace } from '../tree/native-tree';
+import type { NativeNode } from '../tree/native-tree';
+import { scrollingOf, type ScrollPlace } from '../tree/scrolling';
 
 /** How long, in milliseconds, content may take to come before a list stops waiting for it. */
 const PATIENCE = 1000;
@@ -18,7 +19,7 @@ const places = new Map<string, readonly ScrollPlace[]>();
 
 /** Remember how far the lists in `page` are scrolled, for the history entry with this key. */
 export function rememberScroll(key: string, page: NativeNode): void {
-  const views = scrollViewsIn(page).map((view) => view.scrollPlace);
+  const views = scrollViewsIn(page).map((view) => scrollingOf(view).place);
   if (views.some(({ top }) => top > 0)) {
     places.set(key, views);
   } else {
@@ -40,8 +41,8 @@ export function restoreScroll(key: string, page: NativeNode): void {
   const waiting: { readonly view: NativeNode; readonly top: number }[] = [];
   for (const [index, view] of scrollViewsIn(page).entries()) {
     const place = saved[index];
-    if (place !== undefined && place.top > 0 && !view.openListAt(place)) {
-      view.openAt(place.top);
+    if (place !== undefined && place.top > 0 && !scrollingOf(view).openListAt(place)) {
+      scrollingOf(view).openAt(place.top);
       waiting.push({ view, top: place.top });
     }
   }
@@ -63,7 +64,7 @@ function stopWaiting(view: NativeNode, top: number): void {
     return;
   }
 
-  view.openAt(0);
+  scrollingOf(view).openAt(0);
   // Still at its top: Lynx has not moved it, and neither has the person or the app.
   if (view.scrollTop <= NEAR) {
     view.scrollTo({ top: Math.min(top, Math.max(0, view.scrollHeight - view.clientHeight)) });

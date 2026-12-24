@@ -105,7 +105,7 @@ export class RowList {
       'span-count': 1,
       'scroll-orientation': 'vertical',
       'preload-buffer-count': READY_ROWS,
-      // Each `scroll` says which rows show (`NativeNode.scrollPlace`).
+      // Each `scroll` says which rows show (`Scrolling.place`).
       'need-visible-item-info': true,
     })) {
       __SetAttribute(this.element, name, value);

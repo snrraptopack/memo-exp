@@ -21,14 +21,19 @@
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
-import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../../src/shared/html-tags';
-import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } from './first-look';
-import { beforeFlush, removeOnceEmptied } from '../tree/flush';
+import { showMarker, unfolded } from '../../elements/details/details';
 import type { RowShares } from '../../src/css/css-rows';
+import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../../src/shared/html-tags';
 import { NO_LIMIT } from '../../src/shared/lynx-names';
+import { classesForThoseAfter, hintsOf, notesSides, selectedPlaces, selectsSiblings, type Hints } from '../styles/style-notes';
+import { beforeFlush, takeOut } from '../tree/flush';
+import type { NativeNode } from '../tree/native-tree';
+import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } from './first-look';
+import { boxChangedLayer, keepOver } from './fixed';
+import { fillColumns, keepRatio } from './measured';
 import { rowClasses } from './row-shares';
 import { layersChanged } from './sticky';
-import { classesForThoseAfter, hintsOf, notesSides, selectedPlaces, selectsSiblings, type Hints } from '../styles/style-notes';
+import { keepSticky } from './sticky-box';
 
 /** The tags whose content this lays out. */
 const FLOW_TAGS: ReadonlySet<string> = new Set([...BLOCK_TAGS, ...INLINE_TAGS, 'button']);
@@ -44,61 +49,6 @@ const TEXT = 3;
 /** Whether the native tree lays out what is in this tag as HTML. */
 export function isFlowTag(tag: string): boolean {
   return FLOW_TAGS.has(tag);
-}
-
-/** The part of a `NativeNode` this works on. */
-export interface FlowNode {
-  readonly nodeType: number;
-  readonly localName: string;
-  readonly data: string;
-  hasAttribute(name: string): boolean;
-  element?: ElementRef;
-  readonly outerElement: ElementRef | undefined;
-  readonly childNodes: readonly FlowNode[];
-  /** The children, with the boxes that a style adds before and after them. */
-  readonly shownNodes: readonly FlowNode[];
-  /** Whether it is such a box (`::before`), and no child of the app's. */
-  readonly isGenerated: boolean;
-  readonly parentNode: FlowNode | null;
-  readonly pageId: number | undefined;
-  /** Whether the app listens to how it scrolls. */
-  readonly hearsScrolling: boolean;
-  readonly flow: Flow | undefined;
-  /** For a `<summary>`: show whether its `<details>` is open. */
-  showMarker(): void;
-  /** Give a text's words to its Lynx element, with the letters its style asks for (`text-transform`). */
-  showText(): void;
-  /** Have a new Lynx element for a text the next time it is shown. */
-  renewText(): void;
-  /** Every class the Lynx element has. */
-  readonly allClasses: string;
-  /** The classes the Lynx element has, which are kept for any sort of element. */
-  readonly shownClasses: string;
-  /** Have another Lynx element in place of this node's, with all the old one had but its children. */
-  swapElement(next: ElementRef, wasShown: boolean): void;
-  /** Have these classes for the place among its siblings. */
-  setPlaceClasses(classes: string): void;
-  /** Whether it is a box that stands among words. */
-  setPiece(isPiece: boolean): void;
-  /** Whether it is a button that the app lays out itself, as a flexbox or a grid. */
-  setLaidOut(isLaidOut: boolean): void;
-  /** Whether it stands in a flexbox's row, where a field has a width of its own to start from. */
-  setInRow(isInRow: boolean): void;
-  /** Have as many columns as fit, for a grid whose style asks for that. */
-  fillColumns(hints: Hints, count: number): void;
-  /** Have the height its `aspect-ratio` gives it, where Lynx does not. */
-  keepRatio(hints: Hints): void;
-  /** Lie over the `position: fixed` element it is in, if it is one too. */
-  keepOver(hints: Hints): void;
-  /** It became a layer by its style, or stopped being one: what is fixed in it goes back to the window. */
-  layerChanged(): void;
-  /** Keep to the top as the page scrolls, where Lynx has no such thing. */
-  keepSticky(hints: Hints): void;
-  /**
-   * Where it stands across its parent, if its margins are to say so, and whether it is as wide as there is room: that
-   * is without what it has `beside` its width.
-   */
-  setAcross(classes: string | undefined, beside: string | undefined): void;
 }
 
 /** A Lynx element in its place, and for one made here, what is in it. */
@@ -164,7 +114,7 @@ export class Flow implements GrowingBox {
   private placed: readonly Placed[] = [];
   /** What it is to have: more than `placed` while a long list is still coming. */
   private wanted: readonly Placed[] = [];
-  private readonly wrappers = new Map<FlowNode, Wrapper>();
+  private readonly wrappers = new Map<NativeNode, Wrapper>();
   private changed = false;
   /** Whether this flow belongs to an off-screen virtualized row waiting to be materialized. */
   private paused = false;
@@ -174,7 +124,7 @@ export class Flow implements GrowingBox {
   private amongWords = false;
   private hints: Hints = {};
 
-  constructor(private readonly node: FlowNode, initialWords = false) {
+  constructor(private readonly node: NativeNode, initialWords = false) {
     this.isWords = initialWords;
   }
 
@@ -295,14 +245,14 @@ export class Flow implements GrowingBox {
     this.hints = hintsOf(this.node);
     if (wasLayer !== (this.hints.layer === true)) {
       layersChanged();
-      this.node.layerChanged();
+      boxChangedLayer(this.node);
     }
     if (this.hints.display === 'none' && this.placed.length > 0) {
       return;
     }
 
     if (this.node.localName === 'details') {
-      this.node.childNodes.find(isSummary)?.showMarker();
+      showMarker(this.node);
     }
     const childNodes = unfolded(this.node);
     const hasWords = childNodes.some((child) => child.nodeType === TEXT && child.data !== '');
@@ -315,7 +265,7 @@ export class Flow implements GrowingBox {
     const rows = shares === undefined ? undefined : classesByRow(shares, childNodes);
     for (const child of shown) {
       if (child.localName === 'input') {
-        child.setInRow(isRow);
+        child.setStanding('isInRow', isRow);
       }
       const beside = flex ? undefined : besideWidth(child);
       const across = flex ? (this.hints.stack === true ? acrossStack(child, this.hints.items) : undefined) : acrossOf(child, beside);
@@ -324,15 +274,15 @@ export class Flow implements GrowingBox {
       child.flow?.settle(hasWords && !flex);
     }
 
-    this.node.fillColumns(this.hints, shown.length);
-    this.node.keepRatio(this.hints);
-    this.node.keepOver(this.hints);
-    this.node.keepSticky(this.hints);
-    this.node.setLaidOut(this.node.localName === 'button' && this.hints.display?.endsWith('flex') === true);
+    fillColumns(this.node, this.hints, shown.length);
+    keepRatio(this.node, this.hints);
+    keepOver(this.node, this.hints);
+    keepSticky(this.node, this.hints);
+    this.node.setStanding('isLaidOut', this.node.localName === 'button' && this.hints.display?.endsWith('flex') === true);
 
     const was = this.isWords;
     this.become(this.canBeWords(shown, hasWords, flex));
-    this.node.setPiece(amongWords && !this.isWords);
+    this.node.setStanding('isPiece', amongWords && !this.isWords);
     this.wanted = this.isWords ? this.pieces(childNodes) : this.boxes(inDrawingOrder(childNodes), flex);
     this.placeFirst(shown);
     if (was !== this.isWords) {
@@ -341,7 +291,7 @@ export class Flow implements GrowingBox {
   }
 
   /** Put what this element is to have in its place, or of a long list that is new, the first ones (`first-look.ts`). */
-  private placeFirst(shown: readonly FlowNode[]): void {
+  private placeFirst(shown: readonly NativeNode[]): void {
     const { wanted, placed } = this;
     if (isGrowing(this) && placed.every(({ element }, index) => wanted[index]?.element === element) && placed.length < wanted.length) {
       // Worked out again before the others came: it still waits for them.
@@ -370,7 +320,7 @@ export class Flow implements GrowingBox {
     return display === 'flex' || display === 'inline-flex' || (this.node.localName === 'button' && !this.amongWords);
   }
 
-  private canBeWords(shown: readonly FlowNode[], hasWords: boolean, flex: boolean): boolean {
+  private canBeWords(shown: readonly NativeNode[], hasWords: boolean, flex: boolean): boolean {
     const { hints } = this;
     if (flex || hints.scroll !== undefined || shown.some(({ localName }) => CONTROL_TAGS.has(localName)) || (this.amongWords && hints.boxed === true)) {
       return false;
@@ -418,7 +368,7 @@ export class Flow implements GrowingBox {
   }
 
   /** The children of words, each part of the line. */
-  private pieces(children: readonly FlowNode[]): Placed[] {
+  private pieces(children: readonly NativeNode[]): Placed[] {
     return children.flatMap((child) => {
       const element = child.nodeType === TEXT ? this.rawText(child) : child.outerElement;
       return element === undefined ? [] : [{ element }];
@@ -429,10 +379,10 @@ export class Flow implements GrowingBox {
    * The children of a box. In flexbox each is a box of its own, and so are words between them. Otherwise what
    * stands in one line goes together, and what begins a line of its own ends it.
    */
-  private boxes(children: readonly FlowNode[], flex: boolean): Placed[] {
+  private boxes(children: readonly NativeNode[], flex: boolean): Placed[] {
     const placed: Placed[] = [];
-    const used = new Set<FlowNode>();
-    let line: FlowNode[] = [];
+    const used = new Set<NativeNode>();
+    let line: NativeNode[] = [];
 
     const endLine = () => {
       const words = line.some(isWord);
@@ -489,7 +439,7 @@ export class Flow implements GrowingBox {
   }
 
   /** The element around the line that begins with `first`: the one it had, if it is of the same sort. */
-  private wrapper(first: FlowNode, sort: Wrapper['sort']): ElementRef {
+  private wrapper(first: NativeNode, sort: Wrapper['sort']): ElementRef {
     const known = this.wrappers.get(first);
     if (known?.sort === sort) {
       return known.element;
@@ -505,7 +455,7 @@ export class Flow implements GrowingBox {
 
   /** Where the pieces of a row stand, by the nearest `text-align`. */
   private alignment(): string {
-    for (let node: FlowNode | null = this.node; node !== null; node = node.parentNode) {
+    for (let node: NativeNode | null = this.node; node !== null; node = node.parentNode) {
       const align = node.flow === undefined ? undefined : hintsOf(node).align;
       if (align !== undefined) {
         return align === 'center' ? 'center' : align === 'right' || align === 'end' ? 'flex-end' : 'flex-start';
@@ -515,7 +465,7 @@ export class Flow implements GrowingBox {
   }
 
   /** The Lynx text of a text node, made the first time it has a place. */
-  private rawText(node: FlowNode): ElementRef | undefined {
+  private rawText(node: NativeNode): ElementRef | undefined {
     // Each time, as the classes around it may be others now, and ask for other letters.
     node.showText();
     return node.element;
@@ -576,7 +526,7 @@ export class Flow implements GrowingBox {
   }
 
   /** Tell each child which of the places it has that some style selects by, and what stands before it. */
-  private markPlaces(shown: readonly FlowNode[]): void {
+  private markPlaces(shown: readonly NativeNode[]): void {
     if (!selectsSiblings()) {
       if (selectedPlaces().length > 0) {
         this.markOwnPlaces(shown, (child, own) => child.setPlaceClasses(own));
@@ -599,7 +549,7 @@ export class Flow implements GrowingBox {
   }
 
   /** The places alone: `:first-child` and the like. `give` has each child in turn, with the classes for its own. */
-  private markOwnPlaces(shown: readonly FlowNode[], give: (child: FlowNode, classes: string) => void): void {
+  private markOwnPlaces(shown: readonly NativeNode[], give: (child: NativeNode, classes: string) => void): void {
     const places = selectedPlaces();
     const count = shown.length;
     // Common fast path: when CSS only selects `:first-child` and/or `:last-child`, middle siblings
@@ -641,35 +591,12 @@ export class Flow implements GrowingBox {
   }
 }
 
-/** The children that show: all but those of a closed `<details>`, which shows its `<summary>` alone. */
-function unfolded(node: FlowNode): readonly FlowNode[] {
-  return node.localName !== 'details' || node.hasAttribute('open')
-    ? node.shownNodes
-    : node.shownNodes.filter((child) => child.isGenerated || isSummary(child));
-}
-
-/** Whether this is what opens and closes the `<details>` it is in: the first `<summary>` straight in it. */
-export function isSummary(node: Pick<FlowNode, 'localName' | 'parentNode'>): boolean {
-  const { parentNode } = node;
-  return node.localName === 'summary' && parentNode?.localName === 'details'
-    && parentNode.childNodes.find(({ localName }) => localName === 'summary') === node;
-}
-
-/** Take a Lynx element that has shown children until now out of `parent`. */
-export function takeOut(parent: ElementRef, element: ElementRef, wasShown: boolean): void {
-  if (wasShown) {
-    removeOnceEmptied(parent, element);
-  } else {
-    __RemoveElement(parent, element);
-  }
-}
-
 /**
  * The children in the order Lynx is to draw them. A browser draws what has a `position` over what has none, whichever
  * comes first: the "@" laid over the start of a field, before the field. Lynx draws them as they come. One laid over
  * the others (`absolute`) takes no room among them, so it can simply come later: before the next one with a `position`.
  */
-function inDrawingOrder(children: readonly FlowNode[]): readonly FlowNode[] {
+function inDrawingOrder(children: readonly NativeNode[]): readonly NativeNode[] {
   let hasApart = false;
   for (let i = 0; i < children.length; i++) {
     const child = children[i]!;
@@ -681,8 +608,8 @@ function inDrawingOrder(children: readonly FlowNode[]): readonly FlowNode[] {
   if (!hasApart) {
     return children;
   }
-  const ordered: FlowNode[] = [];
-  let over: FlowNode[] = [];
+  const ordered: NativeNode[] = [];
+  let over: NativeNode[] = [];
   for (let i = 0; i < children.length; i++) {
     const child = children[i]!;
     const hint = child.flow === undefined && child.nodeType === TEXT ? undefined : hintsOf(child);
@@ -703,7 +630,7 @@ function inDrawingOrder(children: readonly FlowNode[]): readonly FlowNode[] {
  * The classes that put a box with `auto` margins where a browser does, in a parent that is no flexbox. Lynx forgets the
  * parent's padding as it works such margins out, so the box would stand that much too far to the right.
  */
-function acrossOf(node: FlowNode, beside: string | undefined): string | undefined {
+function acrossOf(node: NativeNode, beside: string | undefined): string | undefined {
   const { across, apart, wide } = node.flow === undefined ? {} as Hints : hintsOf(node);
   if (apart === true || (across !== 'center' && across !== 'end')) {
     return undefined;
@@ -728,7 +655,7 @@ const SIDES_OF_TAG: Readonly<Record<string, Hints>> = {
  * What a box in the middle has beside its width, all of it together: that much less of the room is left for its width.
  * Undefined for one that has nothing, and for one that is not as wide as there is room.
  */
-function besideWidth(node: FlowNode): string | undefined {
+function besideWidth(node: NativeNode): string | undefined {
   if (!notesSides() || node.flow === undefined) {
     return undefined;
   }
@@ -752,7 +679,7 @@ const SELF: Readonly<Record<string, string>> = {
  * (`stackPlainGrids`, `src/css/lynx-css.ts`). Across such a column it is `align-self` that does. One that the element has
  * itself is meant for down the grid's row, where there is no more room than it takes, so it must not count.
  */
-function acrossStack(node: FlowNode, items: string | undefined): string | undefined {
+function acrossStack(node: NativeNode, items: string | undefined): string | undefined {
   const { self, selfDown, apart } = node.allClasses === '' ? {} as Hints : hintsOf(node);
   const said = (self === 'auto' ? undefined : self) ?? items ?? '';
   if (apart === true || (said === '' && selfDown === undefined)) {
@@ -771,7 +698,7 @@ function rowSharesOf({ rows, tracks }: Hints): RowShares | undefined {
 }
 
 /** The classes that give each child its row of a grid that is a column of flexbox here (`row-shares.ts`). */
-function classesByRow(rows: RowShares, children: readonly FlowNode[]): Map<FlowNode, string> {
+function classesByRow(rows: RowShares, children: readonly NativeNode[]): Map<NativeNode, string> {
   // Words between the elements stand in a row of their own.
   const inRows = children.filter((child) => (child.nodeType === TEXT ? child.data !== '' : child.outerElement !== undefined));
   const classes = rowClasses(rows, inRows.map((child) => {
@@ -788,13 +715,13 @@ function classesByRow(rows: RowShares, children: readonly FlowNode[]): Map<FlowN
 }
 
 /** How many texts are in each of these. */
-function* textsInEach(nodes: readonly FlowNode[]): Generator<number> {
+function* textsInEach(nodes: readonly NativeNode[]): Generator<number> {
   for (const node of nodes) {
     yield textsIn(node);
   }
 }
 
-function textsIn(node: FlowNode): number {
+function textsIn(node: NativeNode): number {
   // Words are one text to Lynx, whatever is in them.
   return node.nodeType === TEXT || node.flow?.isWords === true ? 1 : node.shownNodes.reduce((sum, child) => sum + textsIn(child), 0);
 }
@@ -803,8 +730,8 @@ function textsIn(node: FlowNode): number {
  * Whether a script follows how far this list is scrolled, as a chat's does, which opens at its last message. Its first
  * ones alone would be the wrong ones to show.
  */
-function isScrolledByApp(node: FlowNode): boolean {
-  for (let around: FlowNode | null = node; around !== null; around = around.parentNode) {
+function isScrolledByApp(node: NativeNode): boolean {
+  for (let around: NativeNode | null = node; around !== null; around = around.parentNode) {
     if (around.hearsScrolling) {
       return true;
     }
@@ -813,7 +740,7 @@ function isScrolledByApp(node: FlowNode): boolean {
 }
 
 /** Whether `node` stands in a line, with the words beside it. */
-function isInLine(node: FlowNode): boolean {
+function isInLine(node: NativeNode): boolean {
   const { display, apart } = hintsOf(node);
   if (apart === true || display === 'flex' || display === 'block' || display === 'none') {
     return false;
@@ -822,17 +749,17 @@ function isInLine(node: FlowNode): boolean {
 }
 
 /** Whether one piece alone in a box would be drawn wider than it is, without a row around it. */
-function needsRow(node: FlowNode): boolean {
+function needsRow(node: NativeNode): boolean {
   return node.localName === 'button' || (node.flow !== undefined && hintsOf(node).boxed === true);
 }
 
-function isWord(node: FlowNode): boolean {
+function isWord(node: NativeNode): boolean {
   return node.nodeType === TEXT && node.data !== '';
 }
 
 /** A line in pieces: words that follow one another together, and each other thing by itself. */
-function runsOf(line: readonly FlowNode[]): FlowNode[][] {
-  const runs: FlowNode[][] = [];
+function runsOf(line: readonly NativeNode[]): NativeNode[][] {
+  const runs: NativeNode[][] = [];
   for (const child of line) {
     const last = runs.at(-1);
     if (last !== undefined && isWord(last[0]!) && child.nodeType === TEXT) {

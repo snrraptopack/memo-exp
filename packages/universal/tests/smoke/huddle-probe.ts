@@ -7,7 +7,7 @@
  * (`NativeNode.dispatchNative`). A tap on a channel is a tap on an `<a route-to>`, which the page
  * follows with its router.
  */
-import { inputText } from '../../lynx/tree/elements';
+import { inputText } from '../../elements/form/text-field';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import type { Check } from '../../lynx/page';
 import { labelOf, oneWithClass, waitFor, withClass } from './probe-tree';

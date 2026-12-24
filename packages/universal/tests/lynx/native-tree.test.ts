@@ -86,7 +86,8 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
 
 const { flushPage, pageMounted } = await import('../../lynx/tree/flush');
 const { NativeNode, nativeComment, nativeRuntimeDocument, nativeText } = await import('../../lynx/tree/native-tree');
-const { inputText } = await import('../../lynx/tree/elements');
+const { inputText } = await import('../../elements/form/text-field');
+const { redrawWithin } = await import('../../elements/svg/redraw');
 const { installDevice } = await import('../../lynx/web-platform/device');
 
 beforeEach(() => {
@@ -703,7 +704,7 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     expect(fake(ic.childNodes[0]!).attributes.get('content')).toContain('stroke="#4b5565"');
 
     setPageClasses([darkClass]);
-    page.redrawDrawings();
+    redrawWithin(page);
     flushPage();
     expect(fake(ic.childNodes[0]!).attributes.get('content')).toContain('stroke="#b4bccb"');
     setPageClasses([]);
@@ -717,7 +718,7 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
       flushPage();
       return /stroke="([^"]*)"/.exec(String(fake(ic.childNodes[0]!).attributes.get('content')))?.[1];
     };
-    page.redrawDrawings();
+    redrawWithin(page);
     expect(stroke()).toBe('#111');
     const nav = NativeNode.element('nav', 0);
     page.appendChild(nav);
@@ -858,6 +859,29 @@ it('shows words with the letters their style asks for, and keeps them as they we
     flushPage();
     expect(fake(words).attributes.get('text')).toBe('CLOSED');
   });
+});
+
+it('gives the copy of a field in a template its type, so that what is typed in it is hidden', () => {
+  const template = NativeNode.element('input', 0);
+  template.setAttribute('placeholder', 'Password');
+  template.setAttribute('type', 'password');
+  template.setAttribute('class', 'secret');
+  const copy = template.cloneNode(true);
+  expect(copy.field?.sort).toBe('text');
+  expect(['type', 'placeholder'].map((name) => fake(copy).attributes.get(name))).toEqual(['password', 'Password']);
+  expect(fake(copy).classes).toBe(fake(template).classes);
+
+  // Shown and hidden again, as by the eye beside it, it is another Lynx field each time, with the text.
+  copy.value = 'ama123';
+  copy.type = 'text';
+  expect([fake(copy).attributes.get('type'), copy.value]).toEqual(['text', 'ama123']);
+
+  // One that Lynx has no field for is a box, with what its other attributes say.
+  const slider = NativeNode.element('input', 0);
+  slider.setAttribute('max', '10');
+  slider.setAttribute('value', '4');
+  slider.setAttribute('type', 'range');
+  expect([slider, slider.cloneNode(true)].map(({ field, value }) => [field?.sort, value])).toEqual([['range', '4'], ['range', '4']]);
 });
 
 it('takes letters and the color of an icon from the look around them, also once that is another', async () => {

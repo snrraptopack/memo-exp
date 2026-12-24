@@ -1,7 +1,5 @@
 /**
- * A `<Video>`'s player, with the part of the web's `HTMLVideoElement` an app drives one with: `play()`,
- * `pause()`, `paused`, `currentTime` and `duration`. A `ref` gives it, and so does an event's
- * `currentTarget`.
+ * The player of Lynx's `<video>`, which is behind a `<Video>`, and behind an `<audio>` too once that is played (`sound.ts`).
  *
  * Lynx's `<video>` answers its methods later and tells how it goes in events, so this keeps what the last
  * ones said.
@@ -9,16 +7,19 @@
  * https://lynxjs.org/api/elements/built-in/video
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
+import { pageChanged } from '../../lynx/tree/flush';
 import { listen } from '../../lynx/tree/listeners';
+import type { Player } from './player';
 
-export class Playback {
+export class Playback implements Player {
   paused = true;
   ended = false;
-  /** How long it is, in seconds. Not a number until its first picture is there, as on the web. */
   duration = Number.NaN;
   private time = 0;
+  private speed = 1;
 
-  constructor(element: ElementRef, private readonly call: (method: string, parameters?: Record<string, unknown>) => void) {
+  /** `call` calls one of the element's own methods. */
+  constructor(private readonly element: ElementRef, private readonly call: (method: string, parameters?: Record<string, unknown>) => void) {
     const on = (event: string, heard: (detail: { readonly current?: number; readonly duration?: number }) => void) => {
       listen(element, event, (lynxEvent: ElementEvent) => heard((lynxEvent.detail ?? {}) as never), {});
     };
@@ -40,6 +41,14 @@ export class Playback {
     });
   }
 
+  play(): void {
+    this.call('play');
+  }
+
+  pause(): void {
+    this.call('pause');
+  }
+
   get currentTime(): number {
     return this.time;
   }
@@ -47,6 +56,16 @@ export class Playback {
   set currentTime(seconds: number) {
     this.time = seconds;
     this.call('seek', { position: seconds });
+  }
+
+  get playbackRate(): number {
+    return this.speed;
+  }
+
+  set playbackRate(speed: number) {
+    this.speed = speed;
+    __SetAttribute(this.element, 'speed', speed);
+    pageChanged();
   }
 
   private lasts(duration: number | undefined): void {

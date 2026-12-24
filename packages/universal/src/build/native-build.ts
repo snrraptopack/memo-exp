@@ -981,7 +981,7 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
           __AUWLA_SERVER__: JSON.stringify(options.serverURL ?? ''),
           // Whose saved data this is (`lynx/saved/saved-data.ts`).
           __AUWLA_BUILD__: JSON.stringify(options.fingerprint ?? ''),
-          // Whether the page needs what HTML tags bring (`lynx/tree/native-tree.ts`).
+          // Whether the page needs what HTML tags bring (`lynx/lynx-globals.d.ts`).
           __AUWLA_HTML__: JSON.stringify(options.html !== false),
           // Log each request and socket of Lynx's own network (`lynx/network/background.ts`).
           __AUWLA_NETWORK_LOG__: JSON.stringify(options.networkLog === true),

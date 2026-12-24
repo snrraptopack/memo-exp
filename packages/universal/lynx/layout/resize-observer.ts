@@ -4,6 +4,7 @@
  * https://drafts.csswg.org/resize-observer/#resize-observer-interface
  */
 import type { NativeNode } from '../tree/native-tree';
+import { watchSize } from './measured';
 
 /** An element's size, as an observer is told of it. */
 interface ResizeEntry {
@@ -23,13 +24,8 @@ export class ResizeObserver {
     if (this.observed.has(target)) {
       return;
     }
-    let width = -1;
-    let height = -1;
-    this.observed.set(target, target.watchSize((size) => {
-      if (size.width !== width || size.height !== height) {
-        ({ width, height } = size);
-        this.callback([{ target, contentRect: { x: 0, y: 0, width, height } }], this);
-      }
+    this.observed.set(target, watchSize(target, ({ width, height }) => {
+      this.callback([{ target, contentRect: { x: 0, y: 0, width, height } }], this);
     }));
   }
 

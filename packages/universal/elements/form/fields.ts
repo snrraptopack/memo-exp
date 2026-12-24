@@ -1,58 +1,23 @@
 /**
- * The controls of an HTML form on a native page: `<input>`, `<textarea>`, `<select>` and `<button>`, and the
- * `<form>` that sends them.
+ * The state of the controls of an HTML form on a native page: `<input>`, `<textarea>`, `<select>` and `<button>`.
  *
  * Lynx has fields for text. What it has no element for is made here of boxes and words: a checkbox and a radio
  * button, which `html.css` draws, and a `<select>`, which opens a list of its options.
  *
- * As in a browser, a control keeps its own state, so a form can be read as a whole (`new FormData(form)`)
+ * As in a browser, a control keeps its own state, so a form can be read as a whole (`new FormData(form)`, `forms.ts`)
  * without the app listening to each. `$forms` works through that too (`form.submit`).
  */
+import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
-import { inputText, setInputText } from '../../lynx/tree/elements';
+import { hintsOf, type Hints } from '../../lynx/styles/style-notes';
+import { ancestorsOf } from '../../lynx/tree/ancestors';
+import { beforeFlush, flushPage } from '../../lynx/tree/flush';
+import type { NativeNode } from '../../lynx/tree/native-tree';
 import { addColorMark, colorValue, openColorSheet } from './color-field';
-import { flushPage } from '../../lynx/tree/flush';
-import { onPress, openLayer } from '../dialog/layer';
-import { isPhone } from '../../lynx/platform';
+import { controlsIn, formOf, isDisabled, requestSubmit, resetForm, rootOf } from './forms';
 import { middleOf, Range, valueInRange, type RangeLimits } from './range';
-
-/** The part of a `NativeNode` this works on. */
-export interface FieldNode {
-  readonly localName: string;
-  readonly element?: ElementRef;
-  readonly pageId: number | undefined;
-  readonly isPage: boolean;
-  readonly parentNode: FieldNode | null;
-  readonly childNodes: readonly FieldNode[];
-  readonly textContent: string;
-  readonly field: Field | undefined;
-  getAttribute(name: string): string | null;
-  hasAttribute(name: string): boolean;
-  /** Send an event of the web's own to the element's handlers. Gives false when one prevented what comes next. */
-  fire(type: string, bubbles: boolean, more?: Readonly<Record<string, unknown>>): boolean;
-  /** Put the classes for its state on the element: `:checked`. */
-  showState(): void;
-  focus(): void;
-  /** Run handlers for something the page noticed itself, and show what they changed. */
-  runFromPage(run: () => void): void;
-  /** Close the `<dialog>` this is. */
-  close(returnValue?: string): void;
-}
-
-/** The kinds of `<input>` that are a line of text. */
-const TEXT_TYPES: ReadonlySet<string> = new Set(['text', 'password', 'email', 'number', 'tel', 'search', 'url']);
-
-/** What the control for an `<input>` of this type is. */
-export function inputSort(type: string | null): Field['sort'] {
-  const name = (type ?? 'text').toLowerCase();
-  if (TEXT_TYPES.has(name)) {
-    return 'text';
-  }
-  if (name === 'checkbox' || name === 'radio' || name === 'range' || name === 'color' || name === 'file' || name === 'hidden') {
-    return name;
-  }
-  throw new Error(`auwla: <input type="${name}"> has no native counterpart. There are text, password, email, number, tel, search, url, checkbox, radio, range, color, file and hidden; for a button, use <button>.`);
-}
+import { openOptions } from './select-options';
+import { inputText, setInputText } from './text-field';
 
 /** How the page picks files, once the app has an `<input type="file">` (`src/build/native-build.ts`). */
 type FilePicker = (options: { accept: string; multiple: boolean }) => Promise<File[]>;
@@ -64,6 +29,8 @@ export function setFilePicker(picker: FilePicker): void {
 
 /** The state of one control. */
 export class Field {
+  /** The last `type` that a text field was given, to tell when it becomes one for a password, or is one no more. */
+  type: string | null = null;
   /** A toggle's, and an option's: null until the app or the person says. */
   private on: boolean | null = null;
   /** What the app gave: a toggle's or an option's value, and a hidden input's. */
@@ -81,11 +48,18 @@ export class Field {
   private mark: ElementRef | undefined;
   /** The words a `<select>` shows. */
   private label: ElementRef | undefined;
+  /** Whether `follow` is to run with the next flush. */
+  private isFollowing = false;
 
   constructor(
-    private readonly node: FieldNode,
+    private readonly node: NativeNode,
     readonly sort: 'text' | 'checkbox' | 'radio' | 'range' | 'color' | 'file' | 'hidden' | 'select' | 'option' | 'button',
   ) {}
+
+  /** Whether it is a checkbox or a radio button. */
+  get isToggle(): boolean {
+    return this.sort === 'checkbox' || this.sort === 'radio';
+  }
 
   get value(): string {
     switch (this.sort) {
@@ -122,6 +96,7 @@ export class Field {
       this.given = String(value);
       this.showRange();
       this.showColor();
+      choiceChanged(this.node);
     }
   }
 
@@ -226,6 +201,84 @@ export class Field {
     this.node.showState();
   }
 
+  // ---- How it looks ----------------------------------------------------------------------------
+
+  /** The classes that `html.css` draws it by. */
+  get classes(): readonly string[] {
+    switch (this.sort) {
+      case 'text':
+      case 'select':
+        return this.node.isInRow ? ['aw-field', 'aw-in-row'] : ['aw-field'];
+      case 'checkbox':
+      case 'radio':
+        return ['aw-toggle', `aw-${this.sort}`];
+      case 'range':
+        return ['aw-range'];
+      case 'color':
+        return ['aw-color'];
+      case 'file':
+      case 'hidden':
+        return ['aw-hidden'];
+      default:
+        return [];
+    }
+  }
+
+  /** Draw what this type of `<input>` shows in `box`. */
+  drawIn(box: ElementRef): void {
+    if (this.isToggle) {
+      const mark = __CreateView(this.node.pageId!);
+      __SetClasses(mark, 'aw-toggle-mark');
+      __AppendElement(box, mark);
+    } else if (this.sort === 'range') {
+      this.slideIn(box);
+    } else if (this.sort === 'color') {
+      this.mark = addColorMark(box, this.node.pageId!);
+      this.showColor();
+    }
+  }
+
+  /** Whether it has a line of text in it: an `<input>`, a `<textarea>` or a `<select>`. */
+  private get hasText(): boolean {
+    return this.sort === 'text' || this.sort === 'select';
+  }
+
+  /**
+   * How tall a text field is that says nothing of it, but has a padding of its own: its lines and that. Lynx gives a
+   * field only a height that is set, and the one in `html.css` is for a field as a browser first shows it.
+   */
+  get style(): string {
+    if (!this.hasText) {
+      return '';
+    }
+    const isArea = this.node.localName === 'textarea';
+    const { tall, padTop, padBottom }: Hints = this.node.allClasses === '' ? {} : hintsOf(this.node);
+    const rows = isArea ? Number(this.node.getAttribute('rows') ?? 2) : 1;
+    if (tall === true || (padTop === undefined && padBottom === undefined) || (isArea && rows === 1)) {
+      return '';
+    }
+    // A line, and an edge of a pixel above and below.
+    const lines = isArea ? rows * 1.5 : 1.3;
+    return `height: calc(${lines}em + ${padTop ?? '2px'} + ${padBottom ?? '2px'} + 2px); `;
+  }
+
+  /**
+   * Its classes are others, or those around it, so its height may be too. That waits for the flush: a style may ask for
+   * what it stands in (`.search input`), and that is there only then.
+   */
+  follow(): void {
+    if (this.isFollowing || !this.hasText) {
+      return;
+    }
+    this.isFollowing = true;
+    beforeFlush(() => {
+      this.isFollowing = false;
+      if (this.node.element !== undefined && !isDestroyed()) {
+        this.node.showStyle();
+      }
+    });
+  }
+
   // ---- A slider, `<input type="range">` ------------------------------------------------------
 
   private get limits(): RangeLimits {
@@ -240,7 +293,7 @@ export class Field {
   }
 
   /** Draw the slider in `element`, and have it follow the finger. */
-  slideIn(element: ElementRef): void {
+  private slideIn(element: ElementRef): void {
     this.range = new Range(element, this.node.pageId!, (share) => this.slideTo(share), () => {
       if (this.wasMoved) {
         this.wasMoved = false;
@@ -264,18 +317,12 @@ export class Field {
     }
   }
 
-  /** Show where it stands, as its value or its limits have changed. */
+  /** Show where a slider stands, as its value or its limits have changed. */
   showRange(): void {
     this.range?.show(this.stand, this.limits);
   }
 
   // ---- A color, `<input type="color">` ---------------------------------------------------------
-
-  /** Show the color in `element`. */
-  colorIn(element: ElementRef): void {
-    this.mark = addColorMark(element, this.node.pageId!);
-    this.showColor();
-  }
 
   /** Show the color it has, as that has changed. */
   showColor(): void {
@@ -309,12 +356,12 @@ export class Field {
 
   // ---- A <select> ----------------------------------------------------------------------------
 
-  get options(): FieldNode[] {
+  private get options(): NativeNode[] {
     return this.node.childNodes.filter((child) => child.localName === 'option');
   }
 
   /** The option it stands on: the one chosen, or the one marked, or the first. */
-  private get option(): FieldNode | undefined {
+  private get option(): NativeNode | undefined {
     const { options } = this;
     return options.find((option) => this.chosen !== null && option.field!.value === this.chosen)
       ?? options.find((option) => option.hasAttribute('selected'))
@@ -343,207 +390,9 @@ export class Field {
   }
 }
 
-// ---- Forms ---------------------------------------------------------------------------------
-
-/** The `<form>` a control belongs to. */
-export function formOf(node: FieldNode): FieldNode | null {
-  for (let parent = node.parentNode; parent !== null; parent = parent.parentNode) {
-    if (parent.localName === 'form') {
-      return parent;
-    }
+/** `node` is a `<select>` or an option, and is another now or holds something else: the `<select>` may show other words. */
+export function choiceChanged(node: NativeNode): void {
+  if (node.localName === 'select' || node.localName === 'option') {
+    ancestorsOf(node).find(({ localName }) => localName === 'select')?.field?.showChoice();
   }
-  return null;
-}
-
-function rootOf(node: FieldNode): FieldNode {
-  let root = node;
-  while (root.parentNode !== null) {
-    root = root.parentNode;
-  }
-  return root;
-}
-
-/** Whether a control is disabled, by itself or by a `<fieldset>` around it. */
-export function isDisabled(node: FieldNode): boolean {
-  for (let current: FieldNode | null = node; current !== null; current = current.parentNode) {
-    if (current.hasAttribute('disabled') && (current === node || current.localName === 'fieldset')) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Every control in `node`, in the order they are written. */
-export function controlsIn(node: FieldNode): FieldNode[] {
-  return node.childNodes.flatMap((child) => (child.field !== undefined && child.localName !== 'option' ? [child] : controlsIn(child)));
-}
-
-/** What a form sends: `new FormData(form, submitter)`. */
-export function formEntries(form: FieldNode, submitter?: FieldNode | null): [string, string | File][] {
-  const entries: [string, string | File][] = [];
-  for (const control of controlsIn(form)) {
-    const name = control.getAttribute('name');
-    const field = control.field!;
-    if (name === null || name === '' || isDisabled(control) || (field.sort === 'button' && control !== submitter)) {
-      continue;
-    }
-    if (field.sort === 'file') {
-      entries.push(...field.files.map((file): [string, File] => [name, file]));
-    } else if ((field.sort !== 'checkbox' && field.sort !== 'radio') || field.checked) {
-      entries.push([name, field.value]);
-    }
-  }
-  return entries;
-}
-
-/**
- * Send a form, as pressing its button or Enter in one of its fields does. A `required` field left empty gets
- * the focus instead. Nothing is sent by the page itself: that is for the form's `onSubmit`.
- */
-export function requestSubmit(form: FieldNode, submitter: FieldNode | null = null): void {
-  if (!form.hasAttribute('novalidate') && submitter?.hasAttribute('formnovalidate') !== true) {
-    const missing = controlsIn(form).find((control) => control.hasAttribute('required') && !isDisabled(control) && !isFilled(control, form));
-    if (missing !== undefined) {
-      missing.fire('invalid', false);
-      if (missing.field!.sort === 'text') {
-        missing.focus();
-      }
-      return;
-    }
-  }
-  const goesOn = form.fire('submit', true, { submitter });
-  if (goesOn && (submitter?.getAttribute('formmethod') ?? form.getAttribute('method')) === 'dialog') {
-    // `<form method="dialog">` closes the dialog it is in, with the button's value.
-    dialogAround(form)?.close(submitter?.field!.value || undefined);
-  }
-}
-
-function dialogAround(form: FieldNode): FieldNode | null {
-  let node: FieldNode | null = form;
-  while (node !== null && node.localName !== 'dialog') {
-    node = node.parentNode;
-  }
-  return node;
-}
-
-function isFilled(control: FieldNode, form: FieldNode): boolean {
-  const field = control.field!;
-  if (field.sort === 'radio') {
-    const name = control.getAttribute('name');
-    return controlsIn(form).some((other) => other.field!.sort === 'radio' && other.getAttribute('name') === name && other.field!.checked);
-  }
-  return field.sort === 'checkbox' ? field.checked : field.value !== '';
-}
-
-export function resetForm(form: FieldNode): void {
-  if (form.fire('reset', true)) {
-    controlsIn(form).forEach((control) => control.field!.reset());
-  }
-}
-
-/** The control a `<label>` is for: the one its `for` names, or the first in it. */
-export function labelledBy(label: FieldNode): FieldNode | undefined {
-  const id = label.getAttribute('for') ?? label.getAttribute('htmlFor');
-  return id === null ? controlsIn(label)[0] : controlsIn(rootOf(label)).find((control) => control.getAttribute('id') === id);
-}
-
-/**
- * The names a page's code knows a form's elements by, for `instanceof`: `$forms` takes only an event whose
- * element is an `HTMLFormElement`. They tell the native tree's nodes by their tag, and make none.
- */
-export function installFormGlobals(): void {
-  for (const [name, tag] of [
-    ['HTMLFormElement', 'form'], ['HTMLInputElement', 'input'], ['HTMLTextAreaElement', 'textarea'],
-    ['HTMLSelectElement', 'select'], ['HTMLButtonElement', 'button'],
-  ] as const) {
-    (globalThis as unknown as Record<string, unknown>)[name] ??= class {
-      static [Symbol.hasInstance](value: unknown): boolean {
-        return typeof value === 'object' && value !== null && (value as { localName?: unknown }).localName === tag;
-      }
-    };
-  }
-}
-
-// ---- What a <select> opens ----------------------------------------------------------------
-
-/** The room between a `<select>` and its options, and at the edges of the window, in pixels. */
-const MENU_GAP = 4;
-
-/** The least height that options are shown in below their `<select>`, when there is more above it. */
-const MENU_LEAST = 200;
-
-/**
- * Show the options of `select`: from the bottom of the page on a phone, and right below it in a window, as browsers do.
- * `choose` gets the one the person presses.
- */
-async function openOptions(select: FieldNode, options: readonly FieldNode[], current: FieldNode | undefined, choose: (option: FieldNode) => void): Promise<void> {
-  const page = rootOf(select);
-  if (!page.isPage || options.length === 0) {
-    return;
-  }
-
-  const menu = isPhone() ? undefined : await menuPlace(select.element!, page.element!);
-  const place = menu?.style;
-  const kind = place === undefined ? '' : ' aw-menu';
-  const pageId = select.pageId!;
-  const sheet = __CreateScrollView(pageId);
-  __SetAttribute(sheet, 'scroll-orientation', 'vertical');
-  __SetClasses(sheet, `aw-sheet${kind}`);
-  if (place !== undefined) {
-    __SetInlineStyles(sheet, place);
-  }
-  const layer = openLayer({ page: page.element!, pageId, classes: `aw-sheet-layer${place === undefined ? '' : ' aw-menu-layer'}`, content: sheet });
-
-  for (const option of options) {
-    const row = __CreateView(pageId);
-    const off = option.hasAttribute('disabled');
-    __SetClasses(row, `aw-sheet-row${place === undefined ? '' : ' aw-menu-row'}${option === current ? ' aw-sheet-current' : ''}${off ? ' aw-sheet-off' : ''}`);
-    if (menu !== undefined) {
-      // As wide as the list, so that the one chosen now is marked from side to side.
-      __SetInlineStyles(row, `min-width: ${menu.width}px;`);
-    }
-    __SetAttribute(row, 'accessibility-element', true);
-    __SetAttribute(row, 'accessibility-label', option.textContent);
-    __SetAttribute(row, 'accessibility-status', option === current ? 'selected' : '');
-    const words = __CreateText(pageId);
-    __SetClasses(words, `aw-sheet-words${place === undefined ? '' : ' aw-menu-words'}`);
-    __AppendElement(words, __CreateRawText(option.textContent));
-    __AppendElement(row, words);
-    onPress(row, () => {
-      if (!off) {
-        layer.close();
-        choose(option);
-      }
-    });
-    __AppendElement(sheet, row);
-  }
-  // In a window it opens once Lynx has said where the `<select>` is, and by then nothing else flushes.
-  flushPage();
-}
-
-/** Where the options of a `<select>` go in a window, as a style, and how wide they are at least: below it, or above it when there is more room. */
-async function menuPlace(select: ElementRef, page: ElementRef): Promise<{ readonly style: string; readonly width: number } | undefined> {
-  const [box, all] = await Promise.all([select, page].map(boxOf));
-  if (box === undefined || all === undefined) {
-    return undefined;
-  }
-  const below = all.height - (box.top + box.height) - 2 * MENU_GAP;
-  const above = box.top - 2 * MENU_GAP;
-  const vertical = below >= MENU_LEAST || below >= above
-    ? `top: ${box.top + box.height + MENU_GAP}px; max-height: ${below}px;`
-    : `bottom: ${all.height - box.top + MENU_GAP}px; max-height: ${above}px;`;
-  return {
-    style: `${vertical} left: ${box.left}px; min-width: ${box.width}px; max-width: ${Math.max(box.width, all.width - box.left - MENU_GAP)}px;`,
-    // Without the line around the list.
-    width: box.width - 2,
-  };
-}
-
-/** Where Lynx has laid out an element, or nothing when it is gone. */
-function boxOf(element: ElementRef): Promise<{ readonly left: number; readonly top: number; readonly width: number; readonly height: number } | undefined> {
-  return new Promise((resolve) => {
-    __InvokeUIMethod(element, 'boundingClientRect', {}, ({ code, data }) => {
-      resolve(code === 0 ? data as { left: number; top: number; width: number; height: number } : undefined);
-    });
-  });
 }

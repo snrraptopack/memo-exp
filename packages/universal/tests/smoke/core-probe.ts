@@ -2,6 +2,7 @@
  * The core fixture's smoke check, run on the Lynx main thread (`desktop-smoke.js`): what each part of the
  * app shows, and what it shows after each press.
  */
+import { closeLastDialog } from '../../elements/dialog/dialog';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import { boxOf, nativeChildIds, oneWithClass, withClass } from './probe-tree';
 
@@ -109,9 +110,9 @@ async function exerciseDialog(root: NativeNode): Promise<string[]> {
   oneWithClass(root, 'shade').dispatchNative('click');
   await look();
   await open();
-  shown.push(`back: ${root.closeDialog()}`);
+  shown.push(`back: ${closeLastDialog(root)}`);
   await look();
-  shown.push(`back: ${root.closeDialog()}`);
+  shown.push(`back: ${closeLastDialog(root)}`);
   return shown;
 }
 
