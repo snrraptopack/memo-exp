@@ -94,6 +94,8 @@ function source<T>(value: ResolvedValue<T> | ModuleSourceRef): FetchResource<T> 
  * Plain data is already committed: it reads as itself and never changes here.
  */
 export function isResolvedSource(value: unknown): boolean {
+  // Every read that may be a source is asked this, and most values are text and numbers.
+  if (typeof value !== 'object' || value === null) return false;
   return isModuleSourceRef(value) || (isFetchResource(value) && !isExplicitResource(value));
 }
 

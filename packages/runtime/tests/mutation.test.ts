@@ -5,7 +5,7 @@ import {
 } from '../src/mutation';
 import { sameProps } from '../src/components';
 import { createSharedWrites } from '../src/shared-writes';
-import { createComputation, trackRead } from '../src/computation';
+import { createComputation, noteOwnOutput, trackRead } from '../src/computation';
 
 /** A root that holds `value` and counts its notifications. */
 function root(initial: unknown) {
@@ -111,9 +111,13 @@ it('follows objects that compiled stores add, and forgets the ones they remove',
 it('walks a root again when its binding holds a new value or an opaque call reshaped it', () => {
   const first = { n: 0 };
   const second = { n: 0 };
-  const holder = root([first]);
+  const holder = { value: [first], notified: 0 };
+  const writes = createSharedWrites();
+  watchSharedRoots(writes, [{ read: () => holder.value, notify: () => { holder.notified++; } }]);
   store(first, 'n', 1);
   holder.value = [second];
+  // Compiled code reports each write of a binding.
+  writes.mark();
   store(second, 'n', 1);
   expect(holder.notified).toBe(2);
   const pushed = { n: 0 };
@@ -122,6 +126,43 @@ it('walks a root again when its binding holds a new value or an opaque call resh
   expect(holder.notified).toBe(3);
   store(pushed, 'n', 1);
   expect(holder.notified).toBe(4);
+});
+
+it('finds a shared root whose binding was written while its state was being built', () => {
+  const first = { n: 0 };
+  const second = { n: 0 };
+  let value = first;
+  let notified = 0;
+  watchSharedRoots(createSharedWrites(), [{ read: () => value, notify: () => { notified++; } }]);
+  store(first, 'n', 1);
+  expect(notified).toBe(1);
+  // Such a write publishes nothing: `_write_value` calls only this (`compiler/src/core/emit/shared.ts`).
+  value = second;
+  noteOwnOutput({});
+  store(second, 'n', 1);
+  expect(notified).toBe(2);
+  store(first, 'n', 2);
+  expect(notified).toBe(2);
+});
+
+it('looks at no shared root that does not hold the edited object', () => {
+  // A function each row of a list calls keeps a few `let`s, and each is a root (Kasa: 1,250 for 120 messages).
+  let reads = 0;
+  const owners = Array.from({ length: 500 }, () => {
+    const writes = createSharedWrites();
+    const own = { n: 0 };
+    watchSharedRoots(writes, [{ read: () => { reads++; return own; }, notify() {} }]);
+    return writes;
+  });
+  const edited = { n: 0 };
+  const holder = root(edited);
+  store(edited, 'n', 1);
+  expect(holder.notified).toBe(1);
+  expect(reads).toBe(500);
+  for (let n = 2; n < 100; n++) store(edited, 'n', n);
+  expect(holder.notified).toBe(99);
+  expect(reads).toBe(500);
+  expect(owners.length).toBe(500);
 });
 
 it('observes cyclic data, symbols, hidden fields and native collections without invoking getters', () => {

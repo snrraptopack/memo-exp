@@ -55,6 +55,11 @@ interface ComputationStore {
 }
 
 function store(): ComputationStore {
+  // Every tracked read comes here, so the store is looked up without a closure to create one.
+  return peekExtensionStore<ComputationStore>('aw:computation') ?? createStore();
+}
+
+function createStore(): ComputationStore {
   return getExtensionStore('aw:computation', () => ({
     current: null,
     notifying: null,
@@ -114,11 +119,15 @@ onEntityDispose((id) => {
   owners.delete(id);
 });
 
+/** Whether shared state was written without a report since the index of who holds what last looked (`mutation.ts`). */
+export const unreported = { writes: false };
+
 /**
  * The running computation assigned `written` while building it, which publishes nothing. It is
  * still an output: `s = s || {}` must not depend on `s`, or a later edit of `s` would replay it.
  */
 export function noteOwnOutput(written: object): void {
+  unreported.writes = true;
   const current = store().current;
   if (current !== null) (current.writes ??= new Set()).add(written);
 }

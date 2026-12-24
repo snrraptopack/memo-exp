@@ -802,7 +802,8 @@ What each gap consists of:
 - **Update.** Observing the handler's 1,000 `data[i].label += ' !!!'` writes costs
   about 9 ms here, about 9 µs per write. Each write allocates a property-key
   probe, a target object, a descriptor, two sets, an array and a generator,
-  and checks every shared root. Old sets a flag and notifies once after the
+  and checked every shared root (since December 2026 only those that hold the edited
+  object, see [handlers](handlers.md)). Old sets a flag and notifies once after the
   loop. Old's markDirtySubtree misses aliases held by other components, so the
   notification must stay. Its per-write cost need not. The routing proof's
   `getOwnPropertyDescriptor` per row and pass costs about 2 ms. The remaining

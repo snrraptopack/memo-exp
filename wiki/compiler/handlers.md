@@ -362,9 +362,20 @@ Reflection that disposes an owner cannot reattach its dead root.
 The 200-cycle mount/dispose regression leaves zero memberships (previously 200),
 and the remaining native checks verify that current aliases still notify.
 Reading every root on every store is not needed. Components with no roots
-register none. Module and factory roots are few, one per shared binding, and are
-still checked on every edit. A typical write (`row.label = x`) costs one index
-lookup and one check per holding root.
+register none. Module and factory roots have an index of their own, built the same
+way: an edit looks only at the shared roots that hold the edited object. They are
+not always few. An app with a store per page and a cache of rows had enough of them
+for the look at each to be most of the work of building a long list. A typical write
+(`row.label = x`) costs two index lookups and one check per holding root.
+
+A shared root has no component whose update re-checks it, so three things keep its
+index right. A compiled assignment reports itself and re-checks the roots of its
+binding (`checkSharedMutationRoots`). An assignment made while a component builds its
+own state publishes nothing (`noteOwnOutput`), so it sets `unreported.writes`, and the
+next edit checks every shared root once. The slots are kept by list and place, without
+holding the list, so a factory's roots go with its instance (`dropShared`).
+Tests: "finds a shared root whose binding was written while its state was being built" and
+"looks at no shared root that does not hold the edited object" (`packages/runtime/tests/mutation.test.ts`).
 Known limit: uncompiled code that adds an object to watched data outside an
 observed call is not seen until that root is walked again.
 Shared writes also check the identities of already cached native bindings and
