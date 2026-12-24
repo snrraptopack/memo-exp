@@ -68,7 +68,8 @@ same cookies, before it sends each new value, and a scheduled `refresh` check do
 too. Once the session has ended, say because the person signed out in another tab
 or you removed it on the server, the middleware refuses and the read ends with that
 answer instead of sending the data. A WebSocket runs its middleware again before
-each message it receives, and is closed when that refuses. Signing out in the same
+each message the browser sends, and is closed when that refuses. One that only listens
+keeps receiving its room's messages until it sends one. Signing out in the same
 tab is [`reloadData()`](./reference/data.md#reloaddata)'s job.
 
 So keep the session check in middleware, where it runs every time. Keep it quick:

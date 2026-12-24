@@ -101,8 +101,12 @@ This one returns nothing, so it only checks. `admin.function({ … })` runs both
 Use a guard wherever a middleware goes. Before a route's handler it types the
 handler's `state` too: `app.get('/api/me', member, ({ state }) => state.session.name)`.
 A guard runs once for a request, even if its folder's `_middleware.ts` lists it and
-the function is made with it. A live read runs it again before each later update, so
-someone who signs out stops receiving them.
+the function is made with it.
+
+It also guards what stays open. A live read runs it again before each later update, so
+someone who signs out stops receiving them. A `websocket` function runs it as the socket
+opens and before each message the browser sends, and closes the socket when it refuses.
+A socket that only listens keeps receiving its room's messages until it sends one.
 
 ## After the handler
 

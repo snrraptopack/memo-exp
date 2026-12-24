@@ -1,7 +1,9 @@
 /** `define.guard`: a check that puts what it found on `state`, before routes and server functions. */
 import { describe, expect, it } from 'bun:test';
+import { waitFor } from '../../../test-support/helpers';
 import { createDefine, error, serve } from '../src';
 import { createServerFunctionRoutes, createServerRouter } from '../src/http-router';
+import { attachBunSockets } from '../src/websocket/ws-bun';
 
 interface Session { userId: string }
 interface State { session?: Session }
@@ -126,6 +128,56 @@ describe('define.guard', () => {
     for (let part = await reader.read(); !part.done; part = await reader.read()) rest += new TextDecoder().decode(part.value);
     expect(rest).not.toContain('secret');
     expect(rest).toContain('401');
+  });
+
+  it('guards a WebSocket as it opens and before each message it is sent', async () => {
+    const signedIn = new Set(['ada', 'bob']);
+    const member = define.guard(({ request }) => {
+      const userId = request.headers.get('x-user') ?? '';
+      return signedIn.has(userId) ? { session: { userId } } : error({ message: 'Signed out.' }, { status: 401 });
+    });
+    const handled: string[] = [];
+    const chat = member.function({
+      websocket({ state }) {
+        const { userId } = state.session;
+        return { message(text: string) { handled.push(text); return `${userId}: ${text}`; } };
+      },
+      live: ({ state }) => ['chat', state.session.userId === '' ? 'nobody' : 'all'],
+    });
+    const router = createServerRouter({
+      routes: createServerFunctionRoutes([{ id: 'chat', path: '/_fn/chat', parameters: [], ...chat }] as never),
+    });
+    const app = attachBunSockets({ fetch: (request: Request) => router.fetch(request) } as never, ['/_fn/chat']) as unknown as
+      Pick<Bun.Serve.Options<undefined>, 'fetch'> & { websocket: Bun.WebSocketHandler<undefined> };
+    using server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch as never, websocket: app.websocket });
+    const connect = (user: string) => {
+      const frames: string[] = [];
+      const socket = new WebSocket(`ws://127.0.0.1:${server.port}/_fn/chat?args=%7B%7D`, { headers: { 'x-user': user } } as never);
+      const closed = new Promise<number>((resolve) => { socket.onclose = (event) => resolve(event.code); });
+      socket.onmessage = (event) => { frames.push(String(event.data)); };
+      return { frames, socket, closed, say: (id: number, value: string) => socket.send(JSON.stringify({ id, value })) };
+    };
+
+    // Not signed in: the socket never opens.
+    const stranger = connect('eve');
+    await stranger.closed;
+    expect(stranger.frames).toEqual([]);
+
+    const ada = connect('ada');
+    const bob = connect('bob');
+    await waitFor(() => expect([ada.frames.length, bob.frames.length]).toEqual([1, 1]));
+    ada.say(1, 'hello');
+    await waitFor(() => expect(bob.frames.join()).toContain('ada: hello'));
+
+    // Signed out while connected: the next message is refused, not handled, and the socket is closed.
+    signedIn.delete('ada');
+    ada.say(2, 'still here?');
+    expect(await ada.closed).toBe(1008);
+    expect(ada.frames.at(-1)).toContain('"status":401');
+    expect(handled).toEqual(['hello']);
+    bob.say(1, 'bye');
+    await waitFor(() => expect(bob.frames.join()).toContain('bob: bye'));
+    bob.socket.close();
   });
 
   it('refuses a check that is not a function', () => {

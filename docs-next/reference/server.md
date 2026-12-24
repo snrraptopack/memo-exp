@@ -40,7 +40,8 @@ const member = define.guard((context) => found);
 | `member.function(definition)` | [`define.function`](#definefunction) with the guard before its own middleware |
 | `member.guard(check)` | A guard that runs after this one and reads what it found |
 
-It runs once for a request, and again for each later access check of a live read. See
+It runs once for a request, again before each later update of a live read, and again
+before each message a WebSocket's browser sends. See
 [Guards](../server-middleware.md#guards).
 
 ## `define.function`
