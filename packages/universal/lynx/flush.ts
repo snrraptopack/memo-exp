@@ -51,6 +51,11 @@ export function pageChanged(): void {
 
 function showChanges(): void {
   isAwaited = false;
+  showWhatChanged();
+}
+
+/** Flush if something changed since the last time. As `flushPage`, only from outside an update. */
+export function showWhatChanged(): void {
   if (hasChanges && !isDestroyed()) {
     flushPage();
   }

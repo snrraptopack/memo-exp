@@ -100,6 +100,7 @@ const { NativeNode, attachNativePage, nativeRuntimeDocument } = await import('..
 const { setStyleNotes } = await import('../../lynx/style-notes');
 const { startPageMotion } = await import('../../lynx/page-motion');
 const { flushPage } = await import('../../lynx/flush');
+const { surroundingsOf, windowStylesChanged } = await import('../../lynx/surroundings');
 const { readRouteTransition, runWithApplicationRuntime } = await import('@auwla/runtime/client');
 
 function transition(
@@ -288,6 +289,40 @@ describe('page-motion', () => {
     } finally {
       stop();
     }
+  });
+
+  it('tells what is around a page that its styles depend on, and nothing else', () => {
+    const css = '.dark .card { color: red; } .brand { --accent: teal; } .menu { color: blue; }';
+    const ctx = cssContext([css]);
+    toLynxCss(css, ctx);
+    setStyleNotes(ctx.notes);
+    const pageEl = fakeElement('page');
+    const app = NativeNode.element('div', pageEl.id);
+    app.className = 'app';
+    const main = NativeNode.element('main', pageEl.id);
+    app.appendChild(main);
+    const nothingAbove = () => null;
+
+    const before = surroundingsOf(main, nothingAbove);
+    app.className = 'app menu';
+    expect(surroundingsOf(main, nothingAbove)).toBe(before);
+
+    app.className = 'app dark';
+    const dark = surroundingsOf(main, nothingAbove);
+    expect(dark).not.toBe(before);
+    app.className = 'app brand';
+    expect(surroundingsOf(main, nothingAbove)).not.toBe(dark);
+    app.className = 'app';
+    expect(surroundingsOf(main, nothingAbove)).toBe(before);
+
+    app.setAttribute('style', 'color: red');
+    expect(surroundingsOf(main, nothingAbove)).toBe(before);
+    app.setAttribute('style', '--accent: red');
+    expect(surroundingsOf(main, nothingAbove)).not.toBe(before);
+    app.setAttribute('style', '');
+
+    windowStylesChanged();
+    expect(surroundingsOf(main, nothingAbove)).not.toBe(before);
   });
 
   it('ignores removed text siblings when matching a page swap', async () => {

@@ -38,6 +38,8 @@ async function exerciseMotion(root: NativeNode) {
   const secondBox = await boxOf(second);
   await after(400);
   const landed = shownViews(root);
+  // The first page rests now, and has to have this look as it returns.
+  oneWithClass(root, 'look').dispatchNative('click');
 
   return {
     barStays: during[0] === bar && landed[0] === bar,
@@ -54,6 +56,7 @@ async function readMotion(root: NativeNode) {
   await waitFor('the first page', () => withClass(root, 'first')[0]);
   await after(500);
   const scrolledBack = oneWithClass(root, 'list').scrollTop;
+  const newLook = [(await boxOf(oneWithClass(root, 'by-variable'))).height, (await boxOf(oneWithClass(root, 'by-rule'))).height];
 
   const grow = oneWithClass(root, 'grow');
   const played = hearAnimations(grow);
@@ -65,7 +68,7 @@ async function readMotion(root: NativeNode) {
   oneWithClass(root, 'empty-rows').dispatchNative('click');
   const stillLeaving = withClass(root, 'row').length;
   await waitFor('the rows to leave', () => (withClass(root, 'row').length === 0 ? true : undefined));
-  return { scrolledBack, going, played, rows: [before, stillLeaving, withClass(root, 'row').length], views: shownViews(root).length };
+  return { scrolledBack, newLook, going, played, rows: [before, stillLeaving, withClass(root, 'row').length], views: shownViews(root).length };
 }
 
 /** The checks the desktop smoke test asks the motion fixture's page to run (`desktop-smoke.js`). */

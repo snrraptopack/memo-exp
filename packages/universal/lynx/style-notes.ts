@@ -52,6 +52,10 @@ let telling: ReadonlySet<string> = new Set();
 /** Cached telling-class tokens present in each distinct `shownClasses` string, or null when none match. */
 let tellingCache = new Map<string, ReadonlySet<string> | null>();
 
+/** The classes by which an element changes the styles of those in it, and which of them each set of classes has. */
+let around: ReadonlySet<string> = new Set();
+let knownAround = new Map<string, string>();
+
 /** Each different set of hints once, so that two elements built alike have the same object (`Flow.classesChanged`). */
 let differentHints = new Map<string, Hints>();
 
@@ -89,6 +93,8 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   notes = next ?? NO_NOTES;
   known = new Map();
   tellingCache = new Map();
+  around = new Set(notes.around);
+  knownAround = new Map();
   differentHints = new Map();
   nodeHints.clear();
   hintRules = new RulesByClass(notes.hints);
@@ -487,6 +493,24 @@ export function tellsThoseWithin(before: string, now: string): boolean {
 /** What the CSS puts in an element with these classes, by itself: the content of its `::before` or its `::after`. */
 export function generatedIn(classes: string, place: GeneratedPlace): GeneratedBox['content'] | undefined {
   return notes.generated.length === 0 ? undefined : saidOf(classes).generated[place];
+}
+
+/** Those of `classes` by which an element changes the styles of those in it, in their order. */
+export function classesForThoseWithin(classes: string): string {
+  if (around.size === 0 || classes === '') {
+    return '';
+  }
+  let found = knownAround.get(classes);
+  if (found === undefined) {
+    found = classes.split(/\s+/).filter((name) => around.has(name)).join(' ');
+    knownAround.set(classes, found);
+  }
+  return found;
+}
+
+/** The same of the page itself: `dark` on `<html>`. */
+export function pageClassesForThoseWithin(): string {
+  return classesForThoseWithin([...pageClasses].join(' '));
 }
 
 /** The attributes some style selects by, each with the class that stands for it. */

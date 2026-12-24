@@ -383,8 +383,8 @@ const APPS = {
       titles: [],
       goBack: true,
       // The list is where it was left, and each row stays while it leaves: one with a class, one with
-      // a function.
-      read: { scrolledBack: 240, going: 'going', played: ['animationstart', 'animationend'], rows: [2, 2, 0], views: 2 },
+      // a function. What its styles take from the page around it changed while it rested.
+      read: { scrolledBack: 240, newLook: [30, 30], going: 'going', played: ['animationstart', 'animationend'], rows: [2, 2, 0], views: 2 },
     },
   },
   // Fields with their own keyboards and limits, several lines of text, a finger held down, and a row

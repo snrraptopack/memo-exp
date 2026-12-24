@@ -997,6 +997,16 @@ its second window), and makes it the active one. The app's compiled route table 
   Kasa's chats tab 1,700 ms before and 90 to 125 now, its people tab 1,350 and 140; in Stores, back to a store 340 and 53, back to the
   home page 380 and 44.
   A page opened for the first time costs what it did.
+- **The styles of a page that waited.** Lynx works styles out again when something around an element changes, but only for
+  what is in its tree, and does not look again as an element comes back into it. So after a change of the theme in the settings, the page
+  before returned in its old colors: every variable of `<html>` or of an element around it, and every rule such as `.dark .card`. Only what is
+  inherited had followed. Now the page notes what was around each page as it left, and compares as the next swap begins
+  ([surroundings.ts](../packages/universal/lynx/surroundings.ts)): the classes that matter to those within (the build lists them,
+  `noteSurroundings` in [lynx-css.ts](../packages/universal/src/lynx-css.ts)), variables set by a `style`, a phone set to dark, and a window that a
+  `@media` answers for otherwise. Where they differ, the page that waits loses its classes, has a flush without them, and
+  gets them back as it returns. Giving it the same classes, or others beside them, does not do: Lynx keeps what the old
+  rules gave until a flush has seen none. Nothing differs on most swaps, and those cost only the comparison.
+  Checked by `newLook` in the motion smoke check, which gives the old sizes without it.
 - **The first press after a swipe back.** Lynx (4.3.0) notes that a finger drags a scroll view as it comes down, and forgets it as it is
   lifted, but not when Android cancels the touch, which it does as it takes the swipe over. Once the page then scrolled by itself, to where it was left,
   the next press counted as part of a drag and was dropped. [CanceledDrags.java](../packages/universal/android/app/src/main/java/com/lynx/tasm/behavior/ui/scroll/CanceledDrags.java)

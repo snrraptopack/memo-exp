@@ -1868,20 +1868,25 @@ export class NativeNode extends ElementMembers {
       }
       this.frame?.showClasses('');
     }
-    for (const child of this.childNodes) {
+    for (const child of this.shownNodes) {
       child.undress();
     }
   }
 
   restyle(): void {
-    if (this.kind !== undefined) {
+    if (this.nodeType === TEXT) {
+      // What is around it may ask for other letters than it did (`text-transform`).
+      if (this.element !== undefined && stylesChangeLetters()) {
+        this.showText();
+      }
+    } else if (this.kind !== undefined) {
       this.applyClasses();
       this.flow?.classesChanged();
       if (this.localName === DRAWING_TAG) {
         this.redraw();
       }
     }
-    for (const child of this.childNodes) {
+    for (const child of this.shownNodes) {
       child.restyle();
     }
   }

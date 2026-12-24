@@ -196,10 +196,12 @@ export interface CssNotes {
   readonly breakpoints: { readonly of: 'width' | 'height'; readonly at: number }[];
   /** Each `color-scheme` that a style gives the page: with which of its classes, and whether only on a phone set to dark or light. */
   readonly schemes: { readonly classes: readonly string[]; readonly on?: 'dark' | 'light'; readonly scheme: 'dark' | 'light' }[];
+  /** The classes by which an element changes the styles of those in it (`noteSurroundings`). */
+  readonly around?: string[];
 }
 
 export function cssNotes(): CssNotes {
-  return { blurs: [], hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
+  return { blurs: [], hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [], around: [] };
 }
 
 /** What all of an app's CSS says together, which each file is rewritten by. */
@@ -364,6 +366,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
         list.remove(item);
         return;
       }
+      noteSurroundings(rule, notes);
       notePageVars(rule, media, notes);
       noteScopedVars(rule, media, context);
       // Note layout hints before rewriting declarations (e.g. `inline-flex` → `flex`) so Flow
@@ -1600,6 +1603,37 @@ function classesAround(selector: CssNode): string[][] {
     parts = [];
   }
   return around;
+}
+
+/** The class of each tag. An element never changes its tag, so these say nothing of what may change around another. */
+const TAG_CLASSES: ReadonlySet<string> = new Set([...HTML_TAGS].map(tagClass));
+
+/**
+ * Note the classes by which an element changes the styles of those in it: `dark` in `.dark .card`, and `brand` in
+ * `.brand { --accent: teal }`, as a variable counts for all within. A page that rests is out of Lynx's tree, and by these
+ * the page knows whether its styles are still right as it returns (`lynx/surroundings.ts`).
+ */
+function noteSurroundings(rule: Rule, notes: CssNotes): void {
+  if (rule.prelude.type !== 'SelectorList' || notes.around === undefined) {
+    return;
+  }
+  const { around } = notes;
+  const setsVariable = rule.block.children.some((node) => node.type === 'Declaration' && node.property.startsWith('--'));
+  rule.prelude.children.forEach((selector) => {
+    const parts = selector.type === 'Selector' ? selector.children.toArray() : [];
+    const subject = parts.findLastIndex((part) => part.type === 'Combinator') + 1;
+    for (const part of setsVariable ? parts : parts.slice(0, subject)) {
+      // One within `:not()` too: `:root:not(.light) .card` changes as `light` comes and goes.
+      walk(part, (node) => {
+        if (
+          node.type === 'ClassSelector' && !node.name.startsWith(SCOPE_CLASS_PREFIX) && !TAG_CLASSES.has(node.name)
+          && !around.includes(node.name)
+        ) {
+          around.push(node.name);
+        }
+      });
+    }
+  });
 }
 
 /** The classes that a part of a selector asks of one element. */

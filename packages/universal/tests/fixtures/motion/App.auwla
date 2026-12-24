@@ -7,6 +7,10 @@ import { navigate } from '@auwla/router';
     from { opacity: 1; }
     to { opacity: 0; }
   }
+
+  :root { --room: 10px; }
+  :root[data-look='wide'] { --room: 30px; }
+  :root[data-look='wide'] .by-rule { height: 30px; }
 </style>
 
 <style>
@@ -26,6 +30,14 @@ import { navigate } from '@auwla/router';
 
   .row {
     height: 20px;
+  }
+
+  .by-variable {
+    height: var(--room);
+  }
+
+  .by-rule {
+    height: 10px;
   }
 
   .list {
@@ -65,6 +77,8 @@ function First() {
       <View class="empty-rows" onClick={() => { rows = ['stays']; }}>
         <Text>"Empty"</Text>
       </View>
+      <View class="by-variable" />
+      <View class="by-rule" />
       <ScrollView class="list">
         for (const item of [1, 2, 3, 4, 5, 6, 7, 8]) {
           <View key=item class="item" />
@@ -84,6 +98,9 @@ function Second() {
   return (
     <View class="page second">
       <Text class="title">"Second"</Text>
+      <View class="look" onClick={() => { document.documentElement.dataset.look = 'wide'; }}>
+        <Text>"Another look"</Text>
+      </View>
     </View>
   );
 }

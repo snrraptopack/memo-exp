@@ -182,6 +182,7 @@ export function startPageMotion(
   function swapTo<T>(href: string, publish: () => T): T {
     move?.end();
     options.leaves?.();
+    kept?.beforeSwap();
 
     const wasAt = pageScrollTop();
     const swap: Swap = { left: [], entered: [] };

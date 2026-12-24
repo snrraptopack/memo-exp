@@ -380,6 +380,19 @@ it('knows widths from heights, so that a keyboard is not taken for a narrower wi
   setStyleNotes(undefined);
 });
 
+it('notes the classes by which an element changes the styles of those in it', () => {
+  const around = (css: string) => {
+    const context = cssContext([css]);
+    toLynxCss(css, context);
+    return context.notes.around;
+  };
+  expect(around('.dark .card{color:red}.app.wide > main .row p{color:red}')).toEqual(['dark', 'app', 'wide', 'row']);
+  // A variable counts for all within, so whoever sets one does so too, and the page itself.
+  expect(around('.brand{--accent:teal}:root[data-theme="dark"]{--paper:black}')).toEqual(['brand', 'aw-at-0']);
+  expect(around(':root:not(.light) .card{color:red}')).toEqual(['light']);
+  expect(around('.menu.open{color:red}.menu:hover{color:blue}div p{color:red}')).toEqual([]);
+});
+
 it('has a box with a shadow in some state be a view of its own always', () => {
   expect(toLynxCss('.a{color:red}.a.on{box-shadow:0 0 1px red}')).toBe('.a{transform-origin:50% 50%;color:red}.a.on{box-shadow:0 0 1px red}');
   expect(toLynxCss('.a{box-shadow:none}.a.on{box-shadow:0 0 1px red}')).not.toContain('transform-origin');

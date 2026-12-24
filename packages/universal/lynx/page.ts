@@ -84,6 +84,7 @@ import { setMediaBase } from './media-address';
 import { setStyleNotes, stylesDiffer, type StyleNotes } from './style-notes';
 import { setSafeArea, type SafeArea } from './safe-area';
 import { recheckSticky } from './sticky';
+import { windowStylesChanged } from './surroundings';
 import { startTouchNotes } from './touch-notes';
 // The initial values a browser falls back to when a rule stops matching.
 import './initial-values.css';
@@ -414,6 +415,8 @@ export function renderPage(app: NativeApp): void {
       const before = shown;
       shown = { width, height };
       if (mounted !== undefined && stylesDiffer(before ?? { width: 0, height: 0 }, shown)) {
+        // For the pages that rest, which are not in `mounted.root`.
+        windowStylesChanged();
         // Not in the middle of Lynx's own layout, where it still has the old size.
         clearTimeout(restyling);
         restyling = setTimeout(() => {

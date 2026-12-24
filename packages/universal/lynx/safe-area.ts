@@ -33,6 +33,11 @@ const SAFE_AREA_ENV = /\benv\(\s*safe-area-inset-(top|right|bottom|left)\s*(?:,[
 let sizes = '';
 let own = '';
 
+/** What the page's own `style` says now, which may be variables that styles in it take. */
+export function pageStyle(): string {
+  return `${sizes} ${own}`;
+}
+
 /** Give the page's root element its inline styles, all at once: they replace those from before. */
 export function showPageStyle(page: ElementRef): void {
   __SetInlineStyles(page, `${pageVariables()} ${sizes} ${own}`.trim());

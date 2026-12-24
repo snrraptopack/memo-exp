@@ -18,6 +18,10 @@
  * from the server costs nothing until it is seen. Its effects are cleaned up, and run again as it returns: a timer,
  * a listener or a camera must not go on behind another page. Its state stays, and so do its data's connections, so
  * it returns with what is new.
+ *
+ * **Its styles may be old ones as it returns**, as Lynx knows nothing of it meanwhile: the person may have changed the
+ * theme. So each swap begins with a look at what is around the pages (`beforeSwap`), and one that rests among other
+ * things than it was left in loses its styles, unseen, and gets them anew as it returns.
  */
 import { routeRegion } from '@auwla/router/internal';
 import {
@@ -37,8 +41,11 @@ import {
   type RenderEntry,
   type RenderOwner,
 } from '@auwla/runtime/client';
+import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
+import { beforeFlush, flushPage, showWhatChanged } from './flush';
 import type { NativeNode } from './native-tree';
 import type { Direction } from './page-motion';
+import { surroundingsOf } from './surroundings';
 
 /** The most pages that rest behind the one shown. The one left the longest ago ends first. */
 const MOST = 5;
@@ -65,6 +72,10 @@ class PageEntry implements RenderEntry {
   /** Its nodes while it rests. They need a parent, as what is in the page may still move them. */
   holder: NativeNode | undefined;
   wake: (() => void) | undefined;
+  /** What was around it when Lynx last knew of it (`surroundingsOf`). */
+  surroundings = '';
+  /** Whether its elements have no styles now, and get them as it returns. */
+  isUndressed = false;
   nodes: readonly RuntimeNode[];
 
   constructor(
@@ -76,6 +87,7 @@ class PageEntry implements RenderEntry {
     readonly path: string,
     readonly program: CapturedRender['program'],
     readonly place: Place,
+    private readonly onEnd: (page: PageEntry) => void,
   ) {
     this.nodes = entry.nodes;
   }
@@ -87,12 +99,15 @@ class PageEntry implements RenderEntry {
   dispose(): void {
     this.entry.dispose();
     unregisterSubtree(this.id);
+    this.onEnd(this);
   }
 }
 
 export class KeptPages {
   /** The pages that rest. The one left last is at the end. */
   private pages: PageEntry[] = [];
+  /** The pages that show: one, or one in another. Those in a page that rests are here too. */
+  private readonly shown = new Set<PageEntry>();
   private going: Going | undefined;
   /** The pages that tabs lead to, by route and path. */
   private readonly tabs = new Set<string>();
@@ -109,6 +124,39 @@ export class KeptPages {
       mount: (shown, owner, place) => this.mount(shown, owner, place),
       keep: (entry, nodes) => entry instanceof PageEntry && this.keep(entry, nodes as unknown as readonly NativeNode[]),
       end: (place) => this.endWhere((page) => page.place === place),
+    });
+  }
+
+  /**
+   * One page is about to give way to another. Notes what is around those that show, and takes the styles off those that
+   * rest and were left among other things. They must be off for a flush, or Lynx keeps what the old ones gave. So this
+   * comes before the swap: a flush within it would come in the middle of an update.
+   */
+  beforeSwap(): void {
+    if (isDestroyed()) {
+      return;
+    }
+    // What changed just now, such as the theme, reaches the page that shows before it leaves.
+    showWhatChanged();
+    const stale = this.pages.filter((page) => !page.isUndressed && this.surroundingsOf(page) !== page.surroundings);
+    for (const page of this.shown) {
+      page.surroundings = this.surroundingsOf(page);
+    }
+    if (stale.length === 0) {
+      return;
+    }
+    for (const page of stale) {
+      page.isUndressed = true;
+      page.holder!.undress();
+    }
+    flushPage();
+  }
+
+  private surroundingsOf({ place }: PageEntry): string {
+    // A page may rest in one that rests.
+    return surroundingsOf(nodeOf(place).parentNode, (top) => {
+      const around = this.pages.find(({ holder }) => holder === top);
+      return around === undefined ? null : nodeOf(around.place).parentNode;
     });
   }
 
@@ -165,7 +213,10 @@ export class KeptPages {
     const id = `${owner.id}/page${this.made++}`;
     const entity: Entity = { id, parent: owner.entity?.id ?? null, render() {} };
     registerEntity(entity);
-    return new PageEntry(shown.program.mount(shown.values, { ...owner, id, entity }), id, routeId, path, shown.program, place);
+    const content = shown.program.mount(shown.values, { ...owner, id, entity });
+    const page = new PageEntry(content, id, routeId, path, shown.program, place, (ended) => this.shown.delete(ended));
+    this.shown.add(page);
+    return page;
   }
 
   /** The page that rests and is the one to show: only for a step back and for a tab, as a link opens a new one. */
@@ -182,9 +233,30 @@ export class KeptPages {
     this.pages.splice(this.pages.indexOf(page), 1);
     // The runtime moves them from the fragment to the page.
     page.nodes = [...page.holder!.childNodes] as unknown as RuntimeNode[];
+    if (page.isUndressed) {
+      this.dress(page);
+    }
     page.holder = undefined;
+    this.shown.add(page);
     page.wake!();
     page.wake = undefined;
+  }
+
+  /** Give a page that returns its styles, once it is where it belongs: what it stands in counts for them. */
+  private dress(page: PageEntry): void {
+    const nodes = [...page.holder!.childNodes];
+    const within = [...this.shown].filter(({ place }) => page.holder!.contains(nodeOf(place)));
+    page.isUndressed = false;
+    beforeFlush(() => {
+      if (isDestroyed()) {
+        return;
+      }
+      nodes.forEach((node) => node.restyle());
+      // A page in this one may have given way to another as this one came back, and has no styles yet.
+      for (const inner of within) {
+        inner.isUndressed = inner.holder !== undefined;
+      }
+    });
   }
 
   private keep(page: PageEntry, nodes: readonly NativeNode[]): boolean {
@@ -208,6 +280,7 @@ export class KeptPages {
       page.holder.appendChild(node);
     }
     this.pages.push(page);
+    this.shown.delete(page);
     if (this.pages.length > MOST) {
       this.end(this.pages.shift()!);
     }
@@ -242,6 +315,11 @@ export class KeptPages {
 function pathOf(id: string): string | undefined {
   const identity = routeRegion(id);
   return identity === null ? undefined : (JSON.parse(identity) as [string, string])[1];
+}
+
+/** `place` as what it is here. */
+function nodeOf(place: Place): NativeNode {
+  return place as unknown as NativeNode;
 }
 
 function nameOf(routeId: string, path: string | undefined): string {
