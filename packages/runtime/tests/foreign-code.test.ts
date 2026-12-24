@@ -322,3 +322,90 @@ it('registers only values inside temporary literal containers without watching t
     expect(innerOwner.notices).toBeGreaterThan(innerBefore);
   });
 });
+
+/**
+ * What a boundary costs. It used to compare every object foreign code can touch, whether or not
+ * any ran: an app importing a schema library and an icon set re-read 940 objects at every click,
+ * key press, timer and `await` (44 ms each on a phone's interpreter, found 2026-12-24). Each test
+ * counts reads through a proxy's trap, never time.
+ */
+function countedObjects(count: number): { objects: object[]; reads: () => number } {
+  let reads = 0;
+  const objects = Array.from({ length: count }, (_, id) => new Proxy({ id }, {
+    ownKeys(target) {
+      reads++;
+      return Reflect.ownKeys(target);
+    },
+  }));
+  return { objects, reads: () => reads };
+}
+
+const settled = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+it('a boundary in which no foreign code ran costs the same however much a package holds', () => {
+  const { objects, reads } = countedObjects(1000);
+  watchForeign(() => [objects]);
+  application(() => {
+    boundary(() => {});
+    const before = reads();
+    boundary(() => {});
+    expect(reads() - before).toBeLessThanOrEqual(32);
+  });
+});
+
+it('a call of the program\'s own function, through a name the compiler cannot trace, is no foreign code', () => {
+  const { objects, reads } = countedObjects(1000);
+  watchForeign(() => [objects]);
+  application(() => {
+    const props = { onPick: (item: object) => item };
+    boundary(() => {});
+    const before = reads();
+    boundary(() => { handedCall(props, 'onPick', [{ id: 1 }]); });
+    expect(reads() - before).toBeLessThanOrEqual(64);
+  });
+});
+
+it('after a foreign call, every object it can touch is compared at the boundary', () => {
+  const library = { rows: Array.from({ length: 1000 }, () => ({ count: 0 })), bump() { this.rows[3]!.count++; } };
+  watchForeign(() => [library]);
+  application(() => {
+    const row = owner('row', () => library.rows[3]);
+    const props = { library };
+    const before = row.notices;
+    // The compiler knows neither name here: the runtime knows the object came from the package.
+    boundary(() => { callHanded(methodOf(props.library, 'bump'), [], [], false); });
+    expect(row.notices).toBeGreaterThan(before);
+  });
+});
+
+it('a change foreign code makes on its own schedule still shows, soon after the next boundary', async () => {
+  const library = { rows: Array.from({ length: 1000 }, () => ({ count: 0 })) };
+  watchForeign(() => [library]);
+  const runtime = newRuntime();
+  let row!: { notices: number };
+  runWithApplicationRuntime(runtime, () => {
+    row = owner('row', () => library.rows[3]);
+    boundary(() => {});
+  });
+  await settled(700);
+  const before = row.notices;
+  library.rows[3]!.count++; // the library's own timer: no code of the app runs
+  runWithApplicationRuntime(runtime, () => boundary(() => {}));
+  for (let turn = 0; turn < 40 && row.notices === before; turn++) await settled(50);
+  expect(row.notices).toBeGreaterThan(before);
+});
+
+it('the later comparison is spread out: no turn reads more than a small part', async () => {
+  // A slice grows with what is touchable, here everything the tests above registered as well.
+  const { objects, reads } = countedObjects(500);
+  watchForeign(() => [objects]);
+  application(() => boundary(() => {}));
+  let last = reads();
+  let most = 0;
+  for (let turn = 0; turn < 200; turn++) {
+    await settled(1);
+    most = Math.max(most, reads() - last);
+    last = reads();
+  }
+  expect(most).toBeLessThanOrEqual(250);
+});

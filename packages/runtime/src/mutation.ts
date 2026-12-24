@@ -755,6 +755,44 @@ function snapshot(object: object): unknown[] {
   }
 }
 
+/**
+ * Whether `object` still is as `prior`, its earlier snapshot, says: the same answer as comparing
+ * with a new snapshot, without making one. Most comparisons find nothing changed, and a new
+ * snapshot of each object was most of what they cost.
+ */
+function unchanged(object: object, prior: readonly unknown[]): boolean {
+  // Only a plain object's or an array's contents are all in its properties (`readSnapshot`).
+  if (prior[2] !== PLAIN) return !differs(prior, snapshot(object));
+  try {
+    return samePlain(object, prior);
+  } catch {
+    return false;
+  }
+}
+
+/** `unchanged` for an object whose properties are all it holds: the order is `readSnapshot`'s. */
+function samePlain(object: object, prior: readonly unknown[]): boolean {
+  if (Object.getPrototypeOf(object) !== prior[1]) return false;
+  const keys = Reflect.ownKeys(object);
+  if (keys.length !== prior[3]) return false;
+  let at = 4;
+  for (const key of keys) {
+    if (prior[at] !== key) return false;
+    const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
+    if (prior[at + 1] !== descriptor.enumerable || prior[at + 2] !== descriptor.configurable) return false;
+    if ('value' in descriptor) {
+      if (prior[at + 3] !== descriptor.writable || !Object.is(prior[at + 4], descriptor.value)) return false;
+    } else if (prior[at + 3] !== descriptor.get || prior[at + 4] !== descriptor.set) {
+      return false;
+    }
+    at += 5;
+  }
+  return true;
+}
+
+/** A snapshot's third entry where the object's properties are all it holds. */
+const PLAIN = null;
+
 function readSnapshot(object: object): unknown[] {
   const result: unknown[] = [object, Object.getPrototypeOf(object)];
   if (object instanceof Map) {
@@ -774,7 +812,9 @@ function readSnapshot(object: object): unknown[] {
     // Its entries cannot be listed, so an edit cannot be seen: a call that reaches one
     // may have made one, and a new object here never compares equal. Not during a
     // render, where `cache.set(key, compute())` fills a cache and reporting would loop.
-    result.push(isBuilding() && !isEffectInvocation() ? null : {});
+    result.push('weak', isBuilding() && !isEffectInvocation() ? null : {});
+  } else {
+    result.push(PLAIN);
   }
   const keys = Reflect.ownKeys(object);
   result.push(keys.length);
@@ -984,6 +1024,7 @@ recoveryHooks.checkForeign = checkTouchable;
 recoveryHooks.foreignBoundary = foreignBoundary;
 recoveryHooks.checkForeignIfDue = checkForeignIfDue;
 recoveryHooks.touchedByForeign = makeTouchable;
+recoveryHooks.noteOutsideCaller = noteOutsideCaller;
 recoveryHooks.resumeMutations = resumeMutations;
 recoveryHooks.captureMutations = captureMutationScope;
 
@@ -1017,21 +1058,85 @@ function differs(prior: readonly unknown[], after: readonly unknown[]): boolean 
  * lets it go.
  *
  * Each touchable object keeps a snapshot of its contents. At each boundary of the app's own code
- * (a listener, timer or callback returning, an `await` suspending or resuming) each is compared
- * with it, and what changed is reported as an edit would be, in every live application runtime
- * (`checkTouchable`). Only what changed: reporting the rest would make values
+ * (a listener, timer or callback returning, an `await` suspending or resuming) what may have
+ * changed is compared with it, and what did change is reported as an edit would be, in every live
+ * application runtime (`checkTouchable`). Only what changed: reporting the rest would make values
  * derived from it recompute and drop in-place edits made since. The program's own edits keep the
  * snapshot current (`editTouchable`). Weak: what nothing else holds is forgotten.
+ *
+ * What a boundary compares follows what ran, not how much the packages hold. Only foreign code
+ * changes touchable data unreported, so:
+ * - where foreign code ran since the last check (`foreignRan`), everything it can touch is
+ *   compared at once, and the page shows its changes as the callback returns;
+ * - where none did, only the objects that crossed or changed most recently are (`recent`). The
+ *   rest are compared a slice at a time afterwards (`compareLater`), which finds what foreign code
+ *   changed on its own schedule, or where nothing showed that it ran (a conversion, a getter
+ *   behind a prop).
+ * Until 2026-12-24 every boundary compared everything: an app importing a schema library and an
+ * icon set read 940 objects at every click, key press, timer and `await`, 44 ms each time in a
+ * phone's interpreter, for code that never ran.
  *
  * Not while a computation runs (a render or an effect): a getter run there is its own edit, and
  * reporting it would wake the render again. It is reported at the next boundary.
  */
 const touchable = new Set<WeakRef<object>>();
-/** Each touchable object's contents when last compared. */
-const baselines = new WeakMap<object, unknown[]>();
+
+/** A touchable object's place in `touchable`, and its contents when last compared. */
+interface Baseline {
+  readonly reference: WeakRef<object>;
+  contents: unknown[];
+}
+
+// Held by the object itself, never by `touchable`: a snapshot holds its object.
+const baselines = new WeakMap<object, Baseline>();
 const forgetTouchable = new FinalizationRegistry<WeakRef<object>>((reference) => {
   touchable.delete(reference);
+  recent.delete(reference);
 });
+
+/** How many objects a boundary compares when no foreign code ran, and one later slice does. */
+const SLICE = 32;
+/** The pause between two slices, in milliseconds: comparing takes a few hundredths of the time. */
+const PAUSE = 32;
+/** The most slices a round takes, so that however much there is, it is over in about a second. */
+const SLICES = 32;
+/** The touchable objects that crossed or changed most recently, latest last; at most `SLICE`. */
+const recent = new Set<WeakRef<object>>();
+
+function noteRecent(reference: WeakRef<object>): void {
+  recent.delete(reference);
+  recent.add(reference);
+  if (recent.size > SLICE) recent.delete(recent.values().next().value!);
+}
+
+/**
+ * Objects and functions that came from foreign code: what a package import holds, what a foreign
+ * call returned. The compiler cannot trace every callee (`props.store.add(item)`), and most it
+ * cannot trace are the program's own (`props.onPick(item)`); here the runtime knows which.
+ */
+const madeByForeign = new WeakSet<object>();
+
+/** Foreign code may have run since everything touchable was last compared. */
+let foreignRan = false;
+
+/** Foreign code was handed a function, so it may call into the program whenever it runs. */
+let foreignHoldsFunction = false;
+
+/**
+ * Foreign code ran, or may have. Inside a computation nothing is compared until the next boundary
+ * and what a render runs (`clsx(…)`, `format(date)`) runs in every render, so there the changes
+ * are left to the later slices.
+ */
+function noteForeignRun(): void {
+  if (comparing) return;
+  if (tracking() || isBuilding()) compareLater();
+  else foreignRan = true;
+}
+
+/** The program's code runs from outside it: foreign code called it, if it ever got a function. */
+function noteOutsideCaller(): void {
+  if (foreignHoldsFunction) noteForeignRun();
+}
 /**
  * The live application runtimes. Each is told what changed: any of them may read touchable data,
  * a package's object included, whichever runtime first made it touchable.
@@ -1043,8 +1148,12 @@ onRuntimeCreated((runtime) => {
 onRuntimeDisposed((runtime) => {
   liveRuntimes.delete(runtime);
 });
-/** Reads of package imports and of globals no host defines, read again at each check. */
-const foreignSources: (() => readonly unknown[])[] = [];
+/** A module's package imports and globals no host defines, and what they held when last read. */
+interface ForeignSource {
+  readonly read: () => readonly unknown[];
+  held: readonly unknown[];
+}
+const foreignSources: ForeignSource[] = [];
 /** A boundary of the app's code passed since the last check: one is due at the next recovery. */
 let checkDue = false;
 
@@ -1057,20 +1166,23 @@ let checkDue = false;
  * makes what it stores touchable (`editTouchable`), and any other change is found by the next
  * check, which follows the changed object again (`checkTouchable`). So the walk stops at an object
  * already touchable, other than `value` itself, whose contents are followed every time.
+ *
+ * `foreign`: the value came from foreign code, so what is new in it is that code's
+ * (`madeByForeign`), its functions included.
  */
-function makeTouchable(value: unknown): void {
+function makeTouchable(value: unknown, foreign = false): void {
   if (!isObject(value)) return;
   // The walk reads as a check does (`comparing`).
   const outer = comparing;
   comparing = true;
   try {
-    walkTouchable(value);
+    walkTouchable(value, foreign);
   } finally {
     comparing = outer;
   }
 }
 
-function walkTouchable(value: object): void {
+function walkTouchable(value: object, foreign: boolean): void {
   // One walk, one record of what it has seen, even across a proxy's target: a target that reaches
   // its proxy again is not walked again. What is handed is followed every time, and so is the
   // target of a proxy that is handed.
@@ -1085,11 +1197,15 @@ function walkTouchable(value: object): void {
       return false;
     }
     if (object instanceof WeakMap || object instanceof WeakSet || hostObject(object)) return false;
+    const known = baselines.get(object);
+    // Already touchable, it may be the program's own, handed over before.
+    if (foreign && known === undefined) madeByForeign.add(object);
     if (handed.has(object)) {
-      if (typeof object !== 'function' && !baselines.has(object)) register(object);
+      if (known !== undefined) noteRecent(known.reference);
+      else if (typeof object !== 'function') register(object);
       return true;
     }
-    if (typeof object === 'function' || baselines.has(object)) return false;
+    if (typeof object === 'function' || known !== undefined) return false;
     register(object);
     return true;
   };
@@ -1108,9 +1224,10 @@ function hostObject(object: object): boolean {
 }
 
 function register(object: object): void {
-  baselines.set(object, snapshot(object));
   const reference = new WeakRef(object);
+  baselines.set(object, { reference, contents: snapshot(object) });
   touchable.add(reference);
+  noteRecent(reference);
   forgetTouchable.register(object, reference);
 }
 
@@ -1120,15 +1237,15 @@ function register(object: object): void {
  * foreign code changed the object since the last check, which that check must still report.
  */
 function editTouchable(object: object, stored: readonly unknown[], apply: () => void): void {
-  const before = baselines.get(object);
-  if (before === undefined) {
+  const baseline = baselines.get(object);
+  if (baseline === undefined) {
     apply();
     return;
   }
   for (const value of stored) makeTouchable(value);
-  const untouched = !differs(before, snapshot(object));
+  const untouched = unchanged(object, baseline.contents);
   apply();
-  if (untouched) baselines.set(object, snapshot(object));
+  if (untouched) baseline.contents = snapshot(object);
 }
 
 /**
@@ -1137,8 +1254,24 @@ function editTouchable(object: object, stored: readonly unknown[], apply: () => 
  * global a script defines later is found at the next check.
  */
 export function watchForeign(read: () => readonly unknown[]): void {
-  foreignSources.push(read);
-  for (const value of read()) makeTouchable(value);
+  const held = read();
+  foreignSources.push({ read, held });
+  for (const value of held) makeTouchable(value, true);
+}
+
+/**
+ * Read the watched imports and globals again. `follow`: each value is followed again too, since a
+ * function's own properties are in no snapshot. Otherwise only one that now holds another value
+ * is, such as a global a script just defined.
+ */
+function readForeignSources(follow: boolean): void {
+  for (const source of foreignSources) {
+    const held = source.read();
+    for (let index = 0; index < held.length; index++) {
+      if (follow || !Object.is(held[index], source.held[index])) makeTouchable(held[index], true);
+    }
+    source.held = held;
+  }
 }
 
 /**
@@ -1165,8 +1298,9 @@ function checkForeignIfDue(): void {
 }
 
 /**
- * Compare each touchable object with its snapshot, and report what changed in every live runtime.
- * What a changed object holds now becomes touchable too.
+ * The app's code yields: report what foreign code changed. Everything it can touch is compared
+ * where it ran, or where that is little; otherwise what crossed or changed most recently, and the
+ * rest later.
  */
 function checkTouchable(): void {
   if (comparing) return;
@@ -1174,10 +1308,41 @@ function checkTouchable(): void {
   if (tracking() || isBuilding()) return;
   checkDue = false;
   if (touchable.size === 0 && foreignSources.length === 0) return;
+  if (foreignRan || touchable.size <= SLICE) {
+    foreignRan = false;
+    // Nothing is left for the later slices: this compares it all.
+    left = 0;
+    compareAndReport(touchable, true);
+  } else {
+    compareAndReport(recent, false);
+    compareLater();
+  }
+}
+
+/**
+ * Compare the touchable objects in `references` with their snapshots, and report those that
+ * changed in every live runtime. What a changed object holds now becomes touchable too.
+ */
+function compareAndReport(references: Iterable<WeakRef<object>>, everything: boolean): void {
+  const changed = new Set<object>();
   comparing = true;
-  let changed: Set<object>;
   try {
-    changed = changedTouchable();
+    readForeignSources(everything);
+    // Copied: comparing can register objects, and noting one as recent moves it.
+    for (const reference of [...references]) {
+      const object = reference.deref();
+      if (object === undefined) {
+        touchable.delete(reference);
+        recent.delete(reference);
+        continue;
+      }
+      const baseline = baselines.get(object)!;
+      if (unchanged(object, baseline.contents)) continue;
+      baseline.contents = snapshot(object);
+      changed.add(object);
+    }
+    // Noted as recent as well: what changed once is likely to change again.
+    for (const object of changed) makeTouchable(object);
   } finally {
     comparing = false;
   }
@@ -1188,24 +1353,53 @@ function checkTouchable(): void {
   }
 }
 
-/** The touchable objects whose contents differ from their snapshots, which now follow them. */
-function changedTouchable(): Set<object> {
-  for (const read of foreignSources) for (const value of read()) makeTouchable(value);
-  const changed = new Set<object>();
-  for (const reference of touchable) {
-    const object = reference.deref();
-    if (object === undefined) {
-      touchable.delete(reference);
+/** Objects still to compare before every one has been since `compareLater` was last asked. */
+let left = 0;
+/** Where the later slices have got to in `touchable`, which they go round. */
+let round: Iterator<WeakRef<object>> | undefined;
+let sliceQueued = false;
+/** The timer as this module found it: a test's fake clock must not be asked to run the slices. */
+const startTimer = globalThis.setTimeout;
+
+/**
+ * Compare every touchable object once more, a slice at a time with a pause after each, so that it
+ * never holds up the page. Asked for again meanwhile, it goes on until all have been compared
+ * since; the load on the page stays the same however often it is asked.
+ */
+function compareLater(): void {
+  if (touchable.size === 0) return;
+  left = touchable.size;
+  queueSlice();
+}
+
+function queueSlice(): void {
+  if (sliceQueued) return;
+  sliceQueued = true;
+  const timer: unknown = (startTimer ?? globalThis.setTimeout)(compareSlice, PAUSE);
+  // In Node and Bun a waiting timer would keep a program that is done from ending.
+  (timer as { unref?: () => void }).unref?.();
+}
+
+function compareSlice(): void {
+  sliceQueued = false;
+  // What a boundary compared meanwhile, because foreign code ran, needs no comparing again.
+  if (left <= 0) return;
+  const slice: WeakRef<object>[] = [];
+  const most = Math.max(SLICE, Math.ceil(touchable.size / SLICES));
+  while (slice.length < most && left > 0) {
+    round ??= touchable.values();
+    const next = round.next();
+    if (next.done === true) {
+      round = undefined;
+      if (touchable.size === 0) left = 0;
       continue;
     }
-    const after = snapshot(object);
-    if (differs(baselines.get(object)!, after)) {
-      changed.add(object);
-      baselines.set(object, after);
-    }
+    slice.push(next.value);
+    left--;
   }
-  for (const object of changed) makeTouchable(object);
-  return changed;
+  // The last slice also follows what the imports hold: a function's properties are in no snapshot.
+  compareAndReport(slice, left <= 0);
+  if (left > 0) queueSlice();
 }
 
 /**
@@ -1217,6 +1411,17 @@ function changedTouchable(): Set<object> {
  */
 export function touchedByForeign<T>(value: T): T {
   makeTouchable(value);
+  return value;
+}
+
+/**
+ * A value the compiler knows came from foreign code: a package function's result, a member read of
+ * something a package made, what a promise of its resolved to. That code ran to give it, or may
+ * have (a getter), so the next boundary compares everything it can touch.
+ */
+export function fromForeign<T>(value: T): T {
+  makeTouchable(value, true);
+  noteForeignRun();
   return value;
 }
 
@@ -1253,11 +1458,34 @@ const intrinsicConstruct = Reflect.construct;
 interface FoundCallee {
   readonly receiver: unknown;
   readonly method: unknown;
+  /** The compiler knows the callee is foreign code, or that the call runs some (`callHanded`). */
+  readonly foreign: boolean;
 }
 
 /** The callee of a call that names no receiver (`f(…)`, `getHandler()(…)`): called on `undefined`. */
-export function calleeOf(method: unknown): FoundCallee {
-  return { receiver: undefined, method };
+export function calleeOf(method: unknown, foreign = false): FoundCallee {
+  return { receiver: undefined, method, foreign };
+}
+
+/**
+ * Whether a call runs foreign code: the compiler knows (`calleeOf`, `methodOf`), or what is called,
+ * or what it is called on, came from foreign code. A callee the compiler could not trace is
+ * otherwise the program's own function, the framework's or the language's.
+ */
+function runsForeignCode(found: FoundCallee): boolean {
+  return found.foreign
+    || isObject(found.method) && madeByForeign.has(found.method)
+    || isObject(found.receiver) && madeByForeign.has(found.receiver);
+}
+
+/** Remember that foreign code was handed a function, on its own or in an options object. */
+function noteHandedFunctions(args: readonly unknown[]): void {
+  if (foreignHoldsFunction) return;
+  foreignHoldsFunction = args.some((arg) => {
+    if (!isObject(arg) || proxyTargets.has(arg)) return false;
+    if (typeof arg === 'function') return true;
+    return Reflect.ownKeys(arg).some((key) => typeof ownField(arg, key)?.value === 'function');
+  });
 }
 
 /** Starts the observation of a call, given what the call is made on (`mutations.ts`). */
@@ -1273,27 +1501,46 @@ type StartObservation = (receiver: unknown) => Observation;
  * makes positions unknown); `receiver` says whether the receiver is handed too. An observation of
  * the call (`observeMutation`) starts here as well, for the same reason, and finishes with its
  * result, innermost first.
+ *
+ * Whether foreign code runs is decided here (`runsForeignCode`). Where it does not, what the call
+ * hands is still registered (the program's function may pass it on where the compiler cannot
+ * see), but nothing is compared for it.
  */
 export function callHanded(
   found: FoundCallee, args: unknown[], handed: readonly number[] | true, receiver: boolean | number, ...observing: StartObservation[]
 ): unknown {
-  if (programCollectionCall(found)) {
-    // The language's own `Map`/`Set` method on a collection foreign code cannot reach, or a read of
-    // the page that runs no script: no foreign code runs, so the call is observed as a plain one.
-    plainCall = true;
-    let observations: Observation[];
-    try {
-      observations = startObservations(observing, found.receiver);
-    } finally {
-      plainCall = false;
-    }
-    return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
+  // The language's own `Map`/`Set` method on a collection foreign code cannot reach, or a read of
+  // the page that runs no script: no foreign code runs, so the call is observed as a plain one.
+  const plain = programCollectionCall(found);
+  const foreign = !plain && runsForeignCode(found);
+  observed = plain ? 'plain' : foreign ? 'foreign' : 'untraced';
+  let observations: Observation[];
+  try {
+    observations = startObservations(observing, found.receiver);
+  } finally {
+    observed = 'untraced';
   }
-  const observations = startObservations(observing, found.receiver);
-  if (receiver === true) makeTouchable(found.receiver);
-  else if (receiver === 2) makeValuesTouchable(found.receiver);
-  registerArguments(args, handed);
-  return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
+  if (!plain) {
+    if (receiver === true) makeTouchable(found.receiver);
+    else if (receiver === 2) makeValuesTouchable(found.receiver);
+    registerArguments(args, handed);
+  }
+  const call = () => finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
+  return foreign ? runForeign(args, call) : call();
+}
+
+/**
+ * Make a call of foreign code. It is noted before, should the call throw, and again after: a
+ * callback it called into the program was a boundary, which compared what had changed by then.
+ */
+function runForeign(args: readonly unknown[], call: () => unknown): unknown {
+  noteHandedFunctions(args);
+  noteForeignRun();
+  const result = call();
+  makeTouchable(result, true);
+  noteForeignRun();
+  checkDue = true;
+  return result;
 }
 
 /**
@@ -1353,10 +1600,12 @@ let hostReads: ReadonlySet<unknown> | undefined;
 let hostReadsElement: unknown;
 
 /**
- * Set while a plain collection call starts its observations: those observe the call as plain
- * (`observeMutation`), not as foreign code's.
+ * What `callHanded` found a call to be, while it starts the call's observations
+ * (`observeMutation`): foreign code's; a callee nobody could trace, which did not come from foreign
+ * code; or a plain one of the language or the page. A call the runtime does not make is untraced:
+ * where the compiler knows it runs foreign code, it says so there (`handedArguments`, `fromForeign`).
  */
-let plainCall = false;
+let observed: 'foreign' | 'untraced' | 'plain' = 'untraced';
 
 /** `new` with what the program found and evaluated, as `callHanded` calls. */
 export function constructHanded(
@@ -1364,7 +1613,7 @@ export function constructHanded(
 ): unknown {
   const observations = startObservations(observing, undefined);
   registerArguments(args, handed);
-  return finishObservations(observations, intrinsicConstruct(constructor as new (...args: unknown[]) => unknown, args));
+  return runForeign(args, () => finishObservations(observations, intrinsicConstruct(constructor as new (...args: unknown[]) => unknown, args)));
 }
 
 /**
@@ -1374,7 +1623,7 @@ export function constructHanded(
 export function tagHanded(found: FoundCallee, template: unknown[], receiver: boolean): unknown {
   if (receiver) makeTouchable(found.receiver);
   for (let index = 1; index < template.length; index++) makeTouchable(template[index]);
-  return intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, template);
+  return runForeign(template, () => intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, template));
 }
 
 /** A tag that gives its strings and its parts as they are: the template a handed tag receives. */
@@ -1388,10 +1637,15 @@ export function templateOf(strings: TemplateStringsArray, ...parts: unknown[]): 
  * The arguments of a call the program still makes itself (in an optional chain, which may skip it,
  * or through `super`), handed to foreign code: evaluated into `args`, in order, registered here
  * once all are, then given back for the call to spread. The spread reads only this module's own
- * iterator, so it runs no code of the program's.
+ * iterator, so it runs no code of the program's. `foreign`: the compiler knows the call runs
+ * foreign code.
  */
-export function handedArguments(args: unknown[], handed: readonly number[] | true): Iterable<unknown> {
+export function handedArguments(args: unknown[], handed: readonly number[] | true, foreign = false): Iterable<unknown> {
   registerArguments(args, handed);
+  if (foreign) {
+    noteHandedFunctions(args);
+    noteForeignRun();
+  }
   return valuesOf(args);
 }
 
@@ -1458,8 +1712,8 @@ export function constructedProxy(constructor: unknown, ...args: unknown[]): unkn
  * The method a call names, read where the call reads it: before its arguments. `revocable` of
  * `Proxy.revocable(…)` (`calledRevocable`).
  */
-export function methodOf(receiver: unknown, key: PropertyKey): FoundCallee {
-  return { receiver, method: (receiver as Record<PropertyKey, unknown>)[key] };
+export function methodOf(receiver: unknown, key: PropertyKey, foreign = false): FoundCallee {
+  return { receiver, method: (receiver as Record<PropertyKey, unknown>)[key], foreign };
 }
 
 /**
@@ -1472,9 +1726,13 @@ export function calledRevocable(found: FoundCallee, ...args: unknown[]): unknown
   return made;
 }
 
-/** `value`, after what `more` reads became touchable: names a destructuring just bound. */
+/**
+ * `value`, after what `more` reads became touchable: names a destructuring, a loop or a `catch`
+ * just bound to what foreign code gave.
+ */
 export function touchedAfter<T>(value: T, ...more: unknown[]): T {
-  for (const each of more) makeTouchable(each);
+  for (const each of more) makeTouchable(each, true);
+  noteForeignRun();
   return value;
 }
 
@@ -1536,9 +1794,9 @@ const HANDED: ForeignCode = 2;
  * the store, and two of them would keep waking each other.
  *
  * `foreign` says the callee is foreign code (`ForeignCode`): what the call names becomes
- * touchable before it runs, and what it returns after (`touchedByForeign`). Touchable data is
- * compared first, so a child the program stored into it since the last check is touchable before
- * foreign code can keep it (`checkTouchable`).
+ * touchable before it runs, and what it returns after (`touchedByForeign`). Where the runtime knows
+ * that it is (`callHanded`), the touchable data that crossed most recently is compared first, so a
+ * child the program stored into it since the last check is touchable before foreign code can keep it.
  */
 export function observeMutation(
   reads: readonly (() => unknown)[],
@@ -1547,14 +1805,12 @@ export function observeMutation(
   foreign?: ForeignCode,
 ): Observation {
   let hidden = packageReads !== undefined && !tracking() ? packageReads : undefined;
-  const handed = foreign === HANDED && !plainCall;
-  if (handed) {
-    checkTouchable();
-    // Foreign code runs now, so this stretch of the app's code still ends with a check: the
-    // listener's end, or the recovery this observation queues. The check above settled what came
-    // before; it must not stand for what follows (after an `await`, nothing else would check).
-    checkDue = true;
-  }
+  const handed = foreign === HANDED && observed !== 'plain';
+  const runsForeign = handed && observed === 'foreign';
+  if (runsForeign && !comparing && !tracking() && !isBuilding()) compareAndReport(recent, false);
+  // Foreign code may run now, so this stretch of the app's code still ends with a check: the
+  // listener's end, or the recovery this observation queues (after an `await`, nothing else would).
+  if (handed) checkDue = true;
   let activeReads = reads;
   let notifications = notify;
   let values: unknown[] = [];
@@ -1602,7 +1858,11 @@ export function observeMutation(
         this.check(false);
         awaiting = true;
         checkedAt = clock;
-        const settle = () => this.settle();
+        const settle = () => {
+          // The rest of a foreign call ran meanwhile: whoever awaits it finds a check due.
+          if (runsForeign) noteForeignRun();
+          this.settle();
+        };
         result.then(settle, settle);
         return result;
       }
@@ -1631,14 +1891,16 @@ export function observeMutation(
       if (complete) return;
       const changed = new Set<object>();
       for (const [object, prior] of objects) {
+        if (unchanged(object, prior)) continue;
         const after = snapshot(object);
-        if (differs(prior, after) && !reportedElsewhere(object)) {
+        if (!reportedElsewhere(object)) {
           changed.add(object);
           // Reported here, as the program's edit: the next check of touchable objects must not
           // report it again as foreign code's. Reported again from outside the computation that
           // made it, it woke that computation, whose next run edited it again: an effect adding
           // a new listener to a module's `Set` re-ran forever (found by the devtools, 2026-12-06).
-          if (baselines.has(object)) baselines.set(object, after);
+          const baseline = baselines.get(object);
+          if (baseline !== undefined) baseline.contents = after;
         }
         objects.set(object, after);
       }
@@ -1653,7 +1915,11 @@ export function observeMutation(
       });
       // A foreign value's closure may have changed where no snapshot looks: what a view shows by
       // reading it again may differ, while the value itself did not (`noteShownChange`).
-      if (hidden !== undefined && hidden.length > 0) noteShownChange();
+      if (hidden !== undefined && hidden.length > 0) {
+        noteShownChange();
+        // `read(box)`: the program's own function, given a value whose getters are foreign code.
+        noteForeignRun();
+      }
       // Once: a recovery after a throw stands for the end of the call.
       hidden = undefined;
       // The next check of an awaiting call skips only edits reported after this one.

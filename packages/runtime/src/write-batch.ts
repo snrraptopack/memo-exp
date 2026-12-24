@@ -169,11 +169,14 @@ export function batchlessListener<T extends (...args: any[]) => any>(callback: T
  * subscription, a timer, a listener added with `addEventListener`
  * (`compiler/src/features/handlers/callbacks.ts`). Its body is instrumented rather than
  * wrapped, so the function keeps its identity, name, length and hoisting.
+ *
+ * One foreign code may call gives something to `given`: its parameters, or `void 0` for none. That
+ * code may change later what it passed, and running outside any other code of the app, the function
+ * was called by it, or by the page.
  */
 export function enterCallback(...given: unknown[]): void {
+  if (listenerDepth === 0 && given.length > 0) recoveryHooks.noteOutsideCaller();
   enterListener();
-  // A callback foreign code calls receives what that code passes: it may change it later
-  // (`compiler/src/features/handlers/callbacks.ts` passes the parameters of those).
   for (const value of given) recoveryHooks.touchedByForeign(value);
 }
 

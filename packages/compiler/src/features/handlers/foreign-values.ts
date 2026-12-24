@@ -460,6 +460,18 @@ export function handsToForeign(module: Module, operation: Node): boolean {
   return foreignCallee(module, operation.callee);
 }
 
+/**
+ * Whether a call that may run foreign code (`handsToForeign`) names some: its callee, or what it is
+ * called on, holds what foreign code made. The runtime is told so. A callee nobody can trace
+ * (`props.onPick(item)`) is most often the program's own function, and there the runtime decides,
+ * by whether the function came from foreign code (`runtime/src/mutation.ts`, `runsForeignCode`).
+ */
+export function namesForeignCallee(module: Module, operation: Node): boolean {
+  if (is.TaggedTemplateExpression(operation)) return mayBeForeign(module, operation.tag);
+  if (!is.CallExpression(operation) && !is.NewExpression(operation)) return false;
+  return is.Super(operation.callee) || mayBeForeign(module, operation.callee);
+}
+
 /** Whether calling `callee` may run foreign code (`handsToForeign`). */
 function foreignCallee(module: Module, node: Node): boolean {
   const callee = unwrapExpression(node);

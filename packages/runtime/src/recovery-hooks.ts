@@ -17,6 +17,8 @@ export const recoveryHooks = {
   checkForeignIfDue: nothing,
   /** A value foreign code passed in: it becomes something foreign code can touch. */
   touchedByForeign: nothing as (value: unknown) => void,
+  /** A callback foreign code may call begins, outside any other code of the app. */
+  noteOutsideCaller: nothing,
   resumeMutations: nothing,
   captureMutations: nothingToRestore,
   resetComputations: nothing,

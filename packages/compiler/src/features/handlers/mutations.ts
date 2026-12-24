@@ -30,6 +30,15 @@ interface MutationEmitOptions {
   readonly replayScope?: string;
 }
 
+/** A call the runtime makes (`callHanded`), built from the observations of it so far, outermost first. */
+interface HandedCall {
+  readonly made: (observing: readonly Node[]) => Node;
+  readonly observing: readonly Node[];
+}
+
+/** The calls built so, by the node that stands for each: a later emission may observe the same call. */
+const madeCalls = new WeakMap<Node, HandedCall>();
+
 export function emitMutations(
   plans: readonly MutationPlan[],
   versions: ReadonlyMap<BindingNode, string>,
@@ -171,15 +180,21 @@ export function emitMutations(
   // `callHanded`): each plan on the same call adds its observation, which the runtime starts after
   // the call's arguments are evaluated and finishes with its result. A plan seen later is wider,
   // so its observation goes outside the others, as `finish` wrappers nested.
-  const handedCalls = new Map<Node, { readonly made: (observing: readonly Node[]) => Node; readonly observing: Node[]; readonly back: boolean }>();
-  const handOver = (operation: Node, made: ((observing: readonly Node[]) => Node) | null, back: boolean, observing: Node): boolean => {
-    const known = handedCalls.get(operation);
-    const entry = known ?? (made === null ? undefined : { made, observing: [], back });
-    if (entry === undefined) return false;
-    if (known === undefined) handedCalls.set(operation, entry);
-    entry.observing.unshift(observing);
+  const handedCalls = new Map<Node, HandedCall>();
+  // The module's state is emitted before a component's (`initial`), and both may observe one call:
+  // the later adds to the call the runtime already makes, which is not itself a call to observe.
+  const handedCallOf = (operation: Node): HandedCall | undefined => {
+    const earlier = replacements.get(operation);
+    return handedCalls.get(operation) ?? (earlier === undefined ? undefined : madeCalls.get(earlier));
+  };
+  const handOver = (operation: Node, made: ((observing: readonly Node[]) => Node) | null, observing: Node): boolean => {
+    const known = handedCallOf(operation);
+    if (known === undefined && made === null) return false;
+    const entry: HandedCall = { made: known?.made ?? made!, observing: [observing, ...known?.observing ?? []] };
     const call = entry.made(entry.observing);
-    replacements.set(operation, entry.back ? expression('$$runtime.touchedByForeign($$call)', { runtime, call }) : call);
+    handedCalls.set(operation, entry);
+    madeCalls.set(call, entry);
+    replacements.set(operation, call);
     return true;
   };
 
@@ -222,16 +237,16 @@ export function emitMutations(
       // observation, given the receiver, after the arguments (`callHanded`).
       const file = plan.targets[0]!.binding.binding.file;
       if (handsToForeign(file, plan.operation)) {
-        const crossing = handedCalls.has(plan.operation)
-          ? { made: null, back: false }
-          : observedCrossing(file, plan.operation, copy(plan.operation, replacements), runtime);
+        const made = handedCallOf(plan.operation) !== undefined
+          ? null
+          : observedCrossing(file, plan.operation, copy(plan.operation, replacements), runtime).made;
         const packageValue = holdsForeignValue(plan.targets[0]!.binding.binding);
         const notify = notifierOf(plan.targets[0]!.binding);
         const held = names.fresh('_held');
         const start = expression(`($$held) => $$runtime.observeMutation([() => $$held], [$$notify], [${packageValue ? '0' : ''}], 2)`, {
           runtime, held, notify,
         });
-        if (handOver(plan.operation, crossing.made, crossing.back, start)) continue;
+        if (handOver(plan.operation, made, start)) continue;
       }
       const call = copy(plan.operation, replacements);
       if (!is.CallExpression(call) || !is.MemberExpression(call.callee)) continue;
@@ -356,7 +371,7 @@ export function emitMutations(
     if (plan.kind === 'call') {
       // What the call hands to foreign code, and what it gets back, cross as values
       // (`foreign-crossings.ts`): `remember(current())` hands what `current()` returns.
-      const crossing = module === undefined || handedCalls.has(plan.operation)
+      const crossing = module === undefined || handedCallOf(plan.operation) !== undefined
         ? { call: copy(plan.operation, replacements), back: false, made: null }
         : observedCrossing(module, plan.operation, copy(plan.operation, replacements), runtime);
       const observe = foreign !== undefined
@@ -372,11 +387,11 @@ export function emitMutations(
           runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),
           packageReads: b.ArrayExpression({ elements: packageReads }),
         });
-      if (handOver(plan.operation, crossing.made, crossing.back, expression('() => $$observe', { observe }))) continue;
+      if (handOver(plan.operation, crossing.made, expression('() => $$observe', { observe }))) continue;
       const operation = crossing.call;
       const observed = expression('$$observe.finish($$operation)', { observe, operation });
       replacements.set(plan.operation, crossing.back
-        ? expression('$$runtime.touchedByForeign($$observed)', { runtime, observed })
+        ? expression('$$runtime.fromForeign($$observed)', { runtime, observed })
         : observed);
     }
   }

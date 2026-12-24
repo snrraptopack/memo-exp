@@ -683,14 +683,13 @@ go.
 - **The registry** (`runtime/src/mutation.ts`, `makeTouchable`, `checkTouchable`): every object
   that crosses between the program and foreign code is kept, weakly, with a shallow snapshot, and so
   is everything it reaches: a child foreign code keeps after its container lets it go is still
-  there. At each boundary of the app's own code the registry compares them and reports only what
-  changed, as an edit would be, in every live application runtime; what a changed object holds now
-  is followed again. Boundaries: a listener's end (batched or not), a callback's end, before an
+  there. At each boundary of the app's own code the registry compares what may have changed (next
+  point) and reports only what did, as an edit would be, in every live application runtime; what a
+  changed object holds now is followed again. Boundaries: a listener's end (batched or not), a callback's end, before an
   `await` and after it resumes, and the recovery microtask after one that threw. After a resume the
   app's code runs a stretch no listener closes, so the recovery microtask the resume queues makes
-  its check. A foreign call compares the registry before it runs, so a child stored since is
-  touchable first, and then leaves the check due again: it settled what came before the call, not
-  what the call does. A check asked for inside a computation stays due rather than being dropped
+  its check. A foreign call compares the most recent objects before it runs, so a child stored since
+  is touchable first, and leaves a check due for what the call does. A check asked for inside a computation stays due rather than being dropped
   (2026-12-05, the timer cases in `handlers.foreign-values.test.ts`). An edit through a
   barrier keeps a touchable object's snapshot current and makes what it stores touchable
   (`editTouchable`), and so does an observed call reporting an edit of one (`observeMutation`):
@@ -700,6 +699,32 @@ go.
   (2026-12-06, `handlers.foreign-values.test.ts`). Code the check runs while it reads (a proxy's
   trap) begins no boundary: one did, and each check scheduled the next forever (2026-12-05,
   `foreign-code.test.ts`).
+- **What a boundary compares** (`checkTouchable`, 2026-12-24): it follows what ran, not how much the
+  packages hold.
+  - Foreign code ran since the last check (`foreignRan`): everything touchable, at once, so its
+    changes show as the callback returns. The compiler says so where the program names foreign code
+    (`namesForeignCallee`): the wrapper of a value coming in is `fromForeign`, a call the runtime
+    makes is `calleeOf(f, true)` or `methodOf(o, k, true)`, and `tick()`, which hands and gives
+    nothing, is wrapped too. A callee nobody can trace (`props.onPick(item)`) is decided by the
+    runtime: it is foreign if it, or what it is called on, came from foreign code
+    (`madeByForeign`). A callback called from outside any other code of the app counts once foreign
+    code was ever handed a function (`noteOutsideCaller`; `enterCallback` is given something,
+    `void 0` for no parameters, in a function foreign code may call).
+  - None ran: only the 32 objects that crossed or changed most recently (`recent`). The rest are
+    compared in slices with a pause between them (`compareLater`), a round taking about a second.
+    That finds what foreign code changed on its own schedule, and what a getter did where nothing
+    names foreign code (`props.box.value`, a getter it put into the program's state).
+  - It ran inside a computation: the slices too. Nothing is compared inside one, and `clsx(…)` or
+    `format(date)` in a render would otherwise make every boundary compare everything.
+
+  Every boundary used to compare everything. An app importing a schema library and an icon set read
+  943 objects at each click, key press, timer and `await`, 44 ms a time in a phone's interpreter,
+  though no foreign code ran in any page change. Comparing also makes no new snapshot now
+  (`unchanged`), and a chain's steps are not registered: the program never holds `z.string()` in
+  `z.string().trim()` (`onlyLeadsToForeignCall`). The tests in `foreign-code.test.ts` count what a
+  boundary reads, so the cost cannot come back unseen. To check that the evidence is complete, build
+  the runtime with `SLICE` 0 and `PAUSE` 5000 and run `handlers.foreign-values.test.ts`: one case
+  may fail, the getter put into the program's state.
 - **Calls that only look foreign** (`callHanded`, `programCollectionCall`): the compiler cannot
   type `sites.set(key, value)` or `element.getBoundingClientRect()`, so it hands them over as
   foreign calls. The runtime knows better when the callee is the language's own `Map`, `Set`,
@@ -799,7 +824,8 @@ None of this applies to a program with no foreign code in any module the page ru
 observation: never self-reporting (`compiled-calls.ts`) nor a proven helper (`optimize/helpers.ts`).
 
 What is out of reach: foreign code that changes data on its own schedule while no app code runs (a
-library's own timer). It shows at the next boundary. In development the stale check reports a
+library's own timer). It shows at the next boundary or, where packages hold more than 32 objects,
+within about a second after it. In development the stale check reports a
 derived value it left out of date (`features/stale/`). Cases:
 `tests/cases/handlers.foreign-values.test.ts`, `tests/generator/foreign.test.ts` (random programs
 with a foreign library, against the reference), `runtime/tests/foreign-code.test.ts`.
