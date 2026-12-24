@@ -27,7 +27,7 @@
  */
 import type { Binding, Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { enclosingFunction, findAll, type Module } from '../core/syntax';
+import { deleteOf, enclosingFunction, findAll, type Module } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import { isReactive } from '../core/graph/rules';
 import { eventName, jsxAttributeName, unwrap } from '../core/plan/jsx';
@@ -803,7 +803,7 @@ class Proof {
       this.#storeField(module, member, parent);
     } else if (is.UpdateExpression(parent)) {
       this.#storeField(module, member, parent);
-    } else if (is.UnaryExpression(parent) && parent.operator === 'delete') {
+    } else if (deleteOf(module, member) !== null) {
       this.#fail();
     } else if (is.ForOfStatement(parent) || is.ForInStatement(parent)) {
       this.#fail();
@@ -817,7 +817,7 @@ class Proof {
 
     if (field === 'length') {
       if (is.AssignmentExpression(parent) && parent.left === member) this.#storeLength(module, member, parent);
-      else if (is.UpdateExpression(parent) || (is.UnaryExpression(parent) && parent.operator === 'delete')) this.#fail();
+      else if (is.UpdateExpression(parent) || deleteOf(module, member) !== null) this.#fail();
       return;
     }
 
@@ -826,7 +826,7 @@ class Proof {
         this.#fail();
       } else if (is.AssignmentExpression(parent) && parent.left === member) {
         this.#storeElement(module, member, parent);
-      } else if (is.UpdateExpression(parent) || (is.UnaryExpression(parent) && parent.operator === 'delete')) {
+      } else if (is.UpdateExpression(parent) || deleteOf(module, member) !== null) {
         this.#fail();
       } else if (is.CallExpression(parent) && unwrap(parent.callee) === member) {
         this.#fail();

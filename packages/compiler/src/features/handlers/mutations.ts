@@ -5,6 +5,7 @@ import { findAll } from '../../core/syntax';
 import type { BindingNode } from '../../core/graph';
 import type { MutationPlan } from '../../core/plan/model';
 import type { ComponentBitmask, Names } from '../../core/emit/names';
+import { pastDeleteTests, testedDelete } from '../../core/emit/chains';
 import { copy } from '../../core/emit/copy';
 import { expression, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
 import { foreignNamesIn, handedNames, handsToForeign, holdsForeignValue, onlyCalled } from './foreign-values';
@@ -215,27 +216,27 @@ export function emitMutations(
     }
     if (plan.closed !== undefined && plan.kind !== 'call') {
       const notify = closedNotifierOf(plan.closed);
-      const operation = copy(plan.operation, replacements);
+      const operation = copy(testedDelete(plan.operation), replacements);
       if (plan.closed.kind !== 'edit') {
-        replacements.set(plan.operation, expression('$$notify($$operation)', { notify, operation }));
+        replacements.set(plan.operation, pastDeleteTests(plan.operation, expression('$$notify($$operation)', { notify, operation })));
         continue;
       }
       // `rows[i].label = x`: the item is held first, where the store would evaluate it, so the
       // edit can name it: `(_item = rows[i], _edited_rows(_item, _item.label = x))`.
       const target = editedMember(operation);
       if (target === null) {
-        replacements.set(plan.operation, expression('$$notify($$all, $$operation)', {
+        replacements.set(plan.operation, pastDeleteTests(plan.operation, expression('$$notify($$all, $$operation)', {
           notify, all: editedItems(plan.closed.binding, names), operation,
-        }));
+        })));
         continue;
       }
       const held = names.fresh('_item');
       declarations.push(statement('var $$held;', { held }));
       const item = target.object;
       target.object = b.Identifier({ name: held });
-      replacements.set(plan.operation, expression('($$held = $$item, $$notify($$held, $$operation))', {
+      replacements.set(plan.operation, pastDeleteTests(plan.operation, expression('($$held = $$item, $$notify($$held, $$operation))', {
         held, item, notify, operation,
-      }));
+      })));
       continue;
     }
     if (plan.kind === 'call' && plan.method !== undefined) {
@@ -330,14 +331,16 @@ export function emitMutations(
 
       // A source guard can wrap a ref's whole property access as a read.
       // A write still needs the authored receiver and key, with their own rewrites.
-      const object = copy(member.object, replacements);
+      const tested = testedDelete(plan.operation);
+      const property = is.UnaryExpression(tested) && is.MemberExpression(tested.argument) ? tested.argument : member;
+      const object = copy(property.object, replacements);
       const key = member.computed ? copy(member.property, replacements) : stringLiteral(member.property.name);
       const notify = notifierOf(binding);
 
       if (plan.kind === 'delete') {
-        replacements.set(plan.operation, expression('$$runtime.deleteMutation($$object, $$key, $$notify)', {
+        replacements.set(plan.operation, pastDeleteTests(plan.operation, expression('$$runtime.deleteMutation($$object, $$key, $$notify)', {
           runtime, object, key, notify,
-        }));
+        })));
       } else {
         // An object only its own name reaches looks up no other root (`optimize/owned-objects.ts`).
         const target = plan.owned === true ? 'ownedTarget' : 'mutationTarget';

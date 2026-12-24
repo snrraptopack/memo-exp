@@ -934,6 +934,13 @@ behaves('foreign crossings: a receiver chosen between the program\'s object and 
   steps: attachThenTick,
   check: counts('0', '0', '1', '2'),
 });
+for (const call of ['(own ? box : lib)?.attach();', '(own ? box : lib).attach?.();', '(box || lib)?.attach();', '(0, box)?.attach();']) {
+  behaves(`foreign crossings: an optional call of a chosen receiver, ${call}`, {
+    source: maybeForeignReceiver(call),
+    steps: attachThenTick,
+    check: counts('0', '0', '1', '2'),
+  });
+}
 behaves('foreign crossings: a name that may hold the program\'s object or a library', {
   source: maybeForeignReceiver('target.attach();'),
   steps: attachThenTick,

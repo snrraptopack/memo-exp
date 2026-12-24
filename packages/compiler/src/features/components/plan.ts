@@ -1,7 +1,7 @@
 /** Component calls share value slots with stored JSX and list rows. */
 import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
-import type { Module } from '../../core/syntax';
+import { deleteOf, type Module } from '../../core/syntax';
 import { attributeName, intrinsicTag, jsxAttributeName } from '../../core/plan/jsx';
 
 export type ComponentCall = Extract<Node, { type: 'JSXElement' }>;
@@ -62,7 +62,7 @@ export function memberPropAccesses(
       return null;
     }
     const grandparent = module.parentOf(parent);
-    if (isCallReceiver(parent, grandparent) || isMutationTarget(parent, grandparent)) return null;
+    if (isCallReceiver(parent, grandparent) || isMutationTarget(parent, grandparent) || deleteOf(module, parent) !== null) return null;
     const propName = parent.property.name;
     if (!propNames.includes(propName) && propName in Object.prototype) return null;
     let list = accesses.get(propName);
@@ -83,7 +83,6 @@ function isMutationTarget(node: Node, parent: Node | null): boolean {
   if (parent === null) return false;
   if (is.AssignmentExpression(parent) && parent.left === node) return true;
   if (is.UpdateExpression(parent) && parent.argument === node) return true;
-  if (is.UnaryExpression(parent) && parent.operator === 'delete' && parent.argument === node) return true;
   if ((is.ForInStatement(parent) || is.ForOfStatement(parent)) && parent.left === node) return true;
   if (is.ArrayPattern(parent) || is.ObjectPattern(parent) || is.RestElement(parent)) return true;
   if (is.AssignmentPattern(parent) && parent.left === node) return true;

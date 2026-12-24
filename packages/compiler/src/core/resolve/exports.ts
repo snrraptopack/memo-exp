@@ -3,7 +3,7 @@ import { BindingFlags, type Binding, type Export, type Import, type Node } from 
 import { is } from 'yuku/utils';
 import { isNamespaceImport, type Module } from '../syntax';
 
-type ValueExport =
+export type ValueExport =
   | { readonly kind: 'binding'; readonly binding: Binding; readonly identity: Binding }
   | { readonly kind: 'namespace'; readonly module: Module; readonly identity: Module }
   | { readonly kind: 'expression'; readonly exported: Export; readonly identity: Export }
@@ -170,7 +170,50 @@ export function importedAnonymousDefault(binding: Binding): Export | null {
     : null;
 }
 
-function valueExport(module: Module, name: string): ValueExport | null {
+/**
+ * The uncompiled modules an export may come from, through barrels: `export { sdk } from 'lib'`,
+ * `export * as sdk from 'lib'`, an import passed on (`import { sdk } from 'lib'; export { sdk }`),
+ * or `export * from 'lib'` for a name no compiled module defines. Empty when the program defines it.
+ */
+export function outsideSpecifiers(module: Module, name: string, visited = new Map<Module, Set<string>>()): readonly string[] {
+  const names = visited.get(module) ?? new Set<string>();
+  if (names.has(name)) return [];
+  visited.set(module, names.add(name));
+  const { direct, stars } = exportsOf(module);
+  const entry = direct.get(name);
+
+  if (entry !== undefined) {
+    if (entry.kind === 'reExport' || entry.kind === 'namespace') {
+      if (entry.resolvedFile === null) return entry.specifier === null ? [] : [entry.specifier];
+      return entry.fromName === null ? [] : outsideSpecifiers(entry.resolvedFile, entry.fromName, visited);
+    }
+    const imported = entry.local === null ? undefined : importOf(entry.local);
+    if (imported === undefined || imported.typeOnly) return [];
+    if (imported.resolvedFile === null) return [imported.specifier];
+    return imported.name === null ? [] : outsideSpecifiers(imported.resolvedFile, imported.name, visited);
+  }
+
+  // `export *` never forwards a default.
+  if (name === 'default') return [];
+  const known = valueExport(module, name);
+  // A module of the program defines it, or forwards one of its own modules under that name.
+  const defined = known !== null && known.kind !== 'external'
+    && (known.kind !== 'binding' || importOf(known.binding) === undefined);
+  if (defined) return [];
+  return stars.flatMap((star) => star.resolvedFile === null
+    ? star.specifier === null ? [] : [star.specifier]
+    : outsideSpecifiers(star.resolvedFile, name, visited));
+}
+
+/** The uncompiled modules `module` forwards from, whatever the name: `export … from 'lib'`. */
+export function forwardedSpecifiers(module: Module): readonly string[] {
+  return module.exports.flatMap((entry) => {
+    return entry.typeOnly || entry.resolvedFile !== null || entry.specifier === null ? [] : [entry.specifier];
+  });
+}
+
+/** What an importer of `name` gets, through barrels; null for a type, or a name two stars dispute. */
+export function valueExport(module: Module, name: string): ValueExport | null {
   const result = resolveValueExport(module, name);
   return result === ambiguous ? null : result;
 }

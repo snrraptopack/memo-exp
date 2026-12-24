@@ -611,6 +611,21 @@ source, and ran again when that data arrived: the team example's People page log
 now reads roots untracked (`readRoot`). The JSX+ routes test checks every visit's exact lifecycle;
 it fails without the change.
 
+### Edits of a chosen value
+
+`(first ? a : b).n++` names the object it edits only through a choice. A write site was found by
+climbing members from a name, so this was none, and the page kept the old value (found 2026-12-24).
+Now a value is also followed through what gives it unchanged: a condition's branches, `&&`, `||`,
+`??`, a sequence's last value, an assignment, and an array or object literal (`editOfChosen`,
+`core/resolve/writes.ts`). An edit it ends in is a site of every name that may be the one, of the
+kind `argument`: as a call given both, it may change either, so the edit is observed and only what
+changed is reported. That covers stores, updates, `delete`, methods not known to read, and the
+language's functions that edit what they are given (`Object.assign(first ? a : b, patch)`,
+`Reflect.set`). Other calls need nothing: the program's own functions report through their
+parameters, and foreign code is watched by the values it is handed. `const picked = first ? a : b; picked.n++` needs none
+of this: `picked` is an alias. It also registers a chosen receiver, `(own ? box : lib)?.attach()`.
+Cases: `tests/cases/handlers.edit-shapes.test.ts`.
+
 ### Edits through a call's result
 
 `Object.values(counters)` edits nothing it is given, so it stays a plain read. But its result holds
@@ -757,6 +772,16 @@ go.
   is made there (`observedCrossing`, `mutations.ts`). The host's own objects are never values to
   register (`window`, `document.body`): handing `window['sdk'](item)` once registered the global
   object as the receiver, and every boundary then compared the whole page.
+- **How foreign code gets in** (`foreignSources`): a package's import, a global no host defines, code
+  from text, `import('lib')`, and a module passing a package on (`export { sdk } from 'lib'`,
+  `export *`, `export * as`), found through any number of the program's own barrels
+  (`outsideSpecifiers`, `core/resolve/exports.ts`). Until 2026-12-24 the last two did not count, so
+  a program with nothing else foreign was compiled as having none, and what the package changed
+  later stayed old on the page. An `import()` whose name is worked out as it runs may load
+  anything, so it counts. One of the program's own module counts if an export of it may hold a
+  foreign value, as a namespace import of it does. One whose result is dropped
+  (`await import('./theme.css');`) does not, as `import './theme.css'` does not, nor the
+  framework's, nor one the compiler wrote for a route's lazy page (`isRouteModuleLoad`). Tests: `handlers.foreign-entries.test.ts`, `foreign-values.test.ts`.
 - **Which calls are foreign code** (`handsToForeign`): unless known by name (`wiki/rules.md`,
   rule 3): the program's own functions (an inline function called at once too), an object
   literal's method nothing replaces (`programMethod`), the host's functions (`hostPath`, which looks
