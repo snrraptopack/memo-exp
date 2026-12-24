@@ -3,7 +3,7 @@
  * and giving the phone each new bundle.
  */
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { androidParts, keepClear, needsNewApp } from '../src/android.ts';
@@ -20,12 +20,17 @@ afterEach(() => {
 
 const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+/** When the project's page was written, in seconds. */
+const WRITTEN = 1_700_000_000;
+
 /** A project with `src/pages/Home.auwla`, followed. */
 function followedProject() {
   const root = mkdtempSync(join(tmpdir(), 'auwla-watch-'));
   mkdirSync(join(root, 'src/pages'), { recursive: true });
   mkdirSync(join(root, '.auwla'));
   writeFileSync(join(root, 'src/pages/Home.auwla'), 'first');
+  // Written at a whole second, which a test can say again exactly.
+  utimesSync(join(root, 'src/pages/Home.auwla'), WRITTEN, WRITTEN);
   const changes = watchProject(root);
   endings.push(() => {
     changes.close();
@@ -55,8 +60,7 @@ describe('the files that are saved', () => {
   it('is silent about a file that was only read', async () => {
     const { root, changes, save } = followedProject();
     // As Windows tells of a file that was read: an event, and nothing written.
-    const { atimeMs, mtimeMs } = statSync(join(root, 'src/pages/Home.auwla'));
-    utimesSync(join(root, 'src/pages/Home.auwla'), (atimeMs + 5000) / 1000, mtimeMs / 1000);
+    utimesSync(join(root, 'src/pages/Home.auwla'), WRITTEN + 5, WRITTEN);
     save('server.ts', '');
     expect(await changes.next()).toEqual(['server.ts']);
   });
