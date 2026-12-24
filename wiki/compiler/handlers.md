@@ -715,7 +715,16 @@ go.
   would), then the call's observations started, the handed values registered, the call made with
   the `Reflect.apply` and `Reflect.construct` the runtime kept when it loaded, never what `Reflect`
   holds by then, and the observations finished. Each plan on the same call adds its observation
-  (`mutations.ts`, `handOver`). Where the runtime cannot make the call as written (an optional
+  (`mutations.ts`, `handOver`). Such an observation registers nothing itself (`handing`), since its
+  reads are names: until 2026-12-24 `log(rows[5].id)`, handed a number, registered all of `rows`,
+  and every later boundary compared the whole list. Handed only primitives, foreign code can edit
+  only what it was handed before, so the observation takes no snapshot of its reads either: it
+  compares the registry when the call returns, and when a promise it returned settles. It keeps the
+  snapshot inside a computation, where the registry is not compared, and for a read holding a
+  foreign value. An observation around a call the program still makes itself (below) registers what
+  its reads hold: nothing else registers an optional call's receiver (`box.tick?.()`). So
+  `sdk?.log(rows[5].id)` still registers `rows`. Tests: `foreign-code.test.ts`,
+  `handlers.foreign-values.test.ts`. Where the runtime cannot make the call as written (an optional
   chain, which may skip it, around the call or inside its callee, as `(sdk?.methods.send)(…)`,
   which still evaluates its arguments before it fails and otherwise keeps its receiver;
   `super`; a direct `eval`), the call stays the program's own and its

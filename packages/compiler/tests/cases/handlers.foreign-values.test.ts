@@ -838,6 +838,49 @@ behaves('foreign crossings: a proxy through window', {
   check: counts('0:0', '0:0', '1:0'),
 });
 
+// A foreign call handed only a primitive registers and snapshots none of the list the primitive came
+// from (`runtime/src/mutation.ts`, `handing`). What the library kept from an earlier call it can
+// still edit, and the page must show it.
+const primitivePage = (go: string) => `
+  const lib = new Function(\`
+    let kept = null;
+    return {
+      remember(value) { kept = value; },
+      add(by) { kept.count += by; return by; },
+      Adder: class { constructor(by) { kept.count += by; } },
+      async addLater(by) { await null; await null; kept.count += by; },
+    };
+  \`)();
+  export function App() {
+    const rows = [{ count: 1 }, { count: 10 }];
+    const total = rows[0].count + rows[1].count;
+    let seen = 0;
+    return (
+      <main>
+        <p>{rows[0].count}:{total}:{seen}</p>
+        <button id="remember" onClick={() => { lib.remember(rows[0]); }}>remember</button>
+        <button id="go" onClick={() => { ${go} }}>go</button>
+      </main>
+    );
+  }`;
+const rememberThenGo = [{ click: '#remember' }, { click: '#go' }, { click: '#go' }];
+
+behaves('foreign crossings: a call handed a primitive edits a row kept earlier', {
+  source: primitivePage('lib.add(rows[1].count); seen = rows[0].count;'),
+  steps: rememberThenGo,
+  check: counts('1:11:0', '1:11:0', '11:21:11', '21:31:21'),
+});
+behaves('foreign crossings: `new` handed a primitive edits a row kept earlier', {
+  source: primitivePage('new lib.Adder(rows[1].count); seen = rows[0].count;'),
+  steps: rememberThenGo,
+  check: counts('1:11:0', '1:11:0', '11:21:11', '21:31:21'),
+});
+behaves('foreign crossings: an async call handed a primitive edits a row kept earlier', {
+  source: primitivePage('lib.addLater(rows[1].count);'),
+  steps: rememberThenGo,
+  check: counts('1:11:0', '1:11:0', '11:21:0', '21:31:0'),
+});
+
 // The app's own timers, microtasks, promises and async functions calling foreign code. After an
 // `await` the app's code runs a stretch of its own, which ends with a check of what foreign code
 // changed; the check a foreign call makes before it runs must not stand for that one (six of these

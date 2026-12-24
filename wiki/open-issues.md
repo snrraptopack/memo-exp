@@ -46,6 +46,8 @@ Compiler bugs and cases live on their `compiler/` page, under "Cases to test".
   `dset(models[index], …)` walks all of `models`: about 0.5 ms per click at 128 items.
   Narrowing to `models[index]` would miss a package that was given the whole list earlier
   and edits it when handed one element, which the full snapshot catches. Left as it is.
+  Not when every argument is a primitive (2026-12-24, `handlers.md`, "Where values cross"),
+  except through an optional chain (`sdk?.log(rows[5].id)`), which still pays for all of `rows`.
 
 ## To discuss with the user first (2026-11-04)
 

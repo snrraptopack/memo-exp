@@ -1193,7 +1193,7 @@ export function callHanded(
     }
     return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
   }
-  const observations = startObservations(observing, found.receiver);
+  const observations = startHandedObservations(observing, found.receiver, args, receiver);
   if (receiver) makeTouchable(found.receiver);
   registerArguments(args, handed);
   return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
@@ -1265,7 +1265,7 @@ let plainCall = false;
 export function constructHanded(
   constructor: unknown, args: unknown[], handed: readonly number[] | true, ...observing: StartObservation[]
 ): unknown {
-  const observations = startObservations(observing, undefined);
+  const observations = startHandedObservations(observing, undefined, args, false);
   registerArguments(args, handed);
   return finishObservations(observations, intrinsicConstruct(constructor as new (...args: unknown[]) => unknown, args));
 }
@@ -1314,6 +1314,27 @@ function startObservations(observing: readonly StartObservation[], receiver: unk
   const observations: Observation[] = [];
   for (let index = 0; index < observing.length; index++) observations[index] = observing[index]!(receiver);
   return observations;
+}
+
+/**
+ * What `callHanded` and `constructHanded` tell the observations they start. They register the
+ * exact values handed, so an observation must not register what its reads name: `log(rows[5].id)`
+ * hands a number, and registering `rows` made every later boundary compare the whole list.
+ * `'primitives'`: nothing handed can be edited either, so the reads need no snapshot.
+ */
+let handing: 'values' | 'primitives' | null = null;
+
+function startHandedObservations(
+  observing: readonly StartObservation[], receiver: unknown, args: readonly unknown[], handsReceiver: boolean,
+): Observation[] {
+  // An observation's read can run a getter, whose own foreign call sets this again.
+  const outer = handing;
+  handing = handsReceiver || args.some(isObject) ? 'values' : 'primitives';
+  try {
+    return startObservations(observing, receiver);
+  } finally {
+    handing = outer;
+  }
 }
 
 function finishObservations(observations: readonly Observation[], result: unknown): unknown {
@@ -1435,7 +1456,8 @@ const HANDED: ForeignCode = 2;
  * the store, and two of them would keep waking each other.
  *
  * `foreign` says the callee is foreign code (`ForeignCode`): what the call names becomes
- * touchable before it runs, and what it returns after (`touchedByForeign`). Touchable data is
+ * touchable before it runs, unless the runtime makes the call and registers exactly what it hands
+ * (`callHanded`, `handing`), and what it returns after (`touchedByForeign`). Touchable data is
  * compared first, so a child the program stored into it since the last check is touchable before
  * foreign code can keep it (`checkTouchable`).
  */
@@ -1454,14 +1476,21 @@ export function observeMutation(
     // before; it must not stand for what follows (after an `await`, nothing else would check).
     checkDue = true;
   }
-  let activeReads = reads;
-  let notifications = notify;
+  // Taken before any read below runs: a read can make a foreign call of its own.
+  const registered = handing !== null;
+  // Handed only primitives, foreign code can edit only what it was handed before, which the
+  // registry holds: comparing that answers for the call, whatever its reads name and however
+  // large. Not where the registry cannot be compared (`checkTouchable`), nor where a read holds a
+  // foreign value, which may hold more than was registered.
+  const byRegistry = handed && handing === 'primitives' && !packageReads?.length && !tracking() && !isBuilding();
+  let activeReads = byRegistry ? [] : reads;
+  let notifications = byRegistry ? [] : notify;
   let values: unknown[] = [];
   let reached: Set<object>[] = [];
   const objects = new Map<object, unknown[]>();
   function observe(): void {
     values = activeReads.map((read) => read());
-    if (handed) for (const value of values) makeTouchable(value);
+    if (handed && !registered) for (const value of values) makeTouchable(value);
     reached = values.map((value) => {
       const found = new Set<object>();
       reachable(value, (object) => {
@@ -1528,6 +1557,10 @@ export function observeMutation(
     },
     check(final) {
       if (complete) return;
+      if (byRegistry) {
+        checkTouchable();
+        return;
+      }
       const changed = new Set<object>();
       for (const [object, prior] of objects) {
         const after = snapshot(object);
