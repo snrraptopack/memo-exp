@@ -46,6 +46,32 @@ Compiler bugs and cases live on their `compiler/` page, under "Cases to test".
   `dset(models[index], …)` walks all of `models`: about 0.5 ms per click at 128 items.
   Narrowing to `models[index]` would miss a package that was given the whole list earlier
   and edits it when handed one element, which the full snapshot catches. Left as it is.
+  Not when every argument is a primitive (2026-12-24, `handlers.md`, "Where values cross"),
+  `sdk?.log(rows[5].id)` included. Three shapes still pay for all of `rows`: an optional call on the
+  program's own object (`props.onPick?.(rows[5].id)`; the destructured `onPick?.(…)` does not), a
+  link inside a longer chain (`sdk?.log(rows[5].id).then(f)`), and a call containing markup.
+- **A chain that continues after an observed foreign call throws where it should stop**
+  (found 2026-12-24, on `main` before it). `sdk?.track(rows[0].id).catch(f)` with `sdk` null gives
+  `undefined` in JavaScript. The observation wraps the link, `finish(sdk?.track(…)).catch(f)`, which
+  ends the short-circuit, so `.catch` is read from `undefined`. Seen in a handler of a program with
+  foreign code. The observation belongs around the whole chain, or the chain needs lowering.
+- **A receiver chosen in an optional call is not registered** (found 2026-12-24, on `main` before
+  it): `(own ? box : lib)?.attach()`, where `attach` keeps its receiver and edits it later. The
+  same call without `?.` works. Case shape: `handlers.foreign-values.test.ts`, "a receiver chosen
+  between the program's object and a library".
+- **A package loaded only with `import('lib')` is not seen as foreign code** (found 2026-12-24, on
+  `main` before it). `sdk = await import('lib'); … sdk.keep(rows[0]); … sdk.poke();`, where `poke`
+  edits the row `keep` was given, leaves the old row on the page. With a static import of any
+  package, or `new Function`, in the program it works. Such a call also keeps the full snapshot of
+  what it names. `mayBeForeign` and `certainlyForeign` know no `ImportExpression`.
+- **An object holding a library's function hides an edit when the library also edits itself**
+  (found 2026-12-24, on `main` before it). `own['att' + 'ach'] = lib.attach`, then a call that does
+  `this.sent++` and edits `own.count`: the page keeps the old `own.count`. Without `sent++`, or
+  without the library's function on `own`, it shows.
+- **A package editing state during setup makes later edits of it vanish** (found 2026-12-24, on
+  `main` before it). `lib.keep(rows[0]); const d = lib.poke(rows[1].n);`, where `poke` edits the row
+  it kept: `d` counts as building `rows`, so `rows[1].n++` in a handler makes `rows` again and the
+  edit is lost. A package call in setup that edits nothing is fine.
 
 ## To discuss with the user first (2026-11-04)
 

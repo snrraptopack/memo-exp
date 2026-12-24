@@ -715,7 +715,25 @@ go.
   would), then the call's observations started, the handed values registered, the call made with
   the `Reflect.apply` and `Reflect.construct` the runtime kept when it loaded, never what `Reflect`
   holds by then, and the observations finished. Each plan on the same call adds its observation
-  (`mutations.ts`, `handOver`). Where the runtime cannot make the call as written (an optional
+  (`mutations.ts`, `handOver`). Such an observation registers nothing itself (`handing`), since its
+  reads are names: until 2026-12-24 `log(rows[5].id)`, handed a number, registered all of `rows`,
+  and every later boundary compared the whole list. Handed only primitives, foreign code can edit
+  only what it was handed before, so the observation takes no snapshot of its reads either, but of
+  one holding a foreign value (`lib` in `lib.log(rows[5].id)`): it compares the registry when the
+  call returns, and when a promise it returned settles. It keeps every snapshot inside a
+  computation, where the registry is not compared. A receiver is registered unless foreign code
+  certainly made it (`certainlyForeign`): `(own ? box : lib).attach()` may be called on `box`,
+  which no name registers any more. A name filled in later is foreign code's when every value it is
+  given is, or is a placeholder (`let sdk = null; … sdk = lib`), decided in the program's own module
+  that defines it. One that may also be given the program's object, or whatever a parameter holds,
+  is not. On `sdk.log(rows[5].id)` with a module's `sdk`, the module's plan and the component's meet
+  on one call, and the later one adds its observation to the call already handed over. An optional call stays the program's own, since its chain may
+  skip it, and its observations start from its arguments (`observeOptional`, `optionalCall`):
+  `o.finish(sdk?.log(...o.args([rows[5].id], [0])))`. That needs a receiver that is registered
+  already. `box.tick?.()`, a link inside a longer chain (`sdk?.log(x).then(f)`) and a call containing
+  markup are observed from outside instead, by an observation that registers what its reads hold.
+  Tests: `foreign-code.test.ts`, `mutations.test.ts`, `handlers.foreign-values.test.ts`. Where the
+  runtime cannot make the call as written (an optional
   chain, which may skip it, around the call or inside its callee, as `(sdk?.methods.send)(…)`,
   which still evaluates its arguments before it fails and otherwise keeps its receiver;
   `super`; a direct `eval`), the call stays the program's own and its

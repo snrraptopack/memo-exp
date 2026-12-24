@@ -58,6 +58,78 @@ it("marks the reads holding a package's value, here or through an import, and no
   expect(app).toMatch(/observeMutation\(\[\(\) => plain\], \[[\w$]+\]\)\.finish\(plain\.add/);
 });
 
+it('starts an optional call\'s observation from its arguments, unless its receiver needs registering', () => {
+  const emitted = (call: string) => compileModules({
+    './App.tsx': `import sdk from 'sdk';
+      import { box } from './box';
+      export function App() {
+        const rows = [{ id: 1 }];
+        return <button onClick={() => { ${call} }}>{rows[0].id}{box.count}</button>;
+      }`,
+    './box.ts': `import { install } from 'sdk'; export const box = { count: 0 }; install(box);`,
+  }, { entries: ['./App.tsx'] })['./App.tsx']!;
+
+  for (const call of ['sdk?.log(rows[0].id);', 'sdk.log?.(rows[0].id);', '(sdk?.log)(rows[0].id);', 'window.analytics?.track(rows[0].id);']) {
+    expect(emitted(call)).toMatch(/observeOptional\(\(\) => _MD\.observeMutation\(/);
+  }
+  // An author's own `_observed` is not taken.
+  expect(emitted('const _observed = 1; sdk?.log(rows[0].id, _observed);')).toMatch(/\.args\(\[rows\[0\]\.id, _observed\]/);
+  expect(emitted('const _observed = 1; sdk?.log(rows[0].id, _observed);')).not.toMatch(/\(\(_observed\) =>/);
+  // The observation around the call is all that registers `box`; a link inside a chain stays one.
+  for (const call of ['box.tick?.(rows[0].id);', 'box?.tick(rows[0].id);', 'void sdk?.log(rows[0].id).sent;']) {
+    expect(emitted(call)).not.toContain('observeOptional');
+  }
+});
+
+it('treats a name filled in later as foreign code\'s, unless it may hold the program\'s own object', () => {
+  const emitted = (declared: string, call: string) => compileModules({
+    './App.tsx': `import lib from 'lib';
+      import { late } from './late';
+      const own = { n: 0, log() {} };
+      ${declared}
+      export function App() {
+        const rows = [{ id: 1 }];
+        return <button onClick={() => { ${call} }}>{rows[0].id}{own.n}{late}</button>;
+      }`,
+    './late.ts': `import lib from 'lib'; export let late = null; export function load() { late = lib; }`,
+  }, { entries: ['./App.tsx'] })['./App.tsx']!;
+
+  for (const declared of [
+    'let sdk = null; export function load() { sdk = lib; }',
+    'let sdk; export function load() { sdk = lib.make(); }',
+    'let sdk = false; export function load(ready) { if (ready) sdk = window.analytics; else sdk = null; }',
+  ]) {
+    expect(emitted(declared, 'sdk?.log(rows[0].id);')).toContain('observeOptional');
+  }
+  // Decided where the program's own module defines it.
+  expect(emitted('', 'late?.log(rows[0].id);')).toContain('observeOptional');
+  for (const declared of [
+    'let sdk = null; export function load(mine) { sdk = mine ? own : lib; }',
+    'let sdk = own; export function load() { sdk = lib; }',
+    'let sdk = null; export function load(given) { sdk = given; }',
+    'let sdk = lib; export function load() { [sdk] = [own]; }',
+  ]) {
+    expect(emitted(declared, 'sdk?.log(rows[0].id);')).not.toContain('observeOptional');
+  }
+});
+
+// A module's plan and the component's meet on `sdk.log(rows[0].id)`: until 2026-12-24 the second
+// did not know the call was already handed over, and wrapped the runtime's own call in another.
+it('makes a call once when a module\'s value and a component\'s are both in it', () => {
+  const emitted = (call: string) => compileModules({
+    './App.tsx': `import lib from 'lib';
+      let sdk = null;
+      export function load() { sdk = lib; }
+      export function App() {
+        const rows = [{ id: 1 }];
+        return <button onClick={() => { ${call} }}>{rows[0].id}</button>;
+      }`,
+  }, { entries: ['./App.tsx'] })['./App.tsx']!;
+
+  expect(emitted('sdk.log(rows[0].id);').match(/callHanded/g)).toHaveLength(1);
+  expect(emitted('sdk?.log(rows[0].id);').match(/observeOptional/g)).toHaveLength(1);
+});
+
 async function compile(body: string, handlers: string) {
   const code = compileModules({ './App.tsx': `export const log = []; export let run;
     export function App() { ${body}
