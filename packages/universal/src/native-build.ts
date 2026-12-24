@@ -36,6 +36,7 @@ import { drawsSvgText, usedNativeElements, type NativeElement } from './native-e
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from './native.ts';
 import { usesDocument, withPageMembers } from './page-members.ts';
+import { withPatternsKept } from './patterns.ts';
 import { withPlainExports } from './plain-exports.ts';
 import { withWaitedCalls } from './waited-calls.ts';
 
@@ -910,6 +911,14 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
     },
   };
 
+  /** A pattern that is spelled out for the engine is made once (`patterns.ts`). Before Lynx's plugin does that. */
+  const pluginPatterns: RsbuildPlugin = {
+    name: 'auwla:patterns',
+    setup(api) {
+      api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/ }, ({ code, resourcePath }) => withPatternsKept(code, resourcePath));
+    },
+  };
+
   /** Calls between modules go straight to the function (`plain-exports.ts`). Before the script is minified. */
   const pluginPlainExports: RsbuildPlugin = {
     name: 'auwla:plain-exports',
@@ -1009,6 +1018,7 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
         pluginCompiledAuwla,
         pluginNativeMarkup,
         pluginPageMembers,
+        pluginPatterns,
         pluginPlainExports,
         pluginKeepScripts,
       ],

@@ -303,6 +303,9 @@ The native build keeps that output and changes three things a Lynx bundle cannot
   (`READ_BY_THE_MAIN_THREAD`): its engine reads them, and rewritten they cost a call for each field of each object.
   `??` must stay rewritten. The engine parses it and then gives `null` for `null ?? 'other'`, only once the bundle is
   bytecode. So try a piece of syntax in a finished bundle, never with `new Function` alone.
+- **`\p{…}` in a pattern.** The engine does not read it, so Lynx's plugin spells it out: `\p{L}` becomes ten thousand characters, read
+  from text each time the code comes by. Two of them made writing one price take 5 to 9 ms on a desktop. The build keeps such a pattern
+  after its first use, where nothing can hold on to it ([patterns.ts](../packages/universal/src/patterns.ts)): 0.2 ms.
 - **Calls between modules.** Rspack cannot join modules that both the page and the app use, and then each call of another
   module's function first calls a getter for it. An interpreter pays for that each time: it was one call in six. The build
   gives a function that is declared and never assigned to as a plain value instead
@@ -674,6 +677,11 @@ The desktop's Lynx writes in a `<textarea>` from its corner, whatever its paddin
 size ([text-frame.ts](../packages/universal/lynx/text-frame.ts)). Behind the field in it lies a copy of its text that nobody sees, and that
 gives the box its height where it has none: so a field with `rows="1"` or `height: auto` grows as a person types, up to its `max-height`.
 The desktop also passes over `outline: none`, which becomes an outline of no width.
+
+**Its round edges are smooth only where it draws the shape itself, with four equal corners.** What is cut to a shape has hard edges:
+`overflow: hidden` with a `border-radius`, and `clip-path`. So has a box, an edge or a picture whose corners differ, such as a chat bubble
+with one small corner. A picture with its own equal `border-radius` is smooth. Lynxtron 0.0.35 is the same, and no option of the window
+changes it (`msaa-samples` was tried). It was not seen on Android.
 
 It breaks a line after an "@", where a browser keeps `@name` whole. A word joiner (U+2060) does not stop it.
 

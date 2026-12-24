@@ -10,6 +10,7 @@
 | Sharing files | [texts and links](../features/share.md) work |
 | `<table>`, `<iframe>` | [other HTML tags](../writing/html.md) work |
 | Recording sound, calls | [playing sound](../writing/html.md#sound) works |
+| Smooth round edges on the desktop, for a box with different corners or a picture cut by the box around it | give all four corners the same `border-radius`, and the picture its own |
 | Films and web pages on the desktop | `Video` and `WebView` are for Android |
 | A film from the app's own files | one on the internet works |
 | `<Transition>` | [Android moves pages itself](../writing/motion.md) |

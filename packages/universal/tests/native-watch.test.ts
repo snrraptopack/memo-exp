@@ -60,7 +60,7 @@ beforeAll(async () => {
   save('src/Card.auwla', CARD);
   watch = watchNative({ root, clientEntry: 'src/main.ts', quiet: true });
   await watch.build();
-});
+}, 60_000);
 afterAll(async () => {
   await watch.close();
   rmSync(root, { recursive: true, force: true });

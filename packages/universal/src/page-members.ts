@@ -31,7 +31,7 @@ const DOCUMENT_MEMBERS: ReadonlySet<string> = new Set([
 const MAY_NAME = /\b(?:window|document)\b/;
 
 /** How `code` is written, by its file. The compiler's own output is TypeScript. */
-function languageOf(path: string): 'ts' | 'tsx' | 'jsx' {
+export function languageOf(path: string): 'ts' | 'tsx' | 'jsx' {
   if (/\.tsx$/.test(path)) {
     return 'tsx';
   }
