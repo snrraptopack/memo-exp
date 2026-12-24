@@ -50,6 +50,8 @@ export interface CrossingOutput {
   readonly replacements: Map<Node, Node>;
   /** The module's last statements: registrations after an exported declaration. */
   readonly trailing: Statement[];
+  /** Optional chains rewritten to keep their short-circuit (`core/emit/chains.ts`): a wrapper goes around that. */
+  readonly chains: ReadonlySet<Node>;
 }
 
 /**
@@ -63,9 +65,17 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
   let names!: Names;
   let replacements!: Map<Node, Node>;
   let trailing!: Statement[];
+  let chains!: ReadonlySet<Node>;
   const touched = (value: Node): Node => expression('$$runtime.touchedByForeign($$value)', { runtime, value });
   const set = (node: Node, value: Node) => {
     if (!replacements.has(node)) replacements.set(node, value);
+  };
+  const touchedChains = new Set<Node>();
+  /** Registers the value of `node`, which may be a chain rewritten to keep its short-circuit. */
+  const touch = (node: Node) => {
+    if (!chains.has(node)) set(node, touched(node));
+    else if (!touchedChains.has(node)) replacements.set(node, touched(replacements.get(node)!));
+    touchedChains.add(node);
   };
   // Arguments the call itself wraps: a member read among them needs no wrapper of its own.
   const wrappedArguments = new Set<Node>();
@@ -142,7 +152,7 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
           // `lib?.make()`: the chain is the value, which may stop before the call.
           if (back && chain === undefined) set(node, touched(call));
           else if (call !== node) set(node, call);
-          if (back && chain !== undefined && chain !== null) set(chain, touched(chain));
+          if (back && chain !== undefined && chain !== null) touch(chain);
         });
         return;
       }
@@ -170,7 +180,7 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
           if (wrappedArguments.has(node)) return;
           const chain = chainOf(module, node);
           if (chain === null) return;
-          set(chain ?? node, touched(chain ?? node));
+          touch(chain ?? node);
         });
         return;
       }
@@ -245,7 +255,7 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
     },
   });
   return crossings.map((crossing) => (output) => {
-    ({ runtime, names, replacements, trailing } = output);
+    ({ runtime, names, replacements, trailing, chains } = output);
     crossing();
   });
 }
@@ -318,15 +328,16 @@ function handedCall(
  *
  * Null where that is the only registration something gets, or where the call cannot be rebuilt:
  * - the receiver is the program's own (`box.tick?.()`): a wrapper around it would end the chain;
- * - the call is a link inside a longer chain (`sdk?.log(x).id`), `super`'s, a direct `eval`'s, or
- *   contains markup;
+ * - the call is `super`'s, a direct `eval`'s, or contains markup;
  * - finding the callee suspends: the held observations could then be another run's.
+ * A link inside a longer chain (`sdk?.log(x).id`) may be wrapped: the chain was tested before it
+ * (`core/emit/chains.ts`).
  */
 function optionalCall(
   module: Module, call: Call, copied: Node, runtime: string, hands: boolean, hold: (declared: boolean) => string,
 ): ((observing: readonly Node[]) => Node) | null {
   if (!is.CallExpression(call) || !is.CallExpression(copied) || containsJsx(call)) return null;
-  if (chainOf(module, call) === null || !(call.optional || mayShortCircuit(call.callee))) return null;
+  if (!call.optional && !mayShortCircuit(call.callee)) return null;
   const callee = unwrapExpression(call.callee);
   if (is.Super(callee) || (is.MemberExpression(callee) && is.Super(callee.object))) return null;
   if (is.Identifier(callee) && callee.name === 'eval' && module.referenceOf(callee)?.binding === null) return null;
