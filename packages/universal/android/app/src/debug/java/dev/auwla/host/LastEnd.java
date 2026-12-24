@@ -81,7 +81,8 @@ final class LastEnd {
     @TargetApi(Build.VERSION_CODES.R)
     private static void tellEnds(Context context, SharedPreferences kept, Consumer<String> tell) {
         ActivityManager manager = context.getSystemService(ActivityManager.class);
-        List<ApplicationExitInfo> ends = manager.getHistoricalProcessExitReasons(null, 0, ENDS);
+        // By the app's own id: Android gives a new app the number of one that was removed, with how that one ended.
+        List<ApplicationExitInfo> ends = manager.getHistoricalProcessExitReasons(context.getPackageName(), 0, ENDS);
 
         long toldUntil = kept.getLong(TOLD_UNTIL, 0);
         long newest = toldUntil;
