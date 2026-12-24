@@ -10,6 +10,7 @@
  * app's `max-height` still counts, and from there on the field scrolls.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { NO_LIMIT } from '../src/lynx-names';
 import { followText } from './elements';
 
 /** What the copy and the field are in: all of the box but its padding. */
@@ -19,8 +20,9 @@ const INSIDE = 'position: relative; display: flex; flex-direction: column; flex:
 const COPY = 'visibility: hidden; flex: none; width: 100%;';
 
 /** The field lies over the copy, and has nothing drawn around it. */
-const FIELD = 'position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; min-width: 0px; min-height: 0px; max-width: none; '
-  + 'max-height: none; margin: 0px; padding: 0px; border-width: 0px; border-radius: 0px; background: transparent; box-shadow: none; '
+const FIELD = 'position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; min-width: 0px; min-height: 0px; '
+  + `max-width: ${NO_LIMIT}; max-height: ${NO_LIMIT}; `
+  + 'margin: 0px; padding: 0px; border-width: 0px; border-radius: 0px; background: transparent; box-shadow: none; '
   + 'outline-width: 0px; opacity: 1; transform: none; animation: none;';
 
 export class TextFrame {

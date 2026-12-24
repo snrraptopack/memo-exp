@@ -25,6 +25,7 @@ import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../src/html-tags
 import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } from './first-look';
 import { beforeFlush, removeOnceEmptied } from './flush';
 import type { RowShares } from '../src/css-rows';
+import { NO_LIMIT } from '../src/lynx-names';
 import { rowClasses } from './row-shares';
 import { hintsOf, notesSides, selectedPlaces, type Hints } from './style-notes';
 
@@ -116,7 +117,7 @@ const ROW = 'display: flex; flex-direction: row; flex-wrap: wrap; align-items: c
 
 /** The box in a `<scroll-view>`: it has the element's own classes, for how it lays out what is in it. */
 const SCROLLED = 'margin: 0px; position: relative; top: 0px; left: 0px; border-width: 0px; border-radius: 0px; box-shadow: none; '
-  + 'background: transparent; opacity: 1; transform: none; animation: none; transition: none; flex: none; max-height: none; max-width: none;';
+  + `background: transparent; opacity: 1; transform: none; animation: none; transition: none; flex: none; max-height: ${NO_LIMIT}; max-width: ${NO_LIMIT};`;
 const SCROLLED_DOWN = `${SCROLLED} width: 100%; min-width: 0px; height: auto; min-height: 100%;`;
 const SCROLLED_ACROSS = `${SCROLLED} height: 100%; min-height: 0px; width: max-content; min-width: 100%;`;
 /** And the `<scroll-view>` itself, whose space inside is the box's. */

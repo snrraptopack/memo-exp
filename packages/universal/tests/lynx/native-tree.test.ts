@@ -811,6 +811,25 @@ it('puts the app of a page in what scrolls it', () => {
   expect(scroller!.children).toEqual([]);
 });
 
+it('has all of a list in its scroller, however little of it the list may show', async () => {
+  await withStyles('.people{max-height:300px;overflow-y:auto}', () => {
+    const list = NativeNode.element('ul', 0);
+    list.className = 'people';
+    NativeNode.page(fakeElement('page') as never).appendChild(list);
+    flushPage();
+    const [inside] = fake(list).children;
+    // It has the class of the list as well, and Lynx takes no `none` for a limit.
+    expect(inside!.classes).toContain('people');
+    expect(inside!.attributes.get('inline-styles')).toContain('max-height: 100000px;');
+  });
+});
+
+it('lifts a limit that an element lifts in its own style', () => {
+  const box = NativeNode.element('div', 0);
+  box.setAttribute('style', 'max-height: none; max-width: 40px');
+  expect(fake(box).attributes.get('inline-styles')).toBe('max-height: 100000px; max-width: 40px');
+});
+
 it('shows words with the letters their style asks for, and keeps them as they were written', async () => {
   await withStyles('.loud{text-transform:uppercase}.plain{text-transform:none}', () => {
     const box = NativeNode.element('p', 0);

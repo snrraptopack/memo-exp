@@ -78,7 +78,7 @@ import { matcher } from './select';
 import { Sound } from './sound';
 import { TextFrame } from './text-frame';
 import { noteCapture, noteEvent, noteScroll } from './touch-notes';
-import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, pageColor, selectedAttributes, stylesChangeLetters, tellsThoseWithin, withColorVariable, type Hints } from './style-notes';
+import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, pageColor, selectedAttributes, stylesChangeLetters, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from './style-notes';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -1789,7 +1789,8 @@ export class NativeNode extends ElementMembers {
       : '';
     // A class takes it from the width (`html.css`), as Lynx knows no variable in a `calc()` of an element's own style.
     const across = this.besideWidth === undefined ? '' : `--aw-beside: ${this.besideWidth}; `;
-    const style = stuckFlow + filled + raised + tall + across + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? '')) + stuckFixed;
+    const own = withLimitsLifted(withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? '')));
+    const style = stuckFlow + filled + raised + tall + across + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + own + stuckFixed;
     if (this.flow?.scrolls !== undefined) {
       __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
     } else if (this.frame !== undefined) {

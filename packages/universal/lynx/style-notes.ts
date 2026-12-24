@@ -8,7 +8,7 @@
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
 import type { ColorNote, CssNotes, GeneratedBox, ScopedVars, StyleHint } from '../src/lynx-css';
-import { COLOR_VARIABLE, type GeneratedPlace, type LeastInset } from '../src/lynx-names';
+import { COLOR_VARIABLE, NO_LIMIT, type GeneratedPlace, type LeastInset } from '../src/lynx-names';
 
 export type StyleNotes = CssNotes;
 
@@ -273,6 +273,11 @@ export function withColorVariable(style: string): string {
   return color === undefined || /^(?:inherit|initial|unset|var\(--aw-color, black\))$/.test(color)
     ? followed
     : `${COLOR_VARIABLE}: ${color.replace(/\s*!important$/, '')}; ${followed}`;
+}
+
+/** An element's own `style`, with `max-height: none` in the words Lynx has for it, as the build writes it in the CSS. */
+export function withLimitsLifted(style: string): string {
+  return style.includes('max-') ? style.replace(/\b(max-(?:width|height)\s*:\s*)none\b/gi, `$1${NO_LIMIT}`) : style;
 }
 
 /** The page's own `color` (`body` / `:root`), as a fallback when no closer ancestor sets one. */

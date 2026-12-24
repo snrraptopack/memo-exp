@@ -422,6 +422,11 @@ in a `<scroll-view>` as big as the page ([page-scroll.ts](../packages/universal/
 notices nothing. The places of pages are kept by their entry in the history, like those of lists. `document` and `window` get their
 `scroll` event from it, once for a frame, after Lynx has drawn (`tellPageScrolled`).
 
+**A box that scrolls is two elements**, the `<scroll-view>` and a box in it that has the same classes (`flow.ts`). What the classes say
+of the size is for the outer one, so the inner one takes it back in its own style. Lynx has no `none` for `max-height`: it leaves that out,
+and the inner box kept the limit of the outer. It was then never taller, and a list with a `max-height` did not scroll. `NO_LIMIT`
+(`src/lynx-names.ts`) is what lifts a limit, in the CSS, in an element's own `style` and here.
+
 **`z-index` in a scroll view.** Lynx hangs an element with a `z-index` in the nearest stacking context
 (`Element::IsStackingContextNode`), and a scroll view is none by itself. So the element left it for the page: it did not scroll, and
 on Android a sticky header with a `z-index` moved down by as much as the page scrolled. Every scroll view of ours has the class

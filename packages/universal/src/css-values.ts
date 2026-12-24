@@ -4,6 +4,7 @@
  */
 import { generate, parse, type CssNode, type Declaration } from 'css-tree';
 import { chosenSize, commaParts, partsBy, withPlainChoices } from './css-sizes.ts';
+import { NO_LIMIT } from './lynx-names.ts';
 
 /** A declaration, as its name and its value. */
 export type Pair = readonly [property: string, value: string];
@@ -96,7 +97,7 @@ export function nativeDeclarations(
   }
   if (/^max-(?:width|height)$/.test(property) && value === 'none') {
     // Lynx has no such value, and kept the limit that a smaller window has.
-    return [[property, '100000px']];
+    return [[property, NO_LIMIT]];
   }
   if (property === 'aspect-ratio' && value === 'auto') {
     // Likewise. This is what it has for "none" itself.
