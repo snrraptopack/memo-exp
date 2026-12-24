@@ -78,7 +78,7 @@ import { matcher } from './select';
 import { Sound } from './sound';
 import { TextFrame } from './text-frame';
 import { noteCapture, noteEvent, noteScroll } from './touch-notes';
-import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, pageColor, selectedAttributes, stylesChangeLetters, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from './style-notes';
+import { backdropBlurOf, colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, pageColor, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from './style-notes';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -228,103 +228,160 @@ const NODE_NAMES: Readonly<Record<number, string>> = {
   [FRAGMENT]: '#document-fragment',
 };
 
+/** The attributes, the listeners and the `::before` of a node that has none, for all such nodes. Nothing is ever put in. */
+const NONE: ReadonlyMap<never, never> = new Map<never, never>();
+
+/** `map` with this entry too, for the node to keep: a map of its own from its first entry on. */
+function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V): ReadonlyMap<K, V> {
+  const own = map === NONE ? new Map<K, V>() : map as Map<K, V>;
+  own.set(key, value);
+  return own;
+}
+
+/** Take an entry out of a node's map. `NONE` has none to take. */
+function dropEntry<K, V>(map: ReadonlyMap<K, V>, key: K): void {
+  (map as Map<K, V>).delete(key);
+}
+
+/**
+ * A node of the tree: an element, a text, a comment or a fragment.
+ *
+ * **A page has thousands of them**, so making one has to cost little. A row of a chat is seventy nodes, and with every
+ * field below written on each, that alone was a tenth of a second on a fast computer. So the constructor writes only
+ * what differs from node to node. A field with `declare` is not written: it is read from the prototype, which has the
+ * value every node starts with (`startAlike`), or it is `undefined`.
+ */
 export class NativeNode extends ElementMembers {
   readonly childNodes: NativeNode[] = [];
-  readonly ownerDocument = nativeDocument;
+  declare ownerDocument: typeof nativeDocument;
   parentNode: NativeNode | null = null;
 
   /** The element's attributes, in the order they were set (the head store reads them as a Map). */
-  readonly attributes = new Map<string, string>();
+  attributes: ReadonlyMap<string, string> = NONE;
 
   /** A native element's kind (`elements.ts`). */
-  kind: NativeKind | undefined;
+  declare kind: NativeKind | undefined;
   /** Whether this node is the page itself, the root of everything shown. */
-  isPage = false;
+  declare isPage: boolean;
   /** For the page of an app that writes HTML: what scrolls it, and holds the app (`page-scroll.ts`). */
-  private scroller: ElementRef | undefined;
+  declare private scroller: ElementRef | undefined;
   /** The unique id of the page a native element was made on, for its copies (`cloneNode`). */
-  pageId: number | undefined;
+  declare pageId: number | undefined;
 
   /** The application runtime the node was made in: its events run inside it. */
-  private readonly runtime: ApplicationRuntime | undefined;
-  private readonly events = new Map<string, EventBinding>();
+  declare private readonly runtime: ApplicationRuntime | undefined;
+  private events: ReadonlyMap<string, EventBinding> = NONE;
   /** A logical element's listeners (a menu item's `select`): no Lynx event is behind them. */
-  private readonly logicalEvents = new Map<string, Set<Listener>>();
+  declare private logicalEvents: ReadonlyMap<string, Set<Listener>>;
   /** The inline styles, made the first time the runtime asks for them. */
-  private inlineStyle: NativeStyle | undefined;
+  declare private inlineStyle: NativeStyle | undefined;
   private text: string;
   /** A text node's words as Lynx was given them last. */
   private shownWords: string;
   /** Whether this is a shape inside an `<svg>`. */
-  private isShape = false;
+  declare private isShape: boolean;
   /** The text of a drawing that was given as text (`innerHTML`). */
-  private written: string | undefined;
+  declare private written: string | undefined;
   /** Set on an `<svg>` whose drawing changed, until the flush that shows it. */
-  private redrawing = false;
+  declare private redrawing: boolean;
   /** Whether the person types in this field, or in one within this element. */
-  private typing: 'here' | 'within' | undefined;
+  declare private typing: 'here' | 'within' | undefined;
   /** The last `type` applied to an `<input>` text field, to swap the native input on `password` toggles. */
-  private inputType: string | null = null;
+  declare private inputType: string | null;
   /** Natural pixel dimensions reported by Lynx's `load` event on desktop `<img>` (where `auto-size` is ignored). */
-  private intrinsicImage: { readonly width: number; readonly height: number } | undefined;
+  declare private intrinsicImage: { readonly width: number; readonly height: number } | undefined;
   /** Whether Lynx's `auto-size` is currently enabled on this HTML `<img>` (`elements.ts` starts it true). */
-  private autoSizedImage = true;
+  declare private autoSizedImage: boolean;
   /** The listeners of this node's elements, while it is off the page (`listeners.ts`). */
-  private away: readonly { readonly element: ElementRef; readonly all: readonly Listening[] }[] | undefined;
+  declare private away: readonly { readonly element: ElementRef; readonly all: readonly Listening[] }[] | undefined;
   /** Set while the view is hidden, as it is emptied before it leaves (`removeOnceEmptied`). */
-  private hiddenAsItLeft = false;
+  declare private hiddenAsItLeft: boolean;
   /** Lynx's list, for a scroll view that has it draw its rows (`virtualize`, `list.ts`). */
-  private list: RowList | undefined;
+  declare private list: RowList | undefined;
   /** The pages of a scroll view whose children are pages to swipe between (`pages`, `pages.ts`). */
-  private pager: PagedView | undefined;
+  declare private pager: PagedView | undefined;
   /** The element around a scroll view that is pulled to refresh (`onRefresh`, `refresh.ts`). */
-  private pull: PullToRefresh | undefined;
+  declare private pull: PullToRefresh | undefined;
   /** How fast a `<Video>` plays. */
-  private rate = 1;
+  declare private rate: number;
   /** A video's player (`playback.ts`). */
-  private playback: Playback | undefined;
+  declare private playback: Playback | undefined;
   /** The player of an `<audio>` (`sound.ts`). */
-  private sound: Sound | undefined;
+  declare private sound: Sound | undefined;
   /** The layer an HTML `<dialog>` lies in (`modal.ts`). */
-  private modal: Modal | undefined;
+  declare private modal: Modal | undefined;
   /** The boxes that a style adds to this element: `::before` and `::after`. */
-  private readonly generated = new Map<GeneratedPlace, NativeNode>();
+  declare private generated: ReadonlyMap<GeneratedPlace, NativeNode>;
   /** For such a box, which of the two it is. Its parent is the element it is added to. */
-  private generatedAs: GeneratedPlace | undefined;
+  declare private generatedAs: GeneratedPlace | undefined;
   /** Whether this view blurs what is behind it (`backdrop.ts`). */
-  private blursBackdrop = false;
+  declare private blursBackdrop: boolean;
   /** How an HTML element lays out what is in it (`flow.ts`). */
-  flow: Flow | undefined;
+  declare flow: Flow | undefined;
   /** The state of a form's control (`fields.ts`). */
-  field: Field | undefined;
+  declare field: Field | undefined;
   /** The classes for its place among its siblings (`:first-child`). */
-  private placeClasses = '';
+  declare private placeClasses: string;
   /** Whether it is a box that stands among words (`flow.ts`). */
-  private isPiece = false;
-  private isLaidOut = false;
+  declare private isPiece: boolean;
+  declare private isLaidOut: boolean;
   /** Whether it stands in a flexbox's row (`Flow.settle`). */
-  private isInRow = false;
+  declare private isInRow: boolean;
   /** The touch this element has for itself, and the lists that do not scroll meanwhile. */
-  private captured: { readonly pointerId: number; readonly scrollers: readonly NativeNode[] } | undefined;
+  declare private captured: { readonly pointerId: number; readonly scrollers: readonly NativeNode[] } | undefined;
   /** The box around a `<textarea>` on the desktop, which has its padding, its edge and its size. */
-  private frame: TextFrame | undefined;
-  private across: string | undefined;
+  declare private frame: TextFrame | undefined;
+  declare private across: string | undefined;
   /** Its padding and its edges, which take from the room it has for its width (`setAcross`). */
-  private besideWidth: string | undefined;
+  declare private besideWidth: string | undefined;
   /** Every class the Lynx element was given last. */
-  allClasses = '';
-  shownClasses = '';
+  declare allClasses: string;
+  declare shownClasses: string;
   /** When it was last clicked, for `dblclick`. */
-  private lastClick = 0;
-  private readonly refreshListeners = new Set<Listener>();
+  declare private lastClick: number;
+  declare private refreshListeners: Set<Listener> | undefined;
   /** A scroll view's position, from its last `scroll` event. */
-  private scrollPosition: ScrollPosition = { scrollTop: 0, scrollLeft: 0, scrollHeight: 0, scrollWidth: 0 };
+  declare private scrollPosition: ScrollPosition;
 
   /** The first row a list shows, from its last `scroll` event. */
-  private topRow: ScrollPlace['row'];
+  declare private topRow: ScrollPlace['row'];
 
   /** A scroll view's own height, from its last layout. */
-  private shownHeight = 0;
+  declare private shownHeight: number;
+
+  /** What every node starts with. The prototype has it (see the class), so a node has only what became different. */
+  static startAlike(): void {
+    const every = NativeNode.prototype;
+    every.ownerDocument = nativeDocument;
+    every.isPage = false;
+    every.logicalEvents = NONE;
+    every.isShape = false;
+    every.redrawing = false;
+    every.inputType = null;
+    every.autoSizedImage = true;
+    every.hiddenAsItLeft = false;
+    every.rate = 1;
+    every.generated = NONE;
+    every.blursBackdrop = false;
+    every.placeClasses = '';
+    every.isPiece = false;
+    every.isLaidOut = false;
+    every.isInRow = false;
+    every.allClasses = '';
+    every.shownClasses = '';
+    every.lastClick = 0;
+    every.scrollPosition = { scrollTop: 0, scrollLeft: 0, scrollHeight: 0, scrollWidth: 0 };
+    every.shownHeight = 0;
+    every.stuckState = { kind: 'flow', by: 0 };
+    every.recolors = false;
+    every.isPaused = false;
+    every.inert = false;
+    every.holdsImages = false;
+    every.isFollowing = false;
+    every.fillsFrame = false;
+    every.toldOpen = false;
+    every.isToggling = false;
+  }
 
   constructor(
     readonly nodeType: NodeType,
@@ -338,8 +395,10 @@ export class NativeNode extends ElementMembers {
     super();
     this.text = data;
     this.shownWords = data;
-    this.kind = kind;
-    this.runtime = kind === undefined ? undefined : getActiveApplicationRuntime();
+    if (kind !== undefined) {
+      this.kind = kind;
+      this.runtime = getActiveApplicationRuntime();
+    }
   }
 
   /** A native element for `tag`, made on the page with this unique id. */
@@ -453,7 +512,7 @@ export class NativeNode extends ElementMembers {
 
     // Lynx has no such field: a box of our own in its place.
     for (const event of ['input', 'focus', 'blur', 'keydown']) {
-      this.events.delete(event);
+      dropEntry(this.events, event);
     }
     this.kind = htmlBox;
     const box = htmlBox.create(this.pageId!);
@@ -554,11 +613,11 @@ export class NativeNode extends ElementMembers {
   }
 
   /** For an element that keeps to the top as the page scrolls, where Lynx itself has no such thing (`sticky.ts`). */
-  private stuck: Sticky | undefined;
+  declare private stuck: Sticky | undefined;
   /** Current desktop sticky positioning state (in-flow offset or `position: fixed` pin). */
-  private stuckState: StickyState = { kind: 'flow', by: 0 };
+  declare private stuckState: StickyState;
   /** Native-only in-flow spacer inserted before `this.element` while pinned `position: fixed`. */
-  private stuckSpacer: ElementRef | undefined;
+  declare private stuckSpacer: ElementRef | undefined;
 
   /** Stick to the top of what scrolls this element, if its style says so. */
   keepSticky({ sticky, top = 0 }: Hints): void {
@@ -649,7 +708,7 @@ export class NativeNode extends ElementMembers {
   }
 
   /** The `z-index` it has in place of its own, to lie over the fixed element it is in. */
-  private raisedTo: number | undefined;
+  declare private raisedTo: number | undefined;
 
   /**
    * On the web, a `position: fixed` element within another lies over it, whatever its `z-index` is: that counts only
@@ -674,7 +733,7 @@ export class NativeNode extends ElementMembers {
   }
 
   /** For a box in a grid whose height comes from its `aspect-ratio`: that, and how wide it was laid out. */
-  private ratioBox: { ratio: number; width: number } | undefined;
+  declare private ratioBox: { ratio: number; width: number } | undefined;
 
   /**
    * Have the height that the box's `aspect-ratio` gives it, in pixels.
@@ -708,7 +767,7 @@ export class NativeNode extends ElementMembers {
   }
 
   /** For a grid with as many columns as fit (`repeat(auto-fill, minmax(84px, 1fr))`): what it asks for, and what it has. */
-  private filling: { columns: NonNullable<Hints['columns']>; gap: number; children: number; width: number | undefined; count: number } | undefined;
+  declare private filling: { columns: NonNullable<Hints['columns']>; gap: number; children: number; width: number | undefined; count: number } | undefined;
 
   /**
    * Have as many columns as fit. Lynx cannot count them itself, so the page does as the grid is laid out. Until then
@@ -821,7 +880,7 @@ export class NativeNode extends ElementMembers {
   }
 
   /** Whether that is to come with the next flush. */
-  private recolors = false;
+  declare private recolors: boolean;
 
   /** Re-render any descendant `<svg>` elements after an ancestor's color or page theme changes. */
   redrawDrawings(): void {
@@ -927,7 +986,7 @@ export class NativeNode extends ElementMembers {
     this.element = element;
     this.shownClasses = '';
     nodesById?.set(__GetElementUniqueID(this.element), new WeakRef(this));
-    this.events.clear();
+    this.events = NONE;
     if (this.localName === 'scrollview' || this.list !== undefined) {
       this.followScrolling();
     }
@@ -979,8 +1038,8 @@ export class NativeNode extends ElementMembers {
       throw new Error('auwla: the page itself cannot be copied.');
     } else if (this.isShape) {
       copy = NativeNode.shape(this.localName);
-      for (const [name, value] of this.attributes) {
-        copy.attributes.set(name, value);
+      if (this.attributes.size > 0) {
+        copy.attributes = new Map(this.attributes);
       }
     } else {
       const hasAttrs = this.attributes.size > 0;
@@ -989,9 +1048,7 @@ export class NativeNode extends ElementMembers {
       // per cloned element instead of once per `becomeHtml` / `data-aw-s-*` / `class` attribute.
       copy = NativeNode.element(this.localName, this.pageId ?? activePageId(), hasAttrs, initialWords);
       if (hasAttrs) {
-        for (const [name, value] of this.attributes) {
-          copy.attributes.set(name, value);
-        }
+        copy.attributes = new Map(this.attributes);
         copy.applyBatchedAttributes();
       }
     }
@@ -1328,6 +1385,11 @@ export class NativeNode extends ElementMembers {
     const index = before === null ? this.childNodes.length : this.childNodes.indexOf(before);
     this.childNodes.splice(index, 0, node);
     node.parentNode = this;
+    if (node.localName === 'img' || node.holdsImages) {
+      for (let around: NativeNode | null = this; around !== null && !around.holdsImages; around = around.parentNode) {
+        around.holdsImages = true;
+      }
+    }
     if (HTML && node.isToggle && this.nodeType === ELEMENT) {
       node.applyClasses();
     }
@@ -1517,14 +1579,23 @@ export class NativeNode extends ElementMembers {
     this.settleFlows();
   }
 
+  /** Whether this and all that was in it waits for a list to ask for it (`pauseFlows`). */
+  declare private isPaused: boolean;
+
   private pauseFlows(): void {
+    this.isPaused = true;
     this.flow?.pause();
     for (const child of this.shownNodes) {
       child.pauseFlows();
     }
   }
 
+  /** Go on with what `pauseFlows` stopped. Every element put anywhere comes here, and only a list's rows were stopped. */
   private resumeFlows(): void {
+    if (!this.isPaused) {
+      return;
+    }
+    this.isPaused = false;
     this.flow?.resume();
     for (const child of this.shownNodes) {
       child.resumeFlows();
@@ -1564,7 +1635,7 @@ export class NativeNode extends ElementMembers {
   }
 
   setAttribute(name: string, value: string): void {
-    this.attributes.set(name, String(value));
+    this.attributes = withEntry(this.attributes, name, String(value));
     if (this.holdsShapes) {
       this.redraw();
     }
@@ -1572,7 +1643,7 @@ export class NativeNode extends ElementMembers {
   }
 
   removeAttribute(name: string): void {
-    this.attributes.delete(name);
+    dropEntry(this.attributes, name);
     if (this.holdsShapes) {
       this.redraw();
     }
@@ -1718,11 +1789,11 @@ export class NativeNode extends ElementMembers {
     // Kept with the element's other listeners, so it stays when the element behind this node becomes another.
     const native = (event: ElementEvent) => tell(event.detail as Parameters<typeof tell>[0]);
     const key = `layoutchange ${++sizeWatchers}`;
-    this.events.set(key, { listeners: new Set(), native, nativeName: 'layoutchange', options: {} });
+    this.events = withEntry(this.events, key, { listeners: new Set(), native, nativeName: 'layoutchange', options: {} });
     listen(this.element, 'layoutchange', native);
     this.invoke('boundingClientRect', {}, tell);
     return () => {
-      this.events.delete(key);
+      dropEntry(this.events, key);
       this.away = this.away?.map((one) => ({ ...one, all: one.all.filter(({ listener: other }) => other !== native) }));
       unlisten(this.element!, 'layoutchange', native);
     };
@@ -1841,7 +1912,7 @@ export class NativeNode extends ElementMembers {
    * Whether the element takes no input, nor anything in it, as on the web. `leave` sets it on an
    * element that is on its way out.
    */
-  inert = false;
+  declare inert: boolean;
 
   /** Animate the element, as on the web (`animate.ts`). */
   animate(frames: Frames, options?: number | AnimateOptions): ElementAnimation {
@@ -1965,7 +2036,7 @@ export class NativeNode extends ElementMembers {
       }
     }
     if (name === 'class' || name === 'disabled' || name === 'checked' || name === 'rows' || name === 'aria-current' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)
-      || selectedAttributes().some((attribute) => attribute.name === name)) {
+      || selectsAttribute(name)) {
       this.applyClasses();
     }
     if (name === 'style' || (this.kind.attributeStyle !== undefined && /^(?:width|height)$/.test(name))) {
@@ -2067,9 +2138,12 @@ export class NativeNode extends ElementMembers {
     if (this.isPiece) {
       classes.push('aw-piece');
     }
-    for (const { name, value, className } of selectedAttributes()) {
-      if (this.hasAttribute(name) && (value === null || this.getAttribute(name) === value)) {
-        classes.push(className);
+    // An app has a dozen such rules, and an element hardly ever an attribute one of them asks for.
+    if ([...this.attributes.keys()].some(selectsAttribute)) {
+      for (const { name, value, className } of selectedAttributes()) {
+        if (this.hasAttribute(name) && (value === null || this.getAttribute(name) === value)) {
+          classes.push(className);
+        }
       }
     }
 
@@ -2097,7 +2171,9 @@ export class NativeNode extends ElementMembers {
     if (watcher?.changingClasses !== undefined && before !== '' && this.isConnected) {
       watcher.changingClasses(this);
     }
-    const previousColor = before !== '' && this.allClasses !== '' ? colorOf(this) : undefined;
+    // Only for the drawings in it, which are painted with the color of the text around them.
+    const mayHoldDrawings = this.localName === DRAWING_TAG || this.childNodes.length > 0;
+    const previousColor = mayHoldDrawings && before !== '' && this.allClasses !== '' ? colorOf(this) : undefined;
     this.shownClasses = all;
     __SetClasses(this.element!, all);
     if (HTML && before !== '' && tellsThoseWithin(before, all)) {
@@ -2116,7 +2192,7 @@ export class NativeNode extends ElementMembers {
       }
       this.followStyle();
     }
-    if (before !== '' && this.allClasses !== '' && colorOf(this) !== previousColor) {
+    if (mayHoldDrawings && before !== '' && this.allClasses !== '' && colorOf(this) !== previousColor) {
       this.redrawDrawings();
     }
     this.blurBackdrop(all);
@@ -2161,10 +2237,16 @@ export class NativeNode extends ElementMembers {
     }
   }
 
+  /** Whether there was ever an `<img>` within. Every element put anywhere asks for the ones in it, and most have none. */
+  declare private holdsImages: boolean;
+
   /** Re-evaluate descendant `object-fit` rules once an `<img>` or its container is attached to an ancestor. */
   private refreshImageFits(): void {
     if (this.localName === 'img') {
       this.applyImageFit();
+    }
+    if (!this.holdsImages) {
+      return;
     }
     for (const child of this.shownNodes) {
       child.refreshImageFits();
@@ -2172,10 +2254,10 @@ export class NativeNode extends ElementMembers {
   }
 
   /** Whether `followStyle` is to run with the next flush. */
-  private isFollowing = false;
+  declare private isFollowing: boolean;
 
   /** Whether it is a picture that is laid over the box it fills (`fillFrame`). */
-  private fillsFrame = false;
+  declare private fillsFrame: boolean;
 
   /**
    * A picture that is as wide and as tall as its frame lies over it, where the frame's own height is known. Beside
@@ -2298,7 +2380,7 @@ export class NativeNode extends ElementMembers {
     let box = this.generated.get(place);
     if (content === undefined) {
       if (box !== undefined) {
-        this.generated.delete(place);
+        dropEntry(this.generated, place);
         box.putAway();
         if (this.flow === undefined) {
           __RemoveElement(this.element!, box.element!);
@@ -2313,7 +2395,7 @@ export class NativeNode extends ElementMembers {
       box = NativeNode.element('span', this.pageId!);
       box.generatedAs = place;
       box.parentNode = this;
-      this.generated.set(place, box);
+      this.generated = withEntry(this.generated, place, box);
       this.flow?.update();
     }
     const words = content.map((part) => (typeof part === 'string' ? part : this.getAttribute(part.attribute) ?? '')).join('');
@@ -2354,13 +2436,14 @@ export class NativeNode extends ElementMembers {
       throw new Error(`auwla: a <${this.localName}> inside an <svg> takes no "${event}" on a native host. Listen on the <svg>, or on a <View> around it.`);
     }
     if (this.isLogicalElement) {
-      const listeners = this.logicalEvents.get(event) ?? new Set();
+      const listeners = this.logicalEvents.get(event) ?? new Set<Listener>();
       listeners.add(listener);
-      this.logicalEvents.set(event, listeners);
+      this.logicalEvents = withEntry(this.logicalEvents, event, listeners);
       return;
     }
 
     if (event === 'refresh' && this.localName === 'scrollview') {
+      this.refreshListeners ??= new Set();
       this.refreshListeners.add(listener);
       this.pullToRefresh();
       return;
@@ -2370,7 +2453,7 @@ export class NativeNode extends ElementMembers {
     if (binding === undefined && HTML_TAGS.has(this.localName) && this.kind?.events[event] === undefined) {
       // One the page sends itself (`change`, `submit`), or one a phone never does (`mouseenter`, `drop`).
       binding = { listeners: new Set(), native: () => {}, nativeName: '', options: {} };
-      this.events.set(event, binding);
+      this.events = withEntry(this.events, event, binding);
     }
     binding ??= this.bind(event);
     binding.listeners.add(listener);
@@ -2385,7 +2468,7 @@ export class NativeNode extends ElementMembers {
       return;
     }
     if (event === 'refresh') {
-      this.refreshListeners.delete(listener);
+      this.refreshListeners?.delete(listener);
       return;
     }
 
@@ -2401,7 +2484,7 @@ export class NativeNode extends ElementMembers {
     if (binding.listeners.size === 0 && !elementsOwn && binding.nativeName !== '') {
       this.away = this.away?.map((one) => ({ ...one, all: one.all.filter(({ listener: other }) => other !== binding.native) }));
       unlisten(this.element!, binding.nativeName, binding.native);
-      this.events.delete(event);
+      dropEntry(this.events, event);
     }
   }
 
@@ -2437,7 +2520,7 @@ export class NativeNode extends ElementMembers {
   /** Ask the app for what is new, as the person pulled. Gives what its handlers return: when it is there. */
   private async refresh(): Promise<void> {
     const answers = runWithApplicationRuntime(this.runtime!, () => {
-      const given = [...this.refreshListeners].map((listener) => listener.call(this) as unknown);
+      const given = [...(this.refreshListeners ?? [])].map((listener) => listener.call(this) as unknown);
       commit();
       return given;
     });
@@ -2637,8 +2720,8 @@ export class NativeNode extends ElementMembers {
   }
 
   /** Whether a `<details>` was open as its last `toggle` event told of it. */
-  private toldOpen = false;
-  private isToggling = false;
+  declare private toldOpen: boolean;
+  declare private isToggling: boolean;
 
   /** Show what a `<details>` holds, or only its `<summary>` (`flow.ts`). The `toggle` event comes a moment later, as on the web. */
   private unfold(): void {
@@ -3040,7 +3123,7 @@ export class NativeNode extends ElementMembers {
     const options = source.bubbles === true ? { bind_type: BUBBLE_CATCH } : {};
     listen(this.element, source.native, native, options);
     const binding = { listeners, native, nativeName: source.native, options };
-    this.events.set(event, binding);
+    this.events = withEntry(this.events, event, binding);
     return binding;
   }
 
@@ -3479,4 +3562,5 @@ export function nativeFragment(): NativeNode {
   return new NativeNode(FRAGMENT);
 }
 
+NativeNode.startAlike();
 hideFields();

@@ -299,7 +299,15 @@ The native build keeps that output and changes three things a Lynx bundle cannot
   (`loadPagesWithTheApp`). The build stops with a message if an `import()` is left.
 - **Newer syntax.** Compiled `.auwla` files can hold `??=`, which Lynx's main-thread engine
   cannot parse; the bundle runs them through the same SWC lowering as the package's own
-  TypeScript (`bundleLynxPage`).
+  TypeScript (`bundleLynxPage`). Class fields and `#private` names are left as written on the main thread
+  (`READ_BY_THE_MAIN_THREAD`): its engine reads them, and rewritten they cost a call for each field of each object.
+  `??` must stay rewritten. The engine parses it and then gives `null` for `null ?? 'other'`, only once the bundle is
+  bytecode. So try a piece of syntax in a finished bundle, never with `new Function` alone.
+- **Calls between modules.** Rspack cannot join modules that both the page and the app use, and then each call of another
+  module's function first calls a getter for it. An interpreter pays for that each time: it was one call in six. The build
+  gives a function that is declared and never assigned to as a plain value instead
+  ([plain-exports.ts](../packages/universal/src/plain-exports.ts), 456 of Kasa's 511 exports). A test holds the shape of
+  Rspack's output it reads (`plain-exports.test.ts`), and code it does not know stays as it was.
 
 ## The runtime on Lynx
 
@@ -537,6 +545,19 @@ Measured with Kasa and as much data as a real account has (23 chats, 46 people, 
 - **A page of a tab is built from nothing each time.** Kasa's list of chats has about 980 elements and takes 1.5 to 2 s here, each
   time it is returned to. Taking the same finished page out of Lynx and putting it back took 7 ms. A phone's own apps keep the pages of
   their tabs. Auwla ends a page as it is left, so keeping it needs the core (`verse/auwla-bugs.md`).
+
+**The number of our own calls is what a page costs.** Opening a chat of 120 messages (8,600 nodes) took 8.2 s on a slow laptop and 7.2 million
+calls, on 24 December 2026. It now takes 5.0 s and 2.1 million. The count is the same at each run where the time is not, so count first. What had
+been called for nothing:
+
+- each edit looked at every shared root ([handlers](../wiki/compiler/handlers.md));
+- rewritten class fields and getters between modules ("Newer syntax" and "Calls between modules", above);
+- each element put anywhere asked all it holds for pictures and for layouts that wait. Now a mark says whether there is one
+  (`holdsImages`, `isPaused`);
+- each change of a class asked every attribute rule of the CSS, and worked out the color for drawings that were not there.
+
+A node is made with only what differs from node to node: the rest is on the prototype (`NativeNode.startAlike`), and a map of
+attributes or listeners comes with its first entry. That is 8 µs in place of 18, and reading it costs the same.
 
 **The first look at a long list** ([first-look.ts](../packages/universal/lynx/first-look.ts)) has about 60 texts, and the rest follows in one
 go 32 ms later. Kasa's list of people showed after 0.95 s in place of 1.75, and its emoji panel after 0.75 s in place of 1.4. The whole takes

@@ -102,6 +102,8 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   changesLetters = notes.hints.some(({ letters }) => letters !== undefined && letters !== 'none');
   scopeRules = new RulesByClass(notes.scopedVars ?? []);
   knownScopes = new Map();
+  knownColors = new Map();
+  attributeNames = new Set(notes.attributes.map(({ name }) => name));
   telling = new Set([
     ...[...notes.hints, ...(notes.colors ?? []), ...(notes.scopedVars ?? [])].flatMap(({ under = [] }) => under.flat()),
     // What sets a variable tells all that is in it.
@@ -191,6 +193,12 @@ let scopeRules = new RulesByClass<ScopedVars>([]);
 /** The rules that set variables on an element, by its classes: this is asked of everything around a text or an icon. */
 let knownScopes = new Map<string, ScopedVars[]>();
 
+/** The rules that give an element a color, by its classes. */
+let knownColors = new Map<string, ColorNote[]>();
+
+/** The attributes some rule asks for. */
+let attributeNames: ReadonlySet<string> = new Set();
+
 /** How much a rule weighs against others: a class more than a tag, which is a class with `aw-` before it here. */
 function weightOf({ classes, under = [] }: { readonly classes: readonly string[]; readonly under?: readonly (readonly string[])[] }): number {
   const sum = (names: readonly string[]) => names.reduce((total, name) => total + (name.startsWith('aw-') ? 1 : 3), 0);
@@ -247,7 +255,11 @@ export function colorOf(node: PlacedNode): string | undefined {
   if ((notes.colors?.length ?? 0) === 0 || node.allClasses === '') {
     return undefined;
   }
-  const rules = colorRules.for(new Set(node.allClasses.split(/\s+/)));
+  let rules = knownColors.get(node.allClasses);
+  if (rules === undefined) {
+    rules = colorRules.for(new Set(node.allClasses.split(/\s+/)));
+    knownColors.set(node.allClasses, rules);
+  }
   let best: ColorNote | undefined;
   let bestScore = -1;
   for (let i = 0; i < rules.length; i++) {
@@ -454,7 +466,11 @@ export function hintsOf(node: PlacedNode): Hints {
 function standsIn(node: PlacedNode, under: readonly (readonly string[])[]): boolean {
   let left = under.length;
   for (let around = node.parentNode; around !== null && left > 0; around = around.parentNode) {
-    const own = tellingOf(around.shownClasses);
+    // Known already, but for the first of its kind: this goes up the whole page for every rule that asks.
+    let own = tellingCache.get(around.shownClasses);
+    if (own === undefined) {
+      own = tellingOf(around.shownClasses);
+    }
     if (own === null) {
       continue;
     }
@@ -531,6 +547,11 @@ export function leastInsets(): readonly LeastInset[] {
 /** The attributes some style selects by, each with the class that stands for it. */
 export function selectedAttributes(): StyleNotes['attributes'] {
   return notes.attributes;
+}
+
+/** Whether some rule asks for an attribute of this name. */
+export function selectsAttribute(name: string): boolean {
+  return attributeNames.has(name);
 }
 
 /**
