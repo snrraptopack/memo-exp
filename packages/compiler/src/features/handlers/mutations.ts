@@ -183,6 +183,14 @@ export function emitMutations(
     return true;
   };
 
+  // The name an optional call's observations go by, declared as a variable where the call suspends
+  // (`foreign-crossings.ts`, `optionalCall`).
+  const holdObservations = (declared: boolean): string => {
+    const held = names.fresh('_observed');
+    if (declared) declarations.push(statement('var $$held;', { held }));
+    return held;
+  };
+
   for (const plan of [...plans].sort((a, b) => (a.operation.end - a.operation.start) - (b.operation.end - b.operation.start))) {
     if (editsTargets(plan)) {
       for (const target of plan.targets) untrackRoot(target.member, target.binding, replacements, runtime);
@@ -224,7 +232,7 @@ export function emitMutations(
       if (handsToForeign(file, plan.operation)) {
         const crossing = handedCalls.has(plan.operation)
           ? { made: null, back: false }
-          : observedCrossing(file, plan.operation, copy(plan.operation, replacements), runtime);
+          : observedCrossing(file, plan.operation, copy(plan.operation, replacements), runtime, holdObservations);
         const packageValue = holdsForeignValue(plan.targets[0]!.binding.binding);
         const notify = notifierOf(plan.targets[0]!.binding);
         const held = names.fresh('_held');
@@ -358,7 +366,7 @@ export function emitMutations(
       // (`foreign-crossings.ts`): `remember(current())` hands what `current()` returns.
       const crossing = module === undefined || handedCalls.has(plan.operation)
         ? { call: copy(plan.operation, replacements), back: false, made: null }
-        : observedCrossing(module, plan.operation, copy(plan.operation, replacements), runtime);
+        : observedCrossing(module, plan.operation, copy(plan.operation, replacements), runtime, holdObservations);
       const observe = foreign !== undefined
         ? expression('$$runtime.observeMutation($$reads, $$notifications, $$packageReads, $$foreign)', {
           runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),

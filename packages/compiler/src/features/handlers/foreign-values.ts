@@ -170,6 +170,38 @@ export function mayBeForeign(module: Module, expression: Node): boolean {
 }
 
 /**
+ * Whether `expression` gives only what foreign code made or holds: a package's import, a global no
+ * host defines, a member or a call's result of one, or a `const` holding one. `mayBeForeign` also
+ * says yes to the program's own object where it may be either (`ready ? box : sdk`) or holds
+ * something foreign (`{ run: sdk.run }`). Such a receiver must still be registered when foreign
+ * code is called on it, and one this function accepts was registered where it came in.
+ */
+export function certainlyForeign(module: Module, expression: Node): boolean {
+  const value = unwrapExpression(expression);
+  if (is.Identifier(value)) {
+    const reference = module.referenceOf(value);
+    if (reference === undefined || reference === null || reference.inTypePosition) return false;
+    const binding = reference.binding;
+    if (binding === null) return foreignGlobal(module, value.name) && globalWrites(module, value.name) === null;
+    const imported = importOf(binding);
+    if (imported !== undefined) return imported.resolvedFile === null && holdsForeignValue(binding);
+    const declarator = variableDeclaration(binding);
+    if (declarator === null || declarator.id !== binding.declarations[0] || declarator.init === null) return false;
+    if (binding.declarations.length !== 1 || binding.references.some((entry) => entry.isWrite)) return false;
+    return certainlyForeign(module, declarator.init);
+  }
+  if (is.AwaitExpression(value)) return certainlyForeign(module, value.argument);
+  if (is.MemberExpression(value)) {
+    if (certainlyForeign(module, value.object)) return true;
+    // `window.analytics`: a global, unless the module writes it.
+    return foreignGlobalMember(module, value) && !value.computed && is.Identifier(value.property)
+      && globalWrites(module, value.property.name) === null;
+  }
+  if (is.CallExpression(value) || is.NewExpression(value)) return certainlyForeign(module, value.callee);
+  return false;
+}
+
+/**
  * Whether code may run foreign code where no call of it shows: it names a value foreign code
  * made, a global other code defined, code run from text, or a program function that does,
  * transitively. Such code cannot report every edit itself, so its caller observes it.
@@ -796,7 +828,24 @@ export function foreignGlobal(module: Module, name: string): boolean {
 const globalVerdicts = new WeakMap<Module, Map<string, boolean>>();
 
 /** The values a module stores into a global (`count = 1`, `window.count = 1`), or null if none. */
-function globalWrites(module: Module, name: string): Node[] | null {
+function globalWrites(module: Module, name: string): readonly Node[] | null {
+  let known = globalWriteLists.get(module);
+  if (known === undefined) {
+    known = new Map();
+    globalWriteLists.set(module, known);
+  }
+  let written = known.get(name);
+  if (written === undefined) {
+    written = findGlobalWrites(module, name);
+    known.set(name, written);
+  }
+  return written;
+}
+
+/** Asked at each call on a global (`certainlyForeign`), and each answer walks the module. */
+const globalWriteLists = new WeakMap<Module, Map<string, readonly Node[] | null>>();
+
+function findGlobalWrites(module: Module, name: string): readonly Node[] | null {
   const values: Node[] = [];
   walk(module.program, {
     enter: (node) => {

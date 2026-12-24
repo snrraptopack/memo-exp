@@ -33,10 +33,10 @@ import { alwaysPrimitive, containsJsx } from '../../core/plan/template';
 import { DETERMINISTIC_GLOBALS, hasDynamicScope } from '../../optimize/closed-lists';
 import { methodFact } from '../../optimize/method-facts';
 import type { Names } from '../../core/emit/names';
-import { enclosingFunction, type Module } from '../../core/syntax';
+import { enclosingFunction, findAll, type Module } from '../../core/syntax';
 import { returnsOnly } from './plan';
 import {
-  foreignGlobal, foreignGlobalMember, handsToForeign, hostPath, hostSteps, inForeignProgram, mayBeForeign,
+  certainlyForeign, foreignGlobal, foreignGlobalMember, handsToForeign, hostPath, hostSteps, inForeignProgram, mayBeForeign,
   mayRunForeignCode, outerParent, programFunctionOf, unwrapExpression,
 } from './foreign-values';
 
@@ -254,9 +254,10 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
  * An observed call's crossings (`mutations.ts`), which the observation copies itself: `copied` is
  * its copy of `call`, given back with what it hands wrapped, and `back` says whether its value
  * comes from foreign code where the observation does not register it (`foreign` is not `2`).
+ * `hold` names an optional call's observations, and declares the name where asked (`optionalCall`).
  */
 export function observedCrossing(
-  module: Module, call: Node, copied: Node, runtime: string,
+  module: Module, call: Node, copied: Node, runtime: string, hold: (declared: boolean) => string,
 ): { readonly call: Node; readonly back: boolean; readonly made: ((observing: readonly Node[]) => Node) | null } {
   const none = { call: copied, back: false, made: null };
   if (!inForeignProgram(module) || (!is.CallExpression(call) && !is.NewExpression(call))) return none;
@@ -265,7 +266,9 @@ export function observedCrossing(
   const hands = handsToForeign(module, call);
   const out = hands || hostGivenForeign(module, call);
   const back = !hands && valueUsed(module, call) && givesForeign(module, call);
-  const made = out ? handedCall(module, call, copied, runtime, hands) : null;
+  const made = out
+    ? handedCall(module, call, copied, runtime, hands) ?? optionalCall(module, call, copied, runtime, hands, hold)
+    : null;
   if (made !== null) return { call: copied, back, made };
   return { call: out ? withHandedArguments(module, call, hands, touched, copied, runtime) : copied, back, made: null };
 }
@@ -304,6 +307,60 @@ function handedCall(
   return (observing) => expression(`$$runtime.callHanded($$found, $$args, ${handed}, ${receiver}${tail(observing)})`, {
     runtime: runtimeOf(), found: foundCallee(module, call.callee, copied.callee, runtimeOf())!.node, args, ...named(observing),
   });
+}
+
+/**
+ * A call an optional chain may skip, still the program's own, whose observations start once its
+ * arguments are evaluated (`runtime`, `observeOptional`):
+ * `o.finish(sdk?.log(...o.args([rows[5].id], [0])))`. Started around the whole call instead, as
+ * the calls below are, they cannot know what it hands, so they register all that its arguments
+ * name (`rows`).
+ *
+ * Null where that is the only registration something gets, or where the call cannot be rebuilt:
+ * - the receiver is the program's own (`box.tick?.()`): a wrapper around it would end the chain;
+ * - the call is a link inside a longer chain (`sdk?.log(x).id`), `super`'s, a direct `eval`'s, or
+ *   contains markup;
+ * - finding the callee suspends: the held observations could then be another run's.
+ */
+function optionalCall(
+  module: Module, call: Call, copied: Node, runtime: string, hands: boolean, hold: (declared: boolean) => string,
+): ((observing: readonly Node[]) => Node) | null {
+  if (!is.CallExpression(call) || !is.CallExpression(copied) || containsJsx(call)) return null;
+  if (chainOf(module, call) === null || !(call.optional || mayShortCircuit(call.callee))) return null;
+  const callee = unwrapExpression(call.callee);
+  if (is.Super(callee) || (is.MemberExpression(callee) && is.Super(callee.object))) return null;
+  if (is.Identifier(callee) && callee.name === 'eval' && module.referenceOf(callee)?.binding === null) return null;
+  if (hands && is.MemberExpression(callee) && crossingValue(module, callee.object) && !certainlyForeign(module, callee.object)) {
+    return null;
+  }
+  if (suspends(call.callee)) return null;
+
+  const spread = call.arguments.some((argument) => is.SpreadElement(argument));
+  const handed = spread
+    ? 'true'
+    : `[${call.arguments.flatMap((argument, index) => crossingValue(module, argument) ? [index] : []).join(', ')}]`;
+  // An `await` in the arguments cannot move into a function, so there a variable holds them. Its
+  // two reads stand before the arguments are evaluated, so a later run cannot replace it between.
+  const variable = suspends(call);
+  const held = hold(variable);
+  const args = expression(`$$held.args($$args, ${handed})`, {
+    held, args: b.ArrayExpression({ elements: copied.arguments as never }),
+  });
+  const made = { ...copied, arguments: [b.SpreadElement({ argument: args } as never)] } as Node;
+
+  return (observing) => {
+    const observations = expression(`$$runtime.observeOptional(${observing.map((_, index) => `$$observe${index}`).join(', ')})`, {
+      runtime, ...Object.fromEntries(observing.map((observe, index) => [`observe${index}`, observe])),
+    });
+    return variable
+      ? expression('($$held = $$observations, $$held.finish($$made))', { held, made, observations })
+      : expression('(($$held) => $$held.finish($$made))($$observations)', { held, made, observations });
+  };
+}
+
+/** Whether evaluating `node` may suspend: an `await` or a `yield` of its own function. */
+function suspends(node: Node): boolean {
+  return findAll(node, 'AwaitExpression').length > 0 || findAll(node, 'YieldExpression').length > 0;
 }
 
 /**
@@ -349,11 +406,15 @@ function mayShortCircuit(node: Node): boolean {
   }
 }
 
-/** Whether a method's receiver is handed with the call: program data foreign code did not make. */
+/**
+ * Whether a method's receiver is handed with the call: anything but what foreign code certainly
+ * made, which is registered already. One that only may be foreign (`(ready ? box : sdk).attach()`)
+ * may be program data, which nothing else registers.
+ */
 function handsReceiver(module: Module, authored: Node): boolean {
   const callee = unwrapExpression(authored);
   return is.MemberExpression(callee) && !is.Super(callee.object) && !callee.optional
-    && crossingValue(module, callee.object) && !mayBeForeign(module, callee.object);
+    && crossingValue(module, callee.object) && !certainlyForeign(module, callee.object);
 }
 
 /**
@@ -418,7 +479,7 @@ function withHandedArguments(
   const target = unwrapExpression(call.callee);
   // A receiver foreign code made is its own already, registered where it came in.
   if (receiver && is.MemberExpression(target) && !is.Super(target.object) && chainOf(module, call) === undefined
-    && !target.optional && crossingValue(module, target.object) && !mayBeForeign(module, target.object)
+    && !target.optional && crossingValue(module, target.object) && !certainlyForeign(module, target.object)
     && target === call.callee && is.MemberExpression(callee)) {
     callee = { ...callee, object: touched(callee.object) } as typeof callee;
   }
@@ -441,7 +502,7 @@ function handedValues(module: Module, call: Call, receiver: boolean): { node: No
   }
   const target = unwrapExpression(call.callee);
   if (receiver && is.MemberExpression(target) && !is.Super(target.object) && chainOf(module, call) === undefined
-    && !target.optional && crossingValue(module, target.object) && !mayBeForeign(module, target.object)) {
+    && !target.optional && crossingValue(module, target.object) && !certainlyForeign(module, target.object)) {
     values.push({ node: target.object, spread: false });
   }
   return values;

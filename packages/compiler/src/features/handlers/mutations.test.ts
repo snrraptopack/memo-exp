@@ -58,6 +58,29 @@ it("marks the reads holding a package's value, here or through an import, and no
   expect(app).toMatch(/observeMutation\(\[\(\) => plain\], \[[\w$]+\]\)\.finish\(plain\.add/);
 });
 
+it('starts an optional call\'s observation from its arguments, unless its receiver needs registering', () => {
+  const emitted = (call: string) => compileModules({
+    './App.tsx': `import sdk from 'sdk';
+      import { box } from './box';
+      export function App() {
+        const rows = [{ id: 1 }];
+        return <button onClick={() => { ${call} }}>{rows[0].id}{box.count}</button>;
+      }`,
+    './box.ts': `import { install } from 'sdk'; export const box = { count: 0 }; install(box);`,
+  }, { entries: ['./App.tsx'] })['./App.tsx']!;
+
+  for (const call of ['sdk?.log(rows[0].id);', 'sdk.log?.(rows[0].id);', '(sdk?.log)(rows[0].id);', 'window.analytics?.track(rows[0].id);']) {
+    expect(emitted(call)).toMatch(/observeOptional\(\(\) => _MD\.observeMutation\(/);
+  }
+  // An author's own `_observed` is not taken.
+  expect(emitted('const _observed = 1; sdk?.log(rows[0].id, _observed);')).toMatch(/\.args\(\[rows\[0\]\.id, _observed\]/);
+  expect(emitted('const _observed = 1; sdk?.log(rows[0].id, _observed);')).not.toMatch(/\(\(_observed\) =>/);
+  // The observation around the call is all that registers `box`; a link inside a chain stays one.
+  for (const call of ['box.tick?.(rows[0].id);', 'box?.tick(rows[0].id);', 'void sdk?.log(rows[0].id).sent;']) {
+    expect(emitted(call)).not.toContain('observeOptional');
+  }
+});
+
 async function compile(body: string, handlers: string) {
   const code = compileModules({ './App.tsx': `export const log = []; export let run;
     export function App() { ${body}

@@ -1316,11 +1316,42 @@ function startObservations(observing: readonly StartObservation[], receiver: unk
   return observations;
 }
 
+/** An optional call's observations (`observeOptional`): `args` starts them, `finish` ends them. */
+interface OptionalObservation {
+  args(args: unknown[], handed: readonly number[] | true): Iterable<unknown>;
+  finish(result: unknown): unknown;
+}
+
 /**
- * What `callHanded` and `constructHanded` tell the observations they start. They register the
- * exact values handed, so an observation must not register what its reads name: `log(rows[5].id)`
- * hands a number, and registering `rows` made every later boundary compare the whole list.
- * `'primitives'`: nothing handed can be edited either, so the reads need no snapshot.
+ * The observations of a foreign call the program makes itself because its chain may skip it:
+ * `o.finish(sdk?.log(...o.args([rows[5].id], [0])))`. They start where `callHanded` starts them:
+ * after the arguments are evaluated, right before the call, knowing exactly what it hands. Only for
+ * a call whose receiver needs no registering, since nothing here sees it (`foreign-crossings.ts`,
+ * `optionalCall`).
+ *
+ * A chain that stopped evaluated no argument and made no call. Looking for the method may still
+ * have run foreign code (a getter), so the observations are made then, as of nothing handed.
+ */
+export function observeOptional(...observing: StartObservation[]): OptionalObservation {
+  let observations: Observation[] | null = null;
+  return {
+    args(args, handed) {
+      observations = startHandedObservations(observing, undefined, args, false);
+      registerArguments(args, handed);
+      return valuesOf(args);
+    },
+    finish(result) {
+      return finishObservations(observations ?? startHandedObservations(observing, undefined, [], false), result);
+    },
+  };
+}
+
+/**
+ * What `callHanded`, `constructHanded` and `observeOptional` tell the observations they start. They
+ * register the exact values handed, so an observation must not register what its reads name:
+ * `log(rows[5].id)` hands a number, and registering `rows` made every later boundary compare the
+ * whole list. `'primitives'`: nothing handed can be edited either, so only reads of foreign values
+ * need a snapshot.
  */
 let handing: 'values' | 'primitives' | null = null;
 
@@ -1432,6 +1463,14 @@ export function noteShownChange(): void {
 }
 
 /**
+ * The items at `indexes`. Apart from `observeMutation`, whose closures outlive the call: a callback
+ * there naming `reads` would keep every read alive with them (`retention.test.ts`).
+ */
+function pick<T>(items: readonly T[], indexes: readonly number[] = []): readonly T[] {
+  return indexes.map((index) => items[index]!);
+}
+
+/**
  * What foreign code an observed call may run (`observeMutation`'s `foreign`): 2, the callee is
  * foreign code, handed what the call names and returning what it made (`touchedByForeign`).
  */
@@ -1480,11 +1519,11 @@ export function observeMutation(
   const registered = handing !== null;
   // Handed only primitives, foreign code can edit only what it was handed before, which the
   // registry holds: comparing that answers for the call, whatever its reads name and however
-  // large. Not where the registry cannot be compared (`checkTouchable`), nor where a read holds a
-  // foreign value, which may hold more than was registered.
-  const byRegistry = handed && handing === 'primitives' && !packageReads?.length && !tracking() && !isBuilding();
-  let activeReads = byRegistry ? [] : reads;
-  let notifications = byRegistry ? [] : notify;
+  // large. Not where the registry cannot be compared (`checkTouchable`). A read holding a foreign
+  // value is still read (`lib` in `lib.log(rows[5].id)`): it may hold more than was registered.
+  const byRegistry = handed && handing === 'primitives' && !tracking() && !isBuilding();
+  let activeReads = byRegistry ? pick(reads, packageReads) : reads;
+  let notifications = byRegistry ? pick(notify, packageReads) : notify;
   let values: unknown[] = [];
   let reached: Set<object>[] = [];
   const objects = new Map<object, unknown[]>();
@@ -1557,10 +1596,6 @@ export function observeMutation(
     },
     check(final) {
       if (complete) return;
-      if (byRegistry) {
-        checkTouchable();
-        return;
-      }
       const changed = new Set<object>();
       for (const [object, prior] of objects) {
         const after = snapshot(object);
@@ -1593,6 +1628,8 @@ export function observeMutation(
       // A later recovery compares with what each read reaches now.
       if (!final && (moved || changed.size > 0)) observe();
       notifyAliases({ one: null, many: changed }, { kind: 'unknown' });
+      // After the reads: what they reported is current in the registry by now, so not again.
+      if (byRegistry) checkTouchable();
     },
   };
   const reference = new WeakRef(observation);

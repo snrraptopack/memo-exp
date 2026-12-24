@@ -6,7 +6,7 @@
  */
 import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
-import { calleeOf, callHanded, constructedProxy, constructHanded, methodOf, mutationTarget, observeMutation, touchedByForeign, watchForeign, watchMutationRoots } from '../src/mutation';
+import { calleeOf, callHanded, constructedProxy, constructHanded, methodOf, mutationTarget, observeMutation, observeOptional, touchedByForeign, watchForeign, watchMutationRoots } from '../src/mutation';
 import { enterCallback, leaveCallback } from '../src/write-batch';
 
 const runtimes: ApplicationRuntime[] = [];
@@ -334,6 +334,53 @@ it('`new` handed a primitive inspects none of the list it came from', () => {
     boundary(() => { constructHanded(Tracker, [rows[5]!.id], true, () => observeMutation([() => rows], [() => {}], [], 2)); });
     boundary(() => {});
     expect(inspected.count).toBe(0);
+  });
+});
+
+it('an optional call handed a primitive inspects none of the list it came from', () => {
+  application(() => {
+    // `sdk?.log(rows[5].id)`: the program makes the call, and the arguments start the observation.
+    const { rows, inspected } = countedRows();
+    const calls: unknown[] = [];
+    const sdk = { log: (...args: unknown[]) => { calls.push(...args); } } as { log(...args: unknown[]): void } | undefined;
+    boundary(() => {
+      const observed = observeOptional(() => observeMutation([() => rows], [() => {}], [], 2));
+      observed.finish(sdk?.log(...observed.args([rows[5]!.id], [0])));
+    });
+    boundary(() => {});
+    expect(calls).toEqual([5]);
+    expect(inspected.count).toBe(0);
+  });
+});
+
+it('a call on a package\'s value reads that value, and still none of the list', () => {
+  application(() => {
+    // `sdk.log(rows[5].id)`: `sdk` is a hidden read, whose own fields the page may show.
+    const { rows, inspected } = countedRows();
+    const sdk = { sent: 0, log(_id: number) { this.sent++; } };
+    let notices = 0;
+    boundary(() => {
+      callHanded(methodOf(sdk, 'log'), [rows[5]!.id], [0], false,
+        () => observeMutation([() => rows, () => sdk], [() => {}, () => { notices++; }], [1], 2));
+    });
+    boundary(() => {});
+    expect(notices).toBe(1);
+    expect(inspected.count).toBe(0);
+  });
+});
+
+it('an optional call that is skipped still reports what looking for its method edited', () => {
+  application(() => {
+    const state = { count: 0 };
+    const row = owner('row', () => state);
+    boundary(() => handOver(state));
+    const sdk = { get log(): undefined | ((id: number) => void) { state.count++; return undefined; } };
+    const before = row.notices;
+    boundary(() => {
+      const observed = observeOptional(() => observeMutation([() => state], [() => {}], [], 2));
+      observed.finish(sdk.log?.(...(observed.args([1], [0]) as Iterable<number> as [number])));
+    });
+    expect(row.notices).toBeGreaterThan(before);
   });
 });
 
