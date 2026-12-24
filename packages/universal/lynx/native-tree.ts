@@ -349,6 +349,12 @@ export class NativeNode extends ElementMembers {
   /** A scroll view's own height, from its last layout. */
   declare private shownHeight: number;
 
+  /** Whether the app has read `scrollHeight` since the content was laid out last (`scrollTo`). */
+  declare private gaveHeight: boolean;
+
+  /** Where the next frame is to show this scroll view, and what Lynx was asked for (`drawAt`). */
+  declare private nextPlace: { readonly place: () => number; asked: number } | undefined;
+
   /** What every node starts with. The prototype has it (see the class), so a node has only what became different. */
   static startAlike(): void {
     const every = NativeNode.prototype;
@@ -372,6 +378,7 @@ export class NativeNode extends ElementMembers {
     every.lastClick = 0;
     every.scrollPosition = { scrollTop: 0, scrollLeft: 0, scrollHeight: 0, scrollWidth: 0 };
     every.shownHeight = 0;
+    every.gaveHeight = false;
     every.stuckState = { kind: 'flow', by: 0 };
     every.recolors = false;
     every.isPaused = false;
@@ -930,6 +937,7 @@ export class NativeNode extends ElementMembers {
       const { height } = (event.detail ?? {}) as { readonly height?: unknown };
       if (typeof height === 'number') {
         this.shownHeight = height;
+        this.laidOutAnew();
       }
     }, {});
     // Lynx says how large the content is only as it scrolls. A chat asks for it before, to open at its end.
@@ -939,6 +947,8 @@ export class NativeNode extends ElementMembers {
         const { width, height } = (event.detail ?? {}) as { readonly width?: unknown; readonly height?: unknown };
         if (typeof width === 'number' && typeof height === 'number') {
           this.scrollPosition = { ...this.scrollPosition, scrollWidth: width, scrollHeight: height };
+          this.gaveHeight = false;
+          this.laidOutAnew();
         }
       }, {});
     }
@@ -1771,7 +1781,12 @@ export class NativeNode extends ElementMembers {
     }
     let lastWidth = -1;
     let lastHeight = -1;
-    const tell = (size: { readonly width?: unknown; readonly height?: unknown } | undefined) => {
+    const tell = (size: { readonly width?: unknown; readonly height?: unknown } | undefined): void => {
+      if (lynxIsFlushing()) {
+        // The app may change the page here, and that must not go into a half-done update. It is still before the drawing.
+        afterFlush(() => tell(size));
+        return;
+      }
       if (typeof size?.width === 'number' && typeof size.height === 'number' && this.isConnected) {
         const { width, height } = size;
         if (width === lastWidth && height === lastHeight) {
@@ -2565,7 +2580,8 @@ export class NativeNode extends ElementMembers {
    * is `horizontal` takes `left`.
    */
   scrollTo(options: { readonly top?: number; readonly left?: number; readonly behavior?: 'auto' | 'instant' | 'smooth' }): void {
-    const offset = this.hasAttribute('horizontal') || this.flow?.scrolls === 'x' ? options.left : options.top;
+    const isAcross = this.hasAttribute('horizontal') || this.flow?.scrolls === 'x';
+    const offset = isAcross ? options.left : options.top;
     if (offset === undefined) {
       return;
     }
@@ -2587,10 +2603,90 @@ export class NativeNode extends ElementMembers {
       this.invoke('scrollToPosition', { position: 0, offset: -top, smooth });
       return;
     }
-    const limit = this.scrollHeight > 0 && this.shownHeight > 0
-      ? Math.max(0, this.scrollHeight - this.shownHeight)
-      : offset;
-    this.invoke('scrollTo', { offset: Math.max(0, Math.min(offset, limit)), smooth });
+    if (isAcross) {
+      this.invoke('scrollTo', { offset: Math.max(0, offset), smooth });
+      return;
+    }
+
+    /** How far down it goes at most, as far as is known now. */
+    const last = () => {
+      const { scrollHeight } = this.scrollPosition;
+      return scrollHeight > 0 && this.shownHeight > 0 ? Math.max(0, scrollHeight - this.shownHeight) : undefined;
+    };
+    // An app that has read the height, and asks for the last line it knows of or further, wants the end. By the time Lynx
+    // is asked, that may be further down: what was added since is laid out, and the rest of a long list has come in. One
+    // that read it before the first layout got 0.
+    const limit = last();
+    const toEnd = this.gaveHeight && (limit === undefined ? offset === 0 : offset > 0 && offset >= limit);
+    const place = () => {
+      const furthest = last();
+      // Of a `<ScrollView>` only its `scroll` events say how tall it is. Lynx itself keeps it from going too far.
+      const end = this.flow?.inner === undefined ? Math.max(offset, furthest ?? 0) : furthest ?? 0;
+      return Math.max(0, toEnd ? end : Math.min(offset, furthest ?? offset));
+    };
+    if (!smooth && this.gaveHeight) {
+      this.drawAt(place);
+    }
+    this.invoke('scrollTo', () => ({ offset: place(), smooth }));
+  }
+
+  /**
+   * Have the next frame drawn at this place already. In a browser a layout is never seen before the code that corrects it
+   * has run: a chat opens at its last message, and stays there as a photo gets its height (`requestAnimationFrame`,
+   * `ResizeObserver`). Lynx's `scrollTo` comes too late for that. It goes by what is on the screen, so there it can only
+   * follow the drawing, and the chat was seen at its top first, and then jumping with each photo. The place a scroll view
+   * opens at is another matter: Lynx looks at it as it draws, and goes there once the content reaches that far.
+   *
+   * There may be more layouts before that frame, and each may leave less room to scroll, or more. So the place is worked
+   * out again after each (`laidOutAnew`), as a browser keeps a scroller within its content. Lynx never goes to one past
+   * the end. It takes whole pixels there, and `scrollTo`, which follows, does the rest of the last one.
+   */
+  private drawAt(place: () => number): void {
+    const next = { place, asked: 0 };
+    this.nextPlace = next;
+    if (HTML) {
+      beforeFlush(placeRest);
+    }
+    afterFlush(() => {
+      this.askForNextPlace();
+      // A place that could not be reached must not wait for the content to grow. Lynx may run a frame's callback in the
+      // frame that asks for it, before it draws. A timer that is set there comes after the drawing.
+      afterDrawing(this, () => setTimeout(() => {
+        if (this.nextPlace !== next || isDestroyed()) {
+          return;
+        }
+        this.nextPlace = undefined;
+        if (this.isConnected) {
+          this.openAt(0);
+          pageChanged();
+        }
+      }, 0));
+    });
+  }
+
+  private askForNextPlace(): void {
+    const next = this.nextPlace;
+    if (next === undefined || this.element === undefined || !this.isConnected) {
+      return;
+    }
+    const top = Math.max(0, Math.floor(next.place()));
+    if (top !== next.asked) {
+      next.asked = top;
+      this.openAt(top);
+      flushPage();
+    }
+  }
+
+  /** This scroll view, or what is in it, has another size. */
+  private laidOutAnew(): void {
+    if (this.nextPlace === undefined) {
+      return;
+    }
+    if (lynxIsFlushing()) {
+      afterFlush(() => this.askForNextPlace());
+    } else {
+      this.askForNextPlace();
+    }
   }
 
   /** Where this scroll view is now (`scroll-memory.ts`). */
@@ -3005,6 +3101,7 @@ export class NativeNode extends ElementMembers {
     if (this.localName === 'textarea') {
       return NaN;
     }
+    this.gaveHeight = this.isScrollable;
     return this.scrollPosition.scrollHeight || this.list?.estimatedHeight || 0;
   }
 

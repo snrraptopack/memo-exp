@@ -27,6 +27,7 @@ import { defineMissing } from './define';
 import { installDevice } from './device';
 import { DOMException } from './dom-exception';
 import { Event, EventTarget } from './events';
+import { webFrames } from './frames';
 import { installLanguage } from './language';
 import { structuredClone } from './structured-clone';
 import { TextDecoder, TextEncoder } from './text';
@@ -60,19 +61,10 @@ installDevice();
 const timeOrigin = Date.now();
 defineMissing('performance', { timeOrigin, now: () => Date.now() - timeOrigin });
 
-// Lynx tells a frame its time since the device started. In a browser it is on `performance.now()`'s clock, and an app
-// that takes one from the other gets how long something has been going on.
-const nextFrame = (globalThis as { requestAnimationFrame?: (callback: (time: number) => void) => number }).requestAnimationFrame;
+const nextFrame = (globalThis as { requestAnimationFrame?: Parameters<typeof webFrames>[0] }).requestAnimationFrame;
 if (nextFrame !== undefined) {
-  Object.defineProperty(globalThis, 'requestAnimationFrame', {
-    configurable: true,
-    writable: true,
-    value: (callback: (time: number) => void) => nextFrame(() => {
-      callback(performance.now());
-    }),
-  });
+  Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, writable: true, value: webFrames(nextFrame) });
 }
-
 
 // In place of Lynx's own, which this wraps.
 Object.assign(globalThis, webTimers(globalThis as unknown as LynxTimers));

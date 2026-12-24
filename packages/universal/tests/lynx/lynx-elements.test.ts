@@ -67,7 +67,15 @@ function stubAndroid(): void {
   });
 }
 
-mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestroyed: () => false }));
+/** What Lynx tells the page in the middle of a flush. */
+let duringFlush: () => void = () => {};
+
+mock.module('@lynx-js/lynx-runtime/mts', () => ({
+  flushElementTree() {
+    duringFlush();
+  },
+  isDestroyed: () => false,
+}));
 
 const { flushPage } = await import('../../lynx/flush');
 const { setStyleNotes } = await import('../../lynx/style-notes');
@@ -786,4 +794,109 @@ it('says where the cursor of an HTML field stands, and puts it elsewhere', async
 
   // What is no field has none.
   expect(html('div', '', view).selectionStart).toBeNull();
+});
+
+/** A chat of HTML tags in a box that scrolls, and what tells it how large it and its messages are laid out. */
+function scroller(className = 'scroll') {
+  setStyleNotes({
+    blurs: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [],
+    hints: [{ classes: ['scroll'], scroll: 'y' }, { classes: ['across'], scroll: 'x' }],
+  });
+  const { view } = pageWithView();
+  const chat = html('div', className, view);
+  html('div', 'column', chat);
+  flushPage();
+  const content = fake(chat).children[0]!;
+  return {
+    chat,
+    isShownAt: () => fake(chat).attributes['initial-scroll-offset'],
+    lay: (height: number, inside: number) => {
+      happen(content, 'layoutchange', { width: 300, height: inside });
+      happen(fake(chat), 'layoutchange', { width: 300, height });
+    },
+  };
+}
+
+const nextTimers = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+
+it('has a chat that is scrolled to its end drawn there at once', async () => {
+  const { chat, isShownAt, lay } = scroller();
+  lay(500, 2000);
+  chat.scrollTo({ top: chat.scrollHeight });
+  flushPage();
+  // Lynx's own `scrollTo` comes only after the first drawing.
+  expect([isShownAt(), called]).toEqual([1500, []]);
+  // Before it is drawn, a bar beside it leaves and a photo gets its height.
+  lay(600.5, 2000);
+  expect(isShownAt()).toBe(1399);
+  lay(600.5, 2300);
+  expect(isShownAt()).toBe(1699);
+
+  await nextTimers();
+  expect(called).toEqual(['scrollTo {"offset":1699.5,"smooth":false}']);
+  // From then on it is where the person has it.
+  expect(isShownAt()).toBe(0);
+  lay(600.5, 2600);
+  expect(isShownAt()).toBe(0);
+});
+
+it('takes a chat to its end that asked for its height before it was laid out', async () => {
+  const { chat, isShownAt, lay } = scroller();
+  chat.scrollTop = chat.scrollHeight;
+  lay(500, 2000);
+  expect(isShownAt()).toBe(1500);
+  await nextTimers();
+  expect(called).toEqual(['scrollTo {"offset":1500,"smooth":false}']);
+});
+
+it('keeps to the place in the middle that an app asks for', async () => {
+  const { chat, isShownAt, lay } = scroller();
+  lay(500, 2000);
+  const before = chat.scrollHeight;
+  // Older messages came in above.
+  lay(500, 2700);
+  chat.scrollTop += chat.scrollHeight - before;
+  flushPage();
+  expect(isShownAt()).toBe(700);
+  await nextTimers();
+  expect(called).toEqual(['scrollTo {"offset":700,"smooth":false}']);
+
+  // One that has not asked how tall it is has no layout to correct, and goes the plain way.
+  lay(500, 2700);
+  called = [];
+  chat.scrollTop = 300;
+  flushPage();
+  expect(isShownAt()).toBe(0);
+  await nextTimers();
+  expect(called).toEqual(['scrollTo {"offset":300,"smooth":false}']);
+});
+
+it('scrolls a row sideways as far as it is asked, however tall it is', async () => {
+  const { chat, lay } = scroller('across');
+  lay(100, 100);
+  chat.scrollTo({ left: 240 });
+  await nextTimers();
+  expect(called).toEqual(['scrollTo {"offset":240,"smooth":false}']);
+});
+
+it('tells a `ResizeObserver` of a size once Lynx is done with the layout, and before it draws', async () => {
+  const { chat } = scroller();
+  const { ResizeObserver } = await import('../../lynx/resize-observer');
+  await nextTimers();
+  const heights: number[] = [];
+  let isInFlush = false;
+  new ResizeObserver(([entry]) => {
+    expect(isInFlush).toBe(false);
+    heights.push(entry!.contentRect.height);
+  }).observe(chat);
+  await nextTimers();
+
+  duringFlush = () => {
+    isInFlush = true;
+    happen(fake(chat), 'layoutchange', { width: 300, height: 480 });
+    isInFlush = false;
+  };
+  flushPage();
+  duringFlush = () => {};
+  expect(heights).toEqual([480]);
 });

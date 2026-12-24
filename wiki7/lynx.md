@@ -483,6 +483,46 @@ A `ref` on a `ScrollView` or a `TextInput` gives its element, as on the web. A s
 `scrollTop`, to read and to set, and `scrollTo({ top, behavior })`; a distance past the end stops at
 the end. A text input has `focus()` and `blur()`, which open and close the phone's keyboard.
 
+### What an app corrects before anyone sees it
+
+A browser goes through each frame in one order: `requestAnimationFrame`, the layout, `ResizeObserver`, and only then the drawing. An app that
+puts something right in one of the first is never seen before it did. A chat relies on that to open at its last message, and to stay there
+while its photos load. Here Lynx drew in between. Kasa's chat was seen at its first message, then at its end, then twenty messages higher as
+the photos got their heights, and then right.
+
+| | |
+| --- | --- |
+| `requestAnimationFrame` | What it changes is flushed right after it, for the frame about to be drawn ([frames.ts](../packages/universal/lynx/web-platform/frames.ts)) |
+| `ResizeObserver` | Lynx tells of sizes in the middle of a flush (`updateLayout` sends `layoutchange`). The app hears of it right after the flush, which is still before the drawing (`watchSize`) |
+| `scrollTo`, `scrollTop = …` | Lynx's own `scrollTo` goes by what is on the screen, so it can only follow the drawing. `initial-scroll-offset` can do what is needed at any time: Lynx looks at it **as it draws** (`handleComputeScroll`), and goes there if the content reaches that far. So an app that has read `scrollHeight` gets that first, and `scrollTo` after it (`drawAt` in `native-tree.ts`) |
+
+Three things to know of the last one:
+
+- **It never goes to a place past the end**, and there may be more layouts before the drawing. Kasa's tab bar left in one of them, and the place
+  was a hundred pixels too far. So the place is worked out again after each layout.
+- **Who asks for the end gets the end as it is by then**, and not as it was when `scrollHeight` was read. In a browser reading it lays the page
+  out. Here that is not possible in the middle of an update, so an app that reads it before the first layout gets 0, and still goes to the end.
+- **It is taken back after the drawing**, or a list would jump there when it grows later. Lynx may run the callback of a
+  `requestAnimationFrame` in the very frame that asks for it, before the drawing. A `setTimeout` set in such a callback comes after it.
+
+To see it, take pictures of the emulator as fast as it can from the moment of the press (`screencap` to raw files), and look at each.
+A page that comes in looks too large and moved to the side in its first frame. That is the motion (`page-motion.ts`), and no missing padding.
+
+### A picture has its room before it has loaded
+
+An `<img>` that the CSS gives no height is a flat line until its file has said how large it is, and then everything below it jumps. A browser does
+the same the first time. The next time it has the picture at hand, and a phone's app should be no worse.
+
+Lynx has a place for it: a cache of the sizes by address, which it fills as pictures load and asks as it lays one out. Only views in a group get
+one, for as long as the app runs. Any view takes one by `LynxContext.setRuntimeCacheManager`, so the page has ours, which is kept on disk
+([PictureSizes.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PictureSizes.java)): 2000 addresses, those used last.
+
+**That alone makes it worse.** Lynx's part in the layout (`AutoSizeImage`, 4.3.0) hears of `auto-size` only from the picture that has loaded. So it did
+not use the size it had looked up, and when the picture came it found that the size was not new, and laid nothing out: the photo stayed flat for good.
+[PictureBehavior.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PictureBehavior.java) registers Lynx's own image with a part
+in the layout that takes the `auto-size` attribute itself, and fits a picture of a known size as Lynx does. A file that changed at the same address
+has its new size once it has loaded. The desktop has none of this yet.
+
 ### Look at the page, and touch it, without a phone or a graphics card
 
 Lynxtron runs without a window (`windowless: true`), and its developer tools work there: `devtool.setDevToolEnabled(true)`, then
@@ -1301,6 +1341,10 @@ How to read a stop, by the first lines of its place:
 bundle, 4.4 for the page), and 2.5 s opened again with the app in memory. Most of the longest stops after the page showed, of 1.5 to 3.4 s,
 were in `nSyncAndDrawFrame`. The browser engine took 3 to 4 s more the first time, after the page was there. The same was not measured on a phone.
 
+**The phone's languages** ([LocalesApi.java](../packages/universal/android-apis/locales/LocalesApi.java)) take half a second to a whole one to read. They are
+saved, but for the app as it was installed, so each update and each `auwla android` read them again, on the main thread. Now they are kept
+until the languages, Android or what is read of them changes (`LocaleReader.VERSION`), and are read on a thread of their own while the screen is made.
+
 A `<WebView>` is made after the page's first frame ([WebViewBehavior.java](../packages/universal/android-elements/webview/WebViewBehavior.java)).
 Android starts a browser engine for the first one, on the main thread, and Lynx did so while it built the page.
 
@@ -1345,7 +1389,8 @@ The keyboard takes its space from the page either way, so a field at the bottom 
 
 Lynx's drawing library (`libserval_svg.so`) comes for phones only, so on the emulator an `<svg>` stayed empty. A debug build
 draws it there with AndroidSVG ([EmulatorSvg.java](../packages/universal/android-elements/svg/debug/EmulatorSvg.java)). A phone
-always has Lynx's own, and a release has no trace of the other.
+always has Lynx's own, and a release has no trace of the other. It draws in CSS pixels as Lynx's does, and not in the screen's, which made
+every icon tiny on the emulator.
 
 A release holds the libraries for phones only. The emulator's (`x86_64`) are in debug builds:
 Fresco 2.3.0's do not load with the 16 KB memory pages Google Play asks 64-bit libraries to

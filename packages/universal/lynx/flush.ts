@@ -14,7 +14,8 @@
  *
  * **What changes the page need not flush it.** A handler of the app's is followed by a flush. A timer, the answer to a
  * `fetch` or a promise is not, and a browser shows what those change with the next frame. So each change says that there
- * is one (`pageChanged`), and what no flush has shown by the next frame is shown then.
+ * is one (`pageChanged`), and what no flush has shown by the next frame is shown then. What `requestAnimationFrame` changes
+ * is for the frame about to be drawn, and is flushed at once (`web-platform/frames.ts`).
  *
  * One thing needs two flushes. A view that leaves must have its children's removal shown first, or
  * Lynx destroys it with children it still knows. So an emptied view stays, unseen, until the flush
@@ -27,6 +28,7 @@ import { flushElementTree, isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { afterDrawing } from './after-drawing';
 import { beginHintsPass, endHintsPass } from './style-notes';
+import { afterEachFrame } from './web-platform/frames';
 
 /** Whether the app is on the page. Lynx shows what is built before that by itself, all at once. */
 let isMounted = false;
@@ -38,6 +40,7 @@ let isAwaited = false;
 /** The app is on the page, and from now on its changes show by themselves. Or it is there no more. */
 export function pageMounted(isThere = true): void {
   isMounted = isThere;
+  afterEachFrame(isThere ? showWhatChanged : () => {});
 }
 
 /** Something on the page is another now: it shows with the next flush, and by the next frame at the latest. */
