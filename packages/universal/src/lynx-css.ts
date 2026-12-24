@@ -47,6 +47,7 @@ import { dropNames, gridByPart, namedGrids, numberPlaces, rowPlaces, type NamedG
 import { followColor, takesColorHere, variablesWithin, weightByAxis } from './css-companions.ts';
 import { heightRules, mayOverlap, rowShares, sharesOf, type RowShares } from './css-rows.ts';
 import { gatherRules } from './css-rules.ts';
+import { needsSides, sidesOf, type SideHints } from './css-sides.ts';
 import { growWithWindow } from './css-sizes.ts';
 import {
   COLOR_MIX, colorOfMix, declarationOf, nativeDeclarations, nativeVariable, paintsOf, sameMix, stopsInPercent, valueOf, type Paint, type Pair,
@@ -98,7 +99,7 @@ export interface ScopedVars extends Pick<StyleHint, 'classes' | 'under' | 'media
  * What a rule says that decides how an HTML element is built, and not only how it looks: a `<span>` is
  * words in a line, unless its class makes it a box (`lynx/flow.ts`).
  */
-export interface StyleHint {
+export interface StyleHint extends SideHints {
   /** The classes of the element the rule selects. */
   readonly classes: readonly string[];
   /** The classes on what the element has to stand in, from the outside in: `.system span` has `[['system']]`. */
@@ -204,6 +205,8 @@ export interface CssNotes {
   readonly schemes: { readonly classes: readonly string[]; readonly on?: 'dark' | 'light'; readonly scheme: 'dark' | 'light' }[];
   /** The classes by which an element changes the styles of those in it (`noteSurroundings`). */
   readonly around?: string[];
+  /** Whether the hints say what boxes have beside their width (`css-sides.ts`). */
+  sides?: true;
 }
 
 export function cssNotes(): CssNotes {
@@ -249,6 +252,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   const weights: string[] = [];
   const asked: string[] = [];
   const notes = cssNotes();
+  const rules: Rule[] = [];
   let stylesTags = false;
   let placesOwn = files.some((css) => /\b(?:align|justify|place)-self\b/.test(css));
   for (const css of files) {
@@ -286,7 +290,13 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
         placesOwn = said.some((name) => /^(?:justify|place)-items$/.test(name)) && !said.includes('display');
       }
       stylesTags ||= node.type === 'TypeSelector' && HTML_TAGS.has(node.name);
+      if (node.type === 'Rule') {
+        rules.push(node);
+      }
     });
+  }
+  if (needsSides(files, rules)) {
+    notes.sides = true;
   }
   return {
     notes,
@@ -378,6 +388,10 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       // Note layout hints before rewriting declarations (e.g. `inline-flex` → `flex`) so Flow
       // still knows whether an element stands inline among words.
       noteHints(rule, media, notes, context.placesOwn);
+      const sides = notes.sides === true ? sidesOf(rule, context.variables) : {};
+      if (Object.keys(sides).length > 0) {
+        pushHint(rule, media, sides, notes);
+      }
       rewriteDeclarations(rule, context, paddedInsetRings);
       const textCursor = cursorTextRule(rule);
       if (textCursor !== null && list !== null && item !== null) {

@@ -513,6 +513,11 @@ export function pageClassesForThoseWithin(): string {
   return classesForThoseWithin([...pageClasses].join(' '));
 }
 
+/** Whether the hints say what boxes have beside their width. */
+export function notesSides(): boolean {
+  return notes.sides === true;
+}
+
 /** The attributes some style selects by, each with the class that stands for it. */
 export function selectedAttributes(): StyleNotes['attributes'] {
   return notes.attributes;

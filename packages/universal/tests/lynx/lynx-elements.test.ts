@@ -424,6 +424,35 @@ it('puts a box with auto margins across its parent, unless that is a flexbox', (
   expect(fake(inRow).classes).not.toContain('aw-across');
 });
 
+it('leaves the padding out of the width of a box in the middle, and a button as wide as its words', () => {
+  const css = '.page{margin:0 auto;padding:0 20px;border-left:4px solid red}.page.flat{padding:0;border:0}.page.within{box-sizing:border-box}.fixed{margin:0 auto;padding:0 20px;width:200px}'
+    + '.list{margin:0 auto}.press{margin:0 auto;padding:0 20px}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const outer = html('div', 'outer', view);
+  const [page, within, fixed] = ['page', 'page within', 'fixed'].map((name) => html('div', name, outer));
+  const list = html('ul', 'list', outer);
+  const press = html('button', 'press', outer);
+  flushPage();
+  expect(fake(page!).classes).toContain('aw-across-center aw-across-beside');
+  expect(fake(page!).styles).toContain('--aw-beside: (20px + 20px + 4px);');
+  expect(fake(list).styles).toContain('--aw-beside: (40px);');
+  // Its padding is within its width here, or it has a width of its own.
+  expect(fake(within!).classes).toContain('aw-across-center aw-across-full');
+  expect(fake(fixed!).classes).toContain('aw-across-center');
+  expect(fake(fixed!).classes).not.toContain('aw-across-beside');
+  expect(fake(press).classes).toContain('aw-across-center');
+  expect(fake(press).classes).not.toMatch(/aw-across-(?:full|beside)/);
+
+  // And as a class takes the padding away.
+  page!.className = 'page flat';
+  flushPage();
+  expect(fake(page!).classes).toContain('aw-across-center aw-across-full');
+  expect(fake(page!).styles).not.toContain('--aw-beside');
+});
+
 it("gives a text field in a flexbox's row a width to start from, and one that is stretched none", () => {
   const css = '.row{display:flex}.column{display:flex;flex-direction:column}.back{flex-direction:row}'
     + '.wraps{display:flex;flex-flow:column wrap}.grid{display:grid;grid-template-columns:1fr 1fr}';

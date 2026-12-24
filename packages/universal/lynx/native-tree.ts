@@ -309,6 +309,8 @@ export class NativeNode extends ElementMembers {
   /** The box around a `<textarea>` on the desktop, which has its padding, its edge and its size. */
   private frame: TextFrame | undefined;
   private across: string | undefined;
+  /** Its padding and its edges, which take from the room it has for its width (`setAcross`). */
+  private besideWidth: string | undefined;
   /** Every class the Lynx element was given last. */
   allClasses = '';
   shownClasses = '';
@@ -540,10 +542,14 @@ export class NativeNode extends ElementMembers {
     }
   }
 
-  setAcross(classes: string | undefined): void {
+  setAcross(classes: string | undefined, beside: string | undefined): void {
     if (classes !== this.across) {
       this.across = classes;
       this.applyClasses();
+    }
+    if (beside !== this.besideWidth) {
+      this.besideWidth = beside;
+      this.showStyle();
     }
   }
 
@@ -1781,7 +1787,9 @@ export class NativeNode extends ElementMembers {
     const stuckFixed = this.stuck !== undefined && this.stuckState.kind === 'fixed'
       ? `; position: fixed; top: ${this.stuckState.top}px; left: ${this.stuckState.left}px; width: ${this.stuckState.width}px; margin: 0px;`
       : '';
-    const style = stuckFlow + filled + raised + tall + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? '')) + stuckFixed;
+    // A class takes it from the width (`html.css`), as Lynx knows no variable in a `calc()` of an element's own style.
+    const across = this.besideWidth === undefined ? '' : `--aw-beside: ${this.besideWidth}; `;
+    const style = stuckFlow + filled + raised + tall + across + columns + (this.isTextField ? this.heightByPadding : '') + fromAttributes + intrinsic + withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? '')) + stuckFixed;
     if (this.flow?.scrolls !== undefined) {
       __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
     } else if (this.frame !== undefined) {

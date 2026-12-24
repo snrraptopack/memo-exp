@@ -129,6 +129,11 @@
   width: 100%;
 }
 
+/* The same for one with padding or edges beside its width, which the page adds up (`besideWidth`, `lynx/flow.ts`). */
+.aw-across-beside.aw-across-beside.aw-across-beside.aw-across-beside.aw-across-beside.aw-across-beside.aw-across-beside.aw-across-beside {
+  width: calc(100% - var(--aw-beside));
+}
+
 /* `justify-self` in a grid that is a column of flexbox here (`acrossStack`, `lynx/flow.ts`). */
 .aw-self-start.aw-self-start.aw-self-start.aw-self-start.aw-self-start.aw-self-start.aw-self-start.aw-self-start {
   align-self: flex-start;

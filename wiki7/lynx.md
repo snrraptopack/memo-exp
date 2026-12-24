@@ -592,6 +592,12 @@ them; its `linear` lays out as a browser's block does.
 much too far to the right. With 12 px of padding, Kasa's message bar ended 12 px outside its place. The build notes such margins
 (`StyleHint.across`), and [flow.ts](../packages/universal/lynx/flow.ts) says it with `align-self` where the parent is no flexbox.
 
+Such a box then has to be told how wide it is, and `100%` is too much for one with padding beside its width:
+`.page { max-width: 1100px; margin: 0 auto; padding: 0 20px }` ran 20 px over both edges of a phone's screen. So the build notes
+the padding and the edges too ([css-sides.ts](../packages/universal/src/css-sides.ts)), and the page takes them off (`besideWidth`).
+An app with `* { box-sizing: border-box }` needs none of that, and gets no such notes. A `<button>` and a `<table>` in the middle are
+as wide as what is in them, as in a browser.
+
 A gradient's stops are only percentages in Lynx, and with a length it leaves the gradient out. A dotted background is such a
 gradient in a small tile, so the build works the lengths out from its `background-size` (`stopsInPercent`).
 

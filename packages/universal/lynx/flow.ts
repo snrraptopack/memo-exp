@@ -26,7 +26,7 @@ import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } f
 import { beforeFlush, removeOnceEmptied } from './flush';
 import type { RowShares } from '../src/css-rows';
 import { rowClasses } from './row-shares';
-import { hintsOf, selectedPlaces, type Hints } from './style-notes';
+import { hintsOf, notesSides, selectedPlaces, type Hints } from './style-notes';
 
 /** The tags whose content this lays out. */
 const FLOW_TAGS: ReadonlySet<string> = new Set([...BLOCK_TAGS, ...INLINE_TAGS, 'button']);
@@ -90,8 +90,11 @@ export interface FlowNode {
   keepOver(hints: Hints): void;
   /** Keep to the top as the page scrolls, where Lynx has no such thing. */
   keepSticky(hints: Hints): void;
-  /** Where it stands across its parent, if its margins are to say so, and whether it is as wide as there is room. */
-  setAcross(classes: string | undefined): void;
+  /**
+   * Where it stands across its parent, if its margins are to say so, and whether it is as wide as there is room: that
+   * is without what it has `beside` its width.
+   */
+  setAcross(classes: string | undefined, beside: string | undefined): void;
 }
 
 /** A Lynx element in its place, and for one made here, what is in it. */
@@ -305,9 +308,10 @@ export class Flow implements GrowingBox {
       if (child.localName === 'input') {
         child.setInRow(isRow);
       }
-      const across = flex ? (this.hints.stack === true ? acrossStack(child, this.hints.items) : undefined) : acrossOf(child);
+      const beside = flex ? undefined : besideWidth(child);
+      const across = flex ? (this.hints.stack === true ? acrossStack(child, this.hints.items) : undefined) : acrossOf(child, beside);
       const row = rows?.get(child);
-      child.setAcross(across === undefined || row === undefined ? across ?? row : `${across} ${row}`);
+      child.setAcross(across === undefined || row === undefined ? across ?? row : `${across} ${row}`, beside);
       child.flow?.settle(hasWords && !flex);
     }
 
@@ -662,12 +666,42 @@ function inDrawingOrder(children: readonly FlowNode[]): readonly FlowNode[] {
  * The classes that put a box with `auto` margins where a browser does, in a parent that is no flexbox. Lynx forgets the
  * parent's padding as it works such margins out, so the box would stand that much too far to the right.
  */
-function acrossOf(node: FlowNode): string | undefined {
+function acrossOf(node: FlowNode, beside: string | undefined): string | undefined {
   const { across, apart, wide } = node.flow === undefined ? {} as Hints : hintsOf(node);
   if (apart === true || (across !== 'center' && across !== 'end')) {
     return undefined;
   }
-  return `aw-across-${across}${wide === true ? '' : ' aw-across-full'}`;
+  const width = wide === true || WIDE_AS_CONTENT.has(node.localName) ? '' : beside === undefined ? ' aw-across-full' : ' aw-across-beside';
+  return `aw-across-${across}${width}`;
+}
+
+/** The tags that a browser makes no wider than what is in them, although they stand on a line of their own. */
+const WIDE_AS_CONTENT: ReadonlySet<string> = new Set(['button', 'table']);
+
+/** What `html.css` gives a tag beside its width, as `sidesOf` in `src/css-sides.ts` tells it of a rule. */
+const LIST_SIDES: Hints = { padLeft: '40px' };
+const SIDES_OF_TAG: Readonly<Record<string, Hints>> = {
+  ul: LIST_SIDES,
+  ol: LIST_SIDES,
+  dd: LIST_SIDES,
+  fieldset: { padLeft: '12px', padRight: '12px', edgeLeft: '1px', edgeRight: '1px' },
+};
+
+/**
+ * What a box in the middle has beside its width, all of it together: that much less of the room is left for its width.
+ * Undefined for one that has nothing, and for one that is not as wide as there is room.
+ */
+function besideWidth(node: FlowNode): string | undefined {
+  if (!notesSides() || node.flow === undefined) {
+    return undefined;
+  }
+  const hints = hintsOf(node);
+  if ((hints.across !== 'center' && hints.across !== 'end') || hints.wide === true || hints.sidesWithin === true) {
+    return undefined;
+  }
+  const { padLeft, padRight, edgeLeft, edgeRight } = { ...SIDES_OF_TAG[node.localName], ...hints };
+  const beside = [padLeft, padRight, edgeLeft, edgeRight].filter((size) => size !== undefined && !/^0(?:[a-z]+)?$/.test(size));
+  return beside.length === 0 ? undefined : `(${beside.join(' + ')})`;
 }
 
 const SELF: Readonly<Record<string, string>> = {

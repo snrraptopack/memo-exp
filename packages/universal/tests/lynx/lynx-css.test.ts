@@ -129,6 +129,42 @@ it('notes who asks for a place across such a stack', () => {
   ]);
 });
 
+/** What the notes say of the sides of each rule's boxes, by its first class. */
+function sidesIn(css: string): Record<string, unknown> {
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  return Object.fromEntries(context.notes.hints.map(({ classes, padLeft, padRight, edgeLeft, edgeRight, sidesWithin }) => (
+    [classes[0]!, [padLeft, padRight, edgeLeft, edgeRight, sidesWithin]]
+  )));
+}
+
+it('notes what a box has beside its width, for an app that puts one in the middle', () => {
+  const css = ':root{--pad:0 18px;--gap:24px}.page{max-width:900px;margin:0 auto}'
+    + '.a{padding:1px 2px 3px 4px}.b{padding:0 20px;padding-left:5px}.c{padding-inline:1px 2px}.d{padding:var(--pad)}.e{padding:0 calc(var(--gap) + 4px)}'
+    + '.f{border:solid red}.g{border:0}.h{border-left:4px solid red}.i{border-width:1px 2px}.j{box-sizing:border-box}'
+    + '.k{padding:0 max(16px,env(safe-area-inset-left))}';
+  expect(sidesIn(css)).toMatchObject({
+    a: ['4px', '2px', undefined, undefined, undefined],
+    b: ['5px', '20px', undefined, undefined, undefined],
+    c: ['1px', '2px', undefined, undefined, undefined],
+    d: ['18px', '18px', undefined, undefined, undefined],
+    e: ['(var(--gap) + 4px)', '(var(--gap) + 4px)', undefined, undefined, undefined],
+    f: [undefined, undefined, '3px', '3px', undefined],
+    g: [undefined, undefined, '0', '0', undefined],
+    h: [undefined, undefined, '4px', undefined, undefined],
+    i: [undefined, undefined, '2px', '2px', undefined],
+    j: [undefined, undefined, undefined, undefined, true],
+    // Lynx pads by the plain length of a `max()` that has a variable.
+    k: ['16px', '16px', undefined, undefined, undefined],
+  });
+});
+
+it('notes no sides where nothing is in the middle, or every box has its padding within its width', () => {
+  const none = [undefined, undefined, undefined, undefined, undefined];
+  expect(sidesIn('.a{padding:0 20px}').a).toEqual(none);
+  expect(sidesIn('*,*::before{box-sizing:border-box}.page{margin:0 auto}.a{padding:0 20px}').a).toEqual(none);
+});
+
 it('takes rules out of the rules they are written in', () => {
   expect(flatCss('.card { color: red; h2 { margin: 0; } }').replace(/\s+/g, ' ').trim()).toBe('.card { color: red; } .card h2 { margin: 0; }');
 });
