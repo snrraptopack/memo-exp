@@ -111,17 +111,17 @@ chat led to about 9,860 objects, at every check. The native nodes now hide their
 
 **An idea, not tried.** The same `isHandle` check in `editedWithin`.
 
-## A page is worked out again when a value comes back the same
+## One changed field in an answer runs every reader of the answer again
 
-**What happens.** A read that is asked again, or a live value the server sends on connecting, makes everything that uses it run
-again, also when the answer is the one already shown. In Kasa's chat of 70 messages every row then runs, and no element changes.
+**What happens.** A source is followed as a whole. When the server answers with one other field, everything that reads any field of it
+runs again. In Kasa's chat of 120 messages a member's new `lastSeen` runs every row, and no row changes. An answer that is equal in all
+is left out since 24 December 2026 (`packages/data/src/same-data.ts`).
 
-**Where it shows.** In a browser it takes some milliseconds. Lynx has no compiler for JavaScript on its main thread, so it took 0.3 to 1.1 s
-each time, three to five times for each chat opened (Lynx on Linux, 22 December 2026). A large part of it went to
-`packages/data/src/source-readiness.ts`, which checks for each value of each row whether its source is ready.
+**Where it shows.** In a browser it takes some milliseconds. Lynx has no compiler for JavaScript on its main thread, so it takes about
+0.8 s there, right after the chat shows.
 
-**Ideas, not tried.** Compare a new answer with the one shown before publishing it. Skip the readiness checks for a row whose
-sources are all settled.
+**Ideas, not tried.** Follow the fields that are read, as is done for an object of the app's own. Keep the parts of the data that are
+equal and skip a row whose values are all as they were. Skip the readiness checks for a row whose sources are all settled.
 
 ## Adding one
 

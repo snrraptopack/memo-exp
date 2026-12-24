@@ -350,6 +350,11 @@ export function subscribeFormSource<T>(
   return controller.notifier.subscribe(() => listener(formSourceSnapshot(form)));
 }
 
+/** Another number after each change of the form. Its data is always the form itself, so this alone tells of one. */
+export function formSourceVersion(form: FormSource<unknown>): number {
+  return controllers.get(form)?.version ?? 0;
+}
+
 export function formSourceOperationId<T>(form: FormSource<T>): string {
   return controllers.get(form)?.current?.id ?? '';
 }

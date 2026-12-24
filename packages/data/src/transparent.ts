@@ -18,6 +18,7 @@ import {
   fetchResourcePayloadSnapshot,
   fetchResourceIsFiniteStream,
   fetchResourceIsLive,
+  fetchResourceWritten,
   isExplicitResource,
   isFetchResource,
   retryFetchResourceIfLive,
@@ -120,9 +121,8 @@ interface SourceView {
   readonly data: unknown;
   readonly error: unknown;
   readonly status: string;
-  readonly pending: boolean;
-  readonly refreshing: boolean;
-  readonly streaming: boolean;
+  /** Another value after a write to the data in place (`fetchResourceWritten`). */
+  readonly written: unknown;
 }
 
 function sourceView(resource: FetchResource<unknown>): SourceView {
@@ -132,24 +132,18 @@ function sourceView(resource: FetchResource<unknown>): SourceView {
     data: snapshot.data,
     error: snapshot.error,
     status: snapshot.status,
-    pending: snapshot.pending,
-    refreshing: snapshot.refreshing,
-    streaming: snapshot.streaming === true,
+    written: fetchResourceWritten(resource),
   };
 }
 
 /**
- * A status-only transition changes the request's progress (a refresh starting,
- * a stream opening) and nothing a payload reader sees. A notification that
- * changes nothing visible is a write to the payload in place, so it counts.
+ * A status-only transition changes the request's progress (a refresh starting, a stream opening) or nothing at all (a
+ * stream that says again that it is open), and nothing a payload reader sees. A write to the payload in place leaves
+ * the same object, and says so itself (`written`).
  */
 function statusOnly(before: SourceView, after: SourceView): boolean {
-  const samePayload = Object.is(before.data, after.data) && before.error === after.error
+  return Object.is(before.data, after.data) && before.written === after.written && before.error === after.error
     && (before.status === 'success') === (after.status === 'success');
-  const progressed = before.status !== after.status || before.pending !== after.pending
-    || before.refreshing !== after.refreshing || before.streaming !== after.streaming;
-
-  return samePayload && progressed;
 }
 
 /** Source transitions participate in the existing computation collector. */

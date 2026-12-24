@@ -538,7 +538,8 @@ Measured with Kasa and as much data as a real account has (23 chats, 46 people, 
 - **The runtime walked through the whole page.** `$track` and in-place edits look at all an object holds, and a `ref` holds a node.
   In a browser an element shows no fields of its own; a native node showed its parent, children and listeners. Now it shows none
   (`hideFields`). A short chat opened in 450 ms in place of 900.
-- **A page is worked out again although nothing in it changed.** Opening the long chat does so three to five times: as the server's
+- **A page was worked out again although nothing in it changed.** This is as it was on 22 December. Since the 24th an answer that says
+  nothing new runs nothing ([sources](../wiki/compiler/sources.md)), and an answer with one other field still runs all. Opening the long chat does so three to five times: as the server's
   answer comes, as the live connection answers the same, and as the page scrolls to its end. Each takes up to a second and changes no
   element. This is the core's (`verse/auwla-bugs.md`). The page now waits 300 ms before it asks the server anew, so the first of them
   no longer holds back the first look.

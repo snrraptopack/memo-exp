@@ -80,12 +80,22 @@ body builders can change it during replay. See [snapshots](state-and-derived.md#
 Compiled reads report a source dependency through `trackSourceRead`
 (`packages/data/src/transparent.ts`) under one of two keys. `$track` getters and
 `sourceStatusInput` read the status key, bumped on every transition. Payload
-reads and readiness checks read the payload key, bumped unless the transition
-only moved the request's progress (`statusOnly`: same data, error and
-readiness, with a changed status, pending, refreshing or streaming flag). A
-notification that changes nothing visible is an in-place write and counts as a
-payload change. Before 2026-10-27 one key served both, so starting a refresh
+reads and readiness checks read the payload key, bumped unless data, error and
+readiness are as they were (`statusOnly`). An in-place write leaves the same
+object, so it says that it is one: `written` is another value after it
+(`fetchResourceWritten`). Before 2026-10-27 one key served both, so starting a refresh
 re-derived `const view = { name: user.name }` and re-ran effects reading it.
+Until 2026-12-24 a notification that changed nothing was taken for a write. A live
+connection that opens again sends such ones, so each reader of its data ran again.
+
+An answer equal to the data that is there leaves that data in place
+([same-data.ts](../../packages/data/src/same-data.ts)), so its readers do not run either.
+It is compared with the data as the app has edited it: an answer that undoes an edit
+is taken. Dates, maps and sets are looked into. Any other class of object is taken as new,
+as is data in which one object stands in two places on one side only.
+Known limit: uncompiled code that edits a source's data outside any observed call, with an
+edit nothing was told of, no longer shows by the next answer if that answer has the same edit.
+Tests: `packages/data/tests/same-data.test.ts`.
 
 A value's readiness (`sourceBindingInput`) counts a builder step's recorded
 waiting only while one of that step's sources is still unsettled. Two builders

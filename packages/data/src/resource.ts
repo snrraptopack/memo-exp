@@ -14,6 +14,7 @@ import {
   disposeFormSource,
   formSourceOperationId,
   formSourceSnapshot,
+  formSourceVersion,
   isFormSource,
   subscribeFormSource,
   type FormSource,
@@ -25,8 +26,10 @@ import {
   readResourceIsLive,
   readResourceOperationId,
   readResourceSnapshot,
+  readResourceWritten,
   subscribeReadResource,
 } from './read-resource';
+import { keepEqual } from './same-data';
 import {
   abortable,
   abortReason,
@@ -150,7 +153,7 @@ class FetchEntry {
   private liveProtection: LiveProtection | undefined;
   get protection(): LiveProtection {
     return this.liveProtection ??= new LiveProtection(value => {
-      this.snapshot.data = value;
+      this.snapshot.data = this.taken(value);
       this.snapshot.pending = false;
       this.snapshot.refreshing = false;
       this.snapshot.status = 'success';
@@ -165,6 +168,8 @@ class FetchEntry {
   readonly consumers = new Set<ResourceController<unknown>>();
   snapshot: MutableSnapshot<unknown> = initialSnapshot();
   hasData = false;
+  /** Another object after each write in place, which leaves the data the same object (`fetchResourceWritten`). */
+  written: object = {};
   cache: Exclude<FetchCache, false>;
   request: Promise<unknown> | null = null;
   controller: AbortController | null = null;
@@ -229,6 +234,14 @@ class FetchEntry {
 
   upgradeCache(cache: FetchCache): void {
     if (typeof cache === 'object') this.cache = cache;
+  }
+
+  /** The data to hold for an answer: what is there, if the answer says the same (`same-data.ts`). */
+  private taken(answer: unknown): unknown {
+    if (!this.hasData) return answer;
+    // A stream may add to the object it gave and give it again.
+    if (Object.is(this.snapshot.data, answer)) this.written = {};
+    return keepEqual(this.snapshot.data, answer);
   }
 
   emit(): void {
@@ -296,7 +309,7 @@ class FetchEntry {
         if (generation !== this.generation || controller.signal.aborted) return;
         if (stamp !== undefined) this.protection.receive(data, stamp);
         else {
-          this.snapshot.data = data;
+          this.snapshot.data = this.taken(data);
           this.snapshot.status = 'success';
           this.snapshot.pending = false;
           this.snapshot.refreshing = false;
@@ -333,9 +346,10 @@ class FetchEntry {
         controller.signal,
       ); }))
       .then(
-        data => {
-          if (generation !== this.generation) return data;
-          if (streaming) return data;
+        answer => {
+          if (generation !== this.generation) return answer;
+          if (streaming) return answer;
+          const data = this.taken(answer);
           this.snapshot = {
             data,
             error: null,
@@ -479,6 +493,10 @@ export class FetchStore {
 
 class ResourceController<T> {
   updates: LiveStamp[] = [];
+  /** Another object after each write in place to what it reads (`fetchResourceWritten`). */
+  written: object = {};
+  /** The entry it was last told by, and that entry's `written` then. */
+  private told: { readonly entry: FetchEntry; readonly written: object } | undefined;
   snapshot: MutableSnapshot<T> = initialSnapshot();
   entry: FetchEntry | null = null;
   disposed = false;
@@ -562,6 +580,13 @@ class ResourceController<T> {
     if (this.entry !== null && this.entry !== entry) return;
     this.operationId = entry.operationId;
     this.updates = entry.updates;
+    if (this.told?.entry !== entry) {
+      // Another request, whose data is another object if it differs. That it was written to before is no news here.
+      this.told = { entry, written: entry.written };
+    } else if (this.told.written !== entry.written) {
+      this.told = { entry, written: entry.written };
+      this.written = {};
+    }
     if (this.previous !== null && snapshot.status !== 'success') {
       // The new request has no data yet: it refreshes what is on screen. A
       // failure keeps that data visible with the error, as a refresh does.
@@ -964,6 +989,16 @@ export function fetchResourcePayloadSnapshot<T>(
   }
 
   return Object.freeze({ ...snapshot, data: null as T, status: 'success' });
+}
+
+/**
+ * Another value after each write to the data in place. The data is the same object then, so this is how a
+ * notification of such a write is told from one that changed nothing (`statusOnly` in `transparent.ts`).
+ */
+export function fetchResourceWritten(resource: FetchResource<unknown>): unknown {
+  if (isFormSource(resource)) return formSourceVersion(resource);
+  if (isReadResource(resource)) return readResourceWritten(resource);
+  return resourceController(resource).written;
 }
 
 /** Identity of the current execution behind one hidden fetch resource. */

@@ -16,6 +16,8 @@ export const writeFetchResource: ResourceWriter = (resource, change, mutable) =>
   snapshot.data = mutable ? current : result;
   snapshot.status = 'success';
   snapshot.error = null;
+  // The data can be the same object as before, so say that it was written to.
+  (entry ?? controller).written = {};
   if (entry === null) controller.notify();
   else { entry.hasData = true; entry.emit(); }
 };

@@ -1,6 +1,7 @@
 import { RequestError } from './errors';
 import { SnapshotNotifier } from './notifications';
 import { registerDataRuntimeProvider } from './runtime-lifetime';
+import { keepEqual } from './same-data';
 import type { CoreDataRuntime } from './runtime-core';
 import type { DataRuntime, FetchResource, ResourceListener, ResourceSnapshot } from './types';
 
@@ -41,6 +42,8 @@ class ReadController<T> {
   disposed = false;
   status: ResourceSnapshot<T>['status'] = 'pending';
   data: T | undefined;
+  /** Another object after each write in place, which leaves the data the same object. */
+  written: object = {};
   error: RequestError | null = null;
   pending = true;
   refreshing = false;
@@ -69,14 +72,19 @@ class ReadController<T> {
   private observe(promise: PromiseLike<T>, generation: number): Promise<T> {
     const work = Promise.resolve(promise).then(
       result => {
-        if (!this.disposed && generation === this.generation) {
-          this.data = result;
-          this.status = 'success';
-          this.pending = false;
-          this.refreshing = false;
-          this.error = null;
-          this.notifier.notify();
+        if (this.disposed || generation !== this.generation) return result;
+
+        if (this.refreshing) {
+          // The same object may have been added to since. An equal one leaves what is there (`same-data.ts`).
+          if (Object.is(this.data, result)) this.written = {};
+          result = keepEqual(this.data as Awaited<T>, result);
         }
+        this.data = result;
+        this.status = 'success';
+        this.pending = false;
+        this.refreshing = false;
+        this.error = null;
+        this.notifier.notify();
         return result;
       },
       cause => {
@@ -140,6 +148,7 @@ class ReadController<T> {
   update(change: (current: T | undefined) => T): void {
     if (this.disposed) throw new Error('Cannot update a disposed read source');
     this.data = change(this.data);
+    this.written = {};
     this.status = 'success';
     this.error = null;
     this.pending = false;
@@ -149,6 +158,7 @@ class ReadController<T> {
   mutate(change: (current: T | undefined) => void): void {
     if (this.disposed) throw new Error('Cannot mutate a disposed read source');
     change(this.data);
+    this.written = {};
     this.status = 'success';
     this.error = null;
     this.pending = false;
@@ -199,6 +209,11 @@ export function createReadResource<T>(
 
 export function readResourceSnapshot<T>(resource: FetchResource<T>): ResourceSnapshot<T> {
   return controller(resource).snapshot();
+}
+
+/** Another object after each write in place (`fetchResourceWritten`). */
+export function readResourceWritten(resource: FetchResource<unknown>): object {
+  return controller(resource).written;
 }
 
 export function readResourceOperationId<T>(resource: FetchResource<T>): string {
