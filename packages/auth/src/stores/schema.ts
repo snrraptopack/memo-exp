@@ -4,9 +4,36 @@ export type AuthSqlDialect = 'sqlite' | 'postgres' | 'mysql';
 export interface AuthSchemaOptions {
   /** Table name prefix. Must match `/^[A-Za-z_][A-Za-z0-9_]*$/`. Default `'auwla_auth_'`. */
   readonly prefix?: string;
+  /**
+   * Columns of your own on the users table, by name, each with its SQL type:
+   * `{ role: "TEXT NOT NULL DEFAULT 'member'" }`. They are read onto `session.user`, which your
+   * server functions may send to the browser, so keep secrets out. A new account gets their defaults;
+   * change them with your own SQL.
+   */
+  readonly userColumns?: Readonly<Record<string, string>>;
 }
 
 const VALID_TABLE_PREFIX = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** Lowercase, since Postgres makes an unquoted name lowercase and the field on `user` has the same name. */
+const VALID_USER_COLUMN = /^[a-z_][a-z0-9_]*$/;
+
+const BUILT_IN_USER_COLUMNS: ReadonlySet<string> = new Set([
+  'id', 'email', 'name', 'email_verified', 'image', 'created_at', 'password_hash', 'session_version',
+]);
+
+/** The app's own user columns, whose names go into SQL as they are. */
+export function validateUserColumns(columns: AuthSchemaOptions['userColumns']): Readonly<Record<string, string>> {
+  for (const column of Object.keys(columns ?? {})) {
+    if (!VALID_USER_COLUMN.test(column)) {
+      throw new TypeError(`@auwla/auth: a user column is named in lowercase, like 'role' or 'team_id', got '${column}'`);
+    }
+    if (BUILT_IN_USER_COLUMNS.has(column)) {
+      throw new TypeError(`@auwla/auth: the users table already has '${column}', so it can't be one of userColumns`);
+    }
+  }
+  return columns ?? {};
+}
 
 /** Validate and normalize a SQL table prefix so identifier interpolation is safe. */
 export function validateTablePrefix(prefix: string | undefined): string {
@@ -28,6 +55,9 @@ export function authSchemaStatements(
   options?: AuthSchemaOptions,
 ): readonly string[] {
   const prefix = validateTablePrefix(options?.prefix);
+  const ownColumns = Object.entries(validateUserColumns(options?.userColumns))
+    .map(([column, definition]) => `,\n  ${column} ${definition}`)
+    .join('');
 
   if (dialect === 'sqlite') {
     return [
@@ -39,7 +69,7 @@ export function authSchemaStatements(
   image TEXT,
   created_at TEXT NOT NULL,
   password_hash TEXT,
-  session_version INTEGER NOT NULL DEFAULT 0
+  session_version INTEGER NOT NULL DEFAULT 0${ownColumns}
 )`,
       `CREATE TABLE IF NOT EXISTS ${prefix}sessions (
   id TEXT PRIMARY KEY,
@@ -48,6 +78,7 @@ export function authSchemaStatements(
   session_version INTEGER NOT NULL DEFAULT 0
 )`,
       `CREATE INDEX IF NOT EXISTS idx_${prefix}sessions_user_id ON ${prefix}sessions (user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_${prefix}sessions_expires_at ON ${prefix}sessions (expires_at)`,
       `CREATE TABLE IF NOT EXISTS ${prefix}tokens (
   purpose TEXT NOT NULL,
   token_hash TEXT NOT NULL,
@@ -56,6 +87,7 @@ export function authSchemaStatements(
   expires_at INTEGER NOT NULL,
   PRIMARY KEY (purpose, token_hash)
 )`,
+      `CREATE INDEX IF NOT EXISTS idx_${prefix}tokens_email ON ${prefix}tokens (purpose, email)`,
       `CREATE TABLE IF NOT EXISTS ${prefix}oauth_accounts (
   provider TEXT NOT NULL,
   provider_user_id TEXT NOT NULL,
@@ -76,7 +108,7 @@ export function authSchemaStatements(
   image TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   password_hash TEXT,
-  session_version INTEGER NOT NULL DEFAULT 0
+  session_version INTEGER NOT NULL DEFAULT 0${ownColumns}
 )`,
       `CREATE TABLE IF NOT EXISTS ${prefix}sessions (
   id TEXT PRIMARY KEY,
@@ -85,6 +117,7 @@ export function authSchemaStatements(
   session_version INTEGER NOT NULL DEFAULT 0
 )`,
       `CREATE INDEX IF NOT EXISTS idx_${prefix}sessions_user_id ON ${prefix}sessions (user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_${prefix}sessions_expires_at ON ${prefix}sessions (expires_at)`,
       `CREATE TABLE IF NOT EXISTS ${prefix}tokens (
   purpose TEXT NOT NULL,
   token_hash TEXT NOT NULL,
@@ -93,6 +126,7 @@ export function authSchemaStatements(
   expires_at BIGINT NOT NULL,
   PRIMARY KEY (purpose, token_hash)
 )`,
+      `CREATE INDEX IF NOT EXISTS idx_${prefix}tokens_email ON ${prefix}tokens (purpose, email)`,
       `CREATE TABLE IF NOT EXISTS ${prefix}oauth_accounts (
   provider TEXT NOT NULL,
   provider_user_id TEXT NOT NULL,
@@ -112,14 +146,15 @@ export function authSchemaStatements(
   image TEXT,
   created_at VARCHAR(64) NOT NULL,
   password_hash TEXT,
-  session_version INT NOT NULL DEFAULT 0
+  session_version INT NOT NULL DEFAULT 0${ownColumns}
 )`,
     `CREATE TABLE IF NOT EXISTS ${prefix}sessions (
   id VARCHAR(128) PRIMARY KEY,
   user_id VARCHAR(64) NOT NULL,
   expires_at BIGINT NOT NULL,
   session_version INT NOT NULL DEFAULT 0,
-  INDEX idx_${prefix}sessions_user_id (user_id)
+  INDEX idx_${prefix}sessions_user_id (user_id),
+  INDEX idx_${prefix}sessions_expires_at (expires_at)
 )`,
     `CREATE TABLE IF NOT EXISTS ${prefix}tokens (
   purpose VARCHAR(32) NOT NULL,
@@ -127,7 +162,8 @@ export function authSchemaStatements(
   email VARCHAR(255) NOT NULL,
   user_id VARCHAR(64),
   expires_at BIGINT NOT NULL,
-  PRIMARY KEY (purpose, token_hash)
+  PRIMARY KEY (purpose, token_hash),
+  INDEX idx_${prefix}tokens_email (purpose, email)
 )`,
     `CREATE TABLE IF NOT EXISTS ${prefix}oauth_accounts (
   provider VARCHAR(64) NOT NULL,

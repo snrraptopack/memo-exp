@@ -9,10 +9,10 @@ Unified authentication for `@auwla/server` applications.
 
 ## Design principles
 
-- **No magic state types:** You define your own `RequestState` in `server/define.ts`. `@auwla/auth` never requires a special `AuthState` import and never forces a hardcoded `context.state.user` field.
+- **No magic state types:** You define your own `RequestState` in `server/define.ts`. `@auwla/auth` never requires a special `AuthState` import. `auth.require()` adds `state.session`, typed, only for the handlers behind it.
 - **Per-request session caching:** `auth.session(ctx)` caches its resolved `Promise<Session | null>` per `ctx.request` in a `WeakMap`. Calling `auth.session(ctx)` across middleware and multiple handlers only hits your store once per request (and automatically invalidates the cache if `signIn`, `signUp`, `signOut`, `verifyEmail`, `verifyMagicLink`, or `resetPassword` mutates the session in that same request).
 - **Standard Auwla primitives everywhere:**
-  - `auth.require(...)` returns a standard `define.middleware(...)`.
+  - `auth.require(...)` returns a standard `define.guard(...)`: middleware that also makes typed functions.
   - Auth endpoints stay ordinary `define.function(...)` exports in `server/functions/` imported on the client via `#server-functions/<path>`.
   - Email callbacks run in `@auwla/server`'s `after()` (using `executionCtx.waitUntil` on Cloudflare Workers / Vercel, and graceful drain on Bun / Node) so auth responses never block on Resend, Postmark, or SMTP.
   - Errors return `@auwla/server`'s `error({ message }, { status })` so `$forms` renders `err.message` automatically.
@@ -53,17 +53,20 @@ export const define = createDefine<RequestState>();
 ### 2. Configure auth (`server/auth.ts`)
 
 ```ts
-import { createAuth, memoryStore } from '@auwla/auth';
+import { Database } from 'bun:sqlite';
+import { createAuth, sqliteStore } from '@auwla/auth';
 import { define } from '#server/define';
 import { sendEmail } from '#server/email';
 
+const store = sqliteStore(new Database('app.db'));
+await store.migrate(); // makes the tables that are missing
+
 export const auth = createAuth(define, {
-  // Use memoryStore() for local dev/tests, d1Store(env.DB) on Cloudflare D1,
-  // or implement AuthStore for Drizzle / Postgres / SQLite.
-  store: memoryStore(),
+  store,
   secret: process.env.AUTH_SECRET!, // at least 32 random bytes, and never one written in the code
   baseUrl: process.env.APP_URL, // 'https://example.com': where emailed links go, required in production
-  requireEmailVerification: false, // set true to block signIn until verified
+  requireEmailVerification: true, // no signing in until the email is verified
+  requirePasswordToVerify: true, // and verifying takes the password, except in the browser that signed up
   email: {
     sendVerification: ({ user, url }) =>
       sendEmail(user.email, 'Verify your email', `Click to verify: ${url}`),
@@ -87,6 +90,16 @@ export const auth = createAuth(define, {
 });
 ```
 
+With another database, only the store changes:
+
+```ts
+sqliteStore(new DatabaseSync('app.db'));              // node:sqlite, or better-sqlite3
+postgresStore(new Pool({ connectionString }));        // pg, Neon, PGlite
+postgresStore(postgres(url));                         // postgres.js, or Bun.sql
+d1Store(ctx.platform.env.DB);                         // Cloudflare D1, see below
+memoryStore();                                        // tests
+```
+
 ### 3. Attach auth to your server (`server.ts`)
 
 ```ts
@@ -104,6 +117,8 @@ export default app;
 ```
 
 ### 4. Create auth server functions (`server/functions/auth.ts`)
+
+Write the ones your pages use:
 
 ```ts
 import { define } from '#server/define';
@@ -140,8 +155,8 @@ export const resendVerification = define.function({
 });
 
 export const verifyEmail = define.function({
-  async post(ctx, token: string) {
-    return auth.verifyEmail(ctx, token);
+  async post(ctx, token: string, password?: string) {
+    return auth.verifyEmail(ctx, token, password);
   },
 });
 
@@ -172,26 +187,48 @@ export const verifyMagicLink = define.function({
 
 ### 5. Protect folders, routes, or server functions
 
-```ts
-// server/functions/dashboard/_middleware.ts — require any signed-in user (401 if not)
-import { auth } from '#server/auth';
-
-export const middleware = [auth.require()];
-```
+`auth.require()` lets signed-in people in. Name the ones you use next to `auth`:
 
 ```ts
-// server/functions/admin/_middleware.ts — require a custom predicate (401 or 403)
-import { auth } from '#server/auth';
-
-export const middleware = [
-  auth.require((session) => session.user.role === 'admin', {
-    unauthenticated: 'Sign in to access admin tools.',
-    forbidden: 'Admin access required.',
-  }),
-];
+// server/auth.ts
+export const member = auth.require();
+export const admin = auth.require((session) => session.user.role === 'admin', {
+  forbidden: 'Admin access required.', // 403; anyone signed out gets a 401
+});
 ```
 
-`allow` can also be `async` and receives `(session, ctx)` (e.g. to check database membership or a tenant parameter):
+Make functions with them. `state.session` is the session, typed and never null:
+
+```ts
+// server/functions/orders.ts
+import { admin, member } from '#server/auth';
+
+export const myOrders = member.function({
+  async get({ state, services }) {
+    return services.orders.of(state.session.user.id);
+  },
+  live: ({ state }) => ['orders', state.session.user.id],
+});
+
+export const removeOrder = admin.function({
+  async delete({ services }, id: string) {
+    await services.orders.remove(id);
+  },
+});
+```
+
+Or put one in front of a route or a whole folder:
+
+```ts
+app.get('/api/me', member, ({ state }) => Response.json(state.session.user));
+
+// server/functions/admin/_middleware.ts
+export const middleware = [admin];
+```
+
+A live read asks again before each later value, so signing out ends the reads that were open.
+
+`role` is a column of your own, see [your own user columns](#your-own-user-columns). `allow` can also be `async` and receives `(session, ctx)` (e.g. to check database membership or a tenant parameter):
 
 ```ts
 export const middleware = [
@@ -201,41 +238,7 @@ export const middleware = [
 ];
 ```
 
-When a handler needs the session, make a guard with `define.guard`. What it returns is on `state`, typed, for every function made with it:
-
-```ts
-// server/member.ts
-import { error } from '@auwla/server';
-import { define } from '#server/define';
-import { auth } from '#server/auth';
-
-export const member = define.guard(async (ctx) => {
-  const session = await auth.session(ctx);
-  return session ? { session } : error({ message: 'Sign in to continue.' }, { status: 401 });
-});
-```
-
-```ts
-export const myOrders = member.function({
-  async get({ state, services }) {
-    return services.orders.of(state.session.user.id); // never null here
-  },
-  live: ({ state }) => ['orders', state.session.user.id],
-});
-```
-
-The guard and `auth.require()` are both asked again before each later value of a live read, so signing out ends the reads that were open.
-
-If you want to mirror the current user onto your own `RequestState` field (for example `ctx.state.member`), add a 4-line middleware using `define.middleware`:
-
-```ts
-export const loadMember = define.middleware(async (ctx, next) => {
-  ctx.state.member = (await auth.session(ctx))?.user ?? null;
-  return next();
-});
-```
-
-Because `auth.session(ctx)` is cached per request, calling it again inside downstream handlers costs zero extra store lookups.
+Where being signed out is fine, ask with `auth.session(ctx)`, which gives the session or `null`. It is looked up once per request.
 
 ### 6. Build the UI in plain Auwla
 
@@ -286,7 +289,7 @@ export function SignIn() {
 
 **Verify email / magic link / reset password pages:**
 
-- `verifyPath` (default `'/verify-email'`) receives `?token=...` — read `route.query.token` and call `verifyEmail(token)` (returns the verified user and sets the session cookie), then `reloadData()` + `navigate('/dashboard')`.
+- `verifyPath` (default `'/verify-email'`) receives `?token=...` — read `route.query.token` and call `verifyEmail(token)` (returns the verified user and sets the session cookie), then `reloadData()` + `navigate('/dashboard')`. With `requirePasswordToVerify`, a link opened in another browser fails with `data.code === 'password_required'`: show a password field and call `verifyEmail(token, password)`. The link still works.
 - `magicLinkPath` (default `'/magic-link'`) receives `?token=...` — read `route.query.token` and call `verifyMagicLink(token)`, then `reloadData()` + `navigate('/dashboard')`.
 - `resetPath` (default `'/reset-password'`) receives `?token=...` — collect the new password in a `$forms` handler and call `resetPassword(token, newPassword)`, then `navigate('/sign-in')`.
 
@@ -295,8 +298,6 @@ export function SignIn() {
 ## Cloudflare Workers (`platform.env` + D1) — full end-to-end setup
 
 On Cloudflare Workers, D1 databases and secrets live on each request's `ctx.platform.env` rather than module-level `process.env`. Use `d1Store(env.DB)` (transactional SQLite — **not** Cloudflare KV, which is eventually consistent and cannot guarantee atomic single-use tokens or full session revocation) and pass `{ resolve: (ctx) => ({ ... }) }` to `createAuth`.
-
-**The rest of your app (`server.ts`, `server/functions/*`, middleware, and `.auwla` components) stays 100% identical to Bun/Node/Vercel.**
 
 ### 1. Declare the D1 binding (`cloudflare.config.ts`) and create tables
 
@@ -316,45 +317,11 @@ export default defineConfig({
 });
 ```
 
-Generate or apply the SQL schema from `d1AuthSchema()` (e.g. in `migrations/0001_auth.sql`, or call `await d1Store(env.DB).migrate()` once during setup):
+Write the tables to a migration, and apply it with Cloudflare's own tool (or call `await d1Store(env.DB).migrate()` once during setup):
 
-```sql
-CREATE TABLE IF NOT EXISTS auwla_auth_users (
-  id TEXT PRIMARY KEY,
-  email TEXT NOT NULL UNIQUE,
-  name TEXT,
-  email_verified INTEGER NOT NULL DEFAULT 0,
-  image TEXT,
-  created_at TEXT NOT NULL,
-  password_hash TEXT,
-  session_version INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS auwla_auth_sessions (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  expires_at INTEGER NOT NULL,
-  session_version INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE INDEX IF NOT EXISTS idx_auwla_auth_sessions_user_id ON auwla_auth_sessions (user_id);
-
-CREATE TABLE IF NOT EXISTS auwla_auth_tokens (
-  purpose TEXT NOT NULL,
-  token_hash TEXT NOT NULL,
-  email TEXT NOT NULL,
-  user_id TEXT,
-  expires_at INTEGER NOT NULL,
-  PRIMARY KEY (purpose, token_hash)
-);
-
-CREATE TABLE IF NOT EXISTS auwla_auth_oauth_accounts (
-  provider TEXT NOT NULL,
-  provider_user_id TEXT NOT NULL,
-  user_id TEXT NOT NULL,
-  email TEXT,
-  PRIMARY KEY (provider, provider_user_id)
-);
+```bash
+mkdir -p migrations
+bun -e "import { authSchema } from '@auwla/auth'; console.log(authSchema('sqlite'))" > migrations/0001_auth.sql
 ```
 
 Set secrets via Cloudflare (`AUTH_SECRET`, `GITHUB_ID`, `GITHUB_SECRET`, `RESEND_API_KEY`, etc.) or `.dev.vars` locally.
@@ -388,13 +355,14 @@ import { define } from '#server/define';
 import { sendEmail } from '#server/email';
 
 export const auth = createAuth(define, {
-  basePath: '/api/auth', // optional; default is '/api/auth'
   resolve: (ctx) => {
     const { env } = ctx.platform!;
     return {
       store: d1Store(env.DB),
       secret: env.AUTH_SECRET,
+      baseUrl: 'https://example.com',
       requireEmailVerification: true,
+      requirePasswordToVerify: true,
       email: {
         // Runs inside @auwla/server's after() -> executionCtx.waitUntil(...)
         sendVerification: ({ user, url }) => sendEmail(env, user.email, 'Verify email', url),
@@ -415,64 +383,7 @@ export const auth = createAuth(define, {
 });
 ```
 
-### 4. Use `auth` across the rest of your Worker app (unchanged!)
-
-`server.ts`:
-
-```ts
-import { serve } from '@auwla/server';
-import { define } from '#server/define';
-import { auth } from '#server/auth';
-import { App } from './src/App.auwla';
-
-const app = serve({ define });
-app.auth(auth);
-app.ssr(App);
-
-export default app;
-```
-
-`server/functions/auth.ts`:
-
-```ts
-import { define } from '#server/define';
-import { auth } from '#server/auth';
-
-export const currentUser = define.function({
-  async get(ctx) {
-    // Automatically invokes resolve(ctx) -> reads D1 via ctx.platform.env.DB
-    return (await auth.session(ctx))?.user ?? null;
-  },
-});
-
-export const signIn = define.function({
-  async post(ctx, email: string, password: string) {
-    return auth.signIn(ctx, { email, password });
-  },
-});
-
-export const signUp = define.function({
-  async post(ctx, name: string, email: string, password: string) {
-    return auth.signUp(ctx, { name, email, password });
-  },
-});
-
-export const signOut = define.function({
-  async post(ctx) {
-    return auth.signOut(ctx);
-  },
-});
-```
-
-`server/functions/dashboard/_middleware.ts`:
-
-```ts
-import { auth } from '#server/auth';
-
-export const middleware = [auth.require()];
-```
-
-And your `.auwla` components import `{ signIn, signUp, signOut, currentUser }` from `#server-functions/auth` and link to `/api/auth/oauth/github` exactly as shown in the Quick Start above.
+Everything else is as in the quick start.
 
 ---
 
@@ -572,25 +483,42 @@ What `betterAuthProvider` handles automatically:
 
 ---
 
-## Custom storage (`AuthStore`) & SQL schemas
+## Storage
 
-Built-in mode ships with two stores and a multi-dialect SQL schema generator:
+- `sqliteStore(db, options?)`: `bun:sqlite`, `node:sqlite` or `better-sqlite3`.
+- `postgresStore(client, options?)`: a `pg` pool or client, Neon, PGlite, postgres.js or `Bun.sql`.
+- `d1Store(db, options?)`: Cloudflare D1.
+- `memoryStore()`: tests. Everyone is signed out when the process restarts.
 
-- `memoryStore<TUser>()` — in-memory store for local dev, prototyping, and tests.
-- `d1Store<TUser>(db, { prefix?: 'auwla_auth_' })` — transactional Cloudflare D1 / SQLite store with atomic `DELETE ... RETURNING` token consumption, indexed `DELETE FROM sessions WHERE user_id = ?`, `UNIQUE` email constraint, and `store.migrate()`.
-- `authSchema('sqlite' | 'postgres' | 'mysql', { prefix? })` & `authSchemaStatements(...)` — generates the exact DDL migration script for SQLite/D1/Turso, PostgreSQL, or MySQL (`d1AuthSchema()` is an alias for `authSchema('sqlite')`).
+The first three have `migrate()`, which makes the tables, columns and indexes that are missing, and is safe to run on every start. To run migrations yourself, `authSchema('sqlite' | 'postgres' | 'mysql', options?)` gives the same SQL. `options.prefix` names the tables (default `'auwla_auth_'`).
+
+### Your own user columns
+
+```ts
+import { sqliteStore, type AuthUser } from '@auwla/auth';
+
+interface Member extends AuthUser {
+  readonly role: 'admin' | 'member';
+}
+
+const store = sqliteStore<Member>(db, {
+  userColumns: { role: "TEXT NOT NULL DEFAULT 'member'" },
+});
+```
+
+`session.user.role` is then there, and typed, everywhere. A new account gets the column's default; change it with your own SQL. `session.user` is often sent to the browser, so keep secrets in a table of your own.
 
 > **Why not Cloudflare KV?** KV is eventually consistent and lacks atomic delete-and-return or multi-key transactions. Under concurrency, two requests can consume the same one-time token and concurrent logins can drop sessions from a manual index. Always back auth with a transactional database (Cloudflare D1, Durable Object SQLite, Postgres, MySQL, or SQLite).
 
-### Required table structure (for Drizzle, Prisma, Postgres, MySQL, or custom SQL stores)
+### Another database
 
-Generate ready-to-run SQL for your database with `authSchema('postgres')`, `authSchema('mysql')`, or `authSchema('sqlite')`, or mirror these 4 tables in your ORM:
+With Drizzle or Prisma on SQLite or Postgres, give the stores above the client underneath. For MySQL or anything else, implement `AuthStore` over these 4 tables (`authSchema('mysql')` makes them):
 
 | Table | Columns | Required keys & constraints |
 | --- | --- | --- |
 | `users` | `id`, `email`, `name` (nullable), `email_verified` (bool/int), `image` (nullable), `created_at`, `password_hash` (nullable), `session_version` (int, default `0`) | `PRIMARY KEY (id)`, **`UNIQUE (email)`** (stored lowercase); increment `session_version` on password change or account-wide revocation |
 | `sessions` | `id` (SHA-256 hash of cookie token), `user_id`, `expires_at` (Unix ms), `session_version` (int, default `0`) | `PRIMARY KEY (id)`, **`INDEX (user_id)`**; conditional insert checks `users.session_version` matches when supplied |
-| `tokens` | `purpose` (`'verify' \| 'reset' \| 'magic-link'`), `token_hash` (SHA-256 hex), `email`, `user_id` (nullable), `expires_at` (Unix ms) | **`PRIMARY KEY (purpose, token_hash)`**; `consumeToken` must atomically delete-and-return (`DELETE ... RETURNING` in SQLite/Postgres, or a `FOR UPDATE` transaction in MySQL) |
+| `tokens` | `purpose` (`'verify' \| 'reset' \| 'magic-link' \| 'attempt'`), `token_hash` (SHA-256 hex), `email`, `user_id` (nullable), `expires_at` (Unix ms) | **`PRIMARY KEY (purpose, token_hash)`**, `INDEX (purpose, email)`; `consumeToken` must atomically delete-and-return (`DELETE ... RETURNING` in SQLite/Postgres, or a `FOR UPDATE` transaction in MySQL) |
 | `oauth_accounts` | `provider`, `provider_user_id`, `user_id`, `email` (nullable) | **`PRIMARY KEY (provider, provider_user_id)`** |
 
 Implement the `AuthStore<TUser>` interface against your database/ORM:
@@ -634,12 +562,12 @@ export function customSqlAuthStore(db: SqlClient): AuthStore<AppUser> {
       const result = session.sessionVersion === undefined
         ? await db.query(
           `INSERT INTO sessions (id, user_id, expires_at, session_version)
-           SELECT $1, $2, $3, session_version FROM users WHERE id = $2`,
+           SELECT $1, id, CAST($3 AS BIGINT), session_version FROM users WHERE id = $2`,
           [session.id, session.userId, session.expiresAt],
         )
         : await db.query(
           `INSERT INTO sessions (id, user_id, expires_at, session_version)
-           SELECT $1, $2, $3, session_version FROM users WHERE id = $2 AND session_version = $4`,
+           SELECT $1, id, CAST($3 AS BIGINT), session_version FROM users WHERE id = $2 AND session_version = $4`,
           [session.id, session.userId, session.expiresAt, session.sessionVersion],
         );
       return result.rowCount > 0;
@@ -667,9 +595,17 @@ export function customSqlAuthStore(db: SqlClient): AuthStore<AppUser> {
     async consumeToken(purpose, tokenHash) {
       /* DELETE FROM tokens WHERE purpose = $1 AND token_hash = $2 RETURNING ... (return null if missing or expired) */
     },
-    // Optional, but without it a password reset leaves older reset and sign-in links working until they expire.
+    // These three are optional. Without `deleteTokens`, a password reset leaves older reset and sign-in
+    // links working until they expire. Without it or `countTokens`, each process counts `limits` for itself.
     async deleteTokens(purpose, email) {
       /* DELETE FROM tokens WHERE purpose = $1 AND email = $2 */
+    },
+    async countTokens(purpose, email) {
+      /* SELECT COUNT(*), MIN(expires_at) FROM tokens WHERE purpose = $1 AND email = $2 AND expires_at > now
+         -> { count, nextExpiresAt } (0 and 0 for none) */
+    },
+    async deleteExpired() {
+      /* DELETE FROM tokens and FROM sessions WHERE expires_at <= now */
     },
 
     async getOAuthAccount(provider, providerUserId) {
@@ -682,7 +618,7 @@ export function customSqlAuthStore(db: SqlClient): AuthStore<AppUser> {
 }
 ```
 
-Passing a typed `AuthStore<AppUser>` to `createAuth(define, { store: drizzleAuthStore(db), secret })` automatically infers `session.user` as `AppUser` in `auth.session(ctx)` and `auth.require((session) => ...)`.
+Passing a typed `AuthStore<AppUser>` to `createAuth(define, { store: customSqlAuthStore(db), secret })` automatically infers `session.user` as `AppUser` in `auth.session(ctx)` and `auth.require((session) => ...)`.
 
 ---
 
@@ -692,16 +628,18 @@ Passing a typed `AuthStore<AppUser>` to `createAuth(define, { store: drizzleAuth
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `store` | *(required)* | Transactional `AuthStore<TUser>` (`memoryStore()`, `d1Store(db)`, or custom SQL/Drizzle store). |
-| `secret` | *(required)* | Secret used to HMAC-sign OAuth state cookies (use at least 32 random bytes in production). |
+| `store` | *(required)* | Where accounts and sessions are kept: see [Storage](#storage). |
+| `secret` | *(required)* | Secret used to HMAC-sign the OAuth state and device cookies (use at least 32 random bytes in production). |
 | `baseUrl` | `undefined` | Your site's address, like `'https://example.com'`: the origin of emailed links and of the OAuth callback, and trusted for mutations. Without it, sending an email in production answers `503`, except on `localhost`. |
 | `basePath` | `'/api/auth'` | Base route prefix mounted by `app.auth(auth)`. |
-| `cookieName` | `'auwla_session'` | Session cookie name (OAuth state cookie uses `${cookieName}_oauth`). |
+| `cookieName` | `'auwla_session'` | Session cookie name (the OAuth state cookie is `${cookieName}_oauth`, the device cookie `${cookieName}_device`). |
 | `cookieDomain` | `undefined` | Optional cookie `Domain` attribute (for subdomain sharing). |
 | `sessionMaxAge` | `2592000` (30 days) | Session lifetime in seconds. |
 | `minPasswordLength` | `8` | Minimum password length for `signUp` and `resetPassword`. |
 | `maxPasswordLength` | `128` | Maximum password length for `signUp` and `resetPassword`. |
 | `requireEmailVerification` | `false` | When `true`, `signUp` does not create a session cookie and `signIn` returns `403` until `verifyEmail` completes. |
+| `requirePasswordToVerify` | `false` | When `true`, `verifyEmail` needs the sign-up password, unless the link is opened in the browser that signed up. Keeps out someone who signed up with another person's email. |
+| `limits` | `{ signIn: { max: 10, window: 900 }, email: { max: 5, window: 3600 } }` | Wrong passwords for one account, and emails of one kind to one address, in `window` seconds. Over it, the answer is `429` with `Retry-After`. `false` turns one, or all, off. |
 | `verificationTokenTtl` | `3600` (1 hour) | Email verification token TTL in seconds. |
 | `resetTokenTtl` | `3600` (1 hour) | Password reset token TTL in seconds. |
 | `magicLinkTokenTtl` | `900` (15 minutes) | Magic link token TTL in seconds. |
@@ -715,15 +653,15 @@ Passing a typed `AuthStore<AppUser>` to `createAuth(define, { store: drizzleAuth
 | Method | Status codes | Behavior |
 | --- | --- | --- |
 | `auth.session(ctx)` | — | Returns `Promise<TSession \| null>`, cached per `ctx.request` in a `WeakMap`. |
-| `auth.require(allow?, options?)` | `401`, `403` | Returns `define.middleware(...)`. Calls `allow(session, ctx)` if provided. |
+| `auth.require(allow?, options?)` | `401`, `403` | Returns a `define.guard(...)`: middleware, with `.function({...})` whose `state.session` is typed. Calls `allow(session, ctx)` if provided. |
 | `auth.signUp(ctx, { name?, email, password })` | `201`, `400`, `403`, `409` | Validates email/password, hashes password, creates user, triggers `sendVerification` via `after()` if configured, sets session cookie unless `requireEmailVerification: true`. |
-| `auth.signIn(ctx, { email, password })` | `200`, `400`, `401`, `403` | Verifies credentials without leaking email existence (`401`), enforces `requireEmailVerification` (`403`), sets session cookie. |
+| `auth.signIn(ctx, { email, password })` | `200`, `400`, `401`, `403`, `429` | Verifies credentials without leaking email existence (`401`), enforces `requireEmailVerification` (`403`), sets session cookie. |
 | `auth.signOut(ctx)` | `200`, `403` | Deletes session from store and expires session cookie (`Max-Age=0`). |
-| `auth.sendVerification(ctx, email?)` | `200`, `400`, `401`, `403`, `503` | Sends verification link via `after()` for the signed-in user or provided email (non-enumerating). |
-| `auth.verifyEmail(ctx, token)` | `200`, `400`, `403` | Consumes single-use token, sets `emailVerified: true`, signs user in with a session cookie. |
-| `auth.requestPasswordReset(ctx, email)` | `200`, `400`, `403`, `503` | Sends reset link via `after()` if user exists; always returns `200 { ok: true }` to avoid email enumeration. |
+| `auth.sendVerification(ctx, email?)` | `200`, `400`, `401`, `403`, `429`, `503` | Sends verification link via `after()` for the signed-in user or provided email (non-enumerating). |
+| `auth.verifyEmail(ctx, token, password?)` | `200`, `400`, `401`, `403`, `429` | Consumes single-use token, sets `emailVerified: true`, signs user in with a session cookie. |
+| `auth.requestPasswordReset(ctx, email)` | `200`, `400`, `403`, `429`, `503` | Sends reset link via `after()` if user exists; answers the same whether or not it does, to avoid email enumeration. |
 | `auth.resetPassword(ctx, { token, password })` | `200`, `400`, `403` | Consumes single-use token, updates password hash, sets `emailVerified: true`, revokes **all** active sessions and older reset and magic links for the user, clears cookie. |
-| `auth.sendMagicLink(ctx, email)` | `200`, `400`, `403`, `503` | Generates single-use magic link token and calls `email.sendMagicLink` via `after()`. |
+| `auth.sendMagicLink(ctx, email)` | `200`, `400`, `403`, `429`, `503` | Generates single-use magic link token and calls `email.sendMagicLink` via `after()`. |
 | `auth.verifyMagicLink(ctx, token)` | `200`, `400`, `403` | Consumes single-use token, finds or creates passwordless verified user, sets session cookie. |
 | `auth.forward(ctx, path, body?)` | provider status | Forwards JSON `POST` to a pluggable provider path (`501` in built-in mode). |
 | `auth.handle(ctx)` | — | Handles HTTP routes under `basePath` (used automatically by `app.auth(auth)`). |
@@ -761,11 +699,11 @@ From `@auwla/auth/better-auth`:
 2. **Hashed session IDs:** Cookies hold a 32-byte URL-safe random token; only its `SHA-256` hash is stored as the session ID in `AuthStore`. A leaked KV/DB dump cannot be used to forge session cookies.
 3. **Single-use hashed tokens:** Verification, password-reset, and magic-link tokens are 32-byte random values; only their `SHA-256` hashes are stored with TTLs and consumed atomically on first use (`DELETE ... RETURNING` in `d1Store`).
 4. **Pre-hijacking protection:** Proving mailbox ownership through a passwordless flow (`verifyMagicLink` or OAuth) on an *unverified* pre-existing account clears its unverified `passwordHash` and revokes any pre-existing sessions, so an attacker who pre-registered a victim's email cannot later log in with their planted password.
-   `verifyEmail` keeps the password, since the person who signed up is usually the one who opens the link. Someone who opens a verification email they never asked for therefore confirms an account whose password another person chose; a password reset takes it back.
+   A verification link has the same problem: whoever opens one they never asked for confirms an account whose password another person chose. Set `requirePasswordToVerify: true`, as the quick start does, and it also takes that password, which only the person who signed up knows. Without it, `verifyEmail` keeps the password; a password reset takes the account back.
 5. **Revocation on password reset:** `resetPassword` calls `store.deleteUserSessions(userId)` to immediately invalidate all existing sessions, and `store.deleteTokens` for the reset and magic links sent before.
 6. **OAuth PKCE & verified-email linking:** Uses Authorization Code + PKCE (`S256`) with an `HttpOnly` HMAC-signed state cookie cleared on callback. Never auto-links an unverified provider email onto an existing account. Rejects `redirectTo` targets a browser would read as another site (`//evil.com`, full URLs, backslashes, tabs and other control characters) to prevent open redirects.
 7. **Cookies:** Always `HttpOnly`, `SameSite=Lax`, `Path=/`, with `Secure` enabled on HTTPS requests and omitted automatically on local `http://` dev.
 8. **CSRF / origin enforcement:** Mutations reject untrusted cross-origin `Origin` headers with `403`, while pairing `localhost` and `127.0.0.1` automatically in local dev and honoring `baseUrl` and `trustedOrigins`.
 9. **Links in emails:** They go to `baseUrl`, never to the address a request names. Whoever sends a request chooses its `Host`, so a link built from it could hand the token to another site.
 10. **Who has an account:** `signIn` does the same password work for an unknown email as for a known one, and reset and verification requests store their token after answering, so neither the answer nor its timing tells. `signUp` does tell: it answers `409` for an email that is taken.
-11. **Rate limits are yours to add:** Nothing here limits password guesses or how many emails one address is sent. Limit `signIn`, `signUp`, `sendVerification`, `requestPasswordReset` and `sendMagicLink` by address and by account, in middleware or at your proxy.
+11. **Guessing and email floods:** Ten wrong passwords for an account in 15 minutes, or five emails of a kind to an address in an hour, and the answer is `429` (`limits`). The count is in the store, so every instance shares it. A browser that signed in to an account before has a cookie that says so and is counted apart: someone using up an account's attempts doesn't lock its owner out. These limits are per account and address. One visitor trying one password on many accounts, or signing up many times, is for a limit by IP address at your proxy or CDN.

@@ -152,6 +152,25 @@ export function memoryStore<TUser extends AuthUser = AuthUser>(): AuthStore<TUse
       }
     },
 
+    async countTokens(purpose, email) {
+      const address = normalizeEmail(email);
+      const now = Date.now();
+      let count = 0;
+      let nextExpiresAt = Infinity;
+      for (const token of tokens.values()) {
+        if (token.purpose !== purpose || token.expiresAt <= now || normalizeEmail(token.email) !== address) continue;
+        count++;
+        nextExpiresAt = Math.min(nextExpiresAt, token.expiresAt);
+      }
+      return { count, nextExpiresAt: count === 0 ? 0 : nextExpiresAt };
+    },
+
+    async deleteExpired() {
+      const now = Date.now();
+      for (const [key, token] of tokens) if (token.expiresAt <= now) tokens.delete(key);
+      for (const [id, session] of sessions) if (session.expiresAt <= now) sessions.delete(id);
+    },
+
     async getOAuthAccount(provider, providerUserId) {
       return oauthAccounts.get(oauthKey(provider, providerUserId)) ?? null;
     },
