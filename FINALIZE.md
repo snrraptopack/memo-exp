@@ -97,6 +97,42 @@ renders on the server, submits a form and shows a live read, built and in develo
   Two-render fixtures for each shape are in `request-dom.test.ts` (`wiki/compiler/server.md`,
   "Request isolation").
 
+### Native apps: what a canvas and an `<svg>` still lack
+
+On `prototype/universal-elements`. How both work, and what Lynx gets wrong, is in
+`wiki7/html-elements.md`, "Canvas". The ways below are proposals: none has been tried yet. In the
+order I would take them.
+
+- [ ] **U1. An `<image>` in an app's own `<svg>` on the desktop is drawn in the wrong size and place.**
+  Lynx scales it twice when its size is not the file's, and ignores `x` and `y`. A canvas already
+  avoids that, since it knows the file's size. Ask the desktop's host for the size
+  (`apis/pictures/`), and write the file's own size with a transform (`elements/svg/drawing.ts`).
+- [ ] **U2. `toDataURL('image/jpeg')` gives a PNG on the desktop.** It has to answer at once, and the
+  host cannot. Write a small JPEG encoder beside `png.ts`. Check its time on a large canvas, as
+  Lynx only interprets it. `toBlob()` gives a JPEG already.
+- [ ] **U3. Words on a desktop canvas: Arabic does not join, pairs are not set closer, `.otf` fonts are
+  passed over.** Letters stand one after the other (`elements/canvas/words.ts`). Needed: right to
+  left order, the font's own joining and pair rules (`GSUB`, `GPOS`), and `CFF` outlines. First try
+  HarfBuzz in the host, which may do all but the order; weigh its size against reading the tables
+  in `apis/letters/font-file.js`.
+- [ ] **U4. Emoji have one colour on a desktop canvas.** Windows' emoji font keeps each as layers with
+  colours (`COLR`, `CPAL`). Read them and paint a shape for each layer. macOS keeps pictures instead.
+- [ ] **U5. `filter` on a canvas.** The desktop's Lynx has blur and colour filters, used for shadows
+  already, and `raster.ts` needs the same for reading pixels. Android's own canvas can blur and
+  change colours; the rest works on the pixels there.
+- [ ] **U6. `drawImage()` of an `<svg>`.** On the desktop its text can go into the drawing. Android needs
+  a picture of it first. It throws a clear error until then.
+- [ ] **U7. `drawImage()` of a `<video>`.** Find out first whether each player can give its current frame.
+  It throws a clear error until then.
+
+Not in our hands alone:
+
+- [ ] **U8. A mask whose own shapes have a mask does nothing**, in an app's own `<svg>` on the desktop.
+  No way of writing it worked. It needs a fix in Lynx: report it there with a small example. The way
+  round is to draw it on a canvas. Rare.
+- [ ] **U9. WebGL.** The desktop's Lynx takes no element of ours (Lynxtron 0.0.34), so there is nothing
+  to draw on. Android could have one. Wait until the desktop can too, or an app needs it.
+
 ---
 
 # Part 2. Yours
