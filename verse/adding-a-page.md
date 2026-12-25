@@ -20,6 +20,7 @@ One page per subject. Then add a line for it in [README.md](./README.md), and fo
 - Describe how it is now. No history, and no "new".
 - Say where something does not work, on the page about it. If it is not built yet, add it to
   [What does not work yet](./reference/limits.md) too, and remove it from there once it is.
+- What differs from a browser and has a way to be closed goes in [Gaps to close](./gaps.md), with that way.
 - Each fact has one place. Other pages link to it.
 - How it is built inside goes in `wiki7/`, not here.
 - A bug that a normal web app has too goes in [Bugs in core Auwla](./auwla-bugs.md).

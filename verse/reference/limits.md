@@ -15,5 +15,6 @@
 | A film from the app's own files | one on the internet works |
 | `<Transition>` | [Android moves pages itself](../writing/motion.md) |
 | Time zones other than the device's and UTC | [Dates and numbers](../writing/dates-and-numbers.md) |
+| Some things on a canvas and in an `<svg>`: `filter`, WebGL, emoji in colour, Arabic that joins | [what happens with each](../gaps.md) |
 
 [Which parts of the web work](./web-apis.md) has the smaller things.

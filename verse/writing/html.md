@@ -137,7 +137,7 @@ const { width } = pen.measureText('Hello');
 ```
 
 A PC's canvas differs in a few more ways: emoji have one colour, the letters of Arabic do not join, and `toDataURL('image/jpeg')` gives a PNG.
-`toBlob()` gives the JPEG.
+`toBlob()` gives the JPEG. [Gaps to close](../gaps.md) has all that is missing.
 
 A phone takes longer for each call than a browser does. So draw what changed, and not all of it again:
 

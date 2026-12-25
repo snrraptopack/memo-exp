@@ -68,3 +68,4 @@ of its own.
 
 Writing one of these pages? See [Adding a page](./adding-a-page.md).
 Found a bug in Auwla itself? It goes in [Bugs in core Auwla](./auwla-bugs.md).
+Working on Auwla? [Gaps to close](./gaps.md) says what is still missing, and how it could be done.
