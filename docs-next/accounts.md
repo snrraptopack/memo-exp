@@ -384,9 +384,13 @@ export function Dashboard() {
 `auth.session` gives the session, or `null` when nobody is signed in. `$routed` runs
 before the page shows. Do this in a layout to cover every page under it.
 
-**This file imports server code. Does the browser get it?** No. Because this `$routed`
-reads `request` and uses `#server/auth`, the compiler moves it to the server and takes it,
-and the import, out of the browser's file. When someone opens the page, the browser asks
+**This file imports server code. Does the browser get it?** No. A `$routed` that uses
+something from `#server` runs on the server, and so does one that reads `request`, `state`,
+`services` or `platform`. Either is enough. The compiler takes it, and the import, out of
+the browser's file. A `$routed` that does neither runs in the browser.
+
+`request` is there for another reason: it carries the cookie, which is how `auth.session`
+knows who is asking. When someone opens the page, the browser asks
 the server to run it, and gets back only what it returns: here `{ email }`, or where to go
 instead. So return what the page shows, and never the whole session.
 
