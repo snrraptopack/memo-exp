@@ -15,7 +15,31 @@ const YEAR = 60 * 60 * 24 * 365;
 
 type DeviceConfig<TUser extends AuthUser> = Pick<BuiltInAuthConfig<TUser>, 'cookieName' | 'cookieDomain' | 'secret'>;
 
+/** How many accounts a browser is remembered for, the latest ones: a cookie has little room. */
+const ACCOUNTS = 10;
+
 const cookieNameOf = (config: { readonly cookieName?: string }): string => `${config.cookieName ?? 'auwla_session'}_device`;
+
+interface Device {
+  readonly device: string;
+  /** The accounts it used, latest first. A family shares a browser, and one person has two accounts. */
+  readonly users: readonly string[];
+}
+
+/** What the cookie says, if this app signed it. */
+async function deviceOf<TUser extends AuthUser>(request: Request, config: DeviceConfig<TUser>): Promise<Device | null> {
+  const cookie = getCookie(request, cookieNameOf(config));
+  if (!cookie || !config.secret) return null;
+  const signed = await verifySignedValue(cookie, config.secret);
+  if (signed === null) return null;
+  try {
+    // The same secret signs the OAuth state, which has neither field.
+    const { device, users } = JSON.parse(signed) as Partial<Device>;
+    return typeof device === 'string' && Array.isArray(users) ? { device, users } : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The id of this browser if it used `userId`'s account before, or `null`. */
 export async function knownDevice<TUser extends AuthUser>(
@@ -23,22 +47,25 @@ export async function knownDevice<TUser extends AuthUser>(
   config: DeviceConfig<TUser>,
   userId: string,
 ): Promise<string | null> {
-  const cookie = getCookie(request, cookieNameOf(config));
-  if (!cookie || !config.secret) return null;
-  // `device:` sets it apart from the OAuth state, which the same secret signs.
-  const [kind, id, ...user] = (await verifySignedValue(cookie, config.secret))?.split(':') ?? [];
-  return kind === 'device' && id !== undefined && user.join(':') === userId ? id : null;
+  const known = await deviceOf(request, config);
+  return known?.users.includes(userId) ? known.device : null;
 }
 
-/** Makes this browser one that used `userId`'s account. */
+/** Makes this browser one that used `userId`'s account, beside the others it used. */
 export async function rememberDevice<TUser extends AuthUser>(
   request: Request,
   response: Response,
   config: DeviceConfig<TUser>,
   userId: string,
 ): Promise<void> {
-  if (!config.secret || await knownDevice(request, config, userId) !== null) return;
-  setCookie(response, cookieNameOf(config), await signValue(`device:${randomToken(12)}:${userId}`, config.secret), {
+  if (!config.secret) return;
+  const known = await deviceOf(request, config);
+  if (known?.users[0] === userId) return;
+  const next: Device = {
+    device: known?.device ?? randomToken(12),
+    users: [userId, ...(known?.users ?? []).filter((user) => user !== userId)].slice(0, ACCOUNTS),
+  };
+  setCookie(response, cookieNameOf(config), await signValue(JSON.stringify(next), config.secret), {
     httpOnly: true,
     secure: isHttpsRequest(request),
     sameSite: 'lax',

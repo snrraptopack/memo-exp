@@ -130,12 +130,14 @@ function noBaseUrl(): ReturnType<typeof authError> {
   return authError('Email is not configured.', 503);
 }
 
+const CONTEXT_FIELDS = ['url', 'params', 'state', 'platform', 'services', 'requestId'] as const;
+
 /** `auth.session({ request })` with the rest of a context, which `resolve` or a provider may read. */
 function wholeContext<TPlatform, TServices extends object>(
   ctx: SessionContext<TPlatform, TServices>,
 ): AuthContext<TPlatform, TServices> {
   // A route's or a function's own context, given as it is. `in`, since reading `requestId` makes one.
-  if ('requestId' in ctx) return ctx as AuthContext<TPlatform, TServices>;
+  if (CONTEXT_FIELDS.every((field) => field in ctx)) return ctx as AuthContext<TPlatform, TServices>;
   const { request } = ctx;
   return {
     request,
@@ -144,7 +146,7 @@ function wholeContext<TPlatform, TServices extends object>(
     state: ctx.state ?? {},
     platform: ctx.platform,
     services: ctx.services ?? {} as TServices,
-    requestId: request.headers.get('x-request-id') ?? '',
+    get requestId() { return ctx.requestId ?? request.headers.get('x-request-id') ?? ''; },
   };
 }
 
@@ -406,6 +408,7 @@ export function createAuth<
       ...(config.cookieDomain ? { domain: config.cookieDomain } : {}),
     });
     await rememberDevice(ctx.request, response, config, userId);
+    clearExpired(config);
     return true;
   };
 
@@ -647,6 +650,9 @@ export function createAuth<
       const user = sanitizeUser(created.user);
 
       if (config.email?.sendVerification) {
+        // Counted with the ones asked for again, but never refused: a stranger who asked emails for
+        // this address would keep its owner from signing up. An address signs up only once.
+        await askForEmail(config, 'verify', email);
         const token = await createOneTimeToken(
           config,
           'verify',

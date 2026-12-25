@@ -11,10 +11,12 @@ export interface RouteEnvironment {
   addEventListener?(
     type: 'popstate' | 'hashchange' | 'click',
     listener: EventListener,
+    capture?: boolean,
   ): void;
   removeEventListener?(
     type: 'popstate' | 'hashchange' | 'click',
     listener: EventListener,
+    capture?: boolean,
   ): void;
 }
 

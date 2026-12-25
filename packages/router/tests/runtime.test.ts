@@ -919,18 +919,18 @@ describe('route runtime', () => {
       location: window.location,
       history: window.history,
       navigation,
-      addEventListener: (type, next) => window.addEventListener(type, next),
-      removeEventListener: (type, next) => window.removeEventListener(type, next),
+      addEventListener: (type, next, capture) => window.addEventListener(type, next, capture),
+      removeEventListener: (type, next, capture) => window.removeEventListener(type, next, capture),
     });
     runtime.connect();
     const link = document.createElement('a');
     link.href = '/api/auth/oauth/github';
     link.innerHTML = '<span>Continue with GitHub</span>';
     document.body.append(link);
-    const navigate = (sourceElement?: Element) => {
+    const navigate = (sourceElement?: Element, url = link.href) => {
       (listener as EventListener | null)?.(Object.assign(new Event('navigate', { cancelable: true }), {
         canIntercept: true,
-        destination: { url: link.href },
+        destination: { url },
         downloadRequest: null,
         hashChange: false,
         navigationType: 'push',
@@ -951,6 +951,14 @@ describe('route runtime', () => {
     // Only for that click: a later navigation is the app's again.
     await new Promise(resolve => setTimeout(resolve));
     expect(navigate()).toBe(true);
+    // The browser follows it as well when a handler keeps the click from going further up.
+    link.addEventListener('click', event => event.stopPropagation(), { once: true });
+    click();
+    expect(navigate()).toBe(false);
+    // Somewhere else, which such a handler went to itself, is the app's.
+    click();
+    expect(navigate(undefined, `${window.location.origin}/elsewhere`)).toBe(true);
+    await new Promise(resolve => setTimeout(resolve));
 
     link.rel = '';
     expect(navigate(link)).toBe(true);

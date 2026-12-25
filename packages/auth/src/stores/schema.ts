@@ -94,6 +94,7 @@ export function authSchemaStatements(
   PRIMARY KEY (purpose, token_hash)
 )`,
       `CREATE INDEX IF NOT EXISTS idx_${prefix}tokens_email ON ${prefix}tokens (purpose, email)`,
+      `CREATE INDEX IF NOT EXISTS idx_${prefix}tokens_expires_at ON ${prefix}tokens (expires_at)`,
       `CREATE TABLE IF NOT EXISTS ${prefix}oauth_accounts (
   provider TEXT NOT NULL,
   provider_user_id TEXT NOT NULL,
@@ -134,6 +135,7 @@ export function authSchemaStatements(
   PRIMARY KEY (purpose, token_hash)
 )`,
       `CREATE INDEX IF NOT EXISTS idx_${prefix}tokens_email ON ${prefix}tokens (purpose, email)`,
+      `CREATE INDEX IF NOT EXISTS idx_${prefix}tokens_expires_at ON ${prefix}tokens (expires_at)`,
       `CREATE TABLE IF NOT EXISTS ${prefix}oauth_accounts (
   provider TEXT NOT NULL,
   provider_user_id TEXT NOT NULL,
@@ -171,7 +173,8 @@ export function authSchemaStatements(
   expires_at BIGINT NOT NULL,
   attempts INT NOT NULL DEFAULT 0,
   PRIMARY KEY (purpose, token_hash),
-  INDEX idx_${prefix}tokens_email (purpose, email)
+  INDEX idx_${prefix}tokens_email (purpose, email),
+  INDEX idx_${prefix}tokens_expires_at (expires_at)
 )`,
     `CREATE TABLE IF NOT EXISTS ${prefix}oauth_accounts (
   provider VARCHAR(64) NOT NULL,

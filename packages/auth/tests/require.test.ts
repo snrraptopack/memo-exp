@@ -67,4 +67,9 @@ it('gives a page its session from the request alone, as `$routed` names the fiel
   expect((await auth.session({ request, platform: { env: { secret } } }))?.user.email).toBe('ada@example.com');
   expect(await auth.session({ request: new Request('https://app.test/'), platform: { env: { secret } } })).toBeNull();
   expect(seen).toEqual(['/up', '/dashboard', '/']);
+
+  // Some of a context is not a whole one: what is missing is filled in, and what is given is kept.
+  const some = new Request('https://app.test/some', { headers: { cookie } });
+  expect((await auth.session({ request: some, requestId: 'r-1', platform: { env: { secret } } }))?.user.email).toBe('ada@example.com');
+  expect(seen.at(-1)).toBe('/some');
 });

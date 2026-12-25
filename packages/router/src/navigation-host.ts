@@ -68,7 +68,9 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
   const onNavigate: EventListener = event => {
     navigateEvents++;
     const navigationEvent = event as NavigationEventLike;
-    const source = navigationEvent.sourceElement ?? followed;
+    const source = navigationEvent.sourceElement
+      // A handler on the link may have gone somewhere else instead.
+      ?? (followed?.href === navigationEvent.destination.url ? followed : null);
     // The runtime's own navigations are its own, even one that a handler on such a link started.
     if (committing === 0 && source instanceof HTMLAnchorElement && belongsToBrowser(source)) return;
     // A reload loads the document again, as the person (or `location.reload()`, such as
@@ -187,11 +189,12 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
   return {
     listen() {
       environment.navigation!.addEventListener('navigate', onNavigate);
-      environment.addEventListener?.('click', onClick);
+      // Before the page's own handlers, one of which may keep the click from going further up.
+      environment.addEventListener?.('click', onClick, true);
     },
     unlisten() {
       environment.navigation!.removeEventListener('navigate', onNavigate);
-      environment.removeEventListener?.('click', onClick);
+      environment.removeEventListener?.('click', onClick, true);
     },
     commit(next, options) {
       const beforeNavigation = host.locationRevision;

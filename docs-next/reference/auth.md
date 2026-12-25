@@ -154,7 +154,8 @@ session.user; // { id, email, name, emailVerified, image?, createdAt } and your 
 | `userColumns` | Your own columns on the users table: `{ role: "TEXT NOT NULL DEFAULT 'member'" }`. Lowercase names. On a table that has users, SQLite needs a default for a `NOT NULL` column |
 
 `store.migrate()` creates the tables, columns and indexes that are missing.
-`authSchema('sqlite' | 'postgres' | 'mysql', options?)` gives the same SQL as text.
+`authSchema('sqlite' | 'postgres' | 'mysql', options?)` gives the SQL for a new database as
+text. It doesn't add columns to tables that exist, as `migrate()` does.
 
 ### A store of your own
 

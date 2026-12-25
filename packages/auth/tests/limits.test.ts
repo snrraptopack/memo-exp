@@ -1,5 +1,5 @@
 /** `limits`, and `requirePasswordToVerify`: how far a stranger gets with an account, and what its owner still can do. */
-import { describe, expect, it, setSystemTime } from 'bun:test';
+import { describe, expect, it, setSystemTime, spyOn } from 'bun:test';
 import { createDefine, serve } from '@auwla/server';
 import { createAuth, memoryStore, type AuthStore, type BuiltInAuthConfig } from '../src/index';
 
@@ -49,6 +49,7 @@ function application(config: Partial<BuiltInAuthConfig> = {}) {
   app.post('/reset', async (ctx) => auth.requestPasswordReset(ctx, (await json<{ email: string }>(ctx.request)).email));
   app.post('/new-password', async (ctx) => auth.resetPassword(ctx, await json(ctx.request)));
   app.post('/magic', async (ctx) => auth.sendMagicLink(ctx, (await json<{ email: string }>(ctx.request)).email));
+  app.post('/magic-in', async (ctx) => auth.verifyMagicLink(ctx, (await json<{ token: string }>(ctx.request)).token));
   app.post('/verify', async (ctx) => {
     const { token, password } = await json<{ token: string; password?: string }>(ctx.request);
     return auth.verifyEmail(ctx, token, password);
@@ -104,6 +105,17 @@ describe('passwords', () => {
     expect(await statuses(11, () => home.post('/in', wrong))).toEqual([...Array(10).fill(401), 429]);
   });
 
+  it('still let the owner in after another account used the same browser', async () => {
+    const { open } = application();
+    const home = open();
+    const accounts = ['one', 'two', 'three'].map((name) => ({ ...owner, email: `${name}@example.com` }));
+    for (const account of accounts) await home.post('/up', account);
+    for (const account of accounts) {
+      await statuses(11, () => open().post('/in', { ...wrong, email: account.email }));
+      expect((await home.post('/in', account)).status).toBe(200);
+    }
+  });
+
   it('are not counted apart for a cookie that was made up, or is of another account', async () => {
     const { open } = application();
     await open().post('/up', owner);
@@ -154,11 +166,37 @@ it('sends an address five emails of a kind in an hour, whether or not it has an 
   await open().post('/up', owner);
   await settle();
   mails.length = 0;
-  for (const [path, kind] of [['/reset', 'reset'], ['/magic', 'magic'], ['/resend', 'verify']] as const) {
-    expect(await statuses(7, () => open().post(path, owner))).toEqual([200, 200, 200, 200, 200, 429, 429]);
+  // Signing up sent the first of the five to verify.
+  for (const [path, kind, left] of [['/reset', 'reset', 5], ['/magic', 'magic', 5], ['/resend', 'verify', 4]] as const) {
+    expect(await statuses(7, () => open().post(path, owner))).toEqual([...Array(left).fill(200), ...Array(7 - left).fill(429)]);
     await settle();
-    expect(mails.filter((mail) => mail.kind === kind)).toHaveLength(5);
+    expect(mails.filter((mail) => mail.kind === kind)).toHaveLength(left);
     expect(await statuses(6, () => open().post(path, { email: 'nobody@example.com' }))).toEqual([200, 200, 200, 200, 200, 429]);
+  }
+});
+
+it('lets someone sign up whose address a stranger already asked emails for', async () => {
+  const { open, mails, settle } = application();
+  expect(await statuses(6, () => open().post('/resend', owner))).toContain(429);
+  expect((await open().post('/up', owner)).status).toBe(201);
+  await settle();
+  expect(mails.filter((mail) => mail.kind === 'verify')).toHaveLength(1);
+});
+
+it('clears what expired also where people only sign in with a link, or with Google', async () => {
+  const store = memoryStore();
+  let cleared = 0;
+  const { open, tokenOf } = application({ limits: false, store: { ...store, async deleteExpired() { cleared++; } } });
+  await open().post('/magic', owner);
+  const token = await tokenOf('magic');
+  cleared = 0;
+  const random = spyOn(Math, 'random').mockReturnValue(0);
+  try {
+    expect((await open().post('/magic-in', { token })).status).toBe(200);
+    await Bun.sleep(15);
+    expect(cleared).toBe(1);
+  } finally {
+    random.mockRestore();
   }
 });
 

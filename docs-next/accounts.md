@@ -199,8 +199,8 @@ export function SignUp() {
   return (
     <form onSubmit={form.submit}>
       <h1>"Create an account"</h1>
-      <input name="email" type="email" required />
-      <input name="password" type="password" minlength={8} required />
+      <label>"Email" <input name="email" type="email" required /></label>
+      <label>"Password" <input name="password" type="password" minlength={8} required /></label>
       <button type="submit" disabled={form.pending}>"Sign up"</button>
       for (const failure of form.errors) {
         <p role="alert">failure.message</p>
@@ -234,8 +234,8 @@ export function SignIn() {
   return (
     <form onSubmit={form.submit}>
       <h1>"Sign in"</h1>
-      <input name="email" type="email" required />
-      <input name="password" type="password" required />
+      <label>"Email" <input name="email" type="email" required /></label>
+      <label>"Password" <input name="password" type="password" required /></label>
       <button type="submit" disabled={form.pending}>"Sign in"</button>
       for (const failure of form.errors) {
         <p role="alert">failure.message</p>
@@ -274,7 +274,7 @@ export function VerifyEmail() {
     <form onSubmit={form.submit}>
       <h1>"Confirm your email"</h1>
       if (needsPassword) {
-        <input name="password" type="password" required />
+        <label>"Password" <input name="password" type="password" required /></label>
       }
       <button type="submit" disabled={form.pending}>"Confirm"</button>
       for (const failure of form.errors) {
@@ -303,7 +303,7 @@ export function ForgotPassword() {
   return (
     <form onSubmit={form.submit}>
       <h1>"Forgot your password?"</h1>
-      <input name="email" type="email" required />
+      <label>"Email" <input name="email" type="email" required /></label>
       <button type="submit" disabled={form.pending}>"Send me a link"</button>
       for (const failure of form.errors) {
         <p role="alert">failure.message</p>
@@ -334,7 +334,7 @@ export function ResetPassword() {
   return (
     <form onSubmit={form.submit}>
       <h1>"Choose a new password"</h1>
-      <input name="password" type="password" minlength={8} required />
+      <label>"New password" <input name="password" type="password" minlength={8} required /></label>
       <button type="submit" disabled={form.pending}>"Save"</button>
       for (const failure of form.errors) {
         <p role="alert">failure.message</p>
@@ -533,6 +533,11 @@ bun -e "import { authSchema } from '@auwla/auth'; console.log(authSchema('sqlite
 
 `authSchema` also takes `'postgres'` and `'mysql'`, and the same options as the store, so
 pass it your `userColumns`.
+
+This SQL is for a new database. On one that has the tables, `CREATE TABLE IF NOT EXISTS`
+leaves them as they are, so a column you add to `userColumns` later, or one that a new
+version of auth needs, isn't added. Write an `ALTER TABLE … ADD COLUMN` for it, or run
+`migrate()` once, which does that.
 
 ### Deleting a user
 
