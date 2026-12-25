@@ -561,7 +561,11 @@ a server-backed `$routed`. So, in `graph.resolved.serverOnly(module)`'s modules:
   module exports (which keeps it on the full emit path, for its readers, with no runtime import)
   got `_MD.flushWritesBeforeAwait(...)` and no `_MD`: the Triaxis server threw "_MD is not
   defined" on its first member page. `server/application.test.ts` ("keep server-only code that
-  reads shared state plain") covers it.
+  reads shared state plain") covers it. Naming a component isn't rendering: until 2026-12-25 the
+  entry's `app.ssr(App)` counted as it, so each `await` in the entry's own route handlers flushed
+  the browser's writes in every request, about 3% of a short validated write on Bun and on Node.
+  The entry still imports the runtime, for `componentValue(App)` ("keep the entry's route handlers
+  plain").
 
 Pages the server renders keep everything: they are not server-only code. Before (the `.auwla`
 directory example): `server/people.auwla`, a 20-line in-memory store, compiled to 3,338
