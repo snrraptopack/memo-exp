@@ -1,6 +1,7 @@
 /** What someone who isn't the account's owner may try. */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { createDefine, serve } from '@auwla/server';
+import { createDefine, error, serve } from '@auwla/server';
+import { createServerFunctionRoutes } from '@auwla/server/router';
 import { createAuth, memoryStore, type AuthStore, type BuiltInAuthConfig } from '../src/index';
 import { safeRedirectPath } from '../src/core/http';
 
@@ -156,4 +157,60 @@ it('a password reset ends the older links that were sent', async () => {
   expect((await post('/in', { ...owner, password: 'a new password' })).status).toBe(200);
   // Someone else's are theirs.
   expect((await post('/new-password', { token: tokenOf(other), password: 'a new password' })).status).toBe(200);
+});
+
+it('a password reset proves the email, so the person can sign in after it', async () => {
+  const { post, mails, settle } = application({ requireEmailVerification: true });
+  await post('/up', owner);
+  expect((await post('/in', owner)).status).toBe(403);
+  await post('/reset', { email: owner.email });
+  await settle();
+  const token = tokenOf(mails.find((mail) => mail.kind === 'reset'));
+  expect((await post('/new-password', { token, password: 'a new password' })).status).toBe(200);
+  expect((await post('/in', { ...owner, password: 'a new password' })).status).toBe(200);
+});
+
+describe('a live read ends when its reader signs out', () => {
+  type Protect = 'require' | 'guard';
+
+  it.each<Protect>(['require', 'guard'])('behind %s', async (protect) => {
+    const define = createDefine();
+    const auth = createAuth(define, { store: memoryStore(), secret: 'a secret of more than sixteen characters' });
+    // The guard the README gives: `state.session` is typed, and never null.
+    const member = define.guard(async (ctx) => {
+      const session = await auth.session(ctx);
+      return session ? { session } : error({ message: 'Sign in to continue.' }, { status: 401 });
+    });
+    let note = 'first';
+    const notes = protect === 'guard'
+      ? member.function({ async get({ state }) { return `${note} for ${state.session.user.email}`; }, live: () => ['notes'] })
+      : define.function({
+        middleware: [auth.require()],
+        async get(ctx) { return `${note} for ${(await auth.session(ctx))?.user.email}`; },
+        live: () => ['notes'],
+      });
+    const change = define.function({ async post() { note = 'secret'; }, updates: () => ['notes'] });
+
+    const app = serve({ define });
+    app.post('/up', async (ctx) => auth.signUp(ctx, await ctx.request.json() as typeof owner));
+    app.post('/out', (ctx) => auth.signOut(ctx));
+    (app as unknown as { installServerFunctions(routes: readonly unknown[]): void }).installServerFunctions(createServerFunctionRoutes([
+      { id: 'notes/get', path: '/_fn/notes/get', parameters: [], ...notes },
+      { id: 'notes/set', path: '/_fn/notes/set', parameters: [], ...change },
+    ] as never));
+
+    const signedUp = await app.fetch(new Request('https://app.test/up', { method: 'POST', body: JSON.stringify(owner) }));
+    const cookie = signedUp.headers.getSetCookie()[0]!.split(';')[0]!;
+    const live = await app.fetch(new Request('https://app.test/_fn/notes/get', { headers: { cookie, 'x-aw-stream': 'live' } }));
+    const reader = live.body!.getReader();
+    const decoder = new TextDecoder();
+    expect(decoder.decode((await reader.read()).value)).toContain(`first for ${owner.email}`);
+
+    await app.fetch(new Request('https://app.test/out', { method: 'POST', headers: { cookie } }));
+    await app.fetch(new Request('https://app.test/_fn/notes/set', { method: 'POST' }));
+    let rest = '';
+    for (let part = await reader.read(); !part.done; part = await reader.read()) rest += decoder.decode(part.value);
+    expect(rest).not.toContain('secret');
+    expect(rest).toContain('401');
+  });
 });

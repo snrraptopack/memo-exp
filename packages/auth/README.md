@@ -61,7 +61,8 @@ export const auth = createAuth(define, {
   // Use memoryStore() for local dev/tests, d1Store(env.DB) on Cloudflare D1,
   // or implement AuthStore for Drizzle / Postgres / SQLite.
   store: memoryStore(),
-  secret: process.env.AUTH_SECRET ?? 'dev-only-secret-replace-in-production',
+  secret: process.env.AUTH_SECRET!, // at least 32 random bytes, and never one written in the code
+  baseUrl: process.env.APP_URL, // 'https://example.com': where emailed links go, required in production
   requireEmailVerification: false, // set true to block signIn until verified
   email: {
     sendVerification: ({ user, url }) =>
@@ -199,6 +200,31 @@ export const middleware = [
   }),
 ];
 ```
+
+When a handler needs the session, make a guard with `define.guard`. What it returns is on `state`, typed, for every function made with it:
+
+```ts
+// server/member.ts
+import { error } from '@auwla/server';
+import { define } from '#server/define';
+import { auth } from '#server/auth';
+
+export const member = define.guard(async (ctx) => {
+  const session = await auth.session(ctx);
+  return session ? { session } : error({ message: 'Sign in to continue.' }, { status: 401 });
+});
+```
+
+```ts
+export const myOrders = member.function({
+  async get({ state, services }) {
+    return services.orders.of(state.session.user.id); // never null here
+  },
+  live: ({ state }) => ['orders', state.session.user.id],
+});
+```
+
+The guard and `auth.require()` are both asked again before each later value of a live read, so signing out ends the reads that were open.
 
 If you want to mirror the current user onto your own `RequestState` field (for example `ctx.state.member`), add a 4-line middleware using `define.middleware`:
 
@@ -641,6 +667,10 @@ export function customSqlAuthStore(db: SqlClient): AuthStore<AppUser> {
     async consumeToken(purpose, tokenHash) {
       /* DELETE FROM tokens WHERE purpose = $1 AND token_hash = $2 RETURNING ... (return null if missing or expired) */
     },
+    // Optional, but without it a password reset leaves older reset and sign-in links working until they expire.
+    async deleteTokens(purpose, email) {
+      /* DELETE FROM tokens WHERE purpose = $1 AND email = $2 */
+    },
 
     async getOAuthAccount(provider, providerUserId) {
       /* SELECT ... FROM oauth_accounts WHERE provider = $1 AND provider_user_id = $2 */
@@ -664,6 +694,7 @@ Passing a typed `AuthStore<AppUser>` to `createAuth(define, { store: drizzleAuth
 | --- | --- | --- |
 | `store` | *(required)* | Transactional `AuthStore<TUser>` (`memoryStore()`, `d1Store(db)`, or custom SQL/Drizzle store). |
 | `secret` | *(required)* | Secret used to HMAC-sign OAuth state cookies (use at least 32 random bytes in production). |
+| `baseUrl` | `undefined` | Your site's address, like `'https://example.com'`: the origin of emailed links and of the OAuth callback, and trusted for mutations. Without it, sending an email in production answers `503`, except on `localhost`. |
 | `basePath` | `'/api/auth'` | Base route prefix mounted by `app.auth(auth)`. |
 | `cookieName` | `'auwla_session'` | Session cookie name (OAuth state cookie uses `${cookieName}_oauth`). |
 | `cookieDomain` | `undefined` | Optional cookie `Domain` attribute (for subdomain sharing). |
@@ -691,7 +722,7 @@ Passing a typed `AuthStore<AppUser>` to `createAuth(define, { store: drizzleAuth
 | `auth.sendVerification(ctx, email?)` | `200`, `400`, `401`, `403`, `503` | Sends verification link via `after()` for the signed-in user or provided email (non-enumerating). |
 | `auth.verifyEmail(ctx, token)` | `200`, `400`, `403` | Consumes single-use token, sets `emailVerified: true`, signs user in with a session cookie. |
 | `auth.requestPasswordReset(ctx, email)` | `200`, `400`, `403`, `503` | Sends reset link via `after()` if user exists; always returns `200 { ok: true }` to avoid email enumeration. |
-| `auth.resetPassword(ctx, { token, password })` | `200`, `400`, `403` | Consumes single-use token, updates password hash, revokes **all** active sessions for the user, clears cookie. |
+| `auth.resetPassword(ctx, { token, password })` | `200`, `400`, `403` | Consumes single-use token, updates password hash, sets `emailVerified: true`, revokes **all** active sessions and older reset and magic links for the user, clears cookie. |
 | `auth.sendMagicLink(ctx, email)` | `200`, `400`, `403`, `503` | Generates single-use magic link token and calls `email.sendMagicLink` via `after()`. |
 | `auth.verifyMagicLink(ctx, token)` | `200`, `400`, `403` | Consumes single-use token, finds or creates passwordless verified user, sets session cookie. |
 | `auth.forward(ctx, path, body?)` | provider status | Forwards JSON `POST` to a pluggable provider path (`501` in built-in mode). |
@@ -730,7 +761,11 @@ From `@auwla/auth/better-auth`:
 2. **Hashed session IDs:** Cookies hold a 32-byte URL-safe random token; only its `SHA-256` hash is stored as the session ID in `AuthStore`. A leaked KV/DB dump cannot be used to forge session cookies.
 3. **Single-use hashed tokens:** Verification, password-reset, and magic-link tokens are 32-byte random values; only their `SHA-256` hashes are stored with TTLs and consumed atomically on first use (`DELETE ... RETURNING` in `d1Store`).
 4. **Pre-hijacking protection:** Proving mailbox ownership through a passwordless flow (`verifyMagicLink` or OAuth) on an *unverified* pre-existing account clears its unverified `passwordHash` and revokes any pre-existing sessions, so an attacker who pre-registered a victim's email cannot later log in with their planted password.
-5. **Session revocation on password reset:** `resetPassword` calls `store.deleteUserSessions(userId)` to immediately invalidate all existing sessions.
-6. **OAuth PKCE & verified-email linking:** Uses Authorization Code + PKCE (`S256`) with an `HttpOnly` HMAC-signed state cookie cleared on callback. Never auto-links an unverified provider email onto an existing account. Rejects non-relative `redirectTo` targets (`//evil.com`, full URLs, backslashes) to prevent open redirects.
+   `verifyEmail` keeps the password, since the person who signed up is usually the one who opens the link. Someone who opens a verification email they never asked for therefore confirms an account whose password another person chose; a password reset takes it back.
+5. **Revocation on password reset:** `resetPassword` calls `store.deleteUserSessions(userId)` to immediately invalidate all existing sessions, and `store.deleteTokens` for the reset and magic links sent before.
+6. **OAuth PKCE & verified-email linking:** Uses Authorization Code + PKCE (`S256`) with an `HttpOnly` HMAC-signed state cookie cleared on callback. Never auto-links an unverified provider email onto an existing account. Rejects `redirectTo` targets a browser would read as another site (`//evil.com`, full URLs, backslashes, tabs and other control characters) to prevent open redirects.
 7. **Cookies:** Always `HttpOnly`, `SameSite=Lax`, `Path=/`, with `Secure` enabled on HTTPS requests and omitted automatically on local `http://` dev.
-8. **CSRF / origin enforcement:** Mutations reject untrusted cross-origin `Origin` headers with `403`, while pairing `localhost` and `127.0.0.1` automatically in local dev and honoring `trustedOrigins`.
+8. **CSRF / origin enforcement:** Mutations reject untrusted cross-origin `Origin` headers with `403`, while pairing `localhost` and `127.0.0.1` automatically in local dev and honoring `baseUrl` and `trustedOrigins`.
+9. **Links in emails:** They go to `baseUrl`, never to the address a request names. Whoever sends a request chooses its `Host`, so a link built from it could hand the token to another site.
+10. **Who has an account:** `signIn` does the same password work for an unknown email as for a known one, and reset and verification requests store their token after answering, so neither the answer nor its timing tells. `signUp` does tell: it answers `409` for an email that is taken.
+11. **Rate limits are yours to add:** Nothing here limits password guesses or how many emails one address is sent. Limit `signIn`, `signUp`, `sendVerification`, `requestPasswordReset` and `sendMagicLink` by address and by account, in middleware or at your proxy.

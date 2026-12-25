@@ -573,8 +573,9 @@ export function serve<
         return Response.json({ message: 'Not found.' }, { status: 404 });
       };
       for (const method of ALL_SERVER_METHODS) {
-        registerRoute(method, basePath, [routeHandler]);
-        registerRoute(method, `${basePath}/*`, [routeHandler]);
+        const route = routeMethod(method);
+        route(basePath, routeHandler);
+        route(`${basePath}/*`, routeHandler);
       }
       return application;
     },

@@ -767,7 +767,8 @@ export function createAuth<
       }
 
       const passwordHash = await hashPassword(input.password);
-      await config.store.updateUser(stored.user.id, { passwordHash });
+      // The link was read in this mailbox, which is what verifying the email proves.
+      await config.store.updateUser(stored.user.id, { passwordHash, emailVerified: true });
       await config.store.deleteUserSessions(stored.user.id);
       // Whoever could read this mailbox before may hold older links.
       await config.store.deleteTokens?.('reset', stored.user.email);
