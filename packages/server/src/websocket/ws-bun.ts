@@ -4,6 +4,7 @@ import { createSocketRooms, MAX_MESSAGE_BYTES, type Connection, type RoomDeliver
 import { discardPreparedSocket, prepareSocket, type PreparedSocket } from './upgrade';
 import {
   isLiveSocketUpgrade,
+  LIVE_SESSION_PATH,
   prepareLiveSocket,
   type LiveSocketAttach,
   type LiveSocketController,
@@ -173,6 +174,9 @@ export function attachBunSockets<T extends Application>(application: T, endpoint
   /** Every request but an upgrade is the application's, answered as it answers. */
   function answerOrUpgrade(request: Request, options?: NativeServer | DispatchOptions): Answer | Promise<Response | undefined> {
     const dispatchOptions = isNativeServer(options) ? { platform: options } : options;
+    // Only these are upgraded. By the address first: reading a request's headers makes them on Bun.
+    const { url } = request;
+    if (!url.includes('/_fn/') && !url.includes(LIVE_SESSION_PATH)) return answer(request, dispatchOptions);
     if (request.headers.get('upgrade') === null) return answer(request, dispatchOptions);
     const platform = dispatchOptions?.platform;
     const listener = dispatchOptions?.nativeSocketServer ?? (isNativeServer(platform) ? platform : undefined);

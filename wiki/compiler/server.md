@@ -132,11 +132,41 @@ What to keep true when changing this path:
   covers it: a bus send the answer waits for and an `onError` that stalls run out like a handler. Waiting
   requests are a linked list, and the timer never keeps a process running, so nothing is switched on
   and off around a request.
-- **On Node, a text answer goes out in one write** with its length: `json-check.ts` leaves a
-  response's text under `Symbol.for('auwla:body-text')`, and `sendNodeResponse` uses it unless the body was
-  read. A middleware that makes another response from it gets one that is streamed, as before. Most of
-  what is left on Node is its own `Request` and abort signal, kept because they cancel the work of a
-  browser that left.
+- **The context's `url` and `requestId` are its class's getters** (`RequestContext`, `http-router.ts`,
+  2026-12-25). An object with getters of its own took 770 ns to make on Node, more than the rest of a
+  request, and 93 on Bun; this takes 63 and 26. So `{ ...context }` has neither of the two
+  (`docs-next/reference/server.md` says so). What they read is under a symbol and not in a private field, which a
+  `Proxy` of the context can't read: a WebSocket's room is looked for through one. Test: `context.test.ts`.
+- **A request's headers are read only where they can matter**, as reading them makes them on Bun. An
+  upgrade or a live read is only asked for at `/_fn/…` or `/_aw/live`, so other addresses are answered
+  without a look (`ws-bun.ts`, and `liveFunctionsOnly` in `graceful.ts`; a backend not made with
+  `serve()` may stream live anywhere, so its headers are read).
+- **Finding a route costs next to nothing**, so a table of them made at build time wins nothing. Bun's own
+  (`routes`) was no faster, and slower with a parameter (`bench/server/README.md`).
+
+**The Node host** (`@auwla/adapters`, `node-host.ts`, 2026-12-25). Node's `Request` and `Response` were
+most of what its built server cost: a parsed URL, a `Headers`, an abort signal that follows another and
+a stream for each body. `createNodeHost`, which the generated host calls, uses neither unless asked:
+
+- **`NodeRequest`** reads what `node:http` has: the address (put through `URL` unless it is plainly
+  one the standard keeps as it is), headers, and a body read as text or JSON. Its signal is made when
+  something reads it. Anything else is asked of a real request, made then.
+- **`NodeResponse`** is a text, a status and headers. `json-check.ts` makes one through
+  `Symbol.for('auwla:text-response')` while this host runs, and the host writes it at once. Reading its body
+  or copying it goes to a real response, made then.
+- **Both pass for the real ones.** `instanceof` holds. `new Request(request)` and `fetch(request)` look
+  inside a request, where only one Node made has anything, so `node-globals.ts` hands them the real
+  one. The host imports it before the application, as a library may keep `fetch` as it loads; it is listed
+  under `sideEffects` in `package.json`, or a bundler would drop it.
+- **`node-host.test.ts` runs the same handlers on Node both ways**, with real requests and with these,
+  and compares every answer: addresses, hosts, headers, every way to read a body, copies, a client that
+  leaves, failures. Add a case there when changing any of this.
+- Two things differ from a real request, on purpose. `//elsewhere/admin` is that path on this host, and
+  not `/admin` of another (`targetURL`, also in `toWebRequest`). An answer that fails on its way sends a 500
+  without the headers it had set, its cookies among them.
+
+Vite's development server, Vercel and `createNodeHandler` still make real requests (`toWebRequest`), and
+`sendNodeResponse` still sends a text in one write from under `Symbol.for('auwla:body-text')`.
 
 A `Host` header no address can be made of (`Host: a b`) answers 400. Tests:
 `packages/server/tests/answer.test.ts`, `request-path.test.ts`, `request-timeout.test.ts`,

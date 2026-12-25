@@ -18,6 +18,8 @@
 export interface DrainOptions {
   /** How many requests the host is still answering, bodies included. */
   readonly pending?: () => number;
+  /** Whether only server functions are read live, as in an application made with `serve()`. */
+  readonly liveFunctionsOnly?: boolean;
 }
 
 type Answer = Promise<Response | undefined> | Response | undefined;
@@ -42,18 +44,25 @@ export function isLiveStream(request: Request, response: Response): boolean {
     && (response.headers.get('x-aw-multiplex') === '1' || request.headers.get('x-aw-stream') === 'live');
 }
 
-/** Whether a request may be answered by a live stream: known before its response's headers are read. */
-function asksForLive(request: Request): boolean {
-  return request.url.includes(LIVE_SESSION_PATH) || request.headers.get('x-aw-stream') === 'live';
+/**
+ * Whether a request may be answered by a live stream: known before its response's headers are read.
+ * By its address alone where that says enough, as reading a request's headers makes them on Bun.
+ */
+function asksForLive(request: Request, functionsOnly: boolean): boolean {
+  const { url } = request;
+  if (url.includes(LIVE_SESSION_PATH)) return true;
+  return (!functionsOnly || url.includes(FUNCTION_PATH)) && request.headers.get('x-aw-stream') === 'live';
 }
 
 /** The shared live stream's path (`@auwla/server`, `live-session.ts`), below any base. */
 const LIVE_SESSION_PATH = '/_aw/live';
+/** The server functions' paths, below any base. */
+const FUNCTION_PATH = '/_fn/';
 
 /** How often a draining host's own count is read. */
 const PENDING_CHECK = 10;
 
-export function createServerDrain({ pending }: DrainOptions = {}): ServerDrain {
+export function createServerDrain({ pending, liveFunctionsOnly = false }: DrainOptions = {}): ServerDrain {
   let draining = false;
   let running = 0;
   const liveStreams = new Set<() => void>();
@@ -120,7 +129,7 @@ export function createServerDrain({ pending }: DrainOptions = {}): ServerDrain {
     track(request, run) {
       if (draining) return refused();
       if (pending === undefined) return trackCounted(request, run);
-      return asksForLive(request) ? trackLive(request, run) : run();
+      return asksForLive(request, liveFunctionsOnly) ? trackLive(request, run) : run();
     },
     async drain(timeout) {
       draining = true;

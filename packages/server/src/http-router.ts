@@ -102,23 +102,84 @@ export interface ServerContext<
   readonly requestId: string;
 }
 
+const LATER = Symbol('auwla:read-later');
+
+/** What a request's context makes of its request when it is first read: most handlers read neither. */
+interface ReadLater {
+  readonly request: Request;
+  url: URL | undefined;
+  requestId: string | undefined;
+}
+
 /**
- * The context with another request, such as one with its own abort signal. Spelled out rather than
- * spread: a spread would read `requestId`, and make one for a request that never asks for it.
+ * The context a handler gets. `url` and `requestId` are the class's: an object with getters of its own
+ * took longer to make than the rest of a request on Node, and left more to collect (`bench/server`).
+ * So `{ ...context }` has neither; `contextWithRequest` makes one with another request.
+ *
+ * Not in private fields, which a `Proxy` of the context, or an object made from it, can't read.
  */
+class RequestContext<TLocals extends object, TPlatform, TServices extends object>
+implements ServerContext<TLocals, TPlatform, TServices> {
+  readonly [LATER]: ReadLater;
+  /** What a server function's call keeps, `undefined` for anything else (`handler-results.ts`). */
+  readonly [FUNCTION_CALL]: FunctionCall | undefined;
+
+  constructor(
+    later: ReadLater,
+    readonly request: Request,
+    readonly params: Readonly<Record<string, string>>,
+    readonly state: TLocals,
+    readonly platform: TPlatform | undefined,
+    readonly services: TServices,
+    functionCall: FunctionCall | undefined,
+  ) {
+    this[LATER] = later;
+    this[FUNCTION_CALL] = functionCall;
+  }
+
+  get url(): URL {
+    const later = this[LATER];
+    return later.url ??= new URL(later.request.url);
+  }
+
+  get requestId(): string {
+    const later = this[LATER];
+    return later.requestId ??= requestIdOf(later.request);
+  }
+}
+
+/** A context made from another one, with a request of its own that is made when it is read. */
+class DerivedContext<TLocals extends object, TPlatform, TServices extends object>
+implements ServerContext<TLocals, TPlatform, TServices> {
+  readonly [LATER]: { readonly from: ServerContext<TLocals, TPlatform, TServices>; request: Request | undefined; readonly makeRequest: () => Request };
+  readonly params: Readonly<Record<string, string>>;
+  readonly state: TLocals;
+  readonly platform: TPlatform | undefined;
+  readonly services: TServices;
+
+  constructor(from: ServerContext<TLocals, TPlatform, TServices>, makeRequest: () => Request) {
+    this[LATER] = { from, request: undefined, makeRequest };
+    this.params = from.params;
+    this.state = from.state;
+    this.platform = from.platform;
+    this.services = from.services;
+  }
+
+  get request(): Request {
+    const later = this[LATER];
+    return later.request ??= later.makeRequest();
+  }
+
+  get url(): URL { return this[LATER].from.url; }
+  get requestId(): string { return this[LATER].from.requestId; }
+}
+
+/** The context with another request, such as one with its own abort signal. */
 export function contextWithRequest<TLocals extends object, TPlatform, TServices extends object>(
   context: ServerContext<TLocals, TPlatform, TServices>,
   request: Request,
 ): ServerContext<TLocals, TPlatform, TServices> {
-  return {
-    request,
-    url: context.url,
-    params: context.params,
-    state: context.state,
-    platform: context.platform,
-    services: context.services,
-    get requestId() { return context.requestId; },
-  };
+  return new DerivedContext(context, () => request);
 }
 
 export type ServerHandler<
@@ -294,8 +355,7 @@ export class HandlerRun<TLocals extends object, TPlatform, TServices extends obj
   #cancelled = false;
 
   constructor(context: ServerContext<TLocals, TPlatform, TServices>) {
-    let request: Request | undefined;
-    const makeRequest = (): Request => {
+    this.context = new DerivedContext(context, () => {
       this.#cancellation = new AbortController();
       if (this.#cancelled) this.#cancellation.abort();
       return new Request(context.url, {
@@ -303,16 +363,7 @@ export class HandlerRun<TLocals extends object, TPlatform, TServices extends obj
         headers: context.request.headers,
         signal: AbortSignal.any([context.request.signal, this.#cancellation.signal]),
       });
-    };
-    this.context = {
-      get request() { return request ??= makeRequest(); },
-      get url() { return context.url; },
-      params: context.params,
-      state: context.state,
-      platform: context.platform,
-      services: context.services,
-      get requestId() { return context.requestId; },
-    };
+    });
   }
 
   cancel(): void {
@@ -844,17 +895,7 @@ export function createServerRouter<
     const { route } = call;
     // Only a server function answers with a stream the framework produces.
     const functionCall = route?.kind === 'function' ? new FunctionCall(call.request, options.onError as never) : undefined;
-    const created = {
-      request,
-      get url() { return call.url ??= new URL(call.request.url); },
-      params: call.params,
-      state,
-      platform: call.platform,
-      services: call.services,
-      get requestId() { return idOf(call); },
-      // Here rather than defined afterwards, which costs as much as the rest of the context.
-      [FUNCTION_CALL]: functionCall,
-    };
+    const created = new RequestContext(call, request, call.params, state, call.platform, call.services, functionCall);
     if (functionCall !== undefined) functionCall.context = created;
     if (call.tracer !== undefined) Object.defineProperty(created, TRACE, { value: call.tracer });
     // A live read checks its access again before each later read (`live-access.ts`): the same

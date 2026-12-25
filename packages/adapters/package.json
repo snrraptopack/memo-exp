@@ -3,7 +3,10 @@
   "version": "0.0.1",
   "description": "Web-standard and Node runtime adapters for auwla fullstack handlers",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/node-globals.js",
+    "./src/node-globals.ts"
+  ],
   "files": [
     "dist"
   ],
@@ -21,6 +24,11 @@
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js",
       "default": "./dist/node.js"
+    },
+    "./node-globals": {
+      "types": "./dist/node-globals.d.ts",
+      "import": "./dist/node-globals.js",
+      "default": "./dist/node-globals.js"
     },
     "./bun": {
       "types": "./dist/bun.d.ts",
