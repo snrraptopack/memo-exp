@@ -142,6 +142,11 @@ function readOf(hub: LiveHub, key: LiveKey): LiveRead {
     },
     overtaken: () => revision !== hub.stamp(text).revision,
     stopWith(signal) {
+      // Its handler has run already, up to where it first waited: an abort during that is over.
+      if (signal.aborted) {
+        release();
+        return;
+      }
       left = signal;
       signal.addEventListener('abort', release, { once: true });
     },

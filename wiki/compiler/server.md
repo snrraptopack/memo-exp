@@ -128,7 +128,8 @@ What to keep true when changing this path:
   its `AbortController` and the joined signal are made when the handler reads `request`, and the
   listener for a browser that leaves when there is something to wait for. It still subscribes, since a
   bus or a Durable Object follows what is being read; each read needs a listener function of its own.
-- **The time limit is part of the last step** (`createAnswerLimit(…)(request, answer, finish, fail)`): waiting
+- **The time limit is part of the last step** (`createAnswerLimit(…)(request, answer, finish, fail)`), and
+  covers it: a bus send the answer waits for and an `onError` that stalls run out like a handler. Waiting
   requests are a linked list, and the timer never keeps a process running, so nothing is switched on
   and off around a request.
 - **On Node, a text answer goes out in one write** with its length: `json-check.ts` leaves a
