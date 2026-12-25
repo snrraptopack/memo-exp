@@ -12,6 +12,8 @@ import { parse, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { CompileError, syntaxMistake, type Explanation } from '../core/diagnostics';
 import { languageExtensions, moduleText, type SourceLanguage } from '../core/parse/languages';
+import { unwrap as unwrapType } from '../core/plan/jsx';
+import { containsJsx } from '../core/plan/template';
 
 export type ServerFunctionMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'WEBSOCKET';
 
@@ -562,33 +564,4 @@ function propertyName(node: Node): string | null {
   if (is.Identifier(node)) return node.name;
   if (is.Literal(node) && typeof node.value === 'string') return node.value;
   return null;
-}
-
-/** `x as T`, `x satisfies T`, `x!` and `(x)` are `x`. */
-function unwrapType(node: Node): Node {
-  let current = node;
-  while (is.TSAsExpression(current) || is.TSSatisfiesExpression(current) || is.TSNonNullExpression(current)
-    || is.ParenthesizedExpression(current)) {
-    current = current.expression;
-  }
-  return current;
-}
-
-function containsJsx(node: Node): boolean {
-  let found = false;
-  const visit = (value: unknown): void => {
-    if (found || value === null || typeof value !== 'object') return;
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-    const type = (value as { type?: unknown }).type;
-    if (type === 'JSXElement' || type === 'JSXFragment') {
-      found = true;
-      return;
-    }
-    for (const key of Object.keys(value)) visit((value as Record<string, unknown>)[key]);
-  };
-  visit(node);
-  return found;
 }

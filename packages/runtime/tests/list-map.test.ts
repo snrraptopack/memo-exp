@@ -2,6 +2,8 @@ import { afterEach, expect, it } from 'bun:test';
 import { createRowCache, takeVerified } from '../src/list-map';
 import { createComputation, publishVersions, trackRead } from '../src/computation';
 import { mutationTarget } from '../src/mutation';
+import { getExtensionStore } from '../src/kernel';
+import { createRenderValue } from '../src/render-value';
 
 const NativeMap = globalThis.Map;
 afterEach(() => {
@@ -19,6 +21,108 @@ function counted() {
 }
 
 const items = (count: number) => Array.from({ length: count }, (_, id) => ({ id }));
+
+it('uses one empty collector per pass and retains tracked reads only on their own row', () => {
+  const cache = createRowCache(false);
+  const rows = items(100);
+  const frames = new Set<object>();
+  const calls: number[] = [];
+  let version = 0;
+  const read = () => version;
+  function render(item: { id: number }) {
+    calls.push(item.id);
+    const state = getExtensionStore<{ current: object }>('aw:computation', () => { throw new Error('no frame'); });
+    frames.add(state.current);
+    if (item.id === 50) trackRead(read, version);
+    return { id: item.id };
+  }
+  cache.map(rows, render);
+  expect(frames.size).toBe(2);
+  calls.length = 0;
+  version++;
+  cache.map(rows, render);
+  expect(calls).toEqual([50]);
+});
+
+it('indexes only skipped items while filtering and can still consume them later', () => {
+  const cache = createRowCache(false);
+  const rows = items(100);
+  const { callback } = counted();
+  const original = cache.map(rows, callback);
+  const kept = rows.filter((_, i) => i % 2 === 0);
+  const indexed: unknown[] = [];
+  globalThis.Map = class extends NativeMap {
+    override set(key: unknown, value: unknown) {
+      indexed.push(key);
+      return super.set(key, value);
+    }
+  } as MapConstructor;
+  const result = cache.map([...kept, rows[1], rows[99]], callback);
+  globalThis.Map = NativeMap;
+  expect(result[50]).toBe(original[1]);
+  expect(result[51]).toBe(original[99]);
+  expect(indexed.length).toBe(49);
+});
+
+it('consumes skipped duplicates in original occurrence order across successive gaps', () => {
+  const cache = createRowCache(false);
+  const [a, b, c] = items(3);
+  const { callback } = counted();
+  const first = cache.map([a, a, b, a, c, a], callback);
+  const next = cache.map([b, a, c, a, a, a], callback);
+  [2, 0, 4, 1, 3, 5].forEach((old, index) => expect(next[index]).toBe(first[old]));
+});
+
+it('verifies a shared subtree once after an unrelated edit, then observes a real nested edit', () => {
+  let visits = 0;
+  const leaf = { label: 'a' };
+  const tree = new Proxy({ leaf }, {
+    ownKeys(target) {
+      visits++;
+      return Reflect.ownKeys(target);
+    },
+  });
+  const cache = createRowCache(false);
+  const render = () => cache.map([tree], (item: typeof tree) => ({ label: item.leaf.label }))[0];
+  const before = render();
+  mutationTarget({}, 'unrelated', () => {}).value = true;
+  expect(render()).toBe(before);
+  expect(visits).toBe(1);
+  expect(render()).toBe(before);
+  expect(visits).toBe(1);
+  mutationTarget(leaf, 'label', () => {}).value = 'b';
+  expect(render()).toEqual({ label: 'b' });
+});
+
+it('does not verify past a write during inspection or an unreadable subtree', () => {
+  const leaf = { label: 'a' };
+  let inspect = false;
+  let fail = false;
+  const guard = new Proxy({}, {
+    ownKeys() {
+      if (fail) throw new Error('unreadable');
+      if (inspect) {
+        inspect = false;
+        mutationTarget(leaf, 'label', () => {}).value = 'b';
+      }
+      return [];
+    },
+  });
+  const tree = { leaf, guard };
+  const cache = createRowCache(false);
+  const render = () => cache.map([tree], (item: typeof tree) => ({ label: item.leaf.label }))[0];
+  expect(render()).toEqual({ label: 'a' });
+  mutationTarget({}, 'unrelated', () => {}).value = true;
+  inspect = true;
+  expect(render()).toEqual({ label: 'b' });
+  fail = true;
+  mutationTarget({}, 'unrelated', () => {}).value = false;
+  const last = render();
+  expect(last).toEqual({ label: 'b' });
+  fail = false;
+  mutationTarget(leaf, 'label', () => {}).value = 'c';
+  expect(render()).toEqual({ label: 'c' });
+});
 
 it('matches unchanged ordered rows without building replacement lookups', () => {
   const cache = createRowCache(false);
@@ -304,6 +408,30 @@ it('recomputes a row whose tracked read changed and shares every row read with t
   outer.end();
   expect(calls).toBe(0);
   expect(outer.dependsOn(key)).toBe(true);
+});
+
+it('verifies frozen JSX once without inserting every surviving row in a weak map', () => {
+  const cache = createRowCache(false);
+  const rows = items(100);
+  const render = () => Object.freeze(createRenderValue({ mount() { throw Error('unused'); } }, []));
+  const first = cache.map(rows, render);
+  const original = WeakMap.prototype.set;
+  let writes = 0;
+  try {
+    WeakMap.prototype.set = function (key, entry) {
+      if (first.includes(key)) writes++;
+      original.call(this, key, entry);
+      return this;
+    };
+    cache.map(rows, render);
+  } finally {
+    WeakMap.prototype.set = original;
+  }
+  expect(writes).toBe(0);
+  expect(takeVerified(first[0] as object)).toBe(true);
+  expect(takeVerified(first[0] as object)).toBe(false);
+  mutationTarget({}, 'x', () => {}).value = 1;
+  expect(takeVerified(first[1] as object)).toBe(false);
 });
 
 it('marks a reused result verified only until anything is edited', () => {

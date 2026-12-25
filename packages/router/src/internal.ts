@@ -12,6 +12,8 @@ import {
   notePreparedManifestResolver,
   setApplicationBasePath,
 } from './active-runtime';
+export { activateRouteRuntime, routeTableAt, runWithLazyRouteRuntime, type LazyRouteRuntime } from './active-runtime';
+export { withinBasePath } from './runtime';
 import type { RouteListener } from './types';
 import {
   invokeServerRoutedPreparation,
@@ -116,7 +118,7 @@ export function installRouteTable(entries: readonly CompiledRouteEntry[], basePa
     ownParamNames: entry.ownParamNames ?? ownParamNames(entry.pattern),
     chain: entry.chain ?? [index],
   })));
-  notePreparedManifestResolver((location) => match(location.pathname, location.skippedRoutes));
+  notePreparedManifestResolver((location) => match(location.pathname, location.skippedRoutes), basePath ?? null);
   ensureRouterConnected();
 }
 export function subscribeRoute(listener: RouteListener): () => void {

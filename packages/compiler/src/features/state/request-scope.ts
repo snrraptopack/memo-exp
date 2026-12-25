@@ -10,6 +10,8 @@
  */
 import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
+import { boundNames, hoistedVars, isNode, lexicalNames, POSITION_KEYS } from '../../core/syntax';
+export { boundNames };
 
 type Identifier = Extract<Node, { type: 'Identifier' }>;
 export type FunctionNode = Extract<Node, { type: 'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression' }>;
@@ -33,8 +35,6 @@ interface Position {
   readonly fn: FunctionNode | null;
   readonly inParameters: boolean;
 }
-
-const POSITION_KEYS = new Set(['type', 'start', 'end', 'loc', 'range']);
 
 /** Every use, in `root`, of one of `names` as the module's own variable. */
 export function freeUses(root: Node, names: ReadonlySet<string>): FreeUse[] {
@@ -218,55 +218,4 @@ export function freeUses(root: Node, names: ReadonlySet<string>): FreeUse[] {
 
   visit(root, { scope: null, fn: null, inParameters: false });
   return uses;
-}
-
-/** The names a declared pattern binds. */
-export function boundNames(node: Node, into: Set<string>): void {
-  if (is.Identifier(node)) {
-    into.add(node.name);
-  } else if (is.AssignmentPattern(node)) {
-    boundNames(node.left, into);
-  } else if (is.ArrayPattern(node)) {
-    for (const element of node.elements) {
-      if (element !== null) boundNames(element, into);
-    }
-  } else if (is.ObjectPattern(node)) {
-    for (const property of node.properties) {
-      boundNames(is.RestElement(property) ? property.argument : property.value, into);
-    }
-  } else if (is.RestElement(node)) {
-    boundNames(node.argument, into);
-  }
-}
-
-/** `let`, `const`, `class` and (in a module, block-scoped) function declarations of a block. */
-function lexicalNames(statements: readonly Node[], into: Set<string>): void {
-  for (const statement of statements) {
-    if (is.VariableDeclaration(statement) && statement.kind !== 'var') {
-      for (const declarator of statement.declarations) boundNames(declarator.id, into);
-    } else if ((is.ClassDeclaration(statement) || is.FunctionDeclaration(statement)) && statement.id !== null) {
-      into.add(statement.id.name);
-    }
-  }
-}
-
-/** Every `var` in a function body, wherever it is nested, short of another function. */
-function hoistedVars(node: Node, into: Set<string>): void {
-  if (is.VariableDeclaration(node) && node.kind === 'var') {
-    for (const declarator of node.declarations) boundNames(declarator.id, into);
-  }
-  for (const [key, value] of Object.entries(node)) {
-    if (POSITION_KEYS.has(key)) continue;
-    const items = Array.isArray(value) ? value : [value];
-    for (const item of items) {
-      if (!isNode(item)) continue;
-      if (is.FunctionDeclaration(item) || is.FunctionExpression(item) || is.ArrowFunctionExpression(item)) continue;
-      if (is.ClassDeclaration(item) || is.ClassExpression(item)) continue;
-      hoistedVars(item, into);
-    }
-  }
-}
-
-function isNode(value: unknown): value is Node {
-  return value !== null && typeof value === 'object' && typeof (value as { type?: unknown }).type === 'string';
 }

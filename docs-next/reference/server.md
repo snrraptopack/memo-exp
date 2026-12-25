@@ -16,8 +16,33 @@ const define = createDefine<State, Platform>();
 | --- | --- |
 | `define.function(definition)` | A server function |
 | `define.middleware(fn)` | A typed middleware function |
+| [`define.guard(check)`](#defineguard) | A middleware that adds what it found to `state` and types it |
 | `define.service(name, create)` | A shared service, available as `context.services[name]` |
 | `define.invalidate(key, options?)` | Sends fresh values to every live reader of `key` (optionally scoped to `{ partition }`) |
+
+## `define.guard`
+
+```ts
+const member = define.guard((context) => found);
+```
+
+`check` gets the request context and returns, or resolves to, one of these:
+
+| Returned | Effect |
+| --- | --- |
+| An object | Added to `context.state`, whose type changes with it |
+| A `Response`, like `error(…)` | Answers the request. Nothing after the guard runs |
+| Nothing | The request continues |
+
+| Member | Meaning |
+| --- | --- |
+| `member` itself | A middleware, for `app.use`, a route, a `middleware` array or `_middleware.ts` |
+| `member.function(definition)` | [`define.function`](#definefunction) with the guard before its own middleware |
+| `member.guard(check)` | A guard that runs after this one and reads what it found |
+
+It runs once for a request, again before each later update of a live read, and again
+for what a WebSocket sends and hears. See
+[Guards](../server-middleware.md#guards).
 
 ## `define.function`
 
@@ -126,7 +151,7 @@ export default app;
 | --- | --- |
 | `app.use(...middleware)` | Middleware for every request |
 | `app.use(path, ...middleware)` | Middleware for matching paths, like `'/api/admin/*'` |
-| `app.get(path, ...middleware, handler)` | A route. Also `post`, `put`, `patch`, `delete`, `head`, `options` |
+| `app.get(path, schemas?, ...middleware, handler)` | A route. Also `post`, `put`, `patch`, `delete`, `head`, `options`. `schemas` is an object with any of [`body`, `query` and `params`](../server-integrations.md#checking-what-a-route-is-sent) |
 | `app.ssr(Component, policy?)` | Renders pages with `Component` |
 | `app.ssr(path, Component, policy?)` | Renders pages below `path` with `Component` |
 | `app.fetch(request, options?)` | Handles a `Request`. `options.platform` sets `context.platform` |
@@ -140,7 +165,7 @@ A route handler returns a `Response`, or any other value to send as JSON.
 | `mode` | `'resolve'` (default): wait for data. `'stream'`: send at once, then each part as its data arrives. `'shell'`: send loading states |
 | `delivery` | `'stream'` (default) sends the document progressively when the mode supports it. `'buffer'` holds the document until rendering finishes, and settles `'stream'` mode like `'resolve'` |
 | `timeout` | Milliseconds to wait for data |
-| `deadline` | Milliseconds for the whole render |
+| `deadline` | Milliseconds for the whole render. In `'resolve'` mode, a render still running then answers 500 with the page's document, and the browser renders the page |
 | `nonce(request)` | This request's Content Security Policy nonce, for the inline scripts of `'stream'` mode and a server-rendered page's styles. See [Security](../security.md#content-security-policy) |
 | `markers` | `false` to leave out what the browser needs to take over the page |
 

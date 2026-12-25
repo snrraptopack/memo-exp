@@ -1,6 +1,6 @@
 # TypeScript and editor tooling
 
-State: TypeScript 7.1-beta mapper/CLI/LSP probe and first paired flow-checking
+State: TypeScript 7.1 mapper, CLI and language server tests, and first paired flow-checking
 profile built. Broader editor/flow acceptance remains open. Owns DX-01, DX-03,
 DX-24 and tooling DX-26.
 

@@ -21,13 +21,18 @@ import { createStorage } from '@auwla/runtime';
 import { defaultRouteRuntime } from './default-runtime';
 import type { CoreRouteRuntime as RouteRuntime } from './runtime';
 import { trackRouteRead } from './route-reads';
-import { hasOwnRoutes } from './own-routes';
+import { hasOwnBasePath, hasOwnRoutes } from './own-routes';
+import { normalizeRoutePath } from './path';
 import type {
   RouteResolver,
   RouteState,
 } from './types';
 
-const asyncLocalStorage = createStorage<RouteRuntime>('router');
+export interface LazyRouteRuntime {
+  get(): RouteRuntime;
+}
+
+const asyncLocalStorage = createStorage<RouteRuntime | LazyRouteRuntime>('router');
 
 /**
  * `reloadData()` from `@auwla/data`, as after signing in as someone else: the page shown prepares
@@ -45,7 +50,9 @@ let manifestResolver: RouteResolver | null = null;
 const manifestApplied = new WeakSet<RouteRuntime>();
 
 export function getActiveRouteRuntime(): RouteRuntime {
-  return asyncLocalStorage.getStore() ?? activeOverride ?? defaultRouteRuntime;
+  const slot = asyncLocalStorage.getStore();
+  if (slot !== undefined) return 'get' in slot ? slot.get() : slot;
+  return activeOverride ?? defaultRouteRuntime;
 }
 
 /**
@@ -69,9 +76,12 @@ let applicationBasePath: string | null = null;
 /** The base each runtime was given, so one is applied once and a changed one again. */
 const basePathApplied = new WeakMap<RouteRuntime, string>();
 
-/** Gives `runtime` the application's base, like the table: a runtime with routes of its own keeps its own. */
+/**
+ * Gives `runtime` the application's base, like the table: a runtime with routes or a base of its
+ * own keeps its own.
+ */
 function replayBasePath(runtime: RouteRuntime): void {
-  if (hasOwnRoutes(runtime)) return;
+  if (hasOwnRoutes(runtime) || hasOwnBasePath(runtime)) return;
   const applied = basePathApplied.get(runtime);
   if (applicationBasePath === null) {
     // Mounted at `/` again (a table installed without a base): undo a base this gave it.
@@ -102,9 +112,18 @@ export function applicationBasePrefix(): string {
   return applicationBasePath ?? '';
 }
 
+export function activateRouteRuntime(runtime: RouteRuntime): RouteRuntime {
+  replayManifest(runtime);
+  return runtime;
+}
+
 export function runWithRouteRuntime<T>(runtime: RouteRuntime, fn: () => T): T {
   replayManifest(runtime);
   return asyncLocalStorage.run(runtime, fn);
+}
+
+export function runWithLazyRouteRuntime<T>(lazy: LazyRouteRuntime, fn: () => T): T {
+  return asyncLocalStorage.run(lazy, fn);
 }
 
 /**
@@ -122,12 +141,43 @@ export function setActiveRouteRuntime(
 }
 
 /**
- * Records the compiled application's resolver for future activations and installs it on the
- * currently active runtime. Its matches need no validation: the compiler checked the table.
+ * Each compiled application's resolver, by the path it is mounted at (`/`, `/app`). The latest
+ * table is replayed onto runtimes that take the process's (`manifestResolver`). A server can host
+ * applications at several bases with one copy of this package (a host that mounts two apps): it
+ * gives each request's runtime its application's table (`routeTableAt`), which another
+ * application's later table cannot replace.
  */
-export function notePreparedManifestResolver(resolver: RouteResolver): () => void {
+const tablesAt = new Map<string, RouteResolver>();
+
+/**
+ * Records the compiled application's resolver, mounted at `basePath` (null: at `/`), for future
+ * activations and installs it on the currently active runtime. Its matches need no validation:
+ * the compiler checked the table.
+ */
+export function notePreparedManifestResolver(resolver: RouteResolver, basePath: string | null = null): () => void {
   manifestResolver = resolver;
+  tablesAt.set(tableKey(basePath ?? '/'), resolver);
   return getActiveRouteRuntime().replaceResolver(resolver);
+}
+
+/**
+ * A base's key, as the router matches it (`normalizeRoutePath`): `/app/` and `/app` name one table,
+ * whichever spelling the build and the server were given.
+ */
+function tableKey(basePath: string): string {
+  return normalizeRoutePath(basePath);
+}
+
+/** An application with no table: no route matches. */
+const NO_ROUTES: RouteResolver = () => [];
+
+/**
+ * The route table of the application mounted at `basePath` (`/`, `/app`), as a server request's
+ * runtime takes it. An application whose modules installed none matches no route, even when
+ * another application in the process has a table.
+ */
+export function routeTableAt(basePath: string): RouteResolver {
+  return tablesAt.get(tableKey(basePath)) ?? NO_ROUTES;
 }
 
 /**

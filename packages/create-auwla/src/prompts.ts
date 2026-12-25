@@ -7,6 +7,7 @@
 import { stdin, stdout } from 'node:process';
 import { emitKeypressEvents } from 'node:readline';
 import { createInterface } from 'node:readline/promises';
+import { stripVTControlCharacters } from 'node:util';
 
 export interface Option<T> {
   readonly value: T;
@@ -34,15 +35,41 @@ export function move(index: number, count: number, key: Key): number | 'choose' 
 const dim = (text: string) => `\x1b[2m${text}\x1b[22m`;
 const cyan = (text: string) => `\x1b[36m${text}\x1b[39m`;
 
-/** The menu's lines: the question, then each option, the current one marked. */
-export function drawMenu<T>(question: string, options: readonly Option<T>[], index: number): string[] {
-  return [
-    `${cyan('?')} ${question} ${dim('(↑/↓, Enter)')}`,
-    ...options.map((option, at) => {
-      const hint = option.hint === undefined ? '' : ` ${dim(`— ${option.hint}`)}`;
-      return at === index ? `${cyan('❯')} ${cyan(option.label)}${hint}` : `  ${option.label}${hint}`;
-    }),
-  ];
+interface MenuSize {
+  readonly rows: number;
+  readonly columns: number;
+}
+
+function fitLine(line: string, columns: number): string {
+  const plain = stripVTControlCharacters(line);
+  if (plain.length < columns) {
+    return line;
+  }
+  return `${Array.from(plain).slice(0, Math.max(0, columns - 2)).join('')}…`;
+}
+
+/** Fit the choices in the viewport and keep the current choice visible. */
+export function drawMenu<T>(
+  question: string,
+  options: readonly Option<T>[],
+  index: number,
+  size: MenuSize = { rows: Infinity, columns: Infinity },
+): string[] {
+  const visible = Math.max(1, size.rows - 1);
+  const lastStart = Math.max(0, options.length - visible);
+  const start = Math.min(lastStart, Math.max(0, index - Math.floor(visible / 2)));
+  const position = lastStart > 0 ? ` (${index + 1}/${options.length})` : '';
+  const lines = size.rows > 1 ? [`${cyan('?')} ${question}${position} ${dim('(↑/↓, Enter)')}`] : [];
+
+  for (const [offset, option] of options.slice(start, start + visible).entries()) {
+    const hint = option.hint === undefined ? '' : ` ${dim(`— ${option.hint}`)}`;
+    if (start + offset === index) {
+      lines.push(`${cyan('❯')} ${cyan(option.label)}${hint}`);
+    } else {
+      lines.push(`  ${option.label}${hint}`);
+    }
+  }
+  return lines.map(line => fitLine(line, size.columns));
 }
 
 /** The line a question leaves behind once answered. */
@@ -60,10 +87,17 @@ function cancel(): never {
 export async function select<T>(question: string, options: readonly Option<T>[], initial = 0): Promise<T> {
   let index = initial;
   let drawn = 0;
-  const draw = (lines: readonly string[]) => {
-    // Back to the menu's first line, then each line cleared and written again.
-    if (drawn > 0) stdout.write(`\x1b[${drawn}A`);
-    stdout.write(lines.map(line => `\x1b[2K${line}\n`).join(''));
+  const terminalRows = () => stdout.rows || 24;
+  const clearMenu = () => {
+    const up = Math.min(drawn, terminalRows()) - 1;
+    const firstRow = up > 0 ? `\x1b[${up}A` : '';
+    return `\r${firstRow}\x1b[0J`;
+  };
+  const draw = () => {
+    const lines = drawMenu(question, options, index, { rows: terminalRows(), columns: stdout.columns || 80 });
+    const clear = drawn > 0 ? clearMenu() : '';
+    // Stay on the last line so a full-height menu never scrolls past the top.
+    stdout.write(`${clear}${lines.join('\r\n')}`);
     drawn = lines.length;
   };
 
@@ -71,28 +105,33 @@ export async function select<T>(question: string, options: readonly Option<T>[],
   stdin.setRawMode(true);
   stdin.resume();
   stdout.write('\x1b[?25l');
-  draw(drawMenu(question, options, index));
+  draw();
+  stdout.on('resize', draw);
 
   const chosen = await new Promise<T>(resolve => {
     const onKey = (_text: string, key: Key = {}) => {
       const next = move(index, options.length, key);
-      if (next === undefined) return;
-      if (next === 'cancel') cancel();
+      if (next === undefined || next === index) return;
+      if (next === 'cancel') {
+        stdout.write(clearMenu());
+        cancel();
+      }
       if (next === 'choose') {
         stdin.off('keypress', onKey);
         resolve(options[index]!.value);
         return;
       }
       index = next;
-      draw(drawMenu(question, options, index));
+      draw();
     };
     stdin.on('keypress', onKey);
   });
 
+  stdout.off('resize', draw);
   stdin.setRawMode(false);
   stdin.pause();
   // The menu collapses to its answer.
-  stdout.write(`\x1b[${drawn}A\x1b[0J${drawAnswer(question, options[index]!.label)}\n\x1b[?25h`);
+  stdout.write(`${clearMenu()}${drawAnswer(question, options[index]!.label)}\n\x1b[?25h`);
   return chosen;
 }
 

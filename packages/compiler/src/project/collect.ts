@@ -36,6 +36,20 @@ export function isSourcePath(path: string, languages?: readonly SourceLanguage[]
 }
 
 /**
+ * Whether `path` falls inside any file or folder declared in `plain` (the same matching rule as
+ * `serverOnly`: exact file path or folder prefix, ignoring leading `./` and trailing `/`).
+ */
+export function isPlainPath(path: string, plain?: readonly string[]): boolean {
+  if (plain === undefined || plain.length === 0) return false;
+  const bare = (value: string) => value.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  const target = bare(path);
+  return plain.some((entry) => {
+    const name = bare(entry);
+    return name !== '' && (target === name || target.startsWith(`${name}/`));
+  });
+}
+
+/**
  * Collects the modules reachable from `entries`. `known` holds modules collected before whose
  * text has not changed, so a rebuild after an edit reads and parses only what changed.
  */
@@ -44,6 +58,7 @@ export async function collectModules(
   host: ProjectHost,
   known: ReadonlyMap<string, CollectedModule>,
   languages?: readonly SourceLanguage[],
+  plain?: readonly string[],
 ): Promise<Map<string, CollectedModule>> {
   host = readingOnce(host);
   const reached = new Map<string, CollectedModule>();
@@ -53,7 +68,7 @@ export async function collectModules(
     const path = pending.pop()!;
     if (reached.has(path)) continue;
 
-    const module = known.get(path) ?? await readModule(path, host, languages);
+    const module = known.get(path) ?? await readModule(path, host, languages, plain);
     if (module === undefined) continue;
     reached.set(path, module);
 
@@ -85,7 +100,12 @@ function readingOnce(host: ProjectHost): ProjectHost {
 }
 
 /** Reads one module and settles its imports, or undefined when the host has no such file. */
-async function readModule(path: string, host: ProjectHost, languages: readonly SourceLanguage[] | undefined): Promise<CollectedModule | undefined> {
+async function readModule(
+  path: string,
+  host: ProjectHost,
+  languages: readonly SourceLanguage[] | undefined,
+  plain: readonly string[] | undefined,
+): Promise<CollectedModule | undefined> {
   const text = await host.readFile(path);
   if (text === undefined) return undefined;
 
@@ -98,7 +118,7 @@ async function readModule(path: string, host: ProjectHost, languages: readonly S
     }
     if (isStylesheet(specifier) && !isSourcePath(specifier, languages)) {
       const resolved = await host.resolve?.(specifier, path);
-      if (typeof resolved === 'string' && isSourcePath(resolved, languages)) {
+      if (typeof resolved === 'string' && isSourcePath(resolved, languages) && !isPlainPath(resolved, plain)) {
         imports.set(specifier, resolved);
         continue;
       }
@@ -110,7 +130,8 @@ async function readModule(path: string, host: ProjectHost, languages: readonly S
         stylesheets.set(specifier, stylesheet);
       }
     } else {
-      imports.set(specifier, await resolveSpecifier(specifier, path, host, languages));
+      const target = await resolveSpecifier(specifier, path, host, languages);
+      imports.set(specifier, target !== false && isPlainPath(target, plain) ? false : target);
     }
   }
 

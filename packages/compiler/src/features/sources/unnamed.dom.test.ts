@@ -92,3 +92,50 @@ it.each([
   host.querySelector<HTMLButtonElement>('#add')!.click();
   expect(value()).toBe('7');
 });
+
+it('re-runs a debounced setTimeout $effect on reactive state changes alongside a data source', async () => {
+  const { App } = await load(`
+    import { $read, Group } from '@auwla/data';
+    const DELAY_MS = 15;
+    export function App() {
+      let query = '';
+      let settledQuery = '';
+      let runs = 0;
+      let cleanups = 0;
+      const match = $read(Promise.resolve('match:' + settledQuery));
+
+      $effect(() => {
+        const next = query;
+        runs += 1;
+        const timer = setTimeout(() => {
+          settledQuery = next;
+        }, DELAY_MS);
+        return () => {
+          cleanups += 1;
+          clearTimeout(timer);
+        };
+      });
+
+      return <main>
+        <Group pending={() => <i>loading</i>}><output>{match}</output></Group>
+        <span id="runs">{runs}</span>
+        <span id="cleanups">{cleanups}</span>
+        <button id="a" onClick={() => { query = 'alpha'; }}>a</button>
+        <button id="b" onClick={() => { query = 'beta'; }}>b</button>
+      </main>;
+    }
+  `);
+
+  const host = mount(App);
+  await Bun.sleep(30);
+  expect(host.querySelector('output')?.textContent).toBe('match:');
+  const initialRuns = Number(host.querySelector('#runs')?.textContent);
+
+  host.querySelector<HTMLButtonElement>('#a')!.click();
+  host.querySelector<HTMLButtonElement>('#b')!.click();
+  await Bun.sleep(40);
+
+  expect(host.querySelector('output')?.textContent).toBe('match:beta');
+  expect(Number(host.querySelector('#runs')?.textContent)).toBeGreaterThan(initialRuns);
+  expect(Number(host.querySelector('#cleanups')?.textContent)).toBeGreaterThanOrEqual(2);
+});

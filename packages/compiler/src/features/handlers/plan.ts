@@ -1,7 +1,7 @@
 /** Group actual assignment operations by the analyzer bindings they write. */
 import { walk, type Binding, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../../core/syntax';
+import { findAll, type Module } from '../../core/syntax';
 import type { BindingNode, SemanticGraph } from '../../core/graph';
 import { runnerOf, type ResolvedModule } from '../../core/resolve';
 import type { MutationPlan, WritePlan } from '../../core/plan/model';
@@ -10,7 +10,8 @@ import { containsJsx } from '../../core/plan/template';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { frameworkPackage, isValueImport } from '../../core/resolve/exports';
 import { editedUseOfResult } from '../../optimize/aliased-results';
-import { callOnlyReads } from '../../optimize/effects';
+import { hasDynamicScope } from '../../optimize/closed-lists';
+import { callOnlyReads, ownFunctionOf } from '../../optimize/effects';
 import { methodFact } from '../../optimize/method-facts';
 import { reportsThroughParameters } from './compiled-calls';
 
@@ -97,6 +98,55 @@ function stateBehindAccessors(binding: BindingNode, byBinding: ReadonlyMap<Bindi
   return [...found];
 }
 
+/**
+ * Whether `call` invokes a compiled, synchronous, non-component function whose every return
+ * satisfies `check(fnModule, expr, visiting)`. Shared by `isFreshLocal` and `foreign-crossings`.
+ */
+export function returnsOnly(
+  module: Module,
+  call: Extract<Node, { type: 'CallExpression' }>,
+  check: (fnModule: Module, expr: Node, visiting: Set<Node>) => boolean,
+  visiting: Set<Node>,
+): boolean {
+  const own = ownFunctionOf(module, call);
+  if (own === null || !is.Function(own.fn) || own.fn.async || own.fn.generator || containsJsx(own.fn)) return false;
+  if (hasDynamicScope(own.module)) return false;
+  visiting.add(call);
+  if (!is.BlockStatement(own.fn.body)) {
+    return check(own.module, own.fn.body as Node, visiting);
+  }
+  let hasReturn = false;
+  let allMatch = true;
+  walk(own.fn.body, {
+    enter(current, ctx) {
+      if (is.Function(current)) {
+        ctx.skip();
+        return;
+      }
+      if (is.ReturnStatement(current)) {
+        hasReturn = true;
+        if (current.argument === null || !check(own.module, current.argument, visiting)) {
+          allMatch = false;
+          ctx.stop();
+        }
+      }
+    },
+  });
+  return hasReturn && allMatch;
+}
+
+/** Whether `node` allocates a brand-new value not held anywhere outside its caller. */
+function allocatesFresh(module: Module, node: Node, visiting = new Set<Node>()): boolean {
+  const init = unwrap(node);
+  if (visiting.has(init)) return false;
+  if (is.ArrayExpression(init) || is.ObjectExpression(init) || is.NewExpression(init)) return true;
+  if (is.CallExpression(init) && is.MemberExpression(init.callee) && !init.callee.computed
+    && is.Identifier(init.callee.property) && methodFact(init.callee.property.name)?.kind === 'copy') {
+    return true;
+  }
+  return is.CallExpression(init) && returnsOnly(module, init, allocatesFresh, visiting);
+}
+
 /** A new value, which nothing else holds while it is only read, stored into or returned. */
 function isFreshLocal(binding: Binding): boolean {
   const module = binding.file;
@@ -104,11 +154,7 @@ function isFreshLocal(binding: Binding): boolean {
   const declarator = name === undefined ? null : module.parentOf(name);
   if (!is.VariableDeclarator(declarator) || declarator.init === null) return false;
 
-  const init = unwrap(declarator.init);
-  const allocates = is.ArrayExpression(init) || is.ObjectExpression(init) || is.NewExpression(init)
-    || (is.CallExpression(init) && is.MemberExpression(init.callee) && !init.callee.computed
-      && is.Identifier(init.callee.property) && methodFact(init.callee.property.name)?.kind === 'copy');
-  if (!allocates) return false;
+  if (!allocatesFresh(module, declarator.init)) return false;
 
   return binding.references.every((reference) => {
     if (reference.inTypePosition) return true;
@@ -137,10 +183,12 @@ function aliasBindings(graph: SemanticGraph, entry: ResolvedModule, tracked: Rea
     if (isValueImport(binding) || isFreshLocal(binding)) continue;
 
     const name = binding.declarations[0];
-    const parent = name === undefined ? null : module.parentOf(patternRoot(module, name));
+    const root = name === undefined ? null : patternRoot(module, name);
+    const parent = root === null ? null : module.parentOf(root);
     if (is.VariableDeclarator(parent)) {
       aliases.push(node);
-    } else if (parent !== null && is.Function(parent) && (containsJsx(parent) || reportsThroughParameters(module, parent))) {
+    } else if (parent !== null && is.Function(parent) && parent.id !== root
+      && (containsJsx(parent) || reportsThroughParameters(module, parent))) {
       aliases.push(node);
     }
   }
@@ -192,7 +240,9 @@ function planCallRootedEdits(graph: SemanticGraph, entry: ResolvedModule, owners
 
   const plan = (operation: Node, target: Node, kind: MutationPlan['kind']): void => {
     if (owners.has(runnerOf(module, operation))) return;
-    const member = unwrap(target);
+    // `delete rows.at(1)?.tag`: the property is the end of an optional chain.
+    const whole = unwrap(target);
+    const member = is.ChainExpression(whole) ? unwrap(whole.expression) : whole;
     if (!is.MemberExpression(member)) return;
     const root = callChainRoot(module, graph, member.object);
     if (root !== null) plans.push({ operation, kind, targets: [{ binding: root, member }], chained: kind === 'call' });

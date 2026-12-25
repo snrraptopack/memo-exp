@@ -107,12 +107,32 @@ register before children. The batch stays inactive while sites initialize.
 settles those writes only after the sites are ready. Initial module and parent
 reads are both checked against a child writing during mount.
 
-A failed setup frame owns abandonment cleanup, guarded by entity identity.
+An ordinary DOM binding keeps its own site handle even when its first
+property read finds no hidden dependency. Empty frames can be reused
+sequentially within one application. A later getter may subscribe, so
+every evaluation still runs under tracking. The batch binds its stable
+`mark` callback on first use. See [creation and ownership](../../wiki6/round-six.md)
+for the lifetime rules and browser check.
+
+The compiler emits `scope.enterSetup(entity)` for registered components.
+The frame records that unfinished entity directly. During recovery the
+runtime checks that the registry still holds the same object for the id.
+An update uses `scope.enter()` and cannot abandon its mounted entity.
+When a scope reuses a build frame, `frame.pass` advances even for two entries
+in one synchronous turn. [Socket calls](server.md#websocket-server-functions)
+use this to count calls afresh without losing the owner's connections.
 Restoring an authored error boundary or recovering a failed commit disposes the
 unfinished child even when its existing parent remains mounted. Root setup,
 later sibling expressions, nested setup, retry and application isolation have
 independent checks in the feature/runtime tests. This uses the existing build
 scope recovery rather than adding exception wrappers to generated code.
+
+Compiled component entries share `update` and `dispose` on their prototype.
+Each entry keeps its own nodes, id, props cell and field comparison mode.
+Runtime consumers call these methods on the entry. Native callables and
+host tags retain separate programs. The component runtime tests mount
+the same capture twice, dispose one entry and update its surviving sibling.
+
 Top-level compiled components also register root factories. Callable adapters
 carry that factory metadata so an authored `mount(host, Component)` entry uses
 the same runtime API as the existing compiler. This is covered independently of
@@ -167,6 +187,42 @@ before dependency queries. This is test-only and uses no production helpers.
   at its root (`conditionals-and-lists.md`).
 
 ## Keys
+
+The optional fifth argument of `createCompiledValue` records a compiler proof
+that a call has stable outer nodes. An indexed child site can use the
+element or the first marker of a root conditional as its start. A list row
+can also reuse the end marker. The active branch can change shape.
+The ordinary component mount, child id, prop receiver, tracked reads and
+unregistration still run. A cached native program or installed component hooks
+disable the shortcut. A key or component change disposes the old entry.
+
+With an explicit key first and no spreads, further keys, `__proto__` or
+`suspend`, `createKeyedComponent` receives the key separately. Children still
+evaluate after attributes. This builds the forwarded props once. The normal
+receiver compares whole props objects if the child can observe their identity.
+If both calls prove that only named fields are visible, the receiver's existing
+field comparisons and mutation checks suffice. Only simple destructuring of
+explicit own properties with no `arguments` access qualifies. Otherwise
+`sameProps` preserves the last equivalent object.
+
+With that same proof and a single forwarded property, `createKeyedField`
+captures its name and evaluated value. Each consuming mount creates its
+own props object and argument array. A later call with the same field
+can skip delivery only if the value is the same under `Object.is` and
+the mutation clock has not advanced since the start of the previous
+successful delivery. Otherwise it updates that private object and runs
+the regular receiver, preserving in-place edits and local overrides.
+An interrupted delivery cannot authorize a skip. A change to a whole
+props object or a direct argument list goes through normal delivery.
+An equivalent retained general object stays general, so future field
+updates cannot overwrite an authored argument. Component hooks and native
+programs receive full objects.
+
+Keep anonymous functions, arrows and anonymous classes in the original
+object literal. Moving one into a function argument loses its inferred
+property name. This applies to the key too. A class static initializer
+can read `this.name` before the call, so filling in the name later would
+already be too late.
 
 A module-level component is defined with a key, `defineComponent(App, "./App.tsx#App")`
 (`core/emit/component-key.ts`, in core because the emitter and the hot feature both use it). The key is the root id `mount()` gives it, and what hot

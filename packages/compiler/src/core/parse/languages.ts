@@ -14,7 +14,7 @@
  * (`built-in.ts`). The `languages` option adds other languages.
  */
 import type { SourceLang } from 'yuku';
-import { CompileError, locate } from '../diagnostics';
+import { CompileError, locate, type CompileWarning } from '../diagnostics';
 import { BUILT_IN_LANGUAGES } from '#auwla-source-languages';
 import { UNEDITED, type TextOrigin } from './text-edits';
 
@@ -45,6 +45,8 @@ export interface SourceLanguage {
     readonly origin: TextOrigin;
     /** Static CSS or a pure source-linking recipe. The compiler owns reading and delivery. */
     readonly stylesheet?: string | SourceStylesheetRecipe;
+    /** Non-fatal authoring warnings located in `text`. */
+    readonly warnings?: readonly CompileWarning[];
   };
 }
 
@@ -95,12 +97,19 @@ export function moduleText(
   path: string,
   authored: string,
   languages: readonly SourceLanguage[] | undefined,
-): { readonly text: string; readonly lang: SourceLang; readonly origin: TextOrigin; readonly stylesheet?: SourceStylesheet } {
+): {
+  readonly text: string;
+  readonly lang: SourceLang;
+  readonly origin: TextOrigin;
+  readonly stylesheet?: SourceStylesheet;
+  readonly warnings?: readonly CompileWarning[];
+} {
   const language = languageOf(path, languages);
   if (language === undefined) return { text: authored, lang: langFromPath(path), origin: UNEDITED };
-  const { code, origin, stylesheet } = language.toTsx(authored, path);
+  const { code, origin, stylesheet, warnings } = language.toTsx(authored, path);
+  const carriedWarnings = warnings !== undefined && warnings.length > 0 ? { warnings } : {};
   if (stylesheet === undefined) {
-    return { text: code, lang: 'tsx', origin };
+    return { text: code, lang: 'tsx', origin, ...carriedWarnings };
   }
 
   // A companion in the same directory keeps authored CSS URLs relative to their module.
@@ -108,7 +117,7 @@ export function moduleText(
   const asset = `${path}.css`;
   const basename = asset.slice(asset.lastIndexOf('/') + 1);
   const text = `${code}\nimport ${JSON.stringify(`./${basename}`)};\n`;
-  return { text, lang: 'tsx', origin, stylesheet: { path: asset, code: stylesheet } };
+  return { text, lang: 'tsx', origin, stylesheet: { path: asset, code: stylesheet }, ...carriedWarnings };
 }
 
 /** What `authoredError` needs of a module: the text the analyzer read, and the way back. */

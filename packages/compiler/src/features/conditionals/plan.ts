@@ -6,17 +6,38 @@ import type {
 } from '../../core/plan/model';
 import { unwrap } from '../../core/plan/jsx';
 
-export function canPlanConditional(expression: Expression, hasMarkup: (node: Node) => boolean): boolean {
+function isMappingCallBranch(node: Node): node is Extract<Node, { type: 'CallExpression' }> {
+  if (!is.CallExpression(node) || !is.MemberExpression(node.callee) || node.callee.computed || !is.Identifier(node.callee.property)) {
+    return false;
+  }
+  const method = node.callee.property.name;
+  if (method === 'map') {
+    return node.arguments.length >= 1 && is.ArrowFunctionExpression(node.arguments[0]);
+  }
+  if (method === 'from' && is.Identifier(node.callee.object) && node.callee.object.name === 'Array') {
+    return node.arguments.length >= 2 && is.ArrowFunctionExpression(node.arguments[1]);
+  }
+  return false;
+}
+
+export function canPlanConditional(
+  expression: Expression,
+  hasMarkup: (node: Node) => boolean,
+  allowMappingBranch = false,
+): boolean {
   const node = unwrap(expression);
   if (is.JSXElement(node) || is.JSXFragment(node)) {
     return true;
   }
   if (is.ConditionalExpression(node)) {
-    return canPlanConditional(node.consequent, hasMarkup)
-      && canPlanConditional(node.alternate, hasMarkup);
+    return canPlanConditional(node.consequent, hasMarkup, allowMappingBranch)
+      && canPlanConditional(node.alternate, hasMarkup, allowMappingBranch);
   }
   if (is.LogicalExpression(node)) {
-    return !hasMarkup(node.left) && canPlanConditional(node.right, hasMarkup);
+    return !hasMarkup(node.left) && canPlanConditional(node.right, hasMarkup, allowMappingBranch);
+  }
+  if (allowMappingBranch && isMappingCallBranch(node)) {
+    return true;
   }
   return !hasMarkup(node);
 }
@@ -24,6 +45,8 @@ export function canPlanConditional(expression: Expression, hasMarkup: (node: Nod
 export interface ConditionalContext {
   hasMarkup(node: Node): boolean;
   template(node: Extract<Node, { type: 'JSXElement' | 'JSXFragment' }>): { template: Template; sites: Site[] };
+  /** Wrap a mapping-call branch (`items.map(...)` / `Array.from(...)`) as a 1-site branch so `row-lists` can lower it. */
+  mappingBranch?(expression: Expression): ConditionalBranch;
 }
 
 export function planConditional(expression: Expression, context: ConditionalContext) {
@@ -122,6 +145,11 @@ class SelectionPlanner {
         right: this.select(node.right),
         fallback: this.primitiveBranch(),
       };
+    }
+    if (this.context.mappingBranch !== undefined && isMappingCallBranch(node) && this.context.hasMarkup(node)) {
+      const index = this.branches.length;
+      this.branches.push(this.context.mappingBranch(original));
+      return { kind: 'branch', index, value: null };
     }
     // Anything else, markup in a call or a list included, is shown as a value.
     return this.value(original);

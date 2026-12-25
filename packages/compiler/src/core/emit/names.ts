@@ -3,7 +3,82 @@
  * `_update`, then `_update2` if the author already uses `_update`.
  */
 import type { Node, Statement } from 'yuku';
+import type { BindingNode } from '../graph';
 import type { Module } from '../resolve';
+import { numberLiteral, statement } from './quote';
+
+/** One 30-bit word of a component's dirty/active bitmask pair. */
+export interface BitmaskWord {
+  readonly dirty: string;
+  readonly mask: string;
+}
+
+/**
+ * Component-level dirty bitmask shared across props, writes, mutations, memos,
+ * and sites (`core/emit/dom.ts`). Uses one 30-bit word for up to 30 state
+ * bindings and adds extra words automatically when a component has more, so
+ * large components never fall back to per-binding version counters.
+ */
+export interface ComponentBitmask {
+  /** 30-bit dirty/mask pairs (`words[0]` is `_dirty`/`_mask`, `words[1]` is `_dirty2`/`_mask2`, ...). */
+  readonly words: readonly BitmaskWord[];
+  /** Single-word shorthand (`words[0].dirty`). */
+  readonly dirty: string;
+  /** Single-word shorthand (`words[0].mask`). */
+  readonly mask: string;
+  /** Word index (`0`, `1`, ...) and bit (`1 << 0` .. `1 << 29`) per component binding. */
+  readonly slots: ReadonlyMap<BindingNode, { readonly word: number; readonly bit: number }>;
+  /**
+   * Bindings that also keep a monotonic version counter because they are read by
+   * `trackRead` (`trackedReads`), `rowList.route(...)`, or watched statements.
+   */
+  readonly versioned: ReadonlySet<BindingNode>;
+  /** Target word updated by writes (`'dirty'` for normal writes, `'mask'` for synchronous replay writes). */
+  readonly writeTarget?: 'dirty' | 'mask';
+}
+
+/** Group `bindings` into per-word bit masks (only words with a non-zero mask are returned). */
+export function bitmaskWordMasks(
+  bitmask: ComponentBitmask,
+  bindings: Iterable<BindingNode>,
+): { readonly word: number; readonly mask: number }[] {
+  const perWord = new Map<number, number>();
+  for (const binding of bindings) {
+    const slot = bitmask.slots.get(binding);
+    if (slot === undefined) continue;
+    perWord.set(slot.word, (perWord.get(slot.word) ?? 0) | slot.bit);
+  }
+  return [...perWord.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([word, mask]) => ({ word, mask }));
+}
+
+/** Build a JS condition testing whether any bit in `bindings` is set in the active pass mask(s). */
+export function bitmaskTest(bitmask: ComponentBitmask, bindings: Iterable<BindingNode>): string | null {
+  const parts = bitmaskWordMasks(bitmask, bindings).map(({ word, mask }) => `(${bitmask.words[word]!.mask} & ${mask})`);
+  if (parts.length === 0) return null;
+  return parts.length === 1 ? parts[0]! : `(${parts.join(' || ')})`;
+}
+
+/** Build statements setting the bit(s) for `bindings` (and bumping monotonic versions where needed). */
+export function bitmaskBumpStatements(
+  bitmask: ComponentBitmask,
+  bindings: readonly BindingNode[],
+  versions: ReadonlyMap<BindingNode, string>,
+  target: 'dirty' | 'mask' = bitmask.writeTarget ?? 'dirty',
+): Statement[] {
+  const out: Statement[] = [];
+  for (const { word, mask } of bitmaskWordMasks(bitmask, bindings)) {
+    const varName = target === 'mask' ? bitmask.words[word]!.mask : bitmask.words[word]!.dirty;
+    out.push(statement('$$target |= $$mask;', { target: varName, mask: numberLiteral(mask) }));
+  }
+  for (const binding of bindings) {
+    if (bitmask.versioned.has(binding)) {
+      out.push(statement('$$version++;', { version: versions.get(binding)! }));
+    }
+  }
+  return out;
+}
 
 export class Names {
   readonly #taken = new Set<string>();
@@ -16,7 +91,14 @@ export class Names {
   /** One hoisted template per distinct description: a row and its component share theirs. */
   readonly templates = new Map<string, string>();
 
-  constructor(module: Module) {
+  /**
+   * Whether this module is printed for the server's program (`routedEnvironment: 'server'`), whose
+   * templates are views that write HTML instead of nodes (`template.ts`, `wiki5/design.md`).
+   */
+  readonly server: boolean;
+
+  constructor(module: Module, server = false) {
+    this.server = server;
     for (const binding of module.bindings) this.#taken.add(binding.name);
     for (const reference of module.references) this.#taken.add(reference.name);
   }

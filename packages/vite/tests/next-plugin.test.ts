@@ -369,7 +369,8 @@ export function App() { return <main>${names.map((name) => `<${name} route="/${n
 
     expect(head).toContain('<title data-aw-head>Pricing · Site</title>');
     expect(head).toContain('<meta name="description" content="Plans" data-aw-head>');
-    expect(head).toContain('<template data-aw-head-original><title>Site</title></template>');
+    expect(head.match(/<title\b/gi)).toHaveLength(1);
+    expect(head).toContain('<script type="application/json" data-aw-head-original>');
     // Nothing is left where <head> was written in the page.
     expect(page).toContain('<h1>Pricing</h1>');
     expect(page.slice(page.indexOf('</head>'))).not.toContain('<title');

@@ -228,6 +228,7 @@ in `core/emit/shared.ts`).
 | `functions.ts` | one summary per function (captured reads, writes, calls, `this` use), built in one pass per module; `functionValue` follows immutable aliases and imports to a function |
 | `edit-roots.ts` | `isEditRoot`: an identifier that is only the root of an edit (`x.a = v`, `delete x.a`, a known editing call, a `Map`/`Set` edit on a `const x = new Map()`) is no static read, in `functions.ts` and `graph/inputs.ts` (`handlers.md`, "Edits are not reads"); `edit-roots.test.ts` |
 | `escapes.ts` | escaping functions: stored, passed, returned, exported, aliased, methods and accessors; not those only ever called directly (`output.md`, "Phase 3 design", rule 5) |
+| `route-loads.ts` | `isRouteModuleLoad`: the `import()` the compiler writes for a route's lazy page, whose namespace goes straight to the router (`sources/reach.ts`, `handlers/foreign-values.ts`) |
 | `resolve.test.ts` | unit tests |
 
 - yuku gives bindings, references (with `isWrite`), scopes, imports, exports and
@@ -299,7 +300,12 @@ Planning reuses classification's dependency cache and component identities.
 **Speed.** A query must never scan the whole module once per binding, call or
 function: before `InputQueries` and the one-pass summaries, 200 one-line
 components took 23 seconds to classify; now 800 take under half a second.
-`size.test.ts` guards this.
+`size.test.ts` guards this, at 200 and 1,600 components: two scans that grew
+faster showed only at the larger size (2026-12-12). A question about one
+statement's references reads them through `referencesWithin` (`core/syntax.ts`),
+the module's references by position. `componentUses` resolves a module's exports
+once, not once for each component. 1,600 components took 12.8 s before and take
+0.75 s now.
 
 | Node | Owner | Comes from |
 | --- | --- | --- |
@@ -409,7 +415,8 @@ to none.
 | `shared.ts` | Composes native shared-owner versions, memo/takeover emission and cross-module readers before replacing component functions |
 | `await.ts` | Adds write boundaries around native await operands and resumption, preserving suspension and rejection |
 | `site-notes.ts` | In a hot build, the devtools' notes of each site and host prop: its code, readable, and what it reads by name (`readsOf`) |
-| `sites.ts` | Emits mount values and per-site version checks; skips unchanged DOM values, retains optimized text disposal guards, and updates native listeners when their value changes |
+| `sites.ts` | Emits mount values and bitmask-guarded site updates; skips unchanged DOM values, retains optimized text disposal guards, and updates native listeners when their value changes |
+| `printed-fill.ts` | Server-only printable row fills (`emitPrintedFill`), direct HTML string writers (`emitPrintedWriter`), and flat `createPrintedList` capture expressions |
 | `locals.ts` | Removes generated locals a view's body turned out not to use, which a minifier cannot prove safe to drop; a navigation chain read only by what goes, goes too |
 | `route-runs.ts`, `route-runs.test.ts` | Route regions side by side shown with one runtime call, a row of literals each (`routes.md`, "Routes side by side") |
 | `template.test.ts` | A component returns the clone of several roots, and keeps the fragment of a lone root value |
@@ -420,11 +427,13 @@ to none.
 | `render-value.test.ts` | Reference comparisons for one stored template consumed in HTML and SVG, updates/remounting, fragment text roots, custom tags and foreignObject boundaries |
 | `core/emit/row-list.test.ts` | Reference comparison for custom compiled rows consumed in both namespaces through edits, reordering and clearing |
 | `packages/runtime/src/render-value.ts` | Keeps program metadata in a WeakMap and gives each consuming slot its own anchored DOM range |
-| `packages/runtime/src/computation.ts` | Captures executed hidden version reads for opaque memos/sites, with stable keys and nested restoration |
+| `packages/runtime/src/computation.ts` | Captures hidden version reads with stable keys and nested restoration. `sites.ts` uses [reusable empty frames](../../wiki6/round-six.md) for ordinary sites. Lists keep a full collector for retained reads and refresh. |
 | `template.ts` | Hoists one description per template and emits its clone and `firstChild`/`nextSibling` navigation (`packages/runtime/src/markup.ts` builds and caches it) |
 | `names.ts` | Allocates generated names against authored names; `of(node, base)` shares distinct roles for one authored node |
 | `quote.ts` | Parses and copies generated statement snippets, filling AST holes; syntax that cannot parse at module scope uses builders directly. A snippet's offsets are zeroed, as a built node's, so source maps leave it unmapped |
 | `copy.ts` | Copies authored syntax with identity-keyed replacements, without changing analyzer nodes |
+| `chains.ts` | Keeps an optional chain's short-circuit where a rewrite wraps one of its links ("Optional chains" below) |
+| `chains.test.ts` | Which chains are tested first, and which stay as written |
 | `recovery.ts` | Captures dynamic ownership around existing authored try statements and restores it before catch patterns/bodies and finally; adds no exception wrappers |
 | `patterns.ts` | Binding patterns as emitted code needs them: their bound names, and the pattern as an assignment target |
 | `print.ts` | Prints JavaScript through yuku's `print`, erasing TypeScript; with `sourceMaps`, also its map, printed as the module's file (`toolchain.md`, "Limits") |
@@ -478,6 +487,42 @@ replace a node it found in that tree by identity: exception recovery
 `captureBuildScope` and failed `features/derived/recovery.test.ts`).
 Noncomputed property keys remain syntax; rewritten shorthand values expand when
 needed.
+
+### Optional chains
+
+A missing optional link skips the rest of its chain: `list?.push(x).toFixed()` with no `list` is
+undefined. A rewrite that wraps a link in a call ends the chain there, so the rest ran on undefined
+and threw: `observeMutation(…).finish(list?.push(x)).toFixed()`. Until 2026-12-24 every observed
+call a chain went on from did this, in handlers and in setup, with or without a package.
+
+`keepShortCircuits` (`chains.ts`) tests such a chain's optional link first, in a module variable,
+and runs the rest only past the test, where the link is a plain one and may be wrapped:
+
+    (_chainHead = list) == null ? void 0
+      : observeMutation(…).finish(_chainHead.push(x)).toFixed()
+
+- Several such links get one test each, innermost first. `own.at?.(0)` keeps its receiver:
+  `_chainHead.bind(_chainReceiver)(0)`, with the arguments where the author put them, since the
+  emitters of calls look for them there. The receiver's own optional links are each tested, since
+  it is read outside its chain.
+- A test asks only about the optional link. A call that returned nothing still fails after it.
+- Two passes use it: `keepObservedChains`, once per module before any edit is emitted
+  (`observedLinks`: observed calls, and the receivers taken out of a chain to observe them), and
+  the source flow for reads wrapped in `readSourceValue(…)` (`sources.md`). A chain with both is the
+  source flow's.
+- `delete own?.data.gone` is a chain too, and gives true where it stops, without evaluating the key.
+  Its operand must stay a property, so the tests stand around the `delete`:
+  `(_chainHead = own) == null ? true : deleteMutation(_chainHead.data, "gone", …)`. The edit's own
+  emission adds them (`testedDelete`, `pastDeleteTests`). Until 2026-12-24 it deleted from
+  undefined and threw.
+- A pass that asks whether a member is deleted uses `deleteOf` (`core/syntax.ts`), which looks
+  through the chain. Each asked for a `delete` directly above the member before, so `closed-lists.ts`
+  and `static-data.ts` took `delete rows[1]?.tag` for a read, and the page kept the tag.
+- A chain that ends at the wrapped call, or that nothing wraps, stays as written.
+- The variable holds the last tested object until the code runs again.
+- Not under `delete` (`../open-issues.md`).
+
+Cases: `tests/cases/handlers.test.ts` ("an optional chain goes on after an observed call").
 
 Every template is one hoisted description (`emitNodes` in
 `core/emit/template.ts`; format: `TemplateNode` in `runtime/src/markup.ts`):
@@ -535,6 +580,26 @@ Octane's compiled app from 11.6 KB to 10.8 KB minified.
 
 Unclaimed JSX becomes a captured program after component templates
 are planned; the authored AST and lexical capture expressions remain unchanged.
+
+In a server build a program whose sites a primitive can fill also carries
+`print: { template, values, fill(values, view) }` (`emitPrintedFill`, `printed-fill.ts`):
+the indices of the values that must be primitives, and the mount's writes into a
+view, emitted by the same `writeValue`. Text, attributes, classes, styles and
+properties qualify, except `action` and `leave`; an event, a ref, a conditional
+or a nested region does not, and the program has no `print`. A server region
+keeps such a row's values and prints it from one shared view
+(`wiki5/decisions.md`, 2026-12-13). `views.test.ts` renders each case with
+`print` removed too and requires the same HTML.
+
+Where the template has one element root, no region, no `option`, `select`,
+`script` or `style`, and no property site, `print` also carries `cuts` and
+`write(values, statics, text, element, markers)` (`emitPrintedWriter`,
+`printed-fill.ts`; cuts from `viewCuts`, `template.ts`): the row's HTML in one
+expression. The cuts are the holes it fills in document order, each record's
+start tag and each text; the server gives the constant HTML between them from
+its own view of the template and throws if the cuts are not that view's. A
+record is written by the same `writeValue` as the fill; a text site passes its
+raw value to `text`.
 
 The current emitters keep each operation on its own line and use named helpers
 for site inputs, guarded statements, render entries and program declarations.

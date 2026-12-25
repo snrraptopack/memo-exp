@@ -9,6 +9,11 @@ the compiler is listed under "Vite" (`plan.md`, Phase 10).
 
 ## What it does
 
+`project/incremental.ts` owns the parsed and emitted module caches for
+`createProject()`, including invalidation across changed imports. Export facts
+include the closed class store proof. When another importer exposes a store,
+unchanged callers must regain observation on the incremental build too.
+
 The compiler reads a whole program at once: sources are followed across modules, and routes
 join across components. So something has to collect every module before the compiler runs. The
 old Vite plugin did that itself (`packages/vite/src/graph/collector.ts`), so every other tool
@@ -41,6 +46,24 @@ const update = await project.update(['./src/Title.tsx']);   // { build, changed,
 - `languages` (a compile option) adds authoring syntaxes such as `.auwla`: the project collects
   their files as source and their imports from the TSX they become, and the Bun and Vite
   plugins load them like `.tsx` files ([source languages](core.md#source-languages)).
+- `plain` (`ProjectOptions.plain`, `ApplicationOptions.plain`, `AuwlaViteOptions.plain`) names
+  files or folders (`['src/visual', 'src/ambience.ts']`) skipped during `collectModules` so they
+  stay plain JavaScript/TypeScript for the bundler instead of entering the reactive graph.
+
+## Deploy
+
+`project/deploy.ts` owns one-step deployment for both client-only SPAs and fullstack apps
+(`detectDeployTarget`, `prepareSpaDeployOutput`, `planDeployCommand`, `runDeploy`):
+
+- **Vercel** (`project/vercel.ts`): `writeVercelOutput` packages fullstack SSR + static assets;
+  `writeVercelStaticOutput` packages client-only SPAs into `.vercel/output/static` with a v3
+  `config.json` fallback to `/index.html`, ready for `vercel deploy --prebuilt [--prod]`.
+- **Cloudflare** (`project/cloudflare.ts`): `configureCloudflareProject` / `finishCloudflareBuild`
+  package fullstack Workers; `writeCloudflareStaticOutput` writes `.auwla/cloudflare-spa.json`
+  with `assets.not_found_handling: 'single-page-application'` so client-only SPAs deploy in one
+  step with `wrangler deploy` without a server entry or manual Wrangler config.
+- `auwla deploy [--target cloudflare|vercel] [--prod] [--skip-build]` in `packages/vite/src/cli.ts`
+  is a thin wrapper over `requireDeployTarget` and `runDeploy`.
 
 ## Updates
 
@@ -710,6 +733,7 @@ last good one.
 | --- | --- |
 | `project/project.ts` | `createProject`: build, update, and what changed |
 | `project/collect.ts` | The modules the entries reach, and where each import points |
+| `project/incremental.ts` | The project's compile cache: parsed modules by source, printed modules by a signature of what they depend on, so an edit compiles again only what it reaches, with the same output as a cold build. The build's run keeps one of its own for the server's build (`serverRun`, `pipeline.ts`) |
 | `project/host.ts` | `ProjectHost`, `fileSystemHost` (native packages included) and project paths, `../` outside the root |
 | `project/paths.ts` | `statIfPresent`, `isFile`, `isDirectory`: asking about a path that may be absent, where a path through a file (`logo.svg/index.ts`, ENOTDIR) counts as absent |
 | `project/packages/native.ts` | Native packages: resolving a public import to its source file, and `nativePackages` for a bundler's configuration |
@@ -726,7 +750,7 @@ last good one.
 | `project/diagnose.test.ts` | Nothing for a program that compiles; an error's module, place and message; a syntax error |
 | `project/stylesheets.ts` | The stylesheets a program imports, in the order a browser applies them |
 | `project/page.test.ts` | Stylesheet order, a static page written with its links, relative `src`, an interactive page and a CSS module left alone, shells it refuses |
-| `project/setup-errors.ts` | `SETUP_ERRORS`: mistakes in setting up a project (an empty `clientEntry`, `cloudflare()` without a server, a missing runtime, a build over its budget), as `CompileError`s placed at the config the fix goes in; Vite, Bun and the command line throw these, so the wording lives here once (AW-P002–AW-P007) |
+| `project/setup-errors.ts` | `SETUP_ERRORS` and `requireClientEntry`: mistakes in setting up a project (a missing or empty client entry, `cloudflare()` without a server, a missing runtime, a build over its budget), as `CompileError`s placed at the config the fix goes in; Vite, Bun and the command line throw these, so the wording lives here once (AW-P002–AW-P007) |
 | `project/report.ts` | The build report: what the first page and each route load, by package and module, what the compiler emitted, the budget; `readBundleFile` reads Bun's outputs |
 | `project/report.test.ts` | Loads, route additions, package shares at the minified size, companions, the printed lines, budgets and sizes, a page's files, a script's imports and source-map modules |
 | `project/setup-errors.test.ts` | Each setup error's first line, why, fix and code |

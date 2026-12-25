@@ -87,6 +87,53 @@ describe('createServerDrain', () => {
     expect(await drain.drain(1_000)).toBe(true);
   });
 
+  it('ends a live stream that opens while it drains', async () => {
+    for (const drain of [createServerDrain(), createServerDrain({ pending: () => 0 })]) {
+      const opened = Promise.withResolvers<Response>();
+      const answer = drain.track(live, () => opened.promise);
+      const draining = drain.drain(1_000);
+      opened.resolve(new Response(openBody().body, { headers: { 'content-type': 'text/event-stream' } }));
+
+      expect((await (await answer)!.body!.getReader().read()).done).toBe(true);
+      expect(await draining).toBe(true);
+    }
+  });
+
+  describe('with a host that counts its own requests', () => {
+    it('gives back an ordinary answer untouched, and waits for the host to finish it', async () => {
+      let pending = 1;
+      const drain = createServerDrain({ pending: () => pending });
+      const answer = Response.json({ a: 1 });
+      expect(drain.track(plain, () => answer)).toBe(answer);
+      expect(drain.running).toBe(1);
+
+      let drained: boolean | undefined;
+      const draining = drain.drain(5_000).then((value) => { drained = value; });
+      expect((await drain.track(plain, () => new Response('never')))!.status).toBe(503);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(drained).toBeUndefined();
+      pending = 0;
+      await draining;
+      expect(drained).toBe(true);
+    });
+
+    it('still ends live streams, a tab\'s shared one too', async () => {
+      let pending = 2;
+      const drain = createServerDrain({ pending: () => pending });
+      const own = await drain.track(live, () => new Response(openBody().body, { headers: { 'content-type': 'text/event-stream' } }));
+      const shared = await drain.track(new Request('https://app.test/base/_aw/live', { method: 'POST' }), () =>
+        new Response(openBody().body, { headers: { 'content-type': 'text/event-stream', 'x-aw-multiplex': '1' } }));
+      const texts = Promise.all([own!.text(), shared!.text()]).then((all) => { pending = 0; return all; });
+
+      expect(await drain.drain(5_000)).toBe(true);
+      expect(await texts).toHaveLength(2);
+    });
+
+    it('gives up after the timeout', async () => {
+      expect(await createServerDrain({ pending: () => 1 }).drain(20)).toBe(false);
+    });
+  });
+
   // FINALIZE P4: `@auwla/server`'s `after()` keeps its work in this set on Bun and Node.
   it('waits for work after the response, and work it starts, within the timeout', async () => {
     const key = Symbol.for('auwla.after-work');

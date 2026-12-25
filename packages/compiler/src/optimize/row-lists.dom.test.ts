@@ -37,6 +37,184 @@ async function mount(source: string, optimize: boolean) {
   return { host, click, module };
 }
 
+it('passes key first and only clean props to a component that reads its named fields', () => {
+  // Use a stateful component so it stays a component call rather than lowering to a stateless leaf program.
+  const source = (params: string, tag: string, body = 'let n = 0; return <li onClick={() => n++}>{data.id}{n}</li>;') => `
+    function Row(${params}) { ${body} }
+    export function App() {
+      const rows = [{id: 1}];
+      return <ul>{rows.map(item => item.id ? ${tag} : null)}</ul>;
+    }`;
+  const tag = '<Row key={item.id} data={item}/>';
+  const ordinary = source('{ data }', tag);
+  expect(compile(ordinary, true)).toContain('createKeyedField(Row, item.id, "data", item)');
+  expect(compile(ordinary, false)).not.toMatch(/createKeyed(Component|Field)\(/);
+  for (const other of [
+    '<Row data={item} key={item.id}/>', '<Row key={item.id} {...item}/>',
+    '<Row key={item.id} data={item} key={1}/>',
+  ]) expect(compile(source('{ data }', other), true)).not.toMatch(/createKeyed(Component|Field)\(/);
+  for (const other of [
+    source('props', tag, 'let n = 0; return <li onClick={() => n++}>{props.data.id}{n}</li>;'),
+    source('{ data }', tag, 'let n = 0; return <li onClick={() => n++}>{arguments[0].data.id}{n}</li>;'),
+    source('{ data = {} }', tag),
+    source('{ data, extra }', tag),
+  ]) {
+    const code = compile(other, true);
+    expect(code).not.toContain('createKeyedField(');
+    expect(code).not.toContain('createKeyedComponent(Row, item.id, { "data": item }, true)');
+  }
+});
+
+it.each([false, true])('preserves inferred names in keyed props (optimize=%s)', async optimize => {
+  const source = `
+    export const names = [];
+    function Row({ value }) { return <li>{value.name}</li>; }
+    export function App() {
+      return <ul>{[
+        <Row key={1} value={(() => 1)} />,
+        <Row key={2} value={function () {}} />,
+        <Row key={3} value={class {}} />,
+        <Row key={class { static observed = names.push(this.name); }} value={function named() {}} />
+      ]}</ul>;
+    }`;
+  const { host, module } = await mount(source, optimize);
+  expect([...host.querySelectorAll('li')].map(node => node.textContent)).toEqual(['value', 'value', 'value', 'named']);
+  expect(module.names).toEqual(['key']);
+});
+
+it('delivers a single field through edits, instance-local writes and a change of branch', async () => {
+  const source = `
+    export const log = [];
+    function read(label, value) { log.push(label); return value; }
+    function Row({ data: item }) {
+      return <li onClick={() => item = { name: 'local' }}>{item.name}</li>;
+    }
+    export function App() {
+      const data = { name: 'before' };
+      let step = 0;
+      return <main><ul>{[step < 3
+        ? <Row key={read('key', 1)} data={read('value', data)} />
+        : <Row key={1} data={{name:'next'}} extra={step} />]}</ul>
+        <button id="advance" onClick={() => { if (step === 0) data.name = 'edited'; step++; }} />
+      </main>;
+    }`;
+  expect(compile(source, true)).toContain('createKeyedField(');
+  const { host, click, module } = await mount(source, true);
+  const first = host.querySelector('li')!;
+  expect(first.textContent).toBe('before');
+  click('advance');
+  expect(first.textContent).toBe('edited');
+  first.click();
+  click('advance');
+  expect(first.textContent).toBe('local');
+  click('advance');
+  expect(first.textContent).toBe('next');
+  expect(host.querySelector('li')).toBe(first);
+  expect(module.log).toEqual(['key', 'value', 'key', 'value', 'key', 'value']);
+});
+
+it('keeps prop evaluation order and updates an edited field in the same keyed instance', async () => {
+  const source = `
+    export const log = [];
+    function read(name, value) { log.push(name); return value; }
+    function Row({ data }) { let hits = 0; return <li onClick={() => hits++}>{data.name}</li>; }
+    export function App() {
+      const data = { name: 'before' };
+      let round = 0;
+      return <main><ul>{[<Row key={read('key', 1)} data={read('data', data)} round={round}/>]}</ul>
+        <button id="edit" onClick={() => { data.name = 'after'; round++; }}/>
+      </main>;
+    }`;
+  expect(compile(source, true)).toContain('createKeyedComponent(');
+  const { host, click, module } = await mount(source, true);
+  const first = host.querySelector('li')!;
+  expect(first.textContent).toBe('before');
+  expect(module.log).toEqual(['key', 'data']);
+  click('edit');
+  expect(host.querySelector('li')).toBe(first);
+  expect(first.textContent).toBe('after');
+  expect(module.log).toEqual(['key', 'data', 'key', 'data']);
+});
+
+it('keeps a whole props object stable when key-first JSX is evaluated again', async () => {
+  const source = `
+    export let seen;
+    function Row(props) {
+      return <li onClick={() => seen = props}>{props.data}</li>;
+    }
+    export function App() {
+      let round = 0;
+      return <main><ul>{[<Row key={round % 2} data={1}/>]}</ul>
+        <button id="again" onClick={() => round += 2}/>
+      </main>;
+    }`;
+  const { host, click, module } = await mount(source, true);
+  const first = host.querySelector('li')!;
+  first.click();
+  const initial = module.seen;
+  expect(initial).toEqual({ data: 1 });
+  click('again');
+  expect(host.querySelector('li')).toBe(first);
+  first.click();
+  expect(module.seen).toBe(initial);
+});
+
+it('moves a conditional component by its live branch after its original content was replaced', async () => {
+  const { host, click } = await mount(`
+    function A({id}) { return <i>{id}</i>; }
+    function B({id}) { return <strong>{id}</strong>; }
+    function Row({item}) {
+      return <>{item.big ? <B id={item.id}/> : <A id={item.id}/>}</>;
+    }
+    export function App() {
+      let items = [{id: 1}, {id: 2}, {id: 3}];
+      return <main><div>{items.map(item => <Row key={item.id} item={item}/>)}</div>
+        <button id="flip" onClick={() => items = [items[0], items[1], {id: 3, big: true}]}/>
+        <button id="move" onClick={() => items = [items[2], items[0], items[1]]}/>
+        <button id="drop" onClick={() => items = items.slice(1)}/>
+        <button id="clear" onClick={() => items = []}/>
+      </main>;
+    }`, true);
+  const root = host.querySelector('div')!;
+  expect(root.childNodes.length).toBe(14);
+  click('flip');
+  const replacement = root.querySelector('strong')!;
+  expect(replacement.textContent).toBe('3');
+  click('move');
+  expect(root.firstElementChild).toBe(replacement);
+  expect(root.textContent).toBe('312');
+  click('drop');
+  expect(root.textContent).toBe('12');
+  expect(root.childNodes.length).toBe(10);
+  click('clear');
+  expect(root.childNodes.length).toBe(2);
+});
+
+it('uses one node per row through a keyed choice of single element components', async () => {
+  const { host, click } = await mount(`
+    function A({ data }) { return <li>{data.id}</li>; }
+    function B({ data }) { return <strong>{data.id}</strong>; }
+    export function App() {
+      let items = [{id: 1}, {id: 2, big: true}, {id: 3}];
+      return <main><ul>{items.map(item => item.big
+        ? <B key={item.id} data={item}/> : <A key={item.id} data={item}/>)}</ul>
+        <button id="move" onClick={() => items = [items[2], {id: 4}, items[0], {id: 2}]}/>
+        <button id="clear" onClick={() => items = []}/>
+      </main>;
+    }`, true);
+  const root = host.querySelector('ul')!;
+  const [a, b, c] = [...root.children];
+  expect(root.childNodes.length).toBe(5);
+  click('move');
+  expect(root.textContent).toBe('3412');
+  expect(root.children[0]).toBe(c!);
+  expect(root.children[2]).toBe(a!);
+  expect(root.children[3]).not.toBe(b!);
+  expect(root.childNodes.length).toBe(6);
+  click('clear');
+  expect(root.childNodes.length).toBe(2);
+});
+
 /** Each step's rows as `node:text`, where node numbers the DOM elements in order of first appearance. */
 async function trace(source: string, optimize: boolean, steps: number) {
   const { host, click } = await mount(source, optimize);
@@ -555,11 +733,16 @@ it('emits a component only if something other than its rows can use it', () => {
   expect(emitted(item, 'export default Item;')).toBe(true);
   expect(emitted(item, 'globalThis.keep = Item;')).toBe(true);
   expect(emitted(item, 'console.log(Item.name);')).toBe(true);
-  expect(emitted(item, '', '<Item row={{ id: 0 }} />')).toBe(true);
-  expect(emitted(item, 'const stored = <Item row={{ id: 0 }} />;')).toBe(true);
+  // Static child calls, keyed leaf calls, and stored leaf calls all compile through `_Item_row` / `_Item_program`;
+  // spreads or children still need `function Item`.
+  expect(emitted(item, '', '<Item row={{ id: 0 }} />')).toBe(false);
+  expect(emitted(item, '', '<Item key={0} row={{ id: 0 }} />')).toBe(false);
+  expect(emitted(item, 'const stored = <Item row={{ id: 0 }} />;')).toBe(false);
+  expect(emitted(item, '', '<Item {...{ row: { id: 0 } }} />')).toBe(true);
+  expect(emitted(item, '', '<Item row={{ id: 0 }}>child</Item>')).toBe(true);
   expect(emitted(item, 'eval("Item");')).toBe(true);
-  // A list that keeps the general path uses the component itself.
-  expect(emitted(item, '', '<ol>{rows.map((row) => [<Item row={row} />])}</ol>')).toBe(true);
+  // A general-position leaf call inside an array also lowers to `_Item_program`, so `function Item` is omitted.
+  expect(emitted(item, '', '<ol>{rows.map((row) => [<Item row={row} />])}</ol>')).toBe(false);
   // Not a leaf, so it has no rows at all.
   expect(emitted('function Item({ row }) { let n = 0; return <li onClick={() => n++}>{n}</li>; }')).toBe(true);
 });
@@ -598,6 +781,75 @@ it.each([true, false])('takes a module-level copy of a copy of a component as a 
   expect(host.querySelector('ul')!.textContent).toBe('2');
 });
 
+for (const handler of [
+  'function onClick(e) { e.currentTarget.title = text; e.stopPropagation(); }',
+  'const onClick = (e) => { e.currentTarget.title = text; e.stopPropagation(); };',
+]) {
+  it(`keeps a local listener on a compiled row and reads fresh props: ${handler}`, async () => {
+    const source = `
+      function Cell({ text }) {
+        ${handler}
+        return <li onClick={onClick}>{text}</li>;
+      }
+      export function App() {
+        let items = [{ id: 1, text: 'first' }];
+        return <main>
+          <button id="edit" onClick={() => items = [{ id: 1, text: 'second' }]} />
+          <ul>{items.map(item => <Cell key={item.id} text={item.text} />)}</ul>
+        </main>;
+      }`;
+    const output = compile(source, true);
+    expect(output.includes('_Cell_row(')).toBe(true);
+    expect(output).toContain('setFixedListener(');
+    expect(output).not.toContain('setListener(');
+    for (const optimize of [true, false]) {
+      const { host, click } = await mount(source, optimize);
+      const cell = host.querySelector('li')!;
+      let bubbled = false;
+      host.querySelector('ul')!.addEventListener('click', () => { bubbled = true; });
+      cell.click();
+      expect(cell.title).toBe('first');
+      click('edit');
+      expect(cell === host.querySelector('li')).toBe(true);
+      cell.click();
+      expect(cell.title).toBe('second');
+      expect(bubbled).toBe(false);
+      clearCompiledApps();
+    }
+  });
+}
+
+it('keeps a replaceable handler prop dynamic beside a fixed local listener', async () => {
+  const source = `
+    function Cell({ onClick, text }) {
+      function enter(e) { e.currentTarget.title = text; }
+      return <li onClick={onClick} onMouseEnter={enter}>{text}</li>;
+    }
+    export function App() {
+      let items = [{ id: 1, text: 'first', click: e => e.currentTarget.id = 'first' }];
+      return <main>
+        <button id="edit" onClick={() => items = [{ id: 1, text: 'second', click: e => e.currentTarget.id = 'second' }]} />
+        <ul>{items.map(item => <Cell key={item.id} text={item.text} onClick={item.click} />)}</ul>
+      </main>;
+    }`;
+  const output = compile(source, true);
+  expect(output).toContain('_Cell_row(');
+  expect(output).toContain('setListener(');
+  for (const optimize of [true, false]) {
+    const { host, click } = await mount(source, optimize);
+    const cell = host.querySelector('li')!;
+    cell.click();
+    expect(cell.id).toBe('first');
+    click('edit');
+    expect(host.querySelector('li')).toBe(cell);
+    cell.click();
+    cell.dispatchEvent(new MouseEvent('mouseenter'));
+    expect(cell.id).toBe('second');
+    expect(cell.title).toBe('second');
+    clearCompiledApps();
+  }
+});
+
 it('compiles only leaf components as rows', () => {
   const source = (item: string) => `
     let rows = [{ id: 1 }];
@@ -608,6 +860,8 @@ it('compiles only leaf components as rows', () => {
   expect(compile(source('function Item(props) { return <li>{props.row.id}</li>; }'), true)).toContain('_Item_row(');
   expect(compile(source('function Item(props) { let n = 0; return <li onClick={() => n++}>{n}</li>; }'), true)).not.toContain('_Item_row(');
   expect(compile(source('function Item(props) { const label = props.row.id + 1; return <li>{label}</li>; }'), true)).not.toContain('_Item_row(');
+  expect(compile(source('function Item(props) { function label() { return props.row.id; } return <li>{label()}</li>; }'), true)).not.toContain('_Item_row(');
+  expect(compile(source('function Item(props) { function click() {} return <li onClick={click} title={click.name}/>; }'), true)).not.toContain('_Item_row(');
   // A destructuring leaf is a row when each field only reads a named prop into a name.
   expect(compile(source('function Item({ row }) { return <li>{row.id}</li>; }'), true)).toContain('_Item_row(');
   expect(compile(source('function Item({ row: r, "row": s }) { return <li>{r.id}{s.id}</li>; }'), true)).toContain('_Item_row(');
@@ -750,4 +1004,441 @@ describe('a row that declares a const', () => {
     expect(compile(source('const info = row.info; return <li key={row.id} onClick={() => { info.seen = true; }}>{info.seen}</li>;'), true))
       .not.toContain('createRowList(');
   });
+});
+
+it('forwards single-prop destructured leaf rows directly without wrapper closures or invalidate', async () => {
+  const source = `
+    function Cell({ text }) {
+      function onClick(e) { e.currentTarget.title = text; }
+      return <td onClick={onClick}>{text}</td>;
+    }
+    export function App() {
+      let cells = ['a', 'b'];
+      return <main><table><tbody><tr>{cells.map((cell) => <Cell text={cell} />)}</tr></tbody></table>
+        <button id="swap" onClick={() => { cells = ['x', 'y']; }}>swap</button></main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toMatch(/\(cell\) => _Cell_row\(_(?:row|slot)Owner\d*, cell\)/);
+  expect(compiled).not.toContain('invalidate');
+  expect(compiled.slice(compiled.indexOf('function _Cell_row'), compiled.indexOf('const _template'))).not.toContain('_slotOwner');
+
+  const { host, click } = await mount(source, true);
+  const cells = () => [...host.querySelectorAll('td')];
+  expect(cells().map((td) => td.textContent)).toEqual(['a', 'b']);
+  cells()[0]!.click();
+  expect(cells()[0]!.title).toBe('a');
+  click('swap');
+  expect(cells().map((td) => td.textContent)).toEqual(['x', 'y']);
+  cells()[0]!.click();
+  expect(cells()[0]!.title).toBe('x');
+});
+
+it('evaluates positional leaf props in JSX attribute order across unused, unpassed and aliased fields', async () => {
+  const source = `
+    export const log = [];
+    const makeRow = (id, aVal, bVal) => ({
+      id,
+      get a() { log.push('a'); return aVal; },
+      get extra() { log.push('extra'); return 0; },
+      get b() { log.push('b'); return bVal; },
+    });
+    function Row({ b, a, missing }) {
+      return <li>{String(a)}:{String(b)}:{String(missing)}</li>;
+    }
+    function Alias({ row: r, 'row': s }) {
+      return <li>{r.id}-{s.id}</li>;
+    }
+    export function App() {
+      let rows = [makeRow(1, 'A1', 'B1')];
+      return <main>
+        <ul id="pos">{rows.map((item) => <Row key={item.id} a={item.a} extra={item.extra} b={item.b} />)}</ul>
+        <ul id="alias">{rows.map((item) => <Alias key={item.id} row={item} />)}</ul>
+        <button id="upd" onClick={() => { rows = [makeRow(1, 'A2', 'B2')]; }}>upd</button>
+      </main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toMatch(/function _Row_row\(_rowOwner\d*, a, _unused\d*, b\)/);
+  const { host, click, module } = await mount(source, true);
+  expect(host.querySelector('#pos')!.textContent).toBe('A1:B1:undefined');
+  expect(host.querySelector('#alias')!.textContent).toBe('1-1');
+  expect(module.log).toEqual(['a', 'extra', 'b']);
+  click('upd');
+  expect(host.querySelector('#pos')!.textContent).toBe('A2:B2:undefined');
+  expect(host.querySelector('#alias')!.textContent).toBe('1-1');
+  expect(module.log).toEqual(['a', 'extra', 'b', 'a', 'extra', 'b']);
+});
+
+it('keeps object props for anonymous functions, duplicate attributes, and mutating leaf handlers', async () => {
+  const source = `
+    export const log = [];
+    const item = {
+      id: 1,
+      n: 1,
+      get first() { log.push('first'); return 1; },
+      get second() { log.push('second'); return 2; },
+    };
+    function Fn({ fn, a }) { return <li data-a={a}>{fn.name}</li>; }
+    function Edit({ data }) { return <li onClick={() => { data.n++; }}>{data.n}</li>; }
+    export function App() {
+      let rows = [item];
+      return <main>
+        <ul id="obj">{rows.map((row) => <Fn key={row.id} fn={() => {}} a={row.first} a={row.second} />)}</ul>
+        <ul id="edit">{rows.map((row) => <Edit key={row.id} data={row} />)}</ul>
+      </main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toMatch(/function _Fn_row\(_props\d*, _rowOwner\d*\)/);
+  expect(compiled).toContain('invalidate');
+  const { host, module } = await mount(source, true);
+  const obj = host.querySelector('#obj li')!;
+  expect(obj.textContent).toBe('fn');
+  expect(obj.getAttribute('data-a')).toBe('2');
+  expect(module.log).toEqual(['first', 'second']);
+  const edit = host.querySelector('#edit li')! as HTMLElement;
+  expect(edit.textContent).toBe('1');
+  edit.click();
+  expect(edit.textContent).toBe('2');
+});
+
+it('compiles read-only non-destructured props leaf rows positionally with direct passthrough', async () => {
+  const source = `
+    let selected = 1;
+    function Row(props) {
+      return <li
+        class={selected === props.item.id ? 'danger' : ''}
+        data-extra={String(props.extra)}
+        onClick={() => { props.item.label += '!'; selected = props.item.id; }}
+      >{props.item.id}:{props.item.label}</li>;
+    }
+    function Proto(props) { return <li>{typeof props.toString}:{props.item.id}</li>; }
+    function WriteProp(props) { return <li onClick={() => { props.item = { id: 9 }; }}>{props.item.id}</li>; }
+    export function App() {
+      let rows = [{ id: 1, label: 'a' }, { id: 2, label: 'b' }];
+      return <main>
+        <ul id="pos">{rows.map((item) => <Row key={item.id} item={item} />)}</ul>
+        <ul id="proto">{rows.map((item) => <Proto key={item.id} item={item} />)}</ul>
+        <ul id="write">{rows.map((item) => <WriteProp key={item.id} item={item} />)}</ul>
+      </main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toMatch(/function _Row_row\(_rowOwner\d*, _prop_item\d*\)/);
+  expect(compiled).toMatch(/\(item\) => _Row_row\(_rowOwner\d*, item\)/);
+  // Accessing inherited Object.prototype members or assigning to props.<key> keeps object props.
+  expect(compiled).toMatch(/function _Proto_row\(props, _rowOwner\d*\)/);
+  expect(compiled).toMatch(/function _WriteProp_row\(props, _rowOwner\d*\)/);
+
+  const { host } = await mount(source, true);
+  const items = () => [...host.querySelectorAll('#pos li')] as HTMLElement[];
+  expect(items().map((li) => `${li.className}|${li.getAttribute('class')}|${li.dataset.extra}|${li.textContent}`)).toEqual([
+    'danger|danger|undefined|1:a',
+    '||undefined|2:b',
+  ]);
+  items()[1]!.click();
+  expect(items().map((li) => `${li.className}|${li.textContent}`)).toEqual([
+    '|1:a',
+    'danger|2:b!',
+  ]);
+  expect([...host.querySelectorAll('#proto li')].map((li) => li.textContent)).toEqual(['function:1', 'function:2']);
+});
+
+it('uses direct className assignment for proven trimmed HTML strings and preserves edge cases', async () => {
+  const source = `
+    function SvgChild({ on }) { return <g class={on ? 'on' : ''} />; }
+    export function App() {
+      let on = false;
+      let kind = 'primary';
+      return <main>
+        <div id="direct" class={on ? 'active' : ''}>d</div>
+        <div id="tpl" class={\`btn \${kind}-item\`}>t</div>
+        <div id="padded" class={on ? '  spaced  ' : ''}>p</div>
+        <div id="nullable" class={on ? 'yes' : null}>n</div>
+        <div id="withref" ref={(el) => { el.className = 'preset'; }} class={on ? 'on' : ''}>r</div>
+        <svg id="svg"><rect class={on ? 'hit' : ''} /><SvgChild on={on} /></svg>
+        <button id="toggle" onClick={() => { on = !on; kind = 'secondary'; }}>go</button>
+      </main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toContain('.className = ');
+  // Padded string, nullable class, and direct <svg> children stay on setClassAttribute.
+  expect(compiled).toContain('_MD.setClassAttribute(');
+
+  const { host, click } = await mount(source, true);
+  const direct = host.querySelector('#direct')!;
+  const tpl = host.querySelector('#tpl')!;
+  const padded = host.querySelector('#padded')!;
+  const nullable = host.querySelector('#nullable')!;
+  const withref = host.querySelector('#withref')!;
+  const rect = host.querySelector('#svg rect')!;
+  const g = host.querySelector('#svg g')!;
+
+  // Fresh mount with '' matches setClassAttribute / reference semantics (`class=""`),
+  // while #withref keeps the class its post-mount ref assigned and updates cleanly on toggle.
+  expect(direct.className).toBe('');
+  expect(direct.getAttribute('class')).toBe('');
+  expect(tpl.className).toBe('btn primary-item');
+  expect(withref.className).toBe('preset');
+  expect(nullable.getAttribute('class')).toBeNull();
+  expect(g.getAttribute('class')).toBe('');
+
+  click('toggle');
+  expect(direct.className).toBe('active');
+  expect(tpl.className).toBe('btn secondary-item');
+  expect(padded.className).toBe('spaced');
+  expect(nullable.className).toBe('yes');
+  expect(withref.className).toBe('on');
+  expect(rect.getAttribute('class')).toBe('hit');
+  expect(g.getAttribute('class')).toBe('on');
+
+  click('toggle');
+  expect(direct.className).toBe('');
+  expect(withref.className).toBe('');
+  expect(nullable.getAttribute('class')).toBeNull();
+  expect(g.getAttribute('class')).toBe('');
+});
+
+it.each([true, false])('mounts static unkeyed leaf component calls directly and keeps reactive, SVG, and fallback semantics (optimize: %p)', async (optimize) => {
+  const source = `
+    let theme = 'light';
+    function Badge({ label }) {
+      function onClick(e) { e.currentTarget.title = label; }
+      return <span class="badge" onClick={onClick}>{label}:{theme}</span>;
+    }
+    function SvgDot({ r }) { return <circle r={r} />; }
+    function Keyed({ label }) { return <b>{label}</b>; }
+    export function App() {
+      let label = 'one';
+      let radius = '4';
+      let show = true;
+      let k = 1;
+      return <main>
+        <div id="direct"><Badge label={label} /></div>
+        <div id="branch">{show ? <span><Badge label={'b:' + label} /></span> : <em>off</em>}</div>
+        <svg id="svg"><SvgDot r={radius} /></svg>
+        <div id="keyed"><Keyed key={k} label={label} /></div>
+        <button id="label" onClick={() => { label = 'two'; radius = '8'; }}>label</button>
+        <button id="theme" onClick={() => { theme = 'dark'; }}>theme</button>
+        <button id="toggle" onClick={() => { show = !show; }}>toggle</button>
+        <button id="rekey" onClick={() => { k = 2; }}>rekey</button>
+      </main>;
+    }`;
+  if (optimize) {
+    const compiled = compile(source, true);
+    expect(compiled).toContain('_Badge_row(');
+    expect(compiled).toContain('_SvgDot_row(');
+    expect(compiled).not.toContain('function Badge(');
+    expect(compiled).not.toContain('function SvgDot(');
+    // Keyed leaf component call lowers to a bounded leaf RenderProgram so dynamic key remounting is preserved without an entity.
+    expect(compiled).toContain('_Keyed_program');
+    expect(compiled).not.toContain('function Keyed(');
+  }
+  const { host, click } = await mount(source, optimize);
+  const directBadge = host.querySelector('#direct .badge')! as HTMLElement;
+  const keyedBefore = host.querySelector('#keyed b')!;
+  expect(directBadge.textContent).toBe('one:light');
+  expect(host.querySelector('#branch .badge')!.textContent).toBe('b:one:light');
+  expect(host.querySelector('#svg circle')!.namespaceURI).toBe('http://www.w3.org/2000/svg');
+  expect(host.querySelector('#svg circle')!.getAttribute('r')).toBe('4');
+
+  directBadge.click();
+  expect(directBadge.title).toBe('one');
+
+  // Updating props updates the leaf in place without remounting its DOM node.
+  click('label');
+  expect(host.querySelector('#direct .badge')).toBe(directBadge);
+  expect(directBadge.textContent).toBe('two:light');
+  expect(host.querySelector('#branch .badge')!.textContent).toBe('b:two:light');
+  expect(host.querySelector('#svg circle')!.getAttribute('r')).toBe('8');
+  directBadge.click();
+  expect(directBadge.title).toBe('two');
+
+  // Updating external module state read inside the leaf still updates through the caller's collector.
+  click('theme');
+  expect(directBadge.textContent).toBe('two:dark');
+  expect(host.querySelector('#branch .badge')!.textContent).toBe('b:two:dark');
+
+  // Conditional branch disposal & remount cleanly disposes and recreates the leaf.
+  click('toggle');
+  expect(host.querySelector('#branch em')!.textContent).toBe('off');
+  click('toggle');
+  expect(host.querySelector('#branch .badge')!.textContent).toBe('b:two:dark');
+
+  // Keyed leaf program still remounts on key change.
+  click('rekey');
+  expect(host.querySelector('#keyed b')).not.toBe(keyedBefore);
+});
+
+it.each([true, false])('lowers nested row lists inside leaf row components and keeps updates, listeners, and disposal exact (optimize: %p)', async (optimize) => {
+  const source = `
+    function Cell({ text }) {
+      function onClick(e) { e.currentTarget.title = text; e.stopPropagation(); }
+      return <td onClick={onClick}>{text}</td>;
+    }
+    function Row({ item }) {
+      return <tr class={item.active ? 'row active' : 'row'} data-id={item.id}>
+        <Cell text={'#' + item.id} />
+        {item.props.map((cell) => <Cell text={cell} />)}
+      </tr>;
+    }
+    export function App() {
+      let rows = [
+        { id: 1, active: false, props: ['a', 'b'] },
+        { id: 2, active: true, props: ['c', 'd'] },
+      ];
+      return <main>
+        <table><tbody>{rows.map((item) => <Row key={item.id} item={item} />)}</tbody></table>
+        <button id="edit" onClick={() => { rows = [{ id: 2, active: false, props: ['c2', 'd', 'e'] }, rows[0]]; }}>edit</button>
+        <button id="clear" onClick={() => { rows = []; }}>clear</button>
+      </main>;
+    }`;
+  if (optimize) {
+    const compiled = compile(source, true);
+    expect(compiled).toContain('_Row_row(');
+    expect(compiled).toContain('_Cell_row(');
+    expect(compiled).not.toContain('function Row(');
+    expect(compiled).not.toContain('function Cell(');
+  }
+  const { host, click } = await mount(source, optimize);
+  const trs = () => [...host.querySelectorAll('tr')];
+  expect(trs().length).toBe(2);
+  const row2 = trs()[1]!;
+  expect(row2.className).toBe('row active');
+  expect([...row2.querySelectorAll('td')].map((td) => td.textContent)).toEqual(['#2', 'c', 'd']);
+  const firstPropCell = row2.querySelectorAll('td')[1]! as HTMLElement;
+  firstPropCell.click();
+  expect(firstPropCell.title).toBe('c');
+
+  click('edit');
+  expect(trs()[0]).toBe(row2);
+  expect(row2.className).toBe('row');
+  expect([...row2.querySelectorAll('td')].map((td) => td.textContent)).toEqual(['#2', 'c2', 'd', 'e']);
+  firstPropCell.click();
+  expect(firstPropCell.title).toBe('c2');
+
+  click('clear');
+  expect(trs().length).toBe(0);
+});
+
+it.each([true, false])('lowers general-position leaf calls to bounded RenderPrograms with reactive tracking and teardown (optimize: %p)', async (optimize) => {
+  const source = `
+    export const log = [];
+    let prefix = 'p1';
+    function read(label, value) { log.push(label); return value; }
+    function Leaf({ data }) { return <li class="leaf">{prefix}:{data.label}</li>; }
+    export function App() {
+      let items = [{ id: 1, label: 'a', show: true }, { id: 2, label: 'b', show: true }];
+      return <main>
+        <ul>{items.map((item) => item.show ? <Leaf data={read('d' + item.id, item)} key={read('k' + item.id, item.id)} /> : null)}</ul>
+        <button id="prefix" onClick={() => { prefix = 'p2'; }}>prefix</button>
+        <button id="mutate" onClick={() => { items[0].label = 'a2'; }}>mutate</button>
+        <button id="hide" onClick={() => { items = [items[1]]; }}>hide</button>
+      </main>;
+    }`;
+  if (optimize) {
+    const compiled = compile(source, true);
+    expect(compiled).toContain('_Leaf_program');
+    expect(compiled).toContain('createKeyedRenderValue(_Leaf_program');
+    expect(compiled).not.toContain('function Leaf(');
+  }
+  const { host, click, module } = await mount(source, optimize);
+  const lis = () => [...host.querySelectorAll('li')];
+  expect(lis().map((li) => li.textContent)).toEqual(['p1:a', 'p1:b']);
+  expect(module.log).toEqual(['d1', 'k1', 'd2', 'k2']);
+  const firstLi = lis()[0]!;
+  const secondLi = lis()[1]!;
+
+  // External reactive module state read inside Leaf updates via lazy beginLeaf/endLeaf subscription.
+  click('prefix');
+  expect(lis()[0]).toBe(firstLi);
+  expect(lis().map((li) => li.textContent)).toEqual(['p2:a', 'p2:b']);
+
+  // In-place item mutation updates the keyed leaf in place without remounting.
+  click('mutate');
+  expect(lis()[0]).toBe(firstLi);
+  expect(lis().map((li) => li.textContent)).toEqual(['p2:a2', 'p2:b']);
+
+  // Removing the first item disposes its lazy leaf entity cleanly; subsequent reactive updates only touch surviving leaves.
+  click('hide');
+  expect(lis()).toEqual([secondLi]);
+  expect(secondLi.textContent).toBe('p2:b');
+});
+
+it.each([true, false])('skips unchanged rows in pure non-closed row lists while following edits and tracked reads (optimize: %p)', async (optimize) => {
+  const source = `
+    let tag = 't1';
+    function Cell({ text }) { return <td>{text}</td>; }
+    function Row({ item }) {
+      return <tr class={item.active ? 'on' : ''}>
+        <Cell text={tag + ':' + item.label} />
+        {item.cells.map((c) => <Cell text={c} />)}
+      </tr>;
+    }
+    function Grid({ items }) {
+      return <table><tbody>{items.map((item) => <Row key={item.id} item={item} />)}</tbody></table>;
+    }
+    export function App() {
+      let state = {
+        items: [
+          { id: 1, label: 'a', active: false, cells: ['x', 'y'] },
+          { id: 2, label: 'b', active: false, cells: ['z'] },
+          { id: 3, label: 'c', active: false, cells: ['w'] },
+        ],
+      };
+      return <main>
+        <Grid items={state.items} />
+        <button id="sort" onClick={() => { state = { items: [state.items[2], state.items[0], state.items[1]] }; }}>sort</button>
+        <button id="filter" onClick={() => { state = { items: [state.items[0], state.items[2]] }; }}>filter</button>
+        <button id="activate" onClick={() => { state = { items: [{ ...state.items[0], active: true }, state.items[1]] }; }}>activate</button>
+        <button id="mutate" onClick={() => { state.items[1].cells.push('q'); }}>mutate</button>
+        <button id="tag" onClick={() => { tag = 't2'; }}>tag</button>
+      </main>;
+    }`;
+  if (optimize) {
+    const compiled = compile(source, true);
+    expect(compiled).toContain('.map(items, _MD.reuseRow)');
+    expect(compiled).toContain('.map(item.cells, _MD.reuseRow)');
+    expect(compiled).not.toContain('.watch()');
+  }
+  const { host, click } = await mount(source, optimize);
+  const textOf = () => [...host.querySelectorAll('tr')].map((tr) => `${tr.className}|${[...tr.querySelectorAll('td')].map((td) => td.textContent).join(',')}`);
+  const row1 = host.querySelectorAll('tr')[0]!;
+  expect(textOf()).toEqual(['|t1:a,x,y', '|t1:b,z', '|t1:c,w']);
+
+  click('sort');
+  expect(host.querySelectorAll('tr')[1]).toBe(row1);
+  expect(textOf()).toEqual(['|t1:c,w', '|t1:a,x,y', '|t1:b,z']);
+
+  click('filter');
+  expect(textOf()).toEqual(['|t1:c,w', '|t1:b,z']);
+
+  click('activate');
+  expect(textOf()).toEqual(['on|t1:c,w', '|t1:b,z']);
+
+  click('mutate');
+  expect(textOf()).toEqual(['on|t1:c,w', '|t1:b,z,q']);
+
+  click('tag');
+  expect(textOf()).toEqual(['on|t2:c,w', '|t2:b,z,q']);
+});
+
+it('routes item.id === selected in O(1) as well as selected === item.id', async () => {
+  const updated = watchRowUpdates();
+  const source = `
+    export function App() {
+      let rows = [{ id: 1, label: 'a' }, { id: 2, label: 'b' }, { id: 3, label: 'c' }];
+      let selected = 1;
+      return <main>
+        <ul>{rows.map((row) => <li key={row.id} class={row.id === selected ? 'danger' : ''}>{row.label}</li>)}</ul>
+        <button id="pick" onClick={() => { selected = 3; }}>pick</button>
+      </main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toContain('_rowList.route(');
+  expect(compiled).toContain('row.id === selected');
+  const { host, click } = await mount(source, true);
+  expect([...host.querySelectorAll('li')].map((li) => li.className)).toEqual(['danger', '', '']);
+  updated.length = 0;
+  click('pick');
+  expect([...host.querySelectorAll('li')].map((li) => li.className)).toEqual(['', '', 'danger']);
+  // Only the deselected row (1) and newly selected row (3) re-evaluated.
+  expect(updated).toEqual([1, 3]);
 });

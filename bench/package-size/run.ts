@@ -6,8 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 const root = resolve(import.meta.dirname, '../..');
-const staticImport =
-  /\b(?:from\s*|import\s*)["'](\.[^"']+)["']/g;
+const scanner = new Bun.Transpiler({ loader: 'js' });
 
 function packageGraph(entries: string | readonly string[]): string[] {
   const list = typeof entries === 'string' ? [entries] : entries;
@@ -20,8 +19,10 @@ function packageGraph(entries: string | readonly string[]): string[] {
     visited.add(file);
 
     const source = readFileSync(file, 'utf8');
-    for (const match of source.matchAll(staticImport)) {
-      pending.push(resolve(dirname(file), match[1]!));
+    for (const entry of scanner.scanImports(source)) {
+      if (entry.path.startsWith('.')) {
+        pending.push(resolve(dirname(file), entry.path));
+      }
     }
   }
 

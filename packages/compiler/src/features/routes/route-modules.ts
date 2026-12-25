@@ -32,6 +32,7 @@
 import { b, walk, type ImportAttribute, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { Module, ResolvedModule } from '../../core/resolve';
+import { copy } from '../../core/emit/copy';
 import { stringLiteral } from '../../core/emit/quote';
 import { pathOf } from '../../core/syntax';
 import type { CompileModulesOptions } from '../../options';
@@ -531,11 +532,15 @@ function addImports(result: Statement[], imports: readonly Statement[]): void {
   }
 }
 
-function bareImport(specifier: string, attributes: readonly ImportAttribute[]): Statement {
-  return b.ImportDeclaration({ specifiers: [], source: stringLiteral(specifier), attributes: [...attributes], importKind: 'value', phase: null }) as Statement;
+export function bareImport(specifier: string, attributes: readonly ImportAttribute[] = []): Statement {
+  // Copied: attributes may come from a source module's AST, which printing mutates in place.
+  return b.ImportDeclaration({
+    specifiers: [], source: stringLiteral(specifier),
+    attributes: attributes.map((attribute) => copy(attribute) as ImportAttribute), importKind: 'value', phase: null,
+  }) as Statement;
 }
 
-function namedImport(names: readonly string[], specifier: string): Statement {
+export function namedImport(names: readonly string[], specifier: string): Statement {
   return b.ImportDeclaration({
     specifiers: names.map((name) => b.ImportSpecifier({ imported: b.Identifier({ name }), local: b.Identifier({ name }), importKind: 'value' })),
     source: stringLiteral(specifier),
@@ -548,7 +553,7 @@ export function reexportTree(tree: Program, exportName: string, moduleSpecifier:
   return { ...tree, body: [namedExport([exportName], moduleSpecifier)] };
 }
 
-function namedExport(names: readonly string[], from: string | null = null): Statement {
+export function namedExport(names: readonly string[], from: string | null = null): Statement {
   return b.ExportNamedDeclaration({
     declaration: null, source: from === null ? null : stringLiteral(from), attributes: [], exportKind: 'value',
     specifiers: names.map((name) => b.ExportSpecifier({ local: b.Identifier({ name }), exported: b.Identifier({ name }), exportKind: 'value' })),

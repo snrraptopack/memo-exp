@@ -1,7 +1,7 @@
 /**
  * `copy` keeps every emitted tree one a printer accepts. A rewrite inside an optional chain can
  * leave the chain holding no call or member read at its top (`keepShortCircuits` in
- * `features/sources/flow-dom.ts`, under a guard), which yuku's `print` refuses.
+ * `chains.ts`, under a guard), which yuku's `print` refuses.
  */
 import { expect, it } from 'bun:test';
 import { parse } from 'yuku';

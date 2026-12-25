@@ -4,7 +4,8 @@ import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
 import type { BindingNode } from '../../core/graph';
 import type { MutationPlan } from '../../core/plan/model';
-import type { Names } from '../../core/emit/names';
+import type { ComponentBitmask, Names } from '../../core/emit/names';
+import { pastDeleteTests, testedDelete } from '../../core/emit/chains';
 import { copy } from '../../core/emit/copy';
 import { expression, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
 import { foreignNamesIn, handedNames, handsToForeign, holdsForeignValue, onlyCalled } from './foreign-values';
@@ -24,7 +25,22 @@ interface MutationEmitOptions {
    * runs no runtime helper to find the state holding the object, so it reports there directly.
    */
   readonly moduleNotifiers?: ReadonlyMap<BindingNode, string>;
+  /** Component dirty bitmask when active (`core/emit/dom.ts`). */
+  readonly bitmask?: ComponentBitmask;
+  /** Build scope name for replay mutations: set `mask` while building and `dirty` if settled later. */
+  readonly replayScope?: string;
 }
+
+/** A foreign call the runtime makes, or starts observing, with what it hands registered (`handOver`). */
+interface HandedCall {
+  readonly made: (observing: readonly Node[]) => Node;
+  /** The observations of the plans on the call so far, the widest first. */
+  readonly observing: readonly Node[];
+  readonly back: boolean;
+}
+
+/** By the node that replaced the call, which the owners emitted later find in their replacements. */
+const handedCalls = new WeakMap<Node, HandedCall>();
 
 export function emitMutations(
   plans: readonly MutationPlan[],
@@ -82,16 +98,32 @@ export function emitMutations(
       }
 
       const changed = options.changed?.get(binding);
+      const slot = options.bitmask?.slots.get(binding);
+      const word = slot === undefined ? undefined : options.bitmask!.words[slot.word]!;
+      const setBit = slot === undefined
+        ? ''
+        : options.replayScope !== undefined
+          ? 'if ($$scope.building()) $$mask |= $$bit; else $$dirty |= $$bit;'
+          : '$$dirty |= $$bit;';
+      const bump = slot === undefined
+        ? '$$version++;'
+        : options.bitmask!.versioned.has(binding)
+          ? `${setBit} $$version++;`
+          : setBit;
 
       declarations.push(statement(`
         function $$notify() {
-          $$version++;
+          ${bump}
           ${changed === undefined ? '' : '$$changed;'}
           $$commit;
         }
       `, {
         notify,
         version: versions.get(binding)!,
+        dirty: word?.dirty ?? '',
+        mask: word?.mask ?? '',
+        scope: options.replayScope ?? '',
+        bit: numberLiteral(slot?.bit ?? 0),
         changed: changed ?? expression('void 0'),
         commit,
       }));
@@ -150,17 +182,32 @@ export function emitMutations(
   // Calls the runtime makes once it has registered what they hand (`foreign-crossings.ts`,
   // `callHanded`): each plan on the same call adds its observation, which the runtime starts after
   // the call's arguments are evaluated and finishes with its result. A plan seen later is wider,
-  // so its observation goes outside the others, as `finish` wrappers nested.
-  const handedCalls = new Map<Node, { readonly made: (observing: readonly Node[]) => Node; readonly observing: Node[]; readonly back: boolean }>();
-  const handOver = (operation: Node, made: ((observing: readonly Node[]) => Node) | null, back: boolean, observing: Node): boolean => {
-    const known = handedCalls.get(operation);
-    const entry = known ?? (made === null ? undefined : { made, observing: [], back });
-    if (entry === undefined) return false;
-    if (known === undefined) handedCalls.set(operation, entry);
-    entry.observing.unshift(observing);
+  // so its observation goes outside the others, as `finish` wrappers nested. The earlier plan may
+  // be another owner's: a handler's `sdk?.log(row.id)` is the module's for `sdk`, then the
+  // component's for `row`.
+  const handedCallOf = (operation: Node): HandedCall | undefined => {
+    const replacement = replacements.get(operation);
+    return replacement === undefined ? undefined : handedCalls.get(replacement);
+  };
+  const handOver = (operation: Node, made: HandedCall['made'] | null, back: boolean, observing: Node): boolean => {
+    const known = handedCallOf(operation) ?? (made === null ? undefined : { made, observing: [], back });
+    if (known === undefined) return false;
+    // A new list, since each owner copies the replacements it starts from: two of them may add
+    // their own observation to the same earlier call.
+    const entry: HandedCall = { ...known, observing: [observing, ...known.observing] };
     const call = entry.made(entry.observing);
-    replacements.set(operation, entry.back ? expression('$$runtime.touchedByForeign($$call)', { runtime, call }) : call);
+    const replacement = entry.back ? expression('$$runtime.touchedByForeign($$call)', { runtime, call }) : call;
+    handedCalls.set(replacement, entry);
+    replacements.set(operation, replacement);
     return true;
+  };
+
+  // The name an optional call's observations go by, declared as a variable where the call suspends
+  // (`foreign-crossings.ts`, `optionalCall`).
+  const holdObservations = (declared: boolean): string => {
+    const held = names.fresh('_observed');
+    if (declared) declarations.push(statement('var $$held;', { held }));
+    return held;
   };
 
   for (const plan of [...plans].sort((a, b) => (a.operation.end - a.operation.start) - (b.operation.end - b.operation.start))) {
@@ -169,27 +216,27 @@ export function emitMutations(
     }
     if (plan.closed !== undefined && plan.kind !== 'call') {
       const notify = closedNotifierOf(plan.closed);
-      const operation = copy(plan.operation, replacements);
+      const operation = copy(testedDelete(plan.operation), replacements);
       if (plan.closed.kind !== 'edit') {
-        replacements.set(plan.operation, expression('$$notify($$operation)', { notify, operation }));
+        replacements.set(plan.operation, pastDeleteTests(plan.operation, expression('$$notify($$operation)', { notify, operation })));
         continue;
       }
       // `rows[i].label = x`: the item is held first, where the store would evaluate it, so the
       // edit can name it: `(_item = rows[i], _edited_rows(_item, _item.label = x))`.
       const target = editedMember(operation);
       if (target === null) {
-        replacements.set(plan.operation, expression('$$notify($$all, $$operation)', {
+        replacements.set(plan.operation, pastDeleteTests(plan.operation, expression('$$notify($$all, $$operation)', {
           notify, all: editedItems(plan.closed.binding, names), operation,
-        }));
+        })));
         continue;
       }
       const held = names.fresh('_item');
       declarations.push(statement('var $$held;', { held }));
       const item = target.object;
       target.object = b.Identifier({ name: held });
-      replacements.set(plan.operation, expression('($$held = $$item, $$notify($$held, $$operation))', {
+      replacements.set(plan.operation, pastDeleteTests(plan.operation, expression('($$held = $$item, $$notify($$held, $$operation))', {
         held, item, notify, operation,
-      }));
+      })));
       continue;
     }
     if (plan.kind === 'call' && plan.method !== undefined) {
@@ -202,9 +249,9 @@ export function emitMutations(
       // observation, given the receiver, after the arguments (`callHanded`).
       const file = plan.targets[0]!.binding.binding.file;
       if (handsToForeign(file, plan.operation)) {
-        const crossing = handedCalls.has(plan.operation)
+        const crossing = handedCallOf(plan.operation) !== undefined
           ? { made: null, back: false }
-          : observedCrossing(file, plan.operation, copy(plan.operation, replacements), runtime);
+          : observedCrossing(file, plan.operation, copy(plan.operation, replacements), runtime, holdObservations);
         const packageValue = holdsForeignValue(plan.targets[0]!.binding.binding);
         const notify = notifierOf(plan.targets[0]!.binding);
         const held = names.fresh('_held');
@@ -214,12 +261,22 @@ export function emitMutations(
         if (handOver(plan.operation, crossing.made, crossing.back, start)) continue;
       }
       const call = copy(plan.operation, replacements);
-      if (!is.CallExpression(call) || !is.MemberExpression(call.callee)) continue;
-
-      const receiver = call.callee.object;
+      if (!is.CallExpression(call)) continue;
+      const callee = call.callee;
       const held = names.fresh('_receiver');
       const notify = notifierOf(plan.targets[0]!.binding);
-      call.callee.object = b.Identifier({ name: held });
+      let receiver: Node;
+      if (is.MemberExpression(callee)) {
+        receiver = callee.object;
+        callee.object = b.Identifier({ name: held });
+      } else if (is.CallExpression(callee) && callee.arguments.length === 1) {
+        // `list().sort?.()` inside a longer chain: its method, already read and tested, is bound
+        // to its receiver (`_chainHead.bind(_chainReceiver)`, `core/emit/chains.ts`).
+        receiver = callee.arguments[0]!;
+        callee.arguments[0] = b.Identifier({ name: held });
+      } else {
+        continue;
+      }
 
       // An `await` in the arguments cannot move into a function, so the receiver waits in a
       // variable instead. It is read before anything can suspend: the call takes it as `this`
@@ -274,14 +331,16 @@ export function emitMutations(
 
       // A source guard can wrap a ref's whole property access as a read.
       // A write still needs the authored receiver and key, with their own rewrites.
-      const object = copy(member.object, replacements);
+      const tested = testedDelete(plan.operation);
+      const property = is.UnaryExpression(tested) && is.MemberExpression(tested.argument) ? tested.argument : member;
+      const object = copy(property.object, replacements);
       const key = member.computed ? copy(member.property, replacements) : stringLiteral(member.property.name);
       const notify = notifierOf(binding);
 
       if (plan.kind === 'delete') {
-        replacements.set(plan.operation, expression('$$runtime.deleteMutation($$object, $$key, $$notify)', {
+        replacements.set(plan.operation, pastDeleteTests(plan.operation, expression('$$runtime.deleteMutation($$object, $$key, $$notify)', {
           runtime, object, key, notify,
-        }));
+        })));
       } else {
         // An object only its own name reaches looks up no other root (`optimize/owned-objects.ts`).
         const target = plan.owned === true ? 'ownedTarget' : 'mutationTarget';
@@ -336,9 +395,9 @@ export function emitMutations(
     if (plan.kind === 'call') {
       // What the call hands to foreign code, and what it gets back, cross as values
       // (`foreign-crossings.ts`): `remember(current())` hands what `current()` returns.
-      const crossing = module === undefined || handedCalls.has(plan.operation)
+      const crossing = module === undefined || handedCallOf(plan.operation) !== undefined
         ? { call: copy(plan.operation, replacements), back: false, made: null }
-        : observedCrossing(module, plan.operation, copy(plan.operation, replacements), runtime);
+        : observedCrossing(module, plan.operation, copy(plan.operation, replacements), runtime, holdObservations);
       const observe = foreign !== undefined
         ? expression('$$runtime.observeMutation($$reads, $$notifications, $$packageReads, $$foreign)', {
           runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),
@@ -458,7 +517,8 @@ function emitKnownCall(
   const callback = call.arguments[form === 'from' ? 1 : 0]!;
 
   if (method.kind === 'edit') {
-    replacements.set(plan.operation, expression('$$runtime.editArray($$receiver, $$name, $$arguments, $$notify)', {
+    const helper = plan.closed !== undefined ? 'editClosedArray' : 'editArray';
+    replacements.set(plan.operation, expression(`$$runtime.${helper}($$receiver, $$name, $$arguments, $$notify)`, {
       runtime,
       receiver,
       name: stringLiteral((call.callee.property as { name: string }).name),
@@ -470,20 +530,29 @@ function emitKnownCall(
 
   if (method.rowList === true) {
     // The rows of the text site this call is (`core/emit/row-list.ts`).
+    // For `Array.from(arr.entries(), ([i, item]) => ...)`, pass `arr` directly so `list.from`
+    // iterates elements and supplies `(item, index)` without allocating `[index, item]` tuples.
+    const listReceiver = method.rowReuse?.entries === true
+      && is.CallExpression(receiver)
+      && is.MemberExpression(receiver.callee)
+      ? receiver.callee.object
+      : receiver;
     const moved = method.moved;
     const list = names.of(plan.operation, '_rowList');
-    replacements.set(plan.operation, moved === undefined
-      ? expression(`$$list.${form}($$receiver)`, { list, receiver })
-      : expression(`$$list.${form}($$receiver, $$unedited)`, {
+    replacements.set(plan.operation, moved !== undefined
+      ? expression(`$$list.${form}($$receiver, $$unedited)`, {
         list,
-        receiver,
+        receiver: listReceiver,
         unedited: whenQuiet(moved.outside, runtime, moved.edited
           ? expression('$$runtime.uneditedItems($$editedAt, $$seen, $$seen = $$edits)', {
             runtime, editedAt: editedItems(moved.binding, names),
             seen: seenEdits(plan.operation, names), edits: editCounter(moved.binding, names),
           })
           : expression('true')),
-      }));
+      })
+      : method.reusable === true
+        ? expression(`$$list.${form}($$receiver, $$runtime.reuseRow)`, { list, receiver: listReceiver, runtime })
+        : expression(`$$list.${form}($$receiver)`, { list, receiver: listReceiver }));
     return;
   }
 

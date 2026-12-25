@@ -25,18 +25,15 @@ import { walk, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { Module } from '../core/syntax';
 import { isReactive, type SemanticGraph } from '../core/graph';
+import { unwrap } from '../core/plan/jsx';
 import type { ModulePlan } from '../core/plan/model';
-import { importedDefinition } from '../core/resolve';
+import { importedDefinition, isWrittenGlobal } from '../core/resolve';
 import { effectFree, STABLE_GLOBALS } from './effects';
 import { functionValue } from '../core/resolve/functions';
 import { pureOwnFunction } from './closed-lists';
 
 export interface RowReuse {
   readonly usesIndex: boolean;
-}
-
-function unwrap(node: Node): Node {
-  return is.ParenthesizedExpression(node) ? unwrap(node.expression) : node;
 }
 
 function isJsx(node: Node | null): boolean {
@@ -72,7 +69,16 @@ export function rowReuse(general: ModulePlan, graph: SemanticGraph, callback: No
   const module = general.module.module;
   if (!effectFree(module, callback, { ownFunctions: true }) || !ownCallsPure(module, graph, callback) || !returnsJsx(callback)) return null;
   if (!freeReadsTracked(general, graph, module, callback)) return null;
-  return { usesIndex: callback.params.length === 2 };
+  return { usesIndex: callback.params.length === 2 || is.ArrayPattern(callback.params[0]) };
+}
+
+/** Whether a leaf component's render body has no side effects, impure own calls, or untracked free reads. */
+export function isPureComponentBody(general: ModulePlan, graph: SemanticGraph, fn: Node): boolean {
+  if (!is.Function(fn) || fn.body === null) return false;
+  const module = general.module.module;
+  return effectFree(module, fn.body, { ownFunctions: true })
+    && ownCallsPure(module, graph, fn.body)
+    && freeReadsTracked(general, graph, module, fn);
 }
 
 /**
@@ -129,7 +135,7 @@ function freeReadsTracked(general: ModulePlan, graph: SemanticGraph, module: Mod
         const parent = module.parentOf(node);
         const random = node.name === 'Math' && is.MemberExpression(parent) && parent.object === node
           && (parent.computed || !is.Identifier(parent.property) || parent.property.name === 'random');
-        tracked = STABLE_GLOBALS.has(node.name) && !random && graph.unresolved.get(reference)?.reactive === false;
+        tracked = STABLE_GLOBALS.has(node.name) && !random && !isWrittenGlobal(graph.resolved.globals, node.name);
       } else {
         const declaration = binding.declarations[0];
         const local = declaration !== undefined

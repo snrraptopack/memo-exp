@@ -36,8 +36,8 @@ function compile(handler: string, options: {
   }, { runtimePath: '@auwla/runtime/testing', optimize: options.optimize })['./App.tsx']!;
 }
 
-/** The list's rows may be skipped: `list.map(rows, unedited)` or `list.from(rows, unedited)`. */
-const skips = (code: string) => /\.(?:map|from)\(rows, /.test(code);
+/** The list's rows may be skipped by the closed-list proof (excluding non-closed `reuseRow`). */
+const skips = (code: string) => /\.(?:map|from)\(rows, (?!_MD\.reuseRow\b)/.test(code);
 /** The list is closed: it has no mutation root. */
 const closed = (code: string) => !code.includes('read: () => rows');
 
@@ -82,7 +82,7 @@ it('rejects a row list over an alias of the root, in either spelling', () => {
   for (const list of ['map', 'from'] as const) {
     const overAlias = SPELLINGS[list](row).replace('rows', 'view');
     const code = compile('rows = rows.slice();', { list, body: 'const view = rows;', after: `<ol>{${overAlias}}</ol>` });
-    expect([list, code.includes(`.${list}(view)`), skips(code)]).toEqual([list, true, false]);
+    expect([list, new RegExp(`\\.${list}\\(view(?:, _MD\\.reuseRow)?\\)`).test(code), skips(code)]).toEqual([list, true, false]);
     // Without the alias, the same list skips.
     expect([list, skips(compile('rows = rows.slice();', { list }))]).toEqual([list, true]);
   }
@@ -206,7 +206,7 @@ it('keeps a function from storing an unproven value through any of its calls', (
   const proven = '<li key={row.id} onClick={() => add(row)}>{row.label}</li>';
   expect(skips(compile('add({ id: 2, label: "b" });', { body, row: proven }))).toBe(true);
   expect(skips(compile('add(lib.row());', { body, row: proven }))).toBe(false);
-  expect(compile('lib.on(add);', { body, row: proven }).includes('.map(rows, ')).toBe(false);
+  expect(skips(compile('lib.on(add);', { body, row: proven }))).toBe(false);
 });
 
 it('closes a list but evaluates rows that read something that changes with no write', () => {

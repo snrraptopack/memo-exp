@@ -125,8 +125,12 @@ export function compileProgram(
   const frontend = analyzeFrontend(modules, options, cache?.parsed);
   try {
     const { routeComponents, routePatterns, routeLoads } = frontend;
+    const languageWarnings = frontend.resolved.modules.flatMap((entry) => entry.warnings ?? []);
     // The server's build renders the components, so only it warns about what a server lacks.
-    const warnings = options.routedEnvironment === 'server' ? browserGlobalWarnings(frontend.resolved, frontend.graph.components) : [];
+    const warnings = [
+      ...languageWarnings,
+      ...(options.routedEnvironment === 'server' ? browserGlobalWarnings(frontend.resolved, frontend.graph.components) : []),
+    ];
     return { ...compileAnalyzed(frontend, modules, options, cache), routeComponents, routePatterns, routeLoads, warnings };
   } catch (error) {
     // Planning and emission locate errors in the analyzed text; a language module's author wrote other text.

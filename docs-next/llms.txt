@@ -8,6 +8,7 @@ Important for code generation:
 - Components usually live in `.auwla` files: markup with `if`/`for` blocks, text in quotes (`"Hello {name}"`), unbraced attribute values only for one identifier (`value=name`; otherwise `value={user.name}` or `onClick=(() => count++)`), and scoped `<style>` blocks. `.tsx` works too.
 - Don't use React habits: no `useState`, `useEffect`, memoization, or `fetch` in effects. Write `let count = 0` and `count++`; `const total = price * qty` is derived and updates by itself. Side effects go in `$effect` and `$cleanup`.
 - Navigate with `navigate()` or `route-to`, never `window.location`. Load a page's data with `$routed`. After signing in or out, call `reloadData()` then `navigate()`.
+- Check who may call with a guard: `const member = define.guard(({ state }) => state.session ? { session: state.session } : error(…, { status: 401 }))`, then `member.function({ … })`, where `state.session` is typed as present. Your own routes take schemas: `app.post(path, { body, query, params }, handler)`.
 - Server functions are `define.function({ get | post, live, updates })` in `server/functions/<path>.ts`, imported in components from `#server-functions/<path>` (e.g. `#server-functions/notes`). Return `error(body, { status })` for an expected failure.
 
 ## Docs
@@ -31,11 +32,11 @@ Important for code generation:
 - [Services](server-services.md): shared resources and service dependencies.
 - [Server rendering](server-rendering.md): resolve, stream and shell modes, policy, request isolation, and `$routed` data.
 - [Server-rendered components](server-components.md): return markup from a server function with `page`.
-- [Middleware](server-middleware.md): request state and global, path, folder, file, and function scope.
+- [Middleware](server-middleware.md): request state, guards that type it, and global, path, folder, file, and function scope.
 - [Cookies and sign-in](server-auth.md): session checks, sign-in and sign-out, and cache behavior.
 - [Live data](server-live.md): `live`, `updates`, and named invalidation keys.
 - [Streaming and WebSockets](server-streaming.md): generator results and two-way rooms.
-- [External backends and APIs](server-integrations.md): call another API, mount Auwla inside another server, and handle webhooks or scheduled changes.
+- [External backends and APIs](server-integrations.md): call another API, add your own routes and check what they are sent, mount Auwla inside another server, and handle webhooks or scheduled changes.
 - [Server tracing](server-tracing.md): timings, request IDs, and OpenTelemetry.
 - [Dates, numbers and languages](dates-and-languages.md): formatting that matches on the server and in the browser.
 - [Best practices](best-practices.md): short rules for Auwla code that stays easy to change.

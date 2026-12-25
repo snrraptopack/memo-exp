@@ -1,6 +1,6 @@
 /** Finished work must release payloads before deferred recovery callbacks run. */
 import { expect, it, spyOn } from 'bun:test';
-import { mutationTarget, observeMutation } from '../src/mutation';
+import { mutationTarget, observeMutation, watchSharedRoots } from '../src/mutation';
 import { createComputation, publishVersions, trackRead } from '../src/computation';
 import {
   createApplicationRuntime, getExtensionStore, registerEntity, runWithApplicationRuntime,
@@ -97,7 +97,7 @@ it('releases a shared binding\'s previous data after reassignment without anothe
     const reference = new WeakRef(value);
     const key = {};
     const writes = createSharedWrites([key], []);
-    writes.watch([{ read: () => value, notify() {} }]);
+    watchSharedRoots(writes, [{ read: () => value, notify() {} }]);
     mutationTarget(value, 'count', () => {}).value = 1;
     value = { count: 2 };
     writes.mark(key);

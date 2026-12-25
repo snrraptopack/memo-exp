@@ -9,6 +9,9 @@ import type { FunctionNode } from '../resolve/functions';
 import type { GlobalAccess } from '../resolve/globals';
 import type { BindingNode } from '../graph';
 
+/** Stable outer nodes, optionally a leading key and a receiver reading only named fields. */
+export type BoundedCallShape = 'bounded' | 'keyed' | 'fields';
+
 /** One node of a template, in post-order creation order. */
 export type TemplateNode =
   | {
@@ -73,6 +76,8 @@ export interface TextSite extends SiteBase {
    * node directly. Otherwise a value slot also accepts stored JSX and arrays.
    */
   readonly primitive: boolean;
+  /** The expression is proven to evaluate to string | number | bigint (never null/undefined/boolean). */
+  readonly directText?: boolean;
   /** An optimized former value slot must still ignore writes after its disposal. */
   readonly guardDisposal?: boolean;
   /** `{...items}`: each item is a child, so the site shows `[...items]`. */
@@ -89,6 +94,23 @@ export interface TextSite extends SiteBase {
    * (`routeSlot`) instead of a computation, a slot and an update block per route.
    */
   readonly routeRegion?: boolean;
+  /**
+   * Optional (`optimize/row-lists.ts`): a static unkeyed call to a local leaf
+   * component (`<TableCell text={'#' + data.id} />`) mounted directly via its
+   * compiled row factory instead of a ValueSlot and full component entity.
+   */
+  readonly leaf?: LeafComponentCall;
+}
+
+/** A static unkeyed child call to a local leaf component (`optimize/row-lists.ts`). */
+export interface LeafComponentCall {
+  readonly component: FunctionNode;
+  readonly localListeners: ReadonlySet<Node>;
+  readonly props: readonly { readonly name: string; readonly value: Expression }[];
+  /** True when the leaf's template sits under an `<svg>` element in its caller. */
+  readonly inSvg: boolean;
+  /** True when the leaf reads external/dynamic state that the caller's site computation must capture. */
+  readonly needsCollector: boolean;
 }
 
 /**
@@ -99,6 +121,13 @@ export interface TextSite extends SiteBase {
 export interface RowListPlan {
   readonly call: Extract<Node, { type: 'CallExpression' }>;
   readonly callback: Extract<Node, { type: 'ArrowFunctionExpression' }>;
+  /** Set when `Array.from(provenArray.entries(), ([index, item]) => ...)` is unwrapped to `(item, index)`. */
+  readonly entries?: {
+    readonly item: string;
+    readonly index: string;
+    readonly itemNode: Node;
+    readonly indexNode: Node;
+  };
   /** The root's `key`, its first attribute; null without one. */
   readonly key: Expression | null;
   /**
@@ -140,6 +169,8 @@ export interface RowListPlan {
     | {
       readonly kind: 'component';
       readonly component: FunctionNode;
+      /** Exact event expressions that read an immutable listener declared by this leaf. */
+      readonly localListeners: ReadonlySet<Node>;
       /** The props after `key`, in authored order. */
       readonly props: readonly { readonly name: string; readonly value: Expression }[];
       /**
@@ -154,6 +185,8 @@ export interface RowListPlan {
 export interface AttributeSite extends SiteBase {
   readonly kind: 'attribute';
   readonly name: string;
+  /** True when an HTML `class` expression syntactically yields a pre-trimmed string and the template has no static `class`. */
+  readonly directClass?: boolean;
 }
 
 export interface PropertySite extends SiteBase {
@@ -319,6 +352,10 @@ export interface ComponentPlan {
    * collected.
    */
   readonly convertingSites?: ReadonlySet<Expression>;
+  /** Proven primitive local bindings (`optimize/primitive-values.ts`). */
+  readonly primitive?: ReadonlySet<BindingNode>;
+  /** True when setup, memos, and sites run no authored code and need no `BuildScope`. */
+  readonly quietScope?: boolean;
   readonly mutationRoots: readonly BindingNode[];
 }
 
@@ -409,9 +446,11 @@ export interface MutationPlan {
      * The callback's result can be reused per item (`optimize/row-reuse.ts`), for
      * `items.map(row)` or `Array.from(items, row)` (`optimize/mapping-calls.ts`).
      */
-    readonly rowReuse?: { readonly usesIndex: boolean; readonly form: 'map' | 'from' };
+    readonly rowReuse?: { readonly usesIndex: boolean; readonly form: 'map' | 'from'; readonly entries?: true };
     /** The call is a text site's whole value, shown by a row list (`optimize/row-lists.ts`). */
     readonly rowList?: boolean;
+    /** Pure non-closed row list whose unchanged rows can skip updates via `mutationTime()`. */
+    readonly reusable?: boolean;
     /** The row list may skip rows whose item is the same (`RowListPlan.moved`). */
     readonly moved?: NonNullable<RowListPlan['moved']>;
   };
@@ -440,6 +479,15 @@ export interface MutationPlan {
    * can reach. No other root can hold it, so the edit walks no root to look (`ownedTarget`).
    */
   readonly owned?: boolean;
+}
+
+export interface LeafProgramCall {
+  readonly component: FunctionNode;
+  readonly localListeners: ReadonlySet<Node>;
+  /** Attributes in exact authored order, including `key` if present. */
+  readonly attributes: readonly { readonly name: string; readonly value: Expression }[];
+  /** Index of `key` in `attributes`, or `null` when unkeyed. */
+  readonly keyIndex: number | null;
 }
 
 export interface ModulePlan {
@@ -481,9 +529,12 @@ export interface ModulePlan {
   readonly sharedOwners: readonly SharedOwnerPlan[];
   readonly sharedReads: ReadonlyMap<BindingNode, SharedReadPlan>;
   readonly receiverTargets: readonly Node[];
+  readonly storeTargets?: ReadonlyMap<Node, BindingNode>;
   readonly values: readonly RenderValuePlan[];
   readonly calls: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly componentReferences: ReadonlySet<Node>;
+  /** Calls with one stable host root or the two anchors of one conditional. */
+  readonly boundedCalls?: ReadonlyMap<Node, BoundedCallShape>;
   /**
    * Optional (`optimize/keyed-comparisons.ts`): `x === e` / `x !== e` where `x`
    * is a shared binding of this module, read first, and `e` has no explicit
@@ -494,10 +545,15 @@ export interface ModulePlan {
   /** Comparisons whose compiled row copies read untracked; authored callbacks retain tracking. */
   readonly routedComparisons?: ReadonlyMap<Node, BindingNode>;
   /**
-   * Optional (`optimize/row-lists.ts`): leaf components whose only uses are rows. Their
-   * plans stay, since each row is compiled from one, but the components are not emitted.
+   * Optional (`optimize/row-lists.ts`): leaf components whose only uses are rows or leaf programs.
+   * Their plans stay, since each row/program is compiled from one, but the components are not emitted.
    */
   readonly rowOnly?: ReadonlySet<FunctionNode>;
+  /**
+   * Optional (`optimize/row-lists.ts`): general-position calls to stateless local leaf components
+   * (e.g. inside conditionals or branch loops) lowered to lightweight bounded RenderPrograms.
+   */
+  readonly leafCalls?: ReadonlyMap<Node, LeafProgramCall>;
   /** Optional (`optimize/handler-reads.ts`): reads that run in an event handler, so they stay plain. */
   readonly handlerReads?: ReadonlySet<Node>;
 }

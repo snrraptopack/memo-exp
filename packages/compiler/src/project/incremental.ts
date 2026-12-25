@@ -13,6 +13,7 @@
  *    imports a changed file, or is imported by a file whose source changed is re-compiled fresh.
  */
 import type { BindingNode, SemanticGraph } from '../core/graph';
+import { closedStore } from '../features/handlers/store-methods';
 import type { ParsedModule } from '../core/parse';
 import type { ProgramPlanFacts } from '../core/plan';
 import type { SourceMap } from '../core/emit/source-map';
@@ -39,6 +40,11 @@ export interface IncrementalCache {
   globalSignature: string;
   /** Emitted JS + optional source map keyed by project path. */
   readonly emitted: Map<string, CachedEmittedModule>;
+  /**
+   * The cache of the server's build that a browser build compiles for its build-time page run
+   * (`features/delivery`, `planInitialRender`), made at the first run.
+   */
+  serverRun?: IncrementalCache;
 }
 
 export function createIncrementalCache(): IncrementalCache {
@@ -126,6 +132,8 @@ export function computeExportFacts(
       const settled = facts.plain.settled(node) ? '1' : '0';
       const replays = facts.plain.replays(node) ? '1' : '0';
       const prim = facts.holdsPrimitive(node) ? '1' : '0';
+      // A sibling importer can open a store without changing this module's source.
+      if (closedStore(graph, node.binding)) parts.push('closed-store');
       parts.push(
         `${node.binding.name}:${node.kind}:${hasWrite}${crossWrite}${owned}${settled}${replays}${prim}:${sr?.name ?? ''}:${sr?.observer ?? ''}`,
       );

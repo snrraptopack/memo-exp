@@ -1,17 +1,29 @@
 /** Primitive storage cannot own mutable aliases or need a child-value region. */
-import type { Binding, Expression } from 'yuku';
+import type { Binding, Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
-import type { ModulePlan, Site } from '../core/plan';
+import type { ComponentPlan, ModulePlan, Site } from '../core/plan';
 import { unwrap } from '../core/plan/jsx';
-import { alwaysPrimitive } from '../core/plan/template';
+import { staticFieldRead, staticPrimitiveElement } from '../core/plan/static-data';
+import { storageOwner } from '../core/plan/storage';
+import { alwaysDirectText, alwaysPrimitive } from '../core/plan/template';
+import { methodFact, redefinedNames } from './method-facts';
 import type { Optimization } from '.';
 
 /** Every admitted initializer and successful store has a primitive result. */
-function staysPrimitive(node: BindingNode): boolean {
+function staysPrimitive(
+  node: BindingNode,
+  graph: SemanticGraph,
+  known?: (identifier: Extract<Node, { type: 'Identifier' }>) => boolean,
+): boolean {
   const { binding } = node;
   const module = binding.file;
+  const isPrim = (expr: Expression, k?: (identifier: Extract<Node, { type: 'Identifier' }>) => boolean): boolean => {
+    return alwaysPrimitive(expr, k)
+      || staticPrimitiveElement(expr, module, graph) !== null
+      || staticFieldRead(expr, module, graph)?.primitive === true;
+  };
 
   if (node.kind !== 'Constant' && node.kind !== 'State' && node.kind !== 'Derived') {
     return false;
@@ -38,7 +50,17 @@ function staysPrimitive(node: BindingNode): boolean {
     return false;
   }
 
-  if (declarator.init !== null && !alwaysPrimitive(declarator.init)) {
+  // Reading this binding itself inside one of its own writes preserves primitiveness by induction
+  // once its initializer is proven primitive (e.g. `let x = 0; x = flag ? x : 1;`).
+  const initKnown = known;
+  const writeKnown = known === undefined
+    ? undefined
+    : (identifier: Extract<Node, { type: 'Identifier' }>): boolean => {
+      const ref = module.referenceOf(identifier)?.binding;
+      return ref === binding || known(identifier);
+    };
+
+  if (declarator.init !== null && !isPrim(declarator.init, initKnown)) {
     return false;
   }
 
@@ -78,7 +100,7 @@ function staysPrimitive(node: BindingNode): boolean {
     // Plain and logical assignments can store their RHS unchanged.
     if ((operation.operator === '=' || operation.operator === '&&='
       || operation.operator === '||=' || operation.operator === '??=')
-      && !alwaysPrimitive(operation.right)) {
+      && !isPrim(operation.right, writeKnown)) {
       return false;
     }
   }
@@ -102,50 +124,236 @@ export function primitiveBindings(plan: ModulePlan, graph: SemanticGraph): Reado
     return new Set();
   }
 
-  const primitives = new Set<Binding>();
+  const candidates: BindingNode[] = [];
 
   for (const binding of module.bindings) {
     const node = graph.bindings.get(binding);
 
-    // Module state counts too: no other module can assign it. A lexical block's
-    // or factory's state has more than one activation and stays general.
+    // Module-level bindings count too (including unshared primitive constants like `const email = '...'`):
+    // no other module can assign them. A lexical block's or factory's state has more than one
+    // activation and stays general.
     const owned = node !== undefined
-      && (node.owner.runner === null ? isModuleState(plan, node) : plan.components.has(node.owner.runner));
-    if (owned && staysPrimitive(node)) {
-      primitives.add(binding);
+      && (node.owner.runner === null
+        ? (isModuleState(plan, node) || storageOwner(node) === null)
+        : plan.components.has(node.owner.runner));
+    if (owned) {
+      candidates.push(node);
+    }
+  }
+
+  const primitives = new Set<Binding>();
+  const isProven = (identifier: Extract<Node, { type: 'Identifier' }>): boolean => {
+    const ref = module.referenceOf(identifier)?.binding;
+    return ref != null && primitives.has(ref);
+  };
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const node of candidates) {
+      if (primitives.has(node.binding)) continue;
+      if (staysPrimitive(node, graph, isProven)) {
+        primitives.add(node.binding);
+        grew = true;
+      }
     }
   }
 
   return primitives;
 }
 
+/**
+ * Whether every read of `node` only tests its identity, truthiness, or `typeof`
+ * (`===`, `!==`, `!x`, `typeof x`, or a branch test). In-place mutations to an object
+ * held by `node` can never change any of these operations, so `node` never needs to
+ * be watched as a mutation root (reassignments still bump its version).
+ */
+function identityOnlyReads(node: BindingNode): boolean {
+  if (node.kind !== 'Constant' && node.kind !== 'State' && node.kind !== 'Derived') return false;
+  const module = node.binding.file;
+  for (const reference of node.binding.references) {
+    if (reference.inTypePosition || reference.isWrite) continue;
+    let current: Node = reference.node;
+    let parent = module.parentOf(current);
+    while (is.ParenthesizedExpression(parent)) {
+      current = parent;
+      parent = module.parentOf(current);
+    }
+    if (is.BinaryExpression(parent) && (parent.operator === '===' || parent.operator === '!==')) continue;
+    if (is.UnaryExpression(parent) && (parent.operator === '!' || parent.operator === 'typeof')) continue;
+    if ((is.IfStatement(parent) || is.ConditionalExpression(parent)) && parent.test === current) continue;
+    return false;
+  }
+  return true;
+}
+
 export const primitiveValues: Optimization = {
   name: 'primitive-values',
   match(general, graph) {
     const primitives = primitiveBindings(general, graph);
-
-    if (primitives.size === 0) {
-      return null;
+    const module = general.module.module;
+    const dynamicScope = general.sourceFlow !== undefined
+      || findAll(module.program, 'WithStatement').length > 0
+      || findAll(module.program, 'CallExpression').some((call) => {
+        const callee = unwrap(call.callee);
+        return is.Identifier(callee) && callee.name === 'eval';
+      });
+    const identityOnly = new Set<Binding>();
+    if (!dynamicScope) {
+      for (const component of general.components.values()) {
+        for (const root of component.mutationRoots) {
+          if (!primitives.has(root.binding) && identityOnlyReads(root)) identityOnly.add(root.binding);
+        }
+      }
     }
 
-    const module = general.module.module;
+    if (primitives.size === 0 && identityOnly.size === 0) {
+      // Still check whether any site reads a static primitive record field or static primitive array element.
+      const hasStaticField = (sites: readonly Site[]): boolean => sites.some((site) => {
+        if (site.kind === 'text' && !site.spread && (!site.primitive || site.directText !== true)
+          && (staticFieldRead(site.expression, module, graph) !== null
+            || staticPrimitiveElement(site.expression, module, graph) !== null)) return true;
+        return site.kind === 'conditional' && site.branches.some((branch) => hasStaticField(branch.sites));
+      });
+      const anyStatic = [...general.components.values()].some((c) => hasStaticField(c.sites))
+        || general.values.some((v) => hasStaticField(v.sites));
+      if (!anyStatic) return null;
+    }
     const proven = (identifier: Extract<Site['expression'], { type: 'Identifier' }>): boolean => {
       const binding = module.referenceOf(identifier)?.binding;
       return binding != null && primitives.has(binding);
     };
-    /**
-     * Evaluating this runs no authored code: no call, getter or conversion of an
-     * object. Such an expression cannot dispose the view it belongs to.
-     */
+    const directBindings = new Set<Binding>();
+    for (const binding of primitives) {
+      const node = graph.bindings.get(binding);
+      const declarator = node !== undefined ? binding.file.parentOf(binding.declarations[0]!) : null;
+      if (node !== undefined && is.VariableDeclarator(declarator) && declarator.init !== null) {
+        directBindings.add(binding);
+      }
+    }
+    const isDirect = (identifier: Extract<Site['expression'], { type: 'Identifier' }>): boolean => {
+      const binding = module.referenceOf(identifier)?.binding;
+      return binding != null && directBindings.has(binding);
+    };
+    const redefined = redefinedNames(module);
+    const isDirectExpr = (expr: Expression): boolean => {
+      return alwaysDirectText(expr, isDirect)
+        || staticPrimitiveElement(expr, module, graph)?.directText === true
+        || staticFieldRead(expr, module, graph)?.directText === true;
+    };
+    let refined = true;
+    while (refined && directBindings.size > 0) {
+      refined = false;
+      for (const binding of [...directBindings]) {
+        const node = graph.bindings.get(binding)!;
+        const declarator = binding.file.parentOf(binding.declarations[0]!) as Extract<Node, { type: 'VariableDeclarator' }>;
+        let ok = isDirectExpr(declarator.init!);
+        if (ok) {
+          for (const { site } of node.writes) {
+            if (site.kind !== 'assign') continue;
+            const op = site.node;
+            if (is.AssignmentExpression(op)
+              && (op.operator === '=' || op.operator === '&&=' || op.operator === '||=' || op.operator === '??=')
+              && !isDirectExpr(op.right)) {
+              ok = false;
+              break;
+            }
+          }
+        }
+        if (!ok) {
+          directBindings.delete(binding);
+          refined = true;
+        }
+      }
+    }
+    const pureFormatCall = (value: Node): boolean => {
+      if (!is.CallExpression(value) || !is.MemberExpression(value.callee) || value.callee.computed) return false;
+      if (!is.Identifier(value.callee.property)) return false;
+      const name = value.callee.property.name;
+      if (redefined.has(name) || methodFact(name)?.stringResult !== true) return false;
+      if (value.arguments.some((arg) => is.SpreadElement(arg))) return false;
+      return runsNoCode(value.callee.object as Expression)
+        && value.arguments.every((arg) => runsNoCode(arg as Expression));
+    };
     const runsNoCode = (expression: Expression): boolean => {
       const value = unwrap(expression);
+      if (staticFieldRead(value, module, graph)?.primitive === true) return true;
+      if (staticPrimitiveElement(value, module, graph) !== null) return true;
+      if (pureFormatCall(value)) return true;
       if (is.Literal(value)) return !('regex' in value);
       if (is.Identifier(value)) return proven(value);
+      if (is.TemplateLiteral(value)) return value.expressions.every(runsNoCode);
       // Creating a function runs none of it.
       if (is.ArrowFunctionExpression(value) || is.FunctionExpression(value)) return true;
-      if (is.BinaryExpression(value) || is.LogicalExpression(value)) return runsNoCode(value.left as Expression) && runsNoCode(value.right);
+      if (is.BinaryExpression(value)) {
+        return value.operator !== 'in' && value.operator !== 'instanceof'
+          && runsNoCode(value.left as Expression) && runsNoCode(value.right);
+      }
+      if (is.LogicalExpression(value)) return runsNoCode(value.left as Expression) && runsNoCode(value.right);
       if (is.UnaryExpression(value)) return value.operator !== 'delete' && runsNoCode(value.argument);
       if (is.ConditionalExpression(value)) return runsNoCode(value.test) && runsNoCode(value.consequent) && runsNoCode(value.alternate);
+      if (is.ObjectExpression(value)) {
+        return value.properties.every((prop) => is.Property(prop) && prop.kind === 'init'
+          && !prop.computed && !prop.method && runsNoCode(prop.value as Expression));
+      }
+      return false;
+    };
+
+    const memosRunNoCode = (component: ComponentPlan): boolean => {
+      if (component.deferred.size > 0 || (component.watched?.length ?? 0) > 0) {
+        return false;
+      }
+
+      return component.memos.every((group) => {
+        return !group.dynamic
+          && group.possibleOutputs.size === 0
+          && group.steps.every((step) => is.VariableDeclarator(step))
+          && group.computations.every((memo) => {
+            return !memo.nested
+              && memo.builders.length === 0
+              && memo.possibleBuilders.size === 0
+              && memo.targets.length === 1
+              && is.Identifier(memo.declarator.id)
+              && (memo.declarator.init === null || runsNoCode(memo.declarator.init));
+          });
+      });
+    };
+
+    const setupRunsNoCode = (component: ComponentPlan): boolean => {
+      return component.setup.every((statement) => {
+        if (is.FunctionDeclaration(statement)) {
+          return true;
+        }
+
+        if (!is.VariableDeclaration(statement) || (statement.kind !== 'let' && statement.kind !== 'const')) {
+          return false;
+        }
+
+        return statement.declarations.every((declarator) => {
+          return is.Identifier(declarator.id) && (declarator.init === null || runsNoCode(declarator.init));
+        });
+      });
+    };
+
+    const siteRunsNoCode = (site: Site): boolean => {
+      if (site.kind === 'event') {
+        return runsNoCode(site.expression);
+      }
+
+      if (site.kind === 'text') {
+        return site.primitive
+          && site.guardDisposal !== true
+          && site.spread !== true
+          && site.listStrategy === undefined
+          && site.routeRegion !== true
+          && (site.parts === undefined
+            ? runsNoCode(site.expression)
+            : site.parts.every((part) => typeof part === 'string' || runsNoCode(part)));
+      }
+
+      if (site.kind === 'attribute' || site.kind === 'property') {
+        return runsNoCode(site.expression);
+      }
+
       return false;
     };
 
@@ -158,22 +366,46 @@ export const primitiveValues: Optimization = {
       let changed = false;
       let settled = quiet;
       const next = sites.map((site): Site => {
-        if (site.kind === 'text' && !site.primitive && !site.spread && alwaysPrimitive(site.expression, proven)) {
-          changed = true;
-          // A former value slot ignored writes after disposal. Only authored code
-          // running since this update began can have disposed this view.
+        if (site.kind === 'text' && !site.spread) {
+          const staticField = staticFieldRead(site.expression, module, graph);
+          const staticEl = staticField === null ? staticPrimitiveElement(site.expression, module, graph) : null;
+          const becamePrimitive = !site.primitive && (alwaysPrimitive(site.expression, proven)
+            || staticField?.primitive === true || staticEl?.primitive === true);
+          const direct = site.parts === undefined
+            && (site.directText === true || alwaysDirectText(site.expression, isDirect)
+              || staticField?.directText === true || staticEl?.directText === true);
+          const becameDirect = direct && site.directText !== true;
+          if (becamePrimitive) {
+            changed = true;
+            // A former value slot ignored writes after disposal. Only authored code
+            // running since this update began can have disposed this view.
+            settled &&= runsNoCode(site.expression);
+            return {
+              ...site,
+              primitive: true,
+              guardDisposal: !settled,
+              ...(direct ? { directText: true } : {}),
+            };
+          }
           settled &&= runsNoCode(site.expression);
-          return { ...site, primitive: true, guardDisposal: !settled };
+          if (becameDirect) {
+            changed = true;
+            return { ...site, directText: true };
+          }
+          return site;
         }
 
-        settled &&= site.kind !== 'conditional' && runsNoCode(site.expression);
+        settled &&= site.kind === 'conditional'
+          ? site.selectorInputs.every(runsNoCode)
+          : runsNoCode(site.expression);
 
         if (site.kind !== 'conditional') {
           return site;
         }
 
+        const branchQuiet = settled;
         const branches = site.branches.map((branch) => {
-          const nested = specialize(branch.sites, false);
+          const nested = specialize(branch.sites, branchQuiet);
 
           if (nested === branch.sites) {
             return branch;
@@ -182,6 +414,7 @@ export const primitiveValues: Optimization = {
           changed = true;
           return { ...branch, sites: nested };
         });
+        settled &&= branches.every((branch) => branch.sites.every(siteRunsNoCode));
 
         return branches.some((branch, index) => branch !== site.branches[index])
           ? { ...site, branches }
@@ -196,17 +429,81 @@ export const primitiveValues: Optimization = {
 
     for (const [fn, component] of general.components) {
       // Setup runs once, before the sites exist; only memos run again before them.
-      const sites = specialize(component.sites, component.memos.length === 0 && component.deferred.size === 0);
-      const mutationRoots = component.mutationRoots.filter((node) => !primitives.has(node.binding));
+      const quietMemos = memosRunNoCode(component);
+      const sites = specialize(component.sites, quietMemos);
+      const localState = new Set(component.state);
+      let dynamicSites = component.dynamicSites;
+      if (dynamicSites.size > 0 && general.sourceFlow === undefined) {
+        let pruned = false;
+        const nextDynamic = new Set<Expression>();
+        for (const expr of dynamicSites) {
+          const inputs = component.siteInputs.get(expr) ?? [];
+          if (component.convertingSites?.has(expr) !== true
+            && inputs.every((binding) => localState.has(binding))
+            && runsNoCode(expr)) {
+            pruned = true;
+            continue;
+          }
+          nextDynamic.add(expr);
+        }
+        if (pruned) dynamicSites = nextDynamic;
+      }
+      const mutationRoots = component.mutationRoots.filter((node) => !primitives.has(node.binding) && !identityOnly.has(node.binding));
+      const primitive = new Set(component.state.filter((node) => primitives.has(node.binding)));
+      const quietScope = component.takeovers.length === 0
+        && mutationRoots.length === 0
+        && component.deferred.size === 0
+        && (component.watched?.length ?? 0) === 0
+        && dynamicSites.size === 0
+        && component.sources === undefined
+        && (component.convertingSites?.size ?? 0) === 0
+        && component.fn.params.every((param) => is.Identifier(param))
+        && !component.state.some((node) => node.kind === 'Prop')
+        && quietMemos
+        && setupRunsNoCode(component)
+        && sites.every(siteRunsNoCode);
 
-      if (sites !== component.sites || mutationRoots.length !== component.mutationRoots.length) {
+      if (sites !== component.sites || dynamicSites !== component.dynamicSites
+        || mutationRoots.length !== component.mutationRoots.length || primitive.size > 0 || quietScope) {
         changed = true;
-        components.set(fn, { ...component, sites, mutationRoots });
+        components.set(fn, {
+          ...component,
+          sites,
+          ...(dynamicSites === component.dynamicSites ? {} : { dynamicSites }),
+          mutationRoots,
+          ...(primitive.size === 0 ? {} : { primitive }),
+          ...(quietScope ? { quietScope } : {}),
+        });
       }
     }
 
+    // Both `ValueSlot.write` and `row-list` check `if (disposed) return` before invoking a view's
+    // `update()`. Only authored code running inside `update()` before a text site (a preceding
+    // impure row declaration or an earlier non-quiet site) can dispose the view mid-update.
+    const quietValueEntry = (node: Node): boolean => {
+      let current = node;
+      let parent = module.parentOf(current);
+      while (parent !== null && is.ParenthesizedExpression(parent)) {
+        current = parent;
+        parent = module.parentOf(current);
+      }
+      if (parent === null || !is.ReturnStatement(parent)) return true;
+      const block = module.parentOf(parent);
+      if (block === null || !is.BlockStatement(block)) return true;
+      for (const stmt of block.body) {
+        if (stmt === parent) break;
+        if (!is.VariableDeclaration(stmt) || stmt.kind !== 'const') return false;
+        for (const declarator of stmt.declarations) {
+          if (!is.Identifier(declarator.id) || declarator.init === null || !runsNoCode(declarator.init)) {
+            return false;
+          }
+        }
+      }
+      return true;
+    };
+
     const values = general.values.map((value) => {
-      const sites = specialize(value.sites, false);
+      const sites = specialize(value.sites, quietValueEntry(value.node));
 
       if (sites === value.sites) {
         return value;

@@ -21,6 +21,11 @@ export interface ProjectOptions extends CompileModulesOptions {
   /** The modules the app starts from, as project paths (`./src/main.tsx`). */
   readonly entries: readonly string[];
   readonly host: ProjectHost;
+  /**
+   * Files or folders excluded from reactive compilation (`['src/visual', 'src/ambience.ts']`).
+   * Imports pointing inside them are left as plain JavaScript/TypeScript for the bundler.
+   */
+  readonly plain?: readonly string[];
 }
 
 /** A compiled project, or the error that stopped it. Either way, the modules it reached. */
@@ -82,7 +87,7 @@ export interface Project {
 }
 
 export function createProject(options: ProjectOptions): Project {
-  const { host, ...compileOptions } = options;
+  const { host, plain, ...compileOptions } = options;
   const entries = options.entries.map(normalizeProjectPath);
 
   /** Modules read so far, by path. A changed file leaves it; the next build reads it again. */
@@ -94,10 +99,10 @@ export function createProject(options: ProjectOptions): Project {
   let previous: Readonly<Record<string, string>> = {};
 
   async function build(): Promise<ProjectBuild> {
-    known = await collectModules(entries, host, known, options.languages);
+    known = await collectModules(entries, host, known, options.languages, plain);
     if (pointsAtMissing(known)) {
       // A module was deleted, and an import that found it may now find another file.
-      known = await collectModules(entries, host, new Map(), options.languages);
+      known = await collectModules(entries, host, new Map(), options.languages, plain);
     }
     const modules = new Set(known.keys());
     const missing = entries.find((entry) => !known.has(entry));

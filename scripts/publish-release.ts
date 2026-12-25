@@ -6,8 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { stdin, stdout } from 'node:process';
 import { parseArgs } from 'node:util';
 import { select } from '../packages/create-auwla/src/prompts';
+import { readRegistryPackage, registry, type PublishedVersions } from './release-registry';
 
-const registry = 'https://registry.npmjs.org/';
 const releaseRoot = resolve(import.meta.dir, '../.auwla/releases');
 const starterNames = new Set(['auwla-create', 'create-auwla']);
 
@@ -27,8 +27,6 @@ interface Package {
   path: string;
   dependencies: Map<string, string>;
 }
-
-type PublishedVersions = Record<string, { dist?: { integrity?: string } }>;
 
 function capture(command: string, args: string[]): string {
   const result = spawnSync(command, args, { encoding: 'utf8', windowsHide: true });
@@ -127,18 +125,8 @@ function readPackage(path: string): Package {
 }
 
 async function registryVersions(name: string): Promise<PublishedVersions> {
-  const response = await fetch(new URL(encodeURIComponent(name), registry), {
-    headers: { accept: 'application/vnd.npm.install-v1+json' },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (response.status === 404) {
-    return {};
-  }
-  if (!response.ok) {
-    throw new Error(`Could not check ${name} on npm (HTTP ${response.status}).`);
-  }
-  const result = await response.json() as { versions: PublishedVersions };
-  return result.versions;
+  const metadata = await readRegistryPackage(name);
+  return metadata?.versions ?? {};
 }
 
 function publishOrder(packages: ReadonlyMap<string, Package>): Package[] {

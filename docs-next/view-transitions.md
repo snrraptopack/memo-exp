@@ -279,21 +279,33 @@ old one. The component and its effects follow their usual lifetime.
 
 ## Common pitfalls with view transitions
 
-1. **Permanent inline `view-transition-name` vs sticky navbars.** The browser's
+1. **Sticky navbars going beneath transitioning content.** The browser's
    `::view-transition` layer renders in the **top layer**, above `position: sticky`
-   and above any `z-index`. If a hero banner or every card in a page has a
-   permanent `style="view-transition-name: ..."`, *any* `createTransition()` on
-   that page (even a filter click while scrolled down) pulls that scrolled-past
-   banner into the top layer **in front of your sticky navbar** for the duration
-   of the animation. Avoid permanent inline `view-transition-name` on elements
-   that scroll behind sticky bars; if a sticky header must stay on top during a
-   transition, give the header its own `view-transition-name` with a higher
-   `::view-transition-group(header) { z-index: 10; }`.
-2. **Changing list keys on filter switches.** Always key `for` rows by their
+   and above any `z-index` in the normal document. That applies to both
+   `<Transition name="page">` route transitions and inline `view-transition-name`
+   elements (like product photos or banners): while a transition runs, any
+   scrolled-past content inside a named transition group paints **over** a sticky
+   header that has no `view-transition-name` of its own. Give your sticky header
+   its own `view-transition-name` and lift its group above the page groups:
+   ```css
+   header.bar { view-transition-name: app-header; }
+   ::view-transition-group(app-header) { z-index: 100; animation: none; }
+   ::view-transition-old(app-header), ::view-transition-new(app-header) { animation: none; }
+   ```
+   Also avoid permanent inline `view-transition-name` on elements that scroll
+   behind sticky bars during unrelated local transitions.
+2. **Overlapping outer and inner `<Transition>` regions.** When an outer
+   `<Transition name="page">` and a nested `<Transition name="store-page">` both
+   return `location.pathname` from `change`, navigating between child routes
+   triggers *both* transitions at once (snapshotting the shared layout header
+   inside `page` while `store-page` also animates). Have the outer `change`
+   collapse nested sections (for example returning `'/@' + handle` for any
+   `/@handle/...` URL) so only the inner `<Transition>` runs inside that layout.
+3. **Changing list keys on filter switches.** Always key `for` rows by their
    stable data ID (`key={item.id}`), never by `key="{filter}-{item.id}"`.
    Changing the key destroys and recreates every DOM node and `<img>`, causing
    visible image flicker during transitions.
-3. **CSS entrance animations inside `<Transition>`.** Do not combine
+4. **CSS entrance animations inside `<Transition>`.** Do not combine
    `opacity: 0` or staggered `animation-delay` CSS entrance animations on cards
    inside a `<Transition>` region. The view transition captures the new snapshot
    while cards are still invisible waiting for their delay, producing a

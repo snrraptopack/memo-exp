@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
-  createApplicationRuntime, registerEntity, runWithApplicationRuntime, setScheduler, unregisterSubtree,
+  createApplicationRuntime, invalidateEntity, registerEntity, runWithApplicationRuntime, setScheduler, unregisterSubtree,
   type ApplicationRuntime, type Entity,
 } from '../src/kernel';
 import { createWriteBatch, flushWritesBeforeAwait } from '../src/write-batch';
@@ -24,6 +24,33 @@ function setup() {
 }
 
 describe('local write batches', () => {
+  it('keeps one detached notifier even when first read in another application', () => {
+    const { batch, renders } = setup();
+    const other = setup();
+    batch.beginMount();
+    batch.activate();
+    const mark = runWithApplicationRuntime(other.runtime, () => batch.mark);
+    expect(batch.mark).toBe(mark);
+    mark();
+    batch.flush();
+    expect(renders()).toBe(1);
+    expect(other.renders()).toBe(0);
+  });
+
+  it('indexes only written batches and consumes a pending write in the owning application', () => {
+    const { batch, entity, runtime, renders } = setup();
+    const ownerIndex = () => runtime.state.extensions.get('aw:write-batches') as WeakMap<Entity, unknown> | undefined;
+    batch.beginMount();
+    batch.activate();
+    expect(ownerIndex()?.has(entity) ?? false).toBe(false);
+    const other = setup();
+    runWithApplicationRuntime(other.runtime, () => batch.mark());
+    expect(ownerIndex()?.get(entity)).toBe(batch);
+    runWithApplicationRuntime(runtime, () => invalidateEntity(entity.id));
+    batch.flush();
+    expect(renders()).toBe(1);
+    expect(other.renders()).toBe(0);
+  });
   it('settles initial-render invalidations only after the sites become active', () => {
     const { batch, renders } = setup();
     batch.mark();

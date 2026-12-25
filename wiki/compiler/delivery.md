@@ -14,9 +14,10 @@ designed. Phase 10 (`plan.md`).
 | File | What it does |
 | --- | --- |
 | `features/delivery/index.ts` | `planInitialRender`: finds the application root, runs it, and decides what the page ships |
-| `features/delivery/run.ts` | runs compiled modules at build time, in a closed world, on the server's document |
+| `features/delivery/run.ts` | runs compiled modules at build time, in a closed world, on the server's document: the server's build (`routedEnvironment: 'server'`), compiled for the run when the build is the browser's |
 | `features/delivery/html-shape.ts` | whether an HTML parser rebuilds exactly the tree the HTML came from |
 | `core/parse/module-function.ts` | a printed ES module as a function body, so the build can run it synchronously |
+| `core/parse/module-function.test.ts` | A callback's implicit `arguments` stays local in parameters, the body and nested arrows. A module-level arrow still has no such binding. |
 | `packages/runtime/src/adoption.ts` | numbers creations, pools numbered server nodes, and lets a client render take them |
 | `tests/delivery/adopt.test.ts` | adoption through `mount`: nodes reused, page live, a mismatch made fresh |
 
@@ -84,10 +85,11 @@ What works: static content costs nothing, since 60 cards ship the same JS as one
 ### Run the program, rather than model it
 
 Instead of a symbolic evaluator, the compiler runs the program at build time, in a closed world,
-and reads what it renders. It runs the **compiled** program, the same one the browser would run, on
-the server's string document (`packages/server/src/string-document.ts`). So there is no second
+and reads what it renders. It runs the **compiled** server program, built from the same plan as the
+browser's, on the server's document (`packages/server/src/view.ts`): views and records the
+browser's own decisions and setters write (`server.md`, "Server build"). So there is no second
 implementation of lists, slots or attributes that could differ from the browser's, and a static page
-and server rendering are one path.
+and server rendering are one path. Until 2026-12-12 that document was a DOM of strings.
 
 1. **Close the world.** A compiled module sees only the runtime, other compiled modules and the
    globals it is given. A name that is not allowed is passed in as a value that stops the run when
@@ -107,6 +109,10 @@ and server rendering are one path.
    - The entry may import only the root component and framework packages. Any other import,
      `import './initialize'` too, runs code first that the build would not, and the page goes to
      the browser.
+   - A root mounted from its own file (`mount('root', App)` in `App.tsx`) is the component given
+     to that `mount`. The run renders the server's build, where a top-level `mount` is
+     `entryRoot(App)`: it names the root without evaluating the target, and the run stands in
+     for it (`run.ts`).
    - The run starts at the module the entry imports the root from, under the name it imports, not
      at the module that defines it. A module of re-exports in between (`import './initialize';
      export { App } from './App'`) then runs with its imports, as in the browser.
@@ -177,15 +183,27 @@ calls for a template's nodes. Instead (`packages/runtime/src/adoption.ts`):
      number at its first write, which every render makes at mount, though it makes its slot only for
      the first object.
 2. **Write them.** With `markers: true`, the server writes `<!--[N-->` before creation N
-   (`writeCreations`, `packages/server/src/string-document.ts`), and `<!--[N/-->` for one HTML cannot
+   (`writeCreations`, `packages/server/src/creation-numbers.ts`), and `<!--[N/-->` for one HTML cannot
    hold, such as an empty text. A template with several roots numbers them `N.0`, `N.1`. Only output
    that cloned a template is numbered, so the old compiler's HTML is unchanged.
 3. **Pool them.** Before the program runs, the browser detaches every numbered node into a pool
    (`collectCreations`). What is left of each is its template's own nodes, in the shape its clone has.
+   A row the program put straight in a `<table>` parses inside a `<tbody>` the parser opens after
+   the row's number, holding every row after it too (a `<colgroup>` for a `<col>`). That wrapper
+   is removed and its children left in its place (`withoutParsedWrapper`), so the row is the
+   number's node and a static row after it is where its template has it. A `<tbody>` or
+   `<colgroup>` the program made parses the same, so its number is marked `<!--[N^-->`. Before
+   2026-12-12 the wrapper was pooled whole and the static rows after the first were made again,
+   losing what was typed in them ("keeps a static row after the rows of a list").
 4. **Run a client render.** Creation N takes pooled node N when it has the expected shape
    (`adoptTemplate`): static text and attributes are reset to the template's, a text the parser
-   merged or a comment the program removed is made again, anything extra goes. The program then writes
-   every dynamic value as it does at creation, and its own insertions put each node back.
+   merged or a comment the program removed is made again, anything extra goes. A root that is an
+   empty text (`<!--[N.r/-->`), or a region's placeholder comment (its region removed it, so the
+   server wrote nothing), is made new, and the template's other roots are still taken. A
+   `<tbody>` the parser put around a row the template has straight in its `<table>` (and a
+   `<colgroup>` around a `<col>`) is removed, its children left in its place
+   (`withoutImpliedWrapper`). The program then writes every dynamic value as it does at creation,
+   and its own insertions put each node back.
 
 So the page is always what a client render builds. Where the two programs disagree (a source
 resolved on one side only, a server render that failed), a creation finds nothing that fits and makes
@@ -246,7 +264,10 @@ numbered elements. After each settlement the tracker compares every numbered ele
 it sent. One whose own HTML changed (with the numbered elements inside it left out) is sent whole, as
 `<template data-aw-region="[N">`; one whose change is all inside its numbered elements sends those
 instead. Before the program runs, the inline script replaces the marker `<!--[N-->` and the element
-after it with the template's copy, which carries the same numbers, so adoption then reuses it. A
+after it with the template's copy, which carries the same numbers, so adoption then reuses it. An
+svg element's HTML is sent inside an `<svg>` (`parsedInPlace`), since a `<template>` parses a bare
+`<g>` as an HTML element; the script, and a mounted page's `updatePageRegions`, take what the
+wrapper holds (2026-12-12). A
 change outside any numbered element is not streamed: its data arrives, and the client render shows it.
 Before this, the tracker looked only for marker ranges, and a page from this compiler streamed data but no
 HTML (`tests/ssr-region-streaming.test.ts`).

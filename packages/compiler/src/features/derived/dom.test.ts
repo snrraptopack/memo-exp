@@ -424,3 +424,108 @@ it.each(modes)('runs a declaration that yields once, when its generator reaches 
   `, optimize);
   expect(root.querySelector('p')!.textContent).toBe('7');
 });
+
+it.each(modes)('compiles sequential derived chains cleanly without redundant runtime scaffolding ($mode)', async ({ optimize }) => {
+  const source = `export function App() {
+    let count = 2;
+    const doubled = count * 2;
+    const squared = count ** 2;
+    const total = doubled + squared;
+    return (
+      <section>
+        <output id="count">{count}</output>
+        <output id="doubled">{doubled}</output>
+        <output id="squared">{squared}</output>
+        <output id="total">{total}</output>
+        <button onClick={() => count++}>Increment +</button>
+      </section>
+    );
+  }`;
+  if (optimize) {
+    const code = compileModules({ './App.tsx': source }, { runtimePath: '@auwla/runtime/testing', optimize: true })['./App.tsx']!;
+    expect(code).not.toContain('false ||');
+    expect(code).not.toContain('&& (false || true)');
+    expect(code).not.toContain('while');
+    expect(code).not.toContain('_propagate');
+    expect(code).not.toContain('_textActive');
+    expect(code).not.toContain('cleanupSites');
+    expect(code).not.toContain('createBuildScope');
+    expect(code).not.toContain('unchangedWrite');
+    expect(code).not.toContain('textValue');
+    expect(code).not.toContain('const _next');
+    expect(code).not.toMatch(/\(doubled\s*=/);
+    expect(code).toContain('let _dirty = 0;');
+    expect(code).not.toContain('_countVersion');
+    expect(code).not.toContain('_from');
+
+    const mixed = compileModules({
+      './App.tsx': `export function App() {
+        let count = 0;
+        const even = count % 2 === 0;
+        const empty = count > 2 ? null : undefined;
+        return <main><span>{even}</span><span>{empty}</span><button onClick={() => count++}>+</button></main>;
+      }`,
+    }, { runtimePath: '@auwla/runtime/testing', optimize: true })['./App.tsx']!;
+    expect(mixed).toContain('_MD.textValue');
+  }
+  const { root, click } = await compile(source, optimize);
+  const values = () => [...root.querySelectorAll('output')].map((node) => node.textContent);
+  expect(values()).toEqual(['2', '4', '4', '8']);
+  click();
+  expect(values()).toEqual(['3', '6', '9', '15']);
+  click();
+  expect(values()).toEqual(['4', '8', '16', '24']);
+});
+
+it.each(modes)('skips downstream derived work when a primitive memo keeps its value ($mode)', async ({ optimize }) => {
+  const { module, root, click } = await compile(`
+    export let readLabel;
+    export function App() {
+      let count = 0;
+      const parity = count % 2;
+      const label = [parity];
+      readLabel = () => label;
+      return <main><p>{label[0]}</p><button onClick={() => count += 2}>even</button><button id="step" onClick={() => count++}>step</button></main>;
+    }
+  `, optimize);
+  const initial = module.readLabel();
+  expect(root.querySelector('p')!.textContent).toBe('0');
+  click();
+  expect(root.querySelector('p')!.textContent).toBe('0');
+  expect(module.readLabel()).toBe(initial);
+  click('#step');
+  expect(root.querySelector('p')!.textContent).toBe('1');
+  expect(module.readLabel()).not.toBe(initial);
+});
+
+it.each(modes)('keeps interleaved loop accumulators accurate alongside upstream chains ($mode)', async ({ optimize }) => {
+  const { root, click } = await compile(`export function App() {
+    let count = 1;
+    const a = count * 2;
+    let c = 0;
+    const b = a + 1;
+    for (let i = 0; i < b; i++) c += i;
+    return <main><p>{b}:{c}</p><button onClick={() => count++}>more</button></main>;
+  }`, optimize);
+  expect(root.querySelector('p')!.textContent).toBe('3:3');
+  click();
+  expect(root.querySelector('p')!.textContent).toBe('5:10');
+});
+
+it.each(modes)('stops propagating to downstream memos after takeover on an upstream memo ($mode)', async ({ optimize }) => {
+  const { root, click } = await compile(`export function App() {
+    let count = 1;
+    let doubled = count * 2;
+    const total = doubled + 1;
+    return <main><p>{doubled}:{total}</p>
+      <button id="inc" onClick={() => count++}>inc</button>
+      <button id="take" onClick={() => doubled = 10}>take</button></main>;
+  }`, optimize);
+  expect(root.querySelector('p')!.textContent).toBe('2:3');
+  click('#inc');
+  expect(root.querySelector('p')!.textContent).toBe('4:5');
+  click('#take');
+  expect(root.querySelector('p')!.textContent).toBe('10:11');
+  click('#inc');
+  expect(root.querySelector('p')!.textContent).toBe('10:11');
+});

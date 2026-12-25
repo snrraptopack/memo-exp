@@ -21,7 +21,7 @@ describe('constant primitives', () => {
 
     expect(output['./values.ts']).not.toContain('_read_');
     expect(output['./App.tsx']).not.toContain('_read_');
-    expect(output['./App.tsx']).not.toContain('createComputation');
+    expect(output['./App.tsx']).not.toMatch(/create(?:Site)?Computation/);
   });
 
   it('read through a namespace are constants too', () => {
@@ -34,11 +34,11 @@ describe('constant primitives', () => {
     // No companion module for module state, no readers, no collectors.
     expect(Object.keys(output).sort()).toEqual(['./App.tsx', './values.ts']);
     expect(output['./App.tsx']).not.toContain('_read_');
-    expect(output['./App.tsx']).not.toContain('createComputation');
+    expect(output['./App.tsx']).not.toMatch(/create(?:Site)?Computation/);
   });
 
   it('keep a reader for an object, which code the compiler cannot see may edit', () => {
-    const output = compile(`const items = ['a']; export function App() { return <p>{items.length}</p>; }`);
+    const output = compile(`export const items = ['a']; export function App() { return <p>{items.length}</p>; }`);
     expect(output['./App.tsx']).toContain('_read_items');
   });
 

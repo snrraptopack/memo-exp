@@ -3,9 +3,10 @@ import { b, walk, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import type { BindingNode } from '../../core/graph';
 import type { ComponentPlan, MemoGroupPlan, MemoPlan } from '../../core/plan/model';
-import type { Names } from '../../core/emit/names';
+import type { ComponentBitmask, Names } from '../../core/emit/names';
+import { bitmaskBumpStatements, bitmaskTest } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
-import { expression, statement } from '../../core/emit/quote';
+import { expression, numberLiteral, statement } from '../../core/emit/quote';
 import { liftVarDeclarations, patternNames } from '../../core/emit/patterns';
 import { snapshotCalls } from '../../core/resolve/ambient';
 import type { TakeoverEmit } from './takeover';
@@ -21,7 +22,7 @@ export interface DeferredSetup {
 }
 
 export function emitMemos(
-  plan: Pick<ComponentPlan, 'setup' | 'memos' | 'watched'>, versions: ReadonlyMap<BindingNode, string>, names: Names,
+  plan: Pick<ComponentPlan, 'setup' | 'memos' | 'watched' | 'primitive'>, versions: ReadonlyMap<BindingNode, string>, names: Names,
   mountReplacements: ReadonlyMap<Node, Node>, replayReplacements: ReadonlyMap<Node, Node>,
   takeovers: TakeoverEmit,
   runtime: string,
@@ -32,6 +33,7 @@ export function emitMemos(
   pendingSteps: ReadonlyMap<Node, Expression> = new Map(),
   /** Per step and target: also run when its builder observation sees a change. */
   observedChanges: ReadonlyMap<Node, ReadonlyMap<BindingNode, Expression>> = new Map(),
+  bitmask?: ComponentBitmask,
 ) {
   const setup: Statement[] = [];
   const snapshots: Statement[] = [];
@@ -80,18 +82,26 @@ export function emitMemos(
 
     // Track the initializer's own inputs separately from the group's. A source
     // completion changes its output version, but does not create another request.
-    for (const input of memo?.initializerInputs ?? memo?.inputs ?? []) {
-      const version = versions.get(input);
-
-      if (version === undefined) {
-        continue;
+    const initInputs = memo?.initializerInputs ?? memo?.inputs ?? [];
+    if (bitmask !== undefined) {
+      const maskTest = bitmaskTest(bitmask, initInputs);
+      if (maskTest !== null) {
+        conditions.push(expression(maskTest));
       }
+    } else {
+      for (const input of initInputs) {
+        const version = versions.get(input);
 
-      const seen = names.fresh('_initializerFrom');
+        if (version === undefined) {
+          continue;
+        }
 
-      snapshots.push(statement('let $$seen = $$version;', { seen, version }));
-      conditions.push(expression('$$seen !== $$version', { seen, version }));
-      settle(group, statement('$$seen = $$version;', { seen, version }));
+        const seen = names.fresh('_initializerFrom');
+
+        snapshots.push(statement('let $$seen = $$version;', { seen, version }));
+        conditions.push(expression('$$seen !== $$version', { seen, version }));
+        settle(group, statement('$$seen = $$version;', { seen, version }));
+      }
     }
 
     const changed = conditions.reduce((left, right) => {
@@ -161,57 +171,118 @@ export function emitMemos(
     }
   }
 
+  const isDeferredGroup = (group: MemoGroupPlan): boolean => {
+    return group.steps.some((step) => deferredAround(step) !== undefined);
+  };
+
   const active = (targets: readonly BindingNode[]): Expression => {
-    return targets.reduce<Expression>((left, target) => {
+    if (targets.length === 0) return expression('false');
+    const parts: Expression[] = [];
+    for (const target of targets) {
       const flag = takeovers.flags.get(target);
       const enabled = observed.get(target);
-      let right = flag === undefined ? expression('true') : expression('!$$flag', { flag });
-      if (enabled !== undefined) right = expression('$$right && $$enabled', { right, enabled });
-      return b.LogicalExpression({ operator: '||', left, right });
-    }, expression('false'));
+      if (flag === undefined && enabled === undefined) return expression('true');
+      if (flag !== undefined && enabled !== undefined) {
+        parts.push(expression('!$$flag && $$enabled', { flag: copy(flag), enabled }));
+      } else if (flag !== undefined) {
+        parts.push(expression('!$$flag', { flag: copy(flag) }));
+      } else {
+        parts.push(expression('$$enabled', { enabled: enabled! }));
+      }
+    }
+    return disjoin(parts);
   };
+
+  const sharedFrom = new Map<string, string>();
+  const groupConditions = new Map<MemoGroupPlan, Expression>();
+  const groupVersionTerms = new Map<MemoGroupPlan, readonly string[]>();
 
   for (const group of plan.memos) {
     const changed = names.fresh('_recompute');
     dirty.set(group, changed);
-    const conditions = [];
+    const conditions: Expression[] = [];
+    const versionTerms: string[] = [];
+    let onlyVersionComparisons = true;
+    const deferredGroup = isDeferredGroup(group);
+
     for (const step of group.steps) {
       // Its whole condition: an input may be another member of this group, which the
       // group's own inputs leave out (`first.get(key)` after `first.set(key, 2)`).
       const collector = initialTracking.get(step);
-      if (collector !== undefined) conditions.push(collector.changed);
+      if (collector !== undefined) {
+        conditions.push(collector.changed);
+        onlyVersionComparisons = false;
+      }
     }
     if (group.dynamic) {
       const computation = names.fresh('_computation');
       tracking.set(group, computation);
       conditions.push(expression('$$computation.changed()', { computation }));
+      onlyVersionComparisons = false;
     }
-    for (const input of group.inputs) {
-      const version = versions.get(input);
-      if (version === undefined) continue;
-      const seen = names.fresh('_from');
-      snapshots.push(statement('let $$seen = $$version;', { seen, version }));
-      conditions.push(expression('$$seen !== $$version', { seen, version }));
-      settle(group, statement('$$seen = $$version;', { seen, version }));
+    if (bitmask !== undefined) {
+      const maskTest = bitmaskTest(bitmask, group.inputs);
+      if (maskTest !== null) {
+        conditions.push(expression(maskTest));
+        versionTerms.push(`mask:${maskTest}`);
+      }
+    } else {
+      for (const input of group.inputs) {
+        const version = versions.get(input);
+        if (version === undefined) continue;
+        let seen: string;
+        if (!deferredGroup) {
+          const existing = sharedFrom.get(version);
+          if (existing !== undefined) {
+            seen = existing;
+          } else {
+            seen = names.fresh('_from');
+            sharedFrom.set(version, seen);
+            snapshots.push(statement('let $$seen = $$version;', { seen, version }));
+            finish.push(statement('$$seen = $$version;', { seen, version }));
+          }
+        } else {
+          seen = names.fresh('_from');
+          snapshots.push(statement('let $$seen = $$version;', { seen, version }));
+          settle(group, statement('$$seen = $$version;', { seen, version }));
+        }
+        conditions.push(expression('$$seen !== $$version', { seen, version }));
+        versionTerms.push(`${seen}!==${version}`);
+      }
     }
+    const allGroupTargets = new Set(group.computations.flatMap((memo) => memo.targets));
     for (const memo of group.computations) {
       for (const target of memo.targets) {
         const taken = takeovers.flags.get(target);
         const enabled = observed.get(target);
         if (taken === undefined && enabled === undefined) continue;
-        const seen = names.fresh('_fromTaken');
-        const version = versions.get(target)!;
-        snapshots.push(statement('let $$seen = $$version;', { seen, version }));
-        // A later override is now an external input for active siblings of a
-        // shared builder, even though it was originally an internal output.
-        const external = taken === undefined ? expression('false') : expression('$$taken', { taken });
-        const held = enabled === undefined ? external : expression('$$external || !$$enabled', { external, enabled });
-        conditions.push(expression('($$held) && $$seen !== $$version', { held, seen, version }));
-        settle(group, statement('$$seen = $$version;', { seen, version }));
+        // A single-target takeover group has no sibling to feed once taken, so
+        // `(_store.taken) && ...` would be tautologically false inside `!_store.taken`.
+        if (enabled === undefined && allGroupTargets.size === 1) continue;
+        const external = taken === undefined ? expression('false') : copy(taken);
+        const held = enabled === undefined ? external : disjoin([external, expression('!$$enabled', { enabled })]);
+        const targetSlot = bitmask?.slots.get(target);
+        if (targetSlot !== undefined) {
+          conditions.push(expression('($$held) && ($$mask & $$bit)', {
+            held, mask: bitmask!.words[targetSlot.word]!.mask, bit: numberLiteral(targetSlot.bit),
+          }));
+        } else {
+          const seen = names.fresh('_fromTaken');
+          const version = versions.get(target)!;
+          snapshots.push(statement('let $$seen = $$version;', { seen, version }));
+          // A later override is now an external input for active siblings of a
+          // shared builder, even though it was originally an internal output.
+          conditions.push(expression('($$held) && $$seen !== $$version', { held, seen, version }));
+          settle(group, statement('$$seen = $$version;', { seen, version }));
+        }
+        onlyVersionComparisons = false;
       }
     }
-    const condition = conditions.reduce((left, right) => b.LogicalExpression({ operator: '||', left, right }), expression('false'));
-    checks.push(statement('let $$changed = $$condition;', { changed, condition }));
+    const condition = disjoin(conditions);
+    groupConditions.set(group, condition);
+    if (onlyVersionComparisons && versionTerms.length > 0) {
+      groupVersionTerms.set(group, versionTerms);
+    }
     // A `var` declared inside its builder changes when that builder replays.
     const declaredBy = new Map<Node, Statement[]>();
     for (const memo of group.computations) {
@@ -219,8 +290,10 @@ export function emitMemos(
       const declaring = memo.builders.find((builder) => {
         return memo.declarator.start >= builder.start && memo.declarator.end <= builder.end;
       })!;
-      const bumps = memo.targets.filter((target) => !takeovers.targets.has(target))
-        .map((target) => statement('$$version++;', { version: versions.get(target)! }));
+      const activeTargets = memo.targets.filter((target) => !takeovers.targets.has(target));
+      const bumps = bitmask === undefined
+        ? activeTargets.map((target) => statement('$$version++;', { version: versions.get(target)! }))
+        : bitmaskBumpStatements(bitmask, activeTargets, versions, 'mask');
       declaredBy.set(declaring, [...(declaredBy.get(declaring) ?? []), ...bumps]);
     }
     for (const memo of group.computations) {
@@ -249,7 +322,7 @@ export function emitMemos(
       const declarator = copy(memo.declarator, replacements);
       walk(declarator.id, { Property(node) { if (node.shorthand) node.shorthand = false; } });
       const value = declarator.init ?? expression('void 0');
-      const assign = statement('($$target = $$value);', { target: declarator.id, value });
+      const assign = statement(is.Identifier(declarator.id) ? '$$target = $$value;' : '($$target = $$value);', { target: declarator.id, value });
       const body = [assign];
       if (fields !== undefined) {
         // Each key is listed only when what its own value reads has changed.
@@ -257,6 +330,10 @@ export function emitMemos(
           const name = JSON.stringify(field.key);
           if (field.unseen) return expression(name);
 
+          if (bitmask !== undefined) {
+            const moved = bitmaskTest(bitmask, field.inputs);
+            return moved === null ? expression('false') : expression(`(${moved}) && ${name}`);
+          }
           const moved = field.inputs.flatMap((input) => {
             const version = versions.get(input);
             if (version === undefined) return [];
@@ -268,8 +345,16 @@ export function emitMemos(
           }).reduce((left, right) => b.LogicalExpression({ operator: '||', left, right }));
           return expression(`($$moved) && ${name}`, { moved });
         });
-        body[0] = statement('($$target = $$runtime.mergeFields($$target, $$value, $$keys, () => { $$version++; }));', {
+        const mergeSlot = bitmask?.slots.get(only!);
+        const mergeNotify = mergeSlot === undefined
+          ? '$$version++;'
+          : bitmask!.versioned.has(only!)
+            ? '$$mask |= $$bit; $$version++;'
+            : '$$mask |= $$bit;';
+        body[0] = statement(`($$target = $$runtime.mergeFields($$target, $$value, $$keys, () => { ${mergeNotify} }));`, {
           target: declarator.id, value, runtime, version: versions.get(only!)!,
+          mask: mergeSlot === undefined ? '' : bitmask!.words[mergeSlot.word]!.mask,
+          bit: numberLiteral(mergeSlot?.bit ?? 0),
           keys: b.ArrayExpression({ elements: keys }),
         });
       } else if (only !== null && !takeovers.targets.has(only) && is.Identifier(declarator.id) && memo.builders.length === 0 && !group.dynamic) {
@@ -277,13 +362,27 @@ export function emitMemos(
         // With later statements building it, or readiness, this is not its final value.
         const before = names.fresh('_before');
         body.unshift(statement('const $$before = $$target;', { before, target: declarator.id.name }));
-        body.push(statement('if (!$$runtime.unchangedWrite($$before, $$target)) $$version++;', {
+        const slot = bitmask?.slots.get(only);
+        const bumpExpr = slot === undefined
+          ? '$$version++;'
+          : bitmask!.versioned.has(only)
+            ? '{ $$mask |= $$bit; $$version++; }'
+            : '$$mask |= $$bit;';
+        const unchanged = plan.primitive?.has(only) === true
+          ? `if (!Object.is($$before, $$target)) ${bumpExpr}`
+          : `if (!$$runtime.unchangedWrite($$before, $$target)) ${bumpExpr}`;
+        body.push(statement(unchanged, {
           before, target: declarator.id.name, runtime, version: versions.get(only)!,
+          mask: slot === undefined ? '' : bitmask!.words[slot.word]!.mask, bit: numberLiteral(slot?.bit ?? 0),
         }));
       } else {
-        for (const target of memo.targets) {
-          if (takeovers.targets.has(target)) continue;
-          body.push(statement('$$version++;', { version: versions.get(target)! }));
+        const directTargets = memo.targets.filter((target) => !takeovers.targets.has(target));
+        if (bitmask === undefined) {
+          for (const target of directTargets) {
+            body.push(statement('$$version++;', { version: versions.get(target)! }));
+          }
+        } else {
+          body.push(...bitmaskBumpStatements(bitmask, directTargets, versions, 'mask'));
         }
       }
       steps.set(memo.declarator, { group, body });
@@ -305,51 +404,111 @@ export function emitMemos(
     }
   }
 
+  const stepBounds = new Map<MemoGroupPlan, { readonly min: number; readonly max: number }>();
+  for (const group of plan.memos) {
+    if (group.steps.length === 0) continue;
+    let min = Infinity;
+    let max = -Infinity;
+    for (const step of group.steps) {
+      if (step.start < min) min = step.start;
+      if (step.end > max) max = step.end;
+    }
+    stepBounds.set(group, { min, max });
+  }
+
+  // When every upstream group finishes strictly before its downstream group starts,
+  // replay in source order already updates upstream versions first, so upfront
+  // dirty flags and propagation loops are unnecessary.
+  const canElidePropagation = (tracking.size === 0 || (bitmask !== undefined && plan.memos.every((group) => group.steps.length === 1)))
+    && plan.memos.every((group) => {
+    const bounds = stepBounds.get(group);
+    return group.upstream.every((dependency) => {
+      const upstream = plan.memos[dependency.group]!;
+      const upstreamBounds = stepBounds.get(upstream);
+      return bounds !== undefined
+        && upstreamBounds !== undefined
+        && upstreamBounds.max <= bounds.min
+        && upstream.possibleOutputs.size === 0
+        && !isDeferredGroup(group)
+        && !isDeferredGroup(upstream)
+        && versions.has(dependency.binding)
+        && !upstream.steps.some((step) => snapshotInitializers.has(step) || pendingSteps.has(step) || initialTracking.has(step));
+    });
+  });
+
   // Settle pending recomputations before replay starts. This handles a loop
   // accumulator declared before its input, and cyclic builder groups, without
   // expanding transitive source reads into every memo. A taken binding cuts its
   // upstream edge: downstream calls then run only when its held value changes.
   const propagate = names.fresh('_propagate');
-  const propagation: Statement[] = [];
-  for (const group of plan.memos) {
-    for (const dependency of group.upstream) {
-      const changed = dirty.get(group)!;
-      const upstream = dirty.get(plan.memos[dependency.group]!)!;
-      propagation.push(statement(`if (!$$changed && $$upstream && $$active) {
-        $$changed = true;
-        $$propagate = true;
-      }`, { changed, upstream, active: active([dependency.binding]), propagate }));
+  if (!canElidePropagation) {
+    for (const group of plan.memos) {
+      checks.push(statement('let $$changed = $$condition;', {
+        changed: dirty.get(group)!,
+        condition: groupConditions.get(group)!,
+      }));
     }
-    const computation = tracking.get(group);
-    if (computation === undefined) continue;
-    for (const upstreamGroup of plan.memos) {
-      if (upstreamGroup === group) continue;
-      for (const memo of upstreamGroup.computations) {
-        for (const target of memo.targets) {
-          const key = trackKeys.get(target);
-          if (key === undefined) continue;
-          const collectors = [computation, ...group.steps.flatMap((step) => {
-            const collector = initialTracking.get(step);
-            return collector === undefined ? [] : [collector.computation];
-          })];
-          const depends = collectors.map((computation) => expression('$$computation.dependsOn($$key)', { computation, key }))
-            .reduce((left, right) => b.LogicalExpression({ operator: '||', left, right }));
-          propagation.push(statement(`if (!$$changed && $$upstream && $$active && $$depends) {
-            $$changed = true; $$propagate = true;
-          }`, {
-            changed: dirty.get(group)!, upstream: dirty.get(upstreamGroup)!,
-            active: active([target]), depends, propagate,
-          }));
+    const propagation: { readonly statement: Statement; readonly backEdge: boolean }[] = [];
+    for (let groupIndex = 0; groupIndex < plan.memos.length; groupIndex++) {
+      const group = plan.memos[groupIndex]!;
+      for (const dependency of group.upstream) {
+        const changed = dirty.get(group)!;
+        const upstream = dirty.get(plan.memos[dependency.group]!)!;
+        const guard = conjoin([b.Identifier({ name: upstream }), active([dependency.binding])]);
+        propagation.push({
+          backEdge: dependency.group >= groupIndex,
+          statement: statement(`if (!$$changed && $$guard) {
+            $$changed = true;
+            $$propagate = true;
+          }`, { changed, guard, propagate }),
+        });
+      }
+      const computation = tracking.get(group);
+      if (computation === undefined) continue;
+      for (let upstreamIndex = 0; upstreamIndex < plan.memos.length; upstreamIndex++) {
+        const upstreamGroup = plan.memos[upstreamIndex]!;
+        if (upstreamGroup === group) continue;
+        for (const memo of upstreamGroup.computations) {
+          for (const target of memo.targets) {
+            const key = trackKeys.get(target);
+            if (key === undefined) continue;
+            const collectors = [computation, ...group.steps.flatMap((step) => {
+              const collector = initialTracking.get(step);
+              return collector === undefined ? [] : [collector.computation];
+            })];
+            const depends = collectors.map((collector) => expression('$$computation.dependsOn($$key)', { computation: collector, key }))
+              .reduce((left, right) => b.LogicalExpression({ operator: '||', left, right }));
+            const guard = conjoin([b.Identifier({ name: dirty.get(upstreamGroup)! }), active([target]), depends]);
+            propagation.push({
+              backEdge: upstreamIndex >= groupIndex,
+              statement: statement(`if (!$$changed && $$guard) {
+                $$changed = true;
+                $$propagate = true;
+              }`, {
+                changed: dirty.get(group)!, guard, propagate,
+              }),
+            });
+          }
         }
       }
     }
-  }
-  if (propagation.length > 0) {
-    checks.push(statement('let $$propagate = true;', { propagate }));
-    checks.push(b.WhileStatement({
-      test: b.Identifier({ name: propagate }),
-      body: b.BlockStatement({ body: [statement('$$propagate = false;', { propagate }), ...propagation] }),
-    }));
+    if (propagation.length > 0) {
+      const needsLoop = propagation.some((entry) => entry.backEdge);
+      if (needsLoop) {
+        checks.push(statement('let $$propagate = true;', { propagate }));
+        checks.push(b.WhileStatement({
+          test: b.Identifier({ name: propagate }),
+          body: b.BlockStatement({ body: [statement('$$propagate = false;', { propagate }), ...propagation.map((e) => e.statement)] }),
+        }));
+      } else {
+        for (const entry of propagation) {
+          if (is.IfStatement(entry.statement) && is.BlockStatement(entry.statement.consequent)) {
+            entry.statement.consequent.body = entry.statement.consequent.body.slice(0, 1);
+          }
+          checks.push(entry.statement);
+        }
+      }
+    }
   }
 
   const planned = new Set(plan.memos.flatMap((group) => group.computations.map((memo) => memo.declarator)));
@@ -491,14 +650,28 @@ export function emitMemos(
       target.push(...(finishByGroup.get(group) ?? []));
     }
   }
-  const replay = [...steps].sort(([left], [right]) => left.start - right.start).map(([original, step]) => {
+  interface ReplayEntry {
+    readonly start: number;
+    readonly group: MemoGroupPlan | null;
+    readonly statement: Statement;
+    readonly mergeKey: string | null;
+  }
+
+  const replay: ReplayEntry[] = [...steps].sort(([left], [right]) => left.start - right.start).map(([original, step]) => {
     const outputs = step.group.outputs.get(original)!;
     const possible = step.group.possibleOutputs.get(original) ?? [];
     const definite = outputs.filter((target) => !possible.includes(target));
-    let eligible = possibleFlags.has(original)
-      ? expression('$$definite || ($$used && $$possible)', {
-        definite: active(definite), used: possibleFlags.get(original)!, possible: active(possible),
-      }) : active(outputs);
+    const definiteActive = active(definite);
+    const possibleActive = active(possible);
+    let eligible: Expression;
+    if (possibleFlags.has(original)) {
+      const possibleTerm = conjoin([b.Identifier({ name: possibleFlags.get(original)! }), possibleActive]);
+      eligible = isBooleanLiteral(definiteActive, true)
+        ? expression('true')
+        : disjoin([definiteActive, possibleTerm]);
+    } else {
+      eligible = active(outputs);
+    }
     const initializer = initialTracking.get(original);
     if (initializer !== undefined) {
       const used = possibleFlags.get(original);
@@ -506,23 +679,18 @@ export function emitMemos(
       // that builder needs the initial value again.
       const memo = step.group.computations.find((computation) => computation.declarator === original);
       const isSource = memo?.targets.some((target) => target.kind === 'Source') ?? false;
-      const changed = isSource ? initializer.changed : [...(memo?.possibleBuilders.keys() ?? [])].reduce((left, builder) => {
+      const changed = isSource ? initializer.changed : [...(memo?.possibleBuilders.keys() ?? [])].reduce<Expression>((left, builder) => {
         const flag = possibleFlags.get(builder);
-        return flag === undefined ? left : expression('$$left || $$flag', { left, flag });
+        return flag === undefined ? left : b.LogicalExpression({ operator: '||', left, right: b.Identifier({ name: flag }) });
       }, initializer.changed);
 
       if (used === undefined) {
-        eligible = expression('($$changed) && $$definite', {
-          changed,
-          definite: active(definite),
-        });
+        eligible = conjoin([changed, definiteActive]);
       } else {
-        eligible = expression('($$used && $$possible) || (($$changed) && $$definite)', {
-          used,
-          possible: active(possible),
-          changed,
-          definite: active(definite),
-        });
+        eligible = disjoin([
+          conjoin([b.Identifier({ name: used }), possibleActive]),
+          conjoin([changed, definiteActive]),
+        ]);
       }
     }
     const pending = pendingSteps.get(original);
@@ -530,27 +698,24 @@ export function emitMemos(
     if (pending !== undefined) {
       // An opaque builder that has not run yet cannot have demonstrated a
       // mutation. Its blocked first execution still has to be retried.
-      const untaken = outputs.map((target) => {
-        const taken = takeovers.flags.get(target);
+      const untaken = outputs.some((target) => !takeovers.flags.has(target))
+        ? expression('true')
+        : disjoin(outputs.map((target) => expression('!$$taken', { taken: copy(takeovers.flags.get(target)!) })));
 
-        return taken === undefined ? expression('true') : expression('!$$taken', { taken });
-      }).reduce((left, right) => b.LogicalExpression({ operator: '||', left, right }), expression('false'));
-
-      const retry = expression('$$pending && $$active', {
-        pending,
-        active: untaken,
-      });
+      const retry = conjoin([pending, untaken]);
       eligible = snapshotInitializers.has(original)
         ? retry
-        : expression('$$eligible || ($$retry)', { eligible, retry });
+        : disjoin([eligible, retry]);
     }
-    let test = expression('$$changed && $$active', {
-      changed: dirty.get(step.group)!, active: eligible,
-    });
+    const singleElidedStep = canElidePropagation && step.group.steps.length === 1;
+    const dirtyOrCondition = singleElidedStep
+      ? groupConditions.get(step.group)!
+      : b.Identifier({ name: dirty.get(step.group)! });
+    let test = conjoin([dirtyOrCondition, eligible]);
     // A step after a return computes nothing until control first reaches it.
     const around = deferredAround(original);
     if (around !== undefined) {
-      test = expression('$$reached && $$test', { reached: deferred.flags[deferred.statements.get(around)!]!, test });
+      test = conjoin([b.Identifier({ name: deferred.flags[deferred.statements.get(around)!]! }), test]);
     }
     // A statement that may build a value, not yet seen to, also runs again when what it read
     // changed (`watched.ts`), observed as on its first run, since this run may build it.
@@ -567,17 +732,29 @@ export function emitMemos(
       ] }),
       alternate: null,
     });
-    return [original.start, b.IfStatement({
-      test,
-      consequent: b.BlockStatement({ body: [
-        ...before(original),
-        ...(pendingSteps.has(original) ? observationBefore.get(original) ?? [] : []),
-        ...step.body,
-        ...(pendingSteps.has(original) ? observationAfter.get(original) ?? [] : []),
-        ...after(original),
-      ] }),
-      alternate,
-    })] as const;
+    const mergeKey = singleElidedStep
+      && isBooleanLiteral(eligible, true)
+      && around === undefined
+      && alternate === null
+      && groupVersionTerms.has(step.group)
+      ? groupVersionTerms.get(step.group)!.join('||')
+      : null;
+    return {
+      start: original.start,
+      group: step.group,
+      mergeKey,
+      statement: b.IfStatement({
+        test,
+        consequent: b.BlockStatement({ body: [
+          ...before(original),
+          ...(pendingSteps.has(original) ? observationBefore.get(original) ?? [] : []),
+          ...step.body,
+          ...(pendingSteps.has(original) ? observationAfter.get(original) ?? [] : []),
+          ...after(original),
+        ] }),
+        alternate,
+      }),
+    };
   });
 
   // A statement that builds nothing runs again on its own, in its authored place among the steps.
@@ -587,14 +764,43 @@ export function emitMemos(
     const body = copy(watched.statement, mountReplacements);
     // Replay runs in `_update`; a `var` here is the component's, declared by setup.
     liftVarDeclarations(body);
-    replay.push([watched.statement.start, b.IfStatement({
-      test: changed,
-      consequent: b.BlockStatement({ body: [...watchBefore(watched.statement), body, ...watchAfter(watched.statement, false)] }),
-      alternate: null,
-    })]);
+    replay.push({
+      start: watched.statement.start,
+      group: null,
+      mergeKey: null,
+      statement: b.IfStatement({
+        test: changed,
+        consequent: b.BlockStatement({ body: [...watchBefore(watched.statement), body, ...watchAfter(watched.statement, false)] }),
+        alternate: null,
+      }),
+    });
   }
-  replay.sort(([left], [right]) => left - right);
-  return { setup, snapshots, deferred: deferredCode, update: [...checks, ...replay.map(([, replayed]) => replayed), ...finish] };
+  replay.sort((left, right) => left.start - right.start);
+
+  const replayedStatements: Statement[] = [];
+  const declaredGroups = new Set<MemoGroupPlan>();
+  let previous: { readonly mergeKey: string; readonly statement: Extract<Statement, { type: 'IfStatement' }> } | null = null;
+  for (const entry of replay) {
+    if (canElidePropagation && entry.group !== null && entry.group.steps.length > 1 && !declaredGroups.has(entry.group)) {
+      declaredGroups.add(entry.group);
+      replayedStatements.push(statement('let $$changed = $$condition;', {
+        changed: dirty.get(entry.group)!,
+        condition: groupConditions.get(entry.group)!,
+      }));
+      previous = null;
+    }
+    if (entry.mergeKey !== null && previous !== null && previous.mergeKey === entry.mergeKey
+      && is.IfStatement(entry.statement) && is.BlockStatement(entry.statement.consequent)
+      && is.BlockStatement(previous.statement.consequent)) {
+      previous.statement.consequent.body.push(...entry.statement.consequent.body);
+    } else {
+      replayedStatements.push(entry.statement);
+      previous = entry.mergeKey !== null && is.IfStatement(entry.statement)
+        ? { mergeKey: entry.mergeKey, statement: entry.statement }
+        : null;
+    }
+  }
+  return { setup, snapshots, deferred: deferredCode, update: [...checks, ...replayedStatements, ...finish] };
 }
 
 /**
@@ -607,7 +813,7 @@ function hoistDeclaration(declaration: Extract<Statement, { type: 'VariableDecla
   if (declared.length > 0) {
     setup.push(statement(`${declaration.kind === 'var' ? 'var' : 'let'} ${declared.join(', ')};`, {}));
   }
-  return [statement('($$target = $$value);', { target: declarator.id, value: declarator.init ?? expression('void 0') })];
+  return [statement(is.Identifier(declarator.id) ? '$$target = $$value;' : '($$target = $$value);', { target: declarator.id, value: declarator.init ?? expression('void 0') })];
 }
 
 /** A deferred class declaration: its name is hoisted, its class assigned when reached. */
@@ -617,6 +823,22 @@ function hoistClass(body: Statement, setup: Statement[]): Statement[] {
   // A class declaration and a class expression have the same fields.
   const value = { ...body, type: 'ClassExpression' } as unknown as Expression;
   return [statement('$$name = $$value;', { name: body.id.name, value })];
+}
+
+function isBooleanLiteral(node: Expression, value: boolean): boolean {
+  return is.Literal(node) && node.value === value;
+}
+
+function disjoin(parts: readonly Expression[]): Expression {
+  const kept = parts.filter((part) => !isBooleanLiteral(part, false));
+  if (kept.length === 0) return expression('false');
+  return kept.reduce((left, right) => b.LogicalExpression({ operator: '||', left, right }));
+}
+
+function conjoin(parts: readonly Expression[]): Expression {
+  const kept = parts.filter((part) => !isBooleanLiteral(part, true));
+  if (kept.length === 0) return expression('true');
+  return kept.reduce((left, right) => b.LogicalExpression({ operator: '&&', left, right }));
 }
 
 function canShareBuilder(root: Node): boolean {

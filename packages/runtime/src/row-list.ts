@@ -9,7 +9,7 @@
  * item, the key, then the other attributes and children as written.
  *
  * Row identity and matching are the general path's (`render-value.ts`,
- * `list-index.ts`): `key=` and the key as a string, or `#` and the index without
+ * `list-index.ts`): the normalized key, or `#` and the index without
  * a key; each identity reuses its first previous row; old duplicates are never
  * reused; unmatched rows are removed in their old order, then old duplicates.
  * What differs is only the cost: a row still at its position needs no lookup or
@@ -17,13 +17,17 @@
  * follow the longest increasing subsequence, and a list that is the whole of
  * its parent clears in one call.
  */
-import { createComputation, publishVersions, runningReadsChanged, trackRead } from './computation';
-import { buildInScope, reserveCreationScope } from './creation-scope';
-import { readListLength } from './list-values';
-import { iteratedItems } from './list-map';
-import { lisPositions } from './list-order';
-import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeNode, removeUnlessEnclosed, staysToLeave } from './leave-bridge';
+import { createComputation, publishVersion, runningReadsChanged, trackRead } from './computation';
+import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
+import { iteratedItems, readListLength } from './list-values';
+import { identityOf, ListPass, type Identity, type ListRow } from './list-index';
+import { placeRows } from './list-order';
+import {
+  beginDeferredRemoval, disposeBeforeRemoving, flushDeferredRemovals, leaveInUse,
+  removedWithEnclosing, removeOwnedNode, removeUnlessEnclosed, staysToLeave, takeDeferredRemovals,
+} from './leave-bridge';
 import type { RenderOwner } from './render-value';
+import { writeEpoch } from './write-epoch';
 
 export interface RowEntry {
   /** The row's only root, an element. */
@@ -39,27 +43,43 @@ export type RowKey = (item: unknown, index: number) => unknown;
 /** Create a row and evaluate its sites, except the key. */
 export type RowFactory = (item: unknown, index: number) => RowEntry;
 
-interface Row {
+interface Row extends ListRow {
   readonly entry: RowEntry;
   /** Last item supplied to the entry; targeted refreshes must keep its index. */
   item: unknown;
-  identity: Identity;
   /** The key last evaluated; a primitive key that stays the same keeps its identity. */
   key: unknown;
   index: number;
-  /** Position in the committed list; -1 for a row created by the running pass. */
-  position: number;
-  /** An earlier committed row has the same identity, so this one is never reused. */
-  duplicate: boolean;
-  /** The pass that matched or created it; a row is matched at most once per pass. */
-  taken: number;
+  /** Last mutationTime when this row was evaluated (used when `unedited === 1`), or -1. */
+  time: number;
+  /** Tracked reads captured during creation/update when `unedited === 1`, or null when none. */
+  comp: ReturnType<typeof createComputation> | null;
 }
 
 /**
- * Which items a closed list's edits left alone since its last pass: `true` for all of them, or
- * whether one item was left alone (`uneditedItems`). A row keeping such an item has nothing new.
+ * Lightweight descriptor returned by `uneditedItems` so `reconcile` can skip WeakMap
+ * lookups entirely when no item was edited and avoid checking unknown-edit sentinels per row.
  */
-export type Unedited = boolean | ((item: unknown) => boolean);
+export interface UneditedRecord {
+  readonly editedAt: WeakMap<object, number>;
+  readonly before: number;
+  readonly changed: boolean;
+}
+
+/** Pure non-closed row-reuse hooks supplied by `mutation.ts` (`reuseRow`) so `row-list.ts` never imports `mutation.ts`. */
+export interface ReuseRow {
+  readonly time: () => number;
+  readonly needs: (value: unknown, time: number) => boolean;
+}
+
+/**
+ * Which items a list's edits left alone since its last pass:
+ * - `true` / `UneditedRecord` / predicate: closed list (`compiler/src/optimize/closed-lists.ts`).
+ * - `ReuseRow`: compiler-proven pure non-closed list whose surviving rows skip updates when their
+ *   item identity, mutation clock (`needs`), and tracked reads are unchanged.
+ * - `false`: evaluate every row on every pass.
+ */
+export type Unedited = boolean | ReuseRow | ((item: unknown) => boolean) | UneditedRecord;
 
 /**
  * For rows that also read state outside their list: `unedited` when nothing the site read has
@@ -78,11 +98,7 @@ export function whenQuiet(unedited: Unedited): Unedited {
  */
 export function uneditedItems(editedAt: WeakMap<object, number>, before: number, now: number): Unedited {
   if (before !== now && (editedAt.get(editedAt) ?? 0) > before) return false;
-  // Asked as each row is reached, not once before the pass, also when nothing was edited before
-  // it: a row made earlier in this pass can edit a later row's item (a custom element's
-  // constructor), and the reference, rendering rows in order, shows that edit in the later row.
-  return (item) => item === null || typeof item !== 'object'
-    || ((editedAt.get(item) ?? 0) <= before && (editedAt.get(editedAt) ?? 0) <= before);
+  return { editedAt, before, changed: before !== now };
 }
 
 export interface RowList {
@@ -103,6 +119,8 @@ export interface RowList {
   from(items: unknown, unedited?: Unedited): void;
   /** Register a binding compared strictly with the row key, before the first map. */
   route(peek: () => unknown, version: () => number, key?: object): void;
+  /** Enable invalidation tracking when a row handler can mutate its props (`invalidate`). */
+  watch(): void;
   /** Unsupported keys need the authored map again. */
   changed(): boolean;
   /** Refresh only rows matching a routed binding's previous or current value. */
@@ -125,58 +143,106 @@ interface Route {
   ready: boolean;
 }
 
-/**
- * A row's identity: the key as a string, by value (`1` and `'1'` are one identity),
- * or its position without a key. Building a string per row costs real time on a large
- * list, so a number stands for itself and a string spelling that number becomes it.
- */
-type Identity = number | string;
+function firstNode(row: Row): Node {
+  return row.entry.node;
+}
 
-function identityOf(key: unknown, index: number): Identity {
-  if (key === undefined || key === null) return `#${index}`;
-  if (typeof key === 'number' && Number.isFinite(key)) return key;
+function isObjectOrFn(value: unknown): boolean {
+  return (typeof value === 'object' && value !== null) || typeof value === 'function';
+}
 
-  const text = String(key);
-  const first = text.charCodeAt(0);
+function isPrimitiveKey(value: unknown): boolean {
+  return value !== null && value !== undefined && typeof value !== 'object' && typeof value !== 'function';
+}
 
-  // Only a digit or `-` can start a canonical finite number.
-  if ((first >= 48 && first <= 57) || first === 45) {
-    const value = +text;
-    if (Number.isFinite(value) && String(value) === text) return value;
+function isSafeInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value);
+}
+
+/** Whether a closed-list item was left untouched before and during the current pass. */
+function itemKept(
+  item: unknown,
+  unedited: Unedited,
+  record: UneditedRecord | null,
+  predicate: ((item: unknown) => boolean) | null,
+  startEpoch: number,
+): boolean {
+  if (unedited === true) return true;
+  if (record !== null) {
+    if (!record.changed && writeEpoch() === startEpoch) return true;
+    if (item === null || typeof item !== 'object') return true;
+    const midPass = writeEpoch() !== startEpoch;
+    if (!record.changed && !midPass) return true;
+    if (midPass && (record.editedAt.get(record.editedAt) ?? 0) > record.before) return false;
+    return (record.editedAt.get(item) ?? 0) <= record.before;
   }
-  // `#<index>` is a position. Doubling a key's leading `#` keeps every key apart
-  // from every position, and from every other key.
-  return first === 35 ? `#${text}` : text;
+  return predicate!(item);
 }
 
-/** Whether `row` has the identity of `key` at `index`, without a string when that is decidable. */
-function sameIdentity(row: Row, key: unknown, index: number): boolean {
-  if (key === undefined || key === null) return (row.key === undefined || row.key === null) && row.index === index;
-  // Converting an object key may run its `toString`, so it runs every time.
-  if (key === row.key && typeof key !== 'object' && typeof key !== 'function') return true;
-  return identityOf(key, index) === row.identity;
+/** An absent key depends on position. Object keys run authored conversion. */
+function canReuseKey(row: Row, index: number, indexed: boolean): boolean {
+  if (row.key === null || row.key === undefined) return row.index === index;
+  if (isObjectOrFn(row.key)) return false;
+  return !indexed || row.index === index;
 }
 
-/** An untaken first occurrence with the identity of `key` at `index`. */
-function available(row: Row | undefined, key: unknown, index: number, stamp: number): row is Row {
-  return row !== undefined && row.taken !== stamp && !row.duplicate && sameIdentity(row, key, index);
+/** Whether `row` is an unused, non-duplicate candidate holding the exact same `item`. */
+function directMatch(row: Row | undefined, item: unknown, stamp: number): row is Row {
+  return row !== undefined && Object.is(row.item, item) && row.taken !== stamp && !row.duplicate;
 }
 
+/** A list whose committed rows a server's view prints in order (`view.ts`, `ViewRows`). */
+export interface PrintedRowList extends RowList {
+  /**
+   * The committed rows, in order: their nodes are what the browser's anchor has before it. The
+   * array itself, which the list replaces on commit: one method keeps browser lists small.
+   */
+  committed(): readonly { readonly entry: RowEntry }[];
+}
+
+/**
+ * A server's row list: the same reconciliation with no anchor (`view.ts`, `viewRowList`). Nothing
+ * reads where a row's node is, so nothing is placed, moved or detached; after every commit the
+ * committed rows are what the view prints. Removed rows are disposed in order (`disposeRow`), and
+ * a cleanup that throws stops the rest, as in a browser's list sharing its parent; the rows have
+ * left the committed rows either way, and such a throw during a settlement fails the render.
+ */
+export function createPrintedRowList(
+  owner: RenderOwner, key: RowKey | null, create: RowFactory,
+  keyPath: readonly string[] | null | undefined,
+  scope: CreationScope | undefined,
+): PrintedRowList {
+  return createRowList(null, owner, key, create, keyPath, scope);
+}
+
+/**
+ * A browser's row list, before `anchor`. A server's has none (`createPrintedRowList`), which is
+ * one function rather than a wrapper around a shared one, so a browser's bundle carries no call.
+ */
 export function createRowList(
-  anchor: Text, owner: RenderOwner, key: RowKey | null, create: RowFactory,
+  anchor: Text | null, owner: RenderOwner, key: RowKey | null, create: RowFactory,
   /**
    * The compiler-proven member chain from the item to its key, for routing. Null
    * when the items are records of plain fields (`optimize/closed-lists.ts`), whose
    * key needs no check that a field read gives the same value again.
    */
   keyPath?: readonly string[] | null,
-): RowList {
+  /**
+   * Each row is numbered under this list, by its index when it is built (`adoption.ts`). A server's
+   * view passes the number it reserved, or nothing when unnumbered, where this reserves none either.
+   */
+  scope: CreationScope | undefined = reserveCreationScope(),
+): PrintedRowList {
   let rows: Row[] = [];
   /** Rows created by a pass that threw before committing them. */
   let pending: Row[] | null = null;
   let disposed = false;
   let routes: Route[] | null = null;
   let canRoute = false;
+  /** If set, every committed row's raw key equals this number plus its position. */
+  let keyBase: number | undefined;
+  /** If set, every committed row's sequential numeric identity equals this number plus its position. */
+  let identityBase: number | undefined;
   /** The last pass finished, so every row shows its item. */
   let settled = false;
   /** A row edited what it shows (`invalidate`). */
@@ -185,8 +251,6 @@ export function createRowList(
   let holes = false;
   /** Compiled rows take `(item, index)` only if they read the index. */
   const indexed = create.length > 1;
-  /** Each row is numbered under this list, by its index when it is built (`adoption.ts`). */
-  const scope = reserveCreationScope();
 
   function stableKey(item: unknown, key: unknown): boolean {
     if (keyPath === null) return true;
@@ -205,9 +269,25 @@ export function createRowList(
     return !route.ready || route.version() !== route.seen;
   }
 
+  /** Locate the single committed row matching a routed primitive key, or `undefined`. */
+  function findRoutedRow(value: unknown): Row | undefined {
+    if (keyBase !== undefined) {
+      if (!isSafeInt(value)) return undefined;
+      const position = value - keyBase;
+      return position >= 0 && position < rows.length ? rows[position] : undefined;
+    }
+    // Primitive row keys cannot strictly equal an object, null or undefined.
+    if (!isPrimitiveKey(value)) return undefined;
+    identities ??= new ListPass(rows, pass, null, greatest).lookup();
+    const row = identities.get(identityOf(value, 0));
+    return row !== undefined && row.key === value ? row : undefined;
+  }
+
   /** Shared bindings wake the owner once per list, never once per row. */
   function syncRoutes(): void {
-    for (const route of routes ?? []) {
+    if (routes === null) return;
+    for (let index = 0; index < routes.length; index++) {
+      const route = routes[index]!;
       const computation = route.computation;
       computation?.begin();
       if (route.key !== undefined) trackRead(route.version, null, route.key);
@@ -219,10 +299,6 @@ export function createRowList(
   }
 
   /**
-   * A row's node leaves only the list's own parent, as a slot removes only its own range. One with
-   * `leave` stays where it is until it has left (`leave.ts`); the rows around it are placed as usual.
-   */
-  /**
    * A row's disposal, then its node's removal (`remove`; none when an enclosing region removes it):
    * what the row holds leaves with it.
    */
@@ -232,10 +308,41 @@ export function createRowList(
     else remove?.();
   }
 
-  function detach(row: Row): void {
-    const node = row.entry.node;
-    const parent = node.parentNode;
-    if (parent !== null && parent === anchor.parentNode) removeNode(parent, node);
+  /** Dispose a connected row with nested disposals using zero-closure deferral. */
+  function disposeDeferred(entry: RowEntry, target: Text): void {
+    const node = entry.node;
+    const own = beginDeferredRemoval(node);
+    try {
+      entry.dispose!();
+    } finally {
+      if (own) {
+        const waiting = takeDeferredRemovals();
+        try {
+          removeOwnedNode(target, node);
+        } finally {
+          flushDeferredRemovals(waiting);
+        }
+      } else {
+        removeOwnedNode(target, node);
+      }
+    }
+  }
+
+  function disposeAndDetach(row: Row): void {
+    // Replacing a raw key can retire a single row outside removeRows.
+    if (anchor === null) {
+      disposeRow(row);
+      return;
+    }
+    if (leaveInUse()) {
+      disposeRow(row, () => removeOwnedNode(anchor, row.entry.node));
+      return;
+    }
+    if (row.entry.dispose === undefined) {
+      removeOwnedNode(anchor, row.entry.node);
+      return;
+    }
+    disposeDeferred(row.entry, anchor);
   }
 
   /**
@@ -245,9 +352,14 @@ export function createRowList(
    * `ab37edf4`). A row staying to leave would be cut short.
    */
   function holdsOnly(removed: readonly Row[], remaining: number): boolean {
-    const parent = anchor.parentNode;
-    if (remaining !== 0 || parent === null || parent.lastChild !== anchor
-      || parent.childNodes.length !== removed.length + 1) return false;
+    const parent = anchor!.parentNode;
+    if (remaining !== 0 || parent === null || parent.lastChild !== anchor) return false;
+    // A static child or a preceding slot's text anchor rules out a bulk
+    // clear. Avoid materializing a live NodeList just before all the edits.
+    // Duplicates may be disposed out of DOM order, so check membership.
+    const first = parent.firstChild;
+    if (first !== removed[0]?.entry.node && !removed.some(row => row.entry.node === first)) return false;
+    if (parent.childNodes.length !== removed.length + 1) return false;
     for (const row of removed) {
       if (row.entry.node.parentNode !== parent) return false;
       if (leaveInUse() && staysToLeave(row.entry.node)) return false;
@@ -257,8 +369,8 @@ export function createRowList(
 
   /** Take `removed` out: in one call when the parent holds only them, otherwise one by one. */
   function takeOut(removed: readonly Row[], remaining: number): void {
-    if (holdsOnly(removed, remaining)) (anchor.parentNode as ParentNode).replaceChildren(anchor);
-    else for (const row of removed) detach(row);
+    if (holdsOnly(removed, remaining)) (anchor!.parentNode as ParentNode).replaceChildren(anchor!);
+    else for (const row of removed) removeOwnedNode(anchor!, row.entry.node);
   }
 
   /**
@@ -266,15 +378,36 @@ export function createRowList(
    * that holds only these rows and the anchor clears in one call.
    */
   function removeRows(removed: readonly Row[], remaining: number): void {
+    // A server's: disposed in order, with nothing to take out (`createPrintedRowList`).
+    if (anchor === null) {
+      for (const row of removed) disposeRow(row);
+      return;
+    }
     // Inside a node an enclosing region removes, the rows go after that node has gone, by then
     // usually off the page (`removeUnlessEnclosed`).
     if (removedWithEnclosing(anchor)) {
-      for (const row of removed) disposeRow(row);
-      removeUnlessEnclosed(anchor, () => takeOut(removed, remaining));
+      try {
+        for (const row of removed) disposeRow(row);
+      } finally {
+        removeUnlessEnclosed(anchor, () => takeOut(removed, remaining));
+      }
       return;
     }
     if (!holdsOnly(removed, remaining)) {
-      for (const row of removed) disposeRow(row, () => detach(row));
+      if (!leaveInUse()) {
+        let parent = anchor.parentNode;
+        for (let i = 0; i < removed.length; i++) {
+          const row = removed[i]!;
+          if (row.entry.dispose === undefined) {
+            if (parent !== null && row.entry.node.parentNode === parent) parent.removeChild(row.entry.node);
+          } else {
+            disposeAndDetach(row);
+            parent = !leaveInUse() ? anchor.parentNode : null;
+          }
+        }
+        return;
+      }
+      for (const row of removed) disposeAndDetach(row);
       return;
     }
     // Rows with nothing to dispose hold no region and run no code: no frame, and the check just
@@ -284,7 +417,8 @@ export function createRowList(
       return;
     }
     // A disposal can move nodes: `takeOut` checks again.
-    disposeBeforeRemoving(removed.map((row) => row.entry.node), () => {
+    const roots = leaveInUse() ? removed.map((row) => row.entry.node) : [anchor];
+    disposeBeforeRemoving(roots, () => {
       for (const row of removed) row.entry.dispose?.call(row.entry);
     }, () => takeOut(removed, remaining));
   }
@@ -304,31 +438,469 @@ export function createRowList(
    */
   let greatest = -Infinity;
 
-  function lookup(): Map<Identity, Row> {
-    if (identities === null) {
-      identities = new Map();
-      // The running pass may have created rows before anything needed the index.
-      // Committed rows go last: a row replacing one of them only takes over on commit.
-      for (const row of pending ?? []) if (!row.duplicate) identities.set(row.identity, row);
-      for (const row of rows) if (!row.duplicate) identities.set(row.identity, row);
-    }
-    return identities;
-  }
-
-  function forget(row: Row): void {
-    if (identities?.get(row.identity) === row) identities.delete(row.identity);
-  }
-
   function recover(): void {
     // A key or row expression threw during the last pass. Its new rows were
     // never placed or committed; the committed rows still show valid items.
     if (pending === null) return;
     const created = pending;
     pending = null;
+    // An interrupted pass may have inserted new identities in the retained map.
+    identities = null;
     for (const row of created) {
-      forget(row);
-      disposeRow(row, () => row.entry.node.parentNode?.removeChild(row.entry.node));
+      if (anchor === null) disposeRow(row);
+      else disposeRow(row, () => row.entry.node.parentNode?.removeChild(row.entry.node));
     }
+  }
+
+  /** Reusable computation lent to pure non-closed rows that read no tracked state. */
+  let spareComp: ReturnType<typeof createComputation> | null = null;
+  /** Active `ReuseRow` hooks from the most recent pure non-closed pass, for `refresh()`. */
+  let activeReuse: ReuseRow | null = null;
+
+  /** Build a new row entry, capturing tracked reads when `reuse !== null`. */
+  function makeRow(
+    item: unknown, index: number, identity: Identity, rowKey: unknown,
+    position: number, duplicate: boolean, stamp: number, reuse: ReuseRow | null,
+  ): Row | null {
+    const activePending = pending;
+    let entry: RowEntry;
+    let time = -1;
+    let comp: ReturnType<typeof createComputation> | null = null;
+    if (reuse === null) {
+      entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
+    } else {
+      const c = spareComp ?? createComputation();
+      spareComp = null;
+      time = reuse.time();
+      c.begin();
+      try {
+        entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
+      } finally {
+        c.end();
+      }
+      if (c.reusableForRow()) {
+        spareComp = c;
+      } else {
+        c.share();
+        comp = c;
+      }
+    }
+    if (pending !== activePending || disposed) {
+      entry.dispose?.();
+      return null;
+    }
+    return { entry, item, identity, key: rowKey, index, position, duplicate, taken: stamp, time, comp };
+  }
+
+  /** Update an existing row, refreshing its mutation clock and tracked reads when `reuse !== null`. */
+  function updateRow(row: Row, item: unknown, index: number, reuse: ReuseRow | null): void {
+    row.item = item;
+    if (reuse === null) {
+      row.entry.update(item, index);
+      return;
+    }
+    const c = row.comp ?? spareComp ?? createComputation();
+    if (c === spareComp) spareComp = null;
+    const time = reuse.time();
+    c.begin();
+    try {
+      row.entry.update(item, index);
+    } finally {
+      c.end();
+    }
+    row.time = time;
+    if (c.reusableForRow()) {
+      row.comp = null;
+      spareComp = c;
+    } else {
+      c.share();
+      row.comp = c;
+    }
+  }
+
+  /** Whether a pure non-closed row keeping its item needs no update on this pass. */
+  function reuseClean(row: Row, item: unknown, reuse: ReuseRow): boolean {
+    const now = reuse.time();
+    if (row.time === now && row.comp === null) return true;
+    if (reuse.needs(item, row.time) || row.comp?.changed() || now !== reuse.time()) return false;
+    row.time = now;
+    row.comp?.share();
+    return true;
+  }
+
+  /** Verify `key(item, index)` still matches `row.key` and stays route-stable. `-1` = aborted, `0` = mismatch, `1` = ok. */
+  function checkSameKey(row: Row, item: unknown, index: number, stamp: number): -1 | 0 | 1 {
+    const rowKey = key!(item, index);
+    if (pass !== stamp || disposed) return -1;
+    if (!Object.is(row.key, rowKey) || isObjectOrFn(rowKey) || (routes !== null && !stableKey(item, rowKey))) return 0;
+    return 1;
+  }
+
+  /** Track consecutive integer base across sequential positions. */
+  function stepBase(base: number | undefined, value: unknown, position: number): number | undefined {
+    if (position === 0) return isSafeInt(value) ? value : undefined;
+    return base !== undefined && isSafeInt(value) && value === base + position ? base : undefined;
+  }
+
+  /** Fast clear when emptying a list that has no duplicate-key disposal ordering to separate. */
+  function fastClear(previous: Row[]): boolean {
+    if (previous.length === 0) {
+      settled = true;
+      return true;
+    }
+    for (let i = 0; i < previous.length; i++) {
+      if (previous[i]!.duplicate) return false;
+    }
+    rows = [];
+    identities = null;
+    keyBase = undefined;
+    identityBase = undefined;
+    greatest = -Infinity;
+    holes = false;
+    canRoute = routes !== null && key !== null;
+    settled = true;
+    removeRows(previous, 0);
+    return true;
+  }
+
+  /**
+   * Single-pass initial mount when no previous rows exist: skips ListPass, neighbor checks,
+   * removed/placed bookkeeping, and the second position/base scan while preserving duplicate-key,
+   * hole, throwing-key recovery, and reentrancy semantics.
+   */
+  function mountFresh(array: readonly unknown[], length: number, dense: boolean, stamp: number, reuse: ReuseRow | null): void {
+    const next: Row[] = [];
+    pending = next;
+    let map: Map<Identity, Row> | null = null;
+    let maxId = -Infinity;
+    let hasHoles = false;
+    let routeable = routes !== null && key !== null;
+    let base: number | undefined;
+    let idBase: number | undefined;
+    for (let index = 0; index < length; index++) {
+      if (!dense) {
+        const present = index in array;
+        if (pending !== next || disposed) return;
+        if (!present) {
+          hasHoles = true;
+          continue;
+        }
+      }
+      const item = array[index];
+      if (pending !== next || disposed) return;
+      const rowKey = key === null ? undefined : key(item, index);
+      if (pending !== next || disposed) return;
+      const identity: Identity = key === null ? `#${index}` : identityOf(rowKey, index);
+      if (pending !== next || disposed) return;
+      let duplicate = false;
+      if (key !== null) {
+        if (typeof identity === 'number' && identity > maxId) {
+          maxId = identity;
+        } else {
+          if (map === null) {
+            map = new Map();
+            for (let j = 0; j < next.length; j++) {
+              const existing = next[j]!;
+              map.set(existing.identity, existing);
+            }
+          }
+          duplicate = map.has(identity);
+        }
+      }
+      const position = next.length;
+      const row = makeRow(item, index, identity, rowKey, position, duplicate, stamp, reuse);
+      if (row === null) return;
+      next.push(row);
+      if (map !== null && !duplicate) map.set(identity, row);
+      if (routeable) {
+        if (!isPrimitiveKey(rowKey) || duplicate || !stableKey(item, rowKey)) {
+          routeable = false;
+          base = undefined;
+        } else {
+          base = stepBase(base, rowKey, position);
+        }
+        if (pending !== next || disposed) return;
+      }
+      if (key !== null) idBase = stepBase(idBase, identity, position);
+    }
+    pending = null;
+    identities = map;
+    greatest = next.length === 0 ? -Infinity : maxId;
+    keyBase = routeable ? base : undefined;
+    identityBase = idBase;
+    holes = hasHoles;
+    rows = next;
+    canRoute = routeable;
+    settled = true;
+    if (anchor !== null && next.length > 0) insertRows(next, 0, next.length - 1, anchor);
+  }
+
+  /**
+   * Same-length fast path for closed lists (`trusted`) and pure non-closed lists (`reuse`):
+   * handles in-place mutable item edits, immutable same-key item replacements, and no-op copies
+   * without allocating ListPass or running placeRows.
+   * Returns `true` if committed or superseded; `false` to fall back to general reconciliation.
+   */
+  function tryInPlace(
+    array: readonly unknown[],
+    previous: Row[],
+    length: number,
+    stamp: number,
+    dense: boolean,
+    reuse: ReuseRow | null,
+    unedited: Unedited,
+    record: UneditedRecord | null,
+    predicate: ((item: unknown) => boolean) | null,
+    startEpoch: number,
+  ): boolean {
+    const reuseNow = reuse !== null ? reuse.time() : -1;
+    let dirty: number[] | null = null;
+    let dirtyItems: unknown[] | null = null;
+    for (let index = 0; index < length; index++) {
+      if (!dense) {
+        const present = index in array;
+        if (pass !== stamp || disposed) return true;
+        if (!present) return false;
+      }
+      const item = array[index];
+      if (pass !== stamp || disposed) return true;
+      const row = previous[index]!;
+      if (Object.is(row.item, item)) {
+        if (!canReuseKey(row, index, indexed)) return false;
+        if (reuse !== null) {
+          if (key !== null) {
+            const k = checkSameKey(row, item, index, stamp);
+            if (k !== 1) return k === -1;
+          }
+          if (!(row.time === reuseNow && row.comp === null && writeEpoch() === startEpoch) && !reuseClean(row, item, reuse)) {
+            if (pass !== stamp || disposed) return true;
+            if (row.duplicate) return false;
+            (dirty ??= []).push(index);
+            (dirtyItems ??= []).push(item);
+          }
+        } else if (!itemKept(item, unedited, record, predicate, startEpoch)) {
+          if (pass !== stamp || disposed) return true;
+          if (row.duplicate) return false;
+          (dirty ??= []).push(index);
+          (dirtyItems ??= []).push(item);
+        }
+      } else {
+        // Immutable replacement (`result[i] = { ...row, label }`): stays in place if its key matches.
+        if (key === null || row.duplicate) return false;
+        const k = checkSameKey(row, item, index, stamp);
+        if (k !== 1) return k === -1;
+        (dirty ??= []).push(index);
+        (dirtyItems ??= []).push(item);
+      }
+    }
+    if (dirty === null) {
+      settled = true;
+      return true;
+    }
+    if (reuse === null && key !== null) {
+      for (let d = 0; d < dirty.length; d++) {
+        const index = dirty[d]!;
+        const row = previous[index]!;
+        const nextItem = dirtyItems![d];
+        // Immutable replacements already verified their key above; check mutated same-identity items.
+        if (!Object.is(row.item, nextItem)) continue;
+        const k = checkSameKey(row, nextItem, index, stamp);
+        if (k !== 1) return k === -1;
+      }
+    }
+    for (let d = 0; d < dirty.length; d++) {
+      const index = dirty[d]!;
+      const row = previous[index]!;
+      const nextItem = dirtyItems![d];
+      const epoch = writeEpoch();
+      updateRow(row, nextItem, index, reuse);
+      if (pass !== stamp || disposed) return true;
+      if (writeEpoch() !== epoch) {
+        for (let rest = index + 1; rest < length; rest++) {
+          const nextRow = previous[rest]!;
+          const restItem = array[rest];
+          if (pass !== stamp || disposed) return true;
+          const clean = Object.is(nextRow.item, restItem) && (reuse !== null
+            ? reuseClean(nextRow, restItem, reuse)
+            : itemKept(restItem, unedited, record, predicate, startEpoch));
+          if (pass !== stamp || disposed) return true;
+          if (!clean) {
+            updateRow(nextRow, restItem, rest, reuse);
+            if (pass !== stamp || disposed) return true;
+          }
+        }
+        break;
+      }
+    }
+    settled = true;
+    return true;
+  }
+
+  /**
+   * Pure removal (common prefix + suffix) and pure insertion (common prefix + suffix with fresh
+   * increasing numeric keys) on dense closed lists without ListPass or placeRows.
+   * Returns `true` if committed or superseded; `false` to fall back to general reconciliation.
+   */
+  function tryPrefixSuffix(
+    array: readonly unknown[],
+    previous: Row[],
+    length: number,
+    stamp: number,
+    dense: boolean,
+    unedited: Unedited,
+    record: UneditedRecord | null,
+    predicate: ((item: unknown) => boolean) | null,
+    startEpoch: number,
+  ): boolean {
+    const minLen = length < previous.length ? length : previous.length;
+    let prefix = 0;
+    while (prefix < minLen) {
+      if (!dense) {
+        const present = prefix in array;
+        if (pass !== stamp || disposed) return true;
+        if (!present) break;
+      }
+      const item = array[prefix];
+      if (pass !== stamp || disposed) return true;
+      const row = previous[prefix]!;
+      if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, prefix, indexed)
+        || !itemKept(item, unedited, record, predicate, startEpoch)) {
+        if (pass !== stamp || disposed) return true;
+        break;
+      }
+      if (pass !== stamp || disposed) return true;
+      prefix++;
+    }
+    let suffix = 0;
+    while (prefix + suffix < minLen) {
+      const nextIdx = length - 1 - suffix;
+      const prevIdx = previous.length - 1 - suffix;
+      if (!dense) {
+        const present = nextIdx in array;
+        if (pass !== stamp || disposed) return true;
+        if (!present) break;
+      }
+      const item = array[nextIdx];
+      if (pass !== stamp || disposed) return true;
+      const row = previous[prevIdx]!;
+      if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, nextIdx, indexed)
+        || !itemKept(item, unedited, record, predicate, startEpoch)) {
+        if (pass !== stamp || disposed) return true;
+        break;
+      }
+      if (pass !== stamp || disposed) return true;
+      suffix++;
+    }
+
+    if (length < previous.length && prefix + suffix === length) {
+      // Pure removal of `previous[prefix .. previous.length - suffix - 1]`.
+      const removeEnd = previous.length - suffix;
+      for (let i = prefix; i < removeEnd; i++) {
+        if (previous[i]!.duplicate) return false;
+      }
+      const removed = previous.slice(prefix, removeEnd);
+      if (identities !== null) {
+        for (let i = 0; i < removed.length; i++) identities.delete(removed[i]!.identity);
+      }
+      const next = new Array<Row>(length);
+      for (let i = 0; i < prefix; i++) next[i] = previous[i]!;
+      for (let i = 0; i < suffix; i++) {
+        const row = previous[removeEnd + i]!;
+        row.position = row.index = prefix + i;
+        next[prefix + i] = row;
+      }
+      if (prefix === 0) {
+        if (keyBase !== undefined) keyBase += removed.length;
+        if (identityBase !== undefined) identityBase += removed.length;
+      } else if (suffix > 0) {
+        keyBase = identityBase = undefined;
+      }
+      rows = next;
+      settled = true;
+      removeRows(removed, next.length);
+      return true;
+    }
+
+    if (length > previous.length && prefix + suffix === previous.length) {
+      // Pure insertion of `array[prefix .. length - suffix - 1]` with fresh increasing numeric keys.
+      const insertCount = length - previous.length;
+      const insertKeys = new Array<number>(insertCount);
+      const insertItems = new Array<unknown>(insertCount);
+      let maxId = greatest;
+      let routeableInsert = canRoute;
+      for (let i = 0; i < insertCount; i++) {
+        const index = prefix + i;
+        if (!dense) {
+          const present = index in array;
+          if (pass !== stamp || disposed) return true;
+          if (!present) return false;
+        }
+        const item = array[index];
+        if (pass !== stamp || disposed) return true;
+        const rowKey = key!(item, index);
+        if (pass !== stamp || disposed) return true;
+        if (typeof rowKey !== 'number' || !Number.isFinite(rowKey) || rowKey <= maxId) return false;
+        if (routeableInsert && !stableKey(item, rowKey)) {
+          if (pass !== stamp || disposed) return true;
+          routeableInsert = false;
+        }
+        maxId = rowKey;
+        insertKeys[i] = rowKey;
+        insertItems[i] = item;
+      }
+      const inserted = new Array<Row>(insertCount);
+      const createdPending: Row[] = [];
+      const createEpoch = writeEpoch();
+      pending = createdPending;
+      for (let i = 0; i < insertCount; i++) {
+        const index = prefix + i;
+        const rowKey = insertKeys[i]!;
+        const row = makeRow(insertItems[i], index, rowKey, rowKey, index, false, stamp, null);
+        if (row === null) return true;
+        inserted[i] = row;
+        createdPending.push(row);
+        identities?.set(rowKey, row);
+      }
+      pending = null;
+      if (suffix > 0 && writeEpoch() !== createEpoch) {
+        for (let i = 0; i < suffix; i++) {
+          const row = previous[prefix + i]!;
+          if (!itemKept(row.item, unedited, record, predicate, startEpoch)) {
+            if (pass !== stamp || disposed) return true;
+            row.entry.update(row.item, prefix + insertCount + i);
+            if (pass !== stamp || disposed) return true;
+          }
+        }
+      }
+      if (anchor !== null) {
+        insertRows(inserted, 0, insertCount - 1, suffix === 0 ? anchor : previous[prefix]!.entry.node);
+      }
+      const next = new Array<Row>(length);
+      for (let i = 0; i < prefix; i++) next[i] = previous[i]!;
+      for (let i = 0; i < insertCount; i++) next[prefix + i] = inserted[i]!;
+      for (let i = 0; i < suffix; i++) {
+        const row = previous[prefix + i]!;
+        row.position = row.index = prefix + insertCount + i;
+        next[prefix + insertCount + i] = row;
+      }
+      greatest = maxId;
+      if (suffix === 0) {
+        for (let i = 0; i < insertCount; i++) {
+          const pos = prefix + i;
+          const k = insertKeys[i]!;
+          keyBase = stepBase(keyBase, k, pos);
+          identityBase = stepBase(identityBase, k, pos);
+        }
+      } else {
+        keyBase = identityBase = undefined;
+      }
+      rows = next;
+      canRoute = routeableInsert;
+      settled = true;
+      return true;
+    }
+
+    return false;
   }
 
   /** `dense`: a hole is an `undefined` item (`from`), not skipped (`map`). */
@@ -337,111 +909,107 @@ export function createRowList(
     // Rows are current only after a pass that finished, with no routed value or
     // invalidation since: those need the rows evaluated even with the same items.
     const current = settled && !invalidated && !(routes?.some(routeChanged) ?? false);
-    // A row keeping an item no edit touched has nothing new to show. After an edit of some items
-    // (`rows[i].label = x`), only their rows are evaluated.
-    const trusted = current && unedited !== false;
-    const kept = (item: unknown): boolean => trusted && (unedited === true || (unedited as (item: unknown) => boolean)(item));
+    // Pure non-closed list (`ReuseRow`): reuse surviving rows whose item, mutation clock, and reads are unchanged.
+    const reuse = typeof unedited === 'object' && unedited !== null && 'needs' in unedited ? unedited : null;
+    if (reuse !== null) activeReuse = reuse;
+    // Closed list: a row keeping an item no edit touched has nothing new to show.
+    const trusted = current && reuse === null && unedited !== false;
+    const record = trusted && typeof unedited === 'object' && unedited !== null ? unedited as UneditedRecord : null;
+    const predicate = trusted && typeof unedited === 'function' ? unedited : null;
+    const startEpoch = (trusted && unedited !== true) || reuse !== null ? writeEpoch() : 0;
     settled = false;
     invalidated = false;
     const previous = rows;
+    const stamp = ++pass;
     const length = readListLength(array);
+    if (pass !== stamp || disposed) return;
+
+    if (length === 0 && fastClear(previous)) return;
+    if (previous.length === 0 && length > 0) {
+      mountFresh(array, length, dense, stamp, reuse);
+      return;
+    }
+    if (!holes && previous.length > 0) {
+      if (length === previous.length && (trusted || (current && reuse !== null))) {
+        if (tryInPlace(array, previous, length, stamp, dense, reuse, unedited, record, predicate, startEpoch)) return;
+      } else if (trusted && key !== null) {
+        if (tryPrefixSuffix(array, previous, length, stamp, dense, unedited, record, predicate, startEpoch)) return;
+      }
+    }
+
     const next: Row[] = [];
     // Applied on commit: a pass that throws leaves the committed rows as they were.
     // A row's index is its position in `next` unless the array has holes.
     let indexes: number[] | null = null;
-    const created: Row[] = [];
+    const matches = new ListPass(previous, stamp, identities, greatest, identityBase);
+    const created = matches.created;
     /** Matched rows whose key value changed, with the rows that replace them. */
     const replaced: [old: Row, row: Row][] = [];
     pending = created;
-    const stamp = ++pass;
-    let ordered = true;
     let routeable = routes !== null && key !== null;
-    let last = -1;
-    // A getter read by a key or row can render this site again, or dispose it.
-    // The nested pass recovers this one's new rows and reconciles from the
-    // committed rows; this pass then stops without committing anything.
-    const superseded = (): boolean => pending !== created || disposed;
     for (let index = 0; index < length; index++) {
-      if (!dense && !(index in array)) continue;
+      if (!dense) {
+        const present = index in array;
+        if (pending !== created || disposed) return;
+        if (!present) continue;
+      }
       if (indexes === null && index !== next.length) indexes = next.map((_, position) => position);
       const item = array[index];
-      let row: Row | undefined = previous[last + 1];
-      // The same item in the next row or the one before: unedited, so its key is
-      // the same too, and neither the key nor the row needs evaluating.
-      if (trusted && key !== null && kept(item)) {
-        if (row === undefined || row.item !== item || row.taken === stamp || row.duplicate) row = previous[last - 1];
-        if (row !== undefined && row.item === item && row.taken !== stamp && !row.duplicate && (!indexed || row.index === index)) {
-          row.taken = stamp;
-          if (row.position < last) ordered = false;
-          last = row.position;
+      if (pending !== created || disposed) return;
+      let row = matches.neighbor(1);
+      // The next or previous row can sometimes skip both key and body.
+      const keepDirect = key !== null && trusted && itemKept(item, unedited, record, predicate, startEpoch);
+      if (pending !== created || disposed) return;
+      if (keepDirect) {
+        if (!directMatch(row, item, stamp)) {
+          row = matches.neighbor(-1);
+          if (!directMatch(row, item, stamp)) {
+            row = matches.neighbor(2);
+            if (!directMatch(row, item, stamp) && index < previous.length) row = previous[index];
+          }
+        }
+        if (directMatch(row, item, stamp) && canReuseKey(row, index, indexed)) {
+          matches.keep(row);
           if (routeable && !canRoute) routeable = false;
           next.push(row);
           indexes?.push(index);
           continue;
         }
-        row = previous[last + 1];
       }
       const rowKey = key === null ? undefined : key(item, index);
-      if (superseded()) return;
-      // First-unused matching: a committed row that is not a duplicate is the
-      // only first occurrence of its identity, so any such untaken row whose
-      // identity agrees is the match. Try the rows after and before the last
-      // match (unchanged, shifted, inserted or reversed runs); else look it up.
-      if (!available(row, rowKey, index, stamp)) row = previous[last - 1];
-      let identity: Identity | null = null;
-      let duplicate = false;
-      if (!available(row, rowKey, index, stamp)) {
-        if (typeof rowKey === 'number' && rowKey > greatest && rowKey !== Infinity) {
-          identity = rowKey;
-          row = undefined;
-        } else {
-          identity = identityOf(rowKey, index);
-          row = lookup().get(identity);
-          // Taken already by an earlier item (or created by it): a duplicate.
-          if (row !== undefined && row.taken === stamp) {
-            duplicate = true;
-            row = undefined;
-          }
-        }
-      }
+      if (pending !== created || disposed) return;
+      const samePrimitive = row !== undefined && row.key === rowKey
+        && rowKey !== null && !isObjectOrFn(rowKey) && (rowKey !== undefined || row.index === index);
+      const identity = samePrimitive ? row!.identity : identityOf(rowKey, index);
+      if (pending !== created || disposed) return;
+      row = matches.take(identity);
       let old: Row | undefined;
-      if (row !== undefined) {
-        row.taken = stamp;
-        if (!Object.is(row.key, rowKey)) {
-          // Same identity, another key value (`1` after `'1'`, `-0` after `0`):
-          // a value slot mounts its row again (`render-value.ts`, `writeProgram`).
-          old = row;
-          identity ??= row.identity;
-          row = undefined;
-        }
+      if (row !== undefined && !Object.is(row.key, rowKey)) {
+        old = row;
+        row = undefined;
       }
       if (row === undefined) {
-        const entry = buildInScope(scope, `r${index}`, () => create(item, index));
-        if (superseded()) {
-          entry.dispose?.();
-          return;
-        }
-        row = { entry, item, identity: identity!, key: rowKey, index, position: -1, duplicate, taken: stamp };
-        created.push(row);
-        if (typeof identity === 'number' && identity > greatest) greatest = identity;
+        const built = makeRow(item, index, identity, rowKey, -1, matches.duplicate, stamp, reuse);
+        if (built === null) return;
+        row = built;
+        matches.add(row, old !== undefined);
         if (old !== undefined) replaced.push([old, row]);
-        else if (!duplicate) identities?.set(row.identity, row);
       } else {
-        if (row.position < last) ordered = false;
-        last = row.position;
-        // Found by key, further away: the same reasoning holds.
-        if (!kept(item) || row.item !== item || (indexed && row.index !== index)) {
-          row.item = item;
-          row.entry.update(item, index);
-          if (superseded()) return;
+        matches.keep(row);
+        let skip = false;
+        if (Object.is(row.item, item) && (!indexed || row.index === index)) {
+          if (trusted) skip = itemKept(item, unedited, record, predicate, startEpoch);
+          else if (reuse !== null && current) skip = reuseClean(row, item, reuse);
+          if (pending !== created || disposed) return;
+        }
+        if (!skip) {
+          updateRow(row, item, index, reuse);
+          if (pending !== created || disposed) return;
         }
       }
-      // These identities may alias or invoke authored conversion. Re-evaluate
-      // the authored map on a routed change instead of using a cached lookup.
       if (routeable) {
-        if (rowKey === null || rowKey === undefined || typeof rowKey === 'object'
-          || typeof rowKey === 'function' || row.duplicate || !stableKey(item, rowKey)) routeable = false;
-        if (superseded()) return;
+        if (!isPrimitiveKey(rowKey) || row.duplicate || !stableKey(item, rowKey)) routeable = false;
+        if (pending !== created || disposed) return;
       }
       next.push(row);
       indexes?.push(index);
@@ -449,86 +1017,53 @@ export function createRowList(
 
     // Commit. Authored code runs again only in the removed rows' disposal.
     pending = null;
-    // The general order: unmatched first occurrences, then old duplicates.
-    const removed: Row[] = [];
-    for (const row of previous) if (row.taken !== stamp && !row.duplicate) removed.push(row);
-    for (const row of previous) if (row.taken !== stamp && row.duplicate) removed.push(row);
-    // With no old row staying, they leave first, as the general path removes them
-    // before it mounts anything. The parent then holds only them, and clears in one call.
+    const removed = matches.removed();
+    const ordered = matches.ordered;
+    identities = matches.identities;
+    greatest = matches.greatest;
     const nothingStays = removed.length > 0 && removed.length === previous.length && replaced.length === 0;
-    // Forgetting every row one by one costs more than building the index again.
-    if (nothingStays || next.length === 0) identities = null;
-    else for (const row of removed) forget(row);
-    // No row is left to collide with, so the same ids can come back without a lookup.
     if (next.length === 0) greatest = -Infinity;
     for (const [, row] of replaced) identities?.set(row.identity, row);
-    if (!nothingStays && (!ordered || created.length > 0)) place(next);
-    // A matched row kept its key: another key value would have replaced it above. The
-    // same rows in the same order at the same indexes have nothing to record.
+    if (anchor !== null && !nothingStays && (!ordered || created.length > 0)) {
+      placeRows(next, ordered, anchor, firstNode, insertRows, created.length);
+    }
     if (!ordered || created.length > 0 || next.length !== previous.length || indexes !== null || holes) {
+      let base: number | undefined;
+      let idBase: number | undefined;
       for (let position = 0; position < next.length; position++) {
         const row = next[position]!;
         row.index = indexes === null ? position : indexes[position]!;
         row.position = position;
+        if (routeable) base = stepBase(base, row.key, position);
+        if (key !== null) idBase = stepBase(idBase, row.identity, position);
       }
+      keyBase = base;
+      identityBase = idBase;
     }
     holes = indexes !== null;
     rows = next;
     canRoute = routeable;
     settled = true;
     if (nothingStays) {
-      // A cleanup that throws must not leave the committed rows out of the page.
       try {
         removeRows(removed, 0);
       } finally {
-        if (!disposed && next.length > 0) insertRows(next, 0, next.length - 1, anchor);
+        if (!disposed && next.length > 0 && anchor !== null) insertRows(next, 0, next.length - 1, anchor);
       }
       return;
     }
     if (removed.length > 0) removeRows(removed, next.length);
-    // A value slot writes its rows after the unmatched ones are removed.
-    for (const [old] of replaced) disposeRow(old, () => detach(old));
-  }
-
-  /** Insert new rows and move retained ones, keeping the longest ordered run in place. */
-  function place(next: readonly Row[]): void {
-    const sequence: number[] = [];
-    let ordered = true;
-    let last = -1;
-    for (const row of next) {
-      sequence.push(row.position);
-      if (row.position >= 0) {
-        if (row.position < last) ordered = false;
-        last = row.position;
-      }
-    }
-    // `lisPositions` returns a shared buffer; it is read before any other call.
-    const kept = ordered ? null : lisPositions(sequence, 0, sequence.length);
-    const stays = (position: number) => sequence[position]! >= 0 && (kept === null || kept[position] === true);
-    let before: Node = anchor;
-    let position = next.length - 1;
-    while (position >= 0) {
-      if (stays(position)) {
-        before = next[position]!.entry.node;
-        position--;
-        continue;
-      }
-      let start = position;
-      while (start > 0 && !stays(start - 1)) start--;
-      insertRows(next, start, position, before);
-      before = next[start]!.entry.node;
-      position = start - 1;
-    }
+    for (const [old] of replaced) disposeAndDetach(old);
   }
 
   /** A run of new or moved rows goes in as one fragment, as the old list did. */
   function insertRows(next: readonly Row[], start: number, end: number, before: Node): void {
-    const parent = anchor.parentNode!;
+    const parent = anchor!.parentNode!;
     if (start === end) {
       parent.insertBefore(next[start]!.entry.node, before);
       return;
     }
-    const fragment = anchor.ownerDocument.createDocumentFragment();
+    const fragment = anchor!.ownerDocument.createDocumentFragment();
     for (let index = start; index <= end; index++) fragment.appendChild(next[index]!.entry.node);
     parent.insertBefore(fragment, before);
   }
@@ -539,18 +1074,20 @@ export function createRowList(
     const committed = rows;
     rows = [];
     identities = null;
+    keyBase = undefined;
+    identityBase = undefined;
     canRoute = false;
     if (committed.length > 0) removeRows(committed, 0);
   }
 
-  // The mapping site reads this version, so `invalidate` re-runs that site.
-  const versionKey = {};
+  // Lazily allocated when `watch()` is called for a leaf whose handler can mutate its props.
+  let versionKey: object | null = null;
   let version = 0;
   const current = () => version;
   return {
     map(receiver, unedited = false) {
       if (disposed) return;
-      trackRead(current, null, versionKey);
+      if (versionKey !== null) trackRead(current, null, versionKey);
 
       let items: readonly unknown[];
       if (Array.isArray(receiver)) {
@@ -566,7 +1103,7 @@ export function createRowList(
     },
     from(items, unedited = false) {
       if (disposed) return;
-      trackRead(current, null, versionKey);
+      if (versionKey !== null) trackRead(current, null, versionKey);
       reconcile(iteratedItems(items), unedited, true);
       if (!disposed) syncRoutes();
     },
@@ -577,6 +1114,9 @@ export function createRowList(
         computation: key === undefined ? null : createComputation(owner.batch?.mark, owner.entity),
       });
     },
+    watch() {
+      if (!disposed && versionKey === null) versionKey = {};
+    },
     changed() {
       if (disposed) return false;
       if (pending !== null) return true;
@@ -584,40 +1124,72 @@ export function createRowList(
     },
     refresh(computation) {
       if (disposed || !canRoute || pending !== null || routes === null) return;
+      const stamp = pass;
+      const refreshOne = (row: Row): boolean => {
+        row.entry.update(row.item, row.index);
+        if (row.time >= 0 && activeReuse !== null) row.time = activeReuse.time();
+        if (disposed || pass !== stamp) {
+          computation?.end(!disposed);
+          return false;
+        }
+        return true;
+      };
+      if (routes.length === 1) {
+        const route = routes[0]!;
+        if (!routeChanged(route)) return;
+        const next = route.peek();
+        if (route.ready && route.value === next) {
+          syncRoutes();
+          return;
+        }
+        let first = findRoutedRow(route.value);
+        let second = findRoutedRow(next);
+        if (first === second) second = undefined;
+        if (first === undefined) {
+          first = second;
+          second = undefined;
+        } else if (second !== undefined && first.position > second.position) {
+          const swap = first;
+          first = second;
+          second = swap;
+        }
+        if (first !== undefined) {
+          computation?.begin(false);
+          if (!refreshOne(first)) return;
+          if (second !== undefined && !refreshOne(second)) return;
+          computation?.end();
+        }
+        syncRoutes();
+        return;
+      }
       const changed = routes.filter(routeChanged);
       if (changed.length === 0) return;
       const affected = new Set<Row>();
-      const add = (value: unknown) => {
-        // Primitive row keys cannot strictly equal an object, null or undefined.
-        // In particular, never coerce an authored object to perform this lookup.
-        if (value === null || value === undefined || typeof value === 'object' || typeof value === 'function') return;
-        const row = lookup().get(identityOf(value, 0));
-        if (row !== undefined && row.key === value) affected.add(row);
-      };
       for (const route of changed) {
         const next = route.peek();
         if (route.ready && route.value === next) continue;
-        add(route.value);
-        add(next);
+        const prevRow = findRoutedRow(route.value);
+        const nextRow = findRoutedRow(next);
+        if (prevRow !== undefined) affected.add(prevRow);
+        if (nextRow !== undefined) affected.add(nextRow);
       }
-      const stamp = pass;
-      if (affected.size > 0) computation?.begin(false);
-      // A full map evaluates rows in DOM order, regardless of which key changed.
-      for (const row of [...affected].sort((left, right) => left.position - right.position)) {
-        row.entry.update(row.item, row.index);
-        if (disposed || pass !== stamp) {
-          computation?.end(!disposed);
-          return;
+      if (affected.size > 0) {
+        computation?.begin(false);
+        for (const row of [...affected].sort((left, right) => left.position - right.position)) {
+          if (!refreshOne(row)) return;
         }
+        computation?.end();
       }
-      if (affected.size > 0) computation?.end();
       syncRoutes();
     },
     invalidate() {
       if (disposed) return;
       invalidated = true;
       version++;
-      publishVersions([versionKey]);
+      if (versionKey !== null) publishVersion(versionKey);
+    },
+    committed() {
+      return rows;
     },
     dispose() {
       if (disposed) return;

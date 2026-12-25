@@ -5,6 +5,7 @@ import {
   onEntityDispose,
   onRuntimeCreated,
   onRuntimeDisposed,
+  peekExtensionStore,
   runInApplicationRuntime,
   type ApplicationRuntime,
   type Entity,
@@ -74,7 +75,9 @@ function roots(): RootStore {
   }));
 }
 function release(store: RootStore, id: string): void {
-  for (const slot of store.entities.get(id) ?? []) {
+  const slots = store.entities.get(id);
+  if (slots === undefined) return;
+  for (const slot of slots) {
     if (slot.root !== null) {
       reaches.delete(slot.root);
     }
@@ -84,7 +87,10 @@ function release(store: RootStore, id: string): void {
   }
   store.entities.delete(id);
 }
-onEntityDispose((id) => { release(roots(), id); });
+onEntityDispose((id) => {
+  const store = peekExtensionStore<RootStore>('aw:mutation-roots');
+  if (store !== undefined) release(store, id);
+});
 
 export function watchMutationRoots(entity: Entity, bindings: readonly Root[]): void {
   const store = roots();
@@ -96,7 +102,8 @@ export function watchMutationRoots(entity: Entity, bindings: readonly Root[]): v
 
 /** Release a completed update's old graph; rebuild lazily before the next lookup. */
 export function checkMutationRoots(entity: Entity): void {
-  const store = roots();
+  const store = peekExtensionStore<RootStore>('aw:mutation-roots');
+  if (store === undefined) return;
   for (const slot of store.entities.get(entity.id) ?? []) {
     if (slot.root === null) {
       continue;
@@ -284,6 +291,15 @@ export function checkSharedMutationRoots(bindings: readonly Root[]): void {
   }
 }
 
+/** Attach mutable shared roots to a `createSharedWrites` owner without coupling `shared-writes.ts` to `mutation.ts`. */
+export function watchSharedRoots(
+  owner: { attachWatched(roots: readonly Root[], checker: (watched: readonly Root[]) => void): readonly Root[] },
+  roots: readonly Root[],
+): void {
+  const watched = owner.attachWatched(roots, checkSharedMutationRoots);
+  registerSharedMutationRoots(owner, watched);
+}
+
 /** Whether a root's set can be extended to its new value instead of walked from scratch. */
 function extendable(reach: Reach | undefined): reach is Reach {
   return reach !== undefined && !reach.untracked && reach.extensions < EXTENSIONS_BEFORE_REBUILD;
@@ -427,22 +443,33 @@ export function mutationTime(): number {
 /** Whether an observed edit since `time` changed `value` or data reachable from it. */
 export function mutatedSince(value: unknown, time: number): boolean {
   if (time === clock || !isObject(value)) return false;
-  return editedBelow(value, time, new Set());
+  return editedBelow(value, time, new Set(), false);
 }
 
-function editedBelow(value: object, time: number, seen: Set<object>): boolean {
+/** An unreadable subtree rules out advancing a cached row's timestamp. */
+export function rowNeedsEvaluation(value: unknown, time: number): boolean {
+  return time !== clock && isObject(value) && editedBelow(value, time, new Set(), true);
+}
+
+/** Passed to `rowList.map`/`from` for pure non-closed row reuse so `row-list.ts` never statically imports `mutation.ts`. */
+export const reuseRow = Object.freeze({
+  time: mutationTime,
+  needs: rowNeedsEvaluation,
+});
+
+function editedBelow(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
   try {
-    return editedWithin(value, time, seen);
+    return editedWithin(value, time, seen, uncertain);
   } catch {
-    return false;
+    return uncertain;
   }
 }
 
-function editedWithin(value: object, time: number, seen: Set<object>): boolean {
+function editedWithin(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
   if (seen.has(value)) return false;
   seen.add(value);
   if ((editedAt.get(value) ?? 0) > time) return true;
-  const below = (item: unknown) => isObject(item) && editedBelow(item, time, seen);
+  const below = (item: unknown) => isObject(item) && editedBelow(item, time, seen, uncertain);
   if (value instanceof Map) {
     let found = false;
     Map.prototype.forEach.call(value, (item: unknown, key: unknown) => {
@@ -494,15 +521,10 @@ function notifiedDirectly(root: Root, direct: Direct): boolean {
   return calledDirectly(direct, root.notify) || (root.direct !== undefined && calledDirectly(direct, root.direct));
 }
 
-/**
- * Notify every root whose data includes a changed object, then record the edit.
- * `direct` are the notifiers the edit already called for the bindings it was
- * written through (`data[i].label = …` calls `data`'s).
- */
-function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owned = false): void {
-  if (changed.many !== null && changed.many.size === 0) return;
-  let callbacks: Set<() => void> | null = null;
-  const store = roots();
+/** Only watchMutationRoots creates this index. Shared roots are independent. */
+function componentCandidates(changed: Changed, direct: Direct, owned: boolean): Iterable<Slot> | null {
+  const store = peekExtensionStore<RootStore>('aw:mutation-roots');
+  if (store === undefined || store.entities.size === 0) return null;
   // An owned object is reachable only through its own binding (`ownedTarget`), so no root
   // still to be walked can hold it: walking them now would only build an index this edit does
   // not need. The next edit of an object that is not owned walks them, as it would anyway.
@@ -511,23 +533,34 @@ function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owne
     else if (!notifiedDirectly(slot.root, direct)) walk(slot.root, slot);
   }
   // Copied before notifying: walks and records change these buckets.
-  let candidates: Iterable<Slot> | null = null;
   if (changed.one !== null) {
     const held = store.holders.get(changed.one);
-    if (held !== undefined && held.size > 0) candidates = [...held];
-  } else {
-    const all = new Set<Slot>();
-    for (const object of changed.many!) {
-      for (const slot of store.holders.get(object) ?? []) all.add(slot);
-    }
-    candidates = all;
+    return held !== undefined && held.size > 0 ? [...held] : null;
   }
-  for (const slot of candidates ?? []) {
-    if (slot.root === null) continue;
-    if (notifies(slot.root, changed, edit, slot)) {
-      if (!notifiedDirectly(slot.root, direct)) (callbacks ??= new Set()).add(slot.root.notify);
-      // After an unknown edit, walk again before the next lookup.
-      if (!reaches.has(slot.root)) store.unwalked.add(slot);
+  const all = new Set<Slot>();
+  for (const object of changed.many!) {
+    for (const slot of store.holders.get(object) ?? []) all.add(slot);
+  }
+  return all;
+}
+
+/**
+ * Notify every root whose data includes a changed object, then record the edit.
+ * `direct` are the notifiers the edit already called for the bindings it was
+ * written through (`data[i].label = …` calls `data`'s).
+ */
+function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owned = false): void {
+  if (changed.many !== null && changed.many.size === 0) return;
+  let callbacks: Set<() => void> | null = null;
+  const candidates = componentCandidates(changed, direct, owned);
+  if (candidates !== null) {
+    for (const slot of candidates) {
+      if (slot.root === null) continue;
+      if (notifies(slot.root, changed, edit, slot)) {
+        if (!notifiedDirectly(slot.root, direct)) (callbacks ??= new Set()).add(slot.root.notify);
+        // After an unknown edit, walk again before the next lookup.
+        if (!reaches.has(slot.root)) slot.store.unwalked.add(slot);
+      }
     }
   }
   // Module and factory roots: one per shared binding, so few; each is checked on every edit.
@@ -1160,7 +1193,7 @@ export function callHanded(
     }
     return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
   }
-  const observations = startObservations(observing, found.receiver);
+  const observations = startHandedObservations(observing, found.receiver, args, receiver);
   if (receiver) makeTouchable(found.receiver);
   registerArguments(args, handed);
   return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
@@ -1232,7 +1265,7 @@ let plainCall = false;
 export function constructHanded(
   constructor: unknown, args: unknown[], handed: readonly number[] | true, ...observing: StartObservation[]
 ): unknown {
-  const observations = startObservations(observing, undefined);
+  const observations = startHandedObservations(observing, undefined, args, false);
   registerArguments(args, handed);
   return finishObservations(observations, intrinsicConstruct(constructor as new (...args: unknown[]) => unknown, args));
 }
@@ -1281,6 +1314,58 @@ function startObservations(observing: readonly StartObservation[], receiver: unk
   const observations: Observation[] = [];
   for (let index = 0; index < observing.length; index++) observations[index] = observing[index]!(receiver);
   return observations;
+}
+
+/** An optional call's observations (`observeOptional`): `args` starts them, `finish` ends them. */
+interface OptionalObservation {
+  args(args: unknown[], handed: readonly number[] | true): Iterable<unknown>;
+  finish(result: unknown): unknown;
+}
+
+/**
+ * The observations of a foreign call the program makes itself because its chain may skip it:
+ * `o.finish(sdk?.log(...o.args([rows[5].id], [0])))`. They start where `callHanded` starts them:
+ * after the arguments are evaluated, right before the call, knowing exactly what it hands. Only for
+ * a call whose receiver needs no registering, since nothing here sees it (`foreign-crossings.ts`,
+ * `optionalCall`).
+ *
+ * A chain that stopped evaluated no argument and made no call. Looking for the method may still
+ * have run foreign code (a getter), so the observations are made then, as of nothing handed.
+ */
+export function observeOptional(...observing: StartObservation[]): OptionalObservation {
+  let observations: Observation[] | null = null;
+  return {
+    args(args, handed) {
+      observations = startHandedObservations(observing, undefined, args, false);
+      registerArguments(args, handed);
+      return valuesOf(args);
+    },
+    finish(result) {
+      return finishObservations(observations ?? startHandedObservations(observing, undefined, [], false), result);
+    },
+  };
+}
+
+/**
+ * What `callHanded`, `constructHanded` and `observeOptional` tell the observations they start. They
+ * register the exact values handed, so an observation must not register what its reads name:
+ * `log(rows[5].id)` hands a number, and registering `rows` made every later boundary compare the
+ * whole list. `'primitives'`: nothing handed can be edited either, so only reads of foreign values
+ * need a snapshot.
+ */
+let handing: 'values' | 'primitives' | null = null;
+
+function startHandedObservations(
+  observing: readonly StartObservation[], receiver: unknown, args: readonly unknown[], handsReceiver: boolean,
+): Observation[] {
+  // An observation's read can run a getter, whose own foreign call sets this again.
+  const outer = handing;
+  handing = handsReceiver || args.some(isObject) ? 'values' : 'primitives';
+  try {
+    return startObservations(observing, receiver);
+  } finally {
+    handing = outer;
+  }
 }
 
 function finishObservations(observations: readonly Observation[], result: unknown): unknown {
@@ -1378,6 +1463,14 @@ export function noteShownChange(): void {
 }
 
 /**
+ * The items at `indexes`. Apart from `observeMutation`, whose closures outlive the call: a callback
+ * there naming `reads` would keep every read alive with them (`retention.test.ts`).
+ */
+function pick<T>(items: readonly T[], indexes: readonly number[] = []): readonly T[] {
+  return indexes.map((index) => items[index]!);
+}
+
+/**
  * What foreign code an observed call may run (`observeMutation`'s `foreign`): 2, the callee is
  * foreign code, handed what the call names and returning what it made (`touchedByForeign`).
  */
@@ -1402,7 +1495,8 @@ const HANDED: ForeignCode = 2;
  * the store, and two of them would keep waking each other.
  *
  * `foreign` says the callee is foreign code (`ForeignCode`): what the call names becomes
- * touchable before it runs, and what it returns after (`touchedByForeign`). Touchable data is
+ * touchable before it runs, unless the runtime makes the call and registers exactly what it hands
+ * (`callHanded`, `handing`), and what it returns after (`touchedByForeign`). Touchable data is
  * compared first, so a child the program stored into it since the last check is touchable before
  * foreign code can keep it (`checkTouchable`).
  */
@@ -1421,14 +1515,21 @@ export function observeMutation(
     // before; it must not stand for what follows (after an `await`, nothing else would check).
     checkDue = true;
   }
-  let activeReads = reads;
-  let notifications = notify;
+  // Taken before any read below runs: a read can make a foreign call of its own.
+  const registered = handing !== null;
+  // Handed only primitives, foreign code can edit only what it was handed before, which the
+  // registry holds: comparing that answers for the call, whatever its reads name and however
+  // large. Not where the registry cannot be compared (`checkTouchable`). A read holding a foreign
+  // value is still read (`lib` in `lib.log(rows[5].id)`): it may hold more than was registered.
+  const byRegistry = handed && handing === 'primitives' && !tracking() && !isBuilding();
+  let activeReads = byRegistry ? pick(reads, packageReads) : reads;
+  let notifications = byRegistry ? pick(notify, packageReads) : notify;
   let values: unknown[] = [];
   let reached: Set<object>[] = [];
   const objects = new Map<object, unknown[]>();
   function observe(): void {
     values = activeReads.map((read) => read());
-    if (handed) for (const value of values) makeTouchable(value);
+    if (handed && !registered) for (const value of values) makeTouchable(value);
     reached = values.map((value) => {
       const found = new Set<object>();
       reachable(value, (object) => {
@@ -1527,6 +1628,8 @@ export function observeMutation(
       // A later recovery compares with what each read reaches now.
       if (!final && (moved || changed.size > 0)) observe();
       notifyAliases({ one: null, many: changed }, { kind: 'unknown' });
+      // After the reads: what they reported is current in the registry by now, so not again.
+      if (byRegistry) checkTouchable();
     },
   };
   const reference = new WeakRef(observation);
@@ -1619,11 +1722,12 @@ export function mutationTarget(object: any, key: any, notify: () => void) {
 
 /**
  * `store.state = next`, where the compiler proved that the object `store` holds is reachable
- * only through `store` (`compiler/src/optimize/owned-objects.ts`): a literal never reassigned,
- * never passed, returned, stored or called as a method. No other root can hold it, so the edit
+ * only through `store`. This covers a literal in `compiler/src/optimize/owned-objects.ts`
+ * and a private receiver in `compiler/src/features/handlers/store-methods.ts`.
+ * No other root can hold it, so the edit
  * looks up no other root to walk; roots already indexed as holding it still record it.
  */
-export function ownedTarget(object: any, key: any, notify: () => void) {
+export function ownedTarget(object: any, key: any, notify: () => void, privateReceiver = false) {
   const property = propertyKey(key);
   return {
     get value() { return object[property]; },
@@ -1633,7 +1737,11 @@ export function ownedTarget(object: any, key: any, notify: () => void) {
       const same = own !== undefined && 'value' in own && Object.is(own.value, value);
       object[property] = value;
       if (same) return;
-      stamp(object);
+      // A proven private receiver cannot itself occur in a prop, row or
+      // dependency value. Its binding version reports the replacement. Its
+      // fields can escape, so keep reachability current for later alias edits.
+      if (privateReceiver) advanceWriteEpoch();
+      else stamp(object);
       notify();
       notifyAliases({ one: object, many: null }, edit, notify, true);
     },

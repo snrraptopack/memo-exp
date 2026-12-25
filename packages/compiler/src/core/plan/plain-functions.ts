@@ -18,7 +18,7 @@ import { is } from 'yuku/utils';
 import type { BindingNode, GraphNode, SemanticGraph, WriteEdge } from '../graph';
 import type { InputQueries } from '../graph/inputs';
 import { namespaceModule } from '../resolve';
-import { methodFact } from '../../optimize/method-facts';
+import { COLLECTION_EDITS, methodFact } from '../../optimize/method-facts';
 
 export interface PlainFunctionValues {
   /** Whether computing this binding's declaration again could give another value. */
@@ -26,9 +26,6 @@ export interface PlainFunctionValues {
   /** Whether this binding is in a plain function, and can never hold anything else. */
   settled(node: BindingNode): boolean;
 }
-
-/** Edits of a Map or Set, which `method-facts.ts` does not list: it only decides array calls. */
-const COLLECTION_EDITS = new Set(['set', 'add', 'delete', 'clear']);
 
 /**
  * `x = 1`, `x.a = 1`, `delete x.a` and `x.push(1)`, run by a later call. A write during

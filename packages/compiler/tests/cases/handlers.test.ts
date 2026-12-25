@@ -300,3 +300,95 @@ behaves('a row edits an item of module state through its own name', {
     expect(container.textContent).toBe(['nn', 'ny', 'yy', 'yn'][observation]!);
   },
 });
+
+// A call that may edit state is observed inside `finish(…)`, which ended an optional chain it was a
+// link of: with nothing there, the rest ran on undefined and threw (`core/emit/chains.ts`).
+const chainPage = (chain: string) => `
+  function grow(rows) { rows[0].n++; return { size: rows.length }; }
+  const made = {
+    k: 4,
+    data: { items: [1] },
+    parts() { return this.data; },
+    label() { return 'k' + this.k; },
+    nothing() {},
+    grow,
+    later(rows) { rows[0].n++; return Promise.resolve(1); },
+  };
+  export function App() {
+    const rows = [{ n: 1 }];
+    let own = null, list = null, helper = null, keys = 0, seen = '-';
+    const show = (value) => value === undefined ? 'undefined' : typeof value === 'object' ? 'object' : String(value);
+    return (
+      <main>
+        <p>{seen}|{rows[0].n}|{list === null ? '' : list.join()}|{own === null ? '' : own.data.items.join()}|{keys}</p>
+        <button id="go" onClick={() => {
+          try { seen = show(${chain}); } catch (error) { seen = error.constructor.name; }
+        }}>go</button>
+        <button id="fill" onClick={() => { own = made; list = [3, 1, 2]; helper = grow; }}>fill</button>
+      </main>
+    );
+  }`;
+const chainSteps = [{ click: '#go' }, { click: '#fill' }, { click: '#go' }, { click: '#go' }];
+/** The page after `go` with nothing there, and after each `go` once filled. */
+const chainShows = (missing: string, first: string, second: string) => (root: HTMLElement, index: number) => {
+  const text = root.querySelector('p')!.textContent;
+  if (index === 1) expect(text).toBe(missing);
+  if (index === 3) expect(text).toBe(first);
+  if (index === 4) expect(text).toBe(second);
+};
+
+const chains: [name: string, chain: string, missing: string, first: string, second: string][] = [
+  ['an array edit', 'list?.push(9).toFixed(1)', 'undefined|1|||0', '4.0|1|3,1,2,9|1|0', '5.0|1|3,1,2,9,9|1|0'],
+  ['a sort, then a read', 'list?.sort().join("")', 'undefined|1|||0', '123|1|1,2,3|1|0', '123|1|1,2,3|1|0'],
+  ['a function called if there', 'helper?.(rows).size', 'undefined|1|||0', '1|2|3,1,2|1|0', '1|3|3,1,2|1|0'],
+  ['a method, then a promise method', 'own?.later(rows).then(() => {})', 'undefined|1|||0', 'object|2|3,1,2|1|0', 'object|3|3,1,2|1|0'],
+  ['an optional method keeps its receiver', 'own?.label?.().length', 'undefined|1|||0', '2|1|3,1,2|1|0', '2|1|3,1,2|1|0'],
+  ['an edit deep inside', 'own?.data.items.push(rows[0].n).toFixed()', 'undefined|1|||0', '2|1|3,1,2|1,1|0', '3|1|3,1,2|1,1,1|0'],
+  ['an edit of what a call returned', 'own?.parts().items.push(2).toFixed()', 'undefined|1|||0', '2|1|3,1,2|1,2|0', '3|1|3,1,2|1,2,2|0'],
+  ['an optional edit of what a call returned', 'own?.parts().items.push?.(2).toFixed()', 'undefined|1|||0', '2|1|3,1,2|1,2|0', '3|1|3,1,2|1,2,2|0'],
+  ['two edits in one chain', 'own?.parts().items.concat(list?.sort().slice(1)).length', 'undefined|1|||0', '3|1|1,2,3|1|0', '3|1|1,2,3|1|0'],
+  ['a key is evaluated once, or not at all', 'own?.data[(keys++, "items")].push(5).toFixed()', 'undefined|1|||0', '2|1|3,1,2|1,5|1', '3|1|3,1,2|1,5,5|2'],
+];
+for (const [name, chain, missing, first, second] of chains) {
+  behaves(`an optional chain goes on after an observed call: ${name}`, {
+    source: chainPage(chain),
+    steps: chainSteps,
+    check: chainShows(missing, first, second),
+  });
+}
+
+// Only a missing optional link stops the chain. A call that gives nothing still fails after it.
+behaves('an optional chain goes on after an observed call that returned nothing', {
+  source: chainPage('own?.nothing(rows).size'),
+  steps: chainSteps,
+  check: chainShows('undefined|1|||0', 'TypeError|1|3,1,2|1|0', 'TypeError|1|3,1,2|1|0'),
+});
+behaves('an optional chain goes on after an observed call, during setup', {
+  source: `
+    function grow(rows) { rows[0].n++; return { size: rows.length }; }
+    export function App() {
+      let clicks = 0;
+      const rows = [{ n: 1 }];
+      const helper = null, list = null;
+      const size = helper?.(rows).size;
+      const length = list?.push(1).toFixed();
+      return <main><p>{typeof size}:{typeof length}:{rows[0].n}:{clicks}</p><button onClick={() => { clicks++; rows[0].n++; }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }],
+});
+behaves('an optional chain goes on after an observed call, with an await inside', {
+  source: `
+    export function App() {
+      const made = { grow(rows, by) { rows[0].n += by; return { size: by }; } };
+      const rows = [{ n: 1 }];
+      let own = null, seen = '-';
+      return (
+        <main>
+          <p>{seen}:{rows[0].n}</p>
+          <button id="go" onClick={async () => { const size = own?.grow(rows, await 2).size; seen = String(size); }}>go</button>
+          <button id="fill" onClick={() => { own = made; }}>fill</button>
+        </main>
+      );
+    }`,
+  steps: chainSteps,
+});

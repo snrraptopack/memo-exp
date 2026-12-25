@@ -63,31 +63,35 @@ bun run release:pack
 ```
 
 Choose the packages, include local dependencies if needed, and set the versions
-for this release. The command shows the plan before it writes tarballs. Use
+for this release. The picker defaults to each package's public npm `latest` tag.
+Enter a new version for each package you intend to publish. The command shows
+the plan before it writes tarballs and prints each package as it packs. Use
 `bun run release:pack --dry-run` to open the picker and only print the plan.
 
-For CI or a repeatable release, pass package names and versions on the command
-line. Use the versions chosen for the release in place of the examples below.
+To set versions on the command line, pass package names with their release
+versions. Use the versions chosen for the release in place of the examples below.
 
 ```powershell
-bun run release:pack --dry-run --with-deps vite@0.0.10 runtime@0.0.10
-bun run release:pack --with-deps vite@0.0.10 runtime@0.0.10
+bun run release:pack --dry-run --with-deps vite@0.1.4 runtime@0.1.4
+bun run release:pack --with-deps vite@0.1.4 runtime@0.1.4
 ```
 
-Use a folder name such as `vite` or an npm name such as `@auwla/vite`. Without
-`@version`, the command uses the version in that package's manifest. `--all`
-selects all public framework packages, including `auwla-create`. `--with-deps`
-also packs local runtime and peer dependencies for a partial release. Pass a
-version for each dependency you want to bump in the same batch.
+Use a folder name such as `vite` or an npm name such as `@auwla/vite`.
+`--versions-from` takes precedence over npm for packages in that batch, and
+explicit versions take precedence over both. Packages that have never been
+published default to their workspace manifest version. `--all` selects all
+public framework packages, including `auwla-create`. `--with-deps` also packs
+local runtime and peer dependencies for a partial release. Pass a version for
+each dependency you want to bump in the same batch.
 
 The command uses Bun and the system `tar`. It packs the files each selected
 package ships, including its existing `dist/` build and any source files included
 by its package manifest. It creates a folder such as `pack-2026-12-07-0` under
 `.auwla/releases/`, or under the directory passed to `--out`. Additional batches
-on the same day get `-1`, `-2`, and so on. The tarballs contain registry versions
-for workspace dependencies. The `auwla-create` tarball uses the selected versions
-for its generated starters. Workspace manifests and the lockfile keep their
-development versions.
+on the same day get `-1`, `-2`, and so on. Workspace dependency ranges and the
+`auwla-create` starter use the same version plan, including npm defaults for
+packages outside the selected batch. Workspace manifests and the lockfile keep
+their development versions.
 
 To release the starter on its own, reuse the framework versions from a batch
 you've already published:

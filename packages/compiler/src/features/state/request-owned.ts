@@ -34,15 +34,9 @@ import type { InputQueries } from '../../core/graph/inputs';
 import { importedDefinition, namespaceModule, type Binding, type Reference, type WriteSite } from '../../core/resolve';
 import { anonymousDefault, importedAnonymousDefault } from '../../core/resolve/exports';
 import { functionIn } from '../../core/resolve/functions';
-import { findAll, memberKey, type Module } from '../../core/syntax';
-import { methodFact, redefinedNames } from '../../optimize/method-facts';
+import { findAll, memberKey, unwrap, type Module } from '../../core/syntax';
+import { COLLECTION_EDITS, methodFact, redefinedNames } from '../../optimize/method-facts';
 import { mayFlowIntoValue, type CodeQueries } from './classify';
-
-/** `Map` and `Set` edits, which `method-facts.ts` does not list (its `get`/`has` are reads). */
-const COLLECTION_EDITS = new Set(['set', 'add', 'delete', 'clear']);
-const CALLBACK_THIS_ARG = new Set([
-  'every', 'filter', 'find', 'findIndex', 'findLast', 'findLastIndex', 'flatMap', 'forEach', 'map', 'some',
-]);
 
 /** What ownership asks of the program: `mayFlowIntoValue`'s questions, and what a value reads. */
 export type OwnershipQueries = CodeQueries & Pick<InputQueries, 'inputsOf'>;
@@ -288,13 +282,13 @@ function holdsProgramMethods(binding: Binding, path: readonly (string | null)[],
   // `class Store { static insert() {} }`: a static method gets the class as `this`.
   if (is.ClassDeclaration(declaration)) return path.length === 0 && classMethodUsesThis(file, declaration, method, true);
   if (!is.VariableDeclarator(declaration) || declaration.id !== name || declaration.init === null) return false;
-  return valueHoldsProgramMethods(file, unwrapped(declaration.init), path, method, seen);
+  return valueHoldsProgramMethods(file, unwrap(declaration.init), path, method, seen);
 }
 
 function defaultHoldsProgramMethods(
   exported: Export, path: readonly (string | null)[], method: string | null, seen: Set<Binding>,
 ): boolean {
-  const value = unwrapped((exported.node as Extract<Node, { type: 'ExportDefaultDeclaration' }>).declaration);
+  const value = unwrap((exported.node as Extract<Node, { type: 'ExportDefaultDeclaration' }>).declaration);
   if (is.ClassDeclaration(value)) return path.length === 0 && classMethodUsesThis(exported.file, value, method, true);
   return valueHoldsProgramMethods(exported.file, value, path, method, seen);
 }
@@ -309,7 +303,7 @@ function valueHoldsProgramMethods(
     return value.properties.some((property) => {
       if (!is.Property(property)) return true;
       if (key !== null && !property.computed && propertyName(property.key) !== key) return false;
-      return valueHoldsProgramMethods(file, unwrapped(property.value), rest, method, seen);
+      return valueHoldsProgramMethods(file, unwrap(property.value), rest, method, seen);
     });
   }
   if (path.length > 0) return false;
@@ -334,7 +328,7 @@ function literalMethodUsesThis(file: Binding['file'], literal: Extract<Node, { t
     if (!is.Property(property) || property.computed) return true;
     if (propertyName(property.key) === method) found = property.value;
   }
-  return found === null || functionUsesThis(file, unwrapped(found));
+  return found === null || functionUsesThis(file, unwrap(found));
 }
 
 /** The same for a class's own method, static or not; a field holding a function counts by its value. */
@@ -346,7 +340,7 @@ function classMethodUsesThis(file: Binding['file'], node: Node, method: string |
     if (!is.MethodDefinition(member) && !is.PropertyDefinition(member)) continue;
     if (member.static !== statics || member.computed || propertyName(member.key) !== method) continue;
     if (member.value === null) return true;
-    const value = unwrapped(member.value);
+    const value = unwrap(member.value);
     // `insert = (v) => this.items.push(v)`: a field's arrow has the instance as `this`.
     if (is.PropertyDefinition(member) && is.ArrowFunctionExpression(value)) {
       return findAll(value, ['ThisExpression', 'Super']).some((node) => receiverOwner(file, node) === member);
@@ -364,8 +358,8 @@ function classOf(file: Binding['file'], callee: Node): { file: Binding['file']; 
   const name = definition.declarations[0];
   const declaration = name === undefined ? null : definition.file.parentOf(name);
   if (is.ClassDeclaration(declaration)) return { file: definition.file, node: declaration };
-  if (is.VariableDeclarator(declaration) && declaration.init !== null && is.ClassExpression(unwrapped(declaration.init))) {
-    return { file: definition.file, node: unwrapped(declaration.init) };
+  if (is.VariableDeclarator(declaration) && declaration.init !== null && is.ClassExpression(unwrap(declaration.init))) {
+    return { file: definition.file, node: unwrap(declaration.init) };
   }
   return null;
 }
@@ -412,10 +406,10 @@ function callbackGetsReceiver(site: WriteSite): boolean {
   if (fact === undefined || fact.callback < 0 || site.method === 'toSorted' || !is.CallExpression(call)) return false;
   const argument = call.arguments[fact.callback];
   if (argument === undefined) return false;
-  const resolved = functionIn(site.binding.file, unwrapped(argument));
+  const resolved = functionIn(site.binding.file, unwrap(argument));
   if (resolved === null) return true;
   const callback = resolved.fn;
-  const position = site.method === 'reduce' || site.method === 'reduceRight' ? 3 : 2;
+  const position = typeof site.method === 'string' ? (methodFact(site.method)?.maxSafeParams ?? 2) : 2;
   if (callback.params.length > position || callback.params.some((param) => is.RestElement(param))) return true;
   // `function () { return arguments[2]; }` reads what it was given without naming it.
   return !is.ArrowFunctionExpression(callback)
@@ -426,26 +420,16 @@ function callbackGetsReceiver(site: WriteSite): boolean {
 function callbackUsesThisArgument(site: WriteSite): boolean {
   const call = site.node;
   if (!is.CallExpression(call)) return false;
-  const callee = unwrapped(call.callee);
+  const callee = unwrap(call.callee);
   if (!is.MemberExpression(callee)) return false;
   const method = memberKey(callee);
-  if (method === null || !CALLBACK_THIS_ARG.has(method)) return false;
+  if (method === null || methodFact(method)?.maxSafeParams !== 2) return false;
   const [callback, receiver] = call.arguments;
   if (callback === undefined || receiver === undefined) return false;
   const { node, file } = site.reference;
   if (node.start < receiver.start || node.end > receiver.end) return false;
-  const resolved = functionIn(file, unwrapped(callback));
+  const resolved = functionIn(file, unwrap(callback));
   return resolved === null || functionUsesThis(resolved.file, resolved.fn);
-}
-
-/** `node` past `(…)`, `!`, `as T` and `satisfies T`. */
-function unwrapped(node: Node): Node {
-  let current = node;
-  while (is.ParenthesizedExpression(current) || is.TSNonNullExpression(current)
-    || is.TSAsExpression(current) || is.TSSatisfiesExpression(current)) {
-    current = current.expression;
-  }
-  return current;
 }
 
 /**
@@ -488,7 +472,7 @@ function isUnchangingFunction(graph: SemanticGraph, binding: Binding): boolean {
   if (is.FunctionDeclaration(parent)) {
     return parent.id === name;
   }
-  return is.VariableDeclarator(parent) && parent.id === name && parent.init !== null && is.Function(unwrapped(parent.init));
+  return is.VariableDeclarator(parent) && parent.id === name && parent.init !== null && is.Function(unwrap(parent.init));
 }
 
 /** Declared by an import with no definition in the program: a package's export. */

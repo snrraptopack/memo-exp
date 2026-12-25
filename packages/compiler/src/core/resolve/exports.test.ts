@@ -2,7 +2,9 @@
 import { expect, it } from 'bun:test';
 import { parseModule } from '../parse';
 import { resolve } from '.';
-import { explicitValueExportNames, importedBinding, namespaceModule, valueExportNames } from './exports';
+import {
+  explicitValueExportNames, forwardedSpecifiers, importedBinding, namespaceModule, outsideSpecifiers, valueExportNames,
+} from './exports';
 
 function project(sources: Record<string, string>) {
   const parsed = Object.entries(sources).map(([path, source]) => parseModule(path, source));
@@ -145,6 +147,43 @@ it('resolves repeated star diamonds without expanding every path', () => {
 
   expect(importedBinding(consumer.rootScope.lookup('value')!)).toBe(original);
   expect(valueExportNames(modules.at(-2)!)).toEqual(['value']);
+});
+
+it('names the uncompiled module an export comes from, through every kind of barrel', () => {
+  const modules = project({
+    './own.ts': 'export const own = 1;',
+    './kit.ts': `
+      import { passed } from 'imported';
+      export { passed };
+      export { named, default } from 'named';
+      export * as whole from 'whole';
+      export type { Shape } from 'types';
+      export * from './own';
+      export * from 'star';
+    `,
+    './barrel.ts': `export { named as renamed } from './kit'; export * from './kit';`,
+    // Two modules forwarding each other end.
+    './left.ts': `export * from './right';`,
+    './right.ts': `export * from './left';`,
+  });
+  const from = (index: number, name: string) => [...outsideSpecifiers(modules[index]!, name)];
+
+  for (const index of [1, 2]) {
+    expect(from(index, 'passed')).toEqual(['imported']);
+    expect(from(index, 'named')).toEqual(['named']);
+    expect(from(index, 'whole')).toEqual(['whole']);
+    expect(from(index, 'own')).toEqual([]);
+    // Only the unknown star can define it.
+    expect(from(index, 'other')).toEqual(['star']);
+  }
+  expect(from(2, 'renamed')).toEqual(['named']);
+  expect(from(1, 'default')).toEqual(['named']);
+  // `export *` never forwards a default.
+  expect(from(2, 'default')).toEqual([]);
+  expect(from(3, 'missing')).toEqual([]);
+
+  expect([...forwardedSpecifiers(modules[1]!)].sort()).toEqual(['named', 'named', 'star', 'whole']);
+  expect(forwardedSpecifiers(modules[2]!)).toEqual([]);
 });
 
 it('does not expose an imported type through a value-spelled export specifier', () => {

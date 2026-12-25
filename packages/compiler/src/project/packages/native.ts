@@ -34,9 +34,10 @@ interface FoundPackage {
 export interface NativePackageResolver {
   /**
    * The real path of the source file `specifier` names, when it is a public import of a native
-   * package as seen from the file `importer`; otherwise undefined.
+   * package as seen from the file `importer`; `false` when it resolves to an installed ordinary
+   * package (so hosts do not fall through and compile local `file:` packages); otherwise undefined.
    */
-  resolve(specifier: string, importer: string): string | undefined;
+  resolve(specifier: string, importer: string): string | false | undefined;
 }
 
 /** A resolver that remembers what it learns of each folder, for one build or a dev server's life. */
@@ -61,7 +62,7 @@ export function nativePackageResolver(): NativePackageResolver {
       if (installed === null) return undefined;
       // Through a symlink, as Node does: what it imports is then found from where it really is.
       const found = packageAt(realpathSync.native(installed), name);
-      if (found.kind === 'ordinary') return undefined;
+      if (found.kind === 'ordinary') return false;
       return found.entries.get(`.${specifier.slice(name.length)}`);
     },
   };

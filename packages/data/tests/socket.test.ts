@@ -42,6 +42,79 @@ function connection() {
   return createSocketConnection('/_fn/chat', { args: '{}' });
 }
 
+it('keeps ready and unsent messages through a failed first upgrade', async () => {
+  const room = connection();
+  const response = room.send('hello');
+  FakeSocket.opened[0]!.drop(1006);
+  expect(trackSocketConnection(room)?.status).toBe('connecting');
+  vi.advanceTimersByTime(250);
+  const next = FakeSocket.opened[1]!;
+  next.ready('joined');
+  await expect(room.ready).resolves.toBe('joined');
+  expect(next.sent).toEqual([JSON.stringify({ id: 1, value: 'hello' })]);
+  next.result(1, 'ok');
+  await expect(response).resolves.toBe('ok');
+  room.close();
+});
+
+it('retires a silent attempt, ignores its late events and stops the timer at ready', async () => {
+  const room = connection();
+  const first = FakeSocket.opened[0]!;
+  vi.advanceTimersByTime(10_250);
+  expect(first.closed).toBe(true);
+  expect(FakeSocket.opened).toHaveLength(2);
+  first.ready('stale');
+  first.drop(1000);
+  expect(trackSocketConnection(room)?.status).toBe('connecting');
+  FakeSocket.opened[1]!.ready('current');
+  await expect(room.ready).resolves.toBe('current');
+  vi.advanceTimersByTime(60_000);
+  expect(FakeSocket.opened).toHaveLength(2);
+  expect(trackSocketConnection(room)?.status).toBe('open');
+  room.close();
+});
+
+it('surfaces a persistent initial failure and stops retrying', async () => {
+  const room = connection();
+  for (const delay of [250, 500, 1000, 2000, 4000]) {
+    FakeSocket.opened.at(-1)!.drop(1006);
+    vi.advanceTimersByTime(delay);
+  }
+  FakeSocket.opened.at(-1)!.drop(1006);
+  await expect(room.ready).rejects.toThrow('WebSocket disconnected');
+  vi.advanceTimersByTime(60_000);
+  expect(FakeSocket.opened).toHaveLength(6);
+  expect(trackSocketConnection(room)?.status).toBe('error');
+});
+
+it('does not replay an edit that may already have reached the server', async () => {
+  const room = connection();
+  const first = FakeSocket.opened[0]!;
+  first.ready('joined');
+  const edit = room.send('edit');
+  first.drop(1006);
+  await expect(edit).rejects.toThrow('WebSocket disconnected');
+  vi.advanceTimersByTime(250);
+  FakeSocket.opened[1]!.ready('rejoined');
+  expect(FakeSocket.opened[1]!.sent).toEqual([]);
+  room.close();
+});
+
+it('respects normal close, access refusal and explicit cancellation before ready', async () => {
+  for (const code of [1000, 1008]) {
+    const room = connection();
+    FakeSocket.opened.at(-1)!.drop(code);
+    await expect(room.ready).rejects.toThrow('WebSocket disconnected');
+    expect(trackSocketConnection(room)?.status).toBe(code === 1000 ? 'closed' : 'error');
+  }
+  const room = connection();
+  FakeSocket.opened.at(-1)!.drop(1006);
+  room.close();
+  await expect(room.ready).rejects.toThrow('WebSocket closed');
+  vi.advanceTimersByTime(60_000);
+  expect(FakeSocket.opened).toHaveLength(3);
+});
+
 it('keeps reconnecting to a server that stays away, waiting at most 30 seconds', async () => {
   const room = connection();
   FakeSocket.opened[0]!.ready({ messages: [] });
@@ -125,6 +198,34 @@ it('queues send() while connecting and flushes once ready arrives', async () => 
   vi.advanceTimersByTime(5_000);
   await expect(timedOut).rejects.toThrow('WebSocket is not connected');
   room.close();
+});
+
+it('retains independent room calls during backoff and cancels only the superseded retry', () => {
+  vi.useFakeTimers();
+  stubGlobal('location', new URL('https://app.test/chat'));
+  stubGlobal('WebSocket', FakeSocket);
+  const scope = createBuildScope();
+  function render(room: string) {
+    const frame = scope.enter();
+    const first = createSocketConnection('/_fn/chat', { room: 'general' });
+    const second = createSocketConnection('/_fn/chat', { room });
+    scope.leave(frame);
+    return { first, second };
+  }
+
+  const original = render('general');
+  expect(original.first).not.toBe(original.second);
+  FakeSocket.opened[0]!.drop(1006);
+  FakeSocket.opened[1]!.drop(1006);
+  const updated = render('support');
+  expect(updated.first).toBe(original.first);
+  expect(trackSocketConnection(original.second)?.status).toBe('closed');
+  vi.advanceTimersByTime(250);
+  expect(FakeSocket.opened.map(socket => socket.url.searchParams.get('room'))).toEqual([
+    'general', 'general', 'support', 'general',
+  ]);
+  updated.first.close();
+  updated.second.close();
 });
 
 it('retains an active socket across reactive re-evaluations with equal arguments and closes it when arguments change', () => {

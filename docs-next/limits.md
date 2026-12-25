@@ -24,7 +24,7 @@ reads over HTTP/2 or HTTP/3 (most load balancers and CDNs do).
 `.tsx` and `.auwla` files are both supported, and one project can mix them. What the
 editor shows depends on your TypeScript version:
 
-| | TypeScript 5.7 to 6 | TypeScript 7.1 beta |
+| | TypeScript 5.7 to 6 | TypeScript 7.1 |
 | --- | --- | --- |
 | `.tsx` type checking | Yes | Yes |
 | `.auwla` type checking | No | Yes, through the VS Code extension and `tsc --runExternalCode` |

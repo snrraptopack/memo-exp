@@ -1,18 +1,40 @@
 /** Runtime invocation ownership for compiled setup and memo replay. */
 import {
   getActiveApplicationRuntime,
+  getEntity,
   getExtensionStore,
   onCommitFinished,
+  onRuntimeDisposed,
   runInApplicationRuntime,
+  unregisterSubtree,
   type ApplicationRuntime,
+  type Entity,
 } from './kernel';
 import { recoveryHooks } from './recovery-hooks';
 
 interface BuildStore {
-  readonly runtime: ApplicationRuntime;
+  /**
+   * The application the frames belong to; null once it is disposed. A reset queued for the next
+   * microtask holds the store (`pendingResets`), and a server render disposes its runtime before
+   * that microtask runs: the store must not keep the disposed runtime alive until then.
+   */
+  runtime: ApplicationRuntime | null;
   current: BuildFrame | null;
   epoch: number;
   queued: boolean;
+}
+
+interface MutableBuildFrame {
+  readonly owner: object;
+  readonly scope: object;
+  previous: BuildFrame | null;
+  epoch: number;
+  pass: number;
+  invocation: boolean;
+  onAbandon?: () => void;
+  setupEntity?: Entity;
+  store: BuildStore;
+  captured?: boolean;
 }
 
 export interface BuildFrame {
@@ -20,8 +42,12 @@ export interface BuildFrame {
   readonly scope: object;
   readonly previous: BuildFrame | null;
   readonly epoch: number;
+  /** Distinguishes consecutive uses of one frame, even within the same synchronous turn. */
+  readonly pass: number;
   readonly invocation: boolean;
   readonly onAbandon?: () => void;
+  /** Only component setup owns an unfinished entity. An update never does. */
+  readonly setupEntity?: Entity;
   readonly store: BuildStore;
 }
 
@@ -31,6 +57,10 @@ export interface BuildScope {
   building(): boolean;
   active(): boolean;
   finish<T>(frame: BuildFrame, value: T): T;
+}
+
+interface SetupScope extends BuildScope {
+  enterSetup(entity: Entity): BuildFrame;
 }
 
 function buildStore(): BuildStore {
@@ -73,10 +103,46 @@ export function isEffectInvocation(): boolean {
   return buildStore().current?.invocation ?? false;
 }
 
+/** Disposing a runtime unregistered everything its frames could abandon: they leave with it. */
+onRuntimeDisposed((runtime) => {
+  const store = runtime.state.extensions.get('aw:build-scope') as BuildStore | undefined;
+  if (store === undefined) return;
+  store.runtime = null;
+  store.current = null;
+  store.epoch++;
+});
+
+/**
+ * Stores whose frames a throwing setup may have left, reset together at the next microtask. One
+ * microtask for all of them: a queued microtask keeps the async context it was queued in, which
+ * holds the render's runtime, so one per render kept each server render alive until the caller's
+ * job ended, and a loop of synchronous renders grew the heap by every one.
+ */
+const pendingResets = new Set<BuildStore>();
+
+function queueReset(store: BuildStore): void {
+  if (store.queued) return;
+  store.queued = true;
+  pendingResets.add(store);
+  if (pendingResets.size === 1) globalThis.queueMicrotask(resetPending);
+}
+
+function resetPending(): void {
+  // A reset may enter a scope again (an abandoned setup's cleanup), which queues anew.
+  const stores = [...pendingResets];
+  pendingResets.clear();
+  for (const store of stores) {
+    store.queued = false;
+    reset(store);
+  }
+}
+
 function reset(store: BuildStore): void {
+  const runtime = store.runtime;
+  if (runtime === null) return;
   // A queued reset may run while another application is active. Both teardown
   // and collector recovery still belong to the application that owns the frames.
-  runInApplicationRuntime(store.runtime, () => {
+  runInApplicationRuntime(runtime, () => {
     settleAbandoned(store, null);
     store.current = null;
     store.epoch++;
@@ -86,6 +152,11 @@ function reset(store: BuildStore): void {
 
 function settleAbandoned(store: BuildStore, stop: BuildFrame | null): void {
   for (let frame = store.current; frame !== null && frame !== stop; frame = frame.previous) {
+    // Recovery can run after a retry has already mounted the same id.
+    const entity = frame.setupEntity;
+    if (entity !== undefined && getEntity(entity.id) === entity) {
+      unregisterSubtree(entity.id);
+    }
     frame.onAbandon?.();
   }
 }
@@ -100,13 +171,19 @@ onCommitFinished((failed) => {
 export function captureBuildScope(): () => void {
   const store = buildStore();
   const current = store.current;
+  for (let frame = current as MutableBuildFrame | null; frame !== null && frame.captured !== true; frame = frame.previous as MutableBuildFrame | null) {
+    frame.captured = true;
+  }
   const epoch = store.epoch;
   const restoreComputation = recoveryHooks.captureComputations();
   const restoreMutations = recoveryHooks.captureMutations();
   return () => {
+    // A disposed application has no owner to restore.
+    const runtime = store.runtime;
+    if (runtime === null) return;
     // Recovery belongs to the captured application even if another one is
     // currently active. Mutation notifications can consult that active context.
-    runInApplicationRuntime(store.runtime, () => {
+    runInApplicationRuntime(runtime, () => {
       // An async continuation must not revive an owner from a finished turn.
       if (store.epoch === epoch) {
         settleAbandoned(store, current);
@@ -119,15 +196,16 @@ export function captureBuildScope(): () => void {
 }
 
 /** A class, not closures: a component row creates one per instance. */
-class Scope implements BuildScope {
-  private readonly runtime = getActiveApplicationRuntime();
+class Scope implements SetupScope {
   private readonly store = buildStore();
   // A lexical block shares its surrounding setup's write ownership, but needs
   // a distinct scope identity to tell whether that particular block is active.
   private readonly owner: object;
+  private reusable: MutableBuildFrame | null = null;
+  private reusableActive = false;
 
   constructor(private readonly shared: boolean, inheritOwner: boolean, private readonly invocation: boolean) {
-    this.owner = inheritOwner ? this.store.current?.owner ?? {} : {};
+    this.owner = inheritOwner ? this.store.current?.owner ?? this : this;
   }
 
   private activeStore(): BuildStore {
@@ -135,21 +213,58 @@ class Scope implements BuildScope {
   }
 
   enter(onAbandon?: () => void): BuildFrame {
+    return this.open(onAbandon);
+  }
+
+  enterSetup(entity: Entity): BuildFrame {
+    return this.open(undefined, entity);
+  }
+
+  private open(onAbandon?: () => void, setupEntity?: Entity): BuildFrame {
     const active = this.activeStore();
-    const frame: BuildFrame = {
-      owner: this.owner, scope: this, previous: active.current, epoch: active.epoch, onAbandon, store: active,
-      invocation: this.invocation || (active.current?.invocation ?? false),
-    };
-    active.current = frame;
-    if (!active.queued) {
-      active.queued = true;
-      // A throwing setup cannot execute its leave. Discard abandoned frames
-      // at the next synchronous boundary without wrapping authored code.
-      globalThis.queueMicrotask(() => {
-        active.queued = false;
-        reset(active);
-      });
+    let frame: MutableBuildFrame;
+    if (!this.shared && !this.reusableActive) {
+      if (this.reusable === null) {
+        this.reusable = {
+          owner: this.owner,
+          scope: this,
+          previous: active.current,
+          epoch: active.epoch,
+          pass: 0,
+          onAbandon,
+          setupEntity,
+          store: active,
+          invocation: this.invocation || (active.current?.invocation ?? false),
+        };
+      } else {
+        frame = this.reusable;
+        frame.previous = active.current;
+        frame.epoch = active.epoch;
+        frame.pass++;
+        frame.onAbandon = onAbandon;
+        frame.setupEntity = setupEntity;
+        frame.store = active;
+        frame.invocation = this.invocation || (active.current?.invocation ?? false);
+      }
+      frame = this.reusable;
+      this.reusableActive = true;
+    } else {
+      frame = {
+        owner: this.owner,
+        scope: this,
+        previous: active.current,
+        epoch: active.epoch,
+        pass: 0,
+        onAbandon,
+        setupEntity,
+        store: active,
+        invocation: this.invocation || (active.current?.invocation ?? false),
+      };
     }
+    active.current = frame;
+    // A throwing setup cannot execute its leave. Discard abandoned frames
+    // at the next synchronous boundary without wrapping authored code.
+    queueReset(active);
     return frame;
   }
 
@@ -159,14 +274,20 @@ class Scope implements BuildScope {
       return;
     }
     active.current = frame.previous;
+    if (frame === this.reusable && (frame as MutableBuildFrame).captured !== true) {
+      this.reusable.previous = null;
+      this.reusable.onAbandon = undefined;
+      this.reusable.setupEntity = undefined;
+      this.reusableActive = false;
+    }
   }
 
   building(): boolean {
-    return (this.shared || getActiveApplicationRuntime() === this.runtime) && this.activeStore().current?.owner === this.owner;
+    return (this.shared || getActiveApplicationRuntime() === this.store.runtime) && this.activeStore().current?.owner === this.owner;
   }
 
   active(): boolean {
-    if (!this.shared && getActiveApplicationRuntime() !== this.runtime) {
+    if (!this.shared && getActiveApplicationRuntime() !== this.store.runtime) {
       return false;
     }
     const active = this.activeStore();
@@ -185,6 +306,6 @@ class Scope implements BuildScope {
 }
 
 /** Each invocation has its own identity, even when an entity id is reused. */
-export function createBuildScope(shared = false, inheritOwner = false, invocation = false): BuildScope {
+export function createBuildScope(shared = false, inheritOwner = false, invocation = false): SetupScope {
   return new Scope(shared, inheritOwner, invocation);
 }

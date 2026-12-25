@@ -102,6 +102,10 @@ describe('an installed native package', () => {
 
     expect([...result.modules]).toEqual(['./src/App.tsx']);
     expect(nativePackages(root).names).toEqual([]);
+    // Ordinary packages settle to `false` (not `undefined`) so hosts like Vite never fall through
+    // to symlinked local packages inside the app root (`file:./visual`).
+    const host = fileSystemHost(root);
+    expect(await host.resolve!('trap', './src/App.tsx')).toBe(false);
   });
 
   it('keeps two installed copies apart: each is its own module, with its own state', async () => {

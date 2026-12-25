@@ -7,7 +7,7 @@ export type { CompiledProject, FailedProject, Project, ProjectBuild, ProjectOpti
 export { fileSystemHost, normalizeProjectPath, projectPath } from './host';
 export type { ProjectHost } from './host';
 export { editorLocation } from './editor';
-export { isSourcePath } from './collect';
+export { isPlainPath, isSourcePath } from './collect';
 export { initialPage } from './page';
 /** What a build ships, by route, package and module, and its budget (`wiki/compiler/project.md`, "Build report"). */
 export {
@@ -16,10 +16,18 @@ export {
 export type {
   BuildBudget, BuildReport, BundleFile, EmittedModule, Load, ModuleBytes, ModuleShare, PackageShare, ReportInput, RouteReport, Size,
 } from './report';
-export { VERCEL_HANDLER, writeVercelOutput, type VercelOutputOptions } from './vercel';
+export { VERCEL_HANDLER, writeVercelOutput, writeVercelStaticOutput, type VercelOutputOptions, type VercelStaticOutputOptions } from './vercel';
 export { clearBuiltServer, readBuiltServer, runStartChild, startBuiltServer, writeBuiltServer, type BuiltServer } from './start';
-export { CLOUDFLARE_BUILD_OUTPUT, configureCloudflareProject, finishCloudflareBuild, hasCloudflareWebSockets, usesCloudflareBuildOutput } from './cloudflare';
-export type { CloudflareProjectConfig, CloudflareProjectOptions } from './cloudflare';
+export {
+  CLOUDFLARE_BUILD_OUTPUT, CLOUDFLARE_SPA_CONFIG, configureCloudflareProject, finishCloudflareBuild,
+  hasCloudflareWebSockets, usesCloudflareBuildOutput, writeCloudflareStaticOutput,
+} from './cloudflare';
+export type { CloudflareProjectConfig, CloudflareProjectOptions, CloudflareStaticOutputOptions } from './cloudflare';
+export {
+  detectDeployTarget, hasWranglerConfig, isDeployTarget, planDeployCommand, prepareSpaDeployOutput,
+  requireDeployTarget, runDeploy,
+} from './deploy';
+export type { DeployCommand, DeployOptions, DeployTarget } from './deploy';
 export { COMPILER_DIAGNOSTIC_CODE, COMPILER_DIAGNOSTIC_SOURCE, diagnoseModules } from './diagnose';
 export type { CompilerDiagnostic } from './diagnose';
 export { isStylesheetPath } from './stylesheets';

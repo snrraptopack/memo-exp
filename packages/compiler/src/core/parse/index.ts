@@ -8,7 +8,7 @@
  */
 import { parse, type SourceLang } from 'yuku';
 import { findAll } from '../syntax';
-import { CompileError, syntaxMistake } from '../diagnostics';
+import { CompileError, syntaxMistake, type CompileWarning } from '../diagnostics';
 import { authoredError, moduleText, type SourceLanguage, type SourceStylesheet } from './languages';
 import { lowerTypeScript, type LoweredRequireImport } from './lower-typescript';
 import { lowerSlotsWithOrigin } from '../../features/slots/lower';
@@ -19,6 +19,7 @@ export type { LoweredRequireImport } from './lower-typescript';
 
 export interface ParsedModule {
   readonly stylesheet?: SourceStylesheet;
+  readonly warnings?: readonly CompileWarning[];
   /** The module's path, as the caller gave it. */
   readonly path: string;
   readonly lang: SourceLang;
@@ -77,6 +78,7 @@ function lowerModule(
     const markup = hasJsx ? lowerMarkup(path, text) : { text, origin: UNEDITED };
     return {
       ...(written.stylesheet === undefined ? {} : { stylesheet: written.stylesheet }),
+      ...(written.warnings === undefined ? {} : { warnings: written.warnings }),
       path, lang, authored, source: markup.text, origin: composeOrigins(markup.origin, written.origin),
       hasJsx, requireImports: [], hasExportAssignment: false,
     };
@@ -86,6 +88,7 @@ function lowerModule(
   const markup = hasJsx ? lowerMarkup(path, lowered.source) : { text: lowered.source, origin: UNEDITED };
   return {
     ...(written.stylesheet === undefined ? {} : { stylesheet: written.stylesheet }),
+    ...(written.warnings === undefined ? {} : { warnings: written.warnings }),
     path,
     lang,
     authored,

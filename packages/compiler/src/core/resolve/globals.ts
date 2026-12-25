@@ -13,7 +13,7 @@
  */
 import type { Reference, Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { type Module, unresolvedReferences } from '../syntax';
+import { deleteOf, type Module, unresolvedReferences } from '../syntax';
 
 /** Names for the global object itself: `window.count = 1` writes the global `count`. */
 const GLOBAL_OBJECTS = new Set(['globalThis', 'window', 'self']);
@@ -135,8 +135,8 @@ function accessOf(module: Module, reference: Reference): GlobalAccess | null {
   if (chain !== node || is.MemberExpression(node)) {
     const assigned = is.AssignmentExpression(above) && above.left === chain;
     const updated = is.UpdateExpression(above) && above.argument === chain;
-    const deleted = is.UnaryExpression(above) && above.operator === 'delete' && above.argument === chain;
-    if (assigned || updated || deleted) return { node: above!, name, write: true };
+    const deleted = deleteOf(module, chain);
+    if (assigned || updated || deleted !== null) return { node: deleted ?? above!, name, write: true };
   }
   const user = module.parentOf(node);
   // `typeof missing` must not throw, so the whole `typeof` is what is tracked.
@@ -181,6 +181,6 @@ function writtenProperty(module: Module, reference: Reference): string | null | 
 
   const assigned = is.AssignmentExpression(parent) && parent.left === chain;
   const updated = is.UpdateExpression(parent) && parent.argument === chain;
-  const deleted = is.UnaryExpression(parent) && parent.operator === 'delete' && parent.argument === chain;
+  const deleted = deleteOf(module, chain) !== null;
   return assigned || updated || deleted ? firstKey : undefined;
 }

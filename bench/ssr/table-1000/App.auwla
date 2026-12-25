@@ -1,0 +1,24 @@
+import { rows, selected } from './data.js';
+
+export function App() {
+  return (
+    <table class="table table-hover table-striped test-data">
+      <tbody>
+        for (const row of rows) {
+          <tr key={row.id} class={row.id === selected ? 'danger' : ''}>
+            <td class="col-md-1">row.id</td>
+            <td class="col-md-4">
+              <a>row.label</a>
+            </td>
+            <td class="col-md-1">
+              <a>
+                <span class="glyphicon glyphicon-remove" aria-hidden="true"></span>
+              </a>
+            </td>
+            <td class="col-md-6"></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  );
+}

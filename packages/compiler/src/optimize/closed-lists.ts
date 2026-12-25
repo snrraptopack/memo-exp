@@ -27,12 +27,12 @@
  */
 import type { Binding, Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../core/syntax';
-import type { Module } from '../core/syntax';
+import { deleteOf, enclosingFunction, findAll, type Module } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import { isReactive } from '../core/graph/rules';
 import { eventName, jsxAttributeName, unwrap } from '../core/plan/jsx';
 import type { ComponentPlan, ConditionalBranch, ModulePlan, MutationPlan, RowListPlan, Site } from '../core/plan/model';
+import { RESERVED_OBJECT_KEYS } from '../core/plan/static-data';
 import { alwaysPrimitive } from '../core/plan/template';
 import { valueExportNames } from '../core/resolve/exports';
 import { functionValue, type FunctionNode } from '../core/resolve/functions';
@@ -52,22 +52,33 @@ type Kind = 'scalar' | 'item' | 'fresh' | 'view';
 
 const isList = (kind: Kind | null): boolean => kind === 'fresh' || kind === 'view';
 
-const COPIES = new Set(['slice', 'concat', 'toReversed', 'toSorted', 'toSpliced', 'with', 'filter']);
-const SCALAR_READS = new Set(['indexOf', 'lastIndexOf', 'includes', 'findIndex', 'findLastIndex', 'some', 'every', 'join', 'forEach']);
-const ITEM_READS = new Set(['at', 'find', 'findLast']);
-const EDITS = new Set(['push', 'pop', 'shift', 'unshift', 'reverse', 'splice', 'sort']);
-/** Arguments from this position on become elements of the result. */
-const ELEMENTS_FROM = new Map([['concat', 0], ['push', 0], ['unshift', 0], ['splice', 2], ['toSpliced', 2], ['with', 1]]);
-/** A callback at this position takes an accumulator first, then the item. */
-const ACCUMULATES = new Set(['reduce', 'reduceRight']);
-/** Both of a comparator's parameters are items. */
-const COMPARES = new Set(['sort', 'toSorted']);
+/** Array-method queries backed by `method-facts.ts` (single source of truth). */
+function isClosedCopy(name: string): boolean {
+  const fact = methodFact(name);
+  return fact !== undefined && fact.array === true && fact.kind === 'copy' && fact.exposesElement === true && name !== 'flat';
+}
+function isScalarRead(name: string): boolean {
+  const fact = methodFact(name);
+  return fact !== undefined && fact.array === true && fact.kind === 'read' && (fact.primitive || name === 'forEach');
+}
+function isItemRead(name: string): boolean {
+  const fact = methodFact(name);
+  return fact !== undefined && fact.array === true && fact.kind === 'read' && fact.exposesElement === true
+    && name !== 'values' && name !== 'entries';
+}
+function isClosedEdit(name: string): boolean {
+  const fact = methodFact(name);
+  return fact !== undefined && fact.array === true && fact.kind === 'edit' && name !== 'fill';
+}
+function isAccumulator(name: string): boolean {
+  return methodFact(name)?.elementParam === 1;
+}
+function isComparator(name: string): boolean {
+  return methodFact(name)?.compares === true;
+}
 
 /** Host functions with no state or randomness: the same arguments give the same result. */
-const DETERMINISTIC_GLOBALS = new Set(['String', 'Number', 'Boolean', 'parseInt', 'parseFloat', 'isNaN', 'isFinite']);
-
-/** A member read here would give an object the record inherits. */
-const UNSAFE_FIELDS = new Set(['__proto__', 'constructor', 'prototype']);
+export const DETERMINISTIC_GLOBALS = new Set(['String', 'Number', 'Boolean', 'parseInt', 'parseFloat', 'isNaN', 'isFinite']);
 
 type Call = Extract<Node, { type: 'CallExpression' }>;
 type Member = Extract<Node, { type: 'MemberExpression' }>;
@@ -82,14 +93,6 @@ export function hasDynamicScope(module: Module): boolean {
     const callee = unwrap(call.callee);
     return is.Identifier(callee) && callee.name === 'eval';
   });
-}
-
-/** The function whose run executes `node`. */
-function enclosingFunction(module: Module, node: Node): Node | null {
-  for (const ancestor of module.ancestors(node)) {
-    if (ancestor !== node && is.Function(ancestor)) return ancestor;
-  }
-  return null;
 }
 
 /**
@@ -161,6 +164,7 @@ class Proof {
     private readonly plan: ModulePlan,
     private readonly rowsByCall: ReadonlyMap<Node, RowListPlan>,
     private readonly planned: ReadonlyMap<Node, MutationPlan>,
+    private readonly elementKind: 'item' | 'scalar' = 'item',
   ) {}
 
   #fail(): void {
@@ -342,7 +346,7 @@ class Proof {
       if (element === null) return null;
       if (is.SpreadElement(element)) {
         if (!isList(this.#kindOf(module, element.argument))) return null;
-      } else if (this.#kindOf(module, element) !== 'item') {
+      } else if (this.#kindOf(module, element) !== this.elementKind) {
         return null;
       }
     }
@@ -358,7 +362,7 @@ class Proof {
       }
       if (!is.Property(property) || property.kind !== 'init' || property.method || property.computed) return false;
       const key = property.key;
-      if (is.Identifier(key) ? UNSAFE_FIELDS.has(key.name) : !is.Literal(key) || UNSAFE_FIELDS.has(String(key.value))) return false;
+      if (is.Identifier(key) ? RESERVED_OBJECT_KEYS.has(key.name) : !is.Literal(key) || RESERVED_OBJECT_KEYS.has(String(key.value))) return false;
       if (this.#kindOf(module, property.value) !== 'scalar') return false;
     }
     return true;
@@ -375,10 +379,10 @@ class Proof {
     }
     const object = this.#kindOf(module, member.object);
     const field = fieldName(member);
-    if (object === 'item') return field !== null && !UNSAFE_FIELDS.has(field) ? 'scalar' : null;
+    if (object === 'item') return field !== null && !RESERVED_OBJECT_KEYS.has(field) ? 'scalar' : null;
     if (isList(object)) {
       if (field === 'length') return 'scalar';
-      return member.computed ? 'item' : null;
+      return member.computed ? this.elementKind : null;
     }
     return null;
   }
@@ -416,14 +420,14 @@ class Proof {
     if (!isList(receiver)) return null;
 
     if (name === 'map') return this.#mapKind(module, call);
-    if (COPIES.has(name)) return 'fresh';
-    if (SCALAR_READS.has(name)) return 'scalar';
-    if (ITEM_READS.has(name)) return 'item';
-    if (name === 'pop' || name === 'shift') return 'item';
+    if (isClosedCopy(name)) return 'fresh';
+    if (isScalarRead(name)) return 'scalar';
+    if (isItemRead(name)) return this.elementKind;
+    if (name === 'pop' || name === 'shift') return this.elementKind;
     if (name === 'push' || name === 'unshift') return 'scalar';
     if (name === 'splice') return 'fresh';
     if (name === 'reverse' || name === 'sort') return receiver;
-    if (ACCUMULATES.has(name)) return call.arguments.length === 2 && this.#kindOf(module, call.arguments[1]!) === 'scalar' ? 'scalar' : null;
+    if (isAccumulator(name)) return call.arguments.length === 2 && this.#kindOf(module, call.arguments[1]!) === 'scalar' ? 'scalar' : null;
     return null;
   }
 
@@ -431,7 +435,7 @@ class Proof {
   #mapKind(module: Module, call: Call): Kind | null {
     const callback = call.arguments[0];
     if (callback === undefined || !is.ArrowFunctionExpression(callback) || !this.#callback(module, callback, 'map')) return null;
-    return this.#returnKind(module, callback) === 'item' ? 'fresh' : null;
+    return this.#returnKind(module, callback) === this.elementKind ? 'fresh' : null;
   }
 
   #arrayFromKind(module: Module, call: Call): Kind | null {
@@ -442,7 +446,7 @@ class Proof {
     const array = unwrap(source);
     if (!is.ObjectExpression(array) || !this.#recordKind(module, array)) return null;
     if (!this.#callback(module, callback, 'from')) return null;
-    return this.#returnKind(module, callback) === 'item' ? 'fresh' : null;
+    return this.#returnKind(module, callback) === this.elementKind ? 'fresh' : null;
   }
 
   /**
@@ -694,7 +698,7 @@ class Proof {
     }
     const binding = bindingOfParameter(module, left.declarations[0]!.id);
     if (binding === null) this.#fail();
-    else this.#alias(binding, 'item');
+    else this.#alias(binding, this.elementKind);
   }
 
   /** `root = list`, `list[i] = item`. A fresh array joins the root once, at its last use. */
@@ -775,7 +779,7 @@ class Proof {
       if (position !== 0) this.#fail();
       return;
     }
-    const from = ELEMENTS_FROM.get(name);
+    const from = methodFact(name)?.elementsFrom;
     if (from === undefined || position < from) {
       this.#fail();
       return;
@@ -786,7 +790,7 @@ class Proof {
 
   #useItemMember(module: Module, member: Member): void {
     const field = fieldName(member);
-    if (field === null || UNSAFE_FIELDS.has(field)) {
+    if (field === null || RESERVED_OBJECT_KEYS.has(field)) {
       this.#fail();
       return;
     }
@@ -799,7 +803,7 @@ class Proof {
       this.#storeField(module, member, parent);
     } else if (is.UpdateExpression(parent)) {
       this.#storeField(module, member, parent);
-    } else if (is.UnaryExpression(parent) && parent.operator === 'delete') {
+    } else if (deleteOf(module, member) !== null) {
       this.#fail();
     } else if (is.ForOfStatement(parent) || is.ForInStatement(parent)) {
       this.#fail();
@@ -813,7 +817,7 @@ class Proof {
 
     if (field === 'length') {
       if (is.AssignmentExpression(parent) && parent.left === member) this.#storeLength(module, member, parent);
-      else if (is.UpdateExpression(parent) || (is.UnaryExpression(parent) && parent.operator === 'delete')) this.#fail();
+      else if (is.UpdateExpression(parent) || deleteOf(module, member) !== null) this.#fail();
       return;
     }
 
@@ -822,12 +826,12 @@ class Proof {
         this.#fail();
       } else if (is.AssignmentExpression(parent) && parent.left === member) {
         this.#storeElement(module, member, parent);
-      } else if (is.UpdateExpression(parent) || (is.UnaryExpression(parent) && parent.operator === 'delete')) {
+      } else if (is.UpdateExpression(parent) || deleteOf(module, member) !== null) {
         this.#fail();
       } else if (is.CallExpression(parent) && unwrap(parent.callee) === member) {
         this.#fail();
       } else {
-        this.#use(module, member, 'item');
+        this.#use(module, member, this.elementKind);
       }
       return;
     }
@@ -878,12 +882,12 @@ class Proof {
   }
 
   #storeElement(module: Module, member: Member, assignment: Extract<Node, { type: 'AssignmentExpression' }>): void {
-    if (assignment.operator !== '=' || this.#kindOf(module, assignment.right) !== 'item') {
+    if (assignment.operator !== '=' || this.#kindOf(module, assignment.right) !== this.elementKind) {
       this.#fail();
       return;
     }
     this.#storeOn(module, member.object, assignment);
-    this.#use(module, assignment, 'item');
+    this.#use(module, assignment, this.elementKind);
   }
 
   /**
@@ -915,7 +919,7 @@ class Proof {
       return;
     }
 
-    if (EDITS.has(name)) {
+    if (isClosedEdit(name)) {
       if (kind !== 'fresh' && !this.#isRoot(module, callee.object)) {
         this.#fail();
         return;
@@ -933,11 +937,11 @@ class Proof {
       this.#fail();
       return;
     }
-    for (let index = ELEMENTS_FROM.get(name) ?? call.arguments.length; index < call.arguments.length; index++) {
+    for (let index = methodFact(name)?.elementsFrom ?? call.arguments.length; index < call.arguments.length; index++) {
       const argument = call.arguments[index]!;
       const value = is.SpreadElement(argument) ? argument.argument : argument;
       const element = this.#kindOf(module, value);
-      if (element !== 'item' && !(isList(element) && (name === 'concat' || is.SpreadElement(argument)))) {
+      if (element !== this.elementKind && !(isList(element) && (name === 'concat' || is.SpreadElement(argument)))) {
         this.#fail();
         return;
       }
@@ -962,7 +966,7 @@ class Proof {
     if (!callback.params.every((param) => is.Identifier(param))) return false;
     this.#callbacks.add(callback);
 
-    const accumulates = ACCUMULATES.has(name);
+    const accumulates = isAccumulator(name);
     if (callback.params.length > (accumulates ? 3 : 2)) return false;
     callback.params.forEach((param, index) => {
       const binding = bindingOfParameter(module, param);
@@ -971,9 +975,9 @@ class Proof {
         return;
       }
       let kind: Kind = 'scalar';
-      if (accumulates) kind = index === 1 ? 'item' : 'scalar';
-      else if (COMPARES.has(name)) kind = 'item';
-      else if (index === 0 && name !== 'from') kind = 'item';
+      if (accumulates) kind = index === 1 ? this.elementKind : 'scalar';
+      else if (isComparator(name)) kind = this.elementKind;
+      else if (index === 0 && name !== 'from') kind = this.elementKind;
       this.#alias(binding, kind);
     });
     return this.ok;
@@ -982,15 +986,20 @@ class Proof {
   /** A row reads its item through `item.field`, in its sites and handlers alike. */
   #rowList(module: Module, rows: RowListPlan): void {
     const { callback } = rows;
-    const [item, index] = callback.params.map((param) => bindingOfParameter(module, param));
+    const [item, index] = rows.entries !== undefined
+      ? [bindingOfParameter(module, rows.entries.itemNode), bindingOfParameter(module, rows.entries.indexNode)]
+      : callback.params.map((param) => bindingOfParameter(module, param));
     if (item !== undefined) {
       if (item === null) {
         this.#fail();
         return;
       }
-      if (rows.row.kind === 'element') this.#rowParameters.add(item);
-      else this.#componentRow(module, rows, item);
-      this.#alias(item, 'item');
+      if (rows.row.kind === 'element') {
+        if (this.elementKind === 'item') this.#rowParameters.add(item);
+      } else {
+        this.#componentRow(module, rows, item);
+      }
+      this.#alias(item, this.elementKind);
     }
     if (index !== undefined) {
       if (index === null) this.#fail();
@@ -1016,7 +1025,7 @@ class Proof {
     for (const prop of rows.row.props) {
       const value = unwrap(prop.value);
       if (is.Identifier(value) && module.referenceOf(value)?.binding === item) {
-        kinds.set(prop.name, 'item');
+        kinds.set(prop.name, this.elementKind);
         this.#rowProps.add(prop.value);
       } else if (functionValue(module, value)?.type === 'ArrowFunctionExpression') {
         arrows.add(prop.name);
@@ -1095,8 +1104,9 @@ class Proof {
     const stable = (expression: Node): boolean => this.#deterministic(module, expression, routed);
     if (rows.key !== null && !stable(rows.key)) return false;
     // A key that reads the index moves with it, so an item alone does not decide it.
-    if (rows.key !== null && rows.callback.params.length > 1) {
-      const index = bindingOfParameter(module, rows.callback.params[1]!);
+    if (rows.key !== null && (rows.entries !== undefined || rows.callback.params.length > 1)) {
+      const indexParam = rows.entries !== undefined ? rows.entries.indexNode : rows.callback.params[1]!;
+      const index = bindingOfParameter(module, indexParam);
       if (index !== null && index.references.some((reference) => reference.node.start >= rows.key!.start && reference.node.end <= rows.key!.end)) return false;
     }
     if (rows.row.kind === 'component') {
@@ -1396,8 +1406,11 @@ export const closedLists: Optimization = {
       const node = graph.bindings.get(binding);
       if (node === undefined || !candidate(general, graph, node, rowLists)) continue;
 
-      const proof = new Proof(graph, binding, general, rowLists, planned);
-      if (!proof.prove()) continue;
+      let proof = new Proof(graph, binding, general, rowLists, planned, 'item');
+      if (!proof.prove()) {
+        proof = new Proof(graph, binding, general, rowLists, planned, 'scalar');
+        if (!proof.prove()) continue;
+      }
 
       rootNodes.add(node);
       if (proof.edits.size > 0) editedRoots.add(node);
@@ -1435,6 +1448,11 @@ export const closedLists: Optimization = {
           const { binding, outside } = rows;
           return { ...mutation, method: { ...mutation.method, moved: { binding, edited: editedRoots.has(binding), outside } } };
         }
+        if (mutation.method?.reusable === true && mutation.targets.some((target) => rootNodes.has(target.binding))) {
+          // Closed-list item edits use `_edited_<name>` stores rather than `mutationTime()`;
+          // without a `moved` proof, fall back to evaluating rows normally.
+          return { ...mutation, method: { ...mutation.method, reusable: false } };
+        }
         return mutation;
       });
     };
@@ -1460,13 +1478,40 @@ export const closedLists: Optimization = {
       return { ...rows, row: { ...rows.row, value: { ...rows.row.value, sites: rewriteSites(rows.row.value.sites) } } };
     };
 
+    const quietClosedCalls = new Set<Node>();
+    for (const rows of rowLists.values()) {
+      const fact = moved.get(rows.call);
+      if (fact === undefined || fact.outside) continue;
+      if (rows.row.kind === 'component') {
+        const leafPlan = general.components.get(rows.row.component);
+        if (leafPlan === undefined || leafPlan.mutations.some((m) => m.targets.length > 0 && m.method?.kind !== 'read')) {
+          continue;
+        }
+      }
+      quietClosedCalls.add(rows.call);
+    }
+
     const components = new Map(general.components);
     for (const [fn, component] of general.components) {
+      let dynamicSites = component.dynamicSites;
+      if (dynamicSites.size > 0 && quietClosedCalls.size > 0) {
+        const localState = new Set(component.state);
+        let pruned = false;
+        const nextDynamic = new Set(dynamicSites);
+        for (const call of quietClosedCalls) {
+          const fact = moved.get(call);
+          if (fact !== undefined && localState.has(fact.binding) && nextDynamic.delete(call as Expression)) {
+            pruned = true;
+          }
+        }
+        if (pruned) dynamicSites = nextDynamic;
+      }
       components.set(fn, {
         ...component,
         sites: rewriteSites(component.sites),
         mutations: rewriteMutations(component.mutations),
         mutationRoots: component.mutationRoots.filter((node) => !rootNodes.has(node)),
+        ...(dynamicSites === component.dynamicSites ? {} : { dynamicSites }),
       });
     }
 

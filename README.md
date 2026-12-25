@@ -65,8 +65,8 @@ Each has a way around it, in [What Auwla doesn't do yet](./docs-next/limits.md):
 
 - Live data reaches readers on one server process only, so run one process for an app
   with live data.
-- `.auwla` files are checked by TypeScript 7.1, still a beta, in VS Code only.
-  `.tsx` works in any editor.
+- `.auwla` files are checked by TypeScript 7.1 in VS Code and on the command
+  line. `.tsx` works in any editor.
 - No exit animations, portals, static HTML output at build time, or offline support.
 - React, Vue and Svelte components don't run in it. Plain browser libraries do.
 
@@ -77,7 +77,7 @@ Each has a way around it, in [What Auwla doesn't do yet](./docs-next/limits.md):
 | Node | 24.11 or later |
 | Bun | 1.4.3 or later |
 | Vite | 8 |
-| TypeScript | 7.1 beta to check `.auwla` files; any recent version for `.tsx` |
+| TypeScript | 7.1 to check `.auwla` files. Any recent version for `.tsx` |
 | Browsers | Chrome and Edge are tested. Firefox and Safari are not tested yet |
 | Hosts | Static file hosts, Node and Bun servers (one process for live data), Cloudflare Workers (live data in preview) |
 

@@ -22,7 +22,7 @@
  */
 import type { Binding, Node } from 'yuku';
 import { is } from 'yuku/utils';
-import type { Module } from '../syntax';
+import { unwrap, type Module } from '../syntax';
 import type { Resolved } from '.';
 
 /** What an own data property of a sealed literal holds, when `member` reads one; else `null`. */
@@ -57,7 +57,7 @@ function sealedProperties(resolved: Resolved, binding: Binding): ReadonlyMap<str
   const declaration = file.parentOf(declarator);
   if (declaration === null || is.ExportNamedDeclaration(file.parentOf(declaration))) return null;
 
-  const literal = unwrapped(declarator.init);
+  const literal = unwrap(declarator.init);
   if (!is.ObjectExpression(literal)) return null;
   const own = new Map<string, Node>();
   for (const property of literal.properties) {
@@ -113,14 +113,4 @@ function literalKey(key: Node): string | null {
   if (is.Identifier(key)) return key.name;
   if (is.Literal(key) && (typeof key.value === 'string' || typeof key.value === 'number')) return String(key.value);
   return null;
-}
-
-/** `node` past `(…)`, `!`, `as T` and `satisfies T`: `{ limit: 3 } as const` is the literal. */
-function unwrapped(node: Node): Node {
-  let current = node;
-  while (is.ParenthesizedExpression(current) || is.TSNonNullExpression(current)
-    || is.TSAsExpression(current) || is.TSSatisfiesExpression(current)) {
-    current = current.expression;
-  }
-  return current;
 }

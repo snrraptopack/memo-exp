@@ -30,7 +30,7 @@ import { effectFree, ownFunctionOf, STABLE_GLOBALS } from '../../optimize/effect
 /** Keys JavaScript calls without being asked: converting, serializing or awaiting the object. */
 const IMPLICIT_KEYS = new Set(['toString', 'valueOf', 'toJSON', 'toLocaleString', 'then']);
 
-/** Built-in globals a fixed value may read: those that answer the same in every run of the page. */
+/** Built-in globals a fixed value may read: those that never read reactive state. */
 function fixedGlobal(name: string): boolean {
   return STABLE_GLOBALS.has(name) || name === 'Intl';
 }
@@ -39,11 +39,15 @@ function fixedGlobal(name: string): boolean {
  * Whether `declarator` gives the same value however often it runs, so that it needs running only
  * once: what it reads can never change, and it writes nothing outside its own locals.
  */
-export function fixedDeclaration(module: Module, declarator: VariableDeclarator): boolean {
+export function fixedDeclaration(
+  module: Module,
+  declarator: VariableDeclarator,
+  isStaticData?: (binding: Binding) => boolean,
+): boolean {
   const init = declarator.init;
   if (init === null || !effectFree(module, init, { ownFunctions: true })) return false;
   if (!destructuresSafely(module, declarator.id, init)) return false;
-  return runsFixed(module, init, init, new Set());
+  return runsFixed(module, init, init, new Set(), isStaticData);
 }
 
 /**
@@ -106,7 +110,13 @@ function madeHere(module: Module, value: Node, test: (value: Node) => boolean): 
  * Running `code` reaches no read that can change. `frame` is the function (or initializer) the
  * code runs in: a name it declares is a local, holding only values this proof allows.
  */
-function runsFixed(module: Module, code: Node, frame: Node, visited: Set<Node>): boolean {
+function runsFixed(
+  module: Module,
+  code: Node,
+  frame: Node,
+  visited: Set<Node>,
+  isStaticData?: (binding: Binding) => boolean,
+): boolean {
   let fixed = true;
   const fail = (context: { stop(): void }) => {
     fixed = false;
@@ -131,14 +141,21 @@ function runsFixed(module: Module, code: Node, frame: Node, visited: Set<Node>):
       if (is.Identifier(node)) {
         const reference = module.referenceOf(node);
         if (reference === null || reference.inTypePosition || reference.isWrite) return;
-        if (!fixedName(module, reference.binding, node.name, frame)) fail(context);
+        if (!fixedName(module, reference.binding, node.name, frame, isStaticData)) fail(context);
         return;
       }
 
       if (is.MemberExpression(node)) {
         const parent = context.parent;
         const callee = (is.CallExpression(parent) || is.NewExpression(parent)) && parent.callee === node;
-        if (!callee || node.computed || !builtInValue(module, node.object)) fail(context);
+        if (isStaticData !== undefined && !callee && is.Identifier(node.object)) {
+          const binding = module.referenceOf(node.object)?.binding;
+          const definition = binding == null ? null : importedDefinition(binding) ?? binding;
+          if (definition !== null && isStaticData(definition) && (!node.computed || isLiteral(node.property))) {
+            return;
+          }
+        }
+        if (!callee || node.computed || !builtInValue(module, node.object, isStaticData)) fail(context);
         return;
       }
 
@@ -159,7 +176,7 @@ function runsFixed(module: Module, code: Node, frame: Node, visited: Set<Node>):
       if (is.CallExpression(node) || is.NewExpression(node)) {
         // A callback runs during the call: what it reads counts, in the frame it was written in.
         for (const argument of node.arguments) {
-          if (is.Function(argument) && !runsFixed(module, argument, frame, visited)) {
+          if (is.Function(argument) && !runsFixed(module, argument, frame, visited, isStaticData)) {
             fail(context);
             return;
           }
@@ -170,7 +187,7 @@ function runsFixed(module: Module, code: Node, frame: Node, visited: Set<Node>):
             visited.add(own.fn);
             // The whole function: its parameters' defaults run too.
             if (!is.Function(own.fn) || own.fn.async || own.fn.generator || own.fn.body === null
-              || !runsFixed(own.module, own.fn, own.fn, visited)) {
+              || !runsFixed(own.module, own.fn, own.fn, visited, isStaticData)) {
               fail(context);
             }
           }
@@ -185,7 +202,13 @@ function runsFixed(module: Module, code: Node, frame: Node, visited: Set<Node>):
  * A name whose value is fixed: a local of `frame`, a built-in global, or a function or literal
  * constant of the program that nothing reassigns.
  */
-function fixedName(module: Module, binding: Binding | null, name: string, frame: Node): boolean {
+function fixedName(
+  module: Module,
+  binding: Binding | null,
+  name: string,
+  frame: Node,
+  isStaticData?: (binding: Binding) => boolean,
+): boolean {
   if (binding === null) return fixedGlobal(name);
 
   const declared = binding.declarations[0];
@@ -193,6 +216,7 @@ function fixedName(module: Module, binding: Binding | null, name: string, frame:
   if (binding.file === module && declared.start >= frame.start && declared.end <= frame.end) return true;
 
   const definition = importedDefinition(binding) ?? binding;
+  if (isStaticData?.(definition) === true) return true;
   if (definition.references.some((reference) => reference.isWrite)) return false;
   const name0 = definition.declarations[0];
   if (name0 === undefined) return false;
@@ -218,14 +242,22 @@ function isLiteral(value: Node): boolean {
  * A receiver whose methods are the host's: a built-in namespace (`JSON`, `Math`, `Intl`), a
  * literal or array made here, a fixed built-in made with `new`, or the result of such a call.
  */
-function builtInValue(module: Module, node: Node): boolean {
-  if (is.Identifier(node)) return module.referenceOf(node)?.binding === null && fixedGlobal(node.name);
+function builtInValue(module: Module, node: Node, isStaticData?: (binding: Binding) => boolean): boolean {
+  if (is.Identifier(node)) {
+    const binding = module.referenceOf(node)?.binding;
+    if (binding == null) return fixedGlobal(node.name);
+    if (isStaticData !== undefined) {
+      const def = importedDefinition(binding) ?? binding;
+      if (isStaticData(def)) return true;
+    }
+    return false;
+  }
   if (is.Literal(node) || is.TemplateLiteral(node) || is.ArrayExpression(node)) return true;
   if (is.NewExpression(node)) {
     const callee = node.callee;
-    return (is.Identifier(callee) && builtInValue(module, callee))
-      || (is.MemberExpression(callee) && !callee.computed && builtInValue(module, callee.object));
+    return (is.Identifier(callee) && builtInValue(module, callee, isStaticData))
+      || (is.MemberExpression(callee) && !callee.computed && builtInValue(module, callee.object, isStaticData));
   }
-  if (is.CallExpression(node) && is.MemberExpression(node.callee)) return builtInValue(module, node.callee.object);
+  if (is.CallExpression(node) && is.MemberExpression(node.callee)) return builtInValue(module, node.callee.object, isStaticData);
   return false;
 }

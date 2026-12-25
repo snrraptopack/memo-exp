@@ -22,14 +22,18 @@ import type {
   ServerRoute,
   ServerDispatchOptions,
 } from './http-router';
+import type { InferSchemaOutput, StandardSchemaV1 } from '@auwla/data';
 import {
   createServiceResolver,
   type ServerDefinition,
+  type ServerGuard,
 } from './define';
+import { checkRouteSchemas, isRouteSchemas, withRouteInput, type RouteSchemas } from './route-input';
 import type { ServerComponent } from './index';
 import type { ServerIntegration } from './integration';
 import { bunIdleTimeout, resolveLiveHeartbeatInterval } from './live-heartbeat';
 import { bodySizeBytes, DEFAULT_MAX_BODY_SIZE, type BodySize } from './request-body';
+import { fetchOf } from './answer';
 import { trustedOriginSet } from './request-origin';
 import { resolveMaxLiveSessions } from './live-session';
 import { LiveBusConnection, type LiveBus } from './live-bus';
@@ -113,6 +117,76 @@ export type ServerRouteHandler<
 > = (
   context: ServerRouteContext<TPath, TLocals, TPlatform, TServices>,
 ) => ServerHandlerResult | Promise<ServerHandlerResult>;
+
+/** What a route's handler gets for its schemas: each checked part, as its schema gives it. */
+type CheckedInput<TPath extends string, TSchemas extends RouteSchemas> = {
+  readonly params: TSchemas extends { readonly params: infer TSchema extends StandardSchemaV1 }
+    ? InferSchemaOutput<TSchema>
+    : Readonly<ServerRouteParams<TPath>>;
+} & (TSchemas extends { readonly query: infer TSchema extends StandardSchemaV1 }
+  ? { readonly query: InferSchemaOutput<TSchema> }
+  : unknown)
+& (TSchemas extends { readonly body: infer TSchema extends StandardSchemaV1 }
+  ? { readonly body: InferSchemaOutput<TSchema> }
+  : unknown);
+
+type CheckedRouteHandler<
+  TPath extends string,
+  TSchemas extends RouteSchemas,
+  TLocals extends object,
+  TPlatform,
+  TServices extends object,
+> = (
+  context: Omit<ServerContext<TLocals, TPlatform, TServices>, 'params'> & CheckedInput<TPath, TSchemas>,
+) => ServerHandlerResult | Promise<ServerHandlerResult>;
+
+/**
+ * `app.get`, `app.post` and the others. After the path come the route's schemas, if it has any,
+ * then its middleware, then its handler:
+ *
+ *     app.post('/notes', { body: NoteInput }, member, ({ body, state }) => …);
+ *
+ * A guard (`define.guard`) written first types the `state` of what follows it.
+ */
+export interface ServerRouteMethod<
+  TApplication,
+  TLocals extends object,
+  TPlatform,
+  TServices extends object,
+> {
+  <TPath extends string, TGuarded extends object>(
+    path: TPath,
+    guard: ServerGuard<TLocals, TGuarded, TPlatform, TServices>,
+    ...pipeline: readonly [
+      ...middleware: ServerMiddleware<NoInfer<TGuarded>, TPlatform, TServices>[],
+      handler: ServerRouteHandler<TPath, NoInfer<TGuarded>, TPlatform, TServices>,
+    ]
+  ): TApplication;
+  <TPath extends string, TSchemas extends RouteSchemas, TGuarded extends object>(
+    path: TPath,
+    schemas: TSchemas,
+    guard: ServerGuard<TLocals, TGuarded, TPlatform, TServices>,
+    ...pipeline: readonly [
+      ...middleware: ServerMiddleware<NoInfer<TGuarded>, TPlatform, TServices>[],
+      handler: CheckedRouteHandler<TPath, TSchemas, NoInfer<TGuarded>, TPlatform, TServices>,
+    ]
+  ): TApplication;
+  <TPath extends string, TSchemas extends RouteSchemas>(
+    path: TPath,
+    schemas: TSchemas,
+    ...pipeline: readonly [
+      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
+      handler: CheckedRouteHandler<TPath, TSchemas, TLocals, TPlatform, TServices>,
+    ]
+  ): TApplication;
+  <TPath extends string>(
+    path: TPath,
+    ...pipeline: readonly [
+      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
+      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
+    ]
+  ): TApplication;
+}
 
 export interface LiveScalingOptions {
   /** Number of `AuwlaLiveHost` Durable Object shards per partition on Cloudflare Workers (default `1`). */
@@ -227,55 +301,13 @@ export interface ServerApplication<
     ...middleware: readonly ServerMiddleware<TLocals, TPlatform, TServices>[]
   ): this;
 
-  get<TPath extends string>(
-    path: TPath,
-    ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]
-  ): this;
-  post<TPath extends string>(
-    path: TPath,
-    ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]
-  ): this;
-  put<TPath extends string>(
-    path: TPath,
-    ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]
-  ): this;
-  patch<TPath extends string>(
-    path: TPath,
-    ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]
-  ): this;
-  delete<TPath extends string>(
-    path: TPath,
-    ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]
-  ): this;
-  head<TPath extends string>(
-    path: TPath,
-    ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]
-  ): this;
-  options<TPath extends string>(
-    path: TPath,
-    ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]
-  ): this;
+  readonly get: ServerRouteMethod<this, TLocals, TPlatform, TServices>;
+  readonly post: ServerRouteMethod<this, TLocals, TPlatform, TServices>;
+  readonly put: ServerRouteMethod<this, TLocals, TPlatform, TServices>;
+  readonly patch: ServerRouteMethod<this, TLocals, TPlatform, TServices>;
+  readonly delete: ServerRouteMethod<this, TLocals, TPlatform, TServices>;
+  readonly head: ServerRouteMethod<this, TLocals, TPlatform, TServices>;
+  readonly options: ServerRouteMethod<this, TLocals, TPlatform, TServices>;
 
   ssr(component: ServerComponent, policy?: RenderPolicy): this;
   ssr(path: string, component: ServerComponent, policy?: RenderPolicy): this;
@@ -391,6 +423,7 @@ export function serve<
         resolveAsset: integration?.assets,
         ...(integration?.routeStyles === undefined ? {} : { routeStyles: integration.routeStyles }),
         ...(integration?.base === undefined ? {} : { base: integration.base }),
+        ...(integration === undefined ? {} : { applicationBase: integration.base ?? '/' }),
         ...(fallback === undefined && ssr.length === 0 ? {} : { resolveApp }),
         middleware,
         groups,
@@ -419,44 +452,42 @@ export function serve<
     return current!;
   };
 
-  const registerRoute = <TPath extends string>(
-    routeMethod: ServerMethod,
-    path: TPath,
-    pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ],
-  ): void => {
+  /** `app.get`, `app.post`, …: `ServerRouteMethod` types what it is given. */
+  const routeMethod = (method: ServerMethod) => ((path: string, ...given: readonly unknown[]) => {
+    const schemas = isRouteSchemas(given[0]) ? given[0] : undefined;
+    if (schemas !== undefined) checkRouteSchemas(method, path, schemas);
+    const pipeline = schemas === undefined ? given : given.slice(1);
     if (pipeline.length === 0) {
       throw new TypeError(
-        `auwla: ${routeMethod} route '${path}' requires a handler`,
+        `auwla: ${method} route '${path}' requires a handler`,
       );
     }
-    const routeMiddleware = pipeline.slice(0, -1) as
-      ServerMiddleware<TLocals, TPlatform, TServices>[];
-    const routeHandler = pipeline[pipeline.length - 1]! as
-      ServerRouteHandler<TPath, TLocals, TPlatform, TServices>;
+    if (!pipeline.every(step => typeof step === 'function')) {
+      throw new TypeError(
+        `auwla: ${method} route '${path}' takes its schemas first, then middleware and a handler, which are functions`,
+      );
+    }
+    const routeHandler = pipeline[pipeline.length - 1] as ServerRoute<TLocals, TPlatform, TServices>['handler'];
     routes.push({
-      method: routeMethod,
+      method,
       path: validateRoutePattern(path),
-      middleware: Object.freeze(routeMiddleware),
-      handler: routeHandler as ServerRoute<
-        TLocals,
-        TPlatform,
-        TServices
-      >['handler'],
+      middleware: Object.freeze(pipeline.slice(0, -1) as ServerMiddleware<TLocals, TPlatform, TServices>[]),
+      handler: schemas === undefined ? routeHandler : withRouteInput(schemas, routeHandler),
     });
     invalidate();
-  };
+    return application;
+  }) as ServerRouteMethod<InstallableServerApplication<TLocals, TPlatform, TServices>, TLocals, TPlatform, TServices>;
 
   const application: InstallableServerApplication<
     TLocals,
     TPlatform,
     TServices
   > = {
-    async fetch(request, dispatchOptions) {
-      return (await handler())(request, dispatchOptions);
-    },
+    // Built already, except for the first request and after a change to the routes or services.
+    fetch: fetchOf((request: Request, dispatchOptions?: ServerDispatchOptions<TLocals, TPlatform, TServices>) =>
+      dirty || current === undefined
+        ? handler().then((built) => built(request, dispatchOptions))
+        : current(request, dispatchOptions)),
 
     idleTimeout: bunIdleTimeout(liveHeartbeatInterval),
 
@@ -483,64 +514,13 @@ export function serve<
       return application;
     },
 
-    get<TPath extends string>(
-      path: TPath,
-      ...pipeline: readonly [
-        ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-        handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-      ]
-    ) {
-      registerRoute('GET', path, pipeline);
-      return application;
-    },
-
-    post<TPath extends string>(path: TPath, ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]) {
-      registerRoute('POST', path, pipeline);
-      return application;
-    },
-
-    put<TPath extends string>(path: TPath, ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]) {
-      registerRoute('PUT', path, pipeline);
-      return application;
-    },
-
-    patch<TPath extends string>(path: TPath, ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]) {
-      registerRoute('PATCH', path, pipeline);
-      return application;
-    },
-
-    delete<TPath extends string>(path: TPath, ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]) {
-      registerRoute('DELETE', path, pipeline);
-      return application;
-    },
-
-    head<TPath extends string>(path: TPath, ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]) {
-      registerRoute('HEAD', path, pipeline);
-      return application;
-    },
-
-    options<TPath extends string>(path: TPath, ...pipeline: readonly [
-      ...middleware: ServerMiddleware<TLocals, TPlatform, TServices>[],
-      handler: ServerRouteHandler<TPath, TLocals, TPlatform, TServices>,
-    ]) {
-      registerRoute('OPTIONS', path, pipeline);
-      return application;
-    },
+    get: routeMethod('GET'),
+    post: routeMethod('POST'),
+    put: routeMethod('PUT'),
+    patch: routeMethod('PATCH'),
+    delete: routeMethod('DELETE'),
+    head: routeMethod('HEAD'),
+    options: routeMethod('OPTIONS'),
 
     ssr(
       pathOrComponent: string | ServerComponent,

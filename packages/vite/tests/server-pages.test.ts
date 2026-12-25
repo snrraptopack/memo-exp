@@ -101,9 +101,11 @@ it.each(['development','production','development-stream'] as const)('delivers fi
     'server.ts':`import {serve} from '@auwla/server';import {define} from './server/define';import {App} from './App';const reports=[];const app=serve({define,onRender:report=>reports.push(report.outcome)});app.get('/__render-reports',()=>reports);app.ssr(App${mode.endsWith('stream') ? ",{mode:'stream'}" : ''});export default app;`,
   };
   for(const [name,source] of Object.entries(files)){const file=resolve(fixture,name);await mkdir(resolve(file,'..'),{recursive:true});await writeFile(file,source);}
-  const aliases=['runtime/server','runtime/hot','runtime/hydrate-program','runtime/hydrate','runtime','data/internal','data/json-loss','data','router/internal','router','server/internal','server/router','server','adapters/bun'].map(name=>({
+  // The generated server imports `@auwla/server/ws-bun`, which `@auwla/server`'s alias would
+  // otherwise take as a path under its index file. A subpath goes before its package.
+  const aliases=[{find:'@auwla/server/ws-bun',replacement:resolve(repository,'packages/server/src/websocket/ws-bun.ts')},...['runtime/server','runtime/hot','runtime/hydrate-program','runtime/hydrate','runtime','data/internal','data/json-loss','data','router/internal','router','server/internal','server/router','server','adapters/bun'].map(name=>({
     find:'@auwla/'+name,replacement:resolve(repository,'packages',name.split('/')[0]!,'src',name.includes('/')?(name.endsWith('/router')?'http-router':name.split('/')[1]!)+'.ts':'index.ts'),
-  }));
+  }))];
   const config={root:fixture,configFile:false as const,logLevel:'silent' as const,resolve:{alias:aliases},plugins:[auwla({clientEntry:'main.ts',serverEntry:'server.ts',server:'server'})],server:{host:'127.0.0.1',port:0}};
   let origin:string;
   if(mode.startsWith('development')){vite=await createDevServer(config);origin=vite.origin;}

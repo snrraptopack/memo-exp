@@ -21,6 +21,14 @@ export function setTextData(node: Text, value: unknown): void {
   if (node.data !== next) node.data = next;
 }
 
+/** A site whose handler cannot be replaced needs only the native batch
+ * wrapper. Keep its receiver, arguments and dispatch order unchanged. */
+export function setFixedListener(node: Node, event: string, value: unknown, batch: WriteBatch | null): void {
+  if (typeof value !== 'function') return;
+  const handler = value as EventListener;
+  node.addEventListener(event, batch === null ? batchlessListener(handler) : batch.listener(handler));
+}
+
 /** The handler an installed listener forwards to, which a later value replaces in place. */
 const forwarded = new WeakMap<EventListener, { handler: EventListener }>();
 
@@ -69,7 +77,11 @@ export function setListener(
  * delegation, so phase, order, `currentTarget` and detached dispatch stay native).
  * It removes only the per-row wrapper closure.
  */
-export function setRowListener(node: Node, event: string, handler: Function, batch: WriteBatch): void {
+export function setRowListener(node: Node, event: string, handler: Function, batch: WriteBatch | null): void {
+  if (batch === null) {
+    node.addEventListener(event, batchlessListener(handler as EventListener));
+    return;
+  }
   const shared = (batch.rowListeners ??= {})[event] ??= sharedListener(batch, event);
   (node as unknown as Record<string, Function>)[shared.key] = handler;
   node.addEventListener(event, shared.listener);
@@ -129,10 +141,15 @@ export function setAttributeValue(node: Element, name: string, value: unknown): 
 export function setClassAttribute(node: Element, value: unknown): void {
   if (value == null || value === false) {
     node.removeAttribute('class');
-  } else if (typeof node.className === 'string') {
-    node.className = classValue(value);
+    return;
+  }
+  const normalized = typeof value === 'string'
+    ? (value === '' ? '' : value.trim())
+    : classValue(value);
+  if (typeof node.className === 'string') {
+    node.className = normalized;
   } else {
-    node.setAttribute('class', classValue(value));
+    node.setAttribute('class', normalized);
   }
 }
 

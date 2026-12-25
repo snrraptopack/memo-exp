@@ -1,5 +1,5 @@
 import type { PageContent } from '@auwla/runtime';
-import { assertNothingLost, inDevelopment } from './json-check';
+import { assertNothingLost, inDevelopment, jsonResponse } from './json-check';
 
 /** Type-only marker for JSON body inference in generated client declarations. */
 declare const jsonBodyType: unique symbol;
@@ -11,7 +11,7 @@ export type JsonResponse<T> = Response & {
 /** A native Response; the extra type information only helps client inference. */
 export function json<T>(data: T, init?: ResponseInit): JsonResponse<T> {
   if (inDevelopment()) assertNothingLost(data, 'json()');
-  return Response.json(data, init) as JsonResponse<T>;
+  return jsonResponse(data, init) as JsonResponse<T>;
 }
 
 type JsonPrimitive = string | number | boolean | null;

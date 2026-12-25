@@ -16,12 +16,11 @@
  * imports what the module's imports did and then the twin: the work runs once, in the same order,
  * and the page downloads none of the component.
  */
-import { b, walk, type ImportAttribute, type Node, type WalkContext } from 'yuku';
+import { walk, type Node, type WalkContext } from 'yuku';
 import { is } from 'yuku/utils';
 import { copy } from '../../core/emit/copy';
-import { stringLiteral } from '../../core/emit/quote';
 import { frameworkQuiet, type LoadedInstead } from './load-effects';
-import { declaredNames, referencedNames, TYPE_ROOTS } from './route-modules';
+import { bareImport, declaredNames, namedExport, namedImport, referencedNames, TYPE_ROOTS } from './route-modules';
 
 type Program = Extract<Node, { type: 'Program' }>;
 type Statement = Program['body'][number];
@@ -215,26 +214,4 @@ function assignsAny(node: Node, names: ReadonlySet<string>): boolean {
     },
   });
   return found;
-}
-
-function bareImport(specifier: string, attributes: readonly ImportAttribute[] = []): Statement {
-  // Copied: the attributes are the source module's nodes, which printing changes in place.
-  return b.ImportDeclaration({
-    specifiers: [], source: stringLiteral(specifier), attributes: attributes.map((attribute) => copy(attribute) as ImportAttribute), importKind: 'value', phase: null,
-  }) as Statement;
-}
-
-function namedImport(names: readonly string[], specifier: string): Statement {
-  return b.ImportDeclaration({
-    specifiers: names.map((name) => b.ImportSpecifier({ imported: b.Identifier({ name }), local: b.Identifier({ name }), importKind: 'value' })),
-    source: stringLiteral(specifier),
-    attributes: [], importKind: 'value', phase: null,
-  }) as Statement;
-}
-
-function namedExport(names: readonly string[]): Statement {
-  return b.ExportNamedDeclaration({
-    declaration: null, source: null, attributes: [], exportKind: 'value',
-    specifiers: names.map((name) => b.ExportSpecifier({ local: b.Identifier({ name }), exported: b.Identifier({ name }), exportKind: 'value' })),
-  }) as Statement;
 }

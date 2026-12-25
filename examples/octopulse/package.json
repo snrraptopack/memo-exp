@@ -17,7 +17,7 @@
     "@auwla/vite": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
     "tailwindcss": "^4.3.3",
-    "typescript": "^7.0.2",
+    "typescript": "7.1.2",
     "vite": "^8.3.8"
   }
 }

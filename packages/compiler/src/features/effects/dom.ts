@@ -13,15 +13,11 @@ export function emitLifecycleCalls(plan: ModulePlan, names: Names, runtime: stri
     const parent = owner === null ? moduleOwner : expression('$$id', { id: names.of(owner, '_id') });
     const args = b.ArrayExpression({ elements: call.arguments });
     if (kind === '$effect' && plan.sourceFlow !== undefined && data !== undefined) {
-      const captures = b.ArrayExpression({ elements: inputs.map((node) => {
-        return is.Identifier(node) ? b.Identifier({ name: node.name }) : copy(node);
-      }) });
-
       replacements.set(call, expression('$$data.ownedSourceEffect($$site, $$args, () => $$inputs, $$parent)', {
         data,
         site: stringLiteral(`${plan.module.path}:${call.start}`),
         args,
-        inputs: captures,
+        inputs: b.ArrayExpression({ elements: [...inputs] }),
         parent,
       }));
 

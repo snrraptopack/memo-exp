@@ -9,6 +9,7 @@
 import type { Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../syntax';
+import { methodFact } from '../../optimize/method-facts';
 import { CompileError, compilerBug } from '../diagnostics';
 import {
   PROPERTIES, RESERVED_ATTRIBUTES, VOID_ELEMENTS, attributeName, booleanAttributeText, cleanJsxText, escapeAttribute,
@@ -150,22 +151,36 @@ class TemplateBuilder {
   private textSite(expression: Expression, ancestors: readonly string[], namespace: Namespace, spread = false): number {
     const value = unwrap(expression);
     if (!spread && !this.context.captureValues && containsJsx(expression)
-      && (is.ConditionalExpression(value) || is.LogicalExpression(value)) && canPlanConditional(expression, containsJsx)) {
+      && (is.ConditionalExpression(value) || is.LogicalExpression(value))
+      && canPlanConditional(expression, containsJsx, true)) {
       const conditional = planConditional(expression, {
         hasMarkup: containsJsx,
         template: (node) => buildTemplate(node, this.context, ancestors, namespace),
+        mappingBranch: (branchExpr) => ({
+          template: { nodes: [{ kind: 'placeholder' }], roots: [0], namespace, markup: null },
+          sites: [{
+            kind: 'text',
+            node: 0,
+            expression: branchExpr,
+            reactive: this.context.reactive(branchExpr),
+            primitive: false,
+            spread: false,
+          }],
+        }),
       });
       const node = this.add({ kind: 'placeholder' });
       this.sites.push({ kind: 'conditional', node, expression, namespace, reactive: this.context.reactive(expression), ...conditional });
       return node;
     }
     const node = this.add({ kind: 'placeholder' });
+    const directText = !spread && !this.context.sourceReadiness && alwaysDirectText(expression);
     this.sites.push({
       kind: 'text',
       node,
       expression,
       reactive: this.context.reactive(expression),
       primitive: !spread && !this.context.sourceReadiness && alwaysPrimitive(expression),
+      ...(directText ? { directText: true } : {}),
       spread,
     });
     return node;
@@ -185,11 +200,18 @@ class TemplateBuilder {
     for (const attribute of element.openingElement.attributes) {
       this.attribute(attribute, attributes, sites, namespace);
     }
+    const hasStaticClass = attributes.some((entry) => entry.name === 'class');
 
     // Attribute expressions run before child expressions, even though template
     // nodes are numbered children first. Keep evaluation order separate.
     const firstSite = this.sites.length;
-    for (const site of sites) this.sites.push({ ...site, node: -1 } as Site);
+    for (const site of sites) {
+      if (hasStaticClass && site.kind === 'attribute' && site.directClass === true) {
+        this.sites.push({ ...site, directClass: false, node: -1 } as Site);
+      } else {
+        this.sites.push({ ...site, node: -1 } as Site);
+      }
+    }
     const children = this.children(element.children, [...ancestors, tag], childNamespace);
     const node = this.add({ kind: 'element', tag, namespace, attributes, children });
     for (let offset = 0; offset < sites.length; offset++) {
@@ -241,7 +263,14 @@ class TemplateBuilder {
       if (constant !== null) attributes.push({ name: written, value: isClass ? constant.trim() : constant });
       return;
     }
-    sites.push({ kind: 'attribute', name: written, expression, reactive: this.context.reactive(expression) });
+    const directClass = namespace === 'html' && written === 'class' && alwaysTrimmedString(expression);
+    sites.push({
+      kind: 'attribute',
+      name: written,
+      expression,
+      reactive: this.context.reactive(expression),
+      ...(directClass ? { directClass: true } : {}),
+    });
   }
 
   private add(node: TemplateNode): number {
@@ -314,6 +343,15 @@ function constantText(expression: Expression): string | null {
  * An optional caller proof can establish identifiers; general planning supplies
  * none, while optimize/primitive-values.ts checks initialization and all writes.
  */
+function isPrimitiveFormatCall(
+  value: Node,
+  identifier?: (node: Extract<Node, { type: 'Identifier' }>) => boolean,
+): boolean {
+  if (!is.CallExpression(value) || !is.MemberExpression(value.callee) || value.callee.computed) return false;
+  if (!is.Identifier(value.callee.property) || methodFact(value.callee.property.name)?.stringResult !== true) return false;
+  return alwaysDirectText(value.callee.object as Expression, identifier);
+}
+
 export function alwaysPrimitive(
   expression: Expression,
   identifier?: (node: Extract<Node, { type: 'Identifier' }>) => boolean,
@@ -323,9 +361,72 @@ export function alwaysPrimitive(
   if (is.Literal(value)) return !('regex' in value);
   if (is.TemplateLiteral(value)) return true;
   if (is.BinaryExpression(value) || is.UnaryExpression(value) || is.UpdateExpression(value)) return true;
+  if (isPrimitiveFormatCall(value, identifier)) return true;
   if (is.LogicalExpression(value)) return alwaysPrimitive(value.left, identifier) && alwaysPrimitive(value.right, identifier);
   if (is.ConditionalExpression(value)) return alwaysPrimitive(value.consequent, identifier) && alwaysPrimitive(value.alternate, identifier);
   if (is.SequenceExpression(value)) return alwaysPrimitive(value.expressions.at(-1)!, identifier);
+  return false;
+}
+
+const DIRECT_TEXT_BINARY = new Set(['+', '-', '*', '/', '%', '**', '<<', '>>', '>>>', '&', '|', '^']);
+
+/**
+ * Whether the expression is proven to always produce `string | number | bigint`
+ * (never `null`, `undefined`, `boolean`, `symbol`, or an object), so `Text.data = value`
+ * and `String(value)` match `textValue(value)` without helper overhead.
+ */
+export function alwaysDirectText(
+  expression: Expression,
+  identifier?: (node: Extract<Node, { type: 'Identifier' }>) => boolean,
+): boolean {
+  const value = unwrap(expression);
+  if (is.Identifier(value)) return identifier?.(value) ?? false;
+  if (is.Literal(value)) {
+    return !('regex' in value)
+      && (typeof value.value === 'string' || typeof value.value === 'number' || typeof value.value === 'bigint');
+  }
+  if (is.TemplateLiteral(value)) return true;
+  if (is.UpdateExpression(value)) return true;
+  if (is.UnaryExpression(value)) {
+    return value.operator === '+' || value.operator === '-' || value.operator === '~' || value.operator === 'typeof';
+  }
+  if (is.BinaryExpression(value)) return DIRECT_TEXT_BINARY.has(value.operator);
+  if (isPrimitiveFormatCall(value, identifier)) return true;
+  if (is.LogicalExpression(value)) return alwaysDirectText(value.left, identifier) && alwaysDirectText(value.right, identifier);
+  if (is.ConditionalExpression(value)) {
+    return alwaysDirectText(value.consequent, identifier) && alwaysDirectText(value.alternate, identifier);
+  }
+  if (is.SequenceExpression(value)) return alwaysDirectText(value.expressions.at(-1)!, identifier);
+  return false;
+}
+
+/**
+ * Whether the expression syntactically produces a pre-trimmed string (never nullish,
+ * boolean, array, object, or whitespace-padded), so browser HTML `class` sites can
+ * assign `className` directly without `setClassAttribute` normalization.
+ */
+function alwaysTrimmedString(expression: Expression): boolean {
+  const value = unwrap(expression);
+  if (is.Literal(value)) {
+    return typeof value.value === 'string' && value.value === value.value.trim();
+  }
+  if (is.ConditionalExpression(value)) {
+    return alwaysTrimmedString(value.consequent) && alwaysTrimmedString(value.alternate);
+  }
+  if (is.LogicalExpression(value)) {
+    return alwaysTrimmedString(value.left) && alwaysTrimmedString(value.right);
+  }
+  if (is.TemplateLiteral(value)) {
+    if (value.expressions.length === 0) {
+      const cooked = value.quasis[0]?.value.cooked;
+      return typeof cooked === 'string' && cooked === cooked.trim();
+    }
+    const first = value.quasis[0]?.value.cooked;
+    const last = value.quasis[value.quasis.length - 1]?.value.cooked;
+    if (typeof first !== 'string' || first.length === 0 || first !== first.trimStart()) return false;
+    if (typeof last !== 'string' || last.length === 0 || last !== last.trimEnd()) return false;
+    return value.expressions.every((expr) => alwaysDirectText(expr));
+  }
   return false;
 }
 

@@ -116,7 +116,7 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
           return finishNavigation(prepared.navigation, prepared.redirects, probe, true);
         }, error => {
           if (!entryCommitted && !probe.signal.aborted && controls.navigationId === prepared.navigation.id) {
-            controls.emit?.(Object.freeze({
+            controls.reportNavigationError(Object.freeze({
               phase: 'error',
               navigation: prepared.navigation,
               error,

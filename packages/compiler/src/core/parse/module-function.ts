@@ -34,7 +34,15 @@ const DEFAULT_VALUE = '_defaultExport';
 
 export function toModuleFunction(source: string): ModuleFunction {
   const { program } = parse(source, { lang: 'js', sourceType: 'module' });
-  const uses = identifierUses(source, 'ts');
+  const references = identifierUses(source, 'ts');
+  // The resolver has no declaration node for an ordinary function's implicit
+  // arguments object. Passing it as a global makes the strict wrapper illegal.
+  // This includes parameter defaults and arrows nested in that function.
+  const functions = references.some(use => use.name === 'arguments')
+    ? findAll(program, ['FunctionDeclaration', 'FunctionExpression'])
+    : [];
+  const uses = references.filter(use => use.name !== 'arguments' || !use.isReference
+    || use.declaredAt.length > 0 || !functions.some(fn => fn.start <= use.start && use.end <= fn.end));
   const edits: Edit[] = [];
   const specifiers: string[] = [];
   /** What a local import name becomes, by where it is declared. */

@@ -31,4 +31,28 @@ describe('a handed-out callback keeps what other features put in its body', () =
     // Foreign code calls it, so the boundary also takes what that code passes (`foreign-values.ts`).
     expect(output).toContain('enterCallback(state, read)');
   });
+
+  it('skips redundant callback boundaries for local named intrinsic element handlers while keeping them when passed elsewhere', () => {
+    const output = compileModules({
+      './App.tsx': `
+        function Child({ onDone }) { return <button onClick={onDone}>child</button>; }
+        export function App() {
+          let count = 0;
+          const inc = () => { count++; };
+          const passedToChild = () => { count++; };
+          const passedToTimer = () => { count++; };
+          setTimeout(passedToTimer, 10);
+          return <main>
+            <button onClick={inc}>{count}</button>
+            <Child onDone={passedToChild} />
+          </main>;
+        }`,
+    })['./App.tsx']!;
+
+    const bodyOf = (name: string) => output.match(new RegExp(`(?:const|let) ${name} = \\(\\) => \\{[\\s\\S]*?\\};`))?.[0] ?? '';
+    expect(bodyOf('inc').length).toBeGreaterThan(0);
+    expect(bodyOf('inc')).not.toContain('enterCallback');
+    expect(bodyOf('passedToChild')).toContain('enterCallback');
+    expect(bodyOf('passedToTimer')).toContain('enterCallback');
+  });
 });

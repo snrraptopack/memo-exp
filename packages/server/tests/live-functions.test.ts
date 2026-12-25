@@ -84,6 +84,31 @@ describe('automatic live server functions', () => {
     }finally{finish.resolve();await response;}
   });
 
+  it('releases snapshot tracking when the browser is gone before the handler first waits', async () => {
+    const services = {};
+    const hub = liveHub(services);
+    const cancellation = new AbortController();
+    const finish = Promise.withResolvers<number>();
+    const router = createServerRouter({
+      services,
+      onError: () => new Response('Aborted', { status: 500 }),
+      routes: createServerFunctionRoutes([{
+        id: 'snapshot', path: '/_fn/snapshot', method: 'GET', parameters: [], live: () => ['dashboard'],
+        // Gone while the handler runs, which then waits for something that may never come.
+        handler: () => { cancellation.abort(); return finish.promise; },
+      }]),
+    });
+    const response = router.fetch(new Request('https://app.test/_fn/snapshot', { signal: cancellation.signal }));
+    try {
+      await Bun.sleep(5);
+      expect(Reflect.get(hub, 'listeners').size).toBe(0);
+      expect(Reflect.get(hub, 'descendants').size).toBe(0);
+    } finally {
+      finish.resolve(1);
+      await response;
+    }
+  });
+
   it('cancels discarded retry responses and aborts only the discarded attempt', async () => {
     const services={},hub=liveHub(services),cancelled:number[]=[],signals:AbortSignal[]=[];let calls=0;
     const router=createServerRouter({services,routes:createServerFunctionRoutes([{
@@ -422,6 +447,29 @@ describe('automatic live server functions', () => {
       expect((await read(overview)).data.value).toBe(1);
       expect(queries).toBe(2);
     } finally { await overview.cancel(); await mutation?.cancel(); }
+  });
+
+  it('tells live readers of a write whose browser left before its answer', async () => {
+    const app = serve({ define: createDefine() });
+    let value = 1;
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    install(app, createServerFunctionRoutes([
+      { id: 'read', method: 'GET', path: '/_fn/left/read', parameters: [], live: () => ['left'], handler: async () => value },
+      { id: 'write', method: 'POST', path: '/_fn/left/write', parameters: [], updates: () => ['left'],
+        async handler() { started.resolve(); await finish.promise; value = 2; return value; } },
+    ]));
+    const reader = (await app.fetch(new Request('https://app.test/_fn/left/read', { headers: { 'x-aw-stream': 'live' } }))).body!.getReader();
+    try {
+      expect((await read(reader)).data.value).toBe(1);
+      const browser = new AbortController();
+      const write = app.fetch(new Request('https://app.test/_fn/left/write', { method: 'POST', signal: browser.signal }));
+      await started.promise;
+      browser.abort();
+      finish.resolve();
+      await write;
+      expect((await read(reader)).data.value).toBe(2);
+    } finally { await reader.cancel(); }
   });
 
   it('cancels pending live queries on body cancellation', async () => {

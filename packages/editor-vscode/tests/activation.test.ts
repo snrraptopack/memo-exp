@@ -467,8 +467,8 @@ it('supplies authored tag and fragment closers through the native auto-insert ha
   expect(registration.dispose).toHaveBeenCalledTimes(1);
 });
 
-for (const version of ['7.0.2', '7.1.0-beta']) {
-  it(`reports the actual SDK and explains unsupported server ${version}`, async () => {
+for (const version of ['7.0.2', '7.1.2']) {
+  it(`reports SDK ${version} and warns when it lacks content-mapper support`, async () => {
     const events = { dispose: mock(() => {}) };
     provider = {
       activate: async () => ({

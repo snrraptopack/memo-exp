@@ -24,6 +24,32 @@ function create() {
   return runtime;
 }
 
+it('releases only unfinished component setups and spares a replacement with the same id', () => {
+  const runtime = create();
+  runWithApplicationRuntime(runtime, () => {
+    const current = { id: 'parent', parent: null, render() {} };
+    const failed = { id: 'child', parent: 'parent', render() {} };
+    const replacement = { id: 'child', parent: 'parent', render() {} };
+    registerEntity(current);
+    const scope = createBuildScope();
+    const setup = scope.enterSetup(current);
+    scope.leave(setup);
+    const restore = captureBuildScope();
+    scope.enter();
+    registerEntity(failed);
+    createBuildScope().enterSetup(failed);
+    unregisterSubtree(failed.id);
+    registerEntity(replacement);
+    restore();
+    expect(getEntity('parent')).toBe(current);
+    expect(getEntity('child')).toBe(replacement);
+    createBuildScope().enterSetup(replacement);
+    restore();
+    expect(getEntity('child')).toBeUndefined();
+    expect(getEntity('parent')).toBe(current);
+  });
+});
+
 it('disposes abandoned setup in its own application during queued recovery', () => {
   const first = create();
   const second = create();
@@ -43,6 +69,30 @@ it('disposes abandoned setup in its own application during queued recovery', () 
     }
     expect(getEntity('setup')).toBeDefined();
   });
+  runWithApplicationRuntime(first, () => {
+    expect(getEntity('setup')).toBeUndefined();
+  });
+});
+
+// A queued microtask keeps the async context it was queued in, which holds the application's
+// runtime: one per server render kept every disposed render alive until the caller's job ended.
+it('queues one reset for every application a turn abandons setup in, past one disposed meanwhile', () => {
+  const first = create();
+  const second = createApplicationRuntime();
+  const queued: (() => void)[] = [];
+  const scheduler = spyOn(globalThis, 'queueMicrotask').mockImplementation((callback) => queued.push(callback));
+  for (const runtime of [first, second]) {
+    runWithApplicationRuntime(runtime, () => {
+      registerEntity({ id: 'setup', parent: null, render() {} });
+      createBuildScope().enter(() => unregisterSubtree('setup'));
+    });
+  }
+  scheduler.mockRestore();
+  expect(queued).toHaveLength(1);
+
+  // The second is disposed before the reset runs: its frames left with it, and the first's still settle.
+  second.dispose();
+  for (const recover of queued) recover();
   runWithApplicationRuntime(first, () => {
     expect(getEntity('setup')).toBeUndefined();
   });
