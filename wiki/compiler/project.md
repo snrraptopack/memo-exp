@@ -378,6 +378,13 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
   rules applied to another (a regression from the old plugin, which matched routes itself).
   The Vite adapter resolves direct requests for compiler-generated CSS from the compiled asset
   list, even before a JavaScript importer loads. The browser can apply scoped styles on first paint.
+- **Server files in development** (`server-files.ts`, 2026-12-25): Vite serves any file of the
+  project folder, so `server/secret.ts`, `server.ts` and `app.db` were sent to whoever asked the
+  dev server for them by address, which with `--host` is everyone on the network. A middleware
+  before Vite's answers 404 for the server folder's code and data, the server entry and SQLite
+  files, and the app's own route at that address answers instead. It lets through stylesheets and
+  images, which a page the server renders may link, and files browser code imports (Vite's client
+  module graph), such as an interactive server page's components. Test: `server-files.test.ts`.
 - **Source maps** name each source as a file, which Vite makes relative to the module, so the
   browser finds `App.tsx` beside `/src/App.tsx` (the compiler's project paths would have named
   `/src/src/App.tsx`).

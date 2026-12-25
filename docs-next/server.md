@@ -122,4 +122,55 @@ export default app;
   services.
 - `serve` creates the app. `state` builds a fresh state object for each request.
 - `app.ssr(App)` registers `App` as the default root for [server-rendered pages](./server-rendering.md).
-- `#server/define` is how you import from the `server` folder.
+- `#server/define` is how you import from the `server` folder. The next section says where
+  you can.
+
+## Importing server code
+
+`#server/` stands for your `server` folder. Anything a file there exports can be imported
+by its path: `#server/database` is `server/database.ts`. It works from any folder, so there
+is no `../../server` to count.
+
+Other server files import from it freely: `server.ts`, server functions, services,
+middleware. A component can too, in one place: inside `$routed`.
+
+```auwla
+// src/pages/Orders.auwla
+import { listOrders } from '#server/orders';
+
+export function Orders() {
+  const orders = $routed(async () => {
+    return await listOrders();
+  });
+
+  return <p>"{orders.length} orders"</p>;
+}
+```
+
+A `$routed` that uses something from `#server` runs on the server. The compiler takes it
+out of the browser's file, together with the import, and the browser asks the server for
+the result. See [Loading route data on the server](./server-rendering.md#loading-route-data-on-the-server).
+
+Anywhere else in browser code, the import stops the build:
+
+| Where a component uses it | |
+| --- | --- |
+| Inside `$routed` | Works. It runs on the server |
+| `import type { Order } from '#server/orders'` | Works. Types are gone after compiling |
+| At the top of the file, outside any function | Stops the build |
+| In the component's body or its markup | Stops the build |
+| In a click handler or `$effect` | Stops the build |
+| Inside `$routed`, and somewhere else too | Stops the build |
+| Imported, and never used | Stops the build |
+| In a helper file in `src` that a component imports | Stops the build |
+| With a path, `../../server/orders`, or `import('…')` | Stops the build |
+
+While developing, the same mistake covers the page with an error that names the file and
+the line.
+
+To run server code from a click or a form, call a
+[server function](./server-functions.md). It gives the browser a request to make instead
+of the code.
+
+The import is safe, but what `$routed` returns is still sent to the browser. Return only
+what the page shows.

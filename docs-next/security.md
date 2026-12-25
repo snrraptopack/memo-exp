@@ -13,7 +13,11 @@ on the server and in the browser, and so is an attribute value. A name like
 sends with it is written so that a `</script>` inside a value stays a string.
 
 **Server code stays on the server.** The browser receives a server function's route,
-never its code. Importing `#server` code from a component is a build error.
+never its code. A component can use `#server` code only inside a `$routed`, which then runs
+on the server. Importing it for anything else is a build error
+([where it works](./server.md#importing-server-code)). A build serves only
+`dist/client`, and the development server refuses requests for the server's files and for
+SQLite databases.
 
 **Other websites can't make changes as your user.** A browser sends the user's
 cookies even when another website's page makes the request. So a `post`, `put`,
