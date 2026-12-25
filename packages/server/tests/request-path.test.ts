@@ -7,7 +7,7 @@ const ADDRESSES = [
   'http://app.test', 'http://app.test/', 'https://app.test/a/b', 'http://app.test:3000/a/', 'http://app.test/a//b', 'http://app.test//evil.test/x',
   'http://app.test/a/../b', 'http://app.test/a/%2e%2e/b', 'http://app.test/a/.%2E/b', 'http://app.test/a\\b\\..\\c', 'http://app.test/.well-known/x',
   'http://app.test/a?b=/../c#d', 'http://app.test/a#b?c', 'http://app.test?a=1', 'http://app.test/%zz/ü/ x"', 'http://user:pass@app.test/a?x=1&x=2&y=%20+z',
-  'http://[::1]:3000/a?b', 'http://app.test/a?b?c=d', 'http://app.test/a/...;b/c..d',
+  'http://[::1]:3000/a?b', 'http://app.test/a?b?c=d', 'http://app.test/a??b=%20', 'http://app.test/a??b&&=c&d=', 'http://app.test/a/...;b/c..d',
 ];
 
 describe('a request\'s path', () => {

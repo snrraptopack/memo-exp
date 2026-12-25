@@ -104,11 +104,20 @@ What to keep true when changing this path:
   `pending` ("Stopping", below), so only a live stream is read through a stream of our own.
 - **Nothing is made until it is read.** `context.url`, `context.requestId` and the trace are getters.
   The path and a `get` function's arguments are cut from `request.url` as text
-  (`request-path.ts`), and the path is normalized only when it isn't a static route's own.
+  (`request-path.ts`), and the path is checked and normalized only when it isn't a static route's own.
 - **What can't differ between requests is worked out once.** A static route's middleware list is kept
   (`pipelineFor`, `http-router.ts`), and so is whether its route is a function.
-- **No promise without a reason.** `runMiddleware`, `answerOf` and the application's own request
-  scope return a handler's promise rather than wrap it in another.
+- **No promise without a reason** (`answer.ts`, 2026-12-25). A handler that returns its value without
+  waiting is answered without one, from the router to the host: `Answer` is a response or a promise
+  of one. `serve().fetch` still always gives a promise. The generated Bun host asks for the answer itself,
+  with the function kept on `fetch` under `Symbol.for('auwla.answer')`: on `fetch`, so that whoever
+  puts another in its place replaces both. Middleware gets a promise from `next()` all the same, and one that
+  returns it as it came has waited for nothing (`runMiddleware`); a guard whose check is synchronous does
+  that. A request that does wait takes one step after its handler (`finishedLater`), plus the time limit.
+- **One object, not a dozen closures.** What a request may need later (`after()`, the sends its answer
+  waits for, reporting a stream's failure, a page's `$fetch`) is in methods of `ActiveRequest` and
+  `FunctionCall`, and made when it is used. Over real connections, what a request leaves to collect
+  costs about three times what a loop in one process shows, so measure with `bench/server`.
 - **An ordinary function call takes a short path** (`server-function-routes.ts`): one with no
   `live`, `updates` or stream skips the revision, snapshot and generator handling.
 - **On Node, a text answer goes out in one write** with its length: `json-check.ts` leaves a
@@ -118,7 +127,7 @@ What to keep true when changing this path:
   browser that left.
 
 A `Host` header no address can be made of (`Host: a b`) answers 400. Tests:
-`packages/server/tests/request-path.test.ts`, `request-timeout.test.ts`,
+`packages/server/tests/answer.test.ts`, `request-path.test.ts`, `request-timeout.test.ts`,
 `packages/adapters/tests/adapters.test.ts`, `graceful.test.ts`.
 
 **A write whose browser left.** A `post`, `put`, `patch` or `delete` function that finished still

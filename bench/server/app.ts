@@ -45,7 +45,7 @@ const getPrivate = define.function({
 const route = (name: string, definition: object, parameters: readonly object[], schemaInput = false) => ({
   ...definition, id: `bench/${name}`, path: `/_fn/bench/${name}`, parameters, schemaInput,
 });
-const functions = createServerFunctionRoutes([
+export const functions = createServerFunctionRoutes([
   route('getUser', getUser, [{ name: 'id', optional: false, queryKind: 'string' }]),
   route('addNote', addNote, [{ name: 'input', optional: false }], true),
   route('getPrivate', getPrivate, []),

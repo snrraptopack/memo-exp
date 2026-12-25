@@ -1,4 +1,5 @@
 import type { StandardSchemaV1 } from '@auwla/data';
+import { promised } from './answer';
 import { inDevelopment } from './json-check';
 import {
   liveHub,
@@ -321,17 +322,23 @@ function createGuard(
   if (typeof check !== 'function') throw new TypeError('auwla: a guard is given its check, a function');
   const passed = new WeakSet<object>();
 
-  const run: ServerMiddleware<object, unknown, object> = async (context, next) => {
-    if (passed.has(context)) return next();
-    const found = await check(context);
+  const pass = (context: ServerContext<object, unknown, object>, next: () => Promise<Response>, found: unknown): Response | Promise<Response> => {
     if (found instanceof Response) return found;
     if (typeof found === 'object' && found !== null) Object.assign(context.state, found);
     passed.add(context);
     return next();
   };
+  // A check that waits for nothing makes the request wait for nothing (`runMiddleware`).
+  const run: ServerMiddleware<object, unknown, object> = (context, next) => {
+    if (passed.has(context)) return next();
+    const found = check(context);
+    return typeof (found as PromiseLike<unknown> | null | undefined)?.then === 'function'
+      ? Promise.resolve(found).then(settled => pass(context, next, settled))
+      : pass(context, next, found);
+  };
   const middleware: ServerMiddleware<object, unknown, object> = before === undefined
     ? run
-    : (context, next) => before(context, () => Promise.resolve(run(context, next)));
+    : (context, next) => before(context, () => promised(() => run(context, next)));
 
   const define = createFunctionDefinition<object, unknown, object>([middleware]);
   return Object.freeze(Object.assign(

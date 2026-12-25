@@ -33,6 +33,7 @@ import type { ServerComponent } from './index';
 import type { ServerIntegration } from './integration';
 import { bunIdleTimeout, resolveLiveHeartbeatInterval } from './live-heartbeat';
 import { bodySizeBytes, DEFAULT_MAX_BODY_SIZE, type BodySize } from './request-body';
+import { fetchOf } from './answer';
 import { trustedOriginSet } from './request-origin';
 import { resolveMaxLiveSessions } from './live-session';
 import { LiveBusConnection, type LiveBus } from './live-bus';
@@ -439,12 +440,11 @@ export function serve<
     TPlatform,
     TServices
   > = {
-    fetch(request, dispatchOptions) {
-      // Built already, except for the first request and after a change to the routes or services.
-      return dirty || current === undefined
+    // Built already, except for the first request and after a change to the routes or services.
+    fetch: fetchOf((request: Request, dispatchOptions?: ServerDispatchOptions<TLocals, TPlatform, TServices>) =>
+      dirty || current === undefined
         ? handler().then((built) => built(request, dispatchOptions))
-        : current(request, dispatchOptions);
-    },
+        : current(request, dispatchOptions)),
 
     idleTimeout: bunIdleTimeout(liveHeartbeatInterval),
 

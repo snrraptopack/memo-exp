@@ -22,34 +22,65 @@ export type InternalServerFunctionRoute<TLocals extends object, TPlatform, TServ
     readonly __awSocket?: boolean;
   };
 
-/** What the framework keeps with a server function's call, for an answer that goes on after the handler returned. */
-interface FunctionCall {
+type FunctionContext = ServerContext<object, unknown, object>;
+
+/**
+ * What the framework keeps with a server function's call, for an answer that goes on after the
+ * handler returned. A class, with nothing made for a call until it is used: every call has one.
+ */
+export class FunctionCall {
+  /** Set once the context it is kept on exists. */
+  context: FunctionContext | undefined;
+  /** The request's own dispatch, for the `$fetch` of a page the function returns, or what makes it. */
+  fetch: typeof globalThis.fetch | undefined;
+  makeFetch: ((context: never) => typeof globalThis.fetch) | undefined;
+  readonly #request: Request;
+  readonly #onError: ((error: unknown, context: never) => Response | Promise<Response>) | undefined;
+
+  constructor(request: Request, onError: ((error: unknown, context: never) => Response | Promise<Response>) | undefined) {
+    this.#request = request;
+    this.#onError = onError;
+  }
+
   /** Reports a failure of a live or streamed body, which runs after the dispatch's `try` has ended. */
-  report?: (error: unknown) => Promise<void>;
-  /** The request's own dispatch, for the `$fetch` of a page the function returns. */
-  fetch?: typeof globalThis.fetch;
+  async report(error: unknown): Promise<void> {
+    // Headers/status are already committed: use onError for server-side
+    // observation, discard its replacement response and release its body.
+    if (this.#onError === undefined) {
+      reportUnhandledError(this.#request, error);
+      return;
+    }
+    const response = await this.#onError(error, this.context as never);
+    await response.body?.cancel();
+  }
+
+  pageFetch(): typeof globalThis.fetch | undefined {
+    return this.fetch ??= this.makeFetch?.(this.context as never);
+  }
 }
 
-/** On the context, not enumerable. Native hosts may load several copies of this package. */
-const FUNCTION_CALL = Symbol.for('auwla:function-call');
-
-/** Give a context its call, before it is frozen. */
-export function startFunctionCall(context: object, report: (error: unknown) => Promise<void>): void {
-  Object.defineProperty(context, FUNCTION_CALL, { value: { report } satisfies FunctionCall });
-}
+/** On the context, `undefined` for anything but a server function. Native hosts may load several copies of this package. */
+export const FUNCTION_CALL = Symbol.for('auwla:function-call');
 
 function functionCall(context: object): FunctionCall | undefined {
   return Reflect.get(context, FUNCTION_CALL) as FunctionCall | undefined;
 }
 
-export function streamErrorReporter(context: object): FunctionCall['report'] {
-  return functionCall(context)?.report;
+export function streamErrorReporter(context: object): ((error: unknown) => Promise<void>) | undefined {
+  const call = functionCall(context);
+  return call === undefined ? undefined : (error) => call.report(error);
 }
 
 /** @internal Same request dispatch capability already used by document SSR. */
 export function installServerPageFetch(context: object, fetch: typeof globalThis.fetch): void {
   const call = functionCall(context);
   if (call !== undefined) call.fetch = fetch;
+}
+
+/** The same, made only if the function returns a page. */
+export function makeServerPageFetch(context: object, make: (context: never) => typeof globalThis.fetch): void {
+  const call = functionCall(context);
+  if (call !== undefined) call.makeFetch = make;
 }
 
 /**
@@ -71,7 +102,7 @@ export async function serverFunctionValue(
 ): Promise<unknown> {
   if (isOrdinaryValue(value, context) || !isServerPage(value)) return value;
   const { renderServerPage, serverPageResponse, serverPageUpdates, serverPageStreamResponse } = await import('./page');
-  const pageFetch = functionCall(fetchContext)?.fetch;
+  const pageFetch = functionCall(fetchContext)?.pageFetch();
   const options = {
     // The function's own path, at the root: a base the app is served below was taken off it
     // (`base-path.ts`), so the page reads its routes from `/`, not below the base.
@@ -97,16 +128,35 @@ export async function discardServerFunctionValue(value: unknown): Promise<void> 
 
 /**
  * A handler's value as a response: nothing is a 204, a string is text, anything else JSON.
- * `headers` are for a response made here, never for one the author returned.
+ * `cacheControl` is for a response made here, never for one the author returned.
  */
-export function normalizeHandlerResult(value: unknown, headers?: Readonly<Record<string, string>>): Response {
+export function normalizeHandlerResult(value: unknown, cacheControl?: string): Response {
   if (value instanceof Response) return value;
-  if (value === undefined) return new Response(null, { status: 204, headers });
-  if (typeof value === 'string') {
-    return textResponse(value, { headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
+  const known = headersFor(cacheControl);
+  if (value === undefined) return new Response(null, { status: 204, headers: known.own });
+  if (typeof value === 'string') return textResponse(value, { headers: known.text });
+  if (value instanceof ReadableStream) return new Response(value, { headers: known.own });
+  return jsonResponse(value, known.own === undefined ? undefined : { headers: known.own });
+}
+
+interface KnownHeaders {
+  readonly own: Headers | undefined;
+  readonly text: Headers;
+}
+
+/** The headers of those responses, made once: a response copies them, for less than reading an object again. */
+const knownHeaders = new Map<string | undefined, KnownHeaders>();
+
+function headersFor(cacheControl: string | undefined): KnownHeaders {
+  let known = knownHeaders.get(cacheControl);
+  if (known === undefined) {
+    const own = cacheControl === undefined ? undefined : new Headers({ 'cache-control': cacheControl });
+    const text = new Headers(own);
+    text.set('content-type', 'text/plain; charset=utf-8');
+    known = { own, text };
+    knownHeaders.set(cacheControl, known);
   }
-  if (value instanceof ReadableStream) return new Response(value, { headers });
-  return jsonResponse(value, headers === undefined ? undefined : { headers });
+  return known;
 }
 
 /** What a server function and `$routed` work answer is one person's own. */

@@ -154,7 +154,10 @@ let server;
 const drain = createServerDrain({ pending: () => server?.pendingRequests ?? 0 });
 host.fetch = (request, platform) => {
   server ??= platform;
-  return drain.track(request, () => backend.fetch(request, backend.installIntegration ? { platform } : platform));
+  // At once where the application can (\`@auwla/server\`, \`answer.ts\`); its \`fetch\` always makes a promise.
+  const answer = backend.fetch[Symbol.for('auwla.answer')];
+  const options = backend.installIntegration ? { platform } : platform;
+  return drain.track(request, () => answer === undefined ? backend.fetch(request, options) : answer(request, options));
 };
 ${SHUTDOWN_DOC}
 const shutdown = async () => {
