@@ -592,7 +592,8 @@ function writeDarkBackground(resources: string, color: string): void {
  * have resources too (`res/`), and something of their own for the app's manifest (`manifest.xml`).
  * The manifest also gets the permissions they need.
  */
-function writeApis(main: string, apis: readonly NativeApi[]): void {
+function writeApis(main: string, used: readonly NativeApi[]): void {
+  const apis = used.filter(({ javaClass }) => javaClass !== undefined);
   const java = join(main, 'java', 'dev', 'auwla', 'host');
   for (const { name } of apis) {
     const folder = join(APIS_FOLDER, name, 'android');

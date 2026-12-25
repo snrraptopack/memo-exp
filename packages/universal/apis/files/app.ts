@@ -73,6 +73,9 @@ const browser = globalThis as unknown as {
   createImageBitmap(file: Blob): Promise<Picture>;
 };
 
+/** Lynx's bundler sets it for each thread. A browser's knows no such name. */
+declare const __MAIN_THREAD__: boolean | undefined;
+
 /** How good a photo stays when it is made smaller, from 0 to 1. */
 const QUALITY = 0.85;
 
@@ -101,7 +104,9 @@ function backendNow(): FilesBackend {
   if (installed !== null) {
     return installed;
   }
-  if (browser.document === undefined) {
+  // The first is known as an app is bundled, so a native one has none of the browser's side below. With it there, the build
+  // took each such app for one that draws pictures itself (`apis/pictures/about.ts`).
+  if (typeof __MAIN_THREAD__ !== 'undefined' || browser.document === undefined) {
     // The name in brackets is also how the native build finds that an app uses this
     // (`native-apis.ts`), so it stays as it is.
     throw new Error('auwla: [auwla-files] files can be picked only in a browser or a native app, after a press.');

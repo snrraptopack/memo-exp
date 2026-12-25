@@ -6,7 +6,7 @@
  *     about.ts      how the build finds that an app uses it, and what Android needs for it
  *     page.ts       what it adds to the page, over calls to the host (`lynx/host/host-calls.ts`)
  *     android/      the class that answers those calls on a phone, with its resources (`res/`) and its
- *                   part of the app's manifest (`manifest.xml`)
+ *                   part of the app's manifest (`manifest.xml`), unless a phone's page can do it alone
  *     desktop.js    the desktop's answers, if a PC can do it. A page there has none of it otherwise
  *     app.ts        the module an app imports, for one the web has no name for
  *
@@ -16,9 +16,11 @@ import type { NativeApi } from './api.ts';
 import { clipboard } from './clipboard/about.ts';
 import { download } from './download/about.ts';
 import { files } from './files/about.ts';
+import { letters } from './letters/about.ts';
 import { locales } from './locales/about.ts';
 import { location } from './location/about.ts';
 import { notification } from './notification/about.ts';
+import { pictures } from './pictures/about.ts';
 import { random } from './random/about.ts';
 import { share } from './share/about.ts';
 import { unlock } from './unlock/about.ts';
@@ -37,4 +39,6 @@ export const NATIVE_APIS: readonly NativeApi[] = [
   locales,
   random,
   download,
+  pictures,
+  letters,
 ];

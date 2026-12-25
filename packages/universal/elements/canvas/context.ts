@@ -12,10 +12,12 @@
 import { markHandle } from '@auwla/runtime/client';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import { colorFrom, colorText, type Rgba } from './colors';
-import { combined, isUnchanged, placed, undoing, UNCHANGED, type Matrix } from './matrix';
-import { holds } from './outline';
-import { ERASING, type Clip, type FillRule, type Font, type Gradient, type Line, type Paint, type Shadow, type Style } from './paint';
+import { combined, isUnchanged, placed, scaleOf, undoing, UNCHANGED, type Matrix } from './matrix';
+import { holds, lined, turnsRound } from './outline';
+import { ERASING, type Clip, type FillRule, type Font, type Line, type Paint, type Picture, type Shadow, type Style } from './paint';
 import { Path2D, stepsThrough, type Step } from './path';
+import { sourceOf } from './pictures';
+import { CanvasGradient, CanvasPattern, inkFrom, inkShown, isInkOfItsOwn, matrixFrom, type Ink, type TransformInit } from './styles';
 
 /** What a context needs of its canvas. */
 export interface Surface {
@@ -23,6 +25,8 @@ export interface Surface {
   readonly width: number;
   readonly height: number;
   paint(paint: Paint): void;
+  /** Paint what `make` gives once `pending` is done. All that is painted from now on goes over it. */
+  paintAfter(pending: Promise<void>, make: () => Paint | undefined): void;
   /** The pixels in this part of the canvas, four bytes each. */
   read(x: number, y: number, width: number, height: number): Uint8ClampedArray;
   measure(text: string, font: Font): TextSize;
@@ -33,32 +37,6 @@ export interface TextSize {
   readonly width: number;
   readonly ascent: number;
   readonly descent: number;
-}
-
-/** `createLinearGradient` and `createRadialGradient`. */
-export class CanvasGradient {
-  private stops: (readonly [number, Rgba])[] = [];
-
-  constructor(private readonly shape: Gradient['kind'], private readonly places: readonly number[]) {
-    markHandle(this);
-  }
-
-  addColorStop(offset: number, color: string): void {
-    const read = colorFrom(String(color));
-    if (!(offset >= 0 && offset <= 1)) {
-      throw new DOMException('a colour stands from 0 to 1 in a gradient.', 'IndexSizeError');
-    }
-    if (read === undefined) {
-      throw new DOMException(`"${color}" is no colour.`, 'SyntaxError');
-    }
-    // Another list, as what is painted already has the one before.
-    this.stops = [...this.stops, [offset, read] as const].sort(([one], [other]) => one - other);
-  }
-
-  /** @internal The gradient as it is now. */
-  get now(): Gradient {
-    return { kind: this.shape, places: this.places, stops: this.stops };
-  }
 }
 
 export class ImageData {
@@ -85,8 +63,10 @@ export class ImageData {
 interface State {
   matrix: Matrix;
   clips: readonly Clip[];
-  fill: Rgba | CanvasGradient;
-  stroke: Rgba | CanvasGradient;
+  fill: Ink;
+  stroke: Ink;
+  /** `imageSmoothingEnabled`. */
+  isSmooth: boolean;
   alpha: number;
   mix: string;
   lineWidth: number;
@@ -111,6 +91,7 @@ const FIRST: Readonly<State> = {
   clips: [],
   fill: BLACK,
   stroke: BLACK,
+  isSmooth: true,
   alpha: 1,
   mix: 'source-over',
   lineWidth: 1,
@@ -137,18 +118,11 @@ const MIXES = [
   'lighter', 'copy', 'xor', 'multiply', 'screen', 'overlay', 'darken', 'lighten',
 ];
 
-/** What a transform is given as: six numbers, or an object such as `getTransform()` gives. */
-type TransformInit = { readonly a?: number; readonly b?: number; readonly c?: number; readonly d?: number; readonly e?: number; readonly f?: number };
-
-/** What was said already of what a native canvas lacks. */
-const toldOf = new Set<string>();
-
 export class CanvasRenderingContext2D {
   private state: State = { ...FIRST };
   private saved: State[] = [];
   private path = new Path2D();
-  /** For code that sets them. Pictures are not drawn yet, so they change nothing. */
-  imageSmoothingEnabled = true;
+  /** For code that sets it. There is one way to do it here. */
   imageSmoothingQuality = 'low';
 
   constructor(private readonly surface: Surface) {
@@ -182,20 +156,29 @@ export class CanvasRenderingContext2D {
     this.surface.paint({ kind: 'blank' });
   }
 
-  get fillStyle(): string | CanvasGradient {
-    return shown(this.state.fill);
+  get fillStyle(): string | CanvasGradient | CanvasPattern {
+    return inkShown(this.state.fill);
   }
 
-  set fillStyle(style: string | CanvasGradient) {
-    this.state.fill = styleFrom(style) ?? this.state.fill;
+  set fillStyle(style: string | CanvasGradient | CanvasPattern) {
+    this.state.fill = inkFrom(style) ?? this.state.fill;
   }
 
-  get strokeStyle(): string | CanvasGradient {
-    return shown(this.state.stroke);
+  get strokeStyle(): string | CanvasGradient | CanvasPattern {
+    return inkShown(this.state.stroke);
   }
 
-  set strokeStyle(style: string | CanvasGradient) {
-    this.state.stroke = styleFrom(style) ?? this.state.stroke;
+  set strokeStyle(style: string | CanvasGradient | CanvasPattern) {
+    this.state.stroke = inkFrom(style) ?? this.state.stroke;
+  }
+
+  /** Whether a picture that is made larger has soft edges between its pixels, or squares. */
+  get imageSmoothingEnabled(): boolean {
+    return this.state.isSmooth;
+  }
+
+  set imageSmoothingEnabled(isSmooth: boolean) {
+    this.state.isSmooth = Boolean(isSmooth);
   }
 
   get globalAlpha(): number {
@@ -362,7 +345,7 @@ export class CanvasRenderingContext2D {
   }
 
   setTransform(a: number | TransformInit = {}, b = 0, c = 0, d = 1, e = 0, f = 0): void {
-    const matrix: Matrix = typeof a === 'number' ? [a, b, c, d, e, f] : [a.a ?? 1, a.b ?? 0, a.c ?? 0, a.d ?? 1, a.e ?? 0, a.f ?? 0];
+    const matrix = typeof a === 'number' ? [a, b, c, d, e, f] as const : matrixFrom(a);
     if (matrix.every(Number.isFinite)) {
       this.state.matrix = isUnchanged(matrix) ? UNCHANGED : matrix;
     }
@@ -387,7 +370,7 @@ export class CanvasRenderingContext2D {
     if (!Number.isFinite(x + y + width + height)) {
       return;
     }
-    const isBox = matrix[1] === 0 && matrix[2] === 0 && !(fill instanceof CanvasGradient)
+    const isBox = matrix[1] === 0 && matrix[2] === 0 && !isInkOfItsOwn(fill)
       && state.mix === 'source-over' && state.clips.length === 0 && (state.shadowColor[3] === 0 || this.shadow === undefined);
     if (!isBox) {
       this.paintSteps(boxSteps(x, y, width, height), fill, 'nonzero');
@@ -496,6 +479,13 @@ export class CanvasRenderingContext2D {
     return holds(this.path.steps, (third as FillRule | undefined) ?? 'nonzero', first, second);
   }
 
+  /** Whether a point of the canvas is on the line that `stroke()` would draw. */
+  isPointInStroke(first: Path2D | number, second: number, third?: number): boolean {
+    const steps = first instanceof Path2D ? first.steps : this.stepsOf(undefined);
+    const [x, y] = first instanceof Path2D ? [second, third as number] : [first, second];
+    return lined(steps, this.line, this.state.matrix, scaleOf(this.state.matrix)).some((polygon) => turnsRound(polygon, x, y) !== 0);
+  }
+
   /** The context's own path, taking points through the transform as it is now. */
   private get current(): Path2D {
     this.path.through = this.state.matrix;
@@ -514,18 +504,38 @@ export class CanvasRenderingContext2D {
     return back === undefined ? [] : [...stepsThrough(back, this.path.steps)];
   }
 
-  private paintSteps(steps: readonly Step[], style: Rgba | CanvasGradient, rule: FillRule, line?: Line): void {
+  private paintSteps(steps: readonly Step[], ink: Ink, rule: FillRule, line?: Line): void {
     if (steps.length > 0 && undoing(this.state.matrix) !== undefined) {
-      this.surface.paint({ kind: 'shape', steps, rule, ...this.mixed(style), ...(line === undefined ? {} : { line }) });
+      this.paintWith(ink, (look) => ({ kind: 'shape', steps, rule, ...look, ...(line === undefined ? {} : { line }) }));
     }
   }
 
-  /** How what is painted now goes on what is there. */
-  private mixed(style: Rgba | CanvasGradient) {
-    const { matrix, alpha, mix, clips } = this.state;
+  /** Paint what `make` gives for the look that `ink` and the state have now: at once, or when a pattern's picture is there. */
+  private paintWith(ink: Ink, make: (look: Look) => Paint): void {
+    const { matrix, alpha, mix, clips, isSmooth } = this.state;
     const { shadow } = this;
-    const own: Style = style instanceof CanvasGradient ? style.now : style;
-    return { matrix, style: own, alpha, mix, clips, ...(shadow === undefined ? {} : { shadow }) };
+    const look = { matrix, alpha, mix, clips, ...(shadow === undefined ? {} : { shadow }) };
+    if (!isInkOfItsOwn(ink)) {
+      this.surface.paint(make({ ...look, style: ink }));
+      return;
+    }
+    const styleNow = ink.now(isSmooth);
+    const paint = () => {
+      const style = styleNow();
+      return style === undefined ? undefined : make({ ...look, style });
+    };
+    this.paintSoon(ink.pending, paint);
+  }
+
+  private paintSoon(pending: Promise<void> | undefined, make: () => Paint | undefined): void {
+    if (pending !== undefined) {
+      this.surface.paintAfter(pending, make);
+      return;
+    }
+    const paint = make();
+    if (paint !== undefined) {
+      this.surface.paint(paint);
+    }
   }
 
   private get line(): Line {
@@ -549,10 +559,10 @@ export class CanvasRenderingContext2D {
     this.paintWords(text, x, y, this.state.stroke, maxWidth, this.line);
   }
 
-  private paintWords(text: string, x: number, y: number, style: Rgba | CanvasGradient, maxWidth?: number, line?: Line): void {
+  private paintWords(text: string, x: number, y: number, ink: Ink, maxWidth?: number, line?: Line): void {
     if (Number.isFinite(x) && Number.isFinite(y) && undoing(this.state.matrix) !== undefined) {
       const { font, align, baseline } = this.state;
-      this.surface.paint({
+      this.paintWith(ink, (look) => ({
         kind: 'words',
         // The web draws any white space as a space.
         text: String(text).replace(/\s/g, ' '),
@@ -562,9 +572,9 @@ export class CanvasRenderingContext2D {
         align,
         baseline,
         ...(maxWidth === undefined ? {} : { maxWidth }),
-        ...this.mixed(style),
+        ...look,
         ...(line === undefined ? {} : { line }),
-      });
+      }));
     }
   }
 
@@ -601,7 +611,35 @@ export class CanvasRenderingContext2D {
     this.surface.paint({ kind: 'pixels', x: Math.trunc(x), y: Math.trunc(y), width: image.width, height: image.height, data: image.data.slice() });
   }
 
-  // ---- Gradients, and what is not here ---------------------------------------------------------
+  // ---- Pictures --------------------------------------------------------------------------------
+
+  /** `(image, x, y)`, `(image, x, y, width, height)`, or with the part of it before those: `(image, partX, partY, partWidth, partHeight, …)`. */
+  drawImage(image: unknown, ...numbers: number[]): void {
+    if (![2, 4, 8].includes(numbers.length)) {
+      throw new TypeError(`drawImage takes a picture and 2, 4 or 8 numbers, and not ${numbers.length}.`);
+    }
+    const source = sourceOf(image);
+    const { matrix, alpha, mix, clips, isSmooth } = this.state;
+    if (source === undefined || !numbers.every(Number.isFinite) || undoing(matrix) === undefined) {
+      return;
+    }
+    const { shadow } = this;
+    this.paintSoon(source.pending, () => {
+      const { bitmap } = source;
+      const place = bitmap === undefined ? undefined : placeOf(numbers, bitmap.width, bitmap.height);
+      return place === undefined ? undefined : {
+        kind: 'picture', bitmap: bitmap!, ...place, isSmooth, matrix, style: BLACK, alpha, mix, clips, ...(shadow === undefined ? {} : { shadow }),
+      };
+    });
+  }
+
+  /** Null for an `<img>` without a picture, as on the web. */
+  createPattern(image: unknown, repeat: string | null): CanvasPattern | null {
+    const source = sourceOf(image, true);
+    return source === undefined ? null : new CanvasPattern(source, repeat);
+  }
+
+  // ---- Gradients -------------------------------------------------------------------------------
 
   createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient {
     return new CanvasGradient('linear', [x0, y0, x1, y1]);
@@ -611,21 +649,40 @@ export class CanvasRenderingContext2D {
     return new CanvasGradient('radial', [x0, y0, r0, x1, y1, r1]);
   }
 
-  drawImage(): void {
-    lacks('drawImage()');
-  }
-
-  createPattern(): null {
-    lacks('createPattern()');
-    return null;
+  createConicGradient(angle: number, x: number, y: number): CanvasGradient {
+    return new CanvasGradient('conic', [angle, x, y]);
   }
 }
 
-/** Say once that a native canvas cannot do this. The app goes on without it. */
-export function lacks(what: string): void {
-  if (!toldOf.has(what)) {
-    toldOf.add(what);
-    console.error(`auwla: the <canvas> of a native app has no ${what} yet, so nothing is drawn for it.`);
+/** What each paint has of the state it was painted in. */
+interface Look {
+  readonly matrix: Matrix;
+  readonly style: Style;
+  readonly alpha: number;
+  readonly mix: string;
+  readonly clips: readonly Clip[];
+  readonly shadow?: Shadow;
+}
+
+/** Which part of a picture `drawImage` was given goes where. Undefined for nothing of it. */
+function placeOf(numbers: readonly number[], width: number, height: number): Pick<Picture, 'from' | 'to'> | undefined {
+  const [sx, sy, sw, sh] = numbers.length === 8 ? numbers as [number, number, number, number] : [0, 0, width, height];
+  const [dx, dy, dw = width, dh = height] = numbers.length === 8 ? numbers.slice(4) as [number, number, number, number] : numbers as [number, number];
+  // A side less than zero goes the other way from the point, and does not turn the picture over.
+  const [across, right] = side(sx, sw, dx, dw, width);
+  const [down, bottom] = side(sy, sh, dy, dh, height);
+  if (!(across[1] > 0 && down[1] > 0 && right[1] !== 0 && bottom[1] !== 0)) {
+    return undefined;
+  }
+  return { from: [across[0], down[0], across[1], down[1]], to: [right[0], bottom[0], right[1], bottom[1]] };
+
+  /** Where the part begins and how long it is, along one side, and the same in the box. What is beyond the picture is left out of both. */
+  function side(from: number, length: number, to: number, room: number, whole: number): readonly [readonly [number, number], readonly [number, number]] {
+    const [start, size] = length < 0 ? [from + length, -length] : [from, length];
+    const [begin, wide] = room < 0 ? [to + room, -room] : [to, room];
+    const [first, last] = [Math.max(0, start), Math.min(whole, start + size)];
+    const scale = size === 0 ? 0 : wide / size;
+    return [[first, last - first], [begin + (first - start) * scale, (last - first) * scale]];
   }
 }
 
@@ -635,14 +692,6 @@ function boxSteps(x: number, y: number, width: number, height: number): Step[] {
 
 function ruleOf(first: Path2D | FillRule | undefined, second: FillRule | undefined): FillRule {
   return (first instanceof Path2D ? second : first) === 'evenodd' ? 'evenodd' : 'nonzero';
-}
-
-function styleFrom(style: unknown): Rgba | CanvasGradient | undefined {
-  return style instanceof CanvasGradient ? style : colorFrom(String(style));
-}
-
-function shown(style: Rgba | CanvasGradient): string | CanvasGradient {
-  return style instanceof CanvasGradient ? style : colorText(style);
 }
 
 const WEIGHTS: Readonly<Record<string, number>> = { normal: 400, bold: 700, bolder: 700, lighter: 300 };

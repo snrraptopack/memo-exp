@@ -10,13 +10,47 @@ import type { Step } from './path';
 
 /** A gradient, as it was when something was painted with it. */
 export interface Gradient {
-  readonly kind: 'linear' | 'radial';
-  /** `x0, y0, x1, y1`, or `x0, y0, r0, x1, y1, r1`. */
+  readonly kind: 'linear' | 'radial' | 'conic';
+  /** `x0, y0, x1, y1`, or `x0, y0, r0, x1, y1, r1`, or `angle, x, y` for the one that goes round a point. */
   readonly places: readonly number[];
   readonly stops: readonly (readonly [number, Rgba])[];
 }
 
-export type Style = Rgba | Gradient;
+/** A picture laid over and over, likewise. */
+export interface Pattern {
+  readonly kind: 'pattern';
+  readonly bitmap: Bitmap;
+  /** Whether it goes on to the sides, and up and down. */
+  readonly across: boolean;
+  readonly down: boolean;
+  /** What `setTransform()` gave it. */
+  readonly matrix: Matrix;
+  readonly isSmooth: boolean;
+}
+
+export type Style = Rgba | Gradient | Pattern;
+
+/** Pixels, four bytes each: red, green, blue, alpha. */
+export interface Pixmap {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8ClampedArray;
+}
+
+/** A picture that a canvas can draw: a file, or what was on another canvas. It never changes. */
+export interface Bitmap {
+  /** The name Android's element knows it by (`PictureStore.java`), and an `<svg>` too. */
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+  /** For the desktop: it as a part of an `<svg>`, from 0, 0 to its width and its height, and the pictures in that. */
+  readonly svg: string;
+  readonly uses: readonly Bitmap[];
+  /** How many things are drawn wherever it is, with those of the pictures in it, each as often as it is there. */
+  readonly parts: number;
+  /** For the desktop: its pixels, which may be fewer than it has itself. Undefined where nothing here can read them. */
+  readonly pixels: Pixmap | undefined;
+}
 
 /** How a line is drawn. */
 export interface Line {
@@ -62,6 +96,16 @@ export interface Shape extends Mixed {
   readonly kind: 'shape';
   readonly steps: readonly Step[];
   readonly rule: FillRule;
+}
+
+/** A part of a picture, put in a box: `drawImage`. Its `style` says nothing. */
+export interface Picture extends Mixed {
+  readonly kind: 'picture';
+  readonly bitmap: Bitmap;
+  /** The part of it, and the box: `x, y, width, height`. */
+  readonly from: readonly [number, number, number, number];
+  readonly to: readonly [number, number, number, number];
+  readonly isSmooth: boolean;
 }
 
 export interface Font {
@@ -115,10 +159,11 @@ export interface Pixels {
   readonly data: Uint8ClampedArray;
 }
 
-export type Paint = Box | Shape | Words | Blank | Pixels;
+export type Paint = Box | Shape | Words | Picture | Blank | Pixels;
 
-export function isGradient(style: Style): style is Gradient {
-  return 'kind' in style;
+/** Whether it is one colour, and no gradient and no pattern. */
+export function isColor(style: Style): style is Rgba {
+  return !('kind' in style);
 }
 
 /** The transparent hole of `clearRect`: this mix takes away what is there. */

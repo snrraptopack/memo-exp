@@ -116,8 +116,28 @@ function paint(event: PointerEvent) {
 `touch-action: none` has the page stand still while a finger draws. A row that is swiped to the side takes `touch-action: pan-y`: up and down
 still scrolls the page. Both work in a phone's app as they do in a browser.
 
-Shapes, paths, gradients, transforms, clips, pixels, `toDataURL()` and `toBlob()` are there. `drawImage()` and `createPattern()` are not yet, and
-neither is WebGL. On the desktop there are no words and no soft shadows on a canvas.
+Everything the web's 2D canvas draws with is there: shapes, words, pictures, patterns, gradients, shadows, clips, mixes, pixels, `toDataURL()` and
+`toBlob()`. WebGL and `filter` are not, and neither is `drawImage()` of a `<video>` or an `<svg>`.
+
+A picture is loaded in code first, as on the web:
+
+```ts
+const photo = new Image();
+photo.src = URL.createObjectURL(file);
+await photo.decode();
+pen.drawImage(photo, 0, 0, 200, 200);
+```
+
+On the desktop the letters of a font take a moment to come. What you paint waits for them by itself, in the right order. `measureText()` answers at once,
+so wait for the font before you measure:
+
+```ts
+await document.fonts.load('24px Georgia');
+const { width } = pen.measureText('Hello');
+```
+
+A PC's canvas differs in a few more ways: emoji have one colour, the letters of Arabic do not join, and `toDataURL('image/jpeg')` gives a PNG.
+`toBlob()` gives the JPEG.
 
 A phone takes longer for each call than a browser does. So draw what changed, and not all of it again:
 

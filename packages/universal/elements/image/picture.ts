@@ -10,10 +10,12 @@ import { afterDrawing } from '../../lynx/tree/after-drawing';
 import { beforeFlush, flushPage } from '../../lynx/tree/flush';
 import { listen } from '../../lynx/tree/listeners';
 import type { NativeNode } from '../../lynx/tree/native-tree';
+import { asksAboutPictures, Loading, sizeIn, type Size } from './loading';
 
 export class Picture {
   /** The size of the picture itself in pixels, on the desktop once it has loaded. */
-  private natural: { readonly width: number; readonly height: number } | undefined;
+  private natural: Size | undefined;
+  private asked: Loading | undefined;
   /** Whether Lynx's `auto-size` is on, as it is to begin with (`image.ts`). */
   private isAutoSized = true;
   /** What `style` was when it was last shown. */
@@ -26,7 +28,25 @@ export class Picture {
   constructor(private readonly node: NativeNode) {
     if (!isPhone()) {
       this.hearNaturalSize();
+    } else if (asksAboutPictures()) {
+      listen(node.element!, 'load', ({ detail }) => {
+        this.loading.natural = sizeIn(detail);
+      }, {});
     }
+  }
+
+  /** What code asks of it. */
+  get loading(): Loading {
+    if (this.asked === undefined) {
+      this.asked = new Loading(this.node);
+      this.asked.natural = this.natural;
+    }
+    return this.asked;
+  }
+
+  /** Its `src` is another. */
+  sourceChanged(): void {
+    this.asked?.begin();
   }
 
   /** The node has a new Lynx element, made as the first one was (`NativeNode.standIn`). */
@@ -44,9 +64,12 @@ export class Picture {
    */
   private hearNaturalSize(): void {
     listen(this.node.element!, 'load', (event) => {
-      const { width, height } = (event.detail ?? {}) as { readonly width?: unknown; readonly height?: unknown };
-      if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) {
-        this.natural = { width, height };
+      const size = sizeIn(event.detail);
+      if (size !== undefined) {
+        this.natural = size;
+        if (this.asked !== undefined) {
+          this.asked.natural = size;
+        }
         this.fit();
         // Once for all the pictures that are ready by the next frame.
         afterDrawing(flushPage, flushPage);

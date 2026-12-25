@@ -17,8 +17,8 @@ export interface NativeApi {
   };
   /** The function that adds it to the page, from its `page.ts`. */
   readonly install: string;
-  /** Its class in the Android app, from its `android/`. */
-  readonly javaClass: string;
+  /** Its class in the Android app, from its `android/`. None for what only a desktop has to be asked for. */
+  readonly javaClass?: string;
   /** The Android permissions it needs, without `android.permission.`. */
   readonly permissions: readonly string[];
 }

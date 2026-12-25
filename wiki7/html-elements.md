@@ -82,16 +82,28 @@ HTML ([lowercase.ts](../packages/universal/src/language/lowercase.ts)).
 Lynx has no `<canvas>`. Ours is in [elements/canvas/](../packages/universal/elements/canvas/canvas.ts), and only an app with a `<canvas>` gets it.
 
 - **The context** ([context.ts](../packages/universal/elements/canvas/context.ts)) is the same on every host. Each call that draws becomes one paint: a box, a
-  shape, words, pixels or blank.
-- **Android** has an element of our own ([CanvasUI.java](../packages/universal/elements/canvas/android/CanvasUI.java)). It gets only what is new since the last
-  flush, as lines of text, and draws it into a picture. Reading pixels, measuring words and `toDataURL()` are answered at once.
+  shape, words, a picture, pixels or blank. What needs a picture or a font that is not here yet waits, and all that is painted after it waits too
+  (`Canvas.paint`), so the order stays that of the calls.
+- **Android** draws with its own canvas. One hidden element, the workshop ([android-board.ts](../packages/universal/elements/canvas/android-board.ts),
+  [CanvasUI.java](../packages/universal/elements/canvas/android/CanvasUI.java)), draws and reads for every canvas of the page by its name, also for one that is on no page. It
+  gets only what is new since the last flush, as lines of text. Reading pixels, measuring words and `toDataURL()` are answered at once.
 - **The desktop's Lynx takes no element of ours**, so there a canvas is an `<svg>` with all that was painted
-  ([sheet.ts](../packages/universal/elements/canvas/sheet.ts)). What lies under a box that covers it is dropped, and past 3,000 paints all of it becomes one
-  picture. Boxes of one size that stand in a grid are kept as cells and written as one path for each colour
+  ([sheet.ts](../packages/universal/elements/canvas/sheet.ts)). What lies under a box that covers it is dropped. All of it becomes one
+  picture past 3,000 paints, or once 400 of them stay from one drawing to the next, as strokes do that follow one another. An app that
+  paints everything anew each time has none that stay, and goes on being shapes. Boxes of one size that stand in a grid are kept as cells and written as one path for each colour
   ([box-grid.ts](../packages/universal/elements/canvas/box-grid.ts)), with only the rows written again that changed: Lynx draws 1,024 squares so in
   2 ms, and as a `<rect>` each in 8. The same drawing as before is not given to Lynx at all. An app that painted all 1,024 squares for each move
-  of the mouse stood still for 157 to 235 ms each time, and now for about 50. Pixels are read from a small painter of our own ([raster.ts](../packages/universal/elements/canvas/raster.ts)). There are no words and no soft shadows there.
-- **Nowhere yet**: `drawImage()` and `createPattern()`. Each says so once, in a warning.
+  of the mouse stood still for 157 to 235 ms each time, and now for about 50. Pixels are read from a small painter of our own ([raster.ts](../packages/universal/elements/canvas/raster.ts)).
+- **A canvas is not resampled there.** An `<svg>` stays shapes, so it is as sharp as the screen, sharper than a browser's canvas. The picture that takes the
+  place of many paints ([still.ts](../packages/universal/elements/canvas/still.ts)) is made in exactly as many pixels as the screen shows it in. Measured side by side with
+  thousands of strokes left as shapes: no pixel differs by more than 1 of 255, at 640, 400 and 160 CSS pixels wide.
+- **Pictures** ([pictures.ts](../packages/universal/elements/canvas/pictures.ts)) are loaded once more by the host (`apis/pictures/`), as Lynx gives nobody the pixels of an
+  `<img>`. The desktop's host turns a photo upright by its Exif, and Lynx draws the pixels of a WebP or a GIF, which the host cannot read.
+- **Words on the desktop** ([words.ts](../packages/universal/elements/canvas/words.ts)) are the outlines of their letters, which the host reads from the PC's own font files
+  (`apis/letters/`): Lynx has no words in an `<svg>`. A font with all weights in one file is read too.
+- **What an `<svg>` cannot say** becomes something that it can: a conic gradient is 360 pieces, an eraser a mask, hard edges a picture with larger
+  pixels ([fitting.ts](../packages/universal/elements/canvas/fitting.ts)). A mix that looks at the colour below it, such as `multiply`, becomes the
+  pixels that it makes, only where it is painted. One that changes what is beside it, such as `source-in`, makes all of the canvas pixels.
 - **The context is a handle** (`markHandle`): nothing in it is the app's data. Without that, Auwla looked through all that was painted, at each call.
   A call that is handed only handles and numbers, such as `fillRect(x, y, 20, 20)`, is also observed without a snapshot
   (`holdsNoData` in [mutation.ts](../packages/runtime/src/mutation.ts)), as Lynx's engine only interprets: 25 µs a call, where it was 55.
@@ -99,6 +111,38 @@ Lynx has no `<canvas>`. Ours is in [elements/canvas/](../packages/universal/elem
 
 A drawing app that paints all 1,024 squares anew for each stroke takes about 50 ms for that on the desktop, some 20 of them in the app's own loop.
 Drawing only the square that changed takes 5 ms.
+
+How long the page is held up by one move of the hand on the desktop, beyond the frame it is in, on a canvas of 640 by 640 with 60 moves:
+
+| | Middle | Slowest |
+| --- | --- | --- |
+| A brush | 7 ms | 28 ms |
+| A brush over 2,000 lines painted before | 15 ms | 85 ms |
+| An eraser over 500 lines | 12 ms | 40 ms |
+| `multiply` | 16 ms | 137 ms |
+
+**Never ask Lynx for a `takeScreenshot` from the page's own thread.** The desktop's Lynx (Lynxtron 0.0.34) runs the answer's callback in the thread that
+made the picture, `lynx.clay.io`, while the page's own thread goes on running the app. Two threads in one JavaScript engine damage its memory. About
+one start in three of a page with several pictures then stood still for good, within the engine's garbage collector, and others crashed. It looked like
+a slow machine, as it never happened twice in the same place. The background thread asks now ([shots.ts](../packages/universal/elements/canvas/shots.ts)), where Lynx hands
+the answer over as it should. The answers of `boundingClientRect` and the like come in the page's own thread and are safe.
+
+**What the desktop's Lynx gets wrong in an `<svg>`**, each found by trying it, and what is written instead ([as-svg.ts](../packages/universal/elements/canvas/as-svg.ts)):
+
+- **Clips and masks**, for which [limits.ts](../packages/universal/elements/svg/limits.ts) has the one right form. The canvas and an app's own `<svg>`
+  ([drawing.ts](../packages/universal/elements/svg/drawing.ts)) both use it; write none by hand. Lynx gives a group's mask to each thing in the group, in a layer
+  as large as the drawing: an eraser over 500 lines took 13 GB within half a second, which ended the window and the Android emulator beside it. It applies
+  both before the element's own transform. And it goes by how bright a mask's shapes are or by how opaque, but by only one of them, depending on whether
+  something under the mask has a mask too. A mask whose own shapes have a mask still does nothing, in an app's own `<svg>` as well.
+- A `<filter>` with an area much larger than the screen is left out without a word, and what is in it is not shown. Android's Lynx has no filter at all.
+- A colour that is not written in whole numbers is grey. `hexOf` rounds.
+- An `<image>` whose size is not that of its file is made larger or smaller twice, and its `x` and `y` count for nothing. A canvas gives it its own size and a
+  transform. **In an app's own `<svg>` this is still so**, as nothing there knows the size of the file.
+- A picture in a `<pattern>`, the even-odd rule in a `<clipPath>`, `<text>`, and `mix-blend-mode` do nothing.
+
+**Not there**: `drawImage()` of a `<video>` or an `<svg>`, `filter`, and WebGL. On the desktop letters stand one after the other as wide as the font says, so
+Arabic does not join and pairs are not set closer, emoji have one colour, and fonts with `CFF` outlines (`.otf`) are passed over. There `toDataURL('image/jpeg')`
+gives a PNG, as it must answer at once, and `toBlob()` gives the JPEG.
 
 ## Dialogs, questions and generated boxes
 

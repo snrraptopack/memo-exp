@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
+import { maskByOpacity, maskOverMasks } from '../../elements/svg/limits';
 
 /** A Lynx element as the fake API keeps it. */
 interface FakeElement {
@@ -523,6 +524,47 @@ it('gives Lynx a drawing as one text, once for all that changes at a time', () =
   expect(fake(svg).attributes.get('content')).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text>Tom &amp; Jerry</text></svg>');
 
   expect(() => words.addEventListener('click', () => {})).toThrow('Listen on the <svg>');
+});
+
+it('limits a part of a drawing once, where Lynx gives a clip and a mask to all that is in it, and before its transform', () => {
+  const { view } = pageWithView();
+  const svg = NativeNode.element('svg', 0);
+  const shape = (tag: string, attributes: Record<string, string>, parent: InstanceType<typeof NativeNode>) => {
+    const node = NativeNode.shape(tag);
+    Object.entries(attributes).forEach(([name, value]) => node.setAttribute(name, value));
+    parent.appendChild(node);
+    return node;
+  };
+  const frame = shape('g', { 'clip-path': 'url(#round)' }, svg);
+  const moved = shape('g', { transform: 'translate(5 5)', mask: 'url(#soft)' }, frame);
+  shape('path', { d: 'M0 0h4', transform: 'scale(2)' }, moved);
+  shape('use', { href: '#dot', transform: 'scale(2)' }, moved);
+  // A clip holds shapes and no groups, so what is in one stays as it is.
+  shape('path', { d: 'M0 0h9', 'clip-path': 'url(#round)' }, shape('clipPath', { id: 'both' }, svg));
+  shape('path', { id: 'plain', d: 'M0 0h8', mask: 'none' }, svg);
+  shape('path', { id: 'one', d: 'M0 0h5', fill: 'red', transform: 'scale(3)', mask: 'url("#soft")' }, svg);
+  shape('path', { d: 'M0 0h3', mask: 'url(#solid)' }, svg);
+  shape('path', { d: 'M0 0h7', fill: 'white' }, shape('mask', { id: 'soft' }, svg));
+  shape('path', { d: 'M0 0h6' }, shape('mask', { id: 'solid', 'mask-type': 'alpha' }, svg));
+  view.appendChild(svg);
+  flushPage();
+  const innermost = '<mask id="aw-innermost" maskUnits="userSpaceOnUse" x="0" y="0" width="1" height="1"/>';
+  expect(fake(svg).attributes.get('content')).toBe('<svg xmlns="http://www.w3.org/2000/svg">'
+    + '<g><g clip-path="url(#round)"><g clip-path="none"><g>'
+    + `<g transform="translate(5 5)">${innermost}`
+    + '<g mask="url(#soft-over)"><g mask="url(#aw-innermost)"/><g mask="none"><g><path d="M0 0h4" transform="scale(2)"/><use href="#dot" transform="scale(2)"/></g></g></g></g>'
+    + '</g></g></g></g>'
+    + '<clipPath id="both"><path d="M0 0h9" clip-path="url(#round)"/></clipPath><path id="plain" d="M0 0h8" mask="none"/>'
+    // Over a shape that has no other: once by how bright the mask's shapes are, and once by how opaque.
+    + '<g id="one" transform="scale(3)"><g mask="url(#soft)"><g><g mask="none"><path d="M0 0h5" fill="red"/></g></g></g></g>'
+    // One that goes by how opaque they are only, which Android's Lynx does not know.
+    + `<g>${innermost}<g mask="url(#solid-over)"><g mask="url(#aw-innermost)"/><g mask="none"><path d="M0 0h3"/></g></g></g>`
+    + '<mask id="soft"><path d="M0 0h7" fill="white"/></mask><mask id="solid" mask-type="alpha"><path d="M0 0h6"/></mask>'
+    // What a <use> shows may have a mask, over which Lynx looks at how opaque a mask's shapes are, and not at how bright.
+    + `<mask id="soft-over">${maskOverMasks('soft-over', '<path d="M0 0h7" fill="white"/>', [-300, -150, 900, 450])}</mask>`
+    + `<mask id="solid-over">${maskByOpacity('solid-over', '<path d="M0 0h6"/>', [-300, -150, 900, 450])}</mask></svg>`);
+  // Written in white, as Android's Lynx has no filter to make them so.
+  expect(maskByOpacity('m', '<path fill="#123" stroke="none"/><path fill="url(#g)"/>', [0, 0, 9, 9])).toContain('<g fill="#fff"><path fill="#fff" stroke="none"/><path fill="url(#g)"/></g>');
 });
 
 it('reads an element\'s text as the DOM does, without the comments the runtime marks places with', () => {

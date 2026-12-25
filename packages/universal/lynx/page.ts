@@ -62,7 +62,7 @@ import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { setStorageBackend } from '@auwla/universal/storage';
 import { hostBridgeSend } from './host/bridge';
 import { hostStorage, savedValuesIn } from './saved/host-storage';
-import type { serveHostCalls } from './host/background';
+import type { OwnApis, serveHostCalls } from './host/background';
 import type { connectHostCalls, HostAnswer, HostEvent } from './host/host-calls';
 import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
@@ -182,6 +182,8 @@ export interface BackgroundOptions {
   readonly network?: typeof serveNetwork;
   /** For an app that uses the host's APIs: `serveHostCalls` (`apis/background.ts`). */
   readonly apis?: typeof serveHostCalls;
+  /** What this thread answers of them itself (`OwnApis`): `takeShot` for an app with a `<canvas>`. */
+  readonly ownApis?: OwnApis;
   /** For an app that uses `document.cookie`: `passCookies` (`document-cookie.ts`). */
   readonly cookies?: typeof passCookies;
 }
@@ -496,6 +498,6 @@ export function runBackground(name: string, options: BackgroundOptions = {}): vo
   }
 
   options.network?.(page);
-  options.apis?.(page);
+  options.apis?.(page, options.ownApis);
   options.cookies?.(page);
 }

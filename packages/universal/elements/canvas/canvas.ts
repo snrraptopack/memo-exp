@@ -8,15 +8,17 @@
  *     });
  *     <canvas ref=board width={640} height={640} class="board" />
  *
- * Lynx has none. On Android this is an element of our own, which draws into a picture with Android's canvas, and is told
- * only what is new (`android/CanvasUI.java`). The desktop's Lynx takes no element of ours, so there it is an `<svg>` with
- * all that was painted (`sheet.ts`). What an app draws within a handler shows once, with the flush after it.
+ * Lynx has none. On Android this is an element of our own, which shows a picture that is drawn with Android's canvas
+ * (`android-board.ts`). The desktop's Lynx takes no element of ours, so there it is an `<svg>` with all that was painted
+ * (`desktop-board.ts`). What an app draws within a handler shows once, with the flush after it.
  *
  * Its `width` and `height` are how many pixels it has, and how large it is where the CSS does not say.
  *
  * The build brings this file to an app that has a `<canvas>` (`BROWSER_PARTS` in `src/build/native-build.ts`).
  */
+import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import { isAndroid } from '../../lynx/platform';
+import { onPage } from '../../lynx/tree/attached-page';
 import { addKind } from '../../lynx/tree/elements';
 import { beforeFlush } from '../../lynx/tree/flush';
 import { SHOWN_EVENTS } from '../../lynx/tree/native-kind';
@@ -24,33 +26,39 @@ import type { NativeNode } from '../../lynx/tree/native-tree';
 import { Blob } from '../../lynx/web-platform/blob';
 import { base64ToBytes } from '../../lynx/web-platform/bytes';
 import { defineMissing } from '../../lynx/web-platform/define';
-import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
-import { lineOf, sizeLine } from './android-lines';
-import { CanvasGradient, CanvasRenderingContext2D, ImageData, lacks, type Surface, type TextSize } from './context';
+import { AndroidBoard, makeWorkshop } from './android-board';
+import type { Board } from './board';
+import { CanvasRenderingContext2D, ImageData, type Surface, type TextSize } from './context';
+import { DesktopBoard } from './desktop-board';
 import type { Font, Paint } from './paint';
 import { Path2D } from './path';
-import { Sheet } from './sheet';
+import { picturesAreDrawn, type Source } from './pictures';
+import { CanvasGradient, CanvasPattern } from './styles';
+import { documentFonts, fontPending, shapeOfWords } from './words';
 
 const FIRST_WIDTH = 300;
 const FIRST_HEIGHT = 150;
 
-export class Canvas implements Surface {
-  private pen: CanvasRenderingContext2D | undefined;
-  /**
-   * What is on it. On Android this goes once our element there has it all, which then forgets how the picture was made, as a
-   * browser does. A canvas that is not on the page has no such element yet, or never: one that only makes a picture.
-   */
-  private sheet: Sheet | undefined;
-  /** Whether Android's element was given anything, and what it is still to be told since. */
-  private isTold = false;
-  private lines: string[] = [];
-  /** How often it was told something. An attribute with the same text again would say nothing new. */
-  private told = 0;
-  private isWaiting = false;
-  /** What the desktop shows of it. */
-  private drawing = '';
+/** What is painted after something that is not there yet: in order, each once all before it is there. */
+interface Held {
+  isReady: boolean;
+  /** Done when it is ready, or never to be had. Undefined for what only waits for those before it. */
+  readonly done?: Promise<void>;
+  readonly make: () => Paint | undefined;
+}
 
-  constructor(readonly node: NativeNode) {}
+export class Canvas implements Surface {
+  private readonly board: Board;
+  private pen: CanvasRenderingContext2D | undefined;
+  private isWaiting = false;
+  private held: Held[] = [];
+  /** What is on it as a picture, until something else is painted, and whether someone goes on using that. */
+  private taken: Source | undefined;
+  private isTakenKept = false;
+
+  constructor(readonly node: NativeNode) {
+    this.board = isAndroid() ? new AndroidBoard(node.element!, this.width, this.height) : new DesktopBoard(node.element!, this.width, this.height);
+  }
 
   get width(): number {
     return pixelsIn(this.node.getAttribute('width'), FIRST_WIDTH);
@@ -72,138 +80,140 @@ export class Canvas implements Surface {
   /** Its `width` or `height` was set, which empties it, even where it is the same as before. */
   sizeChanged(): void {
     this.pen?.startAgain();
-    if (this.sheet !== undefined) {
-      this.sheet = new Sheet(this.width, this.height);
-    }
-    if (this.isTold) {
-      this.lines = [sizeLine(this.width, this.height)];
-    }
-    if (this.isTold || this.sheet !== undefined) {
-      this.showSoon();
-    }
+    this.held = [];
+    this.board.startAgain(this.width, this.height);
+    this.changed();
   }
+
+  // ---- What is painted -------------------------------------------------------------------------
 
   paint(paint: Paint): void {
+    if (paint.kind === 'blank') {
+      // Whatever was to come is under it.
+      this.held = [];
+    }
     if (paint.kind === 'words' && !isAndroid()) {
-      lacks('words on the desktop');
-      return;
+      // Its Lynx has no words in a drawing, so they are drawn as the outlines of their letters, once those are read.
+      const pending = fontPending(paint.font, paint.text);
+      if (pending !== undefined) {
+        this.paintAfter(pending, () => paint);
+        return;
+      }
     }
-    if (this.isTold) {
-      this.lines.push(lineOf(paint));
+    this.paintNext(paint);
+  }
+
+  paintAfter(pending: Promise<void>, make: () => Paint | undefined): void {
+    const held: Held = { isReady: false, done: pending, make };
+    this.held.push(held);
+    void pending.then(() => {
+      held.isReady = true;
+      this.release();
+    });
+  }
+
+  /** Paint this, or have it wait for what is painted before it. */
+  private paintNext(paint: Paint): void {
+    if (this.held.length > 0) {
+      this.held.push({ isReady: true, make: () => paint });
+    } else {
+      this.paintNow(paint);
     }
-    if (!this.isTold || this.sheet !== undefined) {
-      this.ownSheet.add(paint);
+  }
+
+  /** Paint what waited, as far as it is there now. */
+  private release(): void {
+    while (this.held[0]?.isReady === true) {
+      const paint = this.held.shift()!.make();
+      if (paint !== undefined) {
+        this.paintNow(paint);
+      }
     }
-    this.showSoon();
   }
 
-  read(x: number, y: number, width: number, height: number): Uint8ClampedArray {
-    const answer = this.ask('auwlaPixels', { x, y, width, height });
-    return answer === undefined ? this.kept.pixels().read(x, y, width, height) : new Uint8ClampedArray(base64ToBytes(String(answer.pixels)));
-  }
-
-  measure(text: string, { size, weight, italic, families }: Font): TextSize {
-    const answer = this.ask('auwlaMeasure', { text, size, weight, italic, families });
-    if (answer !== undefined) {
-      return answer as unknown as TextSize;
+  private paintNow(paint: Paint): void {
+    const shown = paint.kind === 'words' && !isAndroid() ? shapeOfWords(paint) : paint;
+    if (shown !== undefined) {
+      this.board.paint(shown);
+      this.changed();
     }
-    // Nothing here knows the letters, so about what they take on the whole.
-    return { width: text.length * size * 0.5, ascent: size * 0.9, descent: size * 0.2 };
   }
 
-  toDataURL(type = 'image/png', quality = 0.92): string {
-    const answer = this.ask('auwlaPicture', { type: String(type), quality: Number(quality) });
-    return answer === undefined ? this.kept.png() : String(answer.address);
-  }
-
-  toBlob(give: (blob: Blob | null) => void, type?: string, quality?: number): void {
-    const [head, data] = this.toDataURL(type, quality).split(',') as [string, string];
-    const blob = new Blob([base64ToBytes(data)], { type: head.slice('data:'.length, head.indexOf(';')) });
-    // As in a browser, once the code that asks for it has run.
-    setTimeout(() => give(blob), 0);
-  }
-
-  private get ownSheet(): Sheet {
-    this.sheet ??= new Sheet(this.width, this.height);
-    return this.sheet;
-  }
-
-  /** What can be read where Android's element does not answer. */
-  private get kept(): Sheet {
-    if (this.sheet === undefined && this.isTold) {
-      console.warn('auwla: this <canvas> is not on the page any more, so there is nothing to read from it.');
-      return new Sheet(this.width, this.height);
+  /** It is another picture now. It shows with the next flush, however much is still painted until then. */
+  private changed(): void {
+    if (this.taken !== undefined) {
+      if (!this.isTakenKept) {
+        this.board.letGo(this.taken);
+      }
+      this.taken = undefined;
     }
-    return this.ownSheet;
-  }
-
-  /** Have what is new show with the next flush, however much is still painted until then. */
-  private showSoon(): void {
     if (!this.isWaiting) {
       this.isWaiting = true;
       beforeFlush(() => {
         this.isWaiting = false;
-        if (this.node.element !== undefined && !isDestroyed()) {
-          this.show();
+        if (!isDestroyed()) {
+          this.board.show();
         }
       });
     }
   }
 
-  private show(): void {
-    if (!isAndroid()) {
-      const drawing = this.ownSheet.svg();
-      if (drawing !== this.drawing) {
-        // Lynx reads and draws all of it again, even where it is the same.
-        this.drawing = drawing;
-        __SetAttribute(this.node.element!, 'content', drawing);
-      }
-      return;
-    }
-    if (this.sheet !== undefined && !(this.isTold && this.isThere())) {
-      // It gets all there is so far, as an element that is not on the page yet will only have what it was told last.
-      this.isTold = true;
-      this.lines = [sizeLine(this.width, this.height), ...this.sheet.all.map(lineOf)];
-    }
-    const lines = this.takeLines();
-    if (lines !== '') {
-      __SetAttribute(this.node.element!, 'draw', `${++this.told}\n${lines}`);
-    }
+  // ---- What is read ----------------------------------------------------------------------------
+
+  read(x: number, y: number, width: number, height: number): Uint8ClampedArray {
+    return this.board.read(x, y, width, height);
   }
 
-  private takeLines(): string {
-    const lines = this.lines.join('\n');
-    this.lines = [];
-    return lines;
+  measure(text: string, font: Font): TextSize {
+    return this.board.measure(text, font);
   }
 
-  /** Whether Android's element is there and has all that was shown. From then on it alone knows what is on the canvas. */
-  private isThere(): boolean {
-    return this.ask('auwlaPixels', { x: 0, y: 0, width: 0, height: 0 }) !== undefined;
-  }
-
-  /**
-   * Ask Android's element for something, which answers before this returns. It draws first what it was not yet told, as an
-   * app may paint and read in one go. Undefined where there is no such element, or it is not on the page yet.
-   */
-  private ask(method: string, value: Record<string, unknown>): Record<string, unknown> | undefined {
-    const { element } = this.node;
-    if (!this.isTold || element === undefined || isDestroyed()) {
-      return undefined;
+  /** What is on it now, for a canvas to draw. `isKept` for a pattern or an `ImageBitmap`, which go on using it. */
+  snapshot(isKept: boolean): Source {
+    if (this.width === 0 || this.height === 0) {
+      throw new DOMException('there is nothing to draw of a canvas without a width and a height.', 'InvalidStateError');
     }
-    let answer: Record<string, unknown> | undefined;
-    const waiting = this.lines;
-    __InvokeUIMethod(element, method, { ...value, draw: this.takeLines() }, ({ code, data }) => {
-      if (code === 0) {
-        answer = data as Record<string, unknown>;
-      }
+    if (this.held.length > 0) {
+      let source: Source | undefined;
+      const pending = Promise.all(this.held.map(({ done }) => done)).then(async () => {
+        source = this.snapshot(isKept);
+        await source.pending;
+      });
+      return { get bitmap() { return source?.bitmap; }, pending };
+    }
+    if (this.taken === undefined) {
+      this.taken = this.board.picture();
+      this.isTakenKept = false;
+    }
+    this.isTakenKept ||= isKept;
+    return this.taken;
+  }
+
+  toDataURL(type: unknown = 'image/png', quality: unknown = 0.92): string {
+    return this.width === 0 || this.height === 0 ? 'data:,' : this.board.address(String(type), Number(quality));
+  }
+
+  toBlob(give: (blob: Blob | null) => void, type?: string, quality?: number): void {
+    void this.fileOf(type ?? 'image/png', quality ?? 0.92).then((address) => {
+      const [head, data] = address.split(',') as [string, string];
+      give(data === '' ? null : new Blob([base64ToBytes(data)], { type: head.slice('data:'.length, head.indexOf(';')) }));
+    }, (error: Error) => {
+      console.error(`auwla: a <canvas> could not be made a file: ${error.message}`);
+      give(null);
     });
-    if (answer === undefined) {
-      this.lines = waiting;
-    } else {
-      this.sheet = undefined;
+  }
+
+  /** The address of a file with what is on it now, also of what still waits for a picture or a font. */
+  private async fileOf(type: string, quality: number): Promise<string> {
+    if (this.width > 0 && this.height > 0 && this.board.file !== undefined) {
+      const source = this.snapshot(false);
+      await source.pending;
+      return await this.board.file(source, type, quality);
     }
-    return answer;
+    if (this.held.length > 0) {
+      await Promise.all(this.held.map(({ done }) => done));
+    }
+    return this.toDataURL(type, quality);
   }
 }
 
@@ -236,7 +246,21 @@ function install(): void {
   defineMissing('Path2D', Path2D);
   defineMissing('ImageData', ImageData);
   defineMissing('CanvasGradient', CanvasGradient);
+  defineMissing('CanvasPattern', CanvasPattern);
   defineMissing('CanvasRenderingContext2D', CanvasRenderingContext2D);
+
+  picturesAreDrawn();
+
+  const pageDocument = (globalThis as unknown as { readonly __auwlaDocument?: object }).__auwlaDocument;
+  if (pageDocument !== undefined && !('fonts' in pageDocument)) {
+    Object.assign(pageDocument, { fonts: documentFonts(isAndroid) });
+  }
+
+  onPage(() => {
+    if (isAndroid()) {
+      makeWorkshop();
+    }
+  });
 }
 
 // Before any of the app's modules run: the page's entry imports this file before them. The background thread shows none.

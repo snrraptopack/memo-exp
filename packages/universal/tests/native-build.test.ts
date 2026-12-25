@@ -8,7 +8,7 @@ import { afterAll, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildNative, findRootComponent, loadPagesWithTheApp, tagsWithoutNative } from '../src/build/native-build.ts';
+import { buildNative, findRootComponent, loadPagesWithTheApp, pageOf, tagsWithoutNative, type CompiledApp } from '../src/build/native-build.ts';
 
 const folders: string[] = [];
 afterAll(() => {
@@ -55,6 +55,17 @@ it('says where the app has a tag that a native page shows as a plain box', () =>
 
   // A list of words in the app's own code is no template.
   expect(tagsWithoutNative({ './src/words.ts': 'const kinds = ["table", "chair"];\n' }, root)).toEqual([]);
+});
+
+it('gives an app with a <canvas> the way to the host, and the half of it in the other thread, whatever else it uses', () => {
+  const entryOf = (browserParts: readonly string[]) => pageOf({ files: new Map(), styles: {}, browserParts } as unknown as CompiledApp, {
+    options: { root: '.' }, component: { module: './App.auwla', exportName: 'App' }, work: '.', network: false, apis: [],
+  });
+  // Files of its pixels come from the host, and Lynx's pictures of it from the thread behind the page.
+  const drawing = entryOf(['elements/canvas/canvas.ts']);
+  expect(drawing).toContain('hostCalls: connectHostCalls, apis: {  }');
+  expect(drawing).toContain(', { apis: serveHostCalls, ownApis: { shots: takeShot } });');
+  expect(entryOf([])).not.toMatch(/HostCalls|takeShot/);
 });
 
 it('loads every page with the app, registering each with the router', () => {

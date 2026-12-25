@@ -25,6 +25,8 @@ type PageObject = keyof typeof PAGE_OBJECTS;
 const DOCUMENT_MEMBERS: ReadonlySet<string> = new Set([
   'addEventListener', 'removeEventListener', 'visibilityState', 'hidden', 'activeElement', 'cookie', 'documentElement',
   'querySelector', 'querySelectorAll', 'getElementById', 'createElement', 'body',
+  // With a `<canvas>`, whose words wait for their font (`elements/canvas/words.ts`).
+  'fonts',
 ]);
 
 /** Whether `code` may name one of them at all, which most modules do not. */

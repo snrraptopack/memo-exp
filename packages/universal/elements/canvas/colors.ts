@@ -117,7 +117,8 @@ function byte(value: number): number {
   return Math.round(within(value, 255));
 }
 
-const twoDigits = (value: number) => value.toString(16).padStart(2, '0');
+// A colour between two others may be no whole number, which a colour cannot be written with.
+const twoDigits = (value: number) => Math.round(value).toString(16).padStart(2, '0');
 
 /** `#rrggbb`. */
 export function hexOf([red, green, blue]: Rgba): string {

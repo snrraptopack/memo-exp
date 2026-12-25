@@ -38,6 +38,15 @@ it.each([
   ['setAttributeValue(a, "download", name)', ['download']],
   ['link.download="drawing.png";link.click()', ['download']],
   ['throw Error("auwla: [auwla-files] files can be picked only…")', ['files']],
+  // What a `<canvas>` draws, and pictures in code.
+  ['pen.drawImage(photo,0,0)', ['pictures']],
+  ['a(b(pen,"createPattern"),[photo,"repeat"],[0],!0)', ['pictures']],
+  ['const photo=new Image;photo.src=url', ['pictures']],
+  ['new globalThis.Image(10,10)', ['pictures']],
+  ['globalThis.__auwlaDocument.createElement("img")', ['pictures']],
+  ['a(b(globalThis.__auwlaDocument,"createElement"),["img"],[],!0)', ['pictures']],
+  ['await createImageBitmap(file)', ['pictures']],
+  ['pen.fillText("Hi",0,0);pen.measureText("Hi")', ['letters']],
 ])('finds what %s uses', (code, expected) => {
   expect(used(code)).toEqual(expected);
 });
@@ -50,6 +59,7 @@ it.each([
   '(t=navigator).onLine;t=post;t.share()',
   'if(file.download===done)download(file);const text="download"',
   'class Notification{}new Notification(1);app.Notification.x;new NotificationList',
+  'new ImageData(1,1);createElement("canvas");pen.fillRect(0,0,1,1);const names=["img"]',
 ])('finds nothing in %s', (code) => {
   expect(used(code)).toEqual([]);
 });
@@ -62,7 +72,9 @@ it('has the page side and the Java of each', () => {
   for (const { name, install, javaClass } of NATIVE_APIS) {
     const folder = join(import.meta.dir, '../apis', name);
     expect(readFileSync(join(folder, 'page.ts'), 'utf8')).toContain(`export function ${install}(`);
-    expect(existsSync(join(folder, 'android', `${javaClass}.java`))).toBe(true);
+    // Some only a desktop has to be asked for, and that one has them then.
+    const file = javaClass === undefined ? 'desktop.js' : join('android', `${javaClass}.java`);
+    expect([name, existsSync(join(folder, file))]).toEqual([name, true]);
   }
 });
 

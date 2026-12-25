@@ -12,6 +12,7 @@ import type { Modal } from '../../elements/dialog/modal';
 import type { Field } from '../../elements/form/fields';
 import { controlsIn, formEntries, formOf, requestSubmit, resetForm } from '../../elements/form/forms';
 import { inputText, selectText, textSelection } from '../../elements/form/text-field';
+import type { Picture } from '../../elements/image/picture';
 import type { Player } from '../../elements/video/player';
 import { ancestorsOf } from './ancestors';
 import { callMethod } from './call-method';
@@ -25,9 +26,13 @@ import { scrollIntoView, scrollingOf, type IntoViewOptions, type Scrolling, type
 /** The `type` of a control that is given none. */
 const TYPE_OF_TAG: Readonly<Record<string, string>> = { button: 'submit', input: 'text', select: 'select-one', textarea: 'textarea' };
 
+/** What shows something that is elsewhere. */
+const SOURCED_TAGS: ReadonlySet<string> = new Set(['img', 'video', 'audio', 'source', 'iframe']);
+
 export abstract class TagMembers extends ElementMembers {
   abstract readonly localName: string;
   abstract readonly kind: NativeKind | undefined;
+  abstract readonly picture: Picture | undefined;
   abstract readonly canvas: Canvas | undefined;
   abstract readonly field: Field | undefined;
   abstract readonly modal: Modal | undefined;
@@ -236,11 +241,61 @@ export abstract class TagMembers extends ElementMembers {
     this.modal?.close(returnValue);
   }
 
+  // ---- An `<img>` (`elements/image/`) ----------------------------------------------------------
+
+  /** Where its picture or film is, as a whole address. Undefined for an element that shows none. */
+  get src(): string | undefined {
+    if (!SOURCED_TAGS.has(this.localName)) {
+      return undefined;
+    }
+    const written = this.getAttribute('src');
+    return written === null ? '' : wholeAddress(written);
+  }
+
+  set src(address: unknown) {
+    this.setAttribute('src', String(address));
+  }
+
+  /** Whether a picture has loaded, or could not. Undefined for any other element, as are those below. */
+  get complete(): boolean | undefined {
+    return this.picture?.loading.complete;
+  }
+
+  /** The size of the picture itself in pixels, or 0 while nobody knows it. */
+  get naturalWidth(): number | undefined {
+    return this.picture === undefined ? undefined : this.picture.loading.natural?.width ?? 0;
+  }
+
+  get naturalHeight(): number | undefined {
+    return this.picture === undefined ? undefined : this.picture.loading.natural?.height ?? 0;
+  }
+
+  /** Wait until the picture can be drawn on a canvas. */
+  decode(): Promise<void> {
+    return this.picture?.loading.decode() ?? Promise.reject(new TypeError(`auwla: <${this.localName}> has no picture to wait for.`));
+  }
+
+  get onload(): (() => void) | null {
+    return this.picture?.loading.handler('load') ?? null;
+  }
+
+  set onload(handler: unknown) {
+    this.picture?.loading.setHandler('load', handler);
+  }
+
+  get onerror(): (() => void) | null {
+    return this.picture?.loading.handler('error') ?? null;
+  }
+
+  set onerror(handler: unknown) {
+    this.picture?.loading.setHandler('error', handler);
+  }
+
   // ---- A `<canvas>` (`elements/canvas/`) -------------------------------------------------------
 
-  /** How many pixels a canvas has across, or how wide a picture is shown. Undefined for any other element, as on the web. */
+  /** How many pixels a canvas has across, or how wide a picture is. Undefined for any other element, as on the web. */
   get width(): number | undefined {
-    return this.canvas?.width ?? (this.localName === 'img' ? this.offsetWidth : undefined);
+    return this.canvas?.width ?? this.pictureSide('width');
   }
 
   set width(width: unknown) {
@@ -248,11 +303,23 @@ export abstract class TagMembers extends ElementMembers {
   }
 
   get height(): number | undefined {
-    return this.canvas?.height ?? (this.localName === 'img' ? this.offsetHeight : undefined);
+    return this.canvas?.height ?? this.pictureSide('height');
   }
 
   set height(height: unknown) {
     this.setAttribute('height', String(height));
+  }
+
+  /** How large a picture is shown. One that is on no page is as large as its attribute says, or as it is itself. */
+  private pictureSide(side: 'width' | 'height'): number | undefined {
+    if (this.picture === undefined) {
+      return undefined;
+    }
+    if (this.node.isConnected) {
+      return side === 'width' ? this.offsetWidth : this.offsetHeight;
+    }
+    const said = Number.parseInt(this.getAttribute(side) ?? '', 10);
+    return Number.isNaN(said) ? this.picture.loading.natural?.[side] ?? 0 : said;
   }
 
   getContext(kind: string) {

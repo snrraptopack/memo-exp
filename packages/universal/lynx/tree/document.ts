@@ -149,7 +149,11 @@ function install(): void {
     querySelector: (selector: string) => all(selector)[0] ?? null,
     getElementById: (id: string) => all(`[id="${id}"]`)[0] ?? null,
     // For what code makes by hand and mostly never shows: the link of a download, a canvas to draw a picture on.
-    createElement: (tag: string) => NativeNode.element(String(tag).toLowerCase(), nativePage().pageId),
+    createElement(tag: string) {
+      const node = NativeNode.element(String(tag).toLowerCase(), nativePage().pageId);
+      node.picture?.loading.madeInCode();
+      return node;
+    },
   });
   // Where such code puts its link before it presses it.
   Object.defineProperty(pageDocument, 'body', { configurable: true, get: () => attachedPage() ?? null });

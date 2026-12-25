@@ -32,8 +32,9 @@
  * https://lynxjs.org/lynxtron/learn/communication-between-node-and-lynx
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { lynxBridge, LynxWindow, Menu } from '@lynx-js/lynxtron';
+import { fontsBeside } from '../apis/letters/desktop.js';
 import { cookiesForPage, openCookies, serveCookies } from './cookies.js';
 import { followDevice } from './device.js';
 import { HOST_APIS, hostApiStates, serveHostCalls } from './host-calls.js';
@@ -64,6 +65,8 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
   const file = join(dataFolder, `${name}.storage.json`);
   const values = readSavedValues(file);
   const cookies = openCookies(join(dataFolder, `${name}.cookies.json`));
+  // The web fonts the app links to, which the build puts there for an app that writes on a canvas.
+  fontsBeside(join(dirname(bundle), 'fonts'));
   // Proxy same-origin media through loopback with `cookies`, since Lynxtron's image loader sends none.
   const mediaProxy = server === undefined ? Promise.resolve(undefined) : startMediaProxy(server, cookies).catch(() => undefined);
 

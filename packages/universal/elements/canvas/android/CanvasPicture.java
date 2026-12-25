@@ -1,7 +1,9 @@
 package dev.auwla.host;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.BlendMode;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
@@ -12,17 +14,23 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.util.Base64;
 import android.util.Log;
+import android.view.View;
 
 import com.lynx.tasm.behavior.LynxContext;
 import com.lynx.tasm.behavior.shadow.text.TypefaceCache;
 
 import java.io.ByteArrayOutputStream;
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * What is on a `<canvas>`, as pixels, and what draws there: Android's own canvas. It is told what to draw by lines of text,
@@ -36,11 +44,17 @@ final class CanvasPicture {
     /** The smallest blur Android takes for a shadow: without any it draws none. */
     private static final float SHARP = 0.01f;
 
+    /** Beyond any canvas. */
+    private static final float FAR = 100_000;
+
     private final LynxContext context;
 
     /** Null for a canvas without a size. */
     private Bitmap bitmap;
     private Canvas canvas;
+
+    /** Those that show it, as long as they are there. */
+    private final Set<View> views = Collections.newSetFromMap(new WeakHashMap<>());
 
     CanvasPicture(LynxContext context) {
         this.context = context;
@@ -50,7 +64,16 @@ final class CanvasPicture {
         return bitmap;
     }
 
+    /** Have `view` drawn again each time this changes. */
+    void showIn(View view) {
+        views.add(view);
+        view.invalidate();
+    }
+
     void draw(String lines) {
+        for (View view : views) {
+            view.invalidate();
+        }
         for (String line : lines.split("\n")) {
             // The last parts may be empty, and still count.
             String[] parts = line.split(";", -1);
@@ -100,14 +123,86 @@ final class CanvasPicture {
             case "w":
                 drawWords(parts);
                 break;
+            case "i":
+                drawPicture(parts);
+                break;
             default:
                 Log.e("Auwla", "A <canvas> was told to draw something unknown: " + parts[0]);
         }
     }
 
+    /** `i;<look>;smooth;name;x;y;width;height;x;y;width;height`: a part of a picture, and the box it goes in. */
+    private void drawPicture(String[] parts) {
+        RectF from = new RectF(number(parts[9]), number(parts[10]), number(parts[9]) + number(parts[11]), number(parts[10]) + number(parts[12]));
+        RectF to = new RectF(number(parts[13]), number(parts[14]), number(parts[13]) + number(parts[15]), number(parts[14]) + number(parts[16]));
+        boolean isSmooth = parts[7].equals("1");
+        float wide = matrix(parts[1]).mapRadius(1) * to.width() / from.width();
+        PictureStore.Picture picture = PictureStore.ALL.get(parts[8], isSmooth && wide > 0 ? 1 / wide : 1);
+        if (picture == null) {
+            return;
+        }
+
+        // Its bitmap may have fewer pixels than the picture.
+        Matrix place = new Matrix();
+        place.setRectToRect(from, to, Matrix.ScaleToFit.FILL);
+        place.preScale((float) picture.width / picture.bitmap.getWidth(), (float) picture.height / picture.bitmap.getHeight());
+        boolean isWhole = from.left == 0 && from.top == 0 && from.width() == picture.width && from.height() == picture.height;
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setFilterBitmap(isSmooth);
+        PictureDrawing drawing = (on, with) -> {
+            int before = on.save();
+            if (!isWhole) {
+                on.clipRect(to);
+            }
+            on.drawBitmap(picture.bitmap, place, with);
+            on.restoreToCount(before);
+        };
+
+        if (!parts[5].isEmpty()) {
+            Paint plain = new Paint(paint);
+            plain.setAlpha(Math.round(255 * number(parts[3])));
+            shadeOf(parts, (on, with) -> drawing.draw(on, plain));
+            // Android makes the shadow of a picture that of its box, whatever is transparent in it.
+            parts[5] = "";
+        }
+        mix(parts, paint, () -> drawing.draw(canvas, paint));
+    }
+
+    private interface PictureDrawing {
+        void draw(Canvas on, Paint with);
+    }
+
+    /** The shadow of a drawing: all of it in one colour, made soft, and beside it. */
+    private void shadeOf(String[] parts, PictureDrawing drawing) {
+        String[] shadow = parts[5].split(",");
+        float blur = number(shadow[1]);
+        // Also what lies beside the canvas throws one on it.
+        int reach = (int) Math.ceil(blur * 1.5) + 1;
+        Bitmap apart = Bitmap.createBitmap(bitmap.getWidth() + 2 * reach, bitmap.getHeight() + 2 * reach, Bitmap.Config.ARGB_8888);
+        Canvas on = new Canvas(apart);
+        on.translate(reach + number(shadow[2]), reach + number(shadow[3]));
+        on.concat(matrix(parts[1]));
+        drawing.draw(on, null);
+
+        Paint soft = new Paint();
+        if (blur > 0) {
+            soft.setMaskFilter(new BlurMaskFilter(radiusOf(blur), BlurMaskFilter.Blur.NORMAL));
+        }
+        int[] moved = new int[2];
+        Bitmap shade = apart.extractAlpha(soft, moved);
+        // As the drawing itself is mixed in, but in its place on the canvas, and in the one colour.
+        String[] look = parts.clone();
+        look[1] = "";
+        look[3] = "1";
+        look[4] = shadow[0];
+        look[5] = "";
+        Paint paint = new Paint();
+        mix(look, paint, () -> canvas.drawBitmap(shade, moved[0] - reach, moved[1] - reach, paint));
+    }
+
     private void drawWords(String[] parts) {
         String text = Uri.decode(parts[17]);
-        Paint pen = letters(number(parts[11]), Integer.parseInt(parts[12]), parts[13].equals("1"), Uri.decode(parts[16]));
+        Paint pen = letters(context, number(parts[11]), Integer.parseInt(parts[12]), parts[13].equals("1"), Uri.decode(parts[16]));
         setPen(pen, parts[7]);
 
         float width = pen.measureText(text);
@@ -152,7 +247,7 @@ final class CanvasPicture {
     }
 
     /** What letters of this font are drawn and measured with. The families are asked for as they are for any text of the page. */
-    Paint letters(float size, int weight, boolean isItalic, String families) {
+    static Paint letters(LynxContext context, float size, int weight, boolean isItalic, String families) {
         Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         pen.setTextSize(size);
         Typeface family = TypefaceCache.getTypeface(context, families, Typeface.NORMAL);
@@ -191,8 +286,30 @@ final class CanvasPicture {
             setMix(paint, parts[2]);
         }
         canvas.concat(matrix);
+        if (parts[4].startsWith("pattern")) {
+            stayWithin(parts[4].split(","));
+        }
         drawing.run();
         canvas.restoreToCount(before);
+    }
+
+    /** A pattern that does not go on to a side has nothing there. */
+    private void stayWithin(String[] pattern) {
+        PictureStore.Picture picture = PictureStore.ALL.get(pattern[1], 1);
+        boolean isAcross = pattern[2].equals("1");
+        boolean isDown = pattern[3].equals("1");
+        if (picture != null && !(isAcross && isDown)) {
+            Path room = new Path();
+            room.addRect(isAcross ? -FAR : 0, isDown ? -FAR : 0, isAcross ? FAR : picture.width, isDown ? FAR : picture.height, Path.Direction.CW);
+            room.transform(patternMatrix(pattern));
+            canvas.clipPath(room);
+        }
+    }
+
+    private static Matrix patternMatrix(String[] pattern) {
+        Matrix matrix = new Matrix();
+        matrix.setValues(new float[] {number(pattern[5]), number(pattern[7]), number(pattern[9]), number(pattern[6]), number(pattern[8]), number(pattern[10]), 0, 0, 1});
+        return matrix;
     }
 
     private static boolean takesAwayAround(String mix) {
@@ -254,7 +371,7 @@ final class CanvasPicture {
         }
     }
 
-    /** `#ef476fff`, or `linear,0,0,100,0,0,#ff0000ff,1,#0000ffff`. */
+    /** `#ef476fff`, `linear,0,0,100,0,0,#ff0000ff,1,#0000ffff`, or `pattern,b1,1,0,1,1,0,0,1,0,0`. */
     private static void setStyle(Paint paint, String style, float alpha) {
         if (style.startsWith("#")) {
             int color = color(style);
@@ -264,8 +381,26 @@ final class CanvasPicture {
         }
 
         String[] parts = style.split(",");
+        paint.setAlpha(Math.round(255 * alpha));
+        if (parts[0].equals("pattern")) {
+            PictureStore.Picture picture = PictureStore.ALL.get(parts[1], 1);
+            if (picture == null) {
+                paint.setAlpha(0);
+                return;
+            }
+            Shader shader = new BitmapShader(picture.bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+            Matrix place = patternMatrix(parts);
+            // Its bitmap may have fewer pixels than the picture.
+            place.preScale((float) picture.width / picture.bitmap.getWidth(), (float) picture.height / picture.bitmap.getHeight());
+            shader.setLocalMatrix(place);
+            paint.setFilterBitmap(parts[4].equals("1"));
+            paint.setShader(shader);
+            return;
+        }
+
         boolean isLinear = parts[0].equals("linear");
-        int first = isLinear ? 5 : 7;
+        boolean isConic = parts[0].equals("conic");
+        int first = isLinear ? 5 : isConic ? 4 : 7;
         int count = (parts.length - first) / 2;
         // Android wants two colours at least. A gradient without one paints nothing, and one colour is that colour.
         int[] colors = new int[Math.max(count, 2)];
@@ -278,7 +413,17 @@ final class CanvasPicture {
             offsets[1] = 1;
             colors[1] = colors[0];
         }
-        paint.setAlpha(Math.round(255 * alpha));
+        if (isConic) {
+            // `conic,angle,x,y`: round a point, from that angle on.
+            float x = number(parts[2]);
+            float y = number(parts[3]);
+            Shader shader = new SweepGradient(x, y, colors, offsets);
+            Matrix turn = new Matrix();
+            turn.setRotate((float) Math.toDegrees(number(parts[1])), x, y);
+            shader.setLocalMatrix(turn);
+            paint.setShader(shader);
+            return;
+        }
         paint.setShader(isLinear
             ? new LinearGradient(number(parts[1]), number(parts[2]), number(parts[3]), number(parts[4]), colors, offsets, Shader.TileMode.CLAMP)
             : radial(parts, colors, offsets));
@@ -317,9 +462,12 @@ final class CanvasPicture {
             back.mapVectors(offset);
             scale = back.mapRadius(1);
         }
-        // The two say in different numbers how soft it is: half the web's blur is the spread, and Skia has it from a radius so.
-        float radius = Math.max(SHARP, (number(parts[1]) / 2 - 0.5f) / 0.57735f * scale);
-        paint.setShadowLayer(radius, offset[0], offset[1], color(parts[0]));
+        paint.setShadowLayer(Math.max(SHARP, radiusOf(number(parts[1])) * scale), offset[0], offset[1], color(parts[0]));
+    }
+
+    /** The two say in different numbers how soft it is: half the web's blur is the spread, and Skia has it from a radius so. */
+    private static float radiusOf(float blur) {
+        return Math.max(SHARP, (blur / 2 - 0.5f) / 0.57735f);
     }
 
     /** `width,cap,join,miter,dashOffset,dash…` for a line, and nothing for what is filled. */

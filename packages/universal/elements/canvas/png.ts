@@ -1,16 +1,15 @@
 /**
- * Pixels as a PNG file, for the desktop, where nothing else in the page can write one.
+ * Pixels as a PNG file, for `toDataURL()` on the desktop, which must answer at once and so cannot ask the host.
  *
- * Its compression looks for one thing only: bytes that are the same as those just before, or a pixel before. Each row is
- * written as what is different from the row above, so a drawing with plain areas is mostly zeros, and becomes small.
+ * Its compression looks for one thing only: pixels that are the same as the one before them or the one above. That is
+ * most of a drawing, and little of a photo, whose file is about as large as its pixels. Everything goes by whole pixels
+ * and not by bytes, as Lynx only interprets this code.
  *
  * https://www.w3.org/TR/png-3/ and https://www.rfc-editor.org/rfc/rfc1951
  */
+import { wholeOf } from './row-colors';
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-/** The longest run that one code can stand for. */
-const LONGEST = 258;
-const SHORTEST = 3;
 
 export function pngOf(pixels: Uint8ClampedArray, width: number, height: number): Uint8Array {
   const header = new Uint8Array(13);
@@ -20,7 +19,7 @@ export function pngOf(pixels: Uint8ClampedArray, width: number, height: number):
   // Eight bits for each of red, green, blue and alpha.
   header.set([8, 6], 8);
 
-  const parts = [new Uint8Array(SIGNATURE), chunk('IHDR', header), chunk('IDAT', compressed(rowsOf(pixels, width, height))), chunk('IEND', new Uint8Array(0))];
+  const parts = [new Uint8Array(SIGNATURE), chunk('IHDR', header), chunk('IDAT', compressed(wholeOf(pixels), width, height)), chunk('IEND', new Uint8Array(0))];
   const file = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
   let at = 0;
   for (const part of parts) {
@@ -28,19 +27,6 @@ export function pngOf(pixels: Uint8ClampedArray, width: number, height: number):
     at += part.length;
   }
   return file;
-}
-
-/** Each row as what is different from the one above, after a byte that says so. */
-function rowsOf(pixels: Uint8ClampedArray, width: number, height: number): Uint8Array {
-  const length = width * 4;
-  const rows = new Uint8Array((length + 1) * height);
-  for (let y = 0, to = 0; y < height; y++) {
-    rows[to++] = 2;
-    for (let from = y * length, end = from + length; from < end; from++) {
-      rows[to++] = pixels[from]! - (y === 0 ? 0 : pixels[from - length]!);
-    }
-  }
-  return rows;
 }
 
 function chunk(name: string, data: Uint8Array): Uint8Array {
@@ -51,146 +37,178 @@ function chunk(name: string, data: Uint8Array): Uint8Array {
     all[4 + index] = name.charCodeAt(index);
   }
   all.set(data, 8);
-  view.setUint32(data.length + 8, crcOf(all.subarray(4, data.length + 8)));
+  view.setUint32(data.length + 8, crcOf(all, 4, data.length + 8));
   return all;
 }
 
-let crcTable: Uint32Array | undefined;
+let crcTable: Int32Array | undefined;
 
-function crcOf(bytes: Uint8Array): number {
-  crcTable ??= new Uint32Array(256).map((_, start) => {
+function crcOf(bytes: Uint8Array, from: number, to: number): number {
+  const table = crcTable ??= Int32Array.from({ length: 256 }, (_, start) => {
     let value = start;
     for (let bit = 0; bit < 8; bit++) {
       value = value & 1 ? (value >>> 1) ^ 0xedb88320 : value >>> 1;
     }
     return value;
   });
-  let crc = 0xffffffff;
-  for (let index = 0; index < bytes.length; index++) {
-    crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[index]!) & 0xff]!;
+  let crc = -1;
+  for (let index = from; index < to; index++) {
+    crc = (crc >>> 8) ^ table[(crc ^ bytes[index]!) & 0xff]!;
   }
-  return (crc ^ 0xffffffff) >>> 0;
+  return ~crc >>> 0;
 }
 
-/** `bytes` in the zlib form that a PNG holds, with the codes the format itself gives (`fixed Huffman codes`). */
-function compressed(bytes: Uint8Array): Uint8Array {
-  const out = new BitWriter(Math.ceil(bytes.length * 1.13) + 16);
-  // How it is compressed, and that this is the last block, with the format's own codes.
-  out.put(0x78, 8);
-  out.put(0x01, 8);
-  out.put(0b011, 3);
+// ---- The compressed rows -------------------------------------------------------------------------
 
-  for (let at = 0; at < bytes.length;) {
-    const [same, pixelBefore] = [runAt(bytes, at, 1), runAt(bytes, at, 4)];
-    const run = Math.max(same, pixelBefore);
-    if (run < SHORTEST) {
-      out.putSymbol(bytes[at++]!);
-    } else {
-      out.putLength(run);
-      // The codes for one byte back and for four.
-      out.putCode(same >= pixelBefore ? 0 : 3, 5);
-      at += run;
-    }
-  }
-  out.putSymbol(256);
-  out.finishByte();
+/** How many pixels one code stands for at the most: 256 bytes, of the 258 that it could. */
+const LONGEST = 64;
+/** The furthest back that a code can point. */
+const FURTHEST = 32768;
 
-  const [low, high] = sumsOf(bytes);
-  for (const byte of [high >> 8, high & 0xff, low >> 8, low & 0xff]) {
-    out.put(byte, 8);
-  }
-  return out.bytes;
+/** The bits of a code, the first to be written at the lowest place, and how many there are. */
+interface Code {
+  readonly bits: number;
+  readonly count: number;
 }
 
-/** How many bytes from `at` on are the same as those `back` before them. */
-function runAt(bytes: Uint8Array, at: number, back: number): number {
-  let run = 0;
-  if (at >= back) {
-    const most = Math.min(LONGEST, bytes.length - at);
-    while (run < most && bytes[at + run] === bytes[at + run - back]) {
-      run++;
-    }
-  }
-  return run;
-}
+/** The codes that the format gives itself (`fixed Huffman codes`): for each byte, and for each number of pixels that are the same. */
+let byteBits: Int32Array | undefined;
+let byteCounts: Uint8Array;
+let runs: readonly Code[];
 
-/** The two sums that end the data (Adler-32). */
-function sumsOf(bytes: Uint8Array): readonly [number, number] {
-  let [low, high] = [1, 0];
-  for (let at = 0; at < bytes.length;) {
-    // As many as cannot grow past what a number holds.
-    for (const end = Math.min(at + 3800, bytes.length); at < end; at++) {
-      low += bytes[at]!;
-      high += low;
-    }
-    low %= 65521;
-    high %= 65521;
-  }
-  return [low, high];
-}
-
-/** Bits after each other, the lowest of each byte first. */
-class BitWriter {
-  private readonly room: Uint8Array;
-  private length = 0;
-  private held = 0;
-  private heldBits = 0;
-
-  constructor(size: number) {
-    this.room = new Uint8Array(size);
-  }
-
-  get bytes(): Uint8Array {
-    return this.room.subarray(0, this.length);
-  }
-
-  put(value: number, bits: number): void {
-    this.held |= value << this.heldBits;
-    this.heldBits += bits;
-    while (this.heldBits >= 8) {
-      this.room[this.length++] = this.held & 0xff;
-      this.held >>>= 8;
-      this.heldBits -= 8;
-    }
-  }
-
-  /** A code, which is written from its highest bit on. */
-  putCode(code: number, bits: number): void {
-    let turned = 0;
-    for (let bit = 0; bit < bits; bit++) {
-      turned = (turned << 1) | ((code >> bit) & 1);
-    }
-    this.put(turned, bits);
-  }
-
-  /** A byte, or one of the numbers above 255 that say something else. */
-  putSymbol(symbol: number): void {
-    if (symbol < 144) {
-      this.putCode(0x30 + symbol, 8);
-    } else if (symbol < 256) {
-      this.putCode(0x190 + symbol - 144, 9);
-    } else if (symbol < 280) {
-      this.putCode(symbol - 256, 7);
-    } else {
-      this.putCode(0xc0 + symbol - 280, 8);
-    }
-  }
-
-  /** How long a run is: a symbol for about how much, and bits for the rest. */
-  putLength(length: number): void {
-    if (length === LONGEST) {
-      this.putSymbol(285);
-      return;
-    }
-    const over = length - SHORTEST;
+function makeCodes(): void {
+  byteCounts = new Uint8Array(256);
+  byteBits = Int32Array.from({ length: 256 }, (_, byte) => {
+    byteCounts[byte] = byte < 144 ? 8 : 9;
+    return byte < 144 ? turned(0x30 + byte, 8) : turned(0x190 + byte - 144, 9);
+  });
+  runs = Array.from({ length: LONGEST + 1 }, (_, pixels) => {
+    // A symbol for about how many bytes, and bits for the rest.
+    const over = Math.max(0, pixels * 4 - 3);
     const extra = Math.max(0, 29 - Math.clz32(over));
-    this.putSymbol(257 + extra * 4 + (over >> extra));
-    this.put(over & ((1 << extra) - 1), extra);
-  }
+    const symbol = 257 + extra * 4 + (over >> extra);
+    const code = symbol < 280 ? { bits: turned(symbol - 256, 7), count: 7 } : { bits: turned(0xc0 + symbol - 280, 8), count: 8 };
+    return { bits: code.bits | ((over & ((1 << extra) - 1)) << code.count), count: code.count + extra };
+  });
+}
 
-  finishByte(): void {
-    if (this.heldBits > 0) {
-      this.put(0, 8 - this.heldBits);
+/** A code is written from its highest bit on, and everything else from its lowest. */
+function turned(code: number, count: number): number {
+  let bits = 0;
+  for (let bit = 0; bit < count; bit++) {
+    bits = (bits << 1) | ((code >> bit) & 1);
+  }
+  return bits;
+}
+
+/** The code for so many bytes back. */
+function distanceCode(back: number): Code {
+  const over = back - 1;
+  const extra = Math.max(0, 30 - Math.clz32(over));
+  const symbol = extra * 2 + (over >> extra);
+  return { bits: turned(symbol, 5) | ((over & ((1 << extra) - 1)) << 5), count: 5 + extra };
+}
+
+/** The rows, each after a byte that says its pixels are written as they are, in the zlib form that a PNG holds. */
+function compressed(pixels: Int32Array, width: number, height: number): Uint8Array {
+  if (byteBits === undefined) {
+    makeCodes();
+  }
+  const [bytes, counts] = [byteBits!, byteCounts];
+  const rowLength = width * 4 + 1;
+  const before = distanceCode(4);
+  const above = distanceCode(rowLength);
+  const canPointUp = rowLength <= FURTHEST;
+
+  // No byte takes more than nine bits.
+  const out = new Uint8Array(Math.ceil((rowLength * height * 9) / 8) + 16);
+  // How it is compressed, and that this is the last block, with the format's own codes.
+  out[0] = 0x78;
+  out[1] = 0x01;
+  let length = 2;
+  let held = 0b011;
+  let heldBits = 3;
+  const put = (bits: number, count: number) => {
+    held |= bits << heldBits;
+    heldBits += count;
+    while (heldBits >= 8) {
+      out[length++] = held & 0xff;
+      held >>>= 8;
+      heldBits -= 8;
+    }
+  };
+
+  // The two sums that end the data (Adler-32), and what the row above added to them.
+  let low = 1;
+  let high = 0;
+  let rowLow = 0;
+  let rowHigh = 0;
+
+  for (let y = 0; y < height; y++) {
+    const start = y * width;
+    const end = start + width;
+    // The byte before the row.
+    put(bytes[0]!, counts[0]!);
+
+    let same = 0;
+    if (y > 0) {
+      while (same < width && pixels[start + same] === pixels[start + same - width]) {
+        same++;
+      }
+    }
+    if (same < width) {
+      rowLow = 0;
+      rowHigh = 0;
+      for (let at = start; at < end; at++) {
+        const color = pixels[at]!;
+        const red = color & 0xff;
+        const green = color >>> 8 & 0xff;
+        const blue = color >>> 16 & 0xff;
+        rowHigh += 4 * (rowLow + red) + 3 * green + 2 * blue + (color >>> 24);
+        rowLow += red + green + blue + (color >>> 24);
+      }
+    }
+    high = (high + low * rowLength + rowHigh) % 65521;
+    low = (low + rowLow) % 65521;
+
+    for (let at = start; at < end;) {
+      const color = pixels[at]!;
+      let run = 0;
+      let distance = before;
+      if (at > start && color === pixels[at - 1]) {
+        while (run < LONGEST && at + run < end && pixels[at + run] === color) {
+          run++;
+        }
+      } else if (y > 0 && canPointUp) {
+        distance = above;
+        while (run < LONGEST && at + run < end && pixels[at + run] === pixels[at + run - width]) {
+          run++;
+        }
+      }
+      if (run > 0) {
+        const code = runs[run]!;
+        put(code.bits, code.count);
+        put(distance.bits, distance.count);
+        at += run;
+      } else {
+        const red = color & 0xff;
+        const green = color >>> 8 & 0xff;
+        const blue = color >>> 16 & 0xff;
+        const alpha = color >>> 24;
+        put(bytes[red]! | (bytes[green]! << counts[red]!), counts[red]! + counts[green]!);
+        put(bytes[blue]! | (bytes[alpha]! << counts[blue]!), counts[blue]! + counts[alpha]!);
+        at++;
+      }
     }
   }
+  // The end of the block, and the byte that it is in.
+  put(0, 7);
+  if (heldBits > 0) {
+    put(0, 8 - heldBits);
+  }
+
+  for (const byte of [high >> 8, high & 0xff, low >> 8, low & 0xff]) {
+    out[length++] = byte;
+  }
+  return out.subarray(0, length);
 }

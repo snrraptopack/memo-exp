@@ -59,10 +59,16 @@ export const htmlImage: NativeKind = {
   made(node) {
     node.picture = new Picture(node);
   },
-  events: { ...image.events, ...HTML_EVENTS },
+  events: {
+    ...HTML_EVENTS,
+    load: { native: 'load', isEcho: (_element, event, node) => node.picture!.loading.isEcho(event) },
+    error: { native: 'error', isEcho: (_element, event, node) => node.picture!.loading.isEcho(event) },
+  },
   attributeChanged(node, name) {
     if (/^(?:style|width|height)$/i.test(name)) {
       node.picture!.fit();
+    } else if (/^src$/i.test(name)) {
+      node.picture!.sourceChanged();
     }
   },
 };

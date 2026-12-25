@@ -397,8 +397,9 @@ it('asks a question over the page, and gives the answer that is pressed', async 
   const page = fakeElement('page');
   Tree.page(page as never);
   const { __auwlaConfirm: confirm } = globalThis as unknown as { __auwlaConfirm(message: string): Promise<boolean> };
-  // The first is what scrolls the page, with the app in it.
-  const question = () => page.children[1]!;
+  // The first is what scrolls the page, with the app in it. The canvas's own element is there too when its tests ran before.
+  const shown = () => page.children.filter(({ tag }) => tag !== 'auwla-canvas');
+  const question = () => shown()[1]!;
   const labels = () => question().children[0]!.children[1]!.children;
 
   const yes = confirm('Delete it?');
@@ -407,7 +408,7 @@ it('asks a question over the page, and gives the answer that is pressed', async 
   expect(question().attributes['native-interaction-enabled']).toBe(true);
   ok!.listeners.tap![0]!({});
   expect(await yes).toBe(true);
-  expect(page.children).toHaveLength(1);
+  expect(shown()).toHaveLength(1);
 
   const no = confirm('Really?');
   labels()[0]!.listeners.tap![0]!({});
@@ -417,7 +418,7 @@ it('asks a question over the page, and gives the answer that is pressed', async 
   const beside = confirm('Sure?');
   const layer = question();
   layer.listeners.tap![0]!({ target: { uid: layer.children[0]!.id } });
-  expect(page.children).toHaveLength(2);
+  expect(shown()).toHaveLength(2);
   layer.listeners.tap![0]!({ target: { uid: layer.id } });
   expect(await beside).toBe(false);
 });
@@ -426,17 +427,19 @@ it('makes the player of an <audio> as it is played, and takes it away with the e
   jest.useFakeTimers();
   const page = fakeElement('page');
   const tree = NativeNode.page(page as never);
+  // Without the canvas's own element, which is there too when its tests ran before.
+  const shown = () => page.children.filter(({ tag }) => tag !== 'auwla-canvas');
   const audio = NativeNode.element('audio', 1);
   audio.setAttribute('src', 'https://kasa.dev/media/12');
   tree.appendChild(audio);
-  expect(page.children.map((child) => child.tag)).toEqual(['scroll-view']);
+  expect(shown().map((child) => child.tag)).toEqual(['scroll-view']);
   audio.pause();
   expect(audio.paused).toBe(true);
 
   audio.playbackRate = 1.5;
   void audio.play();
   jest.runAllTimers();
-  const player = page.children[1]!;
+  const player = shown()[1]!;
   expect([player.tag, player.attributes.src, player.attributes.speed]).toEqual(['video', 'https://kasa.dev/media/12', 1.5]);
   expect(called).toEqual(['play {}']);
   player.listeners.playing!.forEach((listener) => listener({}));
@@ -445,7 +448,7 @@ it('makes the player of an <audio> as it is played, and takes it away with the e
   audio.remove();
   flushPage();
   // What scrolls the page stays.
-  expect(page.children).toHaveLength(1);
+  expect(shown()).toHaveLength(1);
 });
 
 /** An HTML element with a class, in `parent`. */

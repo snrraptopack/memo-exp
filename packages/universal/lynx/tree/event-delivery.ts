@@ -185,7 +185,7 @@ function tellNode(
     return;
   }
   // Input can still be queued for a view that has left the page.
-  if (!node.isConnected || ancestorsOf(node).some(({ inert }) => inert) || source.isEcho?.(node.element!, lynxEvent) === true) {
+  if (!node.isConnected || ancestorsOf(node).some(({ inert }) => inert) || source.isEcho?.(node.element!, lynxEvent, node) === true) {
     return;
   }
 

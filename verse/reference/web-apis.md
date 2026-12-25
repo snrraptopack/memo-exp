@@ -22,7 +22,8 @@ Your code runs in a native app without a web page around it. This is what is the
 | `indexedDB`, `Worker`, `EventSource`, `XMLHttpRequest`, `BroadcastChannel` | no |
 | `import()` | no |
 | `<svg>` | [yes](../writing/components.md#icons-and-drawings) |
-| `<canvas>`, in 2D | [most of it](../writing/html.md#draw-on-a-canvas); WebGL no |
+| `<canvas>`, in 2D | [yes](../writing/html.md#draw-on-a-canvas); WebGL no |
+| `new Image()`, `createImageBitmap()`, `document.fonts.load()` | [yes, for a canvas](../writing/html.md#draw-on-a-canvas) |
 | `<a download>` | [yes](../writing/html.md#let-a-person-keep-a-file) |
 | HTML tags, forms among them | [most of them](../writing/html.md) |
 | `<dialog>`, `<audio>` | [yes](../writing/html.md#dialogs-and-questions) |
@@ -40,7 +41,7 @@ these work anyway, written just like this:
   `window.innerWidth`, `window.innerHeight`
 - `document.addEventListener`, `document.removeEventListener`, `document.visibilityState`,
   `document.hidden`, `document.documentElement`, `document.querySelector`, `document.querySelectorAll`,
-  `document.getElementById`, `document.createElement`, `document.body`
+  `document.getElementById`, `document.createElement`, `document.body`, `document.fonts` with a `<canvas>`
 
 Don't check for them with `typeof window !== 'undefined'`: that is false in a native app, so the code
 after it is skipped. Put browser-only code in an effect instead, which never runs on the server.

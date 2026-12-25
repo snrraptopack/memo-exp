@@ -9,8 +9,10 @@ import { shell } from '@lynx-js/lynxtron';
 import * as clipboard from '../apis/clipboard/desktop.js';
 import * as download from '../apis/download/desktop.js';
 import * as files from '../apis/files/desktop.js';
+import * as letters from '../apis/letters/desktop.js';
 import * as locales from '../apis/locales/desktop.js';
 import * as notification from '../apis/notification/desktop.js';
+import * as pictures from '../apis/pictures/desktop.js';
 import * as random from '../apis/random/desktop.js';
 
 /** The channels of `lynx/host/host-calls.ts` and `lynx/page.ts`. */
@@ -30,7 +32,7 @@ const LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:', 'sms:']);
  *                cookies (`cookies.js`)
  *     state()    what a page must know of it as it starts, if anything
  */
-const APIS = { clipboard, notification, files, locales, random, download };
+const APIS = { clipboard, notification, files, locales, random, download, pictures, letters };
 
 /** The names of the APIs this host has, for the page's start data. */
 export const HOST_APIS = Object.keys(APIS);

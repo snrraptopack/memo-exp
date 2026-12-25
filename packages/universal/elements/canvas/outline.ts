@@ -2,7 +2,7 @@
  * Paths as polygons, for the pixels made here (`raster.ts`): curves in short straight pieces, and lines as the shapes
  * that their width gives them.
  */
-import { placed, type Matrix } from './matrix';
+import { placed, UNCHANGED, type Matrix } from './matrix';
 import type { FillRule, Line } from './paint';
 import type { Step } from './path';
 
@@ -210,14 +210,19 @@ function areaOf(points: readonly (readonly [number, number])[]): number {
 
 /** Whether a point is in a path. */
 export function holds(steps: readonly Step[], rule: FillRule, x: number, y: number): boolean {
-  let turns = 0;
-  for (const { points } of partsOf(steps, 1)) {
-    points.forEach(([x0, y0], index) => {
-      const [x1, y1] = points[(index + 1) % points.length]!;
-      if ((y0 <= y) !== (y1 <= y) && x < x0 + ((y - y0) / (y1 - y0)) * (x1 - x0)) {
-        turns += y1 > y0 ? 1 : -1;
-      }
-    });
-  }
+  const turns = filled(steps, UNCHANGED, 1).reduce((sum, polygon) => sum + turnsRound(polygon, x, y), 0);
   return rule === 'evenodd' ? turns % 2 !== 0 : turns !== 0;
+}
+
+/** How often a polygon goes round a point: 0 for one that is not in it. */
+export function turnsRound(polygon: Polygon, x: number, y: number): number {
+  let turns = 0;
+  for (let index = 0; index < polygon.length; index += 2) {
+    const next = (index + 2) % polygon.length;
+    const [x0, y0, x1, y1] = [polygon[index]!, polygon[index + 1]!, polygon[next]!, polygon[next + 1]!];
+    if ((y0 <= y) !== (y1 <= y) && x < x0 + ((y - y0) / (y1 - y0)) * (x1 - x0)) {
+      turns += y1 > y0 ? 1 : -1;
+    }
+  }
+  return turns;
 }

@@ -23,7 +23,7 @@
  *    threads' code, the CSS and the pictures, in one file.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates, type Application, type ApplicationBuild } from '@auwla/compiler';
@@ -215,6 +215,13 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     }
   }
 
+  // A desktop's canvas draws words from the fonts' files (`apis/letters/desktop.js`), which finds the app's own there.
+  if (options.fontsApart !== true && fonts.length > 0 && apis.some((api) => api.name === 'letters')) {
+    const fontsFolder = join(outDir, 'fonts');
+    mkdirSync(fontsFolder, { recursive: true });
+    fonts.forEach(({ family, path }) => copyFileSync(path, join(fontsFolder, `${family}.ttf`)));
+  }
+
   const built: NativeBuild = {
     bundle: join(outDir, `${name}.bundle`),
     router,
@@ -263,6 +270,9 @@ export function tagsWithoutNative(output: Readonly<Record<string, string>>, root
   });
 }
 
+/** The one for a `<canvas>`, a part of which runs in the background thread (`elements/canvas/shots.ts`). */
+const CANVAS_PART = 'elements/canvas/canvas.ts';
+
 /**
  * What a browser has and few apps use, each with the file that brings it to a native page, and how its use shows. An
  * app without it has none of it in its bundle.
@@ -270,7 +280,7 @@ export function tagsWithoutNative(output: Readonly<Record<string, string>>, root
 const BROWSER_PARTS = [
   { file: 'lynx/tree/document.ts', usedAs: usesDocument('documentElement', 'querySelector', 'querySelectorAll', 'getElementById', 'createElement', 'body') },
   // In a template or made by a call, `["canvas",…`, or by the app's own code. A `Path2D` may be made in a module without one.
-  { file: 'elements/canvas/canvas.ts', usedAs: /\[["']canvas["']\s*[,\]]|["']?createElement["']?\s*[(),[\s]+["']canvas["']|\bPath2D\b/ },
+  { file: CANVAS_PART, usedAs: /\[["']canvas["']\s*[,\]]|["']?createElement["']?\s*[(),[\s]+["']canvas["']|\bPath2D\b/ },
   { file: 'lynx/saved/local-storage.ts', usedAs: /\blocalStorage\b/ },
   { file: 'lynx/web-platform/segmenter.ts', usedAs: /\bIntl\s*\.\s*Segmenter\b/ },
 ] as const;
@@ -656,7 +666,13 @@ function pageEntry(entry: PageEntry): string {
   if (entry.keepsData) {
     lines.push("import { getActiveDataRuntime } from '@auwla/data';", `import { keepData } from ${ours('lynx/saved/keep-data.ts')};`);
   }
-  if (entry.apis.length > 0) {
+  // A desktop's canvas asks the host too, for files of its pixels.
+  const hasCanvas = entry.browserParts.includes(CANVAS_PART);
+  const callsHost = entry.apis.length > 0 || hasCanvas;
+  if (hasCanvas) {
+    lines.push(`import { takeShot } from ${ours('elements/canvas/shots.ts')};`);
+  }
+  if (callsHost) {
     lines.push(`import { connectHostCalls } from ${ours('lynx/host/host-calls.ts')};`);
     lines.push(`import { serveHostCalls } from ${ours('lynx/host/background.ts')};`);
   }
@@ -680,11 +696,12 @@ function pageEntry(entry: PageEntry): string {
     ...(entry.usesCookies ? ['cookies: startCookies'] : []),
     ...(entry.keepsPages ? ['keepsPages: true'] : []),
     ...(entry.keepsData ? ['keepData: { start: keepData, runtime: getActiveDataRuntime }'] : []),
-    ...(entry.apis.length > 0 ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
+    ...(callsHost ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
   ];
   const background = [
     ...(entry.network ? ['network: serveNetwork'] : []),
-    ...(entry.apis.length > 0 ? ['apis: serveHostCalls'] : []),
+    ...(callsHost ? ['apis: serveHostCalls'] : []),
+    ...(hasCanvas ? ['ownApis: { shots: takeShot }'] : []),
     ...(entry.usesCookies ? ['cookies: passCookies'] : []),
   ];
   lines.push(

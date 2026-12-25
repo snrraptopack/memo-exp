@@ -31,6 +31,7 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | Links out of the app | `<a href="https://…">`, `tel:`, `mailto:`, `location.assign()` |
 | Pick files, on a phone or a PC | `pickFiles()`, from `@auwla/universal/files` |
 | Keep a file: a phone's downloads, a save dialog on a PC | `<a href="…" download="drawing.png">`, and `document.createElement('a')` with `click()` |
+| Pictures in code, and on a canvas | `new Image()`, `createImageBitmap()`, `drawImage()`, `createPattern()` |
 | Take a photo, on a phone | `takePhoto()`, from the same |
 | Notifications from the app | `new Notification()`, `Notification.requestPermission()` |
 | Where the phone is | `navigator.geolocation` |
