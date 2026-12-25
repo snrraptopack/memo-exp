@@ -67,6 +67,7 @@ export type {
   ProviderAuthOptions,
   RequireAuthOptions,
   ResetPasswordInput,
+  SessionContext,
   SignInInput,
   SignUpInput,
   UpdateUserInput,

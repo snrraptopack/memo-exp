@@ -1,5 +1,9 @@
 # Cookies and sign-in
 
+For accounts that are ready to use, with passwords, emailed links, Google and GitHub,
+see [Accounts](./accounts.md). This page is for cookies, and for writing sign-in yourself
+or connecting a service that does it.
+
 ## Cookies
 
 This example stores a display preference. The next section uses a session for

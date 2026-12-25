@@ -46,3 +46,25 @@ it('types and fills `state.session`, keeps the app\'s own state, and looks the s
   const refused = await get('/_fn/secret', { cookie });
   expect([refused.status, await refused.json()]).toEqual([403, { message: 'Not you.' }]);
 });
+
+it('gives a page its session from the request alone, as `$routed` names the fields it reads', async () => {
+  const store = memoryStore();
+  const secret = 'a secret of more than sixteen characters';
+  const seen: unknown[] = [];
+  const define = createDefine<{ locale: string }, { env: { secret: string } }>();
+  const auth = createAuth(define, {
+    resolve: ({ platform, url }) => {
+      seen.push(url.pathname);
+      return { store, secret: platform!.env.secret };
+    },
+  });
+  const app = serve({ define, state: () => ({ locale: 'fr' }), platform: () => ({ env: { secret } }) });
+  app.post('/up', async (ctx) => auth.signUp(ctx, { email: 'ada@example.com', password: 'correct horse battery' }));
+  const signedUp = await app.fetch(new Request('https://app.test/up', { method: 'POST' }));
+  const cookie = signedUp.headers.getSetCookie()[0]!.split(';')[0]!;
+
+  const request = new Request('https://app.test/dashboard', { headers: { cookie } });
+  expect((await auth.session({ request, platform: { env: { secret } } }))?.user.email).toBe('ada@example.com');
+  expect(await auth.session({ request: new Request('https://app.test/'), platform: { env: { secret } } })).toBeNull();
+  expect(seen).toEqual(['/up', '/dashboard', '/']);
+});

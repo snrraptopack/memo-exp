@@ -39,6 +39,7 @@ import type {
   ProviderAuthOptions,
   RequireAuthOptions,
   ResetPasswordInput,
+  SessionContext,
   SignInInput,
   SignUpInput,
 } from './types';
@@ -127,6 +128,24 @@ function noBaseUrl(): ReturnType<typeof authError> {
   console.error('[auwla/auth] No email was sent: set `baseUrl` in createAuth() to your site\'s address, like \'https://example.com\'. '
     + 'Its links can\'t use the request\'s own address, which whoever sends the request can choose.');
   return authError('Email is not configured.', 503);
+}
+
+/** `auth.session({ request })` with the rest of a context, which `resolve` or a provider may read. */
+function wholeContext<TPlatform, TServices extends object>(
+  ctx: SessionContext<TPlatform, TServices>,
+): AuthContext<TPlatform, TServices> {
+  // A route's or a function's own context, given as it is. `in`, since reading `requestId` makes one.
+  if ('requestId' in ctx) return ctx as AuthContext<TPlatform, TServices>;
+  const { request } = ctx;
+  return {
+    request,
+    url: ctx.url ?? new URL(request.url),
+    params: ctx.params ?? {},
+    state: ctx.state ?? {},
+    platform: ctx.platform,
+    services: ctx.services ?? {} as TServices,
+    requestId: request.headers.get('x-request-id') ?? '',
+  };
 }
 
 /**
@@ -244,7 +263,7 @@ export function createAuth<
     const auth: AuwlaAuth<TUser, TSession, TLocals, TPlatform, TServices> = {
       basePath,
 
-      session: resolveSession,
+      session: (ctx) => resolveSession(wholeContext(ctx)),
 
       require(allow, requireOptions?: RequireAuthOptions) {
         return sessionGuard(define, resolveSession, allow, requireOptions);
@@ -520,7 +539,7 @@ export function createAuth<
   const auth: AuwlaAuth<TUser, TSession, TLocals, TPlatform, TServices> = {
     basePath: staticBasePath,
 
-    session: resolveSession,
+    session: (ctx) => resolveSession(wholeContext(ctx)),
 
     require(allow, requireOptions?: RequireAuthOptions) {
       return sessionGuard(define, resolveSession, allow, requireOptions);

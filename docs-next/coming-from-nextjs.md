@@ -29,6 +29,7 @@ reloading data after every change. Use this page as a map while you port.
 | `mutate()`, `revalidatePath`, `router.refresh()` | `live` and `updates` keys | [Server](./server-live.md) |
 | SWR's `refreshInterval`, `revalidateOnFocus` | a `live` read, updated by the other service's webhook, or `refresh: '30s'` when it has none | [Server](./server-integrations.md#data-another-service-changes) |
 | `middleware.ts` that redirects signed-out users | middleware that reads the session, `$routed` that redirects | [Server](./server-auth.md#signing-users-in) |
+| Auth.js, Clerk | `@auwla/auth`, with accounts in your own database | [Accounts](./accounts.md) |
 | `cookies()`, `headers()` | `getCookie(request, name)`, `setCookie(response, …)`, `request.headers` | [Server](./server-auth.md#cookies) |
 | secrets in `process.env` | code in the `server` folder, which never reaches the browser | [Server](./server.md) |
 

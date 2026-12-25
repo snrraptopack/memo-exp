@@ -403,6 +403,15 @@ export type CreateAuthOptions<
  */
 export type AuthContext<TPlatform, TServices extends object> = ServerContext<object, TPlatform, TServices>;
 
+/**
+ * What `auth.session()` needs to find the session: the request it came with. A page's `$routed` has to
+ * name the fields it reads, so it passes `{ request }`, and `platform` too on Cloudflare, where
+ * `createAuth`'s `resolve` reads it.
+ */
+export type SessionContext<TPlatform, TServices extends object> =
+  & Pick<AuthContext<TPlatform, TServices>, 'request'>
+  & Partial<Pick<AuthContext<TPlatform, TServices>, 'url' | 'params' | 'state' | 'platform' | 'services' | 'requestId'>>;
+
 /** Unified Auwla auth controller returned by `createAuth(...)`. */
 export interface AuwlaAuth<
   TUser = AuthUser,
@@ -417,9 +426,9 @@ export interface AuwlaAuth<
   /**
    * Resolve the current session for this request.
    * Cached per `ctx.request` in a `WeakMap` so calling it across middleware and handlers
-   * hits storage only once per request.
+   * hits storage only once per request. In a page's `$routed`: `auth.session({ request })`.
    */
-  session(ctx: AuthContext<TPlatform, TServices>): Promise<TSession | null>;
+  session(ctx: SessionContext<TPlatform, TServices>): Promise<TSession | null>;
 
   /**
    * A guard (`define.guard`) that lets signed-in people in: `401` for anyone else, and `403` when
