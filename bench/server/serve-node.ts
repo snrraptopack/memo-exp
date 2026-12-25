@@ -1,6 +1,6 @@
 /** Node with no framework, on the port in `PORT`: what the Node host is measured against. */
 import { createServer, type ServerResponse } from 'node:http';
-import { NoteInput, noteOf, PAYLOAD, TEXT, userOf } from './work';
+import { NoteInput, noteOf, PAYLOAD, storedUser, TEXT, userOf } from './work';
 
 function send(response: ServerResponse, value: unknown, status = 200): void {
   const body = JSON.stringify(value);
@@ -25,6 +25,8 @@ createServer((request, response) => {
     send(response, PAYLOAD);
   } else if (path.startsWith('/users/')) {
     send(response, userOf(path.slice(7)));
+  } else if (path.startsWith('/stored/')) {
+    void storedUser(path.slice(8)).then((user) => send(response, user));
   } else if (path === '/private') {
     const user = request.headers['x-user'];
     if (user === undefined) send(response, { message: 'Sign in' }, 401);

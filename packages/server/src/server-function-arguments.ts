@@ -84,20 +84,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Any other method's arguments, by name from a JSON object body. */
-export async function bodyArguments(
-  request: Request,
-  parameters: readonly ServerFunctionRouteParameter[],
-): Promise<unknown[]> {
-  if (parameters.length === 0 && request.body === null) return [];
-  let body: unknown;
+export function bodyArguments(text: string, parameters: readonly ServerFunctionRouteParameter[]): unknown[] {
+  return parameters.length === 0 && text.trim() === '' ? [] : namedArguments(parseBody(text), parameters);
+}
+
+/** A body's JSON: a schema's input, or the arguments by name. */
+export function parseBody(text: string): unknown {
   try {
-    const text = await request.text();
-    if (parameters.length === 0 && text.trim() === '') return [];
-    body = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
-    return serverFunctionInputError('Request body must be valid JSON');
+    return unreadableBody();
   }
-  return namedArguments(body, parameters);
+}
+
+/** For a body that isn't JSON, or didn't all arrive. */
+export function unreadableBody(): never {
+  return serverFunctionInputError('Request body must be valid JSON');
 }
 
 function namedArguments(value: unknown, parameters: readonly ServerFunctionRouteParameter[]): unknown[] {
@@ -137,11 +139,15 @@ export function socketArguments(url: URL, parameters: readonly ServerFunctionRou
 }
 
 /** Check a schema-owned input: the handler's one argument, or the schema's 400 answer. */
-export async function validateServerFunctionArguments(
+export function validateServerFunctionArguments(
   schema: StandardSchemaV1,
   input: unknown,
-): Promise<unknown[] | Response> {
-  const result = await schema['~standard'].validate(input);
+): unknown[] | Response | Promise<unknown[] | Response> {
+  const result = schema['~standard'].validate(input);
+  return 'then' in result ? result.then(validatedArguments) : validatedArguments(result);
+}
+
+function validatedArguments(result: Awaited<ReturnType<StandardSchemaV1['~standard']['validate']>>): unknown[] | Response {
   if (result.issues !== undefined) {
     return Response.json({
       error: 'invalid_server_function_input',
@@ -165,15 +171,6 @@ export function querySchemaInput(query: RequestQuery): unknown {
     return JSON.parse(values[0]!);
   } catch {
     return serverFunctionInputError('Validated GET input must be valid JSON');
-  }
-}
-
-/** A schema-owned input of any other method: the JSON body. */
-export async function bodySchemaInput(request: Request): Promise<unknown> {
-  try {
-    return await request.json();
-  } catch {
-    return serverFunctionInputError('Request body must be valid JSON');
   }
 }
 

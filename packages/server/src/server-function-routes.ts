@@ -6,26 +6,28 @@
  * mutation changed (`x-aw-updates`). A WebSocket function prepares its room instead.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { generatorResponse, liveHub, liveQueryRejection, liveResponse, scopedLiveKey, type LiveStamp } from './live';
+import { settled, type Answer } from './answer';
+import { generatorResponse, liveHub, liveQueryRejection, liveResponse, scopedLiveKey, type LiveHub, type LiveKey, type LiveStamp } from './live';
 import { captureLiveResponse, createLiveSubscription } from './live-session';
 import { busOf, currentLivePartition } from './live-bus';
 import { LIVE_HEARTBEAT_INTERVAL } from './live-heartbeat';
 import { liveAccessOf } from './live-access';
 import { traceOf } from './trace';
-import { contextWithRequest } from './http-router';
+import { contextWithRequest, HandlerRun } from './http-router';
 import { LiveRefreshPool } from './live-refresh';
 import { IN_WORKER, liveRefreshIdentity, observedContext } from './live-refresh-identity';
 import { formFields, isFormRequest } from './native-forms';
 import { socketRoomProbe, socketUpgrade } from './websocket/upgrade';
 import {
   bodyArguments,
-  bodySchemaInput,
   isMultipartServerFunction,
   multipartArguments,
   multipartPayload,
+  parseBody,
   queryArguments,
   querySchemaInput,
   serverFunctionError,
+  unreadableBody,
   ServerFunctionInputError,
   socketArguments,
   validateServerFunctionArguments,
@@ -43,6 +45,7 @@ import {
 } from './handler-results';
 import { requestQuery } from './request-path';
 import type {
+  ServerContext,
   RegisteredServerPlatform,
   RegisteredServerServices,
   RegisteredServerState,
@@ -92,6 +95,63 @@ function isStaticallyStateFreeLiveSelector(fn: (...args: never[]) => unknown): b
 }
 
 /** A generator's values. A `ReadableStream` is async-iterable too, but it is a body to send (`normalizeHandlerResult`). */
+/** The 400 for input the client sent wrong. Anything else is a failure, for the router to answer. */
+function refusalOf(error: unknown): Response {
+  if (error instanceof ServerFunctionInputError) return serverFunctionError(error);
+  throw error;
+}
+
+function isPromise(value: unknown): value is Promise<unknown> {
+  return typeof (value as { readonly then?: unknown } | null | undefined)?.then === 'function';
+}
+
+/** A call of a server function while it runs. */
+interface FunctionRun<TLocals extends object, TPlatform, TServices extends object> {
+  readonly read: LiveRead | undefined;
+  readonly cancellable: boolean;
+  run: HandlerRun<TLocals, TPlatform, TServices> | undefined;
+  stamp: LiveStamp | undefined;
+}
+
+interface LiveRead {
+  /** The stamp of what is read from here on. */
+  start(): LiveStamp;
+  /** Whether the key changed since: what was read may be the value before the change. */
+  overtaken(): boolean;
+  /** Also stops when the reader leaves: a handler may ignore that, or finish much later. */
+  stopWith(signal: AbortSignal): void;
+  stop(): void;
+}
+
+/**
+ * One read of a live key by someone who won't hear of its later changes. It must still not answer
+ * with the value before a change under a stamp from after it. Subscribing keeps the key's own
+ * revision: without that a key follows every change, and an unrelated one would run the read again.
+ */
+function readOf(hub: LiveHub, key: LiveKey): LiveRead {
+  const text = hub.key(key);
+  // A listener of its own: the hub tells readers of the same key apart by it.
+  const release = hub.subscribe(text, () => {}, key);
+  let revision = 0;
+  let left: AbortSignal | undefined;
+  return {
+    start() {
+      const stamp = hub.stamp(text);
+      revision = stamp.revision;
+      return stamp;
+    },
+    overtaken: () => revision !== hub.stamp(text).revision,
+    stopWith(signal) {
+      left = signal;
+      signal.addEventListener('abort', release, { once: true });
+    },
+    stop() {
+      left?.removeEventListener('abort', release);
+      release();
+    },
+  };
+}
+
 function isIterable(value: unknown): value is AsyncIterable<unknown> {
   return value !== null && typeof value === 'object' && Symbol.asyncIterator in value && !(value instanceof ReadableStream);
 }
@@ -232,6 +292,232 @@ export function createServerFunctionRoutes<
     }
     // Live readers share scheduled checks and the read after a change (`live-refresh.ts`).
     const refreshPool = definition.method === 'GET' && definition.live !== undefined ? new LiveRefreshPool() : undefined;
+    type Context = ServerContext<TLocals, TPlatform, TServices>;
+
+    /**
+     * Answers with `next` once the handler's arguments are read and checked, or with what is wrong
+     * with them. A body is waited for once, whatever is then done with it: a step of its own for each
+     * of reading, checking and calling was a tenth of what a short write costs (`bench/server`).
+     */
+    const withArguments = (request: Request, next: (args: unknown[] | Response) => Answer): Answer => {
+      const checked = (input: unknown): Answer => {
+        const args = validateServerFunctionArguments(definition.input!, input);
+        return isPromise(args) ? args.then(next as (args: unknown) => Answer) : next(args);
+      };
+      if (definition.method === 'GET') {
+        return definition.schemaInput === true
+          ? checked(querySchemaInput(requestQuery(request)))
+          : next(queryArguments(requestQuery(request), definition.parameters));
+      }
+      if (isMultipartServerFunction(request) || (definition.method === 'POST' && definition.nativeForm === true && isFormRequest(request))) {
+        return formArguments(request).then(next, refusalOf);
+      }
+      const read = (text: string): Answer => {
+        try {
+          return definition.schemaInput === true ? checked(parseBody(text)) : next(bodyArguments(text, definition.parameters));
+        } catch (error) {
+          return refusalOf(error);
+        }
+      };
+      const unread = (): Response => {
+        try {
+          return unreadableBody();
+        } catch (error) {
+          return refusalOf(error);
+        }
+      };
+      // At once for a request made here, as a page's own are; a browser's body comes after its headers.
+      const text = settled(request.text());
+      return typeof text === 'string' ? read(text) : (text as Promise<string>).then(read, unread);
+    };
+
+    /** The arguments a form sent, by the browser itself or with files in it. */
+    const formArguments = async (request: Request): Promise<unknown[] | Response> => {
+      const multipart = isMultipartServerFunction(request);
+      if (definition.schemaInput !== true) {
+        if (multipart) return multipartArguments(request, definition.parameters);
+        return definition.parameters.length === 0 ? [] : bodyArguments(await request.text().catch(unreadableBody), definition.parameters);
+      }
+      if (multipart) return validateServerFunctionArguments(definition.input!, await multipartPayload(request));
+      const fields = await request.formData().catch(() => undefined);
+      if (fields === undefined) throw new ServerFunctionInputError('Invalid form body');
+      return validateServerFunctionArguments(definition.input!, formFields(fields));
+    };
+
+    /** Runs the handler once more for a call: the first time, or because its data changed meanwhile. */
+    const runHandler = (call: FunctionRun<TLocals, TPlatform, TServices>, context: Context, args: unknown[]): unknown => {
+      context.request.signal.throwIfAborted();
+      call.stamp = call.read?.start();
+      call.run = call.cancellable ? new HandlerRun(context) : undefined;
+      return settled(definition.handler(call.run?.context ?? context, ...args));
+    };
+
+    const answerCall = (context: Context, args: unknown[] | Response): Answer => {
+      if (args instanceof Response) return args;
+      const mode = context.request.headers.get('x-aw-stream');
+      const key = definition.live === undefined ? undefined : scopedLiveKey(definition.live(context, ...args), currentLivePartition());
+      if (key !== undefined && mode === 'live') return answerLive(context, args, key);
+      const call: FunctionRun<TLocals, TPlatform, TServices> = {
+        read: key === undefined ? undefined : readOf(liveHub(context.services), key),
+        // A run of its own only where it may be cancelled apart from the request.
+        cancellable: key !== undefined || mode === 'generator' || mode === 'snapshot',
+        run: undefined,
+        stamp: undefined,
+      };
+      let value: unknown;
+      try {
+        value = runHandler(call, context, args);
+        if (isPromise(value) || !isOrdinaryValue(value, context) || isIterable(value) || call.read?.overtaken() === true) {
+          return answerLater(context, args, call, value, mode);
+        }
+        if (call.cancellable && definition.method === 'GET') context.request.signal.throwIfAborted();
+      } catch (error) {
+        call.run?.cancel();
+        call.read?.stop();
+        throw error;
+      }
+      call.read?.stop();
+      return answerWith(context, args, value, call.stamp);
+    };
+
+    /** The rest of a call that has something to wait for, from what its handler returned. */
+    const answerLater = async (
+      context: Context,
+      args: unknown[],
+      call: FunctionRun<TLocals, TPlatform, TServices>,
+      returned: unknown,
+      mode: string | null,
+    ): Promise<Response> => {
+      let value: unknown;
+      call.read?.stopWith(context.request.signal);
+      try {
+        for (;;) {
+          value = isPromise(returned) ? await returned : returned;
+          const runContext = call.run?.context ?? context;
+          if (!isOrdinaryValue(value, runContext)) value = await serverFunctionValue(value, runContext, context, true);
+          // A read nobody waits for stops here. A write is done, whether or not its browser is
+          // still there: its live readers must hear of it, in `answerWith`.
+          if (call.cancellable && definition.method === 'GET') context.request.signal.throwIfAborted();
+          if (call.read?.overtaken() !== true) break;
+          call.run?.cancel();
+          const discarded = value;
+          value = undefined;
+          await discardServerFunctionValue(discarded);
+          returned = runHandler(call, context, args);
+        }
+      } catch (error) {
+        call.run?.cancel();
+        // Preserve the original handler/render failure if cleanup also fails.
+        await discardServerFunctionValue(value).catch(() => {});
+        throw error;
+      } finally {
+        call.read?.stop();
+      }
+      if (!isIterable(value)) return answerWith(context, args, value, call.stamp);
+      const stop = () => call.run?.cancel();
+      return mode === 'generator'
+        ? generatorResponse(context.request, value[Symbol.asyncIterator](), stop, () => announce(context, args), streamErrorReporter(context))
+        : onlyFirst(definition, value, stop);
+    };
+
+    /** Tells who reads what this call changed: here, then the app's other instances through its bus (`live-bus.ts`). */
+    const announce = (context: Context, args: unknown[]): LiveStamp[] => {
+      if (definition.updates === undefined) return [];
+      const hub = liveHub(context.services);
+      const partition = currentLivePartition();
+      const changed = definition.updates(context, ...args);
+      const stamp = hub.invalidate(changed, undefined, partition);
+      // The stamp goes along: a page whose stream is on another instance confirms against it.
+      busOf(hub)?.publish([{ key: changed, stamp }], partition);
+      return [stamp];
+    };
+
+    const answerWith = (context: Context, args: unknown[], value: unknown, stamp: LiveStamp | undefined): Response => {
+      const response = ownResponse(value);
+      if (!response.ok || (stamp === undefined && definition.updates === undefined)) return response;
+      const stamps = announce(context, args);
+      return withHeaders(response, [
+        ...(stamps.length > 0 ? [['x-aw-updates', JSON.stringify(stamps)] as const] : []),
+        ...(stamp !== undefined ? [['x-aw-live', JSON.stringify(stamp)] as const] : []),
+      ]);
+    };
+
+    /** A read that stays open and is sent again after each change. */
+    const answerLive = (context: Context, args: unknown[], key: LiveKey): Response => {
+      const hub = liveHub(context.services);
+      const partition = currentLivePartition();
+      const liveKey = hub.key(key);
+      // A timer's check can run for any reader. This reader's own reads, and the checks it
+      // shares with readers whose request is equal, run in the scope its middleware set up.
+      // A check for readers whose requests differ runs outside all of them: the handler
+      // hasn't read the context's request, and must not find one person's in the async
+      // scope either.
+      const runInRequest = refreshPool === undefined ? undefined : AsyncLocalStorage.snapshot?.();
+      const reads = { request: false, state: false, platform: false };
+      const sharedRefresh = refreshPool === undefined || runInRequest === undefined || runOutsideRequests === undefined
+        ? undefined
+        : {
+          pool: refreshPool,
+          identity: () => liveRefreshIdentity(liveKey, context, args, reads),
+          run: <T>(work: () => T): T => reads.request || reads.platform || IN_WORKER ? runInRequest(work) : runOutsideRequests(work),
+        };
+      const read = async (signal: AbortSignal) => {
+        const request = new Request(context.url, { method: context.request.method, headers: context.request.headers, signal });
+        const liveContext = contextWithRequest(context, request);
+        const handlerContext = sharedRefresh === undefined ? liveContext : observedContext(context, request, reads);
+        const result = await serverFunctionValue(await definition.handler(handlerContext, ...args), liveContext, context);
+        if (result instanceof Response) {
+          if (!result.ok) throw await liveQueryRejection(result);
+          return result.headers.get('content-type')?.includes('json') ? result.json() : result.text();
+        }
+        return result;
+      };
+      // Each read is a span of its own when the app traces (`trace.ts`).
+      const tracer = traceOf(context);
+      const timedRead = tracer === undefined ? read : (signal: AbortSignal) => tracer.time('live', definition.id, () => read(signal));
+      const query = (signal: AbortSignal, sharedCheck = false) =>
+        runInRequest === undefined || sharedCheck ? timedRead(signal) : runInRequest(timedRead, signal);
+      const report = streamErrorReporter(context);
+      // The reader's middleware, run again before each later read (`live-access.ts`).
+      const access = liveAccessOf(context);
+      // On the shared stream, the session takes the subscription; otherwise this request
+      // becomes its own live stream.
+      const shared = captureLiveResponse(context.request, (run) => createLiveSubscription(
+        hub, liveKey, context.request, (signal, sharedCheck) => run(() => query(signal, sharedCheck), signal), report, definition.refresh, sharedRefresh,
+        access,
+      ));
+      if (shared !== undefined) return shared;
+      const releasePartition = busOf(hub)?.acquirePartition(partition);
+      const response = liveResponse(
+        hub, liveKey, context.request, query, report,
+        Reflect.get(context, LIVE_HEARTBEAT_INTERVAL) as number | undefined, definition.refresh, sharedRefresh, access,
+      );
+      if (releasePartition === undefined) return response;
+      context.request.signal.addEventListener('abort', releasePartition, { once: true });
+      const body = response.body;
+      if (body === null) {
+        releasePartition();
+        return response;
+      }
+      const reader = body.getReader();
+      const tracked = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          const next = await reader.read();
+          if (next.done) {
+            releasePartition();
+            controller.close();
+            return;
+          }
+          controller.enqueue(next.value);
+        },
+        async cancel(reason) {
+          releasePartition();
+          await reader.cancel(reason);
+        },
+      });
+      return new Response(tracked, { status: response.status, statusText: response.statusText, headers: response.headers });
+    };
+
     const route: InternalServerFunctionRoute<TLocals, TPlatform, TServices> = {
       [SERVER_FUNCTION_ROUTE_KEY]: true,
       __awLive: definition.method === 'GET' && definition.live !== undefined,
@@ -240,176 +526,12 @@ export function createServerFunctionRoutes<
       method: definition.method,
       path: definition.path,
       middleware: definition.middleware,
-      async handler(context) {
+      // Its answer waits for what its arguments and its handler wait for, and for nothing else.
+      handler(context) {
         try {
-          const multipart = definition.method !== 'GET' && isMultipartServerFunction(context.request);
-          const form = !multipart && definition.method === 'POST' && definition.nativeForm && isFormRequest(context.request);
-          let args: unknown[];
-          if (definition.schemaInput === true) {
-            const fields = form ? await context.request.formData().catch(() => undefined) : undefined;
-            if (form && fields === undefined) throw new ServerFunctionInputError('Invalid form body');
-            const input = definition.method === 'GET'
-              ? querySchemaInput(requestQuery(context.request))
-              : multipart ? await multipartPayload(context.request)
-              : fields === undefined ? await bodySchemaInput(context.request) : formFields(fields);
-            const validated = await validateServerFunctionArguments(definition.input!, input);
-            if (validated instanceof Response) return validated;
-            args = validated;
-          } else {
-            args = form && definition.parameters.length === 0 ? [] : definition.method === 'GET'
-              ? queryArguments(requestQuery(context.request), definition.parameters)
-              : multipart ? await multipartArguments(context.request, definition.parameters)
-              : await bodyArguments(context.request, definition.parameters);
-          }
-          const mode = context.request.headers.get('x-aw-stream');
-          if (mode === null && definition.live === undefined && definition.updates === undefined) {
-            // An ordinary call: nothing reads it again and it changes no live key. The rest below is
-            // for the others.
-            context.request.signal.throwIfAborted();
-            const result = await definition.handler(context, ...args);
-            const value = isOrdinaryValue(result, context) ? result : await serverFunctionValue(result, context, context, true);
-            if (!isIterable(value)) return ownResponse(value);
-            return await onlyFirst(definition, value);
-          }
-          const hub = liveHub(context.services);
-          const key = definition.live?.(context, ...args);
-          const partition = currentLivePartition();
-          // Readers here, then the app's other instances through its bus (`live-bus.ts`).
-          const update = (): LiveStamp[] => {
-            if (definition.updates === undefined) return [];
-            const changed = definition.updates(context, ...args);
-            const stamp = hub.invalidate(changed, undefined, partition);
-            // The stamp goes along: a page whose stream is on another instance confirms against it.
-            busOf(hub)?.publish([{ key: changed, stamp }], partition);
-            return [stamp];
-          };
-          if (key !== undefined && mode === 'live') {
-            const liveKey = hub.key(scopedLiveKey(key, partition));
-            // A timer's check can run for any reader. This reader's own reads, and the checks it
-            // shares with readers whose request is equal, run in the scope its middleware set up.
-            // A check for readers whose requests differ runs outside all of them: the handler
-            // hasn't read the context's request, and must not find one person's in the async
-            // scope either.
-            const runInRequest = refreshPool === undefined ? undefined : AsyncLocalStorage.snapshot?.();
-            const reads = { request: false, state: false, platform: false };
-            const sharedRefresh = refreshPool === undefined || runInRequest === undefined || runOutsideRequests === undefined
-              ? undefined
-              : {
-                pool: refreshPool,
-                identity: () => liveRefreshIdentity(liveKey, context, args, reads),
-                run: <T>(work: () => T): T => reads.request || reads.platform || IN_WORKER ? runInRequest(work) : runOutsideRequests(work),
-              };
-            const read = async (signal: AbortSignal) => {
-              const request = new Request(context.url, { method: context.request.method, headers: context.request.headers, signal });
-              const liveContext = contextWithRequest(context, request);
-              const handlerContext = sharedRefresh === undefined ? liveContext : observedContext(context, request, reads);
-              const result = await serverFunctionValue(await definition.handler(handlerContext, ...args), liveContext, context);
-              if (result instanceof Response) {
-                if (!result.ok) throw await liveQueryRejection(result);
-                return result.headers.get('content-type')?.includes('json') ? result.json() : result.text();
-              }
-              return result;
-            };
-            // Each read is a span of its own when the app traces (`trace.ts`).
-            const tracer = traceOf(context);
-            const timedRead = tracer === undefined ? read : (signal: AbortSignal) => tracer.time('live', definition.id, () => read(signal));
-            const query = (signal: AbortSignal, sharedCheck = false) =>
-              runInRequest === undefined || sharedCheck ? timedRead(signal) : runInRequest(timedRead, signal);
-            const report = streamErrorReporter(context);
-            // The reader's middleware, run again before each later read (`live-access.ts`).
-            const access = liveAccessOf(context);
-            // On the shared stream, the session takes the subscription; otherwise this request
-            // becomes its own live stream.
-            const shared = captureLiveResponse(context.request, (run) => createLiveSubscription(
-              hub, liveKey, context.request, (signal, sharedCheck) => run(() => query(signal, sharedCheck), signal), report, definition.refresh, sharedRefresh,
-              access,
-            ));
-            if (shared !== undefined) return shared;
-            const releasePartition = busOf(hub)?.acquirePartition(partition);
-            const response = liveResponse(
-              hub, liveKey, context.request, query, report,
-              Reflect.get(context, LIVE_HEARTBEAT_INTERVAL) as number | undefined, definition.refresh, sharedRefresh, access,
-            );
-            if (releasePartition === undefined) return response;
-            context.request.signal.addEventListener('abort', releasePartition, { once: true });
-            const body = response.body;
-            if (body === null) {
-              releasePartition();
-              return response;
-            }
-            const reader = body.getReader();
-            const tracked = new ReadableStream<Uint8Array>({
-              async pull(controller) {
-                const next = await reader.read();
-                if (next.done) {
-                  releasePartition();
-                  controller.close();
-                  return;
-                }
-                controller.enqueue(next.value);
-              },
-              async cancel(reason) {
-                releasePartition();
-                await reader.cancel(reason);
-              },
-            });
-            return new Response(tracked, { status: response.status, statusText: response.statusText, headers: response.headers });
-          }
-          let cancellation = new AbortController();
-          let value: unknown;
-          let snapshotStamp: LiveStamp | undefined;
-          // Snapshot reads need the same key-local cursor tracking as SSE reads.
-          // Otherwise an unsubscribed key follows the global revision and retries
-          // whenever an unrelated query family changes.
-          const snapshotKey = key === undefined ? undefined : hub.key(scopedLiveKey(key, partition));
-          const releaseSnapshot = snapshotKey === undefined ? undefined : hub.subscribe(snapshotKey, () => {});
-          // A handler may ignore its signal or finish much later than the client.
-          if (releaseSnapshot) context.request.signal.addEventListener('abort', releaseSnapshot, { once: true });
-          try {
-            for (;;) {
-              context.request.signal.throwIfAborted();
-              snapshotStamp = snapshotKey === undefined ? undefined : hub.stamp(snapshotKey);
-              const attemptContext = mode === 'generator' || mode === 'snapshot' || snapshotKey !== undefined
-                ? contextWithRequest(context, new Request(context.url, { method: context.request.method, headers: context.request.headers, signal: AbortSignal.any([context.request.signal, cancellation.signal]) }))
-                : context;
-              value = await definition.handler(attemptContext, ...args);
-              value = await serverFunctionValue(value, attemptContext, context, true);
-              // A read nobody waits for stops here. A write is done, whether or not its browser is
-              // still there: its live readers must hear of it, below.
-              if (definition.method === 'GET') context.request.signal.throwIfAborted();
-              if (snapshotStamp === undefined || snapshotStamp.revision === hub.stamp(snapshotStamp.key).revision) break;
-              cancellation.abort();
-              const discarded = value;
-              value = undefined;
-              await discardServerFunctionValue(discarded);
-              cancellation = new AbortController();
-            }
-          } catch (error) {
-            cancellation.abort();
-            // Preserve the original handler/render failure if cleanup also fails.
-            await discardServerFunctionValue(value).catch(() => {});
-            throw error;
-          } finally {
-            if (releaseSnapshot) context.request.signal.removeEventListener('abort', releaseSnapshot);
-            releaseSnapshot?.();
-          }
-          if (isIterable(value)) {
-            if (mode !== 'generator') return await onlyFirst(definition, value, () => cancellation.abort());
-            const iterator = value[Symbol.asyncIterator]();
-            return generatorResponse(context.request, iterator, () => cancellation.abort(), update, streamErrorReporter(context));
-          }
-          const response = ownResponse(value);
-          if (!response.ok) return response;
-          const stamps = update();
-          return withHeaders(response, [
-            ...(stamps.length > 0 ? [['x-aw-updates', JSON.stringify(stamps)] as const] : []),
-            ...(snapshotStamp !== undefined ? [['x-aw-live', JSON.stringify(snapshotStamp)] as const] : []),
-          ]);
+          return withArguments(context.request, args => answerCall(context, args));
         } catch (error) {
-          if (error instanceof ServerFunctionInputError) {
-            return serverFunctionError(error);
-          }
-          throw error;
+          return refusalOf(error);
         }
       },
     };

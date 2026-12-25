@@ -44,7 +44,7 @@ import { bodyTooLarge, limitBody } from './request-body';
 import { forwardedRequest } from './forwarded';
 import { hasAddress, requestPath } from './request-path';
 import { createAnswerLimit } from './request-timeout';
-import { isPending, type Answer } from './answer';
+import type { Answer } from './answer';
 import { startAfterWork, type AfterWork } from './after';
 import { belowBase } from './base-path';
 import { traceOf, type TraceEvent, type TraceHook } from './trace';
@@ -673,8 +673,10 @@ export function createApplicationHandler<
       return asset ?? renderPage(context, options, router, template, nativeFormPaths);
     },
   });
+  // What the host sent. The application's own requests to itself (`createServerFetch`) are part of one of these.
+  const inTime = createAnswerLimit(options.requestTimeout ?? 0);
   const dispatch = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]) =>
-    router.answer(request, dispatchOptions as ServerDispatchOptions<TLocals, TPlatform, TServices>);
+    router.answer(request, dispatchOptions as ServerDispatchOptions<TLocals, TPlatform, TServices>, inTime);
   const limitedDispatch = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Answer => {
     const limit = options.maxBodySize;
     if (limit === undefined || request.method === 'GET' || request.method === 'HEAD') return dispatch(request, dispatchOptions);
@@ -692,11 +694,8 @@ export function createApplicationHandler<
     await response.body?.cancel();
     return bodyTooLarge(limit);
   };
-  const inTime = createAnswerLimit(options.requestTimeout ?? 0);
   const answered = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Answer => {
-    const dispatched = limitedDispatch(request, dispatchOptions);
-    // One that is here already needs no limit.
-    const answer = isPending(dispatched) ? inTime(request, dispatched) : dispatched;
+    const answer = limitedDispatch(request, dispatchOptions);
     return nativeFormPaths.size > 0 && request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(requestPath(request))
       ? Promise.resolve(answer).then((response) => enhancedFormResponse(request, response))
       : answer;

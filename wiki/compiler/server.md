@@ -113,13 +113,24 @@ What to keep true when changing this path:
   with the function kept on `fetch` under `Symbol.for('auwla.answer')`: on `fetch`, so that whoever
   puts another in its place replaces both. Middleware gets a promise from `next()` all the same, and one that
   returns it as it came has waited for nothing (`runMiddleware`); a guard whose check is synchronous does
-  that. A request that does wait takes one step after its handler (`finishedLater`), plus the time limit.
+  that. A request that does wait takes one step after its handler (`finishedLater`), the time limit included.
 - **One object, not a dozen closures.** What a request may need later (`after()`, the sends its answer
   waits for, reporting a stream's failure, a page's `$fetch`) is in methods of `ActiveRequest` and
   `FunctionCall`, and made when it is used. Over real connections, what a request leaves to collect
   costs about three times what a loop in one process shows, so measure with `bench/server`.
-- **An ordinary function call takes a short path** (`server-function-routes.ts`): one with no
-  `live`, `updates` or stream skips the revision, snapshot and generator handling.
+- **Every function call takes the same short way** (`answerCall`, `server-function-routes.ts`):
+  `live` and `updates` too. Only what has something to wait for goes on in `answerLater`. An `async`
+  handler that waited for nothing has its value already, and Bun can say so (`settled`, `answer.ts`);
+  other hosts wait a turn for it. A `post`'s body always comes after its headers, so a write waits once
+  for it, and then reading, checking and calling are one step.
+- **A live read called once makes only what is used** (`HandlerRun`, `http-router.ts`). It runs again when
+  its data changes meanwhile, so each run can be cancelled apart from its request. The second `Request`,
+  its `AbortController` and the joined signal are made when the handler reads `request`, and the
+  listener for a browser that leaves when there is something to wait for. It still subscribes, since a
+  bus or a Durable Object follows what is being read; each read needs a listener function of its own.
+- **The time limit is part of the last step** (`createAnswerLimit(…)(request, answer, finish, fail)`): waiting
+  requests are a linked list, and the timer never keeps a process running, so nothing is switched on
+  and off around a request.
 - **On Node, a text answer goes out in one write** with its length: `json-check.ts` leaves a
   response's text under `Symbol.for('auwla:body-text')`, and `sendNodeResponse` uses it unless the body was
   read. A middleware that makes another response from it gets one that is streamed, as before. Most of

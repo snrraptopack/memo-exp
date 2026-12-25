@@ -26,8 +26,9 @@ import {
   withCacheControl,
   type InternalServerFunctionRoute,
 } from './handler-results';
-import { isPending, promised, type Answer } from './answer';
+import { isPending, promised, settled, type Answer } from './answer';
 import { BodyTooLargeError } from './request-body';
+import type { AnswerLimit } from './request-timeout';
 import { hasAddress, requestPath, writtenPath } from './request-path';
 import { createTracer, requestIdOf, TRACE, type TraceHook } from './trace';
 import { CROSS_ORIGIN_CALL, fromAnotherOrigin } from './request-origin';
@@ -272,13 +273,57 @@ export interface ServerRouter<
     request: Request,
     options?: ServerDispatchOptions<TLocals, TPlatform, TServices>,
   ): Promise<Response>;
-  /** `dispatch`, answered at once where nothing was waited for (`answer.ts`). */
+  /** `dispatch`, answered at once where nothing was waited for (`answer.ts`), and otherwise within `limit`. */
   answer(
     request: Request,
     options?: ServerDispatchOptions<TLocals, TPlatform, TServices>,
+    limit?: AnswerLimit,
   ): Answer;
   matches(pathname: string, method: string): boolean;
   allowedMethods(pathname: string): readonly string[];
+}
+
+/**
+ * One run of a server function's handler, which can be cancelled apart from its request: when its value
+ * is out of date, or it failed with work still going. The handler sees that through its `request`, so
+ * both the request and its signal are made only when it reads one.
+ */
+export class HandlerRun<TLocals extends object, TPlatform, TServices extends object> {
+  readonly context: ServerContext<TLocals, TPlatform, TServices>;
+  #cancellation: AbortController | undefined;
+  #cancelled = false;
+
+  constructor(context: ServerContext<TLocals, TPlatform, TServices>) {
+    let request: Request | undefined;
+    const makeRequest = (): Request => {
+      this.#cancellation = new AbortController();
+      if (this.#cancelled) this.#cancellation.abort();
+      return new Request(context.url, {
+        method: context.request.method,
+        headers: context.request.headers,
+        signal: AbortSignal.any([context.request.signal, this.#cancellation.signal]),
+      });
+    };
+    this.context = {
+      get request() { return request ??= makeRequest(); },
+      get url() { return context.url; },
+      params: context.params,
+      state: context.state,
+      platform: context.platform,
+      services: context.services,
+      get requestId() { return context.requestId; },
+    };
+  }
+
+  cancel(): void {
+    this.#cancelled = true;
+    this.#cancellation?.abort();
+  }
+}
+
+/** An answer that isn't on the ordinary way out, within the limit all the same. */
+function withinLimit(request: Request, answer: Answer, limit: AnswerLimit | undefined): Answer {
+  return limit !== undefined && isPending(answer) ? limit(request, answer) : answer;
 }
 
 /** What the application keeps around one request, from its middleware to its answer. */
@@ -306,8 +351,8 @@ interface PreparedRoute<TLocals extends object, TPlatform, TServices extends obj
   readonly kind: RouteKind;
   /** A route only this application's own pages call: a server function or `$routed` work. */
   readonly ownPages: boolean;
-  /** A live server function or a WebSocket: what it opens checks access again (`live-access.ts`). */
-  readonly checksAccess: boolean;
+  /** What it opens checks access again (`live-access.ts`): a WebSocket always, a live function when read live. */
+  readonly checksAccess: 'always' | 'live' | 'never';
   /** A server function's id, which names its calls in a trace. */
   readonly functionId: string | undefined;
 }
@@ -414,9 +459,9 @@ function runMiddleware<
  */
 function answerOf<TContext>(handler: (context: TContext) => unknown): (context: TContext) => Answer {
   return (context) => {
-    const value = handler(context);
+    const value = settled(handler(context));
     return typeof (value as { then?: unknown } | null | undefined)?.then === 'function'
-      ? Promise.resolve(value).then((settled) => normalizeHandlerResult(settled))
+      ? Promise.resolve(value).then((result) => normalizeHandlerResult(result))
       : normalizeHandlerResult(value);
   };
 }
@@ -498,10 +543,10 @@ export function createServerRouter<
         middleware: Object.freeze([...(declared.middleware ?? [])]),
         handler: declared.handler,
         // A server function's handler makes its response itself (`server-function-routes.ts`).
-        answer: internal[SERVER_FUNCTION_ROUTE_KEY] === true ? declared.handler as (context: ServerContext<TLocals, TPlatform, TServices>) => Promise<Response> : answerOf(declared.handler),
+        answer: internal[SERVER_FUNCTION_ROUTE_KEY] === true ? declared.handler as (context: ServerContext<TLocals, TPlatform, TServices>) => Answer : answerOf(declared.handler),
         kind: internal[SERVER_FUNCTION_ROUTE_KEY] === true ? 'function' : path === ROUTED_PATH ? 'routed' : 'other',
         ownPages: internal[SERVER_FUNCTION_ROUTE_KEY] === true || path === ROUTED_PATH,
-        checksAccess: internal.__awLive === true || internal.__awSocket === true,
+        checksAccess: internal.__awSocket === true ? 'always' : internal.__awLive === true ? 'live' : 'never',
         functionId: internal[SERVER_FUNCTION_ROUTE_KEY] === true ? declared.id ?? path : undefined,
       });
       let methodRoutes = routesByMethod.get(method);
@@ -679,11 +724,12 @@ export function createServerRouter<
   function answer(
     request: Request,
     dispatchOptions: ServerDispatchOptions<TLocals, TPlatform, TServices> = NO_OPTIONS,
+    limit?: AnswerLimit,
   ): Answer {
     const { livePartition } = options;
     return livePartition === undefined
-      ? answerWithinPartition(request, dispatchOptions)
-      : runWithLivePartition(resolveLivePartition(livePartition(request)), () => answerWithinPartition(request, dispatchOptions));
+      ? answerWithinPartition(request, dispatchOptions, limit)
+      : runWithLivePartition(resolveLivePartition(livePartition(request)), () => answerWithinPartition(request, dispatchOptions, limit));
   }
 
   /** One request on its way through: what its context, its trace and its access checks share. */
@@ -708,6 +754,7 @@ export function createServerRouter<
   function answerWithinPartition(
     request: Request,
     dispatchOptions: ServerDispatchOptions<TLocals, TPlatform, TServices>,
+    limit: AnswerLimit | undefined,
   ): Answer {
     // Not from a browser: no URL can be made of what it asked for.
     if (!hasAddress(request)) return new Response('Bad Request', { status: 400 });
@@ -716,7 +763,7 @@ export function createServerRouter<
     const written = writtenPath(request);
     const exact = written === undefined ? undefined : staticRoutes.get(method)?.get(written);
     const requestedPath = exact === undefined ? requestPath(request, written) : written!;
-    if (requestedPath === LIVE_SESSION_PATH) return liveSessions.handle(request, dispatchOptions.platform);
+    if (requestedPath === LIVE_SESSION_PATH) return withinLimit(request, liveSessions.handle(request, dispatchOptions.platform), limit);
     const pathname = exact === undefined ? normalizeRoutePath(requestedPath) : requestedPath;
     const selection = exact === undefined ? select(pathname, method) : { route: exact, params: EMPTY_PARAMS };
     // Before any middleware, which may itself act for the user whose cookies came along. A read
@@ -754,30 +801,39 @@ export function createServerRouter<
       // A Cloudflare Worker room-probe only resolves `live()` to pick the target Durable Object;
       // route middleware runs once inside that Durable Object so one-use tickets are never spent twice.
       const reached = socketRoomProbe(request) !== undefined ? terminal(context) : enter(call, terminal, context, scope);
-      if (isPending(reached) || scope?.holds() === true) return finishedLater(call, context, scope, reached);
+      if (isPending(reached) || scope?.holds() === true) return finishedLater(call, context, scope, reached, limit);
       scope?.answered();
       return finished(call, reached);
     } catch (error) {
       scope?.answered();
-      return failed(call, context, error);
+      return withinLimit(request, failed(call, context, error), limit);
     }
   }
 
-  async function finishedLater(
+  /** The rest of a request that waited, in one step after what it waited for. */
+  function finishedLater(
     call: Call,
     context: ServerContext<TLocals, TPlatform, TServices>,
     scope: RequestScope | undefined,
     reached: Answer,
+    limit: AnswerLimit | undefined,
   ): Promise<Response> {
-    try {
-      const response = await reached;
-      if (scope?.holds() === true) await scope.released();
-      scope?.answered();
-      return finished(call, response);
-    } catch (error) {
+    const fail = (error: unknown): Answer => {
       scope?.answered();
       return failed(call, context, error);
-    }
+    };
+    const end = (response: Response): Answer => {
+      scope?.answered();
+      try {
+        return finished(call, response);
+      } catch (error) {
+        return failed(call, context, error);
+      }
+    };
+    const finish = (response: Response): Answer =>
+      scope?.holds() === true ? scope.released().then(() => end(response)) : end(response);
+    const answer = Promise.resolve(reached);
+    return limit === undefined ? answer.then(finish, fail) : limit(call.request, answer, finish, fail);
   }
 
   function idOf(call: Call): string {
@@ -803,7 +859,7 @@ export function createServerRouter<
     if (call.tracer !== undefined) Object.defineProperty(created, TRACE, { value: call.tracer });
     // A live read checks its access again before each later read (`live-access.ts`): the same
     // middleware, as a new request with these headers and fresh state. Nothing else pays for it.
-    if (route?.checksAccess === true) {
+    if (route?.checksAccess === 'always' || (route?.checksAccess === 'live' && request.headers.get('x-aw-stream') === 'live')) {
       const checkAccess: LiveAccessCheck = (signal) => checkAccessAgain(call, signal);
       Object.defineProperty(created, LIVE_HEARTBEAT_INTERVAL, { value: liveHeartbeatInterval });
       Object.defineProperty(created, LIVE_ACCESS, { value: checkAccess });

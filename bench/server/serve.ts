@@ -6,7 +6,7 @@
  * - `auwla-host` is what `auwla build` writes and `auwla start` runs, for the runtime it is started
  *   with: the module `hostEntryModule` makes, written to `out/` by `run.ts`.
  */
-import { NoteInput, noteOf, PAYLOAD, TEXT, userOf } from './work';
+import { NoteInput, noteOf, PAYLOAD, storedUser, TEXT, userOf } from './work';
 
 const port = Number(process.env.PORT);
 const name = process.argv[2];
@@ -20,6 +20,7 @@ async function plain(request: Request): Promise<Response> {
   if (pathname === '/text') return new Response(TEXT);
   if (pathname === '/json') return Response.json(PAYLOAD);
   if (pathname.startsWith('/users/')) return Response.json(userOf(pathname.slice(7)));
+  if (pathname.startsWith('/stored/')) return Response.json(await storedUser(pathname.slice(8)));
   if (pathname === '/private') {
     const user = request.headers.get('x-user');
     return user === null ? Response.json({ message: 'Sign in' }, { status: 401 }) : Response.json({ user });
@@ -35,6 +36,7 @@ if (name === 'bun') {
     .get('/text', () => TEXT)
     .get('/json', () => PAYLOAD)
     .get('/users/:id', ({ params }) => userOf(params.id))
+    .get('/stored/:id', async ({ params }) => storedUser(params.id))
     .derive({ as: 'scoped' }, ({ headers }) => ({ user: headers['x-user'] }))
     .get('/private', ({ user }) => ({ user }), {
       beforeHandle: ({ user, status }) => (user === undefined ? status(401, { message: 'Sign in' }) : undefined),
@@ -47,6 +49,7 @@ if (name === 'bun') {
   app.get('/text', (context) => context.text(TEXT));
   app.get('/json', (context) => context.json(PAYLOAD));
   app.get('/users/:id', (context) => context.json(userOf(context.req.param('id'))));
+  app.get('/stored/:id', async (context) => context.json(await storedUser(context.req.param('id'))));
   app.get(
     '/private',
     async (context, next) => { context.set('user', context.req.header('x-user')); await next(); },
