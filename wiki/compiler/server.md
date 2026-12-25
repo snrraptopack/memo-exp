@@ -960,7 +960,8 @@ here (`../decisions.md`, 2026-11-14), so Vite, the Bun plugin and the command li
    components. The old projection lost rows read after a `filter` (`visible = tasks.filter(…)`,
    then a loop over `visible`), so their fields were not sent; found by the example
    (`packages/jsx-plus/examples/server-pages`). Reading `user.name` and
-   `user.hint` sends those, not `user.password`. A value reaching code it cannot follow (an unknown
+   `user.hint` sends those, not `user.password`. Of a text, `user.password.length` sends
+   `{ length }`, and `user.name[0]` the letter (until 2026-12-25 the page failed with a 500). A value reaching code it cannot follow (an unknown
    call, a spread into an unknown component, a recursive component, `a ? user : other`) is sent
    whole, and the server's `projectPageInputs` refuses what cannot be sent, such as a function. This
    is the old `page-projection.ts` ported to the compiler's parser, a second walk of the syntax

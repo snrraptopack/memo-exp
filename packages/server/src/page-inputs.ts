@@ -40,6 +40,15 @@ export function projectPageInputs(inputs: readonly unknown[], paths: readonly (r
       if (typeof value === 'number' && !Number.isFinite(value)) throw new TypeError('auwla: non-finite page binding input');
       return value;
     }
+    // Text of which the page reads only the length, or a letter: those go, and the text stays here.
+    if (typeof value === 'string') {
+      const output: Record<string, unknown> = Object.create(null);
+      for (const key of node.children.keys()) {
+        if (key !== 'length' && !/^\d+$/.test(key)) throw new TypeError('auwla: page binding input shape does not match its compiled projection');
+        output[key] = key === 'length' ? value.length : value[Number(key)];
+      }
+      return output;
+    }
     if (typeof value !== 'object') throw new TypeError('auwla: page binding input shape does not match its compiled projection');
     if (Array.isArray(value)) {
       const output = new Array(value.length).fill(null);
