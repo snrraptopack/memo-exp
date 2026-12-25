@@ -10,7 +10,6 @@ import { RoutedPreparationRedirectError, withinBasePath } from '@auwla/router/in
 import { createDataRuntime, runWithDataRuntime } from '@auwla/data';
 import {
   createServerRouter,
-  installServerPageFetch,
   type RegisteredServerState,
   type RegisteredServerPlatform,
   type RegisteredServerServices,
@@ -21,7 +20,9 @@ import {
   type ServerRouter,
   type ServerRouterOptions,
   type ServerDispatchOptions,
+  type RequestScope,
 } from './http-router';
+import { makeServerPageFetch } from './handler-results';
 import {
   composeDocumentStream,
   loadDocumentTemplate,
@@ -43,10 +44,11 @@ import { bodyTooLarge, limitBody } from './request-body';
 import { forwardedRequest } from './forwarded';
 import { hasAddress, requestPath } from './request-path';
 import { createAnswerLimit } from './request-timeout';
+import { isPending, type Answer } from './answer';
 import { startAfterWork, type AfterWork } from './after';
 import { belowBase } from './base-path';
 import { traceOf, type TraceEvent, type TraceHook } from './trace';
-import { resolveLivePartition, runWithLivePartition } from './live-bus';
+import { currentLivePartition, resolveLivePartition, runWithLivePartition } from './live-bus';
 import type { InternalServerFunctionRoute } from './handler-results';
 
 /**
@@ -170,15 +172,14 @@ export interface ApplicationHandlerOptions<
   ) => Response | Promise<Response>;
 }
 
-export type ApplicationHandler = (request: Request, options?: ServerDispatchOptions<object, unknown, object>) => Promise<Response>;
+export type ApplicationHandler = (request: Request, options?: ServerDispatchOptions<object, unknown, object>) => Answer;
 
 interface ActiveServerContext {
   readonly context: ServerContext<object, unknown, object>;
   readonly dispatchDepth: number;
-  /** Work for after the answer (`after()`), the answer once the middleware has it, and whether it came. */
+  /** Work for after the answer (`after()`), and whether that came. */
   after?: AfterWork[];
-  answer?: Promise<unknown>;
-  answered?: boolean;
+  answeredYet?: boolean;
   /** Sends the answer waits for (`beforeAnswer`): changes on their way to the app's other instances. */
   sending?: Promise<unknown>[];
 }
@@ -199,7 +200,7 @@ export const BEFORE_ANSWER_LIMIT = 2000;
  */
 export function beforeAnswer(sending: Promise<unknown>): boolean {
   const active = activeServerContext.getStore();
-  if (active === undefined || active.answered === true) return false;
+  if (active === undefined || active.answeredYet === true) return false;
   (active.sending ??= []).push(sending);
   return true;
 }
@@ -227,23 +228,13 @@ export function after(work: AfterWork): void {
   const active = activeServerContext.getStore();
   if (active === undefined) {
     startAfterWork([work], undefined);
-  } else if (active.answered === true) {
+  } else if (active.answeredYet === true) {
     startAfterWork([work], active.context.platform);
   } else if (active.after !== undefined) {
     active.after.push(work);
   } else {
     active.after = [work];
-    if (active.answer !== undefined) startWhenAnswered(active);
   }
-}
-
-/** Nothing is added to a request that doesn't ask for work after it. */
-function startWhenAnswered(active: ActiveServerContext): void {
-  const start = (): void => {
-    active.answered = true;
-    startAfterWork(active.after!, active.context.platform);
-  };
-  active.answer!.then(start, start);
 }
 
 const activeServerContext = createStorage<ActiveServerContext>(
@@ -293,34 +284,60 @@ function requestScope<
   TServices extends object,
 >(
   requestFetch: (context: ServerContext<TLocals, TPlatform, TServices>) => typeof globalThis.fetch,
-): NonNullable<ServerRouterOptions<TLocals, TPlatform, TServices>['enclose']> {
-  const runRouted = async (context: ServerContext<TLocals, TPlatform, TServices>, next: () => Promise<Response>): Promise<Response> => {
+): NonNullable<ServerRouterOptions<TLocals, TPlatform, TServices>['scope']> {
+  const runRouted = async (context: ServerContext<TLocals, TPlatform, TServices>, next: () => Answer): Promise<Response> => {
     const data = createDataRuntime({ fetch: requestFetch(context), baseURL: context.url });
     const cancel = () => data.clear();
     context.request.signal.addEventListener('abort', cancel, { once: true });
     try {
       context.request.signal.throwIfAborted();
-      return await runWithDataRuntime(data, next);
+      return await runWithDataRuntime(data, async () => next());
     } finally {
       context.request.signal.removeEventListener('abort', cancel);
       data.clear();
     }
   };
-  return (context, next, kind) => {
-    const inheritedDepth = activeServerContext.getStore()?.dispatchDepth ?? 0;
-    const active: ActiveServerContext = {
-      context: context as unknown as ServerContext<object, unknown, object>,
-      dispatchDepth: inheritedDepth,
-    };
-    if (kind === 'function') installServerPageFetch(context, requestFetch(context));
-    const answer = activeServerContext.run(active, () => (kind === 'routed' ? runRouted(context, next) : next()))
-      // Changes this request made reach the app's other instances before it answers (`beforeAnswer`).
-      .then((response) => active.sending === undefined ? response : settleSending(active).then(() => response));
-    active.answer = answer;
-    // Work asked for before the handler first waited on anything.
-    if (active.after !== undefined) startWhenAnswered(active);
-    return answer;
+  return (context, kind) => {
+    if (kind === 'function') makeServerPageFetch(context, requestFetch);
+    return new ActiveRequest(
+      context as unknown as ServerContext<object, unknown, object>,
+      activeServerContext.getStore()?.dispatchDepth ?? 0,
+      kind === 'routed' ? (next) => runRouted(context, next) : undefined,
+    );
   };
+}
+
+/** A request while it is answered. A class, since every request makes one and most use little of it. */
+class ActiveRequest implements ActiveServerContext, RequestScope {
+  after?: AfterWork[] = undefined;
+  answeredYet = false;
+  sending?: Promise<unknown>[] = undefined;
+
+  constructor(
+    readonly context: ServerContext<object, unknown, object>,
+    readonly dispatchDepth: number,
+    readonly routed: ((next: () => Answer) => Promise<Response>) | undefined,
+  ) {}
+
+  run(next: () => Answer): Answer {
+    const { routed } = this;
+    return activeServerContext.run(this, routed === undefined ? next : () => routed(next));
+  }
+
+  // Changes this request made reach the app's other instances before it answers (`beforeAnswer`).
+  holds(): boolean {
+    return this.sending !== undefined;
+  }
+
+  released(): Promise<void> {
+    return settleSending(this);
+  }
+
+  answered(): void {
+    if (this.answeredYet) return;
+    this.answeredYet = true;
+    if (this.after !== undefined) startAfterWork(this.after, this.context.platform);
+  }
 }
 
 function createServerFetch<
@@ -638,7 +655,7 @@ export function createApplicationHandler<
   router = createServerRouter({
     routes: options.routes ?? [],
     groups: options.groups,
-    enclose: requestScope(context =>
+    scope: requestScope(context =>
       createServerFetch(router, context, options.fetch ?? globalThis.fetch)),
     middleware: options.middleware ?? [],
     createState: options.createState,
@@ -657,16 +674,18 @@ export function createApplicationHandler<
     },
   });
   const dispatch = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]) =>
-    router.dispatch(request, dispatchOptions as ServerDispatchOptions<TLocals, TPlatform, TServices>);
-  const limitedDispatch = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Promise<Response> => {
+    router.answer(request, dispatchOptions as ServerDispatchOptions<TLocals, TPlatform, TServices>);
+  const limitedDispatch = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Answer => {
     const limit = options.maxBodySize;
-    return limit === undefined || request.method === 'GET' || request.method === 'HEAD'
-      ? dispatch(request, dispatchOptions)
-      : dispatchWithin(limit, request, dispatchOptions);
-  };
-  const dispatchWithin = async (limit: number, request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Promise<Response> => {
+    if (limit === undefined || request.method === 'GET' || request.method === 'HEAD') return dispatch(request, dispatchOptions);
     const limited = limitBody(request, limit);
     if (limited.exceeded()) return bodyTooLarge(limit);
+    // The same request is one whose size is known already. Another is counted as it is read.
+    return limited.request === request
+      ? dispatch(request, dispatchOptions)
+      : dispatchCounted(limit, limited, dispatchOptions);
+  };
+  const dispatchCounted = async (limit: number, limited: ReturnType<typeof limitBody>, dispatchOptions: Parameters<ApplicationHandler>[1]): Promise<Response> => {
     const response = await dispatch(limited.request, dispatchOptions);
     // Whatever the reader of the body made of its failure: a 400, a 500, or an answer of its own.
     if (!limited.exceeded()) return response;
@@ -674,17 +693,21 @@ export function createApplicationHandler<
     return bodyTooLarge(limit);
   };
   const inTime = createAnswerLimit(options.requestTimeout ?? 0);
-  const answered = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Promise<Response> => {
-    const answer = inTime(request, limitedDispatch(request, dispatchOptions));
+  const answered = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Answer => {
+    const dispatched = limitedDispatch(request, dispatchOptions);
+    // One that is here already needs no limit.
+    const answer = isPending(dispatched) ? inTime(request, dispatched) : dispatched;
     return nativeFormPaths.size > 0 && request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(requestPath(request))
-      ? answer.then((response) => enhancedFormResponse(request, response))
+      ? Promise.resolve(answer).then((response) => enhancedFormResponse(request, response))
       : answer;
   };
   if (options.trustProxy !== true && options.base === undefined && options.livePartition === undefined) {
     // Outside any partition, also when another application's request reaches this one in memory.
-    return (request, dispatchOptions) => runWithLivePartition(undefined, () => answered(request, dispatchOptions));
+    return (request, dispatchOptions) => currentLivePartition() === undefined
+      ? answered(request, dispatchOptions)
+      : runWithLivePartition(undefined, () => answered(request, dispatchOptions));
   }
-  return async (received, dispatchOptions) => {
+  return (received, dispatchOptions) => {
     // Its `Host` made no URL, which everything below reads.
     if (!hasAddress(received)) return new Response('Bad Request', { status: 400 });
     const proxied = options.trustProxy === true ? forwardedRequest(received) : received;

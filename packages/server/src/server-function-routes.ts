@@ -104,7 +104,7 @@ async function onlyFirst(
   definition: { readonly method: string },
   values: AsyncIterable<unknown>,
   stop: () => void = () => {},
-): Promise<unknown> {
+): Promise<Response> {
   const iterator = values[Symbol.asyncIterator]();
   try {
     if (definition.method !== 'GET') {
@@ -112,7 +112,7 @@ async function onlyFirst(
     }
     const first = await iterator.next();
     if (first.done) throw new Error('Streaming functions must yield an initial value');
-    return first.value;
+    return normalizeHandlerResult(first.value);
   } finally {
     stop();
     void iterator.return?.().catch(() => {});
@@ -121,10 +121,8 @@ async function onlyFirst(
 
 /** A function's value as its response, already saying that it is this person's own (`withCacheControl`). */
 function ownResponse(value: unknown): Response {
-  return normalizeHandlerResult(value, OWN_RESPONSE);
+  return normalizeHandlerResult(value, PRIVATE_RESPONSE);
 }
-
-const OWN_RESPONSE: Readonly<Record<string, string>> = { 'cache-control': PRIVATE_RESPONSE };
 
 /** Convert discovered named HTTP functions into ordinary router definitions. */
 export function createServerFunctionRoutes<

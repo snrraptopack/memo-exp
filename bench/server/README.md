@@ -48,24 +48,28 @@ The work is almost nothing, on purpose, so the numbers show what the server itse
 One database query takes longer than all of it. Compare runs made on the same machine at
 the same time; a shared machine moves by 10% on its own.
 
-## Results, 2026-12-24
+## Results, 2026-12-25
 
-`main` at 421e24c against the server rework of the same day, run in turn three times (2 s
+`main` at 5360ee4 against the synchronous answers of the same day, run in turn three times (2 s
 each, the median) on a shared two-core VM: Bun 1.5.1, 64 connections. Elysia and `node` ran in
-every round as controls. They stayed within 5% of themselves, except Elysia's `json`,
-which moved by 25% between the two. Requests per second:
+every round as controls, and stayed within 3% of themselves. Requests per second:
 
 | | text | json | param | middleware | validated write |
 |---|---:|---:|---:|---:|---:|
-| `elysia` | 104,931 | 111,696 | 90,025 | 106,681 | 58,248 |
-| `auwla-host`, before | 30,803 | 30,127 | 30,672 | 27,242 | 24,718 |
-| `auwla-host`, after | 78,614 | 76,899 | 71,837 | 66,587 | 45,782 |
-| `auwla-host function`, before | - | - | 26,795 | 27,796 | 18,591 |
-| `auwla-host function`, after | - | - | 50,726 | 48,888 | 39,253 |
-| `node` | 40,958 | 41,632 | 41,952 | 38,843 | 34,313 |
-| `auwla-host-node`, before | 7,641 | 9,099 | 9,238 | 8,602 | 6,722 |
-| `auwla-host-node`, after | 13,069 | 13,195 | 13,219 | 12,606 | 8,586 |
-| `auwla-host-node function`, before | - | - | 8,485 | 7,960 | 6,167 |
-| `auwla-host-node function`, after | - | - | 11,979 | 11,847 | 8,007 |
+| `elysia` | 146,320 | 129,804 | 117,644 | 130,867 | 64,769 |
+| `auwla-host`, before | 76,351 | 75,405 | 72,841 | 69,244 | 51,154 |
+| `auwla-host`, after | 120,426 | 108,919 | 104,010 | 84,219 | 52,562 |
+| `auwla-host function`, before | - | - | 51,313 | 55,000 | 42,191 |
+| `auwla-host function`, after | - | - | 58,410 | 62,288 | 47,163 |
+| `node` | 45,123 | 43,155 | 43,013 | 42,266 | 36,287 |
+| `auwla-host-node`, before | 13,366 | 13,467 | 13,712 | 13,383 | 9,258 |
+| `auwla-host-node`, after | 14,722 | 14,731 | 14,405 | 14,273 | 9,872 |
+| `auwla-host-node function`, before | - | - | 12,613 | 12,486 | 8,369 |
+| `auwla-host-node function`, after | - | - | 13,414 | 13,310 | 9,382 |
+
+A server function is always asynchronous, so it gains less. The day before, the first rework had
+taken `auwla-host` from about 30,000 to 75,000. Its numbers here are lower than the ones published
+then, by 7 to 10%: the benchmark now wraps the application as a build does (`app-bun.ts`), with its
+files and WebSockets, which it had left out.
 
 What changed is in `wiki/compiler/server.md`, "What a request costs".

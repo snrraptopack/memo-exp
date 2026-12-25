@@ -85,24 +85,25 @@ export function createAnswerLimit(timeout: number, shared = !IN_WORKER): (reques
     }
   };
 
+  const finish = (entry: Waiting): void => {
+    waiting.delete(entry);
+    // With nothing waiting, the timer keeps no process running. It isn't cleared: a server whose
+    // requests come one at a time would make one for each again.
+    if (waiting.size === 0) timer?.unref?.();
+  };
+
   return (request, answer) => new Promise<Response>((resolve, reject) => {
     const entry: Waiting = { request, answer, resolve, deadline: performance.now() + timeout };
     if (timer === undefined) timer = setTimeout(watchOldest, timeout);
     else if (waiting.size === 0) timer.ref?.();
     waiting.add(entry);
-    const finish = (): void => {
-      waiting.delete(entry);
-      // With nothing waiting, the timer keeps no process running. It isn't cleared: a server whose
-      // requests come one at a time would make one for each again.
-      if (waiting.size === 0) timer?.unref?.();
-    };
     answer.then(
       (response) => {
-        finish();
+        finish(entry);
         resolve(response);
       },
       (error: unknown) => {
-        finish();
+        finish(entry);
         reject(error);
       },
     );

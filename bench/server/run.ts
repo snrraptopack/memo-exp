@@ -25,8 +25,8 @@ const seconds = Number(option('seconds') ?? (quick ? 0.5 : 3));
 const connections = Number(option('connections') ?? 64);
 
 mkdirSync(OUT, { recursive: true });
-writeFileSync(join(OUT, 'host-bun.ts'), hostEntryModule('bun', '../app.ts'));
-writeFileSync(join(OUT, 'host-node.ts'), hostEntryModule('node', '../app.ts'));
+writeFileSync(join(OUT, 'host-bun.ts'), hostEntryModule('bun', '../app-bun.ts'));
+writeFileSync(join(OUT, 'host-node.ts'), hostEntryModule('node', '../app-node.ts'));
 // Node reads what a build bundles for it, not TypeScript.
 for (const [entry, name] of [[join(OUT, 'host-node.ts'), 'host-node.js'], [join(HERE, 'serve-node.ts'), 'serve-node.js']] as const) {
   const built = await Bun.build({ entrypoints: [entry], target: 'node', format: 'esm' });

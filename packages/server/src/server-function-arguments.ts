@@ -5,6 +5,7 @@
  * one JSON value, which the schema checks. Malformed input is the client's mistake: a 400 that
  * says what was wrong, never a server failure.
  */
+import type { RequestQuery } from './request-path';
 import type { StandardSchemaV1 } from '@auwla/data';
 import type { ServerFunctionRouteParameter } from './http-router';
 import { BodyTooLargeError } from './request-body';
@@ -52,7 +53,7 @@ function scalarQueryValue(
 
 /** A GET's arguments, by name from the query, each read as its declared type. */
 export function queryArguments(
-  query: URLSearchParams,
+  query: RequestQuery,
   parameters: readonly ServerFunctionRouteParameter[],
 ): unknown[] {
   for (const name of query.keys()) {
@@ -152,7 +153,7 @@ export async function validateServerFunctionArguments(
 }
 
 /** A schema-owned GET input: JSON in its one `input` query parameter. */
-export function querySchemaInput(query: URLSearchParams): unknown {
+export function querySchemaInput(query: RequestQuery): unknown {
   for (const name of query.keys()) {
     if (name !== 'input') serverFunctionInputError(`Unknown query parameter '${name}'`);
   }
