@@ -382,8 +382,17 @@ export function Dashboard() {
 ```
 
 `auth.session` gives the session, or `null` when nobody is signed in. `$routed` runs
-before the page shows, and because it reads `request` it runs on the server, so no
-server code reaches the browser. Do this in a layout to cover every page under it.
+before the page shows. Do this in a layout to cover every page under it.
+
+**This file imports server code. Does the browser get it?** No. Because this `$routed`
+reads `request` and uses `#server/auth`, the compiler moves it to the server and takes it,
+and the import, out of the browser's file. When someone opens the page, the browser asks
+the server to run it, and gets back only what it returns: here `{ email }`, or where to go
+instead. So return what the page shows, and never the whole session.
+
+It works only inside `$routed`. Use `auth` anywhere else in a component, such as in
+`leave`, and the build stops with an error. That is why signing out goes through
+`#server-functions/auth`, which gives the browser a request to make instead of the code.
 
 The check keeps people off the page. The data needs a check of its own, because every
 server function can be called without your page.
