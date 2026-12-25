@@ -1,0 +1,195 @@
+// Tells of itself whether Lynx works an app's styles out as a browser does, on whatever it runs: press Check, and each line
+// says "right" or what is wrong. The desktop's check presses it too (`tests/smoke/styles-probe.ts`). On a phone, build
+// this folder and look. It is for a new Lynx, and for another of its settings: `wiki7/lynx-style-engines.md`.
+
+interface Line {
+  readonly name: string;
+  readonly says: string;
+}
+
+/** Lynx's own functions, which an app has no need of. */
+const lynx = globalThis as unknown as {
+  __GetComputedStyleByKey(element: unknown, name: string): unknown;
+  __AddEventListener(element: unknown, name: string, listener: () => void, options: object): void;
+};
+const elementOf = (node: Element) => (node as unknown as { element: unknown }).element;
+const after = (milliseconds: number) => new Promise((resolve) => { setTimeout(resolve, milliseconds); });
+
+/** How long each thing here moves. */
+const TIME = 900;
+
+/** What is seen of one that moves: it has to begin once, and to end once, after its whole time. */
+function watch(node: Element, kind: 'animation' | 'transition') {
+  const heard: string[] = [];
+  let [from, to] = [0, 0];
+  for (const event of ['start', 'end', 'cancel']) {
+    lynx.__AddEventListener(elementOf(node), kind + event, () => {
+      heard.push(event);
+      if (event === 'start') from = Date.now();
+      else to = Date.now();
+    }, {});
+  }
+  return () => {
+    if (heard.join() !== 'start,end') return `heard ${heard.join() || 'nothing'}`;
+    return to - from > TIME * 0.7 ? 'right' : `over after ${to - from} ms`;
+  };
+}
+
+export function App() {
+  let isOn = false;
+  // Changes something else about each, for Lynx to go over its styles again.
+  let isWide = false;
+  let isMoving = false;
+  let isOver = false;
+  let lines: Line[] = [];
+
+  let own: HTMLElement | undefined;
+  let within: HTMLElement | undefined;
+  let inline: HTMLElement | undefined;
+  let bare: HTMLElement | undefined;
+  let themed: HTMLElement | undefined;
+  let not: HTMLElement | undefined;
+  let small: HTMLElement | undefined;
+  let tall: HTMLElement | undefined;
+
+  let keyframes: HTMLElement | undefined;
+  let keyframesRestyled: HTMLElement | undefined;
+  let transition: HTMLElement | undefined;
+  let transitionRestyled: HTMLElement | undefined;
+  let coded: HTMLElement | undefined;
+  let codedRestyled: HTMLElement | undefined;
+
+  const colorOf = (node: Element) => String(lynx.__GetComputedStyleByKey(elementOf(node), 'color')).replace(/\s/g, '');
+
+  /** Whether each word has the color it should: its own while it is on, and otherwise the page's. */
+  function checkColors(when: string) {
+    const wanted = isOn ? 'rgb(255,255,255)' : 'rgb(32,32,32)';
+    const words = { own: own!, within: within!, inline: inline!, bare: bare!, themed: themed!, not: not! };
+    const wrong = Object.entries(words).filter(([, node]) => colorOf(node) !== wanted).map(([name, node]) => `${name} ${colorOf(node)}`);
+    lines.push({ name: `colors ${when}`, says: wrong.length === 0 ? 'right' : wrong.join(', ') });
+  }
+
+  function turn(on: boolean) {
+    isOn = on;
+    if (on) document.documentElement.dataset.theme = 'dark';
+    else delete document.documentElement.dataset.theme;
+  }
+
+  async function check() {
+    lines = [];
+    isOver = false;
+    turn(true);
+    await after(150);
+    checkColors('as they come');
+    isWide = true;
+    await after(150);
+    checkColors('after another change');
+    turn(false);
+    await after(150);
+    checkColors('as they go');
+    turn(true);
+    await after(150);
+    isWide = false;
+    await after(150);
+    checkColors('once more');
+    await after(100);
+
+    // The lines of small letters are as high as those letters ask for, and what the theme says of a size counts.
+    const [height, themes] = [small!, tall!].map((node) => Math.round(node.getBoundingClientRect().height));
+    lines.push({ name: 'line height', says: height === 20 ? 'right' : `${height} px` });
+    lines.push({ name: 'variable of the theme', says: themes === 30 ? 'right' : `${themes} px` });
+
+    turn(false);
+    await after(150);
+    const moving = {
+      keyframes: watch(keyframes!, 'animation'),
+      'keyframes, restyled': watch(keyframesRestyled!, 'animation'),
+      transition: watch(transition!, 'transition'),
+      'transition, restyled': watch(transitionRestyled!, 'transition'),
+    };
+    const begun = Date.now();
+    const played: Record<string, number> = {};
+    for (const [name, node] of [['from code', coded!], ['from code, restyled', codedRestyled!]] as const) {
+      const motion = node.animate([{ transform: 'translateX(0px)' }, { transform: 'translateX(100px)' }], { duration: TIME });
+      motion.finished.then(() => { played[name] = Date.now() - begun; }, () => { played[name] = 0; });
+    }
+    isMoving = true;
+    // The three that are restyled get another color, for their words too, and another width, as they move.
+    await after(TIME / 3);
+    turn(true);
+    await after(TIME / 3);
+    turn(false);
+    await after(TIME * 1.5);
+    for (const [name, says] of Object.entries(moving)) {
+      lines.push({ name, says: says() });
+    }
+    for (const name of ['from code', 'from code, restyled']) {
+      const time = played[name] ?? 0;
+      lines.push({ name, says: time > TIME * 0.7 ? 'right' : `over after ${time} ms` });
+    }
+    isMoving = false;
+    isOver = true;
+  }
+
+  const on = isOn ? 'on' : '';
+  const wide = isWide ? 'wide' : '';
+
+  return (
+    <div class="page">
+      <button class="check" onClick={() => check().catch((error) => { lines.push({ name: 'stopped', says: String(error) }); isOver = true; })}>"Check"</button>
+      <div class="words">
+        <button ref=own class={`word ${on} ${wide}`}>"own"</button>
+        <div class={`card ${on}`}><p ref=within class={`label ${wide}`}>"within"</p></div>
+        <p ref=inline class={wide} style={isOn ? { color: '#ffffff' } : {}}>"inline"</p>
+        <div><p ref=bare class={`${isOn ? 'bright' : ''} ${wide}`}>"bare"</p></div>
+        <p ref=themed class={`themed ${wide}`}>"themed"</p>
+        <p ref=not class={`off ${isOn ? '' : 'dim'} ${wide}`}>"not"</p>
+        <p ref=small class="small">"small"</p>
+        <p ref=tall class="tall">"tall"</p>
+      </div>
+      <div class="moving">
+        <div ref=keyframes class={`box ${isMoving ? 'slides' : ''}`} />
+        <div ref=keyframesRestyled class={`box ${isMoving ? 'slides' : ''} ${on}`}><p>"a"</p></div>
+        <div ref=transition class={`box glides ${isMoving ? 'gone' : ''}`} />
+        <div ref=transitionRestyled class={`box glides ${isMoving ? 'gone' : ''} ${on}`}><p>"b"</p></div>
+        <div ref=coded class="box" />
+        <div ref=codedRestyled class={`box ${on}`}><p>"c"</p></div>
+      </div>
+      <div class={`lines ${isOver ? 'over' : ''}`}>
+        for (const { name, says } of lines) {
+          <p key=name class="line">"{name}: {says}"</p>
+        }
+      </div>
+    </div>
+  );
+}
+
+<style global>
+  @keyframes slide {
+    from { transform: translateX(0px); }
+    to { transform: translateX(100px); }
+  }
+
+  :root { --tall: 10px; }
+  :root[data-theme='dark'] { --tall: 30px; }
+  :root[data-theme='dark'] .themed { color: #ffffff; }
+  .bright { color: #ffffff; }
+</style>
+
+<style>
+  .page { padding: 50px 10px; background: #888888; color: #202020; font-size: 16px; line-height: 2; }
+  .check { width: 120px; height: 44px; background: #ffffff; }
+  .words { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; align-items: start; }
+  p { margin: 0; }
+  .word.on { color: #ffffff; }
+  .card.on .label { color: #ffffff; }
+  .off:not(.dim) { color: #ffffff; }
+  .wide { width: 60px; }
+  .small { font-size: 10px; }
+  .tall { height: var(--tall); }
+  .box { width: 60px; height: 30px; background: #cc2222; }
+  .box.on { width: 90px; background: #2222cc; color: #ffffff; }
+  .slides { animation: slide 900ms linear; }
+  .glides { transition: transform 900ms linear; }
+  .glides.gone { transform: translateX(100px); }
+</style>

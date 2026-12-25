@@ -56,6 +56,7 @@ function stubHost(): void {
   stubGlobal('__SetInlineStyles', (el: FakeElement, text: string) => {
     el.attributes.set('inline-styles', text);
   });
+  stubGlobal('__AddInlineStyle', () => {});
   stubGlobal('__AppendElement', (parent: FakeElement, child: FakeElement) => {
     parent.children.push(child);
   });

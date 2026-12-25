@@ -5,7 +5,7 @@ import { generate, List, walk, type CssNode, type Rule } from 'css-tree';
 import type { CssNotes } from './css-notes.ts';
 import { SCOPE_ATTRIBUTE_PREFIX, scopeAttribute } from './css-selectors.ts';
 import { HTML_TAGS, placeClass, tagClass } from '../shared/html-tags.ts';
-import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, HTML_CLASS, PAGE_CLASS, SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
+import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, HTML_CLASS, SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
 
 const DISABLED_CLASS = 'aw-disabled';
 const CURRENT_CLASS = 'aw-current';
@@ -123,23 +123,6 @@ export function idsAsClasses(ast: CssNode, notes: CssNotes): void {
 
 /** The class of each tag. An element never changes its tag, so these say nothing of what may change around another. */
 export const TAG_CLASSES: ReadonlySet<string> = new Set([...HTML_TAGS].map(tagClass));
-
-/**
- * `:root` as the class the page always has, which weighs as much.
- *
- * Lynx does know `:root`, but takes the variables of such a rule once, as the page is made, and lays them over whatever
- * other rules give the page after that. So the variables of `:root[data-theme='dark']` never counted.
- */
-export function rootAsClass(ast: CssNode): void {
-  walk(ast, {
-    visit: 'PseudoClassSelector',
-    enter(node, item, list) {
-      if (node.name === 'root' && item !== null && list !== null) {
-        list.replace(item, list.createItem({ type: 'ClassSelector', name: PAGE_CLASS }));
-      }
-    },
-  });
-}
 
 /** Write each of the app's own classes three times, so that it wins over the class of a tag. */
 export function weighClasses(ast: CssNode): void {

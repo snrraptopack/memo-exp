@@ -40,7 +40,7 @@ beforeEach(() => {
   });
   stubGlobal('__RemoveElement', (parent: FakeElement, child: FakeElement) => { parent.children.splice(parent.children.indexOf(child), 1); });
   stubGlobal('__GetElementUniqueID', () => 1);
-  for (const name of ['__SetID', '__SetClasses', '__SetAttribute', '__GetParent', '__AddEventListener', '__RemoveEventListener', '__InvokeUIMethod', '__ElementAnimate']) {
+  for (const name of ['__SetID', '__AddInlineStyle', '__SetClasses', '__SetAttribute', '__GetParent', '__AddEventListener', '__RemoveEventListener', '__InvokeUIMethod', '__ElementAnimate']) {
     stubGlobal(name, () => {});
   }
 
@@ -134,4 +134,6 @@ it('does so after an animation of the box that the app plays', async () => {
   await wait(80);
   expect(shown).toContainEqual([true]);
   expect(shown.at(-1)).toEqual([false]);
+  // It is looked at once more in a while, which would be in the middle of another file's tests.
+  box.remove();
 });

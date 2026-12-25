@@ -2,7 +2,7 @@
  * The native tree against a fake Lynx element API: classes, moves, removal and events. The
  * smoke tests (`bun run smoke`) run the same code in Lynxtron.
  */
-import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 
 /** A Lynx element as the fake API keeps it. */
@@ -41,6 +41,9 @@ function stubLynx(): void {
   stubGlobal('__CreateImage', () => fakeElement('image'));
   stubGlobal('__SetInlineStyles', (element: FakeElement, text: string) => {
     element.attributes.set('inline-styles', text);
+  });
+  stubGlobal('__AddInlineStyle', (element: FakeElement, name: string, value: unknown) => {
+    calls.push(`${element.classes || element.tag} ${name}: ${value}`);
   });
   stubGlobal('__AppendElement', (parent: FakeElement, child: FakeElement) => {
     calls.push(`append ${child.id} to ${parent.id}`);
@@ -992,7 +995,7 @@ it('shows what a timer or a promise changes with the next frame, once, and nothi
     calls = [];
     const changes: (() => void)[] = [
       () => { words.data = 'Two'; },
-      () => { title.setAttribute('style', 'color: red'); },
+      () => { title.setAttribute('style', 'width: 40px'); },
       () => { title.className = 'large'; },
       () => { title.setAttribute('aria-label', 'A title'); },
       () => { page.appendChild(NativeNode.element('div', 0)); },
@@ -1020,6 +1023,95 @@ it('shows what a timer or a promise changes with the next frame, once, and nothi
   }
 });
 
+describe('has Lynx make its copy of what an element inherits anew', () => {
+  const css = '.tool.active{color:white}.card.on .label{font-weight:700}.wide{width:9px}.off:not(.dim){color:white}[data-theme="dark"] .card{color:white}';
+  /** What a flush did, but for how often. */
+  const flushed = () => {
+    calls = [];
+    flushPage();
+    return calls;
+  };
+  function shown(classes: string) {
+    const { page, view } = pageWithView();
+    const node = NativeNode.element('view', 0);
+    node.className = classes;
+    view.appendChild(node);
+    flushPage();
+    return { page, view, node };
+  }
+
+  it('where a class gives the element a color of its own', async () => {
+    await withStyles(css, () => {
+      const { node } = shown('tool');
+      node.className = 'tool active';
+      // With the page's own value, so that those in it hear nothing.
+      expect(flushed()).toEqual(['tool active implicit-animation: false', 'flush', 'tool active implicit-animation: null', 'flush']);
+      node.className = 'tool active wide';
+      expect(flushed()).toEqual(['flush']);
+    });
+  });
+
+  it('where a class that goes does', async () => {
+    await withStyles(css, () => {
+      const { node } = shown('off dim');
+      node.className = 'off';
+      expect(flushed()).toEqual(['off implicit-animation: false', 'flush', 'off implicit-animation: null', 'flush']);
+    });
+  });
+
+  it('where the class counts for what is in the element, for all of that', async () => {
+    await withStyles(css, () => {
+      const { node } = shown('card');
+      node.className = 'card on';
+      expect(flushed()).toEqual(['card on implicit-animation: true', 'flush', 'card on implicit-animation: null', 'flush']);
+    });
+  });
+
+  it("where the element's own style gives it one", async () => {
+    await withStyles(css, () => {
+      const { node } = shown('box');
+      node.setAttribute('style', 'width: 4px');
+      expect(flushed()).toEqual(['flush']);
+      node.setAttribute('style', 'width: 4px; background-color: red; color: teal');
+      expect(flushed()).toEqual(['box implicit-animation: false', 'flush', 'box implicit-animation: null', 'flush']);
+      // It has one now, so Lynx's copy has none.
+      node.setAttribute('style', 'color: red');
+      expect(flushed()).toEqual(['flush']);
+    });
+  });
+
+  it('where all classes were off for a while', async () => {
+    await withStyles(css, () => {
+      const { view, node } = shown('tool active');
+      view.undress();
+      expect(flushed()).toEqual(['flush']);
+      view.restyle();
+      // Once, for all in it.
+      expect(flushed()).toEqual(['view implicit-animation: true', 'flush', 'view implicit-animation: null', 'flush']);
+      expect(fake(node).classes).toBe('tool active');
+    });
+  });
+
+  it('once what it is in is on the page, and not for what is new', async () => {
+    await withStyles(css, () => {
+      const { view } = pageWithView();
+      flushPage();
+      const holder = nativeRuntimeDocument.createDocumentFragment() as unknown as InstanceType<typeof NativeNode>;
+      const node = NativeNode.element('view', 0);
+      node.className = 'tool';
+      node.className = 'tool active';
+      expect(holder.isInheritedStale).toBe(false);
+      holder.appendChild(node);
+      node.className = 'tool';
+      // A page that rests is held by one like this, and is gone over as it returns (`kept-pages.ts`).
+      expect(holder.isInheritedStale).toBe(true);
+      expect(flushed()).toEqual(['flush']);
+      view.appendChild(node);
+      expect(flushed().filter((call) => call.includes('implicit'))).toEqual([]);
+    });
+  });
+});
+
 it('has a color of the element itself in the variable that `currentColor` is', async () => {
   await withStyles('.dot{background-color:currentColor}', () => {
     const box = NativeNode.element('div', 0);
@@ -1033,24 +1125,6 @@ it('has a color of the element itself in the variable that `currentColor` is', a
     box.setAttribute('style', 'color: teal');
     expect(fake(box).attributes.get('inline-styles')).toBe('color: teal');
   });
-});
-
-it('has a height of the lines of the element itself in the variable that the others ask for', async () => {
-  await withStyles('.text{line-height:1.5}', () => {
-    const box = NativeNode.element('div', 0);
-    box.setAttribute('style', 'line-height: 1.2');
-    expect(fake(box).attributes.get('inline-styles')).toBe('--aw-line-height: 1.2; line-height: 1.2');
-    box.setAttribute('style', 'font-size: 11px');
-    expect(fake(box).attributes.get('inline-styles')).toBe('line-height: var(--aw-line-height, normal); font-size: 11px');
-    box.setAttribute('style', 'width: 4px');
-    expect(fake(box).attributes.get('inline-styles')).toBe('width: 4px');
-  });
-});
-
-it('gives the page the class that `:root` selects', () => {
-  const page = fakeElement('page');
-  NativeNode.page(page as never);
-  expect(page.classes).toBe('aw-page');
 });
 
 it('lays a fixed element over the fixed element it is in', async () => {

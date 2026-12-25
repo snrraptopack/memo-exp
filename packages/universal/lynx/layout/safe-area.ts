@@ -18,6 +18,7 @@
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { insetVariable, type LeastInset } from '../../src/shared/lynx-names';
 import { pageVariables } from './sticky';
+import { PAGE_RENEWAL_STYLE } from '../styles/inherited';
 import { leastInsets } from '../styles/style-notes';
 
 /** The size of each edge the phone draws over, in CSS pixels. */
@@ -50,7 +51,7 @@ export function pageStyle(): string {
 
 /** Give the page's root element its inline styles, all at once: they replace those from before. */
 export function showPageStyle(page: ElementRef): void {
-  __SetInlineStyles(page, `${pageVariables()} ${sizes} ${own}`.trim());
+  __SetInlineStyles(page, `${PAGE_RENEWAL_STYLE} ${pageVariables()} ${sizes} ${own}`.trim());
 }
 
 /** Set the sizes on the page's root element, where every element's style finds them. */

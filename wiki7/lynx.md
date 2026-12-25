@@ -771,17 +771,10 @@ Lynx plugin has no option for them:
 The build also sets `targetSdkVersion` to 3.5, where Lynx's own plugin says 3.2. With the lower one Lynx keeps old
 mistakes for old pages: a text in something with `display: none` was still drawn on Android, at the top left corner.
 
-**The newer of Lynx's two style engines** is switched on in the bundle's page config, with `enableNewStylingPipeline` (`PAGE_CONFIG` in
-[native-build.ts](../packages/universal/src/build/native-build.ts)). The older one keeps a copy of what an element inherits, and lays that over the
-element's own `color` when something further out changes: the word on a selected button went dark on dark after a page change. The new one has
-two faults of its own, and the build writes the CSS so that they do not show:
-
-- An inherited `line-height` without a unit is multiplied by the size of the letters further out. Each `line-height` is also given to the variable
-  `--aw-line-height`, and what has a `font-size` of its own takes it from there (`followLines`,
-  [css-companions.ts](../packages/universal/src/css/css-companions.ts)).
-- The variables of a plain `:root` win over those of any other rule on the page's element, so `:root[data-theme='dark'] { --bg: … }` did nothing.
-  Every `:root` becomes the class `.aw-page`, which weighs the same and which the page's element always has (`rootAsClass`,
-  [css-classes.ts](../packages/universal/src/css/css-classes.ts)).
+**Lynx has two style engines, and we use the older one.** Do not turn on `enableNewStylingPipeline`: on a phone it breaks movements that are
+under way. The older one keeps a stale copy of the colors and fonts that an element inherits, which
+[inherited.ts](../packages/universal/lynx/styles/inherited.ts) has it make anew. [Lynx's two style engines](lynx-style-engines.md) has what broke
+with each, and every step to go through before switching, or before a new version of Lynx.
 
 **Tiles of a broken size, on Android.** Lynx rounds the size of a background's tile to whole pixels and steps by that, so the 32nd line of a grid with
 `background-size: calc(100% / 32)` was ten pixels off. [TiledDrawable.java](../packages/universal/elements/tiles/android/TiledDrawable.java) steps by
@@ -1685,6 +1678,8 @@ real path, and the checks read what Lynx holds: raw text, element ids, child ord
   deleted goes through the server and back through the live read. Its window title is
   `Loading…` until the notes arrive, as every value still loading is.
 
+- The styles fixture ([styles](../packages/universal/tests/fixtures/styles/App.auwla)) checks itself: colors that classes and styles give and
+  take, and movements that go on while their element is restyled. It says `right` or what is wrong in lines on the page, so a phone can run it too.
 - The phone fixture ([phone](../packages/universal/tests/fixtures/phone)) is a page laid out around
   a phone's bars: the host gives it their sizes, then new ones as if the phone was turned, and the
   check measures where Lynx puts each part. It also reads a `.native.ts` file.

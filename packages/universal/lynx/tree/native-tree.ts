@@ -58,7 +58,7 @@ import { DRAWING_TAG } from '../../elements/svg/drawing';
 import { drawText, recolorWithin, redraw, redrawWithin } from '../../elements/svg/redraw';
 import type { Player } from '../../elements/video/player';
 import { HTML_TAGS, SILENT_TAGS, tagClass } from '../../src/shared/html-tags';
-import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, PAGE_CLASS, type GeneratedPlace } from '../../src/shared/lynx-names';
+import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, type GeneratedPlace } from '../../src/shared/lynx-names';
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
 import { Flow, isFlowTag, SCROLLER } from '../layout/flow';
 import { RowList } from '../layout/list';
@@ -69,7 +69,8 @@ import { showPageStyle, withSafeAreaVariables } from '../layout/safe-area';
 import { hasSticky } from '../layout/sticky';
 import { keepSticky, type StickyBox } from '../layout/sticky-box';
 import { isPhone } from '../platform';
-import { colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, withLineVariable, type Hints } from '../styles/style-notes';
+import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
+import { colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, reachOfInherited, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from '../styles/style-notes';
 import { hearOutside, setActiveElement } from '../web-platform/device';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { ancestorsOf } from './ancestors';
@@ -276,6 +277,12 @@ export class NativeNode extends TagMembers {
   declare shownClasses: string;
   /** The same, for an element whose classes the page has notes of (`style-notes.ts`): an HTML one or a drawing. */
   declare allClasses: string;
+  /** Whether its classes are off until `restyle` (`undress`). */
+  declare private isUndressed: boolean;
+  /** Its own `style` as the Lynx element was given it last. */
+  declare private shownStyle: string;
+  /** For what holds a page that rests: whether something in it came by a color or a font of its own (`styles/inherited.ts`). */
+  declare isInheritedStale: boolean;
   /** The inline styles, made the first time the runtime asks for them. */
   declare private inlineStyle: NativeStyle | undefined;
   /** The boxes that a style adds to this element: `::before` and `::after`. */
@@ -302,6 +309,9 @@ export class NativeNode extends TagMembers {
     every.hiddenAsItLeft = false;
     every.shownClasses = '';
     every.allClasses = '';
+    every.isUndressed = false;
+    every.shownStyle = '';
+    every.isInheritedStale = false;
     every.generated = NONE;
     every.holdsImages = false;
   }
@@ -380,8 +390,6 @@ export class NativeNode extends TagMembers {
   static page(element: ElementRef): NativeNode {
     const page = new NativeNode(ELEMENT, element, 'page');
     page.isPage = true;
-    // What `:root` selects. The app's own classes for the page join it (`document.ts`).
-    __SetClasses(element, PAGE_CLASS);
     namePage(element);
     showPageStyle(element);
     if (__AUWLA_HTML__) {
@@ -1348,7 +1356,14 @@ export class NativeNode extends TagMembers {
     }
     style += this.field?.style ?? '';
     style += this.kind?.attributeStyle?.((name) => this.getAttribute(name)) ?? '';
-    style += withLimitsLifted(withLineVariable(withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? ''))));
+    const own = this.getAttribute('style') ?? '';
+    if (own !== this.shownStyle) {
+      if (this.parentNode !== null && stylesOwnMore(this.shownStyle, own)) {
+        this.renewInherited('itself');
+      }
+      this.shownStyle = own;
+    }
+    style += withLimitsLifted(withColorVariable(withSafeAreaVariables(own)));
     style += sticky?.styleAfter ?? '';
     if (this.isLevelOff) {
       style += '; z-index: 0;';
@@ -1526,6 +1541,15 @@ export class NativeNode extends TagMembers {
     const previousColor = mayHoldDrawings && before !== '' && this.allClasses !== '' ? colorOf(this) : undefined;
     this.shownClasses = all;
     __SetClasses(this.element!, all);
+    if (this.isUndressed) {
+      this.isUndressed = false;
+    } else if (this.parentNode !== null) {
+      // One that is in nothing yet is new, or is about to be put somewhere, for which Lynx makes its copy anew by itself.
+      const reach = reachOfInherited(before, all);
+      if (reach !== undefined) {
+        this.renewInherited(reach);
+      }
+    }
     if (__AUWLA_HTML__ && before !== '' && tellsThoseWithin(before, all)) {
       this.tellThoseWithin();
     }
@@ -1553,6 +1577,26 @@ export class NativeNode extends TagMembers {
     if (__AUWLA_HTML__ && this.generatedAs === undefined && (this.flow !== undefined || this.field?.isToggle === true)) {
       this.generate('before');
       this.generate('after');
+    }
+  }
+
+  /**
+   * It has come by a color or a font of its own, or what is in it has. Lynx has to make its copy of the others anew
+   * (`styles/inherited.ts`), which it does only for what is on the page: for the rest, whatever holds it is told.
+   */
+  renewInherited(reach: Reach): void {
+    let top: NativeNode = this;
+    while (top.parentNode !== null) {
+      top = top.parentNode;
+    }
+    if (!top.isPage) {
+      top.isInheritedStale = true;
+    } else if (this.isPage) {
+      renewInheritedOnPage(this.element!);
+      pageChanged();
+    } else if (this.nodeType === ELEMENT && this.element !== undefined) {
+      renewInherited(this.element, reach);
+      pageChanged();
     }
   }
 
@@ -1594,6 +1638,7 @@ export class NativeNode extends TagMembers {
    */
   undress(): void {
     if (this.kind !== undefined && this.element !== undefined) {
+      this.isUndressed = true;
       this.shownClasses = '';
       __SetClasses(this.element, '');
       if (this.flow?.inner !== undefined) {
@@ -1607,6 +1652,12 @@ export class NativeNode extends TagMembers {
   }
 
   restyle(): void {
+    // Lynx took all that the classes gave for taken away, and has the copies to match (`styles/inherited.ts`).
+    this.renewInherited('all in it');
+    this.dressAgain();
+  }
+
+  private dressAgain(): void {
     if (this.nodeType === TEXT) {
       // What is around it may ask for other letters than it did (`text-transform`).
       if (this.element !== undefined && stylesChangeLetters()) {
@@ -1620,7 +1671,7 @@ export class NativeNode extends TagMembers {
       }
     }
     for (const child of this.shownNodes) {
-      child.restyle();
+      child.dressAgain();
     }
   }
 

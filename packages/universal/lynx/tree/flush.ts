@@ -17,7 +17,8 @@
  * is one (`pageChanged`), and what no flush has shown by the next frame is shown then. What `requestAnimationFrame` changes
  * is for the frame about to be drawn, and is flushed at once (`web-platform/frames.ts`).
  *
- * One thing needs two flushes. A view that leaves must have its children's removal shown first, or
+ * Two things need two flushes. One is a color or a font that an element has come by (`styles/inherited.ts`). The other is
+ * a view that leaves: it must have its children's removal shown first, or
  * Lynx destroys it with children it still knows. So an emptied view stays, unseen, until the flush
  * that takes its children, and leaves right after it (`removeOnceEmptied`). Nothing is drawn in
  * between, but Lynx does lay the page out, and on Android it does not do so again when the view
@@ -27,6 +28,7 @@
 import { flushElementTree, isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { afterDrawing } from './after-drawing';
+import { endRenewal, forgetRenewals, markForRenewal } from '../styles/inherited';
 import { beginHintsPass, endHintsPass } from '../styles/style-notes';
 import { afterEachFrame } from '../web-platform/frames';
 
@@ -40,6 +42,8 @@ let isAwaited = false;
 /** The app is on the page, and from now on its changes show by themselves. Or it is there no more. */
 export function pageMounted(isThere = true): void {
   isMounted = isThere;
+  // Lynx has made no copy yet of what the page was built with.
+  forgetRenewals();
   afterEachFrame(isThere ? showWhatChanged : () => {});
 }
 
@@ -215,8 +219,12 @@ export function flushPage(): void {
 
   // Before the flush and not after it: Lynx runs waiting promise callbacks in it, and what one changes is still to be shown.
   hasChanges = false;
+  markForRenewal();
   flushTree();
 
+  if (endRenewal() && emptied.length === 0 && !isDestroyed()) {
+    flushTree();
+  }
   while (emptied.length > 0 && !isDestroyed()) {
     // One that holds another waits for the next round, when that one's removal has been shown.
     const heldParents = new Set<ElementRef>();

@@ -8,8 +8,9 @@
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
 import type { ColorNote, CssNotes, GeneratedBox, ScopedVars, StyleHint } from '../../src/css/css-notes';
-import { COLOR_VARIABLE, LINE_HEIGHT_HERE, LINE_HEIGHT_VARIABLE, NO_LIMIT, PAGE_CLASS, type GeneratedPlace, type LeastInset } from '../../src/shared/lynx-names';
+import { COLOR_VARIABLE, NO_LIMIT, type GeneratedPlace, type LeastInset } from '../../src/shared/lynx-names';
 import { isPhone } from '../platform';
+import type { Reach } from './inherited';
 
 export type StyleNotes = CssNotes;
 
@@ -297,18 +298,6 @@ export function withColorVariable(style: string): string {
     : `${COLOR_VARIABLE}: ${color.replace(/\s*!important$/, '')}; ${followed}`;
 }
 
-/** An element's own `style`, with the height of its lines as the build has it in the CSS (`followLines`, `src/css/css-companions.ts`). */
-export function withLineVariable(style: string): string {
-  if (notes.followsLines !== true || !/line-height|font-size/.test(style)) {
-    return style;
-  }
-  const height = /(?:^|;)\s*line-height\s*:\s*([^;]+)/i.exec(style)?.[1]?.trim();
-  if (height === undefined) {
-    return /(?:^|;)\s*font-size\s*:/i.test(style) ? `line-height: ${LINE_HEIGHT_HERE}; ${style}` : style;
-  }
-  return /^(?:inherit|unset)$/i.test(height) ? style : `${LINE_HEIGHT_VARIABLE}: ${height.replace(/\s*!important$/, '')}; ${style}`;
-}
-
 /** An element's own `style`, with `max-height: none` in the words Lynx has for it, as the build writes it in the CSS. */
 export function withLimitsLifted(style: string): string {
   return style.includes('max-') ? style.replace(/\b(max-(?:width|height)\s*:\s*)none\b/gi, `$1${NO_LIMIT}`) : style;
@@ -316,7 +305,7 @@ export function withLimitsLifted(style: string): string {
 
 /** The page's own `color` (`body` / `:root`), as a fallback when no closer ancestor sets one. */
 export function pageColor(): string | undefined {
-  const classes = [PAGE_CLASS, ...pageClasses].join(' ');
+  const classes = ['aw-page', ...pageClasses].join(' ');
   return colorOf({ allClasses: classes, shownClasses: classes, parentNode: null });
 }
 
@@ -557,7 +546,24 @@ export function classesForThoseWithin(classes: string): string {
   return found;
 }
 
-/** The same of the page itself: `dark` on `<html>`. */
+/**
+ * How far it reaches that an element's classes were `before` and are `now`: whether a rule may have given the element a
+ * color or a font of its own by that, or one to what is in it (`inherited.ts`). Undefined where neither may be.
+ */
+export function reachOfInherited(before: string, now: string): Reach | undefined {
+  const { inherited } = notes;
+  if (inherited === undefined) {
+    return undefined;
+  }
+  const [old, next] = [before.split(' '), now.split(' ')];
+  const changed = [...next.filter((name) => !old.includes(name)), ...old.filter((name) => !next.includes(name))];
+  if (changed.some((name) => inherited.within.includes(name))) {
+    return 'all in it';
+  }
+  return changed.some((name) => inherited.own.includes(name)) ? 'itself' : undefined;
+}
+
+/** The classes of the page itself that count for those in it (`classesForThoseWithin`): `dark` on `<html>`. */
 export function pageClassesForThoseWithin(): string {
   return classesForThoseWithin([...pageClasses].join(' '));
 }

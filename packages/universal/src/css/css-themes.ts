@@ -9,7 +9,7 @@ import { placementsOf } from './css-hints.ts';
 import type { CssNotes } from './css-notes.ts';
 import { classesIn, classesOfSubject, isForPage } from './css-selectors.ts';
 import { valueOf } from './css-values.ts';
-import { PAGE_CLASS, SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
+import { INHERITED, SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
 
 /** Note the sizes of the window at which a `@media` begins or ends. */
 export function noteBreakpoints(ast: CssNode, notes: CssNotes): void {
@@ -77,7 +77,7 @@ export function notePageVars(rule: Rule, media: string, notes: CssNotes): void {
       }
       if (pageColor !== undefined) {
         notes.colors?.push({
-          classes: [PAGE_CLASS, ...classes],
+          classes: ['aw-page', ...classes],
           ...(media === '' ? {} : { media }),
           color: pageColor.value,
           ...(pageColor.important ? { important: true } : {}),
@@ -115,18 +115,59 @@ export function noteSurroundings(rule: Rule, notes: CssNotes): void {
   const { around } = notes;
   const setsVariable = rule.block.children.some((node) => node.type === 'Declaration' && node.property.startsWith('--'));
   rule.prelude.children.forEach((selector) => {
-    const parts = selector.type === 'Selector' ? selector.children.toArray() : [];
-    const subject = parts.findLastIndex((part) => part.type === 'Combinator') + 1;
-    for (const part of setsVariable ? parts : parts.slice(0, subject)) {
-      // One within `:not()` too: `:root:not(.light) .card` changes as `light` comes and goes.
-      walk(part, (node) => {
-        if (
-          node.type === 'ClassSelector' && !node.name.startsWith(SCOPE_CLASS_PREFIX) && !TAG_CLASSES.has(node.name)
-          && !around.includes(node.name)
-        ) {
-          around.push(node.name);
-        }
-      });
-    }
+    const { outer, subject } = halvesOf(selector);
+    noteChanging(setsVariable ? [...outer, ...subject] : outer, around);
   });
+}
+
+/**
+ * Note the classes that may give an element a color or a font of its own: `active` in `.tool.active { color: white }`, for
+ * the element itself, and in `.tool.active .label { color: white }`, for what is in it. Lynx has to be told when one of
+ * them comes or goes (`lynx/styles/inherited.ts`).
+ */
+export function noteInherited(ast: CssNode, notes: CssNotes): void {
+  const { inherited } = notes;
+  if (inherited === undefined) {
+    return;
+  }
+  walk(ast, {
+    visit: 'Rule',
+    enter(rule) {
+      if (
+        rule.prelude.type !== 'SelectorList'
+        || !rule.block.children.some((node) => node.type === 'Declaration' && IS_INHERITED.has(node.property))
+      ) {
+        return;
+      }
+      rule.prelude.children.forEach((selector) => {
+        const { outer, subject } = halvesOf(selector);
+        noteChanging(subject, inherited.own);
+        noteChanging(outer, inherited.within);
+      });
+    },
+  });
+}
+
+const IS_INHERITED: ReadonlySet<string> = new Set(INHERITED);
+
+/** The parts of a selector that are about the element it is for, and those about what that is in or beside. */
+function halvesOf(selector: CssNode): { readonly outer: readonly CssNode[]; readonly subject: readonly CssNode[] } {
+  const parts = selector.type === 'Selector' ? selector.children.toArray() : [];
+  const start = parts.findLastIndex((part) => part.type === 'Combinator') + 1;
+  return { outer: parts.slice(0, start), subject: parts.slice(start) };
+}
+
+/** Add the classes in `parts` to `names`, but those that an element has for good: its tag's and its component's. */
+function noteChanging(parts: readonly CssNode[], names: string[]): void {
+  for (const part of parts) {
+    // One within `:not()` too: `:root:not(.light) .card` changes as `light` comes and goes.
+    walk(part, (node) => {
+      if (
+        node.type === 'ClassSelector' && !node.name.startsWith(SCOPE_CLASS_PREFIX) && !TAG_CLASSES.has(node.name)
+        && !names.includes(node.name)
+      ) {
+        names.push(node.name);
+      }
+    });
+  }
 }

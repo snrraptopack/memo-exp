@@ -11,19 +11,11 @@
  * - **`currentColor`**, the color of the words where it is used. Lynx draws nothing for it. So each rule that sets a
  *   `color` sets `--aw-color` too, which is then what `currentColor` was. An edge, an outline or a shadow without a color
  *   has that color as well. Only an app that uses one of these has the variable.
- *
- * - **`line-height: 1.5`** is one and a half times the letters of whatever it reaches. Lynx passes the number down, but
- *   takes the size of the letters around an element for it, where the element has a size of its own: a small label
- *   stood in lines as high as those of the page. It is right for a height that a rule for the element itself says. So
- *   each `line-height` is in `--aw-line-height` too, and each rule with a `font-size` asks for it:
- *
- *       body { line-height: 1.5 }              →   body { --aw-line-height: 1.5; line-height: 1.5 }
- *       .label { font-size: 11px }             →   .label { line-height: var(--aw-line-height, normal); font-size: 11px }
  */
 import type { CssNode, List } from 'css-tree';
 import { commaParts } from './css-sizes.ts';
 import { declarationOf, valueOf, words } from './css-values.ts';
-import { COLOR_VARIABLE, LINE_HEIGHT_HERE, LINE_HEIGHT_VARIABLE } from '../shared/lynx-names.ts';
+import { COLOR_VARIABLE } from '../shared/lynx-names.ts';
 
 /** What sets the axis of a phone's bold: nothing, as the phone makes the bold itself (`lynx/layout/sticky.ts`). */
 const BOLD = '--aw-bold';
@@ -134,29 +126,6 @@ function withColorHere(property: string, value: string): string {
 /** Whether a declaration draws something in the color of the words. */
 export function takesColorHere(property: string, value: string): boolean {
   return withColorHere(property, value) !== value;
-}
-
-/** A value that takes what is around the element, which is there without being asked for. */
-const FROM_AROUND = /^(?:inherit|unset)$/i;
-
-/** Have a rule's `line-height` in the variable too, and a rule with another size of letters take it from there. */
-export function followLines(declarations: List<CssNode>): void {
-  const said = declarations.toArray().flatMap((node) => (node.type === 'Declaration' ? [node.property] : []));
-  declarations.forEach((node, item) => {
-    if (node.type !== 'Declaration' || FROM_AROUND.test(valueOf(node))) {
-      return;
-    }
-    if (node.property === 'line-height') {
-      const written = declarationOf([LINE_HEIGHT_VARIABLE, valueOf(node)]);
-      if (written.type === 'Declaration') {
-        written.important = node.important;
-      }
-      declarations.insert(declarations.createItem(written), item);
-    } else if (node.property === 'font-size' && !said.includes('line-height')) {
-      // Another rule for the element may say its height. That is in the variable too, so this is what that one says.
-      declarations.insert(declarations.createItem(declarationOf(['line-height', LINE_HEIGHT_HERE])), item);
-    }
-  });
 }
 
 /** Have a rule's `color` in the variable too, and what it draws in that color take it from there. */

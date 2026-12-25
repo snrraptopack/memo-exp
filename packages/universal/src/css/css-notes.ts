@@ -16,8 +16,6 @@ export interface CssNotes {
   readonly scopedVars?: ScopedVars[];
   /** Whether the app draws something in the color of the words, which is a variable then (`css-companions.ts`). */
   followsColor?: true;
-  /** Whether the app says how high its lines are, which is in a variable then too (`css-companions.ts`). */
-  followsLines?: true;
   /** The attributes some style selects by, and the class that stands for each. */
   readonly attributes: { readonly name: string; readonly value: string | null; readonly className: string }[];
   /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */
@@ -32,6 +30,8 @@ export interface CssNotes {
   readonly schemes: { readonly classes: readonly string[]; readonly on?: 'dark' | 'light'; readonly scheme: 'dark' | 'light' }[];
   /** The classes by which an element changes the styles of those in it (`noteSurroundings`). */
   readonly around?: string[];
+  /** The classes that may give an element a color or a font of its own, or one to those in it (`noteInherited`). */
+  readonly inherited?: { readonly own: string[]; readonly within: string[] };
   /** Whether the hints say what boxes have beside their width (`css-sides.ts`). */
   sides?: true;
   /** Each edge of the safe area that a style wants to be some pixels at least (`css-insets.ts`). */
@@ -173,5 +173,5 @@ export interface SiblingNote {
 }
 
 export function cssNotes(): CssNotes {
-  return { blurs: [], hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], siblings: [], generated: [], breakpoints: [], schemes: [], around: [] };
+  return { blurs: [], hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], siblings: [], generated: [], breakpoints: [], schemes: [], around: [], inherited: { own: [], within: [] } };
 }

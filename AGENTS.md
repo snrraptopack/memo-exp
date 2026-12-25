@@ -23,6 +23,9 @@ instructions. Work not yet done across the tracks is listed in `FINALIZE.md`.
 
 - Universal components (Option B) are being designed on `prototype/universal-elements`.
   Start with `wiki7/README.md` for `<View>`, `<Text>`, renderer boundaries and open questions.
+  **Before you change a setting of Lynx's engine (`PAGE_CONFIG`, `TEMPLATE_CSS_OPTIONS`) or take a
+  new version of Lynx or Lynxtron, go through every step in `wiki7/lynx-style-engines.md`**, on a
+  phone and on the desktop. A switch that cured colors broke animations on phones, and was pushed.
 
 - List reconciliation and the UIBench investigation are on `ui-bench`. Start with
   `wiki6/README.md`. Keep the compiler and JSX+ concept pages current alongside it.

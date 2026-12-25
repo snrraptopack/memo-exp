@@ -22,7 +22,6 @@
  * - `[aria-current="page"]`, which selects a link to the page shown on the web, becomes
  *   `.aw-current`, the class such a link gets on a native host.
  * - `body` and `html` become `page`, Lynx's root element, so a global page background applies.
- *   `:root` becomes `.aw-page`, a class that element always has (`rootAsClass`).
  *
  * And those of HTML, which Lynx has none of. The native tree gives each element the class instead:
  *
@@ -49,7 +48,7 @@
 import { generate, parse, walk, type CssNode, type List, type ListItem, type Rule } from 'css-tree';
 import { Features, transform } from 'lightningcss';
 import { dropNames, gridByPart, numberPlaces, rowPlaces } from './css-areas.ts';
-import { idsAsClasses, nativeSelector, rootAsClass, starsForTags, weighClasses, writeOutChoices } from './css-classes.ts';
+import { idsAsClasses, nativeSelector, starsForTags, weighClasses, writeOutChoices } from './css-classes.ts';
 import { cssContext, type CssContext } from './css-context.ts';
 import { rewriteDeclarations } from './css-declarations.ts';
 import { collectPaddedInsetRingClasses, takeBackdropBlur } from './css-effects.ts';
@@ -64,7 +63,7 @@ import { gatherRules } from './css-rules.ts';
 import { siblingsAsClasses } from './css-siblings.ts';
 import { sidesOf } from './css-sides.ts';
 import { growWithWindow } from './css-sizes.ts';
-import { noteBreakpoints, notePageVars, noteScheme, noteScopedVars, noteSurroundings } from './css-themes.ts';
+import { noteBreakpoints, noteInherited, notePageVars, noteScheme, noteScopedVars, noteSurroundings } from './css-themes.ts';
 import { valueOf } from './css-values.ts';
 
 export { cssContext };
@@ -164,8 +163,8 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   if (context.stylesTags) {
     weighClasses(ast);
   }
-  // The last, as the steps before it tell a rule for the page by its `:root`.
-  rootAsClass(ast);
+  // Of the rules as Lynx gets them.
+  noteInherited(ast, notes);
 
   return restorePercentSpaces(generate(ast) + heightRules(heights));
 }

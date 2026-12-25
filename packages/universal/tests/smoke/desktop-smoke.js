@@ -403,6 +403,29 @@ const APPS = {
       read: { scrolledBack: 240, newLook: [30, 30], going: 'going', played: ['animationstart', 'animationend'], rows: [2, 2, 0], views: 2 },
     },
   },
+  // Colors that classes and styles give and take, and movements that go on while their element is restyled. It is what to
+  // look at first with another Lynx (`wiki7/lynx-style-engines.md`).
+  styles: {
+    width: 412,
+    height: 800,
+    expected: {
+      results: [
+        'colors as they come: right',
+        'colors after another change: right',
+        'colors as they go: right',
+        'colors once more: right',
+        'line height: right',
+        'variable of the theme: right',
+        'keyframes: right',
+        'keyframes, restyled: right',
+        'transition: right',
+        'transition, restyled: right',
+        'from code: right',
+        'from code, restyled: right',
+      ],
+      titles: [],
+    },
+  },
   // Fields with their own keyboards and limits, several lines of text, a finger held down, and a row
   // that scrolls sideways.
   form: {

@@ -3,7 +3,7 @@
  * several of them, or the variables of the app.
  */
 import type { CssNode, List, Rule } from 'css-tree';
-import { followColor, followLines, weightByAxis } from './css-companions.ts';
+import { followColor, weightByAxis } from './css-companions.ts';
 import type { CssContext } from './css-context.ts';
 import { gradientStops, insetRingAsBorder, outlineWithOffsetAsShadow } from './css-effects.ts';
 import { fontByPart, sayFamilies } from './css-fonts.ts';
@@ -21,9 +21,6 @@ export function rewriteDeclarations(rule: Rule, { notes, variables, mixes, paint
   }
   if (notes.followsColor === true) {
     followColor(children);
-  }
-  if (notes.followsLines === true) {
-    followLines(children);
   }
   setMixes(children, variables, mixes);
   children.forEach((node, item) => {

@@ -235,6 +235,10 @@ export class KeptPages {
     page.nodes = [...page.holder!.childNodes] as unknown as RuntimeNode[];
     if (page.isUndressed) {
       this.dress(page);
+    } else if (page.holder!.isInheritedStale) {
+      const nodes = [...page.holder!.childNodes];
+      // Once it is back on the page, where Lynx hears of it.
+      beforeFlush(() => nodes.forEach((node) => node.renewInherited('all in it')));
     }
     page.holder = undefined;
     this.shown.add(page);

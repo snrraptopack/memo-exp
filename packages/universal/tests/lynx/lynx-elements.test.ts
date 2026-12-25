@@ -41,6 +41,7 @@ function stubAndroid(): void {
   stubGlobal('__CreateRawText', (text: string) => Object.assign(fakeElement('raw-text'), { attributes: { text } }));
   stubGlobal('__GetElementUniqueID', (element: FakeElement) => element.id);
   stubGlobal('__SetInlineStyles', (element: FakeElement, styles: string) => { element.styles = styles; });
+  stubGlobal('__AddInlineStyle', () => {});
   stubGlobal('__SetID', () => {});
   stubGlobal('__SetClasses', (element: FakeElement, classes: string) => { element.classes = classes; });
   stubGlobal('__SetAttribute', (element: FakeElement, name: string, value: unknown) => { element.attributes[name] = value; });

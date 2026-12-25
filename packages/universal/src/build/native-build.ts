@@ -29,6 +29,7 @@ import { pathToFileURL } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates, type Application, type ApplicationBuild } from '@auwla/compiler';
 import { asOnDisk } from './disk-path.ts';
 import { HTML_TAGS, PLAIN_TAGS } from '../shared/html-tags.ts';
+import { INHERITED, RENEWAL_PROPERTY } from '../shared/lynx-names.ts';
 import type { CssNotes } from '../css/css-notes.ts';
 import { laysTiles } from '../css/css-effects.ts';
 import { cssContext, flatCss, toLynxCss } from '../css/lynx-css.ts';
@@ -391,10 +392,6 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
   const sheets = Object.entries(client.css ?? {}).map(([path, css]) => [path, flatCss(css)] as const);
   const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family));
-  if (Object.values(client.output).some((code) => /\bline-height\b|\blineHeight\b/.test(code))) {
-    // An element's own `style` says it, which reaches what the rules below are for.
-    context.notes.followsLines = true;
-  }
   for (const [path, css] of sheets) {
     files.set(path, toLynxCss(css, context));
   }
@@ -774,20 +771,7 @@ const TEMPLATE_CSS_OPTIONS = {
    * The text properties CSS itself inherits. Lynx's default list also passes `text-decoration`
    * down, which a browser never inherits; a strike set on a label shows without inheritance.
    */
-  customCSSInheritanceList: [
-    'color',
-    'direction',
-    'font-family',
-    'font-size',
-    'font-style',
-    'font-variation-settings',
-    'font-weight',
-    'letter-spacing',
-    'line-height',
-    'text-align',
-    'text-shadow',
-    'white-space',
-  ],
+  customCSSInheritanceList: [...INHERITED, RENEWAL_PROPERTY],
   enableCSSInvalidation: true,
   /**
    * The Lynx whose layout the page expects. The plugin's own, 3.2, keeps old mistakes for old pages: a text in
@@ -804,6 +788,9 @@ const TEMPLATE_CSS_OPTIONS = {
 /**
  * How the engine is to run the page.
  * https://github.com/lynx-family/lynx/blob/develop/core/template_bundle/template_codec/binary_decoder/lynx_config.yml
+ *
+ * **Not `enableNewStylingPipeline`**, Lynx's newer way of working styles out. On a phone it ends animations that are under
+ * way. Read `wiki7/lynx-style-engines.md` before you turn it on: it has what broke, and all that has to be checked first.
  */
 const PAGE_CONFIG = {
   enableEventHandleRefactor: true,
@@ -816,12 +803,6 @@ const PAGE_CONFIG = {
   enableCSSRule: true,
   // The buttons of a mouse by the web's numbers: 0 for the main one, 2 for the one that opens a menu.
   alignMouseEventWithW3C: true,
-  /**
-   * Work an element's styles out from all that counts for it, each time. Lynx's older way puts what changed over what the
-   * element took from around it when it was made. So a button that turned white had the dark letters of the page again
-   * after its next change of any kind, a mouse over it, or its page having been away.
-   */
-  enableNewStylingPipeline: true,
 };
 
 /**
@@ -1041,8 +1022,7 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
       tools: { lightningcssLoader: false, ...(options.stays === true ? { rspack: { cache: true, incremental: 'advance-silent' as const } } : {}) },
       plugins: [
         pluginLynx({ output: { filename: { bundle: '[name].bundle' } } }),
-        // The plugin's own list lacks some of what the engine knows, so it is given ours.
-        pluginLynxConfig(PAGE_CONFIG, { configKeys: Object.keys(PAGE_CONFIG), validate: (config) => config as typeof PAGE_CONFIG }),
+        pluginLynxConfig(PAGE_CONFIG),
         pluginAuwlaLynxCss,
         pluginMainThreadSyntax,
         pluginCompiledAuwla,

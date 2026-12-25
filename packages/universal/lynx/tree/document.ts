@@ -13,8 +13,8 @@ import { flushPage, pageChanged } from './flush';
 import { NativeStyle } from './native-style';
 import { NativeNode } from './native-tree';
 import { setOwnPageStyle } from '../layout/safe-area';
-import { PAGE_CLASS } from '../../src/shared/lynx-names';
-import { schemeOfPage, selectedAttributes, setPageClasses, tellsThoseWithin } from '../styles/style-notes';
+import { renewInheritedOnPage } from '../styles/inherited';
+import { reachOfInherited, schemeOfPage, selectedAttributes, setPageClasses, tellsThoseWithin } from '../styles/style-notes';
 
 /**
  * `<html>`. The styles for `:root`, `html` and `body` are the Lynx page's, so what is set here goes on the page: its
@@ -91,7 +91,10 @@ class DocumentElement implements WithAttributes {
     this.shownClasses = [...this.classList, ...forAttributes];
     const now = this.shownClasses.join(' ');
     setPageClasses(this.shownClasses);
-    __SetClasses(page.element, `${PAGE_CLASS} ${now}`.trimEnd());
+    __SetClasses(page.element, now);
+    if (reachOfInherited(before, now) === 'all in it') {
+      renewInheritedOnPage(page.element);
+    }
     if (tellsThoseWithin(before, now)) {
       page.tellThoseWithin();
     }
