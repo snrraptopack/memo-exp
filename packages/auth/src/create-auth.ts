@@ -807,7 +807,9 @@ export function createAuth<
         config,
         updated.user.id,
         response,
-        updated.sessionVersion ?? 0,
+        // The version read before the password was checked, not the one after the update: a reset in
+        // between replaced that password, and must not leave it with a session.
+        stored.sessionVersion ?? 0,
       );
       if (!issued) {
         return authError('Unable to start session. Please sign in again.', 401);

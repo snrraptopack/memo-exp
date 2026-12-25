@@ -17,6 +17,7 @@ import type {
 } from '../types';
 import {
   authSchemaStatements,
+  quoteColumn,
   validateTablePrefix,
   validateUserColumns,
   type AuthSchemaOptions,
@@ -87,7 +88,7 @@ export function sqlStore<TUser extends AuthUser = AuthUser>(
   const ownColumns = validateUserColumns(options?.userColumns);
   const userColumns = [
     'id', 'email', 'name', 'email_verified', 'image', 'created_at', 'password_hash', 'session_version',
-    ...Object.keys(ownColumns),
+    ...Object.keys(ownColumns).map((column) => quoteColumn(driver.dialect, column)),
   ].join(', ');
 
   const first = async <TRow>(sql: string, ...values: unknown[]): Promise<TRow | null> =>
@@ -127,7 +128,10 @@ export function sqlStore<TUser extends AuthUser = AuthUser>(
       for (const statement of authSchemaStatements(driver.dialect, options)) await run(statement);
       await addColumn(users, 'session_version', 'INTEGER NOT NULL DEFAULT 0');
       await addColumn(sessions, 'session_version', 'INTEGER NOT NULL DEFAULT 0');
-      for (const [column, definition] of Object.entries(ownColumns)) await addColumn(users, column, definition);
+      await addColumn(tokens, 'attempts', 'INTEGER NOT NULL DEFAULT 0');
+      for (const [column, definition] of Object.entries(ownColumns)) {
+        await addColumn(users, quoteColumn(driver.dialect, column), definition);
+      }
     },
 
     async getUserById(id) {
@@ -247,13 +251,20 @@ export function sqlStore<TUser extends AuthUser = AuthUser>(
       await run(`DELETE FROM ${tokens} WHERE purpose = ? AND email = ?`, purpose, normalizeEmail(email));
     },
 
-    async countTokens(purpose: AuthTokenPurpose, email: string) {
-      const row = await first<{ count: number | string; next: number | string | null }>(
-        `SELECT COUNT(*) AS count, MIN(expires_at) AS next FROM ${tokens}
-         WHERE purpose = ? AND email = ? AND expires_at > ?`,
-        purpose, normalizeEmail(email), Date.now(),
+    // One statement, which locks the row: of many at once, each gets a number of its own. Its key is
+    // also its `email`, which `deleteTokens` goes by.
+    async countAttempt(key: string, expiresAt: number) {
+      const now = Date.now();
+      const row = await first<{ attempts: number; expires_at: number | string }>(
+        `INSERT INTO ${tokens} (purpose, token_hash, email, expires_at, attempts) VALUES ('attempt', ?, ?, ?, 1)
+         ON CONFLICT (purpose, token_hash) DO UPDATE SET
+           attempts = CASE WHEN ${tokens}.expires_at <= ? THEN 1 ELSE ${tokens}.attempts + 1 END,
+           expires_at = CASE WHEN ${tokens}.expires_at <= ? THEN excluded.expires_at ELSE ${tokens}.expires_at END
+         RETURNING attempts, expires_at`,
+        key, normalizeEmail(key), expiresAt, now, now,
       );
-      return { count: Number(row?.count ?? 0), nextExpiresAt: Number(row?.next ?? 0) };
+      if (row === null) throw new Error('Failed to count an attempt.');
+      return { count: Number(row.attempts), expiresAt: Number(row.expires_at) };
     },
 
     async deleteExpired() {

@@ -22,9 +22,10 @@ export function postgresStore<TUser extends AuthUser = AuthUser>(
   options?: AuthSchemaOptions,
 ): SqlAuthStore<TUser> {
   const rowsOf = async (sql: string, values: readonly unknown[]): Promise<readonly unknown[]> => {
-    // No statement has a `?` that isn't a value.
+    // In a statement with values, each `?` is one. Without any, a `?` is the app's own, in the
+    // default of one of its `userColumns`.
     let index = 0;
-    const text = sql.replace(/\?/g, () => `$${++index}`);
+    const text = values.length === 0 ? sql : sql.replace(/\?/g, () => `$${++index}`);
     // Not wrapped in a function of its own: `sql.unsafe` and `pool.query` read `this`.
     return 'unsafe' in client
       ? await client.unsafe(text, [...values])

@@ -22,7 +22,12 @@ const BUILT_IN_USER_COLUMNS: ReadonlySet<string> = new Set([
   'id', 'email', 'name', 'email_verified', 'image', 'created_at', 'password_hash', 'session_version',
 ]);
 
-/** The app's own user columns, whose names go into SQL as they are. */
+/** A user column's name in a statement. Quoted, since a good name for one may be SQL's too: `group`, `order`. */
+export function quoteColumn(dialect: AuthSqlDialect, column: string): string {
+  return dialect === 'mysql' ? `\`${column}\`` : `"${column}"`;
+}
+
+/** The app's own user columns, with names that can be quoted as they are. */
 export function validateUserColumns(columns: AuthSchemaOptions['userColumns']): Readonly<Record<string, string>> {
   for (const column of Object.keys(columns ?? {})) {
     if (!VALID_USER_COLUMN.test(column)) {
@@ -56,7 +61,7 @@ export function authSchemaStatements(
 ): readonly string[] {
   const prefix = validateTablePrefix(options?.prefix);
   const ownColumns = Object.entries(validateUserColumns(options?.userColumns))
-    .map(([column, definition]) => `,\n  ${column} ${definition}`)
+    .map(([column, definition]) => `,\n  ${quoteColumn(dialect, column)} ${definition}`)
     .join('');
 
   if (dialect === 'sqlite') {
@@ -85,6 +90,7 @@ export function authSchemaStatements(
   email TEXT NOT NULL,
   user_id TEXT,
   expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (purpose, token_hash)
 )`,
       `CREATE INDEX IF NOT EXISTS idx_${prefix}tokens_email ON ${prefix}tokens (purpose, email)`,
@@ -124,6 +130,7 @@ export function authSchemaStatements(
   email TEXT NOT NULL,
   user_id TEXT,
   expires_at BIGINT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (purpose, token_hash)
 )`,
       `CREATE INDEX IF NOT EXISTS idx_${prefix}tokens_email ON ${prefix}tokens (purpose, email)`,
@@ -162,6 +169,7 @@ export function authSchemaStatements(
   email VARCHAR(255) NOT NULL,
   user_id VARCHAR(64),
   expires_at BIGINT NOT NULL,
+  attempts INT NOT NULL DEFAULT 0,
   PRIMARY KEY (purpose, token_hash),
   INDEX idx_${prefix}tokens_email (purpose, email)
 )`,

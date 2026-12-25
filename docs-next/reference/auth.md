@@ -67,7 +67,7 @@ account, and `email` counts emails of one kind to one address. Over the limit th
 429 with a `Retry-After` header. `false` turns one off.
 
 Counts are in the store, so all your servers share them. A [store of your own](#a-store-of-your-own)
-without `countTokens` and `deleteTokens` leaves each server counting for itself.
+without `countAttempt` and `deleteTokens` leaves each server counting for itself.
 
 ### `oauth`
 
@@ -172,7 +172,7 @@ For another database, make an object with these methods. `authSchema` shows the 
 | `consumeToken(purpose, tokenHash)` | Delete the token and give it, in one statement or transaction, so that only one of two requests gets it. `null` if it has expired |
 | `getOAuthAccount(provider, providerUserId)`, `linkOAuthAccount(account)` | Linking one again replaces it |
 | `deleteTokens(purpose, email)` | Optional. Without it, a new password leaves older links working until they expire |
-| `countTokens(purpose, email)` | Optional. Give `{ count, nextExpiresAt }` of the ones that haven't expired. [`limits`](#limits) count with it |
+| `countAttempt(key, expiresAt)` | Optional. Add one to the count for `key` and give `{ count, expiresAt }`, in one statement, so that two requests never get the same number. The first starts at 1 and lasts until its `expiresAt`. `deleteTokens('attempt', key)` starts it over. [`limits`](#limits) count with it, in the tokens table's `attempts` column |
 | `deleteExpired()` | Optional. Delete old tokens and sessions. Called now and then |
 
 The ones that say "in one statement" keep someone out whose password was changed while they

@@ -31,7 +31,9 @@ if (sql !== undefined) {
 }
 
 afterAll(async () => {
-  for (const table of ['sessions', 'oauth_accounts', 'tokens', 'users']) await sql?.unsafe(`DROP TABLE IF EXISTS ${prefix}${table}`);
+  for (const table of ['sessions', 'oauth_accounts', 'tokens', 'users']) {
+    for (const start of [prefix, `${prefix}odd_`]) await sql?.unsafe(`DROP TABLE IF EXISTS ${start}${table}`);
+  }
   await sql?.end();
 });
 
@@ -87,7 +89,24 @@ describe.each(stores)('%s', (_name, make) => {
     expect((await store.getUserById('cy'))!.sessionVersion).toBe(2);
   });
 
-  it('gives a token once, counts tokens, and clears what expired', async () => {
+  it('counts attempts, each with a number of its own when they come at once', async () => {
+    const store = await make();
+    const until = soon();
+    const numbers = (await Promise.all(Array.from({ length: 30 }, (_, index) => store.countAttempt('fay', until + index)))).map((attempt) => attempt.count);
+    expect(numbers.sort((a, b) => a - b)).toEqual(Array.from({ length: 30 }, (_, index) => index + 1));
+    // The count ends when the first one said, however many follow.
+    const next = await store.countAttempt('fay', until + 60_000);
+    expect([next.count, next.expiresAt < until + 30]).toEqual([31, true]);
+    expect((await store.countAttempt('gus', until)).count).toBe(1);
+
+    await store.deleteTokens('attempt', 'fay');
+    expect(await store.countAttempt('fay', until)).toEqual({ count: 1, expiresAt: until });
+    // One that has ended starts over.
+    await store.countAttempt('hal', Date.now() - 1);
+    expect(await store.countAttempt('hal', until)).toEqual({ count: 1, expiresAt: until });
+  });
+
+  it('gives a token once, and clears what expired', async () => {
     const store = await make();
     await store.createUser(person('di'));
     const token = { purpose: 'reset', email: 'di@example.com', userId: 'di' } as const;
@@ -96,8 +115,6 @@ describe.each(stores)('%s', (_name, make) => {
     await store.createToken({ ...token, tokenHash: 'di-2', expiresAt: first + 1000 });
     await store.createToken({ ...token, tokenHash: 'di-old', expiresAt: Date.now() - 1 });
     await store.createToken({ ...token, tokenHash: 'di-3', purpose: 'verify', expiresAt: first });
-    expect(await store.countTokens('reset', 'DI@example.com')).toEqual({ count: 2, nextExpiresAt: first });
-    expect(await store.countTokens('reset', 'nobody@example.com')).toEqual({ count: 0, nextExpiresAt: 0 });
 
     const taken = (await Promise.all([1, 2, 3].map(() => store.consumeToken('reset', 'di-1')))).filter((found) => found !== null);
     expect(taken).toEqual([{ ...token, tokenHash: 'di-1', expiresAt: first }]);
@@ -107,10 +124,11 @@ describe.each(stores)('%s', (_name, make) => {
     await store.createSession({ id: 'di-new', userId: 'di', expiresAt: soon() });
     await store.deleteExpired();
     expect(await store.getSession('di-new')).not.toBeNull();
-    expect((await store.countTokens('reset', 'di@example.com')).count).toBe(1);
-    await store.deleteTokens('reset', 'di@example.com');
-    expect((await store.countTokens('reset', 'di@example.com')).count).toBe(0);
-    expect((await store.countTokens('verify', 'di@example.com')).count).toBe(1);
+    await store.createToken({ ...token, tokenHash: 'di-4', expiresAt: first });
+    expect(await store.consumeToken('reset', 'di-4')).not.toBeNull();
+    await store.deleteTokens('reset', 'DI@example.com');
+    expect(await store.consumeToken('reset', 'di-2')).toBeNull();
+    expect(await store.consumeToken('verify', 'di-3')).not.toBeNull();
   });
 
   it('links an account at a provider, and links it again', async () => {
@@ -160,8 +178,23 @@ describe('userColumns', () => {
     expect((await after.getUserById('ada'))!.user.role).toBe('member');
   });
 
+  it('may have a name SQL uses itself, and a question mark in their default', async () => {
+    const odd = { userColumns: { group: "TEXT NOT NULL DEFAULT 'who?'", order: 'INTEGER NOT NULL DEFAULT 3' } };
+    const made: [SqlAuthStore, SqlAuthStore][] = [];
+    const db = new Database(':memory:');
+    made.push([sqliteStore(db), sqliteStore(db, odd)], [sqliteStore(new Database(':memory:'), odd), sqliteStore(new Database(':memory:'), odd)]);
+    if (sql !== undefined) made.push([postgresStore(sql, { prefix: `${prefix}odd_` }), postgresStore(sql, { prefix: `${prefix}odd_`, ...odd })]);
+    for (const [before, store] of made) {
+      await before.migrate();
+      await store.migrate();
+      expect((await store.createUser(person('ada'))).user).toMatchObject({ group: 'who?', order: 3 });
+      expect((await store.updateUser('ada', { name: 'Ada' }))?.user).toMatchObject({ name: 'Ada', group: 'who?', order: 3 });
+      expect((await store.getUserByEmail('ada@example.com'))?.user).toMatchObject({ group: 'who?', order: 3 });
+    }
+  });
+
   it('refuse a name that SQL would read otherwise', () => {
-    expect(authSchema('mysql', roles)).toContain("role TEXT NOT NULL DEFAULT 'member'");
+    expect(authSchema('mysql', roles)).toContain("`role` TEXT NOT NULL DEFAULT 'member'");
     for (const name of ['role; DROP TABLE users', 'teamId', '1st', 'password_hash']) {
       expect(() => authSchema('sqlite', { userColumns: { [name]: 'TEXT' } })).toThrow(TypeError);
     }

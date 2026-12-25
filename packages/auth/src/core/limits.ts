@@ -1,12 +1,12 @@
 /**
  * How often something may be tried: passwords for one account, emails to one address.
  *
- * An attempt is kept as a token (`purpose: 'attempt'`) that expires when it stops counting, so every
- * instance of the app that shares the store shares the count, and no store needs another table.
+ * The count is in the store, so every instance of the app shares it. The SQL stores keep it in the
+ * tokens table (`purpose: 'attempt'`), one row for each account or address, which expires.
  */
 import type { ErrorResponse } from '@auwla/server';
 import type { AuthErrorBody, AuthLimit, AuthLimits, AuthStore } from '../types';
-import { randomToken, sha256Hex } from './crypto';
+import { sha256Hex } from './crypto';
 import { authError } from './http';
 
 const DEFAULT_LIMITS = {
@@ -17,8 +17,8 @@ const DEFAULT_LIMITS = {
 } as const satisfies Record<keyof AuthLimits, AuthLimit>;
 
 /** The part of a store that counts attempts. */
-export type AttemptStore = Pick<AuthStore, 'createToken' | 'consumeToken' | 'deleteExpired'>
-  & Required<Pick<AuthStore, 'countTokens' | 'deleteTokens'>>;
+export type AttemptStore = Pick<AuthStore, 'deleteExpired'>
+  & Required<Pick<AuthStore, 'countAttempt' | 'deleteTokens'>>;
 
 export function limitOf(limits: AuthLimits | false | undefined, kind: keyof AuthLimits): AuthLimit | undefined {
   if (limits === false) return undefined;
@@ -28,14 +28,14 @@ export function limitOf(limits: AuthLimits | false | undefined, kind: keyof Auth
 
 /** `store`, when it can count, or else `fallback`, which counts for this process alone. */
 export function attemptStore(store: AuthStore, fallback: AttemptStore): AttemptStore {
-  return store.countTokens !== undefined && store.deleteTokens !== undefined ? store as AttemptStore : fallback;
+  return store.countAttempt !== undefined && store.deleteTokens !== undefined ? store as AttemptStore : fallback;
 }
 
 /**
  * Counts an attempt at `key`: `undefined` when it may go on, or the 429 that answers it.
  *
- * It is counted before it is looked at. Checking the count first would let a hundred attempts made
- * at once all see that there is room.
+ * Counting and reading the count are one step of the store. Of a hundred attempts made at once, each
+ * gets a number of its own, and the first `max` go on: not all of them, and not none.
  */
 export async function countAttempt(
   store: AttemptStore,
@@ -45,15 +45,11 @@ export async function countAttempt(
   if (limit === undefined) return undefined;
   const now = Date.now();
   // A client chooses the key, so its length is whatever was sent.
-  const email = await sha256Hex(key);
-  const tokenHash = randomToken(16);
-  await store.createToken({ purpose: 'attempt', tokenHash, email, expiresAt: now + limit.window * 1000 });
-  const { count, nextExpiresAt } = await store.countTokens('attempt', email);
+  const { count, expiresAt } = await store.countAttempt(await sha256Hex(key), now + limit.window * 1000);
   if (count <= limit.max) return undefined;
 
-  // A refused attempt doesn't count: trying on doesn't keep the door shut, or fill the table.
-  await store.consumeToken('attempt', tokenHash);
-  const seconds = Math.max(1, Math.ceil((nextExpiresAt - now) / 1000));
+  // Trying on doesn't keep the door shut: the count ends when it would have.
+  const seconds = Math.max(1, Math.ceil((expiresAt - now) / 1000));
   const minutes = Math.ceil(seconds / 60);
   return authError(
     `Too many attempts. Try again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.`,

@@ -85,7 +85,9 @@ describe('passwords', () => {
     const { open } = application();
     await open().post('/up', owner);
     const answers = await Promise.all(Array.from({ length: 60 }, () => open().post('/in', wrong)));
-    expect(answers.filter((answer) => answer.status === 401).length).toBeLessThanOrEqual(10);
+    // Ten are tried, however many come with them: not more, and not none.
+    expect(answers.filter((answer) => answer.status === 401)).toHaveLength(10);
+    expect(answers.filter((answer) => answer.status === 429)).toHaveLength(50);
   });
 
   it('still let the owner in, from a browser that used the account before', async () => {
@@ -136,7 +138,7 @@ describe('passwords', () => {
   });
 
   it('are counted by the process for a store that can\'t count, also when each request makes its own', async () => {
-    const { countTokens: _count, deleteTokens: _delete, deleteExpired: _expired, ...store } = memoryStore();
+    const { countAttempt: _count, deleteTokens: _delete, deleteExpired: _expired, ...store } = memoryStore();
     const define = createDefine();
     const auth = createAuth(define, {
       resolve: () => ({ store: { ...store } as AuthStore, secret: 'a secret of more than sixteen characters' }),
@@ -202,6 +204,29 @@ describe('requirePasswordToVerify', () => {
     expect((await phone.post('/verify', { token, password: owner.password })).status).toBe(200);
     expect(phone.cookies.has('auwla_session')).toBe(true);
     expect((await phone.post('/verify', { token, password: owner.password })).status).toBe(400);
+  });
+
+  it('gives no session to a password that was replaced while it was checked', async () => {
+    const store = memoryStore();
+    const { open, tokenOf } = application({
+      ...config,
+      store: {
+        ...store,
+        // The owner's reset finishes after the old password was checked, and before the session.
+        async updateUser(id, patch) {
+          if (patch.passwordHash === undefined && patch.emailVerified === true) {
+            await store.updateUser(id, { passwordHash: 'the owner\'s new hash', emailVerified: true });
+            await store.deleteUserSessions(id);
+          }
+          return store.updateUser(id, patch);
+        },
+      },
+    });
+    await open().post('/up', owner);
+    const stranger = open();
+    const answer = await stranger.post('/verify', { token: await tokenOf('verify'), password: owner.password });
+    expect(answer.status).toBe(401);
+    expect(stranger.cookies.has('auwla_session')).toBe(false);
   });
 
   it('counts the passwords tried there with those tried at sign-in', async () => {

@@ -81,8 +81,8 @@ export interface AuthSessionRecord {
 }
 
 /**
- * What a one-time token is for. An `'attempt'` is never sent to anyone: it counts one try at a
- * password or one email asked for (`limits`), with a hash in `email`.
+ * What a one-time token is for. An `'attempt'` is never sent to anyone: it counts tries at one
+ * password, or emails asked for by one address (`limits`), until it expires.
  */
 export type AuthTokenPurpose = 'verify' | 'reset' | 'magic-link' | 'attempt';
 
@@ -170,10 +170,14 @@ export interface AuthStore<TUser extends AuthUser = AuthUser> {
    */
   deleteTokens?(purpose: AuthTokenPurpose, email: string): Promise<void>;
   /**
-   * How many unexpired tokens of this purpose `email` has, and when the first of them expires (Unix
-   * ms). `limits` count with it and `deleteTokens`. Without both, each process counts for itself.
+   * Add one to the count kept for `key`, and give the new count and when it starts over (Unix ms).
+   * The first one, or the first after the count expired, starts it at 1 and ends it at `expiresAt`.
+   *
+   * In one atomic step, so that of many at once each gets a number of its own. `limits` count with
+   * it, and start over with `deleteTokens('attempt', key)`. Without both, each process counts for
+   * itself.
    */
-  countTokens?(purpose: AuthTokenPurpose, email: string): Promise<{ readonly count: number; readonly nextExpiresAt: number }>;
+  countAttempt?(key: string, expiresAt: number): Promise<{ readonly count: number; readonly expiresAt: number }>;
   /** Delete expired tokens and sessions. Called now and then, after an answer. */
   deleteExpired?(): Promise<void>;
 
