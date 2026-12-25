@@ -201,7 +201,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
   function usesMore(code: string, app: CompiledApp, { found, known }: Warm): boolean {
     const { apis, elements, network } = found;
     return usedNativeApis(code, options.leaveOut).some((api) => !apis.includes(api))
-      || usedNativeElements(code + app.madeByCall, app.styles.blurs.length > 0, app.drawsText).some((element) => !elements.includes(element))
+      || usedNativeElements(code + app.madeByCall, app.usedByStyles, app.drawsText).some((element) => !elements.includes(element))
       || (!network && usesNetwork(code))
       // Another language, for an app that carries some.
       || (apis.some((api) => api.name === 'locales') && namedLocales(code).some((tag) => !known.locales.has(tag)))

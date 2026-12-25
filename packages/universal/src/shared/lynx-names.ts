@@ -14,11 +14,20 @@ export function generatedClass(name: string, place: GeneratedPlace | 'backdrop')
 /** The class every HTML element has on a native page, for the first styles a browser gives them (`lynx/styles/html.css`). */
 export const HTML_CLASS = 'aw-html';
 
+/** The class of the page itself, which `:root` selects (`rootAsClass`, `src/css/css-classes.ts`). */
+export const PAGE_CLASS = 'aw-page';
+
 /** What the class of a component's own styles begins with. */
 export const SCOPE_CLASS_PREFIX = 'aw-s-';
 
 /** The variable with the color of the words, where an app draws something else in it (`css-companions.ts`). */
 export const COLOR_VARIABLE = '--aw-color';
+
+/** The variable with the height of the lines, for what has letters of a size of its own (`css-companions.ts`). */
+export const LINE_HEIGHT_VARIABLE = '--aw-line-height';
+
+/** The height of the lines where it is asked for: as high as the letters need where no style says it, as in a browser. */
+export const LINE_HEIGHT_HERE = `var(${LINE_HEIGHT_VARIABLE}, normal)`;
 
 /** An edge of the safe area, and the pixels it is to be at least: `max(16px, env(safe-area-inset-top))`. */
 export interface LeastInset {

@@ -342,19 +342,22 @@ it('gives handlers a web-shaped event that bubbles up from the element Lynx name
     seen.push('view');
   });
 
-  // The finger lands on the label, which does not listen: Lynx delivers it to the card.
+  // The finger lands on the label, which does not listen: Lynx delivers it to the card. The page is scrolled.
+  stubGlobal('scrollY', 300);
   fake(card).listeners.get('touchstart')!({
     target: { uid: fake(label).id },
     timestamp: 42,
-    touches: [{ identifier: 3, clientX: 10, clientY: 20, pageX: 11, pageY: 21 }],
+    // Lynx's `client` is in the window, 24 pixels of it the status bar, and its `page` is in what the page shows.
+    touches: [{ identifier: 3, clientX: 10, clientY: 44, pageX: 10, pageY: 20 }],
   });
   expect(seen).toEqual(['card, target label', 'view']);
   expect(event).toMatchObject({
     type: 'pointerdown',
     clientX: 10,
     clientY: 20,
-    pageX: 11,
-    pageY: 21,
+    screenY: 44,
+    pageX: 10,
+    pageY: 320,
     pointerId: 3,
     pointerType: 'touch',
     buttons: 1,
@@ -1030,6 +1033,24 @@ it('has a color of the element itself in the variable that `currentColor` is', a
     box.setAttribute('style', 'color: teal');
     expect(fake(box).attributes.get('inline-styles')).toBe('color: teal');
   });
+});
+
+it('has a height of the lines of the element itself in the variable that the others ask for', async () => {
+  await withStyles('.text{line-height:1.5}', () => {
+    const box = NativeNode.element('div', 0);
+    box.setAttribute('style', 'line-height: 1.2');
+    expect(fake(box).attributes.get('inline-styles')).toBe('--aw-line-height: 1.2; line-height: 1.2');
+    box.setAttribute('style', 'font-size: 11px');
+    expect(fake(box).attributes.get('inline-styles')).toBe('line-height: var(--aw-line-height, normal); font-size: 11px');
+    box.setAttribute('style', 'width: 4px');
+    expect(fake(box).attributes.get('inline-styles')).toBe('width: 4px');
+  });
+});
+
+it('gives the page the class that `:root` selects', () => {
+  const page = fakeElement('page');
+  NativeNode.page(page as never);
+  expect(page.classes).toBe('aw-page');
 });
 
 it('lays a fixed element over the fixed element it is in', async () => {

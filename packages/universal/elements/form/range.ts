@@ -67,8 +67,7 @@ export class Range {
     __SetAttribute(element, 'consume-slide-event', ACROSS);
 
     const follow = (event: ElementEvent) => {
-      const { clientX, pageX } = touchOf(event);
-      const x = clientX ?? pageX;
+      const { clientX: x } = touchOf(event);
       if (this.place !== undefined && this.place.width > 0 && x !== undefined) {
         moved(Math.min(1, Math.max(0, (x - this.place.left) / this.place.width)));
       }

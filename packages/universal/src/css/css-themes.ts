@@ -9,7 +9,7 @@ import { placementsOf } from './css-hints.ts';
 import type { CssNotes } from './css-notes.ts';
 import { classesIn, classesOfSubject, isForPage } from './css-selectors.ts';
 import { valueOf } from './css-values.ts';
-import { SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
+import { PAGE_CLASS, SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
 
 /** Note the sizes of the window at which a `@media` begins or ends. */
 export function noteBreakpoints(ast: CssNode, notes: CssNotes): void {
@@ -77,7 +77,7 @@ export function notePageVars(rule: Rule, media: string, notes: CssNotes): void {
       }
       if (pageColor !== undefined) {
         notes.colors?.push({
-          classes: ['aw-page', ...classes],
+          classes: [PAGE_CLASS, ...classes],
           ...(media === '' ? {} : { media }),
           color: pageColor.value,
           ...(pageColor.important ? { important: true } : {}),

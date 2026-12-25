@@ -196,6 +196,7 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 | A web page | XElement `webview` | `<WebView>` |
 | What an app draws itself | nothing | `<canvas>`, [canvas.ts](../packages/universal/elements/canvas/canvas.ts) ([below](html-elements.md#canvas)) |
 | Blurring what is behind | XElement `blur-view` | `backdrop-filter`, [blur.ts](../packages/universal/elements/blur/blur.ts) |
+| A background in tiles | `view`, which rounds their size | the same `view` with a background of ours, on Android, [tiles](../packages/universal/elements/tiles/about.ts) |
 | A row's or view's coming on the screen | exposure events, `IntersectionObserver` | not connected |
 
 The XElements are libraries of their own on Android. An app gets only the ones it uses, as the build finds them in
@@ -459,6 +460,11 @@ The handler receives a web-shaped event ([native-events.ts](../packages/universa
 `pointerType` (`touch` or `mouse`), `button` and `buttons`,
 `preventDefault()`, `stopPropagation()` and `composedPath()`. Lynx's own event is
 `event.nativeEvent`. The modifier keys are those of a mouse event, and read false for a touch and a click: Lynx does not report them there.
+
+**Where a touch is.** Lynx's own `clientX` and `clientY` of a touch count from the corner of the phone's window, status bar and all. Its `pageX` and
+`pageY` count from the page's corner, as `getBoundingClientRect()` does. So the web's `clientX` is Lynx's `pageX` (`touchOf`), the web's `screenX` is
+Lynx's `clientX`, and `pageY` is `clientY` with `window.scrollY` on top. Taken by their names, every touch counted as one status bar lower than the
+finger, and nothing could be painted at the top of a canvas. A mouse on the desktop is given in the page's coordinates already.
 
 **A mouse sends no touches.** For long the tree listened for touches alone, and no app on the desktop heard a pointer: nothing could be painted,
 swiped or dragged with a mouse, a slider neither. A phone has no listener for the mouse's events (`isPhone`). Lynx numbers a mouse's buttons in
@@ -764,6 +770,22 @@ Lynx plugin has no option for them:
 
 The build also sets `targetSdkVersion` to 3.5, where Lynx's own plugin says 3.2. With the lower one Lynx keeps old
 mistakes for old pages: a text in something with `display: none` was still drawn on Android, at the top left corner.
+
+**The newer of Lynx's two style engines** is switched on in the bundle's page config, with `enableNewStylingPipeline` (`PAGE_CONFIG` in
+[native-build.ts](../packages/universal/src/build/native-build.ts)). The older one keeps a copy of what an element inherits, and lays that over the
+element's own `color` when something further out changes: the word on a selected button went dark on dark after a page change. The new one has
+two faults of its own, and the build writes the CSS so that they do not show:
+
+- An inherited `line-height` without a unit is multiplied by the size of the letters further out. Each `line-height` is also given to the variable
+  `--aw-line-height`, and what has a `font-size` of its own takes it from there (`followLines`,
+  [css-companions.ts](../packages/universal/src/css/css-companions.ts)).
+- The variables of a plain `:root` win over those of any other rule on the page's element, so `:root[data-theme='dark'] { --bg: … }` did nothing.
+  Every `:root` becomes the class `.aw-page`, which weighs the same and which the page's element always has (`rootAsClass`,
+  [css-classes.ts](../packages/universal/src/css/css-classes.ts)).
+
+**Tiles of a broken size, on Android.** Lynx rounds the size of a background's tile to whole pixels and steps by that, so the 32nd line of a grid with
+`background-size: calc(100% / 32)` was ten pixels off. [TiledDrawable.java](../packages/universal/elements/tiles/android/TiledDrawable.java) steps by
+the real size and rounds only where each tile begins and ends. An app gets it when its styles lay tiles (`laysTiles`), in place of Lynx's own `view`.
 
 `display: block` becomes `display: linear`. Lynx has a `block`, but its children are only as wide as what is in
 them; its `linear` lays out as a browser's block does.

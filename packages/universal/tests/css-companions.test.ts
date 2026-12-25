@@ -24,7 +24,7 @@ it('follows a weight through another variable, and has what stands in for one th
 });
 
 it('leaves weights alone in an app without a font of its own', () => {
-  const css = ':root{--heavy:700}.a{font-weight:var(--heavy)}';
+  const css = '.shop{--heavy:700}.a{font-weight:var(--heavy)}';
   expect(toLynxCss(css)).toBe(css);
 });
 

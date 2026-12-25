@@ -30,8 +30,10 @@ import { createApplication, fileSystemHost, importCandidates, type Application, 
 import { asOnDisk } from './disk-path.ts';
 import { HTML_TAGS, PLAIN_TAGS } from '../shared/html-tags.ts';
 import type { CssNotes } from '../css/css-notes.ts';
+import { laysTiles } from '../css/css-effects.ts';
 import { cssContext, flatCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
+import type { UsedByStyles } from '../../elements/element.ts';
 import type { NativeElement } from '../../elements/index.ts';
 import { namedLocales, usedNativeApis, usesNetwork } from './native-apis.ts';
 import { fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
@@ -170,7 +172,7 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
   // 3. The page. The router comes with routes; the network with a server or with routes, as the
   //    router makes a `Request` for each page it prepares. An app with neither may still call
   //    another site's API, which only its bundle tells (4).
-  const { router, styles } = compiled;
+  const { router } = compiled;
   let network = options.server !== undefined || router;
   const entry = join(work, PAGE_ENTRY);
   const locales = join(work, LOCALES_MODULE);
@@ -217,7 +219,7 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     router,
     network,
     apis,
-    elements: usedNativeElements(bundled + compiled.madeByCall, styles.blurs.length > 0, compiled.drawsText),
+    elements: usedNativeElements(bundled + compiled.madeByCall, compiled.usedByStyles, compiled.drawsText),
     leavesRoom: compiled.leavesRoom,
     fonts,
   };
@@ -311,6 +313,8 @@ export interface CompiledApp {
   readonly drawsText: boolean;
   /** Whether its styles leave room for the phone's status bar (`NativeBuild`). */
   readonly leavesRoom: boolean;
+  /** What its styles do that takes an element of its own on Android (`native-elements.ts`). */
+  readonly usedByStyles: UsedByStyles;
   /** The elements that no template has, as one would have them: `["svg"]`. */
   readonly madeByCall: string;
   /** The files of `BROWSER_PARTS` that it needs. */
@@ -387,6 +391,10 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
   const sheets = Object.entries(client.css ?? {}).map(([path, css]) => [path, flatCss(css)] as const);
   const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family));
+  if (Object.values(client.output).some((code) => /\bline-height\b|\blineHeight\b/.test(code))) {
+    // An element's own `style` says it, which reaches what the rules below are for.
+    context.notes.followsLines = true;
+  }
   for (const [path, css] of sheets) {
     files.set(path, toLynxCss(css, context));
   }
@@ -405,7 +413,12 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   ];
   const readsData = /@auwla\/data\b/.test(code);
   const fingerprint = createHash('sha256').update(modules).digest('hex').slice(0, 16);
-  return { browserParts, readsData, usesCookies: COOKIES_IN_CODE.test(code), fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), leavesRoom: ROOM_AT_TOP.test([...sheets.map(([, css]) => css), withoutComments(code)].join('\n')), madeByCall };
+  const usedByStyles: UsedByStyles = {
+    blurs: context.notes.blurs.length > 0,
+    // An element's own `style` may say it too.
+    tiles: sheets.some(([, css]) => laysTiles(css)) || /\bbackground-?size\b/i.test(modules),
+  };
+  return { usedByStyles, browserParts, readsData, usesCookies: COOKIES_IN_CODE.test(code), fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), leavesRoom: ROOM_AT_TOP.test([...sheets.map(([, css]) => css), withoutComments(code)].join('\n')), madeByCall };
 }
 
 /** The text of the page's entry, for a compiled app in the folder `work`. */
@@ -789,6 +802,29 @@ const TEMPLATE_CSS_OPTIONS = {
 };
 
 /**
+ * How the engine is to run the page.
+ * https://github.com/lynx-family/lynx/blob/develop/core/template_bundle/template_codec/binary_decoder/lynx_config.yml
+ */
+const PAGE_CONFIG = {
+  enableEventHandleRefactor: true,
+  // Lynx's own `fetch` gives a response body as a stream only with this on (`lynx/network/background.ts`).
+  enableFetchAPIStandardStreaming: true,
+  // An element's own `style` may read the safe area's sizes, which are CSS variables here (`lynx/layout/safe-area.ts`).
+  enableCSSInlineVariables: true,
+  // `@media` in the style sheets, which Lynx leaves out without this: above all `(prefers-color-scheme: dark)`, and
+  // sizes such as `(min-width: 600px)`.
+  enableCSSRule: true,
+  // The buttons of a mouse by the web's numbers: 0 for the main one, 2 for the one that opens a menu.
+  alignMouseEventWithW3C: true,
+  /**
+   * Work an element's styles out from all that counts for it, each time. Lynx's older way puts what changed over what the
+   * element took from around it when it was made. So a button that turned white had the dark letters of the page again
+   * after its next change of any kind, a mouse over it, or its page having been away.
+   */
+  enableNewStylingPipeline: true,
+};
+
+/**
  * What Lynx's plugin rewrites for ES2017 though the engine of the main thread, PrimJS, reads it: `name = value` and
  * `#name` in a class. Rewritten, each field of each object is a call of `Object.defineProperty`'s stand-in and each
  * private one a look in a `WeakMap`, in an engine that only interprets: opening a chat of 120 messages made 680,000 of
@@ -1005,20 +1041,8 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
       tools: { lightningcssLoader: false, ...(options.stays === true ? { rspack: { cache: true, incremental: 'advance-silent' as const } } : {}) },
       plugins: [
         pluginLynx({ output: { filename: { bundle: '[name].bundle' } } }),
-        pluginLynxConfig({
-          enableEventHandleRefactor: true,
-          // Lynx's own `fetch` gives a response body as a stream only with this on
-          // (`lynx/network/background.ts`).
-          enableFetchAPIStandardStreaming: true,
-          // An element's own `style` may read the safe area's sizes, which are CSS variables here
-          // (`lynx/layout/safe-area.ts`).
-          enableCSSInlineVariables: true,
-          // `@media` in the style sheets, which Lynx leaves out without this: above all
-          // `(prefers-color-scheme: dark)`, and sizes such as `(min-width: 600px)`.
-          enableCSSRule: true,
-          // The buttons of a mouse by the web's numbers: 0 for the main one, 2 for the one that opens a menu.
-          alignMouseEventWithW3C: true,
-        }),
+        // The plugin's own list lacks some of what the engine knows, so it is given ours.
+        pluginLynxConfig(PAGE_CONFIG, { configKeys: Object.keys(PAGE_CONFIG), validate: (config) => config as typeof PAGE_CONFIG }),
         pluginAuwlaLynxCss,
         pluginMainThreadSyntax,
         pluginCompiledAuwla,

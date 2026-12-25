@@ -1,6 +1,7 @@
 /** Which of Lynx's elements an app's finished code uses (`src/build/native-elements.ts`). */
 import { expect, it } from 'bun:test';
 import { usedNativeElements } from '../src/build/native-elements.ts';
+import { laysTiles } from '../src/css/css-effects.ts';
 
 const used = (code: string) => usedNativeElements(code).map(({ name }) => name);
 
@@ -17,8 +18,21 @@ it.each([
   expect(used(code)).toEqual(expected);
 });
 
-it('takes blurring from the style sheets', () => {
-  expect(usedNativeElements('', true).map(({ name }) => name)).toEqual(['blur']);
+it('takes blurring and tiles from the styles', () => {
+  expect(usedNativeElements('', { blurs: true, tiles: false }).map(({ name }) => name)).toEqual(['blur']);
+  expect(usedNativeElements('', { blurs: false, tiles: true }).map(({ name }) => name)).toEqual(['tiles']);
+});
+
+it.each([
+  ['a size in pixels', '.a{background-image:linear-gradient(red,blue);background-size:22px 22px}', true],
+  ['a part of the box', '.a{background-size:3.125% 100%}', true],
+  ['a size in the shorthand', '.a{background:url(dots.png) 0 0 / 22px}', true],
+  ['a size in a variable', '.a{background-size:var(--dot)}', true],
+  ['a picture that fills its box', '.a{background:url(a.png) center / cover}.b{background-size:100% auto}', false],
+  ['one that is there once', '.a{background:url(a.png) no-repeat 0 0 / 12px}', false],
+  ['a color that is partly see-through', '.a{background:rgb(0 0 0 / 5%)}', false],
+])('finds whether a background is laid in tiles: %s', (_what, css, expected) => {
+  expect(laysTiles(css)).toBe(expected);
 });
 
 it('finds a drawing that the compiler makes by a call, as for one whose attributes come from elsewhere', async () => {

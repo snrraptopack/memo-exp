@@ -13,6 +13,7 @@ import { flushPage, pageChanged } from './flush';
 import { NativeStyle } from './native-style';
 import { NativeNode } from './native-tree';
 import { setOwnPageStyle } from '../layout/safe-area';
+import { PAGE_CLASS } from '../../src/shared/lynx-names';
 import { schemeOfPage, selectedAttributes, setPageClasses, tellsThoseWithin } from '../styles/style-notes';
 
 /**
@@ -90,7 +91,7 @@ class DocumentElement implements WithAttributes {
     this.shownClasses = [...this.classList, ...forAttributes];
     const now = this.shownClasses.join(' ');
     setPageClasses(this.shownClasses);
-    __SetClasses(page.element, now);
+    __SetClasses(page.element, `${PAGE_CLASS} ${now}`.trimEnd());
     if (tellsThoseWithin(before, now)) {
       page.tellThoseWithin();
     }

@@ -1,7 +1,7 @@
 /**
  * Outlines, rings, patterns and blurs, which Lynx draws in other ways or not at all.
  */
-import { generate, walk, type CssNode, type List, type ListItem, type Rule } from 'css-tree';
+import { generate, parse, walk, type CssNode, type List, type ListItem, type Rule } from 'css-tree';
 import type { CssNotes } from './css-notes.ts';
 import { classesOfSubject, isForPart } from './css-selectors.ts';
 import { declarationOf, stopsByBox, stopsInPercent, valueOf, type MeasuredStop } from './css-values.ts';
@@ -24,6 +24,42 @@ export function takeBackdropBlur(rule: Rule, notes: CssNotes): void {
       notes.blurs.push({ classes: classesOfSubject(selector), radius });
     }
   }
+}
+
+/** A size with which a background fills its box once, in each direction. */
+const FILLS = /^(?:auto|cover|contain|100%|inherit|initial|unset|none)$/;
+
+/** Whether some rule of `css` repeats a background in tiles of a size: `background-size: 22px 22px`. */
+export function laysTiles(css: string): boolean {
+  if (!css.includes('background')) {
+    return false;
+  }
+  let found = false;
+  walk(parse(css), {
+    visit: 'Block',
+    enter(block) {
+      const said = block.children.toArray().flatMap((node) => (
+        node.type === 'Declaration' && node.property.startsWith('background') ? [{ property: node.property, value: withoutBrackets(valueOf(node)) }] : []
+      ));
+      const sizes = said.flatMap(({ property, value }) => {
+        if (property === 'background-size') {
+          // A number and a name may stand together after `generate`: `100%auto`.
+          return value.match(/[\d.]+(?:%|[a-z]+)?|[a-z-]+/gi) ?? [];
+        }
+        // In the shorthand it follows the place, after a slash: `url(dots.png) 0 0 / 22px 22px`.
+        return [...value.matchAll(/\/\s*([^\s,]+)/g)].map(([, size]) => size!);
+      });
+      const repeats = !said.some(({ value }) => /\bno-repeat\b/.test(value));
+      found ||= repeats && sizes.some((size) => !FILLS.test(size));
+    },
+  });
+  return found;
+}
+
+/** `value` with nothing in its brackets, which may hold slashes and commas of their own: `rgb(0 0 0 / 5%)`. */
+function withoutBrackets(value: string): string {
+  const shorter = value.replace(/\([^()]+\)/g, '()');
+  return shorter === value ? value : withoutBrackets(shorter);
 }
 
 /** The variable with the ring of `outlineWithOffsetAsShadow`. */

@@ -4,11 +4,14 @@
  * Nobody lists them. The build looks for each in the finished bundle, as it does for the native APIs
  * (`native-apis.ts`).
  */
+import type { UsedByStyles } from '../../elements/element.ts';
 import { NATIVE_ELEMENTS, type NativeElement } from '../../elements/index.ts';
 
-/** The elements `code` uses, and whether its style sheets blur what is behind a view. */
-export function usedNativeElements(code: string, blurs = false, drawsText = false): NativeElement[] {
-  return NATIVE_ELEMENTS.filter(({ name, usedAs }) => (usedAs === 'blurs' ? blurs : usedAs.test(code) || (name === 'svg' && drawsText)));
+/** The elements that `code` uses, and its styles. */
+export function usedNativeElements(code: string, byStyles: UsedByStyles = { blurs: false, tiles: false }, drawsText = false): NativeElement[] {
+  return NATIVE_ELEMENTS.filter(({ name, usedAs }) => (
+    typeof usedAs === 'string' ? byStyles[usedAs] : usedAs.test(code) || (name === 'svg' && drawsText)
+  ));
 }
 
 /**

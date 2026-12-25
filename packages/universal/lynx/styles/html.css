@@ -42,6 +42,11 @@
   font-size: 0.83em;
 }
 
+/* The height of the lines goes by the size of the letters, which these have of their own (`followLines`, `src/css/css-companions.ts`). */
+.aw-small, .aw-sub, .aw-sup, .aw-h1, .aw-h2, .aw-h3, .aw-h5, .aw-h6, .aw-sheet-words, .aw-menu-words {
+  line-height: var(--aw-line-height, normal);
+}
+
 .aw-h1 { font-size: 2em; margin: 0.67em 0; }
 .aw-h2 { font-size: 1.5em; margin: 0.83em 0; }
 .aw-h3 { font-size: 1.17em; margin: 1em 0; }
@@ -217,6 +222,7 @@
 
 /* What is typed stands in the middle of the field, whatever the lines of the text around it are. */
 .aw-input {
+  --aw-line-height: normal;
   line-height: normal;
   /*
     On the desktop a text field asks for a width without end where a grid without columns measures it, and the grid takes

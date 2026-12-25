@@ -24,8 +24,25 @@ it('gives :disabled and the document elements their native counterparts', () => 
   expect(toLynxCss(css)).toBe(
     '.add.aw-s-ab-cd.aw-disabled{opacity:0.5}'
       + 'page{background-color:#eee}'
-      + 'page,:root{color:black}',
+      + 'page,.aw-page{color:black}',
   );
+});
+
+it('has a class for `:root`, whose variables Lynx would lay over those of every other rule for the page', () => {
+  expect(toLynxCss(":root{--bg:#fff}:root[data-theme='dark']{--bg:#000}:root:not(.light) .card{color:red}")).toBe(
+    '.aw-page{--bg:#fff}.aw-page.aw-at-0{--bg:#000}.aw-page:not(.light) .card{color:red}',
+  );
+});
+
+it('passes the height of the lines on as a number of the letters it reaches', () => {
+  expect(toLynxCss('body{line-height:1.5}.label{font-size:11px}.title{font-size:2rem;line-height:1.1}.word{color:red}')).toBe(
+    'page{--aw-line-height:1.5;line-height:1.5}.label{line-height:var(--aw-line-height, normal);font-size:11px}'
+      + '.title{font-size:2rem;--aw-line-height:1.1;line-height:1.1}.word{color:red}',
+  );
+  // An app that never says a height has nothing to pass on.
+  expect(toLynxCss('.label{font-size:11px}')).toBe('.label{font-size:11px}');
+  // Nor does one that takes what is around it.
+  expect(toLynxCss('.a{line-height:inherit}')).not.toContain('--aw-line-height:inherit');
 });
 
 it('gives a disabled View\'s [aria-disabled="true"] the native disabled class', () => {
@@ -178,7 +195,7 @@ it('has the page work out the most of a length and an edge of the safe area', ()
 
 it("translates the safe area in the app's own variables", () => {
   expect(toLynxCss(':root{--top: env(safe-area-inset-top);--side: max(12px, env(safe-area-inset-left))}'))
-    .toBe(':root{--top:var(--auwla-safe-area-inset-top,0px);--side:var(--auwla-safe-area-inset-left-least-12,12px)}');
+    .toBe('.aw-page{--top:var(--auwla-safe-area-inset-top,0px);--side:var(--auwla-safe-area-inset-left-least-12,12px)}');
 });
 
 it('notes no sides where nothing is in the middle, or every box has its padding within its width', () => {
@@ -204,7 +221,7 @@ it('makes ::before, ::after and ::backdrop classes of boxes of their own, and no
 it('mixes a variable\'s color anew wherever a theme sets the variable', () => {
   const css = ":root{--accent:#fff}:root[data-theme='dark']{--accent:#000;--other:1px}.bar{background:color-mix(in srgb, var(--accent) 50%, transparent)}";
   expect(toLynxCss(css, cssContext([css]))).toBe(
-    ':root{--accent:#fff;--aw-mix-0:rgba(255, 255, 255, 0.5)}:root.aw-at-0{--accent:#000;--other:1px;--aw-mix-0:rgba(0, 0, 0, 0.5)}.bar{background:var(--aw-mix-0)}',
+    '.aw-page{--accent:#fff;--aw-mix-0:rgba(255, 255, 255, 0.5)}.aw-page.aw-at-0{--accent:#000;--other:1px;--aw-mix-0:rgba(0, 0, 0, 0.5)}.bar{background:var(--aw-mix-0)}',
   );
 });
 
@@ -379,7 +396,7 @@ it('lets a size grow with the window as clamp() does', () => {
 
 it('lets a size in a variable grow, and one that begins with a fixed part', () => {
   expect(toLynxCss(':root{--t:clamp(2.1rem, 1.6rem + 2vw, 3rem)}')).toBe(
-    ':root{--t:2.1rem}@media (min-width:400px){:root{--t:calc(1.6rem + 2vw)}}@media (min-width:1120px){:root{--t:3rem}}',
+    '.aw-page{--t:2.1rem}@media (min-width:400px){.aw-page{--t:calc(1.6rem + 2vw)}}@media (min-width:1120px){.aw-page{--t:3rem}}',
   );
   expect(toLynxCss('.a{padding:0 max(1rem, (100vw - 1000px) / 2)}')).toBe(
     '.a{padding:0 1rem}@media (min-width:1032px){.a{padding-top:0;padding-right:calc((100vw - 1000px)/2);padding-bottom:0;padding-left:calc((100vw - 1000px)/2)}}',
@@ -426,7 +443,7 @@ it('has the children of a stack fill it, whichever rule places them in the grid 
 
 it("keeps a button's quiet kind over the plain one, whose color is a variable", () => {
   const css = ':root{--surface:#fff}.btn{background:var(--surface)}.quiet{background:transparent}';
-  expect(toLynxCss(css)).toBe(':root{--surface:#fff}.btn{background-color:var(--surface);background-image:none}.quiet{background:transparent}');
+  expect(toLynxCss(css)).toBe('.aw-page{--surface:#fff}.btn{background-color:var(--surface);background-image:none}.quiet{background:transparent}');
   expect(toLynxCss('.a{margin:0 var(--b) !important}')).toContain('margin-right:var(--b)!important');
 });
 
@@ -465,7 +482,7 @@ it("asks for Lynx's sticky only where it works, and gives the element a level", 
 
 it('says each part of a `font` by itself, as Lynx has none', () => {
   expect(toLynxCss('.a{font:italic 700 2rem/1.1 Syne, serif}'))
-    .toBe('.a{font-style:italic;font-weight:700;font-size:2rem;line-height:1.1;font-family:Syne,serif}');
+    .toBe('.a{font-style:italic;font-weight:700;font-size:2rem;--aw-line-height:1.1;line-height:1.1;font-family:Syne,serif}');
   expect(toLynxCss('.a{font:14px "Plus Jakarta Sans"}'))
     .toBe('.a{font-style:normal;font-weight:normal;font-size:14px;font-family:"Plus Jakarta Sans"}');
   // Lynx would look for a font with the name "inherit".

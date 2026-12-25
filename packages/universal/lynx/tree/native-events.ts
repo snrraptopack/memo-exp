@@ -35,6 +35,17 @@ interface LynxTouch {
   readonly y?: number;
 }
 
+/** Where a finger or the mouse is, in the words of the web. */
+interface PointerPlace {
+  readonly identifier?: number | undefined;
+  /** In the page, from its left and top edge as it stands on the screen. */
+  readonly clientX?: number | undefined;
+  readonly clientY?: number | undefined;
+  /** In the window, with the phone's own bars. */
+  readonly screenX?: number | undefined;
+  readonly screenY?: number | undefined;
+}
+
 /** What the event needs of the nodes it passes: any object works as a target. */
 export type EventTargetNode = object;
 
@@ -57,6 +68,8 @@ export class NativeEvent {
   readonly clientY: number;
   readonly pageX: number;
   readonly pageY: number;
+  readonly screenX: number;
+  readonly screenY: number;
   readonly pointerId: number;
   readonly pointerType: 'touch' | 'mouse';
   readonly isPrimary = true;
@@ -93,10 +106,13 @@ export class NativeEvent {
     this.detail = type === 'click' ? 1 : 0;
 
     const point = touchOf(nativeEvent);
-    this.clientX = point.clientX ?? point.x ?? 0;
-    this.clientY = point.clientY ?? point.y ?? 0;
-    this.pageX = point.pageX ?? this.clientX;
-    this.pageY = point.pageY ?? this.clientY;
+    this.clientX = point.clientX ?? 0;
+    this.clientY = point.clientY ?? 0;
+    this.screenX = point.screenX ?? this.clientX;
+    this.screenY = point.screenY ?? this.clientY;
+    // With what is scrolled away above it (`layout/page-scroll.ts`). A page never scrolls to the side.
+    this.pageX = this.clientX;
+    this.pageY = this.clientY + ((globalThis as { scrollY?: number }).scrollY ?? 0);
     this.pointerId = fingerOf(point);
 
     const isMouse = isMouseEvent(nativeEvent);
@@ -109,15 +125,6 @@ export class NativeEvent {
     this.ctrlKey = nativeEvent.ctrlKey === true;
     this.metaKey = nativeEvent.metaKey === true;
     this.shiftKey = nativeEvent.shiftKey === true;
-  }
-
-  /** The position on the screen. A Lynx page fills its view, so it is the client position. */
-  get screenX(): number {
-    return this.clientX;
-  }
-
-  get screenY(): number {
-    return this.clientY;
   }
 
   get x(): number {
@@ -178,7 +185,7 @@ const LAST_FINGER = 31;
  * Lynx has such numbers only for a page that asks for several fingers. For one finger it gives a place in its own memory,
  * which may be another one for each event. On Android it was, and no swipe that compared the numbers followed the finger.
  */
-function fingerOf(touch: LynxTouch): number {
+function fingerOf(touch: PointerPlace): number {
   const { identifier } = touch;
   return identifier !== undefined && identifier >= 0 && identifier <= LAST_FINGER ? identifier : 1;
 }
@@ -191,15 +198,25 @@ function buttonOf(type: string, { button }: ElementEvent): number {
 /**
  * The touch an event is about: the one that changed (the finger lifted, for a `touchend`), else
  * the first one down, else the position in `detail`, which a `tap` carries. An event of a mouse has it itself.
+ *
+ * `clientX` and `clientY` are in the page, as in a browser and as the boxes of the elements are. For Lynx those are
+ * `pageX` and `pageY`, whatever is scrolled. Its own `clientY` counts from the top of the phone's window, with the status
+ * bar: a picture painted at `clientY` less the canvas's `top` was painted a finger's breadth too low.
  */
-export function touchOf(event: ElementEvent): LynxTouch {
+export function touchOf(event: ElementEvent): PointerPlace {
   if (isMouseEvent(event)) {
-    return event as LynxTouch;
+    return event as PointerPlace;
   }
   const changed = event.changedTouches as readonly LynxTouch[] | undefined;
   const touches = event.touches as readonly LynxTouch[] | undefined;
-  const detail = event.detail as LynxTouch | undefined;
-  return changed?.[0] ?? touches?.[0] ?? detail ?? {};
+  const touch = changed?.[0] ?? touches?.[0] ?? (event.detail as LynxTouch | undefined) ?? {};
+  return {
+    identifier: touch.identifier,
+    clientX: touch.pageX ?? touch.clientX ?? touch.x,
+    clientY: touch.pageY ?? touch.clientY ?? touch.y,
+    screenX: touch.clientX,
+    screenY: touch.clientY,
+  };
 }
 
 /*

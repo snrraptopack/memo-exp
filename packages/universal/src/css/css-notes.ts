@@ -16,6 +16,8 @@ export interface CssNotes {
   readonly scopedVars?: ScopedVars[];
   /** Whether the app draws something in the color of the words, which is a variable then (`css-companions.ts`). */
   followsColor?: true;
+  /** Whether the app says how high its lines are, which is in a variable then too (`css-companions.ts`). */
+  followsLines?: true;
   /** The attributes some style selects by, and the class that stands for each. */
   readonly attributes: { readonly name: string; readonly value: string | null; readonly className: string }[];
   /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */

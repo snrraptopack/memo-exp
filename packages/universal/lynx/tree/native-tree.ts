@@ -58,7 +58,7 @@ import { DRAWING_TAG } from '../../elements/svg/drawing';
 import { drawText, recolorWithin, redraw, redrawWithin } from '../../elements/svg/redraw';
 import type { Player } from '../../elements/video/player';
 import { HTML_TAGS, SILENT_TAGS, tagClass } from '../../src/shared/html-tags';
-import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, type GeneratedPlace } from '../../src/shared/lynx-names';
+import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, PAGE_CLASS, type GeneratedPlace } from '../../src/shared/lynx-names';
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
 import { Flow, isFlowTag, SCROLLER } from '../layout/flow';
 import { RowList } from '../layout/list';
@@ -69,7 +69,7 @@ import { showPageStyle, withSafeAreaVariables } from '../layout/safe-area';
 import { hasSticky } from '../layout/sticky';
 import { keepSticky, type StickyBox } from '../layout/sticky-box';
 import { isPhone } from '../platform';
-import { colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from '../styles/style-notes';
+import { colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, withLineVariable, type Hints } from '../styles/style-notes';
 import { hearOutside, setActiveElement } from '../web-platform/device';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { ancestorsOf } from './ancestors';
@@ -380,6 +380,8 @@ export class NativeNode extends TagMembers {
   static page(element: ElementRef): NativeNode {
     const page = new NativeNode(ELEMENT, element, 'page');
     page.isPage = true;
+    // What `:root` selects. The app's own classes for the page join it (`document.ts`).
+    __SetClasses(element, PAGE_CLASS);
     namePage(element);
     showPageStyle(element);
     if (__AUWLA_HTML__) {
@@ -1346,7 +1348,7 @@ export class NativeNode extends TagMembers {
     }
     style += this.field?.style ?? '';
     style += this.kind?.attributeStyle?.((name) => this.getAttribute(name)) ?? '';
-    style += withLimitsLifted(withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? '')));
+    style += withLimitsLifted(withLineVariable(withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? ''))));
     style += sticky?.styleAfter ?? '';
     if (this.isLevelOff) {
       style += '; z-index: 0;';

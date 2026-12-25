@@ -77,6 +77,8 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
           weights.push(valueOf(node));
         } else if (/^(?:color|text-transform)$/.test(node.property)) {
           asked.push(valueOf(node));
+        } else if (node.property === 'line-height' || (node.property === 'font' && valueOf(node).includes('/'))) {
+          notes.followsLines = true;
         } else if (notes.followsColor === undefined && takesColorHere(node.property, valueOf(node).trim())) {
           notes.followsColor = true;
         }
