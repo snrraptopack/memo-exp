@@ -36,10 +36,11 @@ Other libraries:
 | `fast-check` | generates test programs and shrinks failures (`testing.md`), so we don't write our own shrinker |
 
 Development uses Bun's native `bun check`, with the root engine floor
-`>=1.4.3-0`. The root now requests `@types/bun` `^1.4.4`, rather than `latest`;
-`bun.lock` resolves both `@types/bun` and `bun-types` to 1.4.4. A frozen install
-and the compiler/runtime package checks validate this development-only
-update; it does not change the browser runtime or emitted programs.
+`>=1.5.0-0` and Node 26, the current LTS (2026-12-25). The workflows name Bun 1.5.0 rather than
+`canary`, so a run can be repeated. This is for development only: a built app's server still runs on
+Node 24.11 or later, and the packages are built for it (`target: 'node24'`). Vercel's Node Functions
+are built for Node 26, which a prebuilt deployment needs Vercel CLI 65.8.0 for, and its Bun ones for
+1.4, the newest it names.
 
 ## Rules
 

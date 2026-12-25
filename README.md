@@ -75,7 +75,7 @@ Each has a way around it, in [What Auwla doesn't do yet](./docs-next/limits.md):
 | | |
 | --- | --- |
 | Node | 24.11 or later |
-| Bun | 1.4.3 or later |
+| Bun | 1.5 or later |
 | Vite | 8 |
 | TypeScript | 7.1 to check `.auwla` files. Any recent version for `.tsx` |
 | Browsers | Chrome and Edge are tested. Firefox and Safari are not tested yet |

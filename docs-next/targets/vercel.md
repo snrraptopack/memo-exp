@@ -2,7 +2,7 @@
 
 Auwla builds directly to Vercel's Build Output API (`.vercel/output`). Browser
 assets are served from Vercel's CDN, while SSR, server functions, live reads and
-WebSockets run in a Function on Bun (`vercel-bun`) or Node.js 24
+WebSockets run in a Function on Bun (`vercel-bun`) or Node.js 26
 (`vercel-node`).
 
 ## Setup
@@ -69,3 +69,6 @@ auwla build
 auwla start
 bunx vercel deploy --prebuilt
 ```
+
+A `vercel-node` build runs on Node.js 26, which needs Vercel CLI 65.8.0 or
+later.

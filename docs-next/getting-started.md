@@ -1,6 +1,6 @@
 # Getting started
 
-You'll need Node 24.11 or newer. Bun 1.4.3 or newer works too.
+You'll need Node 24.11 or newer. Bun 1.5 or newer works too.
 
 The starter and these guides use `.auwla`. For type checking and editor features
 in `.auwla` files, use **TypeScript 7.1**. If you prefer to stay on your

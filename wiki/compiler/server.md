@@ -593,7 +593,7 @@ deployment target is the compiler's, not a bundler plugin's (`../decisions.md`, 
   (`@auwla/adapters/bun`).
 - `vercel-bun` and `vercel-node`: `hostEntryModule` generates a Function handler around the same
   `app.fetch`. The project writes Vercel's Build Output API layout with `writeVercelOutput` and
-  sets the function's runtime to `bun1.4.x` or `nodejs24.x`.
+  sets the function's runtime to `bun1.4.x` or `nodejs26.x`.
   The static files are matched first and the Function receives the original request for SSR and
   server functions. The client shell stays inside the server bundle.
   `@auwla/adapters/vercel` passes Vercel's `waitUntil` to the request context, including upgrades.

@@ -183,7 +183,7 @@ normal 404 instead of looping.
 
 ### Vercel
 
-Set `runtime` to `'vercel-bun'` (Bun 1.4) or `'vercel-node'` (Node.js 24) in
+Set `runtime` to `'vercel-bun'` (Bun 1.4) or `'vercel-node'` (Node.js 26) in
 `vite.config.ts`, or pass `--runtime` to the compiler CLI. `auwla build` writes
 `.vercel/output`, placing browser assets on Vercel's CDN and bundling SSR,
 server functions, live reads and WebSockets into the Function:

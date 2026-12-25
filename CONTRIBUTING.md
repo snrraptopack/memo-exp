@@ -9,7 +9,7 @@ Please read the [code of conduct](./CODE_OF_CONDUCT.md) first.
 
 ## Set up
 
-You need [Bun](https://bun.sh) 1.4.3 or later and Node 24.11 or later.
+You need [Bun](https://bun.sh) 1.5 or later and Node 26 or later.
 
 ```bash
 git clone https://github.com/amiheretheophilus/auwla.git
