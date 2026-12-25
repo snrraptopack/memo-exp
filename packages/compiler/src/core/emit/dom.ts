@@ -102,14 +102,16 @@ function observedCalls(plan: ModulePlan): Set<Node> {
 /** Preserve module syntax and exports, replacing planned functions on a fresh tree. */
 export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeSplits: readonly RouteSplitRead[] = []): Node {
   const module = plan.module.module;
-  const hasRenderWork = plan.components.size > 0 || plan.sharedOwners.length > 0
-    || plan.values.length > 0 || plan.calls.length > 0 || plan.componentReferences.size > 0 || plan.effects.calls.length > 0
+  const buildsOrWrites = plan.components.size > 0 || plan.sharedOwners.length > 0
+    || plan.values.length > 0 || plan.calls.length > 0 || plan.effects.calls.length > 0
     || plan.sourceFlow !== undefined || (plan.capturedImports?.size ?? 0) > 0
     || (plan.importedMutations?.length ?? 0) > 0
     || module.bindings.some((binding) => namespaceModule(binding) !== null);
+  const hasRenderWork = buildsOrWrites || plan.componentReferences.size > 0;
   // A `try` restores a build and an `await` flushes writes (`recovery.ts`, `await.ts`); server-only
-  // code that renders nothing has neither a build nor writes to keep.
-  const guardsWrites = !(plan.serverOnly === true && !hasRenderWork)
+  // code that renders nothing has neither a build nor writes to keep. Naming a component renders
+  // nothing: the entry's `app.ssr(App)` needs the runtime, and its route handlers' `await`s don't.
+  const guardsWrites = !(plan.serverOnly === true && !buildsOrWrites)
     && findAll(module.program, ['TryStatement', 'AwaitExpression']).length > 0;
   // A server build gives each render its own copy of state a render writes (`request-dom.ts`).
   const serverState = options.routedEnvironment === 'server' ? plan.requestOwned : undefined;

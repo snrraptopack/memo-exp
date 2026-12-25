@@ -447,6 +447,28 @@ export const saveUser = define.function({ async post({ services }, name) { retur
     }
   });
 
+  it("keep the entry's route handlers plain, though it hands a component to ssr", async () => {
+    // Found by `bench/meta-frameworks` (2026-12-25): naming `App` counted as rendering, so every
+    // `await` and `try` in the entry got the browser's write flush and build recovery, in each request.
+    const files = {
+      ...FILES,
+      './server.ts': `${FILES['./server.ts']}
+app.post('/api/notes', async ({ request }) => {
+  try { return { note: await request.json() }; } catch { return { note: null }; }
+});
+`,
+    };
+    const build = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) }).build();
+    expect(build.server?.ok).toBe(true);
+    if (build.server?.ok !== true) return;
+    const entry = build.server.output['./server.ts']!;
+    expect(entry).toContain('await request.json()');
+    expect(entry).not.toMatch(/WritesBeforeAwait|WritesAfterAwait|_restoreBuild/);
+    // The component is still handed over as one, with the runtime that needs.
+    expect(entry).toContain('_MD.componentValue(App)');
+    expect(entry).toMatch(/import \* as _MD from/);
+  });
+
   it('read server code a source language owns like .ts: functions, services and #server/ modules', async () => {
     // `.toy` is TSX after a `// toy` line the author did not write: the TSX's offsets are all
     // one line below the authored ones. The compiler must know no particular language.
