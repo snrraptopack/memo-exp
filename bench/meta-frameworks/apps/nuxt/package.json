@@ -1,0 +1,11 @@
+{
+  "name": "bench-meta-nuxt",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "nuxt": "4.7.1",
+    "vue": "3.5.48",
+    "vue-router": "5.7.7",
+    "zod": "4.6.7"
+  }
+}
