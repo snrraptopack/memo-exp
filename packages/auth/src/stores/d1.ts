@@ -332,6 +332,13 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
       };
     },
 
+    async deleteTokens(purpose: AuthTokenPurpose, email: string) {
+      await db
+        .prepare(`DELETE FROM ${tokensTable} WHERE purpose = ? AND email = ?`)
+        .bind(purpose, normalizeEmail(email))
+        .run();
+    },
+
     async getOAuthAccount(provider: string, providerUserId: string) {
       const row = await db
         .prepare(

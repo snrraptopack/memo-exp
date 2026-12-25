@@ -115,20 +115,45 @@ export function normalizeBasePath(basePath?: string): string {
 export function safeRedirectPath(candidate: string | null | undefined, fallback: string): string {
   if (!candidate) return fallback;
   const trimmed = candidate.trim();
-  if (
-    !trimmed.startsWith('/') ||
-    trimmed.startsWith('//') ||
-    trimmed.includes('\\') ||
-    /[\r\n\0]/.test(trimmed)
-  ) {
+  // A browser drops tabs and newlines before it reads a URL, so `/<tab>/evil.com` is `//evil.com`.
+  // oxlint-disable-next-line no-control-regex -- control characters are what this refuses
+  if (!trimmed.startsWith('/') || trimmed.includes('\\') || /[\u0000-\u001f\u007f]/.test(trimmed)) return fallback;
+  try {
+    // Read as the browser will: whatever it takes for another site isn't a path of this one.
+    return new URL(trimmed, 'http://site.invalid').origin === 'http://site.invalid' ? trimmed : fallback;
+  } catch {
     return fallback;
   }
-  return trimmed;
 }
 
-/** Normalize an email address for lookup and storage. */
-export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
+/** The origin of `baseUrl`, checked. */
+export function baseOrigin(baseUrl: string): string {
+  try {
+    const url = new URL(baseUrl);
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.origin;
+  } catch {
+    // Refused below.
+  }
+  throw new TypeError(`@auwla/auth: baseUrl must be your site's address, like 'https://example.com', got '${baseUrl}'`);
+}
+
+/**
+ * The origin for a link in an email, or `null` when it can't be known.
+ *
+ * It must not come from the request: whoever sends one chooses its `Host`, so a reset asked for
+ * someone else with `Host: evil.com` would mail them a link that hands their token to evil.com. Only
+ * this machine's own address is taken as it is, and any while developing or testing.
+ */
+export function emailLinkOrigin(url: URL, baseUrl: string | undefined): string | null {
+  if (baseUrl !== undefined) return baseOrigin(baseUrl);
+  if (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]') return url.origin;
+  const mode = typeof process === 'undefined' ? undefined : process.env?.NODE_ENV;
+  return mode === 'development' || mode === 'test' ? url.origin : null;
+}
+
+/** Normalize an email address for lookup and storage. A client may send anything: what isn't text is no address. */
+export function normalizeEmail(email: unknown): string {
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
 }
 
 /** Basic RFC-practical email format validation. */

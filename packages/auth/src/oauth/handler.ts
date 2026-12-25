@@ -6,7 +6,7 @@ import {
   signValue,
   verifySignedValue,
 } from '../core/crypto';
-import { isHttpsRequest, safeRedirectPath } from '../core/http';
+import { baseOrigin, isHttpsRequest, safeRedirectPath } from '../core/http';
 import type { AuthUser, BuiltInAuthConfig } from '../types';
 import { githubOAuthProvider } from './github';
 import { googleOAuthProvider } from './google';
@@ -189,7 +189,8 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
   const secure = isHttpsRequest(ctx.request);
   const stateCookie = oauthCookieName(config);
   const defaultRedirect = safeRedirectPath(config.oauth?.redirectTo, '/');
-  const redirectUri = credentials.redirectUri ?? `${ctx.url.origin}${basePath}/oauth/${definition.id}/callback`;
+  const siteOrigin = config.baseUrl === undefined ? ctx.url.origin : baseOrigin(config.baseUrl);
+  const redirectUri = credentials.redirectUri ?? `${siteOrigin}${basePath}/oauth/${definition.id}/callback`;
 
   if (!route.isCallback) {
     const state = randomToken(24);

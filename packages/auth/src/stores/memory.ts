@@ -145,6 +145,13 @@ export function memoryStore<TUser extends AuthUser = AuthUser>(): AuthStore<TUse
       return record;
     },
 
+    async deleteTokens(purpose, email) {
+      const address = normalizeEmail(email);
+      for (const [key, token] of tokens) {
+        if (token.purpose === purpose && normalizeEmail(token.email) === address) tokens.delete(key);
+      }
+    },
+
     async getOAuthAccount(provider, providerUserId) {
       return oauthAccounts.get(oauthKey(provider, providerUserId)) ?? null;
     },
