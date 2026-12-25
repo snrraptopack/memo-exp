@@ -4,9 +4,9 @@
  *
  * It is for what is shown only. What an app reads is made of the paints themselves (`raster.ts`).
  */
+import { pixelRatio } from '../../lynx/platform';
 import { boxAround, boxAt, coveredBy, drawnOf, tilesOf } from './as-svg';
 import { combined, placed, scaleOf, undoing, UNCHANGED, type Matrix } from './matrix';
-import { pixelRatio } from './offscreen';
 import { ERASING, isColor, type Bitmap, type Gradient, type Paint, type Pattern, type Picture, type Pixels, type Shape } from './paint';
 import type { Step } from './path';
 import { colorAt, gradientColors, wholeOf } from './row-colors';

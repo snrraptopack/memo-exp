@@ -121,6 +121,18 @@ How long the page is held up by one move of the hand on the desktop, beyond the 
 | An eraser over 500 lines | 12 ms | 40 ms |
 | `multiply` | 16 ms | 137 ms |
 
+**A large `<svg>` that changes would flash empty on the desktop**, and so would a canvas there. As Lynx gets a new `content`, it lets go of the picture it has, and
+draws the new one beside its work on the frame. A small one is there in time. On a canvas as wide as 840 of the page's pixels, live painting left 13 frames
+in 12 seconds without it, and a smaller window showed none, so test such things in a large one too. Now
+[shown-drawing.ts](../packages/universal/elements/svg/shown-drawing.ts) has a hidden `<svg>` beside the page draw each new text first. The one on the page gets
+the text once that one has its picture, which Lynx shares between all with the same text. Both `<canvas>` and `<svg>` go through it, from 90,000 of the
+screen's pixels on. Never set `content` on a shown element yourself.
+
+- 51 seconds of recorded live painting gave no empty frame, 9 of them in `auwla desktop`'s own window.
+- Lynx draws plain shapes with the processor. An empty group with an `opacity` has the graphics card do it, which gave 9 to 14 drawings in a second and not 4 to 7.
+  Its edges are a little coarser, so the last drawing is made finely a quarter of a second later. One with only squares does not need that.
+- A new drawing takes about 0.1 s until it is seen in a window that large, and most of that is Lynx's own.
+
 **Never ask Lynx for a `takeScreenshot` from the page's own thread.** The desktop's Lynx (Lynxtron 0.0.34) runs the answer's callback in the thread that
 made the picture, `lynx.clay.io`, while the page's own thread goes on running the app. Two threads in one JavaScript engine damage its memory. About
 one start in three of a page with several pictures then stood still for good, within the engine's garbage collector, and others crashed. It looked like

@@ -12,8 +12,9 @@
  * Both take a moment, while the canvas goes on showing what it showed.
  */
 import { callHost } from '../../lynx/host/host-calls';
+import { pixelRatio } from '../../lynx/platform';
 import { goesBeyond, imageText, svgOf, usedBy, timesOf, withinText, type Drawn } from './as-svg';
-import { drawnSvg, isWhole, pixelRatio, roomFor } from './offscreen';
+import { drawnSvg, isWhole, roomFor } from './offscreen';
 import type { Bitmap, Paint, Pixmap } from './paint';
 import { newName, pixelsIn, pixmapOf, type HostPixels } from './pictures';
 import { Raster } from './raster';

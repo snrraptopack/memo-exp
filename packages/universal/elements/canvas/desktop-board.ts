@@ -4,12 +4,13 @@
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { pixelRatio } from '../../lynx/platform';
 import { beforeFlush } from '../../lynx/tree/flush';
 import { placeNow } from '../../lynx/tree/measure';
+import { ShownDrawing } from '../svg/shown-drawing';
 import { svgOf, type Drawn } from './as-svg';
 import type { Board } from './board';
 import type { TextSize } from './context';
-import { pixelRatio } from './offscreen';
 import type { Font, Paint } from './paint';
 import type { Source } from './pictures';
 import { Sheet } from './sheet';
@@ -18,13 +19,16 @@ import { sizeOfWords } from './words';
 
 export class DesktopBoard implements Board {
   private sheet: Sheet | undefined;
-  /** What Lynx shows of it. */
+  /** What Lynx shows of it, and the text it was given last. */
+  private readonly shown: ShownDrawing;
   private drawing = '';
   /** Whether a drawing waits for a picture in it, and whether more was painted meanwhile. */
   private isWaiting = false;
   private isBehind = false;
 
-  constructor(private readonly element: ElementRef, private width: number, private height: number) {}
+  constructor(private readonly element: ElementRef, private width: number, private height: number) {
+    this.shown = new ShownDrawing(element);
+  }
 
   startAgain(width: number, height: number): void {
     [this.width, this.height] = [width, height];
@@ -68,7 +72,7 @@ export class DesktopBoard implements Board {
     if (drawing !== this.drawing) {
       // Lynx reads and draws all of it again, even where it is the same.
       this.drawing = drawing;
-      __SetAttribute(this.element, 'content', drawing);
+      this.shown.show(drawing, this.paints.isOfBoxes);
     }
   }
 

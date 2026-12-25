@@ -12,3 +12,9 @@ export function isPhone(): boolean {
 export function isAndroid(): boolean {
   return SystemInfo.platform === 'Android';
 }
+
+/** How many of the screen's pixels there are for one of the page's. */
+export function pixelRatio(): number {
+  const { pixelRatio: ratio } = (globalThis as { readonly SystemInfo?: { readonly pixelRatio?: number } }).SystemInfo ?? {};
+  return typeof ratio === 'number' && ratio > 0 ? ratio : 1;
+}

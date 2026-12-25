@@ -3,17 +3,31 @@
  * changes, or the CSS `color` that `currentColor` stands for.
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
+import type { ElementRef } from '@lynx-js/type-element-api';
 import { ancestorsOf } from '../../lynx/tree/ancestors';
 import { beforeFlush } from '../../lynx/tree/flush';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import { colorOf, pageColor } from '../../lynx/styles/style-notes';
 import { DRAWING_TAG, drawingOf } from './drawing';
+import { ShownDrawing } from './shown-drawing';
 
 /** The drawings whose text Lynx gets with the next flush. */
 const changed = new Set<NativeNode>();
 
 /** The drawings that were given as text, with that text (`innerHTML`). */
 const texts = new WeakMap<NativeNode, string>();
+
+/** What each `<svg>` of Lynx shows. */
+const shown = new WeakMap<ElementRef, ShownDrawing>();
+
+function shownIn(element: ElementRef): ShownDrawing {
+  let drawing = shown.get(element);
+  if (drawing === undefined) {
+    drawing = new ShownDrawing(element);
+    shown.set(element, drawing);
+  }
+  return drawing;
+}
 
 /** Have `drawing` be this text, and not the shapes in it. */
 export function drawText(drawing: NativeNode, text: string): void {
@@ -31,7 +45,7 @@ export function redraw(node: NativeNode): void {
   beforeFlush(() => {
     changed.delete(drawing);
     if (!isDestroyed()) {
-      __SetAttribute(drawing.element!, 'content', withCurrentColor(texts.get(drawing) ?? drawingOf(drawing), drawing));
+      shownIn(drawing.element!).show(withCurrentColor(texts.get(drawing) ?? drawingOf(drawing), drawing));
     }
   });
 }

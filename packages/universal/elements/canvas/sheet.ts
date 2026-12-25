@@ -9,11 +9,11 @@
  * - and where there is still too much, or something that an `<svg>` cannot say, all of it so far becomes one picture
  *   (`still.ts`), and the list begins again on top of that.
  */
+import { pixelRatio } from '../../lynx/platform';
 import { bytesToBase64 } from '../../lynx/web-platform/bytes';
 import { canMix, drawnOf, type Drawn } from './as-svg';
 import { BoxGrid } from './box-grid';
 import { fittingOf, isSeenThrough, partChangedBy } from './fitting';
-import { pixelRatio } from './offscreen';
 import { ERASING, type Box, type Paint } from './paint';
 import { pngOf } from './png';
 import { Raster } from './raster';
@@ -65,6 +65,11 @@ export class Sheet {
   /** The paints that make what is there. */
   get all(): readonly Paint[] {
     return paintsOf(this.layers);
+  }
+
+  /** Whether there are boxes only, whose sides are straight, so that nothing is lost where edges are drawn coarsely. */
+  get isOfBoxes(): boolean {
+    return this.layers.every(({ kind }) => kind === 'grid' || kind === 'box');
   }
 
   add(paint: Paint): void {

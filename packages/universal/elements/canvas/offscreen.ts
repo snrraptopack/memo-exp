@@ -16,12 +16,6 @@ const NEXT_TRY = 16;
 /** How much wider or higher than it is a drawing may become so that it fills whole pixels. */
 const MOST_ROOM = 200;
 
-/** How many of the screen's pixels there are for one of the page's. */
-export function pixelRatio(): number {
-  const { pixelRatio: ratio } = (globalThis as { readonly SystemInfo?: { readonly pixelRatio?: number } }).SystemInfo ?? {};
-  return typeof ratio === 'number' && ratio > 0 ? ratio : 1;
-}
-
 /** `size`, or a little more, so that `isRight`: one that fills whole pixels of the screen. Undefined where there is none near. */
 export function roomFor(size: number, isRight: (size: number) => boolean): number | undefined {
   for (let room = size; room <= size + MOST_ROOM; room++) {
