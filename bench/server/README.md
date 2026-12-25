@@ -71,6 +71,18 @@ hour plain `node` did 42,000 to 58,000. Requests per second:
 | `auwla-host`, before | 63,734 | 46,263 | 83,111 | 67,760 | 69,778 |
 | `auwla-host`, after | 70,144 | 51,227 | 87,488 | 71,295 | 71,944 |
 
+The same on **Node 26.15**, three rounds. Plain `node` did 53,000 `/json` there and 40,000 validated writes:
+
+| `auwla-host-node` | text | json | param | middleware | validated write | waiting read |
+|---|---:|---:|---:|---:|---:|---:|
+| before | 12,452 | 16,050 | 15,981 | 16,047 | 10,225 | 17,160 |
+| after | 39,664 | 40,374 | 39,886 | 38,921 | 28,226 | 55,547 |
+
+| As a server function | param | validated write | waiting read | live read | updating write |
+|---|---:|---:|---:|---:|---:|
+| before | 14,126 | 10,809 | 16,546 | 13,336 | 11,774 |
+| after | 32,416 | 26,851 | 51,501 | 38,069 | 36,775 |
+
 **Routes in Bun's own table** (`Bun.serve({ routes })`) were tried, as a way to find each route ahead of
 time. Beside one `fetch` that looks at the path (three runs each), they answered 145,000 to 158,000
 `/json` against 140,000 to 157,000, and 121,000 to 133,000 `/users/:id` against 136,000 to 151,000. So
