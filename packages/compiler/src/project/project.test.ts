@@ -117,14 +117,14 @@ describe('updating', () => {
     const project = createProject(options);
     const first = await project.build();
     if (!first.ok) throw new Error('initial build failed');
-    expect(first.output['./write.ts']).not.toContain('observeMutation(');
+    expect(first.output['./write.ts']).not.toMatch(/observe(Mutation|Aliases)\(/);
     for (const escape of [true, false]) {
       files['./read.ts'] = escape ? reader + 'export const leak = () => store;' : reader;
       const { build } = await project.update(['./read.ts']);
       const cold = await createProject(options).build();
       if (!build.ok || !cold.ok) throw new Error('updated build failed');
       expect(build.output['./write.ts']).toBe(cold.output['./write.ts']);
-      expect(build.output['./write.ts']!.includes('observeMutation(')).toBe(escape);
+      expect(/observe(Mutation|Aliases)\(/.test(build.output['./write.ts']!)).toBe(escape);
     }
   });
 

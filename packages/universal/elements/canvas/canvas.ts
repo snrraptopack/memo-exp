@@ -47,6 +47,8 @@ export class Canvas implements Surface {
   /** How often it was told something. An attribute with the same text again would say nothing new. */
   private told = 0;
   private isWaiting = false;
+  /** What the desktop shows of it. */
+  private drawing = '';
 
   constructor(readonly node: NativeNode) {}
 
@@ -150,7 +152,12 @@ export class Canvas implements Surface {
 
   private show(): void {
     if (!isAndroid()) {
-      __SetAttribute(this.node.element!, 'content', this.ownSheet.svg());
+      const drawing = this.ownSheet.svg();
+      if (drawing !== this.drawing) {
+        // Lynx reads and draws all of it again, even where it is the same.
+        this.drawing = drawing;
+        __SetAttribute(this.node.element!, 'content', drawing);
+      }
       return;
     }
     if (this.sheet !== undefined && !(this.isTold && this.isThere())) {

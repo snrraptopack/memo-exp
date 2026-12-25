@@ -1963,6 +1963,23 @@ export function observeMutation(
   return observation;
 }
 
+/** A call that can change nothing its caller sees. */
+const UNOBSERVED = { finish: <T>(result: T): T => result };
+function noOwnReaders(): void {}
+
+/**
+ * `observeMutation` for a call that is handed only names nobody has a clock for, and which keep their value until it
+ * ends. If they are numbers, texts and handles, there is nothing to observe: `pen.fillRect(x, y, 20, 20)`.
+ */
+export function observeAliases(values: readonly unknown[]): { finish<T>(result: T): T } {
+  for (let index = 0; index < values.length; index++) {
+    if (!holdsNoData(values[index])) {
+      return observeMutation(values.map((value) => () => value), values.map(() => noOwnReaders));
+    }
+  }
+  return UNOBSERVED;
+}
+
 /**
  * `receiver.push(...args)` and the other methods the compiler knows edit only
  * their receiver (`compiler/src/optimize/method-facts.ts`). The native call
@@ -2018,27 +2035,39 @@ function propertyKey(key: unknown): PropertyKey {
   return Reflect.ownKeys({ [key as PropertyKey]: 0 })[0]!;
 }
 
-export function mutationTarget(object: any, key: any, notify: () => void) {
-  // Computed property names perform ToPropertyKey before evaluating the RHS.
-  const property = propertyKey(key);
-  return {
-    get value() { return object[property]; },
-    set value(value: unknown) {
-      const edit = storeEdit(object, property, value);
-      // A store of what the field already holds changes nothing, and re-runs nothing.
-      const own = ownField(object, property);
-      const same = own !== undefined && 'value' in own && Object.is(own.value, value);
-      editTouchable(object, [value], () => {
-        object[property] = value;
-      });
-      if (same || isRefNode(object)) return;
-      stamp(object);
-      notify();
-      // Nothing is found through a handle (`reachable`), so no other root has this one.
-      if (isHandle(object)) return;
-      notifyAliases({ one: object, many: null }, edit, notify);
-    },
-  };
+/** One place in an object that a program stores in. A class, as an app makes one for each store (`pen.fillStyle = color`). */
+class MutationTarget {
+  private readonly property: PropertyKey;
+
+  constructor(private readonly object: any, key: unknown, private readonly notify: () => void) {
+    // Computed property names perform ToPropertyKey before evaluating the RHS.
+    this.property = propertyKey(key);
+  }
+
+  get value(): any {
+    return this.object[this.property];
+  }
+
+  set value(value: unknown) {
+    const { object, property, notify } = this;
+    // Nothing is found through a handle (`reachable`), so no other root has this one, and what it holds is no data.
+    const isApart = isObject(object) && (isRefNode(object) || isHandle(object));
+    const edit = isApart ? null : storeEdit(object, property, value);
+    // A store of what the field already holds changes nothing, and re-runs nothing.
+    const own = ownField(object, property);
+    const same = own !== undefined && 'value' in own && Object.is(own.value, value);
+    editTouchable(object, [value], () => {
+      object[property] = value;
+    });
+    if (same || isRefNode(object)) return;
+    stamp(object);
+    notify();
+    if (edit !== null) notifyAliases({ one: object, many: null }, edit, notify);
+  }
+}
+
+export function mutationTarget(object: any, key: any, notify: () => void): { value: any } {
+  return new MutationTarget(object, key, notify);
 }
 
 /**

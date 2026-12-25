@@ -380,24 +380,32 @@ export class CanvasRenderingContext2D {
 
   // ---- Boxes -----------------------------------------------------------------------------------
 
-  /** The one an app calls thousands of times for one picture, so it makes no arrays: Lynx only interprets this. */
+  /** The one an app calls thousands of times for one picture, so it makes no more than it has to: Lynx only interprets this. */
   fillRect(x: number, y: number, width: number, height: number): void {
-    const { matrix, fill, alpha, mix, clips } = this.state;
+    const { state } = this;
+    const { matrix, fill } = state;
     if (!Number.isFinite(x + y + width + height)) {
       return;
     }
-    if (matrix[1] === 0 && matrix[2] === 0 && !(fill instanceof CanvasGradient) && mix === 'source-over' && clips.length === 0 && this.shadow === undefined) {
-      const left = x * matrix[0] + matrix[4];
-      const top = y * matrix[3] + matrix[5];
-      const w = width * matrix[0];
-      const h = height * matrix[3];
-      if (w !== 0 && h !== 0) {
-        const color: Rgba = alpha === 1 ? fill : [fill[0], fill[1], fill[2], fill[3] * alpha];
-        this.surface.paint({ kind: 'box', x: Math.min(left, left + w), y: Math.min(top, top + h), width: Math.abs(w), height: Math.abs(h), color });
-      }
+    const isBox = matrix[1] === 0 && matrix[2] === 0 && !(fill instanceof CanvasGradient)
+      && state.mix === 'source-over' && state.clips.length === 0 && (state.shadowColor[3] === 0 || this.shadow === undefined);
+    if (!isBox) {
+      this.paintSteps(boxSteps(x, y, width, height), fill, 'nonzero');
       return;
     }
-    this.paintSteps(boxSteps(x, y, width, height), fill, 'nonzero');
+
+    const color: Rgba = state.alpha === 1 ? fill : [fill[0], fill[1], fill[2], fill[3] * state.alpha];
+    if (matrix === UNCHANGED && width > 0 && height > 0) {
+      this.surface.paint({ kind: 'box', x, y, width, height, color });
+      return;
+    }
+    const left = x * matrix[0] + matrix[4];
+    const top = y * matrix[3] + matrix[5];
+    const w = width * matrix[0];
+    const h = height * matrix[3];
+    if (w !== 0 && h !== 0) {
+      this.surface.paint({ kind: 'box', x: Math.min(left, left + w), y: Math.min(top, top + h), width: Math.abs(w), height: Math.abs(h), color });
+    }
   }
 
   strokeRect(x: number, y: number, width: number, height: number): void {

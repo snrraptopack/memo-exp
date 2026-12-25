@@ -672,7 +672,7 @@ describe('lean emission', () => {
 
     // `journal.page`, `journal.write`, `journal.logCount`, and `WEATHERS.map(... days.filter(...))`
     // must NOT wrap in `observeMutation`; `journal.pushLog` calls `this.logs.push` so it keeps observation.
-    expect(code).not.toContain('observeMutation([() => days]');
+    expect(code).not.toMatch(/observeMutation\(\[\(\) => days|observeAliases\(\[days/);
     expect(code).not.toContain(".finish(_importedRead().page('d1'))");
     expect(code).not.toContain('.finish(_importedRead().logCount())');
     expect(code).toContain("() => journal.write('d1', 2)");

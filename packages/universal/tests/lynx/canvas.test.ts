@@ -236,6 +236,90 @@ it('forgets what nobody can see any more', () => {
   expect(sheet.all).toEqual([]);
 });
 
+/** Squares of 5 on a canvas of 20, from the left and down, each by its colour or empty. */
+function squares(context: CanvasRenderingContext2D, colors: string): void {
+  [...colors].forEach((name, index) => {
+    if (name !== '.') {
+      context.fillStyle = { r: '#ff0000', g: '#00ff00', b: '#0000ff' }[name]!;
+      context.fillRect((index % 4) * 5, Math.floor(index / 4) * 5, 5, 5);
+    }
+  });
+}
+
+it('writes the squares of a grid as one path for each colour, and neighbours as one box', () => {
+  const { context, sheet, at } = pen();
+  squares(context, 'rrg.' + '.rr.');
+  expect(sheet.svg()).toContain('<path d="M0 0h10v5h-10zM5 5h10v5h-10z" fill="#ff0000"/><path d="M10 0h5v5h-5z" fill="#00ff00"/></svg>');
+  expect(sheet.all).toHaveLength(5);
+  expect([at(2, 2), at(12, 2), at(17, 2), at(7, 7)]).toEqual([[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 0, 0], [255, 0, 0, 255]]);
+  // Another colour in one of them, for the drawing and for the pixels that were read already.
+  squares(context, 'b');
+  expect(sheet.svg()).toContain('M0 0h5v5h-5z" fill="#0000ff"');
+  expect(at(2, 2)).toEqual([0, 0, 255, 255]);
+  expect(sheet.all).toHaveLength(5);
+});
+
+it('makes the same drawing of the same squares painted all over again', () => {
+  const { context, sheet } = pen();
+  const paintAll = (colors: string) => {
+    context.fillStyle = 'white';
+    context.fillRect(0, 0, 20, 20);
+    squares(context, colors);
+    return sheet.svg();
+  };
+  const first = paintAll('rrgb' + 'bbrr');
+  expect(paintAll('rrgb' + 'bbrr')).toBe(first);
+  const other = paintAll('rrgb' + 'bgrr');
+  expect(other).toContain('M5 5h5v5h-5z" fill="#00ff00"');
+  expect(other).not.toBe(first);
+  // One less, and one that is first: the grid is counted from another square.
+  expect(paintAll('.rgb' + 'bbrr')).toContain('<path d="M5 0h5v5h-5zM10 5h10v5h-10z" fill="#ff0000"/>');
+  expect(paintAll('rrgb' + 'bbrr')).toContain('M0 0h10v5h-10z');
+});
+
+it('keeps the order of what lies over something else', () => {
+  const { context, sheet, at } = pen();
+  squares(context, 'rrrr');
+  context.fillStyle = 'blue';
+  // Not in a place of the grid, then in one again.
+  context.fillRect(3, 0, 5, 5);
+  squares(context, '.g');
+  expect([at(1, 1), at(4, 1), at(6, 1), at(12, 1)]).toEqual([[255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255], [255, 0, 0, 255]]);
+  const drawing = sheet.svg();
+  expect(drawing.indexOf('#0000ff')).toBeGreaterThan(drawing.indexOf('#ff0000'));
+  expect(drawing.lastIndexOf('#00ff00')).toBeGreaterThan(drawing.indexOf('#0000ff'));
+  // One that is seen through is no square of a grid: what is under it still shows.
+  context.fillStyle = 'rgb(0 0 0 / 50%)';
+  context.fillRect(10, 0, 5, 5);
+  expect(at(12, 1)[0]).toBeWithin(126, 129);
+});
+
+it('has squares with room between them, of any size, and only a row or a column of them', () => {
+  const gaps = pen(100, 100);
+  for (const [x, y] of [[0, 0], [10, 0], [30, 0], [0, 20]] as const) {
+    gaps.context.fillRect(x, y, 8, 8);
+  }
+  expect(gaps.sheet.svg()).toContain('<path d="M0 0h8v8h-8zM10 0h8v8h-8zM30 0h8v8h-8zM0 20h8v8h-8z" fill="#000000"/>');
+
+  // 100 / 7 is no whole number, and neither is where each begins.
+  const parts = pen(100, 100);
+  for (let index = 0; index < 49; index++) {
+    parts.context.fillRect((index % 7) * (100 / 7), Math.floor(index / 7) * (100 / 7), 100 / 7, 100 / 7);
+  }
+  expect(parts.sheet.svg().match(/M/g)).toHaveLength(7);
+  expect(parts.at(50, 50)).toEqual([0, 0, 0, 255]);
+});
+
+it('does not grow with squares that are painted for ever, with something else between', () => {
+  const { context, sheet } = pen();
+  for (let round = 0; round < 300; round++) {
+    squares(context, 'rgbr');
+    context.fillRect(1, 7, 2, 2);
+  }
+  sheet.svg();
+  expect(sheet.all).toHaveLength(5);
+});
+
 it('is not looked through for changes, with all that was ever painted', () => {
   // The walk after a call to a package went through every paint behind the context: a phone stood still for seconds.
   const { context, paints } = pen();
@@ -264,6 +348,12 @@ it('is a drawing on the desktop, shown once for all of a handler', () => {
   expect(element.attributes.content).toBeUndefined();
   flushPage();
   expect(element.attributes.content).toContain('#ef476f');
+  // The same again is no news for Lynx, which would draw all of it anew.
+  element.attributes.content = 'untouched';
+  context.clearRect(0, 0, 40, 30);
+  context.fillRect(1, 2, 3, 4);
+  flushPage();
+  expect(element.attributes.content).toBe('untouched');
   // Its size empties it, as in a browser.
   node.width = 40;
   flushPage();

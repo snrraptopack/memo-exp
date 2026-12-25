@@ -87,14 +87,18 @@ Lynx has no `<canvas>`. Ours is in [elements/canvas/](../packages/universal/elem
   flush, as lines of text, and draws it into a picture. Reading pixels, measuring words and `toDataURL()` are answered at once.
 - **The desktop's Lynx takes no element of ours**, so there a canvas is an `<svg>` with all that was painted
   ([sheet.ts](../packages/universal/elements/canvas/sheet.ts)). What lies under a box that covers it is dropped, and past 3,000 paints all of it becomes one
-  picture. Pixels are read from a small painter of our own ([raster.ts](../packages/universal/elements/canvas/raster.ts)). There are no words and no soft shadows there.
+  picture. Boxes of one size that stand in a grid are kept as cells and written as one path for each colour
+  ([box-grid.ts](../packages/universal/elements/canvas/box-grid.ts)), with only the rows written again that changed: Lynx draws 1,024 squares so in
+  2 ms, and as a `<rect>` each in 8. The same drawing as before is not given to Lynx at all. An app that painted all 1,024 squares for each move
+  of the mouse stood still for 157 to 235 ms each time, and now for about 50. Pixels are read from a small painter of our own ([raster.ts](../packages/universal/elements/canvas/raster.ts)). There are no words and no soft shadows there.
 - **Nowhere yet**: `drawImage()` and `createPattern()`. Each says so once, in a warning.
 - **The context is a handle** (`markHandle`): nothing in it is the app's data. Without that, Auwla looked through all that was painted, at each call.
   A call that is handed only handles and numbers, such as `fillRect(x, y, 20, 20)`, is also observed without a snapshot
   (`holdsNoData` in [mutation.ts](../packages/runtime/src/mutation.ts)), as Lynx's engine only interprets: 25 µs a call, where it was 55.
+  In a plain function the names are handed over as they are (`observeAliases`), which makes no functions for them.
 
-A drawing app that paints all 1,024 squares anew for each stroke takes about 130 ms for that on the desktop, so a fast stroke shows some seven times a second.
-Drawing only the square that changed takes 10 ms.
+A drawing app that paints all 1,024 squares anew for each stroke takes about 50 ms for that on the desktop, some 20 of them in the app's own loop.
+Drawing only the square that changed takes 5 ms.
 
 ## Dialogs, questions and generated boxes
 

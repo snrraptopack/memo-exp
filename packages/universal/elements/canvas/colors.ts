@@ -39,6 +39,10 @@ let names: ReadonlyMap<string, string> | undefined;
 
 /** The colour `text` names, or undefined when it is none. */
 export function colorFrom(text: string): Rgba | undefined {
+  const before = known.get(text);
+  if (before !== undefined) {
+    return before;
+  }
   if (!known.has(text)) {
     if (known.size >= MOST_KNOWN) {
       known.clear();

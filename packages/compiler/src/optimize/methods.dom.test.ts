@@ -28,7 +28,7 @@ function compile(source: string, optimize: boolean): string {
  * `wiki3/plan.md` step 1), any other by a snapshot. A lowered call is observed by neither.
  */
 function observes(code: string): boolean {
-  return code.includes('observeMutation(') || code.includes('observeCompiled(');
+  return /observe(Mutation|Compiled|Aliases)\(/.test(code);
 }
 
 async function mount(source: string, optimize: boolean) {
@@ -95,7 +95,7 @@ it('decides from the name at compile time, with no runtime check of the callee',
     }
   `, true);
   expect(foreignReceiver).not.toMatch(/\(\) => items\]/);
-  expect(foreignReceiver).not.toMatch(/observeMutation\([^)]*\)\.finish\(unknownFactory\(\)/);
+  expect(foreignReceiver).not.toMatch(/observe(Mutation|Aliases)\([^)]*\)\.finish\(unknownFactory\(\)/);
 
   // A host function does not edit what it is given.
   expect(observed('clearInterval(items)')).toBe(false);
@@ -229,8 +229,8 @@ function handlerCalling(call: string): string {
 }
 
 it('observes no call whose callback only writes plain names', () => {
-  expect(handlerCalling('rows.forEach((row) => { total += row.n; });')).not.toContain('observeMutation');
-  expect(handlerCalling('rows.forEach((row) => { last = row; });')).not.toContain('observeMutation');
+  expect(handlerCalling('rows.forEach((row) => { total += row.n; });')).not.toMatch(/observe(Mutation|Aliases)/);
+  expect(handlerCalling('rows.forEach((row) => { last = row; });')).not.toMatch(/observe(Mutation|Aliases)/);
 });
 
 it('observes no direct call of a function that only writes plain names', () => {

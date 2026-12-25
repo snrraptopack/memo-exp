@@ -30,7 +30,7 @@ it('observes an imported value passed to an unknown call, but not to a framework
   });
 
   expect(output['./main.ts']).toMatch(/observeMutation\(\[\(\) => items\]/);
-  expect(output['./main.ts']).not.toMatch(/observeMutation\(\[\(\) => App\]/);
+  expect(output['./main.ts']).not.toMatch(/observeMutation\(\[\(\) => App\]|observeAliases\(\[App\]/);
 });
 
 // A package's value can keep state no snapshot sees (`package-values.ts`): its observations say so.
@@ -55,7 +55,23 @@ it("marks the reads holding a package's value, here or through an import, and no
   // (`foreign-crossings.ts`, `callHanded`).
   expect(app).toMatch(/callHanded\(_MD\.methodOf\(store, "setState", true\), .*\(\) => _MD\.observeMutation\(\[\(\) => store\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
   expect(app).toMatch(/callHanded\(_MD\.methodOf\(alias, "setState", true\), .*\(\) => _MD\.observeMutation\(\[\(\) => alias\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
-  expect(app).toMatch(/observeMutation\(\[\(\) => plain\], \[[\w$]+\]\)\.finish\(plain\.add/);
+  expect(app).toMatch(/observeAliases\(\[plain\]\)\.finish\(plain\.add/);
+});
+
+it('hands a call the names nobody has a clock for as they are, unless one becomes something else', () => {
+  const output = compileModules({
+    './draw.ts': `export function draw(board, items) {
+      const pen = board.getContext('2d');
+      let color = items[0];
+      for (const item of items) { pen.fillRect(item, 0, 1, 1); }
+      color = items[1];
+      pen.mark(color);
+    }`,
+  })['./draw.ts']!;
+  expect(output).toContain(`observeAliases([board]).finish(board.getContext('2d'))`);
+  expect(output).toContain('observeAliases([pen, item]).finish(pen.fillRect(item, 0, 1, 1))');
+  // The call may run while `color` is given another value, so it is read again after it.
+  expect(output).toMatch(/observeMutation\(\[\(\) => pen, \(\) => color\], .*\)\.finish\(pen\.mark\(color\)\)/);
 });
 
 async function compile(body: string, handlers: string) {

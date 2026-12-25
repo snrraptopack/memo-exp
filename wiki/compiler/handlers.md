@@ -233,6 +233,13 @@ then compares the reads alone after the call, on the same stack as compiled call
 went from 55 to 25 µs, and an app that draws makes thousands. A store into a handle's field looks for no
 other root that holds it, as the walk never enters a handle. Tests: `packages/runtime/tests/mutation.test.ts`.
 
+**Names nobody has a clock for are handed over as they are.** In a plain function, `context` and `size` of
+`context.fillRect(0, 0, size, size)` are aliases: their notifiers do nothing, and as nothing writes them again before the
+call is done, their readers would only read what the call was given. So such a call emits
+`observeAliases([context, size]).finish(call)` instead of two arrays of functions (`isPlainAlias`,
+`features/handlers/mutations.ts`). The runtime observes it only if one of the names holds data. A name that is
+assigned again anywhere, or one with a notifier, keeps `observeMutation` for the whole call.
+
 For `const store = new Store()`, a simple setter can also report its own
 write. The proof requires a private class with literal data fields, an implicit
 constructor and methods that only copy a parameter into an own field. Every

@@ -20,11 +20,11 @@ it('observes a compiled function\'s call by the edit clock, and the function rep
   const output = compile(app('function bump(row) { row.n++; }', 'bump(rows[0]);'));
   expect(output).toContain('_MD.observeCompiled([() => rows], [_mutated_rows]).finish(bump(rows[0]))');
   expect(output).toMatch(/function bump\(row\) \{\s*_MD\.mutationTarget\(row, "n", _\w+\)\.value\+\+;/);
-  expect(output).not.toContain('observeMutation(');
+  expect(output).not.toMatch(/observe(Mutation|Aliases)\(/);
 });
 
 it('keeps the snapshot for a callee it cannot vouch for', () => {
-  const observed = (helpers: string, call: string) => compile(app(helpers, call)).includes('observeMutation(');
+  const observed = (helpers: string, call: string) => /observe(Mutation|Aliases)\(/.test(compile(app(helpers, call)));
   expect(observed('async function bump(row) { row.n++; }', 'bump(rows[0]);')).toBe(true);
   expect(observed('function* bump(row) { row.n++; }', 'bump(rows[0]).next();')).toBe(true);
   expect(observed('function bump() { arguments[0].n++; }', 'bump(rows[0]);')).toBe(true);
@@ -41,7 +41,7 @@ it('keeps the receiver barrier without snapshotting a closed store and its input
     './store.ts': model,
     './View.tsx': "import { store as data } from './store'; export function View() { const s = data.state; return <p>{s}</p>; }",
   }, { entries: ['./main.ts', './View.tsx'] });
-  expect(out['./main.ts']).not.toContain('observeMutation(');
+  expect(out['./main.ts']).not.toMatch(/observe(Mutation|Aliases)\(/);
   expect(out['./store.ts']).toContain('ownedTarget(this, "state", _mutated_store, true)');
 });
 
@@ -52,7 +52,7 @@ it('keeps observation when the instance, method, or constructor can escape', () 
       './store.ts': source,
       './other.ts': "import { store as other } from './store'; " + extra,
     }, open ? {} : { entries: ['./main.ts', './other.ts'] });
-    return out['./main.ts']!.includes('observeMutation(');
+    return /observe(Mutation|Aliases)\(/.test(out['./main.ts']!);
   };
   expect(observed(model, '', true)).toBe(true);
   for (const extra of [
@@ -76,7 +76,7 @@ it('reports parameter edits inside compiled class methods without snapshotting c
     './main.ts': update,
     './store.ts': model.replace('this.state = next;', 'next.x++;'),
   }, { entries: ['./main.ts'] });
-  expect(out['./main.ts']).not.toContain('observeMutation(');
+  expect(out['./main.ts']).not.toMatch(/observe(Mutation|Aliases)\(/);
   expect(out['./store.ts']).toContain('mutationTarget(next, "x"');
 });
 
@@ -87,7 +87,7 @@ it('makes a plain call when every value the call is given is an alias', () => {
       export function bumpAll(list) { for (const row of list) bump(row); }`,
   }, { runtimePath: '@auwla/runtime/testing' })['./model.ts']!;
   expect(output).toMatch(/for \(const row of list\) bump\(row\);/);
-  expect(output).not.toMatch(/observe(Mutation|Compiled)\(/);
+  expect(output).not.toMatch(/observe(Mutation|Compiled|Aliases)\(/);
 });
 
 it('does not report through an event listener\'s or a host ref callback\'s parameter', () => {
@@ -118,14 +118,14 @@ it('lets a known method run an inline compiled callback without observing the me
   // The method is a plain call; the callback observes the foreign call it makes.
   expect(output).toMatch(/\{\s*rows\.forEach\(\(row\) =>/);
   expect(output).not.toContain('.finish(rows.forEach(');
-  expect(output).toContain('observeMutation([() => row]');
+  expect(output).toContain('observeAliases([row])');
 });
 
 it('reads a host constructor\'s arguments without observing it', () => {
   const output = compileModules({
     './model.ts': `export function make(count, entries) { return [new Array(count), new Map(entries)]; }`,
   }, { runtimePath: '@auwla/runtime/testing' })['./model.ts']!;
-  expect(output).not.toMatch(/observe(Mutation|Compiled)\(/);
+  expect(output).not.toMatch(/observe(Mutation|Compiled|Aliases)\(/);
 });
 
 it('treats custom runtimePath and Window.focus as host/framework rather than foreign code', () => {

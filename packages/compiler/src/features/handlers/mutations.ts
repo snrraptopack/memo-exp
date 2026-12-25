@@ -374,10 +374,18 @@ export function emitMutations(
       const crossing = module === undefined || handedCallOf(plan.operation) !== undefined
         ? { call: copy(plan.operation, replacements), back: false, made: null }
         : observedCrossing(module, plan.operation, copy(plan.operation, replacements), runtime);
+      // Nobody keeps a clock for these names, and each stays the same value until the call ends. So the values do,
+      // without a function to read each again: an app that draws makes thousands of such calls in one go.
+      const aliasesOnly = packageReads.length === 0 && reads.length === plan.targets.length
+        && plan.targets.every(({ binding }) => isPlainAlias(binding, options, importedNotify !== undefined && notifierOf(binding) === importedNotify));
       const observe = foreign !== undefined
         ? expression('$$runtime.observeMutation($$reads, $$notifications, $$packageReads, $$foreign)', {
           runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),
           packageReads: b.ArrayExpression({ elements: packageReads }), foreign: numberLiteral(foreign),
+        })
+        : aliasesOnly
+        ? expression('$$runtime.observeAliases($$values)', {
+          runtime, values: b.ArrayExpression({ elements: plan.targets.map(({ binding }) => expression('$$name', { name: binding.binding.name })) }),
         })
         : packageReads.length === 0
         ? expression('$$runtime.observeMutation($$reads, $$notifications)', {
@@ -396,6 +404,14 @@ export function emitMutations(
     }
   }
   return { replacements, declarations, notifiers: notifiers as ReadonlyMap<BindingNode, string> };
+}
+
+/** Whether a call can be handed `binding` as it is: a name for some data, which keeps its value and has no clock of its own. */
+function isPlainAlias(binding: BindingNode, options: MutationEmitOptions, isSilent: boolean): boolean {
+  return isSilent
+    && options.values?.has(binding) !== true
+    && options.importedValues?.has(binding.binding) !== true
+    && !binding.writes.some(({ site }) => site.kind === 'assign' || site.kind === 'update');
 }
 
 /**

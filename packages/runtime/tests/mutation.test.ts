@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import {
-  captureMutationScope, deleteMutation, mutatedSince, mutationTarget, mutationTime, observeMutation,
+  captureMutationScope, deleteMutation, mutatedSince, mutationTarget, mutationTime, observeAliases, observeMutation,
   ownedTarget, registerSharedMutationRoots, watchSharedRoots, watchShown,
 } from '../src/mutation';
 import { markHandle } from '../src/handles';
@@ -442,6 +442,23 @@ it('still tells of a number or a handle that such a call replaced, also when it 
   done();
   await open;
   expect(seen).toHaveLength(3);
+});
+
+it('observes a call that is handed only names nobody has a clock for, if one of them is data', async () => {
+  const row = { done: false };
+  const owner = root({ list: [row] });
+  const pen = markHandle({ drawn: 0 });
+  expect(observeAliases([pen, 20, 'left']).finish(pen.drawn = 3)).toBe(3);
+  expect(observeAliases([]).finish('nothing')).toBe('nothing');
+  expect(owner.notified).toBe(0);
+  // The row is part of what another module shows.
+  expect(observeAliases([pen, row]).finish(row.done = true)).toBe(true);
+  expect(owner.notified).toBe(1);
+  // Never finished, as a call that throws is not.
+  observeAliases([row]);
+  row.done = false;
+  await Promise.resolve();
+  expect(owner.notified).toBe(2);
 });
 
 it("tells the readers of a handle's field that is written, and looks for no others", () => {

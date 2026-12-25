@@ -6,6 +6,7 @@ import { hexOf, type Rgba } from './colors';
 import { isUnchanged, type Matrix } from './matrix';
 import { isGradient, type Clip, type Gradient, type Paint, type Shape } from './paint';
 import { short, written } from './path';
+import type { Layer } from './sheet';
 
 /** Whether an `<svg>` can say this. It only puts one thing over another. */
 export function fitsSvg(paint: Paint): boolean {
@@ -15,10 +16,19 @@ export function fitsSvg(paint: Paint): boolean {
 /** The text of each paint, as most stay from one drawing to the next. */
 const texts = new WeakMap<Paint, string>();
 
-/** All of the drawing: the pixels there were before, if any, and what was painted over them. */
-export function svgOf(width: number, height: number, before: string | undefined, paints: readonly (Paint | null)[]): string {
+/**
+ * All of the drawing: the pixels there were before, if any, and what was painted over them. `shown` is what the last one
+ * was made of, as an app that paints everything anew paints most of it as it was.
+ */
+export function svgOf(width: number, height: number, before: string | undefined, layers: readonly Layer[], shown: readonly Layer[] = []): string {
   const under = before === undefined ? '' : `<image href="${before}" x="0" y="0" width="${width}" height="${height}"/>`;
-  const over = paints.map((paint) => (paint === null ? '' : textOf(paint))).join('');
+  const over = layers.map((layer, index) => {
+    if (layer.kind !== 'grid') {
+      return textOf(layer);
+    }
+    const then = shown[index];
+    return layer.svg(then?.kind === 'grid' ? then : undefined);
+  }).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">${under}${over}</svg>`;
 }
 
