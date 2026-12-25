@@ -31,6 +31,8 @@ export interface NavigationEventLike extends Event {
   readonly formData?: FormData | null;
   readonly hashChange: boolean;
   readonly navigationType: 'push' | 'replace' | 'reload' | 'traverse';
+  /** The link or form that started it. Newer than the rest of the Navigation API. */
+  readonly sourceElement?: Element | null;
   scroll?(): void;
   intercept(options?: {
     readonly handler?: () => Promise<void> | void;

@@ -60,8 +60,12 @@ export function App() {
   open in new tabs and show the URL on hover. Clicking one changes the page without
   a reload.
 - A plain `<a href="/about">` to a page in your app works the same way. `route-to`
-  adds checked paths and parameters. Links with `download` or a `target` load the
-  usual way.
+  adds checked paths and parameters. Links with `download`, or a `target` that opens
+  another tab, load the usual way.
+- Every other link to your own site is a page of your app. Mark one that only your
+  server answers, such as `/api/export` or signing in with GitHub, with
+  `rel="external"`: `<a href="/api/auth/oauth/github" rel="external">`. Without it, the
+  router looks for a page there and shows your "not found" page.
 - A `route-to` link to the page you're on gets `aria-current="page"`, so you can
   style it with `a[aria-current="page"]`. Set `aria-current` yourself to decide it.
 - The `nav` stays on the page. Only the parts with a `route` change.
