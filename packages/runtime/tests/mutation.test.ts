@@ -3,6 +3,7 @@ import {
   captureMutationScope, deleteMutation, mutatedSince, mutationTarget, mutationTime, observeMutation,
   ownedTarget, registerSharedMutationRoots, watchSharedRoots, watchShown,
 } from '../src/mutation';
+import { markHandle } from '../src/handles';
 import { sameProps } from '../src/components';
 import { createSharedWrites } from '../src/shared-writes';
 import { createComputation, noteOwnOutput, trackRead } from '../src/computation';
@@ -384,4 +385,70 @@ it('lets an awaiting caller catch a failed async call it watches', async () => {
 
   const returned = observeMutation([() => row], [() => {}]).finish(call(row));
   await expect(returned).rejects.toThrow('refused');
+});
+
+it('keeps no snapshot for a call that is handed only numbers, texts and handles', () => {
+  // As `pen.fillRect(x, y, 20, 20)` is, which an app that draws makes thousands of in one go.
+  const pen = markHandle({ drawn: [] as number[] });
+  const made = globalThis.WeakRef;
+  let kept = 0;
+  globalThis.WeakRef = class extends made<object> {
+    constructor(object: object) {
+      super(object);
+      kept++;
+    }
+  } as never;
+  let notified = 0;
+  const notify = () => { notified++; };
+  try {
+    const result = observeMutation([() => pen, () => 20], [notify, notify]).finish(pen.drawn.push(20));
+    expect(result).toBe(1);
+    expect({ notified, kept }).toEqual({ notified: 0, kept: 0 });
+    // One that is handed data still has it.
+    observeMutation([() => pen, () => [20]], [notify, notify]).finish(undefined);
+    expect(kept).toBe(1);
+  } finally {
+    globalThis.WeakRef = made;
+  }
+});
+
+it('still tells of a number or a handle that such a call replaced, also when it throws or its arguments were awaited', async () => {
+  const seen: string[] = [];
+  const state = { size: 1, pen: markHandle({}) };
+  const observe = () => observeMutation([() => state.size, () => state.pen], [() => seen.push('size'), () => seen.push('pen')]);
+
+  const first = observe();
+  state.size = 2;
+  first.finish(undefined);
+  expect(seen).toEqual(['size']);
+
+  observe();
+  state.pen = markHandle({});
+  // Never finished, as a call that throws is not.
+  await Promise.resolve();
+  expect(seen).toEqual(['size', 'pen']);
+
+  const awaited = observe();
+  await Promise.resolve();
+  state.size = 3;
+  awaited.finish(undefined);
+  expect(seen).toEqual(['size', 'pen', 'size']);
+
+  // What another edits while the call's promise is open is not the call's.
+  let done = () => {};
+  const open = new Promise<void>((resolve) => { done = resolve; });
+  observe().finish(open);
+  state.size = 4;
+  done();
+  await open;
+  expect(seen).toHaveLength(3);
+});
+
+it("tells the readers of a handle's field that is written, and looks for no others", () => {
+  const pen = markHandle({ color: 'red' });
+  const holder = root({ pen });
+  let notified = 0;
+  mutationTarget(pen, 'color', () => { notified++; }).value = 'blue';
+  expect(pen.color).toBe('blue');
+  expect({ notified, holder: holder.notified }).toEqual({ notified: 1, holder: 0 });
 });

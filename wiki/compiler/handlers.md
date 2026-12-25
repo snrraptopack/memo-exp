@@ -224,6 +224,15 @@ known method given only inline compiled callbacks is a plain call too (`callback
 there. A host constructor (`new Map(entries)`) only reads its arguments. Besides an event
 listener, a host element's `ref` callback and an `addEventListener` listener receive a node
 or an event, so their parameters are not aliases.
+
+**A call handed no data takes no snapshot either** (2026-12-25). `pen.fillRect(x, y, 20, 20)` on a
+canvas's context is observed with `observeMutation`, as nobody compiled `fillRect`. It is handed
+numbers and a handle (`runtime/src/handles.ts`), so it can edit nothing the caller sees. The runtime
+then compares the reads alone after the call, on the same stack as compiled calls
+(`holdsNoData`, `mayEdit` in `runtime/src/mutation.ts`). In Lynx's engine, which only interprets, such a call
+went from 55 to 25 µs, and an app that draws makes thousands. A store into a handle's field looks for no
+other root that holds it, as the walk never enters a handle. Tests: `packages/runtime/tests/mutation.test.ts`.
+
 For `const store = new Store()`, a simple setter can also report its own
 write. The proof requires a private class with literal data fields, an implicit
 constructor and methods that only copy a parameter into an own field. Every

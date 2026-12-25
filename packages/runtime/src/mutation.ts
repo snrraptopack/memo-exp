@@ -874,8 +874,7 @@ export function recoverMutations(): void {
 }
 
 /** One task recovery per application; successful calls leave no payload behind. */
-function scheduleRecovery(): void {
-  const state = mutationStore();
+function scheduleRecovery(state = mutationStore()): void {
   if (state.queued || (state.pending.size === 0 && state.compiled.length === 0 && !checkDue)) {
     return;
   }
@@ -936,9 +935,12 @@ class CompiledCall {
   constructor(
     private readonly reads: readonly (() => unknown)[],
     private readonly notify: readonly (() => void)[],
-    private readonly state: MutationStore,
+    readonly state: MutationStore,
+    values = reads.map((read) => read()),
+    /** Whether the call was handed anything it could edit (`holdsNoData`). */
+    private readonly mayEdit = true,
   ) {
-    this.values = reads.map((read) => read());
+    this.values = values;
     this.since = mutationTime();
   }
 
@@ -948,7 +950,9 @@ class CompiledCall {
 
     // A microtask cannot pass while a synchronous call runs, so the only way to have left the
     // stack already is a recovery that closed this call as abandoned and reported it.
+    // Unless this is not a compiled call, whose arguments may have awaited something since it was opened.
     if (index < 0) {
+      if (!this.mayEdit) this.check(true);
       return result;
     }
 
@@ -956,7 +960,7 @@ class CompiledCall {
     closeAbove(stack, index + 1);
     stack.length = index;
 
-    if (!isPromiseLike(result)) {
+    if (!this.mayEdit || !isPromiseLike(result)) {
       this.check(true);
       return result;
     }
@@ -972,13 +976,11 @@ class CompiledCall {
   }
 
   check(final: boolean): void {
-    const edited = clock !== this.since;
-
     for (let index = 0; index < this.reads.length; index++) {
       const value = this.reads[index]!();
       const replaced = !Object.is(value, this.values[index]);
 
-      if (replaced || (edited && mutatedSince(value, this.since))) {
+      if (replaced || this.isEdited(value)) {
         this.notify[index]!();
       }
       if (!final) {
@@ -989,6 +991,11 @@ class CompiledCall {
     if (!final) {
       this.since = clock;
     }
+  }
+
+  /** Whether something `value` reaches was edited since the call began. */
+  private isEdited(value: unknown): boolean {
+    return this.mayEdit && clock !== this.since && mutatedSince(value, this.since);
   }
 }
 
@@ -1010,13 +1017,20 @@ export function observeCompiled(
   reads: readonly (() => unknown)[],
   notify: readonly (() => void)[],
 ): { finish<T>(result: T): T } {
-  const state = mutationStore();
-  const call = new CompiledCall(reads, notify, state);
-  state.compiled.push(call);
+  return opened(new CompiledCall(reads, notify, mutationStore()));
+}
 
+/** Put a call on the stack of those still running. */
+function opened(call: CompiledCall): CompiledCall {
+  call.state.compiled.push(call);
   // Recovery closes a call a throw left open; one queued task per turn, whatever the count.
-  scheduleRecovery();
+  scheduleRecovery(call.state);
   return call;
+}
+
+/** Whether nothing of an app's can be in `value`. */
+function holdsNoData(value: unknown): boolean {
+  return value === null || (typeof value !== 'object' && typeof value !== 'function') || isRefNode(value) || isHandle(value);
 }
 
 recoveryHooks.recoverMutations = recoverMutations;
@@ -1803,7 +1817,15 @@ export function observeMutation(
   notify: readonly (() => void)[],
   packageReads?: readonly number[],
   foreign?: ForeignCode,
-): Observation {
+): { finish<T>(result: T): T } {
+  const atFirst = packageReads === undefined && foreign === undefined ? reads.map((read) => read()) : undefined;
+  // Handed only numbers, texts and handles, as each call that draws on a `<canvas>` is (`pen.fillRect(x, y, 20, 20)`), it
+  // can change nothing its caller sees but which value a read gives. An app makes thousands of these in one go, so they
+  // have no snapshot, and none of what keeps one until it is compared.
+  if (atFirst?.every(holdsNoData) === true) {
+    return opened(new CompiledCall(reads, notify, mutationStore(), atFirst, false));
+  }
+
   let hidden = packageReads !== undefined && !tracking() ? packageReads : undefined;
   const handed = foreign === HANDED && observed !== 'plain';
   const runsForeign = handed && observed === 'foreign';
@@ -1816,8 +1838,8 @@ export function observeMutation(
   let values: unknown[] = [];
   let reached: Set<object>[] = [];
   const objects = new Map<object, unknown[]>();
-  function observe(): void {
-    values = activeReads.map((read) => read());
+  function observe(now = activeReads.map((read) => read())): void {
+    values = now;
     if (handed) for (const value of values) makeTouchable(value);
     reached = values.map((value) => {
       const found = new Set<object>();
@@ -1828,7 +1850,7 @@ export function observeMutation(
       return found;
     });
   }
-  observe();
+  observe(atFirst);
 
   const state = mutationStore();
   const pending = state.pending;
@@ -2012,6 +2034,8 @@ export function mutationTarget(object: any, key: any, notify: () => void) {
       if (same || isRefNode(object)) return;
       stamp(object);
       notify();
+      // Nothing is found through a handle (`reachable`), so no other root has this one.
+      if (isHandle(object)) return;
       notifyAliases({ one: object, many: null }, edit, notify);
     },
   };
