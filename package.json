@@ -64,6 +64,7 @@
     "bench:effects": "bun run bench/effects/run.ts",
     "bench:invalidation": "bun run bench/invalidation/run.ts",
     "bench:server": "cd bench/server && bun run.ts",
+    "bench:meta": "cd bench/meta-frameworks && bun run.ts",
     "bench:ssr": "bun run bench/ssr/run.ts",
     "bench:ssr:http": "bun run bench/ssr/http.ts",
     "bench:ssr:throughput": "bun run bench/ssr/throughput.ts",

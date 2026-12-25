@@ -1,0 +1,14 @@
+# copied into each app by run.ts
+apps/**/work.ts
+
+# what the frameworks build and generate (`out` and `dist` are ignored everywhere)
+.next
+.nuxt
+.output
+.svelte-kit
+.nitro
+.tanstack
+.vinxi
+apps/sveltekit/build
+apps/nextjs/next-env.d.ts
+routeTree.gen.ts
