@@ -42,6 +42,7 @@ import { registerClientStyles } from './dev-assets';
 import { longPath } from './paths';
 import { viteHost, type ViteResolver } from './host';
 import { openEditor, openEditorEndpoint } from './open-editor';
+import { hideServerFiles } from './server-files';
 
 /** Packages whose subpaths share state: prebundling them would give the app a second copy. */
 const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', '@auwla/devtools', '@auwla/server'];
@@ -350,6 +351,13 @@ export function auwla(options: AuwlaViteOptions): Plugin {
           return url === undefined ? undefined : new URL('./__open-in-editor', url);
         },
       });
+      if (serverEntry !== undefined) {
+        const { root } = server.config;
+        server.middlewares.use(hideServerFiles(server, {
+          entry: resolve(root, serverEntry),
+          ...(serverFolder === undefined ? {} : { folder: resolve(root, serverFolder) }),
+        }));
+      }
       const handleEditor = api.openEditor;
       server.middlewares.use(openEditorEndpoint, async (request, response, next) => {
         try {
