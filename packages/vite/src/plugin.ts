@@ -350,8 +350,12 @@ export function auwla(options: AuwlaViteOptions): Plugin {
           // What the native builds write, which the app does not read, so the dev server does not
           // watch it: `.auwla/android/` holds thousands of Gradle's files, and `auwla android
           // --watch` empties the others for each build, which Windows refuses for a watched folder.
+          //
+          // Each pattern names the folder as well as what is in it: `native*/**` alone leaves the
+          // folder itself watched. A build deletes that folder, and Windows then reports a change of
+          // the deleted folder without end, which kept a processor core busy until the server ended.
           ...(options.universal === true ? {
-            watch: { ignored: ['**/.auwla/android/**', '**/.auwla/native*/**', '**/dist/native*/**'] },
+            watch: { ignored: ['**/.auwla/android{,/**}', '**/.auwla/native*{,/**}', '**/dist/native*{,/**}'] },
           } : {}),
         },
         ...(nativeNames.length === 0 ? {} : { ssr: { noExternal: [...nativeNames] } }),
