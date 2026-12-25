@@ -283,7 +283,7 @@ public final class MainActivity extends Activity implements PageHost {
         shownScheme = colorScheme();
         builder.setColorScheme(shownScheme);
 
-        LynxView view = builder.build(this);
+        LynxView view = new PageView(this, builder);
         view.getLynxContext().setRuntimeCacheManager(pictureSizes);
         view.addLynxViewClient(new PageClient());
         // The view of the whole page has the focus, and Android shades what has it once a key of a keyboard is pressed.

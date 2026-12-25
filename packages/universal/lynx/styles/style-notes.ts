@@ -25,6 +25,8 @@ interface Said {
   readonly byPlace: readonly StyleHint[] | undefined;
   /** Cached combined hints for `byPlace`, keyed by the bitmask (or index list) of matching rules. */
   readonly byMask: Map<number | string, Hints> | undefined;
+  /** Whether one of them says which way a finger may scroll: `touch-action`. */
+  readonly touches: boolean;
   /** How far it blurs what is behind it. */
   readonly blur: string | undefined;
   /** What its `::before` and its `::after` hold. */
@@ -63,6 +65,8 @@ let differentHints = new Map<string, Hints>();
 
 /** Whether some style has something stand in the window: `position: fixed`. */
 let hasFixed = false;
+/** Whether some style has a `touch-action`, which most apps have none of. */
+let hasTouchAction = false;
 
 /** Per-flush cache of resolved descendant hints for each visited node (`beginHintsPass` / `endHintsPass`). */
 let hintsPassDepth = 0;
@@ -107,6 +111,7 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   colorRules = new RulesByClass(notes.colors ?? []);
   changesLetters = notes.hints.some(({ letters }) => letters !== undefined && letters !== 'none');
   hasFixed = notes.hints.some(({ fixed }) => fixed === true);
+  hasTouchAction = notes.hints.some(({ touch }) => touch !== undefined);
   scopeRules = new RulesByClass(notes.scopedVars ?? []);
   knownScopes = new Map();
   knownColors = new Map();
@@ -225,6 +230,7 @@ function readNotes(own: ReadonlySet<string>): Said {
     hints: together(unconditional),
     byPlace: hasCondition ? rules : undefined,
     byMask: hasCondition ? new Map() : undefined,
+    touches: rules.some(({ touch }) => touch !== undefined),
     blur: blurRules.for(own).at(-1)?.radius,
     generated,
   };
@@ -368,6 +374,11 @@ function scopedVariable(name: string, node: PlacedNode): string | undefined {
 /** What the CSS says of how an element with these classes is built: the same object each time. */
 export function hintsFor(classes: string): Hints {
   return saidOf(classes).hints;
+}
+
+/** Whether some rule for these classes has a `touch-action`, wherever the element stands. */
+export function stylesTouch(classes: string): boolean {
+  return hasTouchAction && classes !== '' && saidOf(classes).touches;
 }
 
 /** Whether some style changes the letters of a text, which most apps have none of. */

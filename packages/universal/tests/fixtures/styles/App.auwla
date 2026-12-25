@@ -92,7 +92,6 @@ export function App() {
     isWide = false;
     await after(150);
     checkColors('once more');
-    await after(100);
 
     // The lines of small letters are as high as those letters ask for, and what the theme says of a size counts.
     const [height, themes] = [small!, tall!].map((node) => Math.round(node.getBoundingClientRect().height));

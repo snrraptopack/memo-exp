@@ -106,8 +106,15 @@ function paint(event: PointerEvent) {
   pen.fillRect(event.clientX - box.left - 5, event.clientY - box.top - 5, 10, 10);
 }
 
-<canvas ref=board width={320} height={320} onPointerDown=paint onPointerMove=paint />
+<canvas ref=board class="board" width={320} height={320} onPointerDown=paint onPointerMove=paint />
+
+<style>
+  .board { touch-action: none; }
+</style>
 ```
+
+`touch-action: none` has the page stand still while a finger draws. A row that is swiped to the side takes `touch-action: pan-y`: up and down
+still scrolls the page. Both work in a phone's app as they do in a browser.
 
 Shapes, paths, gradients, transforms, clips, pixels, `toDataURL()` and `toBlob()` are there. `drawImage()` and `createPattern()` are not yet, and
 neither is WebGL. On the desktop there are no words and no soft shadows on a canvas.

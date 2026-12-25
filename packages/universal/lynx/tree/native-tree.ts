@@ -68,6 +68,7 @@ import { PagedView } from '../layout/paged-view';
 import { showPageStyle, withSafeAreaVariables } from '../layout/safe-area';
 import { hasSticky } from '../layout/sticky';
 import { keepSticky, type StickyBox } from '../layout/sticky-box';
+import { touchActionChanged } from '../layout/touch-action';
 import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, reachOfInherited, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from '../styles/style-notes';
@@ -257,6 +258,8 @@ export class NativeNode extends TagMembers {
   declare raisedTo: number | undefined;
   /** Whether its `z-index` is 0 for this one flush, to be hung in the window again. */
   declare isLevelOff: boolean;
+  /** Which way a finger on it may scroll what it is in, as its Lynx element was told, where that is not both ways (`touch-action.ts`). */
+  declare touchAction: string | undefined;
   /** Whether it stands in a flexbox's row, is a button that lays out what is in it, or is a box that stands among words. */
   declare isInRow: boolean;
   declare private isLaidOut: boolean;
@@ -481,6 +484,7 @@ export class NativeNode extends TagMembers {
     }
     this.allClasses = '';
     this.shownClasses = '';
+    this.touchAction = undefined;
     // The type is what may have asked for the other element.
     this.applyAttributes(CLASSES | STYLE | (this.localName in TAG_ROLES ? DESCRIPTION : 0), 'type');
 
@@ -1238,6 +1242,7 @@ export class NativeNode extends TagMembers {
     const classes = this.isSeenInClasses(name) ? CLASSES : 0;
     if (name === 'style') {
       noteIfFixed(this);
+      touchActionChanged(this);
       if (this.childNodes.length > 0) {
         recolorWithin(this);
       }
@@ -1574,6 +1579,7 @@ export class NativeNode extends TagMembers {
       blurBackdrop(this, all);
     }
     this.frame?.showClasses(all);
+    touchActionChanged(this);
     if (__AUWLA_HTML__ && this.generatedAs === undefined && (this.flow !== undefined || this.field?.isToggle === true)) {
       this.generate('before');
       this.generate('after');
@@ -1622,6 +1628,7 @@ export class NativeNode extends TagMembers {
       }
       child.flow?.classesChanged();
       child.stylesChanged();
+      touchActionChanged(child);
       if (child.localName === DRAWING_TAG) {
         redraw(child);
       }

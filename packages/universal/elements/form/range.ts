@@ -6,6 +6,7 @@ import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { isPhone } from '../../lynx/platform';
 import { flushPage } from '../../lynx/tree/flush';
 import { listen } from '../../lynx/tree/listeners';
+import { placeNow } from '../../lynx/tree/measure';
 import { holdMouse } from '../../lynx/tree/mouse';
 import { touchOf } from '../../lynx/tree/native-events';
 
@@ -15,9 +16,6 @@ export interface RangeLimits {
   readonly max: string | null;
   readonly step: string | null;
 }
-
-/** Slides across the slider are its own, and those along the page still scroll it. */
-const ACROSS = [[-45, 45], [135, 180], [-180, -135]];
 
 /** A number written in an attribute, or `otherwise`. */
 function numberIn(text: string | null, otherwise: number): number {
@@ -64,7 +62,8 @@ export class Range {
     part('aw-range-line');
     this.fill = part('aw-range-fill');
     this.thumb = part('aw-range-thumb');
-    __SetAttribute(element, 'consume-slide-event', ACROSS);
+    // Slides across the slider are its own, and those along the page still scroll it (`lynx/layout/touch-action.ts`).
+    __SetAttribute(element, 'touch-action', 'pan-y');
 
     const follow = (event: ElementEvent) => {
       const { clientX: x } = touchOf(event);
@@ -73,14 +72,9 @@ export class Range {
       }
     };
     const pressed = (event: ElementEvent) => {
-      this.place = undefined;
-      __InvokeUIMethod(element, 'boundingClientRect', {}, ({ code, data }) => {
-        if (code === 0) {
-          this.place = data as { left: number; width: number };
-          follow(event);
-          flushPage();
-        }
-      });
+      this.place = placeNow(element);
+      follow(event);
+      flushPage();
     };
     listen(element, 'touchstart', pressed);
     listen(element, 'touchmove', follow);

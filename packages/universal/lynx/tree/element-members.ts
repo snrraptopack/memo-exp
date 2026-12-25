@@ -8,8 +8,8 @@
  * A browser lays the page out anew for the question. That would be a flush in the middle of a handler, which a native
  * page does not survive (`flush.ts`). So what the same handler has just changed is not in the answer yet.
  */
-import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { placeNow, type Place } from './measure';
 import type { NativeNode } from './native-tree';
 
 const ELEMENT = 1;
@@ -111,25 +111,9 @@ export interface Box {
   readonly height: number;
 }
 
-let hasToldOfNoAnswer = false;
-
 /** Where Lynx has laid `element` out. All zeros when it has not yet, as for an element that is on no page. */
 function boxOf(element: ElementRef | undefined): Box {
-  let found: Partial<Box> = {};
-  if (element !== undefined && !isDestroyed()) {
-    let isAnswered = false;
-    __InvokeUIMethod(element, 'boundingClientRect', {}, ({ code, data }) => {
-      isAnswered = true;
-      if (code === 0) {
-        found = data as Partial<Box>;
-      }
-    });
-    if (!isAnswered && !hasToldOfNoAnswer) {
-      hasToldOfNoAnswer = true;
-      console.warn('auwla: this device does not say at once where an element is, so getBoundingClientRect() gives zeros on it.');
-    }
-  }
-  const { left = 0, top = 0, width = 0, height = 0 } = found;
+  const { left = 0, top = 0, width = 0, height = 0 }: Partial<Place> = (element === undefined ? undefined : placeNow(element)) ?? {};
   return { x: left, y: top, left, top, right: left + width, bottom: top + height, width, height };
 }
 

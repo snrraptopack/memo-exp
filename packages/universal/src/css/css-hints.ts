@@ -128,6 +128,8 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays }
       hint.plain = true;
     } else if (node.property === 'object-fit') {
       hint.fit = value;
+    } else if (node.property === 'touch-action') {
+      hint.touch = withOwnVariables(value, rule);
     } else if (/^padding(?:-top|-bottom|-block)?$/.test(node.property) && !value.includes('(')) {
       const [above = '0px', , below = above] = value.split(/\s+/);
       if (node.property !== 'padding-bottom') {
@@ -166,6 +168,17 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays }
   for (const placement of color === undefined ? [] : placementsOf(rule, media)) {
     notes.colors?.push({ ...placement, color: color!.value, ...(color!.important ? { important: true } : {}) });
   }
+}
+
+/**
+ * `value` with what the same rule sets its variables to: Tailwind's `touch-pan-y` is `--tw-pan-y: pan-y` and
+ * `touch-action: var(--tw-pan-x,) var(--tw-pan-y,)`.
+ */
+function withOwnVariables(value: string, rule: Rule): string {
+  return value.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (_, name: string, otherwise = '') => {
+    const own = rule.block.children.toArray().findLast((node) => node.type === 'Declaration' && node.property === name);
+    return own?.type === 'Declaration' ? valueOf(own) : otherwise;
+  }).trim();
 }
 
 /** Where the margins a declaration gives put a box across. Undefined where they say nothing of it. */

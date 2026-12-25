@@ -2,7 +2,7 @@
  * The members every element has in a browser (`element-members.ts`), each beside a real DOM: the same steps on both must
  * leave the same tree. What Lynx was given is looked at too, as a tree that is right and not shown is of no use.
  */
-import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
+import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
 import { Window } from 'happy-dom';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 
@@ -298,14 +298,19 @@ it('says where it is, as Lynx last laid it out', () => {
   // Not laid out yet.
   answer = { code: 1 };
   expect(box.getBoundingClientRect()).toEqual(none);
+});
 
-  // A device that does not answer at once is told of, once.
-  answer = undefined;
-  const warned = spyOn(console, 'warn').mockImplementation(() => {});
-  try {
-    expect([box.getBoundingClientRect(), box.getBoundingClientRect()]).toEqual([none, none]);
-    expect(warned).toHaveBeenCalledTimes(1);
-  } finally {
-    warned.mockRestore();
-  }
+it('asks Android in a way that is answered at once, whatever a handler has changed before', () => {
+  const page = NativeNode.page(fakeElement() as never);
+  const box = NativeNode.element('div', 0);
+  page.appendChild(box);
+  // As Lynx has it there: after a change, `boundingClientRect` waits until the phone has placed its views.
+  stubGlobal('SystemInfo', { platform: 'Android' });
+  stubGlobal('__InvokeUIMethod', (_element: FakeElement, method: string, wanted: object, answered: (said: unknown) => void) => {
+    if (method === 'requestUIInfo') {
+      expect(wanted).toEqual({ rect: true, size: true });
+      answered({ code: 0, data: { left: 12, top: 40, right: 112, bottom: 60, width: 100, height: 20 } });
+    }
+  });
+  expect(box.getBoundingClientRect()).toEqual({ x: 12, y: 40, left: 12, top: 40, right: 112, bottom: 60, width: 100, height: 20 });
 });

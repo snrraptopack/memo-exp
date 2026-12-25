@@ -101,6 +101,8 @@ export interface StyleHint extends SideHints {
   /** Its `align-self`, which is across in a column of flexbox, and down in a grid. */
   readonly selfDown?: string;
   readonly fit?: string;
+  /** Its `touch-action`: which way a finger on it may scroll what it is in. */
+  readonly touch?: string;
   /** Its padding above and below: a text field with some is that much taller. */
   readonly padTop?: string;
   readonly padBottom?: string;

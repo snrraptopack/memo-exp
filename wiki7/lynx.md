@@ -475,6 +475,14 @@ its own way unless the page says `alignMouseEventWithW3C` ([native-build.ts](../
 ([mouse.ts](../packages/universal/lynx/tree/mouse.ts)). Lynx does not tell of a button that comes up outside the window. The next move
 says that none is held, and the capture ends then.
 
+**`touch-action` is kept to on a phone.** The build notes it (`StyleHint.touch`), the page tells the Lynx element of it as an attribute
+([touch-action.ts](../packages/universal/lynx/layout/touch-action.ts)), and the view of the whole page reads it as a finger comes down
+([PageView.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PageView.java)). Once the finger moves a way that the element
+has for itself, the scroll views get no more of the touch, and the page's code goes on hearing all of it. Before, someone who drew on a
+`<canvas>` with `touch-action: none` moved the page along. Lynx's own `consume-slide-event` begins only after 10 dp, when a scroll view has
+begun after 8, and does not stop at a scroll view within the element, as the web does. `setPointerCapture` came too late as well: it takes
+hold with the next flush. A mouse that is dragged scrolls nothing, so the desktop has nothing to do.
+
 Pointer events bubble as the web's do. The first element listening catches the Lynx event (Lynx's
 catch binding, so Lynx does not deliver it again to an ancestor); the tree then runs the handlers
 from the element Lynx names as the target up through its ancestors, until one calls
