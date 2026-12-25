@@ -42,7 +42,7 @@ import { registerClientStyles } from './dev-assets';
 import { longPath } from './paths';
 import { viteHost, type ViteResolver } from './host';
 import { openEditor, openEditorEndpoint } from './open-editor';
-import { hideServerFiles } from './server-files';
+import { createServerFiles, hideServerFiles, refuseServerFile, type ServerFiles } from './server-files';
 
 /** Packages whose subpaths share state: prebundling them would give the app a second copy. */
 const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', '@auwla/devtools', '@auwla/server'];
@@ -70,6 +70,8 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
   let config: ResolvedConfig | undefined;
   let devServer: ViteDevServer | undefined;
+  /** What the dev server keeps to itself, when the app has a server. */
+  let serverFiles: ServerFiles | undefined;
   let application: Application | undefined;
   /** How the host resolves aliases: set by the hook that starts a build or an update. */
   let resolver: ViteResolver | null = null;
@@ -352,11 +354,22 @@ export function auwla(options: AuwlaViteOptions): Plugin {
         },
       });
       if (serverEntry !== undefined) {
-        const { root } = server.config;
-        server.middlewares.use(hideServerFiles(server, {
+        const { root, environments } = server.config;
+        serverFiles = createServerFiles(server, {
           entry: resolve(root, serverEntry),
-          ...(serverFolder === undefined ? {} : { folder: resolve(root, serverFolder) }),
-        }));
+          folders: [
+            ...(serverFolder === undefined ? [] : [resolve(root, serverFolder)]),
+            // The last build's server, which holds the same code.
+            resolve(root, environments.ssr!.build.outDir),
+            resolve(root, '.vercel'),
+          ],
+          builtClient: resolve(root, environments.client!.build.outDir),
+          async browserFiles() {
+            const { client } = await built();
+            return new Set(client.ok ? Object.keys(client.authoredLengths).map(fileOf) : []);
+          },
+        });
+        server.middlewares.use(hideServerFiles(server, serverFiles));
       }
       const handleEditor = api.openEditor;
       server.middlewares.use(openEditorEndpoint, async (request, response, next) => {
@@ -476,6 +489,12 @@ export function auwla(options: AuwlaViteOptions): Plugin {
         // The Cloudflare plugin uses the application entry directly.
         if (runtime === 'cloudflare') return null;
         return { code: hostEntryModule(runtime, api.serverEntry!), map: { mappings: '' } };
+      }
+      // Vitest runs tests of the browser's code in this environment, and those may import the server's.
+      const forBrowser = config?.command === 'serve' && this.environment.name === 'client' && process.env.VITEST === undefined;
+      if (serverFiles !== undefined && forBrowser && !id.startsWith('\0')) {
+        const file = cleanId(id);
+        if (await serverFiles.withheld(file)) throw refuseServerFile(file);
       }
       const cssAsset = cleanId(id).endsWith('.css');
       if (id.startsWith('\0') || (!cssAsset && (id.includes('?') || !isSourcePath(id, languages)))) return null;
