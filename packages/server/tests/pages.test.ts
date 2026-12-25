@@ -7,6 +7,7 @@ import { createComponentPage, createServerPage, isServerPage, renderServerPage, 
 import { createServerFunctionRoutes, createServerRouter, installServerPageFetch } from '../src/http-router';
 import { liveHub, liveResponse } from '../src/live';
 import { pageUpdates } from '../src/page-definition';
+import { projectPageInputs } from '../src/page-inputs';
 import type { PageContent } from '@auwla/runtime';
 import { decodePageHtml } from '../../runtime/src/page-html';
 import { decodePageFrames } from '../../runtime/src/page-html';
@@ -262,6 +263,15 @@ describe('request-owned server page rendering foundation', () => {
       '<section><h1>&lt;Ada&gt;</h1></section>', '<section><h1>Grace &amp; team</h1></section>',
     ]);
     expect(runtime.getActiveApplicationRuntime()).toBe(before);
+  });
+
+  it('sends the length or a letter of a text, and not the text, when a page reads nothing else of it', () => {
+    const inputs = [{ password: 'hunter2', name: 'Ada' }, 'first'];
+    const sent = projectPageInputs(inputs, [[0, 'password', 'length'], [0, 'name', 0], [0, 'name', 9], [1, 'length']]);
+    expect(JSON.parse(JSON.stringify(sent))).toEqual([{ password: { length: 7 }, name: { 0: 'A' } }, { length: 5 }]);
+    // Read as a whole too, it is sent as it is.
+    expect(projectPageInputs(['Ada'], [[0, 'length'], [0]])).toEqual(['Ada']);
+    expect(() => projectPageInputs(['Ada'], [[0, 'first']])).toThrow('page binding input shape');
   });
 
   it('snapshots captured bindings when page() is selected, not when it later renders', async () => {
