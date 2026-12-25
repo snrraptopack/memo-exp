@@ -153,13 +153,21 @@ let server;
 const ANSWER = Symbol.for('auwla.answer');
 // Bun counts the requests it is still answering, so a short answer goes out as it is.
 const drain = createServerDrain({ pending: () => server?.pendingRequests ?? 0, liveFunctionsOnly: backend.installIntegration !== undefined });
-host.fetch = (request, platform) => {
+const handle = (request, platform, path) => {
   server ??= platform;
   // At once where the application can (\`@auwla/server\`, \`answer.ts\`); its \`fetch\` always makes a promise.
   const answer = backend.fetch[ANSWER];
-  const options = backend.installIntegration ? { platform } : platform;
-  return drain.track(request, () => answer === undefined ? backend.fetch(request, options) : answer(request, options));
+  // Bun reads no larger body than this, so the application needn't measure it again.
+  const options = backend.installIntegration ? { platform, hostBodyLimit: host.maxRequestBodySize, path } : platform;
+  return drain.track(request, () => answer === undefined ? backend.fetch(request, options) : answer(request, options), path);
 };
+host.fetch = (request, platform) => handle(request, platform, undefined);
+// The paths that stand for themselves are matched by Bun, before it makes the request's address
+// (\`hostPaths\`, \`@auwla/server\`). What answers is the same.
+const paths = backend.hostPaths?.() ?? [];
+if (paths.length > 0) {
+  host.routes = Object.fromEntries(paths.map((path) => [path, (request, platform) => handle(request, platform, path)]));
+}
 ${SHUTDOWN_DOC}
 const shutdown = async () => {
   server?.stop(false);

@@ -40,6 +40,8 @@ interface Application {
 
 interface DispatchOptions {
   platform?: unknown;
+  /** The path the host matched, if it did (`ServerDispatchOptions`). */
+  path?: string;
   nativeSocketServer?: NativeServer;
   nativeSocketRequest?: Request;
 }
@@ -175,8 +177,8 @@ export function attachBunSockets<T extends Application>(application: T, endpoint
   function answerOrUpgrade(request: Request, options?: NativeServer | DispatchOptions): Answer | Promise<Response | undefined> {
     const dispatchOptions = isNativeServer(options) ? { platform: options } : options;
     // Only these are upgraded. By the address first: reading a request's headers makes them on Bun.
-    const { url } = request;
-    if (!url.includes('/_fn/') && !url.includes(LIVE_SESSION_PATH)) return answer(request, dispatchOptions);
+    const address = dispatchOptions?.path ?? request.url;
+    if (!address.includes('/_fn/') && !address.includes(LIVE_SESSION_PATH)) return answer(request, dispatchOptions);
     if (request.headers.get('upgrade') === null) return answer(request, dispatchOptions);
     const platform = dispatchOptions?.platform;
     const listener = dispatchOptions?.nativeSocketServer ?? (isNativeServer(platform) ? platform : undefined);

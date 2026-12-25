@@ -144,6 +144,22 @@ describe('requestTimeout', () => {
     }
   });
 
+  it('gives a whole limit to a request that comes after the process was busy', async () => {
+    const inTime = createAnswerLimit(160);
+    const request = new Request('http://localhost/x');
+    const never = () => new Promise<Response>(() => {});
+    const first = inTime(request, never());
+    // Nothing ticks meanwhile, longer than half the limit.
+    const busyUntil = performance.now() + 100;
+    while (performance.now() < busyUntil);
+    const started = performance.now();
+    const second = inTime(request, never()).then(() => performance.now() - started);
+    expect((await first).status).toBe(504);
+    const took = await second;
+    expect(took).toBeGreaterThanOrEqual(159);
+    expect(took).toBeLessThan(400);
+  });
+
   it('does not keep an idle process running', async () => {
     const script = `import { createAnswerLimit } from ${JSON.stringify(new URL('../src/request-timeout.ts', import.meta.url).href)};
       const inTime = createAnswerLimit(60_000);

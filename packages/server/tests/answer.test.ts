@@ -1,4 +1,5 @@
 /** A request nothing waits for is answered at once, and waits for exactly what it must (`answer.ts`). */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, expect, it } from 'bun:test';
 import { after, createDefine, error, serve } from '../src';
 import { ANSWER, settled, type Answer } from '../src/answer';
@@ -199,6 +200,36 @@ describe('a server function', () => {
     expect([settled(Promise.resolve(1)), settled(2), settled(undefined)]).toEqual([1, 2, undefined]);
     expect(settled(failed)).toBe(failed);
     expect(settled(pending)).toBe(pending);
+  });
+});
+
+describe('a handler that waits, with no middleware', () => {
+  it('has its value made into a response inside its request, whose failure is the request\'s', async () => {
+    const inside = new AsyncLocalStorage<string>();
+    const seen: unknown[] = [];
+    const router = createServerRouter({
+      scope: () => ({
+        run: (next) => inside.run('request', next),
+        within: (step) => inside.run('request', step),
+        holds: () => false, released: async () => {}, answered: () => { seen.push('answered'); },
+      }),
+      onError: (failure) => new Response((failure as Error).message, { status: 503 }),
+      routes: [
+        // A value's own `toJSON` is the author's code, and may ask for what is the request's.
+        { method: 'GET', path: '/value', handler: async () => { await null; return { toJSON: () => ({ in: inside.getStore() }) }; } },
+        { method: 'GET', path: '/broken', handler: async () => { await null; return { toJSON() { throw new Error('no json'); } }; } },
+        { method: 'GET', path: '/nothing', handler: async () => { await null; } },
+        { method: 'GET', path: '/own', handler: async () => { await null; return new Response('own', { status: 201 }); } },
+        { method: 'GET', path: '/thenable', handler: () => ({ then: (done: (value: string) => void) => { done('from a thenable'); } }) as never },
+      ],
+    });
+    const asked = async (path: string) => { const answer = await router.fetch(get(path)); return [answer.status, await answer.text()]; };
+    expect(await asked('/value')).toEqual([200, '{"in":"request"}']);
+    expect(await asked('/broken')).toEqual([503, 'no json']);
+    expect(await asked('/nothing')).toEqual([204, '']);
+    expect(await asked('/own')).toEqual([201, 'own']);
+    expect(await asked('/thenable')).toEqual([200, 'from a thenable']);
+    expect(seen).toEqual(Array(5).fill('answered'));
   });
 });
 

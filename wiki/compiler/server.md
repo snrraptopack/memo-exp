@@ -131,7 +131,16 @@ What to keep true when changing this path:
 - **The time limit is part of the last step** (`createAnswerLimit(…)(request, answer, finish, fail)`), and
   covers it: a bus send the answer waits for and an `onError` that stalls run out like a handler. Waiting
   requests are a linked list, and the timer never keeps a process running, so nothing is switched on
-  and off around a request.
+  and off around a request. The timer ticks sixteen times within the limit and ticks are the time, since
+  reading the clock for each request cost as much as a promise. Never the saved time of the last tick
+  instead: after a second of busy work it would give a new request a second less.
+- **What a handler returns later is made into a response in that same step** (`finishedLater`,
+  `responseOf`), inside the request's scope, as a value's `toJSON` is the author's code. Middleware is
+  given a response, so with any the response is made before it (`answerOf`).
+- **A route's schemas add no wait of their own** (`route-input.ts`, 2026-12-25). It waits for the body,
+  then checks, handles and answers in one step, and a schema that waits is waited for. As `async`
+  functions they made five promises for a short write. The checked context is a class with all its
+  fields from the start (`CheckedContext`).
 - **The context's `url` and `requestId` are its class's getters** (`RequestContext`, `http-router.ts`,
   2026-12-25). An object with getters of its own took 770 ns to make on Node, more than the rest of a
   request, and 93 on Bun; this takes 63 and 26. So `{ ...context }` has neither of the two
@@ -141,8 +150,20 @@ What to keep true when changing this path:
   upgrade or a live read is only asked for at `/_fn/…` or `/_aw/live`, so other addresses are answered
   without a look (`ws-bun.ts`, and `liveFunctionsOnly` in `graceful.ts`; a backend not made with
   `serve()` may stream live anywhere, so its headers are read).
-- **Finding a route costs next to nothing**, so a table of them made at build time wins nothing. Bun's own
-  (`routes`) was no faster, and slower with a parameter (`bench/server/README.md`).
+- **Finding a route costs next to nothing, making a request's address doesn't.** Bun makes `request.url`
+  when it is read, which costs more than all the router does with it. So the generated Bun host gives
+  Bun the paths that stand for themselves (`hostPaths`, `serve.ts`; `routes`, `delivery.ts`), and Bun says
+  which one it matched (`ServerDispatchOptions.path`). Nothing else is decided there: middleware, methods and
+  the handler are the router's, as for any request. Bun compares a path as it is written, so `//a`,
+  `/%61` and `/x/../a` still come to `fetch`. Paths with a parameter do too: their values are in the
+  address. There are none below a base or with `trustProxy`, where a request's own address isn't the one
+  the routes are for. `compiler/src/server/delivery.test.ts` asks a host with and without them the same
+  things. One answer differs: with a `Host` no address can be made of, a handler that never reads the
+  address runs, and one that does gets the 400 (`failed`, `http-router.ts`).
+- **Every context is frozen**, though it costs a fortieth of a short write: assigning to it is a mistake
+  that fails everywhere (`context.test.ts`).
+- **Tried, and not worth it:** leaving out the request's scope, reading a promise's state another way,
+  parsing less of `Origin`. In one process each looked like a gain, and through a built host none was.
 
 **The Node host** (`@auwla/adapters`, `node-host.ts`, 2026-12-25). Node's `Request` and `Response` were
 most of what its built server cost: a parsed URL, a `Headers`, an abort signal that follows another and
@@ -215,7 +236,10 @@ before any middleware. One that doesn't say is counted as it is read, and the re
 whatever its reader made of the failure. The rest is left unread for the host: Node's adapter reads
 the connection only as the body's reader asks, and lets go of the rest once the answer is sent, so
 the client can read the 413 and keep the connection (`adapters/src/node.ts`). The application also
-gives Bun its `maxRequestBodySize`. A file in a form reaches a function with an `input` schema as a
+gives Bun its `maxRequestBodySize`, and Bun then answers a larger body itself, declared or not,
+whatever the application makes of it. So the generated Bun host says what it reads at most
+(`ServerDispatchOptions.hostBodyLimit`), and the application measures only what a host doesn't: asking
+for `content-length` makes all of a request's headers. A file in a form reaches a function with an `input` schema as a
 `File`. Tests: `packages/server/tests/request-body.test.ts`, `packages/adapters/tests/adapters.test.ts`.
 
 ## Time and size limits
@@ -233,7 +257,8 @@ gives Bun its `maxRequestBodySize`. A file in a form reaches a function with an 
 
 `requestTimeout` races the application's answer at its entry (`application-handler.ts`), so an
 in-memory dispatch isn't timed twice. Every waiting request shares one timer (`createAnswerLimit`),
-set for the oldest of them and not keeping the process alive; a Cloudflare Worker can't share a
+which ticks while any waits and doesn't keep the process alive, so a request is given the limit and at
+most a sixteenth more; a Cloudflare Worker can't share a
 timer between requests, so there each has its own. It bounds the status and headers, not the body: live reads,
 streamed pages and downloads answer at once. The handler isn't aborted: wrapping each request to
 abort its signal costs about 1.4 µs, four times the timer, on every request; its late answer's body
