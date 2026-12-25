@@ -7,8 +7,10 @@ import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { hintsOf, type Hints } from '../styles/style-notes';
 import { ancestorsOf } from '../tree/ancestors';
+import { attachedPage } from '../tree/attached-page';
 import { flushPage } from '../tree/flush';
 import type { NativeNode } from '../tree/native-tree';
+import { hearSize } from './measured';
 import { pageScroller } from './page-scroll';
 import { hasSticky, Sticky, type StickyState } from './sticky';
 
@@ -19,17 +21,25 @@ export class StickyBox {
   private state: StickyState = IN_FLOW;
   /** Stands in the page for the element while that is pinned to the window. */
   private spacer: ElementRef | undefined;
+  /** What ends hearing of its size and its parent's. */
+  private readonly sizes: readonly (() => void)[] = [];
 
   constructor(private readonly node: NativeNode, readonly scroller: ElementRef, top: number) {
-    this.sticky = new Sticky(
-      () => node.element,
-      () => node.parentNode?.element,
-      () => this.spacer,
-      scroller,
-      () => scroller === pageScroller() && !isInLayer(node),
-      top,
-      (state) => this.apply(state),
-    );
+    const isInPage = scroller === pageScroller();
+    const { parentNode } = node;
+    // One right in what scrolls has no box to stay in: what Lynx says of its parent is the part of the page that shows.
+    const parent = parentNode === null || parentNode.element === scroller || (isInPage && parentNode === attachedPage()) ? undefined : parentNode;
+    this.sticky = new Sticky({
+      element: () => node.element,
+      parent: () => parent?.element,
+      spacer: () => this.spacer,
+      canPin: () => isInPage && !isInLayer(node),
+      apply: (state) => this.apply(state),
+    }, scroller, top);
+    if (isInPage) {
+      // While it is pinned, no scroll has to come to tell that the page was laid out anew.
+      this.sizes = [node, parent].flatMap((box) => (box?.element === undefined ? [] : [hearSize(box, this.sticky.look)]));
+    }
   }
 
   set top(top: number) {
@@ -86,6 +96,7 @@ export class StickyBox {
   letGo(): void {
     const wasFixed = this.state.kind === 'fixed';
     this.sticky.stop();
+    this.sizes.forEach((stop) => stop());
     this.removeSpacer();
     this.state = IN_FLOW;
     this.node.sticky = undefined;

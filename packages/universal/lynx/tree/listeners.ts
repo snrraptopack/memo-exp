@@ -24,6 +24,9 @@ export interface Listening {
 /** The listeners of each element that may be heard. */
 const listening = new WeakMap<ElementRef, Listening[]>();
 
+/** What was told to hear no more while its element was away. It does not come back with the element (`listenAgain`). */
+const droppedAway = new WeakMap<ElementRef, Set<Listening['listener']>>();
+
 /** Have `listener` hear of Lynx's event `name` on `element`. */
 export function listen(element: ElementRef, name: string, listener: (event: ElementEvent) => void, options: ListenerOptions = {}): void {
   __AddEventListener(element, name, listener, options);
@@ -44,6 +47,8 @@ export function unlisten(element: ElementRef, name: string, listener: (event: El
     if (!isDestroyed()) {
       __RemoveEventListener(element, name, listener, options);
     }
+  } else {
+    droppedAway.get(element)?.add(listener);
   }
 }
 
@@ -51,6 +56,7 @@ export function unlisten(element: ElementRef, name: string, listener: (event: El
 export function silence(element: ElementRef): readonly Listening[] {
   const all = listening.get(element) ?? [];
   listening.delete(element);
+  droppedAway.set(element, new Set());
   if (!isDestroyed()) {
     for (const { name, listener, options } of all) {
       __RemoveEventListener(element, name, listener, options);
@@ -61,7 +67,11 @@ export function silence(element: ElementRef): readonly Listening[] {
 
 /** Put listeners back that `silence` gave. */
 export function listenAgain(element: ElementRef, all: readonly Listening[]): void {
+  const dropped = droppedAway.get(element);
+  droppedAway.delete(element);
   for (const { name, listener, options } of all) {
-    listen(element, name, listener, options);
+    if (dropped?.has(listener) !== true) {
+      listen(element, name, listener, options);
+    }
   }
 }

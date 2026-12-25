@@ -580,6 +580,11 @@ view. So the CSS says `position: var(--aw-sticky, relative)`: a phone's page set
 that movement. When a newer Lynxtron has this right,
 `hasSticky` can say yes there too, and the file can go.
 
+Where it belongs is asked anew at each scroll, and nothing of it is kept: `boundingClientRect` answers at once there, in 0.03 ms, and what it says
+of several elements goes together, also in the middle of a scroll. Kept from before, it was that of a page whose content was still to come. And
+an element right in what scrolls has no end to stay within: what Lynx says of its parent is the part that shows, so Pixel Plaza's header left
+the window as soon as that much was scrolled, until the scroller had been still for a moment.
+
 In the page's scroller it stands still as `position: fixed`. In a layer that counts from the layer, not the window, and Lynx moved the bar by all
 that was scrolled: it left the page as that faded. So it is let go in the flush that makes a layer around it (`layersChanged`,
 `unpinInLayer`) and moved by `translateY` until 600 ms after the last such change.
@@ -587,8 +592,11 @@ that was scrolled: it left the page as that faded. So it is let go in the flush 
 **Nothing changes the page while Lynx tells of a scroll.** Lynxtron calls the listeners while it moves what is in the scroller. A flush
 right there that takes an element out of the scroller, as going to `position: fixed` does, closed the whole app with 0xC0000005: on a
 store's page, `scrollTo(0, 401)` was enough, one pixel past where its bar sticks. A microtask is too soon as well. The next frame is not,
-so `sticky.ts` follows from `afterDrawing` ([after-drawing.ts](../packages/universal/lynx/tree/after-drawing.ts)), as whatever else hears of a
-scroll has to. On Android a flush at that moment closes an app too, for a reason of its own that the same file tells.
+so `sticky.ts` pins from `afterDrawing` ([after-drawing.ts](../packages/universal/lynx/tree/after-drawing.ts)), as whatever else hears of a
+scroll has to. A frame later is late for a bar that a fast scroll takes past its place: it was out of the window for that frame. So until it is pinned
+it is moved by `translateY` within the event (`showInThisFrame`), which takes nothing off the page and is in that same frame. A bar that is in its place
+before anything scrolls, as most headers, is pinned from the start. A `top` instead of the `translateY` is rounded to whole pixels, and the bar shook.
+On Android a flush at that moment closes an app too, for a reason of its own that the same file tells.
 
 An app's own `<Transition>` installs itself as the router's way between pages, which took it away from `page-motion.ts`, and the
 scrolling with it. So the native page keeps the hook (`installForGood`).

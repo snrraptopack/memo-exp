@@ -68,6 +68,24 @@ export function showWhatChanged(): void {
   }
 }
 
+/**
+ * Make `change`, and show it in the frame that Lynx is making right now. Only for a listener that is Auwla's own, of an
+ * event that Lynx sends by itself, and for a change of styles that takes nothing off the page or puts it elsewhere.
+ *
+ * Where something else is still to be shown, nothing is done, for a view may leave with that, and this is no time for it
+ * (`after-drawing.ts`). So who calls this makes the change again before the next frame if it was not made here.
+ */
+export function showInThisFrame(change: () => void): void {
+  if (hasChanges || flushing || !isMounted || isDestroyed() || emptied.length > 0) {
+    return;
+  }
+  change();
+  if (hasChanges) {
+    hasChanges = false;
+    flushTree();
+  }
+}
+
 /** A view whose children have left, and which leaves its own parent next. */
 interface EmptiedView {
   readonly parent: ElementRef;

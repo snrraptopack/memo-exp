@@ -26,7 +26,7 @@ let sizeWatchers = 0;
  * Hear of each size that Lynx lays `node` out with. `heard` may change the page: it runs when Lynx is done with
  * that layout, and before the page is drawn (`afterLayout`). Gives how to stop.
  */
-function hearSize(node: NativeNode, heard: (size: GivenSize) => void): () => void {
+export function hearSize(node: NativeNode, heard: (size: GivenSize) => void): () => void {
   // Kept with the element's other listeners, so it stays when the element behind this node becomes another.
   const native = (event: ElementEvent) => afterLayout(() => heard((event.detail ?? {}) as GivenSize));
   const key = `layoutchange ${++sizeWatchers}`;
