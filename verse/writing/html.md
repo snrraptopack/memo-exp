@@ -139,7 +139,7 @@ const { width } = pen.measureText('Hello');
 A PC's canvas differs in a few more ways: emoji have one colour, the letters of Arabic do not join, and `toDataURL('image/jpeg')` gives a PNG.
 `toBlob()` gives the JPEG. [What does not work yet](../reference/limits.md#canvas-and-drawings) has all that is missing.
 
-A phone takes longer for each call than a browser does. So draw what changed, and not all of it again:
+An app, on a phone or a PC, takes longer for each call than a browser does. So draw what changed, and not all of it again:
 
 ```ts
 // Not like this
@@ -149,6 +149,25 @@ drawAll(pixels);
 // Like this
 pixels[index] = color;
 drawCell(index, color);
+```
+
+An effect that reads `pixels` runs again for each change to them, and draws all of it each time. For the first picture, draw as the element is there:
+
+```auwla
+// Not like this
+$effect(() => {
+  if (board) {
+    drawAll(board, pixels);
+  }
+});
+
+// Like this
+function showBoard(element: HTMLCanvasElement) {
+  board = element;
+  drawAll(element, pixels);
+}
+
+<canvas ref=showBoard width={640} height={640} />
 ```
 
 ## Let a person keep a file

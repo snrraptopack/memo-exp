@@ -2155,19 +2155,36 @@ class MutationTarget {
 
   set value(value: unknown) {
     const { object, property, notify } = this;
-    // Nothing is found through a handle (`reachable`), so no other root has this one, and what it holds is no data.
-    const isApart = isObject(object) && (isRefNode(object) || isHandle(object));
-    const edit = isApart ? null : storeEdit(object, property, value);
+    if (isObject(object) && (isRefNode(object) || isHandle(object))) {
+      this.storeInHandle(value);
+      return;
+    }
+    const edit = storeEdit(object, property, value);
     // A store of what the field already holds changes nothing, and re-runs nothing.
     const own = ownField(object, property);
     const same = own !== undefined && 'value' in own && Object.is(own.value, value);
     editTouchable(object, [value], () => {
       object[property] = value;
     });
-    if (same || isRefNode(object)) return;
+    if (same) return;
     stamp(object);
     notify();
-    if (edit !== null) notifyAliases({ one: object, many: null }, edit, notify);
+    notifyAliases({ one: object, many: null }, edit, notify);
+  }
+
+  /**
+   * Nothing is found through a handle (`reachable`): no other root has this one, foreign code is not watched for it, and
+   * what it holds is no data. A program that draws stores in one for each thing it draws (`pen.fillStyle = color`).
+   */
+  private storeInHandle(value: unknown): void {
+    const { object, property } = this;
+    const own = ownField(object, property);
+    const same = own !== undefined && 'value' in own && Object.is(own.value, value);
+    object[property] = value;
+    if (!same && !isRefNode(object)) {
+      stamp(object);
+      this.notify();
+    }
   }
 }
 
