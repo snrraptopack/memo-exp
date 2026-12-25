@@ -310,6 +310,18 @@ return is sent as it is.
 | `platform` | Runtime extras, like a Cloudflare Worker's `env` |
 | `requestId` | The request's id, to put in your logs ([Server tracing](./server-tracing.md)) |
 
+Pass the context itself to your helpers, not a copy of it. `url` and `requestId` are made
+when you read them, so a copy has neither, and TypeScript doesn't warn about it:
+
+```ts
+const copy = { ...context };
+copy.url; // undefined
+
+const { url, requestId } = context; // works
+audit(context); // works
+audit({ ...context, url: context.url, requestId: context.requestId }); // a copy with both
+```
+
 ## Errors
 
 Return `error(body, { status })` to answer with an error status. If the body has a

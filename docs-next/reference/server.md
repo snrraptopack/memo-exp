@@ -121,7 +121,7 @@ The first argument of every handler and middleware.
 | `requestId` | The request's id, for logs and traces: the `x-request-id` header a proxy sent, or a new random one. A page's calls to its own server functions share it |
 
 `url` and `requestId` are made when they are read, so a copy (`{ ...context }`) has
-neither. Pass the context itself on, or name what you need: `{ url: context.url, user }`.
+neither. Pass the context itself on, or [name what you need](../server-functions.md#the-context).
 
 ## `serve`
 
