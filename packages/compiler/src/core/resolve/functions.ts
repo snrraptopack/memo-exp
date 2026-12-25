@@ -201,7 +201,8 @@ function addBodyNode(summary: SummaryDraft, module: Module, node: Node, properti
 }
 
 function receiverRoot(node: Node): boolean {
-  let root = node;
+  // `delete this.data?.gone` ends an optional chain.
+  let root: Node = is.ChainExpression(node) ? node.expression : node;
   while (is.MemberExpression(root)) root = root.object;
   return is.ThisExpression(root);
 }

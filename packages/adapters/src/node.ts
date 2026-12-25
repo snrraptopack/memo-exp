@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { assetResolver, assetResponse, type AssetOptions } from './assets';
+import { requestBody, targetURL } from './node-request';
 
 export interface NodeAdapterOptions {
   trustProxy?: boolean;
@@ -60,43 +61,10 @@ function waitForDrainOrClose(target: ServerResponse): Promise<void> {
 }
 
 /**
- * The body, read from the connection only as its reader asks. `Readable.toWeb` starts reading at
- * once and destroys the connection when its reader stops, and with it an answer such as a 413.
- */
-function requestBody(request: IncomingMessage): ReadableStream<Uint8Array> {
-  let started = false;
-  let settled = false;
-  return new ReadableStream<Uint8Array>({
-    pull(controller) {
-      const settle = (finish: () => void): void => {
-        if (settled) return;
-        settled = true;
-        finish();
-      };
-      if (!started) {
-        started = true;
-        request.on('data', (chunk: Buffer) => {
-          if (settled) return;
-          controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
-          if ((controller.desiredSize ?? 0) <= 0) request.pause();
-        });
-        request.once('end', () => settle(() => controller.close()));
-        request.once('error', error => settle(() => controller.error(error)));
-        request.once('close', () => settle(() => controller.error(new Error('Request closed'))));
-      }
-      request.resume();
-    },
-    cancel() {
-      settled = true;
-    },
-  }, { highWaterMark: 0 });
-}
-
-/**
  * Let go of what the client is still sending once it has its answer. A client that can't finish
  * sending may never read the answer, and the connection could not serve its next request.
  */
-function discardRest(request: IncomingMessage): void {
+export function discardRest(request: IncomingMessage): void {
   if (request.complete) return;
   request.removeAllListeners('data');
   request.resume();
@@ -107,7 +75,9 @@ export function toWebRequest(
   request: IncomingMessage,
   options: NodeAdapterOptions = {},
 ): Request {
-  const url = new URL(request.url ?? '/', requestOrigin(request, options.trustProxy === true));
+  const origin = requestOrigin(request, options.trustProxy === true);
+  const url = targetURL(request.url ?? '/', origin);
+  if (url === null) throw new TypeError(`auwla: no address can be made of the host '${request.headers.host}'`);
   const headers = new Headers();
   for (const [name, value] of Object.entries(request.headers)) {
     if (value === undefined) continue;
@@ -137,6 +107,9 @@ export function toWebRequest(
   return new Request(url, init);
 }
 
+/** A response's whole text, where it is known: shared with `@auwla/server` through this symbol. */
+const BODY_TEXT = Symbol.for('auwla:body-text');
+
 /** Stream a Web Response into a Node ServerResponse with backpressure. */
 export async function sendNodeResponse(
   response: Response,
@@ -153,6 +126,14 @@ export async function sendNodeResponse(
   if (cookies.length > 0) target.setHeader('set-cookie', cookies);
 
   target.once('finish', () => discardRest(target.req));
+  // All of it at once, where the framework made the response from a text (`@auwla/server`,
+  // `json-check.ts`), unless something has read it since.
+  const text = Reflect.get(response, BODY_TEXT) as string | undefined;
+  if (text !== undefined && !response.bodyUsed) {
+    target.setHeader('content-length', Buffer.byteLength(text));
+    target.end(text);
+    return;
+  }
   if (response.body === null) {
     target.end();
     return;
@@ -191,4 +172,5 @@ export function createNodeHandler(
   };
 }
 
+export { createNodeHost, type NodeBackend, type NodeHost } from './node-host';
 export { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, stopWithProcess, type ServerDrain } from './graceful';

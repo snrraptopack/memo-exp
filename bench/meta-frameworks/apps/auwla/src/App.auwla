@@ -1,0 +1,32 @@
+import { addNote, getUser } from '#server-functions/calls';
+
+/** Reads its user when it is first shown, which is after the click. */
+function User() {
+  const user = getUser('42');
+  return <p id="out">JSON.stringify(user)</p>;
+}
+
+export function App() {
+  let shown = false;
+  let out = '';
+
+  function read() {
+    shown = true;
+  }
+
+  async function write() {
+    out = JSON.stringify(await addNote({ text: ' Buy milk ' }));
+  }
+
+  return (
+    <main>
+      <button id="read" onClick=read>"read"</button>
+      <button id="write" onClick=write>"write"</button>
+      if (shown) {
+        <User />
+      } else {
+        <p id="out">out</p>
+      }
+    </main>
+  );
+}

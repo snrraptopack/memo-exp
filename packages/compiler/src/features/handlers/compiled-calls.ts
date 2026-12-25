@@ -16,7 +16,7 @@
 import type { Binding, Node } from 'yuku';
 import { walk } from 'yuku';
 import { is } from 'yuku/utils';
-import type { Module } from '../../core/syntax';
+import { deleteOf, type Module } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
 import type { MutationPlan } from '../../core/plan/model';
 import { containsJsx } from '../../core/plan/template';
@@ -172,7 +172,7 @@ function resolveClassInstance(
       if (outer !== null && (
         (is.AssignmentExpression(outer) && outer.left === parent)
         || (is.UpdateExpression(outer) && outer.argument === parent)
-        || (is.UnaryExpression(outer) && outer.operator === 'delete' && outer.argument === parent)
+        || deleteOf(file, parent) !== null
         || (is.CallExpression(outer) && outer.callee === parent && findOwnClassMethod(classNode, parent.property.name) === null)
       )) {
         return false;

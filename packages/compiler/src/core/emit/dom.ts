@@ -7,6 +7,7 @@ import { DEFAULT_RUNTIME_PATH } from '../../options';
 import type { ComponentPlan, ModulePlan, Site } from '../plan';
 import type { BindingNode } from '../graph';
 import { siteNotes, type SiteNotes } from './site-notes';
+import { keepObservedChains } from './chains';
 import { copy, finishCopy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import { Names, type ComponentBitmask } from './names';
@@ -101,14 +102,16 @@ function observedCalls(plan: ModulePlan): Set<Node> {
 /** Preserve module syntax and exports, replacing planned functions on a fresh tree. */
 export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeSplits: readonly RouteSplitRead[] = []): Node {
   const module = plan.module.module;
-  const hasRenderWork = plan.components.size > 0 || plan.sharedOwners.length > 0
-    || plan.values.length > 0 || plan.calls.length > 0 || plan.componentReferences.size > 0 || plan.effects.calls.length > 0
+  const buildsOrWrites = plan.components.size > 0 || plan.sharedOwners.length > 0
+    || plan.values.length > 0 || plan.calls.length > 0 || plan.effects.calls.length > 0
     || plan.sourceFlow !== undefined || (plan.capturedImports?.size ?? 0) > 0
     || (plan.importedMutations?.length ?? 0) > 0
     || module.bindings.some((binding) => namespaceModule(binding) !== null);
+  const hasRenderWork = buildsOrWrites || plan.componentReferences.size > 0;
   // A `try` restores a build and an `await` flushes writes (`recovery.ts`, `await.ts`); server-only
-  // code that renders nothing has neither a build nor writes to keep.
-  const guardsWrites = !(plan.serverOnly === true && !hasRenderWork)
+  // code that renders nothing has neither a build nor writes to keep. Naming a component renders
+  // nothing: the entry's `app.ssr(App)` needs the runtime, and its route handlers' `await`s don't.
+  const guardsWrites = !(plan.serverOnly === true && !buildsOrWrites)
     && findAll(module.program, ['TryStatement', 'AwaitExpression']).length > 0;
   // A server build gives each render its own copy of state a render writes (`request-dom.ts`).
   const serverState = options.routedEnvironment === 'server' ? plan.requestOwned : undefined;
@@ -156,6 +159,8 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   if (snapshots) emitSnapshots(module, runtime, lifecycle);
   // An id unique to the component instance (`features/ids/instance-id.ts`).
   emitInstanceIds(module, runtime, (component) => names.of(component, '_id'), lifecycle);
+  // Before any edit is emitted: an observed call inside an optional chain wraps the rewritten link.
+  const chains = keepObservedChains(plan, lifecycle, names, hoisted);
   const shared = emitShared(plan, names, runtime, lifecycle, plan.sourceFlow === undefined ? undefined : data, serverState, plan.serverOnly === true && !hasRenderWork);
   if (shared.usesRuntime && !usesRuntime) {
     hoisted.unshift(statement(`import * as $$runtime from ${runtimePath};`, { runtime }));
@@ -191,7 +196,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   const composed = new Set<Node>([...plan.components.keys(), ...plan.sharedOwners.flatMap((owner) => owner.fn ?? [])]);
   emitCallbackBoundaries(planCallbackBoundaries(module, writeOperations(plan), composed), names, runtime, replacements);
   const trailing: Statement[] = [];
-  for (const crossing of crossings) crossing({ runtime, names, replacements, trailing });
+  for (const crossing of crossings) crossing({ runtime, names, replacements, trailing, chains });
   for (const reference of module.references) {
     if (reference.isWrite || reference.inTypePosition) {
       continue;

@@ -16,7 +16,7 @@ export interface PreparedSocket {
   readonly room: string;
   readonly session: ServerSocketSession<unknown>;
   readonly bus?: LiveBusConnection;
-  /** The upgrade's middleware, run again before each message the socket sends (`live-access.ts`). */
+  /** The upgrade's middleware, run again before each message the socket sends, and for what it hears (`room.ts`, `live-access.ts`). */
   readonly access?: LiveAccessCheck;
 }
 

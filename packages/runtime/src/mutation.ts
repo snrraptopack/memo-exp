@@ -1334,6 +1334,18 @@ function checkTouchable(): void {
 }
 
 /**
+ * A call that was handed nothing to edit ends (`observeMutation`): report what else it changed of
+ * what foreign code can touch, before the program's next statement reads it. `everything`: foreign
+ * code ran. Otherwise the callee is most likely the program's own, which reports its own edits: all
+ * is compared only where it is little, and the boundary that the call made due sees to the rest.
+ */
+function checkRegistry(everything: boolean): void {
+  if (comparing || tracking() || isBuilding() || (touchable.size === 0 && foreignSources.length === 0)) return;
+  const all = everything || touchable.size <= SLICE;
+  compareAndReport(all ? touchable : recent, all);
+}
+
+/**
  * Compare the touchable objects in `references` with their snapshots, and report those that
  * changed in every live runtime. What a changed object holds now becomes touchable too.
  */
@@ -1527,19 +1539,14 @@ export function callHanded(
   // the page that runs no script: no foreign code runs, so the call is observed as a plain one.
   const plain = programCollectionCall(found);
   const foreign = !plain && runsForeignCode(found);
-  observed = plain ? 'plain' : foreign ? 'foreign' : 'untraced';
-  let observations: Observation[];
-  try {
-    observations = startObservations(observing, found.receiver);
-  } finally {
-    observed = 'untraced';
-  }
-  if (!plain) {
-    if (receiver === true) makeTouchable(found.receiver);
-    else if (receiver === 2) makeValuesTouchable(found.receiver);
-    registerArguments(args, handed);
-  }
+  const observations = startHandedObservations(
+    observing, found.receiver, args, receiver !== false, plain ? 'plain' : foreign ? 'foreign' : 'untraced',
+  );
   const call = () => finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
+  if (plain) return call();
+  if (receiver === true) makeTouchable(found.receiver);
+  else if (receiver === 2) makeValuesTouchable(found.receiver);
+  registerArguments(args, handed);
   return foreign ? runForeign(args, call) : call();
 }
 
@@ -1548,13 +1555,17 @@ export function callHanded(
  * callback it called into the program was a boundary, which compared what had changed by then.
  */
 function runForeign(args: readonly unknown[], call: () => unknown): unknown {
-  noteHandedFunctions(args);
-  noteForeignRun();
+  aboutToRunForeign(args);
   const result = call();
+  foreignGave(result);
+  return result;
+}
+
+/** What a call of foreign code gave is that code's, which ran, and so a check is due. */
+function foreignGave(result: unknown): void {
   makeTouchable(result, true);
   noteForeignRun();
   checkDue = true;
-  return result;
 }
 
 /**
@@ -1619,13 +1630,14 @@ let hostReadsElement: unknown;
  * code; or a plain one of the language or the page. A call the runtime does not make is untraced:
  * where the compiler knows it runs foreign code, it says so there (`handedArguments`, `fromForeign`).
  */
-let observed: 'foreign' | 'untraced' | 'plain' = 'untraced';
+type ObservedCall = 'foreign' | 'untraced' | 'plain';
+let observed: ObservedCall = 'untraced';
 
 /** `new` with what the program found and evaluated, as `callHanded` calls. */
 export function constructHanded(
   constructor: unknown, args: unknown[], handed: readonly number[] | true, ...observing: StartObservation[]
 ): unknown {
-  const observations = startObservations(observing, undefined);
+  const observations = startHandedObservations(observing, undefined, args, false, 'foreign');
   registerArguments(args, handed);
   return runForeign(args, () => finishObservations(observations, intrinsicConstruct(constructor as new (...args: unknown[]) => unknown, args)));
 }
@@ -1656,11 +1668,13 @@ export function templateOf(strings: TemplateStringsArray, ...parts: unknown[]): 
  */
 export function handedArguments(args: unknown[], handed: readonly number[] | true, foreign = false): Iterable<unknown> {
   registerArguments(args, handed);
-  if (foreign) {
-    noteHandedFunctions(args);
-    noteForeignRun();
-  }
+  if (foreign) aboutToRunForeign(args);
   return valuesOf(args);
+}
+
+function aboutToRunForeign(args: readonly unknown[]): void {
+  noteHandedFunctions(args);
+  noteForeignRun();
 }
 
 const iteratorKey: typeof Symbol.iterator = Symbol.iterator;
@@ -1679,6 +1693,63 @@ function startObservations(observing: readonly StartObservation[], receiver: unk
   const observations: Observation[] = [];
   for (let index = 0; index < observing.length; index++) observations[index] = observing[index]!(receiver);
   return observations;
+}
+
+/** An optional call's observations (`observeOptional`): `args` starts them, `finish` ends them. */
+interface OptionalObservation {
+  args(args: unknown[], handed: readonly number[] | true): Iterable<unknown>;
+  finish(result: unknown): unknown;
+}
+
+/**
+ * The observations of a foreign call the program makes itself because its chain may skip it:
+ * `o.finish(sdk?.log(...o.args([rows[5].id], [0])))`. They start where `callHanded` starts them:
+ * after the arguments are evaluated, right before the call, knowing exactly what it hands. Only for
+ * a call whose receiver needs no registering, since nothing here sees it (`foreign-crossings.ts`,
+ * `optionalCall`).
+ *
+ * A chain that stopped evaluated no argument and made no call. Looking for the method may still
+ * have run foreign code (a getter), so the observations are made then, as of nothing handed.
+ *
+ * `known`: the program names the callee as foreign code, so where its call is made, that ran.
+ */
+export function observeOptional(known: boolean, ...observing: StartObservation[]): OptionalObservation {
+  const call = known ? 'foreign' : 'untraced';
+  let observations: Observation[] | null = null;
+  return {
+    args(args, handed) {
+      observations = startHandedObservations(observing, undefined, args, false, call);
+      return handedArguments(args, handed, known);
+    },
+    finish(result) {
+      const value = finishObservations(observations ?? startHandedObservations(observing, undefined, [], false, call), result);
+      if (known) foreignGave(value);
+      return value;
+    },
+  };
+}
+
+/**
+ * What `callHanded`, `constructHanded` and `observeOptional` tell the observations they start. They
+ * register the exact values handed, so an observation must not register what its reads name:
+ * `log(rows[5].id)` hands a number, and registering `rows` made every later boundary compare the
+ * whole list. `'primitives'`: nothing handed can be edited either, so only reads of foreign values
+ * need a snapshot.
+ */
+let handing: 'values' | 'primitives' | null = null;
+
+function startHandedObservations(
+  observing: readonly StartObservation[], receiver: unknown, args: readonly unknown[], handsReceiver: boolean, call: ObservedCall,
+): Observation[] {
+  // An observation's read can run a getter, whose own foreign call sets these again.
+  const outer = { handing, observed };
+  handing = handsReceiver || args.some(isObject) ? 'values' : 'primitives';
+  observed = call;
+  try {
+    return startObservations(observing, receiver);
+  } finally {
+    ({ handing, observed } = outer);
+  }
 }
 
 function finishObservations(observations: readonly Observation[], result: unknown): unknown {
@@ -1784,6 +1855,14 @@ export function noteShownChange(): void {
 }
 
 /**
+ * The items at `indexes`. Apart from `observeMutation`, whose closures outlive the call: a callback
+ * there naming `reads` would keep every read alive with them (`retention.test.ts`).
+ */
+function pick<T>(items: readonly T[], indexes: readonly number[] = []): readonly T[] {
+  return indexes.map((index) => items[index]!);
+}
+
+/**
  * What foreign code an observed call may run (`observeMutation`'s `foreign`): 2, the callee is
  * foreign code, handed what the call names and returning what it made (`touchedByForeign`).
  */
@@ -1808,9 +1887,10 @@ const HANDED: ForeignCode = 2;
  * the store, and two of them would keep waking each other.
  *
  * `foreign` says the callee is foreign code (`ForeignCode`): what the call names becomes
- * touchable before it runs, and what it returns after (`touchedByForeign`). Where the runtime knows
- * that it is (`callHanded`), the touchable data that crossed most recently is compared first, so a
- * child the program stored into it since the last check is touchable before foreign code can keep it.
+ * touchable before it runs, unless the runtime starts the observation and registers exactly what
+ * the call hands (`callHanded`, `handing`), and what it returns after (`touchedByForeign`). Where
+ * the runtime knows that it is, the touchable data that crossed most recently is compared first, so
+ * a child the program stored into it since the last check is touchable before foreign code can keep it.
  */
 export function observeMutation(
   reads: readonly (() => unknown)[],
@@ -1825,32 +1905,55 @@ export function observeMutation(
   if (atFirst?.every(holdsNoData) === true) {
     return opened(new CompiledCall(reads, notify, mutationStore(), atFirst, false));
   }
-
   let hidden = packageReads !== undefined && !tracking() ? packageReads : undefined;
+  // All taken before any read below runs: a read can make a foreign call of its own.
   const handed = foreign === HANDED && observed !== 'plain';
   const runsForeign = handed && observed === 'foreign';
+  const registered = handing !== null;
+  // Handed only primitives, foreign code can edit only what it was handed before, which the
+  // registry holds: comparing that answers for the call, whatever its reads name and however large
+  // (`checkRegistry`). A read holding a foreign value is still read (`lib` in
+  // `lib.log(rows[5].id)`): it may hold more than was registered. Not where the registry cannot be
+  // compared (`checkTouchable`).
+  const mayUseRegistry = handed && handing === 'primitives' && !tracking() && !isBuilding();
+  // Where foreign code runs and the registry is large, what the reads reach may be far less
+  // (`format(row.date)`): then that is compared, unless it turns out to be more than the registry.
+  let byRegistry = mayUseRegistry && (!runsForeign || touchable.size <= SLICE);
+  let most = mayUseRegistry && !byRegistry ? touchable.size : Infinity;
   if (runsForeign && !comparing && !tracking() && !isBuilding()) compareAndReport(recent, false);
   // Foreign code may run now, so this stretch of the app's code still ends with a check: the
   // listener's end, or the recovery this observation queues (after an `await`, nothing else would).
   if (handed) checkDue = true;
-  let activeReads = reads;
-  let notifications = notify;
+  let activeReads = byRegistry ? pick(reads, packageReads) : reads;
+  let notifications = byRegistry ? pick(notify, packageReads) : notify;
   let values: unknown[] = [];
   let reached: Set<object>[] = [];
   const objects = new Map<object, unknown[]>();
   function observe(now = activeReads.map((read) => read())): void {
     values = now;
-    if (handed) for (const value of values) makeTouchable(value);
+    if (handed && !registered) for (const value of values) makeTouchable(value);
     reached = values.map((value) => {
       const found = new Set<object>();
       reachable(value, (object) => {
         found.add(object);
+        if (objects.size > most) return false;
         if (!objects.has(object)) objects.set(object, snapshot(object));
+        return true;
       });
       return found;
     });
   }
   observe(atFirst);
+  if (objects.size > most) {
+    byRegistry = true;
+    most = Infinity;
+    activeReads = pick(reads, packageReads);
+    notifications = pick(notify, packageReads);
+    objects.clear();
+    observe();
+  } else {
+    most = Infinity;
+  }
 
   const state = mutationStore();
   const pending = state.pending;
@@ -1949,6 +2052,8 @@ export function observeMutation(
       // A later recovery compares with what each read reaches now.
       if (!final && (moved || changed.size > 0)) observe();
       notifyAliases({ one: null, many: changed }, { kind: 'unknown' });
+      // After the reads: what they reported is current in the registry by now, so not again.
+      if (byRegistry) checkRegistry(runsForeign);
     },
   };
   const reference = new WeakRef(observation);

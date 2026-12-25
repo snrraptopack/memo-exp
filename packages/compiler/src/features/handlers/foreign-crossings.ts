@@ -41,15 +41,18 @@ import { alwaysPrimitive, containsJsx } from '../../core/plan/template';
 import { DETERMINISTIC_GLOBALS, hasDynamicScope } from '../../optimize/closed-lists';
 import { methodFact } from '../../optimize/method-facts';
 import type { Names } from '../../core/emit/names';
-import { enclosingFunction, type Module } from '../../core/syntax';
+import { enclosingFunction, findAll, type Module } from '../../core/syntax';
 import { returnsOnly } from './plan';
 import {
-  foreignGlobal, foreignGlobalMember, handsToForeign, hostPath, hostSteps, inForeignProgram, mayBeForeign,
+  certainlyForeign, foreignGlobal, foreignGlobalMember, handsToForeign, hostPath, hostSteps, inForeignProgram, mayBeForeign,
   mayRunForeignCode, namesForeignCallee, outerParent, programFunctionOf, unwrapExpression,
 } from './foreign-values';
 
 type Call = Extract<Node, { type: 'CallExpression' | 'NewExpression' }>;
 type Member = Extract<Node, { type: 'MemberExpression' }>;
+
+/** What a crossing puts around a value, which gives it back unchanged. */
+type Wrapper = (value: Node) => Node;
 
 /** Where a crossing's wrappers go (`planForeignCrossings`). */
 export interface CrossingOutput {
@@ -58,6 +61,8 @@ export interface CrossingOutput {
   readonly replacements: Map<Node, Node>;
   /** The module's last statements: registrations after an exported declaration. */
   readonly trailing: Statement[];
+  /** Optional chains rewritten to keep their short-circuit (`core/emit/chains.ts`): a wrapper goes around that. */
+  readonly chains: ReadonlySet<Node>;
 }
 
 /**
@@ -71,11 +76,19 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
   let names!: Names;
   let replacements!: Map<Node, Node>;
   let trailing!: Statement[];
-  const touched = (value: Node): Node => expression('$$runtime.touchedByForeign($$value)', { runtime, value });
+  let chains!: ReadonlySet<Node>;
+  const touched: Wrapper = (value) => expression('$$runtime.touchedByForeign($$value)', { runtime, value });
   // Coming in from code the program names as foreign: that code ran, or may have.
-  const received = (value: Node): Node => expression('$$runtime.fromForeign($$value)', { runtime, value });
+  const received: Wrapper = (value) => expression('$$runtime.fromForeign($$value)', { runtime, value });
   const set = (node: Node, value: Node) => {
     if (!replacements.has(node)) replacements.set(node, value);
+  };
+  const crossedChains = new Set<Node>();
+  /** Wraps the value of `node`, which may be a chain rewritten to keep its short-circuit. */
+  const cross = (node: Node, wrapped: Wrapper) => {
+    if (!chains.has(node)) set(node, wrapped(node));
+    else if (!crossedChains.has(node)) replacements.set(node, wrapped(replacements.get(node)!));
+    crossedChains.add(node);
   };
   // Arguments the call itself wraps: a member read among them needs no wrapper of its own.
   const wrappedArguments = new Set<Node>();
@@ -150,7 +163,7 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
           // `lib?.make()`: the chain is the value, which may stop before the call.
           if (back && chain === undefined) set(node, came(call));
           else if (call !== node) set(node, call);
-          if (back && chain !== undefined && chain !== null) set(chain, came(chain));
+          if (back && chain !== undefined && chain !== null) cross(chain, came);
         });
         return;
       }
@@ -178,7 +191,7 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
           if (wrappedArguments.has(node)) return;
           const chain = chainOf(module, node);
           if (chain === null) return;
-          set(chain ?? node, received(chain ?? node));
+          cross(chain ?? node, received);
         });
         return;
       }
@@ -274,7 +287,7 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
     },
   });
   return crossings.map((crossing) => (output) => {
-    ({ runtime, names, replacements, trailing } = output);
+    ({ runtime, names, replacements, trailing, chains } = output);
     crossing();
   });
 }
@@ -283,10 +296,11 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
  * An observed call's crossings (`mutations.ts`), which the observation copies itself: `copied` is
  * its copy of `call`, given back with what it hands wrapped, and `back` says whether to wrap its
  * value in `fromForeign`: it comes from code the program names as foreign, and the runtime does not
- * make the call, so nothing else says that code ran.
+ * make the call or start its observations, so nothing else says that code ran. `hold` names an
+ * optional call's observations, and declares the name where asked (`optionalCall`).
  */
 export function observedCrossing(
-  module: Module, call: Node, copied: Node, runtime: string,
+  module: Module, call: Node, copied: Node, runtime: string, hold: (declared: boolean) => string,
 ): { readonly call: Node; readonly back: boolean; readonly made: ((observing: readonly Node[]) => Node) | null } {
   const none = { call: copied, back: false, made: null };
   if (!inForeignProgram(module) || (!is.CallExpression(call) && !is.NewExpression(call))) return none;
@@ -294,7 +308,9 @@ export function observedCrossing(
   const touched = (value: Node): Node => expression('$$runtime.touchedByForeign($$value)', { runtime, value });
   const hands = handsToForeign(module, call);
   const out = hands || hostGivenForeign(module, call);
-  const made = out ? handedCall(module, call, copied, runtime, hands) : null;
+  const made = out
+    ? handedCall(module, call, copied, runtime, hands) ?? optionalCall(module, call, copied, runtime, hands, hold)
+    : null;
   if (made !== null) return { call: copied, back: false, made };
   const back = !containsJsx(call)
     && (runsNamedForeign(module, call, hands) || !hands && valueUsed(module, call) && givesForeign(module, call));
@@ -423,6 +439,59 @@ function onlyLeadsToForeignCall(module: Module, node: Node): boolean {
 }
 
 /**
+ * A call an optional chain may skip, still the program's own, whose observations start once its
+ * arguments are evaluated (`runtime`, `observeOptional`, told whether the callee is named foreign):
+ * `o.finish(sdk?.log(...o.args([rows[5].id], [0])))`. Started around the whole call instead, as
+ * the calls below are, they cannot know what it hands, so they register all that its arguments
+ * name (`rows`).
+ *
+ * Null where that is the only registration something gets, or where the call cannot be rebuilt:
+ * - the receiver is the program's own (`box.tick?.()`): a wrapper around it would end the chain;
+ * - the call is `super`'s, a direct `eval`'s, or contains markup;
+ * - finding the callee suspends: the held observations could then be another run's.
+ * A link inside a longer chain (`sdk?.log(x).id`) may be wrapped: the chain was tested before it
+ * (`core/emit/chains.ts`).
+ */
+function optionalCall(
+  module: Module, call: Call, copied: Node, runtime: string, hands: boolean, hold: (declared: boolean) => string,
+): ((observing: readonly Node[]) => Node) | null {
+  if (!is.CallExpression(call) || !is.CallExpression(copied) || containsJsx(call)) return null;
+  if (!call.optional && !mayShortCircuit(call.callee)) return null;
+  const callee = unwrapExpression(call.callee);
+  if (is.Super(callee) || (is.MemberExpression(callee) && is.Super(callee.object))) return null;
+  if (is.Identifier(callee) && callee.name === 'eval' && module.referenceOf(callee)?.binding === null) return null;
+  if (hands && is.MemberExpression(callee) && crossingValue(module, callee.object) && !certainlyForeign(module, callee.object)) {
+    return null;
+  }
+  if (suspends(call.callee)) return null;
+
+  const known = runsNamedForeign(module, call, hands);
+  const handed = handedPositions(module, call);
+  // An `await` in the arguments cannot move into a function, so there a variable holds them. Its
+  // two reads stand before the arguments are evaluated, so a later run cannot replace it between.
+  const variable = suspends(call);
+  const held = hold(variable);
+  const args = expression(`$$held.args($$args, ${handed})`, {
+    held, args: b.ArrayExpression({ elements: copied.arguments as never }),
+  });
+  const made = { ...copied, arguments: [b.SpreadElement({ argument: args } as never)] } as Node;
+
+  return (observing) => {
+    const observations = expression(`$$runtime.observeOptional(${[known, ...observing.map((_, index) => `$$observe${index}`)].join(', ')})`, {
+      runtime, ...Object.fromEntries(observing.map((observe, index) => [`observe${index}`, observe])),
+    });
+    return variable
+      ? expression('($$held = $$observations, $$held.finish($$made))', { held, made, observations })
+      : expression('(($$held) => $$held.finish($$made))($$observations)', { held, made, observations });
+  };
+}
+
+/** Whether evaluating `node` may suspend: an `await` or a `yield` of its own function. */
+function suspends(node: Node): boolean {
+  return findAll(node, 'AwaitExpression').length > 0 || findAll(node, 'YieldExpression').length > 0;
+}
+
+/**
  * What a call calls, found as its code finds it: `methodOf(receiver, key)` for a method, the
  * receiver and then the key evaluated and the method read before any argument; `calleeOf(f)`
  * otherwise, called on `undefined`. `known`: the program names the callee as foreign code
@@ -467,11 +536,15 @@ function mayShortCircuit(node: Node): boolean {
   }
 }
 
-/** Whether a method's receiver is handed with the call: program data foreign code did not make. */
+/**
+ * Whether a method's receiver is handed with the call: anything but what foreign code certainly
+ * made, which is registered already. One that only may be foreign (`(ready ? box : sdk).attach()`)
+ * may be program data, which nothing else registers.
+ */
 function handsReceiver(module: Module, authored: Node): boolean {
   const callee = unwrapExpression(authored);
   return is.MemberExpression(callee) && !is.Super(callee.object) && !callee.optional
-    && crossingValue(module, callee.object) && !mayBeForeign(module, callee.object);
+    && crossingValue(module, callee.object) && !certainlyForeign(module, callee.object);
 }
 
 /**
@@ -518,12 +591,7 @@ function withHandedArguments(
   const copied = into as Call;
   const markup = containsJsx(call);
   const foreign = runsNamedForeign(module, call, receiver) ? ', true' : '';
-  const handed = call.arguments.some((argument) => is.SpreadElement(argument))
-    ? 'true'
-    : `[${call.arguments.flatMap((argument, index) => {
-      if (!crossingValue(module, argument)) return [];
-      return [isTemporaryDataContainer(argument) ? -1 - index : index];
-    }).join(', ')}]`;
+  const handed = handedPositions(module, call);
   const args = markup
     ? copied.arguments.map((argument, index) => {
       const authored = call.arguments[index]!;
@@ -540,11 +608,25 @@ function withHandedArguments(
   const target = unwrapExpression(call.callee);
   // A receiver foreign code made is its own already, registered where it came in.
   if (receiver && is.MemberExpression(target) && !is.Super(target.object) && chainOf(module, call) === undefined
-    && !target.optional && crossingValue(module, target.object) && !mayBeForeign(module, target.object)
+    && !target.optional && crossingValue(module, target.object) && !certainlyForeign(module, target.object)
     && target === call.callee && is.MemberExpression(callee)) {
     callee = { ...callee, object: touched(callee.object) } as typeof callee;
   }
   return { ...copied, arguments: args, callee } as Node;
+}
+
+/**
+ * Which arguments of a call the runtime registers, by position, as `registerArguments` takes them:
+ * `true` for all where a spread makes positions unknown, and `-1 - i` for one that is a literal
+ * only holding the values handed (`isTemporaryDataContainer`).
+ */
+function handedPositions(module: Module, call: Call): string {
+  if (call.arguments.some((argument) => is.SpreadElement(argument))) return 'true';
+  const positions = call.arguments.flatMap((argument, index) => {
+    if (!crossingValue(module, argument)) return [];
+    return [isTemporaryDataContainer(argument) ? -1 - index : index];
+  });
+  return `[${positions.join(', ')}]`;
 }
 
 /**
@@ -563,7 +645,7 @@ function handedValues(module: Module, call: Call, receiver: boolean): { node: No
   }
   const target = unwrapExpression(call.callee);
   if (receiver && is.MemberExpression(target) && !is.Super(target.object) && chainOf(module, call) === undefined
-    && !target.optional && crossingValue(module, target.object) && !mayBeForeign(module, target.object)) {
+    && !target.optional && crossingValue(module, target.object) && !certainlyForeign(module, target.object)) {
     values.push({ node: target.object, spread: false });
   }
   return values;

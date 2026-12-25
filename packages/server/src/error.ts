@@ -1,3 +1,5 @@
+import { jsonResponse } from './json-check';
+
 /** Type-only marker: an HTTP failure is not a successful client result. It carries its body's type. */
 declare const errorResponseType: unique symbol;
 
@@ -14,5 +16,5 @@ export function error<TData>(data: TData, init: ResponseInit & { status: number 
   if (!Number.isInteger(status) || status < 400 || status > 599) {
     throw new RangeError('error() requires an HTTP status between 400 and 599');
   }
-  return Response.json(data, init) as ErrorResponse<TData>;
+  return jsonResponse(data, init) as ErrorResponse<TData>;
 }

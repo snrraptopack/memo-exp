@@ -84,6 +84,13 @@ export function enclosingFunction(
   return null;
 }
 
+/** The `delete` that removes `node`: of `row.tag`, `(row.tag)` or the end of the chain `row?.tag`; else null. */
+export function deleteOf(module: Module, node: Node): NodeOfType<'UnaryExpression'> | null {
+  let parent = outerParent(module, node);
+  while (is.ChainExpression(parent)) parent = outerParent(module, parent);
+  return is.UnaryExpression(parent) && parent.operator === 'delete' ? parent : null;
+}
+
 /** First parent of `node` outside transparent wrappers (parens and erased TS assertions). */
 export function outerParent(module: Module, node: Node): Node | null {
   let parent = module.parentOf(node);

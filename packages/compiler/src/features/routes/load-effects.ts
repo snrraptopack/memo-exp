@@ -281,14 +281,15 @@ function statementOf(module: Module, node: Node): Node | undefined {
  * The framework's packages whose entries only declare as a browser loads them, as they declare it
  * (`"sideEffects"` in `packages/*\/package.json`, which the bundler follows too), and the entries
  * of theirs that do something: `@auwla/runtime/hydrate` installs the hydration runtime (review
- * 2026-12-03). A package declaring nothing, such as `@auwla/compiler`, may do anything.
+ * 2026-12-03), and `@auwla/adapters/node-globals` gives a Node server its own `Request` and `fetch`.
+ * A package declaring nothing, such as `@auwla/compiler`, may do anything.
  * `load-effects.test.ts` checks both against the packages.
  */
 const FRAMEWORK_QUIET_PACKAGES = new Set([
   '@auwla/adapters', '@auwla/data', '@auwla/devtools', '@auwla/language-service', '@auwla/router', '@auwla/runtime', '@auwla/server',
   '@auwla/universal', '@auwla/utils', '@auwla/vite',
 ]);
-const FRAMEWORK_LOAD_EFFECTS = new Set(['@auwla/runtime/hydrate', '@auwla/runtime/server']);
+const FRAMEWORK_LOAD_EFFECTS = new Set(['@auwla/adapters/node-globals', '@auwla/runtime/hydrate', '@auwla/runtime/server']);
 
 /** Whether `specifier` is the framework's and loading it does nothing a program can see. */
 export function frameworkQuiet(specifier: string): boolean {

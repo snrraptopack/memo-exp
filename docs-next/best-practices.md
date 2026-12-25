@@ -474,15 +474,16 @@ export const getProfile = define.function({
   },
 });
 
-// Do: middleware puts it in state, folder middleware guards
-export const getProfile = define.function({
+// Do: middleware puts it in state, and a guard checks it
+export const getProfile = member.function({
   async get({ state, services }) {
-    return services.users.profile(state.session!.userId);
+    return services.users.profile(state.session.userId);
   },
 });
 ```
 
-See [Signing users in](./server-auth.md#signing-users-in).
+`member` is a [guard](./server-middleware.md#guards). See
+[Signing users in](./server-auth.md#signing-users-in).
 
 ### Keep server functions thin
 
@@ -570,11 +571,11 @@ $effect(() => {
 });
 
 // Do: a live read, and the other service's webhook calls define.invalidate
-export const getVerificationStatus = define.function({
+export const getVerificationStatus = member.function({
   async get({ state, services }) {
-    return services.verification.status(state.session!.userId);
+    return services.verification.status(state.session.userId);
   },
-  live: ({ state }) => ['verification', state.session!.userId],
+  live: ({ state }) => ['verification', state.session.userId],
 });
 ```
 

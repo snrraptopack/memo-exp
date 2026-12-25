@@ -228,6 +228,7 @@ in `core/emit/shared.ts`).
 | `functions.ts` | one summary per function (captured reads, writes, calls, `this` use), built in one pass per module; `functionValue` follows immutable aliases and imports to a function |
 | `edit-roots.ts` | `isEditRoot`: an identifier that is only the root of an edit (`x.a = v`, `delete x.a`, a known editing call, a `Map`/`Set` edit on a `const x = new Map()`) is no static read, in `functions.ts` and `graph/inputs.ts` (`handlers.md`, "Edits are not reads"); `edit-roots.test.ts` |
 | `escapes.ts` | escaping functions: stored, passed, returned, exported, aliased, methods and accessors; not those only ever called directly (`output.md`, "Phase 3 design", rule 5) |
+| `route-loads.ts` | `isRouteModuleLoad`: the `import()` the compiler writes for a route's lazy page, whose namespace goes straight to the router (`sources/reach.ts`, `handlers/foreign-values.ts`) |
 | `resolve.test.ts` | unit tests |
 
 - yuku gives bindings, references (with `isWrite`), scopes, imports, exports and
@@ -431,6 +432,8 @@ to none.
 | `names.ts` | Allocates generated names against authored names; `of(node, base)` shares distinct roles for one authored node |
 | `quote.ts` | Parses and copies generated statement snippets, filling AST holes; syntax that cannot parse at module scope uses builders directly. A snippet's offsets are zeroed, as a built node's, so source maps leave it unmapped |
 | `copy.ts` | Copies authored syntax with identity-keyed replacements, without changing analyzer nodes |
+| `chains.ts` | Keeps an optional chain's short-circuit where a rewrite wraps one of its links ("Optional chains" below) |
+| `chains.test.ts` | Which chains are tested first, and which stay as written |
 | `recovery.ts` | Captures dynamic ownership around existing authored try statements and restores it before catch patterns/bodies and finally; adds no exception wrappers |
 | `patterns.ts` | Binding patterns as emitted code needs them: their bound names, and the pattern as an assignment target |
 | `print.ts` | Prints JavaScript through yuku's `print`, erasing TypeScript; with `sourceMaps`, also its map, printed as the module's file (`toolchain.md`, "Limits") |
@@ -484,6 +487,42 @@ replace a node it found in that tree by identity: exception recovery
 `captureBuildScope` and failed `features/derived/recovery.test.ts`).
 Noncomputed property keys remain syntax; rewritten shorthand values expand when
 needed.
+
+### Optional chains
+
+A missing optional link skips the rest of its chain: `list?.push(x).toFixed()` with no `list` is
+undefined. A rewrite that wraps a link in a call ends the chain there, so the rest ran on undefined
+and threw: `observeMutation(…).finish(list?.push(x)).toFixed()`. Until 2026-12-24 every observed
+call a chain went on from did this, in handlers and in setup, with or without a package.
+
+`keepShortCircuits` (`chains.ts`) tests such a chain's optional link first, in a module variable,
+and runs the rest only past the test, where the link is a plain one and may be wrapped:
+
+    (_chainHead = list) == null ? void 0
+      : observeMutation(…).finish(_chainHead.push(x)).toFixed()
+
+- Several such links get one test each, innermost first. `own.at?.(0)` keeps its receiver:
+  `_chainHead.bind(_chainReceiver)(0)`, with the arguments where the author put them, since the
+  emitters of calls look for them there. The receiver's own optional links are each tested, since
+  it is read outside its chain.
+- A test asks only about the optional link. A call that returned nothing still fails after it.
+- Two passes use it: `keepObservedChains`, once per module before any edit is emitted
+  (`observedLinks`: observed calls, and the receivers taken out of a chain to observe them), and
+  the source flow for reads wrapped in `readSourceValue(…)` (`sources.md`). A chain with both is the
+  source flow's.
+- `delete own?.data.gone` is a chain too, and gives true where it stops, without evaluating the key.
+  Its operand must stay a property, so the tests stand around the `delete`:
+  `(_chainHead = own) == null ? true : deleteMutation(_chainHead.data, "gone", …)`. The edit's own
+  emission adds them (`testedDelete`, `pastDeleteTests`). Until 2026-12-24 it deleted from
+  undefined and threw.
+- A pass that asks whether a member is deleted uses `deleteOf` (`core/syntax.ts`), which looks
+  through the chain. Each asked for a `delete` directly above the member before, so `closed-lists.ts`
+  and `static-data.ts` took `delete rows[1]?.tag` for a read, and the page kept the tag.
+- A chain that ends at the wrapped call, or that nothing wraps, stays as written.
+- The variable holds the last tested object until the code runs again.
+- Not under `delete` (`../open-issues.md`).
+
+Cases: `tests/cases/handlers.test.ts` ("an optional chain goes on after an observed call").
 
 Every template is one hoisted description (`emitNodes` in
 `core/emit/template.ts`; format: `TemplateNode` in `runtime/src/markup.ts`):

@@ -6,6 +6,14 @@ import type { PreparedSocket } from './upgrade';
 export const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const MAX_QUEUED_MESSAGES = 64;
 
+/**
+ * How long a listener's access stands, in milliseconds. A room can carry many messages a second, so
+ * looking up every listener's session for each would cost far more than the messages do.
+ */
+const ACCESS_STANDS = 5_000;
+/** How long a room waits to hear whether a listener may still listen. */
+const ACCESS_TIMEOUT = 5_000;
+
 export interface SocketPeer {
   send(text: string): unknown;
   close(code: number, reason: string): void;
@@ -28,6 +36,9 @@ interface Room<Peer extends SocketPeer> {
   tail: Promise<void>;
   jobs: number;
   members: number;
+  /** Its open connections that have middleware to ask again, and when the first of them is due. */
+  readonly guarded: Set<Connection<Peer>>;
+  checkDue: number;
 }
 
 export interface Connection<Peer extends SocketPeer = SocketPeer> {
@@ -36,8 +47,10 @@ export interface Connection<Peer extends SocketPeer = SocketPeer> {
   readonly room: Room<Peer>;
   state: 'opening' | 'open' | 'closed';
   pending: number;
-  /** The upgrade's middleware, run again before each message (`PreparedSocket.access`). */
+  /** The upgrade's middleware, run again before what it sends and what it hears (`PreparedSocket.access`). */
   readonly access?: PreparedSocket['access'];
+  /** When its middleware last let it through. */
+  checkedAt: number;
 }
 
 function encode(frame: object): string {
@@ -78,6 +91,20 @@ function perPeerDelivery<Peer extends SocketPeer>(): RoomDelivery<Peer> {
       for (const peer of peers) write(peer, text);
     },
   };
+}
+
+/** Whether a handler's result goes to the room, not only to who sent the message. */
+function isForRoom(result: unknown): boolean {
+  return result !== undefined && !isSocketReply(result);
+}
+
+/**
+ * The code a refused socket is closed with. The browser leaves one closed with 1008 closed. A
+ * middleware that failed refused nobody (its database was away), so that one connects again, and
+ * reads the room afresh.
+ */
+function closeCode(status: number): 1008 | 1013 {
+  return status >= 500 || status === 429 || status === 408 ? 1013 : 1008;
 }
 
 function deliverResult<Peer extends SocketPeer>(connection: Connection<Peer>, id: number, result: unknown): Promise<void> | undefined {
@@ -127,6 +154,54 @@ function incoming(text: string): { id: number; value: unknown } | undefined {
 export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
   delivery: () => RoomDelivery<Peer> = perPeerDelivery,
 ) {
+  /**
+   * Called before a message goes to a room: whoever only listens is asked for again once their
+   * access is `ACCESS_STANDS` old, and a refused one leaves before the message is sent. A room
+   * nobody is due in, which is nearly every message, waits for nothing.
+   */
+  function checkListeners(room: Room<Peer>): Promise<void> | undefined {
+    const now = performance.now();
+    if (room.guarded.size === 0 || now < room.checkDue) return undefined;
+    const due = [...room.guarded].filter(connection => connection.checkedAt + ACCESS_STANDS <= now);
+    return Promise.all(due.map(checkListener)).then(() => {
+      room.checkDue = Infinity;
+      for (const { checkedAt } of room.guarded) room.checkDue = Math.min(room.checkDue, checkedAt + ACCESS_STANDS);
+    });
+  }
+
+  async function checkListener(connection: Connection<Peer>): Promise<void> {
+    const status = await refusalOf(connection);
+    if (status === undefined || connection.state !== 'open') return;
+    // Out of the room first: a host tells of the closed socket later, and the message is waiting.
+    close(connection);
+    connection.peer.close(closeCode(status), 'Access ended');
+  }
+
+  /** The status a connection's middleware now refuses it with. One that throws or hangs can't vouch for it. */
+  async function refusalOf(connection: Connection<Peer>): Promise<number | undefined> {
+    const asked = performance.now();
+    const cancellation = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<number>((resolve) => {
+      timer = setTimeout(() => {
+        cancellation.abort();
+        resolve(503);
+      }, ACCESS_TIMEOUT);
+    });
+    const answer = connection.access!(cancellation.signal).then((refused) => {
+      if (refused === undefined) {
+        connection.checkedAt = asked;
+        return undefined;
+      }
+      void refused.body?.cancel().catch(() => {});
+      return refused.status;
+    }).catch((error: unknown) => {
+      if (!cancellation.signal.aborted) console.error('[auwla] WebSocket access check failed', error);
+      return 500;
+    });
+    return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+  }
+
   const rooms = new Map<string, Room<Peer>>();
 
   function releaseRoom(room: Room<Peer>): void {
@@ -151,10 +226,11 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
   function open({ room: key, session, access }: PreparedSocket, peer: Peer, bus?: LiveBusConnection): Connection<Peer> {
     let room = rooms.get(key);
     if (room === undefined) {
-      const opened: Room<Peer> = { key, delivery: delivery(), bus, tail: Promise.resolve(), jobs: 0, members: 0 };
+      const opened: Room<Peer> = { key, delivery: delivery(), bus, tail: Promise.resolve(), jobs: 0, members: 0, guarded: new Set(), checkDue: Infinity };
       opened.relay = bus?.listenRoom(key, (frame) => {
         // Hold remote frames behind any initial read already in the queue. Only local results go back to the bus.
         void enqueue(opened, async () => {
+          await checkListeners(opened);
           if (opened.members > 0) {
             opened.delivery.publish(frame);
           }
@@ -164,7 +240,7 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
       rooms.set(key, room);
     }
 
-    const connection: Connection<Peer> = { session, peer, room, state: 'opening', pending: 0, ...(access === undefined ? {} : { access }) };
+    const connection: Connection<Peer> = { session, peer, room, state: 'opening', pending: 0, checkedAt: performance.now(), ...(access === undefined ? {} : { access }) };
     void enqueue(room, async () => {
       if (connection.state !== 'opening') return;
 
@@ -182,6 +258,10 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
       const ready = encode({ type: 'ready', value });
       room.delivery.join(peer);
       room.members++;
+      if (access !== undefined) {
+        room.guarded.add(connection);
+        room.checkDue = Math.min(room.checkDue, connection.checkedAt + ACCESS_STANDS);
+      }
       connection.state = 'open';
       room.delivery.send(peer, ready);
     }).catch(error => {
@@ -206,22 +286,19 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
 
       // Access checked again, as the upgrade's middleware did: a session that ended since the
       // socket opened (signed out elsewhere, or ended on the server) closes it, as a refused
-      // upgrade would. The browser leaves a socket closed with 1008 closed.
+      // upgrade would (`closeCode`).
       if (connection.access !== undefined) {
-        const refused = await connection.access(new AbortController().signal);
-        if (connection.state !== 'open') {
-          await refused?.body?.cancel();
-          return;
-        }
-        if (refused !== undefined) {
-          await refused.body?.cancel();
-          connection.room.delivery.send(connection.peer, encode({ type: 'error', id: frame.id, message: 'Access ended', status: refused.status }));
-          connection.peer.close(1008, 'Access ended');
+        const status = await refusalOf(connection);
+        if (connection.state !== 'open') return;
+        if (status !== undefined) {
+          connection.room.delivery.send(connection.peer, encode({ type: 'error', id: frame.id, message: 'Access ended', status }));
+          connection.peer.close(closeCode(status), 'Access ended');
           return;
         }
       }
 
       const result = await connection.session.message(frame.value);
+      if (isForRoom(result)) await checkListeners(connection.room);
       await deliverResult(connection, frame.id, result);
     }).catch(error => {
       console.error('[auwla] WebSocket message failed', error);
@@ -242,6 +319,7 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
     if (state === 'open') {
       room.delivery.leave(peer);
       room.members--;
+      room.guarded.delete(connection);
     }
     if (session.close === undefined) {
       releaseRoom(room);
@@ -251,6 +329,7 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
     void enqueue(room, async () => {
       const value = await session.close?.();
       if (value !== undefined && !isSocketReply(value) && (room.members > 0 || room.bus !== undefined)) {
+        await checkListeners(room);
         await broadcast(room, encode({ type: 'message', value }));
       }
     }).catch(error => console.error('[auwla] WebSocket close handler failed', error));

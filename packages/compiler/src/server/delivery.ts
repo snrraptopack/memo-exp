@@ -111,9 +111,9 @@ function serverBase(base: string | undefined): string {
  *   `idleTimeout` gets the one `serve()` gives its own: Bun's 10 seconds cut a live connection
  *   between two heartbeats.
  * - `node` has no such convention, so run directly (`node dist/server.js`) the module listens
- *   itself, on every address unless the entry says `hostname`; imported, it only gives the backend. A failed request answers 500, through the
- *   promise's rejection handler (`wiki/rules.md`, rule 5: generated code has no `try`). Its
- *   connections are kept alive longer than a load balancer's (`NODE_LIMITS_DOC`).
+ *   itself, on every address unless the entry says `hostname`; imported, it only gives the backend.
+ *   `createNodeHost` (`@auwla/adapters`, `node-host.ts`) answers each request. Its connections are
+ *   kept alive longer than a load balancer's (`NODE_LIMITS_DOC`).
  * - `vercel-node` and `vercel-bun` export an HTTP handler or a native server for upgrades.
  *   Vercel serves the static files from the build output and proxies requests to the Function.
  */
@@ -149,11 +149,16 @@ ${LAUNCH_OPTIONS}
 if (launchPort !== undefined) {
   host.port = launchPort;
 }
-const drain = createServerDrain();
 let server;
+const ANSWER = Symbol.for('auwla.answer');
+// Bun counts the requests it is still answering, so a short answer goes out as it is.
+const drain = createServerDrain({ pending: () => server?.pendingRequests ?? 0, liveFunctionsOnly: backend.installIntegration !== undefined });
 host.fetch = (request, platform) => {
   server ??= platform;
-  return drain.track(request, () => backend.fetch(request, backend.installIntegration ? { platform } : platform));
+  // At once where the application can (\`@auwla/server\`, \`answer.ts\`); its \`fetch\` always makes a promise.
+  const answer = backend.fetch[ANSWER];
+  const options = backend.installIntegration ? { platform } : platform;
+  return drain.track(request, () => answer === undefined ? backend.fetch(request, options) : answer(request, options));
 };
 ${SHUTDOWN_DOC}
 const shutdown = async () => {
@@ -174,38 +179,23 @@ if (import.meta.main) {
 export default launch ? undefined : host;
 `;
   }
-  return `import backend from ${source};
+  return `// Before the application, which may keep \`fetch\` or \`Request\` as it loads.
+import '@auwla/adapters/node-globals';
+import backend from ${source};
 import * as entry from ${source};
 export * from ${source};
 export default backend;
 import { createServer } from 'node:http';
-import { toWebRequest, sendNodeResponse, createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, stopWithProcess } from '@auwla/adapters/node';
+import { createNodeHost, toWebRequest, DEFAULT_SHUTDOWN_TIMEOUT, stopWithProcess } from '@auwla/adapters/node';
 if (import.meta.main) {
   ${LAUNCH_OPTIONS}
-  const drain = createServerDrain();
+  const { listener: answer, drain } = createNodeHost(backend);
   ${NODE_LIMITS_DOC}
   const options = { keepAliveTimeout: 65000, headersTimeout: 66000 };
   for (const key of ['keepAliveTimeout', 'headersTimeout', 'maxHeaderSize']) {
     if (backend[key] !== undefined) options[key] = backend[key];
   }
-  const listener = createServer(options, (incoming, outgoing) => {
-    const platform = { incoming, outgoing };
-    Promise.resolve()
-      .then(() => {
-        const request = toWebRequest(incoming);
-        return drain.track(request, () => backend.fetch(request, backend.installIntegration ? { platform } : platform));
-      })
-      .then((response) => sendNodeResponse(response ?? new Response('Not Found', { status: 404 }), outgoing))
-      .then(undefined, (error) => {
-        console.error(error);
-        if (outgoing.headersSent) {
-          outgoing.destroy(error instanceof Error ? error : undefined);
-          return;
-        }
-        outgoing.statusCode = 500;
-        outgoing.end('Internal Server Error');
-      });
-  });
+  const listener = createServer(options, answer);
   if (backend.handleUpgrade) {
     listener.on('upgrade', (incoming, socket, head) => {
       Promise.resolve()

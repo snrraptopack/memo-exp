@@ -1,8 +1,10 @@
+import { answerOf, fetchOf, type Answer } from '../answer';
 import { matchesSocket } from './host';
 import { createSocketRooms, MAX_MESSAGE_BYTES, type Connection, type RoomDelivery } from './room';
 import { discardPreparedSocket, prepareSocket, type PreparedSocket } from './upgrade';
 import {
   isLiveSocketUpgrade,
+  LIVE_SESSION_PATH,
   prepareLiveSocket,
   type LiveSocketAttach,
   type LiveSocketController,
@@ -157,6 +159,7 @@ const websocket: Bun.WebSocketHandler<BunSocketData> = {
 
 /** Keep Bun's native listener options on the generated serve() application. */
 export function attachBunSockets<T extends Application>(application: T, endpoints: readonly string[]): Omit<T, 'fetch'> & BunSocketApplication {
+  const answer = answerOf<DispatchOptions>(application.fetch, application);
   const dispatch = application.fetch.bind(application);
   const paths = new Set(endpoints);
   const topicPrefix = `memoized:${crypto.randomUUID()}:`;
@@ -168,13 +171,19 @@ export function attachBunSockets<T extends Application>(application: T, endpoint
   };
   let generation = 0;
 
-  async function fetch(request: Request, options?: NativeServer | DispatchOptions): Promise<Response | undefined> {
+  /** Every request but an upgrade is the application's, answered as it answers. */
+  function answerOrUpgrade(request: Request, options?: NativeServer | DispatchOptions): Answer | Promise<Response | undefined> {
     const dispatchOptions = isNativeServer(options) ? { platform: options } : options;
+    // Only these are upgraded. By the address first: reading a request's headers makes them on Bun.
+    const { url } = request;
+    if (!url.includes('/_fn/') && !url.includes(LIVE_SESSION_PATH)) return answer(request, dispatchOptions);
+    if (request.headers.get('upgrade') === null) return answer(request, dispatchOptions);
     const platform = dispatchOptions?.platform;
     const listener = dispatchOptions?.nativeSocketServer ?? (isNativeServer(platform) ? platform : undefined);
-    if (listener === undefined) {
-      return dispatch(request, dispatchOptions);
-    }
+    return listener === undefined ? answer(request, dispatchOptions) : upgradeOrAnswer(request, dispatchOptions, listener);
+  }
+
+  async function upgradeOrAnswer(request: Request, dispatchOptions: DispatchOptions | undefined, listener: NativeServer): Promise<Response | undefined> {
 
     if (isLiveSocketUpgrade(request)) {
       const openingGeneration = generation;
@@ -225,5 +234,7 @@ export function attachBunSockets<T extends Application>(application: T, endpoint
     for (const socket of owner.sockets) socket.close(1012, 'Server reloaded');
   }
 
+  // `undefined` is an upgrade Bun has taken over.
+  const fetch = fetchOf(answerOrUpgrade as (request: Request, options?: NativeServer | DispatchOptions) => Answer);
   return Object.assign(application, { fetch, websocket, closeSockets });
 }

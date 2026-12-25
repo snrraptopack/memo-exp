@@ -113,6 +113,8 @@ it, and are what you pass from the browser.
 - With an `input` schema, the function takes one input after the context. The
   browser passes the schema's input type and the handler receives its validated
   output. A `get` still sends the input in the URL.
+- Your own routes, such as `app.post`, take
+  [schemas of their own](./server-integrations.md#checking-what-a-route-is-sent).
 
 A file in `server/functions` can export server functions and an optional
 `middleware` array. Put other runtime exports in a separate module under `server/`.
@@ -303,10 +305,22 @@ return is sent as it is.
 | --- | --- |
 | `request` | The `Request` |
 | `url` | The request URL |
-| `state` | The per-request state from `serve({ state })` and your middleware |
+| `state` | The per-request state from `serve({ state })`, your middleware and your [guards](./server-middleware.md#guards) |
 | `services` | Your [shared services](./server-services.md) |
 | `platform` | Runtime extras, like a Cloudflare Worker's `env` |
 | `requestId` | The request's id, to put in your logs ([Server tracing](./server-tracing.md)) |
+
+Pass the context itself to your helpers, not a copy of it. `url` and `requestId` are made
+when you read them, so a copy has neither, and TypeScript doesn't warn about it:
+
+```ts
+const copy = { ...context };
+copy.url; // undefined
+
+const { url, requestId } = context; // works
+audit(context); // works
+audit({ ...context, url: context.url, requestId: context.requestId }); // a copy with both
+```
 
 ## Errors
 

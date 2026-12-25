@@ -378,6 +378,24 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
   rules applied to another (a regression from the old plugin, which matched routes itself).
   The Vite adapter resolves direct requests for compiler-generated CSS from the compiled asset
   list, even before a JavaScript importer loads. The browser can apply scoped styles on first paint.
+- **Server files in development** (`server-files.ts`, 2026-12-25): Vite serves any file of the
+  project folder, so `server/secret.ts`, `server.ts` and `app.db` were sent to whoever asked the
+  dev server for them by address, which with `--host` is everyone on the network. It now keeps to
+  itself the server folder's code and data, the server entry, the last build's server (`dist`
+  without its `client`, and `.vercel`) and SQLite files. The app's own route at such an address
+  answers instead.
+  - **Asked in two places**, as Vite sends a file in two ways. A middleware before Vite's answers
+    404 for a file on disk. The plugin's `load` hook, in the browser's environment, refuses a
+    module, as only there is it known which file an address became: `/server` may be
+    `server/index.ts`, and `/server/secret` is `secret.ts`. Both compare the real path too, so a
+    symlink doesn't lead around it.
+  - **Let through:** stylesheets and images, which a page the server renders may link, and what the
+    browser's own code uses, such as an interactive server page's components. That means a file of
+    the compiled client program, or one that a module of that program imports. An import by any
+    other file doesn't count: Vite follows the imports of whatever it is asked for, so asking for
+    a script that uses the server's code would open that code.
+  - Vitest runs tests in the browser's environment, and they may import the server's code, so the
+    hook does nothing there. Test: `server-files.test.ts`.
 - **Source maps** name each source as a file, which Vite makes relative to the module, so the
   browser finds `App.tsx` beside `/src/App.tsx` (the compiler's project paths would have named
   `/src/src/App.tsx`).

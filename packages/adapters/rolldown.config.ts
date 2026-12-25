@@ -5,6 +5,7 @@ export default defineConfig({
   input: {
     index: './src/index.ts',
     node: './src/node.ts',
+    'node-globals': './src/node-globals.ts',
     bun: './src/bun.ts',
     cloudflare: './src/cloudflare.ts',
     vercel: './src/vercel.ts',

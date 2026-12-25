@@ -838,6 +838,178 @@ behaves('foreign crossings: a proxy through window', {
   check: counts('0:0', '0:0', '1:0'),
 });
 
+// A foreign call handed only a primitive registers and snapshots none of the list the primitive came
+// from (`runtime/src/mutation.ts`, `handing`). What the library kept from an earlier call it can
+// still edit, and the page must show it.
+const primitivePage = (go: string) => `
+  const lib = new Function(\`
+    let kept = null;
+    return {
+      remember(value) { kept = value; },
+      add(by) { kept.count += by; return by; },
+      Adder: class { constructor(by) { kept.count += by; } },
+      async addLater(by) { await null; await null; kept.count += by; },
+    };
+  \`)();
+  export function App() {
+    const rows = [{ count: 1 }, { count: 10 }];
+    const total = rows[0].count + rows[1].count;
+    let seen = 0;
+    return (
+      <main>
+        <p>{rows[0].count}:{total}:{seen}</p>
+        <button id="remember" onClick={() => { lib.remember(rows[0]); }}>remember</button>
+        <button id="go" onClick={() => { ${go} }}>go</button>
+      </main>
+    );
+  }`;
+const rememberThenGo = [{ click: '#remember' }, { click: '#go' }, { click: '#go' }];
+
+behaves('foreign crossings: a call handed a primitive edits a row kept earlier', {
+  source: primitivePage('lib.add(rows[1].count); seen = rows[0].count;'),
+  steps: rememberThenGo,
+  check: counts('1:11:0', '1:11:0', '11:21:11', '21:31:21'),
+});
+behaves('foreign crossings: `new` handed a primitive edits a row kept earlier', {
+  source: primitivePage('new lib.Adder(rows[1].count); seen = rows[0].count;'),
+  steps: rememberThenGo,
+  check: counts('1:11:0', '1:11:0', '11:21:11', '21:31:21'),
+});
+behaves('foreign crossings: an async call handed a primitive edits a row kept earlier', {
+  source: primitivePage('lib.addLater(rows[1].count);'),
+  steps: rememberThenGo,
+  check: counts('1:11:0', '1:11:0', '11:21:0', '21:31:0'),
+});
+
+// The same through an optional chain, whose call the program makes itself (`observeOptional`).
+behaves('foreign crossings: an optional call handed a primitive edits a row kept earlier', {
+  source: primitivePage('seen = lib?.add(rows[1].count);'),
+  steps: rememberThenGo,
+  check: counts('1:11:0', '1:11:0', '11:21:10', '21:31:10'),
+});
+behaves('foreign crossings: an optional call awaiting its argument edits a row kept earlier', {
+  source: primitivePage('void (async () => { seen = lib.add?.(await rows[1].count); })();'),
+  steps: rememberThenGo,
+  check: counts('1:11:0', '1:11:0', '11:21:10', '21:31:10'),
+});
+behaves('foreign crossings: an optional call that is skipped evaluates no argument', {
+  source: primitivePage('let runs = 0; seen = (lib.missing?.(++runs) ?? 5) + runs;'),
+  steps: rememberThenGo,
+  check: counts('1:11:0', '1:11:0', '1:11:5', '1:11:5'),
+});
+behaves('foreign crossings: an optional call hands over an object', {
+  source: primitivePage('lib?.remember(rows[1]); lib?.add(1);'),
+  steps: rememberThenGo,
+  check: counts('1:11:0', '1:11:0', '1:12:0', '1:13:0'),
+});
+
+// A receiver that only may be foreign may be the program's own, and is registered (`certainlyForeign`).
+// The method is put on `box` where the compiler does not see it, so nothing marks `box` as foreign.
+const maybeForeignReceiver = (attach: string) => `
+  const lib = new Function(\`
+    let kept = null;
+    return {
+      attach() { kept = this; },
+      tick() { if (kept !== null) kept.count = (kept.count || 0) + 1; },
+    };
+  \`)();
+  const put = (object) => { object['att' + 'ach'] = lib.attach; };
+  export function App() {
+    const box = { count: 0, attach() {} };
+    put(box);
+    let own = true;
+    const target = own ? box : lib;
+    return (
+      <main>
+        <p>{box.count}</p>
+        <button id="attach" onClick={() => { ${attach} }}>attach</button>
+        <button id="tick" onClick={() => { lib.tick(); }}>tick</button>
+      </main>
+    );
+  }`;
+const attachThenTick = [{ click: '#attach' }, { click: '#tick' }, { click: '#tick' }];
+
+behaves('foreign crossings: a receiver chosen between the program\'s object and a library', {
+  source: maybeForeignReceiver('(own ? box : lib).attach();'),
+  steps: attachThenTick,
+  check: counts('0', '0', '1', '2'),
+});
+for (const call of ['(own ? box : lib)?.attach();', '(own ? box : lib).attach?.();', '(box || lib)?.attach();', '(0, box)?.attach();']) {
+  behaves(`foreign crossings: an optional call of a chosen receiver, ${call}`, {
+    source: maybeForeignReceiver(call),
+    steps: attachThenTick,
+    check: counts('0', '0', '1', '2'),
+  });
+}
+behaves('foreign crossings: a name that may hold the program\'s object or a library', {
+  source: maybeForeignReceiver('target.attach();'),
+  steps: attachThenTick,
+  check: counts('0', '0', '1', '2'),
+});
+behaves('foreign crossings: the program\'s own receiver of an optional call', {
+  source: maybeForeignReceiver('box.attach?.();'),
+  steps: attachThenTick,
+  check: counts('0', '0', '1', '2'),
+});
+
+// A name filled in later (`let sdk = null; … sdk = lib`) holds foreign code's value or nothing, so
+// its calls register only what they hand (`certainlyForeign`). In module scope the call is in two
+// owners' plans, the module's for `sdk` and the component's for `rows` (`mutations.ts`, `handOver`).
+const latePage = (where: 'module' | 'component', first: string, then: string, load = 'sdk = lib;') => `
+  const lib = new Function(\`
+    let kept = null;
+    return {
+      sent: 0,
+      keep(value) { kept = value; },
+      poke(by) { this.sent++; if (kept !== null) kept.count = (kept.count || 0) + by; return by; },
+      add(by) { if (kept !== null) kept.count += by; },
+      async pokeLater(by) { await null; await null; kept.count += by; },
+      attach() { kept = this; },
+    };
+  \`)();
+  const own = { count: 0, sent: 0, attach() {} };
+  const put = (object) => { object['att' + 'ach'] = lib.attach; };
+  put(own);
+  let loads = 0;
+  ${where === 'module' ? 'let sdk = null;' : ''}
+  export function App() {
+    ${where === 'component' ? 'let sdk = null;' : ''}
+    const rows = [{ count: 1 }, { count: 10 }];
+    let seen = 0;
+    return (
+      <main>
+        <p>{rows[0].count}:{seen}:{sdk === null ? 'off' : sdk.sent}:{own.count}</p>
+        <button id="load" onClick={() => { ${load} }}>load</button>
+        <button id="first" onClick={() => { ${first} }}>first</button>
+        <button id="then" onClick={() => { ${then} }}>then</button>
+      </main>
+    );
+  }`;
+const beforeAndAfterLoad = [{ click: '#then' }, { click: '#load' }, { click: '#first' }, { click: '#then' }, { click: '#then' }];
+
+for (const where of ['module', 'component'] as const) {
+  behaves(`foreign crossings: a library a ${where} name receives later, called optionally`, {
+    source: latePage(where, 'sdk?.keep(rows[0]);', 'seen = sdk?.poke(rows[1].count) ?? -1;'),
+    steps: beforeAndAfterLoad,
+    check: counts('1:0:off:0', '1:-1:off:0', '1:-1:0:0', '1:-1:0:0', '11:10:1:0', '21:10:2:0'),
+  });
+  behaves(`foreign crossings: a library a ${where} name receives later, called once it is there`, {
+    source: latePage(where, 'sdk.keep(rows[0]);', 'if (sdk !== null) seen = sdk.poke(rows[1].count);'),
+    steps: beforeAndAfterLoad,
+    check: counts('1:0:off:0', '1:0:off:0', '1:0:0:0', '1:0:0:0', '11:10:1:0', '21:10:2:0'),
+  });
+  behaves(`foreign crossings: a library a ${where} name receives later edits a row once a promise settles`, {
+    source: latePage(where, 'sdk?.keep(rows[0]);', 'void sdk?.pokeLater(rows[1].count);'),
+    steps: beforeAndAfterLoad,
+    check: counts('1:0:off:0', '1:0:off:0', '1:0:0:0', '1:0:0:0', '11:0:0:0', '21:0:0:0'),
+  });
+}
+behaves('foreign crossings: a name that receives the program\'s own object, then a library', {
+  source: latePage('module', 'sdk.attach();', 'if (sdk !== null) lib.add(rows[1].count);', 'sdk = loads++ === 0 ? own : lib;'),
+  steps: beforeAndAfterLoad,
+  check: counts('1:0:off:0', '1:0:off:0', '1:0:0:0', '1:0:0:0', '1:0:0:10', '1:0:0:20'),
+});
+
 // The app's own timers, microtasks, promises and async functions calling foreign code. After an
 // `await` the app's code runs a stretch of its own, which ends with a check of what foreign code
 // changed; the check a foreign call makes before it runs must not stand for that one (six of these

@@ -8,11 +8,26 @@
  * stream, which the browser's live client answers by reconnecting at once, as the development server
  * does when the backend reloads (`packages/vite/src/dev.ts`). A request that arrives while draining,
  * on a connection kept alive, answers 503, which the live client also retries.
+ *
+ * A host that can count its running requests itself (Bun's `server.pendingRequests`, Node's
+ * responses) says so with `pending`, and then only a live stream's body is touched. Counting them
+ * here means reading every body through a stream of our own, which turns a short JSON answer into a
+ * chunked one and took half of a server's requests per second (`bench/server`).
  */
 
+export interface DrainOptions {
+  /** How many requests the host is still answering, bodies included. */
+  readonly pending?: () => number;
+  /** Whether only server functions are read live, as in an application made with `serve()`. */
+  readonly liveFunctionsOnly?: boolean;
+}
+
+type Answer = Promise<Response | undefined> | Response | undefined;
+type Run = () => Answer;
+
 export interface ServerDrain {
-  /** Run one request, counting it until its response body ends. */
-  track(request: Request, run: () => Promise<Response | undefined> | Response | undefined): Promise<Response | undefined>;
+  /** Run one request, counted until its response body ends. */
+  track(request: Request, run: Run): Answer;
   /**
    * Refuse new requests, end the live streams, and wait for the running requests, at most
    * `timeout` milliseconds. Resolves `true` when every request finished in time.
@@ -29,7 +44,25 @@ export function isLiveStream(request: Request, response: Response): boolean {
     && (response.headers.get('x-aw-multiplex') === '1' || request.headers.get('x-aw-stream') === 'live');
 }
 
-export function createServerDrain(): ServerDrain {
+/**
+ * Whether a request may be answered by a live stream: known before its response's headers are read.
+ * By its address alone where that says enough, as reading a request's headers makes them on Bun.
+ */
+function asksForLive(request: Request, functionsOnly: boolean): boolean {
+  const { url } = request;
+  if (url.includes(LIVE_SESSION_PATH)) return true;
+  return (!functionsOnly || url.includes(FUNCTION_PATH)) && request.headers.get('x-aw-stream') === 'live';
+}
+
+/** The shared live stream's path (`@auwla/server`, `live-session.ts`), below any base. */
+const LIVE_SESSION_PATH = '/_aw/live';
+/** The server functions' paths, below any base. */
+const FUNCTION_PATH = '/_fn/';
+
+/** How often a draining host's own count is read. */
+const PENDING_CHECK = 10;
+
+export function createServerDrain({ pending, liveFunctionsOnly = false }: DrainOptions = {}): ServerDrain {
   let draining = false;
   let running = 0;
   const liveStreams = new Set<() => void>();
@@ -68,6 +101,8 @@ export function createServerDrain(): ServerDrain {
           finish();
         };
         liveStreams.add(end);
+        // Its first read finished only after `drain` had ended the others.
+        if (draining) end();
       },
       async pull(controller) {
         const next = await reader.read().catch((error: unknown) => {
@@ -90,44 +125,75 @@ export function createServerDrain(): ServerDrain {
 
   return {
     get draining() { return draining; },
-    get running() { return running; },
-    async track(request, run) {
-      if (draining) {
-        return new Response('Server is restarting', {
-          status: 503,
-          headers: { connection: 'close', 'retry-after': '1' },
-        });
-      }
-      running++;
-      const response = await Promise.resolve().then(run).catch((error: unknown) => {
-        finished();
-        throw error;
-      });
-      if (response === undefined) {
-        finished();
-        return undefined;
-      }
-      return counted(request, response);
+    get running() { return pending === undefined ? running : pending(); },
+    track(request, run) {
+      if (draining) return refused();
+      if (pending === undefined) return trackCounted(request, run);
+      return asksForLive(request, liveFunctionsOnly) ? trackLive(request, run) : run();
     },
     async drain(timeout) {
       draining = true;
       for (const end of [...liveStreams]) end();
       const deadline = Date.now() + timeout;
-      const requestsDone = running === 0 || await new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => {
-          idle.delete(done);
-          resolve(false);
-        }, timeout);
-        const done = () => {
-          clearTimeout(timer);
-          idle.delete(done);
-          resolve(true);
-        };
-        idle.add(done);
-      });
+      const requestsDone = await (pending === undefined ? allCounted(timeout) : nonePending(pending, deadline));
       return requestsDone && await afterWorkDone(deadline - Date.now());
     },
   };
+
+  async function trackCounted(request: Request, run: Run): Promise<Response | undefined> {
+    running++;
+    const response = await Promise.resolve().then(run).catch((error: unknown) => {
+      finished();
+      throw error;
+    });
+    if (response === undefined) {
+      finished();
+      return undefined;
+    }
+    return counted(request, response);
+  }
+
+  /** The host counts it; its stream is wrapped only so that `drain` can end it. */
+  async function trackLive(request: Request, run: Run): Promise<Response | undefined> {
+    const response = await run();
+    if (response === undefined || !isLiveStream(request, response)) return response;
+    running++;
+    return counted(request, response);
+  }
+
+  /** Whether every request counted here ends within `timeout`. */
+  function allCounted(timeout: number): Promise<boolean> {
+    if (running === 0) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        idle.delete(done);
+        resolve(false);
+      }, timeout);
+      const done = () => {
+        clearTimeout(timer);
+        idle.delete(done);
+        resolve(true);
+      };
+      idle.add(done);
+    });
+  }
+}
+
+/** Whether the host's own count reaches zero by `deadline`. */
+async function nonePending(pending: () => number, deadline: number): Promise<boolean> {
+  while (pending() > 0) {
+    const left = deadline - Date.now();
+    if (left <= 0) return false;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(PENDING_CHECK, left)));
+  }
+  return true;
+}
+
+function refused(): Response {
+  return new Response('Server is restarting', {
+    status: 503,
+    headers: { connection: 'close', 'retry-after': '1' },
+  });
 }
 
 /** `after()`'s work on Bun and Node (`@auwla/server`, `after.ts`), shared through this symbol. */

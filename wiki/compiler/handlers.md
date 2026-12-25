@@ -638,6 +638,21 @@ source, and ran again when that data arrived: the team example's People page log
 now reads roots untracked (`readRoot`). The JSX+ routes test checks every visit's exact lifecycle;
 it fails without the change.
 
+### Edits of a chosen value
+
+`(first ? a : b).n++` names the object it edits only through a choice. A write site was found by
+climbing members from a name, so this was none, and the page kept the old value (found 2026-12-24).
+Now a value is also followed through what gives it unchanged: a condition's branches, `&&`, `||`,
+`??`, a sequence's last value, an assignment, and an array or object literal (`editOfChosen`,
+`core/resolve/writes.ts`). An edit it ends in is a site of every name that may be the one, of the
+kind `argument`: as a call given both, it may change either, so the edit is observed and only what
+changed is reported. That covers stores, updates, `delete`, methods not known to read, and the
+language's functions that edit what they are given (`Object.assign(first ? a : b, patch)`,
+`Reflect.set`). Other calls need nothing: the program's own functions report through their
+parameters, and foreign code is watched by the values it is handed. `const picked = first ? a : b; picked.n++` needs none
+of this: `picked` is an alias. It also registers a chosen receiver, `(own ? box : lib)?.attach()`.
+Cases: `tests/cases/handlers.edit-shapes.test.ts`.
+
 ### Edits through a call's result
 
 `Object.values(counters)` edits nothing it is given, so it stays a plain read. But its result holds
@@ -767,7 +782,32 @@ go.
   would), then the call's observations started, the handed values registered, the call made with
   the `Reflect.apply` and `Reflect.construct` the runtime kept when it loaded, never what `Reflect`
   holds by then, and the observations finished. Each plan on the same call adds its observation
-  (`mutations.ts`, `handOver`). Where the runtime cannot make the call as written (an optional
+  (`mutations.ts`, `handOver`). Such an observation registers nothing itself (`handing`), since its
+  reads are names: until 2026-12-24 `log(rows[5].id)`, handed a number, registered all of `rows`,
+  and every later boundary compared the whole list. Handed only primitives, foreign code can edit
+  only what it was handed before, so the observation takes no snapshot of its reads either, but of
+  one holding a foreign value (`lib` in `lib.log(rows[5].id)`): it compares the registry when the
+  call returns, and when a promise it returned settles (`checkRegistry`). Where the runtime could
+  not tell that foreign code ran, that is only what crossed most recently, unless it is little: the
+  callee is most likely the program's own. Where it did run and the registry is large, the
+  observation compares whichever is less, its reads or the registry: `format(row.date)` reaches one
+  row, and an app may hold a thousand objects of its packages. It keeps every snapshot inside a
+  computation, where the registry is not compared. A receiver is registered unless foreign code
+  certainly made it (`certainlyForeign`): `(own ? box : lib).attach()` may be called on `box`,
+  which no name registers any more. A name filled in later is foreign code's when every value it is
+  given is, or is a placeholder (`let sdk = null; … sdk = lib`), decided in the program's own module
+  that defines it. One that may also be given the program's object, or whatever a parameter holds,
+  is not. On `sdk.log(rows[5].id)` with a module's `sdk`, the module's plan and the component's meet
+  on one call, and the later one adds its observation to the call already handed over. An optional call stays the program's own, since its chain may
+  skip it, and its observations start from its arguments (`observeOptional`, `optionalCall`):
+  `o.finish(sdk?.log(...o.args([rows[5].id], [0])))`. It is told whether the program names the
+  callee as foreign code, and then notes that such code ran, as `callHanded` does. That needs a receiver that is registered
+  already. `box.tick?.()` and a call containing markup are observed from outside instead, by an
+  observation that registers what its reads hold. Where the chain goes on after an observed call
+  (`sdk?.track(x).catch(f)`, `list?.push(x).toFixed()`), its optional link is tested first, so
+  the wrapper cannot end the skip (`core.md`, "Optional chains").
+  Tests: `foreign-code.test.ts`, `mutations.test.ts`, `handlers.foreign-values.test.ts`. Where the
+  runtime cannot make the call as written (an optional
   chain, which may skip it, around the call or inside its callee, as `(sdk?.methods.send)(…)`,
   which still evaluates its arguments before it fails and otherwise keeps its receiver;
   `super`; a direct `eval`), the call stays the program's own and its
@@ -795,6 +835,16 @@ go.
   `handedArguments` encode negative indices (`-1 - i`, or `receiver = 2`) to register only own
   property/element values (`makeValuesTouchable` / `touchedValues`), and fresh host constructions
   register only their crossing constructor arguments, avoiding built-in whitelists.
+- **How foreign code gets in** (`foreignSources`): a package's import, a global no host defines, code
+  from text, `import('lib')`, and a module passing a package on (`export { sdk } from 'lib'`,
+  `export *`, `export * as`), found through any number of the program's own barrels
+  (`outsideSpecifiers`, `core/resolve/exports.ts`). Until 2026-12-24 the last two did not count, so
+  a program with nothing else foreign was compiled as having none, and what the package changed
+  later stayed old on the page. An `import()` whose name is worked out as it runs may load
+  anything, so it counts. One of the program's own module counts if an export of it may hold a
+  foreign value, as a namespace import of it does. One whose result is dropped
+  (`await import('./theme.css');`) does not, as `import './theme.css'` does not, nor the
+  framework's, nor one the compiler wrote for a route's lazy page (`isRouteModuleLoad`). Tests: `handlers.foreign-entries.test.ts`, `foreign-values.test.ts`.
 - **Which calls are foreign code** (`handsToForeign`): unless known by name (`wiki/rules.md`,
   rule 3): the program's own functions (an inline function called at once too), an object
   literal's method nothing replaces (`programMethod`), the host's functions (`hostPath`, which looks

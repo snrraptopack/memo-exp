@@ -29,6 +29,7 @@ import { hasComputedImport, importedDefinition, namespaceModule, runnerOf } from
 import { isStylesheet } from '../../core/resolve/imports';
 import { importOf, isFrameworkMount } from '../../core/resolve/exports';
 import { functionValue, type FunctionNode } from '../../core/resolve/functions';
+import { isRouteModuleLoad, tableLoader } from '../../core/resolve/route-loads';
 import { lifecycleKind } from '../../core/resolve/ambient';
 import { methodFact, redefinedNames } from '../../optimize/method-facts';
 import { fetchMethod } from './classify';
@@ -36,8 +37,7 @@ import {
   BUILTIN_GLOBALS, QUIET_STATIC_NAMESPACES, backendModules, contains, evaluatesNothingUnknown,
   exported, frameworkImport, frameworkValueCall, fromImportMeta, fromPureRouteMember, isArrayFrom,
   isDataInternalCall, isDataPackage, isDeferredTimerCall, isEffectCleanupReturn, isFramework,
-  isNonSourceBuiltinCall, isQuietBuiltinCall, isQuietStaticMember, isRouteModuleLoad, propertyKey,
-  tableLoader, type CallNode,
+  isNonSourceBuiltinCall, isQuietBuiltinCall, isQuietStaticMember, propertyKey, type CallNode,
 } from './reach-helpers';
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;

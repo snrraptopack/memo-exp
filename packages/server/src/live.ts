@@ -164,8 +164,13 @@ export class LiveHub {
     return { ...stamp, covers: Object.fromEntries(this.covers.get(key) ?? []) };
   }
   private prefixes(key: LiveKey): string[] {
+    // As `JSON.stringify(key.slice(0, length))` writes each, without a slice for every one.
     const prefixes: string[] = [];
-    for (let length = 1; length <= key.length; length++) prefixes.push(JSON.stringify(key.slice(0, length)));
+    let parts = '';
+    for (const part of key) {
+      parts = parts === '' ? JSON.stringify(part) : `${parts},${JSON.stringify(part)}`;
+      prefixes.push(`[${parts}]`);
+    }
     return prefixes;
   }
   /** `from`: the stamp another instance gave this change, when it came over the bus. */
@@ -177,6 +182,8 @@ export class LiveHub {
     const scoped = scopedLiveKey(input, partition);
     const key = this.key(scoped);
     const revision = ++this.revision;
+    // Nobody reads anything live: no query to find, and none to wake.
+    if (this.listeners.size === 0 && !liveDiagnosticsEnabled()) return { epoch: this.epoch, key, revision };
     const affected = new Set<string>();
     const collect = (target: LiveKey, targetText: string) => {
       for (const descendant of this.descendants.get(targetText) ?? []) affected.add(descendant);
@@ -222,8 +229,7 @@ export class LiveHub {
     covered.set(epoch, revision);
     if (covered.size > MAX_COVERED_INSTANCES) covered.delete(covered.keys().next().value!);
   }
-  subscribe(key: string, listener: () => void): () => void {
-    const parsed = JSON.parse(key) as LiveKey;
+  subscribe(key: string, listener: () => void, parsed = JSON.parse(key) as LiveKey): () => void {
     const prefixes = this.prefixes(parsed);
     const keyPartition = parsed[0] === LIVE_PARTITION_SENTINEL && typeof parsed[1] === 'string' ? parsed[1] : undefined;
     let listeners = this.listeners.get(key);

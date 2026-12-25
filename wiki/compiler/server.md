@@ -94,6 +94,108 @@ the browser's `Sec-Fetch-Site`, then `Origin`. A request with neither is not fro
 left alone, since the other page can't read its answer, and so are the author's own routes
 (`app.post`), which webhooks call. Tests: `packages/server/tests/cross-origin.test.ts`.
 
+## What a request costs
+
+`bench/server` measures requests per second through what a build runs, beside bare Bun, Elysia and
+Hono. The first run (2026-12-24) found the server doing work per request that no request asked for.
+What to keep true when changing this path:
+
+- **An answer's body isn't touched.** The host counts running requests itself and passes the drain
+  `pending` ("Stopping", below), so only a live stream is read through a stream of our own.
+- **Nothing is made until it is read.** `context.url`, `context.requestId` and the trace are getters.
+  The path and a `get` function's arguments are cut from `request.url` as text
+  (`request-path.ts`), and the path is checked and normalized only when it isn't a static route's own.
+- **What can't differ between requests is worked out once.** A static route's middleware list is kept
+  (`pipelineFor`, `http-router.ts`), and so is whether its route is a function.
+- **No promise without a reason** (`answer.ts`, 2026-12-25). A handler that returns its value without
+  waiting is answered without one, from the router to the host: `Answer` is a response or a promise
+  of one. `serve().fetch` still always gives a promise. The generated Bun host asks for the answer itself,
+  with the function kept on `fetch` under `Symbol.for('auwla.answer')`: on `fetch`, so that whoever
+  puts another in its place replaces both. Middleware gets a promise from `next()` all the same, and one that
+  returns it as it came has waited for nothing (`runMiddleware`); a guard whose check is synchronous does
+  that. A request that does wait takes one step after its handler (`finishedLater`), the time limit included.
+- **One object, not a dozen closures.** What a request may need later (`after()`, the sends its answer
+  waits for, reporting a stream's failure, a page's `$fetch`) is in methods of `ActiveRequest` and
+  `FunctionCall`, and made when it is used. Over real connections, what a request leaves to collect
+  costs about three times what a loop in one process shows, so measure with `bench/server`.
+- **Every function call takes the same short way** (`answerCall`, `server-function-routes.ts`):
+  `live` and `updates` too. Only what has something to wait for goes on in `answerLater`. An `async`
+  handler that waited for nothing has its value already, and Bun can say so (`settled`, `answer.ts`);
+  other hosts wait a turn for it. A `post`'s body always comes after its headers, so a write waits once
+  for it, and then reading, checking and calling are one step.
+- **A live read called once makes only what is used** (`HandlerRun`, `http-router.ts`). It runs again when
+  its data changes meanwhile, so each run can be cancelled apart from its request. The second `Request`,
+  its `AbortController` and the joined signal are made when the handler reads `request`, and the
+  listener for a browser that leaves when there is something to wait for. It still subscribes, since a
+  bus or a Durable Object follows what is being read; each read needs a listener function of its own.
+- **The time limit is part of the last step** (`createAnswerLimit(…)(request, answer, finish, fail)`), and
+  covers it: a bus send the answer waits for and an `onError` that stalls run out like a handler. Waiting
+  requests are a linked list, and the timer never keeps a process running, so nothing is switched on
+  and off around a request.
+- **The context's `url` and `requestId` are its class's getters** (`RequestContext`, `http-router.ts`,
+  2026-12-25). An object with getters of its own took 770 ns to make on Node, more than the rest of a
+  request, and 93 on Bun; this takes 63 and 26. So `{ ...context }` has neither of the two
+  (`docs-next/reference/server.md` says so). What they read is under a symbol and not in a private field, which a
+  `Proxy` of the context can't read: a WebSocket's room is looked for through one. Test: `context.test.ts`.
+- **A request's headers are read only where they can matter**, as reading them makes them on Bun. An
+  upgrade or a live read is only asked for at `/_fn/…` or `/_aw/live`, so other addresses are answered
+  without a look (`ws-bun.ts`, and `liveFunctionsOnly` in `graceful.ts`; a backend not made with
+  `serve()` may stream live anywhere, so its headers are read).
+- **Finding a route costs next to nothing**, so a table of them made at build time wins nothing. Bun's own
+  (`routes`) was no faster, and slower with a parameter (`bench/server/README.md`).
+
+**The Node host** (`@auwla/adapters`, `node-host.ts`, 2026-12-25). Node's `Request` and `Response` were
+most of what its built server cost: a parsed URL, a `Headers`, an abort signal that follows another and
+a stream for each body. `createNodeHost`, which the generated host calls, uses neither unless asked:
+
+- **`NodeRequest`** reads what `node:http` has: the address (put through `URL` unless it is plainly
+  one the standard keeps as it is), headers, and a body read as text or JSON. Its signal is made when
+  something reads it. Anything else is asked of a real request, made then.
+- **`NodeResponse`** is a text, a status and headers. `json-check.ts` makes one through
+  `Symbol.for('auwla:text-response')` while this host runs, and the host writes it at once. Reading its body
+  or copying it goes to a real response, made then.
+- **Both pass for the real ones.** `instanceof` holds. `new Request(request)` and `fetch(request)` look
+  inside a request, where only one Node made has anything, so `node-globals.ts` hands them the real
+  one. The host imports it before the application, as a library may keep `fetch` as it loads; it is listed
+  under `sideEffects` in `package.json`, or a bundler would drop it.
+- **`node-host.test.ts` runs the same handlers on Node both ways**, with real requests and with these,
+  and compares every answer: addresses, hosts, headers, every way to read a body, copies, a client that
+  leaves, failures. Add a case there when changing any of this.
+- Two things differ from a real request, on purpose. `//elsewhere/admin` is that path on this host, and
+  not `/admin` of another (`targetURL`, also in `toWebRequest`). An answer that fails on its way sends a 500
+  without the headers it had set, its cookies among them.
+
+Vite's development server, Vercel and `createNodeHandler` still make real requests (`toWebRequest`), and
+`sendNodeResponse` still sends a text in one write from under `Symbol.for('auwla:body-text')`.
+
+A `Host` header no address can be made of (`Host: a b`) answers 400. Tests:
+`packages/server/tests/answer.test.ts`, `request-path.test.ts`, `request-timeout.test.ts`,
+`packages/adapters/tests/adapters.test.ts`, `graceful.test.ts`.
+
+**A write whose browser left.** A `post`, `put`, `patch` or `delete` function that finished still
+tells live readers through `updates` when its caller has gone by then: the change was made. Until
+2026-12-24 the abort was checked after the handler and dropped the update, so other people's pages
+stayed out of date. Test: `packages/server/tests/live-functions.test.ts`.
+
+## Guards and a route's schemas
+
+Added 2026-12-24, after Elysia's `derive`/`guard` and schemas.
+
+`define.guard(check)` (`define.ts`, `createGuard`) is a middleware whose `check` returns what to put
+on `state`, or a response. Its type is a `ServerGuard<TState, TGuarded>`; `GuardedState` replaces the
+fields it returned, so `session?: Session` becomes `session: Session`. `member.function` is
+`define.function` with the guard first in the function's middleware, so `live`, `updates` and live
+access checks need nothing more, and the compiler needs no change: `definedFunction`
+(`server/functions.ts`) reads any `<name>.function({ … })` (`functions.test.ts`). It passes once per
+context, so listing it for a folder and a function costs one lookup; a live read's later access checks
+have contexts of their own and run it again (`guard.test.ts`).
+
+`app.post(path, { body, query, params }, ...middleware, handler)` (`route-input.ts`): checked after
+the middleware, so a caller who is refused learns nothing of the input. The 400 has `error:
+'invalid_request'`, `in` (the part) and `issues`. A wrong option, a schema that isn't a Standard Schema and a `body` on a
+`get` fail as the route is registered. `ServerRouteMethod` (`serve.ts`) types all seven methods.
+Tests: `packages/server/tests/route-input.test.ts`, types in `define.types.ts`.
+
 ## Behind a proxy
 
 `serve({ trustProxy: true })` gives the application the address the browser asked for: the
@@ -130,7 +232,9 @@ gives Bun its `maxRequestBodySize`. A file in a form reaches a function with an 
 | Live sessions | 5,000 per process, 429 | `serve({ maxLiveSessions })`, below |
 
 `requestTimeout` races the application's answer at its entry (`application-handler.ts`), so an
-in-memory dispatch isn't timed twice. It bounds the status and headers, not the body: live reads,
+in-memory dispatch isn't timed twice. Every waiting request shares one timer (`createAnswerLimit`),
+set for the oldest of them and not keeping the process alive; a Cloudflare Worker can't share a
+timer between requests, so there each has its own. It bounds the status and headers, not the body: live reads,
 streamed pages and downloads answer at once. The handler isn't aborted: wrapping each request to
 abort its signal costs about 1.4 µs, four times the timer, on every request; its late answer's body
 is cancelled. The 504's JSON (`request_timeout`, a message) is what a form shows. The Node host keeps
@@ -457,7 +561,11 @@ a server-backed `$routed`. So, in `graph.resolved.serverOnly(module)`'s modules:
   module exports (which keeps it on the full emit path, for its readers, with no runtime import)
   got `_MD.flushWritesBeforeAwait(...)` and no `_MD`: the Triaxis server threw "_MD is not
   defined" on its first member page. `server/application.test.ts` ("keep server-only code that
-  reads shared state plain") covers it.
+  reads shared state plain") covers it. Naming a component isn't rendering: until 2026-12-25 the
+  entry's `app.ssr(App)` counted as it, so each `await` in the entry's own route handlers flushed
+  the browser's writes in every request, about 3% of a short validated write on Bun and on Node.
+  The entry still imports the runtime, for `componentValue(App)` ("keep the entry's route handlers
+  plain").
 
 Pages the server renders keep everything: they are not server-only code. Before (the `.auwla`
 directory example): `server/people.auwla`, a 20-line in-memory store, compiled to 3,338
@@ -527,9 +635,12 @@ browser reconnect test in `websocket.app.test.ts` caught it, 2026-12-04), on Nod
 promise's rejection handler (no `try`, `../rules.md`, rule 5).
 
 **Stopping** (FINALIZE P1, 2026-11-27). Both hosts wrap the backend's `fetch` in
-`createServerDrain().track` (`@auwla/adapters`, `graceful.ts`), which counts a request until its
-body ends and keeps each live stream (`text/event-stream` with `x-aw-multiplex` or
-`x-aw-stream: live`) endable. Run directly, `SIGTERM` or `SIGINT` stops listening (Bun
+`createServerDrain({ pending }).track` (`@auwla/adapters`, `graceful.ts`), which keeps each live
+stream (`text/event-stream` with `x-aw-multiplex` or `x-aw-stream: live`) endable, one that opens while
+the server is stopping included. `pending` is the host's own count of requests it is still answering
+(Bun `server.pendingRequests`, Node's open responses), read every 10 ms while stopping. Without it, as
+for the Vercel listeners, the drain counts each request itself until its body ends, which means reading
+every body; that was every host until 2026-12-24 and took half of the requests per second. Run directly, `SIGTERM` or `SIGINT` stops listening (Bun
 `server.stop(false)`, the server taken from `fetch`'s second argument; Node `close` and
 `closeIdleConnections`), ends the live streams with a clean end (the browser reconnects at once),
 answers requests on kept-alive connections 503 with `connection: close`, waits for the running ones
@@ -541,7 +652,7 @@ The local Vercel listeners use the same shutdown sequence.
 
 **Work after the response** (FINALIZE P4, 2026-11-27). `after(work)` from `@auwla/server`
 (`application-handler.ts`, `after.ts`) queues work on the request's active context, which
-`serverContextMiddleware` creates; the middleware hooks the queue to its answer only when work was
+`requestScope` creates; the middleware hooks the queue to its answer only when work was
 asked for, so a request without any pays nothing. Once answered (or failed), the pieces start side by
 side after one timer turn, inside the request's context, each failure logged. With a platform that has
 `executionCtx.waitUntil` (a Worker, `{ platform: { env, executionCtx } }`) the run is handed to it;
@@ -635,8 +746,18 @@ and a scheduled `refresh` check, which so notices a session that ended with no c
 throws `liveQueryRejection(answer)`, which ends the read with the middleware's status and body, as
 a function's own `error()` does. The socket room (`websocket/room.ts`) checks before each incoming
 message: a refusal answers that message with an error frame and closes with 1008, which the
-browser leaves closed. A socket that only listens is checked at its next message. Tests:
-`packages/server/tests/live-access.test.ts`.
+browser leaves closed.
+
+A socket that only listens is checked too, since 2026-12-24: until then it heard its room until it
+next sent something. Before anything goes to a room (a handler's result, a `close` handler's, a frame
+from another instance), `checkListeners` asks for every connection whose last check is `ACCESS_STANDS`
+(5 s) old, side by side, and a refused one is out of the room before the message is sent. Checking
+every listener for every message, as a live read does, would look up each session many times a second
+in a busy room. `checkDue` holds when the first is due, so any other message only compares a number,
+and a quiet room checks nobody. A check that fails instead of refusing (a 5xx, 429 or 408, a throw, or
+nothing for 5 s) also sends the listener nothing, but closes with 1013, so the browser connects again
+and reads the room afresh. Tests: `packages/server/tests/live-access.test.ts`, and over real
+sockets `guard.test.ts`.
 
 ## Live data on several instances (FINALIZE L5–L8, 2026-11-30)
 
@@ -873,7 +994,8 @@ here (`../decisions.md`, 2026-11-14), so Vite, the Bun plugin and the command li
    components. The old projection lost rows read after a `filter` (`visible = tasks.filter(…)`,
    then a loop over `visible`), so their fields were not sent; found by the example
    (`packages/jsx-plus/examples/server-pages`). Reading `user.name` and
-   `user.hint` sends those, not `user.password`. A value reaching code it cannot follow (an unknown
+   `user.hint` sends those, not `user.password`. Of a text, `user.password.length` sends
+   `{ length }`, and `user.name[0]` the letter (until 2026-12-25 the page failed with a 500). A value reaching code it cannot follow (an unknown
    call, a spread into an unknown component, a recursive component, `a ? user : other`) is sent
    whole, and the server's `projectPageInputs` refuses what cannot be sent, such as a function. This
    is the old `page-projection.ts` ported to the compiler's parser, a second walk of the syntax

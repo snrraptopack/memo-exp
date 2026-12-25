@@ -1,0 +1,13 @@
+{
+  "name": "auwla-bench-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bench": "bun run.ts"
+  },
+  "dependencies": {
+    "elysia": "1.4.34",
+    "hono": "4.13.13",
+    "zod": "^4.0.0"
+  }
+}
