@@ -16,6 +16,20 @@ export function isPending(answer: Answer): answer is Promise<Response> {
   return typeof (answer as { readonly then?: unknown } | undefined)?.then === 'function';
 }
 
+type Peek = ((promise: Promise<unknown>) => unknown) & { status(promise: Promise<unknown>): 'fulfilled' | 'rejected' | 'pending' };
+
+/** Bun's look inside a promise. Other hosts have none, and wait a turn for a value that is there. */
+const peek = (Reflect.get(globalThis, 'Bun') as { peek?: Peek } | undefined)?.peek;
+
+/**
+ * An `async` handler's value, when it waited for nothing: a value from memory, or from a database
+ * that answers at once, as SQLite does. Otherwise what was given: a promise that is still pending, or
+ * one that failed, which is for whoever waits for it to find out.
+ */
+export function settled(value: unknown): unknown {
+  return peek !== undefined && value instanceof Promise && peek.status(value) === 'fulfilled' ? peek(value) : value;
+}
+
 /** An answer as a promise, one that failed at once included. */
 export function promised(answer: () => Answer): Promise<Response> {
   try {

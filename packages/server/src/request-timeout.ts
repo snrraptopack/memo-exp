@@ -10,6 +10,7 @@
  * stopped; what it answers later is thrown away. Its request isn't wrapped to abort its signal, which
  * would cost every request more than the limit itself does.
  */
+import { isPending, type Answer } from './answer';
 import { IN_WORKER } from './live-refresh-identity';
 import { requestPath } from './request-path';
 import { warn } from './warning';
@@ -26,17 +27,38 @@ export function resolveRequestTimeout(value: number | undefined): number {
   return value;
 }
 
+/** A request that is waited for, in the order they came: each knows its neighbours, so any can leave. */
 interface Waiting {
   readonly request: Request;
-  readonly answer: Promise<Response>;
   readonly resolve: (response: Response) => void;
+  readonly reject: (error: unknown) => void;
   readonly deadline: number;
+  /** Answered 504 already: what comes now goes nowhere. */
+  expired: boolean;
+  previous: Waiting | undefined;
+  next: Waiting | undefined;
 }
 
-/** Bun's and Node's timers can be told not to keep the process running; a browser's or a Worker's is a number. */
-type Timer = ReturnType<typeof setTimeout> & { ref?(): unknown; unref?(): unknown };
+/**
+ * An answer within the limit. `finish` and `fail` are the last steps of answering, run on what comes:
+ * here, since a promise of their own for each would cost as much as the limit does. They are within
+ * the limit too, as an `onError` that stalls holds the connection just as a handler does.
+ */
+export type AnswerLimit = (
+  request: Request,
+  answer: Promise<Response>,
+  finish?: (response: Response) => Answer,
+  fail?: (error: unknown) => Answer,
+) => Promise<Response>;
 
-function expired(request: Request, answer: Promise<Response>, timeout: number, resolve: (response: Response) => void): void {
+const asItIs = (response: Response): Response => response;
+const asItFailed = (error: unknown): never => { throw error; };
+
+/** Bun's and Node's timers can be told not to keep the process running; a browser's or a Worker's is a number. */
+type Timer = ReturnType<typeof setTimeout> & { unref?(): unknown };
+
+/** Answers 504 for a request whose time is up. */
+function expire(request: Request, timeout: number, resolve: (response: Response) => void): void {
   warn({
     what: `${request.method} ${requestPath(request)} took longer than ${timeout} ms, so it was answered 504`,
     why: 'The server answers a request that hasn\'t started its response within `requestTimeout`, so a stuck handler can\'t hold the connection open.',
@@ -45,8 +67,11 @@ function expired(request: Request, answer: Promise<Response>, timeout: number, r
     code: 'AW-W009',
   });
   resolve(timedOut());
-  // Its answer, when it comes, goes nowhere; a failure was the handler's to report.
-  answer.then((response) => response.body?.cancel(), () => {});
+}
+
+/** An answer that came after its 504: nobody reads it, so its body must not go on. */
+function discard(response: Response): void {
+  response.body?.cancel().catch(() => {});
 }
 
 /**
@@ -57,55 +82,103 @@ function expired(request: Request, answer: Promise<Response>, timeout: number, r
  * the oldest, serves them all. A timer of its own for each request was a tenth of what a short
  * answer costs (`bench/server`).
  */
-export function createAnswerLimit(timeout: number, shared = !IN_WORKER): (request: Request, answer: Promise<Response>) => Promise<Response> {
-  if (timeout === 0) return (_request, answer) => answer;
+export function createAnswerLimit(timeout: number, shared = !IN_WORKER): AnswerLimit {
+  if (timeout === 0) return (_request, answer, finish = asItIs, fail = asItFailed) => answer.then(finish, fail);
   // A Worker may not touch one request's work from another's, a timer included.
   if (!shared) {
-    return (request, answer) => new Promise<Response>((resolve, reject) => {
-      const timer = setTimeout(() => expired(request, answer, timeout, resolve), timeout);
-      answer.then(resolve, reject);
-      const finish = (): void => clearTimeout(timer);
-      answer.then(finish, finish);
+    return (request, answer, finish = asItIs, fail = asItFailed) => new Promise<Response>((resolve, reject) => {
+      let late = false;
+      const timer = setTimeout(() => {
+        late = true;
+        expire(request, timeout, resolve);
+      }, timeout);
+      answer.then(finish, fail).then(
+        (response) => {
+          clearTimeout(timer);
+          if (late) discard(response);
+          else resolve(response);
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          // After the 504 this does nothing: a failure was the handler's to report.
+          reject(error);
+        },
+      );
     });
   }
-  // In the order they came, as a `Set` keeps them.
-  const waiting = new Set<Waiting>();
+  let oldest: Waiting | undefined;
+  let newest: Waiting | undefined;
   let timer: Timer | undefined;
+
+  const leave = (entry: Waiting): void => {
+    if (entry.previous === undefined) {
+      // Not the first in line either: it ran out before its answer came.
+      if (oldest !== entry) return;
+      oldest = entry.next;
+    } else {
+      entry.previous.next = entry.next;
+    }
+    if (entry.next === undefined) newest = entry.previous;
+    else entry.next.previous = entry.previous;
+    entry.previous = entry.next = undefined;
+  };
+
+  // The timer never keeps a process running: a server's own connections do while it answers. It isn't
+  // cleared when nothing waits, since the next request would make another.
+  const watch = (delay: number): void => {
+    timer = setTimeout(watchOldest, delay);
+    timer.unref?.();
+  };
 
   const watchOldest = (): void => {
     timer = undefined;
     const now = performance.now();
-    for (const entry of waiting) {
+    while (oldest !== undefined) {
+      const entry = oldest;
       if (entry.deadline > now) {
-        timer = setTimeout(watchOldest, Math.ceil(entry.deadline - now));
+        watch(Math.ceil(entry.deadline - now));
         return;
       }
-      waiting.delete(entry);
-      expired(entry.request, entry.answer, timeout, entry.resolve);
+      leave(entry);
+      entry.expired = true;
+      expire(entry.request, timeout, entry.resolve);
     }
   };
 
-  const finish = (entry: Waiting): void => {
-    waiting.delete(entry);
-    // With nothing waiting, the timer keeps no process running. It isn't cleared: a server whose
-    // requests come one at a time would make one for each again.
-    if (waiting.size === 0) timer?.unref?.();
+  const send = (entry: Waiting, response: Response): void => {
+    leave(entry);
+    if (entry.expired) discard(response);
+    else entry.resolve(response);
+  };
+  const refuse = (entry: Waiting, error: unknown): void => {
+    leave(entry);
+    // After the 504 this does nothing: a failure was the handler's to report.
+    entry.reject(error);
+  };
+  /** Runs a last step. Most are done at once; one that waits stays in line until it is. */
+  const settle = <TValue>(entry: Waiting, step: (value: TValue) => Answer, value: TValue): void => {
+    let last: Answer;
+    try {
+      last = step(value);
+    } catch (error) {
+      refuse(entry, error);
+      return;
+    }
+    if (isPending(last)) last.then(response => send(entry, response), (error: unknown) => refuse(entry, error));
+    else send(entry, last);
   };
 
-  return (request, answer) => new Promise<Response>((resolve, reject) => {
-    const entry: Waiting = { request, answer, resolve, deadline: performance.now() + timeout };
-    if (timer === undefined) timer = setTimeout(watchOldest, timeout);
-    else if (waiting.size === 0) timer.ref?.();
-    waiting.add(entry);
+  return (request, answer, finish = asItIs, fail = asItFailed) => new Promise<Response>((resolve, reject) => {
+    const entry: Waiting = {
+      request, resolve, reject, deadline: performance.now() + timeout, expired: false, previous: newest, next: undefined,
+    };
+    if (newest === undefined) oldest = entry;
+    else newest.next = entry;
+    newest = entry;
+    if (timer === undefined) watch(timeout);
     answer.then(
-      (response) => {
-        finish(entry);
-        resolve(response);
-      },
-      (error: unknown) => {
-        finish(entry);
-        reject(error);
-      },
+      response => settle(entry, finish, response),
+      (error: unknown) => settle(entry, fail, error),
     );
   });
 }

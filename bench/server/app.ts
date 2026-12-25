@@ -6,7 +6,7 @@
 import { createDefine, error, serve } from '@auwla/server';
 import { createServerFunctionRoutes, type ServerRoute } from '@auwla/server/router';
 import { z } from 'zod';
-import { NoteInput, noteOf, PAYLOAD, TEXT, userOf } from './work';
+import { NoteInput, noteOf, PAYLOAD, storedUser, TEXT, userOf } from './work';
 
 interface State { user?: string }
 
@@ -25,6 +25,7 @@ const requireUser = define.middleware((context, next) => {
 app.get('/text', () => TEXT);
 app.get('/json', () => PAYLOAD);
 app.get('/users/:id', (context) => userOf(context.params.id));
+app.get('/stored/:id', async (context) => storedUser(context.params.id));
 app.get('/private', readUser, requireUser, (context) => ({ user: context.state.user }));
 app.post('/notes', async (context) => {
   const input = NoteInput.safeParse(await context.request.json());
@@ -42,13 +43,27 @@ const getPrivate = define.function({
   async get({ state }) { return { user: state.user }; },
 });
 
+const getStored = define.function({ async get(_context, id: string) { return storedUser(id); } });
+const getLive = define.function({
+  async get(_context, id: string) { return storedUser(id); },
+  live: (_context, id: string) => ['user', id],
+});
+const saveUser = define.function({
+  async post(_context, id: string) { return storedUser(id); },
+  updates: (_context, id: string) => ['user', id],
+});
+
 const route = (name: string, definition: object, parameters: readonly object[], schemaInput = false) => ({
   ...definition, id: `bench/${name}`, path: `/_fn/bench/${name}`, parameters, schemaInput,
 });
+const ID = [{ name: 'id', optional: false, queryKind: 'string' }];
 export const functions = createServerFunctionRoutes([
-  route('getUser', getUser, [{ name: 'id', optional: false, queryKind: 'string' }]),
+  route('getUser', getUser, ID),
   route('addNote', addNote, [{ name: 'input', optional: false }], true),
   route('getPrivate', getPrivate, []),
+  route('getStored', getStored, ID),
+  route('getLive', getLive, ID),
+  route('saveUser', saveUser, ID),
 ] as never);
 (app as unknown as { installServerFunctions(routes: readonly ServerRoute[]): void }).installServerFunctions(functions as never);
 

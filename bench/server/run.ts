@@ -108,7 +108,7 @@ for (let round = 0; round < rounds; round++) {
     try {
       for (const scenario of SCENARIOS) {
         if (wanted !== undefined && !wanted.includes(scenario.name)) continue;
-        const requests: [string, LoadRequest][] = [[entry.name, scenario.request]];
+        const requests: [string, LoadRequest][] = scenario.request === undefined ? [] : [[entry.name, scenario.request]];
         if (entry.functions && scenario.asFunction !== undefined) requests.push([`${entry.name} function`, scenario.asFunction]);
         for (const [name, request] of requests) {
           await check(entry, own, request, scenario.expected);

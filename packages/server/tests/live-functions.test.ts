@@ -84,6 +84,31 @@ describe('automatic live server functions', () => {
     }finally{finish.resolve();await response;}
   });
 
+  it('releases snapshot tracking when the browser is gone before the handler first waits', async () => {
+    const services = {};
+    const hub = liveHub(services);
+    const cancellation = new AbortController();
+    const finish = Promise.withResolvers<number>();
+    const router = createServerRouter({
+      services,
+      onError: () => new Response('Aborted', { status: 500 }),
+      routes: createServerFunctionRoutes([{
+        id: 'snapshot', path: '/_fn/snapshot', method: 'GET', parameters: [], live: () => ['dashboard'],
+        // Gone while the handler runs, which then waits for something that may never come.
+        handler: () => { cancellation.abort(); return finish.promise; },
+      }]),
+    });
+    const response = router.fetch(new Request('https://app.test/_fn/snapshot', { signal: cancellation.signal }));
+    try {
+      await Bun.sleep(5);
+      expect(Reflect.get(hub, 'listeners').size).toBe(0);
+      expect(Reflect.get(hub, 'descendants').size).toBe(0);
+    } finally {
+      finish.resolve(1);
+      await response;
+    }
+  });
+
   it('cancels discarded retry responses and aborts only the discarded attempt', async () => {
     const services={},hub=liveHub(services),cancelled:number[]=[],signals:AbortSignal[]=[];let calls=0;
     const router=createServerRouter({services,routes:createServerFunctionRoutes([{

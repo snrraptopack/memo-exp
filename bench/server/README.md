@@ -38,6 +38,9 @@ bun run.ts
 | `param` | One path parameter; as a function, one argument |
 | `middleware` | Two middlewares: read a header, refuse without it |
 | `validated write` | A JSON body checked by a Zod schema |
+| `waiting read` | A path parameter, and a value that comes on a later turn, as from a database |
+| `live read` | The same read by a function with `live`, called once. Functions only |
+| `updating write` | A write by a function with `updates`. Functions only |
 
 Each server's answer is compared with the expected one before it is timed. `load.ts` keeps
 64 connections busy from another process, on another core where Linux allows it, and
@@ -48,7 +51,21 @@ The work is almost nothing, on purpose, so the numbers show what the server itse
 One database query takes longer than all of it. Compare runs made on the same machine at
 the same time; a shared machine moves by 10% on its own.
 
-## Results, 2026-12-25
+## Results: server functions, 2026-12-25
+
+`main` at 533a220 against the faster server functions of the same day, on Bun. The machine was busy,
+so these are the medians of eight short rounds (1.5 s) with the three servers in turn. Requests per second:
+
+| | param | validated write | waiting read | live read | updating write |
+|---|---:|---:|---:|---:|---:|
+| `elysia` | 97,916 | 60,190 | 100,837 | - | - |
+| `auwla-host`, after | 91,510 | 49,828 | 87,302 | - | - |
+| `auwla-host function`, before | 52,314 | 42,420 | 67,796 | 40,785 | 49,908 |
+| `auwla-host function`, after | 71,342 | 44,530 | 79,440 | 60,862 | 60,716 |
+
+On Node a live read went from about 8,000 to 11,000; the rest changed by less than the noise.
+
+## Results: routes, 2026-12-25
 
 `main` at 5360ee4 against the synchronous answers of the same day, run in turn three times (2 s
 each, the median) on a shared two-core VM: Bun 1.5.1, 64 connections. Elysia and `node` ran in

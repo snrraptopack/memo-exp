@@ -95,6 +95,55 @@ describe('requestTimeout', () => {
     });
   }
 
+  // The last steps of answering count too: an `onError` that stalls holds the connection as a handler does.
+  for (const shared of [true, false]) {
+    it(`covers what finishes an answer, with ${shared ? 'the shared timer' : 'a timer for each request'}`, async () => {
+      const inTime = createAnswerLimit(40, shared);
+      const request = new Request('http://localhost/x');
+      const answered = () => Promise.resolve(new Response('answered'));
+      const refused = () => Promise.reject<Response>(new Error('failed'));
+      const status = (answer: Promise<Response>) => Promise.race([answer.then((response) => response.status), Bun.sleep(1_000).then(() => 'no answer')]);
+      const never = () => new Promise<Response>(() => {});
+
+      expect(await status(inTime(request, answered(), never))).toBe(504);
+      expect(await status(inTime(request, refused(), undefined, never))).toBe(504);
+      // One that takes a while, within the limit, is the answer.
+      expect(await status(inTime(request, answered(), async () => { await Bun.sleep(5); return new Response(null, { status: 201 }); }))).toBe(201);
+      await expect(inTime(request, answered(), async () => { throw new Error('finish'); })).rejects.toThrow('finish');
+      await expect(inTime(request, refused(), undefined, () => { throw new Error('fail'); })).rejects.toThrow('fail');
+    });
+
+    it(`lets go of what finishes after the limit, with ${shared ? 'the shared timer' : 'a timer for each request'}`, async () => {
+      const inTime = createAnswerLimit(20, shared);
+      const request = new Request('http://localhost/x');
+      const unhandled: unknown[] = [];
+      const note = (error: unknown): void => { unhandled.push(error); };
+      process.on('unhandledRejection', note);
+      try {
+        let cancelled = 0;
+        const streaming = () => new Response(new ReadableStream({ cancel() { cancelled++; } }));
+        const lateBody = inTime(request, Promise.resolve(new Response('x')), async () => { await Bun.sleep(40); return streaming(); });
+        const lateFailure = inTime(request, Promise.resolve(new Response('x')), async () => { await Bun.sleep(40); throw new Error('too late'); });
+        expect([(await lateBody).status, (await lateFailure).status]).toEqual([504, 504]);
+        await Bun.sleep(60);
+        expect(cancelled).toBe(1);
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off('unhandledRejection', note);
+      }
+    });
+  }
+
+  it('answers 504 when `onError` stalls, whether the handler failed at once or later', async () => {
+    const app = serve({ define: createDefine(), requestTimeout: 40, onError: () => new Promise<Response>(() => {}) });
+    app.get('/now', () => { throw new Error('now'); });
+    app.get('/later', async () => { await Bun.sleep(1); throw new Error('later'); });
+    for (const path of ['/now', '/later']) {
+      const answer = await Promise.race([app.fetch(new Request(`http://localhost${path}`)), Bun.sleep(1_000)]);
+      expect(answer?.status).toBe(504);
+    }
+  });
+
   it('does not keep an idle process running', async () => {
     const script = `import { createAnswerLimit } from ${JSON.stringify(new URL('../src/request-timeout.ts', import.meta.url).href)};
       const inTime = createAnswerLimit(60_000);
