@@ -659,13 +659,14 @@ under a `hono` backend).
 A read wrapped in `readSourceValue(…)` ends its chain there. In `forms.result?.photos.map(…)`,
 wrapping `forms.result?.photos` meant `.map` ran on undefined when there was no `result`. A chain
 with an optional link under a wrapped read now tests the link's object first, in a module
-variable, and runs the rest only past the test (`keepShortCircuits`, `flow-dom.ts`):
+variable, and runs the rest only past the test (`keepShortCircuits`, `core/emit/chains.ts`;
+`core.md`, "Optional chains"):
 
     (_chainHead = readSourceValue(forms).result) == null ? void 0
       : readSourceValue(_chainHead.photos).map(…)
 
 Several such links get one test each, innermost first. A method call keeps its receiver
-(`_chainHead.call(_chainReceiver, …)`), whose own optional links are each tested, since it is read
+(`_chainHead.bind(_chainReceiver)(…)`), whose own optional links are each tested, since it is read
 outside its chain. Found by replaying the old tests' programs (`testing.md`).
 
 Removing an input never changes waiting, because a value that cannot wait

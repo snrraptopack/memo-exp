@@ -7,9 +7,11 @@ import {
   type ServerContext,
   type ServerDefinition,
 } from '@auwla/server';
-import { hashPassword, randomToken, sha256Hex, verifyPassword } from './core/crypto';
+import { hashPassword, randomToken, sha256Hex, verifyNoPassword, verifyPassword } from './core/crypto';
 import {
   authError,
+  baseOrigin,
+  emailLinkOrigin,
   isHttpsRequest,
   isTrustedOrigin,
   isValidEmail,
@@ -100,6 +102,20 @@ function buildActionUrl(origin: string, path: string, token: string): string {
   const url = new URL(normalizedPath, origin);
   url.searchParams.set('token', token);
   return url.toString();
+}
+
+/** The origins a mutation may come from besides the request's own: the site's address, and what the app adds. */
+function ownOrigins(config: Pick<BuiltInAuthConfig, 'baseUrl' | 'trustedOrigins'>): readonly string[] | undefined {
+  return config.baseUrl === undefined
+    ? config.trustedOrigins
+    : [baseOrigin(config.baseUrl), ...(config.trustedOrigins ?? [])];
+}
+
+/** For an email that would need a link to an address nobody vouched for (`emailLinkOrigin`). */
+function noBaseUrl(): ReturnType<typeof authError> {
+  console.error('[auwla/auth] No email was sent: set `baseUrl` in createAuth() to your site\'s address, like \'https://example.com\'. '
+    + 'Its links can\'t use the request\'s own address, which whoever sends the request can choose.');
+  return authError('Email is not configured.', 503);
 }
 
 function validatePassword(
@@ -451,18 +467,19 @@ export function createAuth<
 
     async signIn(ctx, input: SignInInput): Promise<AuthResult<TUser>> {
       const config = await resolveConfig(ctx);
-      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+      if (!isTrustedOrigin(ctx.request, ownOrigins(config))) {
         return authError('Cross-origin auth request rejected.', 403);
       }
 
       const email = normalizeEmail(input.email ?? '');
-      const password = input.password ?? '';
-      if (!email || !password) {
+      const password = input.password;
+      if (!email || typeof password !== 'string' || !password) {
         return authError('Email and password are required.', 400);
       }
 
       const stored = await config.store.getUserByEmail(email);
       if (!stored || !stored.passwordHash) {
+        await verifyNoPassword(password);
         return authError('Invalid email or password.', 401);
       }
 
@@ -494,7 +511,7 @@ export function createAuth<
 
     async signUp(ctx, input: SignUpInput): Promise<AuthResult<TUser>> {
       const config = await resolveConfig(ctx);
-      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+      if (!isTrustedOrigin(ctx.request, ownOrigins(config))) {
         return authError('Cross-origin auth request rejected.', 403);
       }
 
@@ -507,6 +524,10 @@ export function createAuth<
       if (passwordError) {
         return authError(passwordError, 400);
       }
+
+      // Asked before anything is made, so a sign-up that can't mail its link leaves no account behind.
+      const linkOrigin = config.email?.sendVerification ? emailLinkOrigin(ctx.url, config.baseUrl) : '';
+      if (linkOrigin === null) return noBaseUrl();
 
       const existing = await config.store.getUserByEmail(email);
       if (existing) {
@@ -548,7 +569,7 @@ export function createAuth<
           config.verificationTokenTtl ?? DEFAULT_VERIFY_TTL,
           created.user.id,
         );
-        const url = buildActionUrl(ctx.url.origin, config.email.verifyPath ?? '/verify-email', token);
+        const url = buildActionUrl(linkOrigin, config.email.verifyPath ?? '/verify-email', token);
         const sendVerification = config.email.sendVerification;
         scheduleBackground(
           () => sendVerification({ user, url, token }),
@@ -576,7 +597,7 @@ export function createAuth<
 
     async signOut(ctx): Promise<AuthResult<{ readonly ok: true }>> {
       const config = await resolveConfig(ctx);
-      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+      if (!isTrustedOrigin(ctx.request, ownOrigins(config))) {
         return authError('Cross-origin auth request rejected.', 403);
       }
 
@@ -594,12 +615,14 @@ export function createAuth<
 
     async sendVerification(ctx, emailArg?: string): Promise<AuthResult<{ readonly ok: true }>> {
       const config = await resolveConfig(ctx);
-      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+      if (!isTrustedOrigin(ctx.request, ownOrigins(config))) {
         return authError('Cross-origin auth request rejected.', 403);
       }
       if (!config.email?.sendVerification) {
         return authError('Email verification is not configured.', 503);
       }
+      const linkOrigin = emailLinkOrigin(ctx.url, config.baseUrl);
+      if (linkOrigin === null) return noBaseUrl();
 
       let targetUser: BuiltInUser | null = null;
       if (emailArg !== undefined) {
@@ -622,18 +645,16 @@ export function createAuth<
       }
 
       if (targetUser) {
-        const token = await createOneTimeToken(
-          config,
-          'verify',
-          targetUser.email,
-          config.verificationTokenTtl ?? DEFAULT_VERIFY_TTL,
-          targetUser.id,
-        );
-        const url = buildActionUrl(ctx.url.origin, config.email.verifyPath ?? '/verify-email', token);
-        const sendVerification = config.email.sendVerification;
+        const { sendVerification, verifyPath } = config.email;
         const userForEmail = targetUser;
+        // After the answer, the token too: storing it would make a known address answer later.
         scheduleBackground(
-          () => sendVerification({ user: userForEmail, url, token }),
+          async () => {
+            const ttl = config.verificationTokenTtl ?? DEFAULT_VERIFY_TTL;
+            const token = await createOneTimeToken(config, 'verify', userForEmail.email, ttl, userForEmail.id);
+            const url = buildActionUrl(linkOrigin, verifyPath ?? '/verify-email', token);
+            await sendVerification({ user: userForEmail, url, token });
+          },
           'verify',
           config.onBackgroundError,
         );
@@ -644,7 +665,7 @@ export function createAuth<
 
     async verifyEmail(ctx, token: string): Promise<AuthResult<TUser>> {
       const config = await resolveConfig(ctx);
-      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+      if (!isTrustedOrigin(ctx.request, ownOrigins(config))) {
         return authError('Cross-origin auth request rejected.', 403);
       }
       if (typeof token !== 'string' || token.trim().length === 0) {
@@ -684,12 +705,14 @@ export function createAuth<
 
     async requestPasswordReset(ctx, emailArg: string): Promise<AuthResult<{ readonly ok: true }>> {
       const config = await resolveConfig(ctx);
-      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+      if (!isTrustedOrigin(ctx.request, ownOrigins(config))) {
         return authError('Cross-origin auth request rejected.', 403);
       }
       if (!config.email?.sendPasswordReset) {
         return authError('Password reset is not configured.', 503);
       }
+      const linkOrigin = emailLinkOrigin(ctx.url, config.baseUrl);
+      if (linkOrigin === null) return noBaseUrl();
 
       const email = normalizeEmail(emailArg ?? '');
       if (!isValidEmail(email)) {
@@ -699,17 +722,14 @@ export function createAuth<
       const stored = await config.store.getUserByEmail(email);
       if (stored) {
         const user = sanitizeUser(stored.user);
-        const token = await createOneTimeToken(
-          config,
-          'reset',
-          email,
-          config.resetTokenTtl ?? DEFAULT_RESET_TTL,
-          stored.user.id,
-        );
-        const url = buildActionUrl(ctx.url.origin, config.email.resetPath ?? '/reset-password', token);
-        const sendPasswordReset = config.email.sendPasswordReset;
+        const { sendPasswordReset, resetPath } = config.email;
+        // After the answer, the token too: storing it would make a known address answer later.
         scheduleBackground(
-          () => sendPasswordReset({ user, url, token }),
+          async () => {
+            const token = await createOneTimeToken(config, 'reset', email, config.resetTokenTtl ?? DEFAULT_RESET_TTL, user.id);
+            const url = buildActionUrl(linkOrigin, resetPath ?? '/reset-password', token);
+            await sendPasswordReset({ user, url, token });
+          },
           'reset',
           config.onBackgroundError,
         );
@@ -721,7 +741,7 @@ export function createAuth<
 
     async resetPassword(ctx, input: ResetPasswordInput): Promise<AuthResult<{ readonly ok: true }>> {
       const config = await resolveConfig(ctx);
-      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+      if (!isTrustedOrigin(ctx.request, ownOrigins(config))) {
         return authError('Cross-origin auth request rejected.', 403);
       }
       if (typeof input.token !== 'string' || input.token.trim().length === 0) {
@@ -747,8 +767,12 @@ export function createAuth<
       }
 
       const passwordHash = await hashPassword(input.password);
-      await config.store.updateUser(stored.user.id, { passwordHash });
+      // The link was read in this mailbox, which is what verifying the email proves.
+      await config.store.updateUser(stored.user.id, { passwordHash, emailVerified: true });
       await config.store.deleteUserSessions(stored.user.id);
+      // Whoever could read this mailbox before may hold older links.
+      await config.store.deleteTokens?.('reset', stored.user.email);
+      await config.store.deleteTokens?.('magic-link', stored.user.email);
 
       sessionCache.delete(ctx.request);
       const response = json({ ok: true as const });
@@ -758,12 +782,14 @@ export function createAuth<
 
     async sendMagicLink(ctx, emailArg: string): Promise<AuthResult<{ readonly ok: true }>> {
       const config = await resolveConfig(ctx);
-      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+      if (!isTrustedOrigin(ctx.request, ownOrigins(config))) {
         return authError('Cross-origin auth request rejected.', 403);
       }
       if (!config.email?.sendMagicLink) {
         return authError('Magic link sign-in is not configured.', 503);
       }
+      const linkOrigin = emailLinkOrigin(ctx.url, config.baseUrl);
+      if (linkOrigin === null) return noBaseUrl();
 
       const email = normalizeEmail(emailArg ?? '');
       if (!isValidEmail(email)) {
@@ -779,7 +805,7 @@ export function createAuth<
         config.magicLinkTokenTtl ?? DEFAULT_MAGIC_TTL,
         stored?.user.id,
       );
-      const url = buildActionUrl(ctx.url.origin, config.email.magicLinkPath ?? '/magic-link', token);
+      const url = buildActionUrl(linkOrigin, config.email.magicLinkPath ?? '/magic-link', token);
       const sendMagicLink = config.email.sendMagicLink;
       scheduleBackground(
         () => sendMagicLink({ email, user, url, token }),
@@ -792,7 +818,7 @@ export function createAuth<
 
     async verifyMagicLink(ctx, token: string): Promise<AuthResult<TUser>> {
       const config = await resolveConfig(ctx);
-      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+      if (!isTrustedOrigin(ctx.request, ownOrigins(config))) {
         return authError('Cross-origin auth request rejected.', 403);
       }
       if (typeof token !== 'string' || token.trim().length === 0) {

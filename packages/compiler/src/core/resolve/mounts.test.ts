@@ -35,7 +35,7 @@ it('stays as written without hot replacement, and runs once with it', () => {
 it('is left out of a server build, which imports the component to render it', () => {
   const server = compileModules({ './App.tsx': APP }, { entries: ['./App.tsx'], routedEnvironment: 'server' })['./App.tsx']!;
   expect(server).not.toMatch(/\bmount\(/);
-  expect(server).toContain('void 0');
+  expect(server).toContain('_MD.entryRoot(App);');
   expect(server).toContain('export function App(');
 });
 
@@ -57,6 +57,18 @@ it('renders a page that cannot change at build time, from its own file, exported
     }, { entries: ['./App.tsx'] });
     expect(result.initialRender).toEqual({ kind: 'html', html: '<ul><li>Ada</li><li>Lin</li></ul>', target: 'root', mountModuleId: './App.tsx' });
   }
+});
+
+it("names the root in a server's build, and never evaluates the mount's target", () => {
+  // The build's run renders the server's build, which finds the root here; before 2026-12-12 the
+  // call was dropped, and a page mounting its own root shipped its browser program.
+  const server = compileModules({
+    './App.tsx': `import { mount } from '@auwla/runtime';
+      function App() { return <p>app</p>; }
+      mount(document.getElementById('root'), App);`,
+  }, { entries: ['./App.tsx'], routedEnvironment: 'server' })['./App.tsx']!;
+  expect(server).toContain('_MD.entryRoot(App);');
+  expect(server).not.toContain('document.getElementById');
 });
 
 it('serves as the application entry: the browser adopts the page, and the server renders it', async () => {

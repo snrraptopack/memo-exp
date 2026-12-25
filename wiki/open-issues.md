@@ -46,6 +46,27 @@ Compiler bugs and cases live on their `compiler/` page, under "Cases to test".
   `dset(models[index], …)` walks all of `models`: about 0.5 ms per click at 128 items.
   Narrowing to `models[index]` would miss a package that was given the whole list earlier
   and edits it when handed one element, which the full snapshot catches. Left as it is.
+  Not when every argument is a primitive (2026-12-24, `handlers.md`, "Where values cross"),
+  `sdk?.log(rows[5].id)` included. Two shapes still pay for all of `rows`: an optional call on the
+  program's own object (`props.onPick?.(rows[5].id)`; the destructured `onPick?.(…)` does not), and
+  a call containing markup.
+- **An edit through a method called on a chosen object does not show** (found 2026-12-24, on `main`
+  before it): `(first ? a : b).self().n++`. `callChainRoot` (`features/handlers/plan.ts`) follows
+  calls to a name, not through a choice. Without the call it shows (`editOfChosen`).
+- **An edit inside an object a private field holds does not show** (found 2026-12-24, on `main`
+  before it). `class Store { #data = { x: 1 }; set() { this.#data.x = 5; } get() { return
+  this.#data.x; } }` with a component's `const store = new Store()` keeps the old value on the page;
+  `this.#data.push(1)` too. Replacing the field (`this.#data = { x: 5 }`) reports the instance
+  (`receiverMutationTarget`), but an edit below it reports only the inner object, which no walk
+  from `store` reaches.
+- **An object holding a library's function hides an edit when the library also edits itself**
+  (found 2026-12-24, on `main` before it). `own['att' + 'ach'] = lib.attach`, then a call that does
+  `this.sent++` and edits `own.count`: the page keeps the old `own.count`. Without `sent++`, or
+  without the library's function on `own`, it shows.
+- **A package editing state during setup makes later edits of it vanish** (found 2026-12-24, on
+  `main` before it). `lib.keep(rows[0]); const d = lib.poke(rows[1].n);`, where `poke` edits the row
+  it kept: `d` counts as building `rows`, so `rows[1].n++` in a handler makes `rows` again and the
+  edit is lost. A package call in setup that edits nothing is fine.
 
 ## To discuss with the user first (2026-11-04)
 

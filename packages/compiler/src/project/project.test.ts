@@ -106,6 +106,28 @@ describe('building', () => {
 });
 
 describe('updating', () => {
+  it('rechecks a setter call when a sibling importer gains or loses access to the receiver', async () => {
+    const reader = "import { store } from './store'; export const read = () => store.state;";
+    const { host, files } = memoryHost({
+      './store.ts': 'class Store { state = null; set(next) { this.state = next; } } export const store = new Store();',
+      './write.ts': "import { store } from './store'; export function write(value) { store.set(value); }",
+      './read.ts': reader,
+    });
+    const options = { entries: ['./write.ts', './read.ts'], host };
+    const project = createProject(options);
+    const first = await project.build();
+    if (!first.ok) throw new Error('initial build failed');
+    expect(first.output['./write.ts']).not.toContain('observeMutation(');
+    for (const escape of [true, false]) {
+      files['./read.ts'] = escape ? reader + 'export const leak = () => store;' : reader;
+      const { build } = await project.update(['./read.ts']);
+      const cold = await createProject(options).build();
+      if (!build.ok || !cold.ok) throw new Error('updated build failed');
+      expect(build.output['./write.ts']).toBe(cold.output['./write.ts']);
+      expect(build.output['./write.ts']!.includes('observeMutation(')).toBe(escape);
+    }
+  });
+
   it('reads only the edited file again, and names the outputs that changed', async () => {
     const { host, files, reads } = memoryHost({ './App.tsx': APP, './Title.tsx': TITLE, './types.ts': '' });
     const project = createProject({ entries: ['./App.tsx'], host });
@@ -203,5 +225,32 @@ describe('fileSystemHost', () => {
     }
     // Anything else is still left to the default rule or the bundler.
     expect(await host.resolve!('some-package', './src/App.tsx')).toBeUndefined();
+  });
+
+  it('excludes files and folders listed in plain from reactive compilation', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'compiler-plain-'));
+    mkdirSync(join(root, 'src', 'visual'), { recursive: true });
+    writeFileSync(join(root, 'src', 'App.tsx'), `
+      import { start } from './visual/motion';
+      import { chime } from './ambience';
+      import { label } from './helper';
+      export function App() { return <button onClick={() => { start(); chime(); }}>{label()}</button>; }
+    `);
+    writeFileSync(join(root, 'src', 'visual', 'motion.ts'), `export function start() { let t = 0; return () => ++t; }`);
+    writeFileSync(join(root, 'src', 'ambience.ts'), `export function chime() { let step = 0; return () => ++step; }`);
+    writeFileSync(join(root, 'src', 'helper.ts'), `export function label() { return 'Go'; }`);
+
+    const build = await createProject({
+      entries: ['src/App.tsx'],
+      host: fileSystemHost(root),
+      plain: ['src/visual', 'src/ambience.ts'],
+    }).build();
+    rmSync(root, { recursive: true, force: true });
+
+    expect(build.ok).toBe(true);
+    if (!build.ok) return;
+    expect([...build.modules].sort()).toEqual(['./src/App.tsx', './src/helper.ts']);
+    expect(build.output['./src/visual/motion.ts']).toBeUndefined();
+    expect(build.output['./src/ambience.ts']).toBeUndefined();
   });
 });

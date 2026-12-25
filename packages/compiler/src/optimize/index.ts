@@ -5,6 +5,7 @@ import { calledFunctions } from './called-functions';
 import { closedLists } from './closed-lists';
 import { handlerReads } from './handler-reads';
 import { helperCalls } from './helpers';
+import { inertLocals } from './inert-locals';
 import { keyedComparisons } from './keyed-comparisons';
 import { methodCalls } from './methods';
 import { ownedObjects } from './owned-objects';
@@ -24,7 +25,7 @@ export interface Optimization {
 // it must never edit the authored syntax or another pass's input in place.
 // Row lists need the method lowering's row-reuse proof.
 const passes: readonly Optimization[] = [
-  calledFunctions, handlerReads, primitiveValues, retainedListIndex, methodCalls, helperCalls, rowLists, keyedComparisons,
+  calledFunctions, handlerReads, inertLocals, primitiveValues, retainedListIndex, methodCalls, helperCalls, rowLists, keyedComparisons,
   closedLists, ownedObjects, routeRegions, textFusion,
 ];
 

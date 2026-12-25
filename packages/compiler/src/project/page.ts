@@ -11,6 +11,7 @@
  * tool still processes them.
  */
 import { posix } from 'node:path';
+import { VOID_ELEMENTS } from '../core/plan/jsx';
 import { importCandidates } from '../core/resolve/imports';
 import type { CompiledProject } from './project';
 
@@ -29,7 +30,6 @@ interface Element {
   readonly closing: Tag;
 }
 
-const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const RAW_TAGS = new Set(['script', 'style', 'textarea', 'title', 'iframe', 'xmp', 'noembed', 'noframes']);
 
 /**
@@ -111,8 +111,8 @@ function matched(tokens: readonly Tag[]): (Element & { readonly depth: number })
       continue;
     }
     // HTML ignores `/>` on an element that is not void; do not assume XML.
-    if (token.selfClosing && !VOID_TAGS.has(token.name)) return null;
-    if (!VOID_TAGS.has(token.name)) stack.push(token);
+    if (token.selfClosing && !VOID_ELEMENTS.has(token.name)) return null;
+    if (!VOID_ELEMENTS.has(token.name)) stack.push(token);
   }
   return stack.length === 0 ? elements : null;
 }

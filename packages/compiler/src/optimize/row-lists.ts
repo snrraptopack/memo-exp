@@ -27,49 +27,187 @@
 import type { Binding, Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { type Module, findAll } from '../core/syntax';
-import type { BindingNode } from '../core/graph';
-import { qualifies } from './keyed-comparisons';
-import type { ComponentPlan, ModulePlan, MutationPlan, RenderValuePlan, RowListPlan, Site } from '../core/plan/model';
+import { frameworkPackage, importedName } from '../core/resolve/exports';
+import type { BindingNode, SemanticGraph } from '../core/graph';
+import { effectFree } from './effects';
+import { isPureComponentBody, rowReuse } from './row-reuse';
+import type { ComponentPlan, LeafComponentCall, LeafProgramCall, ModulePlan, MutationPlan, RenderValuePlan, RowListPlan, Site, Template } from '../core/plan/model';
 import type { FunctionNode } from '../core/resolve/functions';
 import { cleanJsxText, unwrap } from '../core/plan/jsx';
+import { staticArrayInfo, staticFieldRead, staticPrimitiveElement } from '../core/plan/static-data';
 import { alwaysPrimitive } from '../core/plan/template';
-import { destructuredProps, isComponentCall } from '../features/components/plan';
-import { attributeValue } from '../features/components/dom';
+import { destructuredProps, isComponentCall, memberPropAccesses } from '../features/components/plan';
+import { attributeValue, needsPropertyName } from '../features/components/dom';
 import { hasDynamicScope } from './closed-lists';
 import { mappingCall } from './mapping-calls';
+import { methodFact, redefinedNames } from './method-facts';
 import type { Optimization } from '.';
 
 type Element = Extract<Node, { type: 'JSXElement' }>;
 type RowProp = Extract<RowListPlan['row'], { kind: 'component' }>['props'][number];
 
-function rowList(site: Site, general: ModulePlan, values: ReadonlyMap<Node, RenderValuePlan>, calls: ReadonlyMap<Node, MutationPlan>): RowListPlan | null {
-  if (site.kind !== 'text' || site.primitive || site.spread === true) return null;
+/** Whether `expression` is guaranteed to evaluate to a string without side effects or throwing. */
+function isProvenString(
+  expression: Expression,
+  params: ReadonlySet<Binding>,
+  module: Module,
+  graph: SemanticGraph,
+  redefined: ReadonlySet<string>,
+): boolean {
+  const value = unwrap(expression);
+  if (is.Literal(value)) return typeof value.value === 'string' && !('regex' in value && value.regex != null);
+  if (is.TemplateLiteral(value)) {
+    return value.expressions.every((part) => pureBeforeKey(part, params, module, graph, redefined));
+  }
+  if (staticFieldRead(value, module, graph)?.string === true) return true;
+  if (staticPrimitiveElement(value, module, graph)?.string === true) return true;
+  if (is.CallExpression(value) && !value.optional && is.MemberExpression(value.callee)
+    && !value.callee.computed && !value.callee.optional && is.Identifier(value.callee.property)) {
+    const name = value.callee.property.name;
+    if (!redefined.has(name) && methodFact(name)?.stringResult === true
+      && !value.arguments.some((arg) => is.SpreadElement(arg))
+      && isProvenString(value.callee.object as Expression, params, module, graph, redefined)
+      && value.arguments.every((arg) => pureBeforeKey(arg as Expression, params, module, graph, redefined))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function pureBeforeKey(
+  expression: Expression,
+  params: ReadonlySet<Binding>,
+  module: Module,
+  graph: SemanticGraph,
+  redefined: ReadonlySet<string>,
+): boolean {
+  const value = unwrap(expression);
+  if (is.Literal(value)) return !('regex' in value);
+  if (is.Identifier(value)) {
+    const binding = module.referenceOf(value)?.binding;
+    if (binding !== null && binding !== undefined && params.has(binding)) return true;
+    return staticPrimitiveElement(value, module, graph) !== null;
+  }
+  if (staticFieldRead(value, module, graph)?.primitive === true) return true;
+  if (is.TemplateLiteral(value)) {
+    return value.expressions.every((part) => pureBeforeKey(part, params, module, graph, redefined));
+  }
+  if (is.BinaryExpression(value)) {
+    return value.operator !== 'in' && value.operator !== 'instanceof'
+      && pureBeforeKey(value.left as Expression, params, module, graph, redefined)
+      && pureBeforeKey(value.right, params, module, graph, redefined);
+  }
+  if (is.LogicalExpression(value)) {
+    return pureBeforeKey(value.left as Expression, params, module, graph, redefined)
+      && pureBeforeKey(value.right, params, module, graph, redefined);
+  }
+  if (is.UnaryExpression(value)) {
+    return value.operator !== 'delete'
+      && pureBeforeKey(value.argument, params, module, graph, redefined);
+  }
+  if (is.ConditionalExpression(value)) {
+    return pureBeforeKey(value.test, params, module, graph, redefined)
+      && pureBeforeKey(value.consequent, params, module, graph, redefined)
+      && pureBeforeKey(value.alternate, params, module, graph, redefined);
+  }
+  if (is.CallExpression(value) && !value.optional && is.MemberExpression(value.callee)
+    && !value.callee.computed && !value.callee.optional && is.Identifier(value.callee.property)) {
+    const name = value.callee.property.name;
+    return !redefined.has(name) && methodFact(name)?.stringResult === true
+      && !value.arguments.some((arg) => is.SpreadElement(arg))
+      && isProvenString(value.callee.object as Expression, params, module, graph, redefined)
+      && value.arguments.every((arg) => pureBeforeKey(arg as Expression, params, module, graph, redefined));
+  }
+  return false;
+}
+
+function callbackParamBindings(callback: RowListPlan['callback'], module: Module): Set<Binding> {
+  const result = new Set<Binding>();
+  const add = (param: Node | null | undefined) => {
+    if (param == null) return;
+    const binding = module.bindings.find((candidate) => candidate.declarations[0] === param);
+    if (binding !== undefined) result.add(binding);
+  };
+  for (const param of callback.params) {
+    if (is.ArrayPattern(param)) {
+      for (const el of param.elements) add(el);
+    } else {
+      add(param);
+    }
+  }
+  return result;
+}
+
+function rowList(
+  site: Site,
+  general: ModulePlan,
+  graph: SemanticGraph,
+  components: ReadonlyMap<Node, ComponentPlan>,
+  values: ReadonlyMap<Node, RenderValuePlan>,
+  calls: ReadonlyMap<Node, MutationPlan>,
+  syntheticCalls: Map<Node, MutationPlan>,
+  redefined: ReadonlySet<string>,
+): RowListPlan | null {
+  if (site.kind !== 'text' || site.primitive || site.spread === true || site.rows !== undefined) return null;
   const call = site.expression;
-  if (!is.CallExpression(call) || calls.get(call)?.method?.rowReuse === undefined) return null;
-  const callback = mappingCall(general.module.module, call)?.callback;
-  if (callback === undefined || !is.ArrowFunctionExpression(callback)) return null;
-  if (!callback.params.every((param) => is.Identifier(param))) return null;
+  if (!is.CallExpression(call)) return null;
+  const module = general.module.module;
+  const mapping = mappingCall(module, call);
+  if (mapping === null) return null;
+  const callback = mapping.callback;
+  if (!is.ArrowFunctionExpression(callback)) return null;
+  if (mapping.entries === undefined && !callback.params.every((param) => is.Identifier(param))) return null;
+
+  let existing = calls.get(call);
+  if (existing?.method?.rowReuse === undefined) {
+    // Static or literal arrays (`['7D', '30D']`, `prompts`, `projects`) have no `MutationPlan`
+    // because they never mutate; still allow row-list lowering when the callback is pure.
+    if (existing !== undefined || general.sourceFlow !== undefined || call.optional) return null;
+    if (is.MemberExpression(call.callee) && call.callee.optional) return null;
+    const reuse = rowReuse(general, graph, callback);
+    if (reuse === null) return null;
+    existing = {
+      operation: call,
+      kind: 'call',
+      targets: [],
+      method: {
+        kind: 'read',
+        rowReuse: { ...reuse, form: mapping.form, ...(mapping.entries !== undefined ? { entries: true as const } : {}) },
+      },
+    };
+  }
   const shape = rowShape(callback);
   if (shape === null || observesDeclared(general, callback, shape.declarations, shape.bindings)) return null;
   const { body, declarations } = shape;
+  const paramBindings = callbackParamBindings(callback, module);
   const value = values.get(body);
   let rows: RowListPlan | null;
   if (value !== undefined) {
     if (value.template.roots.length !== 1) return null;
     if (value.template.nodes[value.template.roots[0]!]!.kind !== 'element') return null;
-    if (value.keyIndex !== null && value.keyIndex !== 0) return null;
+    if (value.keyIndex !== null && !value.sites.slice(0, value.keyIndex).every((entry) => pureBeforeKey(entry.expression, paramBindings, module, graph, redefined))) {
+      return null;
+    }
     // A row writes its text with no computation to collect what an object's own `toString` reads:
     // the general path converts each capture inside the site's (`core/resolve/conversions.ts`).
     if (value.convertingSites !== undefined) return null;
     rows = {
-      call, callback, key: value.keyIndex === null ? null : value.sites[0]!.expression,
+      call, callback,
+      ...(mapping.entries !== undefined ? { entries: mapping.entries } : {}),
+      key: value.keyIndex === null ? null : value.sites[value.keyIndex]!.expression,
       routes: [], declarations, row: { kind: 'element', value },
     };
   } else {
-    rows = componentRow(call, callback, body, declarations, general);
+    rows = componentRow(call, callback, body, declarations, general, graph, components, paramBindings, redefined);
+    if (rows !== null && mapping.entries !== undefined) {
+      rows = { ...rows, entries: mapping.entries };
+    }
   }
   // The key is worked out from the item alone (`createRowList`), before the row's own names.
   if (rows !== null && rows.key !== null && readsDeclared(general.module.module, rows.key, shape.bindings)) return null;
+  if (rows !== null && !calls.has(call)) {
+    syntheticCalls.set(call, existing);
+  }
   return rows;
 }
 
@@ -147,7 +285,9 @@ function readsDeclared(module: Module, node: Node, declared: readonly Node[]): b
 /** `<Row key={…} a={…} />` with plain attributes, no children, for a leaf component. */
 function componentRow(
   call: RowListPlan['call'], callback: RowListPlan['callback'], element: Element,
-  declarations: RowListPlan['declarations'], general: ModulePlan,
+  declarations: RowListPlan['declarations'], general: ModulePlan, graph: SemanticGraph,
+  components: ReadonlyMap<Node, ComponentPlan>, paramBindings: ReadonlySet<Binding>,
+  redefined: ReadonlySet<string>,
 ): RowListPlan | null {
   if (!isComponentCall(element) || !is.JSXIdentifier(element.openingElement.name)) return null;
   if (element.children.some((child) => !is.JSXText(child) || cleanJsxText(child.value) !== '')) return null;
@@ -162,30 +302,113 @@ function componentRow(
     named.push({ name, value: attributeValue(attribute.value) });
   }
   const keys = named.filter((attribute) => attribute.name === 'key');
-  if (keys.length > 1 || (keys.length === 1 && named[0]!.name !== 'key')) return null;
-  const fn = leafComponent(element.openingElement.name, general);
-  if (fn === null) return null;
+  const keyIndex = named.findIndex((attribute) => attribute.name === 'key');
+  if (keys.length > 1) return null;
+  if (keyIndex > 0 && !named.slice(0, keyIndex).every((attribute) => pureBeforeKey(attribute.value, paramBindings, general.module.module, graph, redefined))) {
+    return null;
+  }
+  const localListeners = new Set<Node>();
+  const fn = leafComponent(element.openingElement.name, general, components, localListeners);
+  if (fn === null || isExportedDeclaration(general.module.module, fn)) return null;
   return {
     call, callback, key: keys[0]?.value ?? null, routes: [], declarations,
-    row: { kind: 'component', component: fn, props: named.filter((attribute) => attribute.name !== 'key') },
+    row: { kind: 'component', component: fn, localListeners, props: named.filter((attribute) => attribute.name !== 'key') },
   };
+}
+
+/** A local listener has the lifetime of the row. Its function object must
+ * only reach event sites. Reading it during render, returning it to a caller,
+ * or running an initializer still needs ordinary component setup. */
+function onlyLocalListeners(module: Module, plan: ComponentPlan, localListeners: Set<Node>): boolean {
+  if (plan.setup.length === 0) return plan.readonlyBindings.length === 0;
+  if (hasDynamicScope(module)) return false;
+  const listeners = new Set<Node>();
+  const declared = new Set<Binding>();
+  for (const site of plan.sites) {
+    if (site.kind === 'event') listeners.add(site.expression);
+  }
+  const listener = (name: Node): boolean => {
+    const binding = module.bindings.find(candidate => candidate.declarations[0] === name);
+    if (binding === undefined || binding.declarations.length !== 1) return false;
+    const uses = binding.references.filter(reference => !reference.inTypePosition);
+    declared.add(binding);
+    if (!uses.length || uses.some(reference => reference.isWrite || !listeners.has(reference.node))) return false;
+    for (const reference of uses) localListeners.add(reference.node);
+    return true;
+  };
+  const safe = plan.setup.every(statement => {
+    if (is.FunctionDeclaration(statement)) return statement.id !== null && listener(statement.id);
+    if (!is.VariableDeclaration(statement) || statement.kind !== 'const') return false;
+    return statement.declarations.every(declaration => is.Identifier(declaration.id)
+      && (is.ArrowFunctionExpression(declaration.init) || is.FunctionExpression(declaration.init))
+      && listener(declaration.id));
+  });
+  // A const listener is never assigned, so its ordinary lexical binding
+  // suffices. Other readonly bindings still require the component's guards.
+  return safe && plan.readonlyBindings.every(node => declared.has(node.binding));
+}
+
+/** Walk all sites of a component including conditional branches. */
+function visitSites(sites: readonly Site[], visit: (site: Site) => boolean): boolean {
+  for (const site of sites) {
+    if (!visit(site)) return false;
+    if (site.kind === 'conditional') {
+      for (const branch of site.branches) {
+        if (!visitSites(branch.sites, visit)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** Whether `fn` transitively reaches `target` through compiled row lists or static leaf calls. */
+function reachesComponent(
+  fn: FunctionNode,
+  target: FunctionNode,
+  components: ReadonlyMap<Node, ComponentPlan>,
+  visited = new Set<FunctionNode>(),
+): boolean {
+  if (fn === target) return true;
+  if (visited.has(fn)) return false;
+  visited.add(fn);
+  const plan = components.get(fn);
+  if (plan === undefined) return false;
+  let reached = false;
+  visitSites(plan.sites, (site) => {
+    if (site.kind !== 'text') return true;
+    if (site.rows?.row.kind === 'component' && reachesComponent(site.rows.row.component, target, components, visited)) {
+      reached = true;
+      return false;
+    }
+    if (site.leaf !== undefined && reachesComponent(site.leaf.component, target, components, visited)) {
+      reached = true;
+      return false;
+    }
+    return true;
+  });
+  return reached;
 }
 
 /**
  * A module-level component declaration, never reassigned, whose instance only
- * shows its props: no setup statements, local state, derivations, writes,
+ * shows its props: no setup beyond local listeners, local state, derivations, writes,
  * takeovers or refs, no edits except of its props inside its handlers, at most
  * one parameter, either a plain `props` or a plain destructuring of it
  * (`destructuredProps`), and one element root. Compiled again at module level,
  * its names resolve as written.
  */
-function leafComponent(tag: Extract<Node, { type: 'JSXIdentifier' }>, general: ModulePlan): FunctionNode | null {
+function leafComponent(
+  tag: Extract<Node, { type: 'JSXIdentifier' }>,
+  general: ModulePlan,
+  components: ReadonlyMap<Node, ComponentPlan>,
+  localListeners: Set<Node>,
+): FunctionNode | null {
   const module = general.module.module;
   const binding = module.referenceOf(tag)?.binding;
   if (binding === null || binding === undefined || binding.references.some((reference) => reference.isWrite)) return null;
   const declaration = binding.declarations[0];
   let found: [FunctionNode, ComponentPlan] | undefined;
-  for (const [fn, plan] of general.components) {
+  for (const [fn, plan] of components) {
     if (is.FunctionDeclaration(fn) && fn.id === declaration) found = [fn, plan];
   }
   if (found === undefined) return null;
@@ -194,8 +417,15 @@ function leafComponent(tag: Extract<Node, { type: 'JSXIdentifier' }>, general: M
   if (fn.async || fn.generator || fn.params.length > 1) return null;
   // A row has no instance of its own for a helper's `$cleanup` to belong to.
   if (general.effects.helperCleanups) return null;
-  // A row is called with the row's values, which `arguments` would show.
-  if (findAll(fn.body!, ['Identifier']).some((node) => node.name === 'arguments')) return null;
+  // A row has no instance/entity of its own: `arguments` would see the row's parameters,
+  // and `<head>` (`headValue`) would inherit its parent's entity depth.
+  if (findAll(fn.body!, ['Identifier']).some((node) => {
+    if (node.name === 'arguments') return true;
+    const ref = module.referenceOf(node)?.binding;
+    return ref != null && importedName(ref) === 'headValue' && frameworkPackage(ref) === '@auwla/runtime';
+  })) {
+    return null;
+  }
   const param = fn.params[0];
   if (param !== undefined && !is.Identifier(param) && destructuredProps(param) === null) return null;
   // Edits of its props made by its handlers (`props.select(id)` passes `props`
@@ -204,21 +434,32 @@ function leafComponent(tag: Extract<Node, { type: 'JSXIdentifier' }>, general: M
   const inHandler = (operation: Node) => [...module.ancestors(operation)]
     .some((ancestor) => ancestor !== fn && is.Function(ancestor) && ancestor.start >= fn.start && ancestor.end <= fn.end);
   // A call the method facts lowered to a plain read (`String(props.ticket.id)`, `props.tags.join(',')`)
-  // edits nothing it is given, wherever it runs (`methods.ts`, which runs before this pass). Not a
-  // mapping call that renders rows: a leaf has one element and no list of its own.
+  // or a nested row list already lowered on an earlier pass (`rowList === true`) edits nothing.
   const plainRead = (mutation: MutationPlan) => mutation.method?.kind === 'read'
-    && mutation.method.rowReuse === undefined && mutation.method.rowList !== true;
+    && (mutation.method.rowReuse === undefined || mutation.method.rowList === true);
   const handlerEdits = plan.mutations.every((mutation) => plainRead(mutation) || (inHandler(mutation.operation)
     && mutation.targets.every((target) => target.binding.kind === 'Prop' && plan.state.includes(target.binding))));
-  const idle = plan.setup.length === 0 && plan.deferred.size === 0 && plan.memos.length === 0
+  const idle = onlyLocalListeners(module, plan, localListeners) && plan.deferred.size === 0 && plan.memos.length === 0
     && plan.writes.length === 0 && plan.replayWrites.length === 0 && handlerEdits
-    && plan.replayMutations.length === 0 && plan.takeovers.length === 0 && plan.readonlyBindings.length === 0
+    && plan.replayMutations.length === 0 && plan.takeovers.length === 0
     && plan.mutationRoots.length === 0 && plan.state.every((state) => state.kind === 'Prop');
   if (!idle || plan.template.roots.length !== 1) return null;
   // A row writes its text with no computation to collect what an object's own `toString` reads.
   if (plan.convertingSites !== undefined) return null;
   if (plan.template.nodes[plan.template.roots[0]!]!.kind !== 'element') return null;
   if (plan.sites.some((site) => (site.kind === 'attribute' || site.kind === 'property') && site.name === 'ref')) return null;
+  // Nested row lists inside a leaf must be unrouted and non-recursive so every child factory's
+  // disposal requirement is known before its caller is emitted.
+  const validNested = visitSites(plan.sites, (site) => {
+    if (site.kind !== 'text') return true;
+    if (site.rows !== undefined) {
+      if (site.rows.routes.length > 0) return false;
+      if (site.rows.row.kind === 'component' && reachesComponent(site.rows.row.component, fn, components)) return false;
+    }
+    if (site.leaf !== undefined && reachesComponent(site.leaf.component, fn, components)) return false;
+    return true;
+  });
+  if (!validNested) return null;
   return fn;
 }
 
@@ -270,19 +511,36 @@ function componentKey(module: Module, node: Node, key: Node, rows: RowListPlan, 
 }
 
 /**
- * Route `selected === row.id` by key (`RowListPlan.routes`): the comparison
- * qualifies as keyed (`keyed-comparisons.ts`: `===`/`!==`, a tracked binding
- * read first, an effect-free right side), it is part of the row, and its right
- * side is the key expression itself. Where the binding is the component's own
- * state and every read of it in the site is routed, the site no longer takes
- * it as an input: the list refreshes the affected rows instead.
+ * Strict comparison `binding === other` or `other === binding` eligible for O(1) row-list routing.
+ * Keeps original operand order in the compiled row while routing updates to the two affected keys.
+ */
+function qualifiesRowRoute(
+  module: Module,
+  node: Node,
+  binding: Binding,
+): Extract<Node, { type: 'BinaryExpression' }> | null {
+  const parent = module.parentOf(node);
+  if (!is.BinaryExpression(parent) || (parent.operator !== '===' && parent.operator !== '!==')) return null;
+  const other = parent.left === node ? parent.right : parent.right === node ? parent.left : null;
+  if (other === null || !effectFree(module, other)) return null;
+  const readsBinding = findAll(other, 'Identifier')
+    .some((identifier) => module.referenceOf(identifier)?.binding === binding);
+  return readsBinding ? null : parent;
+}
+
+/**
+ * Route `selected === row.id` or `row.id === selected` by key (`RowListPlan.routes`): the
+ * comparison is `===`/`!==` between a tracked binding and an effect-free key expression.
+ * Where the binding is the component's own state and every read of it in the site is routed,
+ * the site no longer takes it as an input: the list refreshes the affected rows instead.
  */
 function withRoutes(
   rows: RowListPlan, site: Site, general: ModulePlan, component: ComponentPlan,
   inputs: Map<Node, readonly BindingNode[]>, routed: Map<Node, BindingNode>,
+  routedTracked: Set<Node>,
 ): RowListPlan {
   const module = general.module.module;
-  const param = rows.callback.params[0];
+  const param = rows.entries !== undefined ? rows.entries.itemNode : rows.callback.params[0];
   if (rows.key === null || param === undefined) return rows;
   const parameter = module.bindings.find((binding) => binding.declarations[0] === param);
   if (parameter === undefined) return rows;
@@ -310,22 +568,184 @@ function withRoutes(
   }
   const routes: RowListPlan['routes'][number][] = [];
   for (const { node, binding } of reads) {
-    const comparison = qualifies(module, node, binding.binding);
-    if (comparison === null || !is.BinaryExpression(comparison)
-      || (!sameChain(module, comparison.right, rows.key, parameter)
-        && !componentKey(module, comparison.right, rows.key, rows, parameter))) continue;
+    const comparison = qualifiesRowRoute(module, node, binding.binding);
+    if (comparison === null) continue;
+    const keySide = comparison.left === node ? comparison.right : comparison.left;
+    if (!sameChain(module, keySide, rows.key, parameter)
+      && !componentKey(module, keySide, rows.key, rows, parameter)) continue;
     routes.push({ node: comparison, binding });
     routed.set(comparison, binding);
+    // The compiled row replaces this comparison with an untracked lexical read, so the
+    // component's own `trackedReads` no longer needs a key/reader/publisher for it.
+    if (node.start >= rows.callback.start && node.end <= rows.callback.end) {
+      routedTracked.add(node);
+    }
   }
   for (const binding of new Set(routes.map((route) => route.binding))) {
     const uses = binding.binding.references.filter((reference) => !reference.isWrite
       && reference.node.start >= site.expression.start && reference.node.end <= site.expression.end);
     const current = inputs.get(site.expression);
-    if (current !== undefined && uses.every((reference) => routes.some((route) => route.node.left === reference.node))) {
+    if (current !== undefined && uses.every((reference) => routes.some((route) =>
+      route.node.left === reference.node || route.node.right === reference.node))) {
       inputs.set(site.expression, current.filter((input) => input !== binding));
     }
   }
   return routes.length === 0 ? rows : { ...rows, routes };
+}
+
+/** `{ length: 32 }`: constant-length array-like source for `Array.from({ length: N }, ...)`. */
+function isConstantLengthObject(node: Node): boolean {
+  const value = unwrap(node);
+  if (!is.ObjectExpression(value) || value.properties.length !== 1) return false;
+  const property = value.properties[0]!;
+  return is.Property(property) && property.kind === 'init' && !property.computed && !property.method
+    && is.Identifier(property.key) && property.key.name === 'length'
+    && is.Literal(property.value) && typeof property.value.value === 'number'
+    && Number.isInteger(property.value.value) && property.value.value >= 0;
+}
+
+/**
+ * Whether a lowered row list over immutable static data (`staticArrayInfo` or constant-length
+ * `Array.from({ length: N }, ...)`) makes zero dynamic tracked reads during row creation/update,
+ * so it needs no `_siteComputation`.
+ */
+function isQuietStaticRowList(
+  rows: RowListPlan,
+  general: ModulePlan,
+  components: ReadonlyMap<Node, ComponentPlan>,
+  graph: SemanticGraph,
+  component: ComponentPlan,
+  routedTracked: ReadonlySet<Node>,
+  redefined: ReadonlySet<string>,
+): boolean {
+  if (general.sourceFlow !== undefined) return false;
+  const module = general.module.module;
+  const mapping = mappingCall(module, rows.call);
+  if (mapping === null) return false;
+  const innerFrom = (() => {
+    const candidate = unwrap(mapping.items);
+    if (!is.CallExpression(candidate) || candidate.optional || redefined.has('from')) return null;
+    const inner = mappingCall(module, candidate);
+    if (inner === null || inner.form !== 'from' || !isConstantLengthObject(inner.items)) return null;
+    const cb = inner.callback;
+    if (!is.ArrowFunctionExpression(cb) || cb.async || is.BlockStatement(cb.body)) return null;
+    if (!cb.params.every((param) => is.Identifier(param))) return null;
+    return cb;
+  })();
+  const staticItems = staticArrayInfo(mapping.items, module, graph) !== null
+    || (mapping.form === 'from' && isConstantLengthObject(mapping.items))
+    || innerFrom !== null;
+  if (!staticItems) return false;
+
+  const routedExpressions = new Set<Node>(rows.routes.map((route) => route.node));
+  const sharedBindings = new Set<Binding>([...general.sharedReads.values()].map((read) => read.binding.binding));
+  const globalNodes = new Set<Node>(general.globals.accesses.map((access) => access.node));
+  const remainingTracked = new Set<Node>(
+    component.trackedReads.filter((read) => !routedTracked.has(read.node)).map((read) => read.node),
+  );
+  const localBindings = callbackParamBindings(rows.callback, module);
+  if (innerFrom !== null) {
+    for (const binding of callbackParamBindings(innerFrom, module)) localBindings.add(binding);
+  }
+  const shape = rowShape(rows.callback);
+  if (shape !== null) {
+    for (const declNode of shape.bindings) {
+      const binding = module.bindingOf(declNode);
+      if (binding !== null) localBindings.add(binding);
+    }
+  }
+  const localState = new Set<Binding>(component.state.map((node) => node.binding));
+
+  const isQuietExpr = (expr: Expression): boolean => {
+    const value = unwrap(expr);
+    if (routedExpressions.has(value)) return true;
+    if (globalNodes.has(value) || remainingTracked.has(value)) return false;
+    if (is.Literal(value)) return !('regex' in value);
+    if (is.ArrowFunctionExpression(value) || is.FunctionExpression(value)) return true;
+    if (is.Identifier(value)) {
+      const binding = module.referenceOf(value)?.binding;
+      if (binding == null) return value.name === 'undefined';
+      if (sharedBindings.has(binding)) return false;
+      if (localBindings.has(binding) || localState.has(binding)) return true;
+      if (staticPrimitiveElement(value, module, graph) !== null) return true;
+      return graph.bindings.get(binding)?.kind === 'Constant';
+    }
+    if (is.MemberExpression(value)) {
+      if (staticFieldRead(value, module, graph)?.getterFree === true) {
+        return !value.computed || isQuietExpr(value.property as Expression);
+      }
+      if (!value.computed && is.Identifier(value.property) && value.property.name === 'length') {
+        return staticArrayInfo(value.object, module, graph) !== null
+          || isProvenString(value.object as Expression, localBindings, module, graph, redefined);
+      }
+      return false;
+    }
+    if (is.CallExpression(value)) {
+      if (!value.optional && is.MemberExpression(value.callee)
+        && !value.callee.computed && !value.callee.optional && is.Identifier(value.callee.property)) {
+        const name = value.callee.property.name;
+        return !redefined.has(name) && methodFact(name)?.stringResult === true
+          && !value.arguments.some((arg) => is.SpreadElement(arg))
+          && isProvenString(value.callee.object as Expression, localBindings, module, graph, redefined)
+          && value.arguments.every((arg) => isQuietExpr(arg as Expression));
+      }
+      return false;
+    }
+    if (is.TemplateLiteral(value)) return value.expressions.every(isQuietExpr);
+    if (is.BinaryExpression(value)) {
+      return value.operator !== 'in' && value.operator !== 'instanceof'
+        && isQuietExpr(value.left as Expression) && isQuietExpr(value.right);
+    }
+    if (is.LogicalExpression(value)) return isQuietExpr(value.left as Expression) && isQuietExpr(value.right);
+    if (is.UnaryExpression(value)) return value.operator !== 'delete' && isQuietExpr(value.argument);
+    if (is.ConditionalExpression(value)) {
+      return isQuietExpr(value.test) && isQuietExpr(value.consequent) && isQuietExpr(value.alternate);
+    }
+    if (is.ObjectExpression(value)) {
+      return value.properties.every((prop) => is.Property(prop) && prop.kind === 'init'
+        && !prop.computed && !prop.method && isQuietExpr(prop.value as Expression));
+    }
+    if (is.ArrayExpression(value)) {
+      return value.elements.every((el) => el === null || (!is.SpreadElement(el) && isQuietExpr(el)));
+    }
+    return false;
+  };
+
+  if (innerFrom !== null && !isQuietExpr(innerFrom.body as Expression)) return false;
+  if (!rows.declarations.every((decl) => isQuietExpr(decl.init))) return false;
+  if (rows.key !== null && !isQuietExpr(rows.key)) return false;
+
+  if (rows.row.kind === 'element') {
+    const checkSites = (list: readonly Site[], skipIndex?: number): boolean => list.every((entry, idx) => {
+      if (idx === skipIndex) return true;
+      if (entry.kind === 'key') return true;
+      if (entry.kind === 'ref') return false;
+      if (entry.kind === 'event') return isQuietExpr(entry.expression);
+      if (entry.kind === 'conditional') {
+        return entry.selectorInputs.every(isQuietExpr)
+          && entry.branches.every((branch) => checkSites(branch.sites));
+      }
+      if (entry.kind === 'text') {
+        if (!entry.primitive || entry.spread === true || entry.rows !== undefined
+          || entry.leaf !== undefined || entry.routeRegion === true) {
+          return false;
+        }
+        return entry.parts === undefined
+          ? isQuietExpr(entry.expression)
+          : entry.parts.every((part) => typeof part === 'string' || isQuietExpr(part));
+      }
+      return isQuietExpr(entry.expression);
+    });
+    return checkSites(rows.row.value.sites, rows.row.value.keyIndex ?? undefined);
+  }
+
+  const leafPlan = components.get(rows.row.component);
+  if (leafPlan === undefined) return false;
+  if (leafPlan.mutations.some((mutation) => mutation.targets.length > 0 && mutation.method?.kind !== 'read')) {
+    return false;
+  }
+  if (leafReadsDynamic(rows.row.component, general, components)) return false;
+  return rows.row.props.every((prop) => isQuietExpr(prop.value));
 }
 
 /**
@@ -350,12 +770,172 @@ function shownOnlyAsRows(module: Module, fn: FunctionNode, rowElements: Readonly
   });
 }
 
-function rowSites(sites: readonly Site[], plan: (site: Site) => RowListPlan | null, found: Set<Node>): readonly Site[] {
+function siteParentInSvg(template: Template, nodeIndex: number): boolean {
+  for (const node of template.nodes) {
+    if (node.kind === 'element' && node.children.includes(nodeIndex)) {
+      return node.namespace === 'svg' && node.tag !== 'foreignObject';
+    }
+  }
+  return false;
+}
+
+/** Whether a leaf component (or any static leaf or nested row component it calls) reads dynamic/external state. */
+function leafReadsDynamic(
+  fn: FunctionNode,
+  general: ModulePlan,
+  components: ReadonlyMap<Node, ComponentPlan>,
+  visited = new Set<FunctionNode>(),
+): boolean {
+  if (visited.has(fn)) return false;
+  visited.add(fn);
+  const plan = components.get(fn);
+  if (plan === undefined) return false;
+  if (plan.dynamicSites.size > 0) return true;
+  let dynamic = false;
+  visitSites(plan.sites, (site) => {
+    if (site.kind !== 'text') return true;
+    if (site.rows?.row.kind === 'component' && leafReadsDynamic(site.rows.row.component, general, components, visited)) {
+      dynamic = true;
+      return false;
+    }
+    if (site.leaf !== undefined && leafReadsDynamic(site.leaf.component, general, components, visited)) {
+      dynamic = true;
+      return false;
+    }
+    if (is.JSXElement(site.expression) && isComponentCall(site.expression)) {
+      const tag = site.expression.openingElement.name;
+      if (!is.JSXIdentifier(tag)) {
+        dynamic = true;
+        return false;
+      }
+      const child = leafComponent(tag, general, components, new Set());
+      if (child === null || leafReadsDynamic(child, general, components, visited)) {
+        dynamic = true;
+        return false;
+      }
+    }
+    return true;
+  });
+  return dynamic;
+}
+
+/** Whether `fn` is exported from `module`, so `rowOnly` can never drop its component function. */
+function isExportedDeclaration(module: Module, fn: FunctionNode): boolean {
+  const parent = module.parentOf(fn);
+  if (parent !== null && (is.ExportNamedDeclaration(parent) || is.ExportDefaultDeclaration(parent))) return true;
+  if (!is.FunctionDeclaration(fn) || fn.id === null) return false;
+  const binding = module.bindingOf(fn.id);
+  return binding !== null && module.exports.some((entry) => entry.local === binding);
+}
+
+/**
+ * A static unkeyed child call to a local leaf component (`<TableCell text={'#' + data.id} />`):
+ * mounts directly through the leaf's compiled row factory instead of a ValueSlot and full entity.
+ */
+function staticLeafCall(
+  site: Site,
+  template: Template,
+  ownerFn: Node,
+  general: ModulePlan,
+  components: ReadonlyMap<Node, ComponentPlan>,
+): LeafComponentCall | null {
+  if (general.sourceFlow !== undefined) return null;
+  if (site.kind !== 'text' || site.primitive || site.spread === true || site.rows !== undefined
+    || site.leaf !== undefined || site.parts !== undefined || site.routeRegion === true) {
+    return null;
+  }
+  if (template.roots.includes(site.node)) return null;
+  const element = site.expression;
+  if (!is.JSXElement(element) || !isComponentCall(element) || !is.JSXIdentifier(element.openingElement.name)) {
+    return null;
+  }
+  if (element.children.some((child) => !is.JSXText(child) || cleanJsxText(child.value) !== '')) return null;
+  const props: { name: string; value: Expression }[] = [];
+  const seenNames = new Set<string>();
+  for (const attribute of element.openingElement.attributes) {
+    if (!is.JSXAttribute(attribute) || !is.JSXIdentifier(attribute.name)) return null;
+    const name = attribute.name.name;
+    if (name === 'key' || name === 'suspend' || name === 'children' || name === '__proto__' || seenNames.has(name)) {
+      return null;
+    }
+    seenNames.add(name);
+    props.push({ name, value: attributeValue(attribute.value) });
+  }
+  const localListeners = new Set<Node>();
+  const fn = leafComponent(element.openingElement.name, general, components, localListeners);
+  if (fn === null || fn === ownerFn || isExportedDeclaration(general.module.module, fn)) return null;
+  const leafPlan = components.get(fn)!;
+  if (leafPlan.mutations.some((mutation) => mutation.targets.length > 0 && mutation.method?.kind !== 'read')) return null;
+  if (leafPlan.sites.some((entry) => entry.kind === 'property' && entry.name === 'leave')) return null;
+  return {
+    component: fn,
+    localListeners,
+    props,
+    inSvg: siteParentInSvg(template, site.node),
+    needsCollector: leafReadsDynamic(fn, general, components),
+  };
+}
+
+/**
+ * A general-position call to a local stateless leaf component (`<TreeLeaf key={child.id} data={child} />`
+ * inside a conditional, branch loop, ternary, or array) that can compile to a lightweight bounded
+ * RenderProgram instead of a full component entity.
+ */
+function leafProgramCall(
+  element: Element,
+  general: ModulePlan,
+  components: ReadonlyMap<Node, ComponentPlan>,
+): LeafProgramCall | null {
+  if (general.sourceFlow !== undefined) return null;
+  if (!isComponentCall(element) || !is.JSXIdentifier(element.openingElement.name)) return null;
+  if (element.children.some((child) => !is.JSXText(child) || cleanJsxText(child.value) !== '')) return null;
+  const attributes: { name: string; value: Expression }[] = [];
+  const seenNames = new Set<string>();
+  let keyIndex: number | null = null;
+  for (const attribute of element.openingElement.attributes) {
+    if (!is.JSXAttribute(attribute) || !is.JSXIdentifier(attribute.name)) return null;
+    const name = attribute.name.name;
+    if (name === 'suspend' || name === 'children' || name === '__proto__') return null;
+    const value = attributeValue(attribute.value);
+    if (needsPropertyName(value)) return null;
+    if (name === 'key') {
+      if (keyIndex !== null) return null;
+      keyIndex = attributes.length;
+    } else {
+      if (seenNames.has(name)) return null;
+      seenNames.add(name);
+    }
+    attributes.push({ name, value });
+  }
+  const localListeners = new Set<Node>();
+  const fn = leafComponent(element.openingElement.name, general, components, localListeners);
+  if (fn === null || isExportedDeclaration(general.module.module, fn)) return null;
+  // Never lower a recursive call inside the leaf itself before its program exists.
+  if (element.start >= fn.start && element.end <= fn.end) return null;
+  const leafPlan = components.get(fn)!;
+  if (leafPlan.mutations.some((mutation) => mutation.targets.length > 0 && mutation.method?.kind !== 'read')) return null;
+  if (leafPlan.sites.some((entry) => entry.kind === 'property' && entry.name === 'leave')) return null;
+  const param = fn.params[0];
+  const propNames = attributes.filter((_, index) => index !== keyIndex).map((attr) => attr.name);
+  if (param !== undefined && destructuredProps(param) === null) {
+    if (!is.Identifier(param) || memberPropAccesses(general.module.module, param, propNames) === null) return null;
+  }
+  return { component: fn, localListeners, attributes, keyIndex };
+}
+
+function rowSites(
+  sites: readonly Site[],
+  template: Template,
+  plan: (site: Site) => RowListPlan | null,
+  planLeaf: (site: Site, template: Template) => LeafComponentCall | null,
+  found: Set<Node>,
+): readonly Site[] {
   let changed = false;
   const next = sites.map((site): Site => {
     if (site.kind === 'conditional') {
       const branches = site.branches.map((branch) => {
-        const nested = rowSites(branch.sites, plan, found);
+        if (branch.template === null) return branch;
+        const nested = rowSites(branch.sites, branch.template, plan, planLeaf, found);
         return nested === branch.sites ? branch : { ...branch, sites: nested };
       });
       if (branches.every((branch, index) => branch === site.branches[index])) return site;
@@ -363,10 +943,17 @@ function rowSites(sites: readonly Site[], plan: (site: Site) => RowListPlan | nu
       return { ...site, branches };
     }
     const rows = plan(site);
-    if (rows === null || site.kind !== 'text') return site;
-    changed = true;
-    found.add(rows.call);
-    return { ...site, listStrategy: 'rows', rows };
+    if (rows !== null && site.kind === 'text') {
+      changed = true;
+      found.add(rows.call);
+      return { ...site, listStrategy: 'rows', rows };
+    }
+    const leaf = planLeaf(site, template);
+    if (leaf !== null && site.kind === 'text') {
+      changed = true;
+      return { ...site, leaf };
+    }
+    return site;
   });
   return changed ? next : sites;
 }
@@ -382,52 +969,176 @@ function collectRows(sites: readonly Site[], shown: Set<Node>): void {
   }
 }
 
-function markCalls(plans: readonly MutationPlan[], found: ReadonlySet<Node>): readonly MutationPlan[] {
+/** Whether a leaf component and all nested leaves/row-lists it renders are pure and tracked-only. */
+function isPureLeafComponent(
+  fn: FunctionNode,
+  general: ModulePlan,
+  components: ReadonlyMap<Node, ComponentPlan>,
+  graph: SemanticGraph,
+  visited = new Set<FunctionNode>(),
+): boolean {
+  if (visited.has(fn)) return true;
+  visited.add(fn);
+  const plan = components.get(fn);
+  if (plan === undefined) return false;
+  if (!isPureComponentBody(general, graph, fn)) return false;
+  return visitSites(plan.sites, (site) => {
+    if (site.kind !== 'text') return true;
+    if (site.rows !== undefined) {
+      return site.rows.row.kind === 'element'
+        || isPureLeafComponent(site.rows.row.component, general, components, graph, visited);
+    }
+    if (site.leaf !== undefined) {
+      return isPureLeafComponent(site.leaf.component, general, components, graph, visited);
+    }
+    // An unlowered JSX component call inside the leaf may have untracked side effects or state.
+    if (is.JSXElement(site.expression) && isComponentCall(site.expression)) return false;
+    return true;
+  });
+}
+
+function markCalls(
+  plans: readonly MutationPlan[],
+  found: ReadonlySet<Node>,
+  reusable: ReadonlySet<Node>,
+): readonly MutationPlan[] {
   let changed = false;
   const next = plans.map((plan) => {
     if (plan.method === undefined || !found.has(plan.operation)) return plan;
     changed = true;
-    return { ...plan, method: { ...plan.method, rowList: true } };
+    return {
+      ...plan,
+      method: {
+        ...plan.method,
+        rowList: true,
+        ...(reusable.has(plan.operation) ? { reusable: true } : {}),
+      },
+    };
   });
   return changed ? next : plans;
 }
 
 export const rowLists: Optimization = {
   name: 'row-lists',
-  match(general: ModulePlan): ModulePlan | null {
+  match(general: ModulePlan, graph: SemanticGraph): ModulePlan | null {
     const values = new Map(general.values.map((value) => [value.node as Node, value]));
     const calls = new Map<Node, MutationPlan>();
     for (const owner of [...general.components.values(), ...general.sharedOwners]) {
       for (const mutation of owner.mutations) calls.set(mutation.operation, mutation);
     }
     const found = new Set<Node>();
+    const reusable = new Set<Node>();
     const replacedCallbacks = new Set<Node>();
     const replacedBodies = new Set<Node>();
     const routed = new Map<Node, BindingNode>();
     const leaves = new Set<FunctionNode>();
     const rowElements = new Set<Node>();
+    let leafCallsFound = 0;
     // Only a component's own sites: the row is declared where its callback is
     // evaluated, in the component's scope. Rows inside stored JSX stay general.
+    // Iterate until a fixed point so components whose own nested lists/leaves were
+    // lowered on an earlier pass (e.g. `TableRow` containing `TableCell` rows) can
+    // qualify as leaf rows for their outer callers (`Table`).
+    const redefined = redefinedNames(general.module.module);
     const components = new Map(general.components);
-    for (const [fn, component] of general.components) {
-      const inputs = new Map(component.siteInputs);
-      const plan = (site: Site) => {
-        const rows = rowList(site, general, values, calls);
-        if (rows === null) return null;
-        replacedCallbacks.add(rows.callback);
-        if (is.BlockStatement(rows.callback.body)) {
-          replacedBodies.add(rows.callback.body);
+    for (;;) {
+      const roundFound = new Set<Node>();
+      let roundChanged = false;
+      for (const [fn, component] of components) {
+        const inputs = new Map(component.siteInputs);
+        const dynamicSites = new Set(component.dynamicSites);
+        const syntheticCalls = new Map<Node, MutationPlan>();
+        const routedTracked = new Set<Node>();
+        let dynamicChanged = false;
+        const plan = (site: Site) => {
+          const rows = rowList(site, general, graph, components, values, calls, syntheticCalls, redefined);
+          if (rows === null) return null;
+          replacedCallbacks.add(rows.callback);
+          if (is.BlockStatement(rows.callback.body)) {
+            replacedBodies.add(rows.callback.body);
+          }
+          if (rows.row.kind === 'component') {
+            leaves.add(rows.row.component);
+            rowElements.add(rowShape(rows.callback)!.body);
+          }
+          if (rows.row.kind === 'element' || isPureLeafComponent(rows.row.component, general, components, graph)) {
+            reusable.add(rows.call);
+          }
+          const planned = withRoutes(rows, site, general, component, inputs, routed, routedTracked);
+          if (isQuietStaticRowList(planned, general, components, graph, component, routedTracked, redefined)) {
+            if (dynamicSites.delete(site.expression)) dynamicChanged = true;
+            // The receiver is proven immutable static data, so it can never trigger a re-render.
+            const items = mappingCall(general.module.module, planned.call)?.items;
+            const receiver = items === undefined ? null : unwrap(items);
+            const arrBinding = receiver !== null && is.Identifier(receiver)
+              ? general.module.module.referenceOf(receiver)?.binding
+              : null;
+            if (arrBinding != null) {
+              const current = inputs.get(site.expression);
+              if (current !== undefined && current.some((input) => input.binding === arrBinding)) {
+                inputs.set(site.expression, current.filter((input) => input.binding !== arrBinding));
+              }
+            }
+          }
+          return planned;
+        };
+        const planLeaf = (site: Site, template: Template) => {
+          const leaf = staticLeafCall(site, template, fn, general, components);
+          if (leaf === null) return null;
+          leafCallsFound++;
+          leaves.add(leaf.component);
+          rowElements.add(site.expression);
+          if (leaf.needsCollector && !dynamicSites.has(site.expression)) {
+            dynamicSites.add(site.expression);
+            dynamicChanged = true;
+          }
+          return leaf;
+        };
+        const sites = rowSites(component.sites, component.template, plan, planLeaf, roundFound);
+        if (sites !== component.sites) {
+          roundChanged = true;
+          const mutations = syntheticCalls.size === 0
+            ? component.mutations
+            : [...component.mutations, ...syntheticCalls.values()];
+          for (const [callNode, mut] of syntheticCalls) calls.set(callNode, mut);
+          const trackedReads = routedTracked.size === 0
+            ? component.trackedReads
+            : component.trackedReads.filter((read) => !routedTracked.has(read.node));
+          components.set(fn, {
+            ...component,
+            sites,
+            siteInputs: inputs,
+            mutations,
+            trackedReads,
+            ...(dynamicChanged ? { dynamicSites } : {}),
+          });
         }
-        if (rows.row.kind === 'component') {
-          leaves.add(rows.row.component);
-          rowElements.add(rowShape(rows.callback)!.body);
+      }
+      if (!roundChanged) break;
+      for (const call of roundFound) found.add(call);
+      for (const [fn, component] of components) {
+        const mutations = markCalls(component.mutations, roundFound, reusable);
+        if (mutations !== component.mutations) {
+          components.set(fn, { ...component, mutations });
+          for (const mutation of mutations) calls.set(mutation.operation, mutation);
         }
-        return withRoutes(rows, site, general, component, inputs, routed);
-      };
-      const sites = rowSites(component.sites, plan, found);
-      if (sites !== component.sites) components.set(fn, { ...component, sites, siteInputs: inputs });
+      }
     }
-    if (found.size === 0) return null;
+    // Lower general-position calls to stateless local leaf components (e.g. `<TreeLeaf />` inside
+    // conditionals or branch loops) to lightweight bounded RenderPrograms.
+    const leafCalls = new Map<Node, LeafProgramCall>();
+    if (general.sourceFlow === undefined) {
+      for (const call of general.calls) {
+        if (rowElements.has(call)) continue;
+        if ([...replacedCallbacks].some((cb) => call.start >= cb.start && call.end <= cb.end)) continue;
+        const lowered = leafProgramCall(call, general, components);
+        if (lowered === null) continue;
+        leafCalls.set(call, lowered);
+        leaves.add(lowered.component);
+        rowElements.add(call);
+      }
+    }
+    if (found.size === 0 && leafCallsFound === 0 && leafCalls.size === 0) return null;
 
     // The row list replaced these callbacks: nothing evaluates their JSX as a
     // stored value any more, so its render program must not be emitted.
@@ -437,10 +1148,6 @@ export const rowLists: Optimization = {
     }
     const remaining = general.values.filter((value) => !shown.has(value.node));
 
-    for (const [fn, component] of components) {
-      const mutations = markCalls(component.mutations, found);
-      if (mutations !== component.mutations) components.set(fn, { ...component, mutations });
-    }
     // Drop shared-owner plans belonging to replaced row callbacks: `observesDeclared` already
     // proved their `const` bindings are plain primitives, and keeping the dead owner would leave
     // dangling `_read_<name>()` calls inside the compiled row where no reader is emitted.
@@ -448,7 +1155,7 @@ export const rowLists: Optimization = {
       .filter((owner) => !((owner.fn !== null && replacedCallbacks.has(owner.fn))
         || (owner.block !== null && replacedBodies.has(owner.block))))
       .map((owner) => {
-        const mutations = markCalls(owner.mutations, found);
+        const mutations = markCalls(owner.mutations, found, reusable);
         return mutations === owner.mutations ? owner : { ...owner, mutations };
       });
     const module = general.module.module;
@@ -460,6 +1167,7 @@ export const rowLists: Optimization = {
       sharedOwners,
       ...(routed.size > 0 ? { routedComparisons: routed } : {}),
       ...(rowOnly.size > 0 ? { rowOnly } : {}),
+      ...(leafCalls.size > 0 ? { leafCalls } : {}),
     };
   },
 };

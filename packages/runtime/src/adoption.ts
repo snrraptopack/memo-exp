@@ -19,6 +19,7 @@ import type { DocumentLike } from './environment';
 import { getActiveEnvironment, runWithRenderEnvironment } from './kernel';
 import { installAdoptionTemplateRuntime, preserveAdoptedAttribute, setPreservedAdoptedAttributes } from './adoption-bridge';
 import type { TemplateNode } from './markup';
+import type { CreationScope } from './creation-scope';
 import { HydrationMismatchError } from './hydration-error';
 
 export interface Creations {
@@ -26,6 +27,8 @@ export interface Creations {
   next(): string;
   /** Runs `build` with its creations numbered under `scope`, from 0, and restores the numbering. */
   within<T>(scope: string, build: () => T): T;
+  /** Takes the next number for a region, as `next` does, building its id only when it is read. */
+  reserve?(): CreationScope;
   /** Server: remember a created node's number, to write it into the HTML. */
   note?(node: Node, id: string): void;
   /** Browser: the server's node for creation `id`, while adopting. */
@@ -56,22 +59,41 @@ function shouldDeferAttributeRemoval(element: Element, name: string): boolean {
  * built. So content the server builds late, such as a branch streamed once its data settles,
  * gets the numbers the browser gives it at once, and the numbers after it are not moved.
  */
-function numbering(): Pick<Creations, 'next' | 'within'> {
+function numbering(): Pick<Creations, 'next' | 'within' | 'reserve'> {
   let prefix = '';
   let count = 0;
   return {
     next: () => prefix + count++,
+    reserve(this: Creations) {
+      return new ReservedScope(this, prefix, count++);
+    },
     within(scope, build) {
-      const saved = [prefix, count] as const;
+      const savedPrefix = prefix;
+      const savedCount = count;
       prefix = `${scope}:`;
       count = 0;
       try {
         return build();
       } finally {
-        [prefix, count] = saved;
+        prefix = savedPrefix;
+        count = savedCount;
       }
     },
   };
+}
+
+/**
+ * A region's number, taken now and written out only when read. Each text site of every row
+ * reserves one (`reserveCreationScope`), and most never hold anything but text, so never read it.
+ */
+class ReservedScope implements CreationScope {
+  #id: string | undefined;
+
+  constructor(readonly creations: Creations, private readonly prefix: string, private readonly n: number) {}
+
+  get id(): string {
+    return this.#id ??= this.prefix + this.n;
+  }
 }
 
 /** Numbers that only count, and remember each node's number for the server's HTML. */
@@ -183,13 +205,23 @@ export function adoptTemplate(
     creations.misfit?.(at, node);
     return false;
   };
+  // Two roots leave no node to take. An empty text came as `<!--[id/-->`, since HTML cannot hold
+  // it. A region's placeholder comment was removed by its region, which inserts before it and then
+  // removes it, so the server wrote nothing. A new one is what the template has there. Before
+  // 2026-12-11 the whole template was built again, and its other roots were reported as not created.
+  const take = (at: string, root: TemplateNode): Node | undefined => {
+    const taken = creations.take!(at);
+    if (taken !== undefined || (root !== '' && root !== null)) return taken;
+    const document = unnumbered(getActiveEnvironment().document);
+    return root === '' ? document.createTextNode('') : document.createComment('');
+  };
   if (roots.length === 1) {
-    const node = creations.take!(id);
+    const node = take(id, roots[0]!);
     return fits(node, id, roots[0]!) ? node : null;
   }
   const nodes: Node[] = [];
   for (let index = 0; index < roots.length; index++) {
-    const node = creations.take!(`${id}.${index}`);
+    const node = take(`${id}.${index}`, roots[index]!);
     if (!fits(node, `${id}.${index}`, roots[index]!)) return null;
     nodes.push(node);
   }
@@ -264,6 +296,7 @@ function fitTemplate(node: Node, template: TemplateNode, namespace: 'html' | 'sv
         element.removeChild(child);
         child = next;
       }
+      if (tag === 'table' && child !== null) child = withoutImpliedWrapper(child as Element, expected[0]);
       if (child === null || !fitTemplate(child, expected, inner, extra)) return false;
       child = child.nextSibling;
       continue;
@@ -287,24 +320,64 @@ function fitTemplate(node: Node, template: TemplateNode, namespace: 'html' | 'sv
   return true;
 }
 
+/** The element the HTML parser puts around a row or column it finds straight in a `<table>`. */
+const IMPLIED_IN_TABLE: Readonly<Record<string, string>> = { tr: 'tbody', col: 'colgroup' };
+
+/**
+ * A `<table><tr>` the program built parses as `<table><tbody><tr>`: the parser adds the wrapper
+ * (and `<colgroup>` for a `<col>`), which the server cannot leave out of its HTML. When the template
+ * wants a row where the parsed table has that wrapper, without attributes, the wrapper goes and its
+ * children take its place. Returns the node now in the wrapper's place.
+ */
+function withoutImpliedWrapper(child: Element, expected: string): ChildNode | null {
+  const wrapper = IMPLIED_IN_TABLE[expected];
+  if (wrapper === undefined || child.localName !== wrapper || child.attributes.length > 0) return child;
+  const first = child.firstChild ?? child.nextSibling;
+  child.replaceWith(...child.childNodes);
+  return first;
+}
+
+/**
+ * A created row or column the server wrote straight in a `<table>`: its number is a comment, which
+ * the parser keeps in the table, and the row goes into the `<tbody>` (or `<colgroup>`) the parser
+ * opens after it, with every row after it up to the next section. The program built none of that
+ * wrapper, so it goes and its children take its place, leaving the table as the server's program
+ * built it: the row is the number's node again, and a static row after it is where the table's
+ * template has it. Before 2026-12-12 the wrapper was pooled whole and the row taken out of it, so
+ * the rows after it were dropped and made again, losing what was typed in them.
+ *
+ * A `<tbody>` or `<colgroup>` the program made parses the same, so the server marks its number
+ * (`<!--[N^-->`, `server/src/view.ts`); `unmarked` is false for one. Returns the number's node.
+ */
+function withoutParsedWrapper(parent: Node, node: Node, unmarked: boolean): Node {
+  // Only an element has a first child here; a text's name is undefined, which names no wrapper.
+  const first = node.firstChild as Element | null;
+  if (!unmarked || first === null || (parent as Element).localName !== 'table'
+    || IMPLIED_IN_TABLE[first.localName] !== (node as Element).localName
+    || (node as Element).attributes.length > 0) return node;
+  (node as Element).replaceWith(...node.childNodes);
+  return first;
+}
+
 /**
  * Detaches every numbered node in [start, end) into the pool, and those inside them, removing
  * the numbers. `<!--[N/-->` stands for a created node HTML cannot hold, such as an empty text:
- * that creation makes a new one.
+ * that creation makes a new one. `<!--[N^-->` is a made table wrapper (`withoutParsedWrapper`).
  */
 export function collectCreations(start: Node | null, end: Node | null, pool: Map<string, Node>): void {
   let node = start;
   while (node !== null && node !== end) {
     let next = node.nextSibling;
     if (node.nodeType === 8) {
-      const number = /^\[(\d[\da-z:]*(?:\.\d+)?)(\/?)$/.exec((node as Comment).data);
+      const number = /^\[(\d[\da-z:]*(?:\.\d+)?)([/^]?)$/.exec((node as Comment).data);
       if (number !== null) {
         // A server page's HTML (`content-region.ts`) is one creation; the numbers inside it are
         // its own render's, which this program's must not meet.
         const page = isPageAnchor(node.previousSibling);
-        node.parentNode!.removeChild(node);
-        if (number[2] === '' && next !== null && next !== end) {
-          const created = next;
+        const parent = node.parentNode!;
+        parent.removeChild(node);
+        if (number[2] !== '/' && next !== null && next !== end) {
+          const created = withoutParsedWrapper(parent, next, number[2] === '');
           next = created.nextSibling;
           created.parentNode!.removeChild(created);
           pool.set(number[1]!, created);

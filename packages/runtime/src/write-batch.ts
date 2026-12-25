@@ -1,7 +1,7 @@
 /** Compiler-owned local write commits, independent of scheduler eagerness. */
 import {
   committing, enqueueEntityInvalidations, getActiveApplicationRuntime, getEntity, getExtensionStore,
-  onEntityRender, runInApplicationRuntime, type Entity,
+  onEntityRender, runInApplicationRuntime, type ApplicationRuntime, type Entity,
 } from './kernel';
 import { recoveryHooks } from './recovery-hooks';
 import { isBuilding } from './build-scope';
@@ -103,6 +103,16 @@ function createBatchIndex(): WeakMap<Entity, LocalWriteBatch> {
 
 function batchIndex(): WeakMap<Entity, LocalWriteBatch> {
   return getExtensionStore('aw:write-batches', createBatchIndex);
+}
+
+function batchIndexFor(runtime: ApplicationRuntime): WeakMap<Entity, LocalWriteBatch> {
+  const extensions = runtime.state.extensions;
+  let index = extensions.get('aw:write-batches') as WeakMap<Entity, LocalWriteBatch> | undefined;
+  if (index === undefined) {
+    index = createBatchIndex();
+    extensions.set('aw:write-batches', index);
+  }
+  return index;
 }
 
 onEntityRender((entity) => {
@@ -213,16 +223,25 @@ export interface WriteBatch {
 /** State lives on the batch; helper methods are shared rather than per-row closures. */
 class LocalWriteBatch implements WriteBatch {
   readonly runtime = getActiveApplicationRuntime();
+  // Remember the creating application's index lazily when a boundary queues a write.
+  private registered = false;
   private active = false;
   private mounting = false;
   private dirty = false;
   private depth = 0;
 
-  constructor(private readonly entity: Entity) {
-    // Computations hold `mark` as their notifier. The other methods are always
-    // called on the batch, and a component row should not pay for their closures.
-    this.mark = this.mark.bind(this);
-    batchIndex().set(entity, this);
+  private boundMark?: () => void;
+
+  constructor(private readonly entity: Entity) {}
+
+  // An ordinary prop read can finish without a subscription. Bind only
+  // when a subscriber or a writer first needs the stable callback.
+  get mark(): () => void {
+    return this.boundMark ??= this.markWrite.bind(this);
+  }
+
+  set mark(callback: () => void) {
+    this.boundMark = callback;
   }
 
   beginMount(): void {
@@ -233,15 +252,14 @@ class LocalWriteBatch implements WriteBatch {
     this.active = true;
     this.mounting = false;
     if (this.dirty) {
-      pendingBoundaries.add(this);
-      this.queueRecovery();
+      this.queueBoundary();
       if (listenerDepth === 0) {
         this.flush();
       }
     }
   }
 
-  mark(): void {
+  private markWrite(): void {
     advanceWriteEpoch();
     if (!this.active) {
       // Setup seeds native values. Initial rendering remembers invalidations
@@ -260,6 +278,16 @@ class LocalWriteBatch implements WriteBatch {
     if (commit !== undefined && commit.rendering !== null && commit.rendering !== this.entity.id && this.depth === 0) {
       commitBatches([this], true);
       return;
+    }
+    this.queueBoundary();
+  }
+
+  private queueBoundary(): void {
+    // The render hook only needs to find a batch that could have a pending
+    // write. A batch consumed synchronously in commitBatches is already clean.
+    if (!this.registered) {
+      batchIndexFor(this.runtime).set(this.entity, this);
+      this.registered = true;
     }
     pendingBoundaries.add(this);
     this.queueRecovery();

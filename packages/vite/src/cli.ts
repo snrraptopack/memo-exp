@@ -56,7 +56,7 @@ async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script =
   });
 }
 
-const USAGE = 'Usage: auwla [dev|build|start|types|package] [--config path] [--root path] [--port number]';
+const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build]';
 
 /** A mistake in the command itself: printed as one line and the usage, not as a crash with a stack. */
 class UsageError extends Error {}
@@ -67,6 +67,7 @@ function readArguments() {
       allowPositionals: true,
       options: {
         config: { type: 'string' }, root: { type: 'string' }, port: { type: 'string' },
+        target: { type: 'string' }, prod: { type: 'boolean' }, 'skip-build': { type: 'boolean' },
         // Private handoff marker, not an application runtime override.
         'runtime-child': { type: 'boolean' },
       },
@@ -110,8 +111,14 @@ async function main(): Promise<void> {
   process.chdir(canonical(process.cwd()));
   if (values.root !== undefined) values.root = canonical(values.root);
   if (values.config !== undefined) values.config = canonical(values.config);
-  if (!['dev', 'build', 'start', 'types', 'package'].includes(command) || positionals.length > 1) {
+  if (!['dev', 'build', 'start', 'deploy', 'types', 'package'].includes(command) || positionals.length > 1) {
     throw new UsageError(USAGE);
+  }
+  if (values.target !== undefined && command !== 'deploy') {
+    throw new UsageError('auwla: --target is only valid with `auwla deploy`');
+  }
+  if ((values.prod || values['skip-build']) && command !== 'deploy') {
+    throw new UsageError('auwla: --prod and --skip-build are only valid with `auwla deploy`');
   }
   if (values.port !== undefined && (!Number.isInteger(Number(values.port)) || Number(values.port) < 0 || Number(values.port) > 65535)) {
     throw new UsageError('auwla: --port must be an integer between 0 and 65535');
@@ -141,6 +148,34 @@ async function main(): Promise<void> {
   const { createBuilder, createServer, loadConfigFromFile, preview } = await import('vite');
   if (command === 'build') {
     await (await createBuilder(config)).buildApp();
+    return;
+  }
+  if (command === 'deploy') {
+    if (values.port !== undefined) throw new UsageError('auwla: --port is not a deploy option');
+    const settings = await loadConfigFromFile({ command: 'build', mode: 'production' }, values.config, values.root);
+    const api = await applicationPlugin(settings?.config.plugins ?? []);
+    const root = canonical(values.root ?? settings?.config.root ?? process.cwd());
+    const { isDeployTarget, requireDeployTarget, runDeploy } = await import('@auwla/compiler');
+    if (values.target !== undefined && !isDeployTarget(values.target)) {
+      throw new UsageError(`auwla: --target must be 'cloudflare' or 'vercel'\n${USAGE}`);
+    }
+    const target = requireDeployTarget(root, values.target, api?.runtime);
+    if (!values['skip-build']) {
+      await (await createBuilder(config)).buildApp();
+    }
+    const clientOutDir = settings?.config.environments?.client?.build?.outDir
+      ?? settings?.config.build?.outDir
+      ?? (api?.serverEntry ? 'dist/client' : 'dist');
+    const clientDirectory = resolve(root, clientOutDir);
+    const base = settings?.config.base;
+    process.exitCode = await runDeploy({
+      root,
+      target,
+      fullstack: Boolean(api?.serverEntry),
+      clientDirectory,
+      ...(base === undefined ? {} : { base }),
+      production: Boolean(values.prod),
+    });
     return;
   }
   if (command === 'start') {

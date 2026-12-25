@@ -248,3 +248,78 @@ app.get('/account/:id', ({ state, platform, params }) => {
   const id: string = params.id;
   return { id, requestId: state.requestId };
 });
+
+// A guard types what follows it: what it returned is on `state`, and no longer optional.
+interface Session { userId: string }
+interface GuardState { requestId: string; session?: Session }
+const guards = createDefine<GuardState, Platform>();
+const member = guards.guard(({ state }) =>
+  state.session === undefined ? error({ message: 'Sign in' }, { status: 401 }) : { session: state.session });
+const orders = member.function({
+  async get({ state }) {
+    type GuardedCheck = Assert<Equal<typeof state, { requestId: string; session: Session }>>;
+    return state.session.userId;
+  },
+  live: ({ state }) => ['orders', state.session.userId],
+  refresh: '30s',
+});
+type GuardedResultCheck = Assert<Equal<ServerFunctionResult<typeof orders>, string>>;
+const renamed = member.function({
+  input: schema,
+  async post({ state }, input) { return { by: state.session.userId, id: input.id }; },
+  updates: ({ state }, input) => ['orders', state.session.userId, input.id],
+});
+type GuardedInputCheck = Assert<Equal<ServerFunctionArguments<typeof renamed>, readonly [input: { id: string }]>>;
+// @ts-expect-error Without the guard the session may be missing.
+guards.function({ async get({ state }) { return state.session.userId; } });
+
+const admin = member.guard(async ({ state }) =>
+  state.session.userId === '1' ? { role: 'admin' as const } : error({ message: 'No' }, { status: 403 }));
+admin.function({
+  async delete({ state }, id: number) {
+    type ChainedCheck = Assert<Equal<typeof state, { requestId: string; session: Session; role: 'admin' }>>;
+    return id;
+  },
+});
+// A guard that only refuses leaves the state as it was.
+const open = member.guard(({ state }) => {
+  if (state.session.userId === 'banned') return error({ message: 'No' }, { status: 403 });
+});
+open.function({
+  async get({ state }) {
+    type UnchangedCheck = Assert<Equal<typeof state, { requestId: string; session: Session }>>;
+    return 1;
+  },
+});
+// A guard is a middleware, and an ordinary middleware can follow it.
+const logged = guards.middleware((_context, next) => next());
+guards.function({ middleware: [logged, member], async get() { return 1; } });
+member.function({ middleware: [logged], async get() { return 1; } });
+// An application that declares no state gets what its guard found.
+createDefine().guard(() => ({ user: 'Ada' })).function({
+  async get({ state }) {
+    type FoundCheck = Assert<Equal<typeof state, { user: string }>>;
+    return state.user;
+  },
+});
+
+// A route's schemas type its handler, and a guard its state.
+const routes = serve({ define: guards, state: () => ({ requestId: '1' }) });
+routes.use('/admin', admin);
+routes.post('/stories/:slug', { body: schema, query: scalarSchema }, ({ body, query, params, state }) => {
+  type BodyCheck = Assert<Equal<typeof body, { id: number }>>;
+  type QueryCheck = Assert<Equal<typeof query, number>>;
+  type StateCheck = Assert<Equal<typeof state, GuardState>>;
+  return params.slug;
+});
+routes.get('/stories/:id', { params: schema }, ({ params }) => {
+  type ParamsCheck = Assert<Equal<typeof params, { id: number }>>;
+  return params.id;
+});
+routes.get('/me/:part', member, ({ state, params }) => [state.session.userId, params.part]);
+routes.put('/me', { body: schema }, member, logged, ({ state, body }) => [state.session.userId, body.id]);
+routes.get('/plain/:id', logged, ({ params }) => params.id);
+// @ts-expect-error A body is there only with a schema.
+routes.post('/stories', { query: schema }, ({ body }) => body);
+// @ts-expect-error A route has no such option.
+routes.post('/stories', { headers: schema }, () => 1);

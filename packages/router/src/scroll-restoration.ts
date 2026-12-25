@@ -1,9 +1,26 @@
-import { createIndexedValueSlot, createRenderValue, getActiveEnvironment } from '@auwla/runtime';
+import { createContentHolder, createIndexedValueSlot, createRenderValue, getActiveEnvironment } from '@auwla/runtime';
 import { scrollScopes, type ScrollPolicy } from './scroll-policy';
 
 const range: Parameters<typeof createRenderValue>[0] = {
   mount(values, owner) {
     const environment = getActiveEnvironment();
+    if (environment.mode.startsWith('server-')) {
+      // The holder accounts for the fragment and end text. Count the browser's
+      // opening comment too, so children get the same numbers during adoption.
+      environment.creations?.next();
+      const [content, nodes] = createContentHolder(owner);
+      content.write(values[1]);
+      return {
+        nodes: nodes(),
+        update(next) {
+          content.write(next[1]);
+        },
+        dispose() {
+          content.dispose();
+        },
+      };
+    }
+
     const document = environment.document;
     const fragment = document.createDocumentFragment();
     const start = document.createComment('aw:scroll');
@@ -13,15 +30,14 @@ const range: Parameters<typeof createRenderValue>[0] = {
     const slot = createIndexedValueSlot(end, owner);
     slot.write(values[1]);
 
-    const browser = !environment.mode.startsWith('server-');
-    const registered = browser ? scrollScopes() : undefined;
+    const registered = scrollScopes();
     const scope = { start, end, policy: values[0] as ScrollPolicy };
     const route = { start, end, id: values[0] as string };
     const isRoute = values[2] === true;
     if (isRoute) {
-      registered?.routes.add(route);
+      registered.routes.add(route);
     } else {
-      registered?.scopes.add(scope);
+      registered.scopes.add(scope);
     }
 
     return {
@@ -32,9 +48,9 @@ const range: Parameters<typeof createRenderValue>[0] = {
       },
       dispose() {
         if (isRoute) {
-          registered?.routes.delete(route);
+          registered.routes.delete(route);
         } else {
-          registered?.scopes.delete(scope);
+          registered.scopes.delete(scope);
         }
         slot.dispose();
       },

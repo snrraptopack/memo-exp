@@ -26,6 +26,12 @@ export interface AuwlaViteOptions {
   /** Where compiled modules import the runtime from. Default `@auwla/runtime`. */
   runtimePath?: string;
   /**
+   * Files or folders compiled as plain JavaScript/TypeScript, outside Auwla's reactive graph
+   * (`plain: ['src/visual', 'src/ambience.ts']`). Imports pointing inside them stay untouched for
+   * the bundler, just like ordinary external packages.
+   */
+  plain?: readonly string[];
+  /**
    * How much JavaScript the browser build may load, gzipped: `{ initial: '60 kB', route: '80 kB' }`.
    * A build that loads more fails, after printing its report (`compiler/src/project/report.ts`).
    */

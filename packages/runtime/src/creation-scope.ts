@@ -12,7 +12,12 @@ export interface CreationScope {
 
 export function reserveCreationScope(): CreationScope | undefined {
   const creations = getActiveEnvironment().creations;
-  return creations === undefined ? undefined : { creations, id: creations.next() };
+  return creations === undefined ? undefined : reserveIn(creations);
+}
+
+/** The next number of `creations`, for a region (`reserveCreationScope`, a server view's site). */
+export function reserveIn(creations: Creations): CreationScope {
+  return creations.reserve?.() ?? { creations, id: creations.next() };
 }
 
 /**

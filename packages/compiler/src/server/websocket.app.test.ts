@@ -47,10 +47,15 @@ import { createDefine } from '@auwla/server';
 export const define = createDefine();
 `);
 write('server/functions/_middleware.ts', `
+let unavailable = true;
 export const middleware = [async (context, next) => {
   const cookie = context.request.headers.get('cookie');
   const viewer = context.request.headers.get('x-viewer') ?? cookie?.match(/(?:^|; )viewer=([^;]+)/)?.[1];
   if (!viewer) return new Response('Viewer required', { status: 401 });
+  if (viewer === 'Retry' && unavailable) {
+    unavailable = false;
+    return new Response('Restarting', { status: 503 });
+  }
   context.state.viewer = viewer;
   return next();
 }];
@@ -64,9 +69,11 @@ export const openRoom = define.function({
   websocket(context, room: string, options = { prefix: '' }) {
     const viewer = context.state.viewer;
     let serializations = 0;
+    let closes = 0;
     return {
       initial: () => ({ count: boards.get(room) ?? 0, viewer }),
       async message(delta: number) {
+        if (delta === -2) return replyToSocket({ closes });
         if (delta <= 0) return replyToSocket('DENIED_BY_ROOM');
         if (room === 'serialized-result') {
           return { toJSON(key: string) { return { key, count: ++serializations }; } };
@@ -77,7 +84,7 @@ export const openRoom = define.function({
         return room === 'slow-reader' ? { ...update, padding: 'x'.repeat(512 * 1024) } : update;
       },
       close() {
-        return { viewer, departed: true };
+        return { viewer, departed: true, closes: ++closes };
       },
     };
   },
@@ -155,10 +162,14 @@ async function assertRoomDelivery(origin: URL, peerOrigin = origin): Promise<voi
     const late = wire(origin, 'alpha', 'Dee');
     try {
       expect(await late.next()).toEqual({ type: 'ready', value: { count: 3, viewer: 'Dee' } });
+      // A discarded upgrade calls close() without broadcasting its return value.
+      // Ask the session itself before disconnecting, then check the peer's departure.
+      late.send(1, -2);
+      expect(await late.next()).toEqual({ type: 'result', id: 1, value: { closes: 0 } });
     } finally {
       late.close();
     }
-    expect(await b.next()).toEqual({ type: 'message', value: { viewer: 'Dee', departed: true } });
+    expect(await b.next()).toEqual({ type: 'message', value: { viewer: 'Dee', departed: true, closes: 1 } });
   } finally {
     a.close();
     b.close();
@@ -492,6 +503,25 @@ export const openRoom = define.function({
   }, 20_000);
 
   const chrome = browserExecutable();
+
+  test.skipIf(chrome === null)('one browser tab recovers from a 503 on its first room upgrade', async () => {
+    const { server } = await bunHost();
+    const browser = await puppeteer.launch({ executablePath: chrome!, args: ['--no-sandbox'] });
+    const page = await browser.newPage();
+    await (async () => {
+      await page.goto(server.url.href);
+      await page.waitForFunction('typeof globalThis.openRoom === "function"');
+      const result = await page.evaluate(`(async () => {
+        document.cookie = 'viewer=Retry';
+        const room = openRoom('retry');
+        const snapshot = await room.ready;
+        const edit = await room.send(1);
+        room.close();
+        return { snapshot, edit };
+      })()`);
+      expect(result).toEqual({ snapshot: { count: 0, viewer: 'Retry' }, edit: { count: 1, viewer: 'Retry' } });
+    })().finally(() => closeBrowser(browser));
+  }, 25_000);
 
   test.skipIf(chrome === null)('browser facade tracks state, correlates replies and rereads after reconnect', async () => {
     const { server, app } = await bunHost();

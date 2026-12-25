@@ -36,8 +36,7 @@
  */
 import { b, walk, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../../core/syntax';
-import type { Module } from '../../core/syntax';
+import { enclosingFunction, findAll, type Module } from '../../core/syntax';
 import { findEscapingFunctions } from '../../core/resolve/escapes';
 import { functionValue, type FunctionNode } from '../../core/resolve/functions';
 import type { Names } from '../../core/emit/names';
@@ -206,17 +205,9 @@ export function emitCallbackBoundaries(
   }
 }
 
-/** The nearest function whose own body holds `node`. */
-function enclosingFunction(module: Module, node: Node): FunctionNode | null {
-  for (const ancestor of module.ancestors(node)) {
-    if (ancestor !== node && is.Function(ancestor)) return ancestor as FunctionNode;
-  }
-  return null;
-}
-
-/** `<button onClick={() => …}>`: `setListener` already commits as it returns. */
-function isElementHandler(module: Module, fn: FunctionNode): boolean {
-  let container = module.parentOf(fn);
+/** `<button onClick={expr}>` on an intrinsic element without spreads: `setListener` already commits as it returns. */
+function isIntrinsicEventPosition(module: Module, node: Node): boolean {
+  let container = module.parentOf(node);
   while (container !== null && (is.ParenthesizedExpression(container) || is.TSAsExpression(container))) {
     container = module.parentOf(container);
   }
@@ -224,7 +215,52 @@ function isElementHandler(module: Module, fn: FunctionNode): boolean {
   const attribute = module.parentOf(container);
   if (!is.JSXAttribute(attribute) || !is.JSXIdentifier(attribute.name) || !attribute.name.name.startsWith('on')) return false;
   const element = module.parentOf(attribute);
-  return is.JSXOpeningElement(element) && is.JSXIdentifier(element.name) && /^[a-z]/.test(element.name.name);
+  return is.JSXOpeningElement(element)
+    && is.JSXIdentifier(element.name)
+    && /^[a-z]/.test(element.name.name)
+    && !element.attributes.some((attr) => is.JSXSpreadAttribute(attr));
+}
+
+/**
+ * `<button onClick={() => …}>` or a local unexported `const fn = () => …` / `function fn()`
+ * that only ever reaches intrinsic element `on*` attributes (already wrapped by `setListener`)
+ * or direct calls inside callers that carry their own boundary.
+ */
+function isElementHandler(module: Module, fn: FunctionNode): boolean {
+  if (isIntrinsicEventPosition(module, fn)) return true;
+  let nameNode: Extract<Node, { type: 'Identifier' }> | null = null;
+  if (is.FunctionDeclaration(fn) && fn.id !== null) {
+    nameNode = fn.id;
+  } else {
+    const parent = module.parentOf(fn);
+    const decl = parent === null ? null : module.parentOf(parent);
+    if (is.VariableDeclarator(parent) && parent.init === fn && is.Identifier(parent.id)
+      && is.VariableDeclaration(decl) && decl.kind === 'const') {
+      nameNode = parent.id;
+    }
+  }
+  if (nameNode === null) return false;
+  const binding = module.bindings.find((candidate) => candidate.declarations[0] === nameNode);
+  if (binding === undefined || binding.declarations.length !== 1) return false;
+  if (module.exportedNames().some((exported) => module.resolveExport(exported)?.binding === binding)) return false;
+  let hasEventUse = false;
+  for (const reference of binding.references) {
+    if (reference.inTypePosition) continue;
+    if (reference.isWrite) return false;
+    if (isIntrinsicEventPosition(module, reference.node)) {
+      hasEventUse = true;
+      continue;
+    }
+    let current: Node = reference.node;
+    let parent = module.parentOf(current);
+    while (is.ParenthesizedExpression(parent)) {
+      current = parent;
+      parent = module.parentOf(current);
+    }
+    if (is.CallExpression(parent) && parent.callee === current) continue;
+    return false;
+  }
+  return hasEventUse;
 }
 
 type ReturnNode = Extract<Node, { type: 'ReturnStatement' }>;

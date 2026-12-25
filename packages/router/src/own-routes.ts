@@ -13,3 +13,18 @@ export function noteOwnRoutes(runtime: object): void {
 export function hasOwnRoutes(runtime: object): boolean {
   return runtimesWithOwnRoutes.has(runtime);
 }
+
+/**
+ * Runtimes created with a base of their own (`createRouteRuntime({ basePath })`). The application's
+ * base is replayed like its table; a runtime given one keeps it. A server gives each request's
+ * runtime its application's base, so another application in the process cannot change it.
+ */
+const runtimesWithOwnBasePath = new WeakSet<object>();
+
+export function noteOwnBasePath(runtime: object): void {
+  runtimesWithOwnBasePath.add(runtime);
+}
+
+export function hasOwnBasePath(runtime: object): boolean {
+  return runtimesWithOwnBasePath.has(runtime);
+}

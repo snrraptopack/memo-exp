@@ -1,4 +1,4 @@
-import { stringTier, type StringRenderableNode } from './string-document';
+import { stringTier } from './view';
 import { createPayloadScriptTag } from './render';
 import type { RenderOptions } from './index';
 import type { ServerComponent } from './root-id';
@@ -11,6 +11,7 @@ import {
   streamBootstrap,
   streamChunk,
   streamedState,
+  type StreamNode,
 } from './stream-regions';
 
 export interface PreparedRenderStream {
@@ -43,13 +44,12 @@ export interface PreparedRenderStream {
  */
 async function streamRegions(
   session: RenderSession,
-  root: StringRenderableNode,
+  root: StreamNode,
   push: (part: string) => Promise<void>,
 ): Promise<void> {
-  const serialize = (node: StringRenderableNode) => session.serialize(node, true, false);
-  // A numbered page (compiler output) streams its numbered elements; the old compiler's, its marker ranges.
-  const numbered = session.creations?.cloned === true;
-  const tracker = new RegionTracker(root, serialize, numbered ? (node) => session.creationIds.get(node) : undefined);
+  const serialize = (node: StreamNode) => session.serialize(node, true, false);
+  // The page streams its numbered elements (`stream-regions.ts`).
+  const tracker = new RegionTracker(root, serialize, (node) => session.creationIds.get(node));
   const payload = session.payload();
   const state = payload.state === undefined ? undefined : streamedState(payload.state);
   const deltas = new SourceDeltas(state ?? { formatVersion: 1, sources: [] });
@@ -144,7 +144,7 @@ export function prepareRenderToReadableStream(
       await current.prepare();
       status = current.status;
       prepared.resolve(current.routeComponents());
-      const root = current.mount() as unknown as StringRenderableNode;
+      const root = current.mount() as unknown as StreamNode;
       head.resolve(current.pageHead());
       if (current.streamsRegions) return streamRegions(current, root, pushRegion);
       await current.settle();

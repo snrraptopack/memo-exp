@@ -18,6 +18,7 @@ export interface SharedOwnerEmit {
    * only versions and keys. A write during its own setup has no readers yet to tell.
    */
   readonly simple: boolean;
+  readonly runtime: string;
   readonly invocation: string;
   readonly plan: SharedOwnerPlan;
   readonly versions: ReadonlyMap<BindingNode, string>;
@@ -34,6 +35,8 @@ export interface SharedOwnerEmit {
    * and need not walk that root to find it (`runtime/src/mutation.ts`).
    */
   readonly notifiers: ReadonlyMap<BindingNode, string>;
+  /** Compact unchanged-write assigners already destructured from `createSharedCell`. */
+  readonly assigners: ReadonlyMap<BindingNode, string>;
 }
 
 export function emitSharedState(
@@ -61,6 +64,7 @@ export function emitSharedState(
     const invocation = names.fresh('_effectInvocation');
     const declarations: Statement[] = [];
     const notifiers = new Map<BindingNode, string>();
+    const assigners = new Map<BindingNode, string>();
     const observed = owner.state.some((binding) => plan.sharedReads.get(binding)?.observer !== undefined);
     // A `const` only matters here if something assigns to it, which must throw.
     const assignsConst = owner.readonlyBindings.some((binding) => {
@@ -71,6 +75,11 @@ export function emitSharedState(
       && owner.replayWrites.length === 0
       && !plan.effects.groups.some((group) => group.owner === owner.fn)
       && !plan.refs.some((ref) => owner.state.includes(ref.binding));
+    const useCells = simple
+      && (requestOwned === undefined || !owner.state.some((binding) => requestOwned.has(binding.binding)));
+    if (useCells) {
+      declarations.push(statement('const $$batch = $$runtime.createSharedWrites([], []);', { batch, runtime }));
+    }
     for (const binding of owner.state) {
       const read = plan.sharedReads.get(binding);
       const version = names.fresh(`_${binding.binding.name}Version`);
@@ -81,6 +90,71 @@ export function emitSharedState(
       versions.set(binding, version);
       keys.set(binding, key);
       notifiers.set(binding, notify);
+      const compared = read === undefined ? [] : [...plan.keyedComparisons ?? []].filter(([, target]) => target === binding);
+      const routed = read !== undefined && [...plan.routedComparisons ?? []].some(([, target]) => target === binding);
+      const needsAssign = useCells && binding.writes.some(({ site }) => {
+        if (site.kind !== 'assign' || site.timing !== 'later') return false;
+        const op = site.node;
+        return is.AssignmentExpression(op) && !['&&=', '||=', '??='].includes(op.operator);
+      });
+      if (useCells) {
+        const current = read !== undefined && (compared.length > 0 || routed)
+          ? names.of(declared, `_version_${binding.binding.name}`)
+          : null;
+        const assign = needsAssign ? names.fresh(`_assign_${binding.binding.name}`) : null;
+        if (assign !== null) assigners.set(binding, assign);
+        const elements: (Extract<Node, { type: 'Identifier' }> | null)[] = [
+          read !== undefined ? b.Identifier({ name: read.name }) : null,
+          b.Identifier({ name: notify }),
+        ];
+        if (assign !== null || current !== null) elements.push(assign !== null ? b.Identifier({ name: assign }) : null);
+        if (current !== null) {
+          elements.push(b.Identifier({ name: key }));
+          elements.push(b.Identifier({ name: current }));
+        }
+        declarations.push(b.VariableDeclaration({
+          kind: 'const',
+          declarations: [b.VariableDeclarator({
+            id: b.ArrayPattern({ elements }),
+            init: expression('$$runtime.createSharedCell(() => $$binding, $$batch)', {
+              runtime, binding: binding.binding.name, batch,
+            }),
+          })],
+        }) as unknown as Statement);
+        if (read === undefined) {
+          continue;
+        }
+        if (owner.fn === null && owner.block === null) {
+          declarations.push(statement('export { $$reader };', { reader: read.name }));
+        }
+        const declaredClass = plan.module.module.parentOf(declared);
+        for (const reference of binding.binding.references) {
+          if (reference.isWrite || reference.inTypePosition) {
+            continue;
+          }
+          if (is.ClassDeclaration(declaredClass)
+            && [...reference.file.ancestors(reference.node)].includes(declaredClass.body)) {
+            continue;
+          }
+          const parent = plan.module.module.parentOf(reference.node);
+          if (is.ExportSpecifier(parent) || plan.handlerReads?.has(reference.node)) {
+            continue;
+          }
+          replacements.set(reference.node, expression('$$reader()', { reader: read.name }));
+        }
+        if (current !== null) {
+          const peek = names.of(declared, `_peek_${binding.binding.name}`);
+          declarations.push(statement('function $$peek() { return $$binding; }', { peek, binding: binding.binding.name }));
+          for (const [node] of compared) {
+            if (!is.BinaryExpression(node)) continue;
+            const equals = expression('$$runtime.trackEquals($$peek(), $$other, $$peek, $$current, $$key)', {
+              runtime, peek, other: node.right, current, key,
+            });
+            replacements.set(node, node.operator === '!==' ? expression('!$$equals', { equals }) : equals);
+          }
+        }
+        continue;
+      }
       declarations.push(statement('let $$version = 0;', { version }));
       // A cyclic namespace call can reach the observer before this module's
       // body executes. Only observed keys need a safely testable hoisted slot.
@@ -148,8 +222,6 @@ export function emitSharedState(
         }
         replacements.set(reference.node, expression('$$reader()', { reader: read.name }));
       }
-      const compared = [...plan.keyedComparisons ?? []].filter(([, target]) => target === binding);
-      const routed = [...plan.routedComparisons ?? []].some(([, target]) => target === binding);
       if (compared.length > 0 || routed) {
         // `x === e` reads `x` first, then `e`, as written; the reader depends
         // only on the result (`optimize/keyed-comparisons.ts`), or a row list
@@ -192,10 +264,12 @@ export function emitSharedState(
         return key === undefined ? [] : [expression('$$key', { key })];
       }),
     });
-    declarations.push(statement('const $$batch = $$runtime.createSharedWrites($$keys, $$recomputed);', {
-      batch, runtime, keys: keyList(keys.keys()), recomputed: keyList(recomputed),
-    }));
-    owners.push({ simple, plan: owner, versions, keys, scope, frame, batch, refresh, ready, invocation, declarations, notifiers });
+    if (!useCells) {
+      declarations.push(statement('const $$batch = $$runtime.createSharedWrites($$keys, $$recomputed);', {
+        batch, runtime, keys: keyList(keys.keys()), recomputed: keyList(recomputed),
+      }));
+    }
+    owners.push({ simple, runtime, plan: owner, versions, keys, scope, frame, batch, refresh, ready, invocation, declarations, notifiers, assigners });
   }
   type ReadableModule = Pick<SharedReadPlan, 'path'>;
   const imported = new Map<ReadableModule, Map<string, string>>();
@@ -477,8 +551,8 @@ function watchBindingsDeclaredBy(owner: SharedOwnerEmit, node: Statement): State
       continue;
     }
 
-    watches.push(statement('$$batch.watch([{ read: () => $$binding, notify: $$notify }]);', {
-      batch: owner.batch, binding: binding.binding.name, notify: owner.notifiers.get(binding)!,
+    watches.push(statement('$$runtime.watchSharedRoots($$batch, [{ read: () => $$binding, notify: $$notify }]);', {
+      runtime: owner.runtime, batch: owner.batch, binding: binding.binding.name, notify: owner.notifiers.get(binding)!,
     }));
   }
   return watches;

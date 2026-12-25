@@ -3,11 +3,10 @@ import {
   createBuildScope,
   createComputation,
   createComponentValue,
+  createContentHolder,
   createPreparedRegion,
   createRenderValue,
-  createValueSlot,
   createWriteBatch,
-  getActiveEnvironment,
   getEntity,
   mutatedSince,
   mutationTime,
@@ -148,10 +147,9 @@ function suspendedProgram(site: string): RenderProgram {
 
       changedInputs();
 
-      const fragment = getActiveEnvironment().document.createDocumentFragment();
-
+      // The region's comments go in a holder of its own, whose nodes it gives (`nodes`).
       region = createPreparedRegion(
-        fragment,
+        undefined,
         site,
         () => createEntry(() => read(), 'content'),
         policy.pending === undefined ? undefined : () => createEntry(() => resolvePendingPresentation(policy.pending), 'pending'),
@@ -175,7 +173,7 @@ function suspendedProgram(site: string): RenderProgram {
       batch.activate();
 
       return {
-        nodes: Array.from(fragment.childNodes),
+        nodes: region.nodes(),
         update(next) {
           read = next[0] as () => unknown;
           policy = next[1] as SourcePresentation;
@@ -194,12 +192,6 @@ function suspendedProgram(site: string): RenderProgram {
 
 /** This small entry owns only a value slot; the runtime owns staging and retry. */
 function presentationEntry(read: () => unknown, owner: RenderOwner, id: string): PresentationEntry {
-  const document = getActiveEnvironment().document;
-  const fragment = document.createDocumentFragment();
-  const anchor = document.createTextNode('');
-
-  fragment.appendChild(anchor);
-
   const entity = { id, parent: owner.entity?.id ?? null, render: () => render() };
   const batch = createWriteBatch(entity);
   const scope = createBuildScope();
@@ -207,7 +199,8 @@ function presentationEntry(read: () => unknown, owner: RenderOwner, id: string):
 
   registerEntity(entity);
 
-  const slot = createValueSlot(anchor, { ...owner, id, entity, batch });
+  // A fragment holding the slot's text; on a server, a view of that text (`createContentHolder`).
+  const [slot, slotNodes] = createContentHolder({ ...owner, id, entity, batch });
 
   ownCleanup(id, () => {
     computation.dispose();
@@ -233,7 +226,7 @@ function presentationEntry(read: () => unknown, owner: RenderOwner, id: string):
   batch.activate();
 
   return {
-    nodes: Array.from(fragment.childNodes),
+    nodes: slotNodes(),
     update: render,
     dispose() {
       if (getEntity(id) === entity) {

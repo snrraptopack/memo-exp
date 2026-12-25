@@ -817,14 +817,14 @@ file, or point the entry option at the file your app starts from.
 
 ### AW-P002
 
-**The `clientEntry` option of `auwla()` is empty.**
+**`auwla()` has no client entry, or it is empty.**
 
 The browser build starts from the client entry. Set it to the file that mounts
-your app.
+your app: `clientEntry` in the Vite plugin, `client` in the Bun plugin.
 
 ```ts
 // Not like this
-auwla({ clientEntry: '' })
+auwla()
 
 // Like this
 auwla({ clientEntry: 'src/main.tsx' })

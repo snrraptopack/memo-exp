@@ -424,3 +424,27 @@ for (const optimize of [true, false]) {
     expect(container.textContent).toBe('Yes');
   });
 }
+
+it('warns (JPX2001) when a lowercase element contains {ident}, but not for uppercase components or bare ident', async () => {
+  const { compileModulesDetailed } = await import('@auwla/compiler');
+  const { auwlaSource } = await import('../src/language');
+
+  const warned = compileModulesDetailed({
+    './App.auwla': `export function App() {
+      let count = 1;
+      return <p>{count}</p>;
+    }`,
+  }, { languages: [auwlaSource] });
+  expect(warned.warnings?.length).toBe(1);
+  expect(warned.warnings?.[0]?.explanation.code).toBe('JPX2001');
+  expect(warned.warnings?.[0]?.explanation.fix).toContain('<p>count</p>');
+
+  const clean = compileModulesDetailed({
+    './App.auwla': `function Json(props: { children: unknown }) { return <pre>JSON.stringify(props.children)</pre>; }
+    export function App() {
+      let count = 1;
+      return <div><p>count</p><Json>{count}</Json></div>;
+    }`,
+  }, { languages: [auwlaSource] });
+  expect(clean.warnings ?? []).toEqual([]);
+});

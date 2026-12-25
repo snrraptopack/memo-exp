@@ -8,7 +8,7 @@ import { exposeRouteRuntime } from './runtime-controls';
 import type { RouteEnvironment } from './route-environment';
 import type { RouteRuntime, RouteRuntimeOptions } from './runtime';
 import { validateRouteMatches } from './match-validation';
-import { noteOwnRoutes } from './own-routes';
+import { noteOwnBasePath, noteOwnRoutes } from './own-routes';
 
 export function createRouteRuntime(
   optionsOrEnvironment: RouteEnvironment | RouteRuntimeOptions = typeof window === 'undefined' ? {} : (window as unknown as RouteEnvironment),
@@ -26,5 +26,6 @@ export function createRouteRuntime(
     : { environment: optionsOrEnvironment as RouteEnvironment };
   const runtime = exposeRouteRuntime(createRuntime(options, definitions => createRouteManifest(definitions).resolve, validateRouteMatches));
   if (options.routes !== undefined || options.resolver !== undefined) noteOwnRoutes(runtime);
+  if (options.basePath !== undefined) noteOwnBasePath(runtime);
   return runtime;
 }

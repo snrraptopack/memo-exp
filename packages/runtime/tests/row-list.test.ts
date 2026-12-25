@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
-import { createRowList, type RowEntry } from '../src/row-list';
-import { reconcileList } from '../src/list-values';
+import { createRowList, uneditedItems, type RowEntry } from '../src/row-list';
+import { reconcileList } from './reference-list';
 import { createComputation, publishVersions, trackRead } from '../src/computation';
 
 const document = new Window().document as unknown as Document;
@@ -54,6 +54,43 @@ function routedHarness(keys: readonly unknown[]) {
     reset() { updated.length = 0; keyReads = 0; },
   };
 }
+
+it('routes consecutive keys directly, then handles gaps, moves and key type changes', () => {
+  const h = routedHarness([-4, -3, -2, -1]);
+  const set = Map.prototype.set;
+  let indexed = 0;
+  try {
+    Map.prototype.set = function (key, value) {
+      if (value && typeof value === 'object' && 'identity' in value && 'taken' in value) indexed++;
+      set.call(this, key, value);
+      return this;
+    };
+    for (const key of [0, '-3', -3, -1, Infinity]) {
+      h.select(key);
+      h.update();
+    }
+  } finally {
+    Map.prototype.set = set;
+  }
+  expect(indexed).toBe(0);
+  expect(h.updated).toEqual([-3, -3, -1, -1]);
+  h.map(h.items().filter(item => item.key !== -3));
+  h.reset();
+  h.select(-2);
+  h.update();
+  expect(h.updated).toEqual([-2]);
+  h.map([...h.items()].reverse());
+  h.reset();
+  h.select(-4);
+  h.update();
+  expect(h.updated).toEqual([-2, -4]);
+  h.map(h.items().map(item => ({ ...item, key: String(item.key) })));
+  h.reset();
+  h.select('-4');
+  h.update();
+  expect(h.updated).toEqual(['-4']);
+  h.list.dispose();
+});
 
 it('routes a 10k-row selection to its old and new key without scanning or moving rows', () => {
   const h = routedHarness(Array.from({ length: 10000 }, (_, index) => index + 1));
@@ -401,6 +438,35 @@ it('skips holes and keeps their indexes, as native map does', () => {
   expect(rows().map((row) => [row.item.label, row.index])).toEqual([['b', 1], ['d', 3]]);
 });
 
+it('preserves a preceding anchor, a row moved by cleanup and disposal order through a failure', () => {
+  const parent = document.createElement('tr');
+  const before = document.createTextNode('');
+  const anchor = document.createTextNode('');
+  parent.append(before, anchor);
+  const other = document.createElement('tr');
+  const log: string[] = [];
+  const list = createRowList(anchor, owner, null, item => {
+    const node = document.createElement('td');
+    node.textContent = String(item);
+    return {
+      node,
+      update() {},
+      dispose() {
+        log.push(parent.textContent!);
+        if (item === 'b') other.append(node);
+        if (item === 'c') throw Error('cleanup failed');
+      },
+    };
+  });
+  list.map(['a', 'b', 'c']);
+  expect(() => list.dispose()).toThrow('cleanup failed');
+  expect(log).toEqual(['abc', 'bc', 'c']);
+  expect(other.textContent).toBe('b');
+  expect([...parent.childNodes]).toEqual([before, anchor]);
+  list.dispose();
+  expect(log).toHaveLength(3);
+});
+
 it('moves rows to the new order and clears a list that is its whole parent at once', () => {
   const { parent, anchor, list, rows, log } = harness();
   const items = Array.from({ length: 6 }, (_, key) => ({ key, label: String(key) }));
@@ -416,6 +482,20 @@ it('moves rows to the new order and clears a list that is its whole parent at on
   expect(log).toEqual(['dispose 6', 'dispose 2', 'dispose 3', 'dispose 4', 'dispose 5', 'dispose 1']);
 });
 
+it('converts an object key once even when it misses both neighboring rows', () => {
+  const { list, rows } = harness();
+  let reads = 0;
+  const key = { toString() { return ++reads === 1 ? 'd' : 'a'; } };
+  const items = [...'abcd'].map(key => ({ key, label: key }));
+  list.map(items);
+  const last = rows()[3]!;
+  list.map([items[1]!, { key, label: 'new' }]);
+  expect(reads).toBe(1);
+  expect(rows()[1]!.id).not.toBe(last.id);
+  expect(rows()[1]!.item.label).toBe('new');
+  list.dispose();
+});
+
 it('recovers from a throwing key: new rows are disposed and the committed rows stay', () => {
   const { list, rows, log } = harness();
   const a = { key: 'a', label: 'a' };
@@ -428,6 +508,23 @@ it('recovers from a throwing key: new rows are disposed and the committed rows s
   // The row created for `b` by the failed pass, then `a`.
   expect(log).toEqual(['dispose 2', 'create 3', 'dispose 1']);
   expect(rows().map((row) => row.item.label)).toEqual(['c']);
+});
+
+it('stops before reading an index when a proxy presence check replaces the list', () => {
+  const { list, rows } = harness();
+  const outer = new Proxy(items('outer'), {
+    has(target, key) {
+      if (key === '0') list.map(items('inner'));
+      return Reflect.has(target, key);
+    },
+    get(target, key) {
+      if (key === '0') throw new Error('superseded read');
+      return Reflect.get(target, key);
+    },
+  });
+  list.map(outer);
+  expect(rows().map(row => row.item.label)).toEqual(['inner']);
+  list.dispose();
 });
 
 it('lets a reentrant pass replace the pass it interrupted', () => {
@@ -537,6 +634,66 @@ function countingList(usesIndex = false) {
 }
 
 const items = (...labels: string[]): Item[] => labels.map((label) => ({ key: label, label }));
+
+it('keeps absent keys positional when unedited items move without reading the index', () => {
+  for (const key of [null, undefined]) {
+    const { list, counts, reset } = countingList();
+    const row = { key, label: 'a' };
+    list.map([row]);
+    reset();
+    list.map([...items('first'), row], true);
+    expect(counts.created).toBe(2);
+    list.dispose();
+  }
+});
+
+it('converts an object key on every pass even if the item itself is unedited', () => {
+  const { list, counts } = countingList();
+  let conversions = 0;
+  const row = { key: { toString: () => String(++conversions) }, label: 'a' };
+  list.map([row]);
+  list.map([row], true);
+  expect(conversions).toBe(2);
+  expect(counts.created).toBe(2);
+  list.dispose();
+});
+
+it('sees a row edited while the key is being converted', () => {
+  const { list, text } = countingList();
+  let convert = false;
+  let edited = false;
+  const key = {
+    toString() {
+      if (convert) {
+        row.label = 'b';
+        edited = true;
+      }
+      return 'key';
+    },
+  };
+  const row = { label: 'a', key };
+  list.map([row]);
+  convert = true;
+  list.map([row], () => !edited);
+  expect(text()).toEqual(['b']);
+  list.dispose();
+});
+
+it('shows a change from positive to negative zero under a stable key', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  const list = createRowList(anchor, owner, () => 'same', item => {
+    const node = document.createElement('li');
+    const update = (value: unknown) => { node.textContent = String(1 / Number(value)); };
+    update(item);
+    return { node, update, dispose() {} };
+  });
+  list.map([0]);
+  list.map([-0], true);
+  expect(parent.textContent).toBe('-Infinity');
+  list.dispose();
+});
 
 it('evaluates no row and no key when unedited rows keep their items in order', () => {
   const { list, counts, text, reset } = countingList();
@@ -795,4 +952,282 @@ it('evaluates routed rows when the routed value changed before the pass', () => 
   version++;
   list.map(rows.slice(), true);
   expect([...parent.querySelectorAll('li')].map((node) => node.className)).toEqual(['', 'on']);
+});
+
+it('places unmounted null-node runs alongside staying rows and exits early after all moves finish', () => {
+  const { placeRows } = require('../src/list-order') as typeof import('../src/list-order');
+  const parent = document.createElement('div');
+  const anchor = document.createTextNode('end');
+  parent.append(anchor);
+  const a = document.createElement('span'); a.textContent = 'a';
+  const b = document.createElement('span'); b.textContent = 'b';
+  const c = document.createElement('span'); c.textContent = 'c';
+  parent.insertBefore(a, anchor);
+  parent.insertBefore(b, anchor);
+  parent.insertBefore(c, anchor);
+
+  let firstCalls = 0;
+  const rows = [
+    { position: 0, node: a },
+    { position: -1, node: null as Node | null },
+    { position: 2, node: c },
+    { position: 1, node: b },
+  ];
+  placeRows(
+    rows,
+    false,
+    anchor,
+    (row) => { firstCalls++; return row.node; },
+    (list, start, end, before) => {
+      for (let i = start; i <= end; i++) {
+        const node = list[i]!.node;
+        if (node !== null) parent.insertBefore(node, before);
+      }
+    },
+    1,
+  );
+  expect([...parent.childNodes].map((n) => n.textContent)).toEqual(['a', 'c', 'b', 'end']);
+  expect(firstCalls).toBeLessThan(rows.length + 2);
+});
+
+it('fast-paths row-list swaps on sequential numeric keys and append early-exit', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  let updates = 0;
+  const list = createRowList(anchor, owner, (item) => (item as Item).key, (item) => {
+    const node = document.createElement('li');
+    node.textContent = (item as Item).label;
+    return { node, dispose() {}, update(next) { updates++; node.textContent = (next as Item).label; } };
+  });
+  const src = Array.from({ length: 50 }, (_, i) => ({ key: i + 1, label: `r${i + 1}` }));
+  list.map(src, true);
+
+  // Swap 2 non-adjacent rows (index 1 and index 48), leaving everything else unedited.
+  const next = src.slice();
+  next[1] = src[48]!;
+  next[48] = src[1]!;
+  list.map(next, true);
+  expect(updates).toBe(0);
+  expect([...parent.querySelectorAll('li')].map((el) => el.textContent)).toEqual(next.map((x) => x.label));
+
+  // Ordered append hits early exit after placing created rows.
+  const appended = [...next, { key: 51, label: 'r51' }, { key: 52, label: 'r52' }];
+  list.map(appended, true);
+  expect([...parent.querySelectorAll('li')].map((el) => el.textContent)).toEqual(appended.map((x) => x.label));
+});
+
+it('fast-paths single-route refresh in DOM order including no-op flips, misses, and superseding', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  let selected: number | null = null;
+  let version = 0;
+  const order: number[] = [];
+  let supersedeOn: number | null = null;
+  const list = createRowList(anchor, owner, (item) => (item as Item).key, (item) => {
+    const node = document.createElement('li');
+    const show = (row: Item) => { node.className = selected === row.key ? 'on' : ''; };
+    show(item as Item);
+    return {
+      node,
+      dispose() {},
+      update(next) {
+        const key = (next as Item).key as number;
+        order.push(key);
+        show(next as Item);
+        if (supersedeOn === key) {
+          supersedeOn = null;
+          list.map([{ key: 1, label: 'a' }, { key: 2, label: 'b' }, { key: 3, label: 'c' }], false);
+        }
+      },
+    };
+  }, ['key']);
+  list.route(() => selected, () => version);
+  const src = [{ key: 1, label: 'a' }, { key: 2, label: 'b' }, { key: 3, label: 'c' }];
+  list.map(src, true);
+
+  // Unset -> key 3.
+  selected = 3;
+  version++;
+  list.refresh();
+  expect(order).toEqual([3]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.className)).toEqual(['', '', 'on']);
+
+  // Reverse DOM order selection (3 -> 1) still updates in DOM order [1, 3].
+  order.length = 0;
+  selected = 1;
+  version++;
+  list.refresh();
+  expect(order).toEqual([1, 3]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.className)).toEqual(['on', '', '']);
+
+  // Transient flip returning to the same value updates no rows.
+  order.length = 0;
+  version += 2;
+  list.refresh();
+  expect(order).toEqual([]);
+
+  // Selecting a missing key only clears the previous row.
+  order.length = 0;
+  selected = 999;
+  version++;
+  list.refresh();
+  expect(order).toEqual([1]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.className)).toEqual(['', '', '']);
+
+  // Superseding during the first row update stops before the second.
+  selected = 1;
+  version++;
+  list.refresh();
+  order.length = 0;
+  supersedeOn = 1;
+  selected = 3;
+  version++;
+  list.refresh();
+  // First row triggered a full map (updating 1, 2, 3) and exited before the stale second refresh call.
+  expect(order).toEqual([1, 1, 2, 3]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.className)).toEqual(['', '', 'on']);
+});
+
+it('updates edited closed-list items in place and falls back cleanly when keys change', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  const editedAt = new WeakMap<object, number>();
+  let edits = 0;
+  let seen = 0;
+  const updated: number[] = [];
+  const list = createRowList(anchor, owner, (item) => (item as Item).key, (item) => {
+    const node = document.createElement('li');
+    const show = (row: Item) => { node.textContent = row.label; };
+    show(item as Item);
+    return {
+      node,
+      dispose() {},
+      update(next) {
+        const row = next as Item;
+        updated.push(row.key as number);
+        show(row);
+      },
+    };
+  }, null);
+  const rows = [
+    { key: 1, label: 'a' },
+    { key: 2, label: 'b' },
+    { key: 3, label: 'c' },
+    { key: 4, label: 'd' },
+  ];
+  list.map(rows, uneditedItems(editedAt, seen, seen = edits));
+  const nodes = [...parent.querySelectorAll('li')];
+
+  // No-op pass updates zero rows and retains all DOM nodes.
+  list.map(rows, uneditedItems(editedAt, seen, seen = edits));
+  expect(updated).toEqual([]);
+
+  // In-place partial edit updates only the edited rows (keys 2 and 4).
+  rows[1]!.label = 'B';
+  editedAt.set(rows[1]!, ++edits);
+  rows[3]!.label = 'D';
+  editedAt.set(rows[3]!, ++edits);
+  list.map(rows, uneditedItems(editedAt, seen, seen = edits));
+  expect(updated).toEqual([2, 4]);
+  expect([...parent.querySelectorAll('li')]).toEqual(nodes);
+  expect(nodes.map((n) => n.textContent)).toEqual(['a', 'B', 'c', 'D']);
+
+  // Editing an item's key falls back from in-place update and remounts that row.
+  updated.length = 0;
+  rows[0]!.key = 99;
+  rows[0]!.label = 'A99';
+  editedAt.set(rows[0]!, ++edits);
+  list.map(rows, uneditedItems(editedAt, seen, seen = edits));
+  const after = [...parent.querySelectorAll('li')];
+  expect(after[0]).not.toBe(nodes[0]);
+  expect(after.slice(1)).toEqual(nodes.slice(1));
+  expect(after.map((n) => n.textContent)).toEqual(['A99', 'B', 'c', 'D']);
+});
+
+it('fast-paths immutable same-key replacements, pure removals, pure insertions, and key-collision fallbacks', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  const updated: number[] = [];
+  const created: number[] = [];
+  const list = createRowList(anchor, owner, (item) => (item as Item).key, (item) => {
+    const row = item as Item;
+    created.push(row.key as number);
+    const node = document.createElement('li');
+    node.textContent = row.label;
+    return {
+      node,
+      dispose() {},
+      update(next) {
+        const nextRow = next as Item;
+        updated.push(nextRow.key as number);
+        node.textContent = nextRow.label;
+      },
+    };
+  }, null);
+
+  let src = [
+    { key: 1, label: 'a' },
+    { key: 2, label: 'b' },
+    { key: 3, label: 'c' },
+    { key: 4, label: 'd' },
+    { key: 5, label: 'e' },
+  ];
+  list.map(src, true);
+  const initialNodes = [...parent.querySelectorAll('li')];
+  created.length = 0;
+
+  // Immutable same-key object replacement (React/Octane updateRows pattern).
+  src = src.slice();
+  src[0] = { key: 1, label: 'A!' };
+  src[3] = { key: 4, label: 'D!' };
+  list.map(src, true);
+  expect(created).toEqual([]);
+  expect(updated).toEqual([1, 4]);
+  expect([...parent.querySelectorAll('li')]).toEqual(initialNodes);
+  expect(initialNodes.map((n) => n.textContent)).toEqual(['A!', 'b', 'c', 'D!', 'e']);
+
+  // Pure middle removal (index 2).
+  updated.length = 0;
+  src = [...src.slice(0, 2), ...src.slice(3)];
+  list.map(src, true);
+  expect(updated).toEqual([]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['A!', 'b', 'D!', 'e']);
+
+  // Pure first removal (`removeFirst`).
+  src = src.slice(1);
+  list.map(src, true);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['b', 'D!', 'e']);
+
+  // Pure append with fresh increasing keys.
+  created.length = 0;
+  src = [...src, { key: 6, label: 'f' }, { key: 7, label: 'g' }];
+  list.map(src, true);
+  expect(created).toEqual([6, 7]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['b', 'D!', 'e', 'f', 'g']);
+
+  // Pure prepend and middle insertion with fresh increasing keys.
+  created.length = 0;
+  src = [{ key: 8, label: 'h' }, ...src];
+  list.map(src, true);
+  expect(created).toEqual([8]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['h', 'b', 'D!', 'e', 'f', 'g']);
+
+  created.length = 0;
+  src = [...src.slice(0, 3), { key: 9, label: 'i' }, { key: 10, label: 'j' }, ...src.slice(3)];
+  list.map(src, true);
+  expect(created).toEqual([9, 10]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['h', 'b', 'D!', 'i', 'j', 'e', 'f', 'g']);
+
+  // Duplicate key insertion falls back safely to general matching.
+  src = [...src, { key: 2, label: 'dup' }];
+  list.map(src, true);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['h', 'b', 'D!', 'i', 'j', 'e', 'f', 'g', 'dup']);
+
+  // Fast clear empties DOM cleanly.
+  list.map([], true);
+  expect([...parent.querySelectorAll('li')]).toEqual([]);
 });

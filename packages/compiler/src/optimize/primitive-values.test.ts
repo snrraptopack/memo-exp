@@ -92,3 +92,19 @@ it.each([
   expect(primitiveBindings(plan, graph).size).toBe(0);
   expect(primitiveValues.match(plan, graph)).toBeNull();
 });
+
+it('drops mutation roots for bindings only read by identity or truthiness while keeping dereferenced roots', () => {
+  const { plan, graph } = inspect(`export function App() {
+    let selected = 0;
+    let active = null;
+    function pick(id, obj) { selected = id; active = obj; }
+    return <main>
+      <p class={selected === 1 ? 'on' : ''}>{active ? active.label : ''}</p>
+      <button onClick={() => pick(1, { label: 'ok' })}>pick</button>
+    </main>;
+  }`);
+  const general = [...plan.components.values()][0]!;
+  expect(general.mutationRoots.map((node) => node.binding.name).sort()).toEqual(['active', 'selected']);
+  const fast = [...primitiveValues.match(plan, graph)!.components.values()][0]!;
+  expect(fast.mutationRoots.map((node) => node.binding.name)).toEqual(['active']);
+});

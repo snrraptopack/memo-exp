@@ -53,7 +53,7 @@ export default defineConfig({
     name: 'chat-app',
     entrypoint: './server.ts',
     compatibilityDate: '2026-10-01',
-    compatibilityFlags: ['nodejs_compat'],
+    compatibilityFlags: ['nodejs_compat', 'enable_request_signal'],
     env: {
       DB: { type: 'd1', id: 'your-d1-database-id' },
       MEDIA: { type: 'r2', bucket: 'chat-media' },
@@ -63,9 +63,13 @@ export default defineConfig({
 });
 ```
 
-You do not need to declare Auwla's internal Durable Objects yourself. During
-dev and builds, Auwla automatically adds:
+You do not need to declare Auwla's internal Durable Objects or request-abort
+flags yourself. During dev and builds, Auwla automatically adds:
 
+- `enable_request_signal` — aborts `request.signal` in `workerd` when a browser
+  tab closes so live SSE/streaming subscriptions unsubscribe promptly instead of
+  leaking listeners across closed requests (opt out with
+  `no_enable_request_signal` if needed).
 - `AUWLA_LIVE` (`AuwlaLiveHost`, SQLite Durable Object) — **always added** so
   the entire live API (`live`, `updates`, `define.invalidate`, and `refresh`)
   works across isolates right away with no dev restart or extra migration. Idle

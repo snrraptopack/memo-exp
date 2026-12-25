@@ -138,7 +138,80 @@ function writeAt(module: Module, reference: Reference, binding: Binding): WriteS
   if (isArgument) {
     return { kind: 'argument', binding, reference, path, node: parent!, ...timing(parent!) };
   }
-  return undefined;
+
+  const chosen = editOfChosen(module, chain, holder !== null);
+  return chosen === null ? undefined : { kind: 'argument', binding, reference, path, node: chosen, ...timing(chosen) };
+}
+
+/**
+ * The edit of a value `node` is only one possibility for: `(first ? a : b).n++`, `(a ?? b).n = 1`,
+ * `[a, b][index].list.push(x)`, `Object.assign(first ? a : b, patch)`. Which name holds the object
+ * is known only as it runs, so each may be edited, as by a call given both: the edit is observed
+ * (`WriteKind`, `argument`). Null when nothing chooses, or when the chosen value is only read.
+ *
+ * `held`: `node` is a literal that already holds the name's value (`literalHolder`).
+ */
+function editOfChosen(module: Module, node: Node, held: boolean): Node | null {
+  let value = node;
+  let chosen = held;
+  // Whether `value` is now a member of what was chosen, which a store or a `delete` changes.
+  let member = false;
+  let parent = outerParent(module, value);
+
+  for (;;) {
+    if (chosen && is.MemberExpression(parent) && unwrapped(parent.object) === value) {
+      value = parent;
+      member = true;
+    } else if (givesOperand(parent, value)) {
+      value = parent!;
+      chosen = true;
+      member = false;
+    } else {
+      const holder = literalHolder(module, value);
+      if (holder === null) break;
+      value = holder.literal;
+      chosen = true;
+      member = false;
+    }
+    parent = outerParent(module, value);
+  }
+  if (!chosen || parent === null) return null;
+
+  if (is.CallExpression(parent) && unwrapped(parent.callee) === value) {
+    return !member || callOnlyReads(module, parent) ? null : parent;
+  }
+  // Other calls need nothing here: the program's own function reports what it edits through its
+  // parameters, and foreign code is watched by the values it is handed (`foreign-crossings.ts`).
+  if (is.CallExpression(parent)) {
+    return editsFirstArgument(module, parent) && unwrapped(parent.arguments[0]!) === value ? parent : null;
+  }
+  if (!member) return null;
+  if (is.UpdateExpression(parent) || (is.UnaryExpression(parent) && parent.operator === 'delete')) return parent;
+  const operation = assignmentOperation(module, value);
+  return is.AssignmentExpression(operation) ? operation : null;
+}
+
+/** The language's functions that edit the object they are given first. */
+const EDITING_FUNCTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  Object: new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf']),
+  Reflect: new Set(['set', 'defineProperty', 'deleteProperty', 'setPrototypeOf']),
+};
+
+function editsFirstArgument(module: Module, call: Extract<Node, { type: 'CallExpression' }>): boolean {
+  const callee = unwrapped(call.callee);
+  if (!is.MemberExpression(callee) || !is.Identifier(callee.object) || call.arguments.length === 0) return false;
+  const key = memberKey(callee);
+  return key !== null && module.referenceOf(callee.object)?.binding === null
+    && Object.hasOwn(EDITING_FUNCTIONS, callee.object.name) && EDITING_FUNCTIONS[callee.object.name]!.has(key);
+}
+
+/** Whether `parent` gives the value of its operand `value`, or of another: a branch, `a ?? b`, `(0, a)`, `(t = a)`. */
+function givesOperand(parent: Node | null, value: Node): boolean {
+  if (is.ConditionalExpression(parent)) return unwrapped(parent.test) !== value;
+  if (is.LogicalExpression(parent)) return true;
+  if (is.SequenceExpression(parent)) return unwrapped(parent.expressions.at(-1)!) === value;
+  if (is.AssignmentExpression(parent)) return ['=', '??=', '||=', '&&='].includes(parent.operator) && unwrapped(parent.right) === value;
+  return false;
 }
 
 /**

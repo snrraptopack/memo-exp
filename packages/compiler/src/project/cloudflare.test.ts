@@ -13,7 +13,7 @@ describe('Cloudflare Build Output configuration', () => {
     expect(config.worker).toEqual({
       name: 'notes',
       entrypoint: 'server.ts',
-      compatibilityFlags: ['nodejs_compat'],
+      compatibilityFlags: ['nodejs_compat', 'enable_request_signal'],
       assets: { runWorkerFirst: true, htmlHandling: 'none', notFoundHandling: 'none' },
       env: {
         ASSETS: { type: 'assets' },
@@ -29,7 +29,7 @@ describe('Cloudflare Build Output configuration', () => {
       worker: {
         name: 'chat',
         entrypoint: 'server.ts',
-        compatibilityFlags: ['nodejs_compat'],
+        compatibilityFlags: ['nodejs_compat', 'enable_request_signal'],
         assets: { basePath: '/chat' },
         env: {
           SITE: { type: 'assets' },
@@ -54,6 +54,14 @@ describe('Cloudflare Build Output configuration', () => {
   it('reports Node incompatibility in the new config file', () => {
     expect(() => configureCloudflareProject({ worker: { name: 'notes', compatibilityFlags: ['no_nodejs_compat'] } }, undefined))
       .toThrow('cloudflare.config.ts');
+  });
+
+  it('respects an explicit opt-out from enable_request_signal', () => {
+    const { config } = configureCloudflareProject(
+      { worker: { name: 'notes', compatibilityFlags: ['nodejs_compat', 'no_enable_request_signal'] } },
+      'server.ts',
+    );
+    expect(config.worker.compatibilityFlags).toEqual(['nodejs_compat', 'no_enable_request_signal']);
   });
 
   it('auto-wires AUWLA_WEBSOCKETS and AuwlaWebSocketHost when the app has websocket functions', () => {

@@ -6,7 +6,7 @@
  * The old compiler refused every `table`, `select`, `pre` and `svg`, whatever was in them
  * (its `dom/html-shape.ts`, last at `d6e678b`). This checks what each one actually contains.
  */
-const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+import { HEADINGS, VOID_ELEMENTS } from '../../core/plan/jsx';
 
 /** The parser treats their content or their tags specially, in ways this check does not model. */
 const REFUSED = new Set([
@@ -22,7 +22,6 @@ const CLOSES_P = new Set([
   'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup',
   'hr', 'li', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'search', 'section', 'summary', 'table', 'ul',
 ]);
-const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 
 /** A table's parts must be where the parser would put them, or it moves or adds elements. */
 const ONLY_INSIDE: Readonly<Record<string, readonly string[]>> = {
@@ -59,7 +58,7 @@ export function htmlKeepsItsShape(html: string): boolean {
     }
 
     if (!tagStays(name, open)) return false;
-    if (!VOID.has(name)) open.push(name);
+    if (!VOID_ELEMENTS.has(name)) open.push(name);
 
     if (RAW_TEXT.has(name)) {
       const end = html.indexOf(`</${name}>`, tag.lastIndex);

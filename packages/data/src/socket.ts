@@ -43,9 +43,11 @@ type ServerFrame =
 
 /** Retain active sockets per component build scope (`frame.owner`) so prop identity churn with equal arguments keeps the existing connection open. */
 const retainedByScope = new WeakMap<object, Map<string, RetainedSocket>>();
-const slotCountsByFrame = new WeakMap<BuildFrame, Map<string, number>>();
+const slotCountsByFrame = new WeakMap<BuildFrame, { pass: number; counts: Map<string, number> }>();
 const MAX_PENDING = 64;
 const MAX_RETRY_DELAY = 30_000;
+const MAX_INITIAL_RETRIES = 5;
+const READY_TIMEOUT = 10_000;
 const CONNECT_SEND_TIMEOUT = 5_000;
 
 function buildSocketUrl(path: string, query: Record<string, string | undefined>): URL {
@@ -64,11 +66,17 @@ function activeRetentionSlot(path: string): { scope: Map<string, RetainedSocket>
     return null;
   }
 
-  let counts = slotCountsByFrame.get(frame);
-  if (counts === undefined) {
-    counts = new Map();
-    slotCountsByFrame.set(frame, counts);
+  // Calls to the same endpoint occupy separate slots within a pass. A reused
+  // frame starts counting at zero again so each call finds its previous socket.
+  let slots = slotCountsByFrame.get(frame);
+  if (slots === undefined) {
+    slots = { pass: frame.pass, counts: new Map() };
+    slotCountsByFrame.set(frame, slots);
+  } else if (slots.pass !== frame.pass) {
+    slots.pass = frame.pass;
+    slots.counts.clear();
   }
+  const { counts } = slots;
   const index = counts.get(path) ?? 0;
   counts.set(path, index + 1);
 
@@ -108,6 +116,7 @@ export function createSocketConnection(path: string, query: Record<string, strin
   let snapshot: SocketTracker = { status: 'connecting', error: null };
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let handshake: ReturnType<typeof setTimeout> | undefined;
   let retries = 0;
   let nextId = 0;
   let ended = false;
@@ -195,6 +204,7 @@ export function createSocketConnection(path: string, query: Record<string, strin
       return;
     }
     if (frame?.type === 'ready') {
+      clearTimeout(handshake);
       opened = true;
       retries = 0;
       state('open');
@@ -223,27 +233,42 @@ export function createSocketConnection(path: string, query: Record<string, strin
   }
 
   function connect(target: URL): void {
+    if (ended) return;
     const current = new WebSocket(target);
     socket = current;
+
+    // The browser can open the transport without ever receiving a room snapshot.
+    // Allow slower initial reads more time on subsequent attempts.
+    handshake = setTimeout(() => {
+      if (socket !== current) return;
+      disconnected(1006, 'WebSocket timed out waiting for the room');
+      current.close();
+    }, Math.min(READY_TIMEOUT * 2 ** retries, 60_000));
+
     current.addEventListener('message', (event) => {
       if (socket === current) receive(event);
     });
     current.addEventListener('close', (event) => {
       if (socket !== current) return;
+      disconnected(event.code, event.reason);
+    });
+
+    function disconnected(code: number, reason: string): void {
+      clearTimeout(handshake);
       socket = undefined;
-      const error = new Error(event.reason || 'WebSocket disconnected');
+      const error = new Error(reason || 'WebSocket disconnected');
       failPending(error);
-      // A connection that worked keeps coming back, however long the server is away (a deploy, a
-      // restart), as live reads do. Closed on purpose (1000) or refused (1008), it stays closed.
-      if (!ended && opened && event.code !== 1000 && event.code !== 1008) {
-        state('connecting');
+      // A browser can report both an unavailable server and a rejected HTTP upgrade
+      // as 1006. Bound retries until the first snapshot so ready can still reject.
+      if (!ended && code !== 1000 && code !== 1008 && (opened || retries < MAX_INITIAL_RETRIES)) {
         retry = setTimeout(() => connect(target), Math.min(250 * 2 ** retries++, MAX_RETRY_DELAY));
+        if (snapshot.status !== 'connecting') state('connecting');
         return;
       }
       failQueued(error);
       ready.reject(error);
-      state(event.code === 1000 ? 'closed' : 'error', event.code === 1000 ? null : error);
-    });
+      state(code === 1000 ? 'closed' : 'error', code === 1000 ? null : error);
+    }
   }
 
   const connection: SocketConnection<unknown, unknown, unknown> = {
@@ -289,6 +314,7 @@ export function createSocketConnection(path: string, query: Record<string, strin
     close() {
       ended = true;
       clearTimeout(retry);
+      clearTimeout(handshake);
       const current = socket;
       socket = undefined;
       current?.close();

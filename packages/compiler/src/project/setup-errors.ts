@@ -7,16 +7,28 @@
 import { CompileError } from '../core/diagnostics';
 
 const VITE_CONFIG = 'vite.config.ts';
+const BUN_OPTIONS = 'the Bun build options';
+
+/** Each tool's name for the browser entry's option, and the file its options are written in. */
+const CLIENT_ENTRY = {
+  vite: { option: 'clientEntry', where: VITE_CONFIG },
+  bun: { option: 'client', where: BUN_OPTIONS },
+} as const;
+
+type ClientEntryTool = keyof typeof CLIENT_ENTRY;
 
 export const SETUP_ERRORS = {
-  /** `auwla({ clientEntry: '' })` (AW-P002). */
-  emptyClientEntry: (): CompileError => new CompileError({
-    what: 'The `clientEntry` option of `auwla()` is empty',
-    why: 'The browser build starts from the client entry and follows its imports, so it needs that file\'s path.',
-    fix: 'Set `clientEntry` to the file that mounts your app, relative to the project.',
-    example: { before: "auwla({ clientEntry: '' })", after: "auwla({ clientEntry: 'src/main.tsx' })" },
-    code: 'AW-P002',
-  }, VITE_CONFIG),
+  /** `auwla({ clientEntry: '' })`, or `auwla()` without it (AW-P002). */
+  emptyClientEntry: (tool: ClientEntryTool = 'vite', missing = false): CompileError => {
+    const { option, where } = CLIENT_ENTRY[tool];
+    return new CompileError({
+      what: missing ? `\`auwla()\` has no \`${option}\` option` : `The \`${option}\` option of \`auwla()\` is empty`,
+      why: 'The browser build starts from the client entry and follows its imports, so it needs that file\'s path.',
+      fix: `Set \`${option}\` to the file that mounts your app, relative to the project.`,
+      example: { before: missing ? 'auwla()' : `auwla({ ${option}: '' })`, after: `auwla({ ${option}: 'src/main.tsx' })` },
+      code: 'AW-P002',
+    }, where);
+  },
 
   /** `cloudflare()` without a Cloudflare `auwla()` (AW-P003). */
   cloudflareWithoutServer: (): CompileError => new CompileError({
@@ -55,7 +67,7 @@ export const SETUP_ERRORS = {
     fix: 'Pass `server` to the Bun plugin, or build only the browser code.',
     example: { before: "auwla({ target: 'server' })", after: "auwla({ target: 'server', server: { entry: 'server.ts' } })" },
     code: 'AW-P003',
-  }, 'the Bun build options'),
+  }, BUN_OPTIONS),
 
   /** A Wrangler config with `no_nodejs_compat` (AW-P004). */
   cloudflareWithoutNode: (format: 'wrangler' | 'cf' = 'wrangler'): CompileError => new CompileError({
@@ -122,4 +134,38 @@ export const SETUP_ERRORS = {
     fix: modern ? 'Install @cloudflare/vite-plugin v2.' : 'Use @cloudflare/vite-plugin v1 with Wrangler or migrate the project to cloudflare.config.ts.',
     code: 'AW-P010',
   }, 'package.json'),
+
+  deployTargetMissing: (): CompileError => new CompileError({
+    what: '`auwla deploy` could not tell which host to deploy to',
+    why: 'No deploy target was passed with `--target`, and the project has no Cloudflare or Vercel runtime or config file.',
+    fix: 'Pass `--target cloudflare` or `--target vercel`, or set `runtime` in `auwla()` in `vite.config.ts`.',
+    example: { before: 'auwla deploy', after: 'auwla deploy --target cloudflare' },
+    code: 'AW-P011',
+  }, VITE_CONFIG),
+
+  deployCliMissing: (cli: string, installHint: string): CompileError => new CompileError({
+    what: `\`auwla deploy\` could not find the '${cli}' CLI`,
+    why: `Auwla delegates the final upload to ${cli}, and it was not found in the project or on PATH.`,
+    fix: `Install it (${installHint}) and run \`auwla deploy\` again.`,
+    code: 'AW-P012',
+  }, 'package.json'),
+
+  deployBuildMissing: (target: string, expectedPath: string): CompileError => new CompileError({
+    what: `\`auwla deploy\` could not find the built output for '${target}'`,
+    why: 'Deploying with `--skip-build` requires an existing production build for the selected target.',
+    fix: 'Run `auwla deploy` without `--skip-build`, or run `auwla build` first.',
+    code: 'AW-P013',
+  }, expectedPath),
 } as const;
+
+/**
+ * The browser entry a tool's `auwla()` was given, or AW-P002. Options come from a config file that
+ * nothing type-checks when the tool loads it, so `auwla()` with no options, or without the entry,
+ * reaches here as `undefined` and is answered with the error rather than a `TypeError`.
+ */
+export function requireClientEntry(options: object | undefined, tool: ClientEntryTool): string {
+  const entry: unknown = (options as Record<string, unknown> | undefined)?.[CLIENT_ENTRY[tool].option];
+  if (typeof entry !== 'string') throw SETUP_ERRORS.emptyClientEntry(tool, true);
+  if (entry.trim() === '') throw SETUP_ERRORS.emptyClientEntry(tool);
+  return entry;
+}

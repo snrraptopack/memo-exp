@@ -4,9 +4,10 @@ import { is } from 'yuku/utils';
 import { type Module, findAll } from '../../core/syntax';
 import type { ModulePlan, SourceInputPlan } from '../../core/plan/model';
 import type { Names } from '../../core/emit/names';
+import { hasLink, keepShortCircuits, observedLinks } from '../../core/emit/chains';
 import { copy, finishCopy, originOf } from '../../core/emit/copy';
 import { patternNames } from '../../core/emit/patterns';
-import { expression, identifier, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
+import { expression, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
 import { cleanJsxText } from '../../core/plan/jsx';
 import { snapshotCalls } from '../../core/resolve/ambient';
 import type { BindingNode } from '../../core/graph';
@@ -17,6 +18,7 @@ export function emitSourceFlow(
   _runtime: string,
   data: string,
   initial: ReadonlyMap<Node, Node>,
+  splitRoutes: ReadonlyMap<string, unknown> = new Map(),
 ) {
   const flow = plan.sourceFlow;
   const replacements = new Map(initial);
@@ -26,6 +28,13 @@ export function emitSourceFlow(
   const blockedSteps = sourceBlockedSteps(plan, names, data);
   const takenBindings = sourceTakeovers(plan, names, data);
   const changedBindings = sourceChanges(plan, names, data);
+
+  /** Lazy route-split component imports are removed by `splitRouteImports` and are never reactive suspension inputs. */
+  const isSplitRouteInput = (node: Node): boolean =>
+    splitRoutes.size > 0 && (is.Identifier(node) || is.JSXIdentifier(node)) && splitRoutes.has(node.name);
+  /** Convert any remaining `JSXIdentifier` collected from a JSX tag into a valid JS `Identifier`. */
+  const asExpression = (copied: Node): Expression =>
+    is.JSXIdentifier(copied) ? b.Identifier({ name: copied.name }) : (copied as Expression);
 
   const policyOf = (node: Node): Expression => {
     for (const ancestor of module.ancestors(node)) {
@@ -69,7 +78,11 @@ export function emitSourceFlow(
       site: stringLiteral(`${plan.module.path}:${node.start}`),
       value,
       policy: policyOf(node),
-      inputs: b.ArrayExpression({ elements: inputs.map((input) => finishCopy(copy(input as Expression, initial))) }),
+      inputs: b.ArrayExpression({
+        elements: inputs
+          .filter((input) => !isSplitRouteInput(input))
+          .map((input) => asExpression(finishCopy(copy(input as Expression, initial)))),
+      }),
       ...(keyValue === null ? {} : { key: finishCopy(copy(keyValue, initial)) }),
     });
   };
@@ -103,8 +116,10 @@ export function emitSourceFlow(
     });
   };
 
+  const effectInputProbes = new Map<Node, Node>();
+
   if (flow === undefined) {
-    return { replacements, policyOf, declarations, suspendValue, elementValue, blockedSteps, takenBindings, changedBindings };
+    return { replacements, policyOf, declarations, suspendValue, elementValue, blockedSteps, takenBindings, changedBindings, effectInputProbes };
   }
 
   const raw = (node: Node, ignore?: Node): Expression => {
@@ -131,6 +146,36 @@ export function emitSourceFlow(
 
     return finishCopy(value);
   };
+
+  // Detach `ownedSourceEffect`'s input list from `flow.payloadReads` so source handles stay raw
+  // for `waitingSourceInputs(...)` while preserving reactivity:
+  // - shared/module bindings (`initial.has(node)`) freeze against `initial` (`_read_x()`),
+  // - component-local bindings and props use a fresh probe identifier that `emitComponent` maps
+  //   onto raw `trackRead(...)` / `props.replacements` without unwrapping source handles.
+  for (const { call, kind, inputs } of plan.effects.calls) {
+    if (kind !== '$effect') continue;
+    const emitted = replacements.get(call);
+    if (emitted === undefined || !is.CallExpression(emitted)) continue;
+    const reader = emitted.arguments[2];
+    if (reader === undefined || !is.ArrowFunctionExpression(reader) || !is.ArrayExpression(reader.body)) continue;
+    reader.body.elements = inputs.map((node) => {
+      if (initial.has(node) || !is.Identifier(node)) {
+        return asExpression(raw(node));
+      }
+      const probe = b.Identifier({ name: node.name });
+      effectInputProbes.set(probe, node);
+      const binding = module.bindingOf(node);
+      const target = binding === null ? undefined : [...flow.bindingBuilders.keys()].find((entry) => entry.binding === binding);
+      if (target !== undefined) {
+        return expression('$$data.sourceBindingInput($$value, $$cell, void 0)', {
+          data,
+          value: probe,
+          cell: names.of(target.binding.declarations[0]!, '_sourceBinding'),
+        });
+      }
+      return probe;
+    });
+  }
 
   const payloadReadSet = new Set(flow.payloadReads);
   for (const node of flow.payloadReads) {
@@ -368,7 +413,11 @@ export function emitSourceFlow(
       site: stringLiteral(`${plan.module.path}:${group.start}`),
       children: childrenValue,
       policy,
-      inputs: b.ArrayExpression({ elements: suspended.map((node) => raw(node)) }),
+      inputs: b.ArrayExpression({
+        elements: suspended
+          .filter((node) => !isSplitRouteInput(node))
+          .map((node) => asExpression(raw(node))),
+      }),
     });
 
     replacements.set(group, expression('(($$policy) => $$children)($$data.mergeSourcePresentation($$inherited, $$props))', {
@@ -380,7 +429,14 @@ export function emitSourceFlow(
     }));
   }
 
-  keepShortCircuits(findAll(module.program, 'ChainExpression'), new Set(flow.memberObjects), replacements, names, data, declarations);
+  // `forms.result?.photos.map(…)`: a read wrapped in `readSourceValue(…)` ends the chain there, as an
+  // observed call does. A chain holding both is rewritten here, once (`keepObservedChains`).
+  const sourceReads = new Set<Node>(flow.memberObjects);
+  const sourceChains = findAll(module.program, 'ChainExpression').filter((chain) => hasLink(chain, sourceReads));
+  keepShortCircuits(sourceChains, new Set([...sourceReads, ...observedLinks(plan)]), replacements, names, declarations, {
+    links: sourceReads,
+    wrap: (value) => expression('$$data.readSourceValue($$value)', { data, value }),
+  });
 
   for (const fn of findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
     // A nested block can own reactive bindings without owning the function's readiness.
@@ -398,100 +454,7 @@ export function emitSourceFlow(
     }
   }
 
-  return { replacements, policyOf, declarations, suspendValue, elementValue, blockedSteps, takenBindings, changedBindings };
-}
-
-/** The next link down a chain of member reads and calls, or null at its start. */
-function chainLink(node: Node): Node | null {
-  if (is.MemberExpression(node)) return node.object;
-  if (is.CallExpression(node)) return node.callee;
-  if (is.TSNonNullExpression(node)) return node.expression;
-  return null;
-}
-
-type Link = Extract<Node, { type: 'MemberExpression' | 'CallExpression' }>;
-
-/**
- * `forms.result?.photos.map(…)`. A read wrapped in `readSourceValue(…)` ends the chain there,
- * so an optional link inside the wrapper no longer skips the rest: with no `result`, `.map`
- * would run on undefined. Such a chain tests the optional link's object first, once, in a
- * module variable, and runs the rest only past that test:
- *
- *     (_chainHead = readSourceValue(forms).result) == null ? void 0
- *       : readSourceValue(_chainHead.photos).map(…)
- *
- * A chain with several such links gets one test for each, innermost first, so any of them
- * still skips everything after it. Every rewrite is a replacement of an authored node, so
- * later passes still reach inside.
- */
-function keepShortCircuits(
-  chains: readonly Extract<Node, { type: 'ChainExpression' }>[],
-  wrapped: ReadonlySet<Node>,
-  replacements: Map<Node, Node>,
-  names: Names,
-  data: string,
-  declarations: Statement[],
-): void {
-  const temporary = (hint: string): string => {
-    const name = names.fresh(hint);
-    declarations.push(statement('let $$name;', { name }));
-    return name;
-  };
-
-  /**
-   * The outermost optional link from `start` down whose skip a wrapper would end. With
-   * `anyLink`, every optional link counts: the caller reads on from it outside the chain.
-   */
-  const brokenLink = (start: Node | null, anyLink: boolean): Link | null => {
-    let underWrap = anyLink;
-    for (let node = start; node !== null; node = chainLink(node)) {
-      underWrap ||= wrapped.has(node);
-      if (underWrap && (is.MemberExpression(node) || is.CallExpression(node)) && node.optional) return node;
-    }
-    return null;
-  };
-
-  /** Rewrites the broken link from `start` down, adding the tests to pass before the chain goes on. */
-  const lift = (start: Node | null, anyLink: boolean, tests: Expression[]): void => {
-    const link = brokenLink(start, anyLink);
-    // A link another pass already rewrote holds more than a source read: it stays as it was.
-    if (link === null || (replacements.has(link) && !wrapped.has(link))) return;
-
-    const head = temporary('_chainHead');
-    let rest: Node;
-    if (is.CallExpression(link) && is.MemberExpression(link.callee) && !is.Super(link.callee.object)
-      && !replacements.has(link.callee)) {
-      // `list.at?.(0)`: the method is called on the object it was read from. That object is read
-      // outside its own chain here, so each of its optional links needs a test of its own.
-      const method = link.callee;
-      const receiver = temporary('_chainReceiver');
-      lift(method.object, true, tests);
-      const read = { ...method, object: identifier(receiver), optional: false } as Node;
-      tests.push(method.optional
-        ? expression('$$receiver = $$object', { receiver, object: method.object })
-        : expression('($$receiver = $$object, $$head = $$read)', { receiver, object: method.object, head, read }));
-      if (method.optional) tests.push(expression('$$head = $$read', { head, read }));
-      rest = { ...link, callee: expression('$$head.call', { head }), arguments: [identifier(receiver), ...link.arguments], optional: false } as Node;
-    } else {
-      // A short-circuit inside the object leaves it undefined, which this link's test catches.
-      const object = is.MemberExpression(link) ? link.object : link.callee;
-      lift(chainLink(object), false, tests);
-      tests.push(expression('$$head = $$object', { head, object }));
-      rest = is.MemberExpression(link)
-        ? { ...link, object: identifier(head), optional: false } as Node
-        : { ...link, callee: identifier(head), optional: false } as Node;
-    }
-    replacements.set(link, wrapped.has(link) ? expression('$$data.readSourceValue($$value)', { data, value: rest }) : rest);
-  };
-
-  for (const chain of chains) {
-    const tests: Expression[] = [];
-    lift(chainLink(chain.expression), false, tests);
-    if (tests.length === 0) continue;
-    const value = tests.reduceRight<Node>((rest, test) => expression('($$test) == null ? void 0 : $$rest', { test, rest }), chain.expression);
-    // A wrapper around the whole chain (a guard) keeps its key; the rewrite goes inside it.
-    replacements.set(replacements.has(chain) ? chain.expression : chain, value);
-  }
+  return { replacements, policyOf, declarations, suspendValue, elementValue, blockedSteps, takenBindings, changedBindings, effectInputProbes };
 }
 
 /** Each invocation owns its pending builder records, alongside native bindings. */

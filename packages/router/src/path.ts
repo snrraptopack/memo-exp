@@ -440,11 +440,12 @@ function encodePathSegment(text: string, name: string): string {
       (c >= 48 && c <= 57) ||
       c === 45 ||
       c === 95 ||
-      c === 46
+      c === 46 ||
+      c === 64
     ) {
       continue;
     }
-    return encodeURIComponent(text);
+    return encodeURIComponent(text).replace(/%40/g, '@');
   }
   return text;
 }

@@ -106,22 +106,42 @@ export function Workspace() {
 
 Return only what the page shows. The result is sent to the browser.
 
-**Server functions.** Put the functions that need a session in their own folder,
-with a `_middleware.ts` that turns everyone else away:
+**Server functions.** Write the check once, as a [guard](./server-middleware.md#guards),
+and make the functions that need a session with it:
+
+```ts
+// server/guards.ts
+import { error } from '@auwla/server';
+import { define } from './define';
+
+export const member = define.guard(({ state }) => {
+  if (state.session === undefined) {
+    return error({ message: 'Sign in to continue.' }, { status: 401 });
+  }
+  return { session: state.session };
+});
+```
+
+```ts
+// server/functions/account/profile.ts
+import { member } from '#server/guards';
+
+export const getProfile = member.function({
+  async get({ state, services }) {
+    return services.users.profile(state.session.userId);
+  },
+});
+```
+
+The guard answers everyone else with a 401, and `state.session` is always there in
+the handler. To be sure no function in a folder is left open, list the guard in the
+folder's `_middleware.ts` as well. It still runs once:
 
 ```ts
 // server/functions/account/_middleware.ts
-import { error } from '@auwla/server';
-import { define } from '../../define';
+import { member } from '#server/guards';
 
-export const middleware = [
-  define.middleware((context, next) => {
-    if (context.state.session === undefined) {
-      return error({ message: 'Sign in to continue.' }, { status: 401 });
-    }
-    return next();
-  }),
-];
+export const middleware = [member];
 ```
 
 Signing in and signing up go in another folder, such as `server/functions/auth`.
@@ -198,7 +218,12 @@ next page loads as the new person too.
 reload everyone's data:
 
 ```ts
-live: ({ state }) => ['notifications', state.session!.userId],
+export const getNotifications = member.function({
+  async get({ state, services }) {
+    return services.notifications.of(state.session.userId);
+  },
+  live: ({ state }) => ['notifications', state.session.userId],
+});
 ```
 
 A key only decides who reloads. The function still has to load only what the user

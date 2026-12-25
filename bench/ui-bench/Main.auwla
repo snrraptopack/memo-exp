@@ -1,0 +1,91 @@
+import { getState } from './store';
+
+function TableCell({ text }: { text: string }) {
+  function onClick(e: MouseEvent) {
+    console.log('Clicked' + text);
+    e.stopPropagation();
+  }
+  return <td class="TableCell" onClick=onClick>text</td>;
+}
+
+function TableRow({ data }: { data: any }) {
+  return (
+    <tr class={data.active ? 'TableRow active' : 'TableRow'} data-id={data.id}>
+      <TableCell text={'#' + data.id} />
+      for (const cell of data.props) {
+        <TableCell text={cell} />
+      }
+    </tr>
+  );
+}
+
+function Table({ data }: { data: any }) {
+  return (
+    <table class="Table">
+      <tbody>
+        for (const item of data.items) {
+          <TableRow key={item.id} data={item} />
+        }
+      </tbody>
+    </table>
+  );
+}
+
+function AnimBox({ data }: { data: any }) {
+  return (
+    <div class="AnimBox" data-id={data.id}
+      style={'border-radius:' + (data.time % 10) + 'px;background:rgba(0,0,0,' + (0.5 + (data.time % 10) / 10) + ')'}
+    ></div>
+  );
+}
+
+function Anim({ data }: { data: any }) {
+  return (
+    <div class="Anim">
+      for (const item of data.items) {
+        <AnimBox key={item.id} data={item} />
+      }
+    </div>
+  );
+}
+
+function TreeLeaf({ data }: { data: any }) {
+  return <li class="TreeLeaf">data.id</li>;
+}
+
+function TreeNode({ data }: { data: any }) {
+  return (
+    <ul class="TreeNode">
+      for (const child of data.children) {
+        if (child.container) {
+          <TreeNode key={child.id} data={child} />
+        } else {
+          <TreeLeaf key={child.id} data={child} />
+        }
+      }
+    </ul>
+  );
+}
+
+function Tree({ data }: { data: any }) {
+  return (
+    <div class="Tree">
+      <TreeNode data={data.root} />
+    </div>
+  );
+}
+
+export function Main() {
+  const data = getState();
+  return (
+    <div class="Main">
+      if (data.location === 'table') {
+        <Table data={data.table} />
+      } else if (data.location === 'anim') {
+        <Anim data={data.anim} />
+      } else if (data.location === 'tree') {
+        <Tree data={data.tree} />
+      }
+    </div>
+  );
+}

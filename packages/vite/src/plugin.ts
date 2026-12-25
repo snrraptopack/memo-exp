@@ -26,9 +26,9 @@ import { normalizePath, searchForWorkspaceRoot } from 'vite';
 import { sendNodeResponse, toWebRequest } from '@auwla/adapters/node';
 import type { DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import {
-  BUILD_REPORT_FILE, buildReport, checkBudget, clearBuiltServer, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hostEntryModule, importCandidates,
-  initialPage, isSourcePath, isVercelRuntime, languageExtensions, nativePackages, normalizeProjectPath, pageFiles, projectPath, SETUP_ERRORS,
-  standaloneDeliveryModule, VERCEL_HANDLER, writeBuiltServer, writeLinkedTypes, writeVercelOutput,
+  BUILD_REPORT_FILE, buildReport, checkBudget, clearBuiltServer, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hasWranglerConfig, hostEntryModule, importCandidates,
+  initialPage, isSourcePath, isVercelRuntime, languageExtensions, nativePackages, normalizeProjectPath, pageFiles, projectPath, requireClientEntry,
+  standaloneDeliveryModule, VERCEL_HANDLER, writeBuiltServer, writeCloudflareStaticOutput, writeLinkedTypes, writeVercelOutput, writeVercelStaticOutput,
   type Application, type ApplicationBuild, type ApplicationUpdate, type BundleFile, type CompileError, type DeliveryOptions, type ProjectBuild,
   type SourceLanguage,
 } from '@auwla/compiler';
@@ -61,8 +61,8 @@ type Side = 'client' | 'server';
 const VITE_CONFIG_FILE = 'vite.config.ts';
 
 export function auwla(options: AuwlaViteOptions): Plugin {
-  if (options.clientEntry.trim() === '') throw SETUP_ERRORS.emptyClientEntry();
-  const { clientEntry, serverEntry, server: serverFolder, runtime = 'bun', languages } = options;
+  const clientEntry = requireClientEntry(options, 'vite');
+  const { serverEntry, server: serverFolder, runtime = 'bun', languages } = options;
   const vercel = isVercelRuntime(runtime);
   // Files a source language owns (`.auwla`) are compiled, resolved and hot-updated like `.tsx` ones.
   const extensions = languageExtensions(languages);
@@ -132,10 +132,17 @@ export function auwla(options: AuwlaViteOptions): Plugin {
   /** The warnings printed for the last build, so an edit prints only those it brought. */
   let printedWarnings = new Set<string>();
 
-  /** The server program's warnings (`CompiledModules.warnings`), as the compiler writes them. */
+  /** Compiler warnings from the client and server programs (`CompiledModules.warnings`). */
   function printWarnings(build: ApplicationBuild): void {
-    if (build.server === undefined || !build.server.ok) return;
-    const lines = new Set((build.server.warnings ?? []).map(formatWarning));
+    const warnings = [
+      ...(build.client.ok ? build.client.warnings ?? [] : []),
+      ...(build.server?.ok ? build.server.warnings ?? [] : []),
+    ];
+    if (warnings.length === 0) {
+      printedWarnings = new Set();
+      return;
+    }
+    const lines = new Set(warnings.map(formatWarning));
     for (const line of lines) {
       if (!printedWarnings.has(line)) config?.logger.warn(line);
     }
@@ -359,10 +366,26 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       if (client === undefined) throw new Error('auwla: missing client build environment');
       await clearBuiltServer(client.config.root);
       await builder.build(client);
-      if (serverEntry === undefined) return;
+      const clientDirectory = resolve(client.config.root, client.config.build.outDir);
+      if (serverEntry === undefined) {
+        if (vercel) {
+          const output = await writeVercelStaticOutput({
+            root: client.config.root,
+            clientDirectory,
+            base: client.config.base,
+          });
+          client.config.logger.info(`auwla: wrote ${output}`);
+        } else if (runtime === 'cloudflare' && !hasWranglerConfig(client.config.root)) {
+          const output = await writeCloudflareStaticOutput({
+            root: client.config.root,
+            clientDirectory,
+          });
+          client.config.logger.info(`auwla: wrote ${output}`);
+        }
+        return;
+      }
       const ssr = builder.environments.ssr;
       if (ssr === undefined) throw new Error('auwla: missing server build environment');
-      const clientDirectory = resolve(client.config.root, client.config.build.outDir);
       const serverDirectory = resolve(ssr.config.root, ssr.config.build.outDir);
       clientFolder = relative(serverDirectory, clientDirectory).replaceAll('\\', '/');
       productionDelivery = {
@@ -674,10 +697,15 @@ function sideOf(environment: string): Side {
 }
 
 /** The compiler options the Vite options carry; the compiler ignores the old compiler's others. */
-function compileOptions(options: AuwlaViteOptions): { runtimePath?: string; languages?: readonly SourceLanguage[] } {
+function compileOptions(options: AuwlaViteOptions): {
+  runtimePath?: string;
+  languages?: readonly SourceLanguage[];
+  plain?: readonly string[];
+} {
   return {
     ...(options.runtimePath === undefined ? {} : { runtimePath: options.runtimePath }),
     ...(options.languages === undefined ? {} : { languages: options.languages }),
+    ...(options.plain === undefined ? {} : { plain: options.plain }),
   };
 }
 

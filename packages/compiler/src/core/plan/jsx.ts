@@ -2,20 +2,9 @@
  * JSX facts shared by planning: whitespace, names, and which markup the HTML
  * parser would rebuild differently from the JSX tree.
  */
-import type { Expression, Node } from 'yuku';
+import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
-
-/** Parentheses and erased type annotations do not change the returned value. */
-export function unwrap(expression: Expression): Expression;
-export function unwrap(expression: Node): Node;
-export function unwrap(expression: Node): Node {
-  let current = expression;
-  while (is.ParenthesizedExpression(current) || is.TSAsExpression(current)
-    || is.TSSatisfiesExpression(current) || is.TSNonNullExpression(current)) {
-    current = current.expression;
-  }
-  return current;
-}
+export { unwrap } from '../syntax';
 
 /** Elements with no closing tag in HTML. */
 export const VOID_ELEMENTS = new Set([
@@ -133,7 +122,7 @@ const PHRASING = new Set([
 
 /** An element the parser closes when the same kind opens inside it. */
 const NOT_SELF_NESTING = new Set(['a', 'form', 'button', 'li', 'dt', 'dd', 'nobr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
-const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+export const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 
 // Only proven ordinary HTML elements use parsing as a creation shortcut.
 // Everything else is still accepted and uses native DOM creation. In particular,

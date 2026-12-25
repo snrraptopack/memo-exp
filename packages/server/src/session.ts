@@ -17,7 +17,6 @@ import {
   runWithApplicationRuntime,
   unregisterSubtree,
   rootFactoryStore,
-  setScheduler,
   resetScheduler,
   type ApplicationRuntime,
   type DocumentLike,
@@ -32,23 +31,31 @@ import {
 import {
   createMemoryRouteHistory,
   createRouteRuntime,
-  runWithRouteRuntime,
   type RouteRuntime,
 } from '@auwla/router';
 import {
+  activateRouteRuntime,
   prepareInitialRoutedRuntime,
   RoutedPreparationRedirectError,
+  routeTableAt,
+  runWithLazyRouteRuntime,
   serializeRoutedPreparationState,
+  type LazyRouteRuntime,
 } from '@auwla/router/internal';
 import {
   createDataRuntime,
-  runWithDataRuntime,
   type DataRuntime,
 } from '@auwla/data';
-import { nextDataRuntimeSettlement, restoreServerForm } from '@auwla/data/internal';
+import {
+  nextDataRuntimeSettlement,
+  restoreServerForm,
+  runWithLazyDataRuntime,
+  type LazyDataRuntime,
+} from '@auwla/data/internal';
+import type { ViewDocument } from '@auwla/runtime';
 import type { RenderOptions, RenderPayload } from './index';
 import { serverRootId, type ServerComponent } from './root-id';
-import { writeCreations, type StringRenderableNode } from './string-document';
+import { writeCreations } from './creation-numbers';
 
 /**
  * How data settlement concluded:
@@ -65,13 +72,25 @@ export interface SessionTier {
   readonly document: DocumentLike;
   /** A successful render hands its application runtime to the caller. */
   readonly callerOwnsRuntime?: boolean;
-  /** String writers preserve empty text addresses for fixed browser bindings. */
-  readonly configureInitialBindings?: () => void;
+  /** Synchronous shell renders never flush async microtask commits. */
+  readonly synchronous?: boolean;
 }
 
 const DEFAULT_SETTLE_TIMEOUT = 5000;
 const SHELL: RenderSettlement = Object.freeze({ status: 'shell' });
+const NOOP_SCHEDULER = (): void => {};
 let sessionSequence = 0;
+
+/**
+ * Whether what renders on `document` creates nodes, which the browser numbers as it creates them
+ * (`runtime/src/adoption.ts`, `numberedDocument`). A server program creates views and records, each
+ * taking its numbers from `creations` (`runtime/src/view.ts`), so the server's own document is not
+ * numbered and its clones pay no proxy. Only a DOM the reference renderer is given (`dom.ts`),
+ * where a browser's program renders, numbers its nodes.
+ */
+function rendersNodes(document: DocumentLike): boolean {
+  return (document as Partial<ViewDocument>).cloneView === undefined;
+}
 
 function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('Server render aborted', 'AbortError');
@@ -79,20 +98,79 @@ function abortReason(signal: AbortSignal): unknown {
 
 export class RenderSession {
   readonly applicationRuntime: ApplicationRuntime;
-  readonly routeRuntime: RouteRuntime;
-  readonly dataRuntime: DataRuntime;
   readonly rootId: string;
   readonly initialDelivery;
   settlement: RenderSettlement = SHELL;
 
-  /** Each created node's number, for HTML a browser adopts. */
-  readonly creationIds = new WeakMap<object, string>();
+  /** Created lazily when markers or route/data access need them. */
+  private _creationIds: WeakMap<object, string> | null = null;
+  private _routeRuntime: RouteRuntime | null = null;
+  private _dataRuntime: DataRuntime | null = null;
   /** Set only when rendering with markers. */
   readonly creations: Creations | undefined;
-  private readonly controller = new AbortController();
+  /** Created lazily so synchronous renders allocate no AbortController. */
+  private _controller: AbortController | null = null;
   private readonly unlinkSignals: Array<() => void> = [];
   private retained = false;
   private disposed = false;
+
+  get creationIds(): WeakMap<object, string> {
+    return (this._creationIds ??= new WeakMap());
+  }
+
+  private readonly routeLazy: LazyRouteRuntime = {
+    get: () => {
+      if (this._routeRuntime === null) {
+        const runtime = createRouteRuntime({
+          routeHistory: createMemoryRouteHistory({
+            initialEntries: [this.options.url ?? '/'],
+          }),
+          // An application's base names its table too (`RenderOptions.basePath`).
+          ...(this.options.basePath === undefined ? {} : { basePath: this.options.basePath, resolver: routeTableAt(this.options.basePath) }),
+        });
+        this._routeRuntime = runtime;
+        activateRouteRuntime(runtime);
+      }
+      return this._routeRuntime;
+    },
+  };
+
+  private readonly dataLazy: LazyDataRuntime = {
+    get: () => {
+      if (this._dataRuntime === null) {
+        // Relative targets stay relative: the request's own fetch (serve()'s
+        // in-memory dispatch, or the caller's) resolves them against the request.
+        // Without `baseURL: null` a process-wide `location`, from a DOM shim or
+        // Deno's `--location`, would silently send them to another origin.
+        this._dataRuntime = createDataRuntime({
+          baseURL: null,
+          ...(this.options.fetch === undefined ? {} : { fetch: this.options.fetch }),
+        });
+      }
+      return this._dataRuntime;
+    },
+  };
+
+  get routeRuntime(): RouteRuntime {
+    this.routeLazy.get();
+    return this._routeRuntime!;
+  }
+
+  get dataRuntime(): DataRuntime {
+    this.dataLazy.get();
+    return this._dataRuntime!;
+  }
+
+  private get controller(): AbortController {
+    if (this._controller === null) {
+      const controller = new AbortController();
+      // Abort releases in-flight request data immediately rather than at the
+      // asynchronous disposal that follows the rejected render.
+      controller.signal.addEventListener('abort', () => this._dataRuntime?.clear(), { once: true });
+      this._controller = controller;
+    }
+    return this._controller;
+  }
 
   constructor(
     private readonly component: ServerComponent,
@@ -107,25 +185,12 @@ export class RenderSession {
     this.creations = creations;
     this.applicationRuntime = createApplicationRuntime(`ssr-${++sessionSequence}`, {
       mode: tier.mode,
-      document: creations === undefined ? tier.document : numberedDocument(tier.document, creations),
+      document: creations !== undefined && rendersNodes(tier.document) ? numberedDocument(tier.document, creations) : tier.document,
       effects: 'disabled',
       refs: 'disabled',
       ...(creations === undefined ? {} : { creations }),
       // A server page's `<style>` elements carry it (`runtime/src/content-region.ts`).
       ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
-    });
-    this.routeRuntime = createRouteRuntime({
-      routeHistory: createMemoryRouteHistory({
-        initialEntries: [options.url ?? '/'],
-      }),
-    });
-    // Relative targets stay relative: the request's own fetch (serve()'s
-    // in-memory dispatch, or the caller's) resolves them against the request.
-    // Without `baseURL: null` a process-wide `location`, from a DOM shim or
-    // Deno's `--location`, would silently send them to another origin.
-    this.dataRuntime = createDataRuntime({
-      baseURL: null,
-      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     });
     if (options.nativeForm !== undefined) {
       restoreServerForm(this.dataRuntime, options.nativeForm.state, options.nativeForm.fields);
@@ -136,21 +201,17 @@ export class RenderSession {
       throw new Error('auwla: server HTML and browser binding contracts do not match');
     }
     this.initialDelivery = options.initialKey === undefined ? undefined : delivery;
-    if (this.initialBindings) tier.configureInitialBindings?.();
     // The session owns asynchronous update failures too. Preserve the normal
     // microtask drain, but reject this render instead of reporting a process-
     // global exception and serializing partially updated HTML.
-    runWithApplicationRuntime(this.applicationRuntime, () => setScheduler(flush => {
-      queueMicrotask(() => {
-        if (this.disposed || this.signal.aborted) return;
-        try { flush(); } catch (error) { this.abort(error); }
-      });
-    }));
-    // Abort releases in-flight request data immediately rather than at the
-    // asynchronous disposal that follows the rejected render.
-    this.controller.signal.addEventListener('abort', () => this.dataRuntime.clear(), {
-      once: true,
-    });
+    this.applicationRuntime.state.scheduler = tier.synchronous === true
+      ? NOOP_SCHEDULER
+      : flush => {
+          queueMicrotask(() => {
+            if (this.disposed || this._controller?.signal.aborted) return;
+            try { flush(); } catch (error) { this.abort(error); }
+          });
+        };
     this.link(options.signal);
     this.link(options.routedContext?.request.signal);
     if (options.deadline !== undefined) {
@@ -175,8 +236,8 @@ export class RenderSession {
 
   /** Run `fn` with this session's runtimes active, sync or async. */
   run<T>(fn: () => T): T {
-    return runWithRouteRuntime(this.routeRuntime, () =>
-      runWithDataRuntime(this.dataRuntime, () =>
+    return runWithLazyRouteRuntime(this.routeLazy, () =>
+      runWithLazyDataRuntime(this.dataLazy, () =>
         runWithApplicationRuntime(this.applicationRuntime, fn),
       ),
     );
@@ -244,7 +305,7 @@ export class RenderSession {
   }
 
   mount(): Node {
-    this.signal.throwIfAborted();
+    if (this._controller?.signal.aborted) this._controller.signal.throwIfAborted();
     if (this.initialDelivery?.html !== undefined) {
       const writer = this.tier.document.htmlWriter;
       if (writer === undefined) throw new Error('auwla: initial delivery requires the string renderer');
@@ -313,12 +374,14 @@ export class RenderSession {
   }
 
   /**
-   * A node's HTML. Compiler output (it clones templates) carries each created node's number,
-   * which a browser adopts (`runtime/src/adoption.ts`); the old compiler's output does not.
+   * A node's HTML. A render that cloned a template carries each created node's number, which a
+   * browser adopts (`runtime/src/adoption.ts`).
    */
-  serialize(node: StringRenderableNode, markers = this.markers, initialBindings = this.initialBindings): string {
+  serialize(node: { toString(markers: boolean, initialTexts?: boolean): string }, markers = this.markers, initialBindings = this.initialBindings): string {
     const write = () => node.toString(markers, initialBindings);
-    return this.creations?.cloned === true ? writeCreations(this.creationIds, write) : write();
+    return this.creations?.cloned === true && this._creationIds !== null
+      ? writeCreations(this._creationIds, write)
+      : write();
   }
 
   /** Wrap serialized application HTML in the hydration root marker pair. */
@@ -354,7 +417,9 @@ export class RenderSession {
   dispose(failed = false): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const unlink of this.unlinkSignals.splice(0)) unlink();
+    if (this.unlinkSignals.length > 0) {
+      for (const unlink of this.unlinkSignals.splice(0)) unlink();
+    }
     const errors: unknown[] = [];
     const attempt = (step: () => void): void => {
       try { step(); } catch (error) { errors.push(error); }
@@ -363,8 +428,8 @@ export class RenderSession {
       attempt(() => runWithApplicationRuntime(this.applicationRuntime, () =>
         unregisterSubtree(this.rootId)));
     }
-    attempt(() => this.routeRuntime.dispose());
-    attempt(() => this.dataRuntime.clear());
+    attempt(() => this._routeRuntime?.dispose());
+    attempt(() => this._dataRuntime?.clear());
     if (failed || !this.retained) attempt(() => this.applicationRuntime.dispose());
     if (errors.length > 0) throw errors[0];
   }

@@ -5,9 +5,11 @@
  * value it is sent, its own read, one shared with others, or a scheduled check, and a refusal ends
  * the read with that answer.
  */
-import { describe, expect, it, vi } from 'bun:test';
+import { describe, expect, it, spyOn, vi } from 'bun:test';
 import { createServerFunctionRoutes, createServerRouter } from '../src/http-router';
 import { liveHub } from '../src/live';
+import { LiveBusConnection, memoryBus } from '../src/live-bus';
+import { replyToSocket } from '../src/websocket/definition';
 import { createSocketRooms } from '../src/websocket/room';
 import { prepareSocket } from '../src/websocket/upgrade';
 
@@ -172,6 +174,117 @@ it('closes a WebSocket at its next message once its session ended', async () => 
   expect(sent.at(-1)).toContain('"status":401');
   expect(closed).toEqual([[1008, 'Access ended']]);
   rooms.close(connection);
+});
+
+describe('a WebSocket that only listens', () => {
+  /** A room whose peers' access is `answers[name]`, on a clock the test moves. */
+  function chatRoom(bus?: LiveBusConnection) {
+    const answers: Record<string, () => Promise<Response | undefined>> = {};
+    const checks: string[] = [];
+    const rooms = createSocketRooms();
+    let now = 1_000;
+    const clock = spyOn(performance, 'now').mockImplementation(() => now);
+    const join = async (name: string) => {
+      const frames: { type: string; value?: unknown }[] = [];
+      const closed: number[] = [];
+      answers[name] = async () => undefined;
+      const connection = rooms.open({
+        room: 'chat',
+        access: () => { checks.push(name); return answers[name]!(); },
+        session: { message: (value: unknown) => value === 'private' ? replyToSocket('ok') : value, close: () => `${name} left` },
+      }, { send: (text) => { frames.push(JSON.parse(text)); }, close: (code) => { closed.push(code); } }, bus);
+      await flush();
+      return {
+        closed,
+        heard: () => frames.filter((frame) => frame.type === 'message').map((frame) => frame.value),
+        say: async (value: string) => { rooms.message(connection, JSON.stringify({ id: 1, value })); await flush(); },
+      };
+    };
+    return { join, answers, checks, later: (milliseconds: number) => { now += milliseconds; }, restore: () => clock.mockRestore() };
+  }
+  const refuse = (status: number) => async () => new Response('No', { status });
+
+  it('hears nothing more once its session ended, though it never sends', async () => {
+    const room = chatRoom();
+    try {
+      const ada = await room.join('ada');
+      const bob = await room.join('bob');
+      await ada.say('one');
+      expect(bob.heard()).toEqual(['one']);
+
+      room.answers.bob = refuse(401);
+      room.later(5_000);
+      await ada.say('secret');
+      expect(bob.heard()).toEqual(['one']);
+      expect(bob.closed).toEqual([1008]);
+      // The room goes on, and hears that he left.
+      expect(ada.heard()).toEqual(['one', 'secret', 'bob left']);
+    } finally {
+      room.restore();
+    }
+  });
+
+  it('hears nothing more from another instance either', async () => {
+    const bus = memoryBus();
+    const room = chatRoom(new LiveBusConnection(bus));
+    try {
+      const bob = await room.join('bob');
+      room.answers.bob = refuse(401);
+      room.later(5_000);
+      await new LiveBusConnection(bus).publishRoom('chat', '{"type":"message","value":"secret"}');
+      await flush();
+      expect(bob.heard()).toEqual([]);
+      expect(bob.closed).toEqual([1008]);
+    } finally {
+      room.restore();
+    }
+  });
+
+  it('is asked for at most every 5 seconds, and only for a message to the room', async () => {
+    const room = chatRoom();
+    try {
+      const ada = await room.join('ada');
+      await room.join('bob');
+      const asked = () => room.checks.filter((name) => name === 'bob').length;
+      for (let count = 0; count < 10; count++) await ada.say('fast');
+      expect(asked()).toBe(0);
+      room.later(5_000);
+      await ada.say('private');
+      expect(asked()).toBe(0);
+      for (let count = 0; count < 10; count++) await ada.say('fast');
+      expect(asked()).toBe(1);
+      room.later(5_000);
+      await ada.say('again');
+      expect(asked()).toBe(2);
+    } finally {
+      room.restore();
+    }
+  });
+
+  it('connects again after a check that failed instead of refusing', async () => {
+    const logged = spyOn(console, 'error').mockImplementation(() => {});
+    const room = chatRoom();
+    try {
+      const ada = await room.join('ada');
+      const away = await room.join('away');
+      const broken = await room.join('broken');
+      room.answers.away = refuse(503);
+      room.answers.broken = async () => { throw new Error('database is away'); };
+      room.later(5_000);
+      await ada.say('secret');
+      // The browser leaves a socket closed with 1008 closed, and opens any other again.
+      expect([away.closed, broken.closed]).toEqual([[1013], [1013]]);
+      expect([...away.heard(), ...broken.heard()]).toEqual([]);
+
+      room.answers.ada = refuse(503);
+      await ada.say('mine');
+      expect(ada.closed).toEqual([1013]);
+      expect(ada.heard()).not.toContain('mine');
+    } finally {
+      room.restore();
+      logged.mockRestore();
+    }
+  });
 });
 
 it('runs the middleware once when a read opens, as before', async () => {

@@ -1,5 +1,5 @@
 import { waitFor } from '../../../test-support/helpers';
-import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { beforeEach, describe, expect, it, spyOn, vi } from 'bun:test';
 import {
   createRouteRuntime,
   createMemoryRouteHistory,
@@ -480,6 +480,49 @@ describe('route runtime', () => {
     expect(await completion).toMatchObject({ name: 'AbortError' });
     expect(runtime.route.pathname).toBe('/newer');
     runtime.dispose();
+  });
+
+  it('logs failed route loads via console.error when no navigation error listener is registered', async () => {
+    const boom = new Error('broken route chunk');
+    const runtime = createRouteRuntime({
+      environment: {},
+      routes: [
+        { id: 'home', pattern: '/' },
+        {
+          id: 'broken',
+          pattern: '/broken',
+          metadata: {
+            componentKey: './Broken.tsx#Broken',
+            moduleLoader: () => Promise.reject(boom),
+          },
+        },
+      ],
+    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const attempt = runtime.navigate('/broken');
+      expect(attempt.status).toBe('preparing');
+      if (attempt.status !== 'preparing') throw new Error('expected preparation');
+      await expect(attempt.finished).rejects.toBe(boom);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(String(spy.mock.calls[0]?.[0])).toContain('/broken');
+      expect(spy.mock.calls[0]?.[1]).toBe(boom);
+
+      // Once an app subscribes to navigation errors, the router delegates reporting to it.
+      const seen: unknown[] = [];
+      const unsubscribe = runtime.subscribeNavigation(event => {
+        if (event.phase === 'error') seen.push(event.error);
+      });
+      const second = runtime.navigate('/broken');
+      if (second.status !== 'preparing') throw new Error('expected preparation');
+      await expect(second.finished).rejects.toBe(boom);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(seen).toEqual([boom]);
+      unsubscribe();
+    } finally {
+      spy.mockRestore();
+      runtime.dispose();
+    }
   });
 
   it('retains the plain routed state object across visits and transport', async () => {
@@ -1020,6 +1063,39 @@ describe('route runtime', () => {
     expect(runtime.route.signal).not.toBe(previous);
     expect(runtime.route.signal.aborted).toBe(false);
     runtime.dispose();
+  });
+
+  it('makes a location signal and an abort reason only when needed, and aborts a read signal on disposal', () => {
+    // Since 2026-12-12 the controller is made on the first read, so a server render, which reads
+    // none, builds no abort reason when it is disposed.
+    const abort = spyOn(AbortController.prototype, 'abort');
+    // Nor an abort reason for a preparation or history retry that is not waiting.
+    const Native = globalThis.DOMException;
+    let made = 0;
+    globalThis.DOMException = class extends Native {
+      constructor(...args: ConstructorParameters<typeof DOMException>) {
+        super(...args);
+        made++;
+      }
+    } as typeof DOMException;
+    try {
+      const unread = createRouteRuntime(browserEnvironment());
+      unread.navigate('/next');
+      made = 0;
+      unread.dispose();
+      expect(abort).not.toHaveBeenCalled();
+      expect(made).toBe(0);
+      // A signal read after disposal is aborted, as before.
+      expect(unread.route.signal.aborted).toBe(true);
+
+      const read = createRouteRuntime(browserEnvironment());
+      const signal = read.route.signal;
+      read.dispose();
+      expect(signal.aborted).toBe(true);
+    } finally {
+      abort.mockRestore();
+      globalThis.DOMException = Native;
+    }
   });
 
   it('publishes an active nested match chain and merged parameters atomically', () => {

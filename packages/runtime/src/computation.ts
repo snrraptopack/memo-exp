@@ -1,7 +1,8 @@
 /** Dependencies reached through compiled callbacks during an opaque computation. */
-import { getExtensionStore, onCommitFinished, onEntityDispose, type Entity } from './kernel';
+import { getExtensionStore, onCommitFinished, onEntityDispose, peekExtensionStore, type ApplicationRuntime, type Entity } from './kernel';
 import { advanceWriteEpoch } from './write-epoch';
 import { recoveryHooks } from './recovery-hooks';
+import type { WriteBatch } from './write-batch';
 
 type Version = () => number;
 interface Dependency {
@@ -26,6 +27,8 @@ const keyedIndexes = new WeakMap<object, KeyedIndex>();
 
 /** A running computation. Maps and sets are created on first use: most sites track nothing. */
 interface Frame {
+  /** A saved scope can refer to this frame again after the current read. */
+  captured?: boolean;
   dependencies: Map<object, Dependency> | null;
   /** Bindings this run assigned as its own output (`noteOwnOutput`). */
   writes: Set<object> | null;
@@ -45,7 +48,9 @@ function noteReadAfterEdit(frame: Frame, key: object): void {
 
 interface ComputationStore {
   current: Frame | null;
+  spareSite?: Computation | undefined;
   notifying: Set<Computation> | null;
+  singleNotifying: Computation | null;
   queuedRecovery: boolean;
 }
 
@@ -53,6 +58,7 @@ function store(): ComputationStore {
   return getExtensionStore('aw:computation', () => ({
     current: null,
     notifying: null,
+    singleNotifying: null,
     queuedRecovery: false,
   }));
 }
@@ -71,6 +77,21 @@ function ownershipReference(): WeakRef<OwnedComputations> {
   return getExtensionStore('aw:computation-ownership-reference', () => new WeakRef(owned()));
 }
 
+function ownershipReferenceFor(runtime: ApplicationRuntime | undefined): WeakRef<OwnedComputations> {
+  if (runtime === undefined) return ownershipReference();
+  const extensions = runtime.state.extensions;
+  const existing = extensions.get('aw:computation-ownership-reference') as WeakRef<OwnedComputations> | undefined;
+  if (existing !== undefined) return existing;
+  let owners = extensions.get('aw:owned-computations') as OwnedComputations | undefined;
+  if (owners === undefined) {
+    owners = new Map<string, Set<Computation>>();
+    extensions.set('aw:owned-computations', owners);
+  }
+  const ref = new WeakRef(owners);
+  extensions.set('aw:computation-ownership-reference', ref);
+  return ref;
+}
+
 /** Create the callback outside a notification wave's lexical environment. */
 function scheduleRecovery(state: ComputationStore): void {
   if (state.queuedRecovery) {
@@ -80,14 +101,17 @@ function scheduleRecovery(state: ComputationStore): void {
   globalThis.queueMicrotask(() => {
     state.queuedRecovery = false;
     state.notifying = null;
+    state.singleNotifying = null;
   });
 }
 
 onEntityDispose((id) => {
-  for (const computation of owned().get(id) ?? []) {
-    computation.dispose();
-  }
-  owned().delete(id);
+  const owners = peekExtensionStore<OwnedComputations>('aw:owned-computations');
+  if (owners === undefined || owners.size === 0) return;
+  const computations = owners.get(id);
+  if (computations === undefined) return;
+  for (const computation of computations) computation.dispose();
+  owners.delete(id);
 });
 
 /**
@@ -114,31 +138,79 @@ function noteOwnEdit(written: object): void {
   (current.edited ??= new Set()).add(written);
 }
 
+/**
+ * Single-key publish fast path: avoids allocating `Set`s and key arrays for the
+ * common case of one shared binding with 0 or 1 subscriber and no keyed index.
+ */
+export function publishVersion(key: object, written?: object): void {
+  advanceWriteEpoch();
+  if (written !== undefined) noteOwnEdit(written);
+  const subs = subscribers.get(key);
+  const keyed = keyedIndexes.get(key);
+  if ((subs === undefined || subs.size === 0) && keyed === undefined) return;
+  const state = store();
+  const outer = state.notifying === null && state.singleNotifying === null;
+  if (outer) {
+    scheduleRecovery(state);
+  }
+  if (keyed === undefined && subs !== undefined && subs.size === 1) {
+    const computation = subs.values().next().value!;
+    if (state.singleNotifying === computation || state.notifying?.has(computation) === true) {
+      return;
+    }
+    if (outer) {
+      state.singleNotifying = computation;
+      computation.notify!();
+      state.singleNotifying = null;
+      state.notifying = null;
+    } else {
+      const notified = state.notifying ?? (state.notifying = new Set([state.singleNotifying!]));
+      notified.add(computation);
+      computation.notify!();
+    }
+    return;
+  }
+  publishVersionsInternal([key], state, outer);
+}
+
 export function publishVersions(keys: readonly object[], written?: object): void {
+  if (keys.length === 1) {
+    publishVersion(keys[0]!, written);
+    return;
+  }
   advanceWriteEpoch();
   if (written !== undefined) noteOwnEdit(written);
   const state = store();
-
-  // A shared memo can publish another version while its subscriber runs. Keep
-  // one notification set for the whole wave so cycles cannot notify forever.
-  const outer = state.notifying === null;
-  const notified = state.notifying ?? new Set<Computation>();
-  state.notifying = notified;
+  const outer = state.notifying === null && state.singleNotifying === null;
   if (outer) {
     // A throwing subscriber skips the synchronous reset below. Recover once
     // per application task, without capturing this wave's subscriber set.
     scheduleRecovery(state);
   }
+  publishVersionsInternal(keys, state, outer);
+}
+
+function publishVersionsInternal(keys: readonly object[], state: ComputationStore, outer: boolean): void {
+  // A shared memo can publish another version while its subscriber runs. Keep
+  // one notification set for the whole wave so cycles cannot notify forever.
+  const notified = state.notifying ?? (state.singleNotifying !== null ? new Set([state.singleNotifying]) : new Set<Computation>());
+  state.notifying = notified;
 
   const notifications = new Set<Computation>();
   for (const key of keys) {
-    for (const computation of subscribers.get(key) ?? []) {
-      notifications.add(computation);
+    const subs = subscribers.get(key);
+    if (subs !== undefined) {
+      for (const computation of subs) {
+        notifications.add(computation);
+      }
     }
     const keyed = keyedIndexes.get(key);
     if (keyed !== undefined) {
       for (const computation of keyed.matched) notifications.add(computation);
-      for (const computation of keyed.byValue.get(keyed.value()) ?? []) notifications.add(computation);
+      const matchedByValue = keyed.byValue.get(keyed.value());
+      if (matchedByValue !== undefined) {
+        for (const computation of matchedByValue) notifications.add(computation);
+      }
     }
   }
   for (const computation of notifications) {
@@ -151,6 +223,7 @@ export function publishVersions(keys: readonly object[], written?: object): void
   }
   if (outer) {
     state.notifying = null;
+    state.singleNotifying = null;
   }
 }
 
@@ -270,15 +343,19 @@ export function resetComputationScope(): void {
   const state = store();
   state.current = null;
   state.notifying = null;
+  state.singleNotifying = null;
 }
 
 export function captureComputationScope(): () => void {
   const state = store();
   const frame = state.current;
+  if (frame !== null) frame.captured = true;
   const notifying = state.notifying;
+  const singleNotifying = state.singleNotifying;
   return () => {
     state.current = frame;
     state.notifying = notifying;
+    state.singleNotifying = singleNotifying;
   };
 }
 
@@ -297,6 +374,7 @@ recoveryHooks.captureComputations = captureComputationScope;
  * A computation runs as its own frame; it is never begun again while running.
  */
 class Computation implements Frame {
+  declare captured?: boolean;
   dependencies: Map<object, Dependency> | null = null;
   writes: Set<object> | null = null;
   edited: Set<object> | null = null;
@@ -311,11 +389,11 @@ class Computation implements Frame {
   private subscriptions: object[] | null = null;
   private keyedSubscriptions: { readonly index: KeyedIndex; readonly equals: unknown }[] | null = null;
   private owner: Set<Computation> | undefined;
-  private readonly owners: WeakRef<OwnedComputations> | undefined;
-  private readonly entityId: string | undefined;
+  private owners: WeakRef<OwnedComputations> | undefined;
+  private entityId: string | undefined;
 
   constructor(
-    readonly notify: (() => void) | undefined,
+    private notifier: (() => void) | undefined,
     entity: Entity | undefined,
     private readonly keepsOwnWrites = false,
   ) {
@@ -323,6 +401,77 @@ class Computation implements Frame {
     // empty collector. Prop-guarded row sites often discover no hidden reads.
     this.owners = entity === undefined ? undefined : ownershipReference();
     this.entityId = entity?.id;
+  }
+
+  get notify(): (() => void) | undefined {
+    return this.notifier;
+  }
+
+  static beginSite(frame: Computation | null): Computation {
+    if (frame === null || frame.notifier === undefined) {
+      // A borrowed frame still on the site at re-entry belongs to a failed
+      // read. Leave it alone, just as we leave an enclosing site's frame.
+      const state = store();
+      frame = state.spareSite ?? new Computation(undefined, undefined);
+      state.spareSite = undefined;
+      frame.enter(state);
+    } else {
+      frame.begin();
+    }
+    return frame;
+  }
+
+  private emptyFrame(): boolean {
+    return !this.captured && this.dependencies === null && this.writes === null && this.edited === null;
+  }
+
+  private onDispose: (() => void) | undefined;
+
+  /** Only an uninterrupted, empty read may give its frame back. */
+  recycleIfEmpty(forceLeave: boolean): boolean {
+    if (forceLeave) {
+      const state = store();
+      if (this.running && state.current === this) this.leave(state);
+      if (this.notifier === undefined && this.emptyFrame()) state.spareSite = this;
+      return true;
+    }
+    if (this.notifier === undefined) {
+      const state = store();
+      if (this.running && state.current === this && this.emptyFrame()) {
+        this.leave(state);
+        state.spareSite = this;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Promote before settlement, which can itself call application code or throw. */
+  endSite(batch: WriteBatch, id: string): Computation | null {
+    if (this.recycleIfEmpty(false)) return null;
+    if (this.notifier === undefined) {
+      this.owners = ownershipReferenceFor((batch as { readonly runtime?: ApplicationRuntime }).runtime);
+      this.entityId = id;
+      this.notifier = batch.mark;
+    }
+    this.end();
+    return this;
+  }
+
+  /** Promote a frame with a custom entity binding (`leaf-computation.ts`). */
+  endBound(
+    batch: WriteBatch,
+    bind: () => { readonly id: string; readonly notify: () => void; readonly dispose?: () => void },
+  ): Computation {
+    if (this.notifier === undefined) {
+      const bound = bind();
+      this.owners = ownershipReferenceFor((batch as { readonly runtime?: ApplicationRuntime }).runtime);
+      this.entityId = bound.id;
+      this.notifier = bound.notify;
+      this.onDispose = bound.dispose;
+    }
+    this.end();
+    return this;
   }
 
   begin(reset = true): void {
@@ -333,7 +482,10 @@ class Computation implements Frame {
       this.readBeforeEdit = null;
       this.readAfterEdit = null;
     }
-    const state = store();
+    this.enter(store());
+  }
+
+  private enter(state: ComputationStore): void {
     this.previous = state.current;
     this.running = true;
     state.current = this;
@@ -369,12 +521,16 @@ class Computation implements Frame {
     }
   }
 
+  private leave(state: ComputationStore): void {
+    state.current = this.previous;
+    this.previous = null;
+    this.running = false;
+  }
+
   end(settle = true): void {
     if (this.running) {
-      store().current = this.previous;
-      this.running = false;
+      this.leave(store());
     }
-    this.previous = null;
     if (!settle) return;
     const dependencies = this.dependencies;
     if (dependencies !== null) {
@@ -436,6 +592,12 @@ class Computation implements Frame {
     (this.keyedSubscriptions ??= []).push({ index, equals });
   }
 
+  /** A row can lend its finished collector to the next item only if no
+   * tracked read, write history or saved scope belongs to it. */
+  reusableForRow(): boolean {
+    return !this.running && this.notifier === undefined && this.emptyFrame();
+  }
+
   changed(): boolean {
     if (this.dependencies === null) return false;
     for (const dependency of this.dependencies.values()) {
@@ -469,6 +631,11 @@ class Computation implements Frame {
   dispose(): void {
     this.unsubscribe();
     this.owner?.delete(this);
+    const cleanup = this.onDispose;
+    if (cleanup !== undefined) {
+      this.onDispose = undefined;
+      cleanup();
+    }
   }
 
   private unsubscribe(): void {
@@ -497,4 +664,52 @@ class Computation implements Frame {
  */
 export function createComputation(notify?: () => void, entity?: Entity, keepsOwnWrites = false) {
   return new Computation(notify, entity, keepsOwnWrites);
+}
+
+/** Ordinary DOM sites reset their reads every run. Keep the identity needed
+ * for future subscriptions, but borrow the tracking frame until a read
+ * actually needs storage across runs. Nested reads cannot borrow a live frame. */
+class SiteComputation {
+  private frame: Computation | null = null;
+
+  constructor(private readonly batch: WriteBatch, private readonly id: string) {}
+
+  begin(): void {
+    this.frame = Computation.beginSite(this.frame);
+  }
+
+  end(): void {
+    this.frame = this.frame!.endSite(this.batch, this.id);
+  }
+
+  changed(): boolean {
+    return this.frame?.changed() ?? false;
+  }
+
+  dispose(): void {
+    this.frame?.dispose();
+  }
+}
+
+export function createSiteComputation(batch: WriteBatch, entity: Entity) {
+  return new SiteComputation(batch, entity.id);
+}
+
+export type { Computation };
+
+/** Internal site-frame hooks used by `leaf-computation.ts`. */
+export function beginSiteFrame(frame: Computation | null): Computation {
+  return Computation.beginSite(frame);
+}
+
+export function recycleEmptyFrame(frame: Computation, forceLeave: boolean): boolean {
+  return frame.recycleIfEmpty(forceLeave);
+}
+
+export function finishSiteFrame(
+  frame: Computation,
+  batch: WriteBatch,
+  bind: () => { readonly id: string; readonly notify: () => void; readonly dispose?: () => void },
+): Computation {
+  return frame.endBound(batch, bind);
 }

@@ -155,3 +155,118 @@ it('imports the runtime when a module reads imported state and writes class rece
   expect(output['./helper.ts']).toContain('import * as _MD from');
   expect(output['./helper.ts']).toContain('_MD.mutationTarget(');
 });
+
+it('skips shared readers and mutation roots for unmutated local primitive array constants while watching mutable or escaped ones', () => {
+  const output = compileModules({
+    './App.tsx': `
+      const LABELS = ['one', 'two'];
+      const MUTABLE = ['a', 'b'];
+      const ESCAPED = ['x', 'y'];
+      export const EXPORTED = ['p', 'q'];
+      function leak(arr) { return arr[0]; }
+      export function App() {
+        let i = 0;
+        return <main>
+          <p>{LABELS[i % LABELS.length]}</p>
+          <p>{MUTABLE[0]}</p>
+          <p>{leak(ESCAPED)}</p>
+          <p>{EXPORTED[0]}</p>
+          <button onClick={() => { i++; MUTABLE.push('c'); }}>go</button>
+        </main>;
+      }
+    `,
+  });
+  const code = output['./App.tsx']!;
+  expect(code).not.toContain('_read_LABELS');
+  expect(code).not.toContain('read: () => LABELS');
+  expect(code).toContain('_MD.watchSharedRoots(');
+  expect(code).toContain('read: () => MUTABLE');
+  expect(code).toContain('read: () => ESCAPED');
+  expect(code).toContain('read: () => EXPORTED');
+});
+
+it('skips shared readers and mutation roots for private callee-only const functions while watching exported or dereferenced ones', () => {
+  const output = compileModules({
+    './App.tsx': `
+      function makeCounter(start) {
+        let n = start;
+        return () => ++n;
+      }
+      const nextId = makeCounter(0);
+      const inspected = makeCounter(0);
+      export const exported = makeCounter(0);
+      export function App() {
+        let value = 0;
+        return <main>
+          <p>{value}:{inspected.name}</p>
+          <button onClick={() => { value = nextId() + exported(); }}>go</button>
+        </main>;
+      }
+    `,
+  });
+  const code = output['./App.tsx']!;
+  expect(code).not.toContain('_read_nextId');
+  expect(code).not.toContain('read: () => nextId');
+  expect(code).toContain('read: () => inspected');
+  expect(code).toContain('read: () => exported');
+});
+
+it('skips shared readers for constant primitive arrays read only by pure methods or Array.from, while watching callbacks that take the array argument', () => {
+  const output = compileModules({
+    './App.tsx': `
+      const PROMPTS = ['One', 'Two', 'Three'];
+      const COLORS = ['#aaa', '#bbb'];
+      const LEAKED = ['x', 'y'];
+      export function App() {
+        let i = 0;
+        const first = PROMPTS.slice(0, 2).map((s, idx) => idx + s);
+        return <main>
+          <p>{first.join(',')}</p>
+          <div>{Array.from(COLORS, (c) => <span key={c}>{c}</span>)}</div>
+          <div>{Array.from(PROMPTS.entries(), ([idx, label]) => <span key={idx}>{label}</span>)}</div>
+          <p>{LEAKED.map((v, idx, arr) => { arr.push('z'); return v; }).join(',')}</p>
+          <button onClick={() => i++}>{i}</button>
+        </main>;
+      }
+    `,
+  });
+  const code = output['./App.tsx']!;
+  expect(code).not.toContain('_read_PROMPTS');
+  expect(code).not.toContain('read: () => PROMPTS');
+  expect(code).not.toContain('_read_COLORS');
+  expect(code).not.toContain('read: () => COLORS');
+  expect(code).toContain('read: () => LEAKED');
+});
+
+it('skips shared tracking for non-escaping effect and helper locals while keeping escaped closures tracked', () => {
+  const output = compileModules({
+    './App.tsx': `
+      function compute() {
+        let seed = 7;
+        const next = () => (seed = (seed * 3) % 97);
+        return next() + next();
+      }
+      export function App() {
+        let count = 0;
+        let escaped: (() => number) | undefined;
+        $effect(() => {
+          const targets = [1, 2, 3];
+          function onScroll() { count = targets.length; }
+          window.addEventListener('scroll', onScroll);
+          return () => window.removeEventListener('scroll', onScroll);
+        });
+        $effect(() => {
+          let secret = 1;
+          escaped = () => secret;
+          setTimeout(() => { secret = 2; }, 10);
+        });
+        return <p>{count}:{compute()}:{escaped?.()}</p>;
+      }
+    `,
+  });
+  const code = output['./App.tsx']!;
+  expect(code).not.toContain('_read_seed');
+  expect(code).not.toContain('_read_targets');
+  expect(code).not.toContain('_read_onScroll');
+  expect(code).toContain('_read_secret');
+});

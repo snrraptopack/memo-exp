@@ -21,7 +21,7 @@ import { functionValue } from '../core/resolve/functions';
 import { methodFact } from './method-facts';
 import type { Optimization } from '.';
 
-function eventValues(plan: ModulePlan): ReadonlySet<Node> {
+export function eventValues(plan: ModulePlan): ReadonlySet<Node> {
   const values = new Set<Node>();
   const visit = (sites: readonly Site[]): void => {
     for (const site of sites) {
@@ -58,7 +58,7 @@ function handlerFunctions(module: Module, events: ReadonlySet<Node>): ReadonlySe
 }
 
 /** A callback a known method runs before returning. */
-function runsSynchronously(module: Module, fn: Node): boolean {
+export function runsSynchronously(module: Module, fn: Node): boolean {
   const parent = module.parentOf(fn);
   if (!is.CallExpression(parent) || !parent.arguments.includes(fn as never)) return false;
   const callee = parent.callee;

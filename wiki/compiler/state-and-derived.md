@@ -67,7 +67,13 @@ after the computations finish. Each memo output has its own version. `const` mem
 storage is writable by the compiler; authored assignments still throw TypeError
 after native RHS evaluation and update coercion (`handlers.md`). Direct replay
 writes bump versions without scheduling another batch. Functions created during
-replay retain normal write notifications when called later.
+replay retain normal write notifications when called later. Boolean guards fold
+trivial literals (`false ||`, `&& true`), non-deferred memo groups share one `_from`
+snapshot per input version, sequential acyclic chains whose upstream steps finish
+before downstream steps start run in source order without upfront dirty flags or
+`while (_propagate)`, consecutive single-step blocks with identical version-inequality
+guards merge, and proven primitive memos (`ComponentPlan.primitive`) compare before
+and after values with `Object.is` instead of `unchangedWrite`.
 
 `features/derived/takeover.ts` gives writable memo bindings with candidate later
 assignments a local taken flag. Native assignment targets use temporary accessors:
@@ -636,6 +642,7 @@ The graph classification is built (`core/graph/classify.ts`, described in
 | `packages/runtime/tests/convert-shown.test.ts` | both: markup kept, arrays item by item or as `String`, cycles, getters read once, reads collected |
 | `features/derived/takeover.ts` | local takeover flags and native store targets, checked against runtime execution ownership |
 | `core/plan/plain-functions.ts` | what can change in a plain function: which values are computed again, and which need no reader |
+| `core/plan/static-data.ts` | immutable literal primitive arrays, primitive records, and arrays of primitive records whose references never escape |
 | `features/state/shared-plan.ts` | native module/factory storage owners and live reader exports |
 | `features/state/primitive-constants.ts` | bindings that hold one primitive forever: no reader, static markup |
 | `features/state/primitive-constants.test.ts` | which constants lose their reader, and which keep it |

@@ -778,6 +778,18 @@ describe('@auwla/auth built-in mode', () => {
     expect(successes).toHaveLength(1);
     expect(successes[0]!.email).toBe('worker@example.com');
 
+    // A reset ends every link of its kind for that address, and no other.
+    const link = { email: 'worker@example.com', expiresAt: Date.now() + 60_000 };
+    await store.createToken({ ...link, purpose: 'reset', tokenHash: 'older_1' });
+    await store.createToken({ ...link, purpose: 'reset', tokenHash: 'older_2' });
+    await store.createToken({ ...link, purpose: 'verify', tokenHash: 'other_purpose' });
+    await store.createToken({ ...link, purpose: 'reset', tokenHash: 'other_person', email: 'else@example.com' });
+    await store.deleteTokens!('reset', 'worker@example.com');
+    expect(await store.consumeToken('reset', 'older_1')).toBeNull();
+    expect(await store.consumeToken('reset', 'older_2')).toBeNull();
+    expect(await store.consumeToken('verify', 'other_purpose')).not.toBeNull();
+    expect(await store.consumeToken('reset', 'other_person')).not.toBeNull();
+
     // 2. Concurrent session writes are ALL revoked by deleteUserSessions():
     const expiresAt = Date.now() + 60_000;
     await Promise.all([

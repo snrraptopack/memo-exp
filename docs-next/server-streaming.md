@@ -167,11 +167,16 @@ message from that reply.
 
 `$track(room).status` is `'connecting'`, `'open'`, `'closed'` or `'error'`.
 
-- **Reconnecting:** If the connection drops, it reconnects on its own, however
-  long the server is away: it waits a quarter of a second, then twice as long
-  each time, up to 30 seconds. After a reconnect, `onMessage` receives a fresh
-  copy of what `initial` returns, so the chat above replaces its lines when it
-  gets one.
+- **First connection** — Auwla retries up to five times if the connection
+  drops before the first snapshot. It also retries if the snapshot never
+  arrives. The first attempt allows 10 seconds for the snapshot and later
+  attempts allow up to a minute. `room.ready` stays pending through retries
+  and rejects if they run out.
+- **Reconnecting** — After the first snapshot, Auwla keeps trying for as long
+  as the server is away. Retry delays start at a quarter of a second and
+  double up to 30 seconds. Each reconnect sends a fresh snapshot to `onMessage`.
+  Calling `room.close()`, a normal close (1000), or a policy refusal (1008)
+  stops retries at any stage.
 - **Stable arguments:** When a component calls `joinChat(roomId)` reactively
   (for example, derived from a route or state value), Auwla keeps the open
   socket if the arguments stay equal, and switches sockets only when they
@@ -179,7 +184,9 @@ message from that reply.
 - **Early listeners and sends:** If the `initial` snapshot arrives before your
   first `onMessage` listener is registered (for instance inside an `$effect`),
   that listener still receives it. `send()` calls made while `status` is
-  `'connecting'` are queued briefly and flushed as soon as the socket opens.
+  `'connecting'` wait up to five seconds for the socket to become ready.
+  If a connection drops after sending an edit, its promise rejects. Auwla
+  never automatically repeats an edit the server may already have applied.
 
 The chat keeps its history in the server's memory, which is enough for one server
 process. If your app runs as several instances, keep the history in a database and see

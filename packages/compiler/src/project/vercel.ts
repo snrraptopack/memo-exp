@@ -12,7 +12,49 @@ export interface VercelOutputOptions {
   readonly base?: string;
 }
 
+export interface VercelStaticOutputOptions {
+  readonly root: string;
+  readonly clientDirectory: string;
+  readonly base?: string;
+}
+
 export const VERCEL_HANDLER = 'index.mjs';
+
+/** Normalize a Vite `base` path into a URL mount pathname under `.vercel/output/static`. */
+function vercelMountPath(base: string): string {
+  return base.startsWith('/') && !base.startsWith('//')
+    ? new URL(base, 'http://localhost').pathname
+    : '/';
+}
+
+/** Package a client-only SPA build using Vercel's Build Output API (v3), with SPA fallback routing. */
+export async function writeVercelStaticOutput(options: VercelStaticOutputOptions): Promise<string> {
+  const { root, clientDirectory, base = '/' } = options;
+  const shell = resolve(clientDirectory, 'index.html');
+  const shellStat = await stat(shell).catch(() => null);
+  if (shellStat === null || !shellStat.isFile()) {
+    throw new Error(`auwla: missing built client index.html in ${clientDirectory}`);
+  }
+
+  const output = resolve(root, '.vercel', 'output');
+  const mountPath = vercelMountPath(base);
+  const staticDirectory = join(output, 'static', mountPath);
+  const fallback = `${mountPath === '/' ? '' : mountPath.replace(/\/$/, '')}/index.html`;
+
+  await rm(output, { recursive: true, force: true });
+  await mkdir(staticDirectory, { recursive: true });
+  await cp(clientDirectory, staticDirectory, { recursive: true });
+
+  await writeJson(join(output, 'config.json'), {
+    version: 3,
+    routes: [
+      { handle: 'filesystem' },
+      { src: '/.*', dest: fallback },
+    ],
+  });
+
+  return output;
+}
 
 /** Package the two builds using Vercel's Build Output API. */
 export async function writeVercelOutput(options: VercelOutputOptions): Promise<string> {
@@ -28,9 +70,7 @@ export async function writeVercelOutput(options: VercelOutputOptions): Promise<s
   await mkdir(functionDirectory, { recursive: true });
   await cp(serverDirectory, functionDirectory, { recursive: true });
 
-  const mountPath = base.startsWith('/') && !base.startsWith('//')
-    ? new URL(base, 'http://localhost').pathname
-    : '/';
+  const mountPath = vercelMountPath(base);
   const staticDirectory = join(output, 'static', mountPath);
   const shell = resolve(clientDirectory, 'index.html');
   // The shell is embedded in the function. A static index would intercept the root page.

@@ -1,6 +1,6 @@
 import { matchesSocket, type SocketDispatch } from './host';
 import { createSocketRooms } from './room';
-import { prepareSocket, probeSocketRoom } from './upgrade';
+import { discardPreparedSocket, prepareSocket, probeSocketRoom } from './upgrade';
 import { resolveLivePartition } from '../live-bus';
 
 export { matchesSocket as matchesCloudflareSocket } from './host';
@@ -109,27 +109,34 @@ export function cloudflareSocketHost(
     async fetch(request: Request): Promise<Response> {
       if (!matchesSocket(request, paths)) return new Response('Not Found', { status: 404 });
 
+      let rollback: (() => void | Promise<void>) | undefined;
       try {
         const { prepared, headers } = await prepareSocket(request, incoming => dispatch(incoming, this.#platform));
+        rollback = () => discardPreparedSocket(prepared);
         const Pair = Reflect.get(globalThis, 'WebSocketPair') as SocketPair;
         const pair = new Pair();
         const server = pair[1];
         server.accept();
 
+        // Finish the native handshake before handing the session to the room.
+        const init: ResponseInit & { webSocket: WebSocket } = { status: 101, webSocket: pair[0], headers };
+        const response = new Response(null, init);
         const connection = this.#rooms.open(prepared, server);
+        const close = () => this.#rooms.close(connection);
+        rollback = close;
         server.addEventListener('message', event => {
           if (typeof event.data === 'string') this.#rooms.message(connection, event.data);
           else server.close(1003, 'WebSocket messages must be JSON text');
         });
-        server.addEventListener('close', () => this.#rooms.close(connection));
+        server.addEventListener('close', close);
         server.addEventListener('error', () => {
-          this.#rooms.close(connection);
+          close();
           server.close(1011, 'WebSocket transport failed');
         });
 
-        const response: ResponseInit & { webSocket: WebSocket } = { status: 101, webSocket: pair[0], headers };
-        return new Response(null, response);
+        return response;
       } catch (error) {
+        await rollback?.();
         if (error instanceof Response) return error;
         console.error('[auwla] WebSocket upgrade failed', error);
         return new Response('WebSocket upgrade failed', { status: 500 });

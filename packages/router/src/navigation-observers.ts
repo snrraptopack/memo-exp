@@ -6,7 +6,8 @@ export function enableNavigationObservers(runtime: CoreRouteRuntime): CoreRouteR
   if ('subscribeNavigation' in runtime) return runtime as CoreRouteRuntime & Pick<RouteRuntime, 'subscribeNavigation'>;
   const context = routeControlContext(runtime);
   const navigationListeners = new Set<RouteNavigationListener>();
-  function emitNavigation(event: RouteNavigationEvent): void {
+  function emitNavigation(event: RouteNavigationEvent): boolean {
+    if (navigationListeners.size === 0) return false;
     const errors: unknown[] = [];
     for (const listener of [...navigationListeners]) {
       if (!navigationListeners.has(listener)) continue;
@@ -20,6 +21,7 @@ export function enableNavigationObservers(runtime: CoreRouteRuntime): CoreRouteR
     if (errors.length > 1) {
       throw new AggregateError(errors, 'Route navigation listeners failed');
     }
+    return true;
   }
   context.emit = emitNavigation;
   disposeRouteControl(context, () => navigationListeners.clear());

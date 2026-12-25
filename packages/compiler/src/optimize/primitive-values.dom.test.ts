@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { getExtensionStore, mount, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
+import { _internals, getExtensionStore, mount, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../tests/harness/compilers';
 import { behaves } from '../../tests/harness/run';
 import { compileModules } from '../pipeline';
@@ -141,4 +141,92 @@ it.each([true, false])('releases static scalar component disposal ownership (opt
   expect(cleanups.has('./App.tsx#App')).toBe(!optimize);
   app.unmount();
   expect(cleanups.has('./App.tsx#App')).toBe(false);
+});
+
+it.each([true, false])('shares one disposal guard across adjacent text sites without guarding mount (optimize: %p)', async (optimize) => {
+  const source = `
+    export function App() {
+      let count = 0;
+      const view = <section title={{ toString() {
+        if (count > 0) globalThis.__awPrimitiveStop();
+        return '';
+      } }}><span id="a">{count}</span><span id="b">{count + 1}</span></section>;
+      return <main>{view}<button onClick={() => count++}>inc</button></main>;
+    }
+  `;
+  if (optimize) {
+    const code = compileModules({ './App.tsx': source }, { optimize: true, runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
+    expect(code.match(/let _textActive\d* = true;/g)).toHaveLength(1);
+    expect(code).not.toMatch(/let _textActive\d* = true;\s*if \(_textActive/);
+  }
+  const module = await nativeModule(source, optimize);
+  const host = document.createElement('div');
+  document.body.append(host);
+  hosts.push(host);
+  setScheduler((run) => run());
+  const app = mount(host, module.App);
+  applications.push(app);
+  const first = host.querySelector('#a')!.firstChild as Text;
+  const second = host.querySelector('#b')!.firstChild as Text;
+  (globalThis as { __awPrimitiveStop?: () => void }).__awPrimitiveStop = () => app.unmount();
+
+  host.querySelector<HTMLButtonElement>('button')!.click();
+
+  expect(host.childNodes).toHaveLength(0);
+  expect(first.data).toBe('0');
+  expect(second.data).toBe('1');
+});
+
+it.each([true, false])('leaves no registered entity when a quiet-scope component throws during setup (optimize: %p)', async (optimize) => {
+  const module = await nativeModule(`
+    export function App() {
+      let a = 1n;
+      const b = a + 2;
+      return <p onClick={() => a++}>{b}</p>;
+    }
+  `, optimize);
+  const before = _internals().registry.size;
+  expect(() => module.App('quiet-throw', null)).toThrow(TypeError);
+  if (optimize) {
+    expect(_internals().registry.has('quiet-throw')).toBe(false);
+  }
+  await Promise.resolve();
+  expect(_internals().registry.has('quiet-throw')).toBe(false);
+  expect(_internals().registry.size).toBe(before);
+});
+
+behaves('directText updates numbers, negative zero, NaN and strings alongside nullable primitive sites', {
+  source: `
+    export function App() {
+      let step = 0;
+      const values = [0, -0, NaN, '', 'hi', '123'];
+      let current = 0;
+      const flag = step % 2 === 0;
+      const maybe = step === 0 ? null : step === 1 ? undefined : 'ok';
+      const formatted = 'v:' + current;
+      function advance() {
+        step++;
+        current = values[step] ?? 99;
+      }
+      return (
+        <main>
+          <span id="cur">{current}</span>
+          <span id="fmt">{formatted}</span>
+          <span id="flag">{flag}</span>
+          <span id="maybe">{maybe}</span>
+          <button onClick={() => advance()}>next</button>
+        </main>
+      );
+    }
+  `,
+  steps: [{ click: 'button' }, { click: 'button' }, { click: 'button' }, { click: 'button' }, { click: 'button' }],
+  check(container, observation) {
+    const cur = ['0', '0', 'NaN', '', 'hi', '123'][observation];
+    const fmt = ['v:0', 'v:0', 'v:NaN', 'v:', 'v:hi', 'v:123'][observation];
+    const maybe = ['', '', 'ok', 'ok', 'ok', 'ok'][observation];
+    expect(container.querySelector('#cur')?.textContent).toBe(cur);
+    expect(container.querySelector('#fmt')?.textContent).toBe(fmt);
+    expect(container.querySelector('#flag')?.textContent).toBe('');
+    expect(container.querySelector('#maybe')?.textContent).toBe(maybe);
+  },
 });

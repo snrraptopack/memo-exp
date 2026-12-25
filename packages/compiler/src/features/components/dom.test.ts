@@ -168,6 +168,34 @@ async function compile(source: string, mountRoot = true) {
   return { module, root, click };
 }
 
+it('tracks a getter first encountered on a prop update and drops it when replaced', async () => {
+  const { root, click } = await compile(`
+    let count = 0;
+    const plain = { value: 'plain' };
+    const live = { get value() { return count; } };
+    function Leaf({ data }) { return <output>{data.value}</output>; }
+    export function App() {
+      let active = false;
+      return <main>
+        <button id="toggle" onClick={() => active = !active} />
+        <button id="increment" onClick={() => count++} />
+        <Leaf data={active ? live : plain} /><Leaf data={plain} />
+      </main>;
+    }
+  `);
+  const leaves = [...root.querySelectorAll('output')];
+  const values = () => leaves.map(leaf => leaf.textContent);
+  expect(values()).toEqual(['plain', 'plain']);
+  click('#toggle');
+  expect(values()).toEqual(['0', 'plain']);
+  click('#increment');
+  expect(values()).toEqual(['1', 'plain']);
+  click('#toggle');
+  click('#increment');
+  expect(values()).toEqual(['plain', 'plain']);
+  expect(leaves.every(leaf => leaf.isConnected)).toBe(true);
+});
+
 it('creates a text site slot on the first object and keeps it through later text', async () => {
   const { root, click } = await compile(`
     let step = 0;

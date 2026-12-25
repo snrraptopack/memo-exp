@@ -94,6 +94,78 @@ the browser's `Sec-Fetch-Site`, then `Origin`. A request with neither is not fro
 left alone, since the other page can't read its answer, and so are the author's own routes
 (`app.post`), which webhooks call. Tests: `packages/server/tests/cross-origin.test.ts`.
 
+## What a request costs
+
+`bench/server` measures requests per second through what a build runs, beside bare Bun, Elysia and
+Hono. The first run (2026-12-24) found the server doing work per request that no request asked for.
+What to keep true when changing this path:
+
+- **An answer's body isn't touched.** The host counts running requests itself and passes the drain
+  `pending` ("Stopping", below), so only a live stream is read through a stream of our own.
+- **Nothing is made until it is read.** `context.url`, `context.requestId` and the trace are getters.
+  The path and a `get` function's arguments are cut from `request.url` as text
+  (`request-path.ts`), and the path is checked and normalized only when it isn't a static route's own.
+- **What can't differ between requests is worked out once.** A static route's middleware list is kept
+  (`pipelineFor`, `http-router.ts`), and so is whether its route is a function.
+- **No promise without a reason** (`answer.ts`, 2026-12-25). A handler that returns its value without
+  waiting is answered without one, from the router to the host: `Answer` is a response or a promise
+  of one. `serve().fetch` still always gives a promise. The generated Bun host asks for the answer itself,
+  with the function kept on `fetch` under `Symbol.for('auwla.answer')`: on `fetch`, so that whoever
+  puts another in its place replaces both. Middleware gets a promise from `next()` all the same, and one that
+  returns it as it came has waited for nothing (`runMiddleware`); a guard whose check is synchronous does
+  that. A request that does wait takes one step after its handler (`finishedLater`), the time limit included.
+- **One object, not a dozen closures.** What a request may need later (`after()`, the sends its answer
+  waits for, reporting a stream's failure, a page's `$fetch`) is in methods of `ActiveRequest` and
+  `FunctionCall`, and made when it is used. Over real connections, what a request leaves to collect
+  costs about three times what a loop in one process shows, so measure with `bench/server`.
+- **Every function call takes the same short way** (`answerCall`, `server-function-routes.ts`):
+  `live` and `updates` too. Only what has something to wait for goes on in `answerLater`. An `async`
+  handler that waited for nothing has its value already, and Bun can say so (`settled`, `answer.ts`);
+  other hosts wait a turn for it. A `post`'s body always comes after its headers, so a write waits once
+  for it, and then reading, checking and calling are one step.
+- **A live read called once makes only what is used** (`HandlerRun`, `http-router.ts`). It runs again when
+  its data changes meanwhile, so each run can be cancelled apart from its request. The second `Request`,
+  its `AbortController` and the joined signal are made when the handler reads `request`, and the
+  listener for a browser that leaves when there is something to wait for. It still subscribes, since a
+  bus or a Durable Object follows what is being read; each read needs a listener function of its own.
+- **The time limit is part of the last step** (`createAnswerLimit(…)(request, answer, finish, fail)`), and
+  covers it: a bus send the answer waits for and an `onError` that stalls run out like a handler. Waiting
+  requests are a linked list, and the timer never keeps a process running, so nothing is switched on
+  and off around a request.
+- **On Node, a text answer goes out in one write** with its length: `json-check.ts` leaves a
+  response's text under `Symbol.for('auwla:body-text')`, and `sendNodeResponse` uses it unless the body was
+  read. A middleware that makes another response from it gets one that is streamed, as before. Most of
+  what is left on Node is its own `Request` and abort signal, kept because they cancel the work of a
+  browser that left.
+
+A `Host` header no address can be made of (`Host: a b`) answers 400. Tests:
+`packages/server/tests/answer.test.ts`, `request-path.test.ts`, `request-timeout.test.ts`,
+`packages/adapters/tests/adapters.test.ts`, `graceful.test.ts`.
+
+**A write whose browser left.** A `post`, `put`, `patch` or `delete` function that finished still
+tells live readers through `updates` when its caller has gone by then: the change was made. Until
+2026-12-24 the abort was checked after the handler and dropped the update, so other people's pages
+stayed out of date. Test: `packages/server/tests/live-functions.test.ts`.
+
+## Guards and a route's schemas
+
+Added 2026-12-24, after Elysia's `derive`/`guard` and schemas.
+
+`define.guard(check)` (`define.ts`, `createGuard`) is a middleware whose `check` returns what to put
+on `state`, or a response. Its type is a `ServerGuard<TState, TGuarded>`; `GuardedState` replaces the
+fields it returned, so `session?: Session` becomes `session: Session`. `member.function` is
+`define.function` with the guard first in the function's middleware, so `live`, `updates` and live
+access checks need nothing more, and the compiler needs no change: `definedFunction`
+(`server/functions.ts`) reads any `<name>.function({ … })` (`functions.test.ts`). It passes once per
+context, so listing it for a folder and a function costs one lookup; a live read's later access checks
+have contexts of their own and run it again (`guard.test.ts`).
+
+`app.post(path, { body, query, params }, ...middleware, handler)` (`route-input.ts`): checked after
+the middleware, so a caller who is refused learns nothing of the input. The 400 has `error:
+'invalid_request'`, `in` (the part) and `issues`. A wrong option, a schema that isn't a Standard Schema and a `body` on a
+`get` fail as the route is registered. `ServerRouteMethod` (`serve.ts`) types all seven methods.
+Tests: `packages/server/tests/route-input.test.ts`, types in `define.types.ts`.
+
 ## Behind a proxy
 
 `serve({ trustProxy: true })` gives the application the address the browser asked for: the
@@ -130,7 +202,9 @@ gives Bun its `maxRequestBodySize`. A file in a form reaches a function with an 
 | Live sessions | 5,000 per process, 429 | `serve({ maxLiveSessions })`, below |
 
 `requestTimeout` races the application's answer at its entry (`application-handler.ts`), so an
-in-memory dispatch isn't timed twice. It bounds the status and headers, not the body: live reads,
+in-memory dispatch isn't timed twice. Every waiting request shares one timer (`createAnswerLimit`),
+set for the oldest of them and not keeping the process alive; a Cloudflare Worker can't share a
+timer between requests, so there each has its own. It bounds the status and headers, not the body: live reads,
 streamed pages and downloads answer at once. The handler isn't aborted: wrapping each request to
 abort its signal costs about 1.4 µs, four times the timer, on every request; its late answer's body
 is cancelled. The 504's JSON (`request_timeout`, a message) is what a form shows. The Node host keeps
@@ -227,6 +301,36 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   resolves into the server folder. The entry's `@auwla/server` import resolves to a
   generated module (`./.auwla/server-application.ts`) that re-exports the package, with
   `serve()` installing the routes and the delivery module through `integrateApplication`.
+  Its templates are server views (`core/emit/template.ts`, `emitViewNodes`; `wiki5/design.md`):
+  `cloneView` where the browser's build has `cloneTemplate`, a text site written into its hole
+  (`_view.t(k, text)`, `viewSlot`, `viewFuse`), an element with sites given a record the browser's
+  setters write (`_view.e(k)`), and every region a record in its placeholder's hole, never nodes
+  between anchors. A text or region has no node: its declaration stands for none (`NO_NODE`,
+  `core/emit/locals.ts`) and must be dropped as unread navigation, or the compile fails. A server
+  build notes no sites for the devtools, even a dev one: until 2026-12-12 its notes were the one
+  reader of a text's anchor (`_view.a(k)`), so a dev server rendered texts another way. A text site that comes to hold an object holds a region (`viewSlot`,
+  `runtime/src/view-region.ts`), deciding as the browser's slot does, and so does a slot written on
+  every update (`viewRegion`) and a route outlet (`viewRouteSlot`). A conditional, `Group` and
+  sources included, holds its branch the same way (`viewCond`, `runtime/src/view-cond.ts`), a
+  value branch is a view holding a region (`viewValueBranch`), a fused text holding an object a
+  region per part (`viewFuse`, `ViewFused`), and a row list the browser's list with no anchor
+  (`viewRowList`, `ViewRows`, emitted by `core/emit/row-list.ts`). Both server list forms
+  share the browser's key normalization and matcher. A replacement such as `1` to
+  `"1"` disposes the old compiled row without detaching a node. A nested write
+  during an array read supersedes the outer pass, including the first write of
+  printable rows. See `packages/server/tests/view.test.ts`. `core/emit/sites.ts` emits
+  these for a site with a hole. The runtime's own programs make theirs through
+  `runtime/src/view-bridge.ts`, and a prepared region (`Group`, `suspend`) is a record the
+  server's document makes (`ViewPrepared`, `packages/server/src/view.ts`), sharing the browser's
+  decisions (`createPreparedRegion`). A component that renders nothing is an empty view
+  (`emptyView`). Setup
+  and `_update` are the browser's. A view renders only on the server's document, so the server
+  build runs only on the server (`runtime/src/view.ts`, `cloneView`), and the browser's build
+  only in a browser: on the server's document it throws, naming the option
+  (`refuseBrowserProgram`, `runtime/src/markup.ts`). Every case's server build renders with
+  markers and without in `tests/delivery/views.test.ts`: the plain HTML must be the marked HTML
+  without its comments. The delivered cases check that a browser adopts it. Until 2026-12-12 that
+  test compared with the browser's build rendered on the string document.
 - **Both:** `#server-functions` is the generated barrel (`./.auwla/server-functions.ts`) of
   facades (`./.auwla/functions/<module>.ts`). A component rendered on the server calls them as
   the browser does.
@@ -497,9 +601,12 @@ browser reconnect test in `websocket.app.test.ts` caught it, 2026-12-04), on Nod
 promise's rejection handler (no `try`, `../rules.md`, rule 5).
 
 **Stopping** (FINALIZE P1, 2026-11-27). Both hosts wrap the backend's `fetch` in
-`createServerDrain().track` (`@auwla/adapters`, `graceful.ts`), which counts a request until its
-body ends and keeps each live stream (`text/event-stream` with `x-aw-multiplex` or
-`x-aw-stream: live`) endable. Run directly, `SIGTERM` or `SIGINT` stops listening (Bun
+`createServerDrain({ pending }).track` (`@auwla/adapters`, `graceful.ts`), which keeps each live
+stream (`text/event-stream` with `x-aw-multiplex` or `x-aw-stream: live`) endable, one that opens while
+the server is stopping included. `pending` is the host's own count of requests it is still answering
+(Bun `server.pendingRequests`, Node's open responses), read every 10 ms while stopping. Without it, as
+for the Vercel listeners, the drain counts each request itself until its body ends, which means reading
+every body; that was every host until 2026-12-24 and took half of the requests per second. Run directly, `SIGTERM` or `SIGINT` stops listening (Bun
 `server.stop(false)`, the server taken from `fetch`'s second argument; Node `close` and
 `closeIdleConnections`), ends the live streams with a clean end (the browser reconnects at once),
 answers requests on kept-alive connections 503 with `connection: close`, waits for the running ones
@@ -511,7 +618,7 @@ The local Vercel listeners use the same shutdown sequence.
 
 **Work after the response** (FINALIZE P4, 2026-11-27). `after(work)` from `@auwla/server`
 (`application-handler.ts`, `after.ts`) queues work on the request's active context, which
-`serverContextMiddleware` creates; the middleware hooks the queue to its answer only when work was
+`requestScope` creates; the middleware hooks the queue to its answer only when work was
 asked for, so a request without any pays nothing. Once answered (or failed), the pieces start side by
 side after one timer turn, inside the request's context, each failure logged. With a platform that has
 `executionCtx.waitUntil` (a Worker, `{ platform: { env, executionCtx } }`) the run is handed to it;
@@ -605,8 +712,18 @@ and a scheduled `refresh` check, which so notices a session that ended with no c
 throws `liveQueryRejection(answer)`, which ends the read with the middleware's status and body, as
 a function's own `error()` does. The socket room (`websocket/room.ts`) checks before each incoming
 message: a refusal answers that message with an error frame and closes with 1008, which the
-browser leaves closed. A socket that only listens is checked at its next message. Tests:
-`packages/server/tests/live-access.test.ts`.
+browser leaves closed.
+
+A socket that only listens is checked too, since 2026-12-24: until then it heard its room until it
+next sent something. Before anything goes to a room (a handler's result, a `close` handler's, a frame
+from another instance), `checkListeners` asks for every connection whose last check is `ACCESS_STANDS`
+(5 s) old, side by side, and a refused one is out of the room before the message is sent. Checking
+every listener for every message, as a live read does, would look up each session many times a second
+in a busy room. `checkDue` holds when the first is due, so any other message only compares a number,
+and a quiet room checks nobody. A check that fails instead of refusing (a 5xx, 429 or 408, a throw, or
+nothing for 5 s) also sends the listener nothing, but closes with 1013, so the browser connects again
+and reads the room afresh. Tests: `packages/server/tests/live-access.test.ts`, and over real
+sockets `guard.test.ts`.
 
 ## Live data on several instances (FINALIZE L5–L8, 2026-11-30)
 
@@ -740,8 +857,11 @@ Bun keeps one set of live sockets for application shutdown. Room membership
 lives in Bun's native topics. A room publishes its encoded frame once per
 listener, so a process can serve the same room through multiple listeners.
 The native socket keeps the session after opening and releases the upgrade
-record. Node uses Crossws and the shared runtime's peer delivery. It releases
-the temporary upgrade options when dispatch begins.
+record. Node and Vercel Node use Crossws and the shared runtime's peer delivery.
+Crossws copies the upgrade fields into the peer context. Room sessions and live
+attachments stay in one nested object so opening the peer clears the same pending
+reservation that the listener checks after the upgrade. Previously the listener
+discarded a session whose socket was already open, calling its `close()` early.
 
 Bun bounds each socket's write buffer. If a native publish reports a dropped
 frame, the adapter checks that topic's peers on the affected listener and
@@ -750,7 +870,8 @@ initial snapshot. The successful publish path walks only the room's listeners.
 
 Cloudflare generates a Durable Object class and forwards upgrades to one object
 per application. That object shares the room runtime across Worker isolates and
-uses awake sockets to preserve the handler's closures. The CLI emits its binding
+uses awake sockets to preserve the handler's closures. A failed native handshake
+releases the prepared session even when the socket never opens. The CLI emits its binding
 and migration when the application declares a WebSocket server function. Both
 Durable Objects come from one generated module, `.auwla/durable-objects.ts`, which
 the server entry re-exports; the live host is always first (below, "Live data on
@@ -758,10 +879,21 @@ several instances").
 
 `server/websocket.app.test.ts` exercises built Bun, Node and workerd servers,
 including middleware, argument transport, room isolation, private results, and
-late joins. Bun coverage includes multi-listener delivery and a stopped reader.
-A browser uses the generated facade and verifies reconnection. A connection that has opened
-reconnects whatever the close code, except 1000 and 1008, for as long as it is open: after
-250 ms, doubling to 30 s (`packages/data/tests/socket.test.ts`).
+late joins. On those hosts and both Vercel outputs a room reports zero closes
+after its first snapshot and one on departure. `packages/server/tests/socket-upgrade.test.ts`
+covers interrupted handshakes. Bun coverage includes multi-listener delivery and a stopped reader.
+A browser uses the generated facade to recover from a first HTTP 503 and a later
+server restart. Before the first `ready`, the client retries up to five times.
+Browsers can report both a refused upgrade and a network interruption as 1006,
+so persistent failures must still reject `ready`. After a snapshot the client
+keeps reconnecting. Normal closure (1000), policy refusal (1008) and explicit
+`close()` stop retries. Delays start at 250 ms and double to 30 s. A separate
+deadline for receiving `ready` grows from 10 s to 60 s. Late events from a
+timed-out socket cannot affect its replacement.
+
+`packages/data/tests/socket.test.ts` also covers calls during backoff. Each
+build frame restarts its count per endpoint on a new `pass`, so repeated calls
+retain independent connections and a changed argument cancels the old retry.
 The [authoring guide](../../docs/12-server-functions.md#websocket-rooms) shows the API.
 
 ## Server pages
@@ -887,7 +1019,7 @@ ended, five seconds later, and the page then failed its own settle budget. Four 
 - The browser's bootstrap applied a page's progress regions by marker ranges only; a compiled
   page's regions are numbered (`[2v:1r0v:0`), found as `swap` finds them.
 - The page's HTML is now one creation of the slot that shows it (`content-region.ts`): the server
-  numbers it (`StringHtmlChunk` writes its number), and a browser adopting the document takes that
+  numbers it (its leaf record, `ViewHtml` in `server/src/view.ts`, writes its number), and a browser adopting the document takes that
   element when the page's HTML has it as its one root, so its input keeps what was typed and its
   focus. `collectCreations` pools that element whole: the numbers inside are the page's own
   render's. Its styles follow it, parsed again.

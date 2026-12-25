@@ -88,3 +88,27 @@ describe('a component does not show its whole props object as text', () => {
     `)).not.toThrow();
   });
 });
+
+describe('props parent tracking', () => {
+  it('keeps separate parent copies only for rest targets or reassigned props', () => {
+    const out = compileModules({
+      './App.tsx': `
+        function Row({ data, count }) {
+          return <ul onClick={() => data.n++}>{data.items.map((x) => <li>{x}</li>)}{count}</ul>;
+        }
+        function Local({ data, count }) {
+          return <p onClick={() => { data = { v: 1 }; count++; }}>{data.v}:{count}</p>;
+        }
+        export function App() {
+          const data = { n: 0, v: 0, items: ['a'] };
+          return <main><Row data={data} count={1} /><Local data={data} count={1} /></main>;
+        }`,
+    }, { optimize: true })['./App.tsx']!;
+    const rowBody = out.slice(out.indexOf('function Row('), out.indexOf('function Local('));
+    const localBody = out.slice(out.indexOf('function Local('), out.indexOf('export function App('));
+    expect(rowBody).not.toContain('_dataParent');
+    expect(rowBody).not.toContain('_countParent');
+    expect(localBody).toContain('_dataParent');
+    expect(localBody).toContain('_countParent');
+  });
+});

@@ -158,6 +158,11 @@ export interface AuthStore<TUser extends AuthUser = AuthUser> {
    * Must return `null` on missing, expired, or already-consumed tokens.
    */
   consumeToken(purpose: AuthTokenPurpose, tokenHash: string): Promise<AuthTokenRecord | null>;
+  /**
+   * Delete every token of this purpose for `email` (lowercase). Called once a password is reset, so
+   * that older reset and sign-in links stop working. Without it they last until they expire.
+   */
+  deleteTokens?(purpose: AuthTokenPurpose, email: string): Promise<void>;
 
   getOAuthAccount(provider: string, providerUserId: string): Promise<AuthOAuthAccount | null>;
   linkOAuthAccount(account: AuthOAuthAccount): Promise<void>;
@@ -194,6 +199,11 @@ export interface BuiltInAuthConfig<TUser extends AuthUser = AuthUser> {
   readonly store: AuthStore<TUser>;
   /** Secret used to sign OAuth state cookies (at least 16 characters recommended). */
   readonly secret: string;
+  /**
+   * Your site's address, like `'https://example.com'`: where the links in emails and the OAuth
+   * callback go. Needed to send emails in production, since a request's own `Host` can't be trusted.
+   */
+  readonly baseUrl?: string;
   /** Base route prefix for HTTP auth endpoints (OAuth start/callback). Default `'/api/auth'`. */
   readonly basePath?: string;
   /** Session cookie name. Default `'auwla_session'`. */

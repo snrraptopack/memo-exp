@@ -116,6 +116,14 @@ const generalCompiler: Compiler = {
   },
 };
 
+/**
+ * HTML's tree with each start tag reduced to its name: what a parser rearranges (a `<tbody>` it
+ * adds, a `<p>` it closes) shows, and how it writes attributes back (`disabled=""`) does not.
+ */
+function treeOf(html: string): string {
+  return html.replace(/<([a-zA-Z][\w:-]*)(?:[^>"']|"[^"]*"|'[^']*')*>/g, '<$1>');
+}
+
 /** A fetch for the server's side, which never answers: the browser's requests are the case's. */
 const neverAnswers = (() => new Promise(() => {})) as unknown as typeof fetch;
 
@@ -168,7 +176,18 @@ const deliveredCompiler: Compiler = {
       container.append(App('App', null));
     } else {
       container.innerHTML = html;
-      adoptRoot(container.firstChild!, container.lastChild!, () => container.append(App('App', null)));
+      // The browser takes every node the server made (`wiki5/design.md`, gate 1): a mismatch means
+      // the two programs disagree, though the page still ends right. Two pages cannot fit, and
+      // rebuilding there is right: one whose tree HTML cannot hold (a `<p>` a component put in a
+      // `<p>`), which the parser rearranges, so it writes back other HTML; and one with an SVG
+      // `foreignObject`, whose HTML happy-dom parses as SVG where a browser's parser does not.
+      const holds = treeOf(container.innerHTML) === treeOf(html) && !html.includes('<foreignObject');      const mismatches: string[] = [];
+      adoptRoot(container.firstChild!, container.lastChild!, () => container.append(App('App', null)), (error) => {
+        mismatches.push(error.message);
+      });
+      if (mismatches.length > 0 && holds) {
+        throw new Error(`the browser did not take the server's nodes:\n${mismatches.join('\n')}\n${html}`);
+      }
     }
     return {
       unmount() {

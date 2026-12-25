@@ -40,9 +40,12 @@ export type {
   DocumentLike,
   RenderEnvironment,
 } from './environment';
-export { cleanup, ownCleanup } from './cleanup';
+export { cleanup, cleanupSites, ownCleanup } from './cleanup';
 export { readPreparationScope, releasePreparationRead } from './preparation-read';
 export { createPreparedRegion } from './prepared-region';
+export type { PreparedRange } from './prepared-region';
+export { createContentHolder } from './content-holder';
+export type { ContentHolder } from './content-holder';
 export { isPageContent, acceptPageContent } from './page-content';
 export type { PageContent } from './page-content';
 export { registerPageComponent } from './page-bindings';
@@ -65,27 +68,39 @@ export { createEffectScope, ownedEffect, ownedCleanup, ownCleanups } from './eff
 export type { EffectCallback } from './effect';
 
 export { cloneTemplate, createTemplateCache } from './markup';
+export type { TemplateNode } from './markup';
+export {
+  cloneView, createViewTemplate, emptyView, viewCond, viewFuse, viewLeaf, viewRegion, viewRouteSlot, viewRowList, viewSlot, viewValueBranch,
+  ViewFused, ViewLeaf, ViewRows,
+} from './view';
+export { createPrintedList, FlatRenderList, ViewRegion } from './view-region';
+export { ViewCond } from './view-cond';
+export type { PrintedRowBuffer, ServerView, ViewDocument, ViewTemplate } from './view';
 export {
   createWriteBatch, rejectConstAssignment, unchangedWrite, flushWritesBeforeAwait, resumeWritesAfterAwait,
   enterCallback, leaveCallback,
 } from './write-batch';
 export { createBuildScope, captureBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
 export {
-  mutationTarget, ownedTarget, mergeFields, deleteMutation, receiverMutationTarget, observeMutation, observeCompiled, watchForeign, touchedByForeign, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, globalData, watchShown, noteShownChange, editArray,
-  watchMutationRoots, checkMutationRoots,
-  mutatedSince, mutationTime,
+  mutationTarget, ownedTarget, mergeFields, deleteMutation, receiverMutationTarget, observeMutation, observeCompiled, watchForeign, touchedByForeign, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, observeOptional, globalData, watchShown, noteShownChange, editArray,
+  watchMutationRoots, checkMutationRoots, watchSharedRoots,
+  mutatedSince, mutationTime, reuseRow,
 } from './mutation';
+export { editClosedArray } from './closed-array';
 export { watchStale } from './stale';
 export { headValue, serverPageHead, type ServerHeadTag } from './head';
 export { createRowCache, fromRows, mapRows } from './list-map';
 export { createRowList, uneditedItems, whenQuiet } from './row-list';
-export { createComputation, noteOwnOutput, observeNamespace, readNamespace, trackEquals, trackRead, tracking, untracked } from './computation';
-export { createSharedWrites } from './shared-writes';
+export { createComputation, createSiteComputation, noteOwnOutput, observeNamespace, readNamespace, trackEquals, trackRead, tracking, untracked } from './computation';
+export { beginLeaf, endLeaf } from './leaf-computation';
+export { createSharedCell, createSharedWrites, type SharedCell } from './shared-writes';
+export { createTakeover, openComponent, type TakeoverSlot } from './component-helpers';
 export { namespaceReceiver, prepareRequestModuleStates, registerWaitingModuleState, requestModuleState } from './module-state';
 export type { BuildScope, BuildFrame } from './build-scope';
 
 export {
   setListener,
+  setFixedListener,
   setRowListener,
   setAttributeValue,
   setClassAttribute,
@@ -96,7 +111,7 @@ export {
 export { rootNodes } from './jsx-dom';
 export { instanceId } from './instance-id';
 export { HydrationMismatchError } from './hydration-error';
-export { mount, mountOnce } from './mount';
+export { entryRoot, mount, mountOnce } from './mount';
 export { registerRootFactory, rootFactoryStore, whileApplicationMounted } from './mount-core';
 export type { ApplicationLifetime } from './mount-core';
 export type {
@@ -112,8 +127,9 @@ export {
   createRenderValue, createKeyedRenderValue, createPresentationValue, createValueSlot, createIndexedValueSlot, renderNamespace,
   childSlot, disposeSlot, fuseText, disposeFused, convertShown, valueBranch, routeSlot, routeSlots,
 } from './render-value';
+export { mountSlot, staticProgram, staticBranch, slotBranch } from './mount-slot';
 export {
-  componentValue, componentSetup, createCompiledValue, createComponentValue, createPropsCell,
+  componentValue, componentSetup, createCompiledValue, createKeyedComponent, createKeyedField, createComponentValue, createPropsCell,
   defineComponent, sameProps, sameValue, valueComponent,
 } from './components';
 export { publishVersions } from './computation';

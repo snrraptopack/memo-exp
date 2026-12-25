@@ -1,11 +1,20 @@
 /** Build props in authored order, leaving nested JSX to the shared copy pass. */
 import { b, type Expression, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { cleanJsxText, intrinsicTag } from '../../core/plan/jsx';
+import type { BoundedCallShape } from '../../core/plan/model';
+import { cleanJsxText, intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { expression, stringLiteral } from '../../core/emit/quote';
 import { copy } from '../../core/emit/copy';
 import { hostNotes, type SiteNotes } from '../../core/emit/site-notes';
 import type { ComponentCall } from './plan';
+
+/** An object literal supplies the name of an anonymous function or class.
+ * Even a static class initializer can observe that name during evaluation. */
+export function needsPropertyName(value: Node): boolean {
+  const input = unwrap(value);
+  return is.ArrowFunctionExpression(input)
+    || ((is.FunctionExpression(input) || is.ClassExpression(input)) && input.id === null);
+}
 
 export function emitComponentCall(
   call: ComponentCall,
@@ -16,6 +25,7 @@ export function emitComponentCall(
   /** The tag names a component this compilation compiled, not an unknown value. */
   known = false,
   siteNotes?: SiteNotes,
+  shape?: BoundedCallShape,
 ): Expression {
   const intrinsic = intrinsicTag(call);
   let tag = intrinsic === null ? tagExpression(call.openingElement.name) : stringLiteral(intrinsic);
@@ -86,11 +96,41 @@ export function emitComponentCall(
     }
   }
 
+  if (known && data === undefined && presentation === undefined && (shape === 'keyed' || shape === 'fields')) {
+    // The first attribute is the only key, with no spreads or other controls.
+    // Build the exact forwarded object once, in source order.
+    const key = properties[0]!;
+    if (is.Property(key) && !needsPropertyName(key.value)) {
+      const field = properties[1];
+      if (shape === 'fields' && properties.length === 2 && field && is.Property(field)
+        && !needsPropertyName(field.value)) {
+        // The receiver sees only destructured bindings. Keep evaluating
+        // the tag, key and field on every pass, in their original order.
+        return expression('$$runtime.createKeyedField($$tag, $$key, $$name, $$value)', {
+          runtime, tag, key: key.value, name: field.key, value: field.value,
+        });
+      }
+      return expression('$$runtime.createKeyedComponent($$tag, $$key, $$props, $$fields)', {
+        runtime, tag, key: key.value, props: b.ObjectExpression({ properties: properties.slice(1) }),
+        fields: expression(shape === 'fields' ? 'true' : 'false'),
+      });
+    }
+  }
   // The runtime extracts key after evaluating the object. This preserves key
   // expressions and spread getters in their native left-to-right order.
   const factory = known ? 'createCompiledValue' : 'createComponentValue';
+  if (data === undefined && presentation === undefined) {
+    return expression(
+      known && shape !== undefined
+        ? '$$runtime.createCompiledValue($$tag, $$props, void 0, void 0, true)'
+        : `$$runtime.${factory}($$tag, $$props)`,
+      { runtime, tag, props: b.ObjectExpression({ properties }) },
+    );
+  }
   return expression(data === undefined
-    ? `$$runtime.${factory}($$tag, $$props, void 0, $$presentation)`
+    ? known && shape !== undefined
+      ? '$$runtime.createCompiledValue($$tag, $$props, void 0, $$presentation, true)'
+      : `$$runtime.${factory}($$tag, $$props, void 0, $$presentation)`
     : '$$data.createSourceComponentValue($$tag, $$props, void 0, $$presentation)', {
     data: data ?? runtime,
     runtime, tag, props: b.ObjectExpression({ properties }),

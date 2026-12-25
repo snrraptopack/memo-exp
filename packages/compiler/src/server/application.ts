@@ -44,6 +44,11 @@ export interface ApplicationOptions extends CompileModulesOptions {
   /** The server, for an application rendered on the server. */
   readonly server?: ServerOptions;
   readonly host: ProjectHost;
+  /**
+   * Files or folders excluded from reactive compilation (`['src/visual', 'src/ambience.ts']`).
+   * Imports pointing inside them stay plain JavaScript/TypeScript for the bundler.
+   */
+  readonly plain?: readonly string[];
 }
 
 /**

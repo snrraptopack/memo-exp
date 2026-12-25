@@ -50,6 +50,38 @@ const EXIT = `
   }
 `;
 
+it.each(modes)('keeps the live conditional row through a move, empty branch and exit ($mode)', async ({ optimize }) => {
+  const { module, host } = await mount(`${EXIT}
+    function Row({item}) {
+      return <>{item.shown ? <i leave={exit}>{item.id}</i> : null}</>;
+    }
+    export function App() {
+      let items = [{id: 1, shown: true}, {id: 2, shown: false}];
+      return <main><section>{items.map(item => <Row key={item.id} item={item}/>)}</section>
+        <button id="swap" onClick={() => items = [{id: 2, shown: true}, items[0]]}/>
+        <button id="hide" onClick={() => items = [{id: 2, shown: false}, items[1]]}/>
+        <button id="clear" onClick={() => items = []}/>
+      </main>;
+    }`, optimize);
+  const section = host.querySelector('section')!;
+  const first = section.querySelector('i');
+  click(host, '#swap');
+  expect(section.textContent).toBe('21');
+  expect(section.lastElementChild).toBe(first);
+  click(host, '#hide');
+  expect(module.exits).toHaveLength(1);
+  expect(section.textContent).toBe('21');
+  module.exits[0].resolve();
+  await settle();
+  expect(section.textContent).toBe('1');
+  click(host, '#clear');
+  expect(module.exits).toHaveLength(2);
+  expect(first!.isConnected).toBe(true);
+  module.exits[1].resolve();
+  await settle();
+  expect(section.childNodes.length).toBe(2);
+});
+
 it.each(modes)("doesn't write leave as an attribute ($mode)", async ({ optimize }) => {
   const { host, code } = await mount(`
     export function App() {

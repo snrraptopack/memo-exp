@@ -558,7 +558,18 @@ written from `/`; the prefix belongs to where the app is served, not to its rout
   (`packages/router/src/active-runtime.ts`): the runtime made before any application code ran
   (the browser's default one) reads its pathname again under the base (`replaceBasePath`,
   `runtime.ts`), and every runtime activated later gets it before the table, as a server request's
-  does. A runtime with routes of its own keeps its own base, as it keeps its own routes. A table
+  does. A runtime with routes of its own keeps its own base, as it keeps its own routes, and so
+  does one created with a `basePath` (`own-routes.ts`). `serve()` gives each request's runtime its
+  integrated application's base, or `/`, so another application in the process (a test loading
+  several built apps) cannot move it; a page a server function returns reads its routes from `/`,
+  since the function's path has the base taken off (2026-12-12). A page request outside that base
+  is Not Found (`withinBasePath`, the router's own rule, asked in `application-handler.ts`): its
+  router would refuse the URL, and the render threw it as a 500 (`cloudflare-host.test.ts`, a
+  Worker at `/demo/` asked for `/`). The base names the table too:
+  the router keeps each table by the base it was installed at, and a render given a base matches
+  with that one (`routeTableAt`), or with none when no table was installed there. So a host that
+  mounts two applications at two bases, with one copy of the router, serves each with its own
+  routes; replaying the latest table gave the first the second's (2026-12-12). A table
   without the argument mounts the application at `/` again (2026-11-21): an application has one
   table, so a hot update that removed `base` must not keep the old prefix.
   `navigate('/about')` writes the base in front; a link outside the base is a document navigation.
@@ -620,6 +631,13 @@ DOM ranges in the application runtime. The router reads the deepest applicable
 policy against the destination's rendered match. A policy on an outgoing route
 does not affect the incoming route. There is no layout box around either range.
 Programs without the import keep their existing route lowering.
+
+On the server both wrappers render their children through a content holder.
+The holder accounts for the fragment and end text, and the wrapper reserves
+one more creation for the browser's opening comment. This keeps nested route
+content aligned during adoption. Only the browser registers scroll ranges.
+The scroll policy case in `tests/delivery/adopt.test.ts` checks plain rendering
+and reuse of the original section and input.
 
 Before a view transition captures its new DOM, `publishNavigation` gives the
 coordinator a chance to run the pending restore. `isRenderReady` distinguishes a

@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import {
   captureMutationScope, deleteMutation, mutatedSince, mutationTarget, mutationTime, observeMutation,
-  registerSharedMutationRoots, watchShown,
+  ownedTarget, registerSharedMutationRoots, watchSharedRoots, watchShown,
 } from '../src/mutation';
 import { sameProps } from '../src/components';
 import { createSharedWrites } from '../src/shared-writes';
@@ -19,6 +19,26 @@ function root(initial: unknown) {
 function store(object: object, key: PropertyKey, value: unknown): void {
   mutationTarget(object, key, () => {}).value = value;
 }
+
+it('publishes private receiver writes without marking shared data as edited', () => {
+  const leaf = { value: 0 };
+  const receiver = { state: { leaf } };
+  let notifications = 0;
+  const notify = () => { notifications++; };
+  registerSharedMutationRoots({}, [{ read: () => receiver, notify }]);
+  const before = mutationTime();
+  ownedTarget(receiver, 'state', notify, true).value = { leaf };
+  expect(notifications).toBe(1);
+  expect(mutationTime()).toBe(before);
+  store(leaf, 'value', 1);
+  expect(notifications).toBe(2);
+  expect(mutatedSince(receiver.state, before)).toBe(true);
+  // Other owned targets still stamp their edits.
+  const plain = { value: 0 };
+  const time = mutationTime();
+  ownedTarget(plain, 'value', () => {}).value = 1;
+  expect(mutatedSince(plain, time)).toBe(true);
+});
 
 /** A store whose state lives in a closure, as an uncompiled package's (zustand's) does. */
 function closureStore() {
@@ -209,7 +229,7 @@ it('skips walking a shared root its own edit notified, and finds it from an alia
   const writes = createSharedWrites([{}], []);
   let notified = 0;
   const notify = () => { notified++; };
-  writes.watch([{ read: () => data, notify }]);
+  watchSharedRoots(writes, [{ read: () => data, notify }]);
   // `data[0].label = …`: the compiled edit passes `data`'s own notifier.
   mutationTarget(item, 'label', notify).value = 'b';
   expect([walks, notified]).toEqual([0, 1]);
@@ -262,7 +282,7 @@ it('checks shared binding identities without reflecting over their unchanged dat
   });
   const key = {};
   const writes = createSharedWrites([key], []);
-  writes.watch([{ read: () => value, notify() {} }]);
+  watchSharedRoots(writes, [{ read: () => value, notify() {} }]);
   store(value, 'count', 1);
   expect(walks).toBeGreaterThan(0);
   walks = 0;

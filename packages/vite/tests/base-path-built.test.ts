@@ -83,6 +83,8 @@ beforeAll(async () => {
       }
       return backend.default.fetch(request, server);
     },
+    // Live reads go over the app's WebSocket (`/app/_aw/live`), as `bun dist/server.js` serves it.
+    websocket: backend.default.websocket,
   });
   browser = await puppeteer.launch({ executablePath: chrome, headless: true });
 }, 120_000);

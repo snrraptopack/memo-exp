@@ -135,6 +135,18 @@ export async function verifyPassword(password: string, storedHash: string): Prom
   return constantTimeEqual(derived, expected);
 }
 
+/** No password's hash: all zeros, with the cost of a real one. */
+const NO_PASSWORD_HASH = `pbkdf2:sha256:${PBKDF2_ITERATIONS}:${'A'.repeat(22)}:${'A'.repeat(43)}`;
+
+/**
+ * As much work as checking a password, for an email that has none. Without it a wrong password is
+ * answered many times slower than an unknown email, which tells anyone who has an account.
+ */
+export async function verifyNoPassword(password: string): Promise<false> {
+  await verifyPassword(password, NO_PASSWORD_HASH);
+  return false;
+}
+
 async function importHmacKey(secret: string): Promise<CryptoKey> {
   return globalThis.crypto.subtle.importKey(
     'raw',

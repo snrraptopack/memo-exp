@@ -6,7 +6,7 @@
  */
 import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
-import { callHanded, constructedProxy, methodOf, mutationTarget, observeMutation, touchedByForeign, watchForeign, watchMutationRoots } from '../src/mutation';
+import { calleeOf, callHanded, constructedProxy, constructHanded, methodOf, mutationTarget, observeMutation, observeOptional, touchedByForeign, watchForeign, watchMutationRoots } from '../src/mutation';
 import { enterCallback, leaveCallback } from '../src/write-batch';
 
 const runtimes: ApplicationRuntime[] = [];
@@ -295,5 +295,157 @@ it('reports an observed call\'s edit of a touchable set once', () => {
     expect(reader.notices).toBe(before + 1);
     boundary(() => {});
     expect(reader.notices).toBe(before + 1);
+  });
+});
+
+/** A list of 10,000 rows that counts each time the runtime inspects one of them. */
+function countedRows() {
+  const inspected = { count: 0 };
+  const rows = Array.from({ length: 10_000 }, (_, id) => new Proxy({ id, count: 0 }, {
+    ownKeys(target) {
+      inspected.count++;
+      return Reflect.ownKeys(target);
+    },
+  }));
+  return { rows, inspected };
+}
+
+/** `foreign(...args)` as compiled where the arguments name `root`: `log(rows[5].id)` names `rows`. */
+function foreignCall(foreign: (...args: never[]) => unknown, args: unknown[], root: () => unknown, notify = () => {}): unknown {
+  return callHanded(calleeOf(foreign), args, true, false, () => observeMutation([root], [notify], [], 2));
+}
+
+it('a call handed a primitive inspects none of the list it came from, then or at later boundaries', () => {
+  application(() => {
+    // `log(rows[5].id)` registered all of `rows`, so each later click compared 10,000 objects.
+    const { rows, inspected } = countedRows();
+    boundary(() => { foreignCall(() => {}, [rows[5]!.id], () => rows); });
+    expect(inspected.count).toBe(0);
+
+    boundary(() => {});
+    expect(inspected.count).toBe(0);
+  });
+});
+
+it('`new` handed a primitive inspects none of the list it came from', () => {
+  application(() => {
+    const { rows, inspected } = countedRows();
+    class Tracker {}
+    boundary(() => { constructHanded(Tracker, [rows[5]!.id], true, () => observeMutation([() => rows], [() => {}], [], 2)); });
+    boundary(() => {});
+    expect(inspected.count).toBe(0);
+  });
+});
+
+it('an optional call handed a primitive inspects none of the list it came from', () => {
+  application(() => {
+    // `sdk?.log(rows[5].id)`: the program makes the call, and the arguments start the observation.
+    const { rows, inspected } = countedRows();
+    const calls: unknown[] = [];
+    const sdk = { log: (...args: unknown[]) => { calls.push(...args); } } as { log(...args: unknown[]): void } | undefined;
+    boundary(() => {
+      const observed = observeOptional(() => observeMutation([() => rows], [() => {}], [], 2));
+      observed.finish(sdk?.log(...observed.args([rows[5]!.id], [0])));
+    });
+    boundary(() => {});
+    expect(calls).toEqual([5]);
+    expect(inspected.count).toBe(0);
+  });
+});
+
+it('a call on a package\'s value reads that value, and still none of the list', () => {
+  application(() => {
+    // `sdk.log(rows[5].id)`: `sdk` is a hidden read, whose own fields the page may show.
+    const { rows, inspected } = countedRows();
+    const sdk = { sent: 0, log(_id: number) { this.sent++; } };
+    let notices = 0;
+    boundary(() => {
+      callHanded(methodOf(sdk, 'log'), [rows[5]!.id], [0], false,
+        () => observeMutation([() => rows, () => sdk], [() => {}, () => { notices++; }], [1], 2));
+    });
+    boundary(() => {});
+    expect(notices).toBe(1);
+    expect(inspected.count).toBe(0);
+  });
+});
+
+it('an optional call that is skipped still reports what looking for its method edited', () => {
+  application(() => {
+    const state = { count: 0 };
+    const row = owner('row', () => state);
+    boundary(() => handOver(state));
+    const sdk = { get log(): undefined | ((id: number) => void) { state.count++; return undefined; } };
+    const before = row.notices;
+    boundary(() => {
+      const observed = observeOptional(() => observeMutation([() => state], [() => {}], [], 2));
+      observed.finish(sdk.log?.(...(observed.args([1], [0]) as Iterable<number> as [number])));
+    });
+    expect(row.notices).toBeGreaterThan(before);
+  });
+});
+
+it('a call handed one row leaves the others out of later boundaries', () => {
+  application(() => {
+    const { rows, inspected } = countedRows();
+    boundary(() => { foreignCall(() => {}, [rows[5]], () => rows); });
+    inspected.count = 0;
+
+    boundary(() => {});
+    expect(inspected.count).toBe(1);
+  });
+});
+
+it('a call handed a primitive reports, as it returns, its edit of data kept from an earlier call', () => {
+  application(() => {
+    const state = { count: 0 };
+    const row = owner('row', () => state);
+    let kept: { count: number } | null = null;
+    boundary(() => { foreignCall((value: { count: number }) => { kept = value; }, [state], () => state); });
+    const before = row.notices;
+
+    boundary(() => {
+      foreignCall((by: number) => { kept!.count += by; }, [1], () => state);
+      // Before the boundary ends, as the snapshot of the call's reads reported it.
+      expect(row.notices).toBeGreaterThan(before);
+    });
+  });
+});
+
+it('an async call handed a primitive reports, when it settles, its edit of data kept earlier', async () => {
+  const state = { count: 0 };
+  let row!: ReturnType<typeof owner>;
+  let settled!: Promise<unknown>;
+  let before = 0;
+  application(() => {
+    row = owner('row', () => state);
+    boundary(() => handOver(state));
+    boundary(() => {
+      settled = foreignCall(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        state.count++;
+      }, [1], () => state) as Promise<unknown>;
+    });
+    before = row.notices;
+  });
+  await settled;
+  await Promise.resolve();
+  expect(row.notices).toBeGreaterThan(before);
+});
+
+it('a foreign call made while reading for another keeps each call\'s own registration', () => {
+  application(() => {
+    // `rows` is read through a getter that makes a foreign call handed an object. The outer call
+    // is handed an object too, so it is observed by its reads.
+    const inner = { count: 0 };
+    const outer = { count: 0 };
+    const row = owner('row', () => inner);
+    const root = () => {
+      foreignCall(() => {}, [inner], () => inner);
+      return outer;
+    };
+    boundary(() => { foreignCall(() => {}, [outer], root); });
+    const before = row.notices;
+    boundary(() => { inner.count++; });
+    expect(row.notices).toBeGreaterThan(before);
   });
 });

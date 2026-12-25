@@ -67,4 +67,5 @@ export {
   resolveModuleSource,
   sourceRef,
 } from './transparent-module';
+export { runWithLazyDataRuntime, type LazyDataRuntime } from './active-runtime';
 export type { DataRuntime } from './types';

@@ -4,6 +4,7 @@
  */
 import { b, walk, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
+import { isNode } from '../../core/syntax';
 import type { FunctionScoped, ProgramStep } from '../../core/plan/model';
 import type { BindingNode } from '../../core/graph';
 import type { ReturnTail } from './plan';
@@ -280,8 +281,4 @@ function statementInputs(root: Statement): Expression[] {
     },
   });
   return inputs;
-}
-
-function isNode(value: unknown): value is Node {
-  return typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string';
 }

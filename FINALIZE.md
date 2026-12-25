@@ -36,11 +36,11 @@ renders on the server, submits a form and shows a live read, built and in develo
 - [x] **N4. Say which TypeScript each editor feature needs** (was D25). **Done `36bf9b52`:** limits page table, plugin README, mixed-project test on 7 beta. `.tsx` and `.auwla` are both
   supported. `@auwla/language-service` is a TypeScript editor plugin that underlines Auwla's compile
   errors in `.tsx` files as you type; it uses TypeScript 6's plugin API, and TypeScript 7 has none.
-  `.auwla` checking needs TypeScript 7 beta (your decision). So a `.tsx`-only project on TypeScript
+  `.auwla` checking needs TypeScript 7.1. So a `.tsx`-only project on TypeScript
   5.7â€“6 gets the plugin, and a project with `.auwla` files gets `.auwla` checking but not the plugin's
   `.tsx` underlines (the build and Vite's overlay still report them). Keep the plugin; port it when
   TypeScript 7 has a plugin API. Build: put this on the limits page and in the plugin's README, and
-  test both setups (a `.tsx` project on TypeScript 6 with the plugin; a mixed project on 7 beta).
+  test both setups (a `.tsx` project on TypeScript 6 with the plugin and a mixed project on 7.1).
 - [x] **N5. Accessibility of what the framework generates** (was P16, P21). The author's markup and
   behaviour stay theirs: the framework doesn't decide where focus goes or how a field shows an error.
   Ours:

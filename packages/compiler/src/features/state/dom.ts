@@ -1,21 +1,11 @@
-/** State values stay native variables; emitted local numbers record writes. */
-import type { Statement } from 'yuku';
+/** State values stay native variables; emitted version names are declared only when needed. */
 import type { BindingNode } from '../../core/graph';
 import type { Names } from '../../core/emit/names';
-import { statement } from '../../core/emit/quote';
 
-export interface StateEmit {
-  readonly versions: ReadonlyMap<BindingNode, string>;
-  readonly declarations: readonly Statement[];
-}
-
-export function emitLocalState(bindings: readonly BindingNode[], names: Names): StateEmit {
+export function emitLocalState(bindings: readonly BindingNode[], names: Names): ReadonlyMap<BindingNode, string> {
   const versions = new Map<BindingNode, string>();
-  const declarations: Statement[] = [];
   for (const binding of bindings) {
-    const version = names.fresh(`_${binding.binding.name}Version`);
-    versions.set(binding, version);
-    declarations.push(statement('let $$version = 0;', { version }));
+    versions.set(binding, names.fresh(`_${binding.binding.name}Version`));
   }
-  return { versions, declarations };
+  return versions;
 }
