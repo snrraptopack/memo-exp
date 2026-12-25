@@ -53,7 +53,7 @@ of its own.
 | [Commands](./reference/commands.md) | every option |
 | [Settings](./reference/settings.md) | `native.config.ts` |
 | [Which parts of the web work](./reference/web-apis.md) | what a native app has, and has not |
-| [What does not work yet](./reference/limits.md) | |
+| [What does not work yet](./reference/limits.md) | what to do instead, and how each gap could be closed |
 | [Troubleshooting](./reference/troubleshooting.md) | messages, and what to do |
 
 ## See a whole app
@@ -68,4 +68,3 @@ of its own.
 
 Writing one of these pages? See [Adding a page](./adding-a-page.md).
 Found a bug in Auwla itself? It goes in [Bugs in core Auwla](./auwla-bugs.md).
-Working on Auwla? [Gaps to close](./gaps.md) says what is still missing, and how it could be done.

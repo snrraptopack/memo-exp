@@ -1,20 +1,111 @@
 # What does not work yet
 
-| What | For now |
-| --- | --- |
-| iPhone | Android and the desktop only |
-| An app for the desktop that others can install | `auwla desktop` runs it on your own PC |
-| Dark mode on the desktop | the window does not follow the PC; [a look the app chooses](../features/dark-mode.md#let-the-person-choose) works |
-| Notifications from your server | [the app's own](../features/notifications.md) work while it runs |
-| Links that open the app | |
-| Sharing files | [texts and links](../features/share.md) work |
-| `<table>`, `<iframe>` | [other HTML tags](../writing/html.md) work |
-| Recording sound, calls | [playing sound](../writing/html.md#sound) works |
-| Smooth round edges on the desktop, for a box with different corners or a picture cut by the box around it | give all four corners the same `border-radius`, and the picture its own |
-| Films and web pages on the desktop | `Video` and `WebView` are for Android |
-| A film from the app's own files | one on the internet works |
-| `<Transition>` | [Android moves pages itself](../writing/motion.md) |
-| Time zones other than the device's and UTC | [Dates and numbers](../writing/dates-and-numbers.md) |
-| Some things on a canvas and in an `<svg>`: `filter`, WebGL, emoji in colour, Arabic that joins | [what happens with each](../gaps.md) |
+What a native app cannot do yet, and what to do instead. The smaller things, one by one, are on the pages about them:
 
-[Which parts of the web work](./web-apis.md) has the smaller things.
+- [Which parts of the web work](./web-apis.md), such as `indexedDB` and `Worker`
+- [Styles that differ from a browser](../writing/html.md#styles)
+- [Dates and numbers](../writing/dates-and-numbers.md#what-there-is-not)
+- [What each device can do](../features/README.md)
+
+## The app itself
+
+| Missing | Where | What to do instead |
+| --- | --- | --- |
+| An app for iPhone | iPhone | publish the web app |
+| An app that others can install | desktop | `auwla desktop` runs it on your own PC |
+| `import()` in your own code | both | import it at the top; everything is in one bundle |
+
+## The device
+
+| Missing | Where | What to do instead |
+| --- | --- | --- |
+| Links that open the app | both | they open in the browser |
+| Notifications from your server | both | [the app's own](../features/notifications.md) work while it runs |
+| Sharing files | both | [texts and links](../features/share.md) work on Android |
+| Following the PC's dark look | desktop | let the person [choose it in the app](../features/dark-mode.md#let-the-person-choose) |
+| Time zones other than the device's own and UTC | both | have your server write the time |
+
+## Tags, styles and motion
+
+| Missing | Where | What to do instead |
+| --- | --- | --- |
+| `<table>` | both | its cells stand one below the other; use a grid |
+| `<iframe>` | both | [`WebView`](../writing/video-and-web-pages.md#a-web-page), on Android |
+| Motion within a page by `<Transition>` or `createTransition()` | both | the change is made at once; use CSS `transition` or [`leave`](../writing/motion.md) |
+| `@starting-style` | both | a `@keyframes` animation |
+| Smooth round edges on a box whose corners differ, or on a picture that the box around it cuts | desktop | give all four corners one `border-radius`, and the picture its own |
+
+## Films and sound
+
+| Missing | Where | What to do instead |
+| --- | --- | --- |
+| Films, sound and web pages (`Video`, `<audio>`, `WebView`) | desktop | nothing is shown or heard; they work on Android |
+| A film from the app's own files | Android | put it on the internet |
+| Recording sound, and calls | both | [playing sound](../writing/html.md#sound) works on Android |
+
+## Canvas and drawings
+
+| Missing | Where | What to do instead |
+| --- | --- | --- |
+| `filter` on a canvas | both | it does nothing; `shadowBlur` works |
+| `drawImage()` of an `<svg>` or a `<video>` | both | it throws an error; an `<img>` or another `<canvas>` works |
+| WebGL | both | `getContext('webgl')` gives `null`; use `'2d'` |
+| Emoji in colour on a canvas | desktop | they are drawn in the text's colour; put them in the page, over the canvas |
+| Arabic that joins, and pairs such as `AV` set closer, on a canvas | desktop | put the text in the page, over the canvas |
+| `.otf` fonts on a canvas | desktop | another font is used; take the `.ttf` |
+| `toDataURL('image/jpeg')` | desktop | it gives a PNG; `toBlob()` gives the JPEG |
+| An `<image>` in an `<svg>`, in another size than its file | desktop | it has the wrong size and place; use an `<img>`, or a canvas |
+| A `<mask>` whose own shapes have a mask | desktop | the mask does nothing; draw it on a canvas |
+
+---
+
+# How each could be closed
+
+For whoever works on Auwla. **These are ideas: none has been tried yet**, except where it says so. Once one is closed, remove it
+here and above. How things work inside is in [wiki7](../../wiki7/README.md). Paths are in `packages/universal/`.
+
+## We can build these
+
+The small ones first.
+
+- **`toDataURL('image/jpeg')`.** It has to answer at once, and the desktop's host cannot. So the page needs a small JPEG encoder of
+  its own, beside `elements/canvas/png.ts`. Measure it on a large canvas, as Lynx only interprets the code.
+- **An `<image>` in an `<svg>`.** Lynx scales it twice, and ignores its `x` and `y`. A canvas knows the size of the file, so it
+  writes that size and a transform. An `<svg>` can ask the host for the size too (`apis/pictures/`), and be drawn again once the
+  answer is there (`elements/svg/drawing.ts`).
+- **`@starting-style`.** The build could write it as a `@keyframes` animation.
+- **Time zones.** Ask the host, as is done for the languages (`apis/locales/`): Node and Android both know all of them.
+- **Sharing files.** Android needs the file where another app may read it, and then the same call that shares a text.
+- **A film from the app's own files.** Put the file in the Android app, and hand the player its address there.
+- **`<table>`.** Lay it out as a grid, with a column's width taken from all of its rows.
+- **Emoji in colour.** The emoji font of Windows keeps each one as layers, with a colour for each (`COLR`, `CPAL`). Read them in
+  `apis/letters/font-file.js`, and paint a shape for each layer. The font of a Mac keeps pictures instead.
+- **`drawImage()` of an `<svg>`.** On the desktop its text can go into the drawing as it is. Android has to make a picture of it
+  first.
+- **`filter`.** The desktop's Lynx has filters for blur and colours, which shadows use already. `elements/canvas/raster.ts` needs the
+  same for reading pixels. Android's own canvas can blur and change colours. Keep a filter's area small: Lynx leaves out one that is
+  much larger than the screen.
+- **Arabic, pairs of letters and `.otf` fonts.** Three things are missing: the order of a text that runs from right to left, the
+  font's own rules for joining and for pairs (`GSUB`, `GPOS`), and `CFF` outlines. Try HarfBuzz in the host first, which may do all
+  but the order. Weigh its size against reading the tables ourselves.
+- **Links that open the app, notifications from the server, recording sound.** Their order and what each needs is in the
+  [plan of the native APIs](../../wiki7/native-apis.md#first-what-almost-every-app-needs).
+- **iPhone.** Lynx runs there. It needs a host like the one in `android/`, and a Mac to build and try it on.
+
+## To find out first
+
+- **`drawImage()` of a `<video>`.** Whether Android's player can give the frame that it shows.
+- **An app for the desktop that others can install.** How to pack Lynxtron with an app's bundle.
+- **Motion within a page.** Whether Lynx can show how a part of the page looked before a change, over how it looks after.
+
+## It depends on Lynx
+
+Look at these again with each new version, after the steps in
+[lynx-style-engines.md](../../wiki7/lynx-style-engines.md). All are of the desktop's Lynx (Lynxtron 0.0.34).
+
+- **Films, sound and web pages.** It has no player and no browser inside.
+- **The PC's dark look.** It has no way to tell its engine of it, so `@media (prefers-color-scheme: dark)` never applies. Until it
+  has, the build could turn those rules into a class that the host sets.
+- **Smooth round edges.** It does not smooth the edge where it cuts a picture, or draws corners that differ.
+- **A mask whose own shapes have a mask.** No way of writing it helped. Report it to Lynx, with a small example.
+- **WebGL.** It takes no element of ours, so there is nothing to draw on. Android could have one.
