@@ -511,7 +511,7 @@ it('gives Lynx a drawing as one text, once for all that changes at a time', () =
   expect(fake(svg).attributes.has('content')).toBe(false);
   flushPage();
   expect(fake(svg).attributes.get('content')).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h4"/></svg>');
-  expect(fake(svg).attributes.get('inline-styles')).toBe('--auwla-svg-width: 24px; ');
+  expect(fake(svg).attributes.get('inline-styles')).toBe('--auwla-own-width: 24px; ');
   expect(fake(svg).children).toEqual([]);
 
   // Words in a drawing are its own, though its tag is that of a `<Text>`.

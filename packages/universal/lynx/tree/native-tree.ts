@@ -264,6 +264,8 @@ export class NativeNode extends TagMembers {
   declare isInRow: boolean;
   declare private isLaidOut: boolean;
   declare private isPiece: boolean;
+  /** What its Lynx element was put in, once it has been. `moved` is a line of words that has another element since. */
+  declare private standsIn: 'words' | 'box' | 'moved' | undefined;
   /** The classes for its place among its siblings (`:first-child`). */
   declare private placeClasses: string;
   /** The classes that put it where it belongs across its parent, and its padding and its edges, which take from the room it has for its width. */
@@ -307,6 +309,7 @@ export class NativeNode extends TagMembers {
     every.isInRow = false;
     every.isLaidOut = false;
     every.isPiece = false;
+    every.standsIn = undefined;
     every.placeClasses = '';
     every.isPaused = false;
     every.hiddenAsItLeft = false;
@@ -473,20 +476,8 @@ export class NativeNode extends TagMembers {
    */
   swapElement(next: ElementRef, wasShown: boolean): void {
     const previous = this.element!;
-    this.element = next;
-    noteElement(this, next);
-    silence(previous);
-    for (const binding of this.events.values()) {
-      listenFor(next, binding);
-    }
-    if (this.flow?.scrolls !== undefined) {
-      scrollingOf(this).follow();
-    }
-    this.allClasses = '';
-    this.shownClasses = '';
-    this.touchAction = undefined;
-    // The type is what may have asked for the other element.
-    this.applyAttributes(CLASSES | STYLE | (this.localName in TAG_ROLES ? DESCRIPTION : 0), 'type');
+    this.takeElement(next);
+    // Whatever the one before was put in, this one goes in the same.
 
     if (this.modal !== undefined) {
       this.modal.replace(previous, next);
@@ -498,6 +489,51 @@ export class NativeNode extends TagMembers {
       __InsertElementBefore(holder, next, previous);
       takeOut(holder, previous, wasShown);
       flow?.replaced(previous, next);
+    }
+  }
+
+  /** The same, but for the place, which whoever holds the element gives it next. */
+  takeElement(next: ElementRef): void {
+    silence(this.element!);
+    this.element = next;
+    noteElement(this, next);
+    for (const binding of this.events.values()) {
+      listenFor(next, binding);
+    }
+    if (this.flow?.scrolls !== undefined) {
+      scrollingOf(this).follow();
+    }
+    this.allClasses = '';
+    this.shownClasses = '';
+    this.touchAction = undefined;
+    // The type is what may have asked for the other element.
+    this.applyAttributes(CLASSES | STYLE | (this.localName in TAG_ROLES ? DESCRIPTION : 0), 'type');
+  }
+
+  /**
+   * Its Lynx element is about to be put in a line of words, or in a box. Lynx makes a text or a picture in a line part of
+   * it for good (`inline-text`, `inline-image`): in a box, nothing of it shows. Nor does Android's Lynx show a text that
+   * goes the other way, or from one line to another. So one that stood in another place gets a new Lynx element. A box
+   * stays the same in a line.
+   */
+  standIn(place: 'words' | 'box'): void {
+    const before = this.standsIn;
+    this.standsIn = place;
+    if (before === undefined || before === place) {
+      return;
+    }
+    if (this.flow?.isWords === true) {
+      this.flow.renewWords();
+    } else if (this.picture !== undefined) {
+      this.takeElement(this.kind!.create!(this.pageId!));
+      this.picture.renewed();
+    }
+  }
+
+  /** The line it stood in is to have another Lynx element, which this goes in next. */
+  lineRenewed(): void {
+    if (this.standsIn === 'words') {
+      this.standsIn = 'moved';
     }
   }
 
@@ -916,6 +952,7 @@ export class NativeNode extends TagMembers {
 
   /** Put the Lynx element of a child where it belongs among the others in this one. */
   private place(child: NativeNode): void {
+    child.standIn(this.localName === 'text' ? 'words' : 'box');
     // Logical anchors may sit between native siblings: insert before the next native one.
     const next = child.nextNativeSibling();
     const holder = this.scroller ?? this.element!;

@@ -52,10 +52,14 @@ textarea {
   Lynx's own default on Android is a dark grey, mostly see-through, that disappears on a dark
   background. A field's own `::placeholder` rule wins over this one, as on the web.
 */
-/* The size an `<svg>`'s own `width` and `height` give it, which any rule wins over (`drawing.ts`). */
-svg {
-  width: var(--auwla-svg-width, auto);
-  height: var(--auwla-svg-height, auto);
+/*
+  The size its own `width` and `height` give an `<svg>` and an `<img>`, which any rule wins over (`attribute-size.ts`).
+  The `<img>` by its class, as its Lynx element has another tag in a line of words.
+*/
+svg,
+.aw-img {
+  width: var(--auwla-own-width, auto);
+  height: var(--auwla-own-height, auto);
 }
 
 /* What `maxLines` cuts ends in an ellipsis, as on the web. */

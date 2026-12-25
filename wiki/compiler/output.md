@@ -462,6 +462,9 @@ Browser components and shared state use compact runtime helpers so even general
   or `sourceFlow`) initialize `_mask = -1` and share one `_sync()` function
   across mount and update (`_mask < 0` gates mount-only work and initial
   comparisons; conditional branches and row lists clear `unifiedMask`).
+  Neighbouring sites with the same mask share one block, but never across
+  mount-only work in between: a second list over the same items is created
+  before the block that shows its rows.
   Multi-site conditional branches inside bitmask components (`>= 2` updating
   sites), multi-site `RenderProgram`s, and inline `rowList` rows (`>= 4` plain
   sites) likewise unify mount and update via a boolean `_init` guard, while

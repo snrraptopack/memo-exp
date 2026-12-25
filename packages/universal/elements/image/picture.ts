@@ -4,6 +4,7 @@
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import { isPhone } from '../../lynx/platform';
+import { attributeSize } from '../../lynx/styles/attribute-size';
 import { hintsOf, type Hints } from '../../lynx/styles/style-notes';
 import { afterDrawing } from '../../lynx/tree/after-drawing';
 import { beforeFlush, flushPage } from '../../lynx/tree/flush';
@@ -15,6 +16,8 @@ export class Picture {
   private natural: { readonly width: number; readonly height: number } | undefined;
   /** Whether Lynx's `auto-size` is on, as it is to begin with (`image.ts`). */
   private isAutoSized = true;
+  /** What `style` was when it was last shown. */
+  private shownStyle = '';
   /** Whether it is laid over the box it fills (`fillFrame`). */
   private fillsFrame = false;
   /** Whether `follow` is to run with the next flush. */
@@ -24,6 +27,15 @@ export class Picture {
     if (!isPhone()) {
       this.hearNaturalSize();
     }
+  }
+
+  /** The node has a new Lynx element, made as the first one was (`NativeNode.standIn`). */
+  renewed(): void {
+    this.isAutoSized = true;
+    if (!isPhone()) {
+      this.hearNaturalSize();
+    }
+    this.fit();
   }
 
   /**
@@ -36,7 +48,6 @@ export class Picture {
       if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) {
         this.natural = { width, height };
         this.fit();
-        this.node.showStyle();
         // Once for all the pictures that are ready by the next frame.
         afterDrawing(flushPage, flushPage);
       }
@@ -54,12 +65,23 @@ export class Picture {
 
   /** What goes before the element's own `style`. */
   get style(): string {
+    const { node, natural } = this;
+    const hints = hintsFor(node);
+    const { width, height } = this.sized(hints);
     const over = this.fillsFrame ? 'position: absolute; top: 0px; left: 0px; ' : '';
-    if (this.natural === undefined) {
-      return over;
+    const style = over + attributeSize((name) => node.getAttribute(name));
+    // Its attributes tell its shape before it has loaded, which `width: 100%; height: auto` asks for.
+    const ratio = natural === undefined ? this.saidRatio : natural.width / natural.height;
+    if (ratio === undefined || typeof hints.ratio === 'number' || hints.tall === true || (height && !node.hasAttribute('height'))) {
+      return style;
     }
-    const { width, height } = this.sized(hintsFor(this.node));
-    return height ? over : `${over}${width ? '' : `width: ${this.natural.width}px; `}aspect-ratio: ${this.natural.width / this.natural.height}; `;
+    return `${style}${natural === undefined || width || height ? '' : `width: ${natural.width}px; `}aspect-ratio: ${ratio}; `;
+  }
+
+  /** How much wider than tall `width="800" height="400"` say it is. */
+  private get saidRatio(): number | undefined {
+    const [width, height] = ['width', 'height'].map((side) => Number(this.node.getAttribute(side) ?? NaN));
+    return width! > 0 && height! > 0 ? width! / height! : undefined;
   }
 
   /** Apply CSS `object-fit` (including descendant rules) and `auto-size`, avoiding stretch on intrinsic images. */
@@ -82,6 +104,11 @@ export class Picture {
       kind!.applyAttribute!(element, 'fit', hints.fit);
     } else if (this.natural !== undefined && wantsAutoSize) {
       kind!.applyAttribute!(element, 'fit', 'contain');
+    }
+    const { style } = this;
+    if (style !== this.shownStyle) {
+      this.shownStyle = style;
+      this.node.showStyle();
     }
   }
 

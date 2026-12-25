@@ -161,6 +161,136 @@ it('puts pull to refresh around a scroll view, in its place', async () => {
   expect(drawn(fake(view))).toBe('view(text, refresh(refresh-header(view), scroll-view(text)), view)');
 });
 
+/**
+ * As Lynx does it: what goes in a line of words is part of a line from then on, wherever it goes next. Gives the faults
+ * that leaves on the screen: such an element outside of a line, or a text that went straight from one element to another.
+ */
+function makeLinesOfWords(): (root: FakeElement) => string[] {
+  const isPart = (tag: string) => tag.startsWith('inline-');
+  const moved = new Set<FakeElement>();
+  const placed = new Set<FakeElement>();
+  const enter = (parent: FakeElement, child: FakeElement) => {
+    if (/^(?:inline-)?(?:text|raw-text)$/.test(child.tag) && placed.has(child)) {
+      moved.add(child);
+    }
+    placed.add(child);
+    if (/^(?:inline-)?text$/.test(parent.tag) && /^(?:text|image)$/.test(child.tag)) {
+      (child as { tag: string }).tag = `inline-${child.tag}`;
+    }
+  };
+  const { __AppendElement: append, __InsertElementBefore: insert } = globalThis as unknown as Record<string, (...given: FakeElement[]) => void>;
+  stubGlobal('__AppendElement', (parent: FakeElement, child: FakeElement) => {
+    append!(parent, child);
+    enter(parent, child);
+  });
+  stubGlobal('__InsertElementBefore', (parent: FakeElement, child: FakeElement, before: FakeElement) => {
+    insert!(parent, child, before);
+    enter(parent, child);
+  });
+  const faults = (element: FakeElement): string[] => element.children.flatMap((child) => [
+    ...(isPart(child.tag) && !/text$/.test(element.tag) ? [`${child.tag} in ${element.tag}`] : []),
+    ...(moved.has(child) ? [`${child.tag} moved`] : []),
+    ...faults(child),
+  ]);
+  return (root) => {
+    const found = faults(root);
+    moved.clear();
+    return found;
+  };
+}
+
+type Child = InstanceType<typeof NativeNode> | string;
+
+/** An element with what is in it: `made('p', {}, 'Hello')`. */
+function made(tag: string, attributes: Record<string, string>, ...children: Child[]): InstanceType<typeof NativeNode> {
+  const node = NativeNode.element(tag, 0);
+  for (const [name, value] of Object.entries(attributes)) {
+    node.setAttribute(name, value);
+  }
+  children.forEach((child) => node.appendChild(typeof child === 'string' ? nativeRuntimeDocument.createTextNode(child) as never : child));
+  return node;
+}
+
+for (const [what, around] of [
+  ['alone in a <b>', (label) => made('b', {}, label('bold'))],
+  ['alone in a <div>', (label) => made('div', {}, label('words'))],
+  ['beside another', (label) => made('div', {}, label('one '), made('span', {}, 'two'))],
+  ['with more in it', (label) => made('div', {}, label('outer ', made('b', {}, 'inner ', made('i', {}, 'innermost'))))],
+] as [string, (label: (...children: Child[]) => Child) => InstanceType<typeof NativeNode>][]) {
+  it(`shows a span ${what} that gains a margin and loses it again`, () => {
+    const faultsIn = makeLinesOfWords();
+    const css = '.wide { margin-left: 30px }';
+    const context = cssContext([css]);
+    toLynxCss(css, context);
+    setStyleNotes(context.notes);
+    const { page, view } = pageWithView();
+    let label: InstanceType<typeof NativeNode> | undefined;
+    const box = made('div', {}, around((...children) => (label = made('span', { class: 'label' }, ...children))));
+    view.appendChild(box);
+    flushPage();
+    const before = drawn(fake(box));
+    const words = box.textContent;
+    expect(faultsIn(fake(page))).toEqual([]);
+    for (const [classes, isBox] of [['label wide', true], ['label', false], ['label wide', true], ['label', false]] as const) {
+      label!.className = classes;
+      flushPage();
+      flushPage();
+      expect(faultsIn(fake(page))).toEqual([]);
+      expect(fake(label!).tag).toBe(isBox ? 'text' : 'inline-text');
+      expect(fake(label!).classes).toContain(classes);
+      expect(box.textContent).toBe(words);
+    }
+    expect(drawn(fake(box))).toBe(before);
+  });
+}
+
+it('shows a picture whose words beside it leave', async () => {
+  const faultsIn = makeLinesOfWords();
+  const { page, view } = pageWithView();
+  const words = nativeRuntimeDocument.createTextNode('words ') as never as InstanceType<typeof NativeNode>;
+  const picture = made('img', { src: 'data:a', alt: 'dot', width: '16', height: '16' });
+  const box = made('div', {});
+  box.appendChild(words);
+  box.appendChild(picture);
+  view.appendChild(box);
+  flushPage();
+  let loaded = 0;
+  picture.addEventListener('load', () => { loaded++; });
+  expect(fake(picture).tag).toBe('inline-image');
+
+  box.removeChild(words);
+  flushPage();
+  flushPage();
+  expect(faultsIn(fake(page))).toEqual([]);
+  expect(fake(picture).tag).toBe('image');
+  // The new one has all the first had.
+  expect(fake(picture).attributes).toMatchObject({ src: 'data:a', 'accessibility-label': 'dot', 'auto-size': false });
+  expect(fake(picture).styles).toBe('--auwla-own-width: 16px; --auwla-own-height: 16px; aspect-ratio: 1; ');
+  happen(fake(picture), 'load', { width: 32, height: 32 });
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  expect(loaded).toBe(1);
+});
+
+it('gives an <img> the size and the shape its attributes say, and leaves both to the CSS that has its own', () => {
+  const css = '.square { width: 100%; aspect-ratio: 1 } .tall { height: 50px }';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const stylesOf = (attributes: Record<string, string>) => {
+    const picture = made('img', { src: 'a', ...attributes });
+    view.appendChild(made('div', {}, picture));
+    flushPage();
+    return fake(picture).styles;
+  };
+  const size = '--auwla-own-width: 800px; --auwla-own-height: 400px; ';
+  expect(stylesOf({ width: '800', height: '400' })).toBe(`${size}aspect-ratio: 2; `);
+  expect(stylesOf({ width: '800', height: '400', class: 'square' })).toBe(size);
+  expect(stylesOf({ width: '800', height: '400', class: 'tall' })).toBe(size);
+  expect(stylesOf({ width: '50%' })).toBe('--auwla-own-width: 50%; ');
+  expect(stylesOf({})).toBe('');
+});
+
 it('makes pages of a scroll view\'s children, and turns them', async () => {
   const { view } = pageWithView();
   const pager = NativeNode.element('scrollview', 0);

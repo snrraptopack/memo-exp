@@ -677,7 +677,6 @@ export function emitSites(
       && !routed && siteAlwaysMaskTest !== null && siteShownMaskTest === null
       ? `mask:${siteAlwaysMaskTest}`
       : null;
-    const joined: SiteGroup | null = groupKey !== null && group?.key === groupKey ? group : null;
 
     const freshChildValue = used && site.kind === 'text' && !site.primitive && parts === null && rowList === null
       && hole === null && unifiedInit === undefined && !names.server && siteShownMaskTest === null
@@ -993,8 +992,11 @@ export function emitSites(
       }
     }
 
-    if (joined !== null) {
-      joined.body.push(...body);
+    // Asked only now: a row list is created above, and an update in a block before that would come too soon.
+    // The cast is for TypeScript, which does not see that `pushInitOnly` ends the group.
+    const open = group as SiteGroup | null;
+    if (groupKey !== null && open?.key === groupKey) {
+      open.body.push(...body);
     } else {
       const conditions: string[] = [];
       if (unifiedBranchInit !== undefined && hasBitmaskInputs) conditions.push(unifiedBranchInit);

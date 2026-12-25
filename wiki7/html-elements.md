@@ -28,6 +28,11 @@ letters. Android would otherwise stand it on the line by its lower edge.
 It is worked out before a flush, once for all that changed, the innermost element first. An element can become the
 other sort: `NativeNode.swapElement` puts another Lynx element in its place, with its classes and listeners.
 
+**A text or a picture that changes between a line and a box gets a new Lynx element** (`NativeNode.standIn`). Lynx makes what
+is put in a `<text>` part of the line for good (`inline-text`, `inline-image`), and shows nothing of it anywhere else. Android's Lynx
+also loses a text that goes straight from a box into a line, or from one line into another. A `<span>` that gained a margin was gone
+from the screen, and gone again when it lost it.
+
 ## What the CSS says
 
 Lynx applies the CSS and does not say which rules an element got. The build therefore notes the rules that decide how an
@@ -42,6 +47,9 @@ rule asks for classes further out, such as `.hero h1`, those of the elements aro
 
 - **A tag is a class**: `h1` is `.aw-h1`. A tag must weigh less than a class, so when an app styles tags, each of its own classes is
   written three times (`.card.card.card`), which Lynx counts as three.
+- **The `width` and `height` of an `<img>` and an `<svg>`** weigh less than any rule, as in a browser. They are variables on the element
+  ([attribute-size.ts](../packages/universal/lynx/styles/attribute-size.ts)), which a first rule in `initial-values.css` reads. For a picture they also
+  give its shape until it has loaded, so `width: 100%; height: auto` keeps the room it will need.
 - **The first styles** a browser gives the tags are in [html.css](../packages/universal/lynx/styles/html.css).
 - **Nested rules** are taken apart by Lightning CSS, before the rest.
 - **What Lynx lacks** is said in other words by [css-values.ts](../packages/universal/src/css/css-values.ts). Lynx leaves out a

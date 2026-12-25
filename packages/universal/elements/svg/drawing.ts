@@ -12,6 +12,7 @@
  *
  * https://lynxjs.org/api/elements/built-in/svg
  */
+import { attributeSize } from '../../lynx/styles/attribute-size';
 import { SHOWN_EVENTS, type NativeKind } from '../../lynx/tree/native-kind';
 
 /** The tag of the drawing itself. */
@@ -22,7 +23,7 @@ export const drawing: NativeKind = {
     return __CreateElement('svg', pageId);
   },
   events: SHOWN_EVENTS,
-  attributeStyle: drawingSize,
+  attributeStyle: attributeSize,
 };
 
 /** The part of a `NativeNode` a drawing is written from. */
@@ -74,18 +75,3 @@ function escaped(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 }
 
-/**
- * The size `width="24" height="24"` give an `<svg>`, as the variables its rule in
- * `initial-values.css` reads. A browser lets any CSS rule win over those attributes, and an inline
- * style of their own would win over every rule instead.
- */
-function drawingSize(attribute: (name: string) => string | null): string {
-  return ['width', 'height'].map((side) => {
-    const size = attribute(side)?.trim();
-    if (size === undefined || size === '') {
-      return '';
-    }
-    // A bare number is in pixels.
-    return `--auwla-svg-${side}: ${/^[\d.]+$/.test(size) ? `${size}px` : size}; `;
-  }).join('');
-}

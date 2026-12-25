@@ -115,6 +115,8 @@ export class Flow implements GrowingBox {
   /** What it is to have: more than `placed` while a long list is still coming. */
   private wanted: readonly Placed[] = [];
   private readonly wrappers = new Map<NativeNode, Wrapper>();
+  /** Elements to take out of here that were emptied just now, as the children they were for have others. */
+  private readonly emptied = new Set<ElementRef>();
   private changed = false;
   /** Whether this flow belongs to an off-screen virtualized row waiting to be materialized. */
   private paused = false;
@@ -343,12 +345,7 @@ export class Flow implements GrowingBox {
       return;
     }
 
-    const wasShown = this.placed.length > 0;
-    this.clear();
-    if (wasShown) {
-      // Lynx does not show a text that goes straight from one element to another, as these would now.
-      this.node.shownNodes.forEach((child) => child.nodeType === TEXT && child.renewText());
-    }
+    const wasShown = this.takeAllOut();
     this.isWords = words;
     this.scrolls = scrolls;
     this.inner = undefined;
@@ -368,12 +365,47 @@ export class Flow implements GrowingBox {
     this.node.swapElement(element, wasShown);
   }
 
+  /** Have nothing in the Lynx element, which is to be another. Whether there was something. */
+  private takeAllOut(): boolean {
+    const wasShown = this.placed.length > 0;
+    this.clear();
+    if (wasShown) {
+      // Lynx does not show a text that goes straight from one element to another, as these would now.
+      unfolded(this.node).forEach((child) => (child.nodeType === TEXT ? child.renewText() : child.lineRenewed()));
+    }
+    return wasShown;
+  }
+
+  /** Have another `<text>` for these words, with all that is in the one they have (`NativeNode.standIn`). */
+  renewWords(): void {
+    this.takeAllOut();
+    this.node.takeElement(__CreateText(this.node.pageId!));
+    this.wanted = this.pieces(unfolded(this.node));
+    this.placeAll();
+  }
+
   /** The children of words, each part of the line. */
   private pieces(children: readonly NativeNode[]): Placed[] {
     return children.flatMap((child) => {
-      const element = child.nodeType === TEXT ? this.rawText(child) : child.outerElement;
-      return element === undefined ? [] : [{ element }];
+      if (child.nodeType === TEXT) {
+        const element = this.rawText(child);
+        return element === undefined ? [] : [{ element }];
+      }
+      if (child.outerElement === undefined) {
+        return [];
+      }
+      return [{ element: this.elementIn('words', child) }];
     });
+  }
+
+  /** The Lynx element of a child that goes in a line of words, or in a box: a new one, if it stood in the other. */
+  private elementIn(place: 'words' | 'box', child: NativeNode): ElementRef {
+    const before = child.outerElement!;
+    child.standIn(place);
+    if (child.outerElement !== before) {
+      this.emptied.add(before);
+    }
+    return child.outerElement!;
   }
 
   /**
@@ -399,17 +431,17 @@ export class Flow implements GrowingBox {
             used.add(run[0]!);
             inside.push({ element: this.wrapper(run[0]!, 'words'), inside: this.pieces(run) });
           } else if (run[0]!.outerElement !== undefined && run[0]!.nodeType !== TEXT) {
-            inside.push({ element: run[0]!.outerElement });
+            inside.push({ element: this.elementIn('box', run[0]!) });
           }
         }
         const key = pieces.find(({ localName }) => CONTROL_TAGS.has(localName))!;
         used.add(key);
         placed.push({ element: this.wrapper(key, 'row'), inside });
       } else if (pieces.length === 1 && !needsRow(pieces[0]!)) {
-        placed.push({ element: pieces[0]!.outerElement! });
+        placed.push({ element: this.elementIn('box', pieces[0]!) });
       } else if (pieces.length > 0) {
         used.add(pieces[0]!);
-        placed.push({ element: this.wrapper(pieces[0]!, 'row'), inside: pieces.map((child) => ({ element: child.outerElement! })) });
+        placed.push({ element: this.wrapper(pieces[0]!, 'row'), inside: pieces.map((child) => ({ element: this.elementIn('box', child) })) });
       }
       line = [];
     };
@@ -427,7 +459,7 @@ export class Flow implements GrowingBox {
           line.push(child);
         } else {
           endLine();
-          placed.push({ element: child.outerElement });
+          placed.push({ element: this.elementIn('box', child) });
         }
       }
     }
@@ -482,9 +514,10 @@ export class Flow implements GrowingBox {
     for (const [element, parent] of [...before].reverse()) {
       if (after.get(element) !== parent) {
         // A wrapper was emptied just now, so Lynx has to show that first (`flush.ts`).
-        takeOut(parent, element, wrappers.has(element));
+        takeOut(parent, element, wrappers.has(element) || this.emptied.has(element));
       }
     }
+    this.emptied.clear();
     const kept = (list: readonly Placed[], parent: ElementRef) => list.map(({ element }) => element).filter((element) => after.get(element) === parent);
 
     const fill = (parent: ElementRef, wanted: readonly Placed[], had: readonly Placed[]) => {
