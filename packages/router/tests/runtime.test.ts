@@ -903,6 +903,69 @@ describe('route runtime', () => {
     runtime.dispose();
   });
 
+  it('leaves a `rel="external"` link to the browser, with the Navigation API too', async () => {
+    // A link to a route only the server answers, such as signing in with GitHub, was taken for a
+    // page of the app, which showed its "not found" page.
+    let listener: EventListener | null = null;
+    const intercept = vi.fn();
+    const navigation: NavigationController = {
+      addEventListener: (_type, next) => { listener = next; },
+      removeEventListener: () => { listener = null; },
+      navigate: vi.fn(),
+      back: vi.fn(),
+      forward: vi.fn(),
+    };
+    const runtime = createRouteRuntime({
+      location: window.location,
+      history: window.history,
+      navigation,
+      addEventListener: (type, next, capture) => window.addEventListener(type, next, capture),
+      removeEventListener: (type, next, capture) => window.removeEventListener(type, next, capture),
+    });
+    runtime.connect();
+    const link = document.createElement('a');
+    link.href = '/api/auth/oauth/github';
+    link.innerHTML = '<span>Continue with GitHub</span>';
+    document.body.append(link);
+    const navigate = (sourceElement?: Element, url = link.href) => {
+      (listener as EventListener | null)?.(Object.assign(new Event('navigate', { cancelable: true }), {
+        canIntercept: true,
+        destination: { url },
+        downloadRequest: null,
+        hashChange: false,
+        navigationType: 'push',
+        intercept,
+        ...(sourceElement === undefined ? {} : { sourceElement }),
+      }) as NavigationEventLike);
+      const taken = intercept.mock.calls.length > 0;
+      intercept.mockClear();
+      return taken;
+    };
+    const click = () => link.firstElementChild!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    link.rel = 'noopener external';
+    expect(navigate(link)).toBe(false);
+    // A browser that doesn't say which link it follows.
+    click();
+    expect(navigate()).toBe(false);
+    // Only for that click: a later navigation is the app's again.
+    await new Promise(resolve => setTimeout(resolve));
+    expect(navigate()).toBe(true);
+    // The browser follows it as well when a handler keeps the click from going further up.
+    link.addEventListener('click', event => event.stopPropagation(), { once: true });
+    click();
+    expect(navigate()).toBe(false);
+    // Somewhere else, which such a handler went to itself, is the app's.
+    click();
+    expect(navigate(undefined, `${window.location.origin}/elsewhere`)).toBe(true);
+    await new Promise(resolve => setTimeout(resolve));
+
+    link.rel = '';
+    expect(navigate(link)).toBe(true);
+    link.remove();
+    runtime.dispose();
+  });
+
   it('does not apply the pre-connection fallback after an ineligible navigate event', () => {
     let listener: EventListener | null = null;
     const navigation: NavigationController = {

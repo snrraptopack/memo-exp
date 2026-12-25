@@ -1,6 +1,8 @@
 export { createAuth } from './create-auth';
 export {
   memoryStore,
+  sqliteStore,
+  postgresStore,
   d1Store,
   authSchema,
   authSchemaStatements,
@@ -11,6 +13,9 @@ export {
   type D1DatabaseLike,
   type D1PreparedStatementLike,
   type D1StoreOptions,
+  type PostgresClientLike,
+  type SqlAuthStore,
+  type SqliteDatabaseLike,
 } from './stores';
 export {
   githubOAuthProvider,
@@ -39,7 +44,10 @@ export {
   safeRedirectPath,
 } from './core/http';
 export type {
+  AuthContext,
   AuthErrorBody,
+  AuthLimit,
+  AuthLimits,
   AuthOAuthAccount,
   AuthProvider,
   AuthResult,
@@ -59,6 +67,7 @@ export type {
   ProviderAuthOptions,
   RequireAuthOptions,
   ResetPasswordInput,
+  SessionContext,
   SignInInput,
   SignUpInput,
   UpdateUserInput,

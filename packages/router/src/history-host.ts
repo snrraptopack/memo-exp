@@ -4,6 +4,7 @@
  * the browser has already moved, so a traversal that is blocked or fails moves the browser back
  * to the entry it left, and its retry moves it forward again.
  */
+import { belongsToBrowser, clickedLink } from './links';
 import { sameOrigin } from './path';
 import { hasRoutedPreparations } from './preparation-capability';
 import { unwrapHistoryState } from './history-state';
@@ -198,19 +199,8 @@ export function createHistoryHost(host: RouteHostContext): HistoryHost {
       mouseEvent.altKey
     ) return;
 
-    const pathAnchor = mouseEvent.composedPath().find(
-      target => target instanceof HTMLAnchorElement && target.hasAttribute('href'),
-    ) as HTMLAnchorElement | undefined;
-    const target = mouseEvent.target;
-    const anchor = pathAnchor ?? (target instanceof Element
-      ? target.closest<HTMLAnchorElement>('a[href]')
-      : null);
-    if (
-      anchor === null ||
-      anchor.hasAttribute('download') ||
-      (anchor.target !== '' && anchor.target.toLowerCase() !== '_self') ||
-      anchor.relList.contains('external')
-    ) return;
+    const anchor = clickedLink(mouseEvent);
+    if (anchor === null || belongsToBrowser(anchor)) return;
 
     const url = controls.url;
     const destination = new URL(anchor.href, url);

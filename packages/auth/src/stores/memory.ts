@@ -20,6 +20,7 @@ export function memoryStore<TUser extends AuthUser = AuthUser>(): AuthStore<TUse
   const userIdByEmail = new Map<string, string>();
   const sessions = new Map<string, AuthSessionRecord>();
   const tokens = new Map<string, AuthTokenRecord>();
+  const attempts = new Map<string, { readonly count: number; readonly expiresAt: number }>();
   const oauthAccounts = new Map<string, AuthOAuthAccount>();
 
   const tokenKey = (purpose: AuthTokenPurpose, tokenHash: string): string => `${purpose}:${tokenHash}`;
@@ -146,10 +147,32 @@ export function memoryStore<TUser extends AuthUser = AuthUser>(): AuthStore<TUse
     },
 
     async deleteTokens(purpose, email) {
+      if (purpose === 'attempt') {
+        attempts.delete(email);
+        return;
+      }
       const address = normalizeEmail(email);
       for (const [key, token] of tokens) {
         if (token.purpose === purpose && normalizeEmail(token.email) === address) tokens.delete(key);
       }
+    },
+
+    // Nothing is awaited between reading and writing, so of many at once each gets its own number.
+    async countAttempt(key, expiresAt) {
+      const now = Date.now();
+      const earlier = attempts.get(key);
+      const attempt = earlier === undefined || earlier.expiresAt <= now
+        ? { count: 1, expiresAt }
+        : { count: earlier.count + 1, expiresAt: earlier.expiresAt };
+      attempts.set(key, attempt);
+      return attempt;
+    },
+
+    async deleteExpired() {
+      const now = Date.now();
+      for (const [key, attempt] of attempts) if (attempt.expiresAt <= now) attempts.delete(key);
+      for (const [key, token] of tokens) if (token.expiresAt <= now) tokens.delete(key);
+      for (const [id, session] of sessions) if (session.expiresAt <= now) sessions.delete(id);
     },
 
     async getOAuthAccount(provider, providerUserId) {

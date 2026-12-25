@@ -4,6 +4,7 @@
  * The host intercepts the ones inside the application: those the runtime did not start are
  * prepared like `navigate()` calls; those it started (`commit`) are published as they are.
  */
+import { belongsToBrowser, clickedLink } from './links';
 import { sameOrigin } from './path';
 import { hasRoutedPreparations } from './preparation-capability';
 import { generateHistoryKey } from './history-state';
@@ -54,9 +55,24 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
     scroll.retarget(key);
   }
 
+  /**
+   * The link being followed, for browsers whose `navigate` event doesn't name it (`sourceElement`).
+   * The browser follows a link in the task its click is handled in, so it is forgotten after that.
+   */
+  let followed: HTMLAnchorElement | null = null;
+  const onClick: EventListener = event => {
+    followed = clickedLink(event);
+    if (followed !== null) setTimeout(() => { followed = null; });
+  };
+
   const onNavigate: EventListener = event => {
     navigateEvents++;
     const navigationEvent = event as NavigationEventLike;
+    const source = navigationEvent.sourceElement
+      // A handler on the link may have gone somewhere else instead.
+      ?? (followed?.href === navigationEvent.destination.url ? followed : null);
+    // The runtime's own navigations are its own, even one that a handler on such a link started.
+    if (committing === 0 && source instanceof HTMLAnchorElement && belongsToBrowser(source)) return;
     // A reload loads the document again, as the person (or `location.reload()`, such as
     // Vite clearing its error overlay) asked. Intercepting it would only re-render this one.
     // A POST form also needs its native request to reach the server.
@@ -173,9 +189,12 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
   return {
     listen() {
       environment.navigation!.addEventListener('navigate', onNavigate);
+      // Before the page's own handlers, one of which may keep the click from going further up.
+      environment.addEventListener?.('click', onClick, true);
     },
     unlisten() {
       environment.navigation!.removeEventListener('navigate', onNavigate);
+      environment.removeEventListener?.('click', onClick, true);
     },
     commit(next, options) {
       const beforeNavigation = host.locationRevision;

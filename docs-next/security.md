@@ -84,7 +84,8 @@ example with the webhook's signature.
 files. Keep keys in the server's environment and read them in server code only.
 
 **Rate limits**, and letting another website read your answers (CORS), are yours to add
-as middleware.
+as middleware. [Accounts](./accounts.md#limits-on-trying) limit wrong passwords and emails
+on their own.
 
 ## Content Security Policy
 

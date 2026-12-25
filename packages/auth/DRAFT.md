@@ -8,7 +8,7 @@ Build `@auwla/auth` as a standalone package for Auwla (`@auwla/server`) that pro
 - **No magic state types:** Users define their own `RequestState` in `server/define.ts`. `@auwla/auth` never requires a special `AuthState` import and never assumes a hardcoded `context.state.user` field.
 - **Per-request caching:** `auth.session(ctx)` caches the resolved session per `Request` in a `WeakMap<Request, Promise<Session | null>>`, so calling it across multiple middleware/handlers only hits storage once.
 - **Standard Auwla primitives everywhere:**
-  - Guards return standard `define.middleware(...)` functions.
+  - `auth.require()` returns a standard `define.guard(...)`, so `state.session` is typed behind it.
   - Endpoints stay ordinary `define.function(...)` exports in `server/functions/` imported via `#server-functions/<path>`.
   - Email delivery runs via `@auwla/server`'s `after()` so responses don't block on Resend/Postmark/SMTP.
   - Errors return `@auwla/server`'s `error({ message }, { status })` so `$forms` displays them automatically.

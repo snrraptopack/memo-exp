@@ -1,5 +1,6 @@
 import type {
   ErrorResponse,
+  GuardedState,
   JsonResponse,
   RegisteredServerPlatform,
   RegisteredServerServices,
@@ -7,7 +8,7 @@ import type {
   ServerApplication,
   ServerAuthHandler,
   ServerContext,
-  ServerMiddleware,
+  ServerGuard,
 } from '@auwla/server';
 import type {
   CustomOAuthProviderConfig,
@@ -28,6 +29,8 @@ export type {
 /** Standard error payload returned by `@auwla/auth` so `$forms` renders `err.message`. */
 export interface AuthErrorBody {
   readonly message: string;
+  /** Set where a page may act on the reason: `verifyEmail` needs the password (`requirePasswordToVerify`). */
+  readonly code?: 'password_required';
 }
 
 /** Standard JSON or typed error response returned by auth action helpers. */
@@ -77,8 +80,11 @@ export interface AuthSessionRecord {
   readonly sessionVersion?: number;
 }
 
-/** One-time verification/reset/magic-link token purpose. */
-export type AuthTokenPurpose = 'verify' | 'reset' | 'magic-link';
+/**
+ * What a one-time token is for. An `'attempt'` is never sent to anyone: it counts tries at one
+ * password, or emails asked for by one address (`limits`), until it expires.
+ */
+export type AuthTokenPurpose = 'verify' | 'reset' | 'magic-link' | 'attempt';
 
 /** Hashed one-time token persisted by an `AuthStore`. Raw tokens are never stored. */
 export interface AuthTokenRecord {
@@ -124,8 +130,8 @@ export interface UpdateUserInput {
 
 /**
  * Transactional storage contract for `@auwla/auth`'s built-in mode.
- * Shipped implementations: `memoryStore()` (local dev/tests) and `d1Store(db)` (Cloudflare D1 / SQLite).
- * Implement this interface against a strongly consistent / transactional database (D1, Postgres, SQLite,
+ * Shipped implementations: `sqliteStore(db)`, `postgresStore(client)`, `d1Store(db)` (Cloudflare D1)
+ * and `memoryStore()` (tests). For another database, implement this interface against a strongly consistent / transactional database (D1, Postgres, SQLite,
  * Durable Object SQLite) — eventually consistent KV stores cannot guarantee single-use token consumption
  * or complete session revocation.
  */
@@ -163,6 +169,17 @@ export interface AuthStore<TUser extends AuthUser = AuthUser> {
    * that older reset and sign-in links stop working. Without it they last until they expire.
    */
   deleteTokens?(purpose: AuthTokenPurpose, email: string): Promise<void>;
+  /**
+   * Add one to the count kept for `key`, and give the new count and when it starts over (Unix ms).
+   * The first one, or the first after the count expired, starts it at 1 and ends it at `expiresAt`.
+   *
+   * In one atomic step, so that of many at once each gets a number of its own. `limits` count with
+   * it, and start over with `deleteTokens('attempt', key)`. Without both, each process counts for
+   * itself.
+   */
+  countAttempt?(key: string, expiresAt: number): Promise<{ readonly count: number; readonly expiresAt: number }>;
+  /** Delete expired tokens and sessions. Called now and then, after an answer. */
+  deleteExpired?(): Promise<void>;
 
   getOAuthAccount(provider: string, providerUserId: string): Promise<AuthOAuthAccount | null>;
   linkOAuthAccount(account: AuthOAuthAccount): Promise<void>;
@@ -194,6 +211,23 @@ export interface EmailCallbacks<TUser extends AuthUser = AuthUser> {
   readonly magicLinkPath?: string;
 }
 
+/** At most `max` in any `window`, in seconds. */
+export interface AuthLimit {
+  readonly max: number;
+  readonly window: number;
+}
+
+/** How often something may be tried before the answer is a `429` with `Retry-After`. */
+export interface AuthLimits {
+  /**
+   * Wrong passwords for one account. Default 10 in 15 minutes. A browser that signed in to the
+   * account before is counted apart, so nobody can lock its owner out.
+   */
+  readonly signIn?: AuthLimit | false;
+  /** Emails of one kind (verification, reset, magic link) to one address. Default 5 in an hour. */
+  readonly email?: AuthLimit | false;
+}
+
 /** Configuration for built-in Web Crypto auth mode. */
 export interface BuiltInAuthConfig<TUser extends AuthUser = AuthUser> {
   readonly store: AuthStore<TUser>;
@@ -218,6 +252,14 @@ export interface BuiltInAuthConfig<TUser extends AuthUser = AuthUser> {
   readonly maxPasswordLength?: number;
   /** When `true`, `signIn` requires `user.emailVerified === true` (returns `403` otherwise). */
   readonly requireEmailVerification?: boolean;
+  /**
+   * When `true`, `verifyEmail` also needs the password chosen at sign-up, unless the link is opened in
+   * the browser that signed up. Otherwise someone can sign up with another person's email, and their
+   * password works once that person opens the link. Default `false`.
+   */
+  readonly requirePasswordToVerify?: boolean;
+  /** How many passwords may be tried and emails asked for. On by default; `false` for no limits. */
+  readonly limits?: AuthLimits | false;
   /** Email verification token TTL in seconds. Default `3600` (1 hour). */
   readonly verificationTokenTtl?: number;
   /** Password reset token TTL in seconds. Default `3600` (1 hour). */
@@ -359,6 +401,21 @@ export type CreateAuthOptions<
       : never)
   | ProviderAuthOptions<TUser, TSession, TLocals, TPlatform, TServices>;
 
+/**
+ * The context of any route, server function or middleware of the app. Whatever its `state`: after a
+ * guard it has another type, and nothing here reads it.
+ */
+export type AuthContext<TPlatform, TServices extends object> = ServerContext<object, TPlatform, TServices>;
+
+/**
+ * What `auth.session()` needs to find the session: the request it came with. A page's `$routed` has to
+ * name the fields it reads, so it passes `{ request }`, and `platform` too on Cloudflare, where
+ * `createAuth`'s `resolve` reads it.
+ */
+export type SessionContext<TPlatform, TServices extends object> =
+  & Pick<AuthContext<TPlatform, TServices>, 'request'>
+  & Partial<Pick<AuthContext<TPlatform, TServices>, 'url' | 'params' | 'state' | 'platform' | 'services' | 'requestId'>>;
+
 /** Unified Auwla auth controller returned by `createAuth(...)`. */
 export interface AuwlaAuth<
   TUser = AuthUser,
@@ -373,13 +430,17 @@ export interface AuwlaAuth<
   /**
    * Resolve the current session for this request.
    * Cached per `ctx.request` in a `WeakMap` so calling it across middleware and handlers
-   * hits storage only once per request.
+   * hits storage only once per request. In a page's `$routed`: `auth.session({ request })`.
    */
-  session(ctx: ServerContext<TLocals, TPlatform, TServices>): Promise<TSession | null>;
+  session(ctx: SessionContext<TPlatform, TServices>): Promise<TSession | null>;
 
   /**
-   * Create a standard `define.middleware(...)` guard.
-   * Replies `401` when unauthenticated and `403` when `allow(session, ctx)` returns `false`.
+   * A guard (`define.guard`) that lets signed-in people in: `401` for anyone else, and `403` when
+   * `allow(session, ctx)` returns `false`. Use it as middleware, or make functions with it, whose
+   * `state.session` is the session, never null:
+   *
+   *     export const member = auth.require();
+   *     export const myOrders = member.function({ async get({ state }) { … state.session.user.id … } });
    */
   require(
     allow?: (
@@ -387,58 +448,25 @@ export interface AuwlaAuth<
       ctx: ServerContext<TLocals, TPlatform, TServices>,
     ) => boolean | Promise<boolean>,
     options?: RequireAuthOptions,
-  ): ServerMiddleware<TLocals, TPlatform, TServices>;
+  ): ServerGuard<TLocals, GuardedState<TLocals, { session: TSession }>, TPlatform, TServices>;
 
-  signIn(
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-    input: SignInInput,
-  ): Promise<AuthResult<TUser>>;
+  signIn(ctx: AuthContext<TPlatform, TServices>, input: SignInInput): Promise<AuthResult<TUser>>;
+  signUp(ctx: AuthContext<TPlatform, TServices>, input: SignUpInput): Promise<AuthResult<TUser>>;
+  signOut(ctx: AuthContext<TPlatform, TServices>): Promise<AuthResult<{ readonly ok: true }>>;
 
-  signUp(
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-    input: SignUpInput,
-  ): Promise<AuthResult<TUser>>;
+  /** To `email`, or to the signed-in person. */
+  sendVerification(ctx: AuthContext<TPlatform, TServices>, email?: string): Promise<AuthResult<{ readonly ok: true }>>;
+  /** `password` is asked for with `requirePasswordToVerify` (`code: 'password_required'`). */
+  verifyEmail(ctx: AuthContext<TPlatform, TServices>, token: string, password?: string): Promise<AuthResult<TUser>>;
 
-  signOut(
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-  ): Promise<AuthResult<{ readonly ok: true }>>;
+  requestPasswordReset(ctx: AuthContext<TPlatform, TServices>, email: string): Promise<AuthResult<{ readonly ok: true }>>;
+  resetPassword(ctx: AuthContext<TPlatform, TServices>, input: ResetPasswordInput): Promise<AuthResult<{ readonly ok: true }>>;
 
-  sendVerification(
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-    email?: string,
-  ): Promise<AuthResult<{ readonly ok: true }>>;
-
-  verifyEmail(
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-    token: string,
-  ): Promise<AuthResult<TUser>>;
-
-  requestPasswordReset(
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-    email: string,
-  ): Promise<AuthResult<{ readonly ok: true }>>;
-
-  resetPassword(
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-    input: ResetPasswordInput,
-  ): Promise<AuthResult<{ readonly ok: true }>>;
-
-  sendMagicLink(
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-    email: string,
-  ): Promise<AuthResult<{ readonly ok: true }>>;
-
-  verifyMagicLink(
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-    token: string,
-  ): Promise<AuthResult<TUser>>;
+  sendMagicLink(ctx: AuthContext<TPlatform, TServices>, email: string): Promise<AuthResult<{ readonly ok: true }>>;
+  verifyMagicLink(ctx: AuthContext<TPlatform, TServices>, token: string): Promise<AuthResult<TUser>>;
 
   /** Forward a JSON POST to an underlying provider path (e.g. Better Auth plugin endpoints). */
-  forward(
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-    path: string,
-    body?: unknown,
-  ): Promise<Response>;
+  forward(ctx: AuthContext<TPlatform, TServices>, path: string, body?: unknown): Promise<Response>;
 
   /** Handle HTTP auth routes under `basePath` (used automatically by `app.auth(auth)`). */
   handle(

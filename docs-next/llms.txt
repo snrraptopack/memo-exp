@@ -9,6 +9,7 @@ Important for code generation:
 - Don't use React habits: no `useState`, `useEffect`, memoization, or `fetch` in effects. Write `let count = 0` and `count++`; `const total = price * qty` is derived and updates by itself. Side effects go in `$effect` and `$cleanup`.
 - Navigate with `navigate()` or `route-to`, never `window.location`. Load a page's data with `$routed`. After signing in or out, call `reloadData()` then `navigate()`.
 - Check who may call with a guard: `const member = define.guard(({ state }) => state.session ? { session: state.session } : error(…, { status: 401 }))`, then `member.function({ … })`, where `state.session` is typed as present. Your own routes take schemas: `app.post(path, { body, query, params }, handler)`.
+- For accounts and sign-in, use `@auwla/auth` as in [Accounts](accounts.md) instead of writing password or session code. `export const member = auth.require()` is the guard; a page checks inside `$routed(async ({ request }) => { … })` with `await auth.session({ request })`, redirects when it is `null`, and returns only the fields it shows. Links to addresses only the server answers, like `/api/auth/oauth/github`, need `rel="external"`.
 - Server functions are `define.function({ get | post, live, updates })` in `server/functions/<path>.ts`, imported in components from `#server-functions/<path>` (e.g. `#server-functions/notes`). Return `error(body, { status })` for an expected failure.
 
 ## Docs
@@ -33,7 +34,8 @@ Important for code generation:
 - [Server rendering](server-rendering.md): resolve, stream and shell modes, policy, request isolation, and `$routed` data.
 - [Server-rendered components](server-components.md): return markup from a server function with `page`.
 - [Middleware](server-middleware.md): request state, guards that type it, and global, path, folder, file, and function scope.
-- [Cookies and sign-in](server-auth.md): session checks, sign-in and sign-out, and cache behavior.
+- [Accounts](accounts.md): sign-up, sign-in, emailed links, Google and GitHub with `@auwla/auth`: every file and page, the database tables, roles, and guards from `auth.require()`.
+- [Cookies and sign-in](server-auth.md): cookies, and writing sign-in yourself: session checks, sign-in and sign-out, and cache behavior.
 - [Live data](server-live.md): `live`, `updates`, and named invalidation keys.
 - [Streaming and WebSockets](server-streaming.md): generator results and two-way rooms.
 - [External backends and APIs](server-integrations.md): call another API, add your own routes and check what they are sent, mount Auwla inside another server, and handle webhooks or scheduled changes.
@@ -60,6 +62,7 @@ Important for code generation:
 - [Data](reference/data.md): `$fetch`, `$read`, `$track`, `$forms`, `Group`, `reloadData`, `RequestError`.
 - [Router](reference/router.md): `route`, `route-to`, `route-status`, `navigate`, `$routed`, `redirectRoute`.
 - [Server](reference/server.md): `serve`, `define.function`, `define.service`, `error`, cookies, middleware.
+- [Auth](reference/auth.md): `createAuth` settings, `auth` methods and what they answer, stores, Better Auth.
 - [JSX attributes](reference/jsx.md): attributes and elements with special meaning in Auwla markup.
 - [Errors](reference/errors.md): every compile error and how to fix it.
 - [CLI](reference/cli.md): the `auwla` command.

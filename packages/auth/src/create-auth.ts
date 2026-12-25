@@ -1,6 +1,7 @@
 import {
   after,
   deleteCookie,
+  error,
   getCookie,
   json,
   setCookie,
@@ -8,6 +9,8 @@ import {
   type ServerDefinition,
 } from '@auwla/server';
 import { hashPassword, randomToken, sha256Hex, verifyNoPassword, verifyPassword } from './core/crypto';
+import { knownDevice, rememberDevice } from './core/device';
+import { attemptStore, countAttempt, forgetAttempts, limitOf, type AttemptStore } from './core/limits';
 import {
   authError,
   baseOrigin,
@@ -20,10 +23,13 @@ import {
   sanitizeUser,
 } from './core/http';
 import { handleBuiltInOAuth } from './oauth';
+import { memoryStore } from './stores/memory';
 import type {
+  AuthContext,
   AuthProvider,
   AuthResult,
   AuthSession,
+  AuthStore,
   AuthTokenPurpose,
   AuthUser,
   AuwlaAuth,
@@ -33,6 +39,7 @@ import type {
   ProviderAuthOptions,
   RequireAuthOptions,
   ResetPasswordInput,
+  SessionContext,
   SignInInput,
   SignUpInput,
 } from './types';
@@ -44,6 +51,9 @@ const DEFAULT_MAX_PASSWORD = 128;
 const DEFAULT_VERIFY_TTL = 60 * 60; // 1 hour
 const DEFAULT_RESET_TTL = 60 * 60; // 1 hour
 const DEFAULT_MAGIC_TTL = 15 * 60; // 15 minutes
+
+/** One sign-in in this many also clears what expired. */
+const CLEANUP_EVERY = 100;
 
 function scheduleBackground(
   work: () => unknown,
@@ -57,7 +67,9 @@ function scheduleBackground(
       if (onBackgroundError) {
         onBackgroundError(err, kind);
       } else {
-        console.error(`[auwla/auth] Background ${kind} email callback failed:`, err);
+        console.error(kind === 'attempt'
+          ? '[auwla/auth] Clearing expired tokens and sessions failed:'
+          : `[auwla/auth] Background ${kind} email callback failed:`, err);
       }
     }
   };
@@ -116,6 +128,44 @@ function noBaseUrl(): ReturnType<typeof authError> {
   console.error('[auwla/auth] No email was sent: set `baseUrl` in createAuth() to your site\'s address, like \'https://example.com\'. '
     + 'Its links can\'t use the request\'s own address, which whoever sends the request can choose.');
   return authError('Email is not configured.', 503);
+}
+
+const CONTEXT_FIELDS = ['url', 'params', 'state', 'platform', 'services', 'requestId'] as const;
+
+/** `auth.session({ request })` with the rest of a context, which `resolve` or a provider may read. */
+function wholeContext<TPlatform, TServices extends object>(
+  ctx: SessionContext<TPlatform, TServices>,
+): AuthContext<TPlatform, TServices> {
+  // A route's or a function's own context, given as it is. `in`, since reading `requestId` makes one.
+  if (CONTEXT_FIELDS.every((field) => field in ctx)) return ctx as AuthContext<TPlatform, TServices>;
+  const { request } = ctx;
+  return {
+    request,
+    url: ctx.url ?? new URL(request.url),
+    params: ctx.params ?? {},
+    state: ctx.state ?? {},
+    platform: ctx.platform,
+    services: ctx.services ?? {} as TServices,
+    get requestId() { return ctx.requestId ?? request.headers.get('x-request-id') ?? ''; },
+  };
+}
+
+/**
+ * `auth.require()`: a guard that puts the session it found on `state`. `any`, since TypeScript can't
+ * work out a guard's state while the app's own is still a type parameter; `AuwlaAuth.require` types it.
+ */
+function sessionGuard<TSession, TLocals extends object, TPlatform, TServices extends object>(
+  define: ServerDefinition<TLocals, TPlatform, TServices>,
+  sessionOf: (ctx: AuthContext<TPlatform, TServices>) => Promise<TSession | null>,
+  allow?: (session: TSession, ctx: ServerContext<TLocals, TPlatform, TServices>) => boolean | Promise<boolean>,
+  options?: RequireAuthOptions,
+): any {
+  return define.guard(async (ctx) => {
+    const session = await sessionOf(ctx);
+    if (session === null) return authError(options?.unauthenticated ?? 'Sign in to continue.', 401);
+    if (allow !== undefined && !(await allow(session, ctx))) return authError(options?.forbidden ?? 'Forbidden.', 403);
+    return { session };
+  });
 }
 
 function validatePassword(
@@ -187,12 +237,11 @@ export function createAuth<
 
   // --- Mode 1: Pluggable external provider (e.g. Better Auth) ---
   if (isProviderOptions(options)) {
-    const provider: AuthProvider<TUser, TSession, TLocals, TPlatform, TServices> = options.provider;
+    // Any context of the app has the state the provider was typed with, and maybe more (`AuthContext`).
+    const provider = options.provider as unknown as AuthProvider<TUser, TSession, object, TPlatform, TServices>;
     const basePath = normalizeBasePath(options.basePath ?? provider.basePath);
 
-    const resolveSession = (
-      ctx: ServerContext<TLocals, TPlatform, TServices>,
-    ): Promise<TSession | null> => {
+    const resolveSession = (ctx: AuthContext<TPlatform, TServices>): Promise<TSession | null> => {
       const cached = sessionCache.get(ctx.request);
       if (cached !== undefined) return cached;
       const pending = Promise.resolve(provider.getSession(ctx)).catch((err) => {
@@ -203,7 +252,7 @@ export function createAuth<
       return pending;
     };
 
-    const checkOrigin = (ctx: ServerContext<TLocals, TPlatform, TServices>) => {
+    const checkOrigin = (ctx: AuthContext<TPlatform, TServices>) => {
       if (!isTrustedOrigin(ctx.request, options.trustedOrigins)) {
         return authError('Cross-origin auth request rejected.', 403);
       }
@@ -216,19 +265,10 @@ export function createAuth<
     const auth: AuwlaAuth<TUser, TSession, TLocals, TPlatform, TServices> = {
       basePath,
 
-      session: resolveSession,
+      session: (ctx) => resolveSession(wholeContext(ctx)),
 
       require(allow, requireOptions?: RequireAuthOptions) {
-        return define.middleware(async (ctx, next) => {
-          const current = await resolveSession(ctx);
-          if (!current) {
-            return authError(requireOptions?.unauthenticated ?? 'Sign in to continue.', 401);
-          }
-          if (allow && !(await allow(current, ctx))) {
-            return authError(requireOptions?.forbidden ?? 'Forbidden.', 403);
-          }
-          return next();
-        });
+        return sessionGuard(define, resolveSession, allow, requireOptions);
       },
 
       async signIn(ctx, input) {
@@ -325,15 +365,14 @@ export function createAuth<
 
   const configCache = new WeakMap<Request, Promise<BuiltInAuthConfig<BuiltInUser>>>();
 
-  const resolveConfig = (
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-  ): Promise<BuiltInAuthConfig<BuiltInUser>> => {
+  const resolveConfig = (ctx: AuthContext<TPlatform, TServices>): Promise<BuiltInAuthConfig<BuiltInUser>> => {
     if (!isLazyBuiltInOptions<BuiltInUser, TLocals, TPlatform, TServices>(options)) {
       return Promise.resolve(options as BuiltInAuthConfig<BuiltInUser>);
     }
     const cached = configCache.get(ctx.request);
     if (cached !== undefined) return cached;
-    const pending = Promise.resolve(options.resolve(ctx)).catch((err) => {
+    const own = ctx as ServerContext<TLocals, TPlatform, TServices>;
+    const pending = Promise.resolve(options.resolve(own)).catch((err) => {
       configCache.delete(ctx.request);
       throw err;
     });
@@ -368,7 +407,62 @@ export function createAuth<
       maxAge,
       ...(config.cookieDomain ? { domain: config.cookieDomain } : {}),
     });
+    await rememberDevice(ctx.request, response, config, userId);
+    clearExpired(config);
     return true;
+  };
+
+  /** Counts for a store that can't. It outlives the request, as `resolve` may make a store for each. */
+  const attemptsHere = memoryStore() as AttemptStore;
+  const attemptsOf = (config: BuiltInAuthConfig<BuiltInUser>): AttemptStore =>
+    attemptStore(config.store as unknown as AuthStore, attemptsHere);
+
+  /** Expired tokens and sessions are refused whether or not they are still stored; this keeps them few. */
+  const clearExpired = (config: BuiltInAuthConfig<BuiltInUser>): void => {
+    if (Math.random() * CLEANUP_EVERY >= 1) return;
+    scheduleBackground(async () => {
+      await config.store.deleteExpired?.();
+      await attemptsHere.deleteExpired?.();
+    }, 'attempt', config.onBackgroundError);
+  };
+
+  /**
+   * Counts a try at an account's password. `device` is the browser's id if it used the account
+   * before: it is counted apart from strangers, who would otherwise lock the owner out.
+   */
+  const tryPassword = async (
+    config: BuiltInAuthConfig<BuiltInUser>,
+    email: string,
+    device: string | null,
+  ) => {
+    const store = attemptsOf(config);
+    const key = device === null ? `sign-in:${email}` : `sign-in:${email}:${device}`;
+    const limit = limitOf(config.limits, 'signIn');
+    clearExpired(config);
+    return {
+      refused: await countAttempt(store, key, limit),
+      succeeded: async () => { if (limit !== undefined) await forgetAttempts(store, key); },
+    };
+  };
+
+  /** Counts an email asked for. Known and unknown addresses alike, so the answer tells nothing. */
+  const askForEmail = (config: BuiltInAuthConfig<BuiltInUser>, kind: AuthTokenPurpose, email: string) => {
+    clearExpired(config);
+    return countAttempt(attemptsOf(config), `${kind}:${email}`, limitOf(config.limits, 'email'));
+  };
+
+  /**
+   * Whether whoever opened a verification link also signed up. The link only proves that they read
+   * this mailbox, and the password on the account may be someone else's.
+   */
+  const signedUpHere = async (
+    ctx: AuthContext<TPlatform, TServices>,
+    config: BuiltInAuthConfig<BuiltInUser>,
+    userId: string,
+  ): Promise<boolean> => {
+    if (await knownDevice(ctx.request, config, userId) !== null) return true;
+    const session = await resolveSession(ctx) as AuthSession<BuiltInUser> | null;
+    return session?.userId === userId;
   };
 
   const clearSessionCookie = (
@@ -385,9 +479,7 @@ export function createAuth<
     });
   };
 
-  const resolveSession = (
-    ctx: ServerContext<TLocals, TPlatform, TServices>,
-  ): Promise<TSession | null> => {
+  const resolveSession = (ctx: AuthContext<TPlatform, TServices>): Promise<TSession | null> => {
     const cached = sessionCache.get(ctx.request);
     if (cached !== undefined) return cached;
 
@@ -450,19 +542,10 @@ export function createAuth<
   const auth: AuwlaAuth<TUser, TSession, TLocals, TPlatform, TServices> = {
     basePath: staticBasePath,
 
-    session: resolveSession,
+    session: (ctx) => resolveSession(wholeContext(ctx)),
 
     require(allow, requireOptions?: RequireAuthOptions) {
-      return define.middleware(async (ctx, next) => {
-        const current = await resolveSession(ctx);
-        if (!current) {
-          return authError(requireOptions?.unauthenticated ?? 'Sign in to continue.', 401);
-        }
-        if (allow && !(await allow(current, ctx))) {
-          return authError(requireOptions?.forbidden ?? 'Forbidden.', 403);
-        }
-        return next();
-      });
+      return sessionGuard(define, resolveSession, allow, requireOptions);
     },
 
     async signIn(ctx, input: SignInInput): Promise<AuthResult<TUser>> {
@@ -478,6 +561,10 @@ export function createAuth<
       }
 
       const stored = await config.store.getUserByEmail(email);
+      const device = stored ? await knownDevice(ctx.request, config, stored.user.id) : null;
+      const attempt = await tryPassword(config, email, device);
+      if (attempt.refused) return attempt.refused;
+
       if (!stored || !stored.passwordHash) {
         await verifyNoPassword(password);
         return authError('Invalid email or password.', 401);
@@ -488,6 +575,7 @@ export function createAuth<
       if (!valid) {
         return authError('Invalid email or password.', 401);
       }
+      await attempt.succeeded();
 
       if (config.requireEmailVerification && !stored.user.emailVerified) {
         return authError('Please verify your email address before signing in.', 403);
@@ -562,6 +650,9 @@ export function createAuth<
       const user = sanitizeUser(created.user);
 
       if (config.email?.sendVerification) {
+        // Counted with the ones asked for again, but never refused: a stranger who asked emails for
+        // this address would keep its owner from signing up. An address signs up only once.
+        await askForEmail(config, 'verify', email);
         const token = await createOneTimeToken(
           config,
           'verify',
@@ -591,6 +682,9 @@ export function createAuth<
         if (!issued) {
           return authError('Unable to start session. Please sign in again.', 401);
         }
+      } else if (config.requirePasswordToVerify) {
+        // No session yet, but the link opened in this browser needs no password.
+        await rememberDevice(ctx.request, response, config, created.user.id);
       }
       return response;
     },
@@ -630,6 +724,8 @@ export function createAuth<
         if (!isValidEmail(normalized)) {
           return authError('Please enter a valid email address.', 400);
         }
+        const refused = await askForEmail(config, 'verify', normalized);
+        if (refused) return refused;
         const stored = await config.store.getUserByEmail(normalized);
         if (stored && !stored.user.emailVerified) {
           targetUser = sanitizeUser(stored.user);
@@ -640,6 +736,8 @@ export function createAuth<
           return authError('Sign in to request a verification email.', 401);
         }
         if (!current.user.emailVerified) {
+          const refused = await askForEmail(config, 'verify', current.user.email);
+          if (refused) return refused;
           targetUser = current.user;
         }
       }
@@ -663,7 +761,7 @@ export function createAuth<
       return json({ ok: true as const });
     },
 
-    async verifyEmail(ctx, token: string): Promise<AuthResult<TUser>> {
+    async verifyEmail(ctx, token: string, password?: string): Promise<AuthResult<TUser>> {
       const config = await resolveConfig(ctx);
       if (!isTrustedOrigin(ctx.request, ownOrigins(config))) {
         return authError('Cross-origin auth request rejected.', 403);
@@ -685,6 +783,26 @@ export function createAuth<
         return authError('Verification link is invalid or has expired.', 400);
       }
 
+      if (
+        config.requirePasswordToVerify && stored.passwordHash && !stored.user.emailVerified
+        && !(await signedUpHere(ctx, config, stored.user.id))
+      ) {
+        const given = typeof password === 'string' && password !== '';
+        const attempt = given ? await tryPassword(config, stored.user.email, null) : undefined;
+        const known = given && attempt?.refused === undefined && await verifyPassword(password, stored.passwordHash);
+        if (!known) {
+          // The link is still good: it was taken out only so that two requests can't both use it.
+          await config.store.createToken(record);
+          return attempt?.refused ?? error({
+            message: given
+              ? 'That isn\'t the password this account was made with.'
+              : 'Enter the password you signed up with to confirm this email.',
+            code: 'password_required' as const,
+          }, { status: 401 });
+        }
+        await attempt?.succeeded();
+      }
+
       const updated = (await config.store.updateUser(stored.user.id, { emailVerified: true })) ?? stored;
       const user = sanitizeUser(updated.user);
 
@@ -695,7 +813,9 @@ export function createAuth<
         config,
         updated.user.id,
         response,
-        updated.sessionVersion ?? 0,
+        // The version read before the password was checked, not the one after the update: a reset in
+        // between replaced that password, and must not leave it with a session.
+        stored.sessionVersion ?? 0,
       );
       if (!issued) {
         return authError('Unable to start session. Please sign in again.', 401);
@@ -718,6 +838,9 @@ export function createAuth<
       if (!isValidEmail(email)) {
         return authError('Please enter a valid email address.', 400);
       }
+
+      const refused = await askForEmail(config, 'reset', email);
+      if (refused) return refused;
 
       const stored = await config.store.getUserByEmail(email);
       if (stored) {
@@ -795,6 +918,9 @@ export function createAuth<
       if (!isValidEmail(email)) {
         return authError('Please enter a valid email address.', 400);
       }
+
+      const refused = await askForEmail(config, 'magic-link', email);
+      if (refused) return refused;
 
       const stored = await config.store.getUserByEmail(email);
       const user = stored ? sanitizeUser(stored.user) : null;
