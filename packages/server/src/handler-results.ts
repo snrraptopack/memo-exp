@@ -4,7 +4,7 @@
  * reported, and the brand that marks a route as a server function's.
  */
 import { isServerPage } from './page-definition';
-import { assertNothingLost, inDevelopment, jsonResponse, textResponse } from './json-check';
+import { assertNothingLost, hostJson, hostText, inDevelopment, jsonResponse, textResponse, type HeaderValues } from './json-check';
 import type { ServerContext, ServerRoute } from './http-router';
 
 /**
@@ -134,14 +134,17 @@ export function normalizeHandlerResult(value: unknown, cacheControl?: string): R
   if (value instanceof Response) return value;
   const known = headersFor(cacheControl);
   if (value === undefined) return new Response(null, { status: 204, headers: known.own });
-  if (typeof value === 'string') return textResponse(value, { headers: known.text });
+  if (typeof value === 'string') return hostText(value, known.textValues) ?? textResponse(value, { headers: known.text });
   if (value instanceof ReadableStream) return new Response(value, { headers: known.own });
-  return jsonResponse(value, known.own === undefined ? undefined : { headers: known.own });
+  return hostJson(value, known.jsonValues) ?? jsonResponse(value, known.own === undefined ? undefined : { headers: known.own });
 }
 
 interface KnownHeaders {
   readonly own: Headers | undefined;
   readonly text: Headers;
+  /** The same for a host that makes its own responses (`hostText`), content type included. */
+  readonly textValues: HeaderValues;
+  readonly jsonValues: HeaderValues;
 }
 
 /** The headers of those responses, made once: a response copies them, for less than reading an object again. */
@@ -150,10 +153,14 @@ const knownHeaders = new Map<string | undefined, KnownHeaders>();
 function headersFor(cacheControl: string | undefined): KnownHeaders {
   let known = knownHeaders.get(cacheControl);
   if (known === undefined) {
-    const own = cacheControl === undefined ? undefined : new Headers({ 'cache-control': cacheControl });
-    const text = new Headers(own);
-    text.set('content-type', 'text/plain; charset=utf-8');
-    known = { own, text };
+    const values: HeaderValues = cacheControl === undefined ? {} : { 'cache-control': cacheControl };
+    const textValues = { ...values, 'content-type': 'text/plain; charset=utf-8' };
+    known = {
+      own: cacheControl === undefined ? undefined : new Headers(values),
+      text: new Headers(textValues),
+      textValues,
+      jsonValues: { ...values, 'content-type': 'application/json' },
+    };
     knownHeaders.set(cacheControl, known);
   }
   return known;
