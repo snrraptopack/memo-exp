@@ -69,6 +69,25 @@ layout, the fields nor the first styles.
 `TextArea` and `Dialog` are `textArea` and `diaLog` inside the native build, so that they are not taken for the `<textarea>` and `<dialog>` of
 HTML ([lowercase.ts](../packages/universal/src/language/lowercase.ts)).
 
+## Canvas
+
+Lynx has no `<canvas>`. Ours is in [elements/canvas/](../packages/universal/elements/canvas/canvas.ts), and only an app with a `<canvas>` gets it.
+
+- **The context** ([context.ts](../packages/universal/elements/canvas/context.ts)) is the same on every host. Each call that draws becomes one paint: a box, a
+  shape, words, pixels or blank.
+- **Android** has an element of our own ([CanvasUI.java](../packages/universal/elements/canvas/android/CanvasUI.java)). It gets only what is new since the last
+  flush, as lines of text, and draws it into a picture. Reading pixels, measuring words and `toDataURL()` are answered at once.
+- **The desktop's Lynx takes no element of ours**, so there a canvas is an `<svg>` with all that was painted
+  ([sheet.ts](../packages/universal/elements/canvas/sheet.ts)). What lies under a box that covers it is dropped, and past 3,000 paints all of it becomes one
+  picture. Pixels are read from a small painter of our own ([raster.ts](../packages/universal/elements/canvas/raster.ts)). There are no words and no soft shadows there.
+- **Nowhere yet**: `drawImage()` and `createPattern()`. Each says so once, in a warning.
+- **The context is a handle** (`markHandle`): nothing in it is the app's data. Without that, Auwla looked through all that was painted, at each call.
+  A call that is handed only handles and numbers, such as `fillRect(x, y, 20, 20)`, is also observed without a snapshot
+  (`holdsNoData` in [mutation.ts](../packages/runtime/src/mutation.ts)), as Lynx's engine only interprets: 25 µs a call, where it was 55.
+
+A drawing app that paints all 1,024 squares anew for each stroke takes about 130 ms for that on the desktop, so a fast stroke shows some seven times a second.
+Drawing only the square that changed takes 10 ms.
+
 ## Dialogs, questions and generated boxes
 
 - **`<dialog>`** stands in a layer as big as the page, which has the classes of its `::backdrop` ([modal.ts](../packages/universal/elements/dialog/modal.ts)).

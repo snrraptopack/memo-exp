@@ -4,6 +4,7 @@
  */
 import type { RowShares } from './css-rows.ts';
 import type { SideHints } from './css-sides.ts';
+import type { MeasuredStop } from './css-values.ts';
 import type { GeneratedPlace, LeastInset } from '../shared/lynx-names.ts';
 
 /** What the page has to know of the app's CSS, beside the CSS itself. */
@@ -61,6 +62,8 @@ export interface StyleHint extends SideHints {
   readonly align?: string;
   /** A grid with as many columns as fit, each at least so many pixels wide. `stretch`: no more than it has children. */
   readonly columns?: { readonly least: number; readonly stretch?: true } | null;
+  /** The stops of its gradients that are lengths, which the page places once it knows how large the box is (`stopsByBox`). */
+  readonly stops?: readonly MeasuredStop[];
   /** The space between its columns, in pixels. */
   readonly gap?: number;
   /** `text-transform`, which Lynx does not know: the page changes the words themselves. */

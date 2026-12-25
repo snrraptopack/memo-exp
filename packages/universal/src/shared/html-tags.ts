@@ -8,7 +8,7 @@
  * the other, so what is in it still shows. The build says so where an app has one (`tagsWithoutNative`).
  */
 export const PLAIN_TAGS = [
-  'canvas', 'caption', 'col', 'colgroup', 'datalist', 'embed', 'iframe', 'meter', 'object', 'optgroup', 'progress', 'table', 'tbody', 'td',
+  'caption', 'col', 'colgroup', 'datalist', 'embed', 'iframe', 'meter', 'object', 'optgroup', 'progress', 'table', 'tbody', 'td',
   'tfoot', 'th', 'thead', 'tr',
 ] as const;
 
@@ -29,7 +29,7 @@ export const INLINE_TAGS = [
 export const SILENT_TAGS: ReadonlySet<string> = new Set(['source', 'track', 'wbr']);
 
 /** Tags the person does something with, or that show something of their own. They stand in a line too. */
-export const CONTROL_TAGS = ['audio', 'button', 'img', 'input', 'option', 'select', 'textarea'] as const;
+export const CONTROL_TAGS = ['audio', 'button', 'canvas', 'img', 'input', 'option', 'select', 'textarea'] as const;
 
 /** A tag that breaks the line. */
 export const BREAK_TAG = 'br';

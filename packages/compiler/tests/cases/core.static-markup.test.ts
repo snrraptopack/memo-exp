@@ -272,6 +272,7 @@ behaves('attributes: booleans written in the markup and from values', {
       <main data-probe aria-hidden={false} hidden={false} title={true}><input disabled /></main>
       <p data-on={on} aria-busy={!on} hidden={!on}><button onClick={() => on = !on}>toggle</button></p>
       <svg><rect data-flag focusable={true} /></svg>
+      <nav><a href="/a.txt" download>a</a><a href="/a.txt" download="b.txt">b</a><a href="/a.txt" download={on}>c</a></nav>
     </div>;
   }`,
   steps: [{ click: 'button' }],
@@ -285,6 +286,9 @@ behaves('attributes: booleans written in the markup and from values', {
     const rect = container.querySelector('rect')!;
     expect(rect.getAttribute('data-flag')).toBe('true');
     expect(rect.getAttribute('focusable')).toBe('true');
+    // A file with the name "true" is what a bare `download` once asked for.
+    const names = [...container.querySelectorAll('a')].map((link) => link.getAttribute('download'));
+    expect(names).toEqual(['', 'b.txt', observation === 0 ? '' : null]);
     const p = container.querySelector('p')!;
     expect(p.getAttribute('data-on')).toBe(observation === 0 ? 'true' : null);
     expect(p.getAttribute('aria-busy')).toBe(observation === 0 ? 'false' : 'true');

@@ -2,7 +2,7 @@
  * The event a handler receives on a native host: Lynx's event, in the shape of the web's.
  *
  * On the web, `onClick` gives a `MouseEvent` and `onPointerDown` a `PointerEvent`. Lynx sends its
- * own events instead (a `tap`, a `touchstart`), with the touch's position in `touches` and
+ * own events instead (a `tap`, a `touchstart`, on the desktop a `mousedown`), with the touch's position in `touches` and
  * `detail`. The native tree turns each into this event before the author's handlers see it
  * (`native-tree.ts`), so a handler written for the web reads the same fields:
  *
@@ -10,15 +10,15 @@
  * - `preventDefault()`, `defaultPrevented`, `stopPropagation()`, `stopImmediatePropagation()`,
  *   `composedPath()`
  * - a pointer's position: `clientX`, `clientY`, `pageX`, `pageY`, `screenX`, `screenY`, `x`, `y`
- * - which pointer: `pointerId`, `pointerType` (always `touch`: Lynx reports a mouse as a finger),
- *   `isPrimary`, `button`, `buttons`
- * - the keys held: `altKey`, `ctrlKey`, `metaKey`, `shiftKey` (always false: Lynx does not say)
+ * - which pointer: `pointerId`, `pointerType` (`touch`, or `mouse` on the desktop), `isPrimary`, `button`, `buttons`
+ * - the keys held: `altKey`, `ctrlKey`, `metaKey`, `shiftKey` (false for a touch and a click: Lynx says it only of a mouse)
  *
  * `nativeEvent` is Lynx's own event, for anything it has that the web's does not.
  *
  * https://lynxjs.org/api/lynx-api/event/touch-event
  */
 import type { ElementEvent } from '@lynx-js/type-element-api';
+import { isMouseEvent } from './mouse';
 
 /** The phases of a dispatch, numbered as the DOM numbers them. */
 const AT_TARGET = 2;
@@ -58,16 +58,16 @@ export class NativeEvent {
   readonly pageX: number;
   readonly pageY: number;
   readonly pointerId: number;
-  readonly pointerType = 'touch';
+  readonly pointerType: 'touch' | 'mouse';
   readonly isPrimary = true;
-  /** The main button, as a finger is. */
-  readonly button = 0;
+  /** The button of the mouse that went down or up. The main one, zero, for a finger. */
+  readonly button: number;
   /** Which buttons are held: the main one while a finger is down. */
   readonly buttons: number;
-  readonly altKey = false;
-  readonly ctrlKey = false;
-  readonly metaKey = false;
-  readonly shiftKey = false;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
 
   /** Lynx's own event, as it arrived. */
   readonly nativeEvent: ElementEvent;
@@ -98,8 +98,17 @@ export class NativeEvent {
     this.pageX = point.pageX ?? this.clientX;
     this.pageY = point.pageY ?? this.clientY;
     this.pointerId = fingerOf(point);
-    // A finger is down from `pointerdown` until `pointerup` or `pointercancel`.
-    this.buttons = type === 'pointerdown' || type === 'pointermove' ? 1 : 0;
+
+    const isMouse = isMouseEvent(nativeEvent);
+    this.pointerType = isMouse ? 'mouse' : 'touch';
+    // A finger is down from `pointerdown` until `pointerup` or `pointercancel`, and a mouse moves without a button too.
+    const fingerDown = type === 'pointerdown' || type === 'pointermove' ? 1 : 0;
+    this.buttons = isMouse ? Number(nativeEvent.buttons ?? 0) : fingerDown;
+    this.button = isMouse ? buttonOf(type, nativeEvent) : 0;
+    this.altKey = nativeEvent.altKey === true;
+    this.ctrlKey = nativeEvent.ctrlKey === true;
+    this.metaKey = nativeEvent.metaKey === true;
+    this.shiftKey = nativeEvent.shiftKey === true;
   }
 
   /** The position on the screen. A Lynx page fills its view, so it is the client position. */
@@ -174,11 +183,19 @@ function fingerOf(touch: LynxTouch): number {
   return identifier !== undefined && identifier >= 0 && identifier <= LAST_FINGER ? identifier : 1;
 }
 
+/** Which button of the mouse an event is about: none of them (-1) for a pointer that only moves, as on the web. */
+function buttonOf(type: string, { button }: ElementEvent): number {
+  return /^pointer(?:move|enter|leave)$/.test(type) ? -1 : Number(button ?? 0);
+}
+
 /**
  * The touch an event is about: the one that changed (the finger lifted, for a `touchend`), else
- * the first one down, else the position in `detail`, which a `tap` carries.
+ * the first one down, else the position in `detail`, which a `tap` carries. An event of a mouse has it itself.
  */
 export function touchOf(event: ElementEvent): LynxTouch {
+  if (isMouseEvent(event)) {
+    return event as LynxTouch;
+  }
   const changed = event.changedTouches as readonly LynxTouch[] | undefined;
   const touches = event.touches as readonly LynxTouch[] | undefined;
   const detail = event.detail as LynxTouch | undefined;

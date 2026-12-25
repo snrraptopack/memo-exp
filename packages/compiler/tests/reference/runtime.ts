@@ -1459,7 +1459,7 @@ const PROPERTIES = new Set(['value', 'checked', 'selected', 'muted', 'innerHTML'
 /** HTML's boolean attributes, from the HTML standard's attribute index: present means true. */
 const PRESENCE_ATTRIBUTES = new Set([
   'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls', 'default', 'defer',
-  'disabled', 'formnovalidate', 'hidden', 'inert', 'ismap', 'itemscope', 'loop', 'multiple', 'muted',
+  'disabled', 'download', 'formnovalidate', 'hidden', 'inert', 'ismap', 'itemscope', 'loop', 'multiple', 'muted',
   'nomodule', 'novalidate', 'open', 'playsinline', 'readonly', 'required', 'reversed', 'selected',
 ]);
 

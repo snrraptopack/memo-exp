@@ -6,19 +6,28 @@
  */
 import { letPageScroll } from '../layout/page-scroll';
 import { ancestorsOf } from './ancestors';
-import { bind } from './event-delivery';
+import { isPhone } from '../platform';
+import { bind, hearHeld } from './event-delivery';
+import { holdMouse, releaseMouse, type MouseHolder } from './mouse';
 import type { NativeNode } from './native-tree';
 import { noteCapture } from './touch-notes';
 
 /** The touch each element has for itself, and the scroll views that stand still meanwhile. */
-const captures = new WeakMap<NativeNode, { readonly pointerId: number; readonly scrollers: readonly NativeNode[] }>();
+const captures = new WeakMap<NativeNode, { readonly pointerId: number; readonly scrollers: readonly NativeNode[]; readonly mouse: MouseHolder }>();
 
 export function capture(node: NativeNode, pointerId: number): void {
   if (captures.has(node)) {
     return;
   }
   const scrollers = ancestorsOf(node).filter(({ isScrollable }) => isScrollable);
-  captures.set(node, { pointerId, scrollers });
+  const mouse: MouseHolder = {
+    moved: (event) => hearHeld(node, ['pointermove', 'mousemove'], event),
+    left: (event) => hearHeld(node, ['pointerup', 'mouseup'], event),
+  };
+  captures.set(node, { pointerId, scrollers, mouse });
+  if (!isPhone()) {
+    holdMouse(mouse);
+  }
   noteCapture(scrollers.length);
   for (const { element } of scrollers) {
     __SetAttribute(element!, 'enable-scroll', false);
@@ -38,6 +47,7 @@ export function releaseCapture(node: NativeNode): void {
     return;
   }
   captures.delete(node);
+  releaseMouse(held.mouse);
   held.scrollers.forEach(letScroll);
   letPageScroll(true);
 }

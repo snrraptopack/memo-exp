@@ -7,29 +7,37 @@ import android.util.Log;
 import com.lynx.tasm.behavior.shadow.text.TypefaceCache;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * The web fonts the app links to, which its build put in the app's assets: `fonts/<family>.ttf` (`src/build/google-fonts.ts`).
+ * The fonts a page can name: the web fonts the app links to, which its build put in the app's assets
+ * (`fonts/<family>.ttf`, `src/build/google-fonts.ts`), and the phone's own.
  *
- * Lynx asks for a font by the name of its family, as `font-family` has it, and keeps what it gets. A font in the page's
- * own CSS would work too, but Lynx knows such a one by the whole of its text, and compares that for each piece of text
- * it draws, which had the app stand still.
+ * Lynx asks for each name in a `font-family` in turn, until it is given a font, and keeps what it gets. It knows none by
+ * itself, not even `serif`, and shows its one font where nobody does. A font in the page's own CSS would work too, but
+ * Lynx knows such a one by the whole of its text, and compares that for each piece of text it draws, which had the app
+ * stand still.
  */
 final class AppFonts implements TypefaceCache.LazyProvider {
 
     private static final String FOLDER = "fonts";
     private static final String ENDING = ".ttf";
 
+    /** The names of CSS and of Apple's and Windows' fonts that are the phone's usual font here, as in Chrome. */
+    private static final Set<String> USUAL = new HashSet<>(Arrays.asList(
+            "sans-serif", "system-ui", "ui-sans-serif", "roboto", "arial", "helvetica", "tahoma", "verdana"));
+
     private final AssetManager assets;
 
-    /** The families there are. Lynx asks for every name in a `font-family`, also for the phone's own. */
+    /** The families the app brings. */
     private final Set<String> families = new HashSet<>();
 
-    /** Each font as it is in its file, once it was asked for. */
+    /** Each font by its name, once it was asked for. A name that is no font here has a null. */
     private final Map<String, Typeface> fonts = new HashMap<>();
 
     AppFonts(AssetManager assets) {
@@ -45,17 +53,35 @@ final class AppFonts implements TypefaceCache.LazyProvider {
         }
     }
 
-    /** The font of `family` in `style`, bold or italic, or null for one the app does not have. */
+    /** The font of `family` in `style`, bold or italic, or null for one that is neither the app's nor the phone's. */
     @Override
     public synchronized Typeface getTypeface(String family, int style) {
-        if (!families.contains(family)) {
-            return null;
+        if (!fonts.containsKey(family)) {
+            fonts.put(family, families.contains(family)
+                    ? Typeface.createFromAsset(assets, FOLDER + "/" + family + ENDING)
+                    : phoneFont(family.toLowerCase(Locale.ROOT)));
         }
         Typeface font = fonts.get(family);
-        if (font == null) {
-            font = Typeface.createFromAsset(assets, FOLDER + "/" + family + ENDING);
-            fonts.put(family, font);
+        return font == null || style == Typeface.NORMAL ? font : Typeface.create(font, style);
+    }
+
+    /**
+     * The phone's font of this name. Android knows the usual names of the web and what comes closest to each: `georgia` is
+     * its serif font.
+     */
+    private static Typeface phoneFont(String family) {
+        if (USUAL.contains(family)) {
+            return Typeface.DEFAULT;
         }
-        return style == Typeface.NORMAL ? font : Typeface.create(font, style);
+        switch (family) {
+            case "ui-serif":
+                return Typeface.SERIF;
+            case "ui-monospace":
+                return Typeface.MONOSPACE;
+            default:
+                // For a name it does not know, Android gives its usual font.
+                Typeface font = Typeface.create(family, Typeface.NORMAL);
+                return font.equals(Typeface.DEFAULT) ? null : font;
+        }
     }
 }

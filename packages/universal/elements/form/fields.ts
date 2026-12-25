@@ -9,7 +9,8 @@
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
-import { hintsOf, type Hints } from '../../lynx/styles/style-notes';
+import { isAndroid } from '../../lynx/platform';
+import { hintsOf, lettersAsShown, lettersOf, stylesChangeLetters, type Hints } from '../../lynx/styles/style-notes';
 import { ancestorsOf } from '../../lynx/tree/ancestors';
 import { beforeFlush, flushPage } from '../../lynx/tree/flush';
 import type { NativeNode } from '../../lynx/tree/native-tree';
@@ -26,6 +27,9 @@ let pickFiles: FilePicker | undefined;
 export function setFilePicker(picker: FilePicker): void {
   pickFiles = picker;
 }
+
+/** A `style` that says how tall the field is. */
+const OWN_HEIGHT = /(?:^|;)\s*(?:min-)?height\s*:/i;
 
 /** The state of one control. */
 export class Field {
@@ -244,22 +248,54 @@ export class Field {
   }
 
   /**
-   * How tall a text field is that says nothing of it, but has a padding of its own: its lines and that. Lynx gives a
-   * field only a height that is set, and the one in `html.css` is for a field as a browser first shows it.
+   * How tall a text field is that says nothing of it: its lines and its padding. The height in `html.css` is for one as a
+   * browser first shows it.
+   *
+   * On Android a field of one line is at least that tall, and as tall as the button beside it, as in a browser. One with a
+   * least height or a style of its own keeps those. A `<textarea>` keeps its height too, or it would grow with what is
+   * typed. The desktop's Lynx has a field without a height go on without end, so there each keeps this one.
    */
   get style(): string {
     if (!this.hasText) {
       return '';
     }
     const isArea = this.node.localName === 'textarea';
-    const { tall, padTop, padBottom }: Hints = this.node.allClasses === '' ? {} : hintsOf(this.node);
+    const { tall, heightAtLeast, padTop, padBottom }: Hints = this.node.allClasses === '' ? {} : hintsOf(this.node);
     const rows = isArea ? Number(this.node.getAttribute('rows') ?? 2) : 1;
-    if (tall === true || (padTop === undefined && padBottom === undefined) || (isArea && rows === 1)) {
+    if (tall === true || (isArea && rows === 1)) {
       return '';
     }
+    const hasPadding = padTop !== undefined || padBottom !== undefined;
     // A line, and an edge of a pixel above and below.
-    const lines = isArea ? rows * 1.5 : 1.3;
-    return `height: calc(${lines}em + ${padTop ?? '2px'} + ${padBottom ?? '2px'} + 2px); `;
+    const height = hasPadding ? `calc(${isArea ? rows * 1.5 : 1.3}em + ${padTop ?? '2px'} + ${padBottom ?? '2px'} + 2px)` : '1.8em';
+    if (isAndroid() && !isArea && heightAtLeast !== true && !OWN_HEIGHT.test(this.node.getAttribute('style') ?? '')) {
+      return `height: auto; min-height: ${height}; `;
+    }
+    return hasPadding ? `height: ${height}; ` : '';
+  }
+
+  /**
+   * Show other letters than are written, where `text-transform` asks for them. What is typed in a field stays as it is, for
+   * the form sends that: the field itself shows it otherwise on Android (`FieldLetters.java`). The desktop's cannot.
+   */
+  private showLetters(): void {
+    if (!stylesChangeLetters() || this.node.element === undefined) {
+      return;
+    }
+    if (this.sort === 'select') {
+      this.showChoice();
+      return;
+    }
+    if (this.sort !== 'text') {
+      return;
+    }
+    const hint = this.node.getAttribute('placeholder');
+    if (hint !== null) {
+      __SetAttribute(this.node.element, 'placeholder', lettersAsShown(hint, this.node));
+    }
+    if (isAndroid()) {
+      __SetAttribute(this.node.element, 'letters', lettersOf(this.node) ?? 'none');
+    }
   }
 
   /**
@@ -275,6 +311,7 @@ export class Field {
       this.isFollowing = false;
       if (this.node.element !== undefined && !isDestroyed()) {
         this.node.showStyle();
+        this.showLetters();
       }
     });
   }
@@ -385,7 +422,7 @@ export class Field {
   /** Show the option it stands on, as its options or its value have changed. */
   showChoice(): void {
     if (this.label !== undefined) {
-      __SetAttribute(this.label, 'text', this.option?.textContent ?? '');
+      __SetAttribute(this.label, 'text', lettersAsShown(this.option?.textContent ?? '', this.node));
     }
   }
 }

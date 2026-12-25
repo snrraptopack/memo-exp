@@ -147,17 +147,13 @@ const FIELD_ATTRIBUTES: Readonly<Record<string, { readonly native: string; read(
 
 /** `<TextInput>` or `<TextArea>`. */
 function textField(tag: 'input' | 'textarea'): NativeKind {
-  // A browser keeps the focus in a text field when Enter submits it. Lynx's `<input>` on Android
-  // does too with `confirm-enter`, and the keyboard stays open. The desktop's has no such
-  // attribute, and a `<textarea>` with it would no longer take a new line from a real keyboard.
+  // A browser keeps the focus in a text field when Enter submits it. On Android the host's own field
+  // does too, and the keyboard stays open (`TextFieldUI.java`). The desktop's does not.
   const keepsFocus = () => tag === 'input' && isAndroid();
 
   return {
     create(pageId) {
       const element = __CreateElement(tag, pageId);
-      if (keepsFocus()) {
-        __SetAttribute(element, 'confirm-enter', true);
-      }
       shownText.set(element, '');
       return element;
     },

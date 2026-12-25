@@ -42,7 +42,7 @@ In code, `window.matchMedia('(min-width: 600px)')`, `window.innerWidth` and the 
 }
 ```
 
-Leave the color see-through, or there is nothing to see. In a native app this works on a `View`, and only with a
+Leave the color see-through, or there is nothing to see. In a native app this works on a `View` and on [HTML tags](./html.md), and only with a
 class it has from the start: a class added later does not begin to blur, and one taken away does not stop. Of
 `backdrop-filter`, only `blur()` works there. A web page in a `WebView` does not show through the blur. Add `-webkit-backdrop-filter` too, for older iPhones.
 

@@ -41,6 +41,7 @@ function stubAndroid(): void {
   stubGlobal('__CreateRawText', (text: string) => Object.assign(fakeElement('raw-text'), { attributes: { text } }));
   stubGlobal('__GetElementUniqueID', (element: FakeElement) => element.id);
   stubGlobal('__SetInlineStyles', (element: FakeElement, styles: string) => { element.styles = styles; });
+  stubGlobal('__SetID', () => {});
   stubGlobal('__SetClasses', (element: FakeElement, classes: string) => { element.classes = classes; });
   stubGlobal('__SetAttribute', (element: FakeElement, name: string, value: unknown) => { element.attributes[name] = value; });
   stubGlobal('__AppendElement', (parent: FakeElement, child: FakeElement) => {
@@ -972,4 +973,138 @@ it('marks what stands after an element as its style asks, and again as that one 
   expect(fake(after).classes).toContain('aw-next-2');
   const words = after.shownNodes.find((node) => node.isGenerated);
   expect(fake(words!).classes).toContain('aw-next-2--before');
+});
+
+it('puts the stops of a gradient that are lengths at their place, once the box has a size', async () => {
+  // The lines of a drawing board, ten across. Lynx takes no length there, and left the whole gradient out.
+  const css = '.lines{background-image:linear-gradient(to right,#ccc 1px,transparent 1px);background-size:10% 10%}';
+  const context = cssContext([css]);
+  const written = toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  expect(written).toContain('var(--aw-stop-1-0_1-0');
+  const { view } = pageWithView();
+  const lines = html('div', 'lines', view);
+  flushPage();
+  await nextTimers();
+  happen(fake(lines), 'layoutchange', { width: 200, height: 100 });
+  await nextTimers();
+  flushPage();
+  expect(fake(lines).styles).toContain('--aw-stop-1-0_1-0: 5%;');
+  lines.setAttribute('class', '');
+  flushPage();
+  expect(fake(lines).styles).not.toContain('--aw-stop');
+});
+
+it('has an HTML box blur what is behind it, wherever the page is scrolled to', () => {
+  const css = 'header{position:sticky;top:0;backdrop-filter:blur(10px)}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const named: string[] = [];
+  stubGlobal('__SetID', (_element: FakeElement, id: string) => { named.push(id); });
+  const { view } = pageWithView();
+  const header = html('header', '', view);
+  const main = html('main', '', view);
+  expect(fake(header)).toMatchObject({ tag: 'blur-view', attributes: { 'blur-radius': '10px', 'android-capture-target': named[0] } });
+  expect(fake(main).tag).toBe('view');
+});
+
+it('sends a form on Enter, as its button does', () => {
+  const { view } = pageWithView();
+  const form = html('form', '', view);
+  const field = html('input', '', form);
+  const button = html('button', '', form);
+  const heard: unknown[] = [];
+  form.addEventListener('submit', ((event: SubmitEvent) => heard.push(event.submitter)) as never);
+  happen(fake(field), 'confirm', { value: 'KQ7X' });
+  expect(heard).toEqual([button]);
+});
+
+it('gives a field at least the height of its text, so that it can be as tall as the button beside it', () => {
+  const css = '.own{padding:10px 12px}.least{padding:10px;min-height:60px}.fixed{height:44px}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const styles = (tag: string, name: string, style?: string) => {
+    const field = html(tag, name, view);
+    if (style !== undefined) {
+      field.setAttribute('style', style);
+    }
+    flushPage();
+    return fake(field).styles;
+  };
+  expect(styles('input', '')).toBe('height: auto; min-height: 1.8em; ');
+  expect(styles('input', 'own')).toBe('height: auto; min-height: calc(1.3em + 10px + 10px + 2px); ');
+  expect(styles('input', 'least')).toBe('height: calc(1.3em + 10px + 10px + 2px); ');
+  expect(styles('input', 'fixed')).toBe('');
+  expect(styles('input', '', 'height: 20px')).toBe('height: 20px');
+  // This one would grow with what is typed.
+  expect(styles('textarea', 'own')).toBe('height: calc(3em + 10px + 10px + 2px); ');
+
+  // The desktop's would have no end without a height.
+  stubGlobal('SystemInfo', { platform: 'windows' });
+  expect(styles('input', 'own')).toBe('height: calc(1.3em + 10px + 10px + 2px); ');
+});
+
+it('shows a field in the letters that text-transform asks for, and keeps what was typed', () => {
+  const css = '.codes{text-transform:uppercase}.plain{text-transform:none}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const box = html('div', 'codes', view);
+  const field = html('input', '', box);
+  field.setAttribute('placeholder', 'ab12');
+  flushPage();
+  happen(fake(field), 'input', { value: 'kq7x' });
+  expect(fake(field).attributes).toMatchObject({ letters: 'uppercase', placeholder: 'AB12' });
+  expect(field.value).toBe('kq7x');
+  expect(field.getAttribute('placeholder')).toBe('ab12');
+  field.setAttribute('placeholder', 'code');
+  flushPage();
+  expect(fake(field).attributes.placeholder).toBe('CODE');
+
+  box.setAttribute('class', 'plain');
+  flushPage();
+  expect(fake(field).attributes).toMatchObject({ letters: 'none', placeholder: 'code' });
+});
+
+it('makes elements by hand, and keeps the file of a link with download that is pressed so', async () => {
+  stubGlobal('__MAIN_THREAD__', true);
+  stubGlobal('__auwlaDocument', {});
+  stubGlobal('matchMedia', () => ({ matches: false }));
+  await import('../../lynx/tree/document');
+  const { connectHostCalls } = await import('../../lynx/host/host-calls');
+  const { installDownload } = await import('../../apis/download/page');
+  const { setFileKeeper, setLinkFollower } = await import('../../lynx/tree/default-actions');
+  const calls: unknown[] = [];
+  const followed: string[] = [];
+  connectHostCalls({ send: (call) => { calls.push(call); }, onAnswer() {}, onEvent() {} });
+  installDownload();
+  stubGlobal('location', { origin: 'https://shop.dev', href: 'https://shop.dev/' });
+  setLinkFollower((href) => { followed.push(href); }, () => 'https://shop.dev/');
+  pageWithView();
+  const page = (globalThis as unknown as { __auwlaDocument: Document }).__auwlaDocument;
+  const press = (href: string, name?: string) => {
+    const link = page.createElement('a');
+    link.href = href;
+    if (name !== undefined) {
+      link.download = name;
+    }
+    page.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+  press('data:text/plain,Hi', 'hi.txt');
+  press('/invoices/12.pdf', '');
+  press('https://elsewhere.dev/a.pdf', 'a.pdf');
+  press('/about');
+  expect(calls).toMatchObject([
+    { api: 'download', method: 'save', value: { address: 'data:text/plain,Hi', name: 'hi.txt' } },
+    { api: 'download', method: 'save', value: { address: 'https://shop.dev/invoices/12.pdf', name: '' } },
+  ]);
+  expect(followed).toEqual(['https://elsewhere.dev/a.pdf', '/about']);
+  setFileKeeper(null);
+  setLinkFollower(null);
 });

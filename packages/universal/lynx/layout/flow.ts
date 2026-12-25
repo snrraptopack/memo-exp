@@ -30,7 +30,7 @@ import { beforeFlush, takeOut } from '../tree/flush';
 import type { NativeNode } from '../tree/native-tree';
 import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } from './first-look';
 import { boxChangedLayer, keepOver } from './fixed';
-import { fillColumns, keepRatio } from './measured';
+import { fillColumns, keepRatio, placeStops } from './measured';
 import { rowClasses } from './row-shares';
 import { layersChanged } from './sticky';
 import { keepSticky } from './sticky-box';
@@ -39,7 +39,7 @@ import { keepSticky } from './sticky-box';
 const FLOW_TAGS: ReadonlySet<string> = new Set([...BLOCK_TAGS, ...INLINE_TAGS, 'button']);
 const LINE_TAGS: ReadonlySet<string> = new Set(INLINE_TAGS);
 /** What stands in a line as one piece. */
-const PIECE_TAGS: ReadonlySet<string> = new Set(['button', 'img', 'input', 'select', 'svg', 'textarea']);
+const PIECE_TAGS: ReadonlySet<string> = new Set(['button', 'canvas', 'img', 'input', 'select', 'svg', 'textarea']);
 
 /** The pieces Lynx has no room for in a text: a line with one is a row of pieces, words among them. */
 const CONTROL_TAGS: ReadonlySet<string> = new Set(['input', 'select', 'textarea']);
@@ -276,6 +276,7 @@ export class Flow implements GrowingBox {
 
     fillColumns(this.node, this.hints, shown.length);
     keepRatio(this.node, this.hints);
+    placeStops(this.node, this.hints);
     keepOver(this.node, this.hints);
     keepSticky(this.node, this.hints);
     this.node.setStanding('isLaidOut', this.node.localName === 'button' && this.hints.display?.endsWith('flex') === true);

@@ -24,7 +24,7 @@ type PageObject = keyof typeof PAGE_OBJECTS;
 /** What a native page has of `document`. */
 const DOCUMENT_MEMBERS: ReadonlySet<string> = new Set([
   'addEventListener', 'removeEventListener', 'visibilityState', 'hidden', 'activeElement', 'cookie', 'documentElement',
-  'querySelector', 'querySelectorAll', 'getElementById',
+  'querySelector', 'querySelectorAll', 'getElementById', 'createElement', 'body',
 ]);
 
 /** Whether `code` may name one of them at all, which most modules do not. */

@@ -1,16 +1,17 @@
 /**
  * What a native page has of the browser's `document` for its elements: `document.documentElement`, for an app that
- * keeps its theme on `<html>`, and `document.querySelector`. Whether the app is in front is there too
+ * keeps its theme on `<html>`, `document.querySelector` and `document.createElement`. Whether the app is in front is there too
  * (`web-platform/device.ts`).
  *
  * `document` itself stays undefined, as code asks for it to know whether there is a DOM. The build has each of the
  * names here read from the page's own object (`src/build/page-members.ts`).
  */
 import { redrawWithin } from '../../elements/svg/redraw';
-import { attachedPage, onPage } from './attached-page';
+import { attachedPage, nativePage, onPage } from './attached-page';
 import { ClassList, datasetOf, type WithAttributes } from './element-members';
 import { flushPage, pageChanged } from './flush';
 import { NativeStyle } from './native-style';
+import { NativeNode } from './native-tree';
 import { setOwnPageStyle } from '../layout/safe-area';
 import { schemeOfPage, selectedAttributes, setPageClasses, tellsThoseWithin } from '../styles/style-notes';
 
@@ -137,12 +138,17 @@ const documentElement = new DocumentElement();
 function install(): void {
   onPage(() => documentElement.show());
   const all = (selector: string) => attachedPage()?.querySelectorAll(selector) ?? [];
-  Object.assign((globalThis as unknown as { __auwlaDocument: object }).__auwlaDocument, {
+  const pageDocument = (globalThis as unknown as { __auwlaDocument: object }).__auwlaDocument;
+  Object.assign(pageDocument, {
     documentElement,
     querySelectorAll: all,
     querySelector: (selector: string) => all(selector)[0] ?? null,
     getElementById: (id: string) => all(`[id="${id}"]`)[0] ?? null,
+    // For what code makes by hand and mostly never shows: the link of a download, a canvas to draw a picture on.
+    createElement: (tag: string) => NativeNode.element(String(tag).toLowerCase(), nativePage().pageId),
   });
+  // Where such code puts its link before it presses it.
+  Object.defineProperty(pageDocument, 'body', { configurable: true, get: () => attachedPage() ?? null });
 }
 
 // Before any of the app's modules run: the page's entry imports this file before them. The background thread runs none.

@@ -1,10 +1,13 @@
 /**
  * `<input type="range">` on a native page, which Lynx has no element for: a line, the part of it up to the value, and
- * a thumb that follows the finger. `html.css` draws them, in the app's `accent-color` if it has one.
+ * a thumb that follows the finger, or the mouse. `html.css` draws them, in the app's `accent-color` if it has one.
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
+import { isPhone } from '../../lynx/platform';
 import { flushPage } from '../../lynx/tree/flush';
 import { listen } from '../../lynx/tree/listeners';
+import { holdMouse } from '../../lynx/tree/mouse';
+import { touchOf } from '../../lynx/tree/native-events';
 
 /** What the slider reads of its `<input>`: as text, as attributes are. */
 export interface RangeLimits {
@@ -64,12 +67,13 @@ export class Range {
     __SetAttribute(element, 'consume-slide-event', ACROSS);
 
     const follow = (event: ElementEvent) => {
-      const x = fingerOf(event);
+      const { clientX, pageX } = touchOf(event);
+      const x = clientX ?? pageX;
       if (this.place !== undefined && this.place.width > 0 && x !== undefined) {
         moved(Math.min(1, Math.max(0, (x - this.place.left) / this.place.width)));
       }
     };
-    listen(element, 'touchstart', (event) => {
+    const pressed = (event: ElementEvent) => {
       this.place = undefined;
       __InvokeUIMethod(element, 'boundingClientRect', {}, ({ code, data }) => {
         if (code === 0) {
@@ -78,10 +82,17 @@ export class Range {
           flushPage();
         }
       });
-    }, {});
-    listen(element, 'touchmove', follow, {});
+    };
+    listen(element, 'touchstart', pressed);
+    listen(element, 'touchmove', follow);
     for (const end of ['touchend', 'touchcancel']) {
-      listen(element, end, left, {});
+      listen(element, end, left);
+    }
+    if (!isPhone()) {
+      listen(element, 'mousedown', (event) => {
+        holdMouse({ moved: follow, left });
+        pressed(event);
+      });
     }
   }
 
@@ -94,10 +105,4 @@ export class Range {
     __SetInlineStyles(this.thumb, `left: ${share}%;`);
     __SetAttribute(this.element, 'accessibility-value', String(value));
   }
-}
-
-function fingerOf(event: ElementEvent): number | undefined {
-  const { touches, changedTouches } = event as unknown as Record<'touches' | 'changedTouches', readonly { readonly clientX?: number; readonly pageX?: number }[] | undefined>;
-  const finger = touches?.[0] ?? changedTouches?.[0];
-  return finger?.clientX ?? finger?.pageX;
 }

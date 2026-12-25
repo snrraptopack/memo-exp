@@ -4,7 +4,6 @@ import com.lynx.tasm.behavior.Behavior;
 import com.lynx.tasm.behavior.LynxContext;
 import com.lynx.tasm.behavior.shadow.ShadowNode;
 import com.lynx.tasm.behavior.ui.LynxUI;
-import com.lynx.xelement.input.LynxUIInput;
 import com.lynx.xelement.input.LynxUIInputShadowNode;
 
 /**
@@ -28,7 +27,7 @@ final class TextFieldBehavior extends Behavior {
     /** The field on the screen. */
     @Override
     public LynxUI createUI(LynxContext context) {
-        return FieldFocus.keep(new LynxUIInput(context), focus);
+        return FieldFocus.keep(new TextFieldUI(context), focus);
     }
 
     /** Its part in the layout, which measures it. */

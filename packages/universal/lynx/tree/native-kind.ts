@@ -11,8 +11,12 @@ import type { NativeNode } from './native-tree';
 
 /** One of Auwla's events (the compiler's name, `click`) and the Lynx event behind it. */
 export interface NativeEventSource {
-  /** The Lynx event: `tap`, `touchstart`, `input`, `confirm`. */
+  /** The Lynx event: `tap`, `touchstart`, `input`, `confirm`. Empty for one that only a mouse sends. */
   readonly native: string;
+  /** The Lynx event of the desktop's mouse for the same thing. A phone sends none (`mouse.ts`). */
+  readonly mouse?: string;
+  /** Whether an event of the mouse is one of these, where not each is. */
+  isMouses?(event: ElementEvent): boolean;
   /**
    * Whether the event goes on to the element's ancestors after its own handlers, as the web's
    * pointer events do. A handler can stop it with `stopPropagation()`.
@@ -56,20 +60,31 @@ export interface ElementOwner {
   readonly element?: ElementRef;
 }
 
+/** The button of a mouse that asks for a menu, by the web's number. */
+const SECOND_BUTTON = 2;
+
 /**
- * The web's pointer events, by the Lynx events behind them. Lynx reports a finger (and on the
- * desktop, the mouse) as touches, and a press as a `tap`, which is the web's `click`.
+ * The web's pointer events, by the Lynx events behind them. Lynx reports a finger as touches, the desktop's mouse by
+ * events of its own, and a press of either as a `tap`, which is the web's `click`.
  *
  * https://lynxjs.org/api/elements/built-in/view (Events)
+ * https://lynxjs.org/api/lynx-api/event/mouse-event
  */
 export const POINTER_EVENTS: Readonly<Record<string, NativeEventSource>> = {
   click: { native: 'tap', bubbles: true },
-  pointerdown: { native: 'touchstart', bubbles: true },
-  pointermove: { native: 'touchmove', bubbles: true },
-  pointerup: { native: 'touchend', bubbles: true },
+  pointerdown: { native: 'touchstart', mouse: 'mousedown', bubbles: true },
+  pointermove: { native: 'touchmove', mouse: 'mousemove', bubbles: true },
+  pointerup: { native: 'touchend', mouse: 'mouseup', bubbles: true },
   pointercancel: { native: 'touchcancel', bubbles: true },
   // A finger held down. A phone's browser calls it by the mouse's name for the same wish.
-  contextmenu: { native: 'longpress', bubbles: true },
+  contextmenu: { native: 'longpress', mouse: 'mouseup', bubbles: true, isMouses: ({ button }) => button === SECOND_BUTTON },
+  pointerenter: { native: '', mouse: 'mouseenter' },
+  pointerleave: { native: '', mouse: 'mouseleave' },
+  mousedown: { native: '', mouse: 'mousedown', bubbles: true },
+  mousemove: { native: '', mouse: 'mousemove', bubbles: true },
+  mouseup: { native: '', mouse: 'mouseup', bubbles: true },
+  mouseenter: { native: '', mouse: 'mouseenter' },
+  mouseleave: { native: '', mouse: 'mouseleave' },
 };
 
 /** What any element that is shown sends: a pointer's events, and the ends of what its CSS or `animate()` plays. */

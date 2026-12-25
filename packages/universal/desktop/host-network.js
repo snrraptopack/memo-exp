@@ -110,7 +110,7 @@ async function makeRequest(request, cookies, signal, send) {
  * signs a person in often sets the cookie on the redirect itself, which Node would follow without
  * showing it, and the next request needs it.
  */
-async function fetchWithCookies(request, cookies, signal) {
+export async function fetchWithCookies(request, cookies, signal) {
   const origin = new URL(request.url).origin;
   const redirect = request.redirect ?? 'follow';
   const headers = new Headers(request.headers);

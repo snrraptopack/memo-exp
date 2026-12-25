@@ -92,6 +92,47 @@ function remove() {
 To wait, the build makes the function `async`. So call `confirm()` in a function that returns nothing, or in one that is `async`
 already. Anywhere else, the build says so.
 
+## Draw on a canvas
+
+`<canvas>` works as in a browser, with `getContext('2d')`:
+
+```auwla
+let board: HTMLCanvasElement | undefined;
+
+function paint(event: PointerEvent) {
+  const box = board!.getBoundingClientRect();
+  const pen = board!.getContext('2d')!;
+  pen.fillStyle = '#ef476f';
+  pen.fillRect(event.clientX - box.left - 5, event.clientY - box.top - 5, 10, 10);
+}
+
+<canvas ref=board width={320} height={320} onPointerDown=paint onPointerMove=paint />
+```
+
+Shapes, paths, gradients, transforms, clips, pixels, `toDataURL()` and `toBlob()` are there. `drawImage()` and `createPattern()` are not yet, and
+neither is WebGL. On the desktop there are no words and no soft shadows on a canvas.
+
+A phone takes longer for each call than a browser does. So draw what changed, and not all of it again:
+
+```ts
+// Not like this
+pixels[index] = color;
+drawAll(pixels);
+
+// Like this
+pixels[index] = color;
+drawCell(index, color);
+```
+
+## Let a person keep a file
+
+```auwla
+<a href="/invoices/12.pdf" download="Invoice 12.pdf">"Save the invoice"</a>
+```
+
+A phone puts it among its downloads, and a PC asks where to. This works for files of your own server and for what your code made, such as
+`canvas.toDataURL()`. The usual way in code does too: `document.createElement('a')`, then its `href`, its `download` and `click()`.
+
 ## Sound
 
 `<audio>` plays, without buttons of its own: use `play()`, `pause()`, `currentTime` and `playbackRate` through a `ref`, and `onPlay`,
@@ -137,6 +178,7 @@ What is different:
   grow, `height = 'auto'` and then `scrollHeight` in pixels, leaves it at `auto`. The field then grows with what is typed by itself,
   up to its `max-height`, and so does one with `rows="1"`. Give it a `max-height` in your CSS: one that only the script knows is not
   seen. This works on the desktop, and is not tried on a phone yet.
+- **`text-transform` in a field** changes what the person sees on a phone, and only the placeholder on the desktop. The value is what was typed, as in a browser.
 - **An element with `translate` and `scale`** gets only the last of them. Write both in one `transform`.
 
 ## Google Fonts

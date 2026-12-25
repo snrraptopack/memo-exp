@@ -144,7 +144,10 @@ it('puts in only the elements the app uses, with Lynx\'s libraries for them', ()
     for (const other of needs) {
       expect(every.gradle).toContain(`    implementation("${other}")\n`);
     }
-    expect(every.gradle).toContain(`    implementation("org.lynxsdk.lynx:${library}:$lynxVersion")\n`);
+    // One of our own needs no library of Lynx's.
+    if (library !== undefined) {
+      expect(every.gradle).toContain(`    implementation("org.lynxsdk.lynx:${library}:$lynxVersion")\n`);
+    }
     for (const behavior of behaviors) {
       expect(every.java).toContain(`${behavior}.java`);
       expect(every.registry).toContain(`elements.add(new ${behavior}());`);

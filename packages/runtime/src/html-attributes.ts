@@ -9,6 +9,8 @@ const BOOLEAN_ATTRIBUTES = new Set([
   'default',
   'defer',
   'disabled',
+  // It may have a value too: the name of the file. With only `true`, the browser takes the file's own.
+  'download',
   'formnovalidate',
   'hidden',
   'inert',

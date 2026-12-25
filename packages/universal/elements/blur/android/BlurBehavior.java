@@ -8,7 +8,7 @@ import com.lynx.tasm.behavior.ui.LynxUI;
 import com.lynx.xelement.blur.LynxUIBlurView;
 
 /**
- * Lynx's `<blur-view>`, which a view with `backdrop-filter: blur(…)` is (`lynx/backdrop.ts`), drawn by a
+ * Lynx's `<blur-view>`, which a view with `backdrop-filter: blur(…)` is (`elements/blur/blur.ts`), drawn by a
  * view that rests while nothing behind it moves (`RestingBlurView`).
  */
 final class BlurBehavior extends Behavior {

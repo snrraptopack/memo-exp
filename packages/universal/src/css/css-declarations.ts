@@ -5,14 +5,14 @@
 import type { CssNode, List, Rule } from 'css-tree';
 import { followColor, weightByAxis } from './css-companions.ts';
 import type { CssContext } from './css-context.ts';
-import { insetRingAsBorder, outlineWithOffsetAsShadow, patternInPercent } from './css-effects.ts';
+import { gradientStops, insetRingAsBorder, outlineWithOffsetAsShadow } from './css-effects.ts';
 import { fontByPart, sayFamilies } from './css-fonts.ts';
 import { AS_MANY_AS_FIT } from './css-hints.ts';
 import { STICKY } from './css-layers.ts';
-import { colorOfMix, declarationOf, nativeDeclarations, nativeVariable, valueOf, type Pair } from './css-values.ts';
+import { colorOfMix, declarationOf, nativeDeclarations, nativeVariable, valueOf, type MeasuredStop, type Pair } from './css-values.ts';
 
-/** Say what the rule's declarations say in Lynx's words. */
-export function rewriteDeclarations(rule: Rule, { notes, variables, mixes, paints, rings, fonts, weights }: CssContext, paddedInsetRings: ReadonlySet<string>): void {
+/** Say what the rule's declarations say in Lynx's words. Gives the stops of its gradients that the page has to measure. */
+export function rewriteDeclarations(rule: Rule, { notes, variables, mixes, paints, rings, fonts, weights }: CssContext, paddedInsetRings: ReadonlySet<string>): readonly MeasuredStop[] {
   const { children } = rule.block;
   fontByPart(children);
   sayFamilies(children, fonts);
@@ -57,7 +57,7 @@ export function rewriteDeclarations(rule: Rule, { notes, variables, mixes, paint
   });
   widthForRatio(children);
   marginsBySide(children);
-  patternInPercent(children);
+  return gradientStops(children);
 }
 
 /**

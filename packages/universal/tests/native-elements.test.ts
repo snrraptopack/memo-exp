@@ -10,6 +10,7 @@ it.each([
   ['pull to refresh', 'let l=t.setListener(n,"refresh",void 0,h,w)', ['refresh']],
   ['the same, put in place by the bundler', 'return w.addEventListener("refresh",null===c?h:void 0)', ['refresh']],
   ['a film and a web page', '["view",0,["video",["src","a"]],["webview",0]]', ['video', 'webview']],
+  ['a canvas, once the page has the file for it', '__CreateElement(isAndroid()?"auwla-canvas":"svg",i)', ['canvas']],
   ['the words of the page code itself', '__CreateElement("refresh",i),__CreateElement("video",i),e==="refresh"', []],
   ['the word alone', 'const name="svg";list.includes("svg")', []],
 ])('finds what the app uses: %s', (_what, code, expected) => {

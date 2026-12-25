@@ -4,7 +4,7 @@
 import { generate, walk, type CssNode, type List, type ListItem, type Rule } from 'css-tree';
 import type { CssNotes } from './css-notes.ts';
 import { classesOfSubject, isForPart } from './css-selectors.ts';
-import { declarationOf, stopsInPercent, valueOf } from './css-values.ts';
+import { declarationOf, stopsByBox, stopsInPercent, valueOf, type MeasuredStop } from './css-values.ts';
 
 /** Take `backdrop-filter` out of a rule, and note how far it blurs what is behind the rule's elements. */
 export function takeBackdropBlur(rule: Rule, notes: CssNotes): void {
@@ -174,18 +174,46 @@ export function insetRingAsBorder(rule: Rule, paddedInsetRings: ReadonlySet<stri
   declarations.remove(shadowItem);
 }
 
-/** A pattern, which is a gradient in a small tile, with its stops as Lynx takes them (`stopsInPercent`). */
-export function patternInPercent(declarations: List<CssNode>): void {
+/**
+ * The gradients of a rule with their stops as Lynx takes them, which knows no lengths there and leaves such a gradient out.
+ * In a tile of so many pixels a length is a part of that (`stopsInPercent`). Of any other box the page has to measure it:
+ * those stops are given back (`stopsByBox`).
+ */
+export function gradientStops(declarations: List<CssNode>): readonly MeasuredStop[] {
   const sizeOf = (node: CssNode) => (node.type === 'Declaration' && node.property === 'background-size' ? valueOf(node) : undefined);
-  const size = declarations.toArray().map(sizeOf).findLast((value) => value !== undefined);
-  const [, width, height = width] = /^([\d.]+)px(?: ([\d.]+)px)?$/.exec(size ?? '') ?? [];
-  if (width === undefined) {
-    return;
-  }
+  const size = declarations.toArray().map(sizeOf).findLast((value) => value !== undefined) ?? 'auto';
+  const [, width, height = width] = /^([\d.]+)px(?: ([\d.]+)px)?$/.exec(size) ?? [];
+  const part = partOfBox(size);
+  const stops: MeasuredStop[] = [];
   declarations.forEach((node, item) => {
-    if (node.type === 'Declaration' && /^background(?:-image)?$/.test(node.property)) {
-      declarations.insert(declarations.createItem(declarationOf([node.property, stopsInPercent(valueOf(node), [Number(width), Number(height)])])), item);
-      declarations.remove(item);
+    if (node.type !== 'Declaration' || !/^background(?:-image)?$/.test(node.property)) {
+      return;
+    }
+    const value = valueOf(node);
+    let written = value;
+    if (width !== undefined) {
+      written = stopsInPercent(value, [Number(width), Number(height)]);
+    } else if (part !== undefined) {
+      const measured = stopsByBox(value, part);
+      written = measured.images;
+      stops.push(...measured.stops);
+    }
+    if (written !== value) {
+      const declaration = declarationOf([node.property, written]);
+      if (declaration.type === 'Declaration') {
+        declaration.important = node.important;
+      }
+      declarations.replace(item, declarations.createItem(declaration));
     }
   });
+  return stops;
+}
+
+/** How much of its box a gradient takes with this `background-size`, across and down. Undefined where that is not clear. */
+function partOfBox(size: string): readonly [number, number] | undefined {
+  if (/^(?:auto(?: auto)?|cover|contain)$/.test(size)) {
+    return [1, 1];
+  }
+  const [, across, down] = /^([\d.]+)%(?: (?:([\d.]+)%|auto))?$/.exec(size) ?? [];
+  return across === undefined ? undefined : [Number(across) / 100, down === undefined ? 1 : Number(down) / 100];
 }

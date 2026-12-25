@@ -60,6 +60,7 @@ function stubHost(): void {
   stubGlobal('__SetAttribute', (el: FakeElement, name: string, value: unknown) => {
     el.attributes.set(name, value);
   });
+  stubGlobal('__SetID', () => {});
   stubGlobal('__SetClasses', (el: FakeElement, classes: string) => {
     el.classes = classes;
   });

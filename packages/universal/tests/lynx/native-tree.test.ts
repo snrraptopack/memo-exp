@@ -58,6 +58,7 @@ function stubLynx(): void {
   stubGlobal('__SetAttribute', (element: FakeElement, name: string, value: unknown) => {
     element.attributes.set(name, value);
   });
+  stubGlobal('__SetID', () => {});
   stubGlobal('__SetClasses', (element: FakeElement, classes: string) => {
     element.classes = classes;
   });
@@ -476,18 +477,12 @@ it('keeps the focus in a text input after Enter, once the handler has cleared it
   expect(calls).toEqual(['handler', 'flush', 'ui setValue', 'ui focus']);
 });
 
-it('leaves the focus to Lynx on Android, whose input keeps it after Enter', () => {
+it("leaves the focus to the host's own input on Android, which keeps it after Enter", () => {
   stubGlobal('SystemInfo', { platform: 'Android' });
   const { view } = pageWithView();
   const input = NativeNode.element('textinput', 0);
-  const area = NativeNode.element('textArea', 0);
   view.appendChild(input);
-  view.appendChild(area);
   input.addEventListener('submit', () => {});
-
-  expect(fake(input).attributes.get('confirm-enter')).toBe(true);
-  // With it, a text area would take no new line from a real keyboard.
-  expect(fake(area).attributes.has('confirm-enter')).toBe(false);
 
   calls = [];
   fake(input).listeners.get('confirm')!({});

@@ -85,7 +85,7 @@ const lineBreak: NativeKind = {
   events: {},
 };
 
-const KINDS: Readonly<Record<string, NativeKind>> = {
+const KINDS: Record<string, NativeKind> = {
   view,
   text,
   textinput: textFields.input,
@@ -99,6 +99,11 @@ const KINDS: Readonly<Record<string, NativeKind>> = {
   // The HTML tags that are more than a box. An app that writes no HTML does without their code.
   ...(__AUWLA_HTML__ ? { [BREAK_TAG]: lineBreak, img: htmlImage, audio, input, textarea, select, button, fieldset, details, dialog: htmlDialog } : {}),
 };
+
+/** Have `kind` be behind `tag`, for an element whose code comes only to an app that has one: `<canvas>`. */
+export function addKind(tag: string, kind: NativeKind): void {
+  KINDS[tag] = kind;
+}
 
 /**
  * Tags that are never shown: a `<head>` block's tags. The runtime's head store reads them from

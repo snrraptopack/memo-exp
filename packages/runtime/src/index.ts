@@ -35,6 +35,7 @@ export {
 } from './kernel';
 export { createStorage } from './async-storage';
 export type { ApplicationRuntime, Entity } from './kernel';
+export { markHandle } from './handles';
 export type {
   Capability,
   DocumentLike,

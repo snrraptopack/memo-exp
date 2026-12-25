@@ -1,4 +1,4 @@
-/** What an element that Lynx has as a library says of itself, in the `about.ts` of its folder. */
+/** What an element with a part of its own in the Android app says of itself, in the `about.ts` of its folder. */
 export interface NativeElement {
   /** Its folder here. */
   readonly name: string;
@@ -6,8 +6,8 @@ export interface NativeElement {
   readonly title: string;
   /** How its use shows in an app's finished code, or `blurs` when it is the style sheets that show it. */
   readonly usedAs: RegExp | 'blurs';
-  /** Lynx's library with it, for Android: `org.lynxsdk.lynx:<library>`, in the version of Lynx itself. */
-  readonly library: string;
+  /** Lynx's library with it, for Android: `org.lynxsdk.lynx:<library>`, in the version of Lynx itself. None for one that is ours. */
+  readonly library?: string;
   /** Libraries it uses and does not bring with it, named in full. Without one, it fails as it runs. */
   readonly needs?: readonly string[];
   /** Libraries for debug builds alone, which a release has no trace of. */

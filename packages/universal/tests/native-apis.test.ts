@@ -33,6 +33,10 @@ it.each([
   ['a(b(Intl,"DateTimeFormat"),[],[],!0)', ['locales']],
   ['a(b(navigator,"canShare"),[t],[],!0)', ['share']],
   ['a(Notification,[title],[0])', ['notification']],
+  // `<a download="a.txt">`, `<a download={name}>` and `link.download = name`.
+  ['[["a",["href","/a.txt","download","a.txt"],"Save"]]', ['download']],
+  ['setAttributeValue(a, "download", name)', ['download']],
+  ['link.download="drawing.png";link.click()', ['download']],
   ['throw Error("auwla: [auwla-files] files can be picked only…")', ['files']],
 ])('finds what %s uses', (code, expected) => {
   expect(used(code)).toEqual(expected);
@@ -44,6 +48,7 @@ it.each([
   'navigator.sharepoint(); navigator.onLine; myNavigator.share()',
   'const { share } = post; use(navigator)',
   '(t=navigator).onLine;t=post;t.share()',
+  'if(file.download===done)download(file);const text="download"',
   'class Notification{}new Notification(1);app.Notification.x;new NotificationList',
 ])('finds nothing in %s', (code) => {
   expect(used(code)).toEqual([]);

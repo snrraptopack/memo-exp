@@ -4,7 +4,6 @@ import com.lynx.tasm.behavior.Behavior;
 import com.lynx.tasm.behavior.LynxContext;
 import com.lynx.tasm.behavior.shadow.ShadowNode;
 import com.lynx.tasm.behavior.ui.LynxUI;
-import com.lynx.xelement.input.LynxUITextArea;
 import com.lynx.xelement.input.LynxUITextAreaShadowNode;
 
 /**
@@ -24,7 +23,7 @@ final class TextAreaBehavior extends Behavior {
     /** The field on the screen. */
     @Override
     public LynxUI createUI(LynxContext context) {
-        return FieldFocus.keep(new LynxUITextArea(context), focus);
+        return FieldFocus.keep(new TextAreaUI(context), focus);
     }
 
     /** Its part in the layout, which makes it as tall as its text. */

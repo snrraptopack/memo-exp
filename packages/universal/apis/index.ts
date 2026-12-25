@@ -14,6 +14,7 @@
  */
 import type { NativeApi } from './api.ts';
 import { clipboard } from './clipboard/about.ts';
+import { download } from './download/about.ts';
 import { files } from './files/about.ts';
 import { locales } from './locales/about.ts';
 import { location } from './location/about.ts';
@@ -35,4 +36,5 @@ export const NATIVE_APIS: readonly NativeApi[] = [
   unlock,
   locales,
   random,
+  download,
 ];

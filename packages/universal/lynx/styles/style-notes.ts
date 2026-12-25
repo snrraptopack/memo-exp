@@ -378,17 +378,23 @@ export function stylesChangeLetters(): boolean {
 
 /** `text` as the nearest `text-transform` around it shows it. `element` is what the text is in. */
 export function lettersAsShown(text: string, element: PlacedNode | null): string {
-  if (!changesLetters || text === '') {
-    return text;
+  const letters = text === '' ? undefined : lettersOf(element);
+  return letters === undefined ? text : changeLetters(text, letters);
+}
+
+/** The nearest `text-transform` around what is in `element`. */
+export function lettersOf(element: PlacedNode | null): string | undefined {
+  if (!changesLetters) {
+    return undefined;
   }
   for (let around = element; around !== null; around = around.parentNode) {
     const said = around.allClasses === '' ? undefined : hintsOf(around).letters;
     const letters = said === undefined ? undefined : valueAt(said, around);
     if (letters !== undefined && letters !== 'inherit') {
-      return changeLetters(text, letters);
+      return letters;
     }
   }
-  return text;
+  return undefined;
 }
 
 function changeLetters(text: string, letters: string): string {

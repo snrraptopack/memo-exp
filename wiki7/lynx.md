@@ -185,7 +185,7 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 | Long lists | [`<list>`](https://lynxjs.org/api/elements/built-in/list) | `<ScrollView virtualize>`, [list.ts](../packages/universal/lynx/layout/list.ts) |
 | Animations | `__ElementAnimate`, CSS | `animate()`, [animate.ts](../packages/universal/lynx/tree/animate.ts) |
 | Text fields | XElement's input and textarea | `TextInput`, `TextArea` |
-| The keyboard staying open after Enter | `confirm-enter`, on Android | `TextInput`, [text-field.ts](../packages/universal/elements/form/text-field.ts) |
+| Enter in a field | a listener of our own, on Android ([text fields](#text-fields)) | [TextFieldUI.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextFieldUI.java) |
 | Opening a list where it was left | `initial-scroll-offset`, `initial-scroll-index` | [scroll-memory.ts](../packages/universal/lynx/pages/scroll-memory.ts) |
 | What a screen reader says | the `accessibility-…` attributes | `role`, `aria-…` |
 | Pull to refresh | XElement `refresh`, on Android | `<ScrollView onRefresh>`, [refresh.ts](../packages/universal/elements/refresh/refresh.ts) |
@@ -194,6 +194,7 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 | Drawings | XElement `svg` | `<svg>`, [drawing.ts](../packages/universal/elements/svg/drawing.ts) |
 | Films | XElement `video`, on Android | `<Video>`, [playback.ts](../packages/universal/elements/video/playback.ts) |
 | A web page | XElement `webview` | `<WebView>` |
+| What an app draws itself | nothing | `<canvas>`, [canvas.ts](../packages/universal/elements/canvas/canvas.ts) ([below](html-elements.md#canvas)) |
 | Blurring what is behind | XElement `blur-view` | `backdrop-filter`, [blur.ts](../packages/universal/elements/blur/blur.ts) |
 | A row's or view's coming on the screen | exposure events, `IntersectionObserver` | not connected |
 
@@ -429,17 +430,24 @@ flush has shown by the next frame is shown then, all of it at once. A handler's 
 ## Events
 
 The universal built-ins take the web's pointer events (`elements.md`, Events). Lynx has its own
-([view events](https://lynxjs.org/api/elements/built-in/view)): a finger, and on the desktop the
-mouse, arrives as touches, and a press as a `tap`. The tree sends each as the web's event:
+([view events](https://lynxjs.org/api/elements/built-in/view)): a finger arrives as touches, the desktop's
+mouse as [mouse events](https://lynxjs.org/api/lynx-api/event/mouse-event), and a press of either as a `tap`. The tree sends each as the web's event:
+
+| Author's prop | Lynx event | The desktop's mouse |
+| --- | --- | --- |
+| `onClick` | `tap` | `tap` |
+| `onPointerDown` | `touchstart` | `mousedown` |
+| `onPointerMove` | `touchmove` | `mousemove`, also without a button held |
+| `onPointerUp` | `touchend` | `mouseup` |
+| `onPointerCancel` | `touchcancel` | |
+| `onContextMenu` | `longpress` | `mouseup` of the second button |
+| `onPointerEnter`, `onPointerLeave` | | `mouseenter`, `mouseleave` |
+| `onMouseDown`, `onMouseMove`, `onMouseUp`, `onMouseEnter`, `onMouseLeave` | | the same |
+
+The rest is the same for both:
 
 | Author's prop | Lynx event |
 | --- | --- |
-| `onClick` | `tap` |
-| `onPointerDown` | `touchstart` |
-| `onPointerMove` | `touchmove` |
-| `onPointerUp` | `touchend` |
-| `onPointerCancel` | `touchcancel` |
-| `onContextMenu` | `longpress` |
 | `onAnimationEnd`, `onTransitionEnd` | `animationend`, `transitionend` |
 | `onFocus`, `onBlur` (the text fields) | `focus`, `blur` |
 | `onScroll`, `onScrollEnd` (ScrollView) | `scroll`, `scrollend` |
@@ -448,9 +456,18 @@ mouse, arrives as touches, and a press as a `tap`. The tree sends each as the we
 The handler receives a web-shaped event ([native-events.ts](../packages/universal/lynx/tree/native-events.ts)):
 `type`, `target`, `currentTarget`, `eventPhase`, `timeStamp`, the pointer's `clientX`,
 `clientY`, `pageX` and `pageY` (from Lynx's `touches`, or a tap's `detail`), `pointerId`,
-`pointerType` (`touch`: Lynx reports the mouse as a finger), `button` and `buttons`,
+`pointerType` (`touch` or `mouse`), `button` and `buttons`,
 `preventDefault()`, `stopPropagation()` and `composedPath()`. Lynx's own event is
-`event.nativeEvent`. The modifier keys read false: Lynx does not report them.
+`event.nativeEvent`. The modifier keys are those of a mouse event, and read false for a touch and a click: Lynx does not report them there.
+
+**A mouse sends no touches.** For long the tree listened for touches alone, and no app on the desktop heard a pointer: nothing could be painted,
+swiped or dragged with a mouse, a slider neither. A phone has no listener for the mouse's events (`isPhone`). Lynx numbers a mouse's buttons in
+its own way unless the page says `alignMouseEventWithW3C` ([native-build.ts](../packages/universal/src/build/native-build.ts)).
+
+**A mouse's events come to what is under it**, where those of a touch stay with the element it began on. So an element that calls
+`setPointerCapture`, and a slider, hear of the mouse from the page's own element, until its button is up
+([mouse.ts](../packages/universal/lynx/tree/mouse.ts)). Lynx does not tell of a button that comes up outside the window. The next move
+says that none is held, and the capture ends then.
 
 Pointer events bubble as the web's do. The first element listening catches the Lynx event (Lynx's
 catch binding, so Lynx does not deliver it again to an ancestor); the tree then runs the handlers
@@ -469,7 +486,17 @@ A text field's web attributes get Lynx's names and values in `FIELD_ATTRIBUTES`
 ([text-field.ts](../packages/universal/elements/form/text-field.ts)): `enterkeyhint` is `confirm-type`, and the type
 `number` is `digit`, since Lynx's own `number` takes whole numbers only. On Android the app registers
 both fields itself, from Lynx's `xelement-input` library (`TextFieldBehavior.java`,
-`TextAreaBehavior.java`).
+`TextAreaBehavior.java`), each with a class of our own around Lynx's (`TextFieldUI.java`, `TextAreaUI.java`):
+
+- **Enter sends the form.** Lynx's field does nothing with Enter unless the app gives an `enterkeyhint`. Android then went on to the next
+  field, and no form was sent. Ours tells the page each time, once, and keeps the focus and the keyboard, as a browser does.
+- **`text-transform` shows other letters** than those typed ([FieldLetters.java](../packages/universal/android/app/src/main/java/dev/auwla/host/FieldLetters.java)),
+  and the value stays what was typed. The page says which in the attribute `letters`. On the desktop only the placeholder has it.
+- **A field stretches in a row**, beside a taller button. It has `height: auto` and a `min-height` there (`OWN_HEIGHT` in
+  [fields.ts](../packages/universal/elements/form/fields.ts)). The desktop's Lynx makes a field with `height: auto` endlessly tall, so there it keeps a height of its own.
+
+Lynx finds what sets an element's attributes by the name of its class (`TextFieldUI$$PropsSetter`), and looks through all methods where there is none.
+A nested class called `$PropsSetter` has just that name.
 
 ### Scrolling and focus
 
@@ -526,6 +553,7 @@ becomes shorter while a field has the focus keeps its styles, as in a browser. W
 
 **A field that Lynx moves all the same keeps the focus** on Android: `FieldFocus.java` gives it back as the view is on the screen again, and the
 page hears of neither. While `auwla android --watch` runs, the report has each time a field got or lost the focus, with the calls that led to it.
+A field that is gone for good, with the page it was on, takes the keyboard with it, as in a browser.
 
 **A key of a keyboard shades nothing.** The view of the whole page has the focus when no field has. Android draws a grey over what has it, from the
 first key that is pressed, and the whole app went darker. `MainActivity` turns that off for this view (`setDefaultFocusHighlightEnabled`).
@@ -751,7 +779,13 @@ An app with `* { box-sizing: border-box }` needs none of that, and gets no such 
 as wide as what is in them, as in a browser.
 
 A gradient's stops are only percentages in Lynx, and with a length it leaves the gradient out. A dotted background is such a
-gradient in a small tile, so the build works the lengths out from its `background-size` (`stopsInPercent`).
+gradient in a small tile, so the build works the lengths out from its `background-size` (`stopsInPercent`). Where the tile is in percent,
+as the lines of a grid are (`background-size: calc(100% / 32) …`), the build notes the stops, and the page works them out once the box is laid
+out (`stopsByBox`, and `placeStops` in [measured.ts](../packages/universal/lynx/layout/measured.ts)). Not so for a radial gradient, nor in `::before` and `::after`.
+
+**A blur is of what lies under it at that moment.** Lynx's `blur-view` keeps the place it was last laid out at, and a sticky header moves without a
+layout: it blurred a part of the page that was no longer there. `android-capture-target` names the page itself, which is asked anew each time
+([blur.ts](../packages/universal/elements/blur/blur.ts)). It costs some frames while the page scrolls, for an app that asks for a blur.
 
 The desktop's Lynx writes in a `<textarea>` from its corner, whatever its padding, so there a box around it has the padding, the edge and the
 size ([text-frame.ts](../packages/universal/elements/form/text-frame.ts)). Behind the field in it lies a copy of its text that nobody sees, and that
@@ -818,7 +852,8 @@ elements the built-ins make the initial `text-decoration`, `opacity` and `backgr
 A type selector weighs less than any class, so authored rules always win over it.
 
 Lynx knows fonts by name, so a font list names the system fonts before the generic names a
-browser understands: `"Segoe UI", "Helvetica Neue", system-ui, sans-serif`.
+browser understands: `"Segoe UI", "Helvetica Neue", system-ui, sans-serif`. On Android it knows none at all, `serif` and `monospace` neither, and
+showed one font for everything. [AppFonts.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AppFonts.java) gives it the phone's own.
 
 An element's Lynx classes are its scope classes, its authored `class`, then `aw-disabled` while
 it is disabled. The scope class counts for one class of specificity, where `:where` counts for
@@ -1308,7 +1343,11 @@ The project ([android/](../packages/universal/android)) is one screen:
 | [Device.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Device.java) | Tells the page of the phone's network, its dark look, its languages, and the app going behind and coming back. |
 | [SavedValues.java](../packages/universal/android/app/src/main/java/dev/auwla/host/SavedValues.java) | Keeps `storage`'s values in a file. |
 | [WebSocketModule.java](../packages/universal/android/app/src/main/java/dev/auwla/host/WebSocketModule.java) | WebSockets for live data, with the interface of the module in Lynx's devtool library, which would bring the V8 engine with it. |
-| [TextFieldBehavior.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextFieldBehavior.java) | Registers Lynx's `<input>`, the one element an Auwla app uses from Lynx's XElement libraries. |
+| [TextFieldBehavior.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextFieldBehavior.java) | Registers the `<input>`, which every app has from Lynx's XElement libraries. |
+| [TextFieldUI.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextFieldUI.java), [TextAreaUI.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextAreaUI.java) | Lynx's fields, with what a browser's do beside ([text fields](#text-fields)). |
+| [FieldLetters.java](../packages/universal/android/app/src/main/java/dev/auwla/host/FieldLetters.java) | `text-transform` in a field. |
+| [FieldFocus.java](../packages/universal/android/app/src/main/java/dev/auwla/host/FieldFocus.java) | Keeps the focus with a field that is moved, and closes the keyboard with one that is gone. |
+| [AppFonts.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AppFonts.java) | The app's web fonts, and the phone's own by their names in CSS. |
 
 The tasks starter runs this way on an Android phone, back button included. The notes starter's live
 list and its writes reach its server from the phone. Banter's release and Pocket, which has a

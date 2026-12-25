@@ -252,6 +252,13 @@
   display: none;
 }
 
+/* As large as its `width` and `height` say, and as tall as they make it where the app only says how wide (`elements/canvas/`). */
+.aw-canvas {
+  width: var(--auwla-canvas-width, 300px);
+  height: auto;
+  aspect-ratio: var(--auwla-canvas-ratio, 2 / 1);
+}
+
 /*
   An open `<dialog>`: a layer as big as the page, which is its `::backdrop` too, with the dialog in the middle until its
   margins say otherwise.

@@ -9,9 +9,10 @@
  *
  * What a browser then does itself, such as following a link, is in `default-actions.ts`.
  */
-import type { ElementEvent } from '@lynx-js/type-element-api';
+import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { commit, runWithApplicationRuntime } from '@auwla/runtime/client';
 import { HTML_TAGS } from '../../src/shared/html-tags';
+import { isPhone } from '../platform';
 import { passOutside, setActiveElement } from '../web-platform/device';
 import { afterDrawing, isSentWhileDrawing } from './after-drawing';
 import { ancestorsOf } from './ancestors';
@@ -19,6 +20,7 @@ import { actOn, PRESSED_TAGS } from './default-actions';
 import { dropEntry, withEntry } from './entries';
 import { afterFlush, flushPage, isFlushing } from './flush';
 import { listen, unlisten } from './listeners';
+import { isMouseEvent, isMouseHeld } from './mouse';
 import { NativeEvent } from './native-events';
 import { DIALOG_TAG, POINTER_EVENTS, type NativeEventSource } from './native-kind';
 import type { NativeNode } from './native-tree';
@@ -29,14 +31,18 @@ import { noteEvent } from './touch-notes';
 
 export type Listener = (this: NativeNode, argument?: unknown) => void;
 
+/** A Lynx event that is listened for, and the options for it. */
+interface HeardEvent {
+  readonly name: string;
+  readonly options: { readonly bind_type?: number };
+}
+
 /** A native element's listeners for one of Auwla's events, and the Lynx listener behind them. */
 export interface EventBinding {
   readonly listeners: Set<Listener>;
   readonly native: (event: ElementEvent) => void;
-  /** Empty for an event that Lynx never sends, which the page sends itself. */
-  readonly nativeName: string;
-  /** The options the Lynx listener was added with, which removing it must repeat. */
-  readonly options: { readonly bind_type?: number };
+  /** The Lynx events it hears. None for an event that Lynx never sends, which the page sends itself. */
+  readonly heard: readonly HeardEvent[];
 }
 
 /**
@@ -55,7 +61,7 @@ export function addListener(node: NativeNode, event: string, listener: Listener)
   let binding = node.events.get(event);
   if (binding === undefined && (node.isLogicalElement || (HTML_TAGS.has(node.localName) && node.kind?.events[event] === undefined))) {
     // One the page sends itself (`change`, `submit`, a menu's `select`), or one a phone never does (`mouseenter`, `drop`).
-    binding = { listeners: new Set(), native: () => {}, nativeName: '', options: {} };
+    binding = { listeners: new Set(), native: () => {}, heard: [] };
     node.events = withEntry(node.events, event, binding);
   }
   binding ??= bind(node, event);
@@ -75,16 +81,40 @@ export function dropListener(node: NativeNode, event: string, listener: Listener
   // A link's and a scroll view's own stays for the element itself.
   const elementsOwn = (PRESSED_TAGS.has(node.localName) && event === 'click') || (node.localName === 'scrollview' && event === 'scroll')
     || node.flow?.scrolls !== undefined || node.field?.sort === 'text' || node.events.has('dblclick');
-  if (binding.listeners.size === 0 && !elementsOwn && binding.nativeName !== '') {
+  if (binding.listeners.size === 0 && !elementsOwn && binding.heard.length > 0) {
     unbind(node, event, binding);
   }
 }
 
 /** Take the Lynx listener of a binding away, also from what the node takes up again as it comes back to the page. */
-export function unbind(node: NativeNode, event: string, { native, nativeName }: EventBinding): void {
+export function unbind(node: NativeNode, event: string, { native, heard }: EventBinding): void {
   node.away = node.away?.map((one) => ({ ...one, all: one.all.filter(({ listener }) => listener !== native) }));
-  unlisten(node.element!, nativeName, native);
+  for (const { name } of heard) {
+    unlisten(node.element!, name, native);
+  }
   dropEntry(node.events, event);
+}
+
+/** Have a binding's Lynx listener hear its events on `element`. */
+export function listenFor(element: ElementRef, { native, heard }: EventBinding): void {
+  for (const { name, options } of heard) {
+    listen(element, name, native, options);
+  }
+}
+
+/** The Lynx events behind one of Auwla's, on this device. */
+function heardFor({ native, mouse, bubbles }: NativeEventSource): HeardEvent[] {
+  const heard: HeardEvent[] = [];
+  if (native !== '') {
+    // A bubbling event is caught at the element, so Lynx does not deliver it to an ancestor too: the ancestors'
+    // handlers run from `deliver`, in order. For a tap that is not enough (`isHeardCloser`).
+    heard.push({ name: native, options: bubbles === true ? { bind_type: BUBBLE_CATCH } : {} });
+  }
+  if (mouse !== undefined && !isPhone()) {
+    // Several of Auwla's are made from one of these, and an ancestor may listen for another of them: none is caught.
+    heard.push({ name: mouse, options: {} });
+  }
+  return heard;
 }
 
 /** Register the Lynx listener behind one of an element's events. */
@@ -107,11 +137,8 @@ export function bind(node: NativeNode, event: string): EventBinding {
     }
   };
 
-  // A bubbling event is caught here, so Lynx does not deliver it to an ancestor too: the
-  // ancestors' handlers run from `deliver`, in order. For a tap that is not enough (`isHeardCloser`).
-  const options = source.bubbles === true ? { bind_type: BUBBLE_CATCH } : {};
-  listen(node.element, source.native, native, options);
-  const binding = { listeners, native, nativeName: source.native, options };
+  const binding = { listeners, native, heard: heardFor(source) };
+  listenFor(node.element, binding);
   node.events = withEntry(node.events, event, binding);
   return binding;
 }
@@ -119,18 +146,42 @@ export function bind(node: NativeNode, event: string): EventBinding {
 // ---- Hearing -------------------------------------------------------------------------------------
 
 /** For each event that bubbles: which elements were around the last one told of it, and when its handlers were done. */
-const lastHeard = new Map<string, { readonly by: readonly NativeNode[]; readonly at: number }>();
+const lastHeard = new Map<string, { readonly by: readonly NativeNode[]; readonly at: number; readonly stamp: unknown }>();
 
 /** Lynx goes on to the next element at once. Nobody touches twice within this many milliseconds. */
 const SAME_EVENT = 40;
 
 /** Lynx has told `node` of an event: run its handlers, and show what they changed. */
 function hear(node: NativeNode, event: string, source: NativeEventSource, listeners: ReadonlySet<Listener>, lynxEvent: ElementEvent): void {
-  if (isFlushing()) {
-    afterFlush(() => hear(node, event, source, listeners, lynxEvent));
+  if (isMouseEvent(lynxEvent) && (isMouseHeld() || source.isMouses?.(lynxEvent) === false)) {
     return;
   }
-  if (source.bubbles === true && isHeardCloser(node, event, lynxEvent)) {
+  tellNode(node, event, source, listeners, lynxEvent);
+}
+
+/** The mouse is `node`'s for itself (`pointer-capture.ts`), and did `lynxEvent` anywhere on the page. */
+export function hearHeld(node: NativeNode, events: readonly string[], lynxEvent: ElementEvent): void {
+  for (const event of events) {
+    tellNode(node, event, POINTER_EVENTS[event]!, NO_LISTENERS, lynxEvent, true);
+  }
+}
+
+const NO_LISTENERS: ReadonlySet<Listener> = new Set();
+
+/** Run what `node` does at an event. With `isHeld` it happened to `node`, wherever Lynx says that it was. */
+function tellNode(
+  node: NativeNode,
+  event: string,
+  source: NativeEventSource,
+  listeners: ReadonlySet<Listener>,
+  lynxEvent: ElementEvent,
+  isHeld = false,
+): void {
+  if (isFlushing()) {
+    afterFlush(() => tellNode(node, event, source, listeners, lynxEvent, isHeld));
+    return;
+  }
+  if (source.bubbles === true && !isHeld && isHeardCloser(node, event, lynxEvent)) {
     return;
   }
   // Input can still be queued for a view that has left the page.
@@ -162,7 +213,7 @@ function hear(node: NativeNode, event: string, source: NativeEventSource, listen
     if (source.argument !== undefined) {
       runOwnListeners(node, event, source.argument(node.element!, lynxEvent));
     } else {
-      deliver(node, event, source, lynxEvent);
+      deliver(node, event, source, lynxEvent, isHeld);
     }
     // What the handlers wrote settles now, not a moment later, so the flush shows it.
     commit();
@@ -177,7 +228,7 @@ function hear(node: NativeNode, event: string, source: NativeEventSource, listen
   noteEvent(event, node, lynxEvent, Date.now() - began);
 
   if (source.bubbles === true) {
-    lastHeard.set(event, { by: ancestorsBefore, at: Date.now() });
+    lastHeard.set(event, { by: ancestorsBefore, at: Date.now(), stamp: lynxEvent.timestamp });
   }
 
   // Anything the element does after its handlers: a text input keeps the focus on submit.
@@ -195,14 +246,15 @@ function hear(node: NativeNode, event: string, source: NativeEventSource, listen
 function isHeardCloser(node: NativeNode, event: string, lynxEvent: ElementEvent): boolean {
   // Right after an element within this one was told. That one may have left the page by now, as a menu does.
   const last = lastHeard.get(event);
-  if (last !== undefined && Date.now() - last.at < SAME_EVENT && last.by.includes(node)) {
-    return true;
+  if (last !== undefined && last.by.includes(node)) {
+    // A mouse moves on to the next element sooner than that, and Lynx gives one event of it the same time everywhere.
+    const isSame = isMouseEvent(lynxEvent) ? last.stamp === lynxEvent.timestamp : Date.now() - last.at < SAME_EVENT;
+    if (isSame) {
+      return true;
+    }
   }
   const path = ancestorsOf(targetOf(node, lynxEvent));
-  return path.slice(0, path.indexOf(node)).some((closer) => {
-    const nativeName = closer.events.get(event)?.nativeName;
-    return nativeName !== undefined && nativeName !== '';
-  });
+  return path.slice(0, path.indexOf(node)).some((closer) => (closer.events.get(event)?.heard.length ?? 0) > 0);
 }
 
 /**
@@ -245,9 +297,9 @@ export function runOwnListeners(node: NativeNode, event: string, argument: unkno
  * event, each ancestor's that listens, until a handler stops it. A disabled element's handlers
  * do not run, and neither do its ancestors': a press on a disabled control is no press at all.
  */
-function deliver(node: NativeNode, type: string, source: NativeEventSource, lynxEvent: ElementEvent): void {
+function deliver(node: NativeNode, type: string, source: NativeEventSource, lynxEvent: ElementEvent, isHeld: boolean): void {
   const bubbles = source.bubbles === true;
-  const target = targetOf(node, lynxEvent);
+  const target = bubbles && !isHeld ? targetOf(node, lynxEvent) : node;
   const event = Object.assign(new NativeEvent(type, lynxEvent, target, { bubbles }), source.more);
 
   // From the target up. The elements below this one do not listen (Lynx would have stopped the
@@ -333,7 +385,11 @@ export function listenOnPage(page: NativeNode, type: string): void {
   if (source === undefined) {
     return;
   }
-  listen(page.element!, source.native, (lynxEvent: ElementEvent) => {
+  const native = (lynxEvent: ElementEvent) => {
+    // Lynx tells the page of each event of a mouse, also of one that an element has passed on.
+    if (isMouseEvent(lynxEvent) && (isMouseHeld() || source.isMouses?.(lynxEvent) === false || isHeardCloser(page, type, lynxEvent))) {
+      return;
+    }
     const runtime = page.childNodes.find((child) => child.runtime !== undefined)?.runtime;
     if (runtime === undefined) {
       return;
@@ -346,5 +402,11 @@ export function listenOnPage(page: NativeNode, type: string): void {
       commit();
     });
     flushPage();
-  }, {});
+  };
+  if (source.native !== '') {
+    listen(page.element!, source.native, native);
+  }
+  if (source.mouse !== undefined && !isPhone()) {
+    listen(page.element!, source.mouse, native);
+  }
 }

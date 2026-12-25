@@ -34,6 +34,7 @@ export const textarea: NativeKind = {
     }
     becomeControl(node, 'text');
   },
+  attributeChanged: placeholderChanged,
 };
 
 export const button: NativeKind = {
@@ -70,6 +71,15 @@ function inputChanged(node: NativeNode, name: string): void {
   } else if (/^(?:value|min|max|step)$/.test(name)) {
     node.field!.showRange();
     node.field!.showColor();
+  } else {
+    placeholderChanged(node, name);
+  }
+}
+
+/** Its `text-transform` counts for the placeholder too, which the element is given as it is written first. */
+function placeholderChanged(node: NativeNode, name: string): void {
+  if (name === 'placeholder') {
+    node.field!.follow();
   }
 }
 

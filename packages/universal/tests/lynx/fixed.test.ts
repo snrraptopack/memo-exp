@@ -40,7 +40,7 @@ beforeEach(() => {
   });
   stubGlobal('__RemoveElement', (parent: FakeElement, child: FakeElement) => { parent.children.splice(parent.children.indexOf(child), 1); });
   stubGlobal('__GetElementUniqueID', () => 1);
-  for (const name of ['__SetClasses', '__SetAttribute', '__GetParent', '__AddEventListener', '__RemoveEventListener', '__InvokeUIMethod', '__ElementAnimate']) {
+  for (const name of ['__SetID', '__SetClasses', '__SetAttribute', '__GetParent', '__AddEventListener', '__RemoveEventListener', '__InvokeUIMethod', '__ElementAnimate']) {
     stubGlobal(name, () => {});
   }
 

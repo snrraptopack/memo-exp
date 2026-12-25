@@ -15,6 +15,9 @@ import com.lynx.tasm.behavior.ui.LynxUI;
  *
  * So a field that loses the focus tells it to the page only after what is going on is over. Is it on the screen again by
  * then, and nothing else has the focus, it gets it back, and the page hears of neither.
+ *
+ * One that is gone for good, as with a page that was left, takes the keyboard with it, as in a browser. Android leaves the
+ * keyboard on the screen, over a page with nothing to type into.
  */
 final class FieldFocus implements View.OnFocusChangeListener, View.OnAttachStateChangeListener {
 
@@ -35,6 +38,9 @@ final class FieldFocus implements View.OnFocusChangeListener, View.OnAttachState
 
     /** Whether the field was taken off the screen since it lost the focus. */
     private boolean wasTakenOff;
+
+    /** All the app shows, from when the field still was in it. */
+    private View screen;
 
     private FieldFocus(View field, Listener listener) {
         this.field = field;
@@ -71,6 +77,7 @@ final class FieldFocus implements View.OnFocusChangeListener, View.OnAttachState
         tellPage();
         waiting = this;
         wasTakenOff = false;
+        screen = view.getRootView();
         view.post(this::settle);
     }
 
@@ -99,20 +106,31 @@ final class FieldFocus implements View.OnFocusChangeListener, View.OnAttachState
             showKeyboard();
         } else {
             tellPage();
+            if (!field.isAttachedToWindow() && !isTypedInto(screen)) {
+                keyboard().hideSoftInputFromWindow(screen.getWindowToken(), 0);
+            }
         }
     }
 
     /** Get the focus back, if the field can have it and no other field does. */
     private boolean takeBack() {
-        View focused = field.getRootView().findFocus();
-        boolean isFree = focused == null || !focused.onCheckIsTextEditor();
-        return isFree && field.isAttachedToWindow() && field.isEnabled() && field.requestFocus();
+        return !isTypedInto(field.getRootView()) && field.isAttachedToWindow() && field.isEnabled() && field.requestFocus();
+    }
+
+    /** Whether a field in `screen` has the focus. */
+    private static boolean isTypedInto(View screen) {
+        View focused = screen.findFocus();
+        return focused != null && focused.onCheckIsTextEditor();
     }
 
     private void showKeyboard() {
         if (field.isFocused()) {
-            ((InputMethodManager) field.getContext().getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(field, 0);
+            keyboard().showSoftInput(field, 0);
         }
+    }
+
+    private InputMethodManager keyboard() {
+        return (InputMethodManager) field.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
     }
 
     /** Tell the page of the loss it does not know of yet, if there is one. */

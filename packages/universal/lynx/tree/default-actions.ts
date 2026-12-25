@@ -69,9 +69,19 @@ export function setLinkFollower(next: LinkFollower | null, address?: () => strin
   shownAddress = address ?? (() => currentLocation()?.href);
 }
 
+/** Takes a link whose file is to be kept, and not shown, and says whether it did. `address` is where the link leads. */
+export type FileKeeper = (link: NativeNode, address: string) => boolean;
+
+let keepFile: FileKeeper | null = null;
+
+/** Set what keeps the file of a link with `download` (`apis/download/page.ts`), or clear it with null. */
+export function setFileKeeper(keeper: FileKeeper | null): void {
+  keepFile = keeper;
+}
+
 function follow(link: NativeNode): void {
   const href = link.getAttribute('href');
-  if (href === null) {
+  if (href === null || keepFile?.(link, wholeAddress(href)) === true) {
     return;
   }
   if (followLink !== null) {

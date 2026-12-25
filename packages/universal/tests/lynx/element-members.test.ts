@@ -64,6 +64,7 @@ beforeEach(() => {
   for (const name of ['__SetInlineStyles', '__AddEventListener', '__RemoveEventListener']) {
     stubGlobal(name, () => {});
   }
+  stubGlobal('__SetID', () => {});
   stubGlobal('__SetClasses', (element: FakeElement, classes: string) => {
     element.classes = classes;
   });

@@ -1,8 +1,8 @@
 /**
- * The elements that Lynx has as a library of its own on Android.
+ * The elements with a part of their own in an Android app: those Lynx has as a library, and `<canvas>`, which is ours.
  *
  * Every element that is more than a box or some words has a folder here: its kind (`lynx/tree/native-kind.ts`), and all
- * that it does. `lynx/tree/elements.ts` has the kinds by their tags. One with a library has these beside that:
+ * that it does. `lynx/tree/elements.ts` has the kinds by their tags. One with a part in the app has these beside that:
  *
  *     about.ts      how the build finds that an app uses it, and the libraries it needs
  *     android/      the class that registers it. What differs between debug builds and releases is in
@@ -14,6 +14,7 @@
  * To add such a one, make its folder, and name it here and in `lynx/tree/elements.ts`.
  */
 import { blur } from './blur/about.ts';
+import { canvas } from './canvas/about.ts';
 import type { NativeElement } from './element.ts';
 import { refresh } from './refresh/about.ts';
 import { svg } from './svg/about.ts';
@@ -22,4 +23,4 @@ import { webview } from './webview/about.ts';
 
 export type { NativeElement };
 
-export const NATIVE_ELEMENTS: readonly NativeElement[] = [svg, refresh, video, blur, webview];
+export const NATIVE_ELEMENTS: readonly NativeElement[] = [svg, refresh, video, blur, webview, canvas];

@@ -7,6 +7,7 @@
  */
 import { shell } from '@lynx-js/lynxtron';
 import * as clipboard from '../apis/clipboard/desktop.js';
+import * as download from '../apis/download/desktop.js';
 import * as files from '../apis/files/desktop.js';
 import * as locales from '../apis/locales/desktop.js';
 import * as notification from '../apis/notification/desktop.js';
@@ -24,11 +25,12 @@ const LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:', 'sms:']);
 /**
  * What the desktop has, by the name the page calls each by. Each module gives
  *
- *     methods    what the page can call. A method gets the page's value, the window the page is in, and
- *                `tell(value)`, which sends the page something of that API later
+ *     methods    what the page can call. A method gets the page's value, the window the page is in,
+ *                `tell(value)`, which sends the page something of that API later, and the app's
+ *                cookies (`cookies.js`)
  *     state()    what a page must know of it as it starts, if anything
  */
-const APIS = { clipboard, notification, files, locales, random };
+const APIS = { clipboard, notification, files, locales, random, download };
 
 /** The names of the APIs this host has, for the page's start data. */
 export const HOST_APIS = Object.keys(APIS);
@@ -39,8 +41,8 @@ export function hostApiStates() {
   return Object.fromEntries(withState.map(([name, api]) => [name, api.state()]));
 }
 
-/** Answer the calls of the page in `window`, and open its links. */
-export function serveHostCalls(window) {
+/** Answer the calls of the page in `window`, and open its links. `cookies` is the app's jar (`cookies.js`). */
+export function serveHostCalls(window, cookies) {
   let closed = false;
   window.once('closed', () => {
     closed = true;
@@ -54,7 +56,7 @@ export function serveHostCalls(window) {
         if (!closed) {
           window.sendGlobalEvent(HOST_EVENT, { api: message.api, value });
         }
-      });
+      }, cookies);
       if (!closed) {
         window.sendGlobalEvent(HOST_ANSWER, answer);
       }
@@ -63,13 +65,13 @@ export function serveHostCalls(window) {
 }
 
 /** The answer to one call: its value, or why there is none. */
-async function answerTo({ id, api, method, value }, window, tell) {
+async function answerTo({ id, api, method, value }, window, tell, cookies) {
   try {
     const run = APIS[api]?.methods[method];
     if (run === undefined) {
       throw new Error(`the desktop app has no ${api}.${method}.`);
     }
-    return { id, value: await run(value, window, tell) ?? null };
+    return { id, value: await run(value, window, tell, cookies) ?? null };
   } catch (error) {
     return { id, error: { name: 'NotAllowedError', message: error instanceof Error ? error.message : String(error) } };
   }

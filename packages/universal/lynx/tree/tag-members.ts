@@ -7,13 +7,15 @@
  * element's own part of the package: its form control (`field`), its dialog (`modal`), its player (`player`), what it
  * knows of its scrolling (`scrolling`). On an element without that they do nothing, or give what a browser gives for none.
  */
+import type { Canvas } from '../../elements/canvas/canvas';
 import type { Modal } from '../../elements/dialog/modal';
 import type { Field } from '../../elements/form/fields';
 import { controlsIn, formEntries, formOf, requestSubmit, resetForm } from '../../elements/form/forms';
 import { inputText, selectText, textSelection } from '../../elements/form/text-field';
 import type { Player } from '../../elements/video/player';
+import { ancestorsOf } from './ancestors';
 import { callMethod } from './call-method';
-import { wholeAddress } from './default-actions';
+import { actOn, wholeAddress } from './default-actions';
 import { ElementMembers } from './element-members';
 import type { NativeKind } from './native-kind';
 import type { NativeNode } from './native-tree';
@@ -26,6 +28,7 @@ const TYPE_OF_TAG: Readonly<Record<string, string>> = { button: 'submit', input:
 export abstract class TagMembers extends ElementMembers {
   abstract readonly localName: string;
   abstract readonly kind: NativeKind | undefined;
+  abstract readonly canvas: Canvas | undefined;
   abstract readonly field: Field | undefined;
   abstract readonly modal: Modal | undefined;
   abstract readonly player: Player | undefined;
@@ -161,8 +164,9 @@ export abstract class TagMembers extends ElementMembers {
 
   /** Press the element from code, as on the web. */
   click(): void {
-    this.fire('click', true);
-    this.field?.press();
+    if (this.fire('click', true)) {
+      actOn('click', this.node, ancestorsOf(this.node));
+    }
   }
 
   /**
@@ -230,6 +234,38 @@ export abstract class TagMembers extends ElementMembers {
 
   close(returnValue?: string): void {
     this.modal?.close(returnValue);
+  }
+
+  // ---- A `<canvas>` (`elements/canvas/`) -------------------------------------------------------
+
+  /** How many pixels a canvas has across, or how wide a picture is shown. Undefined for any other element, as on the web. */
+  get width(): number | undefined {
+    return this.canvas?.width ?? (this.localName === 'img' ? this.offsetWidth : undefined);
+  }
+
+  set width(width: unknown) {
+    this.setAttribute('width', String(width));
+  }
+
+  get height(): number | undefined {
+    return this.canvas?.height ?? (this.localName === 'img' ? this.offsetHeight : undefined);
+  }
+
+  set height(height: unknown) {
+    this.setAttribute('height', String(height));
+  }
+
+  getContext(kind: string) {
+    return this.canvas?.getContext(kind) ?? null;
+  }
+
+  toDataURL(type?: string, quality?: number): string {
+    // As a browser gives it for a canvas without a pixel.
+    return this.canvas?.toDataURL(type, quality) ?? 'data:,';
+  }
+
+  toBlob(give: (blob: Blob | null) => void, type?: string, quality?: number): void {
+    this.canvas?.toBlob(give as never, type, quality);
   }
 
   // ---- A film or a sound (`elements/video/`) ---------------------------------------------------

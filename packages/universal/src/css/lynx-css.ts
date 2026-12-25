@@ -134,7 +134,10 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       if (Object.keys(sides).length > 0) {
         pushHint(rule, media, sides, notes);
       }
-      rewriteDeclarations(rule, context, paddedInsetRings);
+      const stops = rewriteDeclarations(rule, context, paddedInsetRings);
+      if (stops.length > 0) {
+        pushHint(rule, media, { stops }, notes);
+      }
       const textCursor = cursorTextRule(rule);
       if (textCursor !== null && list !== null && item !== null) {
         cursorRules.push({ list, item, rule: textCursor });

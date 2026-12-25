@@ -16,11 +16,13 @@ it("points window's and document's few members at the page's own", () => {
   expect(withPageMembers("window['scrollTo'](0, 0); const { innerWidth } = window; window?.close();"))
     .toBe("globalThis['scrollTo'](0, 0); const { innerWidth } = globalThis; globalThis?.close();");
 
+  expect(withPageMembers("document.body.append(document.createElement('a'));"))
+    .toBe("globalThis.__auwlaDocument.body.append(globalThis.__auwlaDocument.createElement('a'));");
   expect(withPageMembers("document.cookie = 'theme=dark';")).toBe("globalThis.__auwlaDocument.cookie = 'theme=dark';");
 });
 
 it('leaves how code tells that there is no DOM, what a native page lacks, and what only looks like it', () => {
-  isKept("typeof document === 'undefined' ? app.window.navigator : document.body, $window.navigator");
+  isKept("typeof document === 'undefined' ? app.window.navigator : document.images, $window.navigator");
   isKept('const text = "window.navigator"; // document.cookie');
   isKept('let page: typeof window.location;');
   expect(withPageMembers('if (window === top) window.navigator;')).toBe('if (window === top) globalThis.navigator;');

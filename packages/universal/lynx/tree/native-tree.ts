@@ -47,7 +47,8 @@ import {
   type ApplicationRuntime,
   type DocumentLike,
 } from '@auwla/runtime/client';
-import { blurBackdrop } from '../../elements/blur/blur';
+import { blurBackdrop, namePage } from '../../elements/blur/blur';
+import type { Canvas } from '../../elements/canvas/canvas';
 import { isSummary, markerOf } from '../../elements/details/details';
 import type { Modal } from '../../elements/dialog/modal';
 import { choiceChanged, Field } from '../../elements/form/fields';
@@ -61,7 +62,7 @@ import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, type Gener
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
 import { Flow, isFlowTag, SCROLLER } from '../layout/flow';
 import { RowList } from '../layout/list';
-import { ratioStyle, type FilledGrid, type RatioBox } from '../layout/measured';
+import { ratioStyle, stopsStyle, type FilledGrid, type MeasuredGradient, type RatioBox } from '../layout/measured';
 import { addPageScroller, HOLDS_LAYERS } from '../layout/page-scroll';
 import { PagedView } from '../layout/paged-view';
 import { showPageStyle, withSafeAreaVariables } from '../layout/safe-area';
@@ -77,10 +78,10 @@ import { attachPage } from './attached-page';
 import { PRESSED_TAGS } from './default-actions';
 import { HEAD_TAGS, nativeKind } from './elements';
 import { dropEntry, NONE, withEntry } from './entries';
-import { addListener, bind, dropListener, fire, listenOnPage, type EventBinding, type Listener } from './event-delivery';
+import { addListener, bind, dropListener, fire, listenFor, listenOnPage, type EventBinding, type Listener } from './event-delivery';
 import { beforeFlush, flushPage, holdsEmptiedView, pageChanged, removeNow, removeOnceEmptied, takeOut } from './flush';
 import type { Frame } from './frame';
-import { listen, listenAgain, silence, type Listening } from './listeners';
+import { listenAgain, silence, type Listening } from './listeners';
 import type { NativeKind } from './native-kind';
 import { NativeStyle, styleByName, variablesIn } from './native-style';
 import { noteElement } from './node-ids';
@@ -202,6 +203,8 @@ export class NativeNode extends TagMembers {
 
   // ---- What its element keeps (`elements/<name>/`) -----------------------------------------------
 
+  /** What a `<canvas>` has on it, and the pen that draws there. */
+  declare canvas: Canvas | undefined;
   /** The state of a form's control. */
   declare field: Field | undefined;
   /** What an HTML `<dialog>` does. */
@@ -243,6 +246,8 @@ export class NativeNode extends TagMembers {
   declare sticky: StickyBox | undefined;
   /** For a box in a grid whose height comes from its `aspect-ratio`. */
   declare ratioBox: RatioBox | undefined;
+  /** A gradient with stops that are lengths. */
+  declare gradient: MeasuredGradient | undefined;
   /** For a grid with as many columns as fit. */
   declare filledGrid: FilledGrid | undefined;
   /** Whether it is `position: fixed` and has a `z-index`, so that it has to be kept in the window (`fixed.ts`). */
@@ -375,6 +380,7 @@ export class NativeNode extends TagMembers {
   static page(element: ElementRef): NativeNode {
     const page = new NativeNode(ELEMENT, element, 'page');
     page.isPage = true;
+    namePage(element);
     showPageStyle(element);
     if (__AUWLA_HTML__) {
       page.scroller = addPageScroller(element);
@@ -457,10 +463,8 @@ export class NativeNode extends TagMembers {
     this.element = next;
     noteElement(this, next);
     silence(previous);
-    for (const { native, nativeName, options } of this.events.values()) {
-      if (nativeName !== '') {
-        listen(next, nativeName, native, options);
-      }
+    for (const binding of this.events.values()) {
+      listenFor(next, binding);
     }
     if (this.flow?.scrolls !== undefined) {
       scrollingOf(this).follow();
@@ -1330,6 +1334,9 @@ export class NativeNode extends TagMembers {
     if (this.ratioBox !== undefined) {
       style += ratioStyle(this.ratioBox);
     }
+    if (this.gradient !== undefined) {
+      style += stopsStyle(this.gradient);
+    }
     if (this.besideWidth !== undefined) {
       // A class takes it from the width (`html.css`), as Lynx knows no variable in a `calc()` of an element's own style.
       style += `--aw-beside: ${this.besideWidth}; `;
@@ -1537,7 +1544,7 @@ export class NativeNode extends TagMembers {
     if (mayHoldDrawings && before !== '' && this.allClasses !== '' && colorOf(this) !== previousColor) {
       redrawWithin(this);
     }
-    if (this.localName === 'view') {
+    if (this.localName === 'view' || this.flow !== undefined) {
       blurBackdrop(this, all);
     }
     this.frame?.showClasses(all);

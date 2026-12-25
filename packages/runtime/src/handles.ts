@@ -9,7 +9,10 @@
  */
 const marked = new WeakSet<object>();
 
-/** Mark one of the framework's own objects as a handle. */
+/**
+ * Mark one of the framework's own objects as a handle. So is what a native page has in place of a browser's object, such as
+ * the context of a `<canvas>`: a browser shows none of what is in it, and here it would be all that was drawn.
+ */
 export function markHandle<T extends object>(value: T): T {
   marked.add(value);
   return value;

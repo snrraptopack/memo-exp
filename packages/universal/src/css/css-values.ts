@@ -301,26 +301,71 @@ export function stopsInPercent(images: string, tile: readonly [width: number, he
     if (length === undefined) {
       return whole;
     }
-    const inPercent = parts.map((part) => (
-      part.replace(/\s([\d.]+)px$/, (_stop, pixels: string) => ` ${Number(((Number(pixels) / length) * 100).toFixed(2))}%`)
-    ));
-    return `${sort}-gradient(${inPercent.join(', ')})`;
+    return `${sort}-gradient(${parts.map((part) => (
+      part.replace(LENGTH_OF_STOP, (_stop, size: string, unit: string) => ` ${Number(((pixelsOf(size, unit) / length) * 100).toFixed(2))}%`)
+    )).join(', ')})`;
   });
 }
 
 const GRADIENT = /\b(linear|radial)-gradient\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g;
 
-/** How long the line of a linear gradient is, by its first part. Undefined for one to a corner. */
-function linearLength(direction: string, [width, height]: readonly [number, number]): number | undefined {
+/** Where a stop is as a length, of which it may have two: `red 1px`, `red 0 10px`. */
+const LENGTH_OF_STOP = /\s([\d.]+)(px|rem)(?=\s|$)/g;
+
+function pixelsOf(size: string, unit: string): number {
+  return Number(size) * (unit === 'rem' ? 16 : 1);
+}
+
+/** A stop that is so many pixels along a line, which is `across` times the box's width and `down` times its height long. */
+export interface MeasuredStop {
+  /** The variable that the page gives its place in percent, once it knows how large the box is (`lynx/layout/measured.ts`). */
+  readonly name: string;
+  readonly pixels: number;
+  readonly across: number;
+  readonly down: number;
+}
+
+/**
+ * The gradients of a box whose size only the page knows, with a variable for each stop that is a length. `tile` is how much
+ * of the box a picture takes: `[1, 1]`, or `[0.1, 0.1]` for `background-size: 10% 10%`. Radial ones stay as they are.
+ */
+export function stopsByBox(images: string, tile: readonly [width: number, height: number]): { readonly images: string; readonly stops: readonly MeasuredStop[] } {
+  const stops = new Map<string, MeasuredStop>();
+  const written = images.replace(GRADIENT, (whole, sort: string, inside: string) => {
+    const parts = commaParts(inside);
+    const line = sort === 'linear' ? linearParts(parts[0]!) : undefined;
+    if (line === undefined) {
+      return whole;
+    }
+    const [across, down] = [line[0] * tile[0], line[1] * tile[1]].map((part) => Number(part.toFixed(6))) as [number, number];
+    return `linear-gradient(${parts.map((part) => part.replace(LENGTH_OF_STOP, (_stop, size: string, unit: string) => {
+      const pixels = pixelsOf(size, unit);
+      // The same place has the same name in every rule. A name takes no point.
+      const name = `--aw-stop-${[pixels, across, down].join('-').replaceAll('.', '_')}`;
+      stops.set(name, { name, pixels, across, down });
+      // Until it is measured, at the start, where a pattern shows nothing.
+      return ` var(${name}, 0%)`;
+    })).join(', ')})`;
+  });
+  return { images: written, stops: [...stops.values()] };
+}
+
+/** How much of the width and of the height the line of a linear gradient is long, by its first part. Undefined for one to a corner. */
+function linearParts(direction: string): readonly [across: number, down: number] | undefined {
   if (/^to (?:left|right)$/.test(direction)) {
-    return width;
+    return [1, 0];
   }
   if (/^to \w+ \w+$/.test(direction)) {
     return undefined;
   }
   const degrees = Number(/^(-?[\d.]+)deg$/.exec(direction)?.[1] ?? 180);
   const angle = (degrees * Math.PI) / 180;
-  return Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle));
+  return [Math.abs(Math.sin(angle)), Math.abs(Math.cos(angle))];
+}
+
+function linearLength(direction: string, [width, height]: readonly [number, number]): number | undefined {
+  const parts = linearParts(direction);
+  return parts === undefined ? undefined : parts[0] * width + parts[1] * height;
 }
 
 /** How far a radial gradient reaches, from its middle to the farthest corner. Undefined for one with a size of its own. */

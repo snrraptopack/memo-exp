@@ -144,7 +144,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
 
     serveNetwork(window, cookies);
     serveCookies(window, cookies);
-    serveHostCalls(window);
+    serveHostCalls(window, cookies);
 
     // The network's and the window's comings and goings, for the window the app shows in.
     let started = false;

@@ -265,7 +265,9 @@ export function tagsWithoutNative(output: Readonly<Record<string, string>>, root
  * app without it has none of it in its bundle.
  */
 const BROWSER_PARTS = [
-  { file: 'lynx/tree/document.ts', usedAs: usesDocument('documentElement', 'querySelector', 'querySelectorAll', 'getElementById') },
+  { file: 'lynx/tree/document.ts', usedAs: usesDocument('documentElement', 'querySelector', 'querySelectorAll', 'getElementById', 'createElement', 'body') },
+  // In a template or made by a call, `["canvas",…`, or by the app's own code. A `Path2D` may be made in a module without one.
+  { file: 'elements/canvas/canvas.ts', usedAs: /\[["']canvas["']\s*[,\]]|["']?createElement["']?\s*[(),[\s]+["']canvas["']|\bPath2D\b/ },
   { file: 'lynx/saved/local-storage.ts', usedAs: /\blocalStorage\b/ },
   { file: 'lynx/web-platform/segmenter.ts', usedAs: /\bIntl\s*\.\s*Segmenter\b/ },
 ] as const;
@@ -1014,6 +1016,8 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
           // `@media` in the style sheets, which Lynx leaves out without this: above all
           // `(prefers-color-scheme: dark)`, and sizes such as `(min-width: 600px)`.
           enableCSSRule: true,
+          // The buttons of a mouse by the web's numbers: 0 for the main one, 2 for the one that opens a menu.
+          alignMouseEventWithW3C: true,
         }),
         pluginAuwlaLynxCss,
         pluginMainThreadSyntax,
