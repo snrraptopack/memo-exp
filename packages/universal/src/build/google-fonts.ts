@@ -10,10 +10,16 @@
  * address gives a file for each weight only, so this one comes from where Google keeps its fonts, on GitHub. Without
  * such a file, or with a very large one, it is the regular one, which Lynx makes a bold of by itself.
  *
+ * That file often has more to it than weights, such as how wide it is, or a cut for small text and one for posters
+ * (`opsz`), and may begin at the far end of one. Google gives a browser each at its usual place, unless the address
+ * names another. So does this: `axesOf` has the places where the file would begin at another one.
+ *
  * The files are kept in `node_modules/.cache/auwla-fonts`, so only the first build with a font needs a network.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { axesIn, USUAL_PLACES } from '../../apis/letters/font-weights.js';
+import { partsAt } from '../../apis/letters/font-file.js';
 
 /** An address that asks for fonts: `https://fonts.googleapis.com/css2?family=Syne:wght@600&family=Fraunces`. */
 const FONT_ADDRESS = /https:\/\/fonts\.googleapis\.com\/css2?\?[^"'\s)<>]+/g;
@@ -24,6 +30,8 @@ const FONT_FOLDERS = ['ofl', 'apache', 'ufl'].map((license) => `https://raw.gith
 /** The largest file with all weights that goes in, in bytes. Each one makes the app that much larger. */
 const LARGEST = 700_000;
 
+const BOLD_WEIGHT = 700;
+
 /** How long to wait for an answer, in milliseconds. */
 const PATIENCE = 15_000;
 
@@ -32,30 +40,74 @@ export interface AskedFont {
   readonly family: string;
   /** Whether it asks for more weights than the regular one. */
   readonly weights: boolean;
+  /** The places on its other axes that the address names: `{ opsz: 96 }`. */
+  readonly places?: Readonly<Record<string, number>>;
 }
 
 /** The file of a font family, on this PC. */
 export interface FontFile {
   readonly family: string;
   readonly path: string;
+  readonly places?: Readonly<Record<string, number>>;
 }
 
 /** The families that `texts`, an app's `index.html` and its CSS, ask Google for, each once. */
 export function linkedFonts(texts: readonly string[]): AskedFont[] {
-  const fonts = new Map<string, boolean>();
+  const fonts = new Map<string, AskedFont>();
   for (const text of texts) {
     for (const [address] of text.matchAll(FONT_ADDRESS)) {
       const { searchParams } = new URL(address.replaceAll('&amp;', '&'));
       // The newer address has a `family` for each, the older one all of them in one, with a `|` between.
       for (const asked of searchParams.getAll('family').flatMap((value) => value.split('|'))) {
         const [name = '', styles = ''] = asked.split(':');
-        if (name.trim() !== '') {
-          fonts.set(name.trim(), (fonts.get(name.trim()) ?? false) || asksForWeights(styles));
+        const family = name.trim();
+        if (family !== '') {
+          const before = fonts.get(family);
+          const places = { ...namedPlaces(styles), ...before?.places };
+          fonts.set(family, {
+            family,
+            weights: before?.weights === true || asksForWeights(styles),
+            ...(Object.keys(places).length === 0 ? {} : { places }),
+          });
         }
       }
     }
   }
-  return [...fonts].map(([family, weights]) => ({ family, weights }));
+  return [...fonts.values()];
+}
+
+/** The places that `opsz,wght@96,700` names besides the weight: `{ opsz: 96 }`. A range, `12..96`, names none. */
+function namedPlaces(styles: string): Record<string, number> {
+  const [axes = '', values = ''] = styles.split('@');
+  const first = values.split(';')[0]!.split(',');
+  return Object.fromEntries(axes.split(',').flatMap((axis, index) => {
+    const place = Number(first[index] || NaN);
+    return axis === 'wght' || axis === 'ital' || Number.isNaN(place) ? [] : [[axis, place]];
+  }));
+}
+
+/**
+ * What `font-variation-settings` has to say besides the weight, for these fonts to look as in a browser:
+ * `, "opsz" 14, "wdth" 100`. Empty when their files begin there by themselves.
+ *
+ * It is said for all text. A font without such an axis passes over it. Of two fonts that want another place on the same
+ * axis, the first one has it.
+ */
+export function axesOf(fonts: readonly FontFile[]): string {
+  const said = new Map<string, number>();
+  for (const { path, places = {} } of fonts) {
+    const file = readFileSync(path);
+    const view = new DataView(file.buffer, file.byteOffset, file.length);
+    const part = partsAt(view, 0, 0).get('fvar');
+    for (const { tag, least, own, most } of part === undefined ? [] : axesIn(view, part.offset)) {
+      const usual = places[tag] ?? USUAL_PLACES[tag];
+      const place = usual === undefined ? own : Math.min(most, Math.max(least, usual));
+      if (tag !== 'wght' && place !== own && !said.has(tag)) {
+        said.set(tag, place);
+      }
+    }
+  }
+  return [...said].map(([tag, place]) => `, "${tag}" ${place}`).join('');
 }
 
 /** Whether `ital,wght@0,400;0,600`, `wght@400;500` or the older `400,700` names a weight other than the regular one. */
@@ -83,7 +135,10 @@ export async function fontFiles(fonts: readonly AskedFont[], root: string, get: 
     known.set(key, file);
     return file;
   }));
-  return files.filter((file) => file !== undefined);
+  return files.flatMap((file, index) => {
+    const { places } = fonts[index]!;
+    return file === undefined ? [] : [places === undefined ? file : { ...file, places }];
+  });
 }
 
 /** The files of the fonts that the project in `root` links to in its `index.html`, or in `styles`. */
@@ -92,10 +147,26 @@ export async function projectFonts(root: string, styles: readonly string[] = [])
   return await fontFiles(linkedFonts([...(existsSync(page) ? [readFileSync(page, 'utf8')] : []), ...styles]), root);
 }
 
+/**
+ * The bytes of a font, as they go into an app. A font with all weights says that it is a bold one: Android thickens the
+ * letters of a font that says it is lighter than the text asks for, and here each weight is drawn as it was designed,
+ * by the font itself (`weightByAxis`, `css-companions.ts`).
+ */
+export function fontBytes({ path }: FontFile): Buffer {
+  const font = readFileSync(path);
+  const view = new DataView(font.buffer, font.byteOffset, font.length);
+  const parts = partsAt(view, 0, 0);
+  const [axes, about] = [parts.get('fvar'), parts.get('OS/2')];
+  if (axes !== undefined && about !== undefined && axesIn(view, axes.offset).some(({ tag }) => tag === 'wght')) {
+    view.setUint16(about.offset + 4, BOLD_WEIGHT);
+  }
+  return font;
+}
+
 /** The CSS with these fonts in it, for a host that takes them with the page. */
 export function fontStyles(fonts: readonly FontFile[]): string {
   return fonts
-    .map(({ family, path }) => `@font-face{font-family:"${family}";src:url(data:font/ttf;base64,${readFileSync(path, 'base64')}) format("truetype")}`)
+    .map((font) => `@font-face{font-family:"${font.family}";src:url(data:font/ttf;base64,${fontBytes(font).toString('base64')}) format("truetype")}`)
     .join('\n');
 }
 

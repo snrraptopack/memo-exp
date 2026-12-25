@@ -32,6 +32,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | `<table>` | both | its cells stand one below the other; use a grid |
 | `<iframe>` | both | [`WebView`](../writing/video-and-web-pages.md#a-web-page), on Android |
 | Motion within a page by `<Transition>` or `createTransition()` | both | the change is made at once; use CSS `transition` or [`leave`](../writing/motion.md) |
+| A [Google font](../writing/html.md#google-fonts) whose cut follows the size of the text, `opsz,wght@12..96,400..800` | both | name one cut in its address: `opsz,wght@48,400;48,800` |
 | `@starting-style` | both | a `@keyframes` animation |
 | Smooth round edges on a box whose corners differ, or on a picture that the box around it cuts | desktop | give all four corners one `border-radius`, and the picture its own |
 
@@ -74,6 +75,8 @@ The small ones first.
   writes that size and a transform. An `<svg>` can ask the host for the size too (`apis/pictures/`), and be drawn again once the
   answer is there (`elements/svg/drawing.ts`).
 - **`@starting-style`.** The build could write it as a `@keyframes` animation.
+- **A font's cut by the size of its text.** The build writes `"opsz" 14` with each weight (`weightByAxis`, `src/css/css-companions.ts`).
+  It could write the `font-size` of the same rule there. A size that comes from another rule needs a variable, as weights have.
 - **Time zones.** Ask the host, as is done for the languages (`apis/locales/`): Node and Android both know all of them.
 - **Sharing files.** Android needs the file where another app may read it, and then the same call that shares a text.
 - **A film from the app's own files.** Put the file in the Android app, and hand the player its address there.

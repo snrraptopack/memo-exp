@@ -32,7 +32,7 @@ import { findJava, javaEnvironment, type Java } from './java.ts';
 import { serveUpdates, watchProject } from './live-updates.ts';
 import { buildNative, type NativeBuild, type NativeBuildOptions } from '../build/native-build.ts';
 import { watchNative, type NativeWatch } from '../build/native-watch.ts';
-import type { FontFile } from '../build/google-fonts.ts';
+import { fontBytes, type FontFile } from '../build/google-fonts.ts';
 import { readNativeConfig, type NativeSettings } from '../build/native-config.ts';
 import { ANDROID_FOLDER, APIS_FOLDER, ELEMENTS_FOLDER } from '../package-folders.ts';
 import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, run, startServer, type NativeCommandOptions } from '../commands/run-app.ts';
@@ -550,9 +550,9 @@ export function writeProject({ root, settings, bundle, sdk, apis = [], elements 
   mkdirSync(join(main, 'assets'), { recursive: true });
   copyFileSync(bundle, join(main, 'assets', 'app.bundle'));
   mkdirSync(join(main, 'assets', 'fonts'));
-  for (const { family, path } of fonts) {
+  for (const font of fonts) {
     // By the family's name, which `AppFonts.java` finds it by.
-    copyFileSync(path, join(main, 'assets', 'fonts', `${family}.ttf`));
+    writeFileSync(join(main, 'assets', 'fonts', `${font.family}.ttf`), fontBytes(font));
   }
   if (settings.icon !== undefined) {
     writeIcon(join(main, 'res'), settings.icon);

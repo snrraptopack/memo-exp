@@ -257,6 +257,9 @@ final class CanvasPicture {
             int bold = weight >= 600 ? Typeface.BOLD : Typeface.NORMAL;
             pen.setTypeface(Typeface.create(family, isItalic ? bold | Typeface.ITALIC : bold));
         }
+        // A font with all weights draws the asked one itself, in its cut for text, as `USUAL_PLACES` has it in
+        // `apis/letters/font-weights.js`. Any other font passes over what it has not.
+        pen.setFontVariationSettings("'wght' " + weight + ", 'opsz' 14, 'wdth' 100");
         return pen;
     }
 

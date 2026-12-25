@@ -484,7 +484,7 @@ it('names only the font the app brings, not those a browser has instead', () => 
 it('asks a font the app brings for the weight itself', () => {
   const css = '.a{font-weight:500}.b{font-weight:bold}';
   expect(toLynxCss(css, cssContext([css], ['Syne'])))
-    .toBe('.a{font-variation-settings:"wght"500;font-weight:500}.b{font-variation-settings:var(--aw-bold, "wght" 700);font-weight:bold}');
+    .toBe('.a{font-variation-settings:"wght"500;font-weight:500}.b{font-variation-settings:"wght"700;font-weight:bold}');
   expect(toLynxCss(css)).toBe('.a{font-weight:500}.b{font-weight:bold}');
 });
 

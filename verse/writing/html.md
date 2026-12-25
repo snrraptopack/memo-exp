@@ -240,7 +240,10 @@ Link to them as on the web, in `index.html` or with an `@import` in your CSS:
 - **The first build with a font needs the internet.** After that it is kept in `node_modules/.cache/auwla-fonts`. If Google cannot be
   reached, the build says so and goes on, and the next font of your `font-family` is used.
 - **Weights work as in a browser** (`font-weight: 500`) for a family that you ask more weights of and that has one file with all of them,
-  as most have. For the others, and those larger than 700 KB, bold is drawn from the regular letters. On a phone, bold always is.
+  as most have. For the others, and those larger than 700 KB, bold is drawn from the regular letters.
+- **A font with a cut for small text and one for large** (`opsz` in its address) has the one for text at every size. In a browser it
+  changes with the size when the address has a range, `opsz,wght@12..96,400..800`. Name one, and it is the same everywhere:
+  `opsz,wght@48,400;48,800`.
 - **Each family adds its font file to the app**, some hundred KB with all weights. Leave out the ones you do not use.
 - **Font files of your own**, with `@font-face` and a `url(…)`, are not brought in yet.
 

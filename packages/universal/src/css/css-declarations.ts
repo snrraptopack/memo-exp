@@ -12,12 +12,12 @@ import { STICKY } from './css-layers.ts';
 import { colorOfMix, declarationOf, nativeDeclarations, nativeVariable, valueOf, type MeasuredStop, type Pair } from './css-values.ts';
 
 /** Say what the rule's declarations say in Lynx's words. Gives the stops of its gradients that the page has to measure. */
-export function rewriteDeclarations(rule: Rule, { notes, variables, mixes, paints, rings, fonts, weights }: CssContext, paddedInsetRings: ReadonlySet<string>): readonly MeasuredStop[] {
+export function rewriteDeclarations(rule: Rule, { notes, variables, mixes, paints, rings, fonts, axes, weights }: CssContext, paddedInsetRings: ReadonlySet<string>): readonly MeasuredStop[] {
   const { children } = rule.block;
   fontByPart(children);
   sayFamilies(children, fonts);
   if (fonts.size > 0) {
-    weightByAxis(children, weights);
+    weightByAxis(children, weights, axes);
   }
   if (notes.followsColor === true) {
     followColor(children);

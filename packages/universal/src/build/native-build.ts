@@ -37,7 +37,7 @@ import type { NativeApi } from '../../apis/index.ts';
 import type { UsedByStyles } from '../../elements/element.ts';
 import type { NativeElement } from '../../elements/index.ts';
 import { namedLocales, usedNativeApis, usesNetwork } from './native-apis.ts';
-import { fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
+import { axesOf, fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
 import { drawsSvgText, usedNativeElements } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from '../native.ts';
@@ -344,8 +344,13 @@ const FONTS_MODULE = 'web-fonts.css';
 /**
  * The weight of letters that no style gives one. A font with all weights begins at one of its own, which is a light one
  * for Space Grotesk: 300. The app's own styles win over this (`weightByAxis`, `css-companions.ts`).
+ *
+ * And what HTML's bold tags have (`lynx/styles/html.css`). `axes` is what the fonts need besides (`axesOf`,
+ * `google-fonts.ts`).
  */
-const REGULAR_WEIGHT = 'page{font-variation-settings:"wght" 400}';
+function firstWeights(axes: string): string {
+  return `page{font-variation-settings:"wght" 400${axes};--aw-bold:"wght" 700${axes}}`;
+}
 
 /** The web fonts that the app links to. */
 export async function fontsOf({ client }: ApplicationBuild, root: string): Promise<readonly FontFile[]> {
@@ -401,13 +406,14 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   }
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
   const sheets = Object.entries(client.css ?? {}).map(([path, css]) => [path, flatCss(css)] as const);
-  const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family));
+  const axes = axesOf(fonts);
+  const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family), axes);
   for (const [path, css] of sheets) {
     files.set(path, toLynxCss(css, context));
   }
 
   if (fonts.length > 0) {
-    files.set(FONTS_MODULE, `${fontsApart ? '' : fontStyles(fonts)}\n${REGULAR_WEIGHT}\n`);
+    files.set(FONTS_MODULE, `${fontsApart ? '' : fontStyles(fonts)}\n${firstWeights(axes)}\n`);
   }
 
   const modules = Object.values(client.output).join('\n');

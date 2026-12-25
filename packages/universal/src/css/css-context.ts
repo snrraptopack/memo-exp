@@ -25,6 +25,8 @@ export interface CssContext {
   readonly rings: boolean;
   /** The font families that the app brings with it (`google-fonts.ts`). */
   readonly fonts: ReadonlySet<string>;
+  /** What those need besides their weight: `, "opsz" 14` (`axesOf`, there too). */
+  readonly axes: string;
   /** The variables that some `font-weight` takes its number from. */
   readonly weights: ReadonlySet<string>;
   /** The variables that some `color` or `text-transform` takes its value from. */
@@ -40,8 +42,8 @@ export interface CssContext {
   readonly stays: boolean;
 }
 
-/** What `files` have to know of each other. `fonts` are the families the app brings with it. */
-export function cssContext(files: readonly string[], fonts: readonly string[] = []): CssContext {
+/** What `files` have to know of each other. `fonts` are the families the app brings with it, and `axes` what those need. */
+export function cssContext(files: readonly string[], fonts: readonly string[] = [], axes = ''): CssContext {
   const definitions = new Map<string, string[]>();
   const mixes = new Map<string, string>();
   const grids: NamedGrid[] = [];
@@ -102,6 +104,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     stylesTags,
     rings: files.some((css) => css.includes('outline-offset')),
     fonts: new Set(fonts),
+    axes,
     weights: variablesWithin(weights, definitions),
     asked: variablesWithin(asked, definitions),
     grids,

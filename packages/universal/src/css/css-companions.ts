@@ -17,12 +17,6 @@ import { commaParts } from './css-sizes.ts';
 import { declarationOf, valueOf, words } from './css-values.ts';
 import { COLOR_VARIABLE } from '../shared/lynx-names.ts';
 
-/** What sets the axis of a phone's bold: nothing, as the phone makes the bold itself (`lynx/layout/sticky.ts`). */
-const BOLD = '--aw-bold';
-
-/** From this weight on, a font without its own bold is made bold. */
-const LEAST_BOLD = 600;
-
 const NAMED_WEIGHTS: Readonly<Record<string, string>> = { normal: '400', bold: '700', bolder: '700', lighter: '300' };
 
 /** A variable as a whole value, and what stands in for it. */
@@ -43,11 +37,11 @@ export function variablesWithin(values: Iterable<string>, definitions: ReadonlyM
   return found;
 }
 
-/** The `font-variation-settings` for a weight, where it is one: a number, a name, or a variable. */
-function axisOf(weight: string): string | undefined {
+/** The `font-variation-settings` for a weight, where it is one: a number, a name, or a variable. `axes` goes after it. */
+function axisOf(weight: string, axes: string): string | undefined {
   const [, name, instead] = ONE_VARIABLE.exec(weight.trim()) ?? [];
   if (name !== undefined) {
-    const other = instead === undefined ? undefined : axisOf(instead);
+    const other = instead === undefined ? undefined : axisOf(instead, axes);
     return `var(${axisVariable(name)}${other === undefined ? '' : `, ${other}`})`;
   }
 
@@ -55,8 +49,7 @@ function axisOf(weight: string): string | undefined {
   if (!(number >= 1 && number <= 1000)) {
     return undefined;
   }
-  const axis = `"wght" ${number}`;
-  return number < LEAST_BOLD ? axis : `var(${BOLD}, ${axis})`;
+  return `"wght" ${number}${axes}`;
 }
 
 function axisVariable(name: string): string {
@@ -66,12 +59,12 @@ function axisVariable(name: string): string {
 /**
  * Lynx has one file for a font family, and makes only a bold from it. Where that file holds all weights
  * (`google-fonts.ts`), it draws the one that the font's `wght` axis asks for: `font-weight: 500`, a real 700.
+ * Android would make a real bold bolder still, so the font says that it is a bold one by itself (`fontBytes`, there too).
  *
- * Android would make a real bold bolder still, so a phone keeps the bold it makes (`--aw-bold`, `lynx/layout/sticky.ts`).
- *
- * `weights` are the variables that some `font-weight` takes its number from.
+ * `weights` are the variables that some `font-weight` takes its number from. `axes` is what the fonts need besides their
+ * weight, as each of these settings takes the place of all that was said before (`axesOf`, `google-fonts.ts`).
  */
-export function weightByAxis(declarations: List<CssNode>, weights: ReadonlySet<string>): void {
+export function weightByAxis(declarations: List<CssNode>, weights: ReadonlySet<string>, axes: string): void {
   declarations.forEach((node, item) => {
     if (node.type !== 'Declaration') {
       return;
@@ -80,7 +73,7 @@ export function weightByAxis(declarations: List<CssNode>, weights: ReadonlySet<s
     if (!isWeight && !weights.has(node.property)) {
       return;
     }
-    const axis = axisOf(valueOf(node));
+    const axis = axisOf(valueOf(node), axes);
     if (axis !== undefined) {
       const property = isWeight ? 'font-variation-settings' : axisVariable(node.property);
       declarations.insert(declarations.createItem(declarationOf([property, axis])), item);

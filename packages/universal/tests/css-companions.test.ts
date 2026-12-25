@@ -9,7 +9,7 @@ function withFont(css: string): string {
 
 it('gives a weight that a variable holds to the axis of the font', () => {
   const css = withFont('[data-look="a"]{--heavy:700}.b{--heavy:500}.title{font-weight:var(--heavy)}');
-  expect(css).toContain('--aw-wght-heavy:var(--aw-bold, "wght" 700)');
+  expect(css).toContain('--aw-wght-heavy:"wght" 700');
   expect(css).toContain('--aw-wght-heavy:"wght" 500');
   expect(css).toContain('.title{font-variation-settings:var(--aw-wght-heavy);font-weight:var(--heavy)}');
 });
@@ -17,10 +17,18 @@ it('gives a weight that a variable holds to the axis of the font', () => {
 it('follows a weight through another variable, and has what stands in for one that nobody sets', () => {
   const css = withFont(':root{--bold:bold;--title:var(--bold);--size:700}.a{font-weight:var(--title, 500);width:var(--size)}');
   expect(css).toContain('--aw-wght-title:var(--aw-wght-bold)');
-  expect(css).toContain('--aw-wght-bold:var(--aw-bold, "wght" 700)');
+  expect(css).toContain('--aw-wght-bold:"wght" 700');
   expect(css).toContain('.a{font-variation-settings:var(--aw-wght-title, "wght" 500)');
   // One that is no weight anywhere is left alone.
   expect(css).not.toContain('--aw-wght-size');
+});
+
+it('says with each weight what else the font needs, which would be gone otherwise', () => {
+  const css = '.a{font-weight:500}.b{font-weight:bold}.c{font-weight:var(--heavy, 600)}';
+  const out = toLynxCss(css, cssContext([css], ['Bricolage Grotesque'], ', "opsz" 14'));
+  expect(out).toContain('.a{font-variation-settings:"wght"500,"opsz"14;');
+  expect(out).toContain('.b{font-variation-settings:"wght"700,"opsz"14;');
+  expect(out).toContain('var(--aw-wght-heavy, "wght" 600, "opsz" 14)');
 });
 
 it('leaves weights alone in an app without a font of its own', () => {

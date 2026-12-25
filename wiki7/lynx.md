@@ -897,7 +897,18 @@ order and weight stay as written.
 TrueType file for each family, as Lynx takes no more. For a family with more weights than the regular one, that is the variable font from
 `github.com/google/fonts`; Google Fonts itself sends a file for each weight to whoever is no browser. `lynx-css.ts` then writes
 `font-variation-settings: "wght" 500` beside `font-weight: 500`, and the property is among those that are inherited
-(`customCSSInheritanceList`). Android makes its own bold on top of that, so for 600 and up a phone gets `normal` there (`--aw-bold`).
+(`customCSSInheritanceList`).
+
+Two things about that one file, both found with Bricolage Grotesque:
+
+- **It may begin far from where a browser has it.** That file is at its cut for posters (`opsz` 96) and extra bold by itself. Google gives
+  a browser the cut for text (`opsz` 14), so the native letters stood closer together. `axesOf` reads the file's axes (`fvar`), and has
+  what must be said besides the weight: `"wght" 700, "opsz" 14`. It must be in each such declaration, as one takes the place of the
+  other: the app's own rules, `page` (`firstWeights`, `native-build.ts`), and HTML's bold tags (`--aw-bold`). A place that the address
+  names wins. A canvas has the usual places too (`USUAL_PLACES` in `apis/letters/font-weights.js`, and `CanvasPicture.java`).
+- **Android thickens letters by itself** where a text asks for bold and the font says it is not (`usWeightClass`, in `OS/2`). It did so
+  on top of the real bold. So a font that has all weights is packed as one that says it is bold (`fontBytes`), and only its own bold
+  is drawn. Before, a phone got the font's own beginning for bold, which was a thickened regular one for most fonts.
 
 **On the desktop** the fonts are in the bundle, as `@font-face` with a `data:` address in the module `web-fonts.css`. **On Android** they are
 files in the app's assets (`fontsApart`), which `AppFonts.java` gives to Lynx by their names. In the bundle they made the app stand still for

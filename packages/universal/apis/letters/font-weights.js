@@ -4,7 +4,15 @@
  * https://learn.microsoft.com/typography/opentype/spec/otvaroverview, and of its parts `fvar`, `avar` and `gvar`.
  */
 
-const WEIGHT = 0x77676874;
+const WEIGHT = 'wght';
+
+/**
+ * Where a browser has a font on its other axes when nobody says: the cut for text, as wide as it was drawn. Some files
+ * begin elsewhere, such as at the cut for posters. As in https://github.com/googlefonts/axisregistry.
+ *
+ * @type {Readonly<Record<string, number>>}
+ */
+export const USUAL_PLACES = { opsz: 14, wdth: 100 };
 
 /** The lightest and the heaviest that a font can be, from its `fvar` part, or undefined for one that has no others. */
 export function weightsIn(view) {
@@ -12,20 +20,22 @@ export function weightsIn(view) {
   return axis === undefined ? undefined : [axis.least, axis.most];
 }
 
-function axesIn(view, start) {
+/** Each axis of a font, from its `fvar` part at `start`: its name, how far it goes, and where the font's own outline is. */
+export function axesIn(view, start) {
   const [first, count, size] = [view.getUint16(start + 4), view.getUint16(start + 8), view.getUint16(start + 10)];
   return Array.from({ length: count }, (_, index) => {
     const at = start + first + index * size;
     const number = (place) => view.getInt32(at + place) / 65536;
-    return { tag: view.getUint32(at), least: number(4), own: number(8), most: number(12) };
+    const tag = String.fromCharCode(...[0, 1, 2, 3].map((place) => view.getUint8(at + place)));
+    return { tag, least: number(4), own: number(8), most: number(12) };
   });
 }
 
-/** Where the asked weight lies on each axis: 0 for the font's own, 1 for its heaviest, -1 for its lightest. */
+/** Where the asked weight, and the usual place on the others, lies on each axis: 0 for the font's own, 1 for its heaviest, -1 for its lightest. */
 function placeOf(view, parts, weight) {
   const axes = axesIn(view, parts.get('fvar').offset);
   const places = axes.map(({ tag, least, own, most }) => {
-    const asked = tag === WEIGHT ? Math.min(most, Math.max(least, weight)) : own;
+    const asked = Math.min(most, Math.max(least, tag === WEIGHT ? weight : USUAL_PLACES[tag] ?? own));
     return asked === own ? 0 : asked < own ? (asked - own) / (own - least) : (asked - own) / (most - own);
   });
   return parts.has('avar') ? bent(view, parts.get('avar').offset, places) : places;
