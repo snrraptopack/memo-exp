@@ -81,8 +81,10 @@ export function drag({ axis = 'both', onStart, onMove, onEnd, onTap }: DragOptio
         return;
       }
       if (!isDragging) {
-        const across = Math.abs(event.clientX - startX);
-        const along = Math.abs(event.clientY - startY);
+        const x = event.clientX - startX;
+        const y = event.clientY - startY;
+        const across = Math.abs(x);
+        const along = Math.abs(y);
         if (Math.max(across, along) < SLOP) {
           return;
         }
@@ -91,9 +93,10 @@ export function drag({ axis = 'both', onStart, onMove, onEnd, onTap }: DragOptio
           return;
         }
         isDragging = true;
-        // It begins here, or it would jump by the first few pixels.
-        startX = event.clientX;
-        startY = event.clientY;
+        // It begins where the press became a drag, or it would jump by those few pixels. The finger may be further already.
+        const passed = SLOP / Math.hypot(x, y);
+        startX += x * passed;
+        startY += y * passed;
         element.setPointerCapture(event.pointerId);
         onStart?.();
       }
