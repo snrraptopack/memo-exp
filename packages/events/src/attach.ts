@@ -25,7 +25,7 @@ const EAGER_REF = Symbol.for('auwla.refAssign');
 const noop: EventHandler<Event> = () => {};
 
 /** Compose modifiers right-to-left so they execute in authored left-to-right order. */
-function buildChain<E extends Event>(
+function buildChain<E>(
   handler: EventHandler<E>,
   modifiers: readonly EventModifier<E>[] | undefined,
   context: ModifierContext,
@@ -80,14 +80,13 @@ function isInsideElement(element: EventTarget, event: Event): boolean {
 export function on<
   K extends string,
   Tag extends string = string,
-  T = TagElement<Tag>,
 >(
   event: K,
-  handler: ((event: ElementEvent<K, T>) => unknown) | undefined,
-  modifiers?: readonly ModifierInput<ElementEvent<K, T>>[],
+  handler: ((event: ElementEvent<K, TagElement<Tag>>) => unknown) | undefined,
+  modifiers?: readonly ModifierInput<ElementEvent<K, TagElement<Tag>>>[],
   options?: ListenerOptions,
-): (element: T) => () => void {
-  const attach = (element: T): (() => void) => {
+): (element: TagElement<Tag>) => () => void {
+  const attach = (element: TagElement<Tag>): (() => void) => {
     const disposers: Array<() => void> = [];
     const outside = options?.outside === true;
 
@@ -123,14 +122,14 @@ export function on<
       },
     };
 
-    const terminal = (handler ?? noop) as EventHandler<ElementEvent<K, T>>;
-    const run = buildChain(terminal, modifiers as readonly EventModifier<ElementEvent<K, T>>[] | undefined, context);
+    const terminal = (handler ?? noop) as EventHandler<ElementEvent<K, TagElement<Tag>>>;
+    const run = buildChain(terminal, modifiers as readonly EventModifier<ElementEvent<K, TagElement<Tag>>>[] | undefined, context);
 
     const listener: EventListener = (rawEvent) => {
       if (outside && isInsideElement(host, rawEvent)) {
         return;
       }
-      run(rawEvent as ElementEvent<K, T>);
+      run(rawEvent as ElementEvent<K, TagElement<Tag>>);
     };
 
     target.addEventListener(event, listener, addOptions);
@@ -144,20 +143,22 @@ export function on<
     };
   };
 
-  (attach as ((element: T) => () => void) & { [EAGER_REF]?: true })[EAGER_REF] = true;
+  (attach as ((element: TagElement<Tag>) => () => void) & { [EAGER_REF]?: true })[EAGER_REF] = true;
   return attach;
 }
 
 /**
  * Wrap a handler with modifiers for a component event prop (`<Card @select.debounce(200)={...} />`).
  *
- * When `registerCleanup` is provided (compiled from `$cleanup`), all modifier
- * disposers are registered on the owning component so pending timers cancel on unmount.
+ * Accepts both DOM `Event` payloads and arbitrary component callback payloads
+ * (such as `onSearch: (query: string) => void`). When `registerCleanup` is
+ * provided (compiled from `$cleanup`), all modifier disposers are registered
+ * on the owning component so pending timers cancel on unmount.
  */
-export function pipe<E extends Event = Event>(
+export function pipe<E = Event>(
   event: string,
   handler: EventHandler<E> | undefined,
-  modifiers?: readonly ModifierInput<E>[],
+  modifiers?: readonly ModifierInput<NoInfer<E>>[],
   registerCleanup?: (disposer: () => void) => void,
 ): EventHandler<E> {
   const disposers: Array<() => void> = [];
@@ -202,7 +203,7 @@ export function pipe<E extends Event = Event>(
  * ```
  */
 export function compose(...modifiers: readonly ModifierInput<any>[]): GenericEventModifier {
-  return <E extends Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
     return buildChain(next, modifiers as readonly EventModifier<E>[], context);
   };
 }

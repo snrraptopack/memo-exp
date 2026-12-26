@@ -1,0 +1,523 @@
+/**
+ * Shared editor completions and hover documentation for `@event` attributes
+ * and modifiers (DX-36, DX-53).
+ *
+ * Independent of any editor SDK: VS Code and other editors consume these pure
+ * offset-based helpers directly. Built-in modifier completions complement
+ * TypeScript 7.1's native completions for in-scope custom modifiers (`requireAuth`,
+ * `confirmAction`, local `log`).
+ */
+import { parseModule } from '../host';
+import { RUNTIME_EVENT_MODIFIERS } from '../events/lower';
+import { findShadowedModifiers } from '../events/scope';
+import { normalizeForChecking } from '../normalize';
+import { readStyleBlocks } from '../styles/blocks';
+
+export interface EventCompletionItem {
+  readonly label: string;
+  readonly kind: 'event' | 'modifier';
+  readonly detail: string;
+  readonly documentation: string;
+  /** Snippet text (with `${1:...}` placeholders) when `snippet` is true, else plain text. */
+  readonly insertText: string;
+  readonly snippet: boolean;
+  /** Authored UTF-16 `[start, end)` range replaced by inserting this item. */
+  readonly replaceRange: readonly [number, number];
+  readonly sortText: string;
+}
+
+export interface EventCompletionResult {
+  readonly kind: 'event' | 'modifier';
+  readonly items: readonly EventCompletionItem[];
+}
+
+export interface EventHoverResult {
+  readonly range: readonly [number, number];
+  readonly markdown: string;
+}
+
+interface EventSpec {
+  readonly name: string;
+  readonly eventType: string;
+  readonly docs: string;
+}
+
+interface ModifierSpec {
+  readonly name: string;
+  readonly group: 'inline' | 'runtime' | 'option';
+  readonly detail: string;
+  readonly docs: string;
+  readonly snippet?: string;
+  readonly repeatable?: boolean;
+  readonly keyboardOnly?: boolean;
+  readonly mouseOnly?: boolean;
+  readonly domOnly?: boolean;
+  readonly dispatch?: boolean;
+  readonly timing?: boolean;
+}
+
+const COMMON_EVENTS: readonly EventSpec[] = [
+  { name: 'click', eventType: 'MouseEvent', docs: 'Fires when the element is clicked.' },
+  { name: 'dblclick', eventType: 'MouseEvent', docs: 'Fires when the element is double-clicked.' },
+  { name: 'input', eventType: 'Event', docs: 'Fires synchronously as the value of an `<input>`, `<select>`, or `<textarea>` changes.' },
+  { name: 'change', eventType: 'Event', docs: 'Fires when an element value is committed.' },
+  { name: 'submit', eventType: 'SubmitEvent', docs: 'Fires when a `<form>` is submitted.' },
+  { name: 'reset', eventType: 'Event', docs: 'Fires when a `<form>` is reset.' },
+  { name: 'keydown', eventType: 'KeyboardEvent', docs: 'Fires when a key is pressed down.' },
+  { name: 'keyup', eventType: 'KeyboardEvent', docs: 'Fires when a key is released.' },
+  { name: 'focus', eventType: 'FocusEvent', docs: 'Fires when the element receives focus.' },
+  { name: 'blur', eventType: 'FocusEvent', docs: 'Fires when the element loses focus.' },
+  { name: 'focusin', eventType: 'FocusEvent', docs: 'Fires when the element or a descendant receives focus (bubbles).' },
+  { name: 'focusout', eventType: 'FocusEvent', docs: 'Fires when the element or a descendant loses focus (bubbles).' },
+  { name: 'pointerdown', eventType: 'PointerEvent', docs: 'Fires when a pointer becomes active.' },
+  { name: 'pointerup', eventType: 'PointerEvent', docs: 'Fires when a pointer is no longer active.' },
+  { name: 'pointermove', eventType: 'PointerEvent', docs: 'Fires when a pointer changes coordinates.' },
+  { name: 'pointerenter', eventType: 'PointerEvent', docs: 'Fires when a pointer enters the element.' },
+  { name: 'pointerleave', eventType: 'PointerEvent', docs: 'Fires when a pointer leaves the element.' },
+  { name: 'mousedown', eventType: 'MouseEvent', docs: 'Fires when a pointing device button is pressed.' },
+  { name: 'mouseup', eventType: 'MouseEvent', docs: 'Fires when a pointing device button is released.' },
+  { name: 'mouseenter', eventType: 'MouseEvent', docs: 'Fires when a pointing device enters the element.' },
+  { name: 'mouseleave', eventType: 'MouseEvent', docs: 'Fires when a pointing device leaves the element.' },
+  { name: 'mousemove', eventType: 'MouseEvent', docs: 'Fires when a pointing device moves over the element.' },
+  { name: 'contextmenu', eventType: 'MouseEvent', docs: 'Fires before the context menu opens (right-click).' },
+  { name: 'wheel', eventType: 'WheelEvent', docs: 'Fires when a wheel button is rotated.' },
+  { name: 'scroll', eventType: 'Event', docs: 'Fires when the document view or an element has been scrolled.' },
+  { name: 'touchstart', eventType: 'TouchEvent', docs: 'Fires when one or more touch points are placed on the touch surface.' },
+  { name: 'touchmove', eventType: 'TouchEvent', docs: 'Fires when one or more touch points move along the touch surface.' },
+  { name: 'touchend', eventType: 'TouchEvent', docs: 'Fires when one or more touch points are removed.' },
+  { name: 'dragstart', eventType: 'DragEvent', docs: 'Fires when the user starts dragging an element.' },
+  { name: 'dragover', eventType: 'DragEvent', docs: 'Fires when a dragged element is over a valid drop target.' },
+  { name: 'drop', eventType: 'DragEvent', docs: 'Fires when a dragged element is dropped on a valid drop target.' },
+  { name: 'copy', eventType: 'ClipboardEvent', docs: 'Fires when the user initiates a copy action.' },
+  { name: 'paste', eventType: 'ClipboardEvent', docs: 'Fires when the user initiates a paste action.' },
+  { name: 'load', eventType: 'Event', docs: 'Fires when a resource has finished loading.' },
+  { name: 'error', eventType: 'Event', docs: 'Fires when a resource failed to load.' },
+  { name: 'animationend', eventType: 'AnimationEvent', docs: 'Fires when a CSS animation completes.' },
+  { name: 'transitionend', eventType: 'TransitionEvent', docs: 'Fires when a CSS transition completes.' },
+  { name: 'toggle', eventType: 'Event', docs: 'Fires when a `<details>` or popover element toggles.' },
+];
+
+const BUILTIN_MODIFIERS: readonly ModifierSpec[] = [
+  // Dispatch-time inline modifiers
+  { name: 'prevent', group: 'inline', dispatch: true, detail: 'inline · event.preventDefault()', docs: 'Calls `event.preventDefault()` at this position in the chain.' },
+  { name: 'stop', group: 'inline', dispatch: true, detail: 'inline · event.stopPropagation()', docs: 'Calls `event.stopPropagation()` at this position in the chain.' },
+  { name: 'stopImmediate', group: 'inline', dispatch: true, detail: 'inline · event.stopImmediatePropagation()', docs: 'Calls `event.stopImmediatePropagation()` at this position in the chain.' },
+  { name: 'self', group: 'inline', detail: 'inline · target === currentTarget', docs: 'Runs only when the event originated on this element itself, not a descendant.' },
+  { name: 'if', group: 'inline', repeatable: true, detail: 'inline · .if(condition)', snippet: 'if(${1:condition})', docs: 'Evaluates `condition` at event time (may read reactive state and `$event`); stops the chain if falsy.' },
+
+  // System keys (inline)
+  { name: 'ctrl', group: 'inline', detail: 'inline · event.ctrlKey', docs: 'Requires the `Ctrl` key to be pressed.' },
+  { name: 'shift', group: 'inline', detail: 'inline · event.shiftKey', docs: 'Requires the `Shift` key to be pressed.' },
+  { name: 'alt', group: 'inline', detail: 'inline · event.altKey', docs: 'Requires the `Alt` key to be pressed.' },
+  { name: 'meta', group: 'inline', detail: 'inline · event.metaKey', docs: 'Requires the `Meta` (`Cmd` / `Win`) key to be pressed.' },
+  { name: 'mod', group: 'runtime', detail: '@auwla/events · Cmd (macOS) / Ctrl', docs: 'Requires `metaKey` on macOS/iOS and `ctrlKey` elsewhere (SSR-safe).' },
+  { name: 'exact', group: 'inline', detail: 'inline · exact system modifiers', docs: 'Rejects the event if any unlisted system modifier key (`ctrl`, `shift`, `alt`, `meta`) is pressed.' },
+
+  // Keyboard keys (inline)
+  { name: 'enter', group: 'inline', keyboardOnly: true, detail: "inline · event.key === 'Enter'", docs: "Passes only when `event.key === 'Enter'`." },
+  { name: 'esc', group: 'inline', keyboardOnly: true, detail: "inline · event.key === 'Escape'", docs: "Passes only when `event.key === 'Escape'`." },
+  { name: 'escape', group: 'inline', keyboardOnly: true, detail: "inline · event.key === 'Escape'", docs: "Alias for `.esc`. Passes only when `event.key === 'Escape'`." },
+  { name: 'tab', group: 'inline', keyboardOnly: true, detail: "inline · event.key === 'Tab'", docs: "Passes only when `event.key === 'Tab'`." },
+  { name: 'space', group: 'inline', keyboardOnly: true, detail: "inline · event.key === ' '", docs: "Passes only when `event.key === ' '` (or `'Spacebar'`)." },
+  { name: 'backspace', group: 'inline', keyboardOnly: true, detail: "inline · event.key === 'Backspace'", docs: "Passes only when `event.key === 'Backspace'`." },
+  { name: 'delete', group: 'inline', keyboardOnly: true, detail: "inline · event.key === 'Delete'", docs: "Passes only when `event.key === 'Delete'`." },
+  { name: 'up', group: 'inline', keyboardOnly: true, detail: "inline · event.key === 'ArrowUp'", docs: "Passes only when `event.key === 'ArrowUp'`." },
+  { name: 'down', group: 'inline', keyboardOnly: true, detail: "inline · event.key === 'ArrowDown'", docs: "Passes only when `event.key === 'ArrowDown'`." },
+  { name: 'left', group: 'inline', detail: 'inline · ArrowLeft / mouse button 0', docs: "On keyboard events matches `event.key === 'ArrowLeft'`; on mouse/pointer events matches primary button (`event.button === 0`)." },
+  { name: 'right', group: 'inline', detail: 'inline · ArrowRight / mouse button 2', docs: "On keyboard events matches `event.key === 'ArrowRight'`; on mouse/pointer events matches secondary button (`event.button === 2`)." },
+  { name: 'middle', group: 'inline', mouseOnly: true, detail: 'inline · mouse button 1', docs: 'Matches middle mouse button (`event.button === 1`).' },
+
+  // Listener options (DOM only)
+  { name: 'capture', group: 'option', domOnly: true, detail: 'DOM listener · { capture: true }', docs: 'Registers the native listener in the capture phase.' },
+  { name: 'passive', group: 'option', domOnly: true, detail: 'DOM listener · { passive: true }', docs: 'Marks the native listener passive (cannot be combined with `.prevent`).' },
+  { name: 'outside', group: 'runtime', domOnly: true, detail: '@auwla/events · outside clicks', docs: 'Listens on `ownerDocument` in capture phase and fires only for events originating outside this element.' },
+
+  // Runtime timing & lifecycle modifiers (`@auwla/events`)
+  { name: 'once', group: 'runtime', detail: '@auwla/events · fire once', docs: 'Fires at most once when reached in the chain, detaching the DOM listener without cancelling downstream timers.' },
+  { name: 'debounce', group: 'runtime', timing: true, detail: '@auwla/events · .debounce(wait = 250, options?)', snippet: 'debounce(${1:250})', docs: 'Trailing debounce by default (`wait` ms may be static or reactive). Pending timer cancels automatically on unmount.' },
+  { name: 'throttle', group: 'runtime', timing: true, detail: '@auwla/events · .throttle(wait = 250, options?)', snippet: 'throttle(${1:250})', docs: 'Fires at most once per `wait` ms window (`leading: true, trailing: true`). Cancels trailing timer on unmount.' },
+  { name: 'cooldown', group: 'runtime', timing: true, detail: '@auwla/events · .cooldown(wait = 250)', snippet: 'cooldown(${1:250})', docs: 'Leading-edge lock: runs immediately, then ignores events for `wait` ms (no trailing call).' },
+  { name: 'delay', group: 'runtime', timing: true, detail: '@auwla/events · .delay(wait = 0)', snippet: 'delay(${1:250})', docs: 'Delays every accepted event by `wait` ms. Cancels all pending timers on unmount.' },
+
+  // Runtime actions & guards (`@auwla/events`)
+  { name: 'log', group: 'runtime', repeatable: true, detail: '@auwla/events · .log(...args)', snippet: 'log(${1})', docs: 'Logs via `console.log` in both development and production (DX-53). No args logs the event; expressions evaluate at event time.' },
+  { name: 'emit', group: 'runtime', repeatable: true, detail: '@auwla/events · .emit(name, detail?, options?)', snippet: 'emit("${1:event}")', docs: 'Dispatches a bubbling, cancelable `CustomEvent` from this element.' },
+  { name: 'flag', group: 'runtime', repeatable: true, detail: '@auwla/events · .flag(className, duration?)', snippet: 'flag("${1:active}")', docs: 'Adds `className` while the handler (or its returned Promise) runs, or for at least `duration` ms; cleans up on unmount.' },
+  { name: 'sel', group: 'runtime', detail: '@auwla/events · .sel(selector)', snippet: 'sel("${1:.selector}")', docs: 'Passes only when `event.target` itself matches the CSS `selector`.' },
+  { name: 'closest', group: 'runtime', detail: '@auwla/events · .closest(selector)', snippet: 'closest("${1:.selector}")', docs: 'Passes when `event.target.closest(selector)` matches an ancestor inside this element.' },
+  { name: 'key', group: 'runtime', keyboardOnly: true, detail: '@auwla/events · .key(...keys)', snippet: 'key("${1:Enter}")', docs: 'Passes when `event.key` matches any of the given key strings.' },
+];
+
+const KEYBOARD_EVENTS = new Set(['keydown', 'keyup', 'keypress']);
+const MOUSE_EVENTS = new Set(['click', 'dblclick', 'doubleclick', 'mousedown', 'mouseup', 'contextmenu', 'auxclick', 'pointerdown', 'pointerup']);
+const MODIFIER_MAP = new Map(BUILTIN_MODIFIERS.map((spec) => [spec.name, spec]));
+
+interface TagContext {
+  readonly tagName: string;
+  readonly intrinsic: boolean;
+  readonly atOffset: number;
+  readonly eventName: string;
+  readonly eventStart: number;
+  readonly eventEnd: number;
+  readonly kind: 'event' | 'modifier';
+  readonly modifierName: string;
+  readonly modifierStart: number;
+  readonly modifierEnd: number;
+  readonly precedingModifiers: readonly string[];
+}
+
+function insideStyleBlock(source: string, offset: number): boolean {
+  try {
+    const styles = readStyleBlocks(source, 'editor.auwla', true);
+    return styles.blocks.some((block) => offset >= block.start && offset <= block.end);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Scan backwards from `offset` to find the start of the enclosing opening tag
+ * `<tagName ...` at top-level attribute position (outside strings, comments,
+ * braces, or parentheses). Returns null if `offset` is not in an opening tag.
+ */
+function findOpeningTagStart(source: string, offset: number): { readonly tagStart: number; readonly tagName: string } | null {
+  let cursor = offset - 1;
+  let braceDepth = 0;
+  let parenDepth = 0;
+
+  while (cursor >= 0) {
+    const ch = source[cursor]!;
+    if (ch === '}') {
+      braceDepth++;
+      cursor--;
+      continue;
+    }
+    if (ch === '{') {
+      if (braceDepth === 0) return null;
+      braceDepth--;
+      cursor--;
+      continue;
+    }
+    if (ch === ')') {
+      parenDepth++;
+      cursor--;
+      continue;
+    }
+    if (ch === '(') {
+      if (parenDepth === 0) return null;
+      parenDepth--;
+      cursor--;
+      continue;
+    }
+
+    if (braceDepth === 0 && parenDepth === 0) {
+      if (ch === '>') return null;
+      if (ch === '<') {
+        if (source[cursor + 1] === '/') return null;
+        const match = /^<([A-Za-z_$][\w$.:-]*)/.exec(source.slice(cursor, offset));
+        if (match === null) return null;
+        return { tagStart: cursor, tagName: match[1]! };
+      }
+    }
+    cursor--;
+  }
+
+  return null;
+}
+
+/** Check whether `offset` is inside a quoted string or comment between `from` and `offset`. */
+function isInsideStringOrComment(source: string, from: number, offset: number): boolean {
+  let quote: string | null = null;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let i = from; i < offset; i++) {
+    const ch = source[i]!;
+    const next = source[i + 1];
+
+    if (inLineComment) {
+      if (ch === '\n' || ch === '\r') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (quote !== null) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+    } else if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i++;
+    } else if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i++;
+    }
+  }
+
+  return quote !== null || inLineComment || inBlockComment;
+}
+
+/**
+ * Inspect whether `offset` is inside an `@event` name or `.modifier` segment
+ * of an opening tag.
+ */
+function inspectEventContext(source: string, offset: number): TagContext | null {
+  if (offset < 1 || offset > source.length || insideStyleBlock(source, offset)) {
+    return null;
+  }
+
+  const tag = findOpeningTagStart(source, offset);
+  if (tag === null) return null;
+
+  const headerEnd = tag.tagStart + 1 + tag.tagName.length;
+  if (offset <= headerEnd) return null;
+  if (isInsideStringOrComment(source, headerEnd, offset)) return null;
+
+  // Walk backwards from `offset` across identifier/dot/paren-args to locate `@`.
+  let scan = offset;
+  let depth = 0;
+  let atOffset = -1;
+
+  while (scan > headerEnd) {
+    scan--;
+    const ch = source[scan]!;
+    if (ch === ')') {
+      depth++;
+      continue;
+    }
+    if (ch === '(') {
+      if (depth === 0) return null;
+      depth--;
+      continue;
+    }
+    if (depth > 0) continue;
+    if (ch === '@') {
+      // `@` must start an attribute (after whitespace).
+      if (scan > headerEnd && /\s/.test(source[scan - 1]!)) {
+        atOffset = scan;
+      }
+      break;
+    }
+    if (/[\s=<>/{}]/.test(ch)) {
+      break;
+    }
+  }
+
+  if (atOffset < 0) return null;
+
+  // Parse forward from `atOffset` through the event name and modifier segments.
+  const eventStart = atOffset + 1;
+  const eventMatch = /^[A-Za-z_$][\w$-]*/.exec(source.slice(eventStart));
+  const eventName = eventMatch === null ? '' : eventMatch[0]!;
+  const eventEnd = eventStart + eventName.length;
+  const intrinsic = /^[a-z]/.test(tag.tagName) && !tag.tagName.includes('.');
+
+  if (offset <= eventEnd) {
+    return {
+      tagName: tag.tagName,
+      intrinsic,
+      atOffset,
+      eventName,
+      eventStart,
+      eventEnd,
+      kind: 'event',
+      modifierName: '',
+      modifierStart: offset,
+      modifierEnd: offset,
+      precedingModifiers: [],
+    };
+  }
+
+  const precedingModifiers: string[] = [];
+  let cursor = eventEnd;
+  while (cursor < source.length && source[cursor] === '.') {
+    const modStart = cursor + 1;
+    const modMatch = /^[A-Za-z_$][\w$]*/.exec(source.slice(modStart));
+    const modName = modMatch === null ? '' : modMatch[0]!;
+    const modEnd = modStart + modName.length;
+
+    if (offset >= modStart && offset <= modEnd) {
+      return {
+        tagName: tag.tagName,
+        intrinsic,
+        atOffset,
+        eventName,
+        eventStart,
+        eventEnd,
+        kind: 'modifier',
+        modifierName: modName,
+        modifierStart: modStart,
+        modifierEnd: modEnd,
+        precedingModifiers,
+      };
+    }
+
+    if (modName !== '') {
+      precedingModifiers.push(modName);
+    }
+
+    cursor = modEnd;
+    if (source[cursor] === '(') {
+      // Skip balanced `(...)` modifier argument list.
+      let argsDepth = 1;
+      cursor++;
+      let q: string | null = null;
+      while (cursor < source.length && argsDepth > 0) {
+        const ch = source[cursor]!;
+        if (q !== null) {
+          if (ch === '\\') cursor++;
+          else if (ch === q) q = null;
+        } else if (ch === '"' || ch === "'" || ch === '`') {
+          q = ch;
+        } else if (ch === '(') {
+          argsDepth++;
+        } else if (ch === ')') {
+          argsDepth--;
+        }
+        cursor++;
+      }
+      if (offset < cursor) {
+        // Cursor is inside modifier arguments, not on a modifier name.
+        return null;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Built-in `@event` name and `.modifier` completions at UTF-16 `offset`.
+ * Returns `null` outside `@event` attribute positions.
+ */
+export function eventCompletionsAt(source: string, offset: number): EventCompletionResult | null {
+  const ctx = inspectEventContext(source, offset);
+  if (ctx === null) return null;
+
+  if (ctx.kind === 'event') {
+    const replaceRange: [number, number] = [ctx.eventStart, offset];
+    const items: EventCompletionItem[] = COMMON_EVENTS.map((ev, index) => ({
+      label: ev.name,
+      kind: 'event',
+      detail: `@${ev.name} · ${ev.eventType}`,
+      documentation: ev.docs,
+      insertText: ev.name,
+      snippet: false,
+      replaceRange,
+      sortText: `0_${String(index).padStart(2, '0')}_${ev.name}`,
+    }));
+    return { kind: 'event', items };
+  }
+
+  const eventLower = ctx.eventName.toLowerCase();
+  const isKeyboard = KEYBOARD_EVENTS.has(eventLower);
+  const isMouse = MOUSE_EVENTS.has(eventLower);
+  const used = new Set(ctx.precedingModifiers);
+  const hasTiming = ctx.precedingModifiers.some((name) => MODIFIER_MAP.get(name)?.timing === true);
+  const hasPassive = used.has('passive');
+  const hasPrevent = used.has('prevent');
+  const hasFollowingParen = source[offset] === '(';
+  const replaceRange: [number, number] = [ctx.modifierStart, offset];
+
+  const items: EventCompletionItem[] = [];
+  for (const [index, mod] of BUILTIN_MODIFIERS.entries()) {
+    if (!ctx.intrinsic && mod.domOnly) continue;
+    if (!mod.repeatable && used.has(mod.name)) continue;
+    if (hasPassive && mod.name === 'prevent') continue;
+    if (hasPrevent && mod.name === 'passive') continue;
+    if (hasTiming && mod.dispatch) continue;
+    if (mod.keyboardOnly && !isKeyboard && eventLower !== '') continue;
+    if (mod.mouseOnly && !isMouse && eventLower !== '') continue;
+
+    // Context-specific detail for `.left` / `.right`.
+    let detail = mod.detail;
+    if (mod.name === 'left') {
+      detail = isKeyboard ? "inline · event.key === 'ArrowLeft'" : 'inline · event.button === 0';
+    } else if (mod.name === 'right') {
+      detail = isKeyboard ? "inline · event.key === 'ArrowRight'" : 'inline · event.button === 2';
+    }
+
+    const useSnippet = mod.snippet !== undefined && !hasFollowingParen;
+    // Prioritize keyboard keys on keyboard events and common dispatch/timing modifiers first.
+    const tier = isKeyboard && mod.keyboardOnly ? '0' : mod.group === 'inline' ? '1' : '2';
+    items.push({
+      label: mod.name,
+      kind: 'modifier',
+      detail,
+      documentation: mod.docs,
+      insertText: useSnippet ? mod.snippet! : mod.name,
+      snippet: useSnippet,
+      replaceRange,
+      sortText: `${tier}_${String(index).padStart(2, '0')}_${mod.name}`,
+    });
+  }
+
+  return { kind: 'modifier', items };
+}
+
+/**
+ * Hover documentation for built-in `@event` modifiers at UTF-16 `offset`.
+ * Returns `null` for custom modifiers or built-in names shadowed in lexical scope,
+ * letting TypeScript's native hover display the local binding's signature instead.
+ */
+export function eventHoverAt(source: string, offset: number): EventHoverResult | null {
+  const ctx = inspectEventContext(source, offset);
+  if (ctx === null || ctx.kind !== 'modifier' || ctx.modifierName === '') {
+    return null;
+  }
+
+  const spec = MODIFIER_MAP.get(ctx.modifierName);
+  if (spec === undefined) {
+    return null;
+  }
+
+  // If this built-in runtime modifier name is shadowed by a local binding in scope,
+  // defer hover to TypeScript so the author sees their own function's type.
+  if (RUNTIME_EVENT_MODIFIERS.has(spec.name)) {
+    try {
+      const normalized = normalizeForChecking(source, 'editor.auwla');
+      const parsed = parseModule(normalized.code);
+      const shadowed = findShadowedModifiers(
+        parsed.program,
+        normalized.mappings,
+        [{ at: ctx.atOffset, candidates: [spec.name] }],
+        new Set([spec.name]),
+      );
+      if (shadowed.get(ctx.atOffset)?.has(spec.name)) {
+        return null;
+      }
+    } catch {
+      // Fall through to built-in hover when surrounding markup is incomplete.
+    }
+  }
+
+  const origin = spec.group === 'inline'
+    ? 'Compiled inline (zero runtime import)'
+    : spec.group === 'option'
+      ? 'Native DOM `addEventListener` option via `@auwla/events`'
+      : 'Auto-imported from `@auwla/events` (overridden if a binding of the same name is in scope)';
+
+  const markdown = [
+    `\`@${ctx.eventName}.${spec.name}\` — **${spec.detail}**`,
+    '',
+    spec.docs,
+    '',
+    `_${origin}_`,
+  ].join('\n');
+
+  return {
+    range: [ctx.modifierStart, ctx.modifierEnd],
+    markdown,
+  };
+}

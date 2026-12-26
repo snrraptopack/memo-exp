@@ -11,7 +11,7 @@ import { childExpression, childStatements, closingDelimiter, hasError, isMarkupO
 import { blankRange, maskMarkup } from '../masks';
 import { MESSAGES } from '../messages';
 import { closeAttributeValue, closeChildString } from '../repairs';
-import { replaceRange, type Piece, type Replacement } from '../source';
+import { anchored, replaceRange, type Piece, type Replacement } from '../source';
 
 export interface ParsedModifierArg {
   readonly start: number;
@@ -29,6 +29,8 @@ export interface ParsedModifier {
   readonly argsOpen?: number;
   readonly argsClose?: number;
   readonly end: number;
+  /** Checking-only placeholder for a trailing `.` while typing (`@click.|`). */
+  readonly incomplete?: boolean;
 }
 
 export interface ParsedEventHandler {
@@ -335,6 +337,22 @@ export function readEventAttribute(reader: EventReader): ParsedEventAttribute {
     const modNameStart = dotOffset + 1;
     const modIdent = readIdentifier(source, modNameStart);
     if (modIdent === null) {
+      if (reader.checking) {
+        // Checking-only recovery: keep a zero-width cursor anchor right after
+        // `.` so TypeScript 7.1 completes in-scope custom modifiers immediately
+        // when typing `@click.|` or `@click.prevent.|={save()}`.
+        modifiers.push({
+          name: '',
+          dotOffset,
+          nameStart: modNameStart,
+          nameEnd: modNameStart,
+          args: null,
+          end: modNameStart,
+          incomplete: true,
+        });
+        cursor = modNameStart;
+        break;
+      }
       reader.error(MESSAGES.missingModifierName(), dotOffset, Math.min(dotOffset + 1, source.length));
     }
 
@@ -386,32 +404,44 @@ export function readEventAttribute(reader: EventReader): ParsedEventAttribute {
     }
 
     if (valueStart >= source.length || source[valueStart] === '>' || source.startsWith('/>', valueStart)) {
-      reader.error(MESSAGES.missingAttributeValue(), valueStart, Math.min(valueStart + 1, source.length));
-    }
-
-    const opener = source[valueStart]!;
-    if (opener === '{') {
-      handler = readDelimitedHandler(reader, valueStart, 'braced', equalsOffset);
-    } else if (opener === '(') {
-      handler = readDelimitedHandler(reader, valueStart, 'parenthesized', equalsOffset);
-    } else if (opener === '"' || opener === "'") {
-      // Find closing quote for an accurate error range on `@click="count++"`.
-      let quoteEnd = valueStart + 1;
-      while (quoteEnd < source.length && source[quoteEnd] !== opener) {
-        if (source[quoteEnd] === '\\') quoteEnd++;
-        quoteEnd++;
+      if (reader.checking) {
+        handler = {
+          kind: 'identifier',
+          equalsOffset,
+          exprStart: valueStart,
+          exprEnd: valueStart,
+          pieces: [anchored(valueStart)],
+          end: valueStart,
+        };
+        end = valueStart;
+      } else {
+        reader.error(MESSAGES.missingAttributeValue(), valueStart, Math.min(valueStart + 1, source.length));
       }
-      reader.error(
-        MESSAGES.eventStringHandler(eventName),
-        valueStart,
-        Math.min(quoteEnd + 1, source.length),
-      );
     } else {
-      handler = readIdentifierHandler(reader, valueStart, equalsOffset);
-    }
+      const opener = source[valueStart]!;
+      if (opener === '{') {
+        handler = readDelimitedHandler(reader, valueStart, 'braced', equalsOffset);
+      } else if (opener === '(') {
+        handler = readDelimitedHandler(reader, valueStart, 'parenthesized', equalsOffset);
+      } else if (opener === '"' || opener === "'") {
+        // Find closing quote for an accurate error range on `@click="count++"`.
+        let quoteEnd = valueStart + 1;
+        while (quoteEnd < source.length && source[quoteEnd] !== opener) {
+          if (source[quoteEnd] === '\\') quoteEnd++;
+          quoteEnd++;
+        }
+        reader.error(
+          MESSAGES.eventStringHandler(eventName),
+          valueStart,
+          Math.min(quoteEnd + 1, source.length),
+        );
+      } else {
+        handler = readIdentifierHandler(reader, valueStart, equalsOffset);
+      }
 
-    end = handler.end;
-  } else if (modifiers.length === 0) {
+      end = handler.end;
+    }
+  } else if (modifiers.length === 0 && !reader.checking) {
     reader.error(MESSAGES.eventMissingHandlerOrModifier(eventName), start, end);
   }
 

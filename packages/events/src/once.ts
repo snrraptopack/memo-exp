@@ -10,7 +10,7 @@
 import type { EventHandler, GenericEventModifier, ModifierContext } from './types';
 
 export function once(): GenericEventModifier {
-  return <E extends Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
     let fired = false;
 
     return (event: E): unknown => {

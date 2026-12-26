@@ -34,6 +34,7 @@
     "./checking/facts": "./src/checking/facts.ts",
     "./editor": "./src/editor/registration.ts",
     "./editor/grammar": "./src/editor/grammar.ts",
+    "./editor/events": "./src/editor/events.ts",
     "./editor/hints": "./src/editor/hints.ts",
     "./editor/tags": "./src/editor/tags.ts",
     "./styles": "./src/styles/tooling.ts",

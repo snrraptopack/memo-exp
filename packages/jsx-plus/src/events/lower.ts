@@ -21,7 +21,7 @@ import { is } from 'yuku/utils';
 import type { Explanation, Repair } from '../diagnostics';
 import { childExpression } from '../host';
 import { MESSAGES } from '../messages';
-import { assemble, copied, generated, type Piece, type Replacement } from '../source';
+import { anchored, assemble, copied, generated, type Piece, type Replacement } from '../source';
 import type { ParsedEventAttribute, ParsedEventHandler, ParsedModifier } from './parse';
 import type { EventScopeSite } from './scope';
 
@@ -378,6 +378,7 @@ interface AnalyzedEvent {
     | { readonly kind: 'inline'; readonly modifier: ParsedModifier }
     | { readonly kind: 'builtin'; readonly modifier: ParsedModifier }
     | { readonly kind: 'custom'; readonly modifier: ParsedModifier }
+    | { readonly kind: 'incomplete'; readonly modifier: ParsedModifier }
   )[];
 }
 
@@ -410,6 +411,14 @@ function analyzeEvent(
 
   for (const mod of attr.modifiers) {
     const { name } = mod;
+
+    // 0. Checking-only incomplete trailing dot (`@click.|`): emit an anchored
+    // slot inside the modifier array so TS 7.1 suggests in-scope modifiers.
+    if (mod.incomplete === true) {
+      needsRuntimePipeline = true;
+      steps.push({ kind: 'incomplete', modifier: mod });
+      continue;
+    }
 
     // 1. Native listener options (`.capture`, `.passive`).
     if (LISTENER_OPTION_MODIFIERS.has(name)) {
@@ -711,6 +720,8 @@ function emitModifierList(
     flushInline();
     if (step.kind === 'builtin') {
       entries.push(emitBuiltinModifier(step.modifier, useImport));
+    } else if (step.kind === 'incomplete') {
+      entries.push([anchored(step.modifier.nameStart)]);
     } else {
       const mod = step.modifier;
       const ident = copied(source, mod.nameStart, mod.nameEnd);

@@ -57,9 +57,10 @@ The parameter is named `$event` only when the expression references `$event`.
     multiple `@event` attributes of the same event name on one element attaches via `@auwla/events`'s
     `on(...)` eager element ref, merging cleanly with any authored `ref` attribute.
 - On a component (`<Card @select.debounce(200)={pick()} />`):
-  - Passes `onSelect={...}` as an ordinary prop.
-  - Runtime modifiers wrap the prop handler with `@auwla/events`'s `pipe(...)` and register
-    teardown through `$cleanup`.
+  - Passes `onSelect={...}` as an ordinary prop (matching `onEvent` callback conventions).
+  - Runtime modifiers wrap the prop handler with `@auwla/events`'s `pipe(...)` (accepting
+    both DOM `Event` and custom non-DOM callback payloads such as `(query: string) => void`)
+    and register teardown through `$cleanup` on the enclosing component.
   - DOM-only listener modifiers (`.capture`, `.passive`, `.outside`) on a component are JPX1019.
 
 ## Modifier categories and order (S-EVENT-MOD)

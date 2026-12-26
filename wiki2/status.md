@@ -16,10 +16,15 @@ tree-shakeable `@auwla/events` runtime package (`packages/events/`).
 - Intrinsic DOM runtime events attach synchronously via eager `ref` (`Symbol.for('auwla.refAssign')` in
   `packages/runtime/src/refs.ts`), merging with any authored `ref`, skipping SSR, preserving keyed row
   timers on moves, and cancelling timers/listeners on unmount, `if`-branch hide, or `for`-row removal.
-  Component tags lower runtime modifiers via `pipe(...)` with `$cleanup`.
+- Component tags lower `@event` to `onEvent` (`@search` → `onSearch`) and wrap runtime modifiers via
+  `pipe(...)` with `$cleanup`; `pipe` accepts both DOM `Event` and non-DOM callback payloads
+  (e.g. `onSearch: (query: string) => void`) with contextual inference via `NoInfer`.
 - Diagnostics `JPX1016`–`JPX1019` cover malformed syntax, `.passive`+`.prevent` conflicts, dispatch
-  modifiers after timing modifiers, and DOM-only modifiers on components. Shared TextMate highlighting
-  and real TypeScript 7.1 LSP contextual typing/rename/diagnostics are covered.
+  modifiers after timing modifiers, and DOM-only modifiers on components. Shared TextMate highlighting,
+  shared `@event` / `.modifier` completions and hover (`@auwla/jsx-plus/editor/events`, wired into
+  `packages/editor-vscode`), checking-mode recovery for trailing `@event.` (so TypeScript 7.1 immediately
+  autocompletes in-scope custom modifiers), and real TypeScript 7.1 LSP contextual typing/hover/rename/diagnostics
+  are covered.
 
 On `ui-bench`, revision 12 of S-FOR preserves keys in conditional rows. See
 [syntax](syntax.md) and [verification](../wiki6/status.md).

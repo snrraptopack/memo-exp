@@ -358,7 +358,7 @@ describe('@auwla/events', () => {
 
     const handler = pipe(
       'select',
-      (e) => { seen.push(e.type); },
+      (e: Event) => { seen.push(e.type); },
       [reusable],
       (disposer) => cleanupsRegistered.push(disposer),
     );
@@ -373,5 +373,19 @@ describe('@auwla/events', () => {
     cleanupsRegistered[0]!();
     await wait(35);
     expect(seen).toEqual(['select']);
+
+    // Non-DOM payloads (component props like onSearch: (query: string) => void)
+    const queries: string[] = [];
+    const onSearch: (query: string) => void = pipe(
+      'search',
+      (query) => { queries.push(query); },
+      [debounce(15)],
+      (disposer) => cleanupsRegistered.push(disposer),
+    );
+    onSearch('a');
+    onSearch('ab');
+    await wait(30);
+    expect(queries).toEqual(['ab']);
+    cleanupsRegistered[1]!();
   });
 });

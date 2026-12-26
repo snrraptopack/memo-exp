@@ -153,9 +153,32 @@ if (open) {
   "Select"
 </button>
 
-// Component prop with runtime modifier (cleaned up via $cleanup)
-<SearchBox @search.debounce(250)={runSearch()} />
+// Component prop with runtime modifier (maps `@search` -> `onSearch` prop, cleaned up via $cleanup)
+function SearchBox(props: { onSearch?: (query: string) => void }) {
+  return <input @input={props.onSearch?.($event.currentTarget.value)} />;
+}
+
+<SearchBox @search.debounce(250)={(query) => runSearch(query)} />
 ```
+
+### 5. Using `@event` on Components vs DOM Elements
+
+On **uppercase component tags** (`<SearchBox />`, `<Button />`), there is no DOM
+element to call `addEventListener` on — `@search` simply passes the ordinary
+`onSearch` callback prop:
+
+- `<SearchBox @search={runSearch()} />` compiles to `<SearchBox onSearch={() => { runSearch(); }} />`.
+- `<SearchBox @search.debounce(250)={(q) => runSearch(q)} />` compiles to
+  `<SearchBox onSearch={pipe("search", (q) => runSearch(q), [debounce(250)], (d) => { $cleanup(d); })} />`.
+- Both DOM `Event` callbacks (`onClick?: (e: MouseEvent) => void`) and custom
+  payload callbacks (`onSearch?: (query: string) => void`) work with `pipe(...)`.
+- DOM-only listener modifiers (`.capture`, `.passive`, `.outside`) cannot be used
+  on components and report `JPX1019`.
+- **Teardown difference:** on a DOM element (`<input @input.debounce(250)=... />`),
+  the timer is tied to that element's `ref` and cancels immediately when its `if`
+  branch hides or its `for` row is removed. On a component tag, `$cleanup` belongs
+  to the enclosing component, so the timer cancels when the enclosing component
+  unmounts.
 
 > **Note on `event.currentTarget` after timing modifiers:** Per the DOM specification,
 > `event.currentTarget` is reset to `null` after synchronous dispatch ends. In delayed
@@ -164,13 +187,13 @@ if (open) {
 
 ---
 
-## Custom Modifiers & Lexical Scope Shadowing
+## Custom Modifiers, Typing & Editor Autocompletion
 
 Any modifier name bound in lexical scope resolves directly to your binding — including
 overriding built-in `@auwla/events` names such as `log` or `debounce` (DX-53):
 
-- `.myGuard` (without parentheses) passes `myGuard` directly as an `EventModifier`.
-- `.confirm("Delete?")` (with parentheses) calls `confirm("Delete?")`, which must return an `EventModifier`.
+- `.requireAuth` (without parentheses) passes `requireAuth` directly as an `EventModifier`.
+- `.confirmAction("Delete?")` (with parentheses) calls `confirmAction("Delete?")`, which must return an `EventModifier`.
 
 ```auwla
 import { compose, debounce, type EventModifier } from '@auwla/events';
@@ -207,6 +230,30 @@ function AuditPanel() {
   );
 }
 ```
+
+### How TypeScript 7.1 & VS Code support `@event`
+
+- **Full type-checking on custom modifiers:** `requireAuth` and `confirmAction(...)`
+  are copied verbatim into the normalized TSX and checked against
+  `ModifierInput<ElementEvent<Event, Element>>`. Passing a non-modifier (e.g.
+  `const bad = 123` in `@click.bad`) or wrong argument types (`@click.confirmAction(42)`)
+  reports TypeScript errors directly at the authored span.
+- **Hover, go-to-definition, and rename:** work on both bare (`.requireAuth`) and
+  parameterized (`.confirmAction(...)`) custom modifiers, as well as shadowed
+  built-in names (local `log`). Built-in unshadowed modifiers (`.prevent`, `.debounce`,
+  `.outside`, …) show inline markdown hover docs via `@auwla/jsx-plus/editor/events`.
+- **Autocompletion right after `@` and `.`:**
+  - Typing `<button @` suggests common DOM event names (`click`, `input`, `keydown`, `submit`, …).
+  - Typing `<button @click.` or `<button @click.prevent.` suggests **both**:
+    1. Context-aware built-in modifiers (with snippets like `debounce(250)` and `if(condition)`,
+       filtered for keyboard vs mouse events, component vs DOM tags, and order/conflict rules), via
+       `@auwla/jsx-plus/editor/events` (wired into `packages/editor-vscode`).
+    2. Your in-scope and auto-importable custom modifiers (`requireAuth`, `confirmAction`,
+       `safeSearch`) via TypeScript 7.1's content mapper, including right after the trailing dot.
+- **Typed `event` and `currentTarget`:** both `(ev) => ...` and `$event` are
+  contextually typed from the event name and HTML/SVG tag (e.g. `HTMLInputElement`
+  on `<input @input.debounce(200)={(ev) => ...} />` and `PointerEvent` on
+  `<button @click.prevent={(ev) => ...} />`).
 
 ---
 

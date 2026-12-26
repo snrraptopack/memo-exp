@@ -12,7 +12,7 @@ import type { EmitOptions, EventHandler, EventModifier, GenericEventModifier, Mo
  * With no arguments, logs the event itself.
  */
 export function log(...args: readonly unknown[]): GenericEventModifier {
-  return <E extends Event>(next: EventHandler<E>): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>): EventHandler<E> => {
     return (event: E): unknown => {
       if (args.length === 0) {
         console.log(event);
@@ -68,9 +68,9 @@ export function emit(
   detail?: unknown,
   options?: EmitOptions,
 ): GenericEventModifier {
-  return <E extends Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
     return (event: E): unknown => {
-      dispatchCustom(context, event, name, detail, options);
+      dispatchCustom(context, event as unknown as Event, name, detail, options);
       return next(event);
     };
   };
@@ -187,8 +187,8 @@ function createFlag<E extends Event>(
  * Promise) runs, or for at least `duration` ms after completion.
  */
 export function flag(className: string, duration?: number): GenericEventModifier {
-  return <E extends Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
-    return createFlag(() => [className, duration], next, context);
+  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
+    return createFlag(() => [className, duration], next as EventHandler<Event>, context) as EventHandler<E>;
   };
 }
 

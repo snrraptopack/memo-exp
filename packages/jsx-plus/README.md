@@ -64,7 +64,14 @@ action, selector, and listener-option modifiers (`.debounce`, `.throttle`,
 `.cooldown`, `.delay`, `.once`, `.outside`, `.log`, `.emit`, `.flag`, `.sel`,
 `.closest`, `.mod`, `.key`, `.capture`, `.passive`) automatically import only
 the used tree-shakeable helpers from [`@auwla/events`](../events/README.md),
-while any binding of the same name in lexical scope wins. See
+while any binding of the same name in lexical scope wins. On uppercase component
+tags (`<SearchBox @search.debounce(250)={...} />`), `@search` passes the
+ordinary `onSearch` prop wrapped with `pipe(...)` and `$cleanup` teardown.
+
+Editor tooling (`@auwla/jsx-plus/editor/events`, wired into `packages/editor-vscode`)
+provides context-aware completions and hover docs for built-in `@event` names and
+modifiers alongside TypeScript 7.1's native checking, hover, rename, and completion
+(including immediately after `@click.`) for custom in-scope modifiers. See
 [`packages/events/README.md`](../events/README.md) for the complete modifier
 reference, custom modifier guide, lifecycle rules, and diagnostics
 (`JPX1016`–`JPX1019`).

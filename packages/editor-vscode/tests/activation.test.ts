@@ -14,8 +14,36 @@ const commands: string[] = [];
 let chosenAction: string | undefined;
 let workspaceDirectories: string[] = [];
 let provider: { activate(): Promise<unknown> } | undefined;
-let completionProvider: VSCode.CompletionItemProvider | undefined;
-let hoverProvider: VSCode.HoverProvider | undefined;
+const completionProviders: VSCode.CompletionItemProvider[] = [];
+const hoverProviders: VSCode.HoverProvider[] = [];
+const completionProvider: VSCode.CompletionItemProvider = {
+  async provideCompletionItems(document, position, token, ctx) {
+    const merged: VSCode.CompletionItem[] = [];
+    let isIncomplete = false;
+    let matched = false;
+    for (const entry of completionProviders) {
+      const result = await entry.provideCompletionItems(document, position, token, ctx);
+      if (result == null) continue;
+      matched = true;
+      if (Array.isArray(result)) {
+        merged.push(...result);
+      } else {
+        merged.push(...result.items);
+        isIncomplete = isIncomplete || Boolean(result.isIncomplete);
+      }
+    }
+    return matched ? new (await import('vscode')).CompletionList(merged, isIncomplete) : undefined;
+  },
+};
+const hoverProvider: VSCode.HoverProvider = {
+  async provideHover(document, position, token) {
+    for (const entry of hoverProviders) {
+      const result = await entry.provideHover(document, position, token);
+      if (result != null) return result;
+    }
+    return undefined;
+  },
+};
 let opened: ((document: VSCode.TextDocument) => void) | undefined;
 const changeListeners: ((event: VSCode.TextDocumentChangeEvent) => void)[] = [];
 const changed = (event: VSCode.TextDocumentChangeEvent) => { for (const listener of changeListeners) listener(event); };
@@ -52,7 +80,7 @@ mock.module('vscode', () => ({
   Position: class { constructor(public line: number, public character: number) {} },
   Uri: { parse: uri },
   FileType: { File: 1, Directory: 2 },
-  CompletionItemKind: { Folder: 18 },
+  CompletionItemKind: { Method: 1, Keyword: 13, Folder: 18, Event: 22 },
   RelativePattern: class { constructor(public baseUri: VSCode.Uri, public pattern: string) {} },
   Location: class { constructor(public uri: VSCode.Uri, public range: VSCode.Range) {} },
   DiagnosticRelatedInformation: class { constructor(public location: VSCode.Location, public message: string) {} },
@@ -79,11 +107,11 @@ mock.module('vscode', () => ({
       dispose() {},
     }),
     registerCompletionItemProvider: (_selector: unknown, value: VSCode.CompletionItemProvider) => {
-      completionProvider = value;
+      completionProviders.push(value);
       return disposable();
     },
     registerHoverProvider: (_selector: unknown, value: VSCode.HoverProvider) => {
-      hoverProvider = value;
+      hoverProviders.push(value);
       return disposable();
     },
   },
@@ -170,8 +198,8 @@ beforeEach(() => {
   provider = undefined;
   workspaceDirectories = [];
   cssDiagnostics.clear();
-  completionProvider = undefined;
-  hoverProvider = undefined;
+  completionProviders.length = 0;
+  hoverProviders.length = 0;
   changeListeners.length = 0;
   closeListeners.length = 0;
   filesystem = false;
@@ -205,8 +233,56 @@ it('explains a missing TypeScript host while leaving highlighting declarative', 
   expect(messages[0]).toContain('TypeScriptTeam.native-preview');
   expect(messages[0]).toContain('Syntax highlighting is still available');
   expect(session.subscriptions.length).toBeGreaterThan(1);
-  expect(completionProvider).toBeDefined();
-  expect(hoverProvider).toBeDefined();
+  expect(completionProviders.length).toBeGreaterThanOrEqual(2);
+  expect(hoverProviders.length).toBeGreaterThanOrEqual(2);
+});
+
+it('provides @event name and modifier completions and hover independently of the TypeScript host', async () => {
+  await activate(context());
+  const source = [
+    'export function App() {',
+    '  const requireAuth = (next: (e: Event) => unknown) => (e: Event) => next(e);',
+    '  return (',
+    '    <button @cl @click.deb @click.debounce(200).requireAuth={run()}>',
+    '      "Save"',
+    '    </button>',
+    '  );',
+    '}',
+  ].join('\n');
+  const { document } = sourceDocument('file:///events.auwla', source);
+  const token = {} as VSCode.CancellationToken;
+  const ctx = {} as VSCode.CompletionContext;
+
+  const eventItems = await completionProvider.provideCompletionItems(
+    document,
+    document.positionAt(source.indexOf('@cl') + '@cl'.length),
+    token,
+    ctx,
+  ) as VSCode.CompletionList;
+  expect(eventItems.items.some((item) => item.label === 'click')).toBe(true);
+
+  const modItems = await completionProvider.provideCompletionItems(
+    document,
+    document.positionAt(source.indexOf('@click.deb') + '@click.deb'.length),
+    token,
+    ctx,
+  ) as VSCode.CompletionList;
+  expect(modItems.items.some((item) => item.label === 'debounce')).toBe(true);
+
+  const builtInHover = await hoverProvider.provideHover(
+    document,
+    document.positionAt(source.indexOf('debounce(200)') + 3),
+    token,
+  );
+  expect(builtInHover?.contents.length).toBeGreaterThan(0);
+
+  // Custom modifier hover defers to TypeScript 7.1 (returns undefined here)
+  const customHover = await hoverProvider.provideHover(
+    document,
+    document.positionAt(source.indexOf('.requireAuth') + 4),
+    token,
+  );
+  expect(customHover).toBeUndefined();
 });
 
 it('adds nothing to the code itself: no reactivity hints, settings or hint colors', () => {

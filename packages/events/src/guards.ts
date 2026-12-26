@@ -25,9 +25,9 @@ function matchesTarget(event: Event, selector: string): boolean {
 
 /** Pass only when `event.target` itself matches the CSS `selector`. */
 export function sel(selector: string): GenericEventModifier {
-  return <E extends Event>(next: EventHandler<E>): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>): EventHandler<E> => {
     return (event: E): unknown => {
-      if (!matchesTarget(event, selector)) return;
+      if (!matchesTarget(event as unknown as Event, selector)) return;
       return next(event);
     };
   };
@@ -67,9 +67,9 @@ function matchesClosest(event: Event, context: ModifierContext, selector: string
 
 /** Pass when `event.target` has an ancestor matching `selector` inside the owning element. */
 export function closest(selector: string): GenericEventModifier {
-  return <E extends Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
     return (event: E): unknown => {
-      if (!matchesClosest(event, context, selector)) return;
+      if (!matchesClosest(event as unknown as Event, context, selector)) return;
       return next(event);
     };
   };
@@ -101,7 +101,7 @@ export function isMac(): boolean {
 
 /** Require the platform primary shortcut key (`metaKey` on Apple, `ctrlKey` elsewhere). */
 export function mod(): GenericEventModifier {
-  return <E extends Event>(next: EventHandler<E>): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>): EventHandler<E> => {
     return (event: E): unknown => {
       const keyboardOrMouse = event as unknown as { metaKey?: boolean; ctrlKey?: boolean };
       const pressed = isMac() ? keyboardOrMouse.metaKey === true : keyboardOrMouse.ctrlKey === true;
@@ -113,7 +113,7 @@ export function mod(): GenericEventModifier {
 
 /** Match `event.key` against one or more exact key values (e.g. `key('s')`, `key('ArrowUp', 'k')`). */
 export function key(...keys: readonly string[]): GenericEventModifier {
-  return <E extends Event>(next: EventHandler<E>): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>): EventHandler<E> => {
     return (event: E): unknown => {
       const actual = (event as unknown as { key?: string }).key;
       if (actual === undefined || !keys.includes(actual)) return;

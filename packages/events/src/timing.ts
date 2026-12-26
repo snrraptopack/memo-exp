@@ -32,7 +32,7 @@ export function debounce(
   const trailing = options.trailing !== false;
   const maxWait = options.maxWait;
 
-  return <E extends Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let maxTimer: ReturnType<typeof setTimeout> | undefined;
     let pendingEvent: E | undefined;
@@ -125,7 +125,7 @@ export function throttle(
   const leading = options.leading !== false;
   const trailing = options.trailing !== false;
 
-  return <E extends Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastInvoke = 0;
     let pendingEvent: E | undefined;
@@ -192,7 +192,7 @@ export function throttle(
  * until `wait` ms have elapsed (no trailing invocation).
  */
 export function cooldown(wait: Duration = 250): GenericEventModifier {
-  return <E extends Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
     let locked = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
@@ -228,7 +228,7 @@ export function cooldown(wait: Duration = 250): GenericEventModifier {
  * when the owning element unmounts.
  */
 export function delay(wait: Duration = 0): GenericEventModifier {
-  return <E extends Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
+  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
     const active = new Set<ReturnType<typeof setTimeout>>();
     let disposed = false;
 

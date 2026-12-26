@@ -9,10 +9,10 @@
  * authored handlers.
  */
 
-export type EventHandler<E extends Event = Event> = (event: E) => unknown;
+export type EventHandler<E = Event> = (event: E) => unknown;
 
 /** Bivariant view of `EventHandler` for modifier `next` parameters. */
-export type BivariantEventHandler<E extends Event = Event> = {
+export type BivariantEventHandler<E = Event> = {
   bivariance(event: E): unknown;
 }['bivariance'];
 
@@ -38,7 +38,7 @@ export interface ModifierContext {
 }
 
 /** One stage in a left-to-right modifier pipeline. */
-export type EventModifier<E extends Event = Event> = (
+export type EventModifier<E = Event> = (
   next: EventHandler<E>,
   context: ModifierContext,
 ) => EventHandler<E>;
@@ -48,12 +48,12 @@ export type EventModifier<E extends Event = Event> = (
  * modifiers (`EventModifier<E>`) and general `Event` modifiers written by users
  * without generics, while keeping contextual typing on `$event`.
  */
-export type ModifierInput<E extends Event = Event> =
+export type ModifierInput<E = Event> =
   | EventModifier<E>
   | ((next: EventHandler<any>, context: ModifierContext) => EventHandler<E>);
 
-/** A modifier that preserves whatever concrete `Event` subtype flows through it. */
-export type GenericEventModifier = <E extends Event>(
+/** A modifier that preserves whatever concrete event or payload flows through it. */
+export type GenericEventModifier = <E = Event>(
   next: EventHandler<E>,
   context: ModifierContext,
 ) => EventHandler<E>;
