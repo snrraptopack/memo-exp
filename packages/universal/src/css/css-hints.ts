@@ -8,7 +8,10 @@ import { isLayerBy } from './css-layers.ts';
 import type { CssNotes, StyleHint } from './css-notes.ts';
 import { classesAround, classesOfSubject, isForPage, isForPart, isTransientSelector } from './css-selectors.ts';
 import { valueOf } from './css-values.ts';
+import { isEasing } from '../shared/easings.ts';
 import { movesInRule, PLAYS_IN, UNMOVED, type Move } from '../shared/moves.ts';
+import { placesIn, type PlacedBy } from '../shared/places.ts';
+import { commaParts, words } from '../shared/value-parts.ts';
 
 /** What gives an element a size or an edge of its own. */
 const BOX_PROPERTY = /^(?:padding|border|width|height|min-width|min-height|background-image|box-shadow|margin|transform|aspect-ratio)(?!-(?:color|collapse))/;
@@ -23,22 +26,40 @@ function restsHere(transform: string): boolean {
 export const AS_MANY_AS_FIT = /^repeat\(\s*auto-(fill|fit)\s*,\s*minmax\(\s*(?:min\(\s*100%\s*,\s*)?([\d.]+)(px|rem)\s*\)?\s*,\s*1fr\s*\)\s*\)$/;
 
 /** Note what a rule says of how its elements are built. */
-export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays }: CssContext): void {
+export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, takesOut }: CssContext): void {
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
   let color: { readonly value: string; readonly important: boolean } | undefined;
   /** Say that something is so. That it is not is said only where it takes back what another rule may have said. */
-  const say = (name: 'layer' | 'full' | 'sticky' | 'column', isSo: boolean) => {
+  const say = (name: 'layer' | 'full' | 'sticky' | 'column' | 'layered' | 'apart' | 'fixed' | 'moved' | 'glides', isSo: boolean) => {
     if (isSo || notes.hints.some((other) => other[name] === true)) {
       hint[name] = isSo;
     } else {
       delete hint[name];
     }
   };
+  const placed: { [Key in PlacedBy]?: string } = {};
+  let position: string | undefined;
+  /** How many of its sizes are one pixel, or none. */
+  let least = 0;
   rule.block.children.forEach((node, item, list) => {
     if (node.type !== 'Declaration') {
       return;
     }
     const value = valueOf(node);
+    if (takesOut) {
+      least += /^(?:width|height)$/.test(node.property) && /^[01](?:px)?$/.test(value) ? 1 : 0;
+      for (const [name, said] of placesIn(node.property, value)) {
+        if (counts(name, said) || placed[name] !== undefined || notes.hints.some((other) => other.placed?.[name] !== undefined)) {
+          placed[name] = said;
+        }
+      }
+      if (/^transition(?:-property)?$/.test(node.property)) {
+        say('glides', glides(value));
+      }
+      if (/^(?:transform|filter|backdrop-filter|perspective)$/.test(node.property)) {
+        say('moved', hint.moved === true || (value !== 'none' && !(node.property === 'transform' && restsHere(value))));
+      }
+    }
     if (stays && /^(?:opacity|transform)$/.test(node.property)) {
       say('layer', hint.layer === true || isLayerBy(node.property, value));
     }
@@ -102,14 +123,11 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays }
       hint.row = parseInt(value, 10);
     } else if (/^list-style(?:-type)?$/.test(node.property) && /\bnone\b/.test(value)) {
       hint.marker = false;
-    } else if (node.property === 'position' && value !== 'static') {
-      hint.layered = true;
-      if (/absolute|fixed/.test(value)) {
-        hint.apart = true;
-      }
-      if (value === 'fixed') {
-        hint.fixed = true;
-      }
+    } else if (node.property === 'position') {
+      position = value;
+      say('layered', value !== 'static');
+      say('apart', /absolute|fixed/.test(value));
+      say('fixed', value === 'fixed');
       say('sticky', /^(?:-webkit-)?sticky$/.test(value));
     } else if (node.property === 'flex-direction' || node.property === 'flex-flow') {
       say('column', value.includes('column'));
@@ -165,6 +183,13 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays }
       hint.boxed = true;
     }
   });
+  // Where one is that stays in the line, or in the window, Lynx knows by itself.
+  if (Object.keys(placed).length > 0 && (position === undefined || position === 'absolute')) {
+    hint.placed = placed;
+  }
+  if (position === 'absolute' && least === 2) {
+    hint.unseen = true;
+  }
   const full = rule.block.children.toArray().filter((node) => (
     node.type === 'Declaration' && /^(?:width|height)$/.test(node.property) && valueOf(node) === '100%'
   ));
@@ -199,6 +224,19 @@ function withOwnVariables(value: string, rule: Rule): string {
     const own = rule.block.children.toArray().findLast((node) => node.type === 'Declaration' && node.property === name);
     return own?.type === 'Declaration' ? valueOf(own) : otherwise;
   }).trim();
+}
+
+/** Whether a `transition` is one of a place or a size. One that names nothing is of everything: `transition: 200ms`. */
+function glides(transition: string): boolean {
+  return transition !== 'none' && commaParts(transition).some((one) => {
+    const name = words(one).find((part) => /^[a-z-]+$/.test(part) && !isEasing(part) && !/^(?:allow-discrete|normal)$/.test(part));
+    return name === undefined || /^(?:all|top|right|bottom|left|inset.*|(?:min-|max-)?(?:width|height))$/.test(name);
+  });
+}
+
+/** Whether a declaration says something that is another by what the box is in: any place, and a size of so many percent. */
+function counts(property: PlacedBy, value: string): boolean {
+  return /width|height/.test(property) ? value.includes('%') : value !== 'auto';
 }
 
 /** Where the margins a declaration gives put a box across. Undefined where they say nothing of it. */

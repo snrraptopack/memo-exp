@@ -66,6 +66,8 @@ export interface CssContext {
   readonly easesApart: boolean;
   /** Whether a style has something stay as the page scrolls: `position: sticky` or `fixed`. */
   readonly stays: boolean;
+  /** Whether something is taken out of the line: `position: absolute`. */
+  readonly takesOut: boolean;
   /** Whether there may be things with a different `z-index`, or with one below 0. What the app's code says of one is not known. */
   readonly piles: boolean;
   /** Whether there may be one below 0. */
@@ -179,6 +181,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     placesOwn,
     easesApart: files.some((css) => /\b(?:transition|animation)-timing-function\b/.test(css.replace(/@[\w-]*keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, ''))),
     stays: files.some((css) => /\bposition\s*:\s*(?:fixed|(?:-webkit-)?sticky)\b/.test(css)),
+    takesOut: /\babsolute\b/.test(code) || files.some((css) => /\bposition\s*:\s*absolute\b/.test(css)),
     piles: below || levels.size > 1,
     below,
   };

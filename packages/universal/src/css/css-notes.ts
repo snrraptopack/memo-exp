@@ -7,6 +7,7 @@ import type { RowShares } from './css-rows.ts';
 import type { SideHints } from './css-sides.ts';
 import type { GeneratedPlace, LeastInset } from '../shared/lynx-names.ts';
 import type { Moves } from '../shared/moves.ts';
+import type { Places } from '../shared/places.ts';
 
 /** What the page has to know of the app's CSS, beside the CSS itself. */
 export interface CssNotes {
@@ -68,8 +69,16 @@ export interface StyleHint extends SideHints {
   readonly scroll?: 'x' | 'y';
   /** Whether it has a size or an edge of its own, which words in a line do not. */
   readonly boxed?: true;
-  /** Whether it is taken out of the line: `position: absolute`. */
-  readonly apart?: true;
+  /** Whether it is taken out of the line: `position: absolute`. False where a rule puts it back, as in wide windows. */
+  readonly apart?: boolean;
+  /** Where its rules put it, and the sizes they give it by what it is in, for a box out of the line (`lynx/layout/apart.ts`). */
+  readonly placed?: Places;
+  /** Whether it is out of the line for its words to be read aloud and not seen, one pixel large: Tailwind's `sr-only`. */
+  readonly unseen?: true;
+  /** Whether a `transition` moves it to another place, or to another size. */
+  readonly glides?: boolean;
+  /** Whether a box out of the line counts from this one by its `transform` or `filter`, as from one with a `position`. */
+  readonly moved?: boolean;
   /** Whether it has a `position`, and so is drawn over those that have none. */
   readonly layered?: boolean;
   readonly align?: string;
@@ -130,7 +139,7 @@ export interface StyleHint extends SideHints {
   /** Its `top`, in pixels, when that is not 0. */
   readonly top?: number;
   /** Whether it stands in the window: `position: fixed`. */
-  readonly fixed?: true;
+  readonly fixed?: boolean;
   /** What its rules say of `translate`, `rotate`, `scale` and `transform`, where its own `style` may say another (`css-moves.ts`). */
   readonly moves?: { readonly group: number; readonly said: Moves };
   /** Whether the steps of its animation ask for those (`css-moves.ts`), and in which group where its rules move it nowhere. */

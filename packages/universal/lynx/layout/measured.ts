@@ -25,20 +25,25 @@ let sizeWatchers = 0;
  */
 export function hearSize(node: NativeNode, heard: (size: GivenSize) => void): () => void {
   let isOver = false;
-  // Kept with the element's other listeners, so it stays when the element behind this node becomes another.
-  const native = (event: ElementEvent) => afterLayout(() => {
+  const stop = hearLayout(node, (event) => afterLayout(() => {
     if (!isOver) {
       heard((event.detail ?? {}) as GivenSize);
     }
-  });
+  }));
+  return () => {
+    isOver = true;
+    stop();
+  };
+}
+
+/** Hear of the same as Lynx tells it, when nothing may change yet (`afterLayout`). Gives how to stop. */
+export function hearLayout(node: NativeNode, native: (event: ElementEvent) => void): () => void {
+  // Kept with the element's other listeners, so it stays when the element behind this node becomes another.
   const key = `layoutchange ${++sizeWatchers}`;
   const binding = { listeners: new Set<never>(), native, heard: [{ name: 'layoutchange', options: {} }] };
   node.events = withEntry(node.events, key, binding);
   listenFor(node.element!, binding);
-  return () => {
-    isOver = true;
-    unbind(node, key, binding);
-  };
+  return () => unbind(node, key, binding);
 }
 
 // ---- The height of a box in a grid ---------------------------------------------------------------

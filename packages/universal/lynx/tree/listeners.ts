@@ -11,6 +11,7 @@
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
+import { hearLate, leaveLate } from './late-layouts';
 
 type ListenerOptions = Parameters<typeof __AddEventListener>[3];
 
@@ -19,6 +20,8 @@ export interface Listening {
   readonly name: string;
   readonly listener: (event: ElementEvent) => void;
   readonly options: ListenerOptions;
+  /** What Lynx was given for it. */
+  readonly given: (event: ElementEvent) => void;
 }
 
 /** The listeners of each element that may be heard. */
@@ -29,12 +32,21 @@ const droppedAway = new WeakMap<ElementRef, Set<Listening['listener']>>();
 
 /** Have `listener` hear of Lynx's event `name` on `element`. */
 export function listen(element: ElementRef, name: string, listener: (event: ElementEvent) => void, options: ListenerOptions = {}): void {
-  __AddEventListener(element, name, listener, options);
+  const given = name === 'layoutchange' ? hearLate(element, listener) : listener;
+  __AddEventListener(element, name, given, options);
   const all = listening.get(element);
   if (all === undefined) {
-    listening.set(element, [{ name, listener, options }]);
+    listening.set(element, [{ name, listener, options, given }]);
   } else {
-    all.push({ name, listener, options });
+    all.push({ name, listener, options, given });
+  }
+}
+
+/** Take what stands for a listener off its element. */
+function drop(element: ElementRef, { name, listener, options, given }: Listening): void {
+  leaveLate(element, listener);
+  if (!isDestroyed()) {
+    __RemoveEventListener(element, name, given, options);
   }
 }
 
@@ -43,10 +55,7 @@ export function unlisten(element: ElementRef, name: string, listener: (event: El
   const all = listening.get(element) ?? [];
   const index = all.findIndex((one) => one.name === name && one.listener === listener);
   if (index !== -1) {
-    const [{ options }] = all.splice(index, 1) as [Listening];
-    if (!isDestroyed()) {
-      __RemoveEventListener(element, name, listener, options);
-    }
+    drop(element, all.splice(index, 1)[0]!);
   } else {
     droppedAway.get(element)?.add(listener);
   }
@@ -57,11 +66,7 @@ export function silence(element: ElementRef): readonly Listening[] {
   const all = listening.get(element) ?? [];
   listening.delete(element);
   droppedAway.set(element, new Set());
-  if (!isDestroyed()) {
-    for (const { name, listener, options } of all) {
-      __RemoveEventListener(element, name, listener, options);
-    }
-  }
+  all.forEach((one) => drop(element, one));
   return all;
 }
 

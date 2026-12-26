@@ -33,6 +33,21 @@ is put in a `<text>` part of the line for good (`inline-text`, `inline-image`), 
 also loses a text that goes straight from a box into a line, or from one line into another. A `<span>` that gained a margin was gone
 from the screen, and gone again when it lost it.
 
+## Out of the line
+
+Lynx counts all of an `absolute` box from the box it is in. A browser differs in two things, and
+[apart.ts](../packages/universal/lynx/layout/apart.ts) puts them right after each layout, by where Lynx has the others:
+
+- **Without a `top` or a `bottom`** a box stays as far down as it would be in the line, and without a `left` or a `right` as far
+  across. A menu stands under its button that way. In Lynx it lay over the button. So `Flow.boxes` puts a marker without a size in the
+  line, also among words, and the box goes where the marker is. A flexbox would give a marker its `gap`. There Lynx has the right end
+  or the middle by itself, and forgets the padding.
+- **`top: 0` and `width: 50%` count from the nearest box around with a `position`**, a `transform` or a `filter`, and else from the
+  window. The button that closes a dialog often stands in a head without one. The sides and the percents are written anew for the box it is in.
+
+A box that has both sides said and is in a box with a `position` costs nothing. Nor does one of a pixel, `sr-only`. The box may have a
+`transition: all`: it has none for the one flush that puts it right, or it would slide there from the wrong place.
+
 ## What the CSS says
 
 Lynx applies the CSS and does not say which rules an element got. The build therefore notes the rules that decide how an

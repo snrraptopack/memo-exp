@@ -559,9 +559,9 @@ it('counts a style for an element within another only there', () => {
 });
 
 it('draws what is laid over the others after them, up to the next one with a position', () => {
-  setStyleNotes({ blurs: [], hints: [{ classes: ['over'], layered: true, apart: true }, { classes: ['above'], layered: true }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
+  setStyleNotes({ blurs: [], hints: [{ classes: ['over'], layered: true, apart: true, placed: { top: '0', left: '0' } }, { classes: ['above'], layered: true }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
   const { view } = pageWithView();
-  const box = html('div', 'box', view);
+  const box = html('div', 'above', view);
   const [over, plain, above] = ['over', 'plain', 'above'].map((name) => html('div', name, box));
   flushPage();
   expect(fake(box).children).toEqual([fake(plain!), fake(over!), fake(above!)]);

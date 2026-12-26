@@ -656,7 +656,17 @@ Three things to know of the last one:
 **Nothing changes the page where a size is told**, and right after that flush is too soon as well. Android tells of a size in the middle of placing
 the boxes of a layout, one after the other. Laid out again from there, the boxes that only move stay at the places of the layout before: Lynx has
 the new ones, and never tells Android. In a store, going back and forth between the filters left "About" lying over the product cards. All that
-goes by a size, the framework's own grids and pictures too, waits for the next frame through `afterLayout`.
+goes by a size, the framework's own grids and pictures too, waits for the next frame through `afterLayout`. The desktop has all in its
+place once the flush is over, and draws before the next frame begins. What must not be seen in the wrong place looks right after the flush
+there (`apart.ts`).
+
+**The desktop tells no late listener.** An element that was laid out before anyone listened never sends a `layoutchange`, whatever changes on
+it. So a `ResizeObserver` on what was on the page already heard nothing. After each flush the page looks at those elements itself, until Lynx
+says something of them ([late-layouts.ts](../packages/universal/lynx/tree/late-layouts.ts)).
+
+**No flush begins in the middle of another.** Lynx runs waiting promise callbacks as it flushes, and one that writes something asks for a flush.
+Done right there, it was undone: the outer flush went on with what it had, and an element stayed where it was until something else
+changed. `flushPage` does it right after the outer one.
 
 To see it, take pictures of the emulator as fast as it can from the moment of the press (`screencap` to raw files), and look at each.
 A page that comes in looks too large and moved to the side in its first frame. That is the motion (`page-motion.ts`), and no missing padding.

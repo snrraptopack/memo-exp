@@ -310,7 +310,8 @@ function matchesMedia(query: string): boolean {
 function together(rules: readonly StyleHint[]): Hints {
   const hints: Hints = {};
   for (const { classes: _classes, under: _under, media: _media, ...said } of rules) {
-    Object.assign(hints, said);
+    // Each rule may put it somewhere on one side alone.
+    Object.assign(hints, said, said.placed === undefined || hints.placed === undefined ? undefined : { placed: { ...hints.placed, ...said.placed } });
   }
   if (isPhone() && !hasFixed) {
     // Only the desktop's `sticky.ts` asks, and `fixed.ts`. Other than for that, a box need not be laid out again as it fades.

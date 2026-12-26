@@ -28,6 +28,7 @@
 import { flushElementTree, isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { afterDrawing } from './after-drawing';
+import { forgetLate, tellLate } from './late-layouts';
 import { mayHaveMoved } from './moves';
 import { endRenewal, forgetRenewals, markForRenewal } from '../styles/inherited';
 import { beginHintsPass, endHintsPass } from '../styles/style-notes';
@@ -45,6 +46,7 @@ export function pageMounted(isThere = true): void {
   isMounted = isThere;
   // Lynx has made no copy yet of what the page was built with.
   forgetRenewals();
+  forgetLate();
   afterEachFrame(isThere ? showWhatChanged : () => {});
 }
 
@@ -227,14 +229,28 @@ function flushTree(): void {
   flushing = true;
   try {
     flushElementTree();
+    tellLate();
   } finally {
     flushing = within;
   }
   mayHaveMoved();
 }
 
-/** Show every change so far. Only from outside an update (above). */
+/** Whether a flush was asked for in the middle of another. */
+let isAskedAgain = false;
+
+/**
+ * Show every change so far. Only from outside an update (above).
+ *
+ * In the middle of a flush, it comes right after that one. A promise callback that Lynx runs there asks for it, when it
+ * wrote something. Flushed inside the other, what it changed was laid out, and then the other went on with what it had from
+ * before: an element stood where it was until something else changed.
+ */
 export function flushPage(): void {
+  if (flushing) {
+    isAskedAgain = true;
+    return;
+  }
   prepareFlush();
 
   // Before the flush and not after it: Lynx runs waiting promise callbacks in it, and what one changes is still to be shown.
@@ -271,5 +287,9 @@ export function flushPage(): void {
     if (!isDestroyed()) {
       call();
     }
+  }
+  if (isAskedAgain) {
+    isAskedAgain = false;
+    showWhatChanged();
   }
 }

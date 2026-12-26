@@ -60,9 +60,11 @@ import type { Player } from '../../elements/video/player';
 import { withEaseInStyle } from '../../src/shared/easings';
 import { HTML_TAGS, SILENT_TAGS, tagClass } from '../../src/shared/html-tags';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, type GeneratedPlace } from '../../src/shared/lynx-names';
+import { withSidesNamed } from '../../src/shared/places';
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
 import { Flow, isFlowTag, SCROLLER } from '../layout/flow';
 import { RowList } from '../layout/list';
+import { isApart, placesDiffer, type ApartBox } from '../layout/apart';
 import { ratioStyle, type FilledGrid, type RatioBox } from '../layout/measured';
 import { addPageScroller, HOLDS_LAYERS } from '../layout/page-scroll';
 import { levelMayDiffer, levelsArrived, mayBeLayer } from '../layout/piles';
@@ -271,6 +273,8 @@ export class NativeNode extends TagMembers {
   declare private pager: PagedView | undefined;
   /** For an element that keeps to the top as the page scrolls, where Lynx itself has no such thing. */
   declare sticky: StickyBox | undefined;
+  /** For one that is `position: absolute` and stands by more than the box it is in (`apart.ts`). */
+  declare apart: ApartBox | undefined;
   /** For a box in a grid whose height comes from its `aspect-ratio`. */
   declare ratioBox: RatioBox | undefined;
   /** For a grid with as many columns as fit. */
@@ -318,6 +322,8 @@ export class NativeNode extends TagMembers {
   declare isInheritedStale: boolean;
   /** The `display` in its own `style`. */
   declare private ownDisplay: string | undefined;
+  /** The `position` in it. */
+  declare ownPosition: string | undefined;
   /** The inline styles, made the first time the runtime asks for them. */
   declare private inlineStyle: NativeStyle | undefined;
   /** The boxes that a style adds to this element: `::before` and `::after`. */
@@ -339,6 +345,7 @@ export class NativeNode extends TagMembers {
     every.isLifted = false;
     every.isPile = false;
     every.ownDisplay = undefined;
+    every.ownPosition = undefined;
     every.isInRow = false;
     every.isLaidOut = false;
     every.isPiece = false;
@@ -833,6 +840,7 @@ export class NativeNode extends TagMembers {
     } else if (words !== this.shownWords) {
       __SetAttribute(this.element, 'text', words);
       pageChanged();
+      this.parentNode?.flow?.wordsChanged();
     }
     this.shownWords = words;
   }
@@ -1146,6 +1154,7 @@ export class NativeNode extends TagMembers {
     // Unpin any desktop `position: fixed` sticky elements (here and in descendants) and flush BEFORE
     // hiding (`display: none`) or detaching any ancestor.
     this.sticky?.letGo();
+    this.apart?.rest();
     this.player?.leavePage?.();
     this.list?.close();
     this.pager?.close();
@@ -1192,6 +1201,10 @@ export class NativeNode extends TagMembers {
       this.list?.reopen();
       this.pager?.reopen();
       this.flow?.comeBack();
+      if (this.apart !== undefined) {
+        // It may be in another box now, or that in another.
+        this.parentNode?.flow?.update();
+      }
       liveStyles?.changed(this);
       if (this.isFixedOver) {
         noteFixed(this, true);
@@ -1451,7 +1464,7 @@ export class NativeNode extends TagMembers {
 
   /** This element's own `style`, in Lynx's words as far as those are the same wherever it stands. */
   ownStyle(): string {
-    return withEaseInStyle(withLimitsLifted(withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? ''))));
+    return withEaseInStyle(withSidesNamed(withLimitsLifted(withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? '')))));
   }
 
   /** Give the Lynx element this node's own inline styles, with those its element and its layout add to them, and no others. */
@@ -1463,6 +1476,11 @@ export class NativeNode extends TagMembers {
         this.renewInherited('itself');
       }
       liveStyles?.tellVariables(this, this.shownStyle, own);
+      const position = saidIn(own, 'position');
+      if (position !== this.ownPosition || (__AUWLA_HTML__ && isApart(this) && placesDiffer(this.shownStyle, own))) {
+        this.ownPosition = position;
+        this.parentNode?.flow?.update();
+      }
       this.shownStyle = own;
       const display = saidIn(own, 'display');
       if (display !== this.ownDisplay) {
@@ -1498,7 +1516,7 @@ export class NativeNode extends TagMembers {
     style += this.field?.style ?? '';
     style += this.kind?.attributeStyle?.((name) => this.getAttribute(name)) ?? '';
     style += liveStyles === undefined ? withOwnMoves(this.ownStyle()) : liveStyles.style(this, this.ownStyle());
-    style += sticky?.styleAfter ?? '';
+    style += sticky?.styleAfter ?? this.apart?.style ?? '';
     if (this.isLevelOff) {
       style += '; z-index: 0;';
     }

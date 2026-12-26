@@ -28,6 +28,7 @@ import { NO_LIMIT } from '../../src/shared/lynx-names';
 import { classesForThoseAfter, hintsOf, notesSides, selectedPlaces, selectsSiblings, type Hints } from '../styles/style-notes';
 import { beforeFlush, takeOut } from '../tree/flush';
 import type { NativeNode } from '../tree/native-tree';
+import { isApart, keepApart } from './apart';
 import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } from './first-look';
 import { boxChangedLayer, keepOver } from './fixed';
 import { fillColumns, keepRatio } from './measured';
@@ -45,6 +46,8 @@ const PIECE_TAGS: ReadonlySet<string> = new Set(['button', 'canvas', 'img', 'inp
 const CONTROL_TAGS: ReadonlySet<string> = new Set(['input', 'select', 'textarea']);
 
 const TEXT = 3;
+
+const NOBODY: readonly NativeNode[] = [];
 
 /** Whether the native tree lays out what is in this tag as HTML. */
 export function isFlowTag(tag: string): boolean {
@@ -125,6 +128,8 @@ export class Flow implements GrowingBox {
   /** Whether it stands among words, where a box can only be one piece of the line. */
   private amongWords = false;
   private hints: Hints = {};
+  /** The children that the page itself puts where they belong (`apart.ts`). */
+  private apart: readonly NativeNode[] = NOBODY;
 
   constructor(private readonly node: NativeNode, initialWords = false) {
     this.isWords = initialWords;
@@ -165,9 +170,19 @@ export class Flow implements GrowingBox {
 
   /** The classes are others: only one that is built another way by them is news. */
   classesChanged(): void {
+    this.node.apart?.putAnew();
+    this.apart.forEach((child) => child.apart?.putAnew());
     if (hintsOf(this.node) !== this.hints) {
       this.update();
       this.node.parentNode?.flow?.update();
+    }
+  }
+
+  /** Words in here are others, and what stands behind them moves with them. */
+  wordsChanged(): void {
+    this.apart.forEach((child) => child.apart?.wordsChanged());
+    if (this.isWords) {
+      this.node.parentNode?.flow?.wordsChanged();
     }
   }
 
@@ -274,7 +289,10 @@ export class Flow implements GrowingBox {
       const row = rows?.get(child);
       child.setAcross(across === undefined || row === undefined ? across ?? row : `${across} ${row}`, beside);
       child.flow?.settle(hasWords && !flex);
+      keepApart(child, this.node, flex);
     }
+
+    this.apart = shown.some((child) => child.apart !== undefined) ? shown.filter((child) => child.apart !== undefined) : NOBODY;
 
     fillColumns(this.node, this.hints, shown.length);
     keepRatio(this.node, this.hints);
@@ -285,7 +303,7 @@ export class Flow implements GrowingBox {
     const was = this.isWords;
     this.become(this.canBeWords(shown, hasWords, flex));
     this.node.setStanding('isPiece', amongWords && !this.isWords);
-    this.wanted = this.isWords ? this.pieces(childNodes) : this.boxes(inDrawingOrder(childNodes), flex);
+    this.wanted = this.isWords ? this.pieces(childNodes) : this.boxes(inDrawingOrder(childNodes), flex, markedBefore(childNodes));
     this.placeFirst(shown);
     if (was !== this.isWords) {
       this.node.parentNode?.flow?.update();
@@ -393,8 +411,13 @@ export class Flow implements GrowingBox {
       if (child.outerElement === undefined || child.isUnshown) {
         return [];
       }
-      return [{ element: this.elementIn('words', child) }];
+      return [{ element: this.pieceIn('words', child) }];
     });
+  }
+
+  /** What stands in a line for `child`: its own element, or the marker of one that is out of the line. */
+  private pieceIn(place: 'words' | 'box', child: NativeNode): ElementRef {
+    return isApart(child) ? child.apart!.markerIn(place) : this.elementIn(place, child);
   }
 
   /** The Lynx element of a child that goes in a line of words, or in a box: a new one, if it stood in the other. */
@@ -410,15 +433,24 @@ export class Flow implements GrowingBox {
   /**
    * The children of a box. In flexbox each is a box of its own, and so are words between them. Otherwise what
    * stands in one line goes together, and what begins a line of its own ends it.
+   *
+   * `marked`: those that are to have a marker in the line, by the child that it goes before (`apart.ts`).
    */
-  private boxes(children: readonly NativeNode[], flex: boolean): Placed[] {
+  private boxes(children: readonly NativeNode[], flex: boolean, marked: ReadonlyMap<NativeNode | undefined, readonly NativeNode[]>): Placed[] {
     const placed: Placed[] = [];
     const used = new Set<NativeNode>();
     let line: NativeNode[] = [];
+    /** Those whose marker goes under the line. */
+    let under: NativeNode[] = [];
 
     const endLine = () => {
       const words = line.some(isWord);
-      const pieces = line.filter((child) => child.nodeType !== TEXT && child.outerElement !== undefined);
+      let pieces = line.filter((child) => child.nodeType !== TEXT && child.outerElement !== undefined);
+      if (!words && pieces.every(isApart)) {
+        // Nothing but markers is no line.
+        under = [...pieces, ...under];
+        pieces = [];
+      }
       if (words && !pieces.some(({ localName }) => CONTROL_TAGS.has(localName))) {
         used.add(line[0]!);
         placed.push({ element: this.wrapper(line[0]!, 'words'), inside: this.pieces(line) });
@@ -430,7 +462,7 @@ export class Flow implements GrowingBox {
             used.add(run[0]!);
             inside.push({ element: this.wrapper(run[0]!, 'words'), inside: this.pieces(run) });
           } else if (run[0]!.outerElement !== undefined && run[0]!.nodeType !== TEXT) {
-            inside.push({ element: this.elementIn('box', run[0]!) });
+            inside.push({ element: this.pieceIn('box', run[0]!) });
           }
         }
         const key = pieces.find(({ localName }) => CONTROL_TAGS.has(localName))!;
@@ -440,12 +472,29 @@ export class Flow implements GrowingBox {
         placed.push({ element: this.elementIn('box', pieces[0]!) });
       } else if (pieces.length > 0) {
         used.add(pieces[0]!);
-        placed.push({ element: this.wrapper(pieces[0]!, 'row'), inside: pieces.map((child) => ({ element: this.elementIn('box', child) })) });
+        placed.push({ element: this.wrapper(pieces[0]!, 'row'), inside: pieces.map((child) => ({ element: this.pieceIn('box', child) })) });
       }
+      placed.push(...under.map((child) => ({ element: this.pieceIn('box', child) })));
       line = [];
+      under = [];
+    };
+    const mark = (nodes: readonly NativeNode[] = []) => {
+      for (const node of nodes) {
+        if (isPartOfLine(node)) {
+          line.push(node);
+        } else {
+          under.push(node);
+        }
+      }
     };
 
-    for (const child of children) {
+    // Those out of the line that come last begin nothing: a marker may stand behind the words before them.
+    const last = children.findLastIndex((child) => child.nodeType === TEXT || !isApart(child));
+    for (const [index, child] of children.entries()) {
+      if (index === last + 1) {
+        mark(marked.get(undefined));
+      }
+      mark(marked.get(child));
       if (child.nodeType === TEXT) {
         line.push(child);
       } else if (child.outerElement !== undefined) {
@@ -460,6 +509,9 @@ export class Flow implements GrowingBox {
           placed.push({ element: this.elementIn('box', child) });
         }
       }
+    }
+    if (last === children.length - 1) {
+      mark(marked.get(undefined));
     }
     endLine();
 
@@ -632,7 +684,7 @@ function inDrawingOrder(children: readonly NativeNode[]): readonly NativeNode[] 
   let hasApart = false;
   for (let i = 0; i < children.length; i++) {
     const child = children[i]!;
-    if ((child.flow !== undefined || child.nodeType !== TEXT) && hintsOf(child).apart === true) {
+    if (child.nodeType !== TEXT && isApart(child)) {
       hasApart = true;
       break;
     }
@@ -644,12 +696,12 @@ function inDrawingOrder(children: readonly NativeNode[]): readonly NativeNode[] 
   let over: NativeNode[] = [];
   for (let i = 0; i < children.length; i++) {
     const child = children[i]!;
-    const hint = child.flow === undefined && child.nodeType === TEXT ? undefined : hintsOf(child);
-    if (hint?.apart === true) {
+    const isText = child.nodeType === TEXT;
+    if (!isText && isApart(child)) {
       over.push(child);
       continue;
     }
-    if (hint?.layered === true) {
+    if (!isText && hintsOf(child).layered === true) {
       ordered.push(...over);
       over = [];
     }
@@ -658,13 +710,33 @@ function inDrawingOrder(children: readonly NativeNode[]): readonly NativeNode[] 
   return [...ordered, ...over];
 }
 
+/** Those that are to have a marker in the line, by the child that stays in it and comes next. */
+function markedBefore(children: readonly NativeNode[]): ReadonlyMap<NativeNode | undefined, readonly NativeNode[]> {
+  let marked: Map<NativeNode | undefined, readonly NativeNode[]> | undefined;
+  let waiting: NativeNode[] = [];
+  for (const child of children) {
+    if (child.apart?.standing === 'line' && child.outerElement !== undefined && !child.isUnshown) {
+      waiting.push(child);
+    } else if (waiting.length > 0 && (child.nodeType === TEXT ? child.data !== '' : child.outerElement !== undefined && !isApart(child) && !child.isUnshown)) {
+      (marked ??= new Map()).set(child, waiting);
+      waiting = [];
+    }
+  }
+  if (waiting.length > 0) {
+    (marked ??= new Map()).set(undefined, waiting);
+  }
+  return marked ?? NO_MARKS;
+}
+
+const NO_MARKS: ReadonlyMap<NativeNode | undefined, readonly NativeNode[]> = new Map();
+
 /**
  * The classes that put a box with `auto` margins where a browser does, in a parent that is no flexbox. Lynx forgets the
  * parent's padding as it works such margins out, so the box would stand that much too far to the right.
  */
 function acrossOf(node: NativeNode, beside: string | undefined): string | undefined {
-  const { across, apart, wide } = node.flow === undefined ? {} as Hints : hintsOf(node);
-  if (apart === true || (across !== 'center' && across !== 'end')) {
+  const { across, wide } = node.flow === undefined ? {} as Hints : hintsOf(node);
+  if (isApart(node) || (across !== 'center' && across !== 'end')) {
     return undefined;
   }
   const width = wide === true || WIDE_AS_CONTENT.has(node.localName) ? '' : beside === undefined ? ' aw-across-full' : ' aw-across-beside';
@@ -712,9 +784,9 @@ const SELF: Readonly<Record<string, string>> = {
  * itself is meant for down the grid's row, where there is no more room than it takes, so it must not count.
  */
 function acrossStack(node: NativeNode, items: string | undefined): string | undefined {
-  const { self, selfDown, apart } = node.allClasses === '' ? {} as Hints : hintsOf(node);
+  const { self, selfDown } = node.allClasses === '' ? {} as Hints : hintsOf(node);
   const said = (self === 'auto' ? undefined : self) ?? items ?? '';
-  if (apart === true || (said === '' && selfDown === undefined)) {
+  if (isApart(node) || (said === '' && selfDown === undefined)) {
     return undefined;
   }
   // Without a word of its own, it stands where the grid's rule has it.
@@ -736,7 +808,7 @@ function classesByRow(rows: RowShares, children: readonly NativeNode[]): Map<Nat
   const classes = rowClasses(rows, inRows.map((child) => {
     const hints = child.nodeType === TEXT || child.allClasses === '' ? {} as Hints : hintsOf(child);
     return {
-      isOut: hints.apart === true || (child.nodeType !== TEXT && child.isUnshown),
+      isOut: child.nodeType !== TEXT && (isApart(child) || child.isUnshown),
       row: hints.row,
       down: hints.selfDown,
       givesWay: hints.scroll !== undefined || hints.heightAtLeast === false,
@@ -773,8 +845,13 @@ function isScrolledByApp(node: NativeNode): boolean {
 
 /** Whether `node` stands in a line, with the words beside it. */
 function isInLine(node: NativeNode): boolean {
-  const { display, apart } = hintsOf(node);
-  if (apart === true || display === 'flex' || display === 'block' || node.isUnshown) {
+  return !isApart(node) && isPartOfLine(node);
+}
+
+/** The same, but for one that is taken out of the line: whether it would. */
+function isPartOfLine(node: NativeNode): boolean {
+  const { display } = hintsOf(node);
+  if (display === 'flex' || display === 'block' || node.isUnshown) {
     return false;
   }
   return LINE_TAGS.has(node.localName) || PIECE_TAGS.has(node.localName) || node.localName === BREAK_TAG || display !== undefined;
