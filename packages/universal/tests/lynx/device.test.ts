@@ -106,8 +106,22 @@ it("answers for the page's size, and says when an answer turns", () => {
 });
 
 it('says of any other query that it does not know it', () => {
-  const pointer = matchMedia('(min-width: 1px) and (pointer: coarse)');
-  expect([pointer.matches, pointer.media]).toEqual([false, 'not all']);
+  const unknown = matchMedia('(min-width: 1px) and (environment-blending: opaque)');
+  expect([unknown.matches, unknown.media]).toEqual([false, 'not all']);
+});
+
+it('answers a query as a browser on such a device does', () => {
+  updateDevice({ ...USUAL, dark: false });
+  const holds = (...queries: string[]) => queries.map((query) => matchMedia(query).matches);
+  expect(holds('print', 'not print', 'only screen and (min-width: 1px)', 'print, screen')).toEqual([false, true, true, true]);
+  expect(holds('(min-width: 9000px) or (min-width: 1px)', 'not (min-width: 1px)', '(not (min-width: 1px)) or (width > 0px)')).toEqual([true, false, true]);
+  expect(holds('(prefers-reduced-motion: reduce)', '(prefers-reduced-motion: no-preference)', '(prefers-reduced-motion)')).toEqual([false, true, false]);
+  // One that is not known says nothing of the others in a list.
+  expect(holds('(environment-blending: opaque), (min-width: 1px)', '(aspect-ratio > 1/100)', '(min-resolution: 0.5dppx)')).toEqual([true, true, true]);
+  stubGlobal('SystemInfo', { platform: 'Android' });
+  expect(holds('(hover: hover)', '(pointer: coarse)', '(hover)')).toEqual([false, true, false]);
+  stubGlobal('SystemInfo', { platform: 'Windows' });
+  expect(holds('(hover: hover)', '(pointer: coarse)', '(hover)')).toEqual([true, false, true]);
 });
 
 it("ends the live data's wait to reconnect when the network or the person comes back", async () => {

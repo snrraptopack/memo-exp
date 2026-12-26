@@ -31,8 +31,8 @@ interface Said {
   readonly touches: boolean;
   /** How far it blurs what is behind it. */
   readonly blur: string | undefined;
-  /** What its `::before` and its `::after` hold. */
-  readonly generated: Readonly<Partial<Record<GeneratedPlace, GeneratedBox['content']>>>;
+  /** The rules for its `::before` and its `::after`, those that weigh more behind the others. */
+  readonly generated: readonly GeneratedBox[];
 }
 
 const NO_NOTES: StyleNotes = { blurs: [], hints: [], colors: [], vars: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
@@ -115,6 +115,8 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   known = new Map();
   knownAfter = new Map();
   knownStates = new Map();
+  knownHovers = new Map();
+  clipsBySize = notes.hints.some(({ clip }) => clip !== undefined);
   knownStatesOfPage = new Map();
   tellingCache = new Map();
   around = new Set(notes.around);
@@ -133,7 +135,7 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   knownColors = new Map();
   attributeNames = new Set(notes.attributes.map(({ name }) => name));
   telling = new Set([
-    ...[...notes.hints, ...(notes.colors ?? []), ...(notes.scopedVars ?? [])].flatMap(({ under = [] }) => under.flat()),
+    ...[...notes.hints, ...(notes.colors ?? []), ...(notes.scopedVars ?? []), ...notes.generated].flatMap(({ under = [] }) => under.flat()),
     // What sets a variable tells all that is in it.
     ...(notes.scopedVars ?? []).flatMap(({ classes }) => classes),
     // And so does what changes the letters of a text.
@@ -146,6 +148,7 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   knownImages = new Map();
   movesBeside = notes.hints.some(({ moves }) => moves !== undefined);
   boxRules = new RulesByClass(notes.generated);
+  byPlaceGenerated = notes.generated.some(({ under, media }) => under !== undefined || media !== undefined);
   blurRules = new RulesByClass(notes.blurs);
 }
 
@@ -291,10 +294,6 @@ function isLight(name: string): boolean {
 function readNotes(own: ReadonlySet<string>): Said {
   // As CSS has it: the rule that names more wins, and of two that name as much the later one.
   const rules = hintRules.for(own).sort((one, other) => weightOf(one) - weightOf(other));
-  const generated: { [Place in GeneratedPlace]?: GeneratedBox['content'] } = {};
-  for (const { place, content } of boxRules.for(own)) {
-    generated[place] = content;
-  }
   const hasCondition = rules.some(({ under, media }) => under !== undefined || media !== undefined);
   const unconditional = hasCondition ? rules.filter(({ under, media }) => under === undefined && media === undefined) : rules;
   return {
@@ -303,7 +302,7 @@ function readNotes(own: ReadonlySet<string>): Said {
     byMask: hasCondition ? new Map() : undefined,
     touches: rules.some(({ touch }) => touch !== undefined),
     blur: blurRules.for(own).at(-1)?.radius,
-    generated,
+    generated: boxRules.for(own).sort((one, other) => weightOf(one) - weightOf(other)),
   };
 }
 
@@ -655,10 +654,19 @@ export function tellsThoseWithin(before: string, now: string): boolean {
   return false;
 }
 
-/** What the CSS puts in an element with these classes, by itself: the content of its `::before` or its `::after`. */
-export function generatedIn(classes: string, place: GeneratedPlace): GeneratedBox['content'] | undefined {
-  return notes.generated.length === 0 ? undefined : saidOf(classes).generated[place];
+/** What the CSS puts in an element by itself: the content of its `::before` or its `::after`. */
+export function generatedIn(node: PlacedNode, place: GeneratedPlace): NonNullable<GeneratedBox['content']> | undefined {
+  return notes.generated.length === 0 ? undefined : saidOf(node.allClasses).generated.findLast((box) => (
+    box.place === place && (box.media === undefined || matchesMedia(box.media)) && (box.under === undefined || standsIn(node, box.under))
+  ))?.content ?? undefined;
 }
+
+/** Whether what is around an element, or the page's size, has a say in that. */
+export function generatesByPlace(): boolean {
+  return byPlaceGenerated;
+}
+
+let byPlaceGenerated = false;
 
 /** Those of `classes` by which an element changes the styles of those in it, in their order. */
 export function classesForThoseWithin(classes: string): string {
@@ -724,6 +732,43 @@ export function notesSides(): boolean {
 export function leastInsets(): readonly LeastInset[] {
   return notes.insets ?? [];
 }
+
+/** What some `@container` asks (`layout/containers.ts`). */
+export function askedContainers(): NonNullable<StyleNotes['containers']> {
+  return notes.containers ?? NO_CONTAINERS;
+}
+
+const NO_CONTAINERS: NonNullable<StyleNotes['containers']> = [];
+
+/** Whether some rule counts for an element with these classes while the mouse is over it. */
+export function asksForHover(classes: string): boolean {
+  if (notes.hovers === undefined) {
+    return false;
+  }
+  let asks = knownHovers.get(classes);
+  if (asks === undefined) {
+    const own = new Set(classes.split(' '));
+    asks = notes.hovers.some((needs) => needs.every((name) => own.has(name)));
+    knownHovers.set(classes, asks);
+  }
+  return asks;
+}
+
+let knownHovers = new Map<string, boolean>();
+
+/** Whether some rule clips a box by its size. */
+export function hasClips(): boolean {
+  return clipsBySize;
+}
+
+let clipsBySize = false;
+
+/** The queries that the page has a class for while they hold. */
+export function askedMedias(): NonNullable<StyleNotes['medias']> {
+  return notes.medias ?? NO_MEDIAS;
+}
+
+const NO_MEDIAS: NonNullable<StyleNotes['medias']> = [];
 
 /** The attributes some style selects by, each with the class that stands for it. */
 export function selectedAttributes(): StyleNotes['attributes'] {

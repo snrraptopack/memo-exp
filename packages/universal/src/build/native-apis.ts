@@ -44,9 +44,10 @@ export function usedNativeApis(code: string, leaveOut: readonly string[] = []): 
 /** The web's names that come with the network (`lynx/web-platform/network.ts`), used with `new`. */
 const NETWORK_CLASSES = ['Blob', 'File', 'FormData', 'Headers', 'ReadableStream', 'Request', 'Response', 'WebSocket'];
 
-/** Whether `code`, an app's bundle without the network, calls `fetch` or makes one of the network's own things. */
+/** Whether `code`, an app's bundle without the network, calls `fetch`, makes one of the network's own things, or names an SVG that is fetched to be drawn. */
 export function usesNetwork(code: string): boolean {
   return /(?<![\w$.])fetch\s*\(|[(,]\s*fetch\s*[,)]|\b(?:globalThis|window|self)\s*\.\s*fetch\b/.test(code)
+    || /["'`](?!data:)[^"'`\s]+\.svg(?:[?#][^"'`\s]*)?["'`]/.test(code)
     || new RegExp(`(?:\\bnew\\s+(?:(?:globalThis|window|self)\\s*\\.\\s*)?(?:${NETWORK_CLASSES.join('|')})\\b|\\(\\s*(?:${NETWORK_CLASSES.join('|')})\\s*,\\s*\\[)`).test(code);
 }
 

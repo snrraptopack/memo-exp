@@ -5,13 +5,14 @@
  * the element's other classes (`withStates`, `lynx/styles/style-notes.ts`), and for the second by looking at what is in it
  * (`lynx/styles/has.ts`). By now what a selector asks for is a class, `:not(:first-child)` and `:not([href])` too.
  */
-import { List, type CssNode, type Rule } from 'css-tree';
+import { List, walk, type CssNode, type Rule } from 'css-tree';
 import { weightOfClass } from './css-classes.ts';
 import type { CssNotes, HasNote, HasStep } from './css-notes.ts';
 import { classesIn } from './css-selectors.ts';
+import { HOVER_CLASS } from '../shared/lynx-names.ts';
 
-/** What a phone has none of, and no element is by itself: that it is not so is always true. */
-const PASSING = /^(?:hover|active|visited|target)$/;
+/** What no element is by itself: that it is not so is always true. */
+const PASSING = /^(?:active|visited|target)$/;
 
 export function statesAsClasses(rule: Rule, notes: CssNotes, stylesTags: boolean): void {
   if (rule.prelude.type !== 'SelectorList') {
@@ -21,6 +22,29 @@ export function statesAsClasses(rule: Rule, notes: CssNotes, stylesTags: boolean
     if (selector.type === 'Selector' && selector.children.some(isState)) {
       selector.children = new List<CssNode>().fromArray(withStateClasses(selector.children.toArray(), notes, stylesTags));
     }
+  });
+}
+
+/** Note whom the page has to watch the mouse for: those that a rule with `:hover` names. */
+export function noteHovers(rule: Rule, notes: CssNotes): void {
+  if (rule.prelude.type !== 'SelectorList') {
+    return;
+  }
+  walk(rule.prelude, {
+    visit: 'Selector',
+    enter(selector) {
+      for (const element of elementsIn(selector.children.toArray())) {
+        const classes = classesIn(element);
+        if (!classes.includes(HOVER_CLASS)) {
+          continue;
+        }
+        const others = classes.filter((name) => name !== HOVER_CLASS);
+        const all = notes.hovers ??= [];
+        if (!all.some((one) => one.join(' ') === others.join(' '))) {
+          all.push(others);
+        }
+      }
+    },
   });
 }
 

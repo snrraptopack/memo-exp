@@ -1,7 +1,8 @@
 /** Selectors that Lynx has nothing for (`src/css/css-states.ts`, `src/css/css-classes.ts`), and `@layer` (`src/css/css-cascade.ts`). */
 import { expect, it } from 'bun:test';
-import { withoutLayers } from '../src/css/css-cascade.ts';
-import { cssContext, toLynxCss } from '../src/css/lynx-css.ts';
+import { withFirstValues, withoutLayers } from '../src/css/css-cascade.ts';
+import { clipFor } from '../src/shared/clips.ts';
+import { cssContext, flatCss, toLynxCss } from '../src/css/lynx-css.ts';
 
 function told(css: string) {
   const context = cssContext([css]);
@@ -10,10 +11,11 @@ function told(css: string) {
 
 it('selects by a class what an element is not', () => {
   const { css, notes } = told('.tab:not(.active){top:0}.row:not(:last-child,.a.b) .x{top:0}.go:not(:hover){top:0}');
-  expect(css).toBe('.tab.aw-not-0{top:0}.row.aw-not-1.aw-not-1 .x{top:0}.go{top:0}');
+  expect(css).toBe('.tab.aw-not-0{top:0}.row.aw-not-1.aw-not-1 .x{top:0}.go.aw-not-2{top:0}');
   expect(notes.states).toEqual([
     { className: 'aw-not-0', needs: ['tab'], lacks: [['active']] },
     { className: 'aw-not-1', needs: ['row'], lacks: [['aw-last-child'], ['a', 'b']] },
+    { className: 'aw-not-2', needs: ['go'], lacks: [['aw-hover']] },
   ]);
   // Two rules that ask for the same share a class, and the page has its own.
   expect(told('.a:not(.b){top:0}.a:not(.b) i{left:0}').notes.states).toHaveLength(1);
@@ -56,4 +58,60 @@ it('has the rules of the layers in their order, and what is in none win over the
   ]);
   // The rules within another layer come before its own.
   expect(withoutLayers(['@layer a{.x{top:0}}@layer a.b{.y{top:0}}'])).toEqual(['.y{top:0}.x{top:0}']);
+});
+
+it('has the value that a variable is registered with', () => {
+  expect(withFirstValues('@property --turn{syntax:"<angle>";inherits:false;initial-value:0deg}.a{rotate:var(--turn)}')).toBe(':root{--turn:0deg}.a{rotate:var(--turn)}');
+  expect(withFirstValues('.a{top:0}')).toBe('.a{top:0}');
+});
+
+it('selects by the size of a box around, wherever that stands in a selector', () => {
+  const { css, notes } = told('.list{container:side / inline-size}@container side (min-width:400px){.list .card{top:0}}@container (width>9px){.b{top:0}}');
+  expect(css).toBe('.list{}.aw-size-0 .list .card,.list.aw-size-0 .card{top:0}.aw-size-1 .b{top:0}');
+  expect(notes.containers).toEqual([{ name: 'side', query: '(min-width:400px)', className: 'aw-size-0' }, { name: '', query: '(width>9px)', className: 'aw-size-1' }]);
+  expect(notes.hints[0]).toMatchObject({ classes: ['list'], container: true, containerName: 'side' });
+});
+
+it('leaves a shape that goes by the size of its box to the page', () => {
+  const { css, notes } = told('.a{clip-path:polygon(0 0,100% 0,50% 100%)}.b{clip-path:inset(4px)}');
+  expect(css).toBe('.a{clip-path:none}.b{clip-path:inset(4px)}');
+  expect(notes.hints.map(({ clip }) => clip)).toEqual(['polygon(0 0,100%0,50% 100%)', '']);
+  expect(clipFor('polygon(50%0, 100% 100%, 0 calc(100% - 10px))', 100, 50)).toBe('path("M50 0 L100 50 L0 40 Z")');
+  expect(clipFor('circle(40%)', 100, 50)).toBe('circle(31.62px at 50px 25px)');
+  expect(clipFor('circle(closest-side at top left)', 100, 50)).toBe('circle(0px at 0px 0px)');
+  expect(clipFor('ellipse(closest-side farthest-side at 25% 50%)', 100, 50)).toBe('ellipse(25px 25px at 25px 25px)');
+});
+
+it('has a drop shadow of a box with a background be the shadow of the box', () => {
+  expect(told('.a{background:red;filter:drop-shadow(0 1px 2px blue)}').css).toBe('.a{background:red;box-shadow:0 1px 2px blue}');
+  expect(told('.a{filter:drop-shadow(0 1px 2px blue)}').css).toContain('filter:drop-shadow');
+});
+
+it('has the page say what @media asks of more than its size', () => {
+  const { css, notes } = told('@media (hover:hover){.a{top:0}:root{--x:1px}.dark .b{top:0}}@media (min-width:9px){.c{top:0}}@media print{.d{top:0}}@media (hover: hover){.e{top:0}}');
+  expect(css).toBe('page.aw-media-0 .a{top:0}:root.aw-media-0{--x:1px}page.aw-media-0.dark .b,page.aw-media-0 .dark .b{top:0}@media (min-width:9px){.c{top:0}}page.aw-media-0 .e{top:0}');
+  expect(notes.medias).toEqual([{ query: '(hover:hover)', className: 'aw-media-0' }]);
+});
+
+it('says in other words what Lynx has in others', () => {
+  const css = (declarations: string) => toLynxCss(flatCss(`.a{${declarations}}`), cssContext([declarations]));
+  expect(css('filter:grayscale(1)')).toBe('.a{filter:grayscale(1)}');
+  expect(css('filter:blur(4px) brightness(1.2) opacity(50%)')).toBe('.a{filter:blur(4px);opacity:0.5}');
+  expect(css('background:linear-gradient(red,#00f) fixed')).not.toContain('fixed');
+  expect(css('display:table')).toBe('.a{display:linear;width:fit-content}');
+  expect(css('display:table;width:9px')).toBe('.a{width:9px;display:linear}');
+  expect(css('--c:oklch(63.7% 0.237 25.331);color:oklch(0.7 0.1 200 / 50%)')).toBe('.a{--c: #fb2c36;color:#40b1b780}');
+  expect(css('font-family:monospace')).toContain('monospace,Consolas');
+});
+
+it('notes how many lines a text has, and what an item of a list is marked with', () => {
+  const hints = (css: string) => told(css).notes.hints[0];
+  expect(told('.a{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}').css).toBe('.a{display:linear;text-overflow:ellipsis;overflow:hidden;overflow:hidden}');
+  expect(hints('.a{-webkit-line-clamp:2}')).toMatchObject({ lines: 2 });
+  expect(hints('.a{line-clamp:none}')).toMatchObject({ lines: 0 });
+  expect(hints('.a{list-style:none}')).toMatchObject({ list: 'none', marker: false });
+  expect(hints('.a{list-style:inside "– "}')).toMatchObject({ list: '"– "', listInside: true });
+  // A rule for a marker is one for a box of its own.
+  expect(told('li::marker{color:red}').css).toBe('.aw-li--marker{color:red}');
+  expect(told('li::marker{content:none}').notes.hints).toEqual([{ classes: ['aw-li'], marker: false, list: 'none' }]);
 });

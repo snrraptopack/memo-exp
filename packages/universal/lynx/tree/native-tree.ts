@@ -50,6 +50,7 @@ import {
 import { blurBackdrop, namePage } from '../../elements/blur/blur';
 import type { Canvas } from '../../elements/canvas/canvas';
 import { isSummary, markerOf } from '../../elements/details/details';
+import { itemMarker, showBeside } from '../../elements/lists/markers';
 import type { Modal } from '../../elements/dialog/modal';
 import { choiceChanged, Field } from '../../elements/form/fields';
 import { fitWithin, type Picture } from '../../elements/image/picture';
@@ -59,11 +60,14 @@ import { drawText, recolorWithin, redraw, redrawWithin } from '../../elements/sv
 import type { Player } from '../../elements/video/player';
 import { withEaseInStyle } from '../../src/shared/easings';
 import { HTML_TAGS, SILENT_TAGS, tagClass } from '../../src/shared/html-tags';
-import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, type GeneratedPlace } from '../../src/shared/lynx-names';
+import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HOVER_CLASS, HTML_CLASS, type GeneratedPlace } from '../../src/shared/lynx-names';
 import { withSidesNamed } from '../../src/shared/places';
+import { plainWideColors } from '../../src/shared/wide-colors';
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
 import { Flow, isFlowTag, SCROLLER } from '../layout/flow';
 import { RowList } from '../layout/list';
+import { clipStyle, keepClip, type Clip } from '../layout/clips';
+import { keepContainer } from '../layout/containers';
 import { isApart, placesDiffer, type ApartBox } from '../layout/apart';
 import { ratioStyle, type FilledGrid, type RatioBox } from '../layout/measured';
 import { addPageScroller, HOLDS_LAYERS } from '../layout/page-scroll';
@@ -77,7 +81,7 @@ import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { liveStyles, type LiveStyle } from '../styles/live-hook';
 import { movesIn, withOwnMoves } from '../styles/own-moves';
-import { attributeFits, colorOf, generatedIn, hasPiles, hintsAt, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
+import { askedContainers, attributeFits, colorOf, generatedIn, generatesByPlace, hasClips, hasPiles, hintsAt, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
 import { tellPage, withinChanged } from '../styles/has';
 import { setActiveElement } from '../window/document';
 import { hearOutside } from '../window/outside-events';
@@ -91,6 +95,7 @@ import { dropEntry, NONE, withEntry } from './entries';
 import { listenWith, stopListening, type ListenerOptions, type ListenerOrObject } from './listener-options';
 import { Event } from '../web-platform/events';
 import { addListener, bind, dispatch, fire, listenFor, listenOnPage, type EventBinding, type Listener } from './event-delivery';
+import { watchHover } from './hover';
 import { beforeFlush, flushPage, holdsEmptiedView, pageChanged, removeNow, removeOnceEmptied, takeOut } from './flush';
 import type { Frame } from './frame';
 import { listenAgain, silence, type Listening } from './listeners';
@@ -170,6 +175,9 @@ export interface TreeChanges {
 
 /** Null in an app that observes none, which then pays no more for it than looking here. */
 export let treeChanges: TreeChanges | null = null;
+
+/** Elements whose styles may go by their size, and that were on no page as their classes said so. */
+const unplaced = new Set<NativeNode>();
 
 export function hearTreeChanges(changes: TreeChanges | null): void {
   treeChanges = changes;
@@ -276,6 +284,13 @@ export class NativeNode extends TagMembers {
   declare sticky: StickyBox | undefined;
   /** For one that is `position: absolute` and stands by more than the box it is in (`apart.ts`). */
   declare apart: ApartBox | undefined;
+  /** For one with a `clip-path` that goes by its size (`clips.ts`). */
+  declare clip: Clip | undefined;
+  /** Ends hearing of its size, for one that some `@container` goes by (`containers.ts`). */
+  declare sizes: (() => void) | undefined;
+  /** The classes for that size, and whether the mouse is over it (`hover.ts`). */
+  declare private sizeClasses: string;
+  declare private isHovered: boolean;
   /** For a box in a grid whose height comes from its `aspect-ratio`. */
   declare ratioBox: RatioBox | undefined;
   /** For a grid with as many columns as fit. */
@@ -355,6 +370,8 @@ export class NativeNode extends TagMembers {
     every.standsIn = undefined;
     every.placeClasses = '';
     every.hasClasses = '';
+    every.sizeClasses = '';
+    every.isHovered = false;
     every.isPaused = false;
     every.hiddenAsItLeft = false;
     every.shownClasses = '';
@@ -694,12 +711,17 @@ export class NativeNode extends TagMembers {
       return this.childNodes;
     }
     const around = (place: GeneratedPlace) => [this.generated.get(place) ?? []].flat();
-    return [...around('before'), ...this.childNodes, ...around('after')];
+    return [...around('marker'), ...around('before'), ...this.childNodes, ...around('after')];
   }
 
   /** Whether it is such a box. */
   get isGenerated(): boolean {
     return this.generatedAs !== undefined;
+  }
+
+  /** Whether it is the bullet or the number of an item (`elements/lists/`). */
+  get isMarker(): boolean {
+    return this.generatedAs === 'marker';
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1016,6 +1038,9 @@ export class NativeNode extends TagMembers {
     liveStyles?.arrived(node, isMoved);
     if (hasPiles()) {
       levelsArrived(node, isMoved);
+    }
+    if (unplaced.size > 0 && this.isConnected) {
+      node.sizesArrived();
     }
     if (node.picture !== undefined || node.holdsImages) {
       for (let around: NativeNode | null = this; around !== null && !around.holdsImages; around = around.parentNode) {
@@ -1480,7 +1505,7 @@ export class NativeNode extends TagMembers {
 
   /** This element's own `style`, in Lynx's words as far as those are the same wherever it stands. */
   ownStyle(): string {
-    return withEaseInStyle(withSidesNamed(withLimitsLifted(withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? '')))));
+    return withEaseInStyle(withSidesNamed(withLimitsLifted(withColorVariable(withSafeAreaVariables(plainWideColors(this.getAttribute('style') ?? ''))))));
   }
 
   /** Give the Lynx element this node's own inline styles, with those its element and its layout add to them, and no others. */
@@ -1496,6 +1521,13 @@ export class NativeNode extends TagMembers {
       if (position !== this.ownPosition || (__AUWLA_HTML__ && isApart(this) && placesDiffer(this.shownStyle, own))) {
         this.ownPosition = position;
         this.parentNode?.flow?.update();
+      }
+      if (own.includes('clip-path') || this.shownStyle.includes('clip-path')) {
+        beforeFlush(() => {
+          if (this.element !== undefined) {
+            keepClip(this);
+          }
+        });
       }
       this.shownStyle = own;
       const display = saidIn(own, 'display');
@@ -1533,6 +1565,9 @@ export class NativeNode extends TagMembers {
     style += this.kind?.attributeStyle?.((name) => this.getAttribute(name)) ?? '';
     style += liveStyles === undefined ? withOwnMoves(this.ownStyle()) : liveStyles.style(this, this.ownStyle());
     style += sticky?.styleAfter ?? this.apart?.style ?? '';
+    if (this.clip !== undefined) {
+      style += clipStyle(this.clip);
+    }
     if (this.isLevelOff) {
       style += '; z-index: 0;';
     }
@@ -1600,6 +1635,22 @@ export class NativeNode extends TagMembers {
       } else {
         this.applyClasses();
       }
+    }
+  }
+
+  /** The classes for how large it is. */
+  setSizeClasses(classes: string): void {
+    if (classes !== this.sizeClasses) {
+      this.sizeClasses = classes;
+      this.applyClasses();
+    }
+  }
+
+  /** The mouse has come over it, or has left. */
+  setHovered(is: boolean): void {
+    if (is !== this.isHovered && this.element !== undefined) {
+      this.isHovered = is;
+      this.applyClasses();
     }
   }
 
@@ -1682,6 +1733,12 @@ export class NativeNode extends TagMembers {
     }
     if (this.hasClasses !== '') {
       classes.push(this.hasClasses);
+    }
+    if (this.sizeClasses !== '') {
+      classes.push(this.sizeClasses);
+    }
+    if (this.isHovered) {
+      classes.push(HOVER_CLASS);
     }
     if (this.across !== undefined) {
       classes.push(this.across);
@@ -1770,6 +1827,8 @@ export class NativeNode extends TagMembers {
     this.frame?.showClasses(all);
     touchActionChanged(this);
     liveStyles?.changed(this);
+    this.sizeMayCount();
+    watchHover(this);
     if (hasPiles()) {
       if (hintsAt(this).zIndex === true) {
         levelMayDiffer(this);
@@ -1804,6 +1863,40 @@ export class NativeNode extends TagMembers {
     }
   }
 
+  /** What stands around it may have another say in what the CSS puts in it. */
+  generateByPlace(): void {
+    if (this.generatedAs === undefined && this.flow !== undefined) {
+      this.generate('before');
+      this.generate('after');
+    }
+  }
+
+  /** Its styles may go by its size now: a `clip-path`, or those of the elements in it (`@container`). Once it is in its place. */
+  private sizeMayCount(): void {
+    if (hasClips() || askedContainers().length > 0) {
+      beforeFlush(() => {
+        if (this.element === undefined) {
+          return;
+        }
+        if (!this.isConnected) {
+          // What stands around it has a say. It is asked again as it comes.
+          unplaced.add(this);
+          return;
+        }
+        keepClip(this);
+        keepContainer(this);
+      });
+    }
+  }
+
+  /** It has come to the page, with all that is in it. */
+  private sizesArrived(): void {
+    if (unplaced.delete(this)) {
+      this.sizeMayCount();
+    }
+    this.shownNodes.forEach((child) => child.sizesArrived());
+  }
+
   /** Other styles may count for it now: a picture and a field work out what they themselves make of them. */
   private stylesChanged(): void {
     this.picture?.fit();
@@ -1825,8 +1918,12 @@ export class NativeNode extends TagMembers {
         continue;
       }
       child.flow?.classesChanged();
+      if (generatesByPlace()) {
+        child.generateByPlace();
+      }
       child.stylesChanged();
       touchActionChanged(child);
+      child.sizeMayCount();
       if (child.localName === DRAWING_TAG) {
         redraw(child);
       }
@@ -1900,7 +1997,8 @@ export class NativeNode extends TagMembers {
    * that the app knows nothing of: it is laid out with the children and is none of them.
    */
   generate(place: GeneratedPlace): void {
-    const content = generatedIn(this.allClasses, place) ?? (__AUWLA_HTML__ && place === 'before' ? markerOf(this) : undefined);
+    const content = place === 'marker' ? itemMarker(this) && (generatedIn(this, place) ?? itemMarker(this))
+      : generatedIn(this, place) ?? (__AUWLA_HTML__ && place === 'before' ? markerOf(this) : undefined);
     let box = this.generated.get(place);
     if (content === undefined) {
       if (box !== undefined) {
@@ -1925,6 +2023,9 @@ export class NativeNode extends TagMembers {
     const words = content.map((part) => (typeof part === 'string' ? part : this.getAttribute(part.attribute) ?? '')).join('');
     if (words !== box.textContent) {
       box.replaceChildren(...(words === '' ? [] : [nativeText(words, false)]));
+    }
+    if (place === 'marker') {
+      showBeside(this, box);
     }
     box.applyClasses();
     if (isNew && this.flow === undefined) {

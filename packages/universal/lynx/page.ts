@@ -85,6 +85,7 @@ import { prepareApp, type CompiledApp, type MountedApp } from './mount-app';
 import type { NativeNode } from './tree/native-tree';
 import { setLinkOpener } from './pages/open-link';
 import { setMediaBase } from './tree/media-address';
+import { documentElement } from './window/html-element';
 import { liveStyles } from './styles/live-hook';
 import { setStyleNotes, stylesDiffer, type StyleNotes } from './styles/style-notes';
 import { setSafeArea, type SafeArea } from './layout/safe-area';
@@ -379,6 +380,8 @@ export function renderPage(app: NativeApp): void {
     if (data.size !== undefined) {
       setPageSize(data.size.width, data.size.height);
     }
+    // The classes of the page itself are by those notes and by that size: `:root:not([data-theme="light"])`, `@media (hover: hover)`.
+    documentElement.show();
     // Before the app mounts, so its first layout already keeps clear of the phone's bars.
     if (data.safeArea !== undefined) {
       setSafeArea(page, data.safeArea);

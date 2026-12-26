@@ -11,12 +11,15 @@ import { AS_MANY_AS_FIT } from './css-hints.ts';
 import { STICKY } from './css-layers.ts';
 import { writeGradients, type MeasuredImages } from './css-gradients.ts';
 import { EASE } from '../shared/easings.ts';
+import { drawsBox } from '../shared/paints.ts';
 import { colorOfMix, declarationOf, nativeDeclarations, nativeVariable, valueOf, type Pair } from './css-values.ts';
 
 /** Say what the rule's declarations say in Lynx's words. Gives the pictures of it that the page has to write. */
 export function rewriteDeclarations(rule: Rule, context: CssContext, paddedInsetRings: ReadonlySet<string>, inSteps = false): MeasuredImages | undefined {
   const { notes, variables, mixes, paints, rings, fonts, axes, weights } = context;
   const { children } = rule.block;
+  shadowOfBox(children);
+  const isTable = children.toArray().some((node) => node.type === 'Declaration' && node.property === 'display' && valueOf(node) === 'table');
   fontByPart(children);
   sayFamilies(children, fonts);
   if (fonts.size > 0) {
@@ -62,8 +65,30 @@ export function rewriteDeclarations(rule: Rule, context: CssContext, paddedInset
     }
   });
   widthForRatio(children);
+  if (isTable && !children.toArray().some((node) => node.type === 'Declaration' && node.property === 'width')) {
+    // It is as wide as what is in it.
+    children.appendData(declarationOf(['width', 'fit-content']));
+  }
   marginsBySide(children);
   return writeGradients(children, context, inSteps);
+}
+
+/**
+ * `filter: drop-shadow(…)`, which Lynx has none of, is the shadow of the box where the rule itself gives that a background. Of
+ * anything else, such as a picture that is clear in places, it follows the shape.
+ */
+function shadowOfBox(declarations: List<CssNode>): void {
+  const said = new Map(declarations.toArray().flatMap((node) => (node.type === 'Declaration' ? [[node.property, valueOf(node)] as const] : [])));
+  const shadow = /^drop-shadow\((.*)\)$/s.exec(said.get('filter') ?? '')?.[1];
+  const background = said.get('background-color') ?? said.get('background');
+  if (shadow === undefined || background === undefined || !drawsBox('background', background) || said.has('box-shadow') || said.has('clip-path')) {
+    return;
+  }
+  declarations.forEach((node, item) => {
+    if (node.type === 'Declaration' && node.property === 'filter') {
+      declarations.replace(item, declarations.createItem(declarationOf(['box-shadow', shadow])));
+    }
+  });
 }
 
 /**

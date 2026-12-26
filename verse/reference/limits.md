@@ -36,7 +36,19 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | `@starting-style` | both | a `@keyframes` animation |
 | `animate()` on a part of an `<svg>`, such as a `<circle>` | both | it throws an error; put a `<div>` over the drawing and move that, or use a CSS `transition` |
 | `mix-blend-mode` | both | the colors are not mixed; choose the mixed color yourself |
-| `clip-path: polygon(…)`, and any `clip-path` that moves | both | nothing is cut; use an `<svg>`, or `mask-image` |
+| `filter` with `brightness()`, `contrast()` or `saturate()` | desktop | nothing changes; they work on Android. `blur()` and `grayscale()` work on both |
+| `filter` with `invert()`, `sepia()` or `hue-rotate()`, or a second function beside the first | both | nothing changes, and of two only the first counts; `opacity()` always does |
+| `filter: drop-shadow()` on a picture, or on anything without a background in the same rule | both | there is no shadow; use `box-shadow` for a box |
+| An inset `box-shadow` that is blurred | desktop | it is not drawn; one without a blur is |
+| A dotted or a wavy underline | desktop | it is dashed |
+| `text-underline-offset`, how thick a line is, `word-spacing`, `font-variant: small-caps`, `font-stretch`, `writing-mode` | both | nothing changes |
+| `::first-letter` and `::first-line` | both | nothing changes; put a `<span>` around the letter |
+| `counter()` | both | it shows no number; an `<ol>` counts, or write the number |
+| `float` and `columns` | both | what is in them stands as without; use flexbox or a grid |
+| `border-image`, and an SVG as a `background` | both | the edge has the color of the `border`, and no picture is shown; an `<img>` shows an SVG |
+| `subgrid` | both | the grid within has columns of its own |
+| `:not()` around several elements, `:not(.a .b)`, and `:nth-child(2 of .a)` | both | the rule does not count; give the element a class |
+| A `clip-path` that moves, or one in a `@keyframes` | both | it changes at once, and in the steps nothing is cut; move an `<svg>` |
 | Depth in a turn: `perspective`, also as `perspective(…)` in a `transform` | both | the first looks flat, and with the second the whole `transform` is left out; use `rotateY()` alone, which looks flat |
 | A `z-index` below 0 in a box with a background, while a `transform` or an `opacity` moves or fades the box | both | the second time it lies over what else is in the box; give the box itself `z-index: 0` |
 | Words filled with a gradient, `background-clip: text` | Android | a filled box is shown; give them one `color` |
@@ -94,6 +106,10 @@ The small ones first.
   `apis/letters/font-file.js`, and paint a shape for each layer. The font of a Mac keeps pictures instead.
 - **`drawImage()` of an `<svg>`.** On the desktop its text can go into the drawing as it is. Android has to make a picture of it
   first.
+- **`::first-letter` and `counter()`.** The page could put the letter in a box of its own, as it does with `::before`, and count as it
+  numbers the items of a list (`elements/lists/markers.ts`).
+- **`columns`.** Put the children in as many boxes beside each other, by how tall Lynx has laid them out.
+- **An SVG as a `background`.** An `<svg>` behind what is in the box, as an `<img>` has one (`elements/image/vector.ts`).
 - **`filter`.** The desktop's Lynx has filters for blur and colours, which shadows use already. `elements/canvas/raster.ts` needs the
   same for reading pixels. Android's own canvas can blur and change colours. Keep a filter's area small: Lynx leaves out one that is
   much larger than the screen.
@@ -114,7 +130,7 @@ The small ones first.
 
 ## To find out first
 
-- **`clip-path`, `mix-blend-mode`, `perspective` and words with a gradient.** Whether Lynx has a name of its own for each. Its desktop and
+- **`mix-blend-mode`, `perspective` and words with a gradient.** Whether Lynx has a name of its own for each. Its desktop and
   Android differ in the last one.
 - **`drawImage()` of a `<video>`.** Whether Android's player can give the frame that it shows.
 - **An app for the desktop that others can install.** How to pack Lynxtron with an app's bundle.

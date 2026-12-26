@@ -150,3 +150,125 @@ it('compares an attribute in each of the ways CSS has, and sees a field without 
   field.value = 'Ama';
   expect(marked([field], 'aw-placeholder-shown')).toEqual([false]);
 });
+
+/** The words in an element's Lynx elements, one after the other. */
+const wordsIn = (element: FakeElement & { text?: string }): string => element.text ?? element.children.map(wordsIn).join('');
+
+it('puts a ::before only where the elements around ask for it, and none where a rule takes it back', () => {
+  stubGlobal('__CreateRawText', (text: string) => Object.assign(make(), { text }));
+  const box = styled('.card b::before{content:"!"}.card b.plain::before{content:none}');
+  const card = html('div', '', box);
+  const [one, plain] = [html('b', '', card), html('b', 'plain', card)];
+  const shown = () => {
+    flushPage();
+    return [one, plain].map((node) => wordsIn(node.element as unknown as FakeElement));
+  };
+  expect(shown()).toEqual(['', '']);
+  card.className = 'card';
+  expect(shown()).toEqual(['!', '']);
+  plain.className = '';
+  expect(shown()).toEqual(['!', '!']);
+  card.className = '';
+  expect(shown()).toEqual(['', '']);
+});
+
+it('marks the items of a list, by its sort, by its style and by their place', () => {
+  stubGlobal('__CreateRawText', (text: string) => Object.assign(make(), { text }));
+  const box = styled('.none{list-style:none}.roman{list-style-type:upper-roman}.flat{display:flex}');
+  const list = (tag: string, name: string, items: number, inside = box) => {
+    const made = html(tag, name, inside);
+    return { made, items: Array.from({ length: items }, () => html('li', '', made)) };
+  };
+  const shown = (items: readonly Node[]) => {
+    flushPage();
+    return items.map((node) => wordsIn(node.element as unknown as FakeElement));
+  };
+  const [plain, numbered, none, roman] = [list('ul', '', 1), list('ol', '', 3), list('ul', 'none', 1), list('ol', 'roman', 2)] as const;
+  expect(shown(plain.items)).toEqual(['•']);
+  expect(shown(numbered.items)).toEqual(['1.', '2.', '3.']);
+  expect(shown(none.items)).toEqual(['']);
+  expect(shown(roman.items)).toEqual(['I.', 'II.']);
+  expect(shown(list('ul', '', 1, plain.items[0]).items)).toEqual(['◦']);
+
+  numbered.items[0]!.remove();
+  numbered.made.setAttribute('start', '9');
+  expect(shown(numbered.items.slice(1))).toEqual(['9.', '10.']);
+  numbered.items[2]!.className = 'flat';
+  numbered.made.className = 'none';
+  expect(shown(numbered.items.slice(1))).toEqual(['', '']);
+});
+
+/** An element with what Lynx's events of it reach. */
+interface HeardElement extends FakeElement {
+  heard?: Map<string, (event: unknown) => void>;
+  styles?: string;
+}
+
+function hearing(): void {
+  stubGlobal('__AddEventListener', (element: HeardElement, name: string, heard: (event: unknown) => void) => { (element.heard ??= new Map()).set(name, heard); });
+  stubGlobal('__SetInlineStyles', (element: HeardElement, styles: string) => { element.styles = styles; });
+  stubGlobal('__GetComputedStyleByKey', () => '');
+}
+
+const nextTimers = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+const lynxOf = (node: Node) => node.element as unknown as HeardElement;
+
+it('gives an element a class while the mouse is over it, and watches no other', async () => {
+  hearing();
+  const box = styled('.go:hover .label{color:red}');
+  const [go, other] = [html('div', 'go', box), html('div', 'label', box)];
+  flushPage();
+  expect([lynxOf(go).heard?.has('mouseenter') === true, lynxOf(other).heard?.has('mouseenter') === true]).toEqual([true, false]);
+  lynxOf(go).heard!.get('mouseenter')!({});
+  await nextTimers();
+  expect(marked([go], 'aw-hover')).toEqual([true]);
+  lynxOf(go).heard!.get('mouseleave')!({});
+  await nextTimers();
+  expect(marked([go], 'aw-hover')).toEqual([false]);
+
+  stubGlobal('SystemInfo', { platform: 'Android' });
+  expect(lynxOf(html('div', 'go', box)).heard?.has('mouseenter')).toBeUndefined();
+});
+
+it('writes a shape, and the classes of a container, for the size that Lynx tells', async () => {
+  hearing();
+  const box = styled('.tri{clip-path:polygon(0 0,100% 0,50% 100%)}.list{container-type:inline-size}@container (min-width:400px){.card{color:red}}');
+  const [tri, list] = [html('div', 'tri', box), html('div', 'list', box)];
+  flushPage();
+  const laid = async (width: number, height: number) => {
+    [tri, list].forEach((node) => lynxOf(node).heard!.get('layoutchange')!({ detail: { width, height } }));
+    await nextTimers();
+  };
+  await laid(300, 100);
+  expect(lynxOf(tri).styles).toContain('clip-path: path("M0 0 L300 0 L150 100 Z")');
+  expect(marked([list], 'aw-size-0')).toEqual([false]);
+  await laid(500, 100);
+  expect(lynxOf(tri).styles).toContain('L500 0 L250 100 Z');
+  expect(marked([list], 'aw-size-0')).toEqual([true]);
+  tri.className = '';
+  flushPage();
+  expect(lynxOf(tri).styles).not.toContain('clip-path');
+});
+
+it('shows a drawing that an <img> names as one, as large as it says', async () => {
+  hearing();
+  const attributes = new Map<unknown, Record<string, unknown>>();
+  stubGlobal('__SetAttribute', (element: unknown, name: string, value: unknown) => { attributes.set(element, { ...attributes.get(element), [name]: value }); });
+  const made: string[] = [];
+  stubGlobal('__CreateElement', (tag: string) => { made.push(tag); return make(); });
+  const { drawingToFill, isDrawing, sizeOfDrawing } = await import('../../elements/image/vector');
+  const box = styled('.a{color:red}');
+  const image = html('img', '', box);
+  let loaded = 0;
+  image.addEventListener('load', (() => { loaded += 1; }) as never);
+  image.setAttribute('src', `data:image/svg+xml,${encodeURIComponent('<?xml version="1.0"?><svg width="40" height="20"><rect/></svg>')}`);
+  await nextTimers();
+  expect(made).toEqual(['svg']);
+  expect(attributes.get(image.element)!.content).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect/></svg>');
+  expect(lynxOf(image).styles).toContain('width: 40px; aspect-ratio: 2');
+  expect(loaded).toBe(1);
+
+  expect(['a.svg', '/b.SVG?x', 'data:image/svg+xml;base64,AA', 'a.png', '/svg/a.jpg', null].map(isDrawing)).toEqual([true, true, true, false, false, false]);
+  expect(sizeOfDrawing('<svg viewBox="0 0 20 10" height="5">')).toEqual({ width: 10, height: 5 });
+  expect(drawingToFill('<svg xmlns="x" viewBox="0 0 2 1"></svg>', 'cover')).toBe('<svg preserveAspectRatio="xMidYMid slice" xmlns="x" viewBox="0 0 2 1"></svg>');
+});

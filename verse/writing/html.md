@@ -200,6 +200,9 @@ Write CSS as you would for a browser. These work on HTML tags beside what [Styli
 - `:checked`, `:disabled`, `:enabled`, `:required`, `:placeholder-shown`, and attributes in any way: `[data-kind="note"]`, `[href^="http"]`
 - `:is()`, `:where()`, `@layer` and rules within rules
 - `::before` and `::after`, with a text or `attr(…)` as their `content`
+- bullets and numbers of lists: `list-style`, `::marker`, and `start`, `reversed` and `value` on the tags
+- `:hover` with a mouse, on the desktop. On a phone it does nothing
+- `@media` of any kind, `(hover: hover)` and `(orientation: landscape)` too, and `@container`
 - `:root[data-theme='dark']`, for [a theme on `<html>`](#a-theme-on-html)
 - `display: grid`, with `grid-template-areas`, named lines, `justify-items` and `justify-self`
 - `overflow: auto` and `overflow-y: auto`, which scroll
@@ -213,8 +216,10 @@ Write CSS as you would for a browser. These work on HTML tags beside what [Styli
 - `:focus`, `:focus-visible` and `:focus-within`, for the field a person types in. Nothing else gets the focus on a phone.
 - gradients of any kind, repeating ones and those with stops in pixels too, also in a variable or in an element's own `style`
 - `calc()` with a variable in any property: `animation-delay: calc(var(--i) * 80ms)`
+- `line-clamp`, `clip-path` of any shape that stays as it is, and `object-fit` with `object-position`
+- an SVG file as a picture: `<img src={logo}>`
 
-The build puts `inset`, `place-items`, `min()`, `max()`, `clamp()`, `color-mix()`, `dvh` and `margin-inline` in words that Lynx
+The build puts `inset`, `place-items`, `min()`, `max()`, `clamp()`, `color-mix()`, `oklch()`, `lab()`, `dvh` and `margin-inline` in words that Lynx
 knows.
 
 What is different:
@@ -225,7 +230,6 @@ What is different:
 - **`ch`** is taken as 0.6 of the letters' size, which is near to most fonts.
 - **`position: sticky` keeps to its `top`** and to nothing else: `bottom` is not followed on the desktop. There it also needs an HTML
   tag, not a `View`.
-- **`:hover`** does nothing.
 - **How tall the text in a `<textarea>` is** cannot be read: its `scrollHeight` is no number (`NaN`). The usual script that has a field
   grow, `height = 'auto'` and then `scrollHeight` in pixels, leaves it at `auto`. The field then grows with what is typed by itself,
   up to its `max-height`, and so does one with `rows="1"`. Give it a `max-height` in your CSS: one that only the script knows is not

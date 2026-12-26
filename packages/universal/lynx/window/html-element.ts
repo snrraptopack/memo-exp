@@ -12,7 +12,7 @@ import { setOwnPageStyle } from '../layout/safe-area';
 import { renewInheritedOnPage } from '../styles/inherited';
 import { liveStyles } from '../styles/live-hook';
 import { onPageHas } from '../styles/has';
-import { attributeFits, reachOfInherited, schemeOfPage, selectedAttributes, setPageClasses, setPageVariables, tellsThoseWithin, withStates } from '../styles/style-notes';
+import { askedMedias, attributeFits, reachOfInherited, schemeOfPage, selectedAttributes, setPageClasses, setPageVariables, tellsThoseWithin, withStates } from '../styles/style-notes';
 import { windowSize } from './device';
 import { pageDocument } from './document';
 import { matchMedia } from './match-media';
@@ -160,7 +160,8 @@ class HtmlElement implements WithAttributes {
       .map(({ className }) => className);
     const before = this.shownClasses.join(' ');
     // Of a page without any, too: `:root:not([data-theme="light"])`.
-    const now = withStates([...this.classList, ...forAttributes, ...this.hasClasses].join(' '), true);
+    const forMedias = askedMedias().filter(({ query }) => this.asks(query).matches).map(({ className }) => className);
+    const now = withStates([...this.classList, ...forAttributes, ...forMedias, ...this.hasClasses].join(' '), true);
     this.shownClasses = now === '' ? [] : now.split(' ');
     setPageClasses(this.shownClasses);
     liveStyles?.renew();
@@ -176,6 +177,16 @@ class HtmlElement implements WithAttributes {
     pageChanged();
   }
 
+  /** A query of the app's styles, which is heard of from now on. */
+  private asks(query: string): ReturnType<typeof matchMedia> {
+    const list = matchMedia(query);
+    if (!asked.has(list)) {
+      asked.add(list);
+      list.addEventListener('change', () => this.show());
+    }
+    return list;
+  }
+
   /** Tell the page whether it is light or dark, if the app has a look of its own and does not just follow the phone. */
   tellScheme(): void {
     const system = darkPhone().matches ? 'dark' : 'light';
@@ -183,6 +194,9 @@ class HtmlElement implements WithAttributes {
     onScheme(scheme === system ? undefined : scheme);
   }
 }
+
+/** The queries that `<html>` hears of. */
+const asked = new WeakSet<object>();
 
 const darkPhone = () => matchMedia('(prefers-color-scheme: dark)');
 

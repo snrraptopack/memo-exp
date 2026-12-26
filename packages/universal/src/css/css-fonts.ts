@@ -59,6 +59,19 @@ export function sayFamilies(declarations: List<CssNode>, fonts: ReadonlySet<stri
     const first = /^(["']?)([^"',()]+)\1\s*,/.exec(value)?.[2]?.trim();
     if (first !== undefined && fonts.has(first)) {
       declarations.replace(item, declarations.createItem(declarationOf([node.property, `"${first}"`])));
+      return;
+    }
+    const [, sort] = /(?:^|,)\s*(serif|monospace|cursive|fantasy)$/.exec(value) ?? [];
+    if (sort !== undefined && (node.property === 'font-family' || value.includes(','))) {
+      declarations.replace(item, declarations.createItem(declarationOf([node.property, `${value}, ${FOR_A_SORT[sort]!}`])));
     }
   });
 }
+
+/** The fonts of a sort by their names. A phone knows the sort (`AppFonts.java`), and the desktop's Lynx only names. */
+const FOR_A_SORT: Readonly<Record<string, string>> = {
+  serif: '"Times New Roman", "Liberation Serif"',
+  monospace: 'Consolas, Menlo, "Liberation Mono", "Courier New"',
+  cursive: '"Comic Sans MS"',
+  fantasy: 'Impact',
+};

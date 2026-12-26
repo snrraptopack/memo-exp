@@ -198,7 +198,10 @@ it('makes ::before, ::after and ::backdrop classes of boxes of their own, and no
     '.card.card.card .dot--before.dot--before.dot--before{width:4px}.on--after.on--after.on--after.aw-checked--after.aw-checked--after.aw-checked--after{}'
       + '.aw-dialog--backdrop.sheet--backdrop.sheet--backdrop.sheet--backdrop{color:red}.aw-before{color:blue}',
   );
-  expect(context.notes.generated).toEqual([{ place: 'before', classes: ['dot'], content: ['', { attribute: 'data-n' }, 'x'] }]);
+  expect(context.notes.generated).toEqual([
+    { place: 'before', classes: ['dot'], under: [['card']], content: ['', { attribute: 'data-n' }, 'x'] },
+    { place: 'after', classes: ['on', 'aw-checked'], content: null },
+  ]);
 });
 
 it('mixes a variable\'s color anew wherever a theme sets the variable', () => {
@@ -234,7 +237,7 @@ it('rewrites width: min(100vw, calc(...)) with the bounded size as width so flex
   );
 });
 
-it('skips :hover in hints/colors, expands padding calc(), and rewrites outline + outline-offset as box-shadow', () => {
+it('notes colors by their state, expands padding calc(), and rewrites outline + outline-offset as box-shadow', () => {
   const css = '.icon-button{color:#444}.icon-button:hover:not(:disabled){color:#111}.new{color:white !important}.rail{padding:calc(16px + env(safe-area-inset-top)) 0 16px}.swatch{outline:2.5px solid var(--swatch);outline-offset:2px}';
   const context = cssContext([css]);
   const out = toLynxCss(css, context);
@@ -245,6 +248,7 @@ it('skips :hover in hints/colors, expands padding calc(), and rewrites outline +
   expect(out).toContain('--aw-ring:0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 0 4.5px var(--swatch);box-shadow:var(--aw-ring)');
   expect(context.notes.colors).toEqual([
     { classes: ['icon-button'], color: '#444' },
+    { classes: ['icon-button', 'aw-hover', 'aw-not-0'], color: '#111' },
     { classes: ['new'], color: 'white', important: true },
   ]);
 });
@@ -465,7 +469,7 @@ it("asks for Lynx's sticky only where it works, and gives the element a level", 
 
 it('says each part of a `font` by itself, as Lynx has none', () => {
   expect(toLynxCss('.a{font:italic 700 2rem/1.1 Syne, serif}'))
-    .toBe('.a{font-style:italic;font-weight:700;font-size:2rem;line-height:1.1;font-family:Syne,serif}');
+    .toBe('.a{font-style:italic;font-weight:700;font-size:2rem;line-height:1.1;font-family:Syne,serif,"Times New Roman","Liberation Serif"}');
   expect(toLynxCss('.a{font:14px "Plus Jakarta Sans"}'))
     .toBe('.a{font-style:normal;font-weight:normal;font-size:14px;font-family:"Plus Jakarta Sans"}');
   // Lynx would look for a font with the name "inherit".
@@ -478,7 +482,7 @@ it('names only the font the app brings, not those a browser has instead', () => 
   expect(out).toContain('--body:"Plus Jakarta Sans"');
   expect(out).not.toContain('sans-serif');
   expect(out).toContain('.a{font-family:"Syne"}');
-  expect(out).toContain('.b{font-family:Georgia,serif}');
+  expect(out).toContain('.b{font-family:Georgia,serif,"Times New Roman","Liberation Serif"}');
 });
 
 it('asks a font the app brings for the weight itself', () => {

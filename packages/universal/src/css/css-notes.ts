@@ -32,6 +32,12 @@ export interface CssNotes {
   readonly schemes: { readonly classes: readonly string[]; readonly on?: 'dark' | 'light'; readonly scheme: 'dark' | 'light' }[];
   /** The classes by which an element changes the styles of those in it (`noteSurroundings`). */
   readonly around?: string[];
+  /** What some `@container` asks of the size of a box, of a name or of any, each with the class for it (`css-containers.ts`). */
+  containers?: { readonly name: string; readonly query: string; readonly className: string }[];
+  /** The classes of the elements that a rule counts for while the mouse is over them, each as they stand together (`:hover`). */
+  hovers?: (readonly string[])[];
+  /** The `@media` that Lynx does not know, each with the class that the page has while it holds (`css-media.ts`). */
+  medias?: { readonly query: string; readonly className: string }[];
   /** What elements are not: `.tab:not(.active)` (`css-states.ts`). */
   states?: StateNote[];
   /** Whether some style selects a field by its `placeholder` being seen (`:placeholder-shown`). */
@@ -136,6 +142,18 @@ export interface StyleHint extends SideHints {
   readonly plain?: true;
   /** Whether a `<summary>` has its triangle, where the rule says so: not with `list-style: none`. */
   readonly marker?: boolean;
+  /** Its `clip-path`, where that has to be said anew for its size (`shared/clips.ts`). Empty where a rule takes that back. */
+  readonly clip?: string;
+  /** Its `object-position`, for a picture. */
+  readonly position?: string;
+  /** Whether some `@container` goes by its size, and its name. */
+  readonly container?: boolean;
+  readonly containerName?: string;
+  /** How many lines its words have at most, `line-clamp`. 0 where a rule takes that back. */
+  readonly lines?: number;
+  /** Its `list-style-type`, `none` or a text in quotes, and whether its marker stands in the line (`elements/lists/`). */
+  readonly list?: string;
+  readonly listInside?: boolean;
   /** Whether this rule sets a `z-index`, so Lynxtron can hide it cleanly when its ancestor leaves. */
   readonly zIndex?: true;
   /** That `z-index`. */
@@ -190,10 +208,12 @@ export interface ScopedVars extends Pick<StyleHint, 'classes' | 'under' | 'media
 /** A rule that gives an element one of them, by its `content`. */
 export interface GeneratedBox {
   readonly place: GeneratedPlace;
-  /** The classes of the element it is in. */
+  /** The classes of the element it is in, and what that has to stand in. */
   readonly classes: readonly string[];
-  /** Its words: each a text, or the name of the element's attribute that has it (`attr(data-count)`). */
-  readonly content: readonly (string | { readonly attribute: string })[];
+  readonly under?: readonly (readonly string[])[];
+  readonly media?: string;
+  /** Its words, or none where the rule takes the box away: each a text, or the name of the element's attribute that has it (`attr(data-count)`). */
+  readonly content: readonly (string | { readonly attribute: string })[] | null;
 }
 
 /** The class for an element with an attribute, with this value where one is asked for. */

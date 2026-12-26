@@ -452,7 +452,8 @@ export function keepApart(node: NativeNode, parent: NativeNode, flex: boolean): 
   const said = placesOf(node);
   const isOpen = [ACROSS, DOWN].some((axis) => !axis.some((side) => isSaid(said[side])));
   const asks = Object.entries(said).some(([name, value]) => isSaid(value) && (!/width|height/.test(name) || value.includes('%') || value.includes('var(')));
-  const around = asks ? countedFrom(parent) : parent;
+  // The marker of an item belongs to that, whatever `position` it has.
+  const around = asks && !node.isMarker ? countedFrom(parent) : parent;
   const standing = isOpen ? flex ? 'flexbox' : 'line' : undefined;
   if (standing === undefined && around === parent) {
     node.apart?.leave();

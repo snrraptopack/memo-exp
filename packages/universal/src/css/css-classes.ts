@@ -5,7 +5,7 @@ import { generate, List, walk, type CssNode, type Rule } from 'css-tree';
 import type { CssNotes } from './css-notes.ts';
 import { SCOPE_ATTRIBUTE_PREFIX, scopeAttribute } from './css-selectors.ts';
 import { HTML_TAGS, placeClass, tagClass } from '../shared/html-tags.ts';
-import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, HTML_CLASS, SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
+import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, HOVER_CLASS, HTML_CLASS, SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
 
 const DISABLED_CLASS = 'aw-disabled';
 const CURRENT_CLASS = 'aw-current';
@@ -22,6 +22,10 @@ export function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
 
   if (node.type === 'PseudoClassSelector' && node.name === 'disabled') {
     return { type: 'ClassSelector', name: DISABLED_CLASS };
+  }
+
+  if (node.type === 'PseudoClassSelector' && node.name === 'hover') {
+    return { type: 'ClassSelector', name: HOVER_CLASS };
   }
 
   if (node.type === 'PseudoClassSelector' && /^focus(?:-visible|-within)?$/.test(node.name)) {

@@ -46,7 +46,7 @@ it('has a rule for an element that two others may meet on, and none for two that
 it('keeps what a wide window adds in the states of the element', () => {
   const css = native('.a { rotate: 3deg } @media (min-width: 600px) { .a { scale: 2 } } .a:hover { translate: 4px }');
   expect(css).toContain('.a{transform:rotate(3deg) scale(2)}');
-  expect(css).toMatch(/\.a:hover\{transform:translate\(4px\) rotate\(3deg\)\}@media [^{]*\{\.a:hover\{transform:translate\(4px\) rotate\(3deg\) scale\(2\)\}\}$/);
+  expect(css).toMatch(/\.a\.aw-hover\{transform:translate\(4px\) rotate\(3deg\)\}@media [^{]*\{\.a\.aw-hover\{transform:translate\(4px\) rotate\(3deg\) scale\(2\)\}\}$/);
 });
 
 it('has an animation keep what the element has beside it', () => {

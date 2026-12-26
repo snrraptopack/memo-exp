@@ -48,6 +48,29 @@ export function withoutLayers(sheets: readonly string[]): string[] {
   });
 }
 
+/** `@property --turn { initial-value: 0deg }`, which Lynx does not know: the page has that value to begin with. */
+export function withFirstValues(css: string): string {
+  if (!/@property\b/.test(css)) {
+    return css;
+  }
+  const ast = parse(css, { parseCustomProperty: false });
+  const values: string[] = [];
+  walk(ast, {
+    visit: 'Atrule',
+    enter(node, item, list) {
+      if (node.name !== 'property' || node.prelude === null || node.block === null || item === null || list === null) {
+        return;
+      }
+      const value = node.block.children.toArray().find((one) => one.type === 'Declaration' && one.property === 'initial-value');
+      if (value?.type === 'Declaration') {
+        values.push(`${generate(node.prelude)}:${generate(value.value)}`);
+      }
+      list.remove(item);
+    },
+  });
+  return `${values.length === 0 ? '' : `:root{${values.join(';')}}`}${generate(ast)}`;
+}
+
 /** Take the layers out of `list`, which is in the layer `outer` and in the conditions `around`. */
 function takeLayers(list: List<CssNode>, outer: string, layers: Layer[], around: readonly Atrule[]): void {
   list.forEach((node, item) => {

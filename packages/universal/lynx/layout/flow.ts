@@ -22,10 +22,11 @@
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { showMarker, unfolded } from '../../elements/details/details';
+import { isList } from '../../elements/lists/markers';
 import type { RowShares } from '../../src/css/css-rows';
 import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../../src/shared/html-tags';
 import { NO_LIMIT } from '../../src/shared/lynx-names';
-import { classesForThoseAfter, hintsOf, notesSides, selectedPlaces, selectsSiblings, type Hints } from '../styles/style-notes';
+import { classesForThoseAfter, generatesByPlace, hintsOf, notesSides, selectedPlaces, selectsSiblings, type Hints } from '../styles/style-notes';
 import { beforeFlush, takeOut } from '../tree/flush';
 import type { NativeNode } from '../tree/native-tree';
 import { isApart, keepApart } from './apart';
@@ -48,6 +49,9 @@ const CONTROL_TAGS: ReadonlySet<string> = new Set(['input', 'select', 'textarea'
 const TEXT = 3;
 
 const NOBODY: readonly NativeNode[] = [];
+
+/** How many lines each text was told to have, of those that were. */
+const linesOf = new WeakMap<ElementRef, number | undefined>();
 
 /** Whether the native tree lays out what is in this tag as HTML. */
 export function isFlowTag(tag: string): boolean {
@@ -256,6 +260,9 @@ export class Flow implements GrowingBox {
     if (isDestroyed() || (!this.changed && amongWords === this.amongWords && hintsOf(this.node) === this.hints)) {
       return;
     }
+    if (generatesByPlace()) {
+      this.node.generateByPlace();
+    }
     this.changed = false;
     this.amongWords = amongWords;
     const wasLayer = this.hints.layer === true;
@@ -270,6 +277,13 @@ export class Flow implements GrowingBox {
 
     if (this.node.localName === 'details') {
       showMarker(this.node);
+    }
+    if (isList(this.node)) {
+      this.node.childNodes.forEach((item) => {
+        if (item.localName === 'li') {
+          item.generate('marker');
+        }
+      });
     }
     const childNodes = unfolded(this.node);
     const hasWords = childNodes.some((child) => child.nodeType === TEXT && child.data !== '');
@@ -304,9 +318,26 @@ export class Flow implements GrowingBox {
     this.become(this.canBeWords(shown, hasWords, flex));
     this.node.setStanding('isPiece', amongWords && !this.isWords);
     this.wanted = this.isWords ? this.pieces(childNodes) : this.boxes(inDrawingOrder(childNodes), flex, markedBefore(childNodes));
+    this.limitLines();
     this.placeFirst(shown);
     if (was !== this.isWords) {
       this.node.parentNode?.flow?.update();
+    }
+  }
+
+  /** Tell the texts how many lines they have at most (`line-clamp`). */
+  private limitLines(): void {
+    const { lines } = this.hints;
+    const texts = this.isWords ? [this.node.element!] : [...this.wrappers.values()].filter(({ sort }) => sort === 'words').map(({ element }) => element);
+    for (const text of texts) {
+      if (lines !== linesOf.get(text)) {
+        linesOf.set(text, lines);
+        __SetAttribute(text, 'text-maxline', lines === undefined || lines === 0 ? '-1' : String(lines));
+        if (!this.isWords) {
+          // Its own element has that from the rule.
+          __AddInlineStyle(text, 'text-overflow', 'ellipsis');
+        }
+      }
     }
   }
 
@@ -827,7 +858,7 @@ function* textsInEach(nodes: readonly NativeNode[]): Generator<number> {
 
 function textsIn(node: NativeNode): number {
   // Words are one text to Lynx, whatever is in them.
-  return node.nodeType === TEXT || node.flow?.isWords === true ? 1 : node.shownNodes.reduce((sum, child) => sum + textsIn(child), 0);
+  return node.nodeType === TEXT || node.flow?.isWords === true ? 1 : node.shownNodes.reduce((sum, child) => sum + (child.isMarker ? 0 : textsIn(child)), 0);
 }
 
 /**

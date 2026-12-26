@@ -62,6 +62,12 @@
   padding-left: 40px;
 }
 
+/* The bullet or the number of an item, beside its first line (`elements/lists/`). */
+.aw-marker {
+  width: 9.5em;
+  text-align: right;
+}
+
 .aw-hr {
   margin: 8px 0;
   border-top: 1px solid #808080;

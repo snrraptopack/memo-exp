@@ -3,13 +3,15 @@
  * `object-fit` where it does.
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
-import { isPhone } from '../../lynx/platform';
+import { isAndroid, isPhone } from '../../lynx/platform';
 import { attributeSize } from '../../lynx/styles/attribute-size';
 import { hintsOf, type Hints } from '../../lynx/styles/style-notes';
 import { afterDrawing } from '../../lynx/tree/after-drawing';
 import { beforeFlush, flushPage } from '../../lynx/tree/flush';
 import { listen } from '../../lynx/tree/listeners';
 import type { NativeNode } from '../../lynx/tree/native-tree';
+import { mediaAddress } from '../../lynx/tree/media-address';
+import { isDrawing } from './vector';
 import { asksAboutPictures, Loading, sizeIn, type Size } from './loading';
 
 export class Picture {
@@ -42,6 +44,17 @@ export class Picture {
       this.asked.natural = this.natural;
     }
     return this.asked;
+  }
+
+  /** How it fills its box, by the CSS. */
+  get fitting(): string | undefined {
+    return hintsFor(this.node).fit;
+  }
+
+  /** The page has read how large its picture is, of one that Lynx tells nothing of (`vector.ts`). */
+  sized(size: Size | undefined): void {
+    this.natural = size;
+    this.fit();
   }
 
   /** Its `src` is another. */
@@ -78,7 +91,7 @@ export class Picture {
   }
 
   /** Which sides its CSS or its attributes give a size. */
-  private sized({ wide, tall }: Hints): { readonly width: boolean; readonly height: boolean } {
+  private givenSides({ wide, tall }: Hints): { readonly width: boolean; readonly height: boolean } {
     const own = this.node.getAttribute('style') ?? '';
     return {
       width: wide === true || this.node.hasAttribute('width') || /(?:^|;)\s*width\s*:/i.test(own),
@@ -90,16 +103,37 @@ export class Picture {
   get style(): string {
     const { node, natural } = this;
     const hints = hintsFor(node);
-    const { width, height } = this.sized(hints);
+    const { width, height } = this.givenSides(hints);
     const over = this.fillsFrame ? 'position: absolute; top: 0px; left: 0px; ' : '';
-    const style = over + attributeSize((name) => node.getAttribute(name));
+    const style = over + this.placed(hints, width && height) + attributeSize((name) => node.getAttribute(name));
     // Its attributes tell its shape before it has loaded, which `width: 100%; height: auto` asks for.
     const ratio = natural === undefined ? this.saidRatio : natural.width / natural.height;
+    if (ratio !== undefined && !width && height && isDrawing(node.getAttribute('src'))) {
+      // Lynx's image is as wide as its height makes it, and its drawing as there is room.
+      return `${style}aspect-ratio: ${ratio}; align-self: flex-start; `;
+    }
     if (ratio === undefined || typeof hints.ratio === 'number' || hints.tall === true || (height && !node.hasAttribute('height'))) {
       return style;
     }
     return `${style}${natural === undefined || width || height ? '' : `width: ${natural.width}px; `}aspect-ratio: ${ratio}; `;
   }
+
+  /**
+   * A picture that fills its box from another place than its middle, `object-position: top`. Lynx's image has no such thing,
+   * and a background has. An Android phone shows nothing either of one with a `clip-path`.
+   */
+  private placed({ fit, position }: Hints, hasBoth: boolean): string {
+    const address = this.node.getAttribute('src');
+    const isOff = position !== undefined && /^(?:cover|contain|none)$/.test(fit ?? '') && !/^(?:center|50%)(?: (?:center|50%))?$/.test(position);
+    const is = hasBoth && address !== null && !isDrawing(address) && (isOff || (this.node.clip !== undefined && isAndroid()));
+    if (is !== this.isPlaced) {
+      this.isPlaced = is;
+      this.node.kind!.applyAttribute!(this.node.element!, 'src', is ? '' : address);
+    }
+    return is ? `background-image: url("${mediaAddress(address)}"); background-size: ${fit === 'none' ? 'auto' : fit === 'cover' || fit === 'contain' ? fit : '100% 100%'}; background-position: ${position ?? 'center'}; background-repeat: no-repeat; ` : '';
+  }
+
+  private isPlaced = false;
 
   /** How much wider than tall `width="800" height="400"` say it is. */
   private get saidRatio(): number | undefined {
@@ -114,7 +148,7 @@ export class Picture {
       return;
     }
     const hints = hintsFor(this.node);
-    const { width, height } = this.sized(hints);
+    const { width, height } = this.givenSides(hints);
     // An `<img>` whose box already has both width and height in CSS/attributes does not need Lynx's
     // `auto-size`; leaving `auto-size` on forces Android Fresco to decode the full raw bitmap instead
     // of decoding at the rendered view size, which exhausts the bitmap pool on image-heavy pages.

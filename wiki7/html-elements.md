@@ -67,6 +67,12 @@ rule asks for classes further out, such as `.hero h1`, those of the elements aro
   ([css-states.ts](../packages/universal/src/css/css-states.ts)). `.tab:not(.active)` is `.tab.aw-not-0`, and the page works that out from
   the element's other classes. For `:has()` it looks into the elements before each flush in which a class, or an element, has changed
   ([has.ts](../packages/universal/lynx/styles/has.ts)). An app without a `:has()` does none of that.
+- **`:hover` is a class** that the page gives as the mouse comes and goes ([hover.ts](../packages/universal/lynx/tree/hover.ts)), and only to those that
+  a rule names with it.
+- **What `@media` asks beyond the size and the dark look** is a class of the page while it holds
+  ([css-media.ts](../packages/universal/src/css/css-media.ts)), and `@container` one of the box
+  ([css-containers.ts](../packages/universal/src/css/css-containers.ts)). Both are read by
+  [media-query.ts](../packages/universal/lynx/window/media-query.ts), as `matchMedia` is.
 - **`@layer` is an order.** [css-cascade.ts](../packages/universal/src/css/css-cascade.ts) puts the rules of the layers first, over all style sheets
   of the app, and writes the classes of the later ones as often as it takes to win over the earlier.
 - **The `width` and `height` of an `<img>` and an `<svg>`** weigh less than any rule, as in a browser. They are variables on the element
@@ -74,6 +80,11 @@ rule asks for classes further out, such as `.hero h1`, those of the elements aro
   give its shape until it has loaded, so `width: 100%; height: auto` keeps the room it will need.
 - **The first styles** a browser gives the tags are in [html.css](../packages/universal/lynx/styles/html.css).
 - **Nested rules** are taken apart by Lightning CSS, before the rest.
+- **A marker of a list** is a box of our own beside the item ([markers.ts](../packages/universal/elements/lists/markers.ts)).
+- **A shape by the size of its box**, such as a `polygon()`, the page writes as a `path()` in pixels
+  ([clips.ts](../packages/universal/lynx/layout/clips.ts)).
+- **An `<img>` with an SVG** has Lynx's `<svg>` in its place ([vector.ts](../packages/universal/elements/image/vector.ts)), and one with an
+  `object-position` a background ([picture.ts](../packages/universal/elements/image/picture.ts)), as Lynx's image has neither.
 - **What Lynx lacks** is said in other words by [css-values.ts](../packages/universal/src/css/css-values.ts). Lynx leaves out a
   declaration it does not know without a word.
 - **Rsbuild's own Lightning CSS step is off.** It joins `top`, `right`, `bottom` and `left` into `inset`, which Lynx does not know.

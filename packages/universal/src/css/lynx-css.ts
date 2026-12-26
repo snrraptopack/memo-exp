@@ -59,17 +59,21 @@ import { noteHints, pushHint } from './css-hints.ts';
 import { insetsAsVariables } from './css-insets.ts';
 import { noteLifts, notePaints, raiseSticky, steadyLayers } from './css-layers.ts';
 import { movesAsTransform } from './css-moves.ts';
+import { containersAsClasses } from './css-containers.ts';
+import { mediaAsClasses } from './css-media.ts';
 import { mediaOf } from './css-read.ts';
 import { heightRules } from './css-rows.ts';
 import { gatherRules } from './css-rules.ts';
 import { siblingsAsClasses } from './css-siblings.ts';
 import { sidesOf } from './css-sides.ts';
 import { growWithWindow } from './css-sizes.ts';
-import { statesAsClasses } from './css-states.ts';
+import { noteHovers, statesAsClasses } from './css-states.ts';
 import { holdSteps } from './css-steps.ts';
 import { nameSums } from './css-sums.ts';
 import { noteBreakpoints, noteInherited, notePageVars, noteScheme, noteScopedVars, noteSurroundings } from './css-themes.ts';
 import { valueOf } from './css-values.ts';
+
+import { plainWideColors } from '../shared/wide-colors.ts';
 
 export { cssContext };
 
@@ -79,7 +83,7 @@ export function flatCss(css: string): string {
   // their order around. It keeps what it does not know, so those have another name while it works (`css-moves.ts` does this).
   const hidden = css.replace(/(?<![\w-])(translate|rotate|scale)(?=\s*:)/g, '-aw-$1');
   const { code } = transform({ filename: 'style.css', code: Buffer.from(hidden), include: Features.Nesting, errorRecovery: true });
-  return code.toString().replace(/(?<![\w-])-aw-(translate|rotate|scale)(?=\s*:)/g, '$1');
+  return plainWideColors(code.toString().replace(/(?<![\w-])-aw-(translate|rotate|scale)(?=\s*:)/g, '$1'));
 }
 
 /** `css` as Lynx takes it. What it can't take, but the native tree can do, is noted in the context. */
@@ -93,6 +97,8 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
     notes.insets = insets;
   }
   writeOutChoices(ast);
+  mediaAsClasses(ast, notes);
+  containersAsClasses(ast, notes);
   gatherRules(ast);
   gridByPart(ast);
   const overlays = rowPlaces(ast);
@@ -113,6 +119,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   });
 
   idsAsClasses(ast, notes);
+  walk(ast, { visit: 'Rule', enter: (rule) => noteHovers(rule, notes) });
   walk(ast, { visit: 'Rule', enter: (rule) => statesAsClasses(rule, notes, context.stylesTags) });
   walk(ast, { visit: 'Rule', enter: (rule) => siblingsAsClasses(rule, notes, context.stylesTags) });
 
@@ -128,7 +135,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
     enter(rule, item, list) {
       const media = mediaOf(this.atrule);
       noteScheme(rule, media, notes);
-      generatedAsClasses(rule, notes);
+      generatedAsClasses(rule, media, notes);
       starsForTags(rule);
       takeBackdropBlur(rule, notes);
       if (takeMarkers(rule, media, notes) && item !== null && list !== null) {

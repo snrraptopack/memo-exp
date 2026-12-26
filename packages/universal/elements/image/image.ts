@@ -13,7 +13,11 @@
  */
 import { mediaAddress } from '../../lynx/tree/media-address';
 import { HTML_EVENTS, SHOWN_EVENTS, type NativeKind } from '../../lynx/tree/native-kind';
+import type { ElementEvent } from '@lynx-js/type-element-api';
+import { flushPage } from '../../lynx/tree/flush';
+import type { NativeNode } from '../../lynx/tree/native-tree';
 import { Picture } from './picture';
+import { drawingAt, drawingToFill, isDrawing, sizeOfDrawing } from './vector';
 
 /** How `<Image fit>` fills its box, as Lynx's image `mode`. */
 const FIT_MODES: Readonly<Record<string, string>> = {
@@ -37,7 +41,8 @@ export const image: NativeKind = {
   },
   applyAttribute(element, name, value) {
     if (name === 'src') {
-      __SetAttribute(element, 'src', mediaAddress(value));
+      // Lynx's image knows no drawing, and would tell of an error (`vector.ts`).
+      __SetAttribute(element, 'src', isDrawing(value) ? '' : mediaAddress(value));
     } else if (name === 'fit') {
       __SetAttribute(element, 'mode', FIT_MODES[value ?? 'fill'] ?? 'scaleToFill');
     } else if (name === 'alt') {
@@ -46,7 +51,65 @@ export const image: NativeKind = {
       __SetAttribute(element, 'accessibility-label', label);
     }
   },
+  attributeChanged(node, name) {
+    if (name === 'src') {
+      showSource(node);
+    }
+  },
 };
+
+/** What an `<img>` or an `<Image>` is while its picture is a drawing. */
+function drawnImage(kind: NativeKind): NativeKind {
+  return {
+    ...kind,
+    create: (pageId) => __CreateElement('svg', pageId),
+    applyAttribute(element, name, value) {
+      if (name === 'alt') {
+        kind.applyAttribute!(element, name, value);
+      }
+    },
+  };
+}
+
+/** Which of the two an element is, for each kind. */
+const drawn = new Map<NativeKind, NativeKind>();
+const plain = new Map<NativeKind, NativeKind>();
+
+/** Have `node` show the drawing that its `src` names, or be Lynx's image again. */
+function showSource(node: NativeNode): void {
+  const address = node.getAttribute('src');
+  const kind = node.kind!;
+  const usual = plain.get(kind) ?? kind;
+  let next = usual;
+  if (isDrawing(address)) {
+    next = drawn.get(usual) ?? drawnImage(usual);
+    drawn.set(usual, next);
+    plain.set(next, usual);
+  }
+  if (next !== kind) {
+    node.kind = next;
+    node.swapElement(next.create(node.pageId!), false);
+  }
+  if (next === usual || address === null) {
+    return;
+  }
+  const isStill = () => node.getAttribute('src') === address && node.element !== undefined;
+  void drawingAt(address).then((text) => {
+    if (isStill()) {
+      node.runFromPage(() => {
+        const size = sizeOfDrawing(text);
+        __SetAttribute(node.element!, 'content', drawingToFill(text, node.picture?.fitting ?? node.getAttribute('fit') ?? undefined));
+        node.picture?.sized(size);
+        node.dispatchNative('load', { type: 'load', detail: size ?? {} } as unknown as ElementEvent);
+        flushPage();
+      });
+    }
+  }, () => {
+    if (isStill()) {
+      node.runFromPage(() => node.dispatchNative('error', { type: 'error', detail: {} } as unknown as ElementEvent));
+    }
+  });
+}
 
 /** `<img>`: as big as the picture to begin with. */
 export const htmlImage: NativeKind = {
@@ -69,6 +132,7 @@ export const htmlImage: NativeKind = {
       node.picture!.fit();
     } else if (/^src$/i.test(name)) {
       node.picture!.sourceChanged();
+      showSource(node);
     }
   },
 };

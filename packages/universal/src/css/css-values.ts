@@ -3,6 +3,8 @@
  * a declaration it does not know, in silence.
  */
 import { generate, parse, type CssNode, type Declaration } from 'css-tree';
+import { isClipBySize } from '../shared/clips.ts';
+import { filterByPart } from './css-filters.ts';
 import { chosenSize, withPlainChoices } from './css-sizes.ts';
 import { isEasing, withEase, withEaseNamed } from '../shared/easings.ts';
 import { NO_LIMIT } from '../shared/lynx-names.ts';
@@ -95,7 +97,7 @@ export function nativeDeclarations(
     return [[property, withEaseNamed(value)]];
   }
 
-  if (property === 'display' && /^(?:block|flow-root|list-item)$/.test(value)) {
+  if (property === 'display' && /^(?:block|flow-root|list-item|table)$/.test(value)) {
     // Lynx has a `block`, whose children are only as wide as what is in them. Its `linear` lays out as a browser's
     // block does: one under another, each as wide as the box.
     return [[property, 'linear']];
@@ -121,6 +123,17 @@ export function nativeDeclarations(
   if (property === 'display' && value === 'inline-flex') {
     // Lynx does not support `inline-flex` and silently drops it; `flex` preserves horizontal row layout and alignment.
     return [[property, 'flex']];
+  }
+  if (/^(?:min-|max-)?width$/.test(property) && value === 'min-content') {
+    // Lynx has none, and made it as wide as there is room.
+    return [[property, 'fit-content']];
+  }
+  if (/^(?:-webkit-)?line-clamp$|^-webkit-box-orient$/.test(property)) {
+    // The page tells the text how many lines it has (`Flow.limitLines`).
+    return /clamp$/.test(property) && /^\d+$/.test(value) ? [['text-overflow', 'ellipsis'], ['overflow', 'hidden']] : [];
+  }
+  if (property === 'display' && value === '-webkit-box') {
+    return [[property, 'linear']];
   }
   if (property === 'display' && value === 'inline-grid') {
     return [[property, 'grid']];
@@ -148,6 +161,29 @@ export function nativeDeclarations(
 
   if ((property === 'padding' || property === 'margin') && value.includes('calc(')) {
     return bySide(value, (side) => `${property}-${side}`);
+  }
+
+  if (property === 'filter') {
+    return filterByPart(value);
+  }
+  if (/^text-decoration(?:-style)?$/.test(property) && /\b(?:dotted|wavy)\b/.test(value)) {
+    // The desktop draws no line at all for these two. A phone's page sets the variables (`pageVariables`, `lynx/layout/sticky.ts`).
+    return [[property, value.replace(/\b(dotted|wavy)\b/g, 'var(--aw-$1, dashed)')]];
+  }
+  if (/^(?:-webkit-)?clip-path$/.test(property)) {
+    // One by the size of its box the page writes (`lynx/layout/clips.ts`).
+    return [['clip-path', isClipBySize(value) ? 'none' : value]];
+  }
+  if (/^container(?:-type|-name)?$/.test(property)) {
+    return [];
+  }
+  if (property === 'background-attachment') {
+    // A box of Lynx's takes its picture along. With a word for another way, it had none.
+    return [];
+  }
+  if (/^background(?:-image)?$/.test(property) && /(?:^|[\s,)])(?:fixed|local)(?=$|[\s,])/.test(value)) {
+    const plain = commaParts(value).map((layer) => words(layer).filter((word) => word !== 'fixed' && word !== 'local').join(' ')).join(', ');
+    return nativeDeclarations(property, plain, variables, mixes, paints);
   }
 
   if (property === 'inset') {

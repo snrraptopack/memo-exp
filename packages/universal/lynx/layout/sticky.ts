@@ -38,7 +38,7 @@ export function hasSticky(): boolean {
 /** What the page's own element says for all in it. */
 export function pageVariables(): string {
   // The second: a box stays the one layer it may become (`steadyLayers`, there too).
-  return hasSticky() ? '--aw-sticky: sticky; --aw-steady: translateX(0px);' : '';
+  return hasSticky() ? '--aw-sticky: sticky; --aw-steady: translateX(0px); --aw-dotted: dotted; --aw-wavy: wavy;' : '';
 }
 
 /** How the element is positioned on desktop: in normal flow (with optional `translateY`) or pinned `fixed`. */

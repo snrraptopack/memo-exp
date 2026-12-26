@@ -8,6 +8,8 @@ import { isLayerBy } from './css-layers.ts';
 import type { CssNotes, StyleHint } from './css-notes.ts';
 import { classesAround, classesOfSubject, isForPage, isForPart, isTransientSelector } from './css-selectors.ts';
 import { valueOf } from './css-values.ts';
+import { containerIn } from './css-containers.ts';
+import { isClipBySize } from '../shared/clips.ts';
 import { isEasing } from '../shared/easings.ts';
 import { movesInRule, PLAYS_IN, UNMOVED, type Move } from '../shared/moves.ts';
 import { placesIn, type PlacedBy } from '../shared/places.ts';
@@ -121,8 +123,29 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
       }
     } else if (node.property === 'grid-row' && /^[1-9]/.test(value)) {
       hint.row = parseInt(value, 10);
-    } else if (/^list-style(?:-type)?$/.test(node.property) && /\bnone\b/.test(value)) {
-      hint.marker = false;
+    } else if (/^(?:-webkit-)?clip-path$/.test(node.property)) {
+      if (isClipBySize(value) || notes.hints.some(({ clip }) => clip !== undefined)) {
+        hint.clip = isClipBySize(value) ? value : '';
+      }
+    } else if (node.property === 'object-position') {
+      hint.position = value;
+    } else if (/^container(?:-type|-name)?$/.test(node.property)) {
+      const { name, is } = containerIn(node.property, value)!;
+      Object.assign(hint, is === undefined ? {} : { container: is }, name === undefined ? {} : { containerName: name });
+    } else if (/^(?:-webkit-)?line-clamp$/.test(node.property)) {
+      hint.lines = /^\d+$/.test(value) ? Number(value) : 0;
+    } else if (/^list-style(?:-type|-position)?$/.test(node.property)) {
+      const position = /\b(inside|outside)\b/.exec(value)?.[1];
+      if (position !== undefined || node.property === 'list-style') {
+        hint.listInside = position === 'inside';
+      }
+      const type = /(["']).*\1/s.exec(value)?.[0] ?? words(value).find((word) => !/^(?:inside|outside|inherit|initial|unset)$|\(/.test(word));
+      if (type !== undefined && node.property !== 'list-style-position') {
+        hint.list = type;
+        if (type === 'none') {
+          hint.marker = false;
+        }
+      }
     } else if (node.property === 'position') {
       position = value;
       say('layered', value !== 'static');
