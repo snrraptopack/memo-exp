@@ -26,6 +26,7 @@ import {
   withCacheControl,
   type InternalServerFunctionRoute,
 } from './handler-results';
+import { InnerRequest } from './inner-request';
 import { isPending, promised, settled, type Answer } from './answer';
 import { BodyTooLargeError } from './request-body';
 import type { AnswerLimit } from './request-timeout';
@@ -954,7 +955,7 @@ export function createServerRouter<
     if (call.tracer !== undefined) Object.defineProperty(created, TRACE, { value: call.tracer });
     // A live read checks its access again before each later read (`live-access.ts`): the same
     // middleware, as a new request with these headers and fresh state. Nothing else pays for it.
-    if (route?.checksAccess === 'always' || (route?.checksAccess === 'live' && request.headers.get('x-aw-stream') === 'live')) {
+    if (route?.checksAccess === 'always' || (route?.checksAccess === 'live' && InnerRequest.streamMode(request) === 'live')) {
       const checkAccess: LiveAccessCheck = (signal) => checkAccessAgain(call, signal);
       Object.defineProperty(created, LIVE_HEARTBEAT_INTERVAL, { value: liveHeartbeatInterval });
       Object.defineProperty(created, LIVE_ACCESS, { value: checkAccess });

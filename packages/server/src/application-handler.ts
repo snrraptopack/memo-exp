@@ -23,6 +23,7 @@ import {
   type RequestScope,
 } from './http-router';
 import { makeServerPageFetch } from './handler-results';
+import { forwardedHeaders, InnerRequest, signalOf } from './inner-request';
 import { hostText, textResponse } from './json-check';
 import { renderForDocument } from './render';
 import {
@@ -244,12 +245,8 @@ const activeServerContext = createStorage<ActiveServerContext>(
 );
 const MAX_DISPATCH_DEPTH = 8;
 const DEFAULT_TIMEOUT = 10_000;
-/**
- * A browser attaches these to its own same-origin `fetch`. In-memory dispatch
- * stands in for that request, so it carries them from the page request unless
- * the call sets them explicitly.
- */
-const FORWARDED_REQUEST_HEADERS = ['cookie', 'authorization', 'accept-language', 'user-agent'];
+/** A path and query the URL standard keeps as they are written: no other host's, and no `.` or `..` in it. */
+const PLAIN_PATH = /^\/(?!\/)(?!.*\/(?:\.|%2e))[\w\-.~!$&()*+,;=:@%/?]*$/i;
 
 function prepareDocument<
   TLocals extends object,
@@ -355,34 +352,36 @@ function createServerFetch<
   parent: ServerContext<TLocals, TPlatform, TServices>,
   hostFetch: typeof globalThis.fetch,
 ): typeof globalThis.fetch {
+  const routes = (pathname: string, method: string): boolean =>
+    router.matches(pathname, method) || router.allowedMethods(pathname).length > 0;
+  /** The request for one of the application's own routes, or `undefined` for anything else. */
+  const ownRequest = (input: RequestInfo | URL, init: RequestInit | undefined): Request | undefined => {
+    if (typeof input !== 'string' || init === undefined || !PLAIN_PATH.test(input)) return undefined;
+    const query = input.indexOf('?');
+    const inner = InnerRequest.of(parent.url.origin + input, parent.request, init);
+    return inner !== undefined && routes(query === -1 ? input : input.slice(0, query), inner.method) ? inner : undefined;
+  };
   return ((input, init) => {
-    const url = new URL(
-      input instanceof Request ? input.url : String(input),
-      parent.url,
-    );
-    const signals = [
-      parent.request.signal,
-      input instanceof Request ? input.signal : undefined,
-      init?.signal ?? undefined,
-    ].filter((signal): signal is AbortSignal => signal !== undefined);
-    const signal = signals.length < 2
-      ? signals[0]
-      : AbortSignal.any(signals);
-    const requestInit: RequestInit = {
-      ...init,
-      ...(signal === undefined ? {} : { signal }),
-    };
-    const request = input instanceof Request
-      ? new Request(input, requestInit)
-      : new Request(url, requestInit);
-    const sameOriginRoute = url.origin === parent.url.origin &&
-      (router.matches(url.pathname, request.method) ||
-        router.allowedMethods(url.pathname).length > 0);
-    if (!sameOriginRoute) return hostFetch(request);
-    const headers = new Headers(request.headers);
-    for (const name of FORWARDED_REQUEST_HEADERS) {
-      const value = parent.request.headers.get(name);
-      if (value !== null && !headers.has(name)) headers.set(name, value);
+    let request = ownRequest(input, init);
+    if (request === undefined) {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        parent.url,
+      );
+      const signal = signalOf([
+        parent.request.signal,
+        input instanceof Request ? input.signal : undefined,
+        init?.signal,
+      ]);
+      const asked = new Request(input instanceof Request ? input : url, {
+        ...init,
+        ...(signal === undefined ? {} : { signal }),
+      });
+      if (url.origin !== parent.url.origin || !routes(url.pathname, asked.method)) return hostFetch(asked);
+      // A browser attaches these to its own same-origin `fetch`. In-memory dispatch
+      // stands in for that request, so it carries them from the page request unless
+      // the call sets them explicitly.
+      request = new Request(asked, { headers: forwardedHeaders(asked.headers, parent.request) });
     }
     const current = activeServerContext.getStore();
     const dispatchDepth = (current?.dispatchDepth ?? 0) + 1;
@@ -400,7 +399,7 @@ function createServerFetch<
         >,
         dispatchDepth,
       },
-      () => router.dispatch(new Request(request, { headers }), {
+      () => router.dispatch(request, {
         // In-memory delivery is an optimization, not a different request-state
         // contract. Each derived dispatch initializes state exactly like the
         // equivalent browser request, so parallel server functions cannot

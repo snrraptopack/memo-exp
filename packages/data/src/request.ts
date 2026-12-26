@@ -23,7 +23,17 @@ function schemaId(schema: StandardSchemaV1 | undefined): string {
   return String(id);
 }
 
+/** One name and value that `URLSearchParams` writes as they are, which most reads have. */
+const PLAIN_PAIR = /^[\w*.-]+=[\w*.-]*$/;
+
 function appendQuery(url: string, query: Query | undefined): string {
+  if (!url.includes('?') && !url.includes('#')) {
+    if (query === undefined) return url;
+    const names = Object.keys(query);
+    const value = names.length === 1 ? query[names[0]!] : undefined;
+    const pair = typeof value === 'string' || typeof value === 'number' ? `${names[0]}=${value}` : '';
+    if (PLAIN_PAIR.test(pair)) return `${url}?${pair}`;
+  }
   const hashIndex = url.indexOf('#');
   const withoutHash = hashIndex === -1 ? url : url.slice(0, hashIndex);
   const queryIndex = withoutHash.indexOf('?');
@@ -61,6 +71,7 @@ export function resolveRequestURL(
 }
 
 export function normalizedHeaders(headers: HeadersInit | undefined): string {
+  if (headers === undefined) return '';
   const normalized = new Headers(headers);
   return [...normalized.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
@@ -256,11 +267,53 @@ export async function decodeResponse(
     );
   }
 
-  return schema === undefined ? data : validateValue(schema, data);
+  if (schema !== undefined) return validateValue(schema, data);
+  if (typeof data === 'object' && data !== null) parsedJson.add(data);
+  return data;
+}
+
+/** What `response.json()` gave a request with no schema: plain objects and arrays, with no getters. */
+const parsedJson = new WeakSet<object>();
+
+export function isParsedJson(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && parsedJson.has(value);
 }
 
 export function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+}
+
+/**
+ * What stops one request. Its `AbortSignal` is made when something asks for it: a server function
+ * a page reads on its own server is over before anything could, and on Node a signal and its
+ * listeners cost more than the call.
+ */
+export class Cancellation {
+  #controller: AbortController | undefined;
+  #stop: ((reason: unknown) => void) | undefined;
+
+  get signal(): AbortSignal {
+    return (this.#controller ??= new AbortController()).signal;
+  }
+
+  get aborted(): boolean {
+    return this.#controller?.signal.aborted === true;
+  }
+
+  abort(reason?: unknown): void {
+    const { signal } = this;
+    this.#controller!.abort(reason);
+    this.#stop?.(abortReason(signal));
+  }
+
+  /** `operation`'s result, or a rejection as soon as this is aborted, whatever `operation` does. */
+  race<T>(operation: () => PromiseLike<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.#stop = reject;
+      // One that throws at once rejects, as an executor's throw does.
+      operation().then(resolve, reject);
+    });
+  }
 }
 
 /** Reject client interest immediately even when a custom fetcher ignores signals. */

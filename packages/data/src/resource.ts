@@ -30,6 +30,7 @@ import {
 import {
   abortable,
   abortReason,
+  Cancellation,
   decodeResponse,
   fetchIdentity,
   normalizeFetchMethod,
@@ -167,7 +168,7 @@ class FetchEntry {
   hasData = false;
   cache: Exclude<FetchCache, false>;
   request: Promise<unknown> | null = null;
-  controller: AbortController | null = null;
+  controller: Cancellation | null = null;
   operationId = createRequestId();
   private pendingOperationId: string | null = null;
   private generation = 0;
@@ -269,6 +270,17 @@ class FetchEntry {
     this.pendingOperationId = null;
   }
 
+  /** Asks for the data. What the request is made with is read by whoever makes a real one of it. */
+  private transport(cancellation: Cancellation): Promise<Response> {
+    const { url, method, headers, body } = this.descriptor;
+    return this.store.environment.fetch()(url, {
+      method,
+      get headers() { return headers ?? new Headers(); },
+      body,
+      get signal() { return cancellation.signal; },
+    });
+  }
+
   start(force = false): Promise<unknown> {
     if (this.request !== null) return this.request;
     if (!force && this.hasData) {
@@ -280,7 +292,7 @@ class FetchEntry {
     this.store.restoration?.release(this);
     this.operationId = this.pendingOperationId ?? createRequestId();
     this.pendingOperationId = null;
-    const controller = new AbortController();
+    const controller = new Cancellation();
     this.controller = controller;
     this.snapshot.error = null;
     // `pending` means no data yet; with data on screen a request is a refresh.
@@ -293,7 +305,7 @@ class FetchEntry {
     const streamRequest = streaming ? this.store.environment.stream?.(this.descriptor, controller.signal, {
       ...(this.diagnosticId ? { diagnosticSourceId: this.diagnosticId } : {}),
       value: (data, stamp) => {
-        if (generation !== this.generation || controller.signal.aborted) return;
+        if (generation !== this.generation || controller.aborted) return;
         if (stamp !== undefined) this.protection.receive(data, stamp);
         else {
           this.snapshot.data = data;
@@ -305,7 +317,7 @@ class FetchEntry {
         }
       },
       state: (open, error) => {
-        if (generation !== this.generation || controller.signal.aborted) return;
+        if (generation !== this.generation || controller.aborted) return;
         this.snapshot.streaming = open;
         if (error !== undefined) {
           this.snapshot.error = toRequestError(error);
@@ -317,21 +329,13 @@ class FetchEntry {
       },
       updates: stamps => { if (generation === this.generation) this.updates = stamps; },
     }) : undefined;
-    const request = (streaming ? streamRequest ?? Promise.reject(new Error('Streaming transport is not installed')) : abortable(
-      () => this.store.environment.fetch()(this.descriptor.url, {
-          method: this.descriptor.method,
-          headers: this.descriptor.headers,
-          body: this.descriptor.body,
-          signal: controller.signal,
-        }).then(undefined, rejectedTransport),
-      controller.signal,
-    )
-      .then(response => {
+    const request = (streaming ? streamRequest ?? Promise.reject(new Error('Streaming transport is not installed')) : controller.race(
+      () => this.transport(controller).then(response => {
+        if (controller.aborted) throw abortReason(controller.signal);
         this.updates = updateStamps(response.headers.get('x-aw-updates'));
-        return abortable(
-        () => decodeResponse(response, this.descriptor.schema),
-        controller.signal,
-      ); }))
+        return decodeResponse(response, this.descriptor.schema);
+      }, rejectedTransport),
+    ))
       .then(
         data => {
           if (generation !== this.generation) return data;
@@ -349,7 +353,7 @@ class FetchEntry {
         },
         error => {
           if (generation !== this.generation) throw error;
-          if (controller.signal.aborted || isAbortError(error)) {
+          if (controller.aborted || isAbortError(error)) {
             this.snapshot.pending = false;
             this.snapshot.refreshing = false;
             this.snapshot.status = this.hasData ? 'success' : 'idle';
@@ -675,8 +679,9 @@ function fetchDescriptor(
     throw new TypeError(`$fetch ${method} requests cannot include a body`);
   }
   const url = paused?'':resolveRequestURL(target, options.query, environment.baseURL);
-  const headers = paused?options.headers:new Headers(options.headers);
   const body = paused ? undefined : options.body;
+  // A read that names none has none to make, compare or fingerprint.
+  const headers = paused || (options.headers === undefined && body === undefined) ? options.headers : new Headers(options.headers);
   if (body !== undefined && environment.prepareBody === undefined) {
     throw new TypeError('Request body encoding is not installed');
   }
@@ -705,7 +710,7 @@ function fetchDescriptor(
       if (transferTarget === null || environment.transferIdentity === undefined) return null;
       if (transferIdentity === undefined) {
         const identity = environment.transferIdentity(transferTarget, url, method,
-          headers as Headers, preparedBody.identity, key, schema);
+          headers as Headers | undefined, preparedBody.identity, key, schema);
         transferIdentity = options.stream === undefined ? identity : `${identity}|stream:${options.stream}`;
       }
       return transferIdentity;
