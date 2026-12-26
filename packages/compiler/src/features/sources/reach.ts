@@ -27,13 +27,14 @@ import { variableDeclaration } from '../../core/graph/inputs';
 import { intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { hasComputedImport, importedDefinition, namespaceModule } from '../../core/resolve';
 import { isStylesheet } from '../../core/resolve/imports';
-import { frameworkPackage, importOf, isFrameworkMount } from '../../core/resolve/exports';
+import { frameworkPackage, importOf, isFrameworkMount, registeredFormAction } from '../../core/resolve/exports';
 import { functionValue, type FunctionNode } from '../../core/resolve/functions';
 import { isRouteModuleLoad, tableLoader } from '../../core/resolve/route-loads';
 import { lifecycleKind } from '../../core/resolve/ambient';
-import { internalSourceCall } from './classify';
+import { internalSourceCall, sendsAction } from './classify';
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;
+type CallExpression = Extract<Node, { type: 'CallExpression' }>;
 type CallNode = Extract<Node, { type: 'CallExpression' | 'NewExpression' }>;
 
 const FUNCTION_TYPES = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'] as const;
@@ -891,7 +892,11 @@ export class SourceReach {
     const api = is.CallExpression(call) ? dataExport(module, call.callee) : null;
 
     if (api !== null) {
-      return api !== '$track';
+      // A request that sends something gives a promise of its answer. Before 2026-12-26 it counted as
+      // a source, so in an app with one server function that writes, `JSON.stringify(await add(…))`
+      // or a generated facade made every value from unknown code a possible source, and every
+      // component of the app carried readiness.
+      return api !== '$track' && !(api === '$fetch' && sendsAction(module, call as CallExpression));
     }
 
     if (is.CallExpression(call) && internalSourceCall(module, call.callee)) {
@@ -1152,8 +1157,10 @@ export class SourceReach {
     let position: Node = fn;
     let parent = module.parentOf(fn);
 
+    // `serverFormAction(fn, …)` returns `fn` itself, for whoever the declaration names.
     while (parent !== null && (is.ParenthesizedExpression(parent) || is.TSAsExpression(parent)
-      || is.TSSatisfiesExpression(parent) || is.TSNonNullExpression(parent))) {
+      || is.TSSatisfiesExpression(parent) || is.TSNonNullExpression(parent)
+      || registeredFormAction(module, parent) === position)) {
       position = parent;
       parent = module.parentOf(parent);
     }

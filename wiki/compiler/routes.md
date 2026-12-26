@@ -218,6 +218,13 @@ that is after the page shows, so the route's markup would show unstyled first. B
   `routeStyles` on (`server/application.ts`). The command line needs none: Bun's HTML bundling
   links a lazy chunk's CSS in the page already.
 
+**Its script, too** (2026-12-26). The browser found the route's chunk only after the page's own script had
+run and matched the route, a round trip late. `ServerIntegration.routeScripts` maps the same keys to
+the chunk and those it imports, and `withRouteScripts` adds a `modulepreload` link for each that the
+page doesn't name already. On a slow phone the first click in `bench/meta-frameworks` works about 150 ms
+sooner. A page without a script gets none, and with a policy's nonce the links carry it. Vite's
+development server gives no scripts, and neither does the command line's build.
+
 Checked by `packages/vite/tests/next-plugin.test.ts`: the built server's page for `/profile` links
 the route's own stylesheet in its head, and the home page does not. Also `split.test.ts` (the
 server table and `routeComponents`) and `packages/server/tests/route-styles.test.ts`.

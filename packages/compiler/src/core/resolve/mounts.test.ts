@@ -127,16 +127,15 @@ it('replaces its own component in place when edited, without mounting a second a
   expect(root.textContent).toBe('1first');
 
   // The dev server evaluates the edited file again: its mount returns the application already
-  // on the page, and the hot runtime replaces the component in it. The edited component's own
-  // state starts again, as with any edited component (`wiki/compiler/project.md`, "Hot
-  // replacement"); its children and the rest of the page would keep theirs.
+  // on the page, and the hot runtime replaces the component in it. It keeps its own state, as any
+  // edited component does (`wiki/compiler/project.md`, "Hot replacement").
   const edited = compileModules({ './Root.tsx': app('second') }, options);
   await import(pathToFileURL(join(writeBuild(edited), 'Root.tsx')).href);
   const hot = await import('@auwla/runtime/hot');
   hot.acceptComponents();
 
   expect(root.querySelectorAll('main')).toHaveLength(1);
-  expect(root.textContent).toBe('0second');
-  root.querySelector('button')!.click();
   expect(root.textContent).toBe('1second');
+  root.querySelector('button')!.click();
+  expect(root.textContent).toBe('2second');
 });

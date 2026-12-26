@@ -86,7 +86,8 @@ it('compiles a .auwla module in dev, maps it, and hot-updates it on an edit', as
   const client = server.environments.client;
   const transformed = await client.transformRequest('/components/NoteList.auwla');
   expect(transformed?.code).toContain('import.meta.hot.accept');
-  expect(transformed?.code).not.toContain('<li');
+  // A development build also notes each site's code for the devtools, markup included.
+  expect(transformed?.code.replace(/^.*\bnoteSite\(.*$/gm, '')).not.toContain('<li');
   const map = transformed?.map as { sources?: string[] } | null | undefined;
   expect(map?.sources?.some((source) => source.endsWith('NoteList.auwla'))).toBe(true);
 

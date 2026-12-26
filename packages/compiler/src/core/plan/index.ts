@@ -16,7 +16,7 @@ import type {
   ComponentPlan, MemoGroupPlan, ModulePlan, RenderValuePlan, SharedOwnerPlan,
   SharedReadPlan, Site, Template,
 } from './model';
-import { buildTemplate, containsJsx, unsupported, type TemplateContext } from './template';
+import { buildTemplate, containsJsx, readsWhileShown, unsupported, type TemplateContext } from './template';
 import { canPlanConditional, planReturnProgram } from '../../features/conditionals/plan';
 import { unwrap } from './jsx';
 import { planLocalState } from '../../features/state/plan';
@@ -38,7 +38,7 @@ import { planRefs, refMutations, refWrites } from '../../features/refs/plan';
 import { planEffects } from '../../features/effects/plan';
 import { planSources, planSourceMemos } from '../../features/sources/plan';
 import { SourceQueries } from '../../features/sources/classify';
-import { planSourceFlow } from '../../features/sources/flow-plan';
+import { hasSourceFlow, planSourceFlow } from '../../features/sources/flow-plan';
 import { validateSourceActions } from '../../features/sources/actions';
 import { inForeignProgram, markForeignProgram } from '../../features/handlers/foreign-values';
 
@@ -121,7 +121,7 @@ function planModule(
   const sourceFlow = planSourceFlow(entry, graph, queries, components, sourceQueries);
   const claimed = new Set<Node>();
   const context: TemplateContext = {
-    sourceReadiness: sourceFlow !== undefined,
+    sources: sourceFlow,
     path: entry.path,
     source: module.source,
     reactive: (expression) => readsReactive(graph, queries, entry, expression),
@@ -130,7 +130,8 @@ function planModule(
     },
   };
   const functions = findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
-  if (sourceFlow !== undefined) {
+  // A module without readiness can still send a request while a component is set up.
+  if (sourceFlow !== undefined || (hasSourceFlow(graph) && !graph.resolved.serverOnly(module))) {
     validateSourceActions(graph, entry, components);
   }
 
@@ -238,7 +239,10 @@ function planModule(
         }),
       }, module, graph, queries),
       trackedReads,
-      dynamicSites: sourceFlow === undefined ? dynamicSites : new Set(allSites(component.sites).map((site) => site.expression)),
+      dynamicSites: sourceFlow === undefined ? dynamicSites : new Set([
+        ...dynamicSites,
+        ...allSites(component.sites).filter(readsWhileShown).map((site) => site.expression),
+      ]),
       ...(convertingSites.size === 0 ? {} : { convertingSites }),
       mutationRoots,
     };
@@ -262,7 +266,8 @@ function planModule(
     if (claimed.has(jsx)) {
       continue;
     }
-    if (isComponentCall(jsx) || (is.JSXElement(jsx) && sourceFlow?.elements.has(jsx))) {
+    const waitsAsMarkup = is.JSXElement(jsx) && sourceFlow?.markup.has(jsx) === true;
+    if (isComponentCall(jsx) || (is.JSXElement(jsx) && sourceFlow?.elements.has(jsx) && !waitsAsMarkup)) {
       calls.push(jsx);
       continue;
     }

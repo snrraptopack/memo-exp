@@ -675,6 +675,33 @@ nor collect waiting from what it runs. Retained declarations
 (`retainSourceValue`) keep every input: that list is the request's identity.
 `eval` or `with` anywhere in the graph keeps everything.
 
+### An app with server functions (2026-12-26)
+
+In `bench/meta-frameworks`, one server function in an app gave every component readiness, and a page of
+50 rows took 1.9 ms on the server instead of 0.5. Four causes, each with a test in `reach.test.ts`
+("in an app with server functions") or `plan.test.ts`:
+
+- **A write counted as a source.** The generated facade of a `post` function calls `$fetch`, which then
+  gives a promise and never a source (`sendsAction`, `classify.ts`). It was handed to unknown code, which
+  set the flag. A target that may be `null` still counts: that request can be paused.
+- **A primitive counted as built by what it is passed to.** In
+  `rows.filter((row) => row.title.includes(filter))`, the call made the statement a builder of
+  `let filter = ''`, so `filter` waited while the rows did. Nothing can edit a primitive, so only another
+  value given to the binding counts (`startsPrimitive`, `derived/computations.ts`).
+- **Everything beside a loaded value was compiled to wait.** `SourceFlowPlan` now says which children and
+  elements may (`shownWaits`, `elementWaits`), and the others are compiled as in any component: a
+  plain text site (`TextSite.ready`), a fused text, a compiled condition.
+- **A loaded list was made as a value for each row.** Inside the guard that waits for it, the server
+  prints it from its values, as it does a list that never waits (`printGuardedList`, `printed-fill.ts`).
+
+**An element whose attributes wait** is stored markup with one guard for all of them
+(`SourceFlowPlan.markup`), when they are all named. A spread, a listener that waits and a form keep
+their component. An element that waits inside markup that doesn't is a value of its own there too
+(`isSourceAttributeSite`, `core/plan/template.ts`). Before, its attribute's guard gave the waiting value
+to the attribute: `<Group pending={Spinner}><g><circle r={shape.r} /></g></Group>` showed
+`r="[object Object]"` until the shape came, and no spinner. `packages/vite/tests/loaded-page-built.test.ts`
+has a browser take over such a page, in each way it can be sent.
+
 ### Reads the compiler cannot name
 
 Some reads reach a source by a path no input names: a computed key (`queries[tab].name`), a class

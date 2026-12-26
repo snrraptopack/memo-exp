@@ -43,6 +43,7 @@ import {
   withHeaders,
   type InternalServerFunctionRoute,
 } from './handler-results';
+import { InnerRequest } from './inner-request';
 import { requestQuery } from './request-path';
 import type {
   ServerContext,
@@ -351,7 +352,7 @@ export function createServerFunctionRoutes<
 
     /** Runs the handler once more for a call: the first time, or because its data changed meanwhile. */
     const runHandler = (call: FunctionRun<TLocals, TPlatform, TServices>, context: Context, args: unknown[]): unknown => {
-      context.request.signal.throwIfAborted();
+      InnerRequest.checkReader(context.request);
       call.stamp = call.read?.start();
       call.run = call.cancellable ? new HandlerRun(context) : undefined;
       return settled(definition.handler(call.run?.context ?? context, ...args));
@@ -359,7 +360,7 @@ export function createServerFunctionRoutes<
 
     const answerCall = (context: Context, args: unknown[] | Response): Answer => {
       if (args instanceof Response) return args;
-      const mode = context.request.headers.get('x-aw-stream');
+      const mode = InnerRequest.streamMode(context.request);
       const key = definition.live === undefined ? undefined : scopedLiveKey(definition.live(context, ...args), currentLivePartition());
       if (key !== undefined && mode === 'live') return answerLive(context, args, key);
       const call: FunctionRun<TLocals, TPlatform, TServices> = {

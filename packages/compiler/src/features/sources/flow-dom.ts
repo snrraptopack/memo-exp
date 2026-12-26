@@ -117,9 +117,11 @@ export function emitSourceFlow(
   };
 
   const effectInputProbes = new Map<Node, Node>();
+  /** Stored markup, unless its element waits (`SourceFlowPlan.markup`), which then waits as a whole. */
+  let markupValue = (_node: Node, value: Expression): Expression => value;
 
   if (flow === undefined) {
-    return { replacements, policyOf, declarations, suspendValue, elementValue, blockedSteps, takenBindings, changedBindings, effectInputProbes };
+    return { replacements, policyOf, declarations, suspendValue, elementValue, markupValue, blockedSteps, takenBindings, changedBindings, effectInputProbes };
   }
 
   const raw = (node: Node, ignore?: Node): Expression => {
@@ -260,6 +262,25 @@ export function emitSourceFlow(
     preGuard.set(root, replacements.get(root));
     replacements.set(root, withChoices(guarded.cache, body));
   }
+
+  // One guard for the element, instead of one for each attribute.
+  for (const { covered } of flow.markup.values()) {
+    for (const value of covered) {
+      const previous = preGuard.get(value);
+      if (previous === undefined) replacements.delete(value);
+      else replacements.set(value, previous);
+    }
+  }
+  markupValue = (node, value) => {
+    const waits = flow.markup.get(node as never);
+    if (waits === undefined) {
+      return value;
+    }
+    const guarded = sourceInputs(waits.inputs, names, data, replacements, raw);
+    return expression('$$data.presentSourceValue($$data.whenSourceInputs(() => $$inputs, () => $$value), $$policy)', {
+      data, inputs: guarded.inputs, value, policy: policyOf(node),
+    });
+  };
 
   for (const [root, builder] of flow.builders) {
     const step = names.of(root, '_sourceStep');
@@ -454,7 +475,7 @@ export function emitSourceFlow(
     }
   }
 
-  return { replacements, policyOf, declarations, suspendValue, elementValue, blockedSteps, takenBindings, changedBindings, effectInputProbes };
+  return { replacements, policyOf, declarations, suspendValue, elementValue, markupValue, blockedSteps, takenBindings, changedBindings, effectInputProbes };
 }
 
 /** Each invocation owns its pending builder records, alongside native bindings. */

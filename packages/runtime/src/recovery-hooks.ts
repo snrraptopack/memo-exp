@@ -20,5 +20,5 @@ export const recoveryHooks = {
   resumeMutations: nothing,
   captureMutations: nothingToRestore,
   resetComputations: nothing,
-  captureComputations: nothingToRestore,
+  captureComputations: nothingToRestore as (kept: boolean) => () => void,
 };

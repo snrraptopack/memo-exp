@@ -292,7 +292,8 @@ export function runInApplicationRuntime<T>(
       activeRuntime = previous;
     }
   };
-  return applicationScope ? applicationScope.run(runtime, invoke) : invoke();
+  // Inside its own scope already: entering it again would copy the host's context for nothing.
+  return applicationScope !== undefined && applicationScope.getStore() !== runtime ? applicationScope.run(runtime, invoke) : invoke();
 }
 
 /** Swap the scheduling policy of the ACTIVE runtime (tests, SSR, hosts). */

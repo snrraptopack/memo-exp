@@ -26,6 +26,22 @@ describe('a relative $fetch on the server', () => {
     expect((await response.text()).replace(/<!--[\s\S]*?-->/g, '')).toContain('<main><h1>Ada</h1></main>');
   });
 
+  it('names the page: a title made from what it loaded is in the head that is sent', async () => {
+    const { serverModule } = await compileFixture('relative-title',
+      `export function App(){const user=$fetch('/api/user');return <main><head><title>{user.name + ' · Site'}</title></head><h1>{user.name}</h1></main>;}`,
+      { routedEnvironment: 'server' });
+    const application = serve({ define: createDefine() });
+    application.get('/api/user', () => ({ name: 'Ada' }));
+    application.ssr(serverModule.App);
+    (application as unknown as { installDocumentTemplate(template: string): void }).installDocumentTemplate(
+      '<html><head><title>Site</title></head><body><div id="root"><!--ssr-outlet--></div></body></html>');
+
+    const html = await (await application.fetch(new Request('https://app.test/'))).text();
+
+    expect(html.slice(0, html.indexOf('</head>'))).toContain('<title data-aw-head>Ada · Site</title>');
+    expect(html).toContain('<h1>Ada</h1>');
+  });
+
   it('reaches render()\'s fetch as written', async () => {
     const { serverModule } = await compileFixture('relative-render',
       `export function App(){const user=$fetch('/api/user');return <h1>{user?.name}</h1>;}`,

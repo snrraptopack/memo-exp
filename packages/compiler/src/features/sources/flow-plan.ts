@@ -370,7 +370,80 @@ export function planSourceFlow(
     }
   }
 
-  return { payloadReads, memberObjects, presented, guards, patterns, groups, calls, moduleSources, retained, suspends, builders, bindingBuilders, callbackStatements, elements };
+  const elementWaits = (element: Extract<Node, { type: 'JSXElement' }>): boolean => {
+    return elements.has(element) || suspends.has(element) || element.openingElement.attributes.some((attribute) => {
+      return is.JSXAttribute(attribute) && is.JSXExpressionContainer(attribute.value)
+        && !is.JSXEmptyExpression(attribute.value.expression) && guards.has(attribute.value.expression);
+    });
+  };
+  const shownWaits = (expression: Node): boolean => {
+    return findAll(expression, 'JSXElement').some(elementWaits) || presents(module, expression as Expression, reach, groups);
+  };
+
+  return {
+    payloadReads, memberObjects, presented, guards, patterns, groups, calls, moduleSources, retained, suspends, builders,
+    bindingBuilders, callbackStatements, elements, shownWaits, elementWaits, markup: planMarkup(module, elements, suspends, guards, reach),
+  };
+}
+
+/**
+ * The elements a template can hold: no spread, no presentation of its own, and no listener that
+ * waits, which leaves an element shown without it.
+ */
+function planMarkup(
+  module: Module,
+  elements: ReadonlyMap<Extract<Node, { type: 'JSXElement' }>, SourceInputPlan>,
+  suspends: ReadonlyMap<Node, unknown>,
+  guards: ReadonlyMap<Expression, SourceInputPlan>,
+  reach: SourceReach,
+): SourceFlowPlan['markup'] {
+  const markup = new Map<Extract<Node, { type: 'JSXElement' }>, SourceFlowPlan['markup'] extends ReadonlyMap<unknown, infer Value> ? Value : never>();
+
+  for (const element of elements.keys()) {
+    const tag = intrinsicTag(element);
+    // A form's action can be a server function, which its own component reads.
+    if (tag === null || tag === 'form' || suspends.has(element)) {
+      continue;
+    }
+
+    const reads: SourceInputPlan['reads'][number][] = [];
+    const covered: Expression[] = [];
+    const named = element.openingElement.attributes.every((attribute) => {
+      if (!is.JSXAttribute(attribute) || !is.JSXIdentifier(attribute.name) || ['pending', 'error'].includes(attribute.name.name)) {
+        return false;
+      }
+      if (!is.JSXExpressionContainer(attribute.value) || is.JSXEmptyExpression(attribute.value.expression)) {
+        return true;
+      }
+
+      const value = attribute.value.expression;
+      const inputs = guards.get(value);
+      if (attribute.name.name.startsWith('on') && !is.Function(value) && (inputs !== undefined || reach.waits(module, value))) {
+        return false;
+      }
+      // A choice picks what it waits for as it is made, so that attribute keeps its own guard.
+      if (inputs !== undefined && inputs.branches.length === 0) {
+        covered.push(value);
+        for (const read of inputs.reads) {
+          if (!reads.some((known) => sameRead(module, known, read))) reads.push(read);
+        }
+      }
+      return true;
+    });
+
+    if (named) {
+      markup.set(element, { inputs: { reads, branches: [] }, covered });
+    }
+  }
+
+  return markup;
+}
+
+function sameRead(module: Module, left: SourceInputPlan['reads'][number], right: SourceInputPlan['reads'][number]): boolean {
+  const binding = is.Identifier(left.value) && is.Identifier(right.value) ? module.referenceOf(left.value)?.binding : null;
+  return binding != null && binding === module.referenceOf(right.value as Extract<Node, { type: 'Identifier' }>)?.binding
+    && left.status === right.status && left.handed === right.handed
+    && left.path.length === right.path.length && left.path.every((key, index) => key === right.path[index]);
 }
 
 function suspensionInputs(module: Module, root: Node, queries: InputQueries): Node[] {

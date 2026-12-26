@@ -346,10 +346,10 @@ export function resetComputationScope(): void {
   state.singleNotifying = null;
 }
 
-export function captureComputationScope(): () => void {
+export function captureComputationScope(kept = true): () => void {
   const state = store();
   const frame = state.current;
-  if (frame !== null) frame.captured = true;
+  if (frame !== null && kept) frame.captured = true;
   const notifying = state.notifying;
   const singleNotifying = state.singleNotifying;
   return () => {

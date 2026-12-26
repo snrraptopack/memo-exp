@@ -19,7 +19,8 @@ import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/h
 import { inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
 import { planForeignCrossings } from '../../features/handlers/foreign-crossings';
 import { countUpdatingSites, emitSites } from './sites';
-import type { PrintedListInfo } from './printed-fill';
+import { siteWaits } from '../plan/template';
+import { printGuardedList, type PrintedListInfo } from './printed-fill';
 import type { RouteRead, RouteReads } from './route-runs';
 import { emitMemos } from '../../features/derived/dom';
 import { emitStaleChecks } from '../../features/stale';
@@ -45,6 +46,7 @@ import { emitSourceFlow, sourceReadinessStorage } from '../../features/sources/f
 import { markProcessWide } from '../../features/state/request-dom';
 import { emitSnapshots } from '../../features/state/snapshot';
 import { emitInstanceIds } from '../../features/ids/instance-id';
+import { keepComponentState } from '../../features/hot/kept-state';
 import { snapshotCalls } from '../resolve/ambient';
 
 /** A lazy route's component as the printed module reads it (`features/routes/split.ts`). */
@@ -285,10 +287,19 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
         continue;
       }
     }
-    const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined, notes);
+    const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined && value.sites.some(siteWaits), notes);
     programs.push(emitted.declaration);
-    replacements.set(value.node, emitted.replacement);
+    replacements.set(value.node, sourceFlow.markupValue(value.node, emitted.replacement as Expression));
     if (emitted.printedList !== null) printedLists.set(value.node, emitted.printedList);
+  }
+  if (names.server && plan.sourceFlow !== undefined && printedLists.size > 0) {
+    for (const component of plan.components.values()) {
+      for (const site of component.sites) {
+        if (site.kind === 'text' && site.spread !== true && component.convertingSites?.has(site.expression) !== true) {
+          printGuardedList(site.expression, module, printedLists, replacements, names, runtime);
+        }
+      }
+    }
   }
 
   const rowComponents = new RowComponents(plan, names, runtime, replacements);
@@ -320,6 +331,10 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
       continue;
     }
 
+    if (notes !== undefined) {
+      const key = componentKey(module, plan.module.path, component.fn);
+      keepComponentState(component, module, { key, id: names.of(component.fn, '_id') }, runtime, replacements);
+    }
     let emitted = emitComponent(component, names, runtime, replacements, rowComponents, plan.refs, plan.effects.groups,
       plan.effects.calls.some((call) => call.owner === component.fn), plan.effects.helperCleanups, data, plan.sourceFlow !== undefined, shared, {
         storage: sourceReadinessStorage(plan, component.fn, names),

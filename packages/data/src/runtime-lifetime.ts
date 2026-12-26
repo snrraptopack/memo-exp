@@ -75,17 +75,25 @@ export async function settleDataRuntimeSources(runtime: object, timeoutMs?: numb
       remaining = Math.min(remaining, budget);
     }
     if (pending.length === 0) return true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        Promise.allSettled(pending),
-        new Promise<void>(resolve => { timer = setTimeout(resolve, remaining); }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
+    let left = pending.length;
+    let done: (() => void) | undefined;
+    const settled = (): void => { if (--left === 0) done?.(); };
+    for (const work of pending) work.then(settled, settled);
+    // What comes from memory is here before the host does anything else, and needs no timer.
+    for (let turn = 0; turn < TURNS_WITHOUT_TIMER && left > 0; turn++) await null;
+    if (left === 0) continue;
+    await new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, remaining);
+      done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
   }
 }
+
+/** A server function that waits for nothing answers its page in about ten. */
+const TURNS_WITHOUT_TIMER = 32;
 
 /**
  * Wait for the next settled unit of provider work. Streaming SSR publishes

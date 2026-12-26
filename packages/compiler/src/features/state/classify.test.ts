@@ -158,7 +158,7 @@ describe('initial state and takeover', () => {
   it('passing a value to an unknown call is a possible builder that does not change its kind', () => {
     const result = inspect(`
       function App({ count }) {
-        const doubled = count * 2;
+        const doubled = [count * 2];
         console.log(doubled);
         return <p>{doubled}</p>;
       }`);
@@ -168,6 +168,23 @@ describe('initial state and takeover', () => {
     expect(result.reads('doubled')).toEqual(['console', 'count']);
     expect(doubled.reads.some((edge) => 'reactive' in edge.target && edge.target.reactive)).toBe(false);
     expect(doubled.initial?.builders.map((builder) => builder.certainty)).toEqual(['possible']);
+  });
+
+  it('passing a primitive to an unknown call does not build it, unless the body gives it another value', () => {
+    const buildersOf = (declaration: string, body = '') => inspect(`
+      function App({ rows, read }) {
+        ${declaration}
+        ${body}
+        const shown = rows.filter((row) => row.title.includes(query));
+        return <input value={query} onInput={(event) => { query = event.currentTarget.value; }} data-n={shown.length} />;
+      }`).node('query').initial?.builders.map((builder) => builder.certainty);
+
+    expect(buildersOf(`let query = '';`)).toEqual([]);
+    expect(buildersOf('let query;')).toEqual([]);
+    // It may hold an object by the time it is passed on.
+    expect(buildersOf(`let query = '';`, 'query = read();')).toEqual(['definite', 'possible']);
+    expect(buildersOf(`let query = '';`, 'rows.forEach((row) => { query = row.query; });')).toEqual(['possible', 'possible']);
+    expect(buildersOf('let query = read();')).toEqual(['possible']);
   });
 
   it('keeps the authored AST unchanged when real classifiers run', () => {

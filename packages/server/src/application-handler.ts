@@ -23,6 +23,9 @@ import {
   type RequestScope,
 } from './http-router';
 import { makeServerPageFetch } from './handler-results';
+import { forwardedHeaders, InnerRequest, signalOf } from './inner-request';
+import { hostText, textResponse } from './json-check';
+import { renderForDocument } from './render';
 import {
   composeDocumentStream,
   loadDocumentTemplate,
@@ -37,7 +40,7 @@ import {
 import type { RenderSettlement } from './session';
 import { prepareRenderToReadableStream } from './stream';
 import type { ServerIntegration } from './integration';
-import { withRouteStyles } from './route-styles';
+import { withRouteFiles } from './route-styles';
 import { withCspNonce, withPageHead } from './page-head';
 import { enhancedFormResponse, isFormRequest, submitNativeForm } from './native-forms';
 import { bodyTooLarge, limitBody } from './request-body';
@@ -127,6 +130,8 @@ export interface ApplicationHandlerOptions<
   readonly resolveAsset?: ServerIntegration['assets'];
   /** The stylesheets each lazily loaded route component's chunk brings (`route-styles.ts`). */
   readonly routeStyles?: ServerIntegration['routeStyles'];
+  /** The scripts of each such chunk (`route-styles.ts`). */
+  readonly routeScripts?: ServerIntegration['routeScripts'];
   readonly middleware?: readonly ServerMiddleware<TLocals, TPlatform, TServices>[];
   readonly routes?: readonly ServerRoute<TLocals, TPlatform, TServices>[];
   readonly groups?: readonly ServerMiddlewareGroup<TLocals, TPlatform, TServices>[];
@@ -242,12 +247,8 @@ const activeServerContext = createStorage<ActiveServerContext>(
 );
 const MAX_DISPATCH_DEPTH = 8;
 const DEFAULT_TIMEOUT = 10_000;
-/**
- * A browser attaches these to its own same-origin `fetch`. In-memory dispatch
- * stands in for that request, so it carries them from the page request unless
- * the call sets them explicitly.
- */
-const FORWARDED_REQUEST_HEADERS = ['cookie', 'authorization', 'accept-language', 'user-agent'];
+/** A path and query the URL standard keeps as they are written: no other host's, and no `.` or `..` in it. */
+const PLAIN_PATH = /^\/(?!\/)(?!.*\/(?:\.|%2e))[\w\-.~!$&()*+,;=:@%/?]*$/i;
 
 function prepareDocument<
   TLocals extends object,
@@ -353,34 +354,36 @@ function createServerFetch<
   parent: ServerContext<TLocals, TPlatform, TServices>,
   hostFetch: typeof globalThis.fetch,
 ): typeof globalThis.fetch {
+  const routes = (pathname: string, method: string): boolean =>
+    router.matches(pathname, method) || router.allowedMethods(pathname).length > 0;
+  /** The request for one of the application's own routes, or `undefined` for anything else. */
+  const ownRequest = (input: RequestInfo | URL, init: RequestInit | undefined): Request | undefined => {
+    if (typeof input !== 'string' || init === undefined || !PLAIN_PATH.test(input)) return undefined;
+    const query = input.indexOf('?');
+    const inner = InnerRequest.of(parent.url.origin + input, parent.request, init);
+    return inner !== undefined && routes(query === -1 ? input : input.slice(0, query), inner.method) ? inner : undefined;
+  };
   return ((input, init) => {
-    const url = new URL(
-      input instanceof Request ? input.url : String(input),
-      parent.url,
-    );
-    const signals = [
-      parent.request.signal,
-      input instanceof Request ? input.signal : undefined,
-      init?.signal ?? undefined,
-    ].filter((signal): signal is AbortSignal => signal !== undefined);
-    const signal = signals.length < 2
-      ? signals[0]
-      : AbortSignal.any(signals);
-    const requestInit: RequestInit = {
-      ...init,
-      ...(signal === undefined ? {} : { signal }),
-    };
-    const request = input instanceof Request
-      ? new Request(input, requestInit)
-      : new Request(url, requestInit);
-    const sameOriginRoute = url.origin === parent.url.origin &&
-      (router.matches(url.pathname, request.method) ||
-        router.allowedMethods(url.pathname).length > 0);
-    if (!sameOriginRoute) return hostFetch(request);
-    const headers = new Headers(request.headers);
-    for (const name of FORWARDED_REQUEST_HEADERS) {
-      const value = parent.request.headers.get(name);
-      if (value !== null && !headers.has(name)) headers.set(name, value);
+    let request = ownRequest(input, init);
+    if (request === undefined) {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        parent.url,
+      );
+      const signal = signalOf([
+        parent.request.signal,
+        input instanceof Request ? input.signal : undefined,
+        init?.signal,
+      ]);
+      const asked = new Request(input instanceof Request ? input : url, {
+        ...init,
+        ...(signal === undefined ? {} : { signal }),
+      });
+      if (url.origin !== parent.url.origin || !routes(url.pathname, asked.method)) return hostFetch(asked);
+      // A browser attaches these to its own same-origin `fetch`. In-memory dispatch
+      // stands in for that request, so it carries them from the page request unless
+      // the call sets them explicitly.
+      request = new Request(asked, { headers: forwardedHeaders(asked.headers, parent.request) });
     }
     const current = activeServerContext.getStore();
     const dispatchDepth = (current?.dispatchDepth ?? 0) + 1;
@@ -398,7 +401,7 @@ function createServerFetch<
         >,
         dispatchDepth,
       },
-      () => router.dispatch(new Request(request, { headers }), {
+      () => router.dispatch(request, {
         // In-memory delivery is an optimization, not a different request-state
         // contract. Each derived dispatch initializes state exactly like the
         // equivalent browser request, so parallel server functions cannot
@@ -411,15 +414,20 @@ function createServerFetch<
   }) as typeof globalThis.fetch;
 }
 
-function htmlResponse(body: BodyInit | null, init: ResponseInit = {}): Response {
+/**
+ * A page can hold one person's data. It may stay in their browser (Back restores it at once) and
+ * nowhere else; `no-store` would take Back away.
+ */
+const PAGE_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-cache' };
+
+function htmlResponse(body: string | ReadableStream<Uint8Array>, init: ResponseInit = {}): Response {
+  const made = typeof body === 'string' ? hostText(body, PAGE_HEADERS, init) : undefined;
+  if (made !== undefined) return made;
   const headers = new Headers(init.headers);
-  if (!headers.has('content-type')) {
-    headers.set('content-type', 'text/html; charset=utf-8');
+  for (const [name, value] of Object.entries(PAGE_HEADERS)) {
+    if (!headers.has(name)) headers.set(name, value);
   }
-  // A page can hold one person's data. It may stay in their browser (Back restores it at once) and
-  // nowhere else; `no-store` would take Back away.
-  if (!headers.has('cache-control')) headers.set('cache-control', 'private, no-cache');
-  return new Response(body, { ...init, headers });
+  return typeof body === 'string' ? textResponse(body, { ...init, headers }) : new Response(body, { ...init, headers });
 }
 
 /** How a render ended, as a trace says it (`trace.ts`). */
@@ -541,7 +549,7 @@ async function renderPage<
         for (const cookie of nativeForm.cookies) headers.append('set-cookie', cookie);
       }
       return htmlResponse(
-        withCspNonce(withPageHead(withRouteStyles(template.prefix, result.routeComponents, options.routeStyles), result.head), nonce) +
+        withCspNonce(withPageHead(withRouteFiles(template.prefix, result.routeComponents, options, nonce), result.head), nonce) +
           (markers ? result.html + result.scriptTag : result.html) +
           template.suffix,
         {
@@ -551,6 +559,28 @@ async function renderPage<
           ...(nativeForm === undefined ? {} : { status: nativeForm.status }),
           headers,
         },
+      );
+    }
+
+    if (waitsForRender) {
+      // The page waits for all its data anyway, so it waits for its render too before answering
+      // (FINALIZE N1): a render that throws answers 500, not an empty page with 200 that a
+      // crawler would index. The document still goes with it, its outlet empty, so the browser
+      // renders the page itself, as a component that needs the browser expects.
+      const page = await renderForDocument(target.component, renderOptions);
+      const prefix = withCspNonce(withPageHead(withRouteFiles(template.prefix, page.routeComponents, options, nonce), page.head), nonce);
+      if (page.failure !== undefined) {
+        const { error } = page.failure;
+        report(failureOutcome(error, context.request), { error });
+        return htmlResponse(prefix + (developmentRenderFailure(error, context.url) ?? '') + template.suffix, {
+          ...options.init,
+          status: 500,
+        });
+      }
+      settled(page.settlement!);
+      return htmlResponse(
+        prefix + page.html + template.suffix,
+        page.status === undefined ? options.init : { ...options.init, status: page.status },
       );
     }
 
@@ -564,31 +594,10 @@ async function renderPage<
     // The first render runs at once after preparation. One that fails sends the page with no
     // head tags of its own, and the stream reports the failure, as before head tags existed.
     const head = await application.head.catch(() => []);
-    const prefix = withCspNonce(withPageHead(withRouteStyles(template.prefix, routeComponents, options.routeStyles), head), nonce);
-    if (waitsForRender) {
-      // The page waits for all its data anyway, so it waits for its render too before answering
-      // (FINALIZE N1): a render that throws answers 500, not an empty page with 200 that a
-      // crawler would index. The document still goes with it, its outlet empty, so the browser
-      // renders the page itself, as a component that needs the browser expects. Nothing waits on
-      // a reader here: only `stream` mode's regions do.
-      const failed = await application.ready.then(
-        (settlement) => { settled(settlement); return undefined; },
-        (error: unknown) => ({ error }),
-      );
-      if (failed !== undefined) {
-        report(failureOutcome(failed.error, context.request), { error: failed.error });
-        // The render is over; release its unread stream.
-        void application.stream.cancel().catch(() => {});
-        return htmlResponse(prefix + (developmentRenderFailure(failed.error, context.url) ?? '') + template.suffix, {
-          ...options.init,
-          status: 500,
-        });
-      }
-    } else {
-      application.ready.then(settled, (error: unknown) => {
-        report(failureOutcome(error, context.request), { error });
-      });
-    }
+    const prefix = withCspNonce(withPageHead(withRouteFiles(template.prefix, routeComponents, options, nonce), head), nonce);
+    application.ready.then(settled, (error: unknown) => {
+      report(failureOutcome(error, context.request), { error });
+    });
     return htmlResponse(
       composeDocumentStream({
         prefix,

@@ -155,8 +155,21 @@ development an edit to such a module then reloads the page instead of updating i
   Outer instances go first, so children their new render mounted are not replaced twice. A module
   that was not evaluated again still holds the old function; mounting it gives the newest.
 - **What is kept:** module state in every module not evaluated again (a companion output that did
-  not change keeps the state moved into it), and every instance of an unchanged component. The
-  replaced instance's own state starts again, as with the old compiler.
+  not change keeps the state moved into it), and every instance of an unchanged component.
+- **The replaced instance's own state** is kept when it starts from a value written out (since
+  2026-12-26; until then it always started again). `let count = 0` becomes
+  `keepState(_id, "./App.tsx#App count = 0", 0, () => count)` (`features/hot/kept-state.ts`), in a
+  hot browser build only.
+  - `runtime/src/hot.ts` reads those values as the instance is disposed and gives them to the
+    instance mounted next under the same id. The instances it had mounted leave and enter with it, so
+    their state is kept too.
+  - The second argument, the slot, is the declaration as written: changing `0` or the name starts
+    that state over. State that starts from code (`load()`, a prop) always does, since the edit may
+    have changed what it gives. So does `let x;`, which has no value to wrap.
+  - The value was made by the code before the edit, so the new code may not take it (items of another
+    shape). When mounting with it throws, the instance mounts once more from the written values. When
+    that throws too, the state waits for the edit that corrects it (`ComponentRecord.kept`).
+  - Tests: `features/hot/hot.test.ts`, "keeps the state that starts from a value written in its code".
 - **Boundaries** (`features/hot/boundary.ts`): a module accepts its own update when it defines
   components under keys and exports nothing else (type exports are erased). Any other module lets
   the update reach its importers, as a dev server does, until one accepts it. A separate entry
@@ -191,7 +204,7 @@ development an edit to such a module then reloads the page instead of updating i
 - **In a browser** (`packages/vite/tests/next-hmr-browser.test.ts`, 2026-11-16, in Chrome or
   Edge, `test-support/browser.ts`): an edited component, `.tsx` or `.auwla`, is replaced in place
   while a sibling keeps its count, with no reload and one `<main>`; the edited component's own
-  state starts again; an error shows Vite's overlay over the last good page, and the fix clears it
+  state is kept too ("What is kept", above); an error shows Vite's overlay over the last good page, and the fix clears it
   with an ordinary update, state kept (Vite's client reloads only when the first update after a
   load is a fix); an entry edit reloads. An edit that changes only a comment prints the same
   output, so nothing is sent. Two saves of one file a few milliseconds apart can reach Vite's
@@ -200,9 +213,13 @@ development an edit to such a module then reloads the page instead of updating i
   update waits join it, so saves made during a build cost one more build together, and a build
   waits for the update before it. The Vite plugin could start two updates together, both reading
   and replacing the same modules.
-- **Incremental updates are open.** A module's output depends on facts from its imports and from
-  its importers (an importer writing an imported state changes the exporter's code), so reusing a
-  module's output safely needs those dependencies tracked first.
+- **The browser's program first** (`Application.updateClient`, 2026-12-26). An update compiled both
+  programs before the page heard of the edit, and the backend then loaded again before it passed the
+  edited module on. In `bench/meta-frameworks` an edit took 185 ms to show; it takes about 65 ms now.
+  `updateClient(paths)` gives the browser's half, and its `complete()` compiles the server's, with
+  every edit made since. `build()` and `update()` still give both.
+  - An edit to a file no program could read, because finding server functions failed, is kept for the
+    update that fixes that (`missed`). It was lost before.
 - The added code (`features/hot/emit.ts`) is added to the tree after linking, with no place in the
   authored text, so source maps leave it unmapped.
 
@@ -342,8 +359,15 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
 - **The dependency scan** reads authored files, so the plugin leaves its resolutions alone
   (`scan: true`). Waiting there for the build deadlocked: the build resolves packages, which waits
   for the scan.
-- **Edits:** `hotUpdate` gives the edited file to `application.update()`, once for both
-  environments (keyed by the change's timestamp), and invalidates the outputs that changed in each.
+- **Edits:** `hotUpdate` gives the edited file to the application, once for both environments
+  (keyed by the change's timestamp), and invalidates the outputs that changed in each. With the
+  native dev launcher, an edit that changes the browser's program goes to the page at once
+  (`programs.ts`), and the server's program is compiled 100 ms later, or as soon as a request needs
+  it: the backend waits for it (`serverBehind`), so no answer comes from the code before the edit.
+  The page's own files are the exception: the last backend passes them on (`dev.ts`, `isPageFile`),
+  since Vite answers those. An edit that only the server's program shows, a new or deleted file,
+  one that fails to compile, and any edit while an error is shown wait for both halves, as does every
+  edit under Cloudflare's plugin, where the backend is not ours to hold.
   A dev build is compiled with `hot` ("Hot replacement"), so Vite finds the boundaries itself: an
   edited component module accepts itself, a helper's edit is accepted by the component importing
   it, and an edit reaching the entry reloads the page. Only files the program reads, files in the

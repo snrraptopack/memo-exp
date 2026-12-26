@@ -1,6 +1,7 @@
 /** Optional data transfer producer; browser restoration stays in FetchStore. */
 import { isPageContent } from '@auwla/runtime';
 import { fetchTransferContract, fetchTransferIdentity } from './request-transfer';
+import { isParsedJson } from './request';
 import type { FetchStore } from './resource';
 import { fetchStoreForRuntime, installFetchTransferIdentity, type CoreDataRuntime } from './runtime-core';
 import type { DataRuntime, SerializedSourceRecord, SerializedSourceSnapshot } from './types';
@@ -44,6 +45,28 @@ function isJsonTransferValue(
   }
 }
 
+/**
+ * The same question of a value `JSON.parse` made, which a component may have changed since. It has no
+ * getters to avoid, so its properties are read, for a tenth of what their descriptors cost.
+ */
+function staysJson(value: unknown, ancestors: object[]): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value !== 'object' || ancestors.length > 100 || ancestors.includes(value)) return false;
+  const array = Array.isArray(value);
+  if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return false;
+  ancestors.push(value);
+  if (array) {
+    // One with a gap has an `undefined` item, and one with a property of its own has a key more.
+    for (let index = 0; index < value.length; index++) if (!staysJson(value[index], ancestors)) return false;
+    if (Object.keys(value).length !== value.length) return false;
+  } else {
+    for (const key in value) if (!staysJson((value as Record<string, unknown>)[key], ancestors)) return false;
+  }
+  ancestors.pop();
+  return true;
+}
+
 /** Omit idle entries and payloads that cannot be transferred without loss. */
 function serializeEntry(entry: FetchEntry): SerializedSourceRecord | undefined {
   const transferIdentity = entry.descriptor.transferIdentity;
@@ -56,7 +79,7 @@ function serializeEntry(entry: FetchEntry): SerializedSourceRecord | undefined {
   const incompletePageError = snapshot.error && fetchTransferContract(entry.descriptor.schema) === 'aw-fetch/v1:page:1' &&
     isPageContent(snapshot.data) && snapshot.data.progress?.complete === false;
   if (snapshot.status === 'success' && !incompletePageError) {
-    if (!isJsonTransferValue(snapshot.data)) return undefined;
+    if (!(isParsedJson(snapshot.data) ? staysJson(snapshot.data, []) : isJsonTransferValue(snapshot.data))) return undefined;
     serialized = {
       status: 'success',
       data: snapshot.data,

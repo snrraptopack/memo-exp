@@ -193,7 +193,8 @@ it('carries authored sites through a form using source values', () => {
   expect(hot).toContain('["property", "value", "text", [["text", "state"]]]');
   // A listener notes the state its code writes: what can change the parts that read it.
   expect(hot).toContain('["event", "input", "updateText", [], ["text"], []]');
-  expect(hot).toContain('["attribute", "disabled", "form.pending", [["form.pending", "source", "$forms"]]]');
+  // The button is markup of its own, whose program notes the element it makes.
+  expect(hot).toContain('"attribute", "disabled", "form.pending", [["form.pending", "source", "$forms"]]');
   expect(hot).not.toContain('["attribute", "placeholder"');
 
   const built = compileModules(modules, { entries: ['./main.tsx'] })['./App.auwla']!;
@@ -308,6 +309,83 @@ it('an edited component replaces its live instances, and its parent keeps its st
   host.querySelector('button')!.click();
   expect(host.textContent).toBe('2second hi');
   host.remove();
+});
+
+it('an edited component keeps the state that starts from a value written in its code', async () => {
+  const main = `
+    import { mount } from '@auwla/runtime/testing';
+    import { Board } from './Board';
+    export function start(host) { return mount(host, Board); }
+  `;
+  const counter = `export function Counter() {
+    let count = 0;
+    return <button data-child onClick={() => count++}>{count}</button>;
+  }`;
+  const board = ({ title = 'first', step = '1', items = '[]', item = '{item.name}' } = {}) => `
+    import { Counter } from './Counter';
+    function firstNote() { return 'fresh'; }
+    export function Board() {
+      let presses = 0;
+      let step = ${step};
+      const list: { name: string }[] = ${items};
+      let note = firstNote();
+      const total = presses * step;
+      function press() { presses++; step = step + 1; list.push({ name: 'i' + presses }); note = 'changed'; }
+      return <main><h1>${title}</h1><button data-own onClick={press}>{presses}/{step}/{total}/{note}</button>
+        <ul>{list.map((item) => <li>${item}</li>)}</ul><Counter /></main>;
+    }
+  `;
+  const options = { entries: ['./main.tsx'], hot: true, runtimePath: '@auwla/runtime/testing' } as const;
+  const compile = (text: string) => compileModules({ './main.tsx': main, './Board.tsx': text, './Counter.tsx': counter }, options);
+
+  setScheduler((run) => run());
+  const first = compile(board());
+  const module = await import(pathToFileURL(join(writeBuild(first), 'main.tsx')).href);
+  const hot = await import('@auwla/runtime/hot');
+  const host = document.createElement('div');
+  document.body.append(host);
+  applications.push(module.start(host));
+  const press = (which: string) => host.querySelector<HTMLButtonElement>(`[data-${which}]`)!.click();
+  const shown = () => ['h1', '[data-own]', 'ul', '[data-child]'].map((part) => host.querySelector(part)!.textContent!.trim());
+  const edit = async (text: string) => {
+    await import(pathToFileURL(join(writeBuild({ ...compile(text), './Counter.tsx': first['./Counter.tsx']! }), 'Board.tsx')).href);
+    hot.acceptComponents();
+  };
+  press('own');
+  press('own');
+  press('child');
+  expect(shown()).toEqual(['first', '2/3/6/changed', 'i1i2', '1']);
+
+  // Its own state, what it derives from it, and the state of what it mounts. `note` started from
+  // a call, which the edit may have changed, so it starts over.
+  await edit(board({ title: 'second' }));
+  expect(shown()).toEqual(['second', '2/3/6/fresh', 'i1i2', '1']);
+  press('own');
+  press('child');
+  expect(shown()).toEqual(['second', '3/4/12/changed', 'i1i2i3', '2']);
+
+  // A state whose first value was edited starts from the new one.
+  await edit(board({ title: 'second', step: '10' }));
+  expect(shown()).toEqual(['second', '3/10/30/fresh', 'i1i2i3', '2']);
+
+  // Code that can't take the state it held starts over, instead of failing until a reload.
+  await edit(board({ title: 'third', step: '10', item: '{item.size.toFixed()}' }));
+  expect(shown()).toEqual(['third', '0/10/0/fresh', '', '0']);
+
+  // An edit that throws whatever it starts from leaves the state for the one that corrects it.
+  press('child');
+  press('child');
+  await expect(edit(board({ title: '{missing}', step: '10' }))).rejects.toThrow('missing');
+  await edit(board({ title: 'fourth', step: '10' }));
+  expect(shown()).toEqual(['fourth', '0/10/0/fresh', '', '2']);
+  host.remove();
+});
+
+it('keeps no state in a build for the server or for production', () => {
+  const modules = { './main.tsx': MAIN, './App.tsx': 'export function App() { let count = 0; return <button onClick={() => count++}>{count}</button>; }' };
+  expect(compileHot(modules)['./App.tsx']).toContain('keepState(_id, "./App.tsx#App count = 0", 0, () => count)');
+  expect(compileModules(modules, { entries: ['./main.tsx'] })['./App.tsx']).not.toContain('keepState');
+  expect(compileModules(modules, { entries: ['./main.tsx'], hot: true, routedEnvironment: 'server' })['./App.tsx']).not.toContain('keepState');
 });
 
 it('a component with nothing to update is forgotten once it leaves, before and after an edit', async () => {

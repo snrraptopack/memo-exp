@@ -242,12 +242,12 @@ describe('a module of several route pages', () => {
   }, 30_000);
 
   it('loads the whole module from its twin when compiling changed what the twin would hold', () => {
-    // `format` reads `LOCALE`, which the compiler tracks as module state: the declaration it
+    // `format` reads `OPTIONS`, which the compiler tracks as module state: the declaration it
     // prints reads the module's readers, which the twin can't hold apart from the module.
     const pages = `import { format } from './format';\n${PAGES}`.replace("heading('Editor')", "heading('Editor' + format.format(0))");
     const { output } = compileModulesDetailed({
       './App.tsx': APP, './Pages.tsx': pages, ...PARTS,
-      './format.tsx': "const LOCALE = 'en-GB';\nexport const format = new Intl.NumberFormat(LOCALE, { style: 'decimal' });",
+      './format.tsx': "const OPTIONS = { style: 'decimal' };\nexport const format = new Intl.NumberFormat('en-GB', OPTIONS);",
     }, CLIENT);
     expect(output['./Pages.aw-Board.tsx']).toMatch(/import ['"]\.\/format\.aw-0load\.tsx['"];/);
     expect(output['./format.aw-0load.tsx']).toBe('import "./format.tsx";');

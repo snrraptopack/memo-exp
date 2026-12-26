@@ -4,7 +4,7 @@
  * client folder is placed relative to each server chunk Vite emits. The production delivery and
  * host entry modules themselves are the compiler's (`server/delivery.ts`, `wiki/rules.md`, rule 17).
  */
-import type { ViteDevServer } from 'vite';
+import type { EnvironmentModuleNode, ViteDevServer } from 'vite';
 import { SETUP_ERRORS, type ServerRuntime, type SourceLanguage } from '@auwla/compiler';
 import MagicString from 'magic-string';
 import { readFile } from 'node:fs/promises';
@@ -33,6 +33,14 @@ export interface FullstackPluginApi {
    * open keep reaching the last working backend.
    */
   serverBuildFailed?: (error: Error | undefined) => void;
+  /**
+   * Set by a dev host that can be told later. An edit then goes to the page before the server's
+   * program is compiled, and this gives the host that program's changed modules, already
+   * invalidated. The host waits for `serverBehind` before it answers from the server's modules.
+   */
+  serverChanged?: (modules: readonly EnvironmentModuleNode[], timestamp: number) => void;
+  /** Compiles the edits the server's program is behind on; undefined when there are none. */
+  serverBehind?: () => Promise<void> | undefined;
   cloudflareAssetsBinding?: string;
   /** Build now and write the declarations the build made (`auwla types`). */
   writeDeclarations?: () => Promise<void>;

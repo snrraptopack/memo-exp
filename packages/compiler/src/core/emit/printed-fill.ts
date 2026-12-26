@@ -7,10 +7,10 @@
  */
 import { b, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
-import type { Module } from '../syntax';
+import { findAll, type Module } from '../syntax';
 import type { Site, Template } from '../plan';
 import { mappingCall } from '../../optimize/mapping-calls';
-import { copy } from './copy';
+import { copy, originOf } from './copy';
 import type { Names } from './names';
 import { expression as buildExpression, numberLiteral, statement } from './quote';
 import type { ViewCut, ViewHole } from './template';
@@ -79,9 +79,50 @@ export function emitPrintedListExpression(
     return null;
   }
   if (replacements.has(site.expression) || plan.convertingSites?.has(site.expression) === true) return null;
-  if (!is.CallExpression(site.expression)) return null;
+  return printedListCall(site.expression, context.module, context.printedLists, replacements, names, runtime);
+}
 
-  const mapped = mappingCall(context.module, site.expression);
+/**
+ * The same list in a component that reads a source, where the call stands inside the guard that waits
+ * for its items (`features/sources/flow-dom.ts`): the guard, with the call in it compiled as above.
+ */
+export function printGuardedList(
+  call: Expression,
+  module: Module,
+  printedLists: ReadonlyMap<Node, PrintedListInfo>,
+  replacements: Map<Node, Node>,
+  names: Names,
+  runtime: string,
+): void {
+  const guarded = replacements.get(call);
+  // `presentSourceValue(whenSourceInputs(…), policy)`. A guard that also keeps the choices made in
+  // it (`withChoices`) has another form, and the row could read one of them.
+  const waits = guarded !== undefined && isRuntimeCall(guarded, 'presentSourceValue') ? guarded.arguments[0] : undefined;
+  if (guarded === undefined || waits === undefined || !isRuntimeCall(waits, 'whenSourceInputs')) return;
+  const own = findAll(waits, 'CallExpression').filter((node) => originOf(node) === call).at(-1);
+  if (own === undefined || own === waits) return;
+  const printed = printedListCall(call, module, printedLists, replacements, names, runtime, own);
+  if (printed !== null) replacements.set(call, copy(guarded, new Map<Node, Node>([[own, printed]])));
+}
+
+function isRuntimeCall(node: Node, name: string): node is Extract<Node, { type: 'CallExpression' }> {
+  return is.CallExpression(node) && is.MemberExpression(node.callee) && !node.callee.computed
+    && is.Identifier(node.callee.property) && node.callee.property.name === name;
+}
+
+function printedListCall(
+  call: Expression,
+  module: Module,
+  printedLists: ReadonlyMap<Node, PrintedListInfo>,
+  replacements: ReadonlyMap<Node, Node>,
+  names: Names,
+  runtime: string,
+  /** The call as a guard holds it, whose items are read there. */
+  guarded?: Extract<Node, { type: 'CallExpression' }>,
+): Expression | null {
+  if (!is.CallExpression(call)) return null;
+
+  const mapped = mappingCall(module, call);
   if (mapped === null || replacements.has(mapped.callback)) return null;
   const callback = mapped.callback;
   if (!is.ArrowFunctionExpression(callback) || callback.async || callback.params.length > 2) return null;
@@ -90,7 +131,7 @@ export function emitPrintedListExpression(
 
   let jsxBody: Node = callback.body;
   while (is.ParenthesizedExpression(jsxBody)) jsxBody = jsxBody.expression;
-  const info = context.printedLists.get(jsxBody);
+  const info = printedLists.get(jsxBody);
   if (info === undefined || replacements.get(jsxBody) !== info.replacement) return null;
 
   const buf = names.fresh('_buf');
@@ -117,7 +158,8 @@ export function emitPrintedListExpression(
 
   return buildExpression('$$runtime.createPrintedList($$items, $$isFrom, $$program, $$stride, $$keyIndex, $$capture)', {
     runtime,
-    items: copy(mapped.items, replacements),
+    items: guarded === undefined ? copy(mapped.items, replacements)
+      : copy(mapped.form === 'from' ? guarded.arguments[0]! : (guarded.callee as Extract<Node, { type: 'MemberExpression' }>).object),
     isFrom: b.Literal({ value: mapped.form === 'from', raw: mapped.form === 'from' ? 'true' : 'false' }),
     program: info.program,
     stride: numberLiteral(info.stride),

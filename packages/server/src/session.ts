@@ -28,16 +28,12 @@ import {
   valueComponent,
   type ServerHeadTag,
 } from '@auwla/runtime/server';
+import type { RouteRuntime } from '@auwla/router';
 import {
-  createMemoryRouteHistory,
-  createRouteRuntime,
-  type RouteRuntime,
-} from '@auwla/router';
-import {
-  activateRouteRuntime,
+  createRequestRouteRuntime,
+  hasRoutedPreparations,
   prepareInitialRoutedRuntime,
   RoutedPreparationRedirectError,
-  routeTableAt,
   runWithLazyRouteRuntime,
   serializeRoutedPreparationState,
   type LazyRouteRuntime,
@@ -45,8 +41,10 @@ import {
 import {
   createDataRuntime,
   type DataRuntime,
+  type SerializedDataState,
 } from '@auwla/data';
 import {
+  Cancellation,
   nextDataRuntimeSettlement,
   restoreServerForm,
   runWithLazyDataRuntime,
@@ -77,6 +75,7 @@ export interface SessionTier {
 }
 
 const DEFAULT_SETTLE_TIMEOUT = 5000;
+const NO_DATA: SerializedDataState = Object.freeze({ formatVersion: 1, sources: [] });
 const SHELL: RenderSettlement = Object.freeze({ status: 'shell' });
 const NOOP_SCHEDULER = (): void => {};
 let sessionSequence = 0;
@@ -108,8 +107,8 @@ export class RenderSession {
   private _dataRuntime: DataRuntime | null = null;
   /** Set only when rendering with markers. */
   readonly creations: Creations | undefined;
-  /** Created lazily so synchronous renders allocate no AbortController. */
-  private _controller: AbortController | null = null;
+  /** Makes its signal when something asks for one: most renders are over before anything could stop them. */
+  private readonly cancellation = new Cancellation();
   private readonly unlinkSignals: Array<() => void> = [];
   private retained = false;
   private disposed = false;
@@ -120,18 +119,8 @@ export class RenderSession {
 
   private readonly routeLazy: LazyRouteRuntime = {
     get: () => {
-      if (this._routeRuntime === null) {
-        const runtime = createRouteRuntime({
-          routeHistory: createMemoryRouteHistory({
-            initialEntries: [this.options.url ?? '/'],
-          }),
-          // An application's base names its table too (`RenderOptions.basePath`).
-          ...(this.options.basePath === undefined ? {} : { basePath: this.options.basePath, resolver: routeTableAt(this.options.basePath) }),
-        });
-        this._routeRuntime = runtime;
-        activateRouteRuntime(runtime);
-      }
-      return this._routeRuntime;
+      // An application's base names its table too (`RenderOptions.basePath`).
+      return this._routeRuntime ??= createRequestRouteRuntime(this.options.url ?? '/', this.options.basePath);
     },
   };
 
@@ -159,17 +148,6 @@ export class RenderSession {
   get dataRuntime(): DataRuntime {
     this.dataLazy.get();
     return this._dataRuntime!;
-  }
-
-  private get controller(): AbortController {
-    if (this._controller === null) {
-      const controller = new AbortController();
-      // Abort releases in-flight request data immediately rather than at the
-      // asynchronous disposal that follows the rejected render.
-      controller.signal.addEventListener('abort', () => this._dataRuntime?.clear(), { once: true });
-      this._controller = controller;
-    }
-    return this._controller;
   }
 
   constructor(
@@ -208,12 +186,13 @@ export class RenderSession {
       ? NOOP_SCHEDULER
       : flush => {
           queueMicrotask(() => {
-            if (this.disposed || this._controller?.signal.aborted) return;
+            if (this.disposed || this.cancellation.aborted) return;
             try { flush(); } catch (error) { this.abort(error); }
           });
         };
-    this.link(options.signal);
-    this.link(options.routedContext?.request.signal);
+    const requestSignal = options.routedContext?.request.signal;
+    this.link(requestSignal);
+    if (options.signal !== requestSignal) this.link(options.signal);
     if (options.deadline !== undefined) {
       const timer = setTimeout(() => this.abort(new DOMException(
         `Server render exceeded its ${options.deadline}ms deadline`,
@@ -225,13 +204,21 @@ export class RenderSession {
 
   /** The render-owned signal: aborted by any linked source or `abort()`. */
   get signal(): AbortSignal {
-    return this.controller.signal;
+    return this.cancellation.signal;
   }
 
   abort(reason?: unknown): void {
-    this.controller.abort(
+    if (this.cancellation.aborted) return;
+    this.cancellation.abort(
       reason ?? new DOMException('Server render aborted', 'AbortError'),
     );
+    // Releases in-flight request data at once rather than at the asynchronous
+    // disposal that follows the rejected render.
+    this._dataRuntime?.clear();
+  }
+
+  private throwIfAborted(): void {
+    if (this.cancellation.aborted) this.signal.throwIfAborted();
   }
 
   /** Run `fn` with this session's runtimes active, sync or async. */
@@ -251,28 +238,31 @@ export class RenderSession {
 
   /** Run matched route preparations; redirects surface as a typed error. */
   async prepare(): Promise<void> {
-    this.signal.throwIfAborted();
+    this.throwIfAborted();
     // Module state whose setup waits is built for this render before anything reads it
     // (`runtime/src/module-state.ts`): a component cannot stop to wait for it.
     await prepareRequestModuleStates();
-    this.signal.throwIfAborted();
-    const outcome = await prepareInitialRoutedRuntime(this.routeRuntime, {
-      ...(this.options.routedContext === undefined
-        ? {}
-        : { serverContext: this.options.routedContext }),
-      signal: this.signal,
-    });
-    if (outcome.kind === 'redirect') {
-      throw new RoutedPreparationRedirectError(outcome.redirect);
-    }
-    if (outcome.kind === 'error') {
-      this.status = outcome.status;
-      return;
+    this.throwIfAborted();
+    if (hasRoutedPreparations(this.routeRuntime.route.matches)) {
+      const outcome = await prepareInitialRoutedRuntime(this.routeRuntime, {
+        ...(this.options.routedContext === undefined
+          ? {}
+          : { serverContext: this.options.routedContext }),
+        signal: this.signal,
+      });
+      if (outcome.kind === 'redirect') {
+        throw new RoutedPreparationRedirectError(outcome.redirect);
+      }
+      if (outcome.kind === 'error') {
+        this.status = outcome.status;
+        return;
+      }
     }
     // `route-status={404}` on the deepest matched route that has one, such as a not-found page.
     // A `$routed` error's own status, above, is more precise and wins.
-    for (const match of [...this.routeRuntime.route.matches].reverse()) {
-      const status = (match.metadata as { readonly status?: unknown } | undefined)?.status;
+    const { matches } = this.routeRuntime.route;
+    for (let index = matches.length - 1; index >= 0; index--) {
+      const status = (matches[index]!.metadata as { readonly status?: unknown } | undefined)?.status;
       if (typeof status === 'number') {
         this.status = status;
         return;
@@ -305,7 +295,7 @@ export class RenderSession {
   }
 
   mount(): Node {
-    if (this._controller?.signal.aborted) this._controller.signal.throwIfAborted();
+    this.throwIfAborted();
     if (this.initialDelivery?.html !== undefined) {
       const writer = this.tier.document.htmlWriter;
       if (writer === undefined) throw new Error('auwla: initial delivery requires the string renderer');
@@ -326,10 +316,13 @@ export class RenderSession {
     if (this.options.mode !== 'resolve' && this.options.mode !== 'stream' &&
       !(this.initialDelivery && this.initialDelivery.html===undefined)) return (this.settlement = SHELL);
     const started = performance.now();
-    const settled = await this.untilAborted(
-      this.dataRuntime.settle(this.settleTimeout),
+    // What the first render scheduled runs before this looks, as `settle` lets it itself.
+    if (this._dataRuntime === null) await Promise.resolve().then(() => {});
+    // A page that asked for no data has nothing to wait for.
+    const settled = this._dataRuntime === null || await this.cancellation.race(
+      () => this._dataRuntime!.settle(this.settleTimeout),
     );
-    this.signal.throwIfAborted();
+    this.throwIfAborted();
     if (!settled && this.initialDelivery && this.initialDelivery.html===undefined) {
       throw new DOMException('auwla: request-only HTML did not settle before its timeout','TimeoutError');
     }
@@ -344,11 +337,12 @@ export class RenderSession {
    * updates and region activations it scheduled publish into the tree.
    */
   async nextSettlement(budgetEnd: number): Promise<'idle' | 'progress' | 'timeout'> {
-    const step = await this.untilAborted(
-      nextDataRuntimeSettlement(this.dataRuntime, budgetEnd - performance.now()),
+    this.throwIfAborted();
+    const step = await this.cancellation.race(
+      () => nextDataRuntimeSettlement(this.dataRuntime, budgetEnd - performance.now()),
     );
-    await this.untilAborted(new Promise<void>(resolve => setTimeout(resolve, 0)));
-    this.signal.throwIfAborted();
+    await this.cancellation.race(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
+    this.throwIfAborted();
     return step;
   }
 
@@ -364,7 +358,7 @@ export class RenderSession {
   /** The hydration payload: data state plus routed preparation state. */
   payload(): RenderPayload {
     if (this.initialDelivery?.browser==='none') return {version:1};
-    const state = this.dataRuntime.serializeState();
+    const state = this._dataRuntime?.serializeState() ?? NO_DATA;
     const routed = serializeRoutedPreparationState(this.routeRuntime);
     return {
       version: 1,
@@ -429,8 +423,9 @@ export class RenderSession {
         unregisterSubtree(this.rootId)));
     }
     attempt(() => this._routeRuntime?.dispose());
-    attempt(() => this._dataRuntime?.clear());
+    // Before its data, whose readers would otherwise hear that it is gone.
     if (failed || !this.retained) attempt(() => this.applicationRuntime.dispose());
+    attempt(() => this._dataRuntime?.clear());
     if (errors.length > 0) throw errors[0];
   }
 
@@ -481,24 +476,12 @@ export class RenderSession {
   private link(signal: AbortSignal | undefined): void {
     if (signal === undefined) return;
     if (signal.aborted) {
-      this.controller.abort(abortReason(signal));
+      this.abort(abortReason(signal));
       return;
     }
-    const forward = () => this.controller.abort(abortReason(signal));
+    const forward = () => this.abort(abortReason(signal));
     signal.addEventListener('abort', forward, { once: true });
     this.unlinkSignals.push(() => signal.removeEventListener('abort', forward));
-  }
-
-  private untilAborted<T>(operation: PromiseLike<T>): Promise<T> {
-    const signal = this.signal;
-    if (signal.aborted) return Promise.reject(abortReason(signal));
-    return new Promise<T>((resolve, reject) => {
-      const onAbort = () => reject(abortReason(signal));
-      signal.addEventListener('abort', onAbort, { once: true });
-      Promise.resolve(operation).then(resolve, reject).finally(() => {
-        signal.removeEventListener('abort', onAbort);
-      });
-    });
   }
 }
 

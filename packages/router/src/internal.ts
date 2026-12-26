@@ -13,6 +13,8 @@ import {
   setApplicationBasePath,
 } from './active-runtime';
 export { activateRouteRuntime, routeTableAt, runWithLazyRouteRuntime, type LazyRouteRuntime } from './active-runtime';
+export { createRequestRouteRuntime } from './request-runtime';
+export { hasRoutedPreparations } from './preparation-capability';
 export { withinBasePath } from './runtime';
 import type { RouteListener } from './types';
 import {
@@ -62,9 +64,16 @@ export interface CompiledRouteEntry extends Omit<PreparedRouteEntry, 'fullPatter
  * page is the same. Read through `route.href`, so the link follows navigation.
  */
 export function currentPage(href: string): 'page' | undefined {
-  const here = new URL(activeRoute.href);
-  return new URL(href, here).pathname === here.pathname ? 'page' : undefined;
+  const here = activeRoute.href;
+  // The path between the host and the query. A link's, as `buildRoutePath` writes it, is read the
+  // same way unless a URL would write it otherwise.
+  const pathname = /^[^:/]+:\/\/[^/?#]*([^?#]*)/.exec(here)?.[1];
+  const path = PLAIN_LINK.exec(href)?.[1] ?? new URL(href, here).pathname;
+  return path === pathname ? 'page' : undefined;
 }
+
+/** A link to a path that parsing it as a URL gives back as it is. */
+const PLAIN_LINK = /^(\/(?!\/)(?!.*\/\.)[\w\-.~/]*)(?:[?#]|$)/;
 
 export { createRouteRuntime } from './runtime-full';
 export { redirectRoute } from './types';

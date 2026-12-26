@@ -5,6 +5,7 @@ import { enclosingFunction, findAll, unwrap } from '../syntax';
 import type { BindingNode } from '../graph';
 import type { ComponentPlan, Site, Template } from '../plan';
 import type { ConditionalBranch } from '../plan/model';
+import { siteWaits } from '../plan/template';
 import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import type { ComponentBitmask, Names } from './names';
@@ -509,7 +510,7 @@ export function emitSites(
       const printedList = selection === null ? emitPrintedListExpression(site, plan, context, rowList !== null, hole) : null;
       expression = printedList ?? selection?.expression ?? copy(siteValue(site), replacements);
       if (selection !== null && context.select !== undefined) expression = context.select(site, expression);
-      if (context.source !== undefined && site.kind !== 'event' && site.kind !== 'key') {
+      if (context.source !== undefined && siteWaits(site)) {
         // Numbered per module (`Names.key`): only the runtime's preparation reads it, and a number
         // ships shorter than the site's place in the source.
         const siteKey = names.key(`${site.expression.start}:${site.expression.end}:${site.kind}`);
@@ -752,7 +753,7 @@ export function emitSites(
       const slot = names.fresh('_valueSlot');
       valueSlot = {
         name: slot,
-        always: context.source !== undefined || context.sourceValues === true,
+        always: (context.source !== undefined || context.sourceValues === true) && siteWaits(site),
         indexed: site.listStrategy === 'retained-index',
         owner: slotOwner(),
       };

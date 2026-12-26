@@ -68,8 +68,8 @@ export interface ServerOptions {
   /**
    * The module the server build imports for the page's document and its assets: a default export
    * with `document(request)` and `assets(request)` (`@auwla/server`, `ServerIntegration`),
-   * and optionally `routeStyles`, the stylesheets each lazily loaded route component's chunk
-   * brings, by the client build's `routeComponents` keys. The tool supplies it. Default
+   * and optionally `routeStyles` and `routeScripts`, the stylesheets each lazily loaded route
+   * component's chunk brings and its scripts, by the client build's `routeComponents` keys. The tool supplies it. Default
    * `virtual:auwla/delivery`.
    */
   readonly delivery?: string;
@@ -127,10 +127,31 @@ export interface ApplicationUpdate {
   readonly server?: { readonly changed: readonly string[]; readonly removed: readonly string[] };
 }
 
+/** The browser's half of an update, before the server's program is compiled. */
+export interface ClientUpdate {
+  readonly build: ProjectBuild;
+  readonly changed: readonly string[];
+  readonly removed: readonly string[];
+  /**
+   * Compiles the server's half and gives the whole update, once however often it is asked for.
+   * Its server changes cover every edit the server's program had not compiled yet, and each is
+   * told once: an edit made in between leaves nothing for the one before it to tell.
+   */
+  complete(): Promise<ApplicationUpdate>;
+}
+
 export interface Application {
   build(): Promise<ApplicationBuild>;
   update(paths: readonly string[]): Promise<ApplicationUpdate>;
+  /**
+   * An update that gives the browser's program first. A dev server sends it to the page at once,
+   * and compiles the server's before the next request that needs it (`wiki/compiler/project.md`,
+   * "Hot replacement").
+   */
+  updateClient(paths: readonly string[]): Promise<ClientUpdate>;
 }
+
+const NOTHING_CHANGED = { changed: [], removed: [] } as const;
 
 /** Where generated modules live, as project paths. */
 export const GENERATED = {
@@ -330,6 +351,13 @@ export function createApplication(options: ApplicationOptions): Application {
 
   /** The modules each program read in its last build, which a failure before building keeps. */
   let lastModules: { client: readonly string[]; server: readonly string[] } = { client: [], server: [] };
+  /** Each program's last build, compiled or not. An update of the browser's leaves the server's behind. */
+  let latestClient: ProjectBuild | undefined;
+  let latestServer: ProjectBuild | undefined;
+  /** Edits made while finding server functions failed, before either program could read them. */
+  let missed: string[] = [];
+  /** Edits the browser's program compiled and the server's has not yet (`updateClient`). */
+  let serverBehind: string[] = [];
 
   /** A build also waits for the update or build before it: both read and replace the same modules. */
   function build(): Promise<ApplicationBuild> {
@@ -339,12 +367,15 @@ export function createApplication(options: ApplicationOptions): Application {
   }
 
   async function buildNow(): Promise<ApplicationBuild> {
+    // Edits a program has not compiled yet are an update's to read.
+    if (missed.length > 0 || serverBehind.length > 0) return (await updateNow([])).build;
+
     const discovered = await discoverSafely();
     if (discovered instanceof CompileError) return failed(discovered);
     generated = discovered;
-    const clientBuild = await checkBuild(await clientProject.build(), 'client');
-    const serverBuild = serverProject === null ? undefined : await checkBuild(await serverProject.build(), 'server');
-    return finish(clientBuild, serverBuild);
+    latestClient = await checkBuild(await clientProject.build(), 'client');
+    latestServer = serverProject === null ? undefined : await checkBuild(await serverProject.build(), 'server');
+    return finish(latestClient, latestServer);
   }
 
   /** Verifies server-only boundaries, unresolved `#server-functions/*` imports, and barrel collisions. */
@@ -392,11 +423,43 @@ export function createApplication(options: ApplicationOptions): Application {
   }
 
   async function updateNow(paths: readonly string[]): Promise<ApplicationUpdate> {
+    return completeNow(await updateClientNow(paths));
+  }
+
+  async function updateClient(paths: readonly string[]): Promise<ClientUpdate> {
+    const start = (): Promise<ClientHalf> => updateClientNow([...paths]);
+    const half = running.then(start, start);
+    running = half;
+    const client = await half;
+    let completed: Promise<ApplicationUpdate> | undefined;
+    const complete = (): Promise<ApplicationUpdate> => {
+      if (completed !== undefined) return completed;
+      const next = (): Promise<ApplicationUpdate> => completeNow(client);
+      completed = running.then(next, next);
+      running = completed;
+      return completed;
+    };
+    return { ...client.update, build: client.build, complete };
+  }
+
+  interface ClientHalf {
+    readonly build: ProjectBuild;
+    readonly update: { readonly changed: readonly string[]; readonly removed: readonly string[] };
+    /** The whole result, when an error before either program compiled leaves nothing to complete. */
+    readonly failed?: ApplicationBuild;
+  }
+
+  async function updateClientNow(newPaths: readonly string[]): Promise<ClientHalf> {
+    const paths = [...missed, ...newPaths];
     const discovered = await discoverSafely();
     if (discovered instanceof CompileError) {
+      // Neither program reads these edits now. The one that fixes this error brings them along:
+      // an edit to another file, made while a server function was broken, was lost (2026-12-26).
+      missed = paths;
       const build = failed(discovered);
-      return { build, client: { changed: [], removed: [] }, ...(serverProject === null ? {} : { server: { changed: [], removed: [] } }) };
+      return { build: build.client, update: NOTHING_CHANGED, failed: build };
     }
+    missed = [];
     // A generated module changes with the folder it comes from.
     const folders = [root, functionsFolder].filter((folder) => folder !== null);
     const touchesServer = paths.some((path) => folders.some((folder) => normalizeProjectPath(path).startsWith(`${folder}/`)));
@@ -413,15 +476,34 @@ export function createApplication(options: ApplicationOptions): Application {
     if (generated.texts.client.has(PAGES.hydration) !== discovered.texts.client.has(PAGES.hydration)) generatedPaths.push(clientEntry);
     generated = discovered;
 
-    const clientUpdate = await clientProject.update([...paths, ...generatedPaths]);
-    const clientBuild = await checkBuild(clientUpdate.build, 'client');
-    const serverUpdate = await serverProject?.update([...paths, ...generatedPaths]);
-    const serverBuild = serverUpdate === undefined ? undefined : await checkBuild(serverUpdate.build, 'server');
-    return {
-      build: finish(clientBuild, serverBuild),
-      client: clientBuild.ok ? { changed: clientUpdate.changed, removed: clientUpdate.removed } : { changed: [], removed: [] },
-      ...(serverUpdate === undefined ? {} : { server: { changed: serverUpdate.changed, removed: serverUpdate.removed } }),
-    };
+    const edited = [...paths, ...generatedPaths];
+    if (serverProject !== null) serverBehind.push(...edited);
+    const clientUpdate = await clientProject.update(edited);
+    const build = await checkBuild(clientUpdate.build, 'client');
+    latestClient = build;
+    lastModules = { ...lastModules, client: build.modules };
+    return { build, update: build.ok ? { changed: clientUpdate.changed, removed: clientUpdate.removed } : NOTHING_CHANGED };
+  }
+
+  /**
+   * The server's half of an update. An edit in between was compiled for the browser already, so
+   * this compiles both edits for the server, and the later one's own half finds nothing to do.
+   */
+  async function completeNow({ build, update: client, failed: failure }: ClientHalf): Promise<ApplicationUpdate> {
+    if (failure !== undefined) {
+      return { build: failure, client, ...(serverProject === null ? {} : { server: NOTHING_CHANGED }) };
+    }
+    if (serverProject === null) return { build: finish(build, undefined), client };
+
+    let server: ApplicationUpdate['server'] = NOTHING_CHANGED;
+    if (serverBehind.length > 0 || latestServer === undefined) {
+      const edited = serverBehind;
+      serverBehind = [];
+      const { changed, removed, build: compiled } = await serverProject.update(edited);
+      latestServer = await checkBuild(compiled, 'server');
+      server = { changed, removed };
+    }
+    return { build: finish(latestClient ?? build, latestServer), client, server };
   }
 
   async function discoverSafely(): Promise<Generated | CompileError> {
@@ -525,7 +607,7 @@ export function createApplication(options: ApplicationOptions): Application {
     return { declarations, functionDeclarations, serverConfigDeclarations: serverConfigDeclarations(generated.define, generated.services) };
   }
 
-  return { build, update };
+  return { build, update, updateClient };
 }
 
 /** The server function modules a discovery found, without the middleware files. */
@@ -688,6 +770,7 @@ ${socketImport}const __aw_integration = {
   document: (request) => __aw_delivery.document?.(request),
   assets: (request, platform) => __aw_delivery.assets?.(request, platform),
   routeStyles: __aw_delivery.routeStyles,
+  routeScripts: __aw_delivery.routeScripts,
   base: __aw_delivery.base,
 };
 ${serve}

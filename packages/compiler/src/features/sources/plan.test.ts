@@ -318,9 +318,55 @@ describe("a suspension's inputs", () => {
     expect(code).not.toContain('readSourceValue(route.params)');
     expect(code).toContain('let chatId = route.params.id;');
     expect(code).toContain('let path = route.pathname;');
-    // Intrinsic element with waiting dynamic attribute still uses createSourceComponentValue,
-    // without an outer empty whenSourceInputs(() => [], () => createSourceComponentValue(...)).
-    expect(code).toContain('_data.createSourceComponentValue("div"');
-    expect(code).not.toContain('whenSourceInputs(() => [], () => _data.createSourceComponentValue("div"');
+    // An element whose attributes wait is stored markup, captured in one guard once they are ready.
+    expect(code).toMatch(/whenSourceInputs\(\(\) => \[user\], \(\) => _MD\.createRenderValue\(_renderProgram, \[_data\.readSourceValue\(user\)\.cls, path, chatId\]\)\)/);
+    expect(code).not.toContain('createSourceComponentValue("div"');
+  });
+
+  it('compiles an element whose attributes wait as markup with one guard, and what waits inside it on its own', () => {
+    const code = compileModules({
+      './App.tsx': `
+        import { $fetch } from '@auwla/data';
+        export function App() {
+          const user = $fetch<{ url: string; name: string }>('/user');
+          const team = $fetch<{ logo: string }>('/team');
+          const props = { id: 'x' };
+          return <main>
+            <a href={user.url} title={user.name} onClick={() => user.name}><img src={team.logo} />{user.name}</a>
+            <b {...props} title={user.name} />
+            <button onClick={user.name}>x</button>
+          </main>;
+        }
+      `,
+    })['./App.tsx']!;
+
+    expect(code).toMatch(/whenSourceInputs\(\(\) => \[user\], \(\) => _MD\.createRenderValue\(_renderProgram\d*, \[_data\.readSourceValue\(user\)\.url, _data\.readSourceValue\(user\)\.name, /);
+    // The image waits for the team alone, not the link around it.
+    expect(code).toMatch(/whenSourceInputs\(\(\) => \[team\], \(\) => _MD\.createRenderValue\(/);
+    // A spread names no attributes, and a listener that waits leaves its element shown.
+    expect(code).toContain('createSourceComponentValue("b"');
+    expect(code).toContain('createSourceComponentValue("button"');
+  });
+
+  it('keeps the guard of an element that waits inside markup that does not, on both sides', () => {
+    // The markup took the circle's attribute without any guard, so reading it threw, or before that
+    // with a guard of its own, which wrote the waiting value into it: `r="[object Object]"`.
+    for (const routedEnvironment of ['client', 'server'] as const) {
+      const code = compileModules({
+        './App.tsx': `
+          import { $fetch, Group } from '@auwla/data';
+          const Spinner = () => <circle r="1" />;
+          export function App() {
+            const shape = $fetch<{ r: number }>('/shape');
+            const kept = <g class="kept"><circle r={shape.r} /></g>;
+            return <svg><Group pending={Spinner}><g><circle r={shape.r} /></g></Group>{kept}</svg>;
+          }
+        `,
+      }, { routedEnvironment })['./App.tsx']!;
+      const reads = code.match(/readSourceValue\(shape\)\.r/g) ?? [];
+      const guarded = code.match(/whenSourceInputs\(\(\) => \[shape\], \(\) => _MD\.createRenderValue\(_renderProgram\d*, \[_data\.readSourceValue\(shape\)\.r\]\)\)/g) ?? [];
+      // `kept` is made again when the shape changes, so its circle is written twice.
+      expect([routedEnvironment, reads.length, guarded.length]).toEqual([routedEnvironment, 3, 3]);
+    }
   });
 });

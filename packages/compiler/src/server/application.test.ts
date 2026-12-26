@@ -559,6 +559,62 @@ app.post('/api/notes', async ({ request }) => {
     expect(last.build.client.ok && last.build.client.output['./src/App.tsx']).toContain('three');
   });
 
+  it('compile an edit for the browser first, and for the server once when it is asked for', async () => {
+    const files: Record<string, string> = {
+      ...FILES,
+      './src/App.tsx': `import { Title } from './Title';\nexport function App() { return <main><Title /><p>one</p></main>; }`,
+      './src/Title.tsx': 'export function Title() { return <h1>one</h1>; }',
+      './server.ts': "import { App } from './src/App';\nexport default App;",
+    };
+    const application = createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) });
+    const first = await application.build();
+    expect(first.server?.modules).toContain('./src/App.tsx');
+
+    files['./src/App.tsx'] = files['./src/App.tsx']!.replace('<p>one</p>', '<p>two</p>');
+    const app = await application.updateClient(['./src/App.tsx']);
+    expect(app.changed).toEqual(['./src/App.tsx']);
+    expect(app.build.ok && app.build.output['./src/App.tsx']).toContain('two');
+
+    // A second edit before the server's program was asked for: both reach it together, once.
+    files['./src/Title.tsx'] = files['./src/Title.tsx']!.replace('one', 'two');
+    const title = await application.updateClient(['./src/Title.tsx']);
+    expect(title.changed).toEqual(['./src/Title.tsx']);
+    const whole = await app.complete();
+    expect(app.complete()).toBe(app.complete());
+    expect([...whole.server!.changed].sort()).toEqual(['./src/App.tsx', './src/Title.tsx']);
+    expect(whole.build.client).toBe(title.build);
+    const later = await title.complete();
+    expect(later.server).toEqual({ changed: [], removed: [] });
+    expect(later.build.server).toEqual(whole.build.server!);
+  });
+
+  it('tell a mistake only the server program has when that program is compiled', async () => {
+    const files: Record<string, string> = { ...FILES };
+    const application = createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) });
+    await application.build();
+    files['./server.ts'] = 'export default function Broken() { return <main>{</main>; }';
+    const update = await application.updateClient(['./server.ts']);
+    expect(update.build.ok).toBe(true);
+    expect((await update.complete()).build.server?.ok).toBe(false);
+    // Asked for the whole application, both programs are up to date with every edit.
+    files['./server.ts'] = FILES['./server.ts']!;
+    await application.updateClient(['./server.ts']);
+    expect((await application.build()).server?.ok).toBe(true);
+  });
+
+  it('keep an edit made while finding server functions failed', async () => {
+    const files: Record<string, string> = { ...FILES };
+    const application = createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) });
+    await application.build();
+    files['./server/functions/users.ts'] = 'export const helper = 1;';
+    expect((await application.update(['./server/functions/users.ts'])).build.client.ok).toBe(false);
+    files['./src/App.tsx'] = files['./src/App.tsx']!.replace('<main>', '<main title="edited">');
+    expect((await application.update(['./src/App.tsx'])).build.client.ok).toBe(false);
+    files['./server/functions/users.ts'] = FILES['./server/functions/users.ts']!;
+    const fixed = await application.update(['./server/functions/users.ts']);
+    expect(fixed.build.client.ok && fixed.build.client.output['./src/App.tsx']).toContain('edited');
+  });
+
   it('keep the modules it uses when finding server functions fails, so the edit that fixes it counts', async () => {
     // A tool decides which edits concern the application from these modules (the Vite plugin's
     // hot updates). An empty list after this error ignored the fix, and its overlay stayed.

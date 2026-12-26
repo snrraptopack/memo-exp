@@ -15,7 +15,7 @@ import {
   PROPERTIES, RESERVED_ATTRIBUTES, VOID_ELEMENTS, attributeName, booleanAttributeText, cleanJsxText, escapeAttribute,
   escapeText, eventName, intrinsicTag, jsxAttributeName, parsesAsWritten, unwrap,
 } from './jsx';
-import type { Site, StaticAttribute, Template, TemplateNode, UnplacedSite } from './model';
+import type { Site, SourceFlowPlan, StaticAttribute, Template, TemplateNode, UnplacedSite } from './model';
 import { canPlanConditional, planConditional } from '../../features/conditionals/plan';
 import { isComponentCall } from '../../features/components/plan';
 
@@ -29,7 +29,8 @@ export interface TemplateContext {
   claimMarkup?(node: Node): void;
   /** Capture child expressions at creation instead of planning lazy DOM selectors. */
   readonly captureValues?: boolean;
-  readonly sourceReadiness?: boolean;
+  /** In a module with sources: which children and elements may wait for one. */
+  readonly sources?: Pick<SourceFlowPlan, 'shownWaits' | 'elementWaits'>;
 }
 
 type JsxRoot = Extract<Node, { type: 'JSXElement' | 'JSXFragment' }>;
@@ -56,6 +57,24 @@ export function buildTemplate(root: JsxRoot, context: TemplateContext, ancestors
  */
 export function unsupported(context: TemplateContext, node: Node, what: string): never {
   throw CompileError.at(compilerBug(`${what} reached the template stage uncompiled`), context.path, context.source, node.start);
+}
+
+/**
+ * Whether a site in a module with sources may show one that isn't ready: a child or a condition,
+ * unless its value is known never to wait (`TextSite.ready`). An element whose attributes wait is a
+ * value of its own (`SourceFlowPlan.elementWaits`), so an attribute here never does.
+ */
+export function siteWaits(site: Site): boolean {
+  return site.kind === 'conditional' || (site.kind === 'text' && site.ready !== true);
+}
+
+/**
+ * Whether evaluating a site in a module with sources can read one: it waits, or it runs code that
+ * may. Its computation follows what it reads. A function literal runs later, outside it.
+ */
+export function readsWhileShown(site: Site): boolean {
+  return siteWaits(site) || (!is.Function(unwrap(site.expression))
+    && findAll(site.expression, ['CallExpression', 'NewExpression', 'TaggedTemplateExpression', 'JSXElement']).length > 0);
 }
 
 export function containsJsx(node: Node): boolean {
@@ -135,11 +154,13 @@ class TemplateBuilder {
     return this.context.reactive(key);
   }
 
+  /**
+   * An element whose attributes wait for a source is a value of its own, shown once they are ready.
+   * Not the root of stored markup, which is that value and waits as a whole (`SourceFlowPlan.markup`).
+   */
   private isSourceAttributeSite(element: JsxElement): boolean {
-    return this.context.sourceReadiness === true && !this.context.captureValues
-      && element.openingElement.attributes.some((attribute) => {
-        return is.JSXAttribute(attribute) && is.JSXExpressionContainer(attribute.value);
-      });
+    const own = !this.context.captureValues || element !== this.root;
+    return own && this.context.sources?.elementWaits(element) === true;
   }
 
   private flushText(run: ChildRun): void {
@@ -173,14 +194,18 @@ class TemplateBuilder {
       return node;
     }
     const node = this.add({ kind: 'placeholder' });
-    const directText = !spread && !this.context.sourceReadiness && alwaysDirectText(expression);
+    const { sources } = this.context;
+    const waits = sources !== undefined
+      && (spread || findAll(expression, 'JSXElement').some(isComponentCall) || sources.shownWaits(expression));
+    const directText = !spread && !waits && alwaysDirectText(expression);
     this.sites.push({
       kind: 'text',
       node,
       expression,
       reactive: this.context.reactive(expression),
-      primitive: !spread && !this.context.sourceReadiness && alwaysPrimitive(expression),
+      primitive: !spread && !waits && alwaysPrimitive(expression),
       ...(directText ? { directText: true } : {}),
+      ...(sources !== undefined && !waits ? { ready: true } : {}),
       spread,
     });
     return node;
