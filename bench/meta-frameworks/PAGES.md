@@ -31,67 +31,65 @@ The tables are written to `out/pages.md`, and every sample to `out/pages.json`.
 - A small proxy compresses every answer to the browser with gzip, as some servers do that and others
   leave it to a proxy. It holds an answer until it is complete, so streaming gains nothing here.
 - Vessel's build checks types, and the others' leave that out or do it in part.
-- The counter is in the component that is edited. Auwla starts that one over and keeps the others
-  (`docs-next/getting-started.md`, "What an edit keeps").
+- The counter is in the component that is edited, and starts from a value written in its code, which
+  Auwla keeps (`docs-next/getting-started.md`, "What an edit keeps").
+- Auwla's packages are linked from this repository, and the others are installed.
 - On Bun, Vessel isn't measured: its server starts Node.
 
 ## Results, 2026-12-26
 
-`main` at 73910c8, on a shared two-core VM (Xeon at 2.6 GHz): three rounds of 3 s after 10 s of warm-up,
-ten visits, three builds and three starts. The middle of each.
+`compiler/settled-values`, on a shared two-core VM (Xeon at 2.6 GHz): three rounds of 3 s after 10 s of
+warm-up, ten visits, three builds and three starts. The middle of each. The machine's own speed changes
+from hour to hour, so compare within a run. Auwla before is `main` at 73910c8, from a run earlier that
+day, when the others were up to a third faster.
 
 ### The server
 
 | Node 26.15.1 | pages per second | median, ms | p99, ms | peak memory, MB |
 |---|---:|---:|---:|---:|
-| Vessel 0.2.0-alpha.18 | 3,023 | 10.4 | 27.6 | 256 |
-| SvelteKit 3.7.0 | 2,022 | 13.0 | 44.8 | 281 |
-| SolidStart 2.2.5 | 1,384 | 17.1 | 56.3 | 250 |
-| TanStack Start 1.170.3 | 1,361 | 17.8 | 93.8 | 264 |
-| Nuxt 4.7.1 | 608 | 51.9 | 97.0 | 263 |
-| **Auwla** | 568 | 51.2 | 149.4 | 304 |
-| Next.js 16.5.3 | 344 | 87.9 | 181.1 | 364 |
+| Vessel 0.2.0-alpha.18 | 2,673 | 11.4 | 26.6 | 252 |
+| **Auwla** (568 before) | 1,669 | 14.3 | 90.6 | 256 |
+| SvelteKit 3.7.0 | 1,533 | 15.7 | 75.5 | 264 |
+| TanStack Start 1.170.3 | 1,417 | 18.7 | 56.1 | 266 |
+| SolidStart 2.2.5 | 1,299 | 16.4 | 64.4 | 252 |
+| Nuxt 4.7.1 | 677 | 46.3 | 100.7 | 260 |
+| Next.js 16.5.3 | 312 | 97.7 | 192.3 | 379 |
 
 | Bun 1.5.1 | pages per second | median, ms | p99, ms | peak memory, MB |
 |---|---:|---:|---:|---:|
-| SvelteKit | 2,715 | 10.9 | 28.8 | 102 |
-| TanStack Start | 2,101 | 14.6 | 29.6 | 116 |
-| SolidStart | 1,880 | 14.3 | 39.0 | 85 |
-| Nuxt | 1,141 | 25.9 | 61.0 | 119 |
-| **Auwla** | 818 | 33.9 | 82.3 | 99 |
-| Next.js | 544 | 52.6 | 121.5 | 289 |
+| SvelteKit | 2,506 | 11.9 | 31.2 | 102 |
+| **Auwla** (818 before) | 2,453 | 11.7 | 31.2 | 105 |
+| TanStack Start | 1,912 | 15.6 | 34.1 | 116 |
+| SolidStart | 1,856 | 14.9 | 39.0 | 84 |
+| Nuxt | 960 | 30.7 | 67.7 | 116 |
+| Next.js | 426 | 68.3 | 169.0 | 289 |
 
-**Why Auwla is slow here.** Its fast way to print a page isn't used in an app with a server function.
-The page was built again with less in the app, and the server's time for one page on Node was:
-
-| The app | ms for one page | pages per second |
-|---|---:|---:|
-| This one | 1.9 to 2.4 | about 500 |
-| Its tracks written in the file, and another page that calls functions | 1.3 to 1.5 | about 760 |
-| The same, and no server function anywhere | 0.5 to 0.6 | about 1,870 |
-
-See `wiki/open-issues.md`, "A server function anywhere takes components off the fast path".
+What was done is in `wiki/compiler/sources.md`, "An app with server functions", and `server.md`, "A page".
 
 ### A visit
 
 | | JavaScript, kB | HTML, kB | phone: shown, ms | phone: first click works, ms | phone: next page, ms |
 |---|---:|---:|---:|---:|---:|
-| SvelteKit | 40.5 | 1.6 | 272 | 679 | 200 |
-| SolidStart | 37.1 | 2.5 | 276 | 709 | 234 |
-| Nuxt | 77.0 | 1.9 | 256 | 827 | 205 |
-| Vessel | 73.9 | 1.3 | 268 | 933 | 205 |
-| **Auwla** | 59.9 | 1.8 | 256 | 962 | 228 |
-| TanStack Start | 113.1 | 1.7 | 264 | 1,171 | 237 |
-| Next.js | 141.1 | 2.7 | 284 | 1,565 | 264 |
+| SolidStart | 37.1 | 2.5 | 276 | 692 | 239 |
+| SvelteKit | 40.5 | 1.6 | 276 | 695 | 208 |
+| **Auwla** (962 before) | 59.4 | 1.8 | 260 | 808 | 217 |
+| Nuxt | 77.0 | 1.9 | 248 | 815 | 201 |
+| Vessel | 73.9 | 1.3 | 240 | 905 | 194 |
+| TanStack Start | 113.1 | 1.7 | 256 | 1,154 | 250 |
+| Next.js | 141.1 | 2.7 | 284 | 1,475 | 256 |
 
 ### Development
 
 | | production build, ms | dev server until a click works, ms | edit until shown, ms | counter kept |
 |---|---:|---:|---:|---:|
-| Vessel | 474 | 930 | 38 | 30 of 30 |
-| **Auwla** | 1,357 | 4,548 | 185 | 0 of 30 |
-| TanStack Start | 1,844 | 3,871 | 103 | 30 of 30 |
-| SvelteKit | 2,776 | 3,693 | 33 | 0 of 30 |
-| SolidStart | 5,770 | 5,973 | 85 | 0 of 30 |
-| Next.js | 6,932 | 5,290 | 29 | 30 of 30 |
-| Nuxt | 7,009 | 7,522 | 34 | 30 of 30 |
+| Vessel | 428 | 769 | 30 | 30 of 30 |
+| **Auwla** | 1,016 | 2,357 | 58 | 30 of 30 |
+| TanStack Start | 1,546 | 3,175 | 87 | 30 of 30 |
+| SvelteKit | 2,301 | 2,646 | 25 | 0 of 30 |
+| SolidStart | 4,876 | 5,282 | 69 | 0 of 30 |
+| Next.js | 5,438 | 4,319 | 24 | 30 of 30 |
+| Nuxt | 5,742 | 6,015 | 29 | 30 of 30 |
+
+Before, Auwla took 4,548 ms to start and 185 ms to show an edit, and kept the counter in 0 of 30. About a
+second of that start was this repository's alone: its linked packages were transformed as if they were the
+app's code, which a project with Auwla installed never had.

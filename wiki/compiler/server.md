@@ -186,6 +186,28 @@ a stream for each body. `createNodeHost`, which the generated host calls, uses n
   not `/admin` of another (`targetURL`, also in `toWebRequest`). An answer that fails on its way sends a 500
   without the headers it had set, its cookies among them.
 
+**A page** (2026-12-26). Rendering one was compared with six other frameworks
+(`bench/meta-frameworks/PAGES.md`), and Auwla was sixth. Beside what the compiler does for it
+(`sources.md`, "An app with server functions"), a page now costs only what it uses:
+
+- **A page that waits for its data is one text.** In `resolve` mode nothing is sent before the render is
+  done, so it isn't read through a stream of the render and another of the document
+  (`renderForDocument`). A `<title>` made from loaded data is in the head that is sent.
+- **Its reads of its own functions make no request on Node.** `InnerRequest` keeps what the page asked
+  with, and makes the headers, the signal or a real `Request` when the function reads them, as
+  `NodeRequest` does. A read without a body, and only under the host a build writes.
+  `inner-request.test.ts` does the same things with one and with a real request, and compares.
+- **Its route runtime answers reads itself** (`createRequestRouteRuntime`, `router/src/request-runtime.ts`)
+  and makes the engine, with its history and scrolling, for the first call that needs it, such as
+  `navigate`. `request-runtime.test.ts` reads the same addresses with both.
+- **A guard keeps no records when it has nothing to wait for** (`SourceEvaluation`, `data`), and
+  neither does a scope entered twice (`captureBuildScope(kept)`, `runtime`). Waiting for data that is in
+  memory takes no timer (`TURNS_WITHOUT_TIMER`, `data/src/runtime-lifetime.ts`).
+- **Tried, and not worth it:** copying a function's value to the page without making JSON of it.
+- **What is left** is the render itself: components make records of their nodes, are updated once their
+  data is there, and are then written as text. Writing the text at once needs another output from the
+  compiler for the server.
+
 Vite's development server, Vercel and `createNodeHandler` still make real requests (`toWebRequest`), and
 `sendNodeResponse` still sends a text in one write from under `Symbol.for('auwla:body-text')`.
 
