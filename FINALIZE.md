@@ -1,5 +1,8 @@
 ﻿# Finalize: what is left before Auwla goes public
 
+**Parts of this list are out of date (2026-12-26).** `docs-next/` and the code say what works now;
+check an open item against them before relying on it.
+
 The one list of open work. Cleaned up 2026-11-28: every open item says what is wrong, what to build
 and who it waits on. Finished work is a one-line log at the end, with its commits. Background for an
 item is in its wiki page (`wiki/compiler/`, `wiki2/`), not here.
@@ -107,8 +110,8 @@ renders on the server, submits a form and shows a live read, built and in develo
   fails with a message. **Later, after gate 1;** it must not slow plain JSON or break live patches.
 - [ ] **D14. Refetch when a tab regains focus.** **No:** live reads push changes, and reconnecting on
   wake is built (L3).
-- [ ] **D15. What gate 1 promises for live data.** **One server process, nothing to configure,**
-  said on the limits page. Two replicas, PM2 cluster mode or autoscaling are several processes.
+- [x] **D15. What gate 1 promises for live data.** Out of date: several processes work with a bus
+  (L5 to L8, part 4), and the docs say so (`docs-next/server-instances.md`).
 - [ ] **D18. Which hosts.** **Gate 1:** static hosting; Node and Bun on one process; Cloudflare
   Workers with live data as a preview until L6. The command line gets `--runtime node`. **Gate 2:** a
   `vercel` target (P7).

@@ -63,8 +63,8 @@ npm run dev
 
 Each has a way around it, in [What Auwla doesn't do yet](./docs-next/limits.md):
 
-- Live data reaches readers on one server process only, so run one process for an app
-  with live data.
+- An app that runs as several server processes needs a [bus](./docs-next/server-instances.md)
+  (Postgres or Redis) for live data. Redis is not tested against a real server yet.
 - `.auwla` files are checked by TypeScript 7.1 in VS Code and on the command
   line. `.tsx` works in any editor.
 - No exit animations, portals, static HTML output at build time, or offline support.
@@ -79,7 +79,7 @@ Each has a way around it, in [What Auwla doesn't do yet](./docs-next/limits.md):
 | Vite | 8 |
 | TypeScript | 7.1 to check `.auwla` files. Any recent version for `.tsx` |
 | Browsers | Chrome and Edge are tested. Firefox and Safari are not tested yet |
-| Hosts | Static file hosts, Node and Bun servers (one process for live data), Cloudflare Workers (live data in preview) |
+| Hosts | Static file hosts, Node and Bun servers, Vercel, Cloudflare Workers (live data tested in its local runtime, not yet deployed) |
 
 ## Packages
 
