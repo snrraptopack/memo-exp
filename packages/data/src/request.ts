@@ -268,15 +268,7 @@ export async function decodeResponse(
   }
 
   if (schema !== undefined) return validateValue(schema, data);
-  if (typeof data === 'object' && data !== null) parsedJson.add(data);
   return data;
-}
-
-/** What `response.json()` gave a request with no schema: plain objects and arrays, with no getters. */
-const parsedJson = new WeakSet<object>();
-
-export function isParsedJson(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && parsedJson.has(value);
 }
 
 export function abortReason(signal: AbortSignal): unknown {

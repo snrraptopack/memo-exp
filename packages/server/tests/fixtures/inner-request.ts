@@ -93,9 +93,9 @@ const reads: Record<string, (make: Make) => unknown> = {
       InnerRequest.streamMode(make(page(), {})), InnerRequest.streamMode(make(page(), { headers: { 'X-Aw-Stream': 'live' } })),
       InnerRequest.streamMode(make(page(), { headers: new Headers({ 'x-aw-stream': 'stream' }) })),
       InnerRequest.checkReader(make(page(), {})) === undefined,
-    ].concat([page(gone), page()].map((parent) => {
+    ].concat([{ parent: page(gone), init: {} }, { parent: page(), init: {} }, { parent: page(), init: { signal: gone } }].map(({ parent, init }) => {
       try {
-        InnerRequest.checkReader(make(parent, {}));
+        InnerRequest.checkReader(make(parent, init));
         return 'reading';
       } catch (error) {
         return (error as Error).name;

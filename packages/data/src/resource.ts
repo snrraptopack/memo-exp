@@ -273,9 +273,10 @@ class FetchEntry {
   /** Asks for the data. What the request is made with is read by whoever makes a real one of it. */
   private transport(cancellation: Cancellation): Promise<Response> {
     const { url, method, headers, body } = this.descriptor;
+    let given = headers;
     return this.store.environment.fetch()(url, {
       method,
-      get headers() { return headers ?? new Headers(); },
+      get headers() { return given ??= new Headers(); },
       body,
       get signal() { return cancellation.signal; },
     });

@@ -112,6 +112,23 @@ describe('the programs of a dev server', () => {
     expect(told).toEqual([]);
   });
 
+  it('keeps a later edit\'s server half when the edit before it is asked for again', async () => {
+    // Vite asks for an edit once for the browser and once for the server. A save between the two was
+    // dropped with the second, and the server went on with the code from before it (2026-12-26).
+    const { programs, log, told } = setup();
+    await programs.built();
+    const first = programs.edit(['./server']);
+    await first.client;
+    await programs.complete(first);
+    const second = programs.edit(['./App']);
+    await second.client;
+    programs.sendFirst(second, 2);
+    await programs.complete(first);
+    expect(nameOf(await programs.program('server'))).toBe('server 2');
+    expect(told.map((update) => update.server!.changed)).toEqual([['./App']]);
+    expect(log).toEqual(['client ./server', 'server ./server', 'client ./App', 'server ./App', 'told']);
+  });
+
   it('knows a module only the server\'s program reads, also one from an edit it is behind on', async () => {
     const { programs } = setup();
     await programs.built();
@@ -121,6 +138,21 @@ describe('the programs of a dev server', () => {
     await edit.client;
     programs.sendFirst(edit, 1);
     expect(await programs.reads('./added')).toBe(true);
+  });
+
+  it('tells nothing of an edit from before a restart, even one being compiled', async () => {
+    const { programs, log, told } = setup();
+    await programs.built();
+    const edit = programs.edit(['./App']);
+    await edit.client;
+    programs.sendFirst(edit, 1);
+    const compiling = programs.catchUp();
+    programs.restart();
+    await compiling;
+    expect(log).toEqual(['client ./App', 'server ./App']);
+    expect(told).toEqual([]);
+    expect(programs.catchUp()).toBeUndefined();
+    expect(programs.started).toBe(false);
   });
 
   it('reports a compiler that threw, and goes on with the next edit', async () => {

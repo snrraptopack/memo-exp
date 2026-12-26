@@ -136,7 +136,9 @@ describe('optional data transfer producer', () => {
   });
 
   it('transfers parsed JSON a component changed in place only while it is still JSON', async () => {
-    // Read faster than any other value (`staysJson`), so its own answers are checked here.
+    // Parsed data has no getters, symbols or hidden properties, but what is put into it can. It was
+    // checked without looking for them, so one that threw failed the page (a review of #28).
+    const getter = vi.fn(() => { throw new Error('read'); });
     type Data = Record<string, unknown> & { list: unknown[]; deep: Record<string, unknown> };
     const change = async (edit: (data: Data) => void): Promise<number> => {
       const runtime = exposeDataRuntime(createCoreDataRuntime({fetch: async () => Response.json({list: [1, 'two', null], deep: {on: true}})}));
@@ -149,14 +151,22 @@ describe('optional data transfer producer', () => {
     };
     const kept: ((data: Data) => void)[] = [
       () => {}, data => { data.list.push({more: [1]}); }, data => { data.deep.same = data.list; }, data => { delete data.deep.on; },
+      data => { data.deep.plain = Object.assign(Object.create(null) as object, {on: 1}); },
     ];
     for (const edit of kept) expect(await change(edit)).toBe(1);
     const lost: ((data: Data) => void)[] = [
       data => { data.date = new Date(); }, data => { data.deep.none = undefined; }, data => { data.deep.count = NaN; },
       data => { data.list[5] = 1; }, data => { (data.list as unknown as Record<string, unknown>).total = 3; },
       data => { data.deep.up = data; }, data => { data.list.push(() => 1); }, data => { data.deep.set = new Set([1]); }, data => { data.list.push(10n); },
+      data => { Object.defineProperty(data.deep, 'secret', {get: getter, enumerable: true}); },
+      data => { Object.defineProperty(data.list, 0, {get: getter, enumerable: true}); },
+      data => { Object.defineProperty(data.deep, 'secret', {set: () => {}, enumerable: true}); },
+      data => { Object.defineProperty(data.deep, 'secret', {value: 1, enumerable: false}); },
+      data => { (data.deep as Record<symbol, unknown>)[Symbol('mark')] = 1; },
+      data => { (data.list as unknown as Record<symbol, unknown>)[Symbol('mark')] = 1; },
     ];
-    for (const edit of lost) expect(await change(edit)).toBe(0);
+    for (const edit of lost) expect([await change(edit), String(edit)]).toEqual([0, String(edit)]);
+    expect(getter).not.toHaveBeenCalled();
   });
 
   it.each(['refresh', 'update', 'abort'] as const)('ignores late stream outcomes after client %s', async operation => {

@@ -69,7 +69,8 @@ export class InnerRequest {
   static checkReader(request: Request): void {
     if (#parent in request) {
       const own = request as unknown as InnerRequest;
-      (own.#signal ?? own.#parent.signal).throwIfAborted();
+      own.#parent.signal.throwIfAborted();
+      own.#init.signal?.throwIfAborted();
     } else {
       request.signal.throwIfAborted();
     }
