@@ -1,5 +1,6 @@
-# copied into each app by run.ts
+# copied into each app by servers.ts
 apps/**/work.ts
+apps/vessel/lib/work.server.ts
 
 # what the frameworks build and generate (`out` and `dist` are ignored everywhere)
 .next
@@ -9,6 +10,8 @@ apps/**/work.ts
 .nitro
 .tanstack
 .vinxi
+.vessel
+apps/nextjs/AGENTS.md
 apps/sveltekit/build
 apps/nextjs/next-env.d.ts
 routeTree.gen.ts

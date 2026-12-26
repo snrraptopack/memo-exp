@@ -1,5 +1,11 @@
 import { define } from '../define';
-import { NoteInput, noteOf, userOf } from '../work';
+import { NoteInput, noteOf, recordOf, userOf } from '../work';
+
+export const getRecord = define.function({
+  async get(_context, slug: string) {
+    return recordOf(slug);
+  },
+});
 
 export const getUser = define.function({
   async get(_context, id: string) {
