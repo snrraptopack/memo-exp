@@ -266,11 +266,12 @@ function planModule(
     if (claimed.has(jsx)) {
       continue;
     }
-    if (isComponentCall(jsx) || (is.JSXElement(jsx) && sourceFlow?.elements.has(jsx))) {
+    const waitsAsMarkup = is.JSXElement(jsx) && sourceFlow?.markup.has(jsx) === true;
+    if (isComponentCall(jsx) || (is.JSXElement(jsx) && sourceFlow?.elements.has(jsx) && !waitsAsMarkup)) {
       calls.push(jsx);
       continue;
     }
-    const value = buildTemplate(jsx, { ...context, captureValues: true });
+    const value = buildTemplate(jsx, { ...context, captureValues: true, ownElements: waitsAsMarkup });
     let keyIndex: number | null = null;
     if (is.JSXElement(jsx)) {
       const root = value.template.roots[0];

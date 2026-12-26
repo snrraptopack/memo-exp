@@ -20,7 +20,7 @@ import { inForeignProgram, watchedSources } from '../../features/handlers/foreig
 import { planForeignCrossings } from '../../features/handlers/foreign-crossings';
 import { countUpdatingSites, emitSites } from './sites';
 import { siteWaits } from '../plan/template';
-import type { PrintedListInfo } from './printed-fill';
+import { printGuardedList, type PrintedListInfo } from './printed-fill';
 import type { RouteRead, RouteReads } from './route-runs';
 import { emitMemos } from '../../features/derived/dom';
 import { emitStaleChecks } from '../../features/stale';
@@ -288,8 +288,17 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     }
     const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined && value.sites.some(siteWaits), notes);
     programs.push(emitted.declaration);
-    replacements.set(value.node, emitted.replacement);
+    replacements.set(value.node, sourceFlow.markupValue(value.node, emitted.replacement as Expression));
     if (emitted.printedList !== null) printedLists.set(value.node, emitted.printedList);
+  }
+  if (names.server && plan.sourceFlow !== undefined && printedLists.size > 0) {
+    for (const component of plan.components.values()) {
+      for (const site of component.sites) {
+        if (site.kind === 'text' && site.spread !== true && component.convertingSites?.has(site.expression) !== true) {
+          printGuardedList(site.expression, module, printedLists, replacements, names, runtime);
+        }
+      }
+    }
   }
 
   const rowComponents = new RowComponents(plan, names, runtime, replacements);

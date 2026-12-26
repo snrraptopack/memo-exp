@@ -193,7 +193,8 @@ it('carries authored sites through a form using source values', () => {
   expect(hot).toContain('["property", "value", "text", [["text", "state"]]]');
   // A listener notes the state its code writes: what can change the parts that read it.
   expect(hot).toContain('["event", "input", "updateText", [], ["text"], []]');
-  expect(hot).toContain('["attribute", "disabled", "form.pending", [["form.pending", "source", "$forms"]]]');
+  // The button is markup of its own, whose program notes the element it makes.
+  expect(hot).toContain('"attribute", "disabled", "form.pending", [["form.pending", "source", "$forms"]]');
   expect(hot).not.toContain('["attribute", "placeholder"');
 
   const built = compileModules(modules, { entries: ['./main.tsx'] })['./App.auwla']!;

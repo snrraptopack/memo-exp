@@ -540,6 +540,23 @@ describe('readiness reach', () => {
       expect(output.match(/createSiteComputation\(/g)).toHaveLength(3);
     });
 
+    it('prints a list of loaded rows on the server from its values, inside the guard that waits for them', () => {
+      const compiled = (list: string) => compileModules({
+        './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+        './functions.ts': FUNCTIONS,
+        './App.tsx': `import { getRows } from './functions';
+          export function App() { const rows = getRows(); let mark = '!'; return <ol onClick={() => { mark += '!'; }}>{${list}}</ol>; }`,
+      }, { entries: ['./main.ts'], routedEnvironment: 'server' })['./App.tsx']!;
+
+      const mapped = compiled('rows.map((row) => <li key={row.id}>{row.title + mark}</li>)');
+      expect(mapped).toMatch(/whenSourceInputs\(\(\) => \[rows\], \(\) => _MD\.createPrintedList\(_data\.readSourceValue\(rows\), false, /);
+      expect(mapped).not.toContain('createKeyedRenderValue');
+      expect(compiled('Array.from(rows, (row) => <li key={row.id}>{row.title}</li>)'))
+        .toMatch(/createPrintedList\(_data\.readSourceValue\(rows\), true, /);
+      // A row that needs more than its values is mounted, as before.
+      expect(compiled('rows.map((row) => <li key={row.id} onClick={() => row.id}>{row.title}</li>)')).not.toContain('createPrintedList');
+    });
+
     it('still takes a request that may be paused, or whose method is not known, for a source', () => {
       for (const request of [`$fetch(url, { method: 'POST' })`, `$fetch('/save', url)`]) {
         const output = compileModules({

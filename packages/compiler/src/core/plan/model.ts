@@ -587,6 +587,12 @@ export interface SourceFlowPlan {
   readonly shownWaits: (expression: Node) => boolean;
   /** Whether an element is a value of its own, which waits as a whole for what its attributes read. */
   readonly elementWaits: (element: Extract<Node, { type: 'JSXElement' }>) => boolean;
+  /**
+   * The HTML elements of `elements` whose attributes are all named: each is compiled as stored markup
+   * (`RenderValuePlan`), captured once what its attributes read is ready. The value is what they
+   * read together, and which of them the shared guard covers, so that they need none of their own.
+   */
+  readonly markup: ReadonlyMap<Extract<Node, { type: 'JSXElement' }>, { readonly inputs: SourceInputPlan; readonly covered: readonly Expression[] }>;
 }
 
 export interface SourceBuilderPlan {
