@@ -138,9 +138,10 @@ bun run tsc -p packages/universal/tests/fixtures/todo --runExternalCode
 3. [Prototype plan](plan.md) lists the checks and what remains unverified.
 4. The guide for people building native apps is in [verse/](../verse/README.md), apart from `docs-next`. [Native target](lynx.md) covers the package, `universal: true`, the desktop build, the native tree, styles, bundle sizes, saved values, the window title and menus, phones and the smoke tests.
 5. [Native APIs](native-apis.md) lists what an app will be able to ask a phone or a PC for, and in which order to build it.
-6. [HTML tags](html-elements.md) says how `<main>`, `<h1>`, `<button>` and a `<form>` become native elements.
-7. [Long lists](virtualize.md) keeps an idea for later: `virtualize` in core, so that only the rows near the screen are made, in a browser too. Native hosts have it with Lynx's list.
-8. **[Lynx's two style engines](lynx-style-engines.md)**: read it before you change a setting of Lynx's engine or take a new version of Lynx. It has what broke when we did, and all that has to be checked first, on a phone and on the desktop.
+6. [`window`, `document` and `navigator`](window.md) says where each of them is made, and how to add a name.
+7. [HTML tags](html-elements.md) says how `<main>`, `<h1>`, `<button>` and a `<form>` become native elements.
+8. [Long lists](virtualize.md) keeps an idea for later: `virtualize` in core, so that only the rows near the screen are made, in a browser too. Native hosts have it with Lynx's list.
+9. **[Lynx's two style engines](lynx-style-engines.md)**: read it before you change a setting of Lynx's engine or take a new version of Lynx. It has what broke when we did, and all that has to be checked first, on a phone and on the desktop.
 
 An app that starts slowly or freezes on Android writes down why, in `.auwla/app-report.txt`:
 [how to read it](lynx.md#read-how-the-app-starts-and-why-it-froze).

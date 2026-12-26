@@ -9,6 +9,8 @@
  * page does not survive (`flush.ts`). So what the same handler has just changed is not in the answer yet.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { computedStyle } from '../window/computed-style';
+import { moved, readTransform, type Rectangle } from '../window/transforms';
 import { placeNow, type Place } from './measure';
 import type { NativeNode } from './native-tree';
 
@@ -111,14 +113,53 @@ export interface Box {
   readonly height: number;
 }
 
-/** Where Lynx has laid `element` out. All zeros when it has not yet, as for an element that is on no page. */
-function boxOf(element: ElementRef | undefined): Box {
-  const { left = 0, top = 0, width = 0, height = 0 }: Partial<Place> = (element === undefined ? undefined : placeNow(element)) ?? {};
+/** A place with all that `getBoundingClientRect` says of it. */
+export function boxAt({ left, top, width, height }: Rectangle): Box {
   return { x: left, y: top, left, top, right: left + width, bottom: top + height, width, height };
+}
+
+const NOWHERE: Place = { left: 0, top: 0, width: 0, height: 0 };
+
+/** Where the page is laid out has nothing of what a `transform` does to it, in Lynx. This is the point it turns and grows about. */
+function originOf(node: NativeNode, { left, top, width, height }: Place): readonly [number, number] {
+  const [across = '', down = ''] = computedStyle(node, 'transform-origin').split(' ');
+  const at = (text: string, whole: number) => (/px$/.test(text) ? parseFloat(text) : /%$/.test(text) ? (parseFloat(text) / 100) * whole : whole / 2);
+  return [left + at(across, width), top + at(down, height)];
+}
+
+/** What the `transform` of an element does to a place in it. */
+type Move = (place: Rectangle) => Rectangle;
+
+/** The moves of the elements around some that are asked for at once, each worked out only the first time. Undefined for one without. */
+export type Moves = Map<NativeNode, Move | undefined>;
+
+function moveOf(node: NativeNode): Move | undefined {
+  const { element } = node;
+  // As last shown, like the place. What the element's own `style` says may be of this moment (`computed-style.ts`).
+  const transform = element === undefined || typeof __GetComputedStyleByKey !== 'function' ? '' : __GetComputedStyleByKey(element, 'transform');
+  if (typeof transform !== 'string' || transform === '' || transform === 'none') {
+    return undefined;
+  }
+  const laid = placeNow(element!) ?? NOWHERE;
+  const matrix = readTransform(transform, laid.width, laid.height);
+  return matrix === undefined ? undefined : (place) => moved(place, matrix, ...originOf(node, laid));
+}
+
+/** Where `place`, that of `node` as it is laid out, is seen: moved by the `transform` of the node, and then of each around it. */
+function seenAt(node: NativeNode, place: Place, moves: Moves): Rectangle {
+  let seen: Rectangle = place;
+  for (let around: NativeNode | null = node; around !== null; around = around.parentNode) {
+    if (!moves.has(around)) {
+      moves.set(around, moveOf(around));
+    }
+    seen = moves.get(around)?.(seen) ?? seen;
+  }
+  return seen;
 }
 
 export abstract class ElementMembers implements WithAttributes {
   abstract readonly nodeType: number;
+  abstract readonly localName: string;
   abstract readonly childNodes: NativeNode[];
   abstract readonly parentNode: NativeNode | null;
   abstract readonly isConnected: boolean;
@@ -296,6 +337,10 @@ export abstract class ElementMembers implements WithAttributes {
 
   // ---- Its attributes, in other words ----------------------------------------------------------
 
+  hasAttributes(): boolean {
+    return this.attributes.size > 0;
+  }
+
   getAttributeNames(): string[] {
     return [...this.attributes.keys()];
   }
@@ -334,6 +379,22 @@ export abstract class ElementMembers implements WithAttributes {
     this.setAttribute('title', text);
   }
 
+  get hidden(): boolean {
+    return this.hasAttribute('hidden');
+  }
+
+  set hidden(isHidden: boolean) {
+    this.toggleAttribute('hidden', Boolean(isHidden));
+  }
+
+  get tabIndex(): number {
+    return Number(this.getAttribute('tabindex') ?? (/^(?:a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1));
+  }
+
+  set tabIndex(at: number) {
+    this.setAttribute('tabindex', String(at));
+  }
+
   get innerText(): string {
     return this.textContent;
   }
@@ -344,26 +405,119 @@ export abstract class ElementMembers implements WithAttributes {
 
   // ---- Where it is -----------------------------------------------------------------------------
 
-  /** Where the element is, in pixels from the corner of the window, as last shown (above). */
-  getBoundingClientRect(): Box {
-    return boxOf(this.isConnected ? this.measuredElement : undefined);
+  /** Where Lynx has laid it out, without what a `transform` does. All zeros for one that is on no page. */
+  private get laidOut(): Place {
+    const element = this.isConnected ? this.measuredElement : undefined;
+    return (element === undefined ? undefined : placeNow(element)) ?? NOWHERE;
   }
 
-  /** Its size in whole pixels, with its padding and its edge. */
+  /** Where the element is seen, in pixels from the corner of the window, as last shown (above). */
+  getBoundingClientRect(): Box {
+    return this.boxIn(new Map());
+  }
+
+  /** The same, for one of many that are asked for at once: they share `moves`. */
+  boxIn(moves: Moves): Box {
+    const place = this.laidOut;
+    return boxAt(place.width === 0 && place.height === 0 ? place : seenAt(this as unknown as NativeNode, place, moves));
+  }
+
+  getClientRects(): Box[] {
+    return this.isConnected ? [this.getBoundingClientRect()] : [];
+  }
+
+  /** Its size in whole pixels, with its padding and its edge. A `transform` does not change it. */
   get offsetWidth(): number {
-    return Math.round(this.getBoundingClientRect().width);
+    return Math.round(this.laidOut.width);
   }
 
   get offsetHeight(): number {
-    return Math.round(this.getBoundingClientRect().height);
+    return Math.round(this.laidOut.height);
   }
 
-  /** Lynx does not say how thick an edge is, so unlike in a browser these have it in them. */
+  /** What `offsetLeft` and `offsetTop` count from. It is always the page, as Lynx does not say which elements have a `position`. */
+  get offsetParent(): NativeNode | null {
+    let node = this.parentNode;
+    while (node?.parentNode != null) {
+      node = node.parentNode;
+    }
+    return this.isConnected ? node : null;
+  }
+
+  get offsetLeft(): number {
+    return Math.round(this.laidOut.left + this.scrolledAround('scrollLeft'));
+  }
+
+  get offsetTop(): number {
+    return Math.round(this.laidOut.top + this.scrolledAround('scrollTop'));
+  }
+
+  /** How far all that is around it is scrolled, which moves it on the screen and not in the page. */
+  private scrolledAround(side: 'scrollLeft' | 'scrollTop'): number {
+    let far = side === 'scrollTop' ? (globalThis as { readonly scrollY?: number }).scrollY ?? 0 : 0;
+    for (let node = this.parentNode; node !== null; node = node.parentNode) {
+      far += node.isScrollable ? node[side] : 0;
+    }
+    return far;
+  }
+
+  /** How thick its edge is on one side, in whole pixels. */
+  private edge(side: 'top' | 'right' | 'bottom' | 'left'): number {
+    return Math.round(parseFloat(computedStyle(this as unknown as NativeNode, `border-${side}-width`)) || 0);
+  }
+
+  get clientLeft(): number {
+    return this.edge('left');
+  }
+
+  get clientTop(): number {
+    return this.edge('top');
+  }
+
+  /** Its size within its edge. */
   get clientWidth(): number {
-    return this.offsetWidth;
+    return Math.max(0, this.offsetWidth - this.edge('left') - this.edge('right'));
   }
 
   get clientHeight(): number {
-    return this.offsetHeight;
+    return Math.max(0, this.offsetHeight - this.edge('top') - this.edge('bottom'));
+  }
+
+  /** The page's document when this is on the page, and otherwise the outermost node it is in. */
+  getRootNode(): unknown {
+    let node = this as unknown as NativeNode;
+    while (node.parentNode !== null) {
+      node = node.parentNode;
+    }
+    return this.isConnected ? this.ownerDocument : node;
+  }
+
+  isSameNode(other: unknown): boolean {
+    return this === other;
+  }
+
+  /** Where `other` is beside this one, in the DOM's bits: before it is 2, after it 4, around it 8 more, within it 16 more. */
+  compareDocumentPosition(other: NativeNode): number {
+    const [mine, others] = [this as unknown as NativeNode, other].map((node) => {
+      const path: NativeNode[] = [];
+      for (let at: NativeNode | null = node; at !== null; at = at.parentNode) {
+        path.unshift(at);
+      }
+      return path;
+    }) as [NativeNode[], NativeNode[]];
+    if (mine[0] !== others[0]) {
+      // Not of one tree. A browser says the same each time, and which one comes first is its own choice.
+      return 1 + 32 + 2;
+    }
+    let at = 0;
+    while (mine[at] !== undefined && mine[at] === others[at]) {
+      at++;
+    }
+    const [here, there] = [mine[at], others[at]];
+    if (here === undefined || there === undefined) {
+      return here === there ? 0 : here === undefined ? 4 + 16 : 2 + 8;
+    }
+    const siblings = mine[at - 1]!.childNodes;
+    return siblings.indexOf(there) < siblings.indexOf(here) ? 2 : 4;
   }
 }

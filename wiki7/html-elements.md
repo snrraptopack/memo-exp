@@ -169,16 +169,11 @@ gives a PNG, as it must answer at once, and `toBlob()` gives the JPEG. How each 
 
 ## A browser's globals
 
-`document.documentElement`, `document.querySelector`, `localStorage`, `confirm()` and `alert()` each come in a file of their own
-(`BROWSER_PARTS` in [native-build.ts](../packages/universal/src/build/native-build.ts)), which only an app that uses them gets. So does
-`document.cookie` ([native APIs](native-apis.md#the-devices-state-and-cookies)).
+`window`, `document`, `navigator` and the observers have [a page of their own](window.md).
 
-**`window.x` and `document.x`** are read from where a native page has them by [page-members.ts](../packages/universal/src/build/page-members.ts), which
-asks the parser which `window` is meant. A pattern used to guess whether a module has a variable by that name, and took the compiler's own
-`callHanded(methodOf(window, "prompt"), [link])` for one. The compiler writes a call so where an app has any package, the handler is `async` and the
-call is given the app's data. The whole module then kept its `window`, and ended with "window is not defined". `confirm()` and `alert()`
-([waited-calls.ts](../packages/universal/src/build/waited-calls.ts)) come in the same form (`callHanded(calleeOf(confirm), …)`), and so may whatever else
-the build looks for in compiled code.
+**The compiler may write a call as data.** Where an app has any package, a handler is `async` and the call is given the app's data, it writes
+`callHanded(calleeOf(confirm), …)`. So may whatever the build looks for in compiled code come, such as `confirm()` and `alert()`
+([waited-calls.ts](../packages/universal/src/build/waited-calls.ts)).
 
 **An element's own members** that the tree does not need itself are in [element-members.ts](../packages/universal/lynx/tree/element-members.ts):
 `children`, `append`, `before`, `replaceWith`, `insertAdjacentElement`, `dataset`, `classList`, `toggleAttribute`, `innerText` and more. They
@@ -186,8 +181,9 @@ only use what the tree has (`insertBefore`, `removeChild`, `setAttribute`), so L
 DOM beside it and compare. `textContent` could once be read and not set, and an app that set it saw nothing change and no error.
 
 **`getBoundingClientRect` gives Lynx's last layout.** A browser lays the page out anew first, which here would be a flush inside a handler
-([lynx.md](lynx.md)). So what the handler has just changed is not in the answer, and is there in the second frame after. `offsetWidth` and
-`clientWidth` come from the same answer, and `clientWidth` has the edge in it, as Lynx does not say how thick that is.
+([lynx.md](lynx.md)). So what the handler has just changed is not in the answer, and is there in the second frame after.
+Lynx leaves every `transform` out of it. `boxIn` puts them in for `getBoundingClientRect`, from the element's and its parents'
+computed `transform` ([transforms.ts](../packages/universal/lynx/window/transforms.ts)), and `offsetWidth` stays without.
 
 It is asked in [measure.ts](../packages/universal/lynx/tree/measure.ts), and not with the same method everywhere. **On Android,
 `boundingClientRect` answers later while the phone has still to place its views, and `requestUIInfo` never waits.** The first question in a

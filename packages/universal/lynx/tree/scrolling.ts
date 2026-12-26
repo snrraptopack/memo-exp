@@ -14,6 +14,7 @@ import { callMethod } from './call-method';
 import { bind } from './event-delivery';
 import { afterFlush, beforeFlush, flushPage, isFlushing, pageChanged } from './flush';
 import { listen } from './listeners';
+import { mayHaveMoved } from './moves';
 import type { NativeNode } from './native-tree';
 import { noteScroll } from './touch-notes';
 
@@ -101,6 +102,9 @@ export class Scrolling {
 
     const moved = this.top !== top || this.left !== left;
     noteScroll(moved);
+    if (moved) {
+      mayHaveMoved();
+    }
     return moved;
   }
 

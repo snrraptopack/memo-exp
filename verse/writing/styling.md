@@ -29,8 +29,7 @@ A `ScrollView` needs a height to scroll in. In a column, `flex: 1` gives it what
 @media (prefers-color-scheme: dark) { … }
 ```
 
-In code, `window.matchMedia('(min-width: 600px)')`, `window.innerWidth` and the `resize` event
-[work too](../features/window-size.md).
+In code, ask [`window.matchMedia()`](../web/window.md#the-size-of-the-app).
 
 ## Blur what is behind
 

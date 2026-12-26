@@ -39,9 +39,8 @@ An app with a server also says [where that is](./data-and-server.md).
 - **Move things with `transform` and `opacity`.** They cost the least, on every target.
 - **Set the style yourself while a finger moves**, `element.style.transform = …`. A variable that the page shows is for what changes
   now and then.
-- **Look before you add a package.** One that works something out is fine; one that moves or measures the page is not. See
-  [Packages](../reference/web-apis.md#packages).
-- **Wait a frame before you measure what you just changed.** See [Where an element is](./components.md#where-an-element-is).
+- **Look before you add a package.** Most work as they are. [Packages from npm](../web/packages.md) says what to look for.
+- **Wait a frame before you measure what you just changed.** See [Where it is](../web/elements.md#where-it-is).
 - **Leave room at the [edges of the screen](./screen-edges.md)**, for the status bar and the keyboard.
 
 [What does not work yet](../reference/limits.md) has what to use instead of the rest.

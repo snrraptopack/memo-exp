@@ -11,6 +11,7 @@
  */
 import { prepareInitialRoute } from '@auwla/router/internal';
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
+import { pageDocument } from '../window/document';
 
 /** The wait before the second try, in milliseconds. Each later one is twice as long. */
 const FIRST_WAIT = 2000;
@@ -35,28 +36,22 @@ export async function prepareFirstPage(): Promise<boolean> {
   return false;
 }
 
-/** What is used here of the page's stand-in for `document` (`web-platform/device.ts`). */
-interface PageDocument extends EventTarget {
-  readonly visibilityState: string;
-}
-
 /** After `wait` milliseconds; or sooner, once the network or the person is back. */
 function nextChance(wait: number): Promise<void> {
-  const page = (globalThis as unknown as { __auwlaDocument: PageDocument }).__auwlaDocument;
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer);
       removeEventListener('online', done);
-      page.removeEventListener('visibilitychange', shown);
+      pageDocument.removeEventListener('visibilitychange', shown);
       resolve();
     };
     const shown = () => {
-      if (page.visibilityState === 'visible') {
+      if (pageDocument.visibilityState === 'visible') {
         done();
       }
     };
     const timer = setTimeout(done, wait);
     addEventListener('online', done);
-    page.addEventListener('visibilitychange', shown);
+    pageDocument.addEventListener('visibilitychange', shown);
   });
 }

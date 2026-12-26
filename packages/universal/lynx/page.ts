@@ -55,7 +55,10 @@
  */
 // First of all: the web platform's built-ins must be in place before any module below runs, and
 // Auwla's router makes a `URL` as it loads. Imports run in the order they are written.
-import { installNetworkStubs, isTyping, setServer, pageSize, setPageSize, startDevice, updateDevice, type DeviceState } from './web-platform';
+import { installNetworkStubs, setServer } from './web-platform';
+import {
+  isTyping, noteTitle, onDocumentTitle, pageSize, setPageSize, startDevice, updateDevice, watchScheme, type DeviceState,
+} from './window';
 import { isDestroyed, onDestroy, onMessage, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
@@ -70,12 +73,13 @@ import { COOKIES, COOKIE_WRITE, type CookiesNow, type passCookies, type startCoo
 import type { keepData } from './saved/keep-data';
 import type { NativeRouter, PageHistory, startRouter } from './pages/router';
 import type { prepareFirstPage } from './pages/first-page';
-import { ResizeObserver } from './layout/resize-observer';
+import { ResizeObserver } from './window/observers/resize-observer';
 import { defineMissing } from './web-platform/define';
 import { closeLastDialog } from '../elements/dialog/dialog';
 import { closeLayer } from '../elements/dialog/layer';
 import { installFormGlobals } from '../elements/form/forms';
-import { watchScheme } from './tree/document';
+// `document` gets what it has of the page's elements as this loads.
+import './window/document-elements';
 import { isPhone } from './platform';
 import { afterLayout, flushPage } from './tree/flush';
 import { prepareApp, type CompiledApp, type MountedApp } from './mount-app';
@@ -233,7 +237,7 @@ interface StartData {
   readonly apis?: readonly string[];
   /** What some of them must know before they can ask, by name: whether notifications are allowed. */
   readonly apiStates?: Readonly<Record<string, unknown>>;
-  /** How things are with the device: its network, its languages and more (`web-platform/device.ts`). */
+  /** How things are with the device: its network, its languages and more (`window/host-news.ts`). */
   readonly device?: Partial<DeviceState>;
   /** The cookies that the page's scripts may read (`document-cookie.ts`), as JSON. */
   readonly cookies?: string;
@@ -319,12 +323,17 @@ export function renderPage(app: NativeApp): void {
       colors.scheme = scheme;
       tellColor();
     });
+    const tellTitle = (title: string | null) => {
+      // Unmounting while the host closes takes the <head> away too; there is no window to tell.
+      if (!isDestroyed()) {
+        sendMessage(WINDOW_TITLE, { title });
+      }
+    };
+    onDocumentTitle(tellTitle);
     const prepared = prepareApp(page, {
       onTitle(title) {
-        // Unmounting while the host closes takes the <head> away too; there is no window to tell.
-        if (!isDestroyed()) {
-          sendMessage(WINDOW_TITLE, { title });
-        }
+        noteTitle(title);
+        tellTitle(title);
       },
       onThemeColor(color) {
         colors.own = color;

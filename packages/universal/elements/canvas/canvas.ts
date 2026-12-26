@@ -26,6 +26,7 @@ import type { NativeNode } from '../../lynx/tree/native-tree';
 import { Blob } from '../../lynx/web-platform/blob';
 import { base64ToBytes } from '../../lynx/web-platform/bytes';
 import { defineMissing } from '../../lynx/web-platform/define';
+import { pageDocument } from '../../lynx/window/document';
 import { AndroidBoard, makeWorkshop } from './android-board';
 import type { Board } from './board';
 import { CanvasRenderingContext2D, ImageData, type Surface, type TextSize } from './context';
@@ -251,8 +252,7 @@ function install(): void {
 
   picturesAreDrawn();
 
-  const pageDocument = (globalThis as unknown as { readonly __auwlaDocument?: object }).__auwlaDocument;
-  if (pageDocument !== undefined && !('fonts' in pageDocument)) {
+  if (!('fonts' in pageDocument)) {
     Object.assign(pageDocument, { fonts: documentFonts(isAndroid) });
   }
 

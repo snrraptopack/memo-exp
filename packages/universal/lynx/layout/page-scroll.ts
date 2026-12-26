@@ -19,7 +19,8 @@ import { afterDrawing } from '../tree/after-drawing';
 import { attachedPage } from '../tree/attached-page';
 import { afterFlush, flushPage } from '../tree/flush';
 import { listen } from '../tree/listeners';
-import { tellPageScrolled } from '../web-platform/device';
+import { mayHaveMoved } from '../tree/moves';
+import { tellPageScrolled } from '../window/document';
 
 /** The scroll view is as big as the page, and lays out what is in it as the page did. */
 const AS_BIG_AS_THE_PAGE = 'width: 100%; height: 100%;';
@@ -77,6 +78,7 @@ function heard(event: ElementEvent): void {
   const { scrollTop } = (event.detail ?? {}) as { readonly scrollTop?: unknown };
   if (typeof scrollTop === 'number' && scrollTop !== top) {
     top = scrollTop;
+    mayHaveMoved();
     // Lynx tells of a scroll while it draws, where the app may not change the page.
     afterDrawing(heard, tellApp);
   }
@@ -193,7 +195,7 @@ function installOnWindow(): void {
       go(top + (target.top ?? 0), target);
     },
   });
-  for (const [name, read] of [['scrollY', () => top], ['pageYOffset', () => top], ['scrollX', () => 0]] as const) {
+  for (const [name, read] of [['scrollY', () => top], ['pageYOffset', () => top], ['scrollX', () => 0], ['pageXOffset', () => 0]] as const) {
     Object.defineProperty(globalThis, name, { get: read, configurable: true });
   }
 }

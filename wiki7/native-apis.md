@@ -85,14 +85,13 @@ lines and no permission.
 These need no call to the host, so every app has them.
 
 - **The state** is `{ online, visible, dark, languages }`. The host puts it in the page's start data, and
-  sends all of it again when any part changes. [device.ts](../packages/universal/lynx/web-platform/device.ts)
-  makes the web's names of it, and sends the web's events for what changed. On Android it comes from
+  sends all of it again when any part changes. [host-news.ts](../packages/universal/lynx/window/host-news.ts)
+  sends the web's events for what changed, and [navigator.ts](../packages/universal/lynx/window/navigator.ts) and its
+  neighbors make the web's names of it. On Android it comes from
   [Device.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Device.java), on the
   desktop from [device.js](../packages/universal/desktop/device.js).
-- **`window` and `document` stay undefined**, since libraries and Auwla itself look for them to tell that
-  there is a DOM. The build rewrites only the members named in `withPageMembers`
-  ([native-build.ts](../packages/universal/src/build/native-build.ts)). `@auwla/data`'s live connections find
-  the page's stand-in as `__auwlaDocument`, so they reconnect as the app comes back.
+- **[`window` and `document`](window.md) are real**, so `@auwla/data`'s live connections hear `visibilitychange`
+  as in a browser, and reconnect as the app comes back.
 - **`@media`** is read by Lynx's engine, with the option `enableCSSRule` (Lynx 4.0). Android tells the
   engine of the dark look (`LynxView.updateColorScheme`). Lynxtron has no such call, so the desktop is
   always light, and its `matchMedia` says so too.

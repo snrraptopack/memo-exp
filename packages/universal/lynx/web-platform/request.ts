@@ -14,7 +14,7 @@
 import { AbortController, AbortSignal } from './abort';
 import { Body, extractBody, type BodyInit } from './body';
 import { Headers, type HeadersInit } from './headers';
-import { currentLocation } from './location';
+import { currentLocation } from '../window/location';
 
 export type RequestInfo = string | URL | Request;
 

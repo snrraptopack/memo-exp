@@ -10,10 +10,9 @@
  * - `AbortController` and `AbortSignal`, with `Event` and `EventTarget`.
  * - `TextEncoder` and `TextDecoder`.
  * - `structuredClone`, for deep copies (`structured-clone.ts`).
- * - `location`: the app's server, which relative URLs resolve against (`location.ts`).
+ * - `location`: the app's server, which relative URLs resolve against (`../window/location.ts`).
  * - `queueMicrotask`.
- * - `navigator`, `matchMedia`, and the events for the network and the app's coming and going
- *   (`device.ts`).
+ * - `window`, `document` and `navigator`, which have a folder of their own (`../window/index.ts`).
  *
  * A page that talks to a server, or has routes (the router makes `Request`s), also gets the
  * network: `fetch` with `Request`, `Response` and `Headers`, `WebSocket`, streams, `Blob`, `File`
@@ -27,11 +26,8 @@
  * its own engine, with Lynx's own `fetch` and `WebSocket`, and none of this is bundled for it.
  */
 import './builtins';
-import { Location } from './location';
+import { Location } from '../window/location';
 import { defineMissing } from './define';
-
-export { isTyping, pageSize, setPageSize, startDevice, updateDevice, type DeviceState } from './device';
-export { setLocationHandlers, setLocationPath, type LocationHandlers } from './location';
 
 /**
  * In a page bundled without the network, make `fetch` and `WebSocket` say why they cannot work,

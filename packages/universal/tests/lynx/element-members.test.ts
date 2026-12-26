@@ -136,6 +136,8 @@ it('gives an element the class that the rules for its `#id` ask for', () => {
 /** What the steps below use of an element, which both kinds have. */
 interface Tree {
   readonly nodeType: number;
+  compareDocumentPosition(other: Tree): number;
+  hasAttributes(): boolean;
   readonly localName: string;
   readonly childNodes: Iterable<Tree>;
   readonly children: ArrayLike<Tree>;
@@ -264,6 +266,25 @@ it('knows the elements around one, without the texts', () => {
       a.nextElementSibling === b, b.previousElementSibling === a, a.previousElementSibling, b.nextElementSibling, make('p').nextElementSibling,
     ];
   })).toEqual([2, 2, true, true, true, true, null, null, null]);
+});
+
+it('says where one element is beside another', () => {
+  expect(onBoth((root, make) => {
+    const [a, b, inA] = [make('p'), make('i'), make('b')];
+    root.append(a, b);
+    a.append(inA);
+    return [a.compareDocumentPosition(b), b.compareDocumentPosition(a), a.compareDocumentPosition(inA), inA.compareDocumentPosition(a), inA.compareDocumentPosition(b), a.compareDocumentPosition(a), a.hasAttributes()];
+  })).toEqual([4, 2, 20, 10, 4, 0, false]);
+});
+
+it('hides an element with `hidden`, before what the app\'s own classes say', () => {
+  const note = NativeNode.element('div', 0);
+  note.className = 'note';
+  note.hidden = true;
+  expect([note.hidden, note.hasAttribute('hidden'), (note.element as unknown as FakeElement).classes]).toEqual([true, true, 'aw-html aw-div aw-hidden note']);
+  note.hidden = false;
+  expect([note.hidden, (note.element as unknown as FakeElement).classes]).toEqual([false, 'aw-html aw-div note']);
+  expect([note.tabIndex, NativeNode.element('button', 0).tabIndex]).toEqual([-1, 0]);
 });
 
 it('has its attributes and classes by their other names', () => {

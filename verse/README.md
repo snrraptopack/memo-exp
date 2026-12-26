@@ -30,6 +30,19 @@ These pages cover only what is different from a web app. For everything else, re
 | [Keep it fast](./writing/speed.md) | long lists, stores, dates |
 | [Code for native only](./writing/native-files.md) | `.native.ts` files |
 
+## Use the web's APIs
+
+[`window`, `document` and `navigator`](./web/README.md) are real in a native app. That page says of each API whether it is there.
+
+| Page | What it covers |
+| --- | --- |
+| [`window`](./web/window.md) | its size and events, `matchMedia`, scrolling, `getComputedStyle`, `location` |
+| [`document`](./web/document.md) | finding and making elements, the title, cookies, clicks outside |
+| [`navigator`](./web/navigator.md) | the network, languages, sharing, copying, location, buzzing |
+| [Elements](./web/elements.md) | reading, changing and measuring one, and its events |
+| [Observers](./web/observers.md) | an element that is seen, resized or changed |
+| [Packages from npm](./web/packages.md) | which ones work |
+
 ## Use the device
 
 [What the device can do](./features/README.md) lists every feature and where it works: photos,
@@ -53,7 +66,6 @@ of its own.
 | [Components](./reference/components.md) | every prop |
 | [Commands](./reference/commands.md) | every option |
 | [Settings](./reference/settings.md) | `native.config.ts` |
-| [Which parts of the web work](./reference/web-apis.md) | what a native app has, and has not |
 | [What does not work yet](./reference/limits.md) | what to do instead, and how each gap could be closed |
 | [Troubleshooting](./reference/troubleshooting.md) | messages, and what to do |
 

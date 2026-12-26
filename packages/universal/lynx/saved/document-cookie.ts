@@ -17,8 +17,8 @@
 import type { BTSPageRuntime } from '@lynx-js/lynx-runtime';
 import { cookiesAt, keyOf, parseCookie, type Cookie } from '../../desktop/cookie-rules.js';
 import { hostBridgeSend } from '../host/bridge';
-import { setPageCookies } from '../web-platform/device';
-import { currentLocation } from '../web-platform/location';
+import { setPageCookies } from '../window/document';
+import { currentLocation } from '../window/location';
 
 /** The message with what the page wrote. */
 export const COOKIE_WRITE = 'cookie-write';

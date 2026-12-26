@@ -47,7 +47,7 @@ interface Warm {
   readonly component: RootComponent;
   /** Whether the app writes HTML tags. */
   readonly html: boolean;
-  /** What it uses of the browser (`BROWSER_PARTS`), as text to compare. */
+  /** What its own code uses of the browser (`BROWSER_PARTS`), as text to compare. What its packages use is in `found`. */
   readonly browserParts: string;
   /** What the app was found to use, which a rebuild gives again. */
   readonly found: NativeBuild;
@@ -68,7 +68,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
 
   /** Every file the bundle is made of, with the page's entry. */
   function filesOf(app: CompiledApp, component: RootComponent, found: NativeBuild): Map<string, string> {
-    return new Map([...app.files, [PAGE_ENTRY, pageOf(app, { options, component, work, network: found.network, apis: found.apis })]]);
+    return new Map([...app.files, [PAGE_ENTRY, pageOf(app, { options, component, work, network: found.network, apis: found.apis, browserParts: found.browserParts })]]);
   }
 
   /** Build everything, and keep what the next build needs. */

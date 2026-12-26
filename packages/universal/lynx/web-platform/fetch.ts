@@ -20,9 +20,9 @@ import type {
   NetworkResponseHead,
 } from '../network/messages';
 import { HostPiece, type Piece } from './blob';
-import { currentLanguages } from './device';
+import { currentLanguages } from '../window/device';
 import { base64ToBytes, bytesToBase64 } from './bytes';
-import { currentLocation } from './location';
+import { currentLocation } from '../window/location';
 import { Request, type RequestInfo, type RequestInit } from './request';
 import { networkResponse, type Response } from './response';
 import { ReadableStream, type ReadableStreamController } from './streams';

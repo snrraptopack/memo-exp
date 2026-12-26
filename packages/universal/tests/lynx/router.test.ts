@@ -8,6 +8,7 @@ import { installRouteTable, registerRoutedPreparation } from '@auwla/router/inte
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { setLinkOpener } from '../../lynx/pages/open-link';
 import { startRouter, type NativeRouter, type PageHistory } from '../../lynx/pages/router';
+import { pageDocument } from '../../lynx/window/document';
 
 let router: NativeRouter | undefined;
 
@@ -109,7 +110,7 @@ it('marks the page and its links to a page while that one loads', async () => {
     id: 'native-waiting', server: false,
     prepare: () => new Promise<string>((resolve) => { release = resolve; }),
   });
-  // The native page, as `document.ts` leaves it on `__auwlaDocument`.
+  // What the page's own `document` has of its elements (`lynx/window/document-elements.ts`).
   const root = new Set<string>();
   const attributesOf = (on: Set<string>) => ({
     hasAttribute: (name: string) => on.has(name),
@@ -117,7 +118,7 @@ it('marks the page and its links to a page while that one loads', async () => {
     removeAttribute: (name: string) => void on.delete(name),
   });
   const links = ['https://banter.dev/orders', 'https://banter.dev/'].map((href) => ({ href, on: new Set<string>() }));
-  stubGlobal('__auwlaDocument', {
+  Object.assign(pageDocument, {
     documentElement: attributesOf(root),
     querySelectorAll: () => links.map(({ href, on }) => ({ href, ...attributesOf(on) })),
   });
@@ -141,6 +142,34 @@ it('marks the page and its links to a page while that one loads', async () => {
     expect([...root]).toEqual([]);
     expect(links.map(({ on }) => [...on])).toEqual([[], []]);
   } finally {
+    Reflect.deleteProperty(pageDocument, 'documentElement');
+    Reflect.deleteProperty(pageDocument, 'querySelectorAll');
+    unstubAllGlobals();
+  }
+});
+
+it('leaves the page to its host, though a native page has a window too', async () => {
+  const asked: string[] = [];
+  const root = { setAttribute() {}, removeAttribute() {}, hasAttribute: () => false };
+  Object.assign(pageDocument, { documentElement: root, querySelectorAll: () => [] });
+  const watched = (name: string) => new Proxy({}, {
+    get: (_target, member) => { asked.push(`${name}.${String(member)}`); return undefined; },
+  });
+  stubGlobal('window', watched('window'));
+  stubGlobal('document', watched('document'));
+  try {
+    router = startRouter({ startPath: '/', origin: 'https://banter.dev' });
+    router.go('/r/one');
+    await settle();
+    expect(shown()).toBe('/r/one');
+    // No scrolling, no history of a browser, and no box that a screen reader hears.
+    expect(asked).toEqual([]);
+  } finally {
+    // It takes its marks off `<html>`, which is gone after this.
+    router?.dispose();
+    router = undefined;
+    Reflect.deleteProperty(pageDocument, 'documentElement');
+    Reflect.deleteProperty(pageDocument, 'querySelectorAll');
     unstubAllGlobals();
   }
 });

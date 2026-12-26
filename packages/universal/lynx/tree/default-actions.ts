@@ -5,7 +5,7 @@
 import { isSummary } from '../../elements/details/details';
 import { controlsIn, formOf, labelledBy, requestSubmit } from '../../elements/form/forms';
 import { openLink } from '../pages/open-link';
-import { currentLocation } from '../web-platform/location';
+import { currentLocation } from '../window/location';
 import { ancestorsOf } from './ancestors';
 import { DIALOG_TAG } from './native-kind';
 import type { NativeNode } from './native-tree';

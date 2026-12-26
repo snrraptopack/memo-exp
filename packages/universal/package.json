@@ -8,7 +8,9 @@
     "./lynx/web-platform/builtins.ts",
     "./elements/dialog/ask.ts",
     "./elements/canvas/canvas.ts",
-    "./lynx/tree/document.ts",
+    "./lynx/window/document-elements.ts",
+    "./lynx/window/observers/intersection-observer.ts",
+    "./lynx/window/observers/mutation-observer.ts",
     "./lynx/saved/local-storage.ts",
     "./lynx/web-platform/segmenter.ts"
   ],

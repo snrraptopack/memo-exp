@@ -14,9 +14,9 @@
  *   before this one goes back to it, and one that leads out of the app opens outside it
  *   (`open-link.ts`).
  * - The page and its links are marked while another page loads, as in a browser: `data-navigating`
- *   on `document.documentElement`, `aria-busy` on the links to it (`document.ts`).
+ *   on `document.documentElement`, `aria-busy` on the links to it (`window/html-element.ts`).
  * - The page's `location` follows the page shown, and going somewhere with `location` navigates
- *   (`web-platform/location.ts`).
+ *   (`window/location.ts`).
  * - The system's back button, on a phone, goes back a page while there is one (`back`, which the
  *   page calls when the host asks, `page.ts`).
  */
@@ -33,7 +33,8 @@ import type { ApplicationRuntime } from '@auwla/runtime/client';
 import { setLinkFollower } from '../tree/default-actions';
 import { openLink } from './open-link';
 import { startPageMotion, switchAtOnce, type MotionOptions } from './page-motion';
-import { setLocationHandlers, setLocationPath } from '../web-platform';
+import { pageDocument } from '../window/document';
+import { setLocationHandlers, setLocationPath } from '../window/location';
 
 /** The pages the person went through, and which of them is shown. */
 export interface PageHistory {
@@ -92,7 +93,7 @@ export function startRouter(options: {
     ...(options.origin === undefined ? {} : { origin: options.origin }),
   });
   // The page it marks while another loads (`html[data-navigating]`, `a[aria-busy]`), as it marks a browser's.
-  const { __auwlaDocument: page } = globalThis as unknown as { __auwlaDocument: NonNullable<RouteRuntimeOptions['page']> };
+  const page = pageDocument as unknown as NonNullable<RouteRuntimeOptions['page']>;
   const runtime = createRouteRuntime({ routeHistory, page });
   let stopMotion: (() => void) | undefined;
   let stopReporting: (() => void) | undefined;

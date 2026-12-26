@@ -317,4 +317,16 @@ describe('a route file gone after a deploy', () => {
     server.dispose();
     expect(assigned).toEqual([]);
   });
+
+  it('leaves the error as it is in a native app, whose files do not change', async () => {
+    const assigned = browser();
+    // It has a window, and nothing in it that lasts for the session.
+    stubGlobal('window', { location: globalThis.location });
+    const app = runtime(missing);
+    const result = app.navigate('/page');
+    if (result.status !== 'preparing') throw new Error('Expected preparation');
+    await expect(result.finished).rejects.toThrow('Failed to fetch');
+    app.dispose();
+    expect(assigned).toEqual([]);
+  });
 });

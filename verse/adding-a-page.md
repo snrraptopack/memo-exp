@@ -8,6 +8,7 @@ For whoever writes these docs.
 | --- | --- |
 | how to write the app | `writing/` |
 | something the device can do | `features/` |
+| an API of the web: `window`, `document`, an element | `web/` |
 | running or publishing it | `running/` |
 | facts to look up | `reference/` |
 

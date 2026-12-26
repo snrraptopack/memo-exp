@@ -72,7 +72,8 @@ import { touchActionChanged } from '../layout/touch-action';
 import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, reachOfInherited, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from '../styles/style-notes';
-import { hearOutside, setActiveElement } from '../web-platform/device';
+import { setActiveElement } from '../window/document';
+import { hearOutside } from '../window/outside-events';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { ancestorsOf } from './ancestors';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
@@ -80,7 +81,9 @@ import { attachPage } from './attached-page';
 import { PRESSED_TAGS } from './default-actions';
 import { HEAD_TAGS, nativeKind } from './elements';
 import { dropEntry, NONE, withEntry } from './entries';
-import { addListener, bind, dropListener, fire, listenFor, listenOnPage, type EventBinding, type Listener } from './event-delivery';
+import { listenWith, stopListening, type ListenerOptions, type ListenerOrObject } from './listener-options';
+import { Event } from '../web-platform/events';
+import { addListener, bind, dispatch, fire, listenFor, listenOnPage, type EventBinding, type Listener } from './event-delivery';
 import { beforeFlush, flushPage, holdsEmptiedView, pageChanged, removeNow, removeOnceEmptied, takeOut } from './flush';
 import type { Frame } from './frame';
 import { listenAgain, silence, type Listening } from './listeners';
@@ -145,6 +148,21 @@ let watcher: TreeWatcher | null = null;
 /** Set who watches the tree, or clear it with null. */
 export function watchTree(next: TreeWatcher | null): void {
   watcher = next;
+}
+
+/** Told of every change of the tree, on the page or not, while an app observes any (`window/observers/mutation-observer.ts`). */
+export interface TreeChanges {
+  children(parent: NativeNode, added: readonly NativeNode[], removed: readonly NativeNode[], before: NativeNode | null, after: NativeNode | null): void;
+  attribute(node: object, name: string, old: string | null): void;
+  /** The words of a text or comment node. */
+  text(node: NativeNode, old: string): void;
+}
+
+/** Null in an app that observes none, which then pays no more for it than looking here. */
+export let treeChanges: TreeChanges | null = null;
+
+export function hearTreeChanges(changes: TreeChanges | null): void {
+  treeChanges = changes;
 }
 
 /**
@@ -746,7 +764,9 @@ export class NativeNode extends TagMembers {
   }
 
   set data(value: string) {
+    const old = this.text;
     this.text = value;
+    treeChanges?.text(this, old);
     if (this.parentNode?.holdsShapes === true) {
       redraw(this);
       return;
@@ -825,6 +845,11 @@ export class NativeNode extends TagMembers {
    */
   set innerHTML(html: unknown) {
     const text = String(html ?? '').trim();
+    if (this.isLogicalElement) {
+      // The rules of a `<style>` that code makes. They are kept, and show nothing.
+      this.replaceChildren(text);
+      return;
+    }
     const drawing = /^<svg\b([^>]*)>[^]*<\/svg>$/.exec(text);
     if (text !== '' && (drawing === null || this.flow === undefined)) {
       throw new Error('auwla: on a native page, `innerHTML` takes one <svg> and no other HTML. Write the rest as markup, or show it in a <WebView html={…}>.');
@@ -898,6 +923,7 @@ export class NativeNode extends TagMembers {
     const index = before === null ? this.childNodes.length : this.childNodes.indexOf(before);
     this.childNodes.splice(index, 0, node);
     node.parentNode = this;
+    treeChanges?.children(this, [node], [], this.childNodes[index - 1] ?? null, before);
     this.noteWhatCameIn(node);
     if (this.holdsShapes) {
       redraw(this);
@@ -1052,8 +1078,10 @@ export class NativeNode extends TagMembers {
       this.flow?.forget(node.outerElement);
     }
 
-    this.childNodes.splice(this.childNodes.indexOf(node), 1);
+    const index = this.childNodes.indexOf(node);
+    this.childNodes.splice(index, 1);
     node.parentNode = null;
+    treeChanges?.children(this, [], [node], this.childNodes[index - 1] ?? null, this.childNodes[index] ?? null);
     if (__AUWLA_HTML__) {
       choiceChanged(this);
     }
@@ -1197,13 +1225,19 @@ export class NativeNode extends TagMembers {
   }
 
   setAttribute(name: string, value: string): void {
+    const old = treeChanges === null ? null : this.getAttribute(name);
     this.attributes = withEntry(this.attributes, name, String(value));
     this.attributeChanged(name);
+    treeChanges?.attribute(this, name, old);
   }
 
   removeAttribute(name: string): void {
+    const old = treeChanges === null ? null : this.getAttribute(name);
     dropEntry(this.attributes, name);
     this.attributeChanged(name);
+    if (old !== null) {
+      treeChanges?.attribute(this, name, old);
+    }
   }
 
   private attributeChanged(name: string): void {
@@ -1298,7 +1332,7 @@ export class NativeNode extends TagMembers {
 
   /** Whether the classes of an element say something of this attribute (`applyClasses`). */
   private isSeenInClasses(name: string): boolean {
-    return name === 'disabled' || name === 'checked' || name === 'rows' || name === 'aria-current'
+    return name === 'disabled' || name === 'checked' || name === 'rows' || name === 'hidden' || name === 'aria-current'
       || name.startsWith(SCOPE_ATTRIBUTE_PREFIX) || selectsAttribute(name);
   }
 
@@ -1503,6 +1537,10 @@ export class NativeNode extends TagMembers {
       if (field !== undefined) {
         const own = classes.push(...field.classes);
         toggle = field.isToggle ? own : 0;
+      }
+      if (this.hasAttribute('hidden')) {
+        // Before the app's own classes: one that gives it a `display` shows it all the same, as in a browser.
+        classes.push('aw-hidden');
       }
     }
 
@@ -1772,24 +1810,32 @@ export class NativeNode extends TagMembers {
   /**
    * Listen for one of Auwla's events: `click`, `pointerdown`, `changetext`, `submit`. The runtime
    * calls this with its own batched listener (`runtime/src/setters.ts`), as it would on a DOM
-   * element.
+   * element. An app's own code may give options too (`listener-options.ts`).
    */
-  addEventListener(event: string, listener: Listener): void {
+  addEventListener(event: string, listener: ListenerOrObject | null, options?: ListenerOptions): void {
+    if (listener === null) {
+      return;
+    }
     if (this.isShape) {
       throw new Error(`auwla: a <${this.localName}> inside an <svg> takes no "${event}" on a native host. Listen on the <svg>, or on a <View> around it.`);
     }
     if (event === 'refresh' && this.localName === 'scrollview') {
-      hearRefresh(this, listener);
-    } else {
+      hearRefresh(this, listener as Listener);
+    } else if (typeof listener === 'function' && (options === undefined || options === false)) {
       addListener(this, event, listener);
+    } else {
+      listenWith(this, event, listener, options ?? false);
     }
   }
 
-  removeEventListener(event: string, listener: Listener): void {
+  removeEventListener(event: string, listener: ListenerOrObject | null, options?: ListenerOptions): void {
+    if (listener === null) {
+      return;
+    }
     if (event === 'refresh' && this.localName === 'scrollview') {
-      forgetRefresh(this, listener);
+      forgetRefresh(this, listener as Listener);
     } else {
-      dropListener(this, event, listener);
+      stopListening(this, event, listener, options);
     }
   }
 
@@ -1802,11 +1848,16 @@ export class NativeNode extends TagMembers {
   }
 
   /**
-   * Run a logical element's listeners for `event`, as the head store does for a chosen menu item
-   * (`selectHeadMenuItem`). It runs inside the application runtime that is active, which the
-   * caller enters; the page flushes the element tree afterwards.
+   * Send an event that code has made, `new CustomEvent('added', { bubbles: true })`, through the tree. False when it was
+   * prevented.
+   *
+   * The head store sends one that is only a `type`, to a menu item that was chosen (`selectHeadMenuItem`). It runs inside
+   * the application runtime that is active, which the caller enters; the page flushes the element tree afterwards.
    */
   dispatchEvent(event: { readonly type: string }): boolean {
+    if (event instanceof Event) {
+      return dispatch(this, event);
+    }
     if (this.isLogicalElement) {
       for (const listener of [...(this.events.get(event.type)?.listeners ?? [])]) {
         listener.call(this, event);

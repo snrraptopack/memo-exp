@@ -1,14 +1,17 @@
 /**
- * What a native page can ask about its device (`lynx/web-platform/device.ts`): the answers follow
+ * What a native page can ask about its device (`lynx/window/`): the answers follow
  * what the host says, and each change sends the event a browser would.
  */
 import { afterAll, beforeEach, expect, it } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { waitToReconnect } from '../../../data/src/live-reconnect';
 import { addPageScroller } from '../../lynx/layout/page-scroll';
-import { hearOutside, installDevice, passOutside, setPageSize, startDevice, updateDevice } from '../../lynx/web-platform/device';
+import { passOutside } from '../../lynx/window/document';
+import { setPageSize, startDevice, updateDevice } from '../../lynx/window/host-news';
+import { hearOutside } from '../../lynx/window/outside-events';
+import { installWindow } from '../../lynx/window/window';
 
-const NAMES = ['navigator', 'matchMedia', '__auwlaDocument', 'addEventListener', 'removeEventListener', 'dispatchEvent', 'innerWidth', 'innerHeight'];
+const NAMES = ['navigator', 'matchMedia', 'window', 'document', 'addEventListener', 'removeEventListener', 'dispatchEvent', 'innerWidth', 'innerHeight'];
 
 // Lynx's main thread has none of these, and Bun has some: they step aside for this file.
 const scope = globalThis as unknown as Record<string, unknown>;
@@ -17,8 +20,8 @@ for (const name of NAMES) {
   if (name.startsWith('inner')) delete scope[name];
   else Object.defineProperty(scope, name, { value: undefined, writable: true, configurable: true });
 }
-installDevice();
-const pageDocument = scope.__auwlaDocument as Document;
+installWindow();
+const pageDocument = scope.document as Document;
 
 afterAll(() => {
   for (const [name, descriptor] of own) {

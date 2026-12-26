@@ -1016,7 +1016,7 @@ it('scrolls a row sideways as far as it is asked, however tall it is', async () 
 
 it('tells a `ResizeObserver` of a size once Lynx is done with the layout, and before it draws', async () => {
   const { chat } = scroller();
-  const { ResizeObserver } = await import('../../lynx/layout/resize-observer');
+  const { ResizeObserver } = await import('../../lynx/window/observers/resize-observer');
   await nextTimers();
   const heights: number[] = [];
   let isInFlush = false;
@@ -1204,11 +1204,31 @@ it('shows a field in the letters that text-transform asks for, and keeps what wa
   expect(fake(field).attributes).toMatchObject({ letters: 'none', placeholder: 'code' });
 });
 
+it('has a head for what code puts there, and finds it again', async () => {
+  stubGlobal('__MAIN_THREAD__', true);
+  stubGlobal('matchMedia', () => ({ matches: false }));
+  await import('../../lynx/window/document-elements');
+  const { pageDocument } = await import('../../lynx/window/document');
+  pageWithView();
+  const page = pageDocument as unknown as Document;
+  const before = page.querySelectorAll('meta').length;
+  const meta = page.createElement('meta');
+  meta.name = 'theme-color';
+  page.head.appendChild(meta);
+  // As packages do with rules of their own. They stay a text.
+  const style = page.createElement('style');
+  style.innerHTML = '.toast { color: red }';
+  page.head.append(style);
+  expect([before, page.querySelectorAll('meta').length, page.querySelector('meta[name="theme-color"]') === meta]).toEqual([0, 1, true]);
+  expect([style.textContent, page.head.children.length, page.body.contains(meta)]).toEqual(['.toast { color: red }', 2, false]);
+  page.head.replaceChildren();
+});
+
 it('makes elements by hand, and keeps the file of a link with download that is pressed so', async () => {
   stubGlobal('__MAIN_THREAD__', true);
-  stubGlobal('__auwlaDocument', {});
   stubGlobal('matchMedia', () => ({ matches: false }));
-  await import('../../lynx/tree/document');
+  await import('../../lynx/window/document-elements');
+  const { pageDocument } = await import('../../lynx/window/document');
   const { connectHostCalls } = await import('../../lynx/host/host-calls');
   const { installDownload } = await import('../../apis/download/page');
   const { setFileKeeper, setLinkFollower } = await import('../../lynx/tree/default-actions');
@@ -1219,7 +1239,7 @@ it('makes elements by hand, and keeps the file of a link with download that is p
   stubGlobal('location', { origin: 'https://shop.dev', href: 'https://shop.dev/' });
   setLinkFollower((href) => { followed.push(href); }, () => 'https://shop.dev/');
   pageWithView();
-  const page = (globalThis as unknown as { __auwlaDocument: Document }).__auwlaDocument;
+  const page = pageDocument as unknown as Document;
   const press = (href: string, name?: string) => {
     const link = page.createElement('a');
     link.href = href;

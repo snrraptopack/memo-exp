@@ -4,7 +4,8 @@
  * work that is no longer wanted. The native elements send their own events (`native-tree.ts`).
  *
  * These targets are not in a tree, so an event reaches only the target it is dispatched on:
- * there is no capturing or bubbling phase to pass through.
+ * there is no capturing or bubbling phase to pass through. One that code dispatches on an element does pass
+ * through the tree (`tree/event-delivery.ts`), and has what is needed for that.
  *
  * https://dom.spec.whatwg.org/#interface-event
  * https://dom.spec.whatwg.org/#interface-eventtarget
@@ -41,8 +42,12 @@ export class Event {
   currentTarget: EventTarget | null = null;
   /** @internal */
   eventPhase = NONE;
-  /** @internal Whether a listener called `stopImmediatePropagation`. */
-  stopped = false;
+  /** @internal Whether a listener called `stopPropagation`, or `stopImmediatePropagation`. */
+  propagationStopped = false;
+  /** @internal */
+  immediatePropagationStopped = false;
+  /** @internal The elements it passes, from its target up. None for a target outside the page's elements. */
+  path: readonly object[] = [];
 
   private canceled = false;
 
@@ -69,17 +74,34 @@ export class Event {
     }
   }
 
-  /** Nothing further to stop: the event reaches no other target. Kept for code written for the DOM. */
-  stopPropagation(): void {}
+  /** Do not pass the event on to the element's ancestors. */
+  stopPropagation(): void {
+    this.propagationStopped = true;
+  }
 
   /** Run none of the target's remaining listeners for this event. */
   stopImmediatePropagation(): void {
-    this.stopped = true;
+    this.propagationStopped = true;
+    this.immediatePropagationStopped = true;
   }
 
-  /** The targets the event passes through: only its own, while it is dispatched. */
-  composedPath(): EventTarget[] {
-    return this.currentTarget === null ? [] : [this.currentTarget];
+  /** The targets the event passes through, while it is dispatched. */
+  composedPath(): object[] {
+    return this.currentTarget === null ? [] : this.path.length > 0 ? [...this.path] : [this.currentTarget];
+  }
+
+  /** @internal The event now reaches `node`, on its way through the elements around its target. */
+  reach(node: object, phase: number): void {
+    this.currentTarget = node as EventTarget;
+    this.eventPhase = phase;
+  }
+
+  /** @internal The dispatch is over. The same event may be dispatched again. */
+  finish(): void {
+    this.currentTarget = null;
+    this.eventPhase = NONE;
+    this.propagationStopped = false;
+    this.immediatePropagationStopped = false;
   }
 }
 
@@ -173,10 +195,9 @@ export class EventTarget {
     event.currentTarget = this;
     event.eventPhase = AT_TARGET;
 
-    this.tell(event, () => event.stopped);
+    this.tell(event, () => event.immediatePropagationStopped);
 
-    event.currentTarget = null;
-    event.eventPhase = NONE;
+    event.finish();
     return !event.defaultPrevented;
   }
 

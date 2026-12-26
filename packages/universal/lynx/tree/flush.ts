@@ -28,6 +28,7 @@
 import { flushElementTree, isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { afterDrawing } from './after-drawing';
+import { mayHaveMoved } from './moves';
 import { endRenewal, forgetRenewals, markForRenewal } from '../styles/inherited';
 import { beginHintsPass, endHintsPass } from '../styles/style-notes';
 import { afterEachFrame } from '../web-platform/frames';
@@ -229,6 +230,7 @@ function flushTree(): void {
   } finally {
     flushing = within;
   }
+  mayHaveMoved();
 }
 
 /** Show every change so far. Only from outside an update (above). */

@@ -83,7 +83,8 @@ function findHashElement(doc: Document, hash: string): Element | null {
 export function createScrollCoordinator(
   options: ScrollCoordinatorOptions = {},
 ): ScrollCoordinator {
-  const win = options.window ?? (typeof window === 'undefined' ? undefined : window);
+  // The router says when it drives no browser page: then there is a `window` that is not its to scroll (`runtime.ts`).
+  const win = 'window' in options ? options.window : (typeof window === 'undefined' ? undefined : window);
   const doc = options.document ?? win?.document;
   const history = options.history ?? win?.history;
   let storage: Storage | undefined;

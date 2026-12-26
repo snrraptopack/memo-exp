@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cookiesForPage, openCookies, serveCookies } from '../../desktop/cookies.js';
 import { COOKIES, startCookies, type CookiesNow, type CookieWrite } from '../../lynx/saved/document-cookie';
-import { installDevice } from '../../lynx/web-platform/device';
-import { Location } from '../../lynx/web-platform/location';
+import { Location } from '../../lynx/window/location';
+import { installWindow } from '../../lynx/window/window';
 
 interface Jar {
   headerFor(url: string): string | undefined;
@@ -23,8 +23,8 @@ const file = join(folder, 'app.cookies.json');
 
 const scope = globalThis as unknown as Record<string, unknown>;
 const ownLocation = Object.getOwnPropertyDescriptor(scope, 'location');
-installDevice();
-const page = scope.__auwlaDocument as Document;
+installWindow();
+const page = scope.document as Document;
 
 let jar: Jar;
 /** The bridge between the page and the host, which holds the messages until `deliver`. */
@@ -65,7 +65,7 @@ beforeEach(() => {
 afterAll(() => {
   rmSync(folder, { recursive: true, force: true });
   delete scope.location;
-  delete scope.__auwlaDocument;
+  delete scope.document;
   if (ownLocation !== undefined) Object.defineProperty(scope, 'location', ownLocation);
 });
 

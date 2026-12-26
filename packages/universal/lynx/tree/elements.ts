@@ -108,9 +108,9 @@ export function addKind(tag: string, kind: NativeKind): void {
 /**
  * Tags that are never shown: a `<head>` block's tags. The runtime's head store reads them from
  * the tree, and the page shows the title as the window's title and the menus in its menu bar
- * (`head.ts`).
+ * (`head.ts`). The last four are what code puts in `document.head` itself (`window/document-elements.ts`).
  */
-export const HEAD_TAGS: ReadonlySet<string> = new Set(['title', 'meta', 'link', 'menu', 'menuitem']);
+export const HEAD_TAGS: ReadonlySet<string> = new Set(['title', 'meta', 'link', 'menu', 'menuitem', 'head', 'style', 'script', 'base']);
 
 /** The kind for `tag`. Shared markup only has built-ins, so anything else is a mistake. */
 export function nativeKind(tag: string): NativeKind {

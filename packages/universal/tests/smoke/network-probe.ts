@@ -74,7 +74,7 @@ const STEPS: Record<string, () => Promise<unknown>> = {
 
   /** The page's location is the app's server, and relative URLs resolve against it. */
   async location() {
-    // The page's location (`web-platform/location.ts`). The type checker knows no DOM here.
+    // The page's location (`window/location.ts`). The type checker knows no DOM here.
     const { location } = globalThis as unknown as { location: { origin: string; pathname: string } };
     return {
       // The test server's port changes from run to run; the host checks it is the server's.

@@ -1,6 +1,6 @@
 /**
  * Where a picture, a film or a sound named in the markup is. In a browser `/media/12` is on the page's own server. A
- * native page comes from its bundle, so there the app's server is put before it (`web-platform/location.ts`).
+ * native page comes from its bundle, so there the app's server is put before it (`window/location.ts`).
  *
  * On desktop Lynxtron, the host also provides a loopback `mediaBase` (`desktop/media-proxy.js`) so
  * Lynxtron's built-in image and media loaders send the app's session cookies.

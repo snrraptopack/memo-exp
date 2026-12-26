@@ -93,7 +93,7 @@ const { flushPage, pageMounted } = await import('../../lynx/tree/flush');
 const { NativeNode, nativeComment, nativeRuntimeDocument, nativeText } = await import('../../lynx/tree/native-tree');
 const { inputText } = await import('../../elements/form/text-field');
 const { redrawWithin } = await import('../../elements/svg/redraw');
-const { installDevice } = await import('../../lynx/web-platform/device');
+const { installWindow } = await import('../../lynx/window/window');
 
 beforeEach(() => {
   nextId = 1;
@@ -274,8 +274,8 @@ it('passes a press on to document, also one that nothing on the page wants', () 
     }
   }) as never);
 
-  installDevice();
-  const pageDocument = (globalThis as unknown as { __auwlaDocument: Document }).__auwlaDocument;
+  installWindow();
+  const pageDocument = (globalThis as unknown as { document: Document }).document;
   const listener = (name: string) => (event: Event) => heard.push(`${name}${event.target === button ? ' from the button' : ''}`);
   const [onDocument, onCapture] = [listener('document'), listener('capture')];
   pageDocument.addEventListener('click', onDocument);

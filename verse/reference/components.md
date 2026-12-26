@@ -7,7 +7,7 @@
 | `class` | the classes from your `<style>` blocks |
 | `style` | inline styles, as a text |
 | `id` | the element's id |
-| `ref` | [the element itself](../writing/components.md#reach-an-element) |
+| `ref` | [the element itself](../web/elements.md#get-one) |
 | `disabled` | stops the events, and sets `aria-disabled` |
 | `role`, `aria-label`, `aria-hidden`, `aria-checked`, `aria-selected`, `aria-expanded` | what [a screen reader](../writing/accessibility.md) says |
 | `onClick`, `onContextMenu` | a press, and a long one |

@@ -1,3 +1,5 @@
+import { cssName, isDrawnStyle } from '../window/style-names';
+
 /**
  * An element's inline styles, the part of `CSSStyleDeclaration` the runtime writes
  * (`runtime/src/dom-values.ts`, `setStyleValue`): the whole text, or one property at a time.
@@ -60,8 +62,8 @@ export class NativeStyle {
 
 /** The style with each CSS property as a field of its own, as in a browser: `style.maxHeight = '40px'`. */
 export function styleByName(style: NativeStyle): NativeStyle {
-  const cssName = (field: string) => field.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
   return new Proxy(style, {
+    has: (target, field) => field in target || (typeof field === 'string' && isDrawnStyle(cssName(field))),
     get(target, field) {
       if (typeof field !== 'string' || field in target) {
         const own = Reflect.get(target, field, target) as unknown;

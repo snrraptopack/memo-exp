@@ -1,20 +1,19 @@
 /**
- * What a native page has of the browser's `document` for its elements: `document.documentElement`, for an app that
- * keeps its theme on `<html>`, `document.querySelector` and `document.createElement`. Whether the app is in front is there too
- * (`web-platform/device.ts`).
- *
- * `document` itself stays undefined, as code asks for it to know whether there is a DOM. The build has each of the
- * names here read from the page's own object (`src/build/page-members.ts`).
+ * `document.documentElement`, which is `<html>`: an app keeps its theme on it, and a library asks it how large the window is.
  */
+import type { ElementRef } from '@lynx-js/type-element-api';
 import { redrawWithin } from '../../elements/svg/redraw';
-import { attachedPage, nativePage, onPage } from './attached-page';
-import { ClassList, datasetOf, type WithAttributes } from './element-members';
-import { flushPage, pageChanged } from './flush';
-import { NativeStyle } from './native-style';
-import { NativeNode } from './native-tree';
+import { attachedPage } from '../tree/attached-page';
+import { boxAt, ClassList, datasetOf, type Box, type WithAttributes } from '../tree/element-members';
+import { flushPage, pageChanged } from '../tree/flush';
+import { NativeStyle, styleByName } from '../tree/native-style';
+import { treeChanges } from '../tree/native-tree';
 import { setOwnPageStyle } from '../layout/safe-area';
 import { renewInheritedOnPage } from '../styles/inherited';
 import { reachOfInherited, schemeOfPage, selectedAttributes, setPageClasses, tellsThoseWithin } from '../styles/style-notes';
+import { windowSize } from './device';
+import { pageDocument } from './document';
+import { matchMedia } from './match-media';
 
 /**
  * `<html>`. The styles for `:root`, `html` and `body` are the Lynx page's, so what is set here goes on the page: its
@@ -22,14 +21,21 @@ import { reachOfInherited, schemeOfPage, selectedAttributes, setPageClasses, tel
  *
  * It is there before the page is, as an app's modules may set a theme while they load.
  */
-class DocumentElement implements WithAttributes {
+class HtmlElement implements WithAttributes {
+  readonly nodeType = 1;
   readonly localName = 'html';
   readonly tagName = 'HTML';
+  readonly nodeName = 'HTML';
+  readonly namespaceURI = 'http://www.w3.org/1999/xhtml';
+  readonly parentNode = pageDocument;
+  readonly parentElement = null;
+  readonly ownerDocument = pageDocument;
+  readonly isConnected = true;
   private readonly attributes = new Map<string, string>();
-  readonly style = new NativeStyle('', (text) => {
+  readonly style = styleByName(new NativeStyle('', (text) => {
     setOwnPageStyle(attachedPage()?.element, text);
     pageChanged();
-  });
+  }));
   readonly dataset = datasetOf(this);
   private shownClasses: readonly string[] = [];
 
@@ -42,13 +48,19 @@ class DocumentElement implements WithAttributes {
   }
 
   setAttribute(name: string, value: string): void {
+    const old = this.getAttribute(name);
     this.attributes.set(name, String(value));
     this.changed(name);
+    treeChanges?.attribute(this, name, old);
   }
 
   removeAttribute(name: string): void {
+    const old = this.getAttribute(name);
     this.attributes.delete(name);
     this.changed(name);
+    if (old !== null) {
+      treeChanges?.attribute(this, name, old);
+    }
   }
 
   toggleAttribute(name: string, on = !this.hasAttribute(name)): boolean {
@@ -69,6 +81,59 @@ class DocumentElement implements WithAttributes {
   }
 
   readonly classList = new ClassList(this);
+
+  /** What stands for the page in Lynx: its styles are the ones of `:root`. */
+  get element(): ElementRef | undefined {
+    return attachedPage()?.element;
+  }
+
+  /** The window's size, without what is scrolled out of it. */
+  get clientWidth(): number {
+    return windowSize().width;
+  }
+
+  get clientHeight(): number {
+    return windowSize().height;
+  }
+
+  get offsetWidth(): number {
+    return windowSize().width;
+  }
+
+  get offsetHeight(): number {
+    return windowSize().height;
+  }
+
+  /** How far the page itself is scrolled (`layout/page-scroll.ts`). */
+  get scrollTop(): number {
+    return (globalThis as { readonly scrollY?: number }).scrollY ?? 0;
+  }
+
+  set scrollTop(top: number) {
+    (globalThis as { scrollTo?: (across: number, down: number) => void }).scrollTo?.(0, top);
+  }
+
+  readonly scrollLeft = 0;
+
+  getBoundingClientRect(): Box {
+    return boxAt({ left: 0, top: -this.scrollTop, ...windowSize() });
+  }
+
+  contains(node: { readonly isConnected?: boolean } | null): boolean {
+    return node?.isConnected === true;
+  }
+
+  matches(selector: string): boolean {
+    return /^(?::root|html)$/i.test(selector.trim());
+  }
+
+  addEventListener(...listener: Parameters<typeof pageDocument.addEventListener>): void {
+    pageDocument.addEventListener(...listener);
+  }
+
+  removeEventListener(...listener: Parameters<typeof pageDocument.removeEventListener>): void {
+    pageDocument.removeEventListener(...listener);
+  }
 
   private changed(name: string): void {
     if (name === 'style') {
@@ -111,15 +176,7 @@ class DocumentElement implements WithAttributes {
   }
 }
 
-/** The part of `matchMedia`'s answer used here. */
-interface MediaList extends EventTarget {
-  readonly matches: boolean;
-}
-
-/** `matchMedia('(prefers-color-scheme: dark)')`, which `web-platform` installs before the app runs. */
-function darkPhone(): MediaList {
-  return (globalThis as unknown as { matchMedia(query: string): MediaList }).matchMedia('(prefers-color-scheme: dark)');
-}
+const darkPhone = () => matchMedia('(prefers-color-scheme: dark)');
 
 let onScheme: (scheme: 'dark' | 'light' | undefined) => void = () => {};
 
@@ -136,30 +193,4 @@ export function watchScheme(listener: typeof onScheme): void {
   });
 }
 
-const documentElement = new DocumentElement();
-
-/** Add the names above to the page's own `document`. */
-function install(): void {
-  onPage(() => documentElement.show());
-  const all = (selector: string) => attachedPage()?.querySelectorAll(selector) ?? [];
-  const pageDocument = (globalThis as unknown as { __auwlaDocument: object }).__auwlaDocument;
-  Object.assign(pageDocument, {
-    documentElement,
-    querySelectorAll: all,
-    querySelector: (selector: string) => all(selector)[0] ?? null,
-    getElementById: (id: string) => all(`[id="${id}"]`)[0] ?? null,
-    // For what code makes by hand and mostly never shows: the link of a download, a canvas to draw a picture on.
-    createElement(tag: string) {
-      const node = NativeNode.element(String(tag).toLowerCase(), nativePage().pageId);
-      node.picture?.loading.madeInCode();
-      return node;
-    },
-  });
-  // Where such code puts its link before it presses it.
-  Object.defineProperty(pageDocument, 'body', { configurable: true, get: () => attachedPage() ?? null });
-}
-
-// Before any of the app's modules run: the page's entry imports this file before them. The background thread runs none.
-if (__MAIN_THREAD__) {
-  install();
-}
+export const documentElement = new HtmlElement();

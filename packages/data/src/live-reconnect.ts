@@ -23,14 +23,9 @@ export function retryField(line: string): number | undefined {
   return /^\d+$/.test(value) ? Math.min(Number(value), 3_600_000) : undefined;
 }
 
-/**
- * What says whether the page is in front: the browser's document or, in a native app, which has no
- * document, the stand-in its host keeps (`universal/lynx/web-platform/device.ts`).
- */
-function shownPage(): Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'> | undefined {
-  return typeof document === 'undefined'
-    ? (globalThis as { __auwlaDocument?: Document }).__auwlaDocument
-    : document;
+/** What says whether the page is in front, on a phone too. A server has none. */
+function shownPage(): Document | undefined {
+  return typeof document === 'undefined' ? undefined : document;
 }
 
 /**

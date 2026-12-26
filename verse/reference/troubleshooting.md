@@ -24,7 +24,8 @@
 | A list does not scroll | It needs a `ScrollView`, with a height. See [Layout](../writing/styling.md#layout). |
 | People must sign in again each time | The cookie has no lifetime. See [Signing in](../features/sign-in.md). |
 | A request fails, and you can't see why | Run with `--log-network`, which writes each one to the log. |
-| Code after `typeof window !== 'undefined'` never runs | There is no `window` in a native app. See [the web's APIs](./web-apis.md#window-and-document). |
+| `Worker is not defined`, or another name | That API is not in a native app. See [what is there](../web/README.md#is-it-there). |
+| A package runs, and looks as if it had no styles | It adds them as the app runs. [Import its CSS file](../web/document.md#head). |
 | `export … was not found in '@auwla/runtime/client'`, or `Cannot find module …\packages\…\dist\…` | Only in Auwla's own repository: a package was not built again after an update, or lost its `dist` folder. Run `bun run build` there. |
 
 ## Read the phone's log

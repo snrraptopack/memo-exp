@@ -21,9 +21,10 @@ own state, router and data layer, runs in it.
 ## What that means for you
 
 - **Text goes in a `Text`.** A native view can't hold words by itself.
-- **There is no `document` and no HTML.** Use the components, and a `ref` where you need an element.
-- **Most of the web's APIs are there**: `fetch`, `WebSocket`, `URL`, timers, `Intl`. Lynx has few of them,
-  so Auwla brings them, and only the ones your app uses. [The whole list](./reference/web-apis.md).
+- **HTML tags become native views.** [Most of them](./writing/html.md) work as they are, and there are
+  [components](./writing/components.md) for what HTML has not.
+- **The web's APIs are there**: `window`, `document`, `navigator`, `fetch`, `URL`, `Intl`. Lynx has few of them,
+  so Auwla brings them, and the larger ones only where your app uses them. [Each of them](./web/README.md).
 - **CSS is mostly the same.** [Styling](./writing/styling.md) has the differences.
 - **The app carries its pages.** It opens without a network. Data still comes from your server.
 - **An update needs a new version of the app**, on a phone. Changes on your server reach everyone at once.

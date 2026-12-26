@@ -10,7 +10,7 @@
  *   (`base64-text.ts`).
  * - `AbortController` and `AbortSignal`, with `Event` and `EventTarget`; `TextEncoder` and
  *   `TextDecoder`; `structuredClone`; and `queueMicrotask`.
- * - `navigator`, `matchMedia`, and the window's `online` and `offline` events (`device.ts`).
+ * - `window`, `document` and `navigator` themselves (`../window/`).
  *
  * Lynx has timers, but stricter than the web's; the web's stand in for them (`timers.ts`).
  *
@@ -24,7 +24,6 @@
 import { AbortController, AbortSignal } from './abort';
 import { atob, btoa } from './base64-text';
 import { defineMissing } from './define';
-import { installDevice } from './device';
 import { DOMException } from './dom-exception';
 import { Event, EventTarget } from './events';
 import { webFrames } from './frames';
@@ -33,6 +32,7 @@ import { structuredClone } from './structured-clone';
 import { TextDecoder, TextEncoder } from './text';
 import { webTimers, type LynxTimers } from './timers';
 import { URL, URLSearchParams } from './url';
+import { installWindow } from '../window/window';
 
 installLanguage();
 
@@ -55,7 +55,7 @@ const GLOBALS: Readonly<Record<string, unknown>> = {
 for (const [name, value] of Object.entries(GLOBALS)) {
   defineMissing(name, value);
 }
-installDevice();
+installWindow();
 
 // Lynx has a `performance` of its own elsewhere, without the web's clock.
 const timeOrigin = Date.now();

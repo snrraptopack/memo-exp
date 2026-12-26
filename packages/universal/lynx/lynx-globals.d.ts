@@ -1,3 +1,6 @@
+/** Lynx's answer for one style of an element, which its types leave out. Asked in one place alone (`window/computed-style.ts`). */
+declare function __GetComputedStyleByKey(element: import('@lynx-js/type-element-api').ElementRef, name: string): unknown;
+
 /** Thread flags are defined by the Lynx Rsbuild plugin. */
 declare const __MAIN_THREAD__: boolean;
 declare const __BACKGROUND__: boolean;

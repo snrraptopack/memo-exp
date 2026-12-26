@@ -2,7 +2,7 @@
 
 What a native app cannot do yet, and what to do instead. The smaller things, one by one, are on the pages about them:
 
-- [Which parts of the web work](./web-apis.md), such as `indexedDB` and `Worker`
+- [The web's APIs](../web/README.md#is-it-there), such as `indexedDB` and `Worker`
 - [Styles that differ from a browser](../writing/html.md#styles)
 - [Dates and numbers](../writing/dates-and-numbers.md#what-there-is-not)
 - [What each device can do](../features/README.md)
@@ -40,7 +40,9 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | `clip-path: polygon(…)`, and any `clip-path` that moves | both | nothing is cut; use an `<svg>`, or `mask-image` |
 | Depth in a turn: `perspective`, also as `perspective(…)` in a `transform` | both | the first looks flat, and with the second the whole `transform` is left out; use `rotateY()` alone, which looks flat |
 | Words filled with a gradient, `background-clip: text` | Android | a filled box is shown; give them one `color` |
-| Packages that move or measure the page | both | [what to use](./web-apis.md#packages) |
+| Styles that code adds as the app runs, `document.head.append(style)` | both | they do nothing; [import a CSS file](../web/document.md#head) |
+| `getComputedStyle()` for `display`, `position`, `font-size` and [some others](../web/window.md#how-an-element-looks) | both | it gives an empty text; keep the value in a variable of your own |
+| An `IntersectionObserver` for what `overflow: hidden` cuts away, or a CSS animation moves | both | give the box as `root`; an animation is noticed at the next change or scroll |
 | Smooth round edges on a box whose corners differ, or on a picture that the box around it cuts | desktop | give all four corners one `border-radius`, and the picture its own |
 
 ## Films and sound
@@ -101,9 +103,11 @@ The small ones first.
 - **Links that open the app, notifications from the server, recording sound.** Their order and what each needs is in the
   [plan of the native APIs](../../wiki7/native-apis.md#first-what-almost-every-app-needs).
 - **iPhone.** Lynx runs there. It needs a host like the one in `android/`, and a Mac to build and try it on.
-- **Packages that move or measure the page.** The build could give a package `window` as a whole, and not only its members
-  (`src/build/page-members.ts`), with a `getComputedStyle` that answers from the styles an element has. Begin with `gsap`, as it fails
-  without a word, and decide on each member it asks for. An app's own `typeof window` has to stay as it is.
+- **Styles that code adds.** Lynx takes styles from the bundle. A small set of rules could be matched by the page itself and written as
+  each element's own style. Look first at how many packages have no CSS file to import.
+- **`getComputedStyle()` for more.** The build knows every rule and what it says (`src/css/`), and the page which classes an element has
+  (`lynx/styles/style-notes.ts`). Note `display`, `position` and `overflow` there, as is done for a few already, and answer from it in
+  `lynx/window/computed-style.ts`. `IntersectionObserver` then knows what `overflow: hidden` cuts away.
 - **A pattern from a text.** Give the page a `RegExp` that spells out `\p{…}`, only when the app makes one with `u`. The lists are large.
 - **`translate`, `rotate` and `scale` together, and `repeating-linear-gradient()`.** The build can write the first as one `transform` when
   one rule has them all, and the second as a plain gradient with its stops repeated, when they are in percent.

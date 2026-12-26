@@ -62,6 +62,7 @@ alone knows where they are.
 | --- | --- |
 | `page.ts`, `mount-app.ts` | A page from its start to its end |
 | `tree/` | The part of the DOM that apps and the runtime work on, over Lynx's elements: nodes, attributes, events, and when a change goes to the screen (`flush.ts`) |
+| `window/` | `window`, `document`, `navigator`, the kinds of elements and events, and `observers/` ([its page](window.md)) |
 | `layout/` | How HTML becomes Lynx elements that stand as in a browser: `flow.ts`, sticky and fixed elements, long lists, scrolling, the safe area |
 | `styles/` | What the page knows of the app's CSS (`style-notes.ts`), and a browser's first styles |
 | `pages/` | The router, going from page to page, and the pages kept behind |
@@ -493,9 +494,13 @@ from the element Lynx names as the target up through its ancestors, until one ca
 reaches nothing around it. A scroll view's `scroll` stays at the scroll view, and its position is
 `event.currentTarget.scrollTop`, as on the web.
 
+Listeners take the web's options ([listener-options.ts](../packages/universal/lynx/tree/listener-options.ts)). Those with `capture` run first, on the way
+in from `window`. `dispatchEvent` sends an event of the app's own along the same way (`dispatch` in
+[event-delivery.ts](../packages/universal/lynx/tree/event-delivery.ts)).
+
 Last of all the event comes to `document` and then to `window`, so `window.addEventListener('click', close)` closes a
 menu. For a press that no element listens for, the page's own element listens, once something out there does
-(`hearOutside` in [device.ts](../packages/universal/lynx/web-platform/device.ts)).
+(`hearOutside` in [outside-events.ts](../packages/universal/lynx/window/outside-events.ts)).
 
 ### Text fields
 
@@ -855,7 +860,7 @@ What the Stores app needed, each for every app:
 | A fixed element in a fixed one lies over it | They are side by side, by their `z-index` alone | The inner one gets at least the outer one's (`keepOver` in `fixed.ts`) |
 | A text field is as tall as its text and padding | It needs a height | Worked out from the padding (`Field.style` in `fields.ts`) |
 | A text field in a flexbox's row is about 180 pixels wide by itself | The desktop's asks for all the room there is, and pushes the rest of the row away | The class `aw-in-row` gives it 180 pixels to start from (`Flow.settle`). Any `width` or `flex` of the app's counts before it |
-| `window.anything` | No `window` | Read from the global object (`withPageMembers`) |
+| `window` | No such name | [The global object](window.md), as in a browser |
 
 **A grid that shares its height.** `grid-template-rows: auto minmax(0, 1fr)` becomes what each child does in a column of flexbox:
 
@@ -1073,7 +1078,7 @@ only where the thread lacks it. Every page gets:
   `DOMException`, `atob` and `btoa`.
 - `AbortController`, `AbortSignal` (`any`, `timeout`), `Event` and `EventTarget`;
   `TextEncoder` and `TextDecoder` for UTF-8; `structuredClone`; `queueMicrotask`.
-- `location`: the app's server ([location.ts](../packages/universal/lynx/web-platform/location.ts)).
+- `location`: the app's server ([location.ts](../packages/universal/lynx/window/location.ts)).
 
 A page that talks to a server, or has routes (the router makes a `Request` for each page it
 prepares), also gets the network

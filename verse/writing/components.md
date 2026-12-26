@@ -146,8 +146,7 @@ In a native app Lynx draws the whole `<svg>` as one picture, so:
 
 ## Reach an element
 
-`ref` gives you the element itself, as on the web. `scrollIntoView` moves the `ScrollView` around it
-until it shows:
+`ref` gives you the element itself, as on the web: to scroll to it, focus it or measure it.
 
 ```auwla
 let last: HTMLDivElement | undefined;
@@ -156,25 +155,4 @@ let last: HTMLDivElement | undefined;
 <View onClick={() => last?.scrollIntoView({ behavior: 'smooth', block: 'end' })}>…</View>
 ```
 
-A `ref` element also has `scrollTo`, `scrollTop`, `scrollLeft`, `animate` and `querySelector`, and what you know from the DOM to
-change it with: `classList`, `dataset`, `toggleAttribute`, `textContent`, `append`, `before`, `replaceWith`. What a timer or an
-answer from the server changes shows with the next frame, as in a browser.
-
-### Where an element is
-
-`getBoundingClientRect()` says where an element is on the screen, and `offsetWidth` and `offsetHeight` how large it is. In a native
-app that is **as it was last shown**. A browser first works out what you have just changed; a native app does not.
-
-```ts
-// Not like this: it is as tall as before the text went in.
-note.textContent = message;
-const { height } = note.getBoundingClientRect();
-```
-
-```ts
-// Like this: the next frame but one knows the new height.
-note.textContent = message;
-requestAnimationFrame(() => requestAnimationFrame(() => {
-  const { height } = note.getBoundingClientRect();
-}));
-```
+What you can do with one is in [Elements](../web/elements.md).

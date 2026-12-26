@@ -114,8 +114,9 @@ export interface RouteRuntimeOptions {
   /** Static URL prefix where the application is mounted, such as `/app`. */
   readonly basePath?: string;
   /**
-   * The page to mark while another loads (`data-navigating`, `aria-busy`). A browser's `document`
-   * when left out. For an app that has a page and not that global, as a native app does.
+   * The page to mark while another loads (`data-navigating`, `aria-busy`), for a host that does the rest of a browser's
+   * part itself: the history, the scrolling, and telling a screen reader of a new page. A native app's is one. Left out,
+   * the router drives the browser's own page.
    */
   readonly page?: MarkedPage;
 }
@@ -155,7 +156,12 @@ export function createRouteRuntime(
   normalizeMatches: (matches: readonly RouteMatch[]) => PreparedRouteMatches = prepareKnownMatches,
 ): CoreRouteRuntime {
   let prepareMatches = normalizeMatches;
-  const environment: RouteEnvironment = options.environment ?? (typeof window === 'undefined' ? {} : (window as unknown as RouteEnvironment));
+  /**
+   * The browser page this router drives. None on a server, and none for a host that gives its own page (`page`): a native
+   * app has a `window` too, and yet its host keeps the history, scrolls, and has a screen reader hear of a new page.
+   */
+  const browser = options.page !== undefined || typeof window === 'undefined' ? undefined : window;
+  const environment: RouteEnvironment = options.environment ?? ((browser ?? {}) as unknown as RouteEnvironment);
   const routeHistory = options.routeHistory;
   /** Replaced once by a compiled application that declares its base (`replaceBasePath`). */
   let basePath = staticBasePath(options.basePath ?? '/');
@@ -223,13 +229,13 @@ export function createRouteRuntime(
     browserIndex: initialIndex,
   };
   const scrollCoordinator = createScrollCoordinator({
-    window: typeof window === 'undefined' ? undefined : window,
-    document: typeof document === 'undefined' ? undefined : document,
+    window: browser,
+    document: browser?.document,
     history: environment.history,
     policy: () => readScrollPolicy(matches),
   });
   // A connected browser runtime says each new page's title to screen readers (`announce.ts`).
-  const pageAnnouncer = createPageAnnouncer(typeof document === 'undefined' ? undefined : document);
+  const pageAnnouncer = createPageAnnouncer(browser?.document);
   let disconnectScroll: (() => void) | null = null;
   /** Where browser navigations come from while connected; none with a custom `RouteHistory`. */
   let browserHost: RouteBrowserHost | null = null;

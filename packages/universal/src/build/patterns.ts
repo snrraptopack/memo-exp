@@ -13,7 +13,7 @@
  * which is made once as it is.
  */
 import { parse, walk, type Node } from 'yuku';
-import { languageOf } from './page-members.ts';
+import { languageOf } from './script-names.ts';
 
 /** Whether `code` may have one at all, which most modules do not. */
 const MAY_HAVE = /\\p\{/i;

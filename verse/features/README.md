@@ -18,13 +18,13 @@
 | know if there is a network | [Being offline](./offline.md) | yes | yes | yes |
 | know if the app is in front | [Leaving and coming back](./app-lifecycle.md) | yes | yes | yes |
 | follow the dark look | [Dark mode](./dark-mode.md) | yes | stays light | yes |
-| know the size of the window | [The size of the window](./window-size.md) | yes | yes | yes |
 
 **Try them on your phone** with [Pocket](../../examples/pocket/README.md), a small app with a button for each: `bun run android` in `examples/pocket`.
 
 ## Check before you show a button
 
-Where a device can't do something, the API is missing, so you can ask: `'share' in navigator`. [Share](./share.md#show-the-button-only-where-it-works) has a whole example. For something small, `?.` is enough: `navigator.vibrate?.(12)`.
+Where a device can't do something, the API is missing, so [you can ask](../web/navigator.md#ask-before-you-use-one):
+`'share' in navigator`. [Share](./share.md#show-the-button-only-where-it-works) has a whole example.
 
 ## Your app gets only what it uses
 
@@ -37,15 +37,7 @@ their code, and the permissions they need. An app that never shares has no shari
 Native APIs the app uses: navigator.clipboard, navigator.share
 ```
 
-It finds an API by its name after `navigator`, so write it that way:
-
-```ts
-navigator.share({ url });        // found
-const { share } = navigator;     // found
-
-const device = navigator;
-device.share({ url });           // not found: the build can't tell what `device` is
-```
+It finds an API by [its name after `navigator`](../web/navigator.md#ask-before-you-use-one), so write it that way.
 
 If a library brings in one you don't want, leave it out in [`native.config.ts`](../reference/settings.md):
 

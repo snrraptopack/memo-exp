@@ -150,3 +150,35 @@ it('notices each thing the app comes to use', async () => {
   expect((await another.build(['src/Card.auwla'])).network).toBe(true);
   await another.close();
 }, 180_000);
+
+it('gives a page what its packages use of a browser, though no code of the app names it', async () => {
+  save('src/App.auwla', APP);
+  save('src/Card.auwla', CARD);
+  expect((await watch.build(['src/App.auwla', 'src/Card.auwla'])).browserParts).toEqual([]);
+
+  save('node_modules/confetti/package.json', JSON.stringify({ name: 'confetti', version: '1.0.0', main: 'index.js' }));
+  save('node_modules/confetti/index.js', `module.exports = function throwIt() {
+  var canvas = document.createElement('canvas');
+  new window.IntersectionObserver(function () {}).observe(canvas);
+  document.cookie = 'thrown=1';
+  return localStorage.getItem('thrown');
+};
+`);
+  save('src/Card.auwla', `import throwIt from 'confetti';
+${CARD.replace('<Text>', '<Text onClick={() => { throwIt(); }}>')}`);
+  const { build, same, text } = await bothWays(['src/Card.auwla']);
+  expect([...build.browserParts].sort()).toEqual([
+    'elements/canvas/canvas.ts',
+    'lynx/saved/document-cookie.ts',
+    'lynx/saved/local-storage.ts',
+    'lynx/window/observers/intersection-observer.ts',
+  ]);
+  expect(same).toBe(true);
+  // What it calls is in the bundle, with the half that the other thread has.
+  expect(text.includes('rootMargin takes pixels')).toBe(true);
+
+  // They stay for the quick builds that follow.
+  save('src/App.auwla', APP.replace('First card', 'Next card'));
+  const next = await bothWays(['src/App.auwla']);
+  expect([next.same, next.build.browserParts.length]).toEqual([true, 4]);
+}, 120_000);

@@ -78,6 +78,11 @@ export const POINTER_EVENTS: Readonly<Record<string, NativeEventSource>> = {
   pointercancel: { native: 'touchcancel', bubbles: true },
   // A finger held down. A phone's browser calls it by the mouse's name for the same wish.
   contextmenu: { native: 'longpress', mouse: 'mouseup', bubbles: true, isMouses: ({ button }) => button === SECOND_BUTTON },
+  // Those of a finger alone, for a package that follows it by these.
+  touchstart: { native: 'touchstart', bubbles: true },
+  touchmove: { native: 'touchmove', bubbles: true },
+  touchend: { native: 'touchend', bubbles: true },
+  touchcancel: { native: 'touchcancel', bubbles: true },
   pointerenter: { native: '', mouse: 'mouseenter' },
   pointerleave: { native: '', mouse: 'mouseleave' },
   mousedown: { native: '', mouse: 'mousedown', bubbles: true },

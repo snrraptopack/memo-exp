@@ -3,7 +3,7 @@
  * each in the app the person uses for it, and this one stays as it is.
  *
  * A pressed `<a href>` comes here when it is not one of the app's own pages (`router.ts`,
- * `native-tree.ts`), and so does `location.assign` (`web-platform/location.ts`).
+ * `native-tree.ts`), and so does `location.assign` (`window/location.ts`).
  */
 
 let open: ((url: string) => void) | null = null;

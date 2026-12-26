@@ -269,6 +269,5 @@ $effect(() => {
 
 ## Browser-only code
 
-`document.documentElement`, `document.querySelector`, `document.cookie` and `localStorage` are there. `querySelector`, `matches` and
-`closest` know tags, classes, ids, attributes (`[href^="/s/"]`) and what an element is in (`ul > li`, `.card a`). For anything else
-of the browser's, put a phone version in a [`.native.ts` file](./native-files.md) beside the browser's.
+`window`, `document` and most of what is in them [are there](../web/README.md). For what is not, put a phone version in a
+[`.native.ts` file](./native-files.md) beside the browser's.

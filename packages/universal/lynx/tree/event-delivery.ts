@@ -13,7 +13,8 @@ import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { commit, runWithApplicationRuntime } from '@auwla/runtime/client';
 import { HTML_TAGS } from '../../src/shared/html-tags';
 import { isPhone } from '../platform';
-import { passOutside, setActiveElement } from '../web-platform/device';
+import type { Event } from '../web-platform/events';
+import { passOutside, setActiveElement } from '../window/document';
 import { afterDrawing, isSentWhileDrawing } from './after-drawing';
 import { ancestorsOf } from './ancestors';
 import { actOn, PRESSED_TAGS } from './default-actions';
@@ -21,7 +22,7 @@ import { dropEntry, withEntry } from './entries';
 import { afterFlush, flushPage, isFlushing } from './flush';
 import { listen, unlisten } from './listeners';
 import { isMouseEvent, isMouseHeld } from './mouse';
-import { NativeEvent } from './native-events';
+import { AT_TARGET, BUBBLING_PHASE, CAPTURING_PHASE, NativeEvent } from './native-events';
 import { DIALOG_TAG, POINTER_EVENTS, type NativeEventSource } from './native-kind';
 import type { NativeNode } from './native-tree';
 import { nodeWithId } from './node-ids';
@@ -40,6 +41,8 @@ interface HeardEvent {
 /** A native element's listeners for one of Auwla's events, and the Lynx listener behind them. */
 export interface EventBinding {
   readonly listeners: Set<Listener>;
+  /** Those that hear of an event before the elements within this one (`{ capture: true }`). */
+  capturing?: Set<Listener>;
   readonly native: (event: ElementEvent) => void;
   /** The Lynx events it hears. None for an event that Lynx never sends, which the page sends itself. */
   readonly heard: readonly HeardEvent[];
@@ -57,7 +60,7 @@ const DOUBLE_CLICK = 300;
 
 // ---- Listening -----------------------------------------------------------------------------------
 
-export function addListener(node: NativeNode, event: string, listener: Listener): void {
+export function addListener(node: NativeNode, event: string, listener: Listener, capture = false): void {
   let binding = node.events.get(event);
   if (binding === undefined && (node.isLogicalElement || (HTML_TAGS.has(node.localName) && node.kind?.events[event] === undefined))) {
     // One the page sends itself (`change`, `submit`, a menu's `select`), or one a phone never does (`mouseenter`, `drop`).
@@ -65,7 +68,7 @@ export function addListener(node: NativeNode, event: string, listener: Listener)
     node.events = withEntry(node.events, event, binding);
   }
   binding ??= bind(node, event);
-  binding.listeners.add(listener);
+  (capture ? binding.capturing ??= new Set() : binding.listeners).add(listener);
   if (event === 'dblclick' && !node.events.has('click')) {
     bind(node, 'click');
   }
@@ -78,10 +81,11 @@ export function dropListener(node: NativeNode, event: string, listener: Listener
   }
 
   binding.listeners.delete(listener);
+  binding.capturing?.delete(listener);
   // A link's and a scroll view's own stays for the element itself.
   const elementsOwn = (PRESSED_TAGS.has(node.localName) && event === 'click') || (node.localName === 'scrollview' && event === 'scroll')
     || node.flow?.scrolls !== undefined || node.field?.sort === 'text' || node.events.has('dblclick');
-  if (binding.listeners.size === 0 && !elementsOwn && binding.heard.length > 0) {
+  if (binding.listeners.size === 0 && (binding.capturing?.size ?? 0) === 0 && !elementsOwn && binding.heard.length > 0) {
     unbind(node, event, binding);
   }
 }
@@ -329,13 +333,45 @@ export function fire(node: NativeNode, type: string, bubbles: boolean, more: Rea
   return !event.defaultPrevented;
 }
 
+/** Send an event that code has made itself: `element.dispatchEvent(new CustomEvent('added'))`. False when it was prevented. */
+export function dispatch(node: NativeNode, event: Event): boolean {
+  if (event.eventPhase !== 0) {
+    throw new Error('auwla: the event is already being dispatched.');
+  }
+  event.target = node as unknown as Event['target'];
+  const path = ancestorsOf(node);
+  const pressedOff = travel(event, path, event.bubbles ? path : [node]);
+  if (event.bubbles) {
+    passOutside(event);
+  }
+  event.finish();
+  // Of what a browser does by itself, it does this for a click alone.
+  if (event.type === 'click' && !event.defaultPrevented && !pressedOff) {
+    actOn('click', node, path);
+  }
+  return !event.defaultPrevented;
+}
+
 /** Take `event` along `route`, to every handler for it. Gives whether something disabled stopped it. */
-function travel(event: NativeEvent, path: NativeNode[], route: readonly NativeNode[]): boolean {
+function travel(event: NativeEvent | Event, path: NativeNode[], route: readonly NativeNode[]): boolean {
   const { type } = event;
   let stoppedByDisabled = false;
   event.path = path;
 
-  for (const node of route) {
+  // On the way down first, for the few that listen there.
+  for (let at = path.length - 1; at >= 0; at--) {
+    const node = path[at]!;
+    const capturing = node.events.get(type)?.capturing;
+    if (capturing !== undefined && capturing.size > 0 && !path.some((one) => one.disabled && one.localName !== 'fieldset')) {
+      event.reach(node, at === 0 ? AT_TARGET : CAPTURING_PHASE);
+      runAll(node, capturing, event);
+      if (event.propagationStopped) {
+        break;
+      }
+    }
+  }
+
+  for (const node of event.propagationStopped ? [] : route) {
     if (node.disabled && node.localName !== 'fieldset') {
       stoppedByDisabled = true;
       break;
@@ -343,13 +379,8 @@ function travel(event: NativeEvent, path: NativeNode[], route: readonly NativeNo
 
     const listeners = node.events.get(type)?.listeners;
     if (listeners !== undefined) {
-      event.reach(node);
-      for (const listener of [...listeners]) {
-        listener.call(node, event);
-        if (event.immediatePropagationStopped) {
-          break;
-        }
-      }
+      event.reach(node, node === path[0] ? AT_TARGET : BUBBLING_PHASE);
+      runAll(node, listeners, event);
     }
 
     // A dialog is a layer of its own: a press in it is no press on what it happens to be written in.
@@ -358,8 +389,20 @@ function travel(event: NativeEvent, path: NativeNode[], route: readonly NativeNo
     }
   }
 
-  event.finish();
+  if (event instanceof NativeEvent) {
+    event.finish();
+  }
   return stoppedByDisabled;
+}
+
+/** Run `listeners` of `node`, until one stops the event right there. */
+function runAll(node: NativeNode, listeners: ReadonlySet<Listener>, event: NativeEvent | Event): void {
+  for (const listener of [...listeners]) {
+    listener.call(node, event);
+    if (event.immediatePropagationStopped) {
+      return;
+    }
+  }
 }
 
 /** When each element was last clicked. */

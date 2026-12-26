@@ -33,9 +33,12 @@ const RELOADED = 'auwla:reloaded-for-module';
  * After a deploy, a page that was open asks for a route's file the server no longer has, and the
  * browser's import fails with a `TypeError`. The page is loaded anew at the destination, where the
  * new files are. Once: if that page fails the same way within 30 seconds, the error stands.
+ *
+ * A native app has all of its files in it, so there the error always stands. It is told by its having no `sessionStorage`:
+ * a browser has the name even where it refuses it.
  */
 function loadAnew(error: unknown, href: string): boolean {
-  if (!(error instanceof TypeError) || typeof window === 'undefined' || typeof location === 'undefined') return false;
+  if (!(error instanceof TypeError) || typeof window === 'undefined' || typeof location === 'undefined' || !('sessionStorage' in window)) return false;
   // Navigation stays on this origin: only the path, query and hash of the destination matter.
   const destination = new URL(href, location.href);
   const target = new URL(destination.pathname + destination.search + destination.hash, location.href).href;

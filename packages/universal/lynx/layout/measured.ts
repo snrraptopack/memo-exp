@@ -1,7 +1,7 @@
 /**
  * What the page works out from the size that Lynx laid a box out with: a grid's columns where its style asks for as many
  * as fit, and the height of a box in a grid that has an `aspect-ratio`. And telling an app of an element's size
- * (`resize-observer.ts`).
+ * (`window/observers/resize-observer.ts`).
  */
 import type { ElementEvent } from '@lynx-js/type-element-api';
 import { commit, runWithApplicationRuntime } from '@auwla/runtime/client';

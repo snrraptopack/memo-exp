@@ -42,7 +42,7 @@ import { drawsSvgText, usedNativeElements } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from '../native.ts';
 import { APIS_FOLDER, ELEMENTS_FOLDER, LYNX_FOLDER, packageFile } from '../package-folders.ts';
-import { usesDocument, withPageMembers } from './page-members.ts';
+import { usesDocument } from './script-names.ts';
 import { withDashesSpelledOut, withPatternsKept } from './patterns.ts';
 import { withPlainExports } from './plain-exports.ts';
 import { withWaitedCalls } from './waited-calls.ts';
@@ -79,7 +79,7 @@ export interface NativeBuildOptions {
    * right one unless the app has come to use more. What it no longer uses stays until a build
    * without this.
    */
-  readonly earlier?: Pick<NativeBuild, 'apis' | 'network'>;
+  readonly earlier?: Pick<NativeBuild, 'apis' | 'network' | 'browserParts'>;
   /** Say only what went wrong. */
   readonly quiet?: boolean;
   /**
@@ -104,6 +104,8 @@ export interface NativeBuild {
   readonly network: boolean;
   /** The native APIs the app uses, which the page has and no others. */
   readonly apis: readonly NativeApi[];
+  /** The files that bring what it uses of the browser, itself or in a package (`BROWSER_PARTS`). */
+  readonly browserParts: readonly string[];
   /** The elements the app uses that Android has as libraries of their own (`native-elements.ts`). */
   readonly elements: readonly NativeElement[];
   /** Whether its styles leave room for the phone's status bar anywhere: `env(safe-area-inset-top)`. */
@@ -177,7 +179,9 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
   let network = options.server !== undefined || router;
   const entry = join(work, PAGE_ENTRY);
   const locales = join(work, LOCALES_MODULE);
-  const writeEntry = (apis: readonly NativeApi[]) => writeFile(entry, pageOf(compiled, { options, component, work, network, apis }));
+  const writeEntry = (apis: readonly NativeApi[], browserParts: readonly string[]) => (
+    writeFile(entry, pageOf(compiled, { options, component, work, network, apis, browserParts }))
+  );
   const bundle = () => bundleLynxPage({
     work,
     entry,
@@ -190,27 +194,30 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     quiet: options.quiet === true,
   });
 
-  // 4. Bundle. What is left in the bundle says which native APIs the app uses, and whether it needs
-  //    the network after all; an app that uses any is bundled once more, with those in it.
+  // 4. Bundle. What is left in the bundle says which native APIs the app and its packages use, which
+  //    parts of a browser, and whether it needs the network after all; an app that uses any is bundled
+  //    once more, with those in it. The parts its own code uses are known before.
   //    What an earlier build needed goes in from the start, but not its languages: which ones the
   //    app names is only told by a bundle without them.
   const expected = options.earlier?.apis.some((api) => api.name === 'locales') === true ? [] : options.earlier?.apis ?? [];
   network ||= options.earlier?.network === true;
-  writeEntry(expected);
+  const expectedParts = [...new Set([...compiled.browserParts, ...options.earlier?.browserParts ?? []])];
+  writeEntry(expected, expectedParts);
   const bundled = await bundle();
   const used = usedNativeApis(bundled, options.leaveOut);
   const apis = [...new Set([...expected, ...used])];
+  const browserParts = [...new Set([...expectedParts, ...usedBrowserParts(bundled, true)])];
   const callsNetwork = !network && usesNetwork(bundled);
   const localesCode = apis.some((api) => api.name === 'locales')
     ? await localesModule(namedLocales(bundled))
     : undefined;
-  if (apis.length > expected.length || callsNetwork) {
+  if (apis.length > expected.length || browserParts.length > expectedParts.length || callsNetwork) {
     network ||= callsNetwork;
     if (localesCode !== undefined) {
       writeFile(locales, localesCode);
     }
     if (!skipFinalBundle) {
-      writeEntry(apis);
+      writeEntry(apis, browserParts);
       await bundle();
     }
   }
@@ -227,6 +234,7 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     router,
     network,
     apis,
+    browserParts,
     elements: usedNativeElements(bundled + compiled.madeByCall, compiled.usedByStyles, compiled.drawsText),
     leavesRoom: compiled.leavesRoom,
     fonts,
@@ -273,23 +281,38 @@ export function tagsWithoutNative(output: Readonly<Record<string, string>>, root
 /** The one for a `<canvas>`, a part of which runs in the background thread (`elements/canvas/shots.ts`). */
 const CANVAS_PART = 'elements/canvas/canvas.ts';
 
+/** The one for `document.cookie`. */
+const COOKIES_PART = 'lynx/saved/document-cookie.ts';
+
 /**
- * What a browser has and few apps use, each with the file that brings it to a native page, and how its use shows. An
- * app without it has none of it in its bundle.
+ * What a browser has and few apps use, each with the file that brings it to a native page, and how its use shows: in the
+ * app's compiled code, and in the finished bundle, which has its packages' code too. An app without it has none of it in
+ * its bundle.
+ *
+ * Auwla's router and its `storage` name two of them as well, for a browser. `inBundle` is how a use shows that is not theirs.
  */
-const BROWSER_PARTS = [
-  { file: 'lynx/tree/document.ts', usedAs: usesDocument('documentElement', 'querySelector', 'querySelectorAll', 'getElementById', 'createElement', 'body') },
+const BROWSER_PARTS: readonly { readonly file: string; readonly usedAs: RegExp; readonly inBundle?: RegExp }[] = [
   // In a template or made by a call, `["canvas",…`, or by the app's own code. A `Path2D` may be made in a module without one.
   { file: CANVAS_PART, usedAs: /\[["']canvas["']\s*[,\]]|["']?createElement["']?\s*[(),[\s]+["']canvas["']|\bPath2D\b/ },
-  { file: 'lynx/saved/local-storage.ts', usedAs: /\blocalStorage\b/ },
+  { file: 'lynx/saved/local-storage.ts', usedAs: /\blocalStorage\b/, inBundle: /(?<!\bglobalThis\.)\blocalStorage\b/ },
   { file: 'lynx/web-platform/segmenter.ts', usedAs: /\bIntl\s*\.\s*Segmenter\b/ },
-] as const;
+  { file: 'lynx/window/observers/intersection-observer.ts', usedAs: /\bIntersectionObserver\b/ },
+  {
+    file: 'lynx/window/observers/mutation-observer.ts',
+    usedAs: /\bMutationObserver\b/,
+    inBundle: /(?:(?<!\.)|\b(?:window|self|globalThis)\.)\bMutationObserver\b/,
+  },
+  // It has a half in each thread.
+  { file: COOKIES_PART, usedAs: usesDocument('cookie') },
+];
+
+/** The files of `BROWSER_PARTS` that `code` needs: the app's own, or a whole bundle. */
+export function usedBrowserParts(code: string, isBundle = false): string[] {
+  return BROWSER_PARTS.filter(({ usedAs, inBundle = usedAs }) => (isBundle ? inBundle : usedAs).test(code)).map(({ file }) => file);
+}
 
 /** The one for `confirm()` and `alert()`, whose calls the build rewrites (`waited-calls.ts`). */
 const ASK_PART = 'elements/dialog/ask.ts';
-
-/** The use of `document.cookie`, which has a half in each thread (`lynx/saved/document-cookie.ts`). */
-const COOKIES_IN_CODE = usesDocument('cookie');
 
 /** The app as Auwla's compiler takes it for a native build. */
 function nativeApplication(options: Pick<NativeBuildOptions, 'root' | 'server'>, component: RootComponent): Application {
@@ -332,8 +355,6 @@ export interface CompiledApp {
   readonly browserParts: readonly string[];
   /** Whether it asks a server for data through Auwla's data layer. */
   readonly readsData: boolean;
-  /** Whether it uses `document.cookie`. */
-  readonly usesCookies: boolean;
   /** A short text that is another for each app whose code is another. */
   readonly fingerprint: string;
 }
@@ -421,7 +442,7 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   const madeByCall = [...new Set([...modules.matchAll(MADE_BY_CALL)].map(([, tag]) => `["${tag}"]`))].join();
   const code = `${modules}\n${madeByCall}`;
   const browserParts = [
-    ...BROWSER_PARTS.filter(({ usedAs }) => usedAs.test(code)).map(({ file }): string => file),
+    ...usedBrowserParts(code),
     ...(asks ? [ASK_PART] : []),
   ];
   const readsData = /@auwla\/data\b/.test(code);
@@ -431,16 +452,17 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
     // An element's own `style` may say it too.
     tiles: sheets.some(([, css]) => laysTiles(css)) || /\bbackground-?size\b/i.test(modules),
   };
-  return { usedByStyles, browserParts, readsData, usesCookies: COOKIES_IN_CODE.test(code), fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), leavesRoom: ROOM_AT_TOP.test([...sheets.map(([, css]) => css), withoutComments(code)].join('\n')), madeByCall };
+  return { usedByStyles, browserParts, readsData, fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), leavesRoom: ROOM_AT_TOP.test([...sheets.map(([, css]) => css), withoutComments(code)].join('\n')), madeByCall };
 }
 
 /** The text of the page's entry, for a compiled app in the folder `work`. */
-export function pageOf({ files, router, preparesPages, styles, html, picksFiles, browserParts, readsData, usesCookies }: CompiledApp, { options, component, work, network, apis }: {
+export function pageOf({ files, router, preparesPages, styles, html, picksFiles, readsData }: CompiledApp, { options, component, work, network, apis, browserParts }: {
   readonly options: Pick<NativeBuildOptions, 'root' | 'name' | 'checks' | 'keepData'>;
   readonly component: RootComponent;
   readonly work: string;
   readonly network: boolean;
   readonly apis: readonly NativeApi[];
+  readonly browserParts: readonly string[];
 }): string {
   return pageEntry({
     name: options.name ?? DEFAULT_NAME,
@@ -456,7 +478,6 @@ export function pageOf({ files, router, preparesPages, styles, html, picksFiles,
     picksFiles,
     ...(files.has(FONTS_MODULE) ? { fonts: join(work, FONTS_MODULE) } : {}),
     browserParts,
-    usesCookies,
     keepsData: network && readsData && options.keepData !== false,
     keepsPages: router && options.keepData !== false,
     ...(options.checks === undefined ? {} : { checks: asOnDisk(resolve(options.root, options.checks)) }),
@@ -615,8 +636,6 @@ interface PageEntry {
   readonly fonts?: string;
   /** The files that bring what it uses of the browser (`BROWSER_PARTS`). */
   readonly browserParts: readonly string[];
-  /** Whether it uses `document.cookie`. */
-  readonly usesCookies: boolean;
   /** Whether the page keeps the last data it showed. */
   readonly keepsData: boolean;
   /** Whether a page that is left may rest behind the next (`lynx/pages/kept-pages.ts`). */
@@ -666,7 +685,8 @@ function pageEntry(entry: PageEntry): string {
     lines.push(`import { pageNetwork } from ${ours('lynx/network/main-thread.ts')};`);
     lines.push(`import { serveNetwork } from ${ours('lynx/network/background.ts')};`);
   }
-  if (entry.usesCookies) {
+  const usesCookies = entry.browserParts.includes(COOKIES_PART);
+  if (usesCookies) {
     lines.push(`import { passCookies, startCookies } from ${ours('lynx/saved/document-cookie.ts')};`);
   }
   if (entry.keepsData) {
@@ -699,7 +719,7 @@ function pageEntry(entry: PageEntry): string {
     ...(entry.preparesPages ? ['prepareFirstPage'] : []),
     ...(Object.values(entry.styles).some((notes) => notes === true || notes.length > 0) ? [`styles: ${JSON.stringify(entry.styles)}`] : []),
     ...(entry.network ? ['network: pageNetwork'] : []),
-    ...(entry.usesCookies ? ['cookies: startCookies'] : []),
+    ...(usesCookies ? ['cookies: startCookies'] : []),
     ...(entry.keepsPages ? ['keepsPages: true'] : []),
     ...(entry.keepsData ? ['keepData: { start: keepData, runtime: getActiveDataRuntime }'] : []),
     ...(callsHost ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
@@ -708,7 +728,7 @@ function pageEntry(entry: PageEntry): string {
     ...(entry.network ? ['network: serveNetwork'] : []),
     ...(callsHost ? ['apis: serveHostCalls'] : []),
     ...(hasCanvas ? ['ownApis: { shots: takeShot }'] : []),
-    ...(entry.usesCookies ? ['cookies: passCookies'] : []),
+    ...(usesCookies ? ['cookies: passCookies'] : []),
   ];
   lines.push(
     '',
@@ -945,14 +965,6 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
     },
   };
 
-  /** Give the app, and its libraries, the page's own `window` and `document` members. */
-  const pluginPageMembers: RsbuildPlugin = {
-    name: 'auwla:page-members',
-    setup(api) {
-      api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/ }, ({ code, resourcePath }) => withPageMembers(code, resourcePath));
-    },
-  };
-
   /** Patterns that the engine can read, each made once (`patterns.ts`). Before Lynx's plugin spells out `\p{…}`. */
   const pluginPatterns: RsbuildPlugin = {
     name: 'auwla:patterns',
@@ -1052,7 +1064,6 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
         pluginMainThreadSyntax,
         pluginCompiledAuwla,
         pluginNativeMarkup,
-        pluginPageMembers,
         pluginPatterns,
         pluginPlainExports,
         pluginKeepScripts,

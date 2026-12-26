@@ -43,8 +43,8 @@ it.each([
   ['a(b(pen,"createPattern"),[photo,"repeat"],[0],!0)', ['pictures']],
   ['const photo=new Image;photo.src=url', ['pictures']],
   ['new globalThis.Image(10,10)', ['pictures']],
-  ['globalThis.__auwlaDocument.createElement("img")', ['pictures']],
-  ['a(b(globalThis.__auwlaDocument,"createElement"),["img"],[],!0)', ['pictures']],
+  ['document.createElement("img")', ['pictures']],
+  ['a(b(document,"createElement"),["img"],[],!0)', ['pictures']],
   ['await createImageBitmap(file)', ['pictures']],
   ['pen.fillText("Hi",0,0);pen.measureText("Hi")', ['letters']],
 ])('finds what %s uses', (code, expected) => {

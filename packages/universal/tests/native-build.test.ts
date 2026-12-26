@@ -58,8 +58,8 @@ it('says where the app has a tag that a native page shows as a plain box', () =>
 });
 
 it('gives an app with a <canvas> the way to the host, and the half of it in the other thread, whatever else it uses', () => {
-  const entryOf = (browserParts: readonly string[]) => pageOf({ files: new Map(), styles: {}, browserParts } as unknown as CompiledApp, {
-    options: { root: '.' }, component: { module: './App.auwla', exportName: 'App' }, work: '.', network: false, apis: [],
+  const entryOf = (browserParts: readonly string[]) => pageOf({ files: new Map(), styles: {} } as unknown as CompiledApp, {
+    options: { root: '.' }, component: { module: './App.auwla', exportName: 'App' }, work: '.', network: false, apis: [], browserParts,
   });
   // Files of its pixels come from the host, and Lynx's pictures of it from the thread behind the page.
   const drawing = entryOf(['elements/canvas/canvas.ts']);

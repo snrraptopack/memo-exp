@@ -11,6 +11,7 @@
  *   `composedPath()`
  * - a pointer's position: `clientX`, `clientY`, `pageX`, `pageY`, `screenX`, `screenY`, `x`, `y`
  * - which pointer: `pointerId`, `pointerType` (`touch`, or `mouse` on the desktop), `isPrimary`, `button`, `buttons`
+ * - the fingers, in an event such as `touchmove`: `touches`, `changedTouches`, `targetTouches`
  * - the keys held: `altKey`, `ctrlKey`, `metaKey`, `shiftKey` (false for a touch and a click: Lynx says it only of a mouse)
  *
  * `nativeEvent` is Lynx's own event, for anything it has that the web's does not.
@@ -21,8 +22,9 @@ import type { ElementEvent } from '@lynx-js/type-element-api';
 import { isMouseEvent } from './mouse';
 
 /** The phases of a dispatch, numbered as the DOM numbers them. */
-const AT_TARGET = 2;
-const BUBBLING_PHASE = 3;
+export const CAPTURING_PHASE = 1;
+export const AT_TARGET = 2;
+export const BUBBLING_PHASE = 3;
 
 /** One touch point, as Lynx reports it in `touches` and `changedTouches`. */
 interface LynxTouch {
@@ -81,6 +83,10 @@ export class NativeEvent {
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
   readonly shiftKey: boolean;
+  /** The fingers that are down, for an event such as `touchmove`. Others have none, as code asks for them to tell the two. */
+  declare readonly touches?: readonly WebTouch[];
+  declare readonly changedTouches?: readonly WebTouch[];
+  declare readonly targetTouches?: readonly WebTouch[];
 
   /** Lynx's own event, as it arrived. */
   readonly nativeEvent: ElementEvent;
@@ -125,6 +131,9 @@ export class NativeEvent {
     this.ctrlKey = nativeEvent.ctrlKey === true;
     this.metaKey = nativeEvent.metaKey === true;
     this.shiftKey = nativeEvent.shiftKey === true;
+    if (type.startsWith('touch')) {
+      Object.assign(this, touchesOf(nativeEvent, target, type === 'touchend' || type === 'touchcancel'));
+    }
   }
 
   get x(): number {
@@ -159,9 +168,9 @@ export class NativeEvent {
   }
 
   /** @internal The event now reaches `node` on its way up from the target. */
-  reach(node: EventTargetNode): void {
+  reach(node: EventTargetNode, phase: number): void {
     this.currentTarget = node;
-    this.eventPhase = node === this.target ? AT_TARGET : BUBBLING_PHASE;
+    this.eventPhase = phase;
   }
 
   /** @internal The dispatch is over: as on the web, `currentTarget` is null afterwards. */
@@ -209,7 +218,10 @@ export function touchOf(event: ElementEvent): PointerPlace {
   }
   const changed = event.changedTouches as readonly LynxTouch[] | undefined;
   const touches = event.touches as readonly LynxTouch[] | undefined;
-  const touch = changed?.[0] ?? touches?.[0] ?? (event.detail as LynxTouch | undefined) ?? {};
+  return placeOf(changed?.[0] ?? touches?.[0] ?? (event.detail as LynxTouch | undefined) ?? {});
+}
+
+function placeOf(touch: LynxTouch): PointerPlace {
   return {
     identifier: touch.identifier,
     clientX: touch.pageX ?? touch.clientX ?? touch.x,
@@ -217,6 +229,33 @@ export function touchOf(event: ElementEvent): PointerPlace {
     screenX: touch.clientX,
     screenY: touch.clientY,
   };
+}
+
+/** One finger, as a `TouchEvent` has it. */
+interface WebTouch {
+  readonly identifier: number;
+  readonly target: EventTargetNode;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly pageX: number;
+  readonly pageY: number;
+  readonly screenX: number;
+  readonly screenY: number;
+}
+
+/** The three lists of a `TouchEvent`. A finger that `isUp` is only in the list of what changed. */
+function touchesOf(event: ElementEvent, target: EventTargetNode, isUp: boolean): Pick<NativeEvent, 'touches' | 'changedTouches' | 'targetTouches'> {
+  const scrolled = (globalThis as { scrollY?: number }).scrollY ?? 0;
+  const list = (name: 'touches' | 'changedTouches') => ((event[name] ?? []) as readonly LynxTouch[]).map((touch): WebTouch => {
+    const place = placeOf(touch);
+    const { clientX = 0, clientY = 0, screenX = clientX, screenY = clientY } = place;
+    return { identifier: fingerOf(place), target, clientX, clientY, pageX: clientX, pageY: clientY + scrolled, screenX, screenY };
+  });
+  const changed = list('changedTouches');
+  const down = list('touches').filter(({ identifier }) => !isUp || !changed.some((touch) => touch.identifier === identifier));
+  // Lynx names only the fingers that are down in some of its events, and only those that changed in others.
+  const touches = down.length > 0 || isUp ? down : changed;
+  return { touches, changedTouches: changed.length > 0 ? changed : touches, targetTouches: touches };
 }
 
 /*
