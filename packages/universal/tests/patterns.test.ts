@@ -1,6 +1,6 @@
-/** Patterns with `\p{…}` that a function has, on a native page (`src/build/patterns.ts`). */
+/** Patterns that a native page's engine cannot read, or reads slowly (`src/build/patterns.ts`). */
 import { expect, it } from 'bun:test';
-import { withPatternsKept } from '../src/build/patterns.ts';
+import { withDashesSpelledOut, withPatternsKept } from '../src/build/patterns.ts';
 
 /** Run `code`, which exports nothing and ends in `return`, as a function's body. */
 function run(code: string): unknown {
@@ -11,6 +11,22 @@ function run(code: string): unknown {
 function isKept(code: string): void {
   expect(withPatternsKept(code)).toBe(code);
 }
+
+it('writes an escaped dash as its number in a pattern with `u`, and nowhere else', () => {
+  const dash = '\\-';
+  expect(withDashesSpelledOut(`const slug = /^[\\w${dash}]+[${dash}.]$/u, name = /[a${dash}b]/v;`))
+    .toBe('const slug = /^[\\w\\x2d]+[\\x2d.]$/u, name = /[a\\x2db]/v;');
+  expect(run(withDashesSpelledOut(`return ["a-b", "a b", "-"].map((text) => /^[a-z${dash}]+$/u.test(text));`))).toEqual([true, false, true]);
+
+  for (const code of [
+    `const slug = /[\\w${dash}]/g; const url = "/u";`,
+    // A backslash, and then a range from it.
+    'const some = /[\\\\-a]/u;',
+    `const text = "${dash} /u"; // /[${dash}]/u`,
+  ]) {
+    expect(withDashesSpelledOut(code)).toBe(code);
+  }
+});
 
 it('makes a pattern once that is tried where it stands, or given to a text', () => {
   expect(withPatternsKept('const isWord = (text) => /\\p{L}$/u.test(text);'))

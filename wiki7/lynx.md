@@ -350,6 +350,9 @@ The native build keeps that output and changes three things a Lynx bundle cannot
   (`READ_BY_THE_MAIN_THREAD`): its engine reads them, and rewritten they cost a call for each field of each object.
   `??` must stay rewritten. The engine parses it and then gives `null` for `null ?? 'other'`, only once the bundle is
   bytecode. So try a piece of syntax in a finished bundle, never with `new Function` alone.
+- **Packages from npm** go through the same lowering. Rsbuild leaves `node_modules` as it is, and one `??=` in a package stopped the
+  whole build. The engine also stops at `\-` in a pattern with `u`, which no lowering covers: `withDashesSpelledOut`
+  ([patterns.ts](../packages/universal/src/build/patterns.ts)) writes `\x2d`.
 - **`\p{…}` in a pattern.** The engine does not read it, so Lynx's plugin spells it out: `\p{L}` becomes ten thousand characters, read
   from text each time the code comes by. Two of them made writing one price take 5 to 9 ms on a desktop. The build keeps such a pattern
   after its first use, where nothing can hold on to it ([patterns.ts](../packages/universal/src/build/patterns.ts)): 0.2 ms.

@@ -7,7 +7,6 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-// @ts-expect-error The hosts are plain JavaScript, as Lynxtron runs them.
 import { cookiesForPage, openCookies, serveCookies } from '../../desktop/cookies.js';
 import { COOKIES, startCookies, type CookiesNow, type CookieWrite } from '../../lynx/saved/document-cookie';
 import { installDevice } from '../../lynx/web-platform/device';

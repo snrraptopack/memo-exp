@@ -17,6 +17,7 @@ Your code runs in a native app without a web page around it. This is what is the
 | `document.querySelector`, `getElementById` | by a tag, class, id or attribute |
 | `append`, `before`, `textContent`, `children`, `dataset`, `classList`, `closest` and the like | [yes](../writing/components.md#reach-an-element) |
 | `getBoundingClientRect`, `offsetWidth`, `offsetHeight` | [as last shown](../writing/components.md#where-an-element-is) |
+| `getComputedStyle` | no; an element's own `style` is there |
 | `ResizeObserver`, `performance.now()` | yes |
 | `IntersectionObserver`, `MutationObserver` | no |
 | `indexedDB`, `Worker`, `EventSource`, `XMLHttpRequest`, `BroadcastChannel` | no |
@@ -31,6 +32,23 @@ Your code runs in a native app without a web page around it. This is what is the
 | `MediaRecorder`, `getUserMedia`, `AudioContext`, `RTCPeerConnection` | no |
 | `innerHTML` | only for one `<svg>` |
 | `confirm`, `alert` | [yes](../writing/html.md#dialogs-and-questions); `prompt` no |
+
+## Packages
+
+Packages from npm go into the app like your own code. Whether one works depends on what it does. These were tried on the
+desktop:
+
+| It | Works | For example |
+| --- | --- | --- |
+| works something out | yes | `date-fns`, `dayjs`, `zod`, `clsx`, `nanoid`, `marked` |
+| moves or measures the page | no | `gsap`, `animejs`, `embla-carousel`, `@floating-ui/dom`, `canvas-confetti` |
+
+The second kind asks for `window` itself and for `getComputedStyle`. **`gsap` says nothing**: it runs, and nothing moves. `animejs` stops
+the whole app as it opens. Use [`animate()`](../writing/motion.md#from-code) or CSS, and for a finger
+[the small function here](../writing/web-first.md#drag-and-swipe).
+
+Two things in a pattern are not known: the flag `d`, and `\p{…}` or `\-` in one made from a text, `new RegExp('\\p{L}', 'u')`.
+Written as `/\p{L}/u`, it works.
 
 ## `window` and `document`
 

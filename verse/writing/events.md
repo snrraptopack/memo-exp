@@ -26,3 +26,7 @@ What a person does to your app arrives as the web's own events, on every target.
 For a **long press**, use `onContextMenu`. On a phone it is a finger held down; in a desktop browser it
 is the right mouse button. In a browser, call `event.preventDefault()` in it, or the browser's own menu
 opens too.
+
+## Dragging and swiping
+
+Follow the pointer events. One small function does it for every target: [Drag and swipe](./web-first.md#drag-and-swipe).

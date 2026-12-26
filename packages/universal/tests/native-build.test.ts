@@ -115,6 +115,23 @@ it('gives an app the native APIs it uses, and no others', async () => {
   }
 }, 60_000);
 
+it('builds an app whose package has what the engine cannot read', async () => {
+  const root = join(import.meta.dir, 'fixtures', `.package-${Math.random().toString(36).slice(2)}`);
+  const library = join(root, 'node_modules', 'words');
+  mkdirSync(library, { recursive: true });
+  writeFileSync(join(library, 'package.json'), '{ "name": "words", "version": "1.0.0", "type": "module", "main": "index.js" }');
+  // `\p{L}`, a dash that is escaped, and `??=`. Each of them stopped the build.
+  writeFileSync(join(library, 'index.js'), 'let count;\nexport const isWord = (text) => { count ??= 0; return /^[\\p{L}\\-]+$/u.test(text); };\n');
+  writeFileSync(join(root, 'main.ts'), "import { mount } from '@auwla/runtime';\nimport { App } from './App.auwla';\nmount('app', App);\n");
+  writeFileSync(join(root, 'App.auwla'), "import { isWord } from 'words';\nexport function App() {\n  return <p>String(isWord('well-known'))</p>;\n}\n");
+  try {
+    const { bundle } = await buildNative({ root, clientEntry: 'main.ts', quiet: true });
+    expect(readFileSync(bundle).length).toBeGreaterThan(0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
 // Windows only: elsewhere two spellings are two folders.
 it.if(process.platform === 'win32')('builds one app from either spelling of the drive', async () => {
   const outDir = mkdtempSync(join(tmpdir(), 'auwla-drive-'));

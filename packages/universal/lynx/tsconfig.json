@@ -12,7 +12,9 @@
     "strict": true,
     "target": "ES2022",
     "allowImportingTsExtensions": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    // `src/build` reads fonts with the same scripts as the page (`apis/letters`).
+    "allowJs": true
   },
   "include": [".", "../apis", "../elements"]
 }

@@ -34,6 +34,13 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | Motion within a page by `<Transition>` or `createTransition()` | both | the change is made at once; use CSS `transition` or [`leave`](../writing/motion.md) |
 | A [Google font](../writing/html.md#google-fonts) whose cut follows the size of the text, `opsz,wght@12..96,400..800` | both | name one cut in its address: `opsz,wght@48,400;48,800` |
 | `@starting-style` | both | a `@keyframes` animation |
+| `animate()` on a part of an `<svg>`, such as a `<circle>` | both | it throws an error; put a `<div>` over the drawing and move that, or use a CSS `transition` |
+| `repeating-linear-gradient()` | both | nothing is drawn; repeat a plain gradient with `background-size` |
+| `mix-blend-mode` | both | the colors are not mixed; choose the mixed color yourself |
+| `clip-path: polygon(…)`, and any `clip-path` that moves | both | nothing is cut; use an `<svg>`, or `mask-image` |
+| Depth in a turn: `perspective`, also as `perspective(…)` in a `transform` | both | the first looks flat, and with the second the whole `transform` is left out; use `rotateY()` alone, which looks flat |
+| Words filled with a gradient, `background-clip: text` | Android | a filled box is shown; give them one `color` |
+| Packages that move or measure the page | both | [what to use](./web-apis.md#packages) |
 | Smooth round edges on a box whose corners differ, or on a picture that the box around it cuts | desktop | give all four corners one `border-radius`, and the picture its own |
 
 ## Films and sound
@@ -94,9 +101,19 @@ The small ones first.
 - **Links that open the app, notifications from the server, recording sound.** Their order and what each needs is in the
   [plan of the native APIs](../../wiki7/native-apis.md#first-what-almost-every-app-needs).
 - **iPhone.** Lynx runs there. It needs a host like the one in `android/`, and a Mac to build and try it on.
+- **Packages that move or measure the page.** The build could give a package `window` as a whole, and not only its members
+  (`src/build/page-members.ts`), with a `getComputedStyle` that answers from the styles an element has. Begin with `gsap`, as it fails
+  without a word, and decide on each member it asks for. An app's own `typeof window` has to stay as it is.
+- **A pattern from a text.** Give the page a `RegExp` that spells out `\p{…}`, only when the app makes one with `u`. The lists are large.
+- **`translate`, `rotate` and `scale` together, and `repeating-linear-gradient()`.** The build can write the first as one `transform` when
+  one rule has them all, and the second as a plain gradient with its stops repeated, when they are in percent.
+- **A part of an `<svg>` that is animated.** Draw the picture again for each frame, as a CSS `transition` on it does.
+- **To say so.** The build knows each style in this list, so it can name the file and the line of one that will not show.
 
 ## To find out first
 
+- **`clip-path`, `mix-blend-mode`, `perspective` and words with a gradient.** Whether Lynx has a name of its own for each. Its desktop and
+  Android differ in the last one.
 - **`drawImage()` of a `<video>`.** Whether Android's player can give the frame that it shows.
 - **An app for the desktop that others can install.** How to pack Lynxtron with an app's bundle.
 - **Motion within a page.** Whether Lynx can show how a part of the page looked before a change, over how it looks after.

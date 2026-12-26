@@ -225,7 +225,9 @@ What is different:
   up to its `max-height`, and so does one with `rows="1"`. Give it a `max-height` in your CSS: one that only the script knows is not
   seen. This works on the desktop, and is not tried on a phone yet.
 - **`text-transform` in a field** changes what the person sees on a phone, and only the placeholder on the desktop. The value is what was typed, as in a browser.
-- **An element with `translate` and `scale`** gets only the last of them. Write both in one `transform`.
+- **An element with two of `translate`, `rotate` and `scale`** gets only the last of them. Write them in one `transform`. To move each at
+  its own time, put one element in another, and give each its own.
+- **What is not drawn at all** is in [What does not work yet](../reference/limits.md#tags-styles-and-motion).
 
 ## Google Fonts
 

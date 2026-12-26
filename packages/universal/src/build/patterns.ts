@@ -24,6 +24,35 @@ const TEXT_METHODS: ReadonlySet<string> = new Set(['match', 'matchAll', 'replace
 
 const FUNCTIONS: ReadonlySet<string> = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
+/** Whether a line has `\-` and, after it, what may be the end of a pattern with `u` or `v`. */
+const MAY_ESCAPE_A_DASH = /\\-.*\/[a-z]*[uv]/;
+
+/**
+ * `code` with patterns that PrimJS can read. It stops at `\-` in one with `u`, which every browser takes: `/[\w\-]/u`.
+ * The dash is written as its number instead, `/[\w\x2d]/u`, which is the same character. `path` is its file.
+ */
+export function withDashesSpelledOut(code: string, path = 'module.ts'): string {
+  if (!MAY_ESCAPE_A_DASH.test(code)) {
+    return code;
+  }
+
+  let result = '';
+  let done = 0;
+  walk(parse(code, { lang: languageOf(path), sourceType: 'module' }).program, {
+    Literal(node) {
+      const { regex } = node as { readonly regex?: { readonly flags: string } | null };
+      if (regex == null || !/[uv]/.test(regex.flags)) {
+        return;
+      }
+      // Two characters at a time after a backslash, so that the second of `\\` does not begin the next.
+      const written = code.slice(node.start, node.end).replace(/\\./g, (escaped) => escaped === '\\-' ? '\\x2d' : escaped);
+      result += code.slice(done, node.start) + written;
+      done = node.end;
+    },
+  });
+  return result + code.slice(done);
+}
+
 /** `code` with those patterns kept. `path` is its file. */
 export function withPatternsKept(code: string, path = 'module.ts'): string {
   if (!MAY_HAVE.test(code)) {

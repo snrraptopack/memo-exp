@@ -43,7 +43,7 @@ import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from '../native.ts';
 import { APIS_FOLDER, ELEMENTS_FOLDER, LYNX_FOLDER, packageFile } from '../package-folders.ts';
 import { usesDocument, withPageMembers } from './page-members.ts';
-import { withPatternsKept } from './patterns.ts';
+import { withDashesSpelledOut, withPatternsKept } from './patterns.ts';
 import { withPlainExports } from './plain-exports.ts';
 import { withWaitedCalls } from './waited-calls.ts';
 
@@ -953,11 +953,13 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
     },
   };
 
-  /** A pattern that is spelled out for the engine is made once (`patterns.ts`). Before Lynx's plugin does that. */
+  /** Patterns that the engine can read, each made once (`patterns.ts`). Before Lynx's plugin spells out `\p{…}`. */
   const pluginPatterns: RsbuildPlugin = {
     name: 'auwla:patterns',
     setup(api) {
-      api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/ }, ({ code, resourcePath }) => withPatternsKept(code, resourcePath));
+      api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/ }, ({ code, resourcePath }) => {
+        return withPatternsKept(withDashesSpelledOut(code, resourcePath), resourcePath);
+      });
     },
   };
 
@@ -1009,11 +1011,11 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
       },
       source: {
         entry: { [options.name]: asOnDisk(options.entry) },
-        // Transform what Lynx's main thread runs, wherever it is installed: Lynx's page runtime,
-        // this package's own code, and Auwla's packages, which use syntax the main thread lacks.
+        // Transform what Lynx's main thread runs, wherever it is installed: this package's own code, and every package
+        // the app uses. Rsbuild leaves packages as they are, and one line in them that the main thread cannot read
+        // stops the whole build.
         include: [
-          /[\\/]node_modules[\\/]@lynx-js[\\/]lynx-runtime[\\/]/,
-          /[\\/]node_modules[\\/]@auwla[\\/]/,
+          /[\\/]node_modules[\\/]/,
           LYNX_FOLDER,
           APIS_FOLDER,
           ELEMENTS_FOLDER,

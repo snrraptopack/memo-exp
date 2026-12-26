@@ -12,6 +12,7 @@ These pages cover only what is different from a web app. For everything else, re
 
 | Page | What it covers |
 | --- | --- |
+| [Build it on the web first](./writing/web-first.md) | the order, what to keep to, drag and swipe |
 | [Components](./writing/components.md) | `View`, `Text`, `Image`, `ScrollView`, icons, and reaching an element |
 | [HTML tags](./writing/html.md) | `div`, `p`, `button`, forms and the rest, as on the web |
 | [Dialogs and sheets](./writing/dialogs.md) | over the page |
