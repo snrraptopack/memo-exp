@@ -167,15 +167,21 @@ onCommitFinished((failed) => {
   }
 });
 
-/** Restore the dynamic owner at an authored catch/finally boundary. */
-export function captureBuildScope(): () => void {
+/**
+ * Restore the dynamic owner at an authored catch/finally boundary. `kept`: whether what this
+ * returns can be called after the frames it restores have ended, which then may not be used again.
+ * A runtime `try` around one synchronous call can't, and its frames stay reusable.
+ */
+export function captureBuildScope(kept = true): () => void {
   const store = buildStore();
   const current = store.current;
-  for (let frame = current as MutableBuildFrame | null; frame !== null && frame.captured !== true; frame = frame.previous as MutableBuildFrame | null) {
-    frame.captured = true;
+  if (kept) {
+    for (let frame = current as MutableBuildFrame | null; frame !== null && frame.captured !== true; frame = frame.previous as MutableBuildFrame | null) {
+      frame.captured = true;
+    }
   }
   const epoch = store.epoch;
-  const restoreComputation = recoveryHooks.captureComputations();
+  const restoreComputation = recoveryHooks.captureComputations(kept);
   const restoreMutations = recoveryHooks.captureMutations();
   return () => {
     // A disposed application has no owner to restore.

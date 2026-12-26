@@ -794,11 +794,11 @@ export function resumeMutations(): void {
 export function captureMutationScope(): () => void {
   const state = mutationStore();
   const pending = state.pending;
-  const before = new Set(pending);
+  const before = pending.size === 0 ? undefined : new Set(pending);
   const depth = state.compiled.length;
   return () => {
     for (const reference of pending) {
-      if (!before.has(reference)) {
+      if (before?.has(reference) !== true) {
         recoverObservation(state, reference);
       }
     }

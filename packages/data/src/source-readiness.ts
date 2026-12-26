@@ -354,7 +354,7 @@ export function whenSourceInputs<T>(readInputs: () => readonly unknown[], comput
  * after an authored `try` (`captureBuildScope`).
  */
 function computeOrWait<T>(compute: () => T): T | WaitingSourceInputs {
-  const restore = captureBuildScope();
+  const restore = captureBuildScope(false);
   try {
     return compute();
   } catch (error) {
