@@ -154,12 +154,28 @@ export function throttle(
 
       if (lastInvoke === 0 && !leading) {
         lastInvoke = now;
+        if (trailing) {
+          pendingEvent = event;
+          hasPending = true;
+          if (timer === undefined) {
+            timer = setTimeout(() => {
+              timer = undefined;
+              if (disposed || !hasPending) return;
+              lastInvoke = 0;
+              const queued = pendingEvent as E;
+              pendingEvent = undefined;
+              hasPending = false;
+              next(queued);
+            }, ms);
+          }
+        }
+        return;
       }
 
       const elapsed = now - lastInvoke;
       const remaining = ms - elapsed;
 
-      if (remaining <= 0 || remaining > ms) {
+      if (timer === undefined && (remaining <= 0 || remaining > ms)) {
         clearTimer();
         lastInvoke = now;
         hasPending = false;

@@ -166,106 +166,185 @@ interface TagContext {
   readonly precedingModifiers: readonly string[];
 }
 
-function insideStyleBlock(source: string, offset: number): boolean {
+function readStyleRanges(source: string): readonly { readonly start: number; readonly end: number }[] {
   try {
-    const styles = readStyleBlocks(source, 'editor.auwla', true);
-    return styles.blocks.some((block) => offset >= block.start && offset <= block.end);
+    return readStyleBlocks(source, 'editor.auwla', true).blocks;
   } catch {
-    return false;
+    return [];
   }
 }
 
 /**
- * Scan backwards from `offset` to find the start of the enclosing opening tag
- * `<tagName ...` at top-level attribute position (outside strings, comments,
- * braces, or parentheses). Returns null if `offset` is not in an opening tag.
+ * Scan forward from the start of `source` to `offset`, skipping `<style>` blocks,
+ * comments, and string/template literals, to locate the innermost opening tag
+ * `<tagName ...` at top-level attribute position. Returns null if `offset` lies
+ * inside a string, comment, style block, attribute expression `{…}` / `(…)`, or
+ * outside any opening tag.
  */
-function findOpeningTagStart(source: string, offset: number): { readonly tagStart: number; readonly tagName: string } | null {
-  let cursor = offset - 1;
-  let braceDepth = 0;
-  let parenDepth = 0;
-
-  while (cursor >= 0) {
-    const ch = source[cursor]!;
-    if (ch === '}') {
-      braceDepth++;
-      cursor--;
-      continue;
-    }
-    if (ch === '{') {
-      if (braceDepth === 0) return null;
-      braceDepth--;
-      cursor--;
-      continue;
-    }
-    if (ch === ')') {
-      parenDepth++;
-      cursor--;
-      continue;
-    }
-    if (ch === '(') {
-      if (parenDepth === 0) return null;
-      parenDepth--;
-      cursor--;
-      continue;
-    }
-
-    if (braceDepth === 0 && parenDepth === 0) {
-      if (ch === '>') return null;
-      if (ch === '<') {
-        if (source[cursor + 1] === '/') return null;
-        const match = /^<([A-Za-z_$][\w$.:-]*)/.exec(source.slice(cursor, offset));
-        if (match === null) return null;
-        return { tagStart: cursor, tagName: match[1]! };
-      }
-    }
-    cursor--;
+function findOpeningTagStart(
+  source: string,
+  offset: number,
+  styleRanges: readonly { readonly start: number; readonly end: number }[],
+): { readonly tagStart: number; readonly tagName: string } | null {
+  interface TagFrame {
+    readonly tagStart: number;
+    readonly tagName: string;
+    braceDepth: number;
+    parenDepth: number;
   }
 
-  return null;
-}
-
-/** Check whether `offset` is inside a quoted string or comment between `from` and `offset`. */
-function isInsideStringOrComment(source: string, from: number, offset: number): boolean {
-  let quote: string | null = null;
+  const stack: TagFrame[] = [];
+  const templateBraceDepths: number[] = [];
+  let quote: '"' | "'" | '`' | null = null;
   let inLineComment = false;
   let inBlockComment = false;
+  let globalBraceDepth = 0;
+  let styleIndex = 0;
 
-  for (let i = from; i < offset; i++) {
+  let i = 0;
+  while (i < offset) {
+    // Advance past any `<style>` block whose span starts here.
+    while (styleIndex < styleRanges.length && styleRanges[styleIndex]!.end <= i) {
+      styleIndex++;
+    }
+    if (styleIndex < styleRanges.length) {
+      const range = styleRanges[styleIndex]!;
+      if (i >= range.start && i < range.end) {
+        if (offset <= range.end) return null;
+        i = range.end;
+        continue;
+      }
+    }
+
     const ch = source[i]!;
     const next = source[i + 1];
 
     if (inLineComment) {
       if (ch === '\n' || ch === '\r') inLineComment = false;
+      i++;
       continue;
     }
+
     if (inBlockComment) {
       if (ch === '*' && next === '/') {
         inBlockComment = false;
+        i += 2;
+      } else {
         i++;
       }
       continue;
     }
+
     if (quote !== null) {
       if (ch === '\\') {
-        i++;
+        i += 2;
         continue;
       }
-      if (ch === quote) quote = null;
+      if (quote === '`' && ch === '$' && next === '{') {
+        templateBraceDepths.push(globalBraceDepth);
+        globalBraceDepth++;
+        if (stack.length > 0) {
+          stack[stack.length - 1]!.braceDepth++;
+        }
+        quote = null;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) {
+        quote = null;
+      }
+      i++;
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 2;
       continue;
     }
     if (ch === '"' || ch === "'" || ch === '`') {
       quote = ch;
-    } else if (ch === '/' && next === '/') {
-      inLineComment = true;
       i++;
-    } else if (ch === '/' && next === '*') {
-      inBlockComment = true;
-      i++;
+      continue;
     }
+
+    if (ch === '{') {
+      globalBraceDepth++;
+      if (stack.length > 0) {
+        stack[stack.length - 1]!.braceDepth++;
+      }
+      i++;
+      continue;
+    }
+
+    if (ch === '}') {
+      globalBraceDepth = Math.max(0, globalBraceDepth - 1);
+      if (stack.length > 0 && stack[stack.length - 1]!.braceDepth > 0) {
+        stack[stack.length - 1]!.braceDepth--;
+      }
+      if (templateBraceDepths.length > 0 && templateBraceDepths[templateBraceDepths.length - 1] === globalBraceDepth) {
+        templateBraceDepths.pop();
+        quote = '`';
+      }
+      i++;
+      continue;
+    }
+
+    const top = stack.length > 0 ? stack[stack.length - 1]! : undefined;
+    if (top !== undefined) {
+      if (ch === '(') {
+        top.parenDepth++;
+        i++;
+        continue;
+      }
+      if (ch === ')') {
+        if (top.parenDepth > 0) top.parenDepth--;
+        i++;
+        continue;
+      }
+      if (top.braceDepth === 0 && top.parenDepth === 0) {
+        if (ch === '>') {
+          stack.pop();
+          i++;
+          continue;
+        }
+        i++;
+        continue;
+      }
+    }
+
+    // Outside an opening tag (or inside `{...}` of an attribute expression): detect `<TagName`.
+    if (ch === '<' && next !== '/') {
+      const prev = i > 0 ? source[i - 1]! : '';
+      const precededByValue = /[A-Za-z0-9_$)\]]/.test(prev);
+      if (!precededByValue) {
+        const match = /^<([A-Za-z_$][\w$.:-]*)(?=[\s/>]|$)/.exec(source.slice(i, offset));
+        if (match !== null) {
+          stack.push({ tagStart: i, tagName: match[1]!, braceDepth: 0, parenDepth: 0 });
+          i += 1 + match[1]!.length;
+          continue;
+        }
+      }
+    }
+
+    i++;
   }
 
-  return quote !== null || inLineComment || inBlockComment;
+  if (quote !== null || inLineComment || inBlockComment || stack.length === 0) {
+    return null;
+  }
+
+  const top = stack[stack.length - 1]!;
+  if (top.braceDepth !== 0 || top.parenDepth !== 0) {
+    return null;
+  }
+
+  return { tagStart: top.tagStart, tagName: top.tagName };
 }
 
 /**
@@ -273,16 +352,20 @@ function isInsideStringOrComment(source: string, from: number, offset: number): 
  * of an opening tag.
  */
 function inspectEventContext(source: string, offset: number): TagContext | null {
-  if (offset < 1 || offset > source.length || insideStyleBlock(source, offset)) {
+  if (offset < 1 || offset > source.length) {
     return null;
   }
 
-  const tag = findOpeningTagStart(source, offset);
+  const styleRanges = readStyleRanges(source);
+  if (styleRanges.some((block) => offset >= block.start && offset <= block.end)) {
+    return null;
+  }
+
+  const tag = findOpeningTagStart(source, offset, styleRanges);
   if (tag === null) return null;
 
   const headerEnd = tag.tagStart + 1 + tag.tagName.length;
   if (offset <= headerEnd) return null;
-  if (isInsideStringOrComment(source, headerEnd, offset)) return null;
 
   // Walk backwards from `offset` across identifier/dot/paren-args to locate `@`.
   let scan = offset;

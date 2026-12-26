@@ -171,7 +171,14 @@ function createFlag<E extends Event>(
       }
     };
 
-    const result = next(event);
+    let result: unknown;
+    try {
+      result = next(event);
+    } catch (error) {
+      scheduleRelease();
+      throw error;
+    }
+
     if (isPromiseLike(result)) {
       result.then(scheduleRelease, scheduleRelease);
     } else {

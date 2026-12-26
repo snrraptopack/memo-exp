@@ -132,6 +132,18 @@ describe('real TypeScript 7.1 LSP checking, hover, rename, and completion for @e
 
         const badModError = errors.find((item: Diagnostic) => Number(item.code) === 2322)!;
         expect(badModError.range.start).toEqual(positionAt(brokenSource, brokenSource.indexOf('@click.clicks') + '@click.'.length));
+
+        // 7. Missing required arguments on `.sel` reports authored JPX1016 (no internal TS18080).
+        const missingArgSource = [
+          'export function App() {',
+          '  let count = 0;',
+          '  return <button @click.sel={count++}>"Go"</button>;',
+          '}',
+        ].join('\n');
+        await server.show(uri, missingArgSource);
+        const missingArgErrors = await server.diagnostics(uri);
+        expect(missingArgErrors.some((item: Diagnostic) => Number(item.code) === 18080)).toBe(false);
+        expect(missingArgErrors.some((item: Diagnostic) => String(item.message).includes('JPX1016'))).toBe(true);
       },
     );
   }, 30000);
@@ -208,5 +220,18 @@ describe('shared editor @event completions and hover (@auwla/jsx-plus/editor/eve
     // Locally shadowed `log` and custom `requireAuth` return null so TS supplies hover.
     expect(eventHoverAt(source, source.indexOf('.log') + 2)).toBeNull();
     expect(eventHoverAt(source, source.indexOf('.requireAuth') + 2)).toBeNull();
+
+    // Quoted attributes containing `>` (e.g. `title="Next ->"`) and nested tags in `{...}`
+    // must not terminate tag scanning prematurely.
+    const arrowTitle = '<button title="Next ->" @click.prevent={void 0}>"Next"</button>';
+    const arrowComp = eventCompletionsAt(arrowTitle, arrowTitle.indexOf('.prevent') + 1);
+    expect(arrowComp?.kind).toBe('modifier');
+    expect(arrowComp!.items.some((item) => item.label === 'prevent')).toBe(true);
+    expect(eventHoverAt(arrowTitle, arrowTitle.indexOf('.prevent') + 3)?.markdown).toContain('event.preventDefault()');
+
+    const nestedInAttr = '<Modal footer={<button title=">" @click.deb />} />';
+    const nestedComp = eventCompletionsAt(nestedInAttr, nestedInAttr.indexOf('.deb') + 4);
+    expect(nestedComp?.kind).toBe('modifier');
+    expect(nestedComp!.items.some((item) => item.label === 'debounce')).toBe(true);
   });
 });

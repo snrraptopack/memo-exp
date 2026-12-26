@@ -17,8 +17,11 @@ tree-shakeable `@auwla/events` runtime package (`packages/events/`).
   `packages/runtime/src/refs.ts`), merging with any authored `ref`, skipping SSR, preserving keyed row
   timers on moves, and cancelling timers/listeners on unmount, `if`-branch hide, or `for`-row removal.
 - Component tags lower `@event` to `onEvent` (`@search` → `onSearch`) and wrap runtime modifiers via
-  `pipe(...)` with `$cleanup`; `pipe` accepts both DOM `Event` and non-DOM callback payloads
-  (e.g. `onSearch: (query: string) => void`) with contextual inference via `NoInfer`.
+  `pipe(...)`, tagged with `Symbol.for('auwla.eventPipe')` so `@auwla/runtime` binds the pipeline to
+  the child component instance (preserving active timers across sibling prop updates and cancelling
+  them on child unmount, `if`-branch hide, or `for`-row removal without emitting `$cleanup`). `pipe`
+  accepts both DOM `Event` and non-DOM callback payloads (e.g. `onSearch: (query: string) => void`)
+  with contextual inference via `NoInfer`.
 - Diagnostics `JPX1016`–`JPX1019` cover malformed syntax, `.passive`+`.prevent` conflicts, dispatch
   modifiers after timing modifiers, and DOM-only modifiers on components. Shared TextMate highlighting,
   shared `@event` / `.modifier` completions and hover (`@auwla/jsx-plus/editor/events`, wired into

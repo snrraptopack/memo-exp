@@ -139,12 +139,20 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
         if (eventAttributes.length === 0) {
           return { name, attributes, end, selfClosing };
         }
-        const { existingRef, remaining } = extractExistingRef(context.source, start, end, tokens, index, attributes);
+        const { existingRef, existingEventProps, remaining } = extractExistingTagAttributes(
+          context.source,
+          start,
+          end,
+          tokens,
+          index,
+          attributes,
+        );
         const lowered = lowerTagEvents({
           source: context.source,
           tagName: name,
           events: eventAttributes,
           existingRef,
+          existingEventProps,
           shadowedScopes: context.shadowedEventScopes,
           imports: context.eventImports,
           usedShadowable: context.usedShadowableModifiers,
@@ -189,18 +197,24 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
 }
 
 /**
- * Locate any authored `ref` attribute on an opening tag that also carries `@event`
- * attributes, returning its value span and inner expression pieces so runtime
- * `@event` refs merge cleanly into `ref={[existingRef, on(...)]}`.
+ * Locate any authored `ref` attribute and any authored `onEvent` props on an
+ * opening tag that also carries `@event` attributes, so runtime `@event` refs
+ * merge cleanly into `ref={[existingRef, on(...)]}` and mixing `onClick` + `@click`
+ * never produces duplicate JSX attributes.
  */
-function extractExistingRef(
+function extractExistingTagAttributes(
   source: string,
   tagStart: number,
   tagEnd: number,
   tokens: HostTokens,
   closeIndex: number,
   attributes: readonly AttributeValue[],
-): { readonly existingRef: ExistingRefAttribute | null; readonly remaining: Replacement[] } {
+): {
+  readonly existingRef: ExistingRefAttribute | null;
+  readonly existingEventProps: ReadonlySet<string>;
+  readonly remaining: Replacement[];
+} {
+  const existingEventProps = new Set<string>();
   let depth = 0;
   let refNameEnd = -1;
   let refEquals = -1;
@@ -229,7 +243,9 @@ function extractExistingRef(
     const tokenEnd = tagStart + tokens.end(index);
     const text = source.slice(tokenStart, tokenEnd);
     const precededBySpace = tokenStart > tagStart && /\s/.test(source[tokenStart - 1]!);
-    if (text === 'ref' && precededBySpace) {
+    if (!precededBySpace) continue;
+
+    if (text === 'ref') {
       refNameEnd = tokenEnd;
       refEquals = -1;
       refBraceStart = -1;
@@ -239,11 +255,16 @@ function extractExistingRef(
       if (source[nextPos] === '=') {
         refEquals = nextPos;
       }
+    } else if (/^on[A-Z]/.test(text)) {
+      const nextPos = skipWhitespace(source, tokenEnd);
+      if (source[nextPos] === '=') {
+        existingEventProps.add(text);
+      }
     }
   }
 
   if (refEquals < 0) {
-    return { existingRef: null, remaining: [...attributes] };
+    return { existingRef: null, existingEventProps, remaining: [...attributes] };
   }
 
   // Case 1: `ref=ident` or `ref=(expr)` already captured in `attributes`.
@@ -255,6 +276,7 @@ function extractExistingRef(
     const remaining = attributes.filter((attr) => attr !== matched);
     return {
       existingRef: { valueStart: matched.start, valueEnd: matched.end, exprPieces: innerPieces },
+      existingEventProps,
       remaining,
     };
   }
@@ -266,11 +288,12 @@ function extractExistingRef(
     const innerPieces = replaceRange(source, refBraceStart + 1, refBraceEnd - 1, nested);
     return {
       existingRef: { valueStart: refBraceStart, valueEnd: refBraceEnd, exprPieces: innerPieces },
+      existingEventProps,
       remaining,
     };
   }
 
-  return { existingRef: null, remaining: [...attributes] };
+  return { existingRef: null, existingEventProps, remaining: [...attributes] };
 }
 
 function skipWhitespace(source: string, cursor: number): number {

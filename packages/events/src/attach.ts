@@ -22,6 +22,22 @@ import type {
 /** Shared contract with `@auwla/runtime`'s `mountRef` for synchronous mount-time refs. */
 const EAGER_REF = Symbol.for('auwla.refAssign');
 
+/** Shared contract with `@auwla/runtime`'s component entries for component-owned event pipelines. */
+const EVENT_PIPE = Symbol.for('auwla.eventPipe');
+
+interface EventPipeHandle<E = unknown> {
+  readonly event: string;
+  readonly invoke: EventHandler<E>;
+  update(next: EventPipeDescriptor<E>): void;
+  dispose(): void;
+}
+
+interface EventPipeDescriptor<E = unknown> {
+  readonly event: string;
+  readonly handler: EventHandler<E>;
+  create(): EventPipeHandle<E>;
+}
+
 const noop: EventHandler<Event> = () => {};
 
 /** Compose modifiers right-to-left so they execute in authored left-to-right order. */
@@ -147,22 +163,14 @@ export function on<
   return attach;
 }
 
-/**
- * Wrap a handler with modifiers for a component event prop (`<Card @select.debounce(200)={...} />`).
- *
- * Accepts both DOM `Event` payloads and arbitrary component callback payloads
- * (such as `onSearch: (query: string) => void`). When `registerCleanup` is
- * provided (compiled from `$cleanup`), all modifier disposers are registered
- * on the owning component so pending timers cancel on unmount.
- */
-export function pipe<E = Event>(
+function createPipeInstance<E>(
   event: string,
-  handler: EventHandler<E> | undefined,
-  modifiers?: readonly ModifierInput<NoInfer<E>>[],
-  registerCleanup?: (disposer: () => void) => void,
-): EventHandler<E> {
+  initialHandler: EventHandler<E>,
+  modifiers: readonly EventModifier<E>[] | undefined,
+): { readonly handle: EventPipeHandle<E>; readonly hasCleanup: () => boolean } {
   const disposers: Array<() => void> = [];
   let active = true;
+  let currentHandler: EventHandler<E> = initialHandler;
 
   const off = (): void => {
     active = false;
@@ -176,22 +184,78 @@ export function pipe<E = Event>(
     },
   };
 
-  const run = buildChain((handler ?? noop) as EventHandler<E>, modifiers as readonly EventModifier<E>[] | undefined, context);
+  const run = buildChain<E>((incomingEvent) => currentHandler(incomingEvent), modifiers, context);
 
-  if (registerCleanup !== undefined && disposers.length > 0) {
-    registerCleanup(() => {
+  const invoke: EventHandler<E> = (incomingEvent: E) => {
+    if (!active) return;
+    return run(incomingEvent);
+  };
+
+  const handle: EventPipeHandle<E> = {
+    event,
+    invoke,
+    update(next) {
+      currentHandler = next.handler;
+    },
+    dispose() {
       active = false;
       for (let index = disposers.length - 1; index >= 0; index--) {
         disposers[index]!();
       }
       disposers.length = 0;
-    });
+    },
+  };
+
+  return { handle, hasCleanup: () => disposers.length > 0 };
+}
+
+/**
+ * Wrap a handler with modifiers for a component event prop (`<Card @select.debounce(200)={...} />`).
+ *
+ * Accepts both DOM `Event` payloads and arbitrary component callback payloads
+ * (such as `onSearch: (query: string) => void`).
+ *
+ * When passed as a prop to an Auwla component without `registerCleanup`, the
+ * returned function carries a `Symbol.for('auwla.eventPipe')` descriptor so
+ * `@auwla/runtime` binds the pipeline to that child component instance:
+ * sibling prop updates refresh the handler without resetting active timers or
+ * `once` state, and unmounting the child component cancels all pending timers.
+ * When `registerCleanup` is passed explicitly, the pipeline mounts immediately
+ * and registers its disposer with that callback.
+ */
+export function pipe<E = Event>(
+  event: string,
+  handler: EventHandler<E> | undefined,
+  modifiers?: readonly ModifierInput<NoInfer<E>>[],
+  registerCleanup?: (disposer: () => void) => void,
+): EventHandler<E> {
+  const terminal = (handler ?? noop) as EventHandler<E>;
+  const list = modifiers as readonly EventModifier<E>[] | undefined;
+
+  if (registerCleanup !== undefined) {
+    const { handle, hasCleanup } = createPipeInstance(event, terminal, list);
+    if (hasCleanup()) {
+      registerCleanup(() => handle.dispose());
+    }
+    return handle.invoke;
   }
 
-  return (incomingEvent: E) => {
-    if (!active) return;
-    return run(incomingEvent);
+  let standalone: EventPipeHandle<E> | undefined;
+  const descriptor: EventPipeDescriptor<E> = {
+    event,
+    handler: terminal,
+    create: () => createPipeInstance(event, terminal, list).handle,
   };
+
+  const callable = ((incomingEvent: E) => {
+    if (standalone === undefined) {
+      standalone = descriptor.create();
+    }
+    return standalone.invoke(incomingEvent);
+  }) as EventHandler<E> & { [EVENT_PIPE]?: EventPipeDescriptor<E> };
+
+  callable[EVENT_PIPE] = descriptor;
+  return callable;
 }
 
 /**

@@ -254,6 +254,29 @@ export const MESSAGES = {
     example: { before: `@click.${modifier}(true)={run()}`, after: `@click.${modifier}={run()}` },
     code: 'JPX1016',
   }),
+  modifierMissingArgs: (modifier: string): Explanation => ({
+    what: `Modifier \`.${modifier}\` requires at least one argument`,
+    why: `\`.${modifier}(…)\` cannot run without its target argument.`,
+    fix: `Pass the required argument inside \`.${modifier}(…)\`.`,
+    example: {
+      before: `@click.${modifier}={run()}`,
+      after: modifier === 'sel' || modifier === 'closest'
+        ? `@click.${modifier}(".item")={run()}`
+        : modifier === 'emit'
+          ? `@click.${modifier}("saved")={run()}`
+          : modifier === 'flag'
+            ? `@click.${modifier}("saving")={run()}`
+            : `@keydown.${modifier}("s")={run()}`,
+    },
+    code: 'JPX1016',
+  }),
+  duplicateComponentEvent: (eventName: string, propName: string, tagName: string): Explanation => ({
+    what: `\`@${eventName}\` duplicates \`${propName}\` on component \`<${tagName}>\``,
+    why: `On a component tag, \`@${eventName}\` lowers to the \`${propName}\` prop, and a component can only receive one \`${propName}\` callback.`,
+    fix: `Combine the handlers into a single \`@${eventName}\` or \`${propName}\` prop on \`<${tagName}>\`.`,
+    example: { before: `<${tagName} ${propName}={a} @${eventName}={b()} />`, after: `<${tagName} @${eventName}={(e) => { a(e); b(); }} />` },
+    code: 'JPX1016',
+  }),
   ifModifierNeedsCondition: (): Explanation => ({
     what: '`.if(…)` needs a single condition expression',
     why: '`.if(condition)` decides at event time whether to continue the event chain.',

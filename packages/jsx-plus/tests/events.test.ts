@@ -123,6 +123,13 @@ describe('@event normalization and mappings', () => {
       ['<form @submit.throttle(100).stop={save()} />', 'JPX1018', '.stop'],
       ['<Card @click.capture={save()} />', 'JPX1019', '.capture'],
       ['<Card @click.outside={close()} />', 'JPX1019', '.outside'],
+      ['<button @click.sel={count++} />', 'JPX1016', '.sel'],
+      ['<button @click.closest()={count++} />', 'JPX1016', '.closest()'],
+      ['<button @click.emit()={count++} />', 'JPX1016', '.emit()'],
+      ['<button @click.flag={count++} />', 'JPX1016', '.flag'],
+      ['<input @keydown.key={count++} />', 'JPX1016', '.key'],
+      ['<Card onSelect={a} @select={b()} />', 'JPX1016', '@select={b()}'],
+      ['<Card @select={a()} @select.debounce(20)={b()} />', 'JPX1016', '@select.debounce(20)={b()}'],
     ] as const;
 
     for (const [source, code, token] of errors) {
@@ -411,40 +418,152 @@ describe('@event execution through @auwla/compiler', () => {
       }
     });
 
-    it(`supports @event with runtime modifiers on component tags and cleans up via $cleanup (optimize=${optimize})`, async () => {
+    it(`supports @event with runtime modifiers on component tags, preserves timers across sibling prop updates, and cleans up on child unmount (optimize=${optimize})`, async () => {
       const source = `
-        function Picker(props: { onSelect?: (e: Event) => unknown }) {
-          return <button id="pick" onClick={props.onSelect}>"Pick"</button>;
+        // Even with a local binding named \`$cleanup\`, component \`@event\` teardown still works.
+        const $cleanup = () => { throw new Error('local $cleanup must not be called'); };
+
+        function Picker(props: { label: string; onSelect?: (value: string) => unknown }) {
+          return <button id="pick" onClick={() => props.onSelect?.(props.label)}>props.label</button>;
         }
 
         export function App() {
           let show = true;
-          let count = 0;
+          let label = 'v1';
+          let hits: string[] = [];
+          void $cleanup;
           return (
             <div>
               <button id="hide" @click={show = false}>"Hide"</button>
+              <button id="rename" @click={label = 'v2'}>"Rename"</button>
               if (show) {
-                <Picker @select.debounce(25)={count++} />
+                <Picker label={label} @select.debounce(35)={hits = [...hits, $event]} />
               }
-              <p id="count">count</p>
+              <p id="hits">hits.join(',')</p>
             </div>
           );
         }
       `;
 
       const { container, application } = start(source, optimize);
-      (container.querySelector('#pick') as HTMLElement).click();
-      (container.querySelector('#pick') as HTMLElement).click();
-      expect(container.querySelector('#count')!.textContent).toBe('0');
 
-      await wait(45);
-      expect(container.querySelector('#count')!.textContent).toBe('1');
-
-      // Unmounting the owning component cancels any pending component-prop timer via $cleanup.
+      // 1. Sibling reactive prop update mid-debounce keeps the same debounce timer
+      //    so 'v1' is debounced away and only 'v2' fires.
       (container.querySelector('#pick') as HTMLElement).click();
+      await wait(10);
+      (container.querySelector('#rename') as HTMLElement).click();
+      expect(container.querySelector('#pick')!.textContent).toBe('v2');
+      (container.querySelector('#pick') as HTMLElement).click();
+      expect(container.querySelector('#hits')!.textContent).toBe('');
+
+      await wait(55);
+      expect(container.querySelector('#hits')!.textContent).toBe('v2');
+
+      // 2. Hiding the `if` branch unmounts `<Picker>` while `App` stays mounted:
+      //    any pending debounce timer on `<Picker>` MUST be cancelled immediately.
+      (container.querySelector('#pick') as HTMLElement).click();
+      (container.querySelector('#hide') as HTMLElement).click();
+      expect(container.querySelector('#pick')).toBeNull();
+      await wait(55);
+      expect(container.querySelector('#hits')!.textContent).toBe('v2');
+
       application.unmount();
-      await wait(45);
-      expect(container.querySelector('#count')).toBeNull();
+    });
+
+    it(`handles .mod.meta.exact, .mod.ctrl.exact, mixed onClick+@click, and switch-case shadowing (optimize=${optimize})`, () => {
+      const source = `
+        export const events: string[] = [];
+        function renderSwitch(mode: number) {
+          switch (mode) {
+            case 1: {
+              const log = () => (next: (e: Event) => unknown) => (e: Event) => {
+                events.push('switch-shadow');
+                return next(e);
+              };
+              return <button id="sw" @click.log()={events.push('sw-click')}>"Switch"</button>;
+            }
+            default:
+              return <span />;
+          }
+        }
+        function renderDirectCase(mode: number) {
+          switch (mode) {
+            case 1:
+              const log = () => (next: (e: Event) => unknown) => (e: Event) => {
+                events.push('case-shadow');
+                return next(e);
+              };
+              return <button id="direct-sw" @click.log()={events.push('direct-click')}>"Case"</button>;
+            default:
+              return <span />;
+          }
+        }
+        export function App() {
+          return (
+            <div>
+              <button id="mixed" onClick={() => events.push('onClick')} @click={events.push('@click')}>"Mix"</button>
+              <input id="mod-meta" @keydown.mod.meta.exact={events.push('mod-meta')} />
+              <input id="mod-ctrl" @keydown.mod.ctrl.exact={events.push('mod-ctrl')} />
+              renderSwitch(1)
+              renderDirectCase(1)
+            </div>
+          );
+        }
+      `;
+
+      const originalNavigator = globalThis.navigator;
+      try {
+        // Test on Windows/Linux (isMac() === false):
+        // - .mod.meta.exact allows ctrl+meta (disallows shift/alt)
+        // - .mod.ctrl.exact allows ctrl only (disallows meta/shift/alt)
+        Object.defineProperty(globalThis, 'navigator', {
+          configurable: true,
+          value: { platform: 'Win32', userAgent: 'Windows' },
+        });
+        const { container, exports } = start(source, optimize);
+        const events = exports.events as string[];
+
+        // Mixed onClick + @click both run on intrinsic elements
+        (container.querySelector('#mixed') as HTMLElement).click();
+        expect(events).toEqual(['onClick', '@click']);
+
+        const modMeta = container.querySelector('#mod-meta')!;
+        modMeta.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, metaKey: true, bubbles: true }));
+        expect(events).toContain('mod-meta');
+
+        const modCtrl = container.querySelector('#mod-ctrl')!;
+        modCtrl.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, metaKey: true, bubbles: true }));
+        expect(events).not.toContain('mod-ctrl');
+        modCtrl.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, metaKey: false, bubbles: true }));
+        expect(events).toContain('mod-ctrl');
+
+        // Test on macOS (isMac() === true):
+        // - .mod.meta.exact allows meta only (disallows ctrl)
+        // - .mod.ctrl.exact allows meta+ctrl
+        events.length = 0;
+        Object.defineProperty(globalThis, 'navigator', {
+          configurable: true,
+          value: { platform: 'MacIntel', userAgent: 'Macintosh' },
+        });
+        modMeta.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, metaKey: true, bubbles: true }));
+        expect(events).not.toContain('mod-meta');
+        modMeta.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: false, metaKey: true, bubbles: true }));
+        expect(events).toContain('mod-meta');
+
+        modCtrl.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, metaKey: true, bubbles: true }));
+        expect(events).toContain('mod-ctrl');
+
+        // Switch-case lexical shadowing (both braced and direct case declarations)
+        events.length = 0;
+        (container.querySelector('#sw') as HTMLElement).click();
+        (container.querySelector('#direct-sw') as HTMLElement).click();
+        expect(events).toEqual(['switch-shadow', 'sw-click', 'case-shadow', 'direct-click']);
+      } finally {
+        Object.defineProperty(globalThis, 'navigator', {
+          configurable: true,
+          value: originalNavigator,
+        });
+      }
     });
 
     it(`compiles .capture, .once, .cooldown, .sel, .closest, .key, and scoped <style> together (optimize=${optimize})`, async () => {

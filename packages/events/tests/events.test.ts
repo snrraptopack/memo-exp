@@ -11,6 +11,7 @@ import {
   emitLazy,
   flag,
   flagLazy,
+  isMac,
   key,
   keyLazy,
   log,
@@ -387,5 +388,54 @@ describe('@auwla/events', () => {
     await wait(30);
     expect(queries).toEqual(['ab']);
     cleanupsRegistered[1]!();
+  });
+
+  it('releases flag() class on synchronous throw, falls back on empty userAgentData.platform, and honors throttle(0, { leading: false })', async () => {
+    // 1. flag() synchronous throw cleanup (both direct invocation and DOM dispatch)
+    const button = document.createElement('button');
+    document.body.appendChild(button);
+    const throwingRun = flag('saving')(
+      () => { throw new Error('direct sync boom'); },
+      { event: 'click', element: button, off() {}, onCleanup() {} },
+    );
+    expect(() => throwingRun(new Event('click'))).toThrow('direct sync boom');
+    expect(button.classList.contains('saving')).toBe(false);
+
+    // 2. isMac() falls through empty userAgentData.platform to navigator.platform
+    const originalNavigator = globalThis.navigator;
+    try {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { userAgentData: { platform: '' }, platform: 'MacIntel', userAgent: 'Mozilla/5.0' },
+      });
+      expect(isMac()).toBe(true);
+
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { userAgentData: { platform: '' }, platform: 'Win32', userAgent: 'Mozilla/5.0' },
+      });
+      expect(isMac()).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: originalNavigator,
+      });
+    }
+
+    // 3. throttle(0, { leading: false }) never fires synchronously on the leading edge
+    let throttleCalls = 0;
+    const throttleCleanups: Array<() => void> = [];
+    const throttled = pipe(
+      'scroll',
+      () => { throttleCalls++; },
+      [throttle(0, { leading: false, trailing: true })],
+      (disposer) => throttleCleanups.push(disposer),
+    );
+    throttled(new Event('scroll'));
+    throttled(new Event('scroll'));
+    expect(throttleCalls).toBe(0);
+    await wait(20);
+    expect(throttleCalls).toBe(1);
+    throttleCleanups[0]!();
   });
 });

@@ -112,7 +112,7 @@ Any modifier whose name is bound in lexical scope (including any unknown modifie
 - `.name` (without parentheses) passes `name` directly as an `EventModifier`.
 
 ```ts
-export type EventModifier<E extends Event = Event> = (
+export type EventModifier<E = Event> = (
   next: (event: E) => unknown,
   context: ModifierContext,
 ) => (event: E) => unknown;
@@ -122,7 +122,7 @@ export type EventModifier<E extends Event = Event> = (
 
 | Code | Condition |
 | --- | --- |
-| JPX1016 | Invalid `@event` syntax: missing event name, trailing `.`, unclosed `(`, unexpected/missing modifier args, string value, or `@event` with neither modifiers nor value |
+| JPX1016 | Invalid `@event` syntax: missing event name, trailing `.`, unclosed `(`, unexpected/missing modifier args, string value, duplicate component `onEvent`/`@event`, or `@event` with neither modifiers nor value |
 | JPX1017 | `.passive` combined with `.prevent` on the same event |
 | JPX1018 | Dispatch-time modifier (`.prevent`, `.stop`, `.stopImmediate`) placed after a timing modifier (`.debounce`, `.throttle`, `.cooldown`, `.delay`) |
 | JPX1019 | DOM-only listener modifier (`.capture`, `.passive`, `.outside`) used on a component tag |

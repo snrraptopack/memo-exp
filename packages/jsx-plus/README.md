@@ -66,7 +66,9 @@ action, selector, and listener-option modifiers (`.debounce`, `.throttle`,
 the used tree-shakeable helpers from [`@auwla/events`](../events/README.md),
 while any binding of the same name in lexical scope wins. On uppercase component
 tags (`<SearchBox @search.debounce(250)={...} />`), `@search` passes the
-ordinary `onSearch` prop wrapped with `pipe(...)` and `$cleanup` teardown.
+ordinary `onSearch` prop wrapped with `pipe(...)`, bound to the child
+component's lifecycle (preserving active timers across sibling prop updates and
+cancelling them on child unmount).
 
 Editor tooling (`@auwla/jsx-plus/editor/events`, wired into `packages/editor-vscode`)
 provides context-aware completions and hover docs for built-in `@event` names and

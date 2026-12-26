@@ -14,7 +14,8 @@
  *   intrinsic element lower to `@auwla/events`'s `on(...)` eager element ref,
  *   merging cleanly with any authored `ref` attribute.
  * - Component tags (`<Card @select.debounce(200)={pick()} />`) lower to
- *   `onSelect={pipe(...)}` with `$cleanup` teardown.
+ *   `onSelect={pipe(...)}` whose `Symbol.for('auwla.eventPipe')` descriptor
+ *   is bound by `@auwla/runtime` to the child component instance's lifecycle.
  */
 import { walk, type Node } from 'yuku';
 import { is } from 'yuku/utils';
@@ -52,6 +53,9 @@ const INLINE_NO_ARG_MODIFIERS = new Set([
 
 /** Native `addEventListener` option modifiers. */
 const LISTENER_OPTION_MODIFIERS = new Set(['capture', 'passive']);
+
+/** Built-in `@auwla/events` modifiers that require at least one argument. */
+const REQUIRED_ARG_MODIFIERS = new Set(['sel', 'closest', 'emit', 'flag', 'key']);
 
 /** Dispatch-time native Event methods that cannot run after an async timing modifier. */
 const DISPATCH_MODIFIERS = new Set(['prevent', 'stop', 'stopImmediate']);
@@ -95,6 +99,7 @@ export interface LowerTagEventsOptions {
   readonly tagName: string;
   readonly events: readonly ParsedEventAttribute[];
   readonly existingRef: ExistingRefAttribute | null;
+  readonly existingEventProps?: ReadonlySet<string>;
   readonly shadowedScopes?: ReadonlyMap<number, ReadonlySet<string>>;
   readonly imports: Set<string>;
   readonly usedShadowable: Set<string>;
@@ -312,9 +317,9 @@ function emitInlineModifier(
         if (!exactSystem.ctrl && !exactSystem.meta) {
           checks.push(`(${isMac}() ? ${param}.ctrlKey : ${param}.metaKey)`);
         } else if (!exactSystem.ctrl) {
-          checks.push(`(!${isMac}() && ${param}.ctrlKey)`);
+          checks.push(`(${isMac}() && ${param}.ctrlKey)`);
         } else if (!exactSystem.meta) {
-          checks.push(`(${isMac}() && ${param}.metaKey)`);
+          checks.push(`(!${isMac}() && ${param}.metaKey)`);
         }
       } else {
         if (!exactSystem.ctrl) checks.push(`${param}.ctrlKey`);
@@ -502,6 +507,10 @@ function analyzeEvent(
         if (name === 'mod') {
           exactSystem.mod = true;
         }
+      }
+
+      if (REQUIRED_ARG_MODIFIERS.has(name) && (mod.args === null || mod.args.length === 0)) {
+        options.error(MESSAGES.modifierMissingArgs(name), mod.dotOffset, mod.end);
       }
 
       if (TIMING_MODIFIERS.has(name) && firstTimingModifier === null) {
@@ -805,7 +814,7 @@ function emitPipeAttribute(
     ...handlerPieces,
     generated(', '),
     ...(modifierPieces.length > 0 ? modifierPieces : [generated('void 0')]),
-    generated(', (_$d) => { $cleanup(_$d); })}'),
+    generated(')}'),
   ];
 }
 
@@ -814,7 +823,7 @@ function emitPipeAttribute(
  * `Replacement` entries. Merges runtime DOM event refs with any existing `ref`.
  */
 export function lowerTagEvents(options: LowerTagEventsOptions): Replacement[] {
-  const { source, tagName, events, existingRef, imports } = options;
+  const { source, tagName, events, existingRef, existingEventProps, imports } = options;
   const intrinsic = isIntrinsicTag(tagName);
 
   const useImport = (name: string): string => {
@@ -825,8 +834,9 @@ export function lowerTagEvents(options: LowerTagEventsOptions): Replacement[] {
   const analyzedList = events.map((attr) => analyzeEvent(attr, intrinsic, options));
 
   // If the same intrinsic DOM event appears multiple times on one tag
-  // (e.g. `@click.shift={a()} @click.ctrl={b()}`), attach all of them via `on(...)`
-  // so both listeners fire in registration order instead of overwriting `onClick`.
+  // (e.g. `@click.shift={a()} @click.ctrl={b()}` or `onClick={a} @click={b}`),
+  // attach `@event` listeners via `on(...)` so every listener runs without
+  // overwriting or duplicating `onClick`.
   const eventCounts = new Map<string, number>();
   for (const item of analyzedList) {
     eventCounts.set(item.eventType, (eventCounts.get(item.eventType) ?? 0) + 1);
@@ -834,9 +844,24 @@ export function lowerTagEvents(options: LowerTagEventsOptions): Replacement[] {
 
   const replacements: Replacement[] = [];
   const runtimeRefs: { readonly attr: ParsedEventAttribute; readonly pieces: Piece[] }[] = [];
+  const seenComponentProps = new Set<string>(existingEventProps);
 
   for (const item of analyzedList) {
-    const duplicateIntrinsic = intrinsic && (eventCounts.get(item.eventType) ?? 0) > 1;
+    const propName = jsxEventPropName(item.attr.eventName);
+    const duplicateIntrinsic = intrinsic
+      && ((eventCounts.get(item.eventType) ?? 0) > 1 || (existingEventProps?.has(propName) ?? false));
+
+    if (!intrinsic) {
+      if (seenComponentProps.has(propName)) {
+        options.error(
+          MESSAGES.duplicateComponentEvent(item.attr.eventName, propName, tagName),
+          item.attr.start,
+          item.attr.end,
+        );
+      }
+      seenComponentProps.add(propName);
+    }
+
     if (intrinsic && (item.needsRuntimePipeline || duplicateIntrinsic)) {
       runtimeRefs.push({
         attr: item.attr,

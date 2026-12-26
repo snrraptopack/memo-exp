@@ -236,6 +236,13 @@ export function findShadowedModifiers(
       for (const name of varNames) nextScope.add(name);
     } else if (node.type === 'BlockStatement') {
       collectStatementListNames((node as { body: readonly Node[] }).body, nextScope, varNames);
+    } else if (node.type === 'SwitchStatement') {
+      const cases = (node as { cases?: readonly { consequent?: readonly Node[] }[] }).cases ?? [];
+      for (const switchCase of cases) {
+        if (switchCase.consequent !== undefined) {
+          collectStatementListNames(switchCase.consequent, nextScope, varNames);
+        }
+      }
     } else if (
       node.type === 'FunctionDeclaration'
       || node.type === 'FunctionExpression'

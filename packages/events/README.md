@@ -153,7 +153,7 @@ if (open) {
   "Select"
 </button>
 
-// Component prop with runtime modifier (maps `@search` -> `onSearch` prop, cleaned up via $cleanup)
+// Component prop with runtime modifier (maps `@search` -> `onSearch`, bound to SearchBox's lifecycle)
 function SearchBox(props: { onSearch?: (query: string) => void }) {
   return <input @input={props.onSearch?.($event.currentTarget.value)} />;
 }
@@ -169,16 +169,18 @@ element to call `addEventListener` on — `@search` simply passes the ordinary
 
 - `<SearchBox @search={runSearch()} />` compiles to `<SearchBox onSearch={() => { runSearch(); }} />`.
 - `<SearchBox @search.debounce(250)={(q) => runSearch(q)} />` compiles to
-  `<SearchBox onSearch={pipe("search", (q) => runSearch(q), [debounce(250)], (d) => { $cleanup(d); })} />`.
+  `<SearchBox onSearch={pipe("search", (q) => runSearch(q), [debounce(250)])} />`.
 - Both DOM `Event` callbacks (`onClick?: (e: MouseEvent) => void`) and custom
   payload callbacks (`onSearch?: (query: string) => void`) work with `pipe(...)`.
 - DOM-only listener modifiers (`.capture`, `.passive`, `.outside`) cannot be used
   on components and report `JPX1019`.
-- **Teardown difference:** on a DOM element (`<input @input.debounce(250)=... />`),
-  the timer is tied to that element's `ref` and cancels immediately when its `if`
-  branch hides or its `for` row is removed. On a component tag, `$cleanup` belongs
-  to the enclosing component, so the timer cancels when the enclosing component
-  unmounts.
+- **Lifecycle & prop updates:** `pipe(...)` tags its returned function with
+  `Symbol.for('auwla.eventPipe')`, which `@auwla/runtime` binds to that child
+  component instance. Sibling prop updates (e.g. changing `label` on
+  `<Card label={label} @select.debounce(250)={...} />`) refresh the handler
+  closure **without** resetting active debounce/throttle/cooldown/`once` timers,
+  and unmounting `<Card>` (including hiding its `if` branch or removing its `for`
+  row) cancels pending timers immediately.
 
 > **Note on `event.currentTarget` after timing modifiers:** Per the DOM specification,
 > `event.currentTarget` is reset to `null` after synchronous dispatch ends. In delayed

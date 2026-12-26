@@ -93,9 +93,9 @@ export function isMac(): boolean {
     return false;
   }
   const platform = (navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform
-    ?? navigator.platform
-    ?? navigator.userAgent
-    ?? '';
+    || navigator.platform
+    || navigator.userAgent
+    || '';
   return /mac|iphone|ipad|ipod/i.test(platform);
 }
 
