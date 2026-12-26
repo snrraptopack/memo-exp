@@ -28,7 +28,7 @@ onMove: ({ dx }) => {
 
 ## Nothing buzzes?
 
-- **Look at the phone's settings.** A person can turn off the vibration for touches, and Android then leaves out short buzzes. Your code can't
-  see that, so never let a buzz be the only sign of something.
-- `vibrate` gives `true` in that case too.
-- An emulator has nothing to feel. `adb shell dumpsys vibrator_manager` lists each buzz that an app asked for.
+- **Look at the phone's settings.** Under "Vibration & haptics" a person can turn off all vibration, or only that for touches, which short
+  buzzes count as. Your code can't see either, and `vibrate` still gives `true`. So never let a buzz be the only sign of something.
+- **Ask the phone.** `adb shell dumpsys vibrator_manager` lists each buzz that an app asked for. `ignored_for_settings` means that your app is
+  right, and the phone has it turned off. On an emulator, where there is nothing to feel, `finished` says that it works.
