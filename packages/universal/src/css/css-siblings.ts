@@ -2,6 +2,7 @@
  * What stands after another element, `.a + .b` and `.a ~ .b`, selected by a class.
  */
 import { List, type CssNode, type Rule } from 'css-tree';
+import { weightOfClass } from './css-classes.ts';
 import type { CssNotes } from './css-notes.ts';
 
 /**
@@ -43,16 +44,14 @@ export function siblingsAsClasses(rule: Rule, notes: CssNotes, stylesTags: boole
 
       const anywhere = (rest[at] as { name: string }).name === '~';
       // Each once: one may stand there more often for its weight.
-      const needs = [...new Set(asked.needs)];
-      let known = siblings.find((one) => (
-        one.anywhere === anywhere && one.needs.join(' ') === needs.join(' ') && one.lacks.join(' ') === asked.lacks.join(' ')
-      ));
+      const needs = [...new Set(asked)];
+      let known = siblings.find((one) => one.anywhere === anywhere && one.needs.join(' ') === needs.join(' '));
       if (known === undefined) {
-        known = { needs, lacks: asked.lacks, anywhere, className: `aw-next-${siblings.length}` };
+        known = { needs, anywhere, className: `aw-next-${siblings.length}` };
         siblings.push(known);
       }
       // As many times as the classes it stands for weigh (`weighClasses`), so the rule wins over the same ones as before.
-      const weight = asked.needs.reduce((sum, name) => sum + (stylesTags && !name.startsWith('aw-') ? 3 : 1), 0);
+      const weight = asked.reduce((sum, name) => sum + (stylesTags ? weightOfClass(name) : 1), 0);
       const marks = Array.from({ length: Math.max(1, weight) }, (): CssNode => ({ type: 'ClassSelector', name: known.className }));
       const after = rest.slice(at + 1);
       const isStar = after[0]?.type === 'TypeSelector' && after[0].name === '*';
@@ -67,24 +66,15 @@ function isSiblingCombinator(node: CssNode): boolean {
   return node.type === 'Combinator' && /^[+~]$/.test(node.name);
 }
 
-/** The classes that `parts` ask of one element, and those it must not have. Null if they ask for anything else. */
-function classesAsked(parts: readonly CssNode[]): { readonly needs: string[]; readonly lacks: string[] } | null {
+/** The classes that `parts` ask of one element. Null if they ask for anything else. */
+function classesAsked(parts: readonly CssNode[]): string[] | null {
   const needs: string[] = [];
-  const lacks: string[] = [];
   for (const part of parts) {
     if (part.type === 'ClassSelector') {
       needs.push(part.name);
-    } else if (part.type === 'PseudoClassSelector' && part.name === 'not' && part.children?.first?.type === 'SelectorList') {
-      for (const selector of part.children.first.children.toArray()) {
-        const [only, ...more] = selector.type === 'Selector' ? selector.children.toArray() : [];
-        if (only?.type !== 'ClassSelector' || more.length > 0) {
-          return null;
-        }
-        lacks.push(only.name);
-      }
     } else if (part.type !== 'TypeSelector' || part.name !== '*') {
       return null;
     }
   }
-  return { needs, lacks };
+  return needs;
 }

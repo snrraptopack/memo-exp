@@ -10,6 +10,7 @@ import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, HTML_CLASS, SCOPE_CLASS_PREFIX } from 
 const DISABLED_CLASS = 'aw-disabled';
 const CURRENT_CLASS = 'aw-current';
 const CHECKED_CLASS = 'aw-checked';
+const PLACEHOLDER_CLASS = 'aw-placeholder-shown';
 const DOCUMENT_ELEMENTS = new Set(['body', 'html']);
 
 /** The native counterpart of one simple selector, or null to keep it as written. */
@@ -25,6 +26,11 @@ export function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
 
   if (node.type === 'PseudoClassSelector' && /^focus(?:-visible|-within)?$/.test(node.name)) {
     return { type: 'ClassSelector', name: node.name === 'focus-within' ? FOCUS_WITHIN_CLASS : FOCUS_CLASS };
+  }
+
+  if (node.type === 'PseudoClassSelector' && node.name === 'enabled') {
+    const disabled: CssNode = { type: 'Selector', children: new List<CssNode>().fromArray([{ type: 'ClassSelector', name: DISABLED_CLASS }]) };
+    return { type: 'PseudoClassSelector', name: 'not', children: new List<CssNode>().fromArray([{ type: 'SelectorList', children: new List<CssNode>().fromArray([disabled]) }]) };
   }
 
   if (isAriaDisabled(node)) {
@@ -47,22 +53,38 @@ export function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
     return { type: 'ClassSelector', name: CHECKED_CLASS };
   }
 
-  if (node.type === 'PseudoClassSelector' && /^(?:first|last|nth)-child$/.test(node.name)) {
+  if (node.type === 'PseudoClassSelector' && /^(?:(?:first|last|only|nth|nth-last)-(?:child|of-type)|empty)$/.test(node.name)) {
     const place = generate(node).slice(1);
+    if (/\sof\s/.test(place)) {
+      return null;
+    }
     if (!notes.places.includes(place)) {
       notes.places.push(place);
     }
     return { type: 'ClassSelector', name: placeClass(place) };
   }
 
-  if (node.type === 'AttributeSelector' && (node.matcher === null || node.matcher === '=') && !node.name.name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
+  if (node.type === 'PseudoClassSelector' && ATTRIBUTE_STATES[node.name] !== undefined) {
+    return { type: 'ClassSelector', name: attributeClass(notes, ATTRIBUTE_CLASS_PREFIX, ATTRIBUTE_STATES[node.name]!, null) };
+  }
+
+  if (node.type === 'PseudoClassSelector' && node.name === 'placeholder-shown') {
+    notes.showsPlaceholder = true;
+    return { type: 'ClassSelector', name: PLACEHOLDER_CLASS };
+  }
+
+  if (node.type === 'AttributeSelector' && !node.name.name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
     const { name } = node.name;
     const value = node.value === null ? null : node.value.type === 'String' ? node.value.value : node.value.name;
-    return { type: 'ClassSelector', name: attributeClass(notes, ATTRIBUTE_CLASS_PREFIX, name, value) };
+    const by = node.matcher === null || node.matcher === '=' ? undefined : node.matcher;
+    return { type: 'ClassSelector', name: attributeClass(notes, ATTRIBUTE_CLASS_PREFIX, name, value, by) };
   }
 
   return null;
 }
+
+/** What says no more than that an element has an attribute. */
+const ATTRIBUTE_STATES: Readonly<Record<string, string>> = { required: 'required', 'read-only': 'readonly' };
 
 /**
  * Whether `node` is `[aria-disabled="true"]` (or `[aria-disabled=true]`): how a style selects a
@@ -90,10 +112,10 @@ export const ATTRIBUTE_CLASS_PREFIX = 'aw-at-';
 export const ID_CLASS_PREFIX = 'aw-id-';
 
 /** The class that stands for an attribute, noted for the page, which gives it to the elements that have that. */
-function attributeClass({ attributes }: CssNotes, prefix: string, name: string, value: string | null): string {
-  let known = attributes.find((attribute) => attribute.name === name && attribute.value === value && attribute.className.startsWith(prefix));
+function attributeClass({ attributes }: CssNotes, prefix: string, name: string, value: string | null, by?: string): string {
+  let known = attributes.find((attribute) => attribute.name === name && attribute.value === value && attribute.by === by && attribute.className.startsWith(prefix));
   if (known === undefined) {
-    known = { name, value, className: `${prefix}${attributes.length}` };
+    known = { name, value, ...(by === undefined ? {} : { by }), className: `${prefix}${attributes.length}` };
     attributes.push(known);
   }
   return known.className;
@@ -124,12 +146,25 @@ export function idsAsClasses(ast: CssNode, notes: CssNotes): void {
 /** The class of each tag. An element never changes its tag, so these say nothing of what may change around another. */
 export const TAG_CLASSES: ReadonlySet<string> = new Set([...HTML_TAGS].map(tagClass));
 
-/** Write each of the app's own classes three times, so that it wins over the class of a tag. */
+/**
+ * How often a class is written in an app that styles tags: it weighs more than a tag, which is a class here too. What stands
+ * for an attribute or a place, `:first-child`, weighs as a class does in CSS. `aw-next-0` and the like are written as often
+ * as what they stand for weighs, and an `id` as often as it takes.
+ */
+export function weightOfClass(name: string): number {
+  // A box that a style adds, `.card::before`, has its element's classes with a word behind them (`generatedClass`).
+  const [ofElement] = name.split('--');
+  return TAG_CLASSES.has(ofElement!) || /^aw-(?:before|after)$/.test(name) || name === HTML_CLASS || name.startsWith(SCOPE_CLASS_PREFIX) ? 1 : 3;
+}
+
+const IS_WEIGHED = /^aw-(?:next|not|id)-/;
+
+/** Write each class three times, so that it wins over the class of a tag. */
 export function weighClasses(ast: CssNode): void {
   walk(ast, {
     visit: 'ClassSelector',
     enter(node, item, list) {
-      if (item !== null && list !== null && !node.name.startsWith(SCOPE_CLASS_PREFIX) && !node.name.startsWith('aw-')) {
+      if (item !== null && list !== null && weightOfClass(node.name) > 1 && !IS_WEIGHED.test(node.name)) {
         // Before it, where the walk has been already.
         list.insert(list.createItem({ type: 'ClassSelector', name: node.name }), item);
         list.insert(list.createItem({ type: 'ClassSelector', name: node.name }), item);
@@ -184,10 +219,10 @@ export function writeOutChoices(ast: CssNode): void {
   });
 }
 
-/** The selectors that one with an `:is()` in it stands for. The compiler's own `:where()`, for its scopes, is no such choice. */
+/** The selectors that one with an `:is()` or a `:where()` in it stands for. The compiler's own `:where()`, for its scopes, is no such choice. */
 function choicesOf(selector: CssNode): CssNode[] {
   const parts = selector.type === 'Selector' ? selector.children.toArray() : [];
-  const at = parts.findIndex((part) => part.type === 'PseudoClassSelector' && part.name === 'is');
+  const at = parts.findIndex((part) => part.type === 'PseudoClassSelector' && (part.name === 'is' || (part.name === 'where' && scopeAttribute(part) === null)));
   const choice = parts[at];
   if (choice?.type !== 'PseudoClassSelector') {
     return [selector];
@@ -201,10 +236,14 @@ function choicesOf(selector: CssNode): CssNode[] {
     // What is written beside the choice belongs to the last element of it: `:is(.a .b).c` is `.a .b.c`.
     // A tag has to stand first in its element: `.c:is(button)` is `button.c`.
     const begins = parts.slice(0, at).findLastIndex((part) => part.type === 'Combinator') + 1;
+    // And so does what is written before it: `.c:is(.dark *)` is `.dark .c`.
     const beside = parts.slice(begins, at);
-    const [first, ...others] = chosen;
-    const joined = first?.type === 'TypeSelector' ? [first, ...beside, ...others] : [...beside, ...chosen];
-    const written: CssNode = { type: 'Selector', children: new List<CssNode>().fromArray([...parts.slice(0, begins), ...joined, ...parts.slice(at + 1)]) };
-    return choicesOf(written);
+    const last = chosen.findLastIndex((part) => part.type === 'Combinator') + 1;
+    const [first, ...others] = chosen.slice(last);
+    const joined = first?.type !== 'TypeSelector' ? [...beside, ...chosen.slice(last)] : first.name === '*' && beside.length > 0 ? [...beside, ...others] : [first, ...beside, ...others];
+    const [outer, around] = [parts.slice(0, begins), chosen.slice(0, last)];
+    // What stands around the choice and what stands around the element may be around each other in either way.
+    const ways = outer.length > 0 && around.length > 0 && outer.at(-1)!.type === 'Combinator' ? [[...outer, ...around], [...around, ...outer]] : [[...outer, ...around]];
+    return ways.flatMap((way) => choicesOf({ type: 'Selector', children: new List<CssNode>().fromArray([...way, ...joined, ...parts.slice(at + 1)]) }));
   });
 }

@@ -61,7 +61,14 @@ rule asks for classes further out, such as `.hero h1`, those of the elements aro
   put back together first, as far as no rule between them says something of the same.
 
 - **A tag is a class**: `h1` is `.aw-h1`. A tag must weigh less than a class, so when an app styles tags, each of its own classes is
-  written three times (`.card.card.card`), which Lynx counts as three.
+  written three times (`.card.card.card`), which Lynx counts as three. So is one for a place or an attribute.
+- **What Lynx does not select by is a class that the page gives**: a place, an attribute, what comes before
+  ([css-siblings.ts](../packages/universal/src/css/css-siblings.ts)), what an element is not and what is in it
+  ([css-states.ts](../packages/universal/src/css/css-states.ts)). `.tab:not(.active)` is `.tab.aw-not-0`, and the page works that out from
+  the element's other classes. For `:has()` it looks into the elements before each flush in which a class, or an element, has changed
+  ([has.ts](../packages/universal/lynx/styles/has.ts)). An app without a `:has()` does none of that.
+- **`@layer` is an order.** [css-cascade.ts](../packages/universal/src/css/css-cascade.ts) puts the rules of the layers first, over all style sheets
+  of the app, and writes the classes of the later ones as often as it takes to win over the earlier.
 - **The `width` and `height` of an `<img>` and an `<svg>`** weigh less than any rule, as in a browser. They are variables on the element
   ([attribute-size.ts](../packages/universal/lynx/styles/attribute-size.ts)), which a first rule in `initial-values.css` reads. For a picture they also
   give its shape until it has loaded, so `width: 100%; height: auto` keeps the room it will need.

@@ -7,9 +7,10 @@
  * For how an element is built, the app's classes around it are compared too: `.system span { text-align: center }`
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
-import type { ColorNote, CssNotes, GeneratedBox, ScopedVars, StyleHint } from '../../src/css/css-notes';
+import type { ColorNote, CssNotes, GeneratedBox, HasNote, ScopedVars, StyleHint } from '../../src/css/css-notes';
 import { endOf } from '../../src/shared/sums';
-import { COLOR_VARIABLE, NO_LIMIT, type GeneratedPlace, type LeastInset } from '../../src/shared/lynx-names';
+import { HTML_TAGS } from '../../src/shared/html-tags';
+import { COLOR_VARIABLE, HTML_CLASS, NO_LIMIT, SCOPE_CLASS_PREFIX, type GeneratedPlace, type LeastInset } from '../../src/shared/lynx-names';
 import { isPhone } from '../platform';
 import type { Reach } from './inherited';
 
@@ -113,6 +114,8 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   notes = next ?? NO_NOTES;
   known = new Map();
   knownAfter = new Map();
+  knownStates = new Map();
+  knownStatesOfPage = new Map();
   tellingCache = new Map();
   around = new Set(notes.around);
   knownAround = new Map();
@@ -275,10 +278,14 @@ let knownColors = new Map<string, ColorNote[]>();
 /** The attributes some rule asks for. */
 let attributeNames: ReadonlySet<string> = new Set();
 
-/** How much a rule weighs against others: a class more than a tag, which is a class with `aw-` before it here. An attribute and an `id` count as a class. */
+/** How much a rule weighs against others: a class more than a tag, which is a class here too. An attribute and a place, `:first-child`, count as a class. */
 function weightOf({ classes, under = [] }: { readonly classes: readonly string[]; readonly under?: readonly (readonly string[])[] }): number {
-  const sum = (names: readonly string[]) => names.reduce((total, name) => total + (/^aw-(?!at-|id-)/.test(name) ? 1 : 3), 0);
+  const sum = (names: readonly string[]) => names.reduce((total, name) => total + (isLight(name) ? 1 : 3), 0);
   return sum(classes) + under.reduce((total, part) => total + sum(part), 0);
+}
+
+function isLight(name: string): boolean {
+  return name.startsWith('aw-') && (HTML_TAGS.has(name.slice('aw-'.length)) || name.startsWith(SCOPE_CLASS_PREFIX) || name === HTML_CLASS);
 }
 
 function readNotes(own: ReadonlySet<string>): Said {
@@ -724,6 +731,24 @@ export function selectedAttributes(): StyleNotes['attributes'] {
 }
 
 /** Whether some rule asks for an attribute of this name. */
+/** Whether an attribute with this value, or none, is what a note asks for. */
+export function attributeFits({ value, by }: StyleNotes['attributes'][number], is: string | null): boolean {
+  if (is === null || value === null) {
+    return is !== null;
+  }
+  switch (by) {
+    case undefined:
+      return is === value;
+    case '~=':
+      return is.split(/\s+/).includes(value);
+    case '|=':
+      return is === value || is.startsWith(`${value}-`);
+    default:
+      // An empty text begins every other one, and still is none to look for.
+      return value !== '' && (by === '^=' ? is.startsWith(value) : by === '$=' ? is.endsWith(value) : is.includes(value));
+  }
+}
+
 export function selectsAttribute(name: string): boolean {
   return attributeNames.has(name);
 }
@@ -756,6 +781,43 @@ export function selectedPlaces(): readonly string[] {
   return notes.places;
 }
 
+/** Whether some rule asks for a field that shows its `placeholder`. */
+export function selectsPlaceholder(): boolean {
+  return notes.showsPlaceholder === true;
+}
+
+/** What some rule asks of what is in an element (`has.ts`). */
+export function hasRules(): readonly HasNote[] {
+  return notes.has ?? NO_HAS;
+}
+
+const NO_HAS: readonly HasNote[] = [];
+
+/** `classes` with those for what an element with them is not: `.tab:not(.active)`. */
+export function withStates(classes: string, isPage = false): string {
+  if (notes.states === undefined) {
+    return classes;
+  }
+  const known = isPage ? knownStatesOfPage : knownStates;
+  let all = known.get(classes);
+  if (all === undefined) {
+    const own = new Set(classes.split(/\s+/).filter((name) => name !== ''));
+    // In their order: one in another, `:not(.a:not(.b))`, is noted before it.
+    for (const { className, needs, lacks, isPage: isForPage = false } of notes.states) {
+      if (isPage === isForPage && needs.every((name) => own.has(name)) && !lacks.some((names) => names.every((name) => own.has(name)))) {
+        own.add(className);
+      }
+    }
+    all = [...own].join(' ');
+    known.set(classes, all);
+  }
+  return all;
+}
+
+/** Found once for each different set of classes. */
+let knownStates = new Map<string, string>();
+let knownStatesOfPage = new Map<string, string>();
+
 /** What an element gives those after it. */
 interface ForThoseAfter {
   /** The classes for the next one: `+`. */
@@ -782,7 +844,7 @@ export function classesForThoseAfter(classes: string): ForThoseAfter {
   let found = knownAfter.get(classes);
   if (found === undefined) {
     const own = new Set(classes.split(' '));
-    const fitting = notes.siblings!.filter(({ needs, lacks }) => needs.every((name) => own.has(name)) && !lacks.some((name) => own.has(name)));
+    const fitting = notes.siblings!.filter(({ needs }) => needs.every((name) => own.has(name)));
     const given = (anywhere: boolean) => fitting.filter((one) => one.anywhere === anywhere).map(({ className }) => className).join(' ');
     found = fitting.length === 0 ? NOTHING_AFTER : { next: given(false), every: given(true) };
     knownAfter.set(classes, found);

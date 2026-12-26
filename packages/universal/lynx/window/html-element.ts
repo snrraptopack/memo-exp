@@ -11,7 +11,8 @@ import { treeChanges, type NativeNode } from '../tree/native-tree';
 import { setOwnPageStyle } from '../layout/safe-area';
 import { renewInheritedOnPage } from '../styles/inherited';
 import { liveStyles } from '../styles/live-hook';
-import { reachOfInherited, schemeOfPage, selectedAttributes, setPageClasses, setPageVariables, tellsThoseWithin } from '../styles/style-notes';
+import { onPageHas } from '../styles/has';
+import { attributeFits, reachOfInherited, schemeOfPage, selectedAttributes, setPageClasses, setPageVariables, tellsThoseWithin, withStates } from '../styles/style-notes';
 import { windowSize } from './device';
 import { pageDocument } from './document';
 import { matchMedia } from './match-media';
@@ -41,6 +42,8 @@ class HtmlElement implements WithAttributes {
   }));
   readonly dataset = datasetOf(this);
   private shownClasses: readonly string[] = [];
+  /** The classes for what is in the page: `body:has(.menu)`. */
+  hasClasses: readonly string[] = [];
 
   getAttribute(name: string): string | null {
     return this.attributes.get(name) ?? null;
@@ -153,11 +156,12 @@ class HtmlElement implements WithAttributes {
       return;
     }
     const forAttributes = selectedAttributes()
-      .filter(({ name, value }) => this.hasAttribute(name) && (value === null || this.getAttribute(name) === value))
+      .filter((asked) => attributeFits(asked, this.getAttribute(asked.name)))
       .map(({ className }) => className);
     const before = this.shownClasses.join(' ');
-    this.shownClasses = [...this.classList, ...forAttributes];
-    const now = this.shownClasses.join(' ');
+    // Of a page without any, too: `:root:not([data-theme="light"])`.
+    const now = withStates([...this.classList, ...forAttributes, ...this.hasClasses].join(' '), true);
+    this.shownClasses = now === '' ? [] : now.split(' ');
     setPageClasses(this.shownClasses);
     liveStyles?.renew();
     __SetClasses(page.element, now);
@@ -198,6 +202,11 @@ export function watchScheme(listener: typeof onScheme): void {
 }
 
 export const documentElement = new HtmlElement();
+
+onPageHas((classes) => {
+  documentElement.hasClasses = classes === '' ? [] : classes.split(' ');
+  documentElement.show();
+});
 
 /** The node of an element that an app names. For `<html>` that is the page's, and there is none before the page is there. */
 export function nodeOf(element: NativeNode | HtmlElement): NativeNode | undefined {

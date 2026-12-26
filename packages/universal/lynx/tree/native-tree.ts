@@ -77,7 +77,8 @@ import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { liveStyles, type LiveStyle } from '../styles/live-hook';
 import { movesIn, withOwnMoves } from '../styles/own-moves';
-import { colorOf, generatedIn, hasPiles, hintsAt, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from '../styles/style-notes';
+import { attributeFits, colorOf, generatedIn, hasPiles, hintsAt, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
+import { tellPage, withinChanged } from '../styles/has';
 import { setActiveElement } from '../window/document';
 import { hearOutside } from '../window/outside-events';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
@@ -300,6 +301,8 @@ export class NativeNode extends TagMembers {
   declare private standsIn: 'words' | 'box' | 'moved' | undefined;
   /** The classes for its place among its siblings (`:first-child`). */
   declare private placeClasses: string;
+  /** The classes for what is in it: `.card:has(img)`. */
+  declare private hasClasses: string;
   /** The classes that put it where it belongs across its parent, and its padding and its edges, which take from the room it has for its width. */
   declare private across: string | undefined;
   declare private besideWidth: string | undefined;
@@ -351,6 +354,7 @@ export class NativeNode extends TagMembers {
     every.isPiece = false;
     every.standsIn = undefined;
     every.placeClasses = '';
+    every.hasClasses = '';
     every.isPaused = false;
     every.hiddenAsItLeft = false;
     every.shownClasses = '';
@@ -962,6 +966,8 @@ export class NativeNode extends TagMembers {
     this.childNodes.splice(index, 0, node);
     node.parentNode = this;
     treeChanges?.children(this, [node], [], this.childNodes[index - 1] ?? null, before);
+    withinChanged();
+    this.emptyMayDiffer(1);
     this.noteWhatCameIn(node, isMoved);
     if (this.holdsShapes) {
       redraw(this);
@@ -980,6 +986,13 @@ export class NativeNode extends TagMembers {
     }
 
     return node;
+  }
+
+  /** With so few children it may just have come to be empty, or not to be any more, which its parent tells it (`:empty`). */
+  private emptyMayDiffer(most: number): void {
+    if (this.childNodes.length <= most && selectedPlaces().includes('empty')) {
+      this.parentNode?.flow?.update();
+    }
   }
 
   /** A text node is about to be put in here: give it its Lynx text, if this shows words itself. */
@@ -1124,6 +1137,8 @@ export class NativeNode extends TagMembers {
     this.childNodes.splice(index, 1);
     node.parentNode = null;
     treeChanges?.children(this, [], [node], this.childNodes[index - 1] ?? null, this.childNodes[index] ?? null);
+    withinChanged();
+    this.emptyMayDiffer(0);
     if (__AUWLA_HTML__) {
       choiceChanged(this);
     }
@@ -1386,6 +1401,7 @@ export class NativeNode extends TagMembers {
   /** Whether the classes of an element say something of this attribute (`applyClasses`). */
   private isSeenInClasses(name: string): boolean {
     return name === 'disabled' || name === 'checked' || name === 'rows' || name === 'hidden' || name === 'aria-current'
+      || (name === 'placeholder' && selectsPlaceholder())
       || name.startsWith(SCOPE_ATTRIBUTE_PREFIX) || selectsAttribute(name);
   }
 
@@ -1575,6 +1591,18 @@ export class NativeNode extends TagMembers {
     }
   }
 
+  /** The classes for what is in it (`styles/has.ts`). */
+  setHasClasses(classes: string): void {
+    if (classes !== this.hasClasses) {
+      this.hasClasses = classes;
+      if (this.isPage) {
+        tellPage(classes);
+      } else {
+        this.applyClasses();
+      }
+    }
+  }
+
   /** How it stands in the layout around it (`flow.ts`). */
   setStanding(name: 'isInRow' | 'isLaidOut' | 'isPiece', is: boolean): void {
     if (this[name] !== is) {
@@ -1646,8 +1674,14 @@ export class NativeNode extends TagMembers {
     if (field?.checked === true) {
       classes.push(CHECKED_CLASS);
     }
+    if (selectsPlaceholder() && field?.sort === 'text' && this.hasAttribute('placeholder') && field.value === '') {
+      classes.push('aw-placeholder-shown');
+    }
     if (this.placeClasses !== '') {
       classes.push(this.placeClasses);
+    }
+    if (this.hasClasses !== '') {
+      classes.push(this.hasClasses);
     }
     if (this.across !== undefined) {
       classes.push(this.across);
@@ -1666,9 +1700,9 @@ export class NativeNode extends TagMembers {
     }
     // An app has a dozen such rules, and an element hardly ever an attribute one of them asks for.
     if ([...this.attributes.keys()].some(selectsAttribute)) {
-      for (const { name, value, className } of selectedAttributes()) {
-        if (this.hasAttribute(name) && (value === null || this.getAttribute(name) === value)) {
-          classes.push(className);
+      for (const asked of selectedAttributes()) {
+        if (attributeFits(asked, this.getAttribute(asked.name))) {
+          classes.push(asked.className);
         }
       }
     }
@@ -1684,12 +1718,14 @@ export class NativeNode extends TagMembers {
   }
 
   /** Give the Lynx element these classes, and work out what they make of it. */
-  private showClasses(all: string): void {
+  private showClasses(given: string): void {
+    const all = withStates(given);
     const before = this.shownClasses;
     if (all === before) {
       return;
     }
     pageChanged();
+    withinChanged();
     if (watcher?.changingClasses !== undefined && before !== '' && this.isConnected) {
       watcher.changingClasses(this);
     }

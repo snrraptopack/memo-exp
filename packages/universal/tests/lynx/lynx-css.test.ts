@@ -49,8 +49,8 @@ it("keeps a field's ::placeholder, after the class that stands for its scope", (
 });
 
 it('leaves other selectors as written', () => {
-  const css = '.a:where(.b) { color: red; } .c:not(.d) > .e { margin: 0; }';
-  expect(toLynxCss(css)).toBe('.a:where(.b){color:red}.c:not(.d)>.e{margin:0}');
+  const css = '.a:active { color: red; } .c:not(.d .f) > .e { margin: 0; }';
+  expect(toLynxCss(css)).toBe('.a:active{color:red}.c:not(.d .f)>.e{margin:0}');
 });
 
 it("reads the safe area's sizes from the page's variables", () => {
@@ -75,9 +75,9 @@ it("gives HTML's tags a class each, and an app's own classes more weight than th
   const context = cssContext([css]);
   expect(toLynxCss(css, context)).toBe(
     '.aw-h1{margin:0}'
-      + '.card.card.card .aw-h2.aw-first-child{color:red}'
+      + '.card.card.card .aw-h2.aw-first-child.aw-first-child.aw-first-child{color:red}'
       + '.aw-html,*{box-sizing:border-box}'
-      + '.aw-input.aw-checked{opacity:1}',
+      + '.aw-input.aw-checked.aw-checked.aw-checked{opacity:1}',
   );
   expect(context.notes.places).toEqual(['first-child']);
 });
@@ -195,7 +195,7 @@ it('makes ::before, ::after and ::backdrop classes of boxes of their own, and no
   const css = ".card .dot::before{content:'' attr(data-n) 'x';width:4px}.on:checked::after{content:none}dialog.sheet::backdrop{color:red}*::before{color:blue}";
   const context = cssContext([css]);
   expect(toLynxCss(css, context)).toBe(
-    '.card.card.card .dot--before.dot--before.dot--before{width:4px}.on--after.on--after.on--after.aw-checked--after{}'
+    '.card.card.card .dot--before.dot--before.dot--before{width:4px}.on--after.on--after.on--after.aw-checked--after.aw-checked--after.aw-checked--after{}'
       + '.aw-dialog--backdrop.sheet--backdrop.sheet--backdrop.sheet--backdrop{color:red}.aw-before{color:blue}',
   );
   expect(context.notes.generated).toEqual([{ place: 'before', classes: ['dot'], content: ['', { attribute: 'data-n' }, 'x'] }]);
@@ -368,7 +368,7 @@ describe('a grid of one column that has a height', () => {
 });
 
 it('writes out what :is() chooses between', () => {
-  expect(toLynxCss('.a :is(.b .c,.d).e{top:0}')).toBe('.a .b .c.e,.a .d.e{top:0}');
+  expect(toLynxCss('.a :is(.b .c,.d).e{top:0}')).toBe('.a .b .c.e,.b .a .c.e,.a .d.e{top:0}');
 });
 
 it('lets a size grow with the window as clamp() does', () => {
@@ -509,7 +509,7 @@ it('has a box that something around it makes a layer be one always too', () => {
   expect(toLynxCss('#main{color:red}html[data-navigating] #main{opacity:.7}')).toMatch(/^[^{]*aw-id-\d+\{transform:var\(--aw-steady, none\);color:red\}/);
   expect(toLynxCss('.menu .panel{color:red}.menu.open .panel{transform:scale(1)}')).toBe(`.menu .panel{${steady};color:red}.menu.open .panel{transform:scale(1)}`);
   // One without a rule of its own gets one, once.
-  expect(toLynxCss('html[data-navigating] main{opacity:.7}')).toBe(`.aw-main{${steady}}page.aw-at-0 .aw-main{opacity:.7}`);
+  expect(toLynxCss('html[data-navigating] main{opacity:.7}')).toBe(`.aw-main{${steady}}page.aw-at-0.aw-at-0.aw-at-0 .aw-main{opacity:.7}`);
   // Not all of a tag, and not a box that only stands somewhere: that is no state.
   expect(toLynxCss('.menu.open p{opacity:.7}')).not.toContain(steady);
   expect(toLynxCss('.hero .photo{opacity:.7}')).toBe('.hero .photo{opacity:.7}');
@@ -532,10 +532,10 @@ it('selects by a class what stands after another element, as Lynx never looks at
   const out = toLynxCss(css, context);
   expect(out).not.toMatch(/[+~]/);
   expect(context.notes.siblings).toEqual([
-    { needs: ['aw-input', 'aw-checked'], lacks: [], anywhere: false, className: 'aw-next-0' },
-    { needs: ['a', 'on'], lacks: [], anywhere: true, className: 'aw-next-1' },
-    { needs: ['a'], lacks: ['x'], anywhere: false, className: 'aw-next-2' },
-    { needs: ['aw-next-2', 'b'], lacks: [], anywhere: false, className: 'aw-next-3' },
+    { needs: ['aw-input', 'aw-checked'], anywhere: false, className: 'aw-next-0' },
+    { needs: ['a', 'on'], anywhere: true, className: 'aw-next-1' },
+    { needs: ['a', 'aw-not-0'], anywhere: false, className: 'aw-next-2' },
+    { needs: ['aw-next-2', 'b'], anywhere: false, className: 'aw-next-3' },
   ]);
   // Two rules that ask for the same share a class.
   const same = '.a + .b{color:red}.a + .c{color:blue}';
@@ -576,7 +576,7 @@ it('notes the classes that give an element a color or a font of its own, and tho
   expect(inherited('.tool:where([data-aw-s-ab-cd]).active{color:white}p.big{font-size:2rem}'))
     .toEqual({ own: ['tool', 'active', 'big'], within: [] });
   expect(inherited('.card.on .label{font-weight:700}.a:not(.b){letter-spacing:1px}'))
-    .toEqual({ own: ['label', 'a', 'b'], within: ['card', 'on'] });
+    .toEqual({ own: ['label', 'a', 'aw-not-0'], within: ['card', 'on'] });
   // By each part of a `font`, as Lynx has no such property.
   expect(inherited('.title{font:700 2rem/1.1 Syne}')).toEqual({ own: ['title'], within: [] });
   expect(inherited('.wide{width:9px;background:red}')).toEqual({ own: [], within: [] });
@@ -591,7 +591,7 @@ it('notes the classes by which an element changes the styles of those in it', ()
   expect(around('.dark .card{color:red}.app.wide > main .row p{color:red}')).toEqual(['dark', 'app', 'wide', 'row']);
   // A variable counts for all within, so whoever sets one does so too, and the page itself.
   expect(around('.brand{--accent:teal}:root[data-theme="dark"]{--paper:black}')).toEqual(['brand', 'aw-at-0']);
-  expect(around(':root:not(.light) .card{color:red}')).toEqual(['light']);
+  expect(around(':root:not(.light) .card{color:red}')).toEqual(['aw-not-0']);
   expect(around('.menu.open{color:red}.menu:hover{color:blue}div p{color:red}')).toEqual([]);
 });
 

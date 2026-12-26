@@ -65,6 +65,7 @@ import { gatherRules } from './css-rules.ts';
 import { siblingsAsClasses } from './css-siblings.ts';
 import { sidesOf } from './css-sides.ts';
 import { growWithWindow } from './css-sizes.ts';
+import { statesAsClasses } from './css-states.ts';
 import { holdSteps } from './css-steps.ts';
 import { nameSums } from './css-sums.ts';
 import { noteBreakpoints, noteInherited, notePageVars, noteScheme, noteScopedVars, noteSurroundings } from './css-themes.ts';
@@ -112,6 +113,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   });
 
   idsAsClasses(ast, notes);
+  walk(ast, { visit: 'Rule', enter: (rule) => statesAsClasses(rule, notes, context.stylesTags) });
   walk(ast, { visit: 'Rule', enter: (rule) => siblingsAsClasses(rule, notes, context.stylesTags) });
 
   movesAsTransform([ast]);

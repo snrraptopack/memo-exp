@@ -19,7 +19,7 @@ export interface CssNotes {
   /** Whether the app draws something in the color of the words, which is a variable then (`css-companions.ts`). */
   followsColor?: true;
   /** The attributes some style selects by, and the class that stands for each. */
-  readonly attributes: { readonly name: string; readonly value: string | null; readonly className: string }[];
+  readonly attributes: AttributeNote[];
   /** The places among siblings some style selects by: `first-child`, `nth-child(2)`. */
   readonly places: string[];
   /** What some style wants to stand before an element, `input:checked` in `input:checked + .chip` (`siblingsAsClasses`). */
@@ -32,6 +32,12 @@ export interface CssNotes {
   readonly schemes: { readonly classes: readonly string[]; readonly on?: 'dark' | 'light'; readonly scheme: 'dark' | 'light' }[];
   /** The classes by which an element changes the styles of those in it (`noteSurroundings`). */
   readonly around?: string[];
+  /** What elements are not: `.tab:not(.active)` (`css-states.ts`). */
+  states?: StateNote[];
+  /** Whether some style selects a field by its `placeholder` being seen (`:placeholder-shown`). */
+  showsPlaceholder?: true;
+  /** What they have in them: `.card:has(img)`. */
+  has?: HasNote[];
   /** The classes that may give an element a color or a font of its own, or one to those in it (`noteInherited`). */
   readonly inherited?: { readonly own: string[]; readonly within: string[] };
   /** The sums that the page has to work out for an element with some classes, by the variable each goes in (`css-sums.ts`). */
@@ -190,11 +196,41 @@ export interface GeneratedBox {
   readonly content: readonly (string | { readonly attribute: string })[];
 }
 
+/** The class for an element with an attribute, with this value where one is asked for. */
+export interface AttributeNote {
+  readonly name: string;
+  readonly value: string | null;
+  /** How the two compare, where that is not by being the same: `^=` for one that begins with it. */
+  readonly by?: string;
+  readonly className: string;
+}
+
+/** The class for an element that has all of some classes, and of each of the others not all. */
+export interface StateNote {
+  readonly className: string;
+  readonly needs: readonly string[];
+  readonly lacks: readonly (readonly string[])[];
+  /** Whether it is about the page itself: `:root:not([data-theme="light"])`. */
+  readonly isPage?: true;
+}
+
+/** How a step goes, a space, `>`, `+` or `~`, and the classes of the element it goes to. */
+export type HasStep = readonly [by: string, ...classes: string[]];
+
+/** The class for an element with some classes that has such another one in it, or after it. */
+export interface HasNote {
+  readonly className: string;
+  readonly needs: readonly string[];
+  /** The steps to one, in each of the ways that will do. */
+  readonly ways: readonly (readonly HasStep[])[];
+  /** Whether it is about the page itself: `body:has(.menu)`. */
+  readonly isPage?: true;
+}
+
 /** An element that gives those after it a class. */
 export interface SiblingNote {
-  /** The classes it has, and those it has not. */
+  /** The classes it has. */
   readonly needs: readonly string[];
-  readonly lacks: readonly string[];
   /** Whether all that come after it get the class (`~`), or only the next one (`+`). */
   readonly anywhere: boolean;
   readonly className: string;

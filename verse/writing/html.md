@@ -195,7 +195,10 @@ Write CSS as you would for a browser. These work on HTML tags beside what [Styli
 
 - tags: `h2 { … }`, `.card p { … }`
 - what comes after something else: `input:checked + .chip { … }` for the next element, `h2 ~ p { … }` for all that follow
-- `:first-child`, `:last-child`, `:nth-child(…)`, `:checked`, and attributes such as `[data-kind="note"]`
+- places: `:first-child`, `:nth-child(…)`, `:last-of-type`, `:only-child`, `:empty` and the others
+- what an element is not, and what is in it: `.tab:not(.active)`, `.card:has(img)`, `body:has(.menu)`
+- `:checked`, `:disabled`, `:enabled`, `:required`, `:placeholder-shown`, and attributes in any way: `[data-kind="note"]`, `[href^="http"]`
+- `:is()`, `:where()`, `@layer` and rules within rules
 - `::before` and `::after`, with a text or `attr(…)` as their `content`
 - `:root[data-theme='dark']`, for [a theme on `<html>`](#a-theme-on-html)
 - `display: grid`, with `grid-template-areas`, named lines, `justify-items` and `justify-self`
@@ -204,7 +207,7 @@ Write CSS as you would for a browser. These work on HTML tags beside what [Styli
   `scroll` event and links to `#a-part-of-it`. A new page starts at its top, and going back finds a page where it was left
 - `position: absolute`, from the nearest box around with a `position`. Without a `top`, such as a menu under its button, it stands
   where it would be in the line
-- `text-transform`, `:is()`, `clamp()` that grows with the window, and `repeat(auto-fill, minmax(…, 1fr))`
+- `text-transform`, `clamp()` that grows with the window, and `repeat(auto-fill, minmax(…, 1fr))`
 - `currentColor`, for an edge, a shadow or a background in the color of the words
 - variables that a part of the page sets for itself, `[data-theme="kiosk"] { --title-weight: 700 }`, in any property
 - `:focus`, `:focus-visible` and `:focus-within`, for the field a person types in. Nothing else gets the focus on a phone.

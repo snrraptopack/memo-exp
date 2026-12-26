@@ -1134,7 +1134,7 @@ describe('has Lynx make its copy of what an element inherits anew', () => {
     await withStyles(css, () => {
       const { node } = shown('off dim');
       node.className = 'off';
-      expect(flushed()).toEqual(['off implicit-animation: false', 'flush', 'off implicit-animation: null', 'flush']);
+      expect(flushed()).toEqual(['off aw-not-0 implicit-animation: false', 'flush', 'off aw-not-0 implicit-animation: null', 'flush']);
     });
   });
 

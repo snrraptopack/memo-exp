@@ -665,7 +665,7 @@ export class Flow implements GrowingBox {
       let classes = '';
       for (let i = 0; i < places.length; i++) {
         const place = places[i]!;
-        if (isAt(place, index, count)) {
+        if (place.endsWith('empty') ? isEmpty(shown[index]!) : place.includes('of-type') ? isAtOfType(place, index, shown) : isAt(place, index, count)) {
           const name = placeClass(place);
           classes = classes === '' ? name : `${classes} ${name}`;
         }
@@ -922,6 +922,17 @@ function formulaOf(place: string): Formula {
   return formula;
 }
 
+/** The same among those of its tag: `nth-of-type(2)`. */
+function isAtOfType(place: string, index: number, all: readonly NativeNode[]): boolean {
+  const alike = all.filter(({ localName }) => localName === all[index]!.localName);
+  return isAt(place.replace('of-type', 'child'), alike.indexOf(all[index]!), alike.length);
+}
+
+/** Whether nothing is in it, `:empty`: what marks a place in the page is nothing. */
+function isEmpty({ childNodes }: NativeNode): boolean {
+  return !childNodes.some((child) => (child.nodeType === TEXT ? child.data !== '' : child.outerElement !== undefined || child.localName !== ''));
+}
+
 /** Whether the child at `index` of `count` is at `place`: `first-child`, `nth-child(2n+1)`. */
 function isAt(place: string, index: number, count: number): boolean {
   if (place === 'first-child') {
@@ -930,7 +941,10 @@ function isAt(place: string, index: number, count: number): boolean {
   if (place === 'last-child') {
     return index === count - 1;
   }
+  if (place === 'only-child') {
+    return count === 1;
+  }
   const { every, start } = formulaOf(place);
-  const offset = index + 1 - start;
+  const offset = (place.startsWith('nth-last-') ? count - index : index + 1) - start;
   return every === 0 ? offset === 0 : offset % every === 0 && offset / every >= 0;
 }

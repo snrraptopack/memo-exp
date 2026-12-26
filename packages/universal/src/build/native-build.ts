@@ -37,6 +37,7 @@ import { animatesByVariable, type CssContext } from '../css/css-context.ts';
 import { easeBetweenSteps } from '../css/css-easings.ts';
 import { movesTogether } from '../css/css-moves.ts';
 import { writesSums } from '../css/css-sums.ts';
+import { withoutLayers } from '../css/css-cascade.ts';
 import { cssContext, flatCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
 import type { UsedByStyles } from '../../elements/element.ts';
@@ -451,7 +452,7 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
   const written = Object.entries(client.css ?? {});
   const modules = Object.values(client.output).join('\n');
-  const together = easeBetweenSteps(movesTogether(written.map(([, css]) => flatCss(css)), modules), modules);
+  const together = easeBetweenSteps(movesTogether(withoutLayers(written.map(([, css]) => flatCss(css))), modules), modules);
   const sheets = written.map(([path], index) => [path, together[index]!] as const);
   const axes = axesOf(fonts);
   const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family), axes, modules);

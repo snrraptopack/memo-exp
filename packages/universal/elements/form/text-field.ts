@@ -19,6 +19,8 @@ import { afterAnyFlush, afterFlush } from '../../lynx/tree/flush';
 import { listen } from '../../lynx/tree/listeners';
 import { HTML_EVENTS, type ElementOwner, type NativeKind } from '../../lynx/tree/native-kind';
 import type { NativeNode } from '../../lynx/tree/native-tree';
+import { nodeWithId } from '../../lynx/tree/node-ids';
+import { selectsPlaceholder } from '../../lynx/styles/style-notes';
 
 // ---- The text in it ------------------------------------------------------------------------------
 
@@ -33,8 +35,12 @@ export function followText(element: ElementRef, follow: (text: string) => void):
 }
 
 function noteText(element: ElementRef, text: string): void {
+  const wasEmpty = (shownText.get(element) ?? '') === '';
   shownText.set(element, text);
   textFollowers.get(element)?.(text);
+  if (selectsPlaceholder() && wasEmpty !== (text === '')) {
+    nodeWithId(__GetElementUniqueID(element))?.showState();
+  }
 }
 
 /** An input event's `detail.value`: the text the input shows after the edit. */
