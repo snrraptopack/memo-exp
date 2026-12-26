@@ -423,8 +423,9 @@ export class RenderSession {
         unregisterSubtree(this.rootId)));
     }
     attempt(() => this._routeRuntime?.dispose());
-    attempt(() => this._dataRuntime?.clear());
+    // Before its data, whose readers would otherwise hear that it is gone.
     if (failed || !this.retained) attempt(() => this.applicationRuntime.dispose());
+    attempt(() => this._dataRuntime?.clear());
     if (errors.length > 0) throw errors[0];
   }
 

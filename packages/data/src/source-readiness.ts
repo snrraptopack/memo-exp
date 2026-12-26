@@ -47,17 +47,27 @@ export class WaitingSourceInputs {
 }
 
 const replacements = new WeakSet<object>();
-const evaluations = new WeakMap<BuildFrame, Set<WaitingSourceInputs>>();
+/** On the frame it runs in: every guard has one, so a map of them cost as much as the guard. */
+const EVALUATION = Symbol('auwla:source-evaluation');
 
-export interface SourceEvaluation {
-  readonly scope: BuildScope;
-  readonly frame: BuildFrame;
-  readonly blocked: Set<WaitingSourceInputs>;
+/** One guarded computation, and what kept it from running, which most have none of. */
+export class SourceEvaluation {
+  readonly scope: BuildScope = createBuildScope(false, true);
+  readonly frame: BuildFrame = this.scope.enter();
+  blocked: Set<WaitingSourceInputs> | undefined;
+
+  constructor() {
+    (this.frame as { [EVALUATION]?: SourceEvaluation })[EVALUATION] = this;
+  }
+
+  block(waiting: WaitingSourceInputs): void {
+    (this.blocked ??= new Set()).add(waiting);
+  }
 }
 
-function surroundingEvaluation(): Set<WaitingSourceInputs> | undefined {
+function surroundingEvaluation(): SourceEvaluation | undefined {
   for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
-    const evaluation = evaluations.get(frame);
+    const evaluation = (frame as { [EVALUATION]?: SourceEvaluation })[EVALUATION];
 
     if (evaluation !== undefined) {
       return evaluation;
@@ -68,26 +78,16 @@ function surroundingEvaluation(): Set<WaitingSourceInputs> | undefined {
 }
 
 export function beginSourceEvaluation(): SourceEvaluation | undefined {
-  if (!isSourceComputation()) {
-    return undefined;
-  }
-
-  const scope = createBuildScope(false, true);
-  const frame = scope.enter();
-  const blocked = new Set<WaitingSourceInputs>();
-
-  evaluations.set(frame, blocked);
-
-  return { scope, frame, blocked };
+  return isSourceComputation() ? new SourceEvaluation() : undefined;
 }
 
 export function recordSourceWaiting(value: WaitingSourceInputs): void {
-  surroundingEvaluation()?.add(value);
+  surroundingEvaluation()?.block(value);
 }
 
 export function consumeSourceWaiting(value: unknown): void {
   if (value instanceof WaitingSourceInputs) {
-    surroundingEvaluation()?.delete(value);
+    surroundingEvaluation()?.blocked?.delete(value);
   }
 }
 
@@ -96,7 +96,7 @@ export function finishSourceEvaluation(evaluation: SourceEvaluation | undefined)
     return undefined;
   }
 
-  const waiting = waitingSourceInputs([...evaluation.blocked]);
+  const waiting = evaluation.blocked === undefined ? undefined : waitingSourceInputs([...evaluation.blocked]);
 
   evaluation.scope.leave(evaluation.frame);
 
@@ -287,12 +287,11 @@ export function sourceHandedInput(value: unknown): WaitingSourceInputs | undefin
 }
 
 export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceInputs | undefined {
-  const sources = new Set<ResolvedValue<unknown>>();
-  let blocked = false;
+  let sources: Set<ResolvedValue<unknown>> | undefined;
 
   for (const input of inputs) {
     if (input instanceof WaitingSourceInputs) {
-      blocked = true;
+      sources ??= new Set();
 
       for (const source of input.sources) {
         resolvedValueSnapshot(source);
@@ -309,39 +308,37 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
     const source = input as ResolvedValue<unknown>;
 
     if (cannotBeRead(resolvedValueSnapshot(source))) {
-      blocked = true;
-      sources.add(source);
+      (sources ??= new Set()).add(source);
     }
   }
 
-  return blocked ? new WaitingSourceInputs([...sources]) : undefined;
+  return sources === undefined ? undefined : new WaitingSourceInputs([...sources]);
 }
 
 /** A pending initializer and a resolved undefined have different readiness. */
 export function whenSourceInputs<T>(readInputs: () => readonly unknown[], compute: () => T): T | WaitingSourceInputs {
-  if (!isSourceComputation()) {
-    return compute();
-  }
-
   // Unknown callers may invoke an authored callback immediately. A blocked
   // callback result belongs to that computation; registering it invokes none.
   // Build frames supply exception recovery without wrapping authored code.
-  const evaluation = beginSourceEvaluation()!;
-  const { blocked } = evaluation;
+  const evaluation = beginSourceEvaluation();
+
+  if (evaluation === undefined) {
+    return compute();
+  }
 
   const waiting = waitingSourceInputs(readInputs());
 
   if (waiting !== undefined) {
-    blocked.add(waiting);
+    evaluation.block(waiting);
   }
 
   let value: T | WaitingSourceInputs | undefined;
 
-  if (blocked.size === 0) {
+  if (evaluation.blocked === undefined || evaluation.blocked.size === 0) {
     value = computeOrWait(compute);
 
     if (value instanceof WaitingSourceInputs) {
-      blocked.add(value);
+      evaluation.block(value);
     }
   }
 

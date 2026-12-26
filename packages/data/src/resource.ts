@@ -962,13 +962,11 @@ export function fetchResourceIsPaused<T>(resource: FetchResource<T>): boolean {
 export function fetchResourcePayloadSnapshot<T>(
   resource: FetchResource<T>,
 ): ResourceSnapshot<T> {
-  const snapshot = fetchResourceSnapshot(resource);
-
-  if (!fetchResourceIsPaused(resource)) {
-    return snapshot;
-  }
-
-  return Object.freeze({ ...snapshot, data: null as T, status: 'success' });
+  // Its state itself, not a copy: a render asks many times, and reads the answer at once.
+  const controller = controllers.get(resource);
+  if (controller === undefined) return fetchResourceSnapshot(resource);
+  const snapshot = controller.snapshot as ResourceSnapshot<T>;
+  return controller.paused ? { ...snapshot, data: null as T, status: 'success' } as ResourceSnapshot<T> : snapshot;
 }
 
 /** Identity of the current execution behind one hidden fetch resource. */
