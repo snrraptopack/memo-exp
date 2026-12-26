@@ -8,12 +8,14 @@ import { parenthesizedAttribute } from '../attributes/parenthesized';
 import { identifierAttribute } from '../attributes/identifier';
 import { interpolatedAttribute } from '../attributes/interpolated';
 import type { AttributeValue } from '../attributes/value';
+import { lowerTagEvents, type ExistingRefAttribute } from '../events/lower';
+import { readEventAttribute, type ParsedEventAttribute } from '../events/parse';
 import { childExpression, childStatements, closingDelimiter, hasError, isMarkupOpening, unterminatedLiteral, type HostTokens } from '../host';
 import { blankRange, maskMarkup } from '../masks';
 import { JsxPlusError, type Repair } from '../diagnostics';
 import type { ElementView, FragmentView, Range } from '../model';
 import { blank, closeAttributeValue, closeChildString, closeOpeningTag } from '../repairs';
-import { copied, replaceRange } from '../source';
+import { copied, replaceRange, type Piece, type Replacement } from '../source';
 import { readChildren, separateSibling } from './children';
 import { MESSAGES } from '../messages';
 import { interpolatedText } from './text';
@@ -48,7 +50,7 @@ export function readElement(context: MarkupContext, start: number): Markup {
 interface OpeningTag {
   /** Empty for a fragment. */
   readonly name: string;
-  readonly attributes: readonly AttributeValue[];
+  readonly attributes: readonly Replacement[];
   /** Authored offset just after the tag's `>`. */
   readonly end: number;
   readonly selfClosing: boolean;
@@ -65,13 +67,14 @@ function elementName(context: MarkupContext, tokens: HostTokens, start: number):
 
 export function readOpeningTag(context: MarkupContext, start: number): OpeningTag {
   const attributes: AttributeValue[] = [];
+  const eventAttributes: ParsedEventAttribute[] = [];
   let shadow = context.source.slice(start);
 
   // Each pass scans the opening tag until it either reaches the closing `>`
-  // or finds one value needing a rewrite (a bare identifier, a `(...)` value,
-  // a quoted value with `{...}` inside, or markup nested in `{...}`). That
-  // value is read, masked in the shadow, and the tag is scanned again, so the
-  // host lexer never sees extended syntax.
+  // or finds one extended construct needing a rewrite (`@event`, a bare
+  // identifier, a `(...)` value, a quoted value with `{...}` inside, or markup
+  // nested in `{...}`). That construct is read, masked in the shadow, and the
+  // tag is scanned again, so the host lexer never sees extended syntax.
   for (;;) {
     const tokens = childStatements(shadow, context.checking).tokens;
     if (tokens.kind(0) !== K.LessThan) context.error(MESSAGES.notAnElement(), start);
@@ -88,6 +91,20 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
     let value: AttributeValue | null = null;
     for (let index = 2; index < tokens.length && value === null; index++) {
       const kind = tokens.kind(index);
+      if (braces.length === 0 && context.source[start + tokens.start(index)] === '@') {
+        const parsedEvent = readEventAttribute({
+          source: context.source,
+          checking: context.checking,
+          start: start + tokens.start(index),
+          element: (position) => readElement(context, position),
+          error: (explanation, from, to, repairs) => context.error(explanation, from, to, repairs),
+        });
+        eventAttributes.push(parsedEvent);
+        shadow = parsedEvent.mask(shadow, start);
+        value = { start: parsedEvent.start, end: parsedEvent.end, pieces: [], mask: parsedEvent.mask };
+        // Handled separately by `lowerTagEvents` once the whole tag finishes.
+        break;
+      }
       if (braces.length === 0 && kind === K.Arrow) {
         // `class=>`: the lexer reads `=>` as one token, so the tag would run on
         // to a later `>`. The value is missing (JPX1009, an empty value).
@@ -117,7 +134,25 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
           containers.push([open, start + tokens.start(index)]);
         }
       } else if (kind === K.GreaterThan && braces.length === 0) {
-        return { name, attributes, end: start + tokens.end(index), selfClosing: tokens.kind(index - 1) === K.Slash };
+        const end = start + tokens.end(index);
+        const selfClosing = tokens.kind(index - 1) === K.Slash;
+        if (eventAttributes.length === 0) {
+          return { name, attributes, end, selfClosing };
+        }
+        const { existingRef, remaining } = extractExistingRef(context.source, start, end, tokens, index, attributes);
+        const lowered = lowerTagEvents({
+          source: context.source,
+          tagName: name,
+          events: eventAttributes,
+          existingRef,
+          shadowedScopes: context.shadowedEventScopes,
+          imports: context.eventImports,
+          usedShadowable: context.usedShadowableModifiers,
+          scopeSites: context.eventScopeSites,
+          error: (explanation, from, to, repairs) => context.error(explanation, from, to, repairs),
+        });
+        const merged = [...remaining, ...lowered].sort((left, right) => left.start - right.start);
+        return { name, attributes: merged, end, selfClosing };
       } else if (kind === K.LessThan && braces.length === 0 && tokens.kind(index + 1) === K.Slash) {
         // `<Badg</section>` while typing: a closing tag is never part of an opening tag, so do
         // not take its `>` as this tag's end (D-RECOVERY). The tag stops before it.
@@ -146,9 +181,103 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
       context.error(MESSAGES.incompleteOpeningTag(name), start, context.source.length,
         closeOpeningTag(context.source, start, context.source.length, context.open));
     }
-    attributes.push(value);
-    shadow = value.mask(shadow, start);
+    if (eventAttributes.length === 0 || eventAttributes[eventAttributes.length - 1]!.start !== value.start) {
+      attributes.push(value);
+      shadow = value.mask(shadow, start);
+    }
   }
+}
+
+/**
+ * Locate any authored `ref` attribute on an opening tag that also carries `@event`
+ * attributes, returning its value span and inner expression pieces so runtime
+ * `@event` refs merge cleanly into `ref={[existingRef, on(...)]}`.
+ */
+function extractExistingRef(
+  source: string,
+  tagStart: number,
+  tagEnd: number,
+  tokens: HostTokens,
+  closeIndex: number,
+  attributes: readonly AttributeValue[],
+): { readonly existingRef: ExistingRefAttribute | null; readonly remaining: Replacement[] } {
+  let depth = 0;
+  let refNameEnd = -1;
+  let refEquals = -1;
+  let refBraceStart = -1;
+  let refBraceEnd = -1;
+
+  for (let index = 2; index < closeIndex; index++) {
+    const kind = tokens.kind(index);
+    if (kind === K.LeftBrace) {
+      if (depth === 0 && refEquals >= 0 && refBraceStart < 0) {
+        refBraceStart = tagStart + tokens.start(index);
+      }
+      depth++;
+      continue;
+    }
+    if (kind === K.RightBrace) {
+      depth--;
+      if (depth === 0 && refBraceStart >= 0 && refBraceEnd < 0) {
+        refBraceEnd = tagStart + tokens.end(index);
+      }
+      continue;
+    }
+    if (depth > 0) continue;
+
+    const tokenStart = tagStart + tokens.start(index);
+    const tokenEnd = tagStart + tokens.end(index);
+    const text = source.slice(tokenStart, tokenEnd);
+    const precededBySpace = tokenStart > tagStart && /\s/.test(source[tokenStart - 1]!);
+    if (text === 'ref' && precededBySpace) {
+      refNameEnd = tokenEnd;
+      refEquals = -1;
+      refBraceStart = -1;
+      refBraceEnd = -1;
+      // Check if `ref=ident` or `ref=(expr)` was already masked into `attributes`.
+      const nextPos = skipWhitespace(source, refNameEnd);
+      if (source[nextPos] === '=') {
+        refEquals = nextPos;
+      }
+    }
+  }
+
+  if (refEquals < 0) {
+    return { existingRef: null, remaining: [...attributes] };
+  }
+
+  // Case 1: `ref=ident` or `ref=(expr)` already captured in `attributes`.
+  const valueStart = skipWhitespace(source, refEquals + 1);
+  const matched = attributes.find((attr) => attr.start === valueStart);
+  if (matched !== undefined) {
+    // Strip the outer generated `{` and `}` that `identifierAttribute` / `parenthesizedAttribute` added.
+    const innerPieces: Piece[] = matched.pieces.slice(1, -1);
+    const remaining = attributes.filter((attr) => attr !== matched);
+    return {
+      existingRef: { valueStart: matched.start, valueEnd: matched.end, exprPieces: innerPieces },
+      remaining,
+    };
+  }
+
+  // Case 2: ordinary JSX `ref={expr}` in the authored source.
+  if (refBraceStart >= 0 && refBraceEnd > refBraceStart && refBraceEnd <= tagEnd) {
+    const nested = attributes.filter((attr) => attr.start > refBraceStart && attr.end < refBraceEnd);
+    const remaining = attributes.filter((attr) => !(attr.start > refBraceStart && attr.end < refBraceEnd));
+    const innerPieces = replaceRange(source, refBraceStart + 1, refBraceEnd - 1, nested);
+    return {
+      existingRef: { valueStart: refBraceStart, valueEnd: refBraceEnd, exprPieces: innerPieces },
+      remaining,
+    };
+  }
+
+  return { existingRef: null, remaining: [...attributes] };
+}
+
+function skipWhitespace(source: string, cursor: number): number {
+  while (cursor < source.length && /\s/.test(source[cursor]!)) {
+    cursor++;
+  }
+  return cursor;
 }
 
 /** An open delimiter on the body scanner's stack. */

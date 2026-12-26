@@ -11,6 +11,7 @@
       "devDependencies": {
         "@auwla/compiler": "workspace:*",
         "@auwla/data": "workspace:*",
+        "@auwla/events": "workspace:*",
         "@auwla/router": "workspace:*",
         "@auwla/runtime": "workspace:*",
         "@auwla/utils": "workspace:*",
@@ -79,6 +80,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@auwla/data": "workspace:*",
+        "@auwla/events": "workspace:*",
         "@auwla/jsx-plus": "workspace:*",
         "@auwla/router": "workspace:*",
         "@auwla/runtime": "workspace:*",
@@ -125,11 +127,16 @@
         "vscode-textmate": "9.3.2",
       },
     },
+    "packages/events": {
+      "name": "@auwla/events",
+      "version": "0.0.1",
+    },
     "packages/jsx-plus": {
       "name": "@auwla/jsx-plus",
       "version": "0.0.0",
       "dependencies": {
         "@auwla/compiler": "workspace:*",
+        "@auwla/events": "workspace:*",
         "css-tree": "3.2.1",
         "vscode-css-languageservice": "6.3.10",
         "vscode-jsonrpc": "9.0.2",
@@ -291,6 +298,8 @@
     "@auwla/data": ["@auwla/data@workspace:packages/data"],
 
     "@auwla/devtools": ["@auwla/devtools@workspace:packages/devtools"],
+
+    "@auwla/events": ["@auwla/events@workspace:packages/events"],
 
     "@auwla/example-octopulse": ["@auwla/example-octopulse@workspace:examples/octopulse"],
 

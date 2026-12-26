@@ -1,5 +1,20 @@
 # Spec revisions
 
+## 0.1-draft, revision 13 — 2026-12-26
+
+The user's direction (DX-53): `@event` attributes and modifier chains with a separate
+tree-shakeable runtime package (`@auwla/events`).
+
+- New [events.md](events.md) (`G-EVENT`, `S-EVENT-VALUE`, `S-EVENT-TARGET`, `S-EVENT-MOD`,
+  `D-EVENT`): `@event.mod1.mod2(args)=value` in `.auwla` opening tags.
+- Basic modifiers (`.prevent`, `.stop`, `.stopImmediate`, `.self`, `.ctrl`/`.shift`/`.alt`/`.meta`/`.exact`,
+  key/mouse guards, `.if(condition)`) compile inline with zero runtime imports.
+- Runtime modifiers (`.debounce`, `.throttle`, `.cooldown`, `.delay`, `.once`, `.outside`,
+  `.log`, `.emit`, `.flag`, `.sel`, `.closest`, `.mod`, `.key`) auto-import aliased helpers
+  from `@auwla/events` unless shadowed by a binding of that name in lexical scope.
+- New diagnostics `JPX1016`–`JPX1019` for malformed event syntax, `.passive`+`.prevent`
+  conflicts, dispatch modifiers after timing modifiers, and DOM-only modifiers on components.
+
 ## 0.1-draft, revision 12 — 2026-12-13
 
 S-FOR and S-LIST make a sole conditional the row expression. A selected

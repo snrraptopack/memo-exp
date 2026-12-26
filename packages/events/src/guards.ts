@@ -1,0 +1,136 @@
+/**
+ * Guard and selector modifiers: `when`, `sel`, `closest`, `mod`, and `key`.
+ */
+import type { EventHandler, EventModifier, GenericEventModifier, ModifierContext } from './types';
+
+/** Programmatic guard modifier (equivalent to `.if(condition)` in `.auwla`). */
+export function when<E extends Event = Event>(
+  predicate: (event: E) => unknown,
+): EventModifier<E> {
+  return (next) => {
+    return (event: E): unknown => {
+      if (!predicate(event)) return;
+      return next(event);
+    };
+  };
+}
+
+function matchesTarget(event: Event, selector: string): boolean {
+  const target = event.target;
+  if (typeof Element === 'undefined' || !(target instanceof Element)) {
+    return false;
+  }
+  return target.matches(selector);
+}
+
+/** Pass only when `event.target` itself matches the CSS `selector`. */
+export function sel(selector: string): GenericEventModifier {
+  return <E extends Event>(next: EventHandler<E>): EventHandler<E> => {
+    return (event: E): unknown => {
+      if (!matchesTarget(event, selector)) return;
+      return next(event);
+    };
+  };
+}
+
+/** Compiler-targeted `sel` whose selector expression evaluates at event time. */
+export function selLazy<E extends Event = Event>(
+  read: (event: E) => string,
+): EventModifier<E> {
+  return (next) => {
+    return (event: E): unknown => {
+      if (!matchesTarget(event, read(event))) return;
+      return next(event);
+    };
+  };
+}
+
+function matchesClosest(event: Event, context: ModifierContext, selector: string): boolean {
+  const target = event.target;
+  if (typeof Element === 'undefined' || !(target instanceof Element)) {
+    return false;
+  }
+
+  const matched = target.closest(selector);
+  if (matched === null) {
+    return false;
+  }
+
+  // Bound ancestor matching to the owning container so an ancestor outside the
+  // element cannot falsely satisfy the selector.
+  if (typeof Node !== 'undefined' && context.element instanceof Node) {
+    return context.element.contains(matched);
+  }
+
+  return true;
+}
+
+/** Pass when `event.target` has an ancestor matching `selector` inside the owning element. */
+export function closest(selector: string): GenericEventModifier {
+  return <E extends Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
+    return (event: E): unknown => {
+      if (!matchesClosest(event, context, selector)) return;
+      return next(event);
+    };
+  };
+}
+
+/** Compiler-targeted `closest` whose selector expression evaluates at event time. */
+export function closestLazy<E extends Event = Event>(
+  read: (event: E) => string,
+): EventModifier<E> {
+  return (next, context) => {
+    return (event: E): unknown => {
+      if (!matchesClosest(event, context, read(event))) return;
+      return next(event);
+    };
+  };
+}
+
+/** Detect Apple platforms (macOS / iOS) safely without crashing under SSR. */
+export function isMac(): boolean {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+  const platform = (navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform
+    ?? navigator.platform
+    ?? navigator.userAgent
+    ?? '';
+  return /mac|iphone|ipad|ipod/i.test(platform);
+}
+
+/** Require the platform primary shortcut key (`metaKey` on Apple, `ctrlKey` elsewhere). */
+export function mod(): GenericEventModifier {
+  return <E extends Event>(next: EventHandler<E>): EventHandler<E> => {
+    return (event: E): unknown => {
+      const keyboardOrMouse = event as unknown as { metaKey?: boolean; ctrlKey?: boolean };
+      const pressed = isMac() ? keyboardOrMouse.metaKey === true : keyboardOrMouse.ctrlKey === true;
+      if (!pressed) return;
+      return next(event);
+    };
+  };
+}
+
+/** Match `event.key` against one or more exact key values (e.g. `key('s')`, `key('ArrowUp', 'k')`). */
+export function key(...keys: readonly string[]): GenericEventModifier {
+  return <E extends Event>(next: EventHandler<E>): EventHandler<E> => {
+    return (event: E): unknown => {
+      const actual = (event as unknown as { key?: string }).key;
+      if (actual === undefined || !keys.includes(actual)) return;
+      return next(event);
+    };
+  };
+}
+
+/** Compiler-targeted `key` whose key list evaluates at event time. */
+export function keyLazy<E extends Event = Event>(
+  read: (event: E) => readonly string[],
+): EventModifier<E> {
+  return (next) => {
+    return (event: E): unknown => {
+      const actual = (event as unknown as { key?: string }).key;
+      if (actual === undefined || !read(event).includes(actual)) return;
+      return next(event);
+    };
+  };
+}

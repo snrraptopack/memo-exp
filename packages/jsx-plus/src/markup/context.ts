@@ -1,4 +1,5 @@
 import { JsxPlusError, type Explanation, type Repair } from '../diagnostics';
+import type { EventScopeSite } from '../events/scope';
 import type { ChildView, ElementView, FragmentView, IfView } from '../model';
 import type { Piece, Replacement } from '../source';
 
@@ -53,7 +54,22 @@ export class MarkupContext {
   /** Candidates for a missing `;`, reported only if the file then fails (`normalize.ts`). */
   readonly joinedSiblings: JoinedSibling[] = [];
 
-  constructor(readonly source: string, readonly filename: string, readonly checking = false) {}
+  /** Auto-imported `@auwla/events` helper names collected during lowering. */
+  readonly eventImports = new Set<string>();
+
+  /** Built-in `@auwla/events` modifier names referenced in this file (checked for scope shadowing). */
+  readonly usedShadowableModifiers = new Set<string>();
+
+  /** Authored `@event` sites carrying shadowable built-in modifiers. */
+  readonly eventScopeSites: EventScopeSite[] = [];
+
+  constructor(
+    readonly source: string,
+    readonly filename: string,
+    readonly checking = false,
+    /** Resolved in-scope modifier overrides per `@event` authored offset (second pass only). */
+    readonly shadowedEventScopes?: ReadonlyMap<number, ReadonlySet<string>>,
+  ) {}
 
   /**
    * Throw an authored diagnostic. `end` is clamped to the source length.
