@@ -347,4 +347,26 @@ describe("a suspension's inputs", () => {
     expect(code).toContain('createSourceComponentValue("b"');
     expect(code).toContain('createSourceComponentValue("button"');
   });
+
+  it('keeps the guard of an element that waits inside markup that does not, on both sides', () => {
+    // The markup took the circle's attribute without any guard, so reading it threw, or before that
+    // with a guard of its own, which wrote the waiting value into it: `r="[object Object]"`.
+    for (const routedEnvironment of ['client', 'server'] as const) {
+      const code = compileModules({
+        './App.tsx': `
+          import { $fetch, Group } from '@auwla/data';
+          const Spinner = () => <circle r="1" />;
+          export function App() {
+            const shape = $fetch<{ r: number }>('/shape');
+            const kept = <g class="kept"><circle r={shape.r} /></g>;
+            return <svg><Group pending={Spinner}><g><circle r={shape.r} /></g></Group>{kept}</svg>;
+          }
+        `,
+      }, { routedEnvironment })['./App.tsx']!;
+      const reads = code.match(/readSourceValue\(shape\)\.r/g) ?? [];
+      const guarded = code.match(/whenSourceInputs\(\(\) => \[shape\], \(\) => _MD\.createRenderValue\(_renderProgram\d*, \[_data\.readSourceValue\(shape\)\.r\]\)\)/g) ?? [];
+      // `kept` is made again when the shape changes, so its circle is written twice.
+      expect([routedEnvironment, reads.length, guarded.length]).toEqual([routedEnvironment, 3, 3]);
+    }
+  });
 });

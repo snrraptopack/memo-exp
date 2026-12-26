@@ -271,7 +271,7 @@ function planModule(
       calls.push(jsx);
       continue;
     }
-    const value = buildTemplate(jsx, { ...context, captureValues: true, ownElements: waitsAsMarkup });
+    const value = buildTemplate(jsx, { ...context, captureValues: true });
     let keyIndex: number | null = null;
     if (is.JSXElement(jsx)) {
       const root = value.template.roots[0];

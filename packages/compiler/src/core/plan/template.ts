@@ -31,11 +31,6 @@ export interface TemplateContext {
   readonly captureValues?: boolean;
   /** In a module with sources: which children and elements may wait for one. */
   readonly sources?: Pick<SourceFlowPlan, 'shownWaits' | 'elementWaits'>;
-  /**
-   * With `captureValues`, for an element that waits as a whole (`SourceFlowPlan.markup`): an element
-   * inside it that waits too does so on its own, as in a component's template.
-   */
-  readonly ownElements?: boolean;
 }
 
 type JsxRoot = Extract<Node, { type: 'JSXElement' | 'JSXFragment' }>;
@@ -159,9 +154,12 @@ class TemplateBuilder {
     return this.context.reactive(key);
   }
 
-  /** An element whose attributes wait for a source is a value of its own, shown once they are ready. */
+  /**
+   * An element whose attributes wait for a source is a value of its own, shown once they are ready.
+   * Not the root of stored markup, which is that value and waits as a whole (`SourceFlowPlan.markup`).
+   */
   private isSourceAttributeSite(element: JsxElement): boolean {
-    const own = !this.context.captureValues || (this.context.ownElements === true && element !== this.root);
+    const own = !this.context.captureValues || element !== this.root;
     return own && this.context.sources?.elementWaits(element) === true;
   }
 
