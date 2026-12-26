@@ -18,6 +18,8 @@ import type { ElementRef } from '@lynx-js/type-element-api';
 import { flushPage } from './flush';
 import { listen, unlisten } from './listeners';
 import { withOneTransform } from '../styles/own-moves';
+import { easeWhole } from './whole-easing';
+import { EASE } from '../../src/shared/easings';
 import type { Moves } from '../../src/shared/moves';
 
 /** A style at one moment: `{ opacity: 0, transform: 'translateX(40px)', offset: 0.5 }`. */
@@ -74,12 +76,17 @@ export class ElementAnimation {
 
     running.get(element)?.replaced();
     running.set(element, this);
-    this.send(START, toLynxKeyframes(frames, resting), {
+    const { steps, easing: eased } = easeWhole(toLynxKeyframes(frames, resting), easing);
+    if (Object.values(steps).some(({ transform }) => transform !== undefined)) {
+      // Android draws a plain element as a part of what it is in, and does not move it then.
+      __SetAttribute(element, 'flatten', false);
+    }
+    this.send(START, steps, {
       name: this.name,
       // The web's names, which the engine takes, though Lynx's own types call some differently.
       duration,
       delay,
-      easing,
+      easing: eased,
       fill: fill === 'auto' ? 'none' : fill,
       iterations,
       direction,
@@ -188,7 +195,7 @@ export function toLynxKeyframes(frames: Frames, resting: Moves = {}): Record<str
     const style: Record<string, string | number> = {};
     for (const [name, value] of Object.entries(moment)) {
       if (value === undefined || name === 'offset' || name === 'composite') continue;
-      style[name === 'easing' ? 'animation-timing-function' : cssName(name)] = value;
+      style[name === 'easing' ? 'animation-timing-function' : cssName(name)] = name === 'easing' && value === 'ease' ? EASE : value;
     }
     const at = `${Math.round(offsets[index]! * 10_000) / 100}%`;
     keyframes[at] = { ...keyframes[at], ...style };

@@ -43,6 +43,8 @@ export interface CssNotes {
   sides?: true;
   /** Each edge of the safe area that a style wants to be some pixels at least (`css-insets.ts`). */
   insets?: LeastInset[];
+  /** In an app that has more than one `z-index`, the classes that may make a layer of an element (`noteLifts`, `css-layers.ts`). */
+  lifts?: string[];
 }
 
 /**
@@ -129,6 +131,8 @@ export interface StyleHint extends SideHints {
   readonly fixed?: true;
   /** What its rules say of `translate`, `rotate`, `scale` and `transform`, where its own `style` may say another (`css-moves.ts`). */
   readonly moves?: { readonly group: number; readonly said: Moves };
+  /** Whether the steps of its animation ask for those (`css-moves.ts`), and in which group where its rules move it nowhere. */
+  readonly plays?: true | number;
   /** Whether it is a layer of its own, by its `opacity` or `transform`. Only for an app that has something sticky or fixed. */
   readonly layer?: boolean;
 }

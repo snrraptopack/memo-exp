@@ -47,6 +47,12 @@ it('does so for a variable that holds a sum', () => {
   expect(moving).toEqual(['--d', '--i']);
 });
 
+it('gives the page the sums in the steps of an animation, for the elements that have it', () => {
+  const { css, sums } = told('.a{animation:turn 1s}@keyframes turn{to{opacity:calc(var(--i) * .1)}}');
+  expect(css).toContain('100%{opacity:var(--aw-sum-0)}');
+  expect(sums).toEqual([{ classes: ['a'], sums: { '--aw-sum-0': 'calc(var(--i)*.1)' } }]);
+});
+
 it('works out here what never changes, also in the steps of an animation', () => {
   expect(told('.a{transition-duration:calc(2 * 80ms)}@keyframes k{to{opacity:calc(var(--o) * 1)}}:root{--o:.5}').css).toMatch(/\.16s.*opacity:0?\.5/);
 });

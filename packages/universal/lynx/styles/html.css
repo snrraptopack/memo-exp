@@ -249,10 +249,6 @@
   height: auto;
 }
 
-.aw-hidden, .aw-audio {
-  display: none;
-}
-
 /* As large as its `width` and `height` say, and as tall as they make it where the app only says how wide (`elements/canvas/`). */
 .aw-canvas {
   width: var(--auwla-canvas-width, 300px);
@@ -504,4 +500,9 @@
 @media (prefers-color-scheme: dark) {
   .aw-sheet { background-color: #26272b; }
   .aw-sheet-words { color: #f2f2f4; }
+}
+
+/* Last, to count over the `display` of a class above. One of the app's own counts over this, as in a browser. */
+.aw-hidden, .aw-audio {
+  display: none;
 }

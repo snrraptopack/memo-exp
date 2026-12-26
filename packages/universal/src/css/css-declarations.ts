@@ -10,6 +10,7 @@ import { fontByPart, sayFamilies } from './css-fonts.ts';
 import { AS_MANY_AS_FIT } from './css-hints.ts';
 import { STICKY } from './css-layers.ts';
 import { writeGradients, type MeasuredImages } from './css-gradients.ts';
+import { EASE } from '../shared/easings.ts';
 import { colorOfMix, declarationOf, nativeDeclarations, nativeVariable, valueOf, type Pair } from './css-values.ts';
 
 /** Say what the rule's declarations say in Lynx's words. Gives the pictures of it that the page has to write. */
@@ -25,6 +26,9 @@ export function rewriteDeclarations(rule: Rule, context: CssContext, paddedInset
     followColor(children);
   }
   setMixes(children, variables, mixes);
+  if (!inSteps && !context.easesApart) {
+    easeByPart(children);
+  }
   children.forEach((node, item) => {
     if (node.type !== 'Declaration') {
       return;
@@ -60,6 +64,19 @@ export function rewriteDeclarations(rule: Rule, context: CssContext, paddedInset
   widthForRatio(children);
   marginsBySide(children);
   return writeGradients(children, context, inSteps);
+}
+
+/**
+ * Say the easing of a rule that names what it moves by itself, `transition-property: opacity`, and leaves the easing out
+ * (`shared/easings.ts`).
+ */
+function easeByPart(declarations: List<CssNode>): void {
+  const said = new Set(declarations.toArray().flatMap((node) => (node.type === 'Declaration' ? [node.property] : [])));
+  for (const [kind, named] of [['transition', 'transition-property'], ['animation', 'animation-name']] as const) {
+    if (said.has(named) && !said.has(kind) && !said.has(`${kind}-timing-function`)) {
+      declarations.appendData(declarationOf([`${kind}-timing-function`, EASE]));
+    }
+  }
 }
 
 /**

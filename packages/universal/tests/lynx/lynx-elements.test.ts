@@ -962,7 +962,12 @@ function scroller(className = 'scroll') {
   };
 }
 
-const nextTimers = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+/** Waits for the timers set by now, and for those that they set in turn: equal ones come in the order they were set. */
+async function nextTimers(): Promise<void> {
+  for (let round = 0; round < 5; round += 1) {
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+  }
+}
 
 it('has a chat that is scrolled to its end drawn there at once', async () => {
   const { chat, isShownAt, lay } = scroller();
@@ -1135,7 +1140,7 @@ it('writes the gradients of the page itself for the size of the window', async (
 
 /** The page with some CSS of an app whose code has `rotate` and variables in it. */
 function styled(css: string) {
-  const [written] = movesTogether([css], 'style: "rotate: 4deg"');
+  const [written] = movesTogether([css], 'style: "rotate: 4deg; transform: none"');
   const context = cssContext([written!]);
   toLynxCss(written!, context);
   setStyleNotes(context.notes);
@@ -1160,6 +1165,34 @@ it('works out the sums with a variable for each element, and again as that chang
   expect(fake(a).styles).toContain('opacity: 1');
   // One without a sum has nothing of it.
   expect(fake(list).styles).not.toContain('--aw-sum');
+});
+
+it('tells an animation of the transform that an element has itself', () => {
+  const view = styled('.a{animation:pop 1s}.c{animation-name:pop;animation-duration:1s}.b{rotate:3deg}@keyframes pop{from{scale:0}}');
+  const [a, b, c] = [html('i', 'a', view), html('i', 'b', view), html('i', 'c', view)];
+  a.setAttribute('style', 'transform: translateX(8px)');
+  c.setAttribute('style', 'transform: translateX(8px)');
+  b.setAttribute('style', 'color: red');
+  flushPage();
+  expect(fake(a).styles).toMatch(/--aw-transform-\d+: translateX\(8px\);/);
+  expect(fake(c).styles).toMatch(/--aw-transform-\d+: translateX\(8px\);/);
+  expect(fake(b).styles).not.toContain('--aw-');
+});
+
+it('works out the variables in the frames of an animation, and has the element drawn by itself', () => {
+  const view = styled('.list{--i:1}.a{opacity:calc(var(--i) * .2)}');
+  const list = html('div', 'list', view);
+  const a = html('i', 'a', list);
+  list.setAttribute('style', '--i: 4');
+  flushPage();
+  const sent: unknown[][] = [];
+  Object.assign(globalThis, { __ElementAnimate: (_element: unknown, args: unknown[]) => sent.push(args) });
+  a.animate([{ opacity: 0 }, { opacity: 'calc(var(--i) * 0.2)' }], 100).cancel();
+  expect(sent[0]![2]).toEqual({ '0%': { opacity: 0 }, '100%': { opacity: '0.8' } });
+  expect(fake(a).attributes['flatten']).toBeUndefined();
+  a.animate({ transform: ['none', 'rotate(calc(var(--i) * 1deg))'] }, 100).cancel();
+  expect(sent[2]![2]).toMatchObject({ '100%': { transform: 'rotate(4deg)' } });
+  expect(fake(a).attributes['flatten']).toBe(false);
 });
 
 it('sums up how an element is moved by its classes and by its own style', () => {
@@ -1312,6 +1345,72 @@ it('has a head for what code puts there, and finds it again', async () => {
   expect([before, page.querySelectorAll('meta').length, page.querySelector('meta[name="theme-color"]') === meta]).toEqual([0, 1, true]);
   expect([style.textContent, page.head.children.length, page.body.contains(meta)]).toEqual(['.toast { color: red }', 2, false]);
   page.head.replaceChildren();
+});
+
+it('keeps a box a layer once it was one, where what is in it has different levels', () => {
+  const view = styled('.faded{opacity:.5}.one{z-index:2}.two{z-index:1}.menu{z-index:9}.badge{z-index:9}');
+  const layerFor = (node: InstanceType<typeof NativeNode>) => fake(node).styles.includes('z-index: 0');
+  const [pile, plain, menus, late, moved] = ['faded', '', 'faded', '', ''].map((name) => html('div', name, view));
+  for (const box of [pile!, plain!, late!]) {
+    html('i', 'one', html('div', '', box));
+    html('i', 'two', box);
+  }
+  // Two alike lie in the order they come in.
+  html('i', 'menu', menus!);
+  html('i', 'badge', menus!);
+  html('b', '', moved!).setAttribute('style', 'z-index: 3');
+  html('b', '', moved!).setAttribute('style', 'color: red; z-index: 2');
+  flushPage();
+  expect([pile!, plain!, menus!, late!, moved!].map(layerFor)).toEqual([true, false, false, false, false]);
+
+  late!.setAttribute('class', 'faded');
+  moved!.setAttribute('style', 'transform: translateX(4px)');
+  flushPage();
+  expect([plain!, late!, moved!].map(layerFor)).toEqual([false, true, true]);
+  pile!.setAttribute('class', '');
+  flushPage();
+  expect(layerFor(pile!)).toBe(true);
+});
+
+it('has nothing in the Lynx tree that shows nothing, so that its animation begins as it appears', () => {
+  const view = html('main', '', styled('.none{display:none}.row{display:flex}'));
+  const [byClass, byAttribute, byStyle, dialog, shownByClass, shownByStyle] = ['none', '', '', '', 'row', 'none']
+    .map((name, index) => html(index === 3 ? 'dialog' : 'div', name, view));
+  const all = [byClass!, byAttribute!, byStyle!, dialog!, shownByClass!, shownByStyle!];
+  const isIn = () => all.map((node) => fake(view).children.includes(node.outerElement as unknown as FakeElement));
+  byAttribute!.hidden = true;
+  byStyle!.setAttribute('style', 'color: red; display: none');
+  // A `display` of a class counts over `hidden`, and one of its own style over both.
+  shownByClass!.hidden = true;
+  shownByStyle!.setAttribute('style', 'display: block');
+  shownByStyle!.hidden = true;
+  flushPage();
+  expect(isIn()).toEqual([false, false, false, false, true, true]);
+
+  byClass!.setAttribute('class', '');
+  byAttribute!.hidden = false;
+  byStyle!.setAttribute('style', 'color: red');
+  dialog!.showModal();
+  shownByClass!.setAttribute('class', '');
+  shownByStyle!.setAttribute('style', 'display: none');
+  flushPage();
+  expect(isIn()).toEqual([true, true, true, true, false, false]);
+  dialog!.close();
+  flushPage();
+  expect(isIn()[3]).toBe(false);
+});
+
+it('works out the styles of what is on the screen again without a moment that it has none', () => {
+  const view = styled('.card{color:red}@media (min-width:600px){.card{color:blue}}');
+  const card = html('div', 'card', view);
+  flushPage();
+  const given: string[] = [];
+  const set = (globalThis as unknown as { __SetClasses(element: FakeElement, classes: string): void }).__SetClasses;
+  stubGlobal('__SetClasses', (element: FakeElement, classes: string) => { given.push(classes); set(element, classes); });
+  view.restyle();
+  flushPage();
+  expect(given).toContain(fake(card).classes);
+  expect(given.every((classes) => classes !== '')).toBe(true);
 });
 
 it('makes elements by hand, and keeps the file of a link with download that is pressed so', async () => {

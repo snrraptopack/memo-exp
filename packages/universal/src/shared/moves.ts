@@ -9,7 +9,7 @@
  */
 
 import { endOf } from './sums.ts';
-import { words } from './value-parts.ts';
+import { commaParts, words } from './value-parts.ts';
 
 /** What moves an element, in the order a browser does it. */
 export const MOVES = ['translate', 'rotate', 'scale', 'transform'] as const;
@@ -34,7 +34,7 @@ function asFunction(name: Move, value: string): string {
   if (/^(?:none|initial|unset|revert)?$/.test(value.trim())) {
     return '';
   }
-  if (name === 'transform' || new RegExp(`^${name}\\w*\\(`).test(value.trim())) {
+  if (name === 'transform' || new RegExp(`^(?:${name}\\w*\\(|var\\(--aw-(?:beside-)?${name}-)`).test(value.trim())) {
     // As a rule has it (`movesInRule`).
     return value.trim();
   }
@@ -53,9 +53,9 @@ function asFunction(name: Move, value: string): string {
   return axis === 'x' || axis === 'y' ? `rotate${axis.toUpperCase()}(${angle})` : `rotate(${angle})`;
 }
 
-/** The one `transform` that does what `moves` say. `say` may put something else for each: it gets it, or '' where it moves nothing. */
-export function asTransform(moves: Moves, say: (name: Move, said: string) => string = (_name, said) => said): string {
-  return MOVES.map((name) => say(name, asFunction(name, moves[name] ?? ''))).filter((text) => text !== '').join(' ') || 'none';
+/** The one `transform` that does what `moves` say. */
+export function asTransform(moves: Moves): string {
+  return MOVES.map((name) => asFunction(name, moves[name] ?? '')).filter((text) => text !== '').join(' ') || 'none';
 }
 
 /** What moves nothing, in the words of a `transform`. */
@@ -66,10 +66,33 @@ export const UNMOVED: Readonly<Record<Move, string>> = {
   transform: 'scale(1)',
 };
 
+/**
+ * A `transform` that moves nothing by the functions of `like`: `rotate(0deg)` for `rotate(360deg)`. Between two that have
+ * other functions a turn is lost, as `scale(1)` and `rotate(360deg)` look the same.
+ */
+export function unmovedAs(like: string): string {
+  const parts = words(like).map((part) => {
+    const name = /^(translate|rotate|scale|skew)\w*\(/.exec(part)?.[0];
+    if (name === undefined) {
+      return undefined;
+    }
+    const count = name.startsWith('rotate3d') ? 0 : commaParts(part.slice(name.length, -1)).length;
+    const nothing = name.startsWith('translate') ? '0px' : name.startsWith('scale') ? '1' : '0deg';
+    return count === 0 ? undefined : `${name}${Array<string>(count).fill(nothing).join(', ')})`;
+  });
+  return parts.length === 0 || parts.includes(undefined) ? UNMOVED.transform : parts.join(' ');
+}
+
 /** The variable that a rule takes one of them from, and an element's own style sets (`css-moves.ts`). */
 export function moveVariable(name: Move, group: number): string {
   return `--aw-${name}-${group}`;
 }
+
+/** The start of the name of a variable that says what an element has beside its animation (`css-moves.ts`). */
+export const BESIDE = '--aw-beside-';
+
+/** What names the group of a rule that gives an element only an animation which asks for them: for the page's notes alone. */
+export const PLAYS_IN = '--aw-plays-in';
 
 /** What such a rule says of each: the function that counts where no `style` says another. */
 export function movesInRule(transform: string): { readonly group: number; readonly said: Moves } | undefined {
@@ -116,7 +139,7 @@ export function transformsOf(moments: readonly MovedMoment[], resting: Moves = {
 /** What moves nothing, in as many parts as `like` has: `0 0` for a `translate: 10px 20px`. */
 function unmoved(name: Move, like: string): string {
   if (name === 'transform') {
-    return 'none';
+    return unmovedAs(like);
   }
   if (name === 'rotate') {
     return words(like).map((part, index, all) => (index === all.length - 1 ? '0deg' : part)).join(' ');

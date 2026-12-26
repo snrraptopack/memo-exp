@@ -6,6 +6,7 @@
  *   (`src/css/css-sums.ts`).
  * - **A variable in a sum or a `transform` of the element's own `style`**, where Lynx knows none.
  * - **`rotate` and the like in its own `style`**, beside what its classes say of the other three (`src/css/css-moves.ts`).
+ * - **A variable in the frames of `element.animate()`**, where Lynx knows none either.
  * - **A gradient that depends on the size of the box**, in the apps that have one (`gradients.ts`).
  *
  * All of it depends on what is around the element, or on its classes. So it is done once the page is put together, before
@@ -14,6 +15,7 @@
  */
 import { endOf, isLostSum, sumsIn, withSumsWorkedOut } from '../../src/shared/sums';
 import { isOwnMove, MOVES, moveVariable, asTransform, UNMOVED, type Move, type Moves } from '../../src/shared/moves';
+import type { Frames } from '../tree/animate';
 import { beforeFlush } from '../tree/flush';
 import { variablesIn } from '../tree/native-style';
 import type { NativeNode } from '../tree/native-tree';
@@ -56,9 +58,16 @@ function isLive(node: NativeNode, style: string): boolean {
     || (stylesMove() && movesOfRules(node) !== undefined) || gradients?.isIn(node, style) === true;
 }
 
-function movesOfRules(node: NativeNode): { readonly group: number; readonly said: Moves } | undefined {
+function movesOfRules(node: NativeNode): { readonly group: number; readonly said: Moves; readonly plays?: true } | undefined {
   const { shownClasses, parentNode } = node;
-  return shownClasses === '' ? undefined : hintsOf({ allClasses: shownClasses, shownClasses, parentNode }).moves;
+  if (shownClasses === '') {
+    return undefined;
+  }
+  const { moves, plays } = hintsOf({ allClasses: shownClasses, shownClasses, parentNode });
+  if (plays === undefined || (moves === undefined && plays === true)) {
+    return moves;
+  }
+  return { ...(moves ?? { group: Number(plays), said: {} }), plays: true };
 }
 
 /** What a rule says of a move, where that is one of the values that the page works out. */
@@ -166,20 +175,22 @@ function withMovesBeside(node: NativeNode, style: string): string {
   if (rules === undefined) {
     return withOwnMoves(style);
   }
-  const { group, said } = rules;
+  const { group, said, plays } = rules;
   const own = movesIn(style);
   const names = Object.keys(own) as Move[];
   const moved = node.live?.moved.get(group) ?? new Set<Move>();
   // What an element around it sets for the same rules is not for this one.
   const around = movedAround(node, group);
-  // A `transform` alone takes the place of the one in a rule, as in a browser.
-  const isBeside = moved.size > 0 || around !== undefined || (names.length > 0 && [...names, ...Object.keys(movesBeside(node))].some(isOwnMove));
+  // A `transform` alone takes the place of the one in a rule, as in a browser. Only an animation has to know of it.
+  const isBeside = moved.size > 0 || around !== undefined
+    || (names.length > 0 && (plays === true || [...names, ...Object.keys(movesBeside(node))].some(isOwnMove)));
   if (!isBeside) {
     return withOwnMoves(style);
   }
-  if (names.some((name) => said[name] === undefined)) {
-    // A library may set one that the app's own code never does, and that no rule leaves room for.
-    return `${withoutMoves(style)}; transform: ${asTransform({ ...movesBeside(node), ...own })};`;
+  // Its rules move it nowhere, or a library sets one that the app's own code never does: no rule leaves room for that.
+  const whole = names.some((name) => said[name] === undefined) ? `; transform: ${asTransform({ ...movesBeside(node), ...own })};` : '';
+  if (whole !== '' && plays !== true) {
+    return withoutMoves(style) + whole;
   }
 
   let variables = '';
@@ -196,7 +207,7 @@ function withMovesBeside(node: NativeNode, style: string): string {
     node.live.moved.set(group, moved);
     renewLiveStylesWithin(node);
   }
-  return variables + withoutMoves(style);
+  return variables + withoutMoves(style) + whole;
 }
 
 /** What moves nothing. */
@@ -215,6 +226,16 @@ function movedAround(node: NativeNode, group: number): ReadonlySet<Move> | undef
 function movesBeside(node: NativeNode): Moves {
   const said = stylesMove() ? movesOfRules(node)?.said : undefined;
   return Object.fromEntries(Object.entries(said ?? {}).filter(([, value]) => !IS_STILL.test(value!)).map(([name, value]) => [name, workedOut(value!, node)]));
+}
+
+function framesAt(node: NativeNode, frames: Frames): Frames {
+  const known = <Value>(value: Value): Value => (
+    typeof value === 'string' && value.includes('var(') ? withSumsWorkedOut(resolved(value, node) ?? value) as Value : value
+  );
+  const knownIn = <Given extends object>(given: Given) => Object.fromEntries(
+    Object.entries(given).map(([name, value]) => [name, Array.isArray(value) ? value.map(known) : known(value)]),
+  );
+  return (Array.isArray(frames) ? frames.map(knownIn) : knownIn(frames)) as Frames;
 }
 
 // ---- Variables -----------------------------------------------------------------------------------
@@ -264,4 +285,5 @@ workOutStylesBy({
   renewWithin: renewLiveStylesWithin,
   tellVariables,
   movesBeside,
+  framesAt,
 });

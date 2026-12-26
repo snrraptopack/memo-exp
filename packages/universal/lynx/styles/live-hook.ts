@@ -4,6 +4,7 @@
  */
 import type { Size } from '../../src/shared/gradients';
 import type { Move, Moves } from '../../src/shared/moves';
+import type { Frames } from '../tree/animate';
 import type { NativeNode } from '../tree/native-tree';
 
 /** What is kept for an element that has any of it. */
@@ -33,6 +34,8 @@ interface LiveStyles {
   tellVariables(node: NativeNode, before: string, now: string): void;
   /** How its classes move an element, for an animation that says nothing of it. */
   movesBeside(node: NativeNode): Moves;
+  /** The frames of `element.animate()` with what their variables are at `node`: Lynx knows none in them. */
+  framesAt(node: NativeNode, frames: Frames): Frames;
 }
 
 export let liveStyles: LiveStyles | undefined;

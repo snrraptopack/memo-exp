@@ -35,7 +35,6 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | A [Google font](../writing/html.md#google-fonts) whose cut follows the size of the text, `opsz,wght@12..96,400..800` | both | name one cut in its address: `opsz,wght@48,400;48,800` |
 | `@starting-style` | both | a `@keyframes` animation |
 | `animate()` on a part of an `<svg>`, such as a `<circle>` | both | it throws an error; put a `<div>` over the drawing and move that, or use a CSS `transition` |
-| A variable in the steps of `@keyframes`, and an element's own `rotate` while such an animation moves it | both | the step moves nothing, and the `rotate` waits until the animation is over; use [`animate()`](../writing/motion.md) |
 | `mix-blend-mode` | both | the colors are not mixed; choose the mixed color yourself |
 | `clip-path: polygon(…)`, and any `clip-path` that moves | both | nothing is cut; use an `<svg>`, or `mask-image` |
 | Depth in a turn: `perspective`, also as `perspective(…)` in a `transform` | both | the first looks flat, and with the second the whole `transform` is left out; use `rotateY()` alone, which looks flat |
@@ -109,8 +108,6 @@ The small ones first.
   (`lynx/styles/style-notes.ts`). Note `display`, `position` and `overflow` there, as is done for a few already, and answer from it in
   `lynx/window/computed-style.ts`. `IntersectionObserver` then knows what `overflow: hidden` cuts away.
 - **A pattern from a text.** Give the page a `RegExp` that spells out `\p{…}`, only when the app makes one with `u`. The lists are large.
-- **Variables in `@keyframes`.** The page can play such an animation with `lynx/tree/animate.ts`, with the variables worked out for the element
-  (`lynx/styles/live-styles.ts`). The build has to note the rules with an `animation` that asks for one, and the steps.
 - **A part of an `<svg>` that is animated.** Draw the picture again for each frame, as a CSS `transition` on it does.
 - **To say so.** The build knows each style in this list, so it can name the file and the line of one that will not show.
 

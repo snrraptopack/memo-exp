@@ -532,6 +532,10 @@ of the size is for the outer one, so the inner one takes it back in its own styl
 and the inner box kept the limit of the outer. It was then never taller, and a list with a `max-height` did not scroll. `NO_LIMIT`
 (`src/shared/lynx-names.ts`) is what lifts a limit, in the CSS, in an element's own `style` and here.
 
+**What shows nothing is not in Lynx's tree.** An element with `display: none` by a class or its own `style`, one that is `hidden`, and a closed
+`<dialog>` are left out by what holds them (`NativeNode.isUnshown`, `flow.ts`). Lynx runs the animation of an element that is only hidden, so
+a dialog came without its entrance. It also keeps the room of one in a grid. A box in a `<view>` or another tag of Lynx's own is only hidden.
+
 **`z-index` in a scroll view.** Lynx hangs an element with a `z-index` in the nearest stacking context
 (`Element::IsStackingContextNode`), and a scroll view is none by itself. So the element left it for the page: it did not scroll, and
 on Android a sticky header with a `z-index` moved down by as much as the page scrolled. Every scroll view of ours has the class
@@ -558,6 +562,12 @@ where they were. A store's page faded while the next one loaded, and its filter 
 no rule is for the box without its state, `ruleWithoutState` writes one. A tag alone gets none, which would make layers of all of them, but
 `main` does: a page has one.
 
+**A pile of boxes must stay a layer.** Lynx sorts what is in a layer by `z-index`. As the box stops being one, Lynx takes it off the list of
+those to sort, but leaves the mark that it is on it (`ElementContainer::ZIndexChanged`, 4.3). The next time the same `opacity`, `transform` or
+animation makes it a layer, nothing in it is sorted, and a deck of cards lay upside down, on both hosts.
+[piles.ts](../packages/universal/lynx/layout/piles.ts) gives such a box a `z-index` of 0 for good the first time it may be a layer. Only one that
+holds two different levels gets it. The build says which classes may make a layer (`noteLifts`), and whether the app has two levels at all.
+
 **What is `position: fixed` has to be hung in the window again.** Lynx hangs such an element in the page itself, where nothing scrolls it. With
 a `z-index` it goes along as well when a box around it becomes a layer. As the box is one no more, Lynx hands it to the next layer out, which is
 the page's scroll view: a button in the corner of the window then scrolled away. Every page that slides in is such a box.
@@ -569,9 +579,8 @@ look for the right place. Both come before the drawing. An app with no such elem
   as 0 by 0. The second time a chat was opened, it was empty.
 - Not noticed: a CSS `@keyframes` animation that makes a layer of a box around such an element.
 
-**The keyboard is no other window size.** It takes its room from the page, which may then pass a height that a `@media` names. The page takes
-all classes off and on again for that (`undress`, `restyle` in `page.ts`), and with them the field from the keyboard. So a page that only
-becomes shorter while a field has the focus keeps its styles, as in a browser. Widths and heights are kept apart in the notes (`breakpoints`).
+**The keyboard is no other window size.** It takes its room from the page, which may then pass a height that a `@media` names. Working
+the styles out again for that (`restyle` in `page.ts`) may take the field from the keyboard. So a page that only becomes shorter while a field has the focus keeps its styles, as in a browser. Widths and heights are kept apart in the notes (`breakpoints`).
 
 **A field that Lynx moves all the same keeps the focus** on Android: `FieldFocus.java` gives it back as the view is on the screen again, and the
 page hears of neither. While `auwla android --watch` runs, the report has each time a field got or lost the focus, with the calls that led to it.
@@ -744,10 +753,10 @@ whose scrolling the app listens to gets all its rows at once, as a chat opens at
 afterwards, so an emoji button pressed three times opened, closed and opened its panel, with a stop of seconds each time. In a report of
 22 December 2026 the screen stood still for 18 s this way.
 
-**A turned phone or a resized window** needs its `@media` styles worked out again, which Lynx does not do. Giving an element its
-classes again is not enough: Lynx kept what the old rules gave, and Kasa showed its phone and its desktop layout over each other. So the
-page takes all classes off, flushes, and puts them back, outside Lynx's own layout (`page.ts`). It does so only as the page passes a size
-that a `@media` names, or turns (`stylesDiffer`).
+**A turned phone or a resized window** needs its `@media` styles worked out again. Lynx marks the elements for that by itself
+(`RefreshStyle`), and each is given the classes it has once more, outside Lynx's own layout (`restyle` in `page.ts`), so that what Auwla
+works out from them follows. That happens only as the page passes a size that a `@media` names, or turns (`stylesDiffer`). The classes must
+not come off in between: every animation then began again, and for a frame nothing had a style.
 
 **Laying out text is most of Lynx's own part** in this measurement: 150 ms for a list without its texts, and 1,050 ms with them. The
 app's classes made no difference. This may well be the test machine's fonts.
@@ -847,11 +856,35 @@ declaration. The build works out what never changes, and gives each of the other
 ([css-sums.ts](../packages/universal/src/css/css-sums.ts)). The page sets it for each element, and again as a variable around it changes
 ([live-styles.ts](../packages/universal/lynx/styles/live-styles.ts)).
 
+**Animations.** `var()` works in the steps of `@keyframes`, but not at the very start and end: there Lynx takes the text `var(…)` itself, which
+says nothing. The element stops a little before its end, and does not wait at its start during a delay. So a step with a variable is written
+twice, 0.01% apart, and an easing keeps the outer one from being reached ([css-steps.ts](../packages/universal/src/css/css-steps.ts)).
+
+While an animation moves an element, its `transform` is that of the steps alone. They ask for what is beside them in variables, which the rules
+of the element set: `--aw-beside-rotate-0: rotate(3deg)`. A rule with an `animation-name` of its own would start the animation again whenever
+its class comes or goes. An element with a `transform` of its own tells it in `--aw-transform-0` (`plays`,
+[css-notes.ts](../packages/universal/src/css/css-notes.ts)).
+
+**Easings.** Three things differ, and [css-easings.ts](../packages/universal/src/css/css-easings.ts) and
+[easings.ts](../packages/universal/src/shared/easings.ts) make them the same as in a browser:
+
+- `ease`, and no easing at all, run as `linear`. They are written as `cubic-bezier(0.25, 0.1, 0.25, 1)`.
+- An animation's easing counts from each step to the next. Android takes it once, for all steps together. So the steps say it, and the
+  animation is `linear`.
+- The easing of `animate()` is for all frames together. The desktop takes it from each to the next. So the page cuts the curve at the frames
+  ([whole-easing.ts](../packages/universal/lynx/tree/whole-easing.ts)).
+
+Android draws a plain element as a part of the one around it, and then `animate()` does not move it. So it sets `flatten` to `false` for frames
+with a `transform` ([animate.ts](../packages/universal/lynx/tree/animate.ts)).
+
+Lynx mixes two colors so that what is between them is lighter than in a browser. `-x-animation-color-interpolation: linearRGB` helps on Android
+alone, and makes a color that comes from `transparent` too dark. So it is not used.
+
 What the page does of all this is in two files that only the apps that need them get (`leavesStyles`,
 [native-build.ts](../packages/universal/src/build/native-build.ts)). What Lynx takes of a variable is little:
 
 - as a whole function, `var(--a, scale(1))`, but not in one that stands for another variable, `var(--a, rotate(var(--b)))`
-- in an element's own `style` not in a `transform` or a `calc()`, and in `@keyframes` nowhere
+- in an element's own `style` not in a `transform` or a `calc()`, and in the frames of `animate()` nowhere
 - one that is taken away from a `style` keeps its last value, so the page says what counts without it
 
 Lightning CSS, which takes the nested rules apart, makes one `transform` of a rule's `rotate` and `transform` by itself, and wrongly:

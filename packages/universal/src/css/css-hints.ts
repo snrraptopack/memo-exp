@@ -8,7 +8,7 @@ import { isLayerBy } from './css-layers.ts';
 import type { CssNotes, StyleHint } from './css-notes.ts';
 import { classesAround, classesOfSubject, isForPage, isForPart, isTransientSelector } from './css-selectors.ts';
 import { valueOf } from './css-values.ts';
-import { movesInRule, UNMOVED, type Move } from '../shared/moves.ts';
+import { movesInRule, PLAYS_IN, UNMOVED, type Move } from '../shared/moves.ts';
 
 /** What gives an element a size or an edge of its own. */
 const BOX_PROPERTY = /^(?:padding|border|width|height|min-width|min-height|background-image|box-shadow|margin|transform|aspect-ratio)(?!-(?:color|collapse))/;
@@ -34,7 +34,7 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays }
       delete hint[name];
     }
   };
-  rule.block.children.forEach((node) => {
+  rule.block.children.forEach((node, item, list) => {
     if (node.type !== 'Declaration') {
       return;
     }
@@ -47,6 +47,13 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays }
       if (moves !== undefined) {
         hint.moves = moves;
       }
+    }
+    if (/^animation(?:-name)?$/.test(node.property) && /-aw\d/.test(value)) {
+      hint.plays ??= true;
+    }
+    if (node.property === PLAYS_IN) {
+      hint.plays = Number(value);
+      list.remove(item);
     }
     const across = acrossBy(node.property, value);
     if (across !== undefined && (across !== 'start' || node.property !== 'margin' || value !== '0')) {

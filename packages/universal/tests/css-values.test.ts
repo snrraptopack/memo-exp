@@ -76,7 +76,7 @@ it('gives units and colors in the words Lynx knows', () => {
 });
 
 it('says an accent color and a sum in Lynx\'s words', () => {
-  expect(native('transition', 'translate 0.15s, opacity 1s')).toEqual(['transition: transform 0.15s, opacity 1s']);
+  expect(native('transition', 'translate 0.15s linear, opacity 1s ease-in')).toEqual(['transition: transform 0.15s linear, opacity 1s ease-in']);
   expect(native('accent-color', 'var(--accent)')).toEqual(['--aw-accent: var(--accent)']);
   expect(native('width', 'min(440px, 100vw - 24px)')).toEqual(['width: 440px', 'max-width: calc(100vw - 24px)']);
 });
@@ -94,7 +94,7 @@ it('takes a grid area apart into its lines, as Lynx knows only those', () => {
 });
 
 it('moves everything but the color of words', () => {
-  expect(native('transition', 'color .2s, opacity .2s ease')).toEqual(['transition: opacity .2s ease']);
+  expect(native('transition', 'color .2s, opacity .2s ease-in')).toEqual(['transition: opacity .2s ease-in']);
   expect(native('transition', 'color .2s')).toEqual(['transition: none']);
-  expect(native('transition', 'all .2s')[0]).toStartWith('transition: opacity .2s, transform .2s, background-color .2s');
+  expect(native('transition', 'all .2s linear')[0]).toStartWith('transition: opacity .2s linear, transform .2s linear, background-color .2s linear');
 });

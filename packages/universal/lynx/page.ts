@@ -431,10 +431,6 @@ export function renderPage(app: NativeApp): void {
         clearTimeout(restyling);
         restyling = setTimeout(() => {
           if (!isDestroyed()) {
-            if (before !== undefined) {
-              mounted?.root.undress();
-              flushPage();
-            }
             mounted?.root.restyle();
             flushPage();
             recheckSticky();

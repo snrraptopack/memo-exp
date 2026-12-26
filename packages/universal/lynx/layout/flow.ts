@@ -390,7 +390,7 @@ export class Flow implements GrowingBox {
         const element = this.rawText(child);
         return element === undefined ? [] : [{ element }];
       }
-      if (child.outerElement === undefined) {
+      if (child.outerElement === undefined || child.isUnshown) {
         return [];
       }
       return [{ element: this.elementIn('words', child) }];
@@ -449,9 +449,8 @@ export class Flow implements GrowingBox {
       if (child.nodeType === TEXT) {
         line.push(child);
       } else if (child.outerElement !== undefined) {
-        // Detach `display: none` children from the native parent so Lynx's CSS Grid immediately
-        // collapses `auto` tracks instead of leaving stale whitespace until a window resize.
-        if (child.allClasses !== '' && hintsOf(child).display === 'none') {
+        // Lynx's grid would keep the room of one that is only hidden until the window has another size.
+        if (child.isUnshown) {
           continue;
         }
         if (!flex && isInLine(child)) {
@@ -737,7 +736,7 @@ function classesByRow(rows: RowShares, children: readonly NativeNode[]): Map<Nat
   const classes = rowClasses(rows, inRows.map((child) => {
     const hints = child.nodeType === TEXT || child.allClasses === '' ? {} as Hints : hintsOf(child);
     return {
-      isOut: hints.apart === true || hints.display === 'none',
+      isOut: hints.apart === true || (child.nodeType !== TEXT && child.isUnshown),
       row: hints.row,
       down: hints.selfDown,
       givesWay: hints.scroll !== undefined || hints.heightAtLeast === false,
@@ -775,7 +774,7 @@ function isScrolledByApp(node: NativeNode): boolean {
 /** Whether `node` stands in a line, with the words beside it. */
 function isInLine(node: NativeNode): boolean {
   const { display, apart } = hintsOf(node);
-  if (apart === true || display === 'flex' || display === 'block' || display === 'none') {
+  if (apart === true || display === 'flex' || display === 'block' || node.isUnshown) {
     return false;
   }
   return LINE_TAGS.has(node.localName) || PIECE_TAGS.has(node.localName) || node.localName === BREAK_TAG || display !== undefined;

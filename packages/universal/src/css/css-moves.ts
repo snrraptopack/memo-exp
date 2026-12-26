@@ -11,7 +11,9 @@
  * - **Of two that may meet on one element**, `.tilted { rotate: 3deg }` and `.big { scale: 1.2 }`, there is a rule for
  *   both, `.tilted.big`.
  * - **An animation** names what the element has beside it. `@keyframes spin { to { rotate: 360deg } }` on a box with a
- *   `translate` gets steps of its own with that in them, or the box would leave its place while it turns.
+ *   `translate` gets steps of its own with that in them, or the box would leave its place while it turns. What only some of
+ *   those boxes have, `.box.big { scale: 1.2 }`, the steps take from a variable that each of these rules sets. With an
+ *   animation of its own for `.big` it would start again as the class comes and goes.
  *
  * - **What the app's code says of an element**, in its `style`, counts beside its rules too. So in an app whose code says any,
  *   a rule asks for each in a variable: `transform: var(--aw-rotate-2, rotate(3deg)) var(--aw-scale-2, scale(1))`. The page
@@ -22,10 +24,11 @@
  * that uses none of the three is left as it is.
  */
 import { generate, List, parse, walk, type Atrule, type CssNode, type Rule, type Selector } from 'css-tree';
-import { asTransform, isOwnMove, MOVES, moveVariable, UNMOVED, transformsOf, type Move, type Moves } from '../shared/moves.ts';
+import { asTransform, BESIDE, isOwnMove, MOVES, moveVariable, PLAYS_IN, UNMOVED, unmovedAs, transformsOf, type Move, type Moves } from '../shared/moves.ts';
 import { rulesIn, takeDeclaration, type ReadRule } from './css-read.ts';
 import { TAG_CLASSES } from './css-classes.ts';
 import { classesIn, isTransientPart, isTransientSelector } from './css-selectors.ts';
+import { animationsIn, isAnimation, placesOf, stepsOf } from './css-steps.ts';
 import { declarationOf, valueOf } from './css-values.ts';
 import { commaParts, words } from '../shared/value-parts.ts';
 
@@ -43,7 +46,7 @@ export function movesTogether(files: readonly string[], code = ''): string[] {
 }
 
 /** Whether an app's code sets this style of an element: `style="rotate: {tilt}deg"`, `box.style.rotate = …`. */
-function saysInCode(name: Move, code: string): boolean {
+export function saysInCode(name: string, code: string): boolean {
   // `{ scale: [1, 2] }` is for `animate()`, which has its own way.
   return new RegExp(`(?<![\\w-])${name}(?:["']?\\s*[:,](?!\\s*\\[)|\\s*=[^=])`).test(code);
 }
@@ -58,27 +61,60 @@ export function movesAsTransform(asts: readonly CssNode[], byCode: ReadonlySet<M
 
   const animations = asts.flatMap(animationsOf);
   const steps = new Set(animations.flatMap(({ atrule }) => stepsOf(atrule)));
-  const own = apartBySelector(rules.filter(({ rule }) => !steps.has(rule)), byCode.size > 0);
+  const apart = apartBySelector(rules.filter(({ rule }) => !steps.has(rule)), byCode.size > 0);
+  const own = withPlays(apart, animations);
   const all = byCode.size === 0 ? own : withRest(own);
   const moving = [...all, ...meetings(all)].map((rule) => ({ rule, moves: movesOf(rule.said), all: {} as Moves }));
   for (const one of moving) {
     one.all = { ...inherited(one.rule, moving), ...one.moves };
   }
 
-  animateBesides(animations, moving.map(({ rule, all }) => ({ rule, all })));
-  const saying = moving.filter(({ rule, moves }) => Object.keys(moves).length > 0 || rule.said.has(AT_REST));
+  const saying = moving.filter(({ rule, moves }) => (
+    Object.keys(moves).length > 0 || rule.said.has(AT_REST) || (byCode.size > 0 && rule.said.has(PLAYS))
+  ));
+  const beside = besideAnimations(animations, moving);
+  const inSteps = (one: (typeof moving)[number]) => beside.get(one) ?? one.all;
+  const stillOf = (rule: ReadRule) => (rule.said.has(PLAYS) ? stillAs(animations, rule) : UNMOVED.transform);
   if (byCode.size === 0) {
+    animateBesides(animations, moving.map((one) => ({ rule: one.rule, resting: inSteps(one) })));
     saying.filter(({ all }) => Object.keys(all).some(isOwnMove)).forEach(({ rule, all }) => sayTransform(rule.block, all));
     return;
   }
-  groupsOf(saying).forEach((group, index) => {
-    const names = new Set([...byCode, ...group.flatMap(({ all }) => Object.keys(all) as Move[])]);
-    if ([...names].some(isOwnMove)) {
-      group.forEach(({ rule, all }) => sayTransform(rule.block, all, (name, said) => (
-        names.has(name) ? `var(${moveVariable(name, index)}, ${said || UNMOVED[name]})` : ''
-      )));
-    }
+  const written = groupsOf(saying).flatMap((group, index) => {
+    const names = MOVES.filter((name) => byCode.has(name) || group.some(({ all }) => all[name] !== undefined));
+    // An element's own `style` counts before all of them.
+    const orOwn = (moves: Moves, still?: string) => Object.fromEntries(names.map((name) => (
+      [name, `var(${moveVariable(name, index)}, ${asOne(name, moves[name], still)})`]
+    ))) as Moves;
+    return group.map((one) => {
+      if (!names.some(isOwnMove)) {
+        return { rule: one.rule, moves: one.all, resting: inSteps(one) };
+      }
+      const resting = orOwn(inSteps(one), stillOf(one.rule));
+      const isStill = Object.keys(one.all).length === 0 && !one.rule.said.has(AT_REST);
+      if (isStill) {
+        // A `transform` that moves nothing would make a layer of the element for good, which it is in no browser.
+        one.rule.block.appendData(declarationOf([PLAYS_IN, String(index)]));
+      }
+      return { rule: one.rule, moves: isStill ? {} : orOwn(one.all), resting };
+    });
   });
+  animateBesides(animations, written);
+  written.filter(({ moves }) => Object.keys(moves).some(isOwnMove)).forEach(({ rule, moves }) => sayTransform(rule.block, moves));
+}
+
+/** One of the four as a `transform` has it, also where it moves nothing: as `still`, for a `transform`. */
+function asOne(name: Move, value: string | undefined, still = UNMOVED.transform): string {
+  const written = asTransform({ [name]: value });
+  return written !== 'none' ? written : name === 'transform' ? still : UNMOVED[name];
+}
+
+/** The `transform` that moves nothing, as the animations of a rule have it. */
+function stillAs(animations: readonly Animation[], rule: ReadRule): string {
+  const said = animations.filter(({ name }) => namesAnimation(rule, name))
+    .flatMap(({ atrule }) => stepsOf(atrule).map((step) => movesOf(saidIn(step)).transform))
+    .find((transform) => transform !== undefined && transform !== 'none');
+  return said === undefined ? UNMOVED.transform : unmovedAs(said);
 }
 
 /** What a rule says of the four. */
@@ -88,10 +124,10 @@ function movesOf(said: ReadonlyMap<string, string>): Moves {
 }
 
 /** Put one `transform` where a rule says any of the four. */
-function sayTransform(block: List<CssNode>, moves: Moves, say?: (name: Move, said: string) => string): void {
+function sayTransform(block: List<CssNode>, moves: Moves): void {
   const isImportant = block.toArray().some((node) => node.type === 'Declaration' && MOVES.includes(node.property as Move) && node.important !== false);
   MOVES.forEach((name) => takeDeclaration(block, name));
-  const written = declarationOf(['transform', asTransform(moves, say)]);
+  const written = declarationOf(['transform', asTransform(moves)]);
   if (written.type === 'Declaration') {
     written.important = isImportant;
   }
@@ -158,6 +194,19 @@ function withRest(rules: readonly ReadRule[]): ReadRule[] {
     })
   ));
   return [...resting, ...rules];
+}
+
+// ---- The rules that give an element an animation -------------------------------------------------
+
+/** What a rule of `withPlays` says besides. */
+const PLAYS = ' plays';
+
+/** `rules`, where those that give an element an animation which moves it say so. */
+function withPlays(rules: readonly ReadRule[], animations: readonly Animation[]): ReadRule[] {
+  const known = new Map(animations.map(({ name, atrule }) => [name, stepsOf(atrule).some((step) => Object.keys(movesOf(saidIn(step))).length > 0)]));
+  return rules.map((rule) => (
+    animations.some(({ name }) => known.get(name) && namesAnimation(rule, name)) ? { ...rule, said: new Map([...rule.said, [PLAYS, '']]) } : rule
+  ));
 }
 
 /** The rules in groups of those that may count for one element. */
@@ -265,7 +314,9 @@ function compoundsOf(selector: Selector): CssNode[][] {
  * They stand behind the later one.
  */
 function meetings(rules: readonly ReadRule[]): ReadRule[] {
-  const single = rules.filter((rule) => selectorsOf(rule).length === 1 && (Object.keys(movesOf(rule.said)).length > 0 || rule.said.has(AT_REST)));
+  const single = rules.filter((rule) => selectorsOf(rule).length === 1 && (
+    Object.keys(movesOf(rule.said)).length > 0 || rule.said.has(AT_REST) || rule.said.has(PLAYS)
+  ));
   const made: ReadRule[] = [];
   const orders = new Map(rules.map((rule, index) => [rule, index]));
   const keyOf = (rule: ReadRule) => keyFor(selectorsOf(rule)[0]!, rule.media);
@@ -298,7 +349,8 @@ function meet(first: ReadRule, second: ReadRule): ReadRule | undefined {
   const isHeavier = first.said.has(AT_REST) && !second.said.has(AT_REST) && (first.file !== second.file || weightOfRule(first) > weightOfRule(second));
   const says = isHeavier
     ? Object.keys(other).length > 0
-    : Object.keys(other).some((name) => !(name in one)) && Object.keys(one).some((name) => !(name in other));
+    : (Object.keys(other).some((name) => !(name in one)) && Object.keys(one).some((name) => !(name in other)))
+      || (first.said.has(PLAYS) && Object.keys(other).length > 0) || (second.said.has(PLAYS) && Object.keys(one).length > 0);
   const counts = weightFor(first, second) !== undefined || weightFor(second, first) !== undefined;
   // One of them for a window of some size is for that window with the other one. Two of those may never be together.
   // Two that only say a `transform` are as in a browser already.
@@ -367,24 +419,60 @@ function animationsOf(ast: CssNode): Animation[] {
   walk(ast, {
     visit: 'Atrule',
     enter(atrule, _item, list) {
-      if (/keyframes$/.test(atrule.name) && atrule.prelude !== null && atrule.block !== null && list !== null) {
-        found.push({ name: generate(atrule.prelude), atrule, list });
+      if (isAnimation(atrule) && list !== null) {
+        found.push({ name: generate(atrule.prelude!), atrule, list });
       }
     },
   });
   return found;
 }
 
-function stepsOf({ block }: Atrule): Rule[] {
-  return block!.children.toArray().filter((node): node is Rule => node.type === 'Rule');
-}
-
 function saidIn(step: Rule): Map<string, string> {
   return new Map(step.block.children.toArray().flatMap((node) => (node.type === 'Declaration' ? [[node.property, valueOf(node)] as const] : [])));
 }
 
+/** What the steps of an animation take for a move that not all of its elements have the same of. */
+function besideVariable(name: Move, index: number): string {
+  return `${BESIDE}${name}-${index}`;
+}
+
+/**
+ * What an element has beside its animation, for each rule that gives it one, where other rules for the same element say
+ * more. The steps take that from variables, and each of those rules sets them.
+ */
+function besideAnimations(animations: readonly Animation[], all: readonly (Moving & { readonly all: Moves })[]): Map<Moving, Moves> {
+  const found = new Map<Moving, Moves>();
+  for (const one of all.filter(({ rule }) => rule.said.has(PLAYS))) {
+    const moved = animations.filter(({ name }) => namesAnimation(one.rule, name)).map(({ atrule }) => stepsOf(atrule).map(saidIn).map(movesOf));
+    const others = all.filter((other) => (
+      Object.keys(other.moves).length > 0 && !other.rule.said.has(PLAYS) && weightFor(other.rule, one.rule) !== undefined
+    ));
+    const differing = MOVES.filter((name) => (
+      moved.some((steps) => isSeenBeside(name, steps)) && others.some((other) => asOne(name, other.all[name]) !== asOne(name, one.all[name]))
+    ));
+    if (![...differing, ...moved.flat().flatMap((moves) => Object.keys(moves))].some(isOwnMove) || differing.length === 0) {
+      continue;
+    }
+    const index = found.size;
+    const still = stillAs(animations, one.rule);
+    for (const { rule, all: moves } of [one, ...others]) {
+      differing.forEach((name) => rule.block.appendData(declarationOf([besideVariable(name, index), asOne(name, moves[name], still)])));
+    }
+    found.set(one, {
+      ...one.all,
+      ...Object.fromEntries(differing.map((name) => [name, `var(${besideVariable(name, index)}, ${asOne(name, undefined, still)})`])),
+    });
+  }
+  return found;
+}
+
+/** Whether a move of the element shows while an animation with these steps runs: not one that it says itself from its start to its end. */
+function isSeenBeside(name: Move, steps: readonly Moves[]): boolean {
+  return steps.length < 2 || steps[0]![name] === undefined || steps.at(-1)![name] === undefined;
+}
+
 /** Say the moves of each animation as Lynx takes them, once for each different `transform` of the elements that have it. */
-function animateBesides(animations: readonly Animation[], rules: readonly { readonly rule: ReadRule; readonly all: Moves }[]): void {
+function animateBesides(animations: readonly Animation[], rules: readonly { readonly rule: ReadRule; readonly resting: Moves }[]): void {
   let made = 0;
   for (const { name, atrule, list } of animations) {
     const moved = stepsOf(atrule).map(saidIn).map(movesOf);
@@ -392,15 +480,14 @@ function animateBesides(animations: readonly Animation[], rules: readonly { read
       continue;
     }
     const copies = new Map<string, string>();
-    for (const { rule, all } of rules) {
-      const names = Object.keys(all) as Move[];
+    for (const { rule, resting } of rules) {
+      const names = Object.keys(resting) as Move[];
       const isOurs = [...names, ...moved.flatMap((moves) => Object.keys(moves))].some(isOwnMove);
-      // What the animation says from its start to its end is not seen while it runs.
-      const isSeen = names.some((move) => moved[0]![move] === undefined || moved.at(-1)![move] === undefined || moved.length < 2);
+      const isSeen = names.some((move) => isSeenBeside(move, moved));
       if (!isOurs || !isSeen || !namesAnimation(rule, name)) {
         continue;
       }
-      const key = JSON.stringify(all);
+      const key = JSON.stringify(resting);
       let copy = copies.get(key);
       if (copy === undefined) {
         copy = `${name}-aw${++made}`;
@@ -408,7 +495,7 @@ function animateBesides(animations: readonly Animation[], rules: readonly { read
         const written = parse(generate(atrule), { context: 'atrule' }) as Atrule;
         written.prelude = parse(copy, { context: 'atrulePrelude', atrule: atrule.name }) as Atrule['prelude'];
         list.appendData(written as CssNode);
-        sayMoments(written, all);
+        sayMoments(written, resting);
       }
       renameAnimation(rule, name, copy);
     }
@@ -419,7 +506,7 @@ function animateBesides(animations: readonly Animation[], rules: readonly { read
 }
 
 function namesAnimation({ said }: ReadRule, name: string): boolean {
-  return ['animation', 'animation-name'].some((property) => commaParts(said.get(property) ?? '').some((one) => words(one).includes(name)));
+  return ['animation', 'animation-name'].some((property) => animationsIn(said.get(property) ?? '', new Set([name])).length > 0);
 }
 
 function renameAnimation({ block }: ReadRule, name: string, copy: string): void {
@@ -432,17 +519,12 @@ function renameAnimation({ block }: ReadRule, name: string, copy: string): void 
   });
 }
 
-/** Where a step stands, from 0 to 1: `from`, `40%`, or several. */
-function placesOf(step: Rule): number[] {
-  return generate(step.prelude).split(',').map((text) => (text.trim() === 'from' ? 0 : text.trim() === 'to' ? 1 : parseFloat(text) / 100));
-}
-
 /** Say the moves of an animation as one `transform` at each moment that names any. */
 function sayMoments(atrule: Atrule, resting: Moves): void {
   const { children } = atrule.block!;
   apartByPlace(children);
   const moments = stepsOf(atrule)
-    .map((step) => ({ at: placesOf(step)[0]!, step, moves: movesOf(saidIn(step)) }))
+    .map((step) => ({ at: placesOf(step)[0]! / 100, step, moves: movesOf(saidIn(step)) }))
     .sort((one, other) => one.at - other.at);
   const moving = moments.filter(({ at, moves }) => at === 0 || at === 1 || Object.keys(moves).length > 0);
   // Of one kind by itself, a side that is not named is as the element is, which Lynx knows.
@@ -474,7 +556,7 @@ function apartByPlace(steps: List<CssNode>): void {
       return;
     }
     const block = generate(step.block);
-    placesOf(step).forEach((at) => steps.insert(steps.createItem(parse(`${Number((at * 100).toFixed(3))}%${block}`, { context: 'rule' })), item));
+    placesOf(step).forEach((at) => steps.insert(steps.createItem(parse(`${at}%${block}`, { context: 'rule' })), item));
     steps.remove(item);
   });
 }

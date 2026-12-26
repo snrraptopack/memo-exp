@@ -57,7 +57,7 @@ import { noteImages, tileOfRule } from './css-gradients.ts';
 import { joinLooseTracks, stackPlainGrids, stackSingleColumns, type NoteStack } from './css-grids.ts';
 import { noteHints, pushHint } from './css-hints.ts';
 import { insetsAsVariables } from './css-insets.ts';
-import { raiseSticky, steadyLayers } from './css-layers.ts';
+import { noteLifts, raiseSticky, steadyLayers } from './css-layers.ts';
 import { movesAsTransform } from './css-moves.ts';
 import { mediaOf } from './css-read.ts';
 import { heightRules } from './css-rows.ts';
@@ -65,6 +65,7 @@ import { gatherRules } from './css-rules.ts';
 import { siblingsAsClasses } from './css-siblings.ts';
 import { sidesOf } from './css-sides.ts';
 import { growWithWindow } from './css-sizes.ts';
+import { holdSteps } from './css-steps.ts';
 import { nameSums } from './css-sums.ts';
 import { noteBreakpoints, noteInherited, notePageVars, noteScheme, noteScopedVars, noteSurroundings } from './css-themes.ts';
 import { valueOf } from './css-values.ts';
@@ -165,6 +166,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   dropNames(ast);
   raiseSticky(ast);
   steadyLayers(ast);
+  holdSteps(ast);
   for (const { list, item, rule } of cursorRules) {
     list.insert(list.createItem(rule), item.next);
   }
@@ -173,6 +175,9 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   }
   // Of the rules as Lynx gets them.
   noteInherited(ast, notes);
+  if (context.piles) {
+    noteLifts(ast, notes);
+  }
 
   return restorePercentSpaces(generate(ast) + heightRules(heights));
 }

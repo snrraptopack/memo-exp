@@ -32,6 +32,8 @@ import { HTML_TAGS, PLAIN_TAGS } from '../shared/html-tags.ts';
 import { INHERITED, RENEWAL_PROPERTY } from '../shared/lynx-names.ts';
 import type { CssNotes } from '../css/css-notes.ts';
 import { laysTiles } from '../css/css-effects.ts';
+import { animatesByVariable } from '../css/css-context.ts';
+import { easeBetweenSteps } from '../css/css-easings.ts';
 import { movesTogether } from '../css/css-moves.ts';
 import { cssContext, flatCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
@@ -315,11 +317,15 @@ export function usedBrowserParts(code: string, isBundle = false): string[] {
 /** The one for what the page works out of an element's styles. */
 const LIVE_STYLES_PART = 'lynx/styles/live-styles.ts';
 
-/** Whether some styles are left to it: by the CSS, or by a variable in a sum or a move of an element's own `style`. */
+/**
+ * Whether some styles are left to it: by the CSS, or by a variable in a sum or a move of an element's own `style`, or in the
+ * frames of its `animate()`.
+ */
 function leavesStyles({ sums, hints }: CssNotes, code: string): boolean {
   return (sums?.length ?? 0) > 0 || hints.some(({ moves }) => moves !== undefined)
     || /\b(?:(?:calc|min|max|clamp)\(|(?:transform|translate|rotate|scale)["']?\s*[:,=])[^;`]{0,200}?\bvar\(/.test(code)
-    || /--[\w-]+["']?\s*[:,]\s*["'`]?\s*(?:calc|min|max|clamp)\(/.test(code);
+    || /--[\w-]+["']?\s*[:,]\s*["'`]?\s*(?:calc|min|max|clamp)\(/.test(code)
+    || animatesByVariable(code);
 }
 
 /** The one for the gradients that depend on how large their box is. */
@@ -442,7 +448,7 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
   const written = Object.entries(client.css ?? {});
   const modules = Object.values(client.output).join('\n');
-  const together = movesTogether(written.map(([, css]) => flatCss(css)), modules);
+  const together = easeBetweenSteps(movesTogether(written.map(([, css]) => flatCss(css)), modules), modules);
   const sheets = written.map(([path], index) => [path, together[index]!] as const);
   const axes = axesOf(fonts);
   const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family), axes, modules);

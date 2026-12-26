@@ -2,18 +2,24 @@
  * What all of an app's style files say together: a color set in one is mixed in another, and a grid gets its columns from
  * a third. It is found out first, and each file is then rewritten by it.
  */
-import { parse, walk, type Rule } from 'css-tree';
+import { generate, parse, walk, type Atrule, type Rule } from 'css-tree';
 import { gridByPart, namedGrids, type NamedGrid } from './css-areas.ts';
 import { takesColorHere, variablesWithin } from './css-companions.ts';
 import { cssNotes, type CssNotes } from './css-notes.ts';
 import { asksPage, gradientVariables, type GradientVariables } from './css-gradients.ts';
 import { needsSides } from './css-sides.ts';
-import { askedBySums } from './css-sums.ts';
+import { animationsIn, isAnimation } from './css-steps.ts';
+import { askedBySums, sumsOfSteps } from './css-sums.ts';
 import { COLOR_MIX, paintsOf, sameMix, valueOf, type Paint } from './css-values.ts';
 import { HTML_TAGS } from '../shared/html-tags.ts';
 
 /** What makes a variable hold a sum. */
 const HAS_SUM = /(?<![\w-])(?:calc|min|max|clamp)\(/;
+
+/** Whether an app's code animates by `element.animate()`, and names a variable that its frames may have. */
+export function animatesByVariable(code: string): boolean {
+  return /\.animate\b/.test(code) && /\bvar\(/.test(code);
+}
 
 /** What all of an app's CSS says together, which each file is rewritten by. */
 export interface CssContext {
@@ -36,6 +42,8 @@ export interface CssContext {
   readonly weights: ReadonlySet<string>;
   /** Each sum that the page has to work out, and the variable it gives it in (`css-sums.ts`). */
   readonly sums: Map<string, string>;
+  /** Those in the steps of each animation, by its name. */
+  readonly stepSums: ReadonlyMap<string, readonly string[]>;
   /** The variables that hold a sum themselves: `--delay: calc(var(--i) * 80ms)`. */
   readonly summed: ReadonlySet<string>;
   /** The variables that a gradient takes from, which Lynx may not draw then (`css-gradients.ts`). */
@@ -53,8 +61,12 @@ export interface CssContext {
    * say it is for a grid, `.mine { justify-items: end }`.
    */
   readonly placesOwn: boolean;
+  /** Whether a rule may give an easing to the transition of another one: `.slow { transition-timing-function: ease-in }`. */
+  readonly easesApart: boolean;
   /** Whether a style has something stay as the page scrolls: `position: sticky` or `fixed`. */
   readonly stays: boolean;
+  /** Whether there may be things with a different `z-index`. What the app's code says of one is not known. */
+  readonly piles: boolean;
 }
 
 /**
@@ -69,6 +81,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   const asked: string[] = [];
   const notes = cssNotes();
   const rules: Rule[] = [];
+  const animations: Atrule[] = [];
   const said: (readonly [property: string, value: string])[] = [];
   const bySums = [...code.matchAll(/(?:calc\(|\b(?:rotate|scale|skew[XY]?|translate|transform)\b)[^"'`;]*/g)].map(([text]) => text).filter((text) => text.includes('var('));
   let stylesTags = false;
@@ -111,6 +124,8 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
       stylesTags ||= node.type === 'TypeSelector' && HTML_TAGS.has(node.name);
       if (node.type === 'Rule') {
         rules.push(node);
+      } else if (node.type === 'Atrule' && isAnimation(node)) {
+        animations.push(node);
       }
     });
   }
@@ -121,6 +136,10 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     ...[...definitions].filter(([, values]) => values.some((value) => HAS_SUM.test(value))).map(([name]) => name),
     ...[...code.matchAll(/(--[\w-]+)["']?\s*[:,]\s*["'`]?\s*(?:calc|min|max|clamp)\(/g)].map(([, name]) => name!),
   ]);
+  if (animatesByVariable(code)) {
+    // The frames may stand anywhere in it.
+    bySums.push(...[...code.matchAll(/\bvar\(\s*--[\w-]+/g)].map(([text]) => text));
+  }
   bySums.push(...said.flatMap(([property, value]) => askedBySums(property, value, summed)));
   const gradients = gradientVariables(definitions, code);
   // What the page writes a gradient with.
@@ -129,7 +148,12 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   if (measures) {
     bySums.push(...written.map(([, value]) => value), ...said.filter(([property]) => /^background-(?:size|position)$/.test(property)).map(([, value]) => value));
   }
+  const names = new Set(animations.map(({ prelude }) => generate(prelude!)));
+  const used = new Set(said.filter(([property]) => /^animation(?:-name)?$/.test(property)).flatMap(([, value]) => animationsIn(value, names)));
+  const sums = new Map<string, string>();
+  const stepSums = sumsOfSteps(animations, used, summed, sums);
   notes.moving = [...variablesWithin(bySums, definitions)];
+  const levels = new Set(said.filter(([property, value]) => property === 'z-index' && !/^(?:auto|0)$/.test(value)).map(([, value]) => value));
   return {
     notes,
     variables: new Map([...definitions].map(([name, [first]]) => [name, first!])),
@@ -140,7 +164,8 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     fonts: new Set(fonts),
     axes,
     weights: variablesWithin(weights, definitions),
-    sums: new Map(),
+    sums,
+    stepSums,
     summed,
     gradients,
     measures,
@@ -148,6 +173,8 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     asked: variablesWithin([...asked, ...bySums], definitions),
     grids,
     placesOwn,
+    easesApart: files.some((css) => /\b(?:transition|animation)-timing-function\b/.test(css.replace(/@[\w-]*keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, ''))),
     stays: files.some((css) => /\bposition\s*:\s*(?:fixed|(?:-webkit-)?sticky)\b/.test(css)),
+    piles: levels.size > 1 || /\bz-index\b|\bzIndex\b/.test(code),
   };
 }

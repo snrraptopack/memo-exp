@@ -57,6 +57,7 @@ import { forgetRefresh, hearRefresh, type PullToRefresh } from '../../elements/r
 import { DRAWING_TAG } from '../../elements/svg/drawing';
 import { drawText, recolorWithin, redraw, redrawWithin } from '../../elements/svg/redraw';
 import type { Player } from '../../elements/video/player';
+import { withEaseInStyle } from '../../src/shared/easings';
 import { HTML_TAGS, SILENT_TAGS, tagClass } from '../../src/shared/html-tags';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, type GeneratedPlace } from '../../src/shared/lynx-names';
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
@@ -64,6 +65,7 @@ import { Flow, isFlowTag, SCROLLER } from '../layout/flow';
 import { RowList } from '../layout/list';
 import { ratioStyle, type FilledGrid, type RatioBox } from '../layout/measured';
 import { addPageScroller, HOLDS_LAYERS } from '../layout/page-scroll';
+import { levelMayDiffer, mayBeLayer } from '../layout/piles';
 import { PagedView } from '../layout/paged-view';
 import { showPageStyle, withSafeAreaVariables } from '../layout/safe-area';
 import { hasSticky } from '../layout/sticky';
@@ -73,7 +75,7 @@ import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { liveStyles, type LiveStyle } from '../styles/live-hook';
 import { movesIn, withOwnMoves } from '../styles/own-moves';
-import { colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, reachOfInherited, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from '../styles/style-notes';
+import { colorOf, generatedIn, hasPiles, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from '../styles/style-notes';
 import { setActiveElement } from '../window/document';
 import { hearOutside } from '../window/outside-events';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
@@ -102,6 +104,9 @@ const COMMENT = 8;
 const FRAGMENT = 11;
 
 type NodeType = typeof ELEMENT | typeof TEXT | typeof COMMENT | typeof FRAGMENT;
+
+/** What in an element's own `style` may make a layer of it. */
+const LIFTS = /(?:^|[;\s])(?:opacity|transform|translate|rotate|scale|animation)\s*:/;
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -276,6 +281,9 @@ export class NativeNode extends TagMembers {
   declare raisedTo: number | undefined;
   /** Whether its `z-index` is 0 for this one flush, to be hung in the window again. */
   declare isLevelOff: boolean;
+  /** Whether it may have been a layer, and whether it stays one to keep the order of what is in it (`piles.ts`). */
+  declare isLifted: boolean;
+  declare isPile: boolean;
   /** For one whose styles the page works out itself (`styles/live-styles.ts`). */
   declare live: LiveStyle | undefined;
   /** Which way a finger on it may scroll what it is in, as its Lynx element was told, where that is not both ways (`touch-action.ts`). */
@@ -308,6 +316,8 @@ export class NativeNode extends TagMembers {
   declare private shownStyle: string;
   /** For what holds a page that rests: whether something in it came by a color or a font of its own (`styles/inherited.ts`). */
   declare isInheritedStale: boolean;
+  /** The `display` in its own `style`. */
+  declare private ownDisplay: string | undefined;
   /** The inline styles, made the first time the runtime asks for them. */
   declare private inlineStyle: NativeStyle | undefined;
   /** The boxes that a style adds to this element: `::before` and `::after`. */
@@ -326,6 +336,9 @@ export class NativeNode extends TagMembers {
     every.inert = false;
     every.isFixedOver = false;
     every.isLevelOff = false;
+    every.isLifted = false;
+    every.isPile = false;
+    every.ownDisplay = undefined;
     every.isInRow = false;
     every.isLaidOut = false;
     every.isPiece = false;
@@ -620,6 +633,19 @@ export class NativeNode extends TagMembers {
    */
   get outerElement(): ElementRef | undefined {
     return this.frame?.element ?? this.element;
+  }
+
+  /**
+   * Whether it shows nothing now: by its own `style`, by its classes, by `hidden`, which counts less than a class with a
+   * `display`, or as a dialog that is closed. Such an element is not in the Lynx tree at all (`flow.ts`). So it takes no
+   * room there, and its animation begins as it appears, as in a browser: Lynx lets one that is only hidden run unseen.
+   */
+  get isUnshown(): boolean {
+    if (this.modal !== undefined && !this.open) {
+      return true;
+    }
+    const display = this.ownDisplay ?? (this.allClasses === '' ? undefined : hintsOf(this).display);
+    return display === undefined ? this.hasAttribute('hidden') : display === 'none';
   }
 
   /** On the desktop a `<textarea>` stands in a box that has its edge. */
@@ -1313,6 +1339,9 @@ export class NativeNode extends TagMembers {
     }
 
     this.kind!.attributeChanged?.(this, name);
+    if (name === 'hidden' || (name === 'open' && this.modal !== undefined)) {
+      this.parentNode?.flow?.update();
+    }
     // It may have become another by that.
     const kind = this.kind!;
     const classes = this.isSeenInClasses(name) ? CLASSES : 0;
@@ -1417,16 +1446,39 @@ export class NativeNode extends TagMembers {
 
   /** This element's own `style`, in Lynx's words as far as those are the same wherever it stands. */
   ownStyle(): string {
-    return withLimitsLifted(withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? '')));
+    return withEaseInStyle(withLimitsLifted(withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? ''))));
   }
 
   /** Give the Lynx element this node's own inline styles, with those its element and its layout add to them, and no others. */
   showStyle(): void {
     pageChanged();
+    const own = this.getAttribute('style') ?? '';
+    if (own !== this.shownStyle) {
+      if (this.parentNode !== null && stylesOwnMore(this.shownStyle, own)) {
+        this.renewInherited('itself');
+      }
+      liveStyles?.tellVariables(this, this.shownStyle, own);
+      this.shownStyle = own;
+      const display = own.includes('display') ? /(?:^|[;\s])display\s*:\s*([\w-]+)/i.exec(own)?.[1]?.toLowerCase() : undefined;
+      if (display !== this.ownDisplay) {
+        this.ownDisplay = display;
+        this.parentNode?.flow?.update();
+      }
+      if (hasPiles()) {
+        if (own.includes('z-index')) {
+          levelMayDiffer(this);
+        }
+        if (!this.isLifted && LIFTS.test(own)) {
+          mayBeLayer(this);
+        }
+      }
+    }
     const { sticky, frame } = this;
     let style = `${sticky?.styleBefore ?? ''}${this.picture?.style ?? ''}`;
     if (this.raisedTo !== undefined) {
       style += `z-index: ${this.raisedTo}; `;
+    } else if (this.isPile) {
+      style += 'z-index: 0; ';
     }
     if (this.ratioBox !== undefined) {
       style += ratioStyle(this.ratioBox);
@@ -1440,14 +1492,6 @@ export class NativeNode extends TagMembers {
     }
     style += this.field?.style ?? '';
     style += this.kind?.attributeStyle?.((name) => this.getAttribute(name)) ?? '';
-    const own = this.getAttribute('style') ?? '';
-    if (own !== this.shownStyle) {
-      if (this.parentNode !== null && stylesOwnMore(this.shownStyle, own)) {
-        this.renewInherited('itself');
-      }
-      liveStyles?.tellVariables(this, this.shownStyle, own);
-      this.shownStyle = own;
-    }
     style += liveStyles === undefined ? withOwnMoves(this.ownStyle()) : liveStyles.style(this, this.ownStyle());
     style += sticky?.styleAfter ?? '';
     if (this.isLevelOff) {
@@ -1468,7 +1512,8 @@ export class NativeNode extends TagMembers {
     if (this.element === undefined) {
       throw new TypeError(`auwla: <${this.localName}> is not shown, so it cannot be animated.`);
     }
-    const animation = new ElementAnimation(this.element, frames, options, { ...liveStyles?.movesBeside(this), ...movesIn(this.getAttribute('style') ?? '') });
+    mayBeLayer(this);
+    const animation = new ElementAnimation(this.element, liveStyles?.framesAt(this, frames) ?? frames, options, { ...liveStyles?.movesBeside(this), ...movesIn(this.getAttribute('style') ?? '') });
     const isOver = () => boxChangedLayer(this);
     animation.finished.then(isOver, isOver);
     return animation;
@@ -1666,6 +1711,14 @@ export class NativeNode extends TagMembers {
     this.frame?.showClasses(all);
     touchActionChanged(this);
     liveStyles?.changed(this);
+    if (hasPiles() && this.allClasses !== '') {
+      if (hintsOf(this).zIndex === true) {
+        levelMayDiffer(this);
+      }
+      if (!this.isLifted && mayLift(all)) {
+        mayBeLayer(this);
+      }
+    }
     if (__AUWLA_HTML__ && this.generatedAs === undefined && (this.flow !== undefined || this.field?.isToggle === true)) {
       this.generate('before');
       this.generate('after');
@@ -1723,11 +1776,9 @@ export class NativeNode extends TagMembers {
   }
 
   /**
-   * Work out the styles of this element and all it holds again. Lynx does so when a class changes,
-   * but not when the page's width does, which `@media (min-width: …)` depends on.
-   *
-   * It keeps what the old rules gave where an element gets the same classes back, so that a grid stayed in one
-   * column. So the classes go first (`undress`), and come back after a flush.
+   * Take the classes off this element and all it holds, for a page that rests: Lynx does not hear of what changes around
+   * one, and keeps what the old rules gave unless a flush has seen none. Never for what is on the screen: it would show
+   * without any style, and each animation and `transition` in it would begin again.
    */
   undress(): void {
     if (this.kind !== undefined && this.element !== undefined) {
@@ -1744,6 +1795,11 @@ export class NativeNode extends TagMembers {
     }
   }
 
+  /**
+   * Work out the styles of this element and all it holds again. Lynx does so when a class changes, but not when the
+   * page's size does, which `@media (min-width: …)` depends on. It compares with what the element had, so an animation
+   * goes on.
+   */
   restyle(): void {
     // Lynx took all that the classes gave for taken away, and has the copies to match (`styles/inherited.ts`).
     this.renewInherited('all in it');
@@ -1758,6 +1814,9 @@ export class NativeNode extends TagMembers {
         this.showText();
       }
     } else if (this.kind !== undefined) {
+      // As if they were new: what the page itself makes of the classes may differ too.
+      this.isUndressed = true;
+      this.shownClasses = '';
       this.applyClasses();
       this.flow?.classesChanged();
       if (this.localName === DRAWING_TAG) {

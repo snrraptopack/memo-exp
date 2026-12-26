@@ -227,6 +227,8 @@ What is different:
   seen. This works on the desktop, and is not tried on a phone yet.
 - **`text-transform` in a field** changes what the person sees on a phone, and only the placeholder on the desktop. The value is what was typed, as in a browser.
 - **`translate`, `rotate`, `scale` and `transform` move together.** A `transition` of one of them moves all four in the same time.
+- **On the way from one color to another** the shades in between are a little lighter. The first and the last are the same.
+- **An animation that is `paused` with a negative `animation-delay`** shows its start, not the moment that the delay names.
 - **What is not drawn at all** is in [What does not work yet](../reference/limits.md#tags-styles-and-motion).
 
 ## Google Fonts

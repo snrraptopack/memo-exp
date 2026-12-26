@@ -72,6 +72,9 @@ let differentHints = new Map<string, Hints>();
 
 /** Whether some style has something stand in the window: `position: fixed`. */
 let hasFixed = false;
+/** The classes that may make a layer of an element, in an app where things lie over each other. */
+let lifts: ReadonlySet<string> = new Set();
+let knownLifts = new Map<string, boolean>();
 /** Whether some style has a `touch-action`, which most apps have none of. */
 let hasTouchAction = false;
 
@@ -119,6 +122,8 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   changesLetters = notes.hints.some(({ letters }) => letters !== undefined && letters !== 'none');
   hasFixed = notes.hints.some(({ fixed }) => fixed === true);
   hasTouchAction = notes.hints.some(({ touch }) => touch !== undefined);
+  lifts = new Set(notes.lifts);
+  knownLifts = new Map();
   scopeRules = new RulesByClass(notes.scopedVars ?? []);
   knownScopes = new Map();
   knownColors = new Map();
@@ -639,6 +644,21 @@ export function reachOfInherited(before: string, now: string): Reach | undefined
 /** The classes of the page itself that count for those in it (`classesForThoseWithin`): `dark` on `<html>`. */
 export function pageClassesForThoseWithin(): string {
   return classesForThoseWithin([...pageClasses].join(' '));
+}
+
+/** Whether things in the app may lie over each other by different levels (`lynx/layout/piles.ts`). */
+export function hasPiles(): boolean {
+  return notes.lifts !== undefined;
+}
+
+/** Whether some rule may make a layer of an element with these classes. */
+export function mayLift(classes: string): boolean {
+  let may = knownLifts.get(classes);
+  if (may === undefined) {
+    may = classes.split(' ').some((name) => lifts.has(name));
+    knownLifts.set(classes, may);
+  }
+  return may;
 }
 
 /** Whether the hints say what boxes have beside their width. */

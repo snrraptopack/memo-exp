@@ -2,7 +2,7 @@
 import { expect, it } from 'bun:test';
 import { movesTogether } from '../src/css/css-moves.ts';
 import { cssContext, flatCss, toLynxCss } from '../src/css/lynx-css.ts';
-import { asTransform, transformsOf } from '../src/shared/moves.ts';
+import { asTransform, transformsOf, unmovedAs } from '../src/shared/moves.ts';
 
 const native = (css: string) => toLynxCss(flatCss(css));
 
@@ -60,9 +60,39 @@ it('has an animation keep what the element has beside it', () => {
 
 it('finds the animation and the other rules of an element in the other files of the app', () => {
   const [first, second] = movesTogether(['@keyframes spin { to { rotate: 360deg } } h2 { rotate: 1deg }', '.a { translate: -50% 0; animation: spin 1s } .a.on { scale: 2 }']);
-  expect(first).toContain('@keyframes spin-aw1{0%{transform:translate(-50%,0) rotate(0deg)}to{transform:translate(-50%,0) rotate(360deg)}}');
-  expect(second).toContain('.a.on{transform:translate(-50%,0) scale(2)}');
+  expect(first).toContain('@keyframes spin-aw1{0%{transform:translate(-50%,0) rotate(0deg) var(--aw-beside-scale-0, scale(1))}to{transform:translate(-50%,0) rotate(360deg) var(--aw-beside-scale-0, scale(1))}}');
+  expect(second).toContain('.a.on{--aw-beside-scale-0:scale(2);transform:translate(-50%,0) scale(2)}');
   expect(movesTogether(['.a { color: red }'])).toEqual(['.a { color: red }']);
+});
+
+it('has the steps ask for what only some of the elements have beside the animation', () => {
+  const spin = '@keyframes spin { to { rotate: 360deg } }';
+  const toggled = native(`.a { animation: spin 1s } .a.on { scale: 2 } ${spin}`);
+  expect(toggled).toContain('--aw-beside-scale-0:scale(1)}.a.on{--aw-beside-scale-0:scale(2);transform:scale(2)}');
+  expect(toggled).toContain('100%{transform:rotate(360deg) var(--aw-beside-scale-0, scale(1))}');
+  // The animation would begin again if `.on` named another.
+  expect(toggled.match(/animation(?:-name)?:/g)).toHaveLength(1);
+  // Two rules that only meet on some.
+  expect(native(`.a { animation: spin 1s } .big { scale: 2 } ${spin}`)).toContain('.big.a{--aw-beside-scale-0:scale(2);transform:scale(2)}');
+  // Where the animation says it all, or only a `transform` is used, it is as in a browser.
+  expect(native('.a { animation: grow 1s } .a.on { scale: 2 } @keyframes grow { from { scale: 0 } to { scale: 1 } }')).not.toContain('beside');
+  expect(native('.a { animation: grow 1s } .a.on { transform: scale(2) } @keyframes grow { from { transform: scale(0) } }')).not.toContain('beside');
+});
+
+it('starts a turn from a turn, in an app whose elements have a transform of their own', () => {
+  // From `scale(1)` a whole turn would be none.
+  const code = 'style="rotate: 4deg; transform: scale(2)"';
+  expect(movesTogether(['.a { animation: spin 1s } @keyframes spin { to { transform: rotate(360deg) } }'], code)[0])
+    .toContain('0%{transform:var(--aw-rotate-0, rotate(0deg)) var(--aw-transform-0, rotate(0deg))}');
+  expect(unmovedAs('translate(10px, 20%) scaleX(2)')).toBe('translate(0px, 0px) scaleX(1)');
+  expect(unmovedAs('matrix(1, 0, 0, 1, 0, 0)')).toBe('scale(1)');
+});
+
+it('has the steps ask for what the own style of the element says', () => {
+  const [css] = movesTogether(['.a { animation: pop 1s } @keyframes pop { from { scale: 0 } }'], 'style="rotate: {tilt}deg"');
+  // The element itself gets no `transform`: it would be a layer for good.
+  expect(css).toContain('.a{animation:pop-aw1 1s;--aw-plays-in:0}');
+  expect(css).toContain('from{transform:var(--aw-rotate-0, rotate(0deg)) scale(0)}100%{transform:var(--aw-rotate-0, rotate(0deg)) scale(1)}');
 });
 
 it('names in each step what the other steps move', () => {

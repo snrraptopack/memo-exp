@@ -5,7 +5,12 @@ import { disposeFetchResource } from '../../../data/src/resource';
 import { endDataStream } from '../../../data/src/restoration';
 import { isSignInChange, SAVED_DATA_KEY, SavedData, type KeptRuntime } from '../../lynx/saved/saved-data';
 
-const wait = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits a few times in turn, and not once for longer: on a busy computer one timer may come before those of the server. */
+async function wait(times = 8): Promise<void> {
+  for (let time = 0; time < times; time += 1) {
+    await new Promise((resolve) => { setTimeout(resolve, 1); });
+  }
+}
 
 /** The app's saved values, which outlive a run of it. */
 function savedPlace() {

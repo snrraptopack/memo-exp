@@ -5,10 +5,7 @@
  * dialog's own element stands in a layer as big as the page, which is both: it holds the dialog, and has the classes
  * of the backdrop. It stands on the page itself (`position: fixed`), wherever the dialog is written.
  */
-import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
-import { isPhone } from '../../lynx/platform';
-import { flushPage } from '../../lynx/tree/flush';
 import type { Frame } from '../../lynx/tree/frame';
 import { htmlBox, type NativeKind } from '../../lynx/tree/native-kind';
 import type { NativeNode } from '../../lynx/tree/native-tree';
@@ -75,18 +72,6 @@ export class Modal implements Frame {
     }
     dialog.open = true;
     dialog.querySelector('[autofocus]')?.focus();
-    if (!isPhone()) {
-      // Lynxtron can cache `display: linear` on a closed `<dialog>` until classes are re-applied
-      // after it becomes visible, leaving `display: flex; align-items: center` off-center.
-      setTimeout(() => {
-        if (!isDestroyed() && dialog.open && dialog.isConnected) {
-          dialog.undress();
-          flushPage();
-          dialog.restyle();
-          flushPage();
-        }
-      }, 0);
-    }
   }
 
   /** Close it. Its `close` event comes a moment later, as on the web. */

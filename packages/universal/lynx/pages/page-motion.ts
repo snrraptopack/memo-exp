@@ -35,12 +35,12 @@ import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { RouteHistory } from '@auwla/router';
 import { ElementAnimation, type Frame } from '../tree/animate';
 import { hangAgainSoon } from '../layout/fixed';
+import { mayBeLayer } from '../layout/piles';
 import { beforeFlush, flushPage } from '../tree/flush';
 import { watchTree, type NativeNode } from '../tree/native-tree';
 import { pagePlace, pageScrollTop, rememberPagePlace, showPagePlace } from '../layout/page-scroll';
 import { rememberScroll, restoreScroll } from './scroll-memory';
 import { setMoving } from './still';
-import { hintsOf } from '../styles/style-notes';
 import { KeptPages } from './kept-pages';
 
 /** Lynx calls back at its next frame, as a browser does. */
@@ -300,6 +300,7 @@ export function startPageMotion(
           return;
         }
         moved.add(node);
+        mayBeLayer(node);
         incoming = new ElementAnimation(element, framesIn(direction, middle), {
           duration: DURATION,
           easing: EASING,
@@ -318,6 +319,7 @@ export function startPageMotion(
         }
         fading?.cancel();
         moved.add(node);
+        mayBeLayer(node);
         fading = new ElementAnimation(element, framesFade(), {
           duration: FADE_DURATION,
           easing: EASING,
@@ -504,15 +506,10 @@ function framesFade(): Frame[] {
   ];
 }
 
-/** Whether `node` itself is hidden by CSS `display: none`. */
-function isHidden(node: NativeNode): boolean {
-  return node.allClasses !== '' && hintsOf(node).display === 'none';
-}
-
-/** Whether `node` or any of its ancestors is currently `display: none`. */
+/** Whether `node` or any of its ancestors shows nothing now. */
 function isHiddenTree(node: NativeNode): boolean {
   for (let current: NativeNode | null = node; current !== null; current = current.parentNode) {
-    if (isHidden(current)) {
+    if (current.isUnshown) {
       return true;
     }
   }
@@ -522,7 +519,7 @@ function isHiddenTree(node: NativeNode): boolean {
 /** Snapshot visibility of `node` and nearby element descendants before its classes change. */
 function recordVisibility(node: NativeNode, map: Map<NativeNode, boolean>, depth: number): void {
   if (node.outerElement !== undefined && !map.has(node)) {
-    map.set(node, isHidden(node));
+    map.set(node, node.isUnshown);
   }
   if (depth <= 0) {
     return;

@@ -4,6 +4,7 @@
  */
 import { generate, parse, type CssNode, type Declaration } from 'css-tree';
 import { chosenSize, withPlainChoices } from './css-sizes.ts';
+import { isEasing, withEase, withEaseNamed } from '../shared/easings.ts';
 import { NO_LIMIT } from '../shared/lynx-names.ts';
 import { commaParts, partsBy, words } from '../shared/value-parts.ts';
 
@@ -58,7 +59,7 @@ function withoutColor(transition: string): string {
   const kept = commaParts(transition).flatMap((one) => {
     const parts = words(one);
     // Without a name, as in `transition: 200ms`, it is for all.
-    const at = parts.findIndex((part) => /^[a-z-]+$/.test(part) && !/^(?:ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end|allow-discrete|normal)$/.test(part));
+    const at = parts.findIndex((part) => /^[a-z-]+$/.test(part) && !isEasing(part) && !/^(?:allow-discrete|normal)$/.test(part));
     const name = at === -1 ? 'all' : parts[at]!;
     if (name === 'color') {
       return [];
@@ -84,7 +85,14 @@ export function nativeDeclarations(
     return [['--aw-accent', value]];
   }
   if (/^transition(?:-property)?$/.test(property)) {
-    return [[property, withoutColor(value.replace(/(^|[\s,])(?:translate|rotate|scale)(?=$|[\s,])/g, '$1transform'))]];
+    const moved = withoutColor(value.replace(/(^|[\s,])(?:translate|rotate|scale)(?=$|[\s,])/g, '$1transform'));
+    return [[property, property === 'transition' ? withEase(moved, (name) => variables.get(name)) : moved]];
+  }
+  if (property === 'animation') {
+    return [[property, withEase(value, (name) => variables.get(name))]];
+  }
+  if (/^(?:transition|animation)-timing-function$/.test(property)) {
+    return [[property, withEaseNamed(value)]];
   }
 
   if (property === 'display' && /^(?:block|flow-root|list-item)$/.test(value)) {
@@ -254,7 +262,7 @@ export function paintsOf(definitions: ReadonlyMap<string, readonly string[]>): M
 /** The value of a variable, in Lynx's words as far as those do not depend on where it is used. */
 export function nativeVariable(written: string, variables: ReadonlyMap<string, string>, mixes: ReadonlyMap<string, string>): string {
   // A text or an address is no size and no color.
-  return /["']|\burl\(/.test(written) ? written : chosenSize(withPlainChoices(nativeValue(written, variables, mixes)));
+  return /["']|\burl\(/.test(written) ? written : withEaseNamed(chosenSize(withPlainChoices(nativeValue(written, variables, mixes))));
 }
 
 /**

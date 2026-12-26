@@ -4,6 +4,7 @@
  */
 import { List, type CssNode, type Rule } from 'css-tree';
 import { ATTRIBUTE_CLASS_PREFIX, ID_CLASS_PREFIX, TAG_CLASSES } from './css-classes.ts';
+import type { CssNotes } from './css-notes.ts';
 import { isAlso, rulesIn, takeDeclaration, type ReadRule } from './css-read.ts';
 import { declarationOf } from './css-values.ts';
 import { tagClass } from '../shared/html-tags.ts';
@@ -35,6 +36,22 @@ function makesLayer({ said }: ReadRule): boolean {
 /** Whether an element is a layer of its own with this `transform` or `opacity`. */
 export function isLayerBy(property: string, value: string): boolean {
   return property === 'transform' ? !/^(?:none)?$/.test(value) : !/^(?:1(?:\.0*)?|100%)?$/.test(value);
+}
+
+/** Note the classes that may make a layer of an element, in some state or by an animation too (`lynx/layout/piles.ts`). */
+export function noteLifts(ast: CssNode, notes: CssNotes): void {
+  const lifts = new Set(notes.lifts);
+  for (const rule of rulesIn(ast)) {
+    if (makesLayer(rule) || rule.said.has('animation') || rule.said.has('animation-name')) {
+      for (const classes of rule.subjects) {
+        const name = classes.findLast((one) => !one.startsWith('aw-s-'));
+        if (name !== undefined) {
+          lifts.add(name);
+        }
+      }
+    }
+  }
+  notes.lifts = [...lifts];
 }
 
 /** What has Lynx on Android make a view of its own of a box that it otherwise draws into the one around it. */
