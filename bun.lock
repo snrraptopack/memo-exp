@@ -176,11 +176,17 @@
         "@auwla/router": "workspace:*",
         "@auwla/runtime": "workspace:*",
         "crossws": "^0.4.17",
-        "linkedom": "^0.18.0",
       },
       "devDependencies": {
         "@types/bun": "^1.5.0",
+        "linkedom": "^0.18.0",
       },
+      "peerDependencies": {
+        "linkedom": "^0.18.0",
+      },
+      "optionalPeers": [
+        "linkedom",
+      ],
     },
     "packages/utils": {
       "name": "@auwla/utils",

@@ -49,6 +49,10 @@ describe.each(['source', 'package'] as const)('optional package capabilities: %s
     expect(result.inputs.some(input => input.path.includes('element-record'))).toBe(true);
     expect(result.inputs.some(input => input.path.includes('linkedom'))).toBe(false);
     expect(result.code).toContain('node:async_hooks');
+    // Nor is it installed with an app, where its packages' advisories would be the app's.
+    const { dependencies, peerDependenciesMeta } = await Bun.file(new URL('../packages/server/package.json', import.meta.url)).json();
+    expect(Object.keys(dependencies)).not.toContain('linkedom');
+    expect(peerDependenciesMeta.linkedom).toEqual({ optional: true });
   });
 
   it('keeps Node request conversion independent of response streaming and rendering', async () => {
