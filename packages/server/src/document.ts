@@ -22,6 +22,16 @@ export function splitDocumentTemplate(
   template: string,
   source = 'document template',
 ): DocumentTemplate {
+  // A built application gives the same text for every page.
+  if (lastSplit?.template === template) return lastSplit.document;
+  const document = splitTemplate(template, source);
+  lastSplit = { template, document };
+  return document;
+}
+
+let lastSplit: { readonly template: string; readonly document: DocumentTemplate } | undefined;
+
+function splitTemplate(template: string, source: string): DocumentTemplate {
   const bootstrap = readInitialBootstrap(template);
   if (bootstrap) template = bootstrap.html;
   const index = template.indexOf(SSR_OUTLET);

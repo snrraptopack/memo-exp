@@ -23,6 +23,8 @@ export interface ResolvedAsset {
   readonly compressed: { readonly br?: string; readonly gzip?: string };
 }
 
+const PLAIN_PATH = /^https?:\/\/[^/?#\\]+(\/(?!\.)[\w-]*(?:[/.][\w-]+)*\/?)(?:\?[^#]*)?$/;
+
 /** Only serve files declared by the build; HTML is always application-owned. */
 export function assetResolver(options: AssetOptions) {
   const files = new Set(options.files.filter(file => !file.endsWith('.html') &&
@@ -32,9 +34,12 @@ export function assetResolver(options: AssetOptions) {
   if (!base.startsWith('/') || !base.endsWith('/')) throw new TypeError('Asset base must be an absolute URL path ending in /');
   return (request: Request): ResolvedAsset | null | undefined => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return undefined;
-    let pathname: string;
-    try { pathname = decodeURIComponent(new URL(request.url).pathname); }
-    catch { return undefined; }
+    // A page's own path is read as it is written: it has nothing to decode or resolve.
+    let pathname = PLAIN_PATH.exec(request.url)?.[1];
+    if (pathname === undefined) {
+      try { pathname = decodeURIComponent(new URL(request.url).pathname); }
+      catch { return undefined; }
+    }
     if (!pathname.startsWith(base)) return undefined;
     const file = pathname.slice(base.length);
     if (!files.has(file)) return file.startsWith(assetsDir) ? null : undefined;

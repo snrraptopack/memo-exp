@@ -41,6 +41,7 @@ export type { LiveJsonValue, LivePatchOperation } from './live-patch';
 export { protectLiveSources } from './source-protection';
 export { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from './live-diagnostics';
 export { nextDataRuntimeSettlement } from './runtime-lifetime';
+export { Cancellation } from './request';
 export { jsonLoss, type JsonLoss, type JsonLossOptions } from './json-loss';
 export { checkServerFunctionArguments } from './server-function-arguments';
 export { serverFunctionRequest } from './server-function-body';

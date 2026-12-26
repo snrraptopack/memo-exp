@@ -308,6 +308,7 @@ export class Cancellation {
 
   /** `operation`'s result, or a rejection as soon as this is aborted, whatever `operation` does. */
   race<T>(operation: () => PromiseLike<T>): Promise<T> {
+    if (this.aborted) return Promise.reject(abortReason(this.signal));
     return new Promise<T>((resolve, reject) => {
       this.#stop = reject;
       // One that throws at once rejects, as an executor's throw does.

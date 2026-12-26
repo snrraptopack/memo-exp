@@ -75,15 +75,16 @@ export async function settleDataRuntimeSources(runtime: object, timeoutMs?: numb
       remaining = Math.min(remaining, budget);
     }
     if (pending.length === 0) return true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        Promise.allSettled(pending),
-        new Promise<void>(resolve => { timer = setTimeout(resolve, remaining); }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
+    await new Promise<void>(resolve => {
+      let left = pending.length;
+      const timer = setTimeout(resolve, remaining);
+      const settled = (): void => {
+        if (--left > 0) return;
+        clearTimeout(timer);
+        resolve();
+      };
+      for (const work of pending) work.then(settled, settled);
+    });
   }
 }
 
