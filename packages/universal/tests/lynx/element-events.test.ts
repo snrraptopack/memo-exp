@@ -15,6 +15,7 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestr
 const { NativeNode } = await import('../../lynx/tree/native-tree');
 const { Event } = await import('../../lynx/web-platform/events');
 const { installEventTypes } = await import('../../lynx/window/event-types');
+const { pageDocument } = await import('../../lynx/window/document');
 const { windowEvents } = await import('../../lynx/window/outside-events');
 
 type Node = InstanceType<typeof NativeNode>;
@@ -55,20 +56,20 @@ beforeEach(() => {
 afterEach(unstubAllGlobals);
 
 /** The same steps with elements of a browser and with native ones: `a` in `b`, in `c`. */
-function onBoth(steps: (elements: Record<'a' | 'b' | 'c', Element>, make: { Event: typeof globalThis.Event; CustomEvent: typeof globalThis.CustomEvent }, log: string[]) => void): string[] {
+function onBoth(steps: (elements: Record<'a' | 'b' | 'c', Element>, make: { Event: typeof globalThis.Event; CustomEvent: typeof globalThis.CustomEvent }, log: string[], around: { document: EventTarget; window: EventTarget; isWindow(node: unknown): boolean }) => void): string[] {
   const window = new Window();
   const document = window.document as unknown as Document;
   const page = NativeNode.page({} as never);
   const logs = [
-    { make: (tag: string) => document.createElement(tag), root: document.body as unknown, events: window },
-    { make: (tag: string) => NativeNode.element(tag, 0) as unknown as Element, root: page as unknown, events: { Event, CustomEvent } },
-  ].map(({ make, root, events }) => {
+    { make: (tag: string) => document.createElement(tag), root: document.body as unknown, events: window, around: { document, window, isWindow: (node: unknown) => node === window } },
+    { make: (tag: string) => NativeNode.element(tag, 0) as unknown as Element, root: page as unknown, events: { Event, CustomEvent }, around: { document: pageDocument, window: windowEvents, isWindow: (node: unknown) => node === globalThis } },
+  ].map(({ make, root, events, around }) => {
     const [a, b, c] = ['b', 'section', 'div'].map(make) as [Element, Element, Element];
     (root as Element).appendChild(c);
     c.appendChild(b);
     b.appendChild(a);
     const log: string[] = [];
-    steps({ a, b, c }, events as never, log);
+    steps({ a, b, c }, events as never, log, around as never);
     return log;
   });
   expect(logs[1]).toEqual(logs[0]!);
@@ -88,6 +89,74 @@ it('runs the listeners on the way down and then up, as a browser does', () => {
     log.push(String(a.dispatchEvent(new CustomEvent('added', { detail: 8 }))));
   });
   expect(log).toEqual(['c down 1 7', 'b down 1 7', 'a 2 7', 'b up 3 7', 'c up 3 7', 'true', 'c down 1 8', 'b down 1 8', 'a 2 8', 'true']);
+});
+
+it('passes the window and `document` on the way down and up again, as in a browser', () => {
+  const log = onBoth(({ a, c }, { CustomEvent }, log, { document, window, isWindow }) => {
+    const where = (node: unknown) => (isWindow(node) ? 'window' : node === document ? 'document' : node === a ? 'a' : 'c');
+    const off: (() => void)[] = [];
+    const hear = (node: EventTarget, type: string, capture: boolean, more?: (event: globalThis.Event) => void) => {
+      const listener = (event: globalThis.Event) => {
+        // At the target the phase is 2 for both, which the DOM of these tests has wrong.
+        const phase = event.currentTarget === event.target ? 'at' : event.eventPhase;
+        log.push(`${where(event.currentTarget)} ${phase} of ${where(event.target)}${capture ? ', first' : ''}`);
+        more?.(event);
+      };
+      node.addEventListener(type, listener, capture);
+      off.push(() => node.removeEventListener(type, listener, capture));
+    };
+    for (const node of [a, c, document, window]) {
+      hear(node, 'go', false);
+      hear(node, 'go', true);
+    }
+    a.dispatchEvent(new CustomEvent('go', { bubbles: true }));
+    log.push('- not bubbling');
+    a.dispatchEvent(new CustomEvent('go'));
+    log.push('- on document');
+    document.dispatchEvent(new CustomEvent('go', { bubbles: true }));
+    log.push('- on the window');
+    window.dispatchEvent(new CustomEvent('go'));
+
+    log.push('- stopped at document, up');
+    hear(document, 'up', false, (event) => event.stopPropagation());
+    hear(window, 'up', false);
+    hear(window, 'up', true);
+    a.dispatchEvent(new CustomEvent('up', { bubbles: true }));
+    log.push('- stopped at document, down');
+    hear(document, 'down', true, (event) => event.stopPropagation());
+    hear(a, 'down', false);
+    hear(window, 'down', false);
+    a.dispatchEvent(new CustomEvent('down', { bubbles: true }));
+    off.forEach((stop) => stop());
+  });
+  expect(log.slice(0, 3)).toEqual(['window 1 of a, first', 'document 1 of a, first', 'c 1 of a, first']);
+  expect(log.slice(-1)).toEqual(['document 1 of a, first']);
+});
+
+it('tells who listens for the focus and the scrolling of all elements from outside', () => {
+  const page = NativeNode.page({} as never);
+  const [field, box] = [NativeNode.element('input', 0), NativeNode.element('scrollview', 0)];
+  page.appendChild(field);
+  page.appendChild(box);
+  // Nobody listens on the box itself.
+  const frame: (() => void)[] = [];
+  stubGlobal('requestAnimationFrame', (call: () => void) => frame.push(call));
+  const scroll = (scrollTop: number) => {
+    heard.get(box.element!)!.get('scroll')!.forEach((listener) => listener({ type: 'scroll', detail: { scrollTop } }));
+    frame.splice(0).forEach((call) => call());
+  };
+  const seen: string[] = [];
+  const say = (event: { readonly type: string; readonly target: unknown }) => seen.push(`${event.type} ${event.target === field ? 'field' : 'box'}`);
+  const heardThere = [['focus', true], ['blur', true], ['focusin', false], ['focusout', false], ['scroll', true]] as const;
+  heardThere.forEach(([type, capture]) => pageDocument.addEventListener(type, say as never, capture));
+  heard.get(field.element!)!.get('focus')!.forEach((listener) => listener({ type: 'focus' }));
+  heard.get(field.element!)!.get('blur')!.forEach((listener) => listener({ type: 'blur' }));
+  expect(seen.splice(0)).toEqual(['focus field', 'focusin field', 'blur field', 'focusout field']);
+  scroll(10);
+  expect(seen.splice(0)).toEqual(['scroll box']);
+  heardThere.forEach(([type, capture]) => pageDocument.removeEventListener(type, say as never, capture));
+  scroll(20);
+  expect(seen).toEqual([]);
 });
 
 it('stops where a listener says so, and tells of what was prevented', () => {
@@ -195,7 +264,8 @@ it('knows an event by its kind', () => {
   const button = NativeNode.element('button', 0);
   page.appendChild(button);
   const seen: unknown[] = [];
-  button.addEventListener('click', ((event: object) => seen.push(event instanceof MouseEvent!, 'touches' in event)) as never);
+  button.addEventListener('click', ((event: object) => seen.push(event instanceof MouseEvent!, event instanceof Event, event instanceof EventTarget, 'touches' in event)) as never);
   button.click();
-  expect(seen).toEqual([true, false]);
+  // As in a browser, an event is no target.
+  expect(seen).toEqual([true, true, false, false]);
 });

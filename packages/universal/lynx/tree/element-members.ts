@@ -10,7 +10,7 @@
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { computedStyle } from '../window/computed-style';
-import { moved, readTransform, type Rectangle } from '../window/transforms';
+import { moved, readOrigin, readTransform, type Rectangle } from '../window/transforms';
 import { placeNow, type Place } from './measure';
 import type { NativeNode } from './native-tree';
 
@@ -122,9 +122,8 @@ const NOWHERE: Place = { left: 0, top: 0, width: 0, height: 0 };
 
 /** Where the page is laid out has nothing of what a `transform` does to it, in Lynx. This is the point it turns and grows about. */
 function originOf(node: NativeNode, { left, top, width, height }: Place): readonly [number, number] {
-  const [across = '', down = ''] = computedStyle(node, 'transform-origin').split(' ');
-  const at = (text: string, whole: number) => (/px$/.test(text) ? parseFloat(text) : /%$/.test(text) ? (parseFloat(text) / 100) * whole : whole / 2);
-  return [left + at(across, width), top + at(down, height)];
+  const [across, down] = readOrigin(node.style.getPropertyValue('transform-origin'), width, height) ?? [width / 2, height / 2];
+  return [left + across, top + down];
 }
 
 /** What the `transform` of an element does to a place in it. */

@@ -70,6 +70,10 @@ export function readTransform(transform: string, width: number, height: number):
   if (transform.trim() === 'none') {
     return matrix;
   }
+  if (transform.replace(FUNCTION, '').trim() !== '') {
+    // `inherit`, or a mistake.
+    return undefined;
+  }
   for (const [, name, values] of transform.matchAll(FUNCTION)) {
     const next = matrixOf(name!, values!.split(',').map((value) => value.trim()), width, height);
     if (next === undefined || next.some(Number.isNaN)) {
@@ -78,6 +82,23 @@ export function readTransform(transform: string, width: number, height: number):
     matrix = multiply(matrix, next);
   }
   return matrix;
+}
+
+/** Where each word of a `transform-origin` is, of a whole of 100%. */
+const PLACES: Readonly<Record<string, string>> = { left: '0%', top: '0%', center: '50%', right: '100%', bottom: '100%' };
+
+/**
+ * The point that a box of this size turns and grows about, from its corner in pixels. Undefined for one in another unit,
+ * which only Lynx works out.
+ */
+export function readOrigin(origin: string, width: number, height: number): readonly [number, number] | undefined {
+  let [across = 'center', down = 'center'] = origin.trim().split(/\s+/).filter((word) => word !== '');
+  if (/^(?:top|bottom)$/.test(across) || /^(?:left|right)$/.test(down)) {
+    // Words may come in either order.
+    [across, down] = [down, across];
+  }
+  const [x, y] = [length(PLACES[across] ?? across, width), length(PLACES[down] ?? down, height)];
+  return Number.isNaN(x) || Number.isNaN(y) ? undefined : [x, y];
 }
 
 /** As a browser writes it: `matrix(0, 1, -1, 0, 10, 5)`. Rounded, as a quarter turn has a cosine of 6e-17. */

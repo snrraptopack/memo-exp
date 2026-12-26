@@ -1451,3 +1451,19 @@ it('makes elements by hand, and keeps the file of a link with download that is p
   setFileKeeper(null);
   setLinkFollower(null);
 });
+
+it('finds elements by their class and id as they are written, and none by an empty one', async () => {
+  stubGlobal('__MAIN_THREAD__', true);
+  stubGlobal('matchMedia', () => ({ matches: false }));
+  await import('../../lynx/window/document-elements');
+  const document = (await import('../../lynx/window/document')).pageDocument as unknown as Document;
+  const { view } = pageWithView();
+  const [wide, plain, unnamed] = ['card md:flex w-1/2', 'card', ''].map((name) => html('div', name, view));
+  plain!.setAttribute('id', 'a"b');
+  unnamed!.setAttribute('id', '');
+  const byClass = (names: string) => [...document.getElementsByClassName(names)] as unknown[];
+  expect(byClass('card')).toEqual([wide, plain]);
+  expect(byClass(' w-1/2  md:flex ')).toEqual([wide]);
+  expect([byClass(''), byClass('   '), [...document.getElementsByTagName('')]]).toEqual([[], [], []]);
+  expect(['a"b', '', 'none'].map((id) => document.getElementById(id) as unknown)).toEqual([plain, null, null]);
+});

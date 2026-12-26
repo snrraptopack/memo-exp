@@ -13,7 +13,18 @@ import { documentElement } from './html-element';
  */
 let head: NativeNode | undefined;
 
+/** Everything on the page and in `<head>` that `selector` asks for. */
 const all = (selector: string) => [...head?.querySelectorAll(selector) ?? [], ...attachedPage()?.querySelectorAll(selector) ?? []];
+
+/** The class or the id is compared as it is, and not put in a selector: `md:flex` and `a"b` mean something else there. */
+function withClasses(classes: string): NativeNode[] {
+  const names = classes.split(/\s+/).filter((name) => name !== '');
+  return names.length === 0 ? [] : all('[class]').filter(({ classList }) => names.every((name) => classList.contains(name)));
+}
+
+function withId(id: string): NativeNode | null {
+  return id === '' ? null : all('[id]').find((node) => node.id === id) ?? null;
+}
 
 /** For what code makes by hand: the link of a download, a canvas to draw a picture on, the parts of a library. */
 function createElement(tag: string): NativeNode {
@@ -37,9 +48,9 @@ function install(): void {
     scrollingElement: documentElement,
     querySelectorAll: all,
     querySelector: (selector: string) => all(selector)[0] ?? null,
-    getElementById: (id: string) => all(`[id="${id}"]`)[0] ?? null,
-    getElementsByTagName: (tag: string) => all(tag),
-    getElementsByClassName: (names: string) => all(names.trim().split(/\s+/).map((name) => `.${name}`).join('')),
+    getElementById: (id: string) => withId(String(id)),
+    getElementsByTagName: (tag: string) => (tag === '' ? [] : all(tag)),
+    getElementsByClassName: (names: string) => withClasses(String(names)),
     contains: (node: { readonly isConnected?: boolean } | null) => node?.isConnected === true,
   });
   // Where code puts what is over the page, or a link before it presses it.

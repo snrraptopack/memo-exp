@@ -40,7 +40,17 @@ export function isDrawnStyle(name: string): boolean {
   return known.has(name);
 }
 
+/** Those asked for before, as a library asks for the same few in every frame. */
+const cssNames = new Map<string, string>();
+
 /** The name that CSS has for a field of `style`: `backgroundColor` is `background-color`. */
 export function cssName(field: string): string {
-  return field.startsWith('--') ? field : field.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+  if (field.startsWith('--')) {
+    return field;
+  }
+  let name = cssNames.get(field);
+  if (name === undefined) {
+    cssNames.set(field, name = field.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`));
+  }
+  return name;
 }

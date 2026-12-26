@@ -7,7 +7,7 @@ import { attachedPage } from '../tree/attached-page';
 import { boxAt, ClassList, datasetOf, type Box, type WithAttributes } from '../tree/element-members';
 import { flushPage, pageChanged } from '../tree/flush';
 import { NativeStyle, styleByName, variablesIn } from '../tree/native-style';
-import { treeChanges } from '../tree/native-tree';
+import { treeChanges, type NativeNode } from '../tree/native-tree';
 import { setOwnPageStyle } from '../layout/safe-area';
 import { renewInheritedOnPage } from '../styles/inherited';
 import { liveStyles } from '../styles/live-hook';
@@ -198,3 +198,8 @@ export function watchScheme(listener: typeof onScheme): void {
 }
 
 export const documentElement = new HtmlElement();
+
+/** The node of an element that an app names. For `<html>` that is the page's, and there is none before the page is there. */
+export function nodeOf(element: NativeNode | HtmlElement): NativeNode | undefined {
+  return element === documentElement ? attachedPage() : element as NativeNode;
+}

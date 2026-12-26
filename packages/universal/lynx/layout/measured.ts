@@ -1,20 +1,17 @@
 /**
  * What the page works out from the size that Lynx laid a box out with: a grid's columns where its style asks for as many
- * as fit, and the height of a box in a grid that has an `aspect-ratio`. And telling an app of an element's size
- * (`window/observers/resize-observer.ts`).
+ * as fit, and the height of a box in a grid that has an `aspect-ratio`.
  */
 import type { ElementEvent } from '@lynx-js/type-element-api';
-import { commit, runWithApplicationRuntime } from '@auwla/runtime/client';
 import { hintsOf, type Hints } from '../styles/style-notes';
 import { ancestorsOf } from '../tree/ancestors';
-import { callMethod } from '../tree/call-method';
 import { dropEntry, withEntry } from '../tree/entries';
 import { listenFor, unbind } from '../tree/event-delivery';
 import { afterFlush, afterLayout, flushPage, isFlushing } from '../tree/flush';
 import type { NativeNode } from '../tree/native-tree';
 
 /** A size as Lynx gives it. */
-interface GivenSize {
+export interface GivenSize {
   readonly width?: unknown;
   readonly height?: unknown;
 }
@@ -27,43 +24,21 @@ let sizeWatchers = 0;
  * that layout, and before the page is drawn (`afterLayout`). Gives how to stop.
  */
 export function hearSize(node: NativeNode, heard: (size: GivenSize) => void): () => void {
+  let isOver = false;
   // Kept with the element's other listeners, so it stays when the element behind this node becomes another.
-  const native = (event: ElementEvent) => afterLayout(() => heard((event.detail ?? {}) as GivenSize));
+  const native = (event: ElementEvent) => afterLayout(() => {
+    if (!isOver) {
+      heard((event.detail ?? {}) as GivenSize);
+    }
+  });
   const key = `layoutchange ${++sizeWatchers}`;
   const binding = { listeners: new Set<never>(), native, heard: [{ name: 'layoutchange', options: {} }] };
   node.events = withEntry(node.events, key, binding);
   listenFor(node.element!, binding);
-  return () => unbind(node, key, binding);
-}
-
-/** Tell an app of a node's size: the one it has, and each new one. Gives how to stop. */
-export function watchSize(node: NativeNode, listener: (size: { readonly width: number; readonly height: number }) => void): () => void {
-  if (node.element === undefined) {
-    return () => {};
-  }
-  let lastWidth = -1;
-  let lastHeight = -1;
-  const tell = (size: GivenSize): void => {
-    if (isFlushing()) {
-      // The app may change the page here, and that must not go into a half-done update. It is still before the drawing.
-      afterFlush(() => tell(size));
-      return;
-    }
-    const { width, height } = size;
-    if (typeof width !== 'number' || typeof height !== 'number' || !node.isConnected || (width === lastWidth && height === lastHeight)) {
-      return;
-    }
-    lastWidth = width;
-    lastHeight = height;
-    runWithApplicationRuntime(node.runtime!, () => {
-      listener({ width, height });
-      commit();
-    });
-    flushPage();
+  return () => {
+    isOver = true;
+    unbind(node, key, binding);
   };
-  const stop = hearSize(node, tell);
-  callMethod(node, 'boundingClientRect', {}, tell);
-  return stop;
 }
 
 // ---- The height of a box in a grid ---------------------------------------------------------------

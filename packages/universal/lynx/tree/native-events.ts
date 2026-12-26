@@ -19,6 +19,8 @@
  * https://lynxjs.org/api/lynx-api/event/touch-event
  */
 import type { ElementEvent } from '@lynx-js/type-element-api';
+import { markHandle } from '@auwla/runtime/client';
+import { Event } from '../web-platform/events';
 import { isMouseEvent } from './mouse';
 
 /** The phases of a dispatch, numbered as the DOM numbers them. */
@@ -101,6 +103,9 @@ export class NativeEvent {
   private canceled = false;
 
   constructor(type: string, nativeEvent: ElementEvent, target: EventTargetNode, options: { readonly bubbles: boolean }) {
+    // The runtime looks into an app's data for changes. A browser's event shows it nothing, and this one has fields: after
+    // each handler it went through those of every touch that was not yet cleared from the memory.
+    markHandle(this);
     this.type = type;
     this.bubbles = options.bubbles;
     this.nativeEvent = nativeEvent;
@@ -258,11 +263,5 @@ function touchesOf(event: ElementEvent, target: EventTargetNode, isUp: boolean):
   return { touches, changedTouches: changed.length > 0 ? changed : touches, targetTouches: touches };
 }
 
-/*
-  The runtime does not look into what belongs to the page, and knows it by `EventTarget` (`runtime/src/handles.ts`). A
-  browser's event has nothing in it to look at. This one has fields, and after each handler the runtime went through
-  those of every touch that was not yet cleared from the memory.
-*/
-if (typeof EventTarget === 'function') {
-  Object.setPrototypeOf(NativeEvent.prototype, EventTarget.prototype);
-}
+// It has all of an `Event` itself, and is one to code that asks: `event instanceof Event`.
+Object.setPrototypeOf(NativeEvent.prototype, Event.prototype);

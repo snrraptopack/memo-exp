@@ -14,7 +14,8 @@ import { commit, runWithApplicationRuntime } from '@auwla/runtime/client';
 import { HTML_TAGS } from '../../src/shared/html-tags';
 import { isPhone } from '../platform';
 import type { Event } from '../web-platform/events';
-import { passOutside, setActiveElement } from '../window/document';
+import { pageDocument, setActiveElement } from '../window/document';
+import { isHeardOutside, windowEvents } from '../window/outside-events';
 import { afterDrawing, isSentWhileDrawing } from './after-drawing';
 import { ancestorsOf } from './ancestors';
 import { actOn, PRESSED_TAGS } from './default-actions';
@@ -197,7 +198,8 @@ function tellNode(
     if (node.pull?.allow(node.scrollTop <= 0) === true) {
       flushPage();
     }
-    if (listeners.size === 0) {
+    // Most scroll views have no listener, and hear of each step all the same.
+    if (listeners.size === 0 && !isHeardOnTheWay(node, event)) {
       return;
     }
   }
@@ -218,6 +220,10 @@ function tellNode(
       runOwnListeners(node, event, source.argument(node.element!, lynxEvent));
     } else {
       deliver(node, event, source, lynxEvent, isHeld);
+    }
+    if (event === 'focus' || event === 'blur') {
+      // The two that bubble, for whoever follows the focus from outside, as a menu that closes as it leaves.
+      fire(node, event === 'focus' ? 'focusin' : 'focusout', true);
     }
     // What the handlers wrote settles now, not a moment later, so the flush shows it.
     commit();
@@ -310,10 +316,6 @@ function deliver(node: NativeNode, type: string, source: NativeEventSource, lynx
   // event at them), but a disabled one among them still stops it.
   const path = ancestorsOf(target);
   const pressedOff = travel(event, path, bubbles ? path : [node]);
-  if (bubbles && !pressedOff) {
-    passOutside(event);
-  }
-
   if (type === 'click') {
     clickedTwice(target);
   }
@@ -327,9 +329,6 @@ export function fire(node: NativeNode, type: string, bubbles: boolean, more: Rea
   const event = Object.assign(new NativeEvent(type, {}, node, { bubbles }), more);
   const path = ancestorsOf(node);
   travel(event, path, bubbles ? path : [node]);
-  if (bubbles) {
-    passOutside(event);
-  }
   return !event.defaultPrevented;
 }
 
@@ -341,9 +340,6 @@ export function dispatch(node: NativeNode, event: Event): boolean {
   event.target = node as unknown as Event['target'];
   const path = ancestorsOf(node);
   const pressedOff = travel(event, path, event.bubbles ? path : [node]);
-  if (event.bubbles) {
-    passOutside(event);
-  }
   event.finish();
   // Of what a browser does by itself, it does this for a click alone.
   if (event.type === 'click' && !event.defaultPrevented && !pressedOff) {
@@ -352,22 +348,34 @@ export function dispatch(node: NativeNode, event: Event): boolean {
   return !event.defaultPrevented;
 }
 
-/** Take `event` along `route`, to every handler for it. Gives whether something disabled stopped it. */
+/** Whether something around `node` listens for `event` on the way down to it: an element, `document` or the window. */
+function isHeardOnTheWay(node: NativeNode, event: string): boolean {
+  return windowEvents.isFirstToHear(event) || pageDocument.isFirstToHear(event)
+    || ancestorsOf(node).some(({ events }) => (events.get(event)?.capturing?.size ?? 0) > 0);
+}
+
+/**
+ * Take `event` along `route`, and through the window and `document` around it, to every handler for it. Gives whether
+ * something disabled stopped it.
+ */
 function travel(event: NativeEvent | Event, path: NativeNode[], route: readonly NativeNode[]): boolean {
   const { type } = event;
   let stoppedByDisabled = false;
   event.path = path;
+  let off: boolean | undefined;
+  const isOff = () => (off ??= path.some((one) => one.disabled && one.localName !== 'fieldset'));
+  const goesOutside = isHeardOutside(type);
 
   // On the way down first, for the few that listen there.
-  for (let at = path.length - 1; at >= 0; at--) {
+  if (goesOutside && !isOff()) {
+    pageDocument.passDown(event);
+  }
+  for (let at = path.length - 1; at >= 0 && !event.propagationStopped; at--) {
     const node = path[at]!;
     const capturing = node.events.get(type)?.capturing;
-    if (capturing !== undefined && capturing.size > 0 && !path.some((one) => one.disabled && one.localName !== 'fieldset')) {
+    if (capturing !== undefined && capturing.size > 0 && !isOff()) {
       event.reach(node, at === 0 ? AT_TARGET : CAPTURING_PHASE);
       runAll(node, capturing, event);
-      if (event.propagationStopped) {
-        break;
-      }
     }
   }
 
@@ -389,6 +397,9 @@ function travel(event: NativeEvent | Event, path: NativeNode[], route: readonly 
     }
   }
 
+  if (goesOutside && event.bubbles && !stoppedByDisabled) {
+    pageDocument.passUp(event);
+  }
   if (event instanceof NativeEvent) {
     event.finish();
   }
@@ -441,7 +452,9 @@ export function listenOnPage(page: NativeNode, type: string): void {
       const target = targetOf(page, lynxEvent);
       const event = new NativeEvent(type, lynxEvent, target, { bubbles: true });
       event.path = ancestorsOf(target);
-      passOutside(event);
+      pageDocument.passDown(event);
+      pageDocument.passUp(event);
+      event.finish();
       commit();
     });
     flushPage();

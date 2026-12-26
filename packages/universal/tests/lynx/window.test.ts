@@ -8,6 +8,7 @@ import { computedStyle, getComputedStyle, type StyledElement } from '../../lynx/
 import { noteTitle, onDocumentTitle, pageDocument } from '../../lynx/window/document';
 import { moved, readTransform, writeMatrix } from '../../lynx/window/transforms';
 import { NativeStyle, styleByName } from '../../lynx/tree/native-style';
+import { setLinkOpener } from '../../lynx/pages/open-link';
 import { installWindow } from '../../lynx/window/window';
 
 const scope = globalThis as unknown as Record<string, unknown>;
@@ -45,6 +46,17 @@ it('gives the title that a <head> sets, and tells the host of one that code sets
   expect(document.title).toBe('');
 });
 
+it('goes to another site by `document.location` without a server, and says what is wrong with a path', () => {
+  const opened: string[] = [];
+  setLinkOpener((url) => opened.push(url));
+  const there = pageDocument as { location: unknown };
+  stubGlobal('location', undefined);
+  there.location = 'https://example.com/help';
+  expect(opened).toEqual(['https://example.com/help']);
+  expect(() => { there.location = '/help'; }).toThrow('no server');
+  setLinkOpener(null);
+});
+
 /** An element with this `style`, of which Lynx says `lynx`. */
 function styled(style: string, lynx: Readonly<Record<string, string>> = {}): StyledElement {
   stubGlobal('__GetComputedStyleByKey', (_element: unknown, name: string) => {
@@ -69,7 +81,14 @@ it('says what code has just set, which Lynx knows only at the next frame', () =>
   const lynx = { opacity: '1', width: '80px', transform: '' };
   expect(computedStyle(styled('opacity: 0.4', lynx), 'opacity')).toBe('0.4');
   expect(computedStyle(styled('transform: translateX(50%) rotate(90deg)', lynx), 'transform')).toBe('matrix(0, 1, -1, 0, 100, 0)');
+  expect(computedStyle(styled('background-color: rgba(255, 0, 0, 0.5)', { 'background-color': 'rgb(0, 0, 255)' }), 'background-color')).toBe('rgba(255, 0, 0, 0.5)');
+  expect(computedStyle(styled('color: hsl(200, 80%, 50%)', { color: 'rgb(0, 0, 255)' }), 'color')).toBe('hsl(200, 80%, 50%)');
+  expect(computedStyle(styled('filter: blur(4px)', { filter: 'none' }), 'filter')).toBe('blur(4px)');
   // What depends on what is around is for Lynx to work out.
+  expect(computedStyle(styled('color: var(--ink)', { color: 'rgb(0, 0, 255)' }), 'color')).toBe('rgb(0, 0, 255)');
+  expect(computedStyle(styled('color: currentColor', { color: 'rgb(0, 0, 255)' }), 'color')).toBe('rgb(0, 0, 255)');
+  expect(computedStyle(styled('width: calc(1px + 2px)', lynx), 'width')).toBe('80px');
+  expect(computedStyle(styled('transform: inherit', { transform: 'matrix(2, 0, 0, 2, 0, 0)' }), 'transform')).toBe('matrix(2, 0, 0, 2, 0, 0)');
   expect(computedStyle(styled('width: 50%', lynx), 'width')).toBe('80px');
   expect(computedStyle(styled('width: 2em', lynx), 'width')).toBe('80px');
 });
@@ -84,7 +103,9 @@ it('tells a rotate of the style from its transform, as a library adds the two up
 
 it('never asks Lynx for transform-origin, and never for what it answers otherwise than CSS', () => {
   expect(computedStyle(styled(''), 'transform-origin')).toBe('100px 25px');
-  expect(computedStyle(styled('transform-origin: 0 0'), 'transform-origin')).toBe('0 0');
+  expect(computedStyle(styled('transform-origin: 0 0'), 'transform-origin')).toBe('0px 0px');
+  const at = (origin: string) => computedStyle(styled(`transform-origin: ${origin}`), 'transform-origin');
+  expect(['left top', 'top left', 'bottom', 'right', '25% 10px', '10px 0 4px', '2em 0'].map(at)).toEqual(['0px 0px', '0px 0px', '100px 50px', '200px 25px', '50px 10px', '10px 0px', '2em 0']);
   // Lynx says where it is on the screen.
   expect(computedStyle(styled('', { top: '78px' }), 'top')).toBe('');
 });
@@ -107,7 +128,7 @@ it('reads a transform as a browser does', () => {
   expect(read('rotate(0.25turn)')).toBe('matrix(0, 1, -1, 0, 0, 0)');
   expect(read('rotate(100grad) skewX(45deg)')).toBe('matrix(0, 1, -1, 1, 0, 0)');
   expect(read('matrix3d(2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 7, 8, 0, 1)')).toBe('matrix(2, 0, 0, 3, 7, 8)');
-  expect([read('rotateY(40deg)'), read('translateX(2em)')]).toEqual([undefined, undefined]);
+  expect(['rotateY(40deg)', 'translateX(2em)', 'inherit', 'translateX(10px) bogus'].map(read)).toEqual([undefined, undefined, undefined, undefined]);
 });
 
 it('knows where a box is once a transform has moved it about its middle', () => {

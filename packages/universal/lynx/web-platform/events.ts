@@ -133,6 +133,11 @@ export class EventTarget {
   /** The listeners by event type, in the order they were added. */
   private readonly registrations = new Map<string, Registration[]>();
 
+  /** What code knows this target as. For the window it is the global object (`window/outside-events.ts`). */
+  protected get self(): EventTarget {
+    return this;
+  }
+
   addEventListener(
     type: string,
     callback: EventListenerOrObject | null,
@@ -178,6 +183,11 @@ export class EventTarget {
     listeners.splice(index, 1);
   }
 
+  /** Whether something listens for `type` on the way down to an element. */
+  protected hasCapturing(type: string): boolean {
+    return this.registrations.get(type)?.some(({ capture }) => capture) === true;
+  }
+
   /**
    * Run this target's listeners for `event`, in the order they were added. Returns false when a
    * listener canceled the event (`preventDefault`). A listener that throws is reported, and the
@@ -191,24 +201,30 @@ export class EventTarget {
       throw new DOMException('The event is already being dispatched.', 'InvalidStateError');
     }
 
-    event.target = this;
-    event.currentTarget = this;
-    event.eventPhase = AT_TARGET;
-
-    this.tell(event, () => event.immediatePropagationStopped);
-
+    event.target = this.self;
+    this.deliver(event);
     event.finish();
     return !event.defaultPrevented;
   }
 
+  /** Take `event` to this target. One that stands in something else takes it past that too (`window/outside-events.ts`). */
+  protected deliver(event: Event): void {
+    event.reach(this.self, AT_TARGET);
+    for (const capture of [true, false]) {
+      if (!event.propagationStopped) {
+        this.tell(event, () => event.immediatePropagationStopped, capture);
+      }
+    }
+  }
+
   /**
-   * Run the listeners for `event`, until one has `stopped` it. With `onlyCapturing`, those that listen on the way
-   * down to an element, and so hear of an event whatever is done with it there.
+   * Run the listeners for `event`, until one has `stopped` it: those that listen on the way down to an element
+   * (`capture`), or those on the way up from it.
    */
-  protected tell(event: { readonly type: string }, stopped: () => boolean, onlyCapturing = false): void {
+  protected tell(event: { readonly type: string }, stopped: () => boolean, capture: boolean): void {
     // A listener added during the dispatch waits for the next event; one removed does not run.
     for (const listener of [...(this.registrations.get(event.type) ?? [])]) {
-      if (listener.removed || (onlyCapturing && !listener.capture)) {
+      if (listener.removed || listener.capture !== capture) {
         continue;
       }
       if (listener.once) {
@@ -217,7 +233,7 @@ export class EventTarget {
 
       try {
         if (typeof listener.callback === 'function') {
-          listener.callback.call(this, event as Event);
+          listener.callback.call(this.self, event as Event);
         } else {
           listener.callback.handleEvent(event as Event);
         }

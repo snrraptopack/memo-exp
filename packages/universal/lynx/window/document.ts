@@ -3,8 +3,9 @@
  * page's elements, such as `querySelector` and `createElement`, is added by `document-elements.ts`.
  */
 import { Event } from '../web-platform/events';
+import { openLink } from '../pages/open-link';
 import { deviceNow } from './device';
-import { isHeardOutside, OutsideTarget, windowEvents, type LeavingEvent } from './outside-events';
+import { DocumentEvents, isHeardOutside } from './outside-events';
 
 /** `node.nodeType` of a document. */
 const DOCUMENT = 9;
@@ -51,7 +52,7 @@ export function noteTitle(next: string | null): void {
   title = next ?? '';
 }
 
-export class PageDocument extends OutsideTarget {
+export class PageDocument extends DocumentEvents {
   readonly nodeType = DOCUMENT;
   readonly nodeName = '#document';
   /** A page's scripts run once it is there. */
@@ -67,9 +68,16 @@ export class PageDocument extends OutsideTarget {
     return (globalThis as { readonly location?: unknown }).location;
   }
 
-  /** Going there, as `location.href = …` does. */
+  /** Going there, as `location.href = …` does. An app without a server has no pages of its own to go to by an address. */
   set location(address: unknown) {
-    (this.location as { href: string }).href = String(address);
+    const { location } = this;
+    if (location !== undefined) {
+      (location as { href: string }).href = String(address);
+    } else if (/^[a-z][a-z\d+.-]*:/i.test(String(address))) {
+      openLink(String(address));
+    } else {
+      throw new Error(`auwla: this app was given no server, so "${address}" leads nowhere. Go there with the router.`);
+    }
   }
 
   get title(): string {
@@ -109,16 +117,9 @@ export class PageDocument extends OutsideTarget {
 
 export const pageDocument = new PageDocument();
 
-/** Pass an element's event on to `document`, and then to `window`, as the last it comes to. */
-export function passOutside(event: LeavingEvent): void {
-  pageDocument.reach(event);
-  windowEvents.reach(event);
-}
-
 /** The page itself was scrolled (`page-scroll.ts`). As in a browser, `document` hears of it first and then `window`. */
 export function tellPageScrolled(): void {
   if (isHeardOutside('scroll')) {
-    pageDocument.dispatchEvent(new Event('scroll'));
-    windowEvents.dispatchEvent(new Event('scroll'));
+    pageDocument.dispatchEvent(new Event('scroll', { bubbles: true }));
   }
 }

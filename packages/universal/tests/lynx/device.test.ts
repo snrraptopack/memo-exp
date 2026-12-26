@@ -6,7 +6,7 @@ import { afterAll, beforeEach, expect, it } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { waitToReconnect } from '../../../data/src/live-reconnect';
 import { addPageScroller } from '../../lynx/layout/page-scroll';
-import { passOutside } from '../../lynx/window/document';
+import { pageDocument as pageEvents } from '../../lynx/window/document';
 import { setPageSize, startDevice, updateDevice } from '../../lynx/window/host-news';
 import { hearOutside } from '../../lynx/window/outside-events';
 import { installWindow } from '../../lynx/window/window';
@@ -164,15 +164,17 @@ it("sends the window's scroll event as the page scrolls, once for a frame and no
 
 it('hears of an element\'s event last of all, document before window', () => {
   const heard: string[] = [];
-  const event = { type: 'click', propagationStopped: false, immediatePropagationStopped: false };
+  const event = { type: 'click', propagationStopped: false, immediatePropagationStopped: false, reach() {} };
   const types: string[] = [];
   hearOutside((type) => types.push(type));
   (scope as unknown as Window).addEventListener('click', () => heard.push('window'));
   pageDocument.addEventListener('click', () => heard.push('document'));
   expect(types.filter((type) => type === 'click')).toEqual(['click']);
 
-  passOutside(event);
+  pageEvents.passDown(event);
+  expect(heard).toEqual([]);
+  pageEvents.passUp(event);
   expect(heard.splice(0)).toEqual(['document', 'window']);
-  passOutside({ ...event, propagationStopped: true });
+  pageEvents.passUp({ ...event, propagationStopped: true });
   expect(heard).toEqual([]);
 });

@@ -498,9 +498,14 @@ Listeners take the web's options ([listener-options.ts](../packages/universal/ly
 in from `window`. `dispatchEvent` sends an event of the app's own along the same way (`dispatch` in
 [event-delivery.ts](../packages/universal/lynx/tree/event-delivery.ts)).
 
-Last of all the event comes to `document` and then to `window`, so `window.addEventListener('click', close)` closes a
-menu. For a press that no element listens for, the page's own element listens, once something out there does
-(`hearOutside` in [outside-events.ts](../packages/universal/lynx/window/outside-events.ts)).
+The window and `document` are around all elements (`passDown` and `passUp` in
+[outside-events.ts](../packages/universal/lynx/window/outside-events.ts)). Their listeners with `capture` run before any element's, also
+for an event that does not bubble, such as `focus` or the `scroll` of a box. The others run last, `document` before the window, so
+`window.addEventListener('click', close)` closes a menu. For a press that no element listens for, the page's own element listens, once something out there does
+(`hearOutside`). `focusin` and `focusout` follow each `focus` and `blur`.
+
+An event of ours is an `Event` to code that asks, and no `EventTarget`. It is marked for the runtime (`markHandle`), which else looks
+into its fields for what a handler changed.
 
 ### Text fields
 

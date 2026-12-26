@@ -84,7 +84,8 @@ panel.addEventListener('click', keep, { capture: true });
 | `pointerdown`, `pointermove`, `pointerup`, `pointercancel` | a finger or a mouse. **Use these to follow one** |
 | `touchstart`, `touchmove`, `touchend`, `touchcancel` | a finger |
 | `mousedown`, `mousemove`, `mouseup`, `mouseenter`, `mouseleave` | a mouse, so never on a phone |
-| `input`, `change`, `focus`, `blur`, `submit` | fields and forms |
+| `input`, `change`, `submit` | fields and forms |
+| `focus`, `blur`, `focusin`, `focusout` | fields. The last two bubble |
 | `scroll`, `scrollend` | an element that scrolls |
 | `animationend`, `transitionend` | CSS and `animate()` |
 | `load`, `error` | pictures |

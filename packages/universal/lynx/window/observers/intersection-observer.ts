@@ -21,6 +21,7 @@ import { onMoves } from '../../tree/moves';
 import type { NativeNode } from '../../tree/native-tree';
 import { defineMissing } from '../../web-platform/define';
 import { windowSize } from '../device';
+import { documentElement, nodeOf } from '../html-element';
 import { tellObserver } from './tell';
 
 interface Options {
@@ -81,7 +82,7 @@ class Look {
   boxOf(node: NativeNode): Box {
     let box = this.boxes.get(node);
     if (box === undefined) {
-      box = node.boxIn(this.moves);
+      box = nodeOf(node)?.boxIn(this.moves) ?? NOTHING;
       this.boxes.set(node, box);
     }
     return box;
@@ -137,7 +138,10 @@ export class IntersectionObserver {
     observing.add(this);
     onMoves(lookSoon);
     // Lynx answers this once it has laid the element out, which a new one is not yet.
-    callMethod(target, 'boundingClientRect', {}, lookSoon);
+    const node = nodeOf(target);
+    if (node !== undefined) {
+      callMethod(node, 'boundingClientRect', {}, lookSoon);
+    }
     lookSoon();
   }
 
@@ -164,7 +168,9 @@ export class IntersectionObserver {
 
   /** Tell the app of each element that has come further into sight, or out of it. */
   look(look: Look): void {
-    const rootNode = this.root != null && this.root.nodeType === 1 ? this.root as NativeNode : undefined;
+    // `document` and `<html>` are as large as the window, and all is in them.
+    const { root } = this;
+    const rootNode = root == null || root.nodeType !== 1 || root === documentElement ? undefined : root as NativeNode;
     const rootBounds = this.widened(rootNode === undefined ? boxAt({ left: 0, top: 0, ...windowSize() }) : look.boxOf(rootNode));
     for (const [target, before] of this.reached) {
       const box = look.boxOf(target);
@@ -189,7 +195,7 @@ export class IntersectionObserver {
     }
     if (this.entries.length > 0) {
       const entries = this.takeRecords();
-      tellObserver(this.runtime ?? entries[0]!.target.runtime, () => this.callback.call(this, entries, this));
+      tellObserver(this.runtime ?? nodeOf(entries[0]!.target)?.runtime, () => this.callback.call(this, entries, this));
     }
   }
 
@@ -199,7 +205,7 @@ export class IntersectionObserver {
       return undefined;
     }
     let seen: Box | undefined = box;
-    let around = target.parentNode;
+    let around = nodeOf(target)?.parentNode ?? null;
     for (; around !== null && around !== root && seen !== undefined; around = around.parentNode) {
       if (around.isScrollable) {
         seen = common(seen, look.boxOf(around));

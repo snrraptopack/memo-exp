@@ -3,9 +3,14 @@
  *
  * https://drafts.csswg.org/resize-observer/#resize-observer-interface
  */
-import { watchSize } from '../../layout/measured';
+import { getActiveApplicationRuntime } from '@auwla/runtime/client';
+import { hearSize, type GivenSize } from '../../layout/measured';
+import { callMethod } from '../../tree/call-method';
+import { afterFlush, flushPage, isFlushing } from '../../tree/flush';
 import type { NativeNode } from '../../tree/native-tree';
 import { computedStyle } from '../computed-style';
+import { nodeOf } from '../html-element';
+import { tellObserver } from './tell';
 
 interface Size {
   readonly inlineSize: number;
@@ -42,7 +47,40 @@ function entryOf(target: NativeNode, width: number, height: number): ResizeEntry
   };
 }
 
+/** Hear of a node's size: the one it has, and each new one. Gives how to stop, after which nothing is told any more. */
+function watchSize(node: NativeNode, listener: (width: number, height: number) => void): () => void {
+  let isOver = false;
+  let lastWidth = -1;
+  let lastHeight = -1;
+  const tell = (size: GivenSize): void => {
+    if (isOver) {
+      // What Lynx was asked for before comes all the same.
+      return;
+    }
+    if (isFlushing()) {
+      // The app may change the page here, and that must not go into a half-done update. It is still before the drawing.
+      afterFlush(() => tell(size));
+      return;
+    }
+    const { width, height } = size;
+    if (typeof width !== 'number' || typeof height !== 'number' || !node.isConnected || (width === lastWidth && height === lastHeight)) {
+      return;
+    }
+    lastWidth = width;
+    lastHeight = height;
+    listener(width, height);
+    flushPage();
+  };
+  const stop = hearSize(node, tell);
+  callMethod(node, 'boundingClientRect', {}, tell);
+  return () => {
+    isOver = true;
+    stop();
+  };
+}
+
 export class ResizeObserver {
+  private readonly runtime = getActiveApplicationRuntime();
   /** What each element observed takes to be left alone again. */
   private readonly observed = new Map<NativeNode, () => void>();
 
@@ -52,7 +90,10 @@ export class ResizeObserver {
     if (this.observed.has(target)) {
       return;
     }
-    this.observed.set(target, watchSize(target, ({ width, height }) => this.callback([entryOf(target, width, height)], this)));
+    const node = nodeOf(target);
+    this.observed.set(target, node?.element === undefined ? () => {} : watchSize(node, (width, height) => {
+      tellObserver(this.runtime ?? node.runtime, () => this.callback.call(this, [entryOf(target, width, height)], this));
+    }));
   }
 
   unobserve(target: NativeNode): void {

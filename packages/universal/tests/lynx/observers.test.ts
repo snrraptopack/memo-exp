@@ -294,6 +294,23 @@ it('counts one that is not laid out, or that left the page, as out of sight', ()
   observer.disconnect();
 });
 
+it('takes `<html>` for a root, which is the window, and for what is observed', () => {
+  const root = page();
+  (root.element as unknown as FakeElement).place = { left: 0, top: 0, width: 400, height: 800 };
+  const [near, far] = [box(root, 'near', 10), box(root, 'far', 900)];
+  const { observer, take } = watch({ root: documentElement });
+  [near, far].forEach((node) => observer.observe(node));
+  draw();
+  expect(take()).toEqual([['near', true, 1], ['far', false, 0]]);
+  observer.disconnect();
+  const entries: unknown[] = [];
+  const ofPage = new IntersectionObserver(([entry]) => entries.push([entry!.target, entry!.isIntersecting]));
+  ofPage.observe(documentElement as never);
+  draw();
+  expect(entries).toEqual([[documentElement, true]]);
+  ofPage.disconnect();
+});
+
 // ---- ResizeObserver ------------------------------------------------------------------------------
 
 it('gives the size of an element with its padding and its edge, and without', async () => {
@@ -313,4 +330,34 @@ it('gives the size of an element with its padding and its edge, and without', as
     content: { inlineSize: 168, blockSize: 90 },
     border: { inlineSize: 200, blockSize: 100 },
   }]);
+});
+
+it('tells nothing of a size once it was told to stop, also what Lynx was asked for before', async () => {
+  const [gone, left, kept] = ['gone', 'left', 'kept'].map((name) => box(page(), name, 0));
+  const told: unknown[] = [];
+  let self: unknown;
+  const observer = new ResizeObserver(function (this: unknown, [entry]) {
+    self = this;
+    told.push(entry!.target);
+  });
+  observer.observe(gone!);
+  observer.observe(kept!);
+  observer.unobserve(gone!);
+  const other = new ResizeObserver(([entry]) => told.push(entry!.target));
+  other.observe(left!);
+  other.disconnect();
+  await new Promise((resolve) => setTimeout(resolve, 1));
+  expect(told).toEqual([kept]);
+  expect(self).toBe(observer);
+  observer.disconnect();
+});
+
+it('gives the size of the page for `<html>`', async () => {
+  (page().element as unknown as FakeElement).place = { left: 0, top: 0, width: 400, height: 800 };
+  const told: unknown[] = [];
+  const observer = new ResizeObserver(([entry]) => told.push([entry!.target, entry!.contentRect.width]));
+  observer.observe(documentElement as never);
+  await new Promise((resolve) => setTimeout(resolve, 1));
+  observer.disconnect();
+  expect(told).toEqual([[documentElement, 400]]);
 });

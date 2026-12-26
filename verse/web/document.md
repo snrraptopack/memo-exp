@@ -82,6 +82,9 @@ export function Menu() {
 }
 ```
 
+To hear of an event before the elements do, listen with `{ capture: true }`. So you also hear of those that do not bubble: `focus`, and the
+`scroll` of any box.
+
 `visibilitychange` comes as the person leaves the app and comes back: [Leaving and coming back](../features/app-lifecycle.md).
 
 ## A theme on `<html>`
