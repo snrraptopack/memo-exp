@@ -1,3 +1,3 @@
 <template>
-  <main>bench</main>
+  <NuxtPage />
 </template>

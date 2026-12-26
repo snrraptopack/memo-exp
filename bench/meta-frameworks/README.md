@@ -2,7 +2,8 @@
 
 Auwla beside Next.js, Nuxt, SolidStart, SvelteKit and TanStack Start. Each is a small app with a page,
 built for production by its own command, and served as it says to, on Node and on Bun. `../server`
-measures Auwla's server against bare servers instead.
+measures Auwla's server against bare servers instead, and [PAGES.md](PAGES.md) renders a page in each of
+these: what the server, a visitor and a developer wait for.
 
 ```sh
 bun install && bun run build      # at the repository root: Auwla's own packages

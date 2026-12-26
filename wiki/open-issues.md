@@ -4,6 +4,17 @@
 
 Compiler bugs and cases live on their `compiler/` page, under "Cases to test".
 
+- **A server function anywhere takes components off the fast path** (found 2026-12-26,
+  `bench/meta-frameworks/PAGES.md`). In an app with a server function, a component whose rows are a
+  constant in its own file is compiled as if any value could still be loading: 20 `$$data` calls
+  (`whenSourceInputs`, `readSourceValue`, `createSourceComponentValue`), where the same component in an
+  app without one has none and gets a compiled row list. One page of 50 rows takes 1.3 to 1.5 ms on the
+  server instead of 0.5 to 0.6, and 1.9 to 2.4 when the rows do come from the function. The browser gets
+  60 kB instead of 44, part of which is the data package itself. It isn't the `zod` import nor the
+  component's event handler: without either the output is the same. Next: find what makes these values
+  possible sources (`compiler/sources.md`, `freeOfSources`), then give rows that do come from a function
+  the compiled list once their data is there.
+
 - **R23 on the old compiler** (`tests/r23-local-state.test.ts`, one failure):
   `new WeakMap([[token, …]])` reads a local, so since `6230c271` it is rebuilt and loses
   `.set`. Left unpatched by the 2026-10-19 decision to stop patching those passes.
