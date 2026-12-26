@@ -1,0 +1,29 @@
+import { route } from '@auwla/router';
+import { getRecord } from '#server-functions/calls';
+
+export function Record() {
+  const record = getRecord(route.params.slug!);
+  let filter = '';
+  let pressed = 0;
+  const shown = record.tracks.filter((track) => track.title.toLowerCase().includes(filter.toLowerCase()));
+
+  function search(event: InputEvent) {
+    filter = (event.currentTarget as HTMLInputElement).value;
+  }
+
+  return (
+    <main>
+      <h1>"Listening room"</h1>
+      <p>"On air: {record.slug}"</p>
+      <input id="filter" aria-label="Search" value=filter onInput=search />
+      <button id="count" onClick={() => pressed++}>"Pressed {pressed}"</button>
+      <ol>
+        for (const track of shown) {
+          <li key={track.id}>"{track.title} by {track.artist}"</li>
+        }
+      </ol>
+      <a id="next" route-to={{ path: '/records/:slug', params: { slug: record.next } }}>"Next record"</a>
+      <footer id="serial">record.serial</footer>
+    </main>
+  );
+}

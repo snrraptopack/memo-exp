@@ -1,4 +1,5 @@
 import { addNote, getUser } from '#server-functions/calls';
+import { Record } from './Record.auwla';
 
 /** Reads its user when it is first shown, which is after the click. */
 function User() {
@@ -6,7 +7,7 @@ function User() {
   return <p id="out">JSON.stringify(user)</p>;
 }
 
-export function App() {
+function Home() {
   let shown = false;
   let out = '';
 
@@ -28,5 +29,14 @@ export function App() {
         <p id="out">out</p>
       }
     </main>
+  );
+}
+
+export function App() {
+  return (
+    <div>
+      <Home route="/" />
+      <Record route="/records/:slug" />
+    </div>
   );
 }
