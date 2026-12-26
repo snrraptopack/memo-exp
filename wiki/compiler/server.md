@@ -203,6 +203,9 @@ a stream for each body. `createNodeHost`, which the generated host calls, uses n
 - **A guard keeps no records when it has nothing to wait for** (`SourceEvaluation`, `data`), and
   neither does a scope entered twice (`captureBuildScope(kept)`, `runtime`). Waiting for data that is in
   memory takes no timer (`TURNS_WITHOUT_TIMER`, `data/src/runtime-lifetime.ts`).
+- **What a page takes with it is checked property by property** (`isJsonTransferValue`, `data`), parsed
+  JSON too: a component may have put a getter or a symbol into it. Reading parsed data without looking saved
+  6% of a page, and let a getter that throws fail it (a review of #28).
 - **Tried, and not worth it:** copying a function's value to the page without making JSON of it.
 - **What is left** is the render itself: components make records of their nodes, are updated once their
   data is there, and are then written as text. Writing the text at once needs another output from the

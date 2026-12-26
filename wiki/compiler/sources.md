@@ -696,7 +696,9 @@ In `bench/meta-frameworks`, one server function in an app gave every component r
 
 **An element whose attributes wait** is stored markup with one guard for all of them
 (`SourceFlowPlan.markup`), when they are all named. A spread, a listener that waits and a form keep
-their component. An element that waits inside markup that doesn't is a value of its own there too
+their component. So does whatever is planned as a call all the same (`isComponentCall`): `children` as an
+attribute, or one attribute written twice (`class` with `className`). It is never stored markup, so taking
+its attributes' guards left none, and reading the value threw (a review of #28, `relative-fetch.test.ts`). An element that waits inside markup that doesn't is a value of its own there too
 (`isSourceAttributeSite`, `core/plan/template.ts`). Before, its attribute's guard gave the waiting value
 to the attribute: `<Group pending={Spinner}><g><circle r={shape.r} /></g></Group>` showed
 `r="[object Object]"` until the shape came, and no spinner. `packages/vite/tests/loaded-page-built.test.ts`

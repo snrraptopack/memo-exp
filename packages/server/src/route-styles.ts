@@ -46,7 +46,7 @@ export function withRouteStyles(prefix: string, components: readonly string[], s
 export type RouteScripts = Readonly<Record<string, readonly string[]>>;
 
 /** The last document a build's route files were linked in, and the result for each set of components. */
-const linked = new WeakMap<RouteScripts, { readonly prefix: string; readonly made: Map<string, string> }>();
+const linked = new WeakMap<RouteScripts, { readonly prefix: string; readonly styles: RouteStyles | undefined; readonly made: Map<string, string> }>();
 
 /**
  * `prefix` with the styles and scripts of the given route components. A build's files are fixed,
@@ -61,7 +61,9 @@ export function withRouteFiles(
   if (routeScripts === undefined || nonce !== undefined) return link();
 
   let last = linked.get(routeScripts);
-  if (last?.prefix !== prefix) linked.set(routeScripts, last = { prefix, made: new Map() });
+  if (last === undefined || last.prefix !== prefix || last.styles !== routeStyles) {
+    linked.set(routeScripts, last = { prefix, styles: routeStyles, made: new Map() });
+  }
   const key = components.join('\n');
   let made = last.made.get(key);
   if (made === undefined) last.made.set(key, made = link());

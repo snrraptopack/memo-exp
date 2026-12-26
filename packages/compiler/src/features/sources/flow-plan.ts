@@ -36,6 +36,8 @@ export function planSourceFlow(
   queries: InputQueries,
   components: ReadonlySet<Node>,
   sources: SourceQueries,
+  /** Whether an element is planned as a component's call, never as stored markup (`core/plan/index.ts`). */
+  isCall: (element: Node) => boolean,
 ): SourceFlowPlan | undefined {
   if (!hasSourceFlow(graph)) {
     return undefined;
@@ -382,13 +384,15 @@ export function planSourceFlow(
 
   return {
     payloadReads, memberObjects, presented, guards, patterns, groups, calls, moduleSources, retained, suspends, builders,
-    bindingBuilders, callbackStatements, elements, shownWaits, elementWaits, markup: planMarkup(module, elements, suspends, guards, reach),
+    bindingBuilders, callbackStatements, elements, shownWaits, elementWaits, markup: planMarkup(module, elements, suspends, guards, reach, isCall),
   };
 }
 
 /**
  * The elements a template can hold: no spread, no presentation of its own, and no listener that
- * waits, which leaves an element shown without it.
+ * waits, which leaves an element shown without it. Nor one planned as a call all the same, such as
+ * an element with `children` as an attribute or one attribute written twice (`isComponentCall`): it
+ * is never stored markup, so without its attributes' guards nothing would wait.
  */
 function planMarkup(
   module: Module,
@@ -396,13 +400,14 @@ function planMarkup(
   suspends: ReadonlyMap<Node, unknown>,
   guards: ReadonlyMap<Expression, SourceInputPlan>,
   reach: SourceReach,
+  isCall: (element: Node) => boolean,
 ): SourceFlowPlan['markup'] {
   const markup = new Map<Extract<Node, { type: 'JSXElement' }>, SourceFlowPlan['markup'] extends ReadonlyMap<unknown, infer Value> ? Value : never>();
 
   for (const element of elements.keys()) {
     const tag = intrinsicTag(element);
     // A form's action can be a server function, which its own component reads.
-    if (tag === null || tag === 'form' || suspends.has(element)) {
+    if (tag === null || tag === 'form' || suspends.has(element) || isCall(element)) {
       continue;
     }
 

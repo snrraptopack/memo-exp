@@ -59,6 +59,7 @@ describe('withRouteStyles', () => {
       expect(link('one', 'b')).not.toContain('/a.');
       expect(link('two', 'a')).toContain('<title>two</title>');
       expect(link('two', 'a', `n${round}`)).toContain(`nonce="n${round}"`);
+      expect(withRouteFiles(head('two'), ['a'], { ...files, routeStyles: { a: [`/b${round}.css`] } }, undefined)).toContain(`/b${round}.css`);
     }
   });
 

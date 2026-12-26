@@ -364,7 +364,9 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
   native dev launcher, an edit that changes the browser's program goes to the page at once
   (`programs.ts`), and the server's program is compiled 100 ms later, or as soon as a request needs
   it: the backend waits for it (`serverBehind`), so no answer comes from the code before the edit.
-  The page's own files are the exception: the last backend passes them on (`dev.ts`, `isPageFile`),
+  Vite asks for each edit twice, for the browser and for the server, and another save can come between: an
+  edit takes over what an earlier one left for the server, never what a later one did (`Edit.order`). A
+  restart drops what was compiling. The page's own files are the exception: the last backend passes them on (`dev.ts`, `isPageFile`),
   since Vite answers those. An edit that only the server's program shows, a new or deleted file,
   one that fails to compile, and any edit while an error is shown wait for both halves, as does every
   edit under Cloudflare's plugin, where the backend is not ours to hold.

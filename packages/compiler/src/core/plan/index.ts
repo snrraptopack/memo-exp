@@ -118,7 +118,7 @@ function planModule(
   const refs = allRefs.filter((ref) => ref.binding.binding.file === module);
   const effects = planEffects(graph, queries, entry, components);
   const sourceQueries = new SourceQueries(new Map(graph.functions.map((summary) => [summary.fn, summary])));
-  const sourceFlow = planSourceFlow(entry, graph, queries, components, sourceQueries);
+  const sourceFlow = planSourceFlow(entry, graph, queries, components, sourceQueries, isComponentCall);
   const claimed = new Set<Node>();
   const context: TemplateContext = {
     sources: sourceFlow,

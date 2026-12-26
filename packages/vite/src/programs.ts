@@ -15,6 +15,8 @@ import type { Application, ApplicationBuild, ApplicationUpdate, ClientUpdate, Pr
 const SERVER_DELAY = 100;
 
 export interface Edit {
+  /** Edits count up in the order they were saved. */
+  readonly order: number;
   /** The browser's half. */
   readonly client: Promise<ClientUpdate>;
   /** Both halves, with what follows a build done (`ProgramsOptions.afterBuild`). */
@@ -58,27 +60,35 @@ export function createPrograms(application: Application, options: ProgramsOption
   /** The edit whose server half waits, and the timer that compiles it. */
   let behind: { readonly edit: Edit; readonly timestamp: number; readonly timer: ReturnType<typeof setTimeout> } | null = null;
   let catching: Promise<void> | null = null;
+  let edits = 0;
 
-  async function finished(build: ApplicationBuild): Promise<ApplicationBuild> {
+  /** Counts the restarts: what was compiling at one belongs to the server before it, and is dropped. */
+  let restarts = 0;
+
+  async function finished(build: ApplicationBuild, since: number): Promise<ApplicationBuild> {
+    if (since !== restarts) return build;
     server = build.server;
     return options.afterBuild(build);
   }
 
   function begin(): void {
     if (whole !== null) return;
-    const first = application.build().then(finished);
+    const since = restarts;
+    const first = application.build().then((build) => finished(build, since));
     whole = () => first;
     client = async () => (await first).client;
   }
 
   function edit(paths: readonly string[]): Edit {
+    const since = restarts;
     const half = application.updateClient(paths);
     let both: Promise<ApplicationUpdate> | undefined;
     const made: Edit = {
+      order: ++edits,
       client: half,
       complete: () => both ??= half
         .then((update) => update.complete())
-        .then(async (update) => ({ ...update, build: await finished(update.build) })),
+        .then(async (update) => ({ ...update, build: await finished(update.build, since) })),
     };
     client = async () => (await half).build;
     whole = async () => {
@@ -102,17 +112,21 @@ export function createPrograms(application: Application, options: ProgramsOption
   }
 
   async function complete(edit: Edit): Promise<ApplicationUpdate> {
-    forgetBehind();
+    // This compiles what an earlier edit left. A later one, saved between Vite's two hooks for this
+    // edit, still has its own half to tell.
+    if (behind !== null && behind.edit.order < edit.order) forgetBehind();
     await catching;
     return edit.complete();
   }
 
   async function finishServer(edit: Edit, timestamp: number, before: Promise<void> | null): Promise<void> {
+    const since = restarts;
     await before;
     try {
-      options.serverCompiled(await edit.complete(), timestamp);
+      const update = await edit.complete();
+      if (since === restarts) options.serverCompiled(update, timestamp);
     } catch (error) {
-      options.failed(error);
+      if (since === restarts) options.failed(error);
     }
   }
 
@@ -135,8 +149,11 @@ export function createPrograms(application: Application, options: ProgramsOption
     },
     restart() {
       forgetBehind();
+      restarts++;
       whole = null;
       client = null;
+      server = undefined;
+      catching = null;
     },
     built() {
       begin();
