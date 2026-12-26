@@ -54,11 +54,17 @@
     "@auwla/data": "workspace:*",
     "@auwla/router": "workspace:*",
     "@auwla/runtime": "workspace:*",
-    "crossws": "^0.4.17",
-    "linkedom": "^0.18.0"
+    "crossws": "^0.4.17"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "^1.5.0",
+    "linkedom": "^0.18.0"
+  },
+  "peerDependencies": {
+    "linkedom": "^0.18.0"
+  },
+  "peerDependenciesMeta": {
+    "linkedom": { "optional": true }
   },
   "publishConfig": {
     "access": "public"

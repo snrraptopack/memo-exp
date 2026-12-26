@@ -1,7 +1,7 @@
 # auwla-app
 
 A full-stack [Auwla](https://github.com/amiheretheophilus/auwla) app deployed to
-Vercel Functions on Node.js 24 (`vercel-node`).
+Vercel Functions on Node.js 26 (`vercel-node`).
 
 | Command | What it does |
 | --- | --- |

@@ -26,8 +26,8 @@ type Answer = Promise<Response | undefined> | Response | undefined;
 type Run = () => Answer;
 
 export interface ServerDrain {
-  /** Run one request, counted until its response body ends. */
-  track(request: Request, run: Run): Answer;
+  /** Run one request, counted until its response body ends. `path` is its path, where the host matched it. */
+  track(request: Request, run: Run, path?: string): Answer;
   /**
    * Refuse new requests, end the live streams, and wait for the running requests, at most
    * `timeout` milliseconds. Resolves `true` when every request finished in time.
@@ -48,10 +48,9 @@ export function isLiveStream(request: Request, response: Response): boolean {
  * Whether a request may be answered by a live stream: known before its response's headers are read.
  * By its address alone where that says enough, as reading a request's headers makes them on Bun.
  */
-function asksForLive(request: Request, functionsOnly: boolean): boolean {
-  const { url } = request;
-  if (url.includes(LIVE_SESSION_PATH)) return true;
-  return (!functionsOnly || url.includes(FUNCTION_PATH)) && request.headers.get('x-aw-stream') === 'live';
+function asksForLive(request: Request, functionsOnly: boolean, address = request.url): boolean {
+  if (address.includes(LIVE_SESSION_PATH)) return true;
+  return (!functionsOnly || address.includes(FUNCTION_PATH)) && request.headers.get('x-aw-stream') === 'live';
 }
 
 /** The shared live stream's path (`@auwla/server`, `live-session.ts`), below any base. */
@@ -126,10 +125,10 @@ export function createServerDrain({ pending, liveFunctionsOnly = false }: DrainO
   return {
     get draining() { return draining; },
     get running() { return pending === undefined ? running : pending(); },
-    track(request, run) {
+    track(request, run, path) {
       if (draining) return refused();
       if (pending === undefined) return trackCounted(request, run);
-      return asksForLive(request, liveFunctionsOnly) ? trackLive(request, run) : run();
+      return asksForLive(request, liveFunctionsOnly, path) ? trackLive(request, run) : run();
     },
     async drain(timeout) {
       draining = true;

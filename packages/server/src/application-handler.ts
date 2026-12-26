@@ -285,7 +285,7 @@ function requestScope<
 >(
   requestFetch: (context: ServerContext<TLocals, TPlatform, TServices>) => typeof globalThis.fetch,
 ): NonNullable<ServerRouterOptions<TLocals, TPlatform, TServices>['scope']> {
-  const runRouted = async (context: ServerContext<TLocals, TPlatform, TServices>, next: () => Answer): Promise<Response> => {
+  const runRouted = async <TValue>(context: ServerContext<TLocals, TPlatform, TServices>, next: () => TValue): Promise<Awaited<TValue>> => {
     const data = createDataRuntime({ fetch: requestFetch(context), baseURL: context.url });
     const cancel = () => data.clear();
     context.request.signal.addEventListener('abort', cancel, { once: true });
@@ -316,12 +316,16 @@ class ActiveRequest implements ActiveServerContext, RequestScope {
   constructor(
     readonly context: ServerContext<object, unknown, object>,
     readonly dispatchDepth: number,
-    readonly routed: ((next: () => Answer) => Promise<Response>) | undefined,
+    readonly routed: (<TValue>(next: () => TValue) => Promise<Awaited<TValue>>) | undefined,
   ) {}
 
-  run(next: () => Answer): Answer {
+  run<TValue>(next: () => TValue): TValue | Promise<Awaited<TValue>> {
     const { routed } = this;
-    return activeServerContext.run(this, routed === undefined ? next : () => routed(next));
+    return routed === undefined ? activeServerContext.run(this, next) : activeServerContext.run(this, () => routed(next));
+  }
+
+  within<TValue>(step: () => TValue): TValue {
+    return activeServerContext.run(this, step);
   }
 
   // Changes this request made reach the app's other instances before it answers (`beforeAnswer`).
@@ -680,6 +684,10 @@ export function createApplicationHandler<
   const limitedDispatch = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Answer => {
     const limit = options.maxBodySize;
     if (limit === undefined || request.method === 'GET' || request.method === 'HEAD') return dispatch(request, dispatchOptions);
+    // Bun refuses a larger body itself, declared or not, and with an answer of its own whatever comes
+    // from here. Asking the request for its size makes all its headers, 1 µs of a short write.
+    const hostLimit = dispatchOptions?.hostBodyLimit;
+    if (hostLimit !== undefined && hostLimit <= limit) return dispatch(request, dispatchOptions);
     const limited = limitBody(request, limit);
     if (limited.exceeded()) return bodyTooLarge(limit);
     // The same request is one whose size is known already. Another is counted as it is read.
@@ -696,7 +704,8 @@ export function createApplicationHandler<
   };
   const answered = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]): Answer => {
     const answer = limitedDispatch(request, dispatchOptions);
-    return nativeFormPaths.size > 0 && request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(requestPath(request))
+    // By its address first: reading a request's headers makes them on Bun.
+    return nativeFormPaths.size > 0 && request.method === 'POST' && nativeFormPaths.has(requestPath(request)) && isFormRequest(request)
       ? Promise.resolve(answer).then((response) => enhancedFormResponse(request, response))
       : answer;
   };

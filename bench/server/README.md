@@ -51,6 +51,43 @@ The work is almost nothing, on purpose, so the numbers show what the server itse
 One database query takes longer than all of it. Compare runs made on the same machine at
 the same time; a shared machine moves by 10% on its own.
 
+## Results: a request that waits, and native builds, 2026-12-25
+
+`main` at fdbf02f against the same day's shorter way through the server, beside Hyper (its repository
+at 86bcdab), Elysia 1.4.34 and Elysia 2.0.0-rc.13. All ran at once and took turns: nine rounds of 1 s for
+each scenario, the median, 64 connections, Bun 1.5.1, a shared two-core VM. `POST` checks its body with
+Zod, in each framework's own way: `{ body: schema }`. Requests per second:
+
+| | text | json | param | validated write | peak memory |
+|---|---:|---:|---:|---:|---:|
+| `bun` | 166,695 | 157,184 | 152,748 | 84,773 | 39 MB |
+| `auwla-host`, before | 149,492 | 144,010 | 137,531 | 57,188 | 60 MB |
+| `auwla-host`, after | 155,892 | 157,478 | 138,694 | 66,759 | 63 MB |
+| Hyper, its defaults | 148,717 | 143,486 | 140,057 | 87,253 | 46 MB |
+| Hyper, minimal | 179,896 | 177,048 | 175,196 | 92,987 | 46 MB |
+| Elysia 1 | 174,743 | 175,577 | 158,036 | 76,841 | 50 MB |
+| Elysia 2 RC | 178,144 | 173,713 | 171,255 | 91,040 | 46 MB |
+
+The same servers as native programs (`bun compile --production --trim`):
+
+| | text | json | param | validated write | peak memory | start |
+|---|---:|---:|---:|---:|---:|---:|
+| `bun` | 171,793 | 165,679 | 162,689 | 68,181 | 26 MB | 6 ms |
+| `auwla-host`, before | 128,578 | 126,699 | 112,032 | 45,028 | 36 MB | 10 ms |
+| `auwla-host`, after | 141,206 | 142,371 | 110,729 | 50,673 | 34 MB | 8 ms |
+| Hyper, its defaults | 150,327 | 146,329 | 137,746 | 63,403 | 27 MB | 7 ms |
+| Hyper, minimal | 185,615 | 178,613 | 174,193 | 66,197 | 27 MB | 7 ms |
+| Elysia 1 | 163,963 | 160,832 | 113,202 | 48,963 | 31 MB | 9 ms |
+| Elysia 2 RC | 179,081 | 174,969 | 164,744 | 52,446 | 28 MB | 7 ms |
+
+- **Native starts in a tenth of the time (8 ms against 78) and holds half the memory, and is slower** for
+  Auwla, by 10% on short answers and a quarter on a validated write. Zod's checks are slower there for
+  everyone, bare Bun included. Only an API server was compiled, not an application with pages.
+- The fastest servers kept the load's core 93% busy, so they may be a little faster than this says.
+- Every request of a scenario is the same one, and Auwla's router keeps the last path it matched.
+- What is left of a write is spread thin: its headers, for `content-type` (1.2 µs), the request's
+  scope, the time limit and the context (0.2 to 0.5 µs each).
+
 ## Results: Node, and what each request makes, 2026-12-25
 
 `main` at 76f2a2a against the Node host and the request context of the same day, in turn five times
@@ -87,6 +124,8 @@ The same on **Node 26.15**, three rounds. Plain `node` did 53,000 `/json` there 
 time. Beside one `fetch` that looks at the path (three runs each), they answered 145,000 to 158,000
 `/json` against 140,000 to 157,000, and 121,000 to 133,000 `/users/:id` against 136,000 to 151,000. So
 nothing for a fixed path and less for one with a parameter: finding the route isn't what a request costs.
+Making its address is, and the server above read that all the same. Since then Bun matches the fixed
+paths of a built server, whose address is then never made ("What a request costs" in the wiki).
 
 ## Results: server functions, 2026-12-25
 

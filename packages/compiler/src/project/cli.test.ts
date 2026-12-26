@@ -331,7 +331,7 @@ export function App() { return <main>${names.map((name) => `<${name} route="/${n
   });
 
   it.each([
-    ['vercel-node', 'nodejs24.x'],
+    ['vercel-node', 'nodejs26.x'],
     ['vercel-bun', 'bun1.4.x'],
   ])('builds %s and publishes only the client assets as static files', async (runtime, version) => {
     write(`${runtime}/index.html`, '<!doctype html><html><head><title>Vercel</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="./src/main.ts"></script></body></html>');

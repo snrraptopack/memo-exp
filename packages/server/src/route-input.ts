@@ -47,72 +47,111 @@ export function checkRouteSchemas(method: string, path: string, schemas: RouteSc
   }
 }
 
+/** Where a checked context keeps the one it was made from. Not private fields: see `RequestContext` (`http-router.ts`). */
+const FROM = Symbol('auwla:checked-from');
+
+/**
+ * What a route with schemas gives its handler: its context with the checked parts beside the rest. A
+ * class whose fields are all there from the start: an object spread together for each request, with
+ * getters of its own, was a large part of what a short validated write cost (`bench/server`).
+ */
+class CheckedContext {
+  readonly [FROM]: ServerContext<object, unknown, object>;
+  readonly request: Request;
+  params: unknown;
+  query: unknown = undefined;
+  body: unknown = undefined;
+  readonly state: object;
+  readonly platform: unknown;
+  readonly services: object;
+
+  constructor(context: ServerContext<object, unknown, object>) {
+    this[FROM] = context;
+    this.request = context.request;
+    this.params = context.params;
+    this.state = context.state;
+    this.platform = context.platform;
+    this.services = context.services;
+  }
+
+  // Both are made when first read.
+  get url(): URL { return this[FROM].url; }
+  get requestId(): string { return this[FROM].requestId; }
+}
+
+type Validate = StandardSchemaV1['~standard']['validate'];
+type Checked = Awaited<ReturnType<Validate>>;
+
 /** The handler, run with its request's checked parts beside the rest of its context. */
 export function withRouteInput<TLocals extends object, TPlatform, TServices extends object>(
   schemas: RouteSchemas,
   handler: ServerHandler<TLocals, TPlatform, TServices>,
 ): ServerHandler<TLocals, TPlatform, TServices> {
-  return async (context) => {
-    const input = await readRouteInput(context, schemas);
-    if (input instanceof Response) return input;
-    // Spelled out rather than spread, which would read `url` and `requestId` and so make them.
-    return handler(Object.freeze({
-      request: context.request,
-      get url() { return context.url; },
-      params: context.params,
-      state: context.state,
-      platform: context.platform,
-      services: context.services,
-      get requestId() { return context.requestId; },
-      ...input,
-    }) as typeof context);
+  const parts = PARTS.flatMap((name) => {
+    const standard = schemas[name]?.['~standard'];
+    return standard === undefined ? [] : [{ name, validate: ((sent) => standard.validate(sent)) as Validate }];
+  });
+
+  /**
+   * Checks the parts from `index` on, then runs the handler. Only what has to be waited for is: the
+   * body, and a schema whose own check waits. So a write waits once, for its body, and is checked,
+   * handled and answered in that one step. An `async` function for each made five promises of it.
+   */
+  const run = (context: CheckedContext, index: number): unknown => {
+    for (let at = index; at < parts.length; at++) {
+      const { name, validate } = parts[at]!;
+      if (name === 'body') {
+        return readBody(context.request, (sent) => next(context, at, validate(sent)));
+      }
+      const checked = validate(name === 'query' ? queryValues(context.request) : context.params);
+      if (isWaiting(checked)) return next(context, at, checked);
+      if (checked.issues !== undefined) return refusal(name, checked.issues);
+      context[name] = checked.value;
+    }
+    // As the context itself is: assigning to it is a mistake, and fails.
+    return handler(Object.freeze(context) as never);
   };
+
+  const next = (context: CheckedContext, at: number, checked: Checked | PromiseLike<Checked>): unknown => {
+    if (isWaiting(checked)) return Promise.resolve(checked).then((result) => next(context, at, result));
+    const { name } = parts[at]!;
+    if (checked.issues !== undefined) return refusal(name, checked.issues);
+    context[name] = checked.value;
+    return run(context, at + 1);
+  };
+
+  return ((context: ServerContext<object, unknown, object>) => run(new CheckedContext(context), 0)) as unknown as typeof handler;
 }
 
-/** The checked parts of a request, or the 400 that says what is wrong with it. */
-async function readRouteInput(
-  context: ServerContext<object, unknown, object>,
-  schemas: RouteSchemas,
-): Promise<Partial<Record<RoutePart, unknown>> | Response> {
-  const input: Partial<Record<RoutePart, unknown>> = {};
-  for (const part of PARTS) {
-    const schema = schemas[part];
-    if (schema === undefined) continue;
-    let sent: unknown;
-    if (part === 'body') {
-      const body = await readBody(context.request);
-      if (body instanceof Response) return body;
-      sent = body.value;
-    } else {
-      sent = part === 'query' ? queryValues(context.request) : context.params;
-    }
-    const checked = await schema['~standard'].validate(sent);
-    if (checked.issues !== undefined) {
-      return jsonResponse({
-        error: 'invalid_request',
-        message: `The request's ${part} is not valid`,
-        in: part,
-        issues: checked.issues.map(({ message, path }) => ({ message, ...(path === undefined ? {} : { path: path.map(pathKey) }) })),
-      }, { status: 400 });
-    }
-    input[part] = checked.value;
-  }
-  return input;
+function isWaiting<TValue>(value: TValue | PromiseLike<TValue>): value is PromiseLike<TValue> {
+  return typeof (value as { readonly then?: unknown } | null)?.then === 'function';
 }
 
-/** The body's value, in an object of its own, since the value itself may be anything JSON says. */
-async function readBody(request: Request): Promise<{ readonly value: unknown } | Response> {
+/** The 400 that says what is wrong with a part of the request. */
+function refusal(part: RoutePart, issues: NonNullable<Checked['issues']>): Response {
+  return jsonResponse({
+    error: 'invalid_request',
+    message: `The request's ${part} is not valid`,
+    in: part,
+    issues: issues.map(({ message, path }) => ({ message, ...(path === undefined ? {} : { path: path.map(pathKey) }) })),
+  }, { status: 400 });
+}
+
+/** Gives `use` the body's value, which may be anything JSON says, or answers the 400 for a body that can't be read. */
+function readBody(request: Request, use: (value: unknown) => unknown): Promise<unknown> {
   const form = isFormRequest(request);
-  try {
-    return { value: form ? formFields(await request.formData()) : await request.json() };
-  } catch (error) {
+  const unreadable = (error: unknown): Response => {
     if (error instanceof BodyTooLargeError) throw error;
     return jsonResponse({
       error: 'invalid_request',
       message: form ? 'The request\'s body is not a valid form' : 'The request\'s body is not valid JSON',
       in: 'body',
     }, { status: 400 });
-  }
+  };
+  // `use` is not what `unreadable` answers for: the handler's own failure is the application's.
+  return form
+    ? request.formData().then((fields) => use(formFields(fields)), unreadable)
+    : request.json().then(use, unreadable);
 }
 
 function queryValues(request: Request): Record<string, string | string[]> {

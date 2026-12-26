@@ -52,7 +52,7 @@ const RUNTIME_OPTIONS: readonly Option<Runtime>[] = [
   { value: 'bun', label: 'Bun', hint: 'bun dist/server.js' },
   { value: 'cloudflare', label: 'Cloudflare Workers', hint: 'KV, typed bindings, cf deploy' },
   { value: 'vercel-bun', label: 'Vercel (Bun)', hint: '.vercel/output, vercel deploy --prebuilt' },
-  { value: 'vercel-node', label: 'Vercel (Node 24)', hint: '.vercel/output, vercel deploy --prebuilt' },
+  { value: 'vercel-node', label: 'Vercel (Node 26)', hint: '.vercel/output, vercel deploy --prebuilt' },
 ];
 
 const YES_NO: readonly Option<boolean>[] = [{ value: true, label: 'Yes' }, { value: false, label: 'No' }];

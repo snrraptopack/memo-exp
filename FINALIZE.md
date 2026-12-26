@@ -127,7 +127,7 @@ renders on the server, submits a form and shows a live read, built and in develo
   repository without Triaxis and its history. The workspace can prepare versioned tarballs with
   [`release:pack`](CONTRIBUTING.md#prepare-npm-packages).
 - [ ] **D36. What we promise.** **`0.x` until gate 2,** a changelog per release, breaking changes in
-  minor versions with a note; Node 24.11+, Bun 1.4.3+, Vite 8, the last two versions of each browser.
+  minor versions with a note; Node 24.11+, Bun 1.5+, Vite 8, the last two versions of each browser.
 - [ ] **D37. CI on every push:** build, types and package tests on Linux, macOS and Windows; slow suites
   nightly. Needs your GitHub sign-in.
 - [ ] **D38. Text that converts an object whose hook the source never names.** Reactivity assumes
