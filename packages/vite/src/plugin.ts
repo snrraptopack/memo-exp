@@ -341,7 +341,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
                 resolve: vercel && command === 'build' ? { noExternal: true } : {
                   noExternal: ['@auwla/adapters'],
                   // A native package is compiled as source, so it is never an import.
-                  ...(command === 'build' ? { external: FRAMEWORK_SERVER_PACKAGES.filter(name => !nativeNames.includes(name)) } : {}),
+                  external: FRAMEWORK_SERVER_PACKAGES.filter(name => !nativeNames.includes(name)),
                 },
                 build: {
                   outDir: vercel ? 'dist/vercel' : 'dist',
