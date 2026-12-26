@@ -571,7 +571,11 @@ no rule is for the box without its state, `ruleWithoutState` writes one. A tag a
 those to sort, but leaves the mark that it is on it (`ElementContainer::ZIndexChanged`, 4.3). The next time the same `opacity`, `transform` or
 animation makes it a layer, nothing in it is sorted, and a deck of cards lay upside down, on both hosts.
 [piles.ts](../packages/universal/lynx/layout/piles.ts) gives such a box a `z-index` of 0 for good the first time it may be a layer. Only one that
-holds two different levels gets it. The build says which classes may make a layer (`noteLifts`), and whether the app has two levels at all.
+holds two different levels gets it, or one below 0, which else lies over its plain neighbors the second time. The build says which classes may
+make a layer (`noteLifts`), and whether the app has such levels at all.
+
+What is below 0 shows where the layer is. In a box that is none, a glow of -1 lies behind the background of the box, and in a layer before it.
+So a box with one stays a layer only where nothing is painted that the glow would come out from behind (`notePaints`). Else it is right at rest.
 
 **What is `position: fixed` has to be hung in the window again.** Lynx hangs such an element in the page itself, where nothing scrolls it. With
 a `z-index` it goes along as well when a box around it becomes a layer. As the box is one no more, Lynx hands it to the next layer out, which is
@@ -834,12 +838,16 @@ as wide as what is in them, as in a browser.
 **Gradients.** Lynx draws less of them than a browser, and what it cannot draw it leaves out, with all other pictures of the box:
 
 - a length or a sum among the stops, and `repeating-…-gradient()`: nothing is drawn
+- two places for one color, `red 0% 25%`, and a place between two colors, `red, 20%, blue`: nothing is drawn. Lightning CSS,
+  which takes the nested rules apart, writes the first by itself, for `red 0%, red 25%`
+- a conic one whose last color stands before the end: the rest of the circle is empty
 - the first 64 stops only, and on a radial one none behind 100%
 - the middle in pixels, `at 40px 20px`: Android takes them for pixels of the screen
 
 [gradients.ts](../packages/universal/src/shared/gradients.ts) writes any gradient with what Lynx does draw, for a picture of a known size:
-stops in percent, what repeats written out, one of many stops as several over each other. Stripes in pixels need no size: they become one
-small picture that is set side by side. The build does it where it knows the size
+stops in percent, one place for each, what repeats written out, one of many stops as several over each other. For a place between two colors
+it writes seven mixed ones ([colors.ts](../packages/universal/src/shared/colors.ts)). Stripes in pixels need no size: they become one small
+picture that is set side by side. The build does it where it knows the size
 ([css-gradients.ts](../packages/universal/src/css/css-gradients.ts)). For the rest the rule takes its pictures from a variable,
 `background-image: var(--aw-image-0, none)`, and the page writes that once the box is laid out
 ([styles/gradients.ts](../packages/universal/lynx/styles/gradients.ts)). So it does for a gradient in an element's own `style`, for one in a
@@ -859,7 +867,9 @@ or what is in the card would turn by it too.
 **Sums.** Lynx works out a `calc()` with a variable for a length alone. In an `opacity`, a turn, a time or a color it drops the whole
 declaration. The build works out what never changes, and gives each of the others a name: `opacity: var(--aw-sum-0, 0.4)`
 ([css-sums.ts](../packages/universal/src/css/css-sums.ts)). The page sets it for each element, and again as a variable around it changes
-([live-styles.ts](../packages/universal/lynx/styles/live-styles.ts)).
+([live-styles.ts](../packages/universal/lynx/styles/live-styles.ts)). It also works out those in an element's own `style`. A variable in a
+variable is that of the place where the outer one is set, as in a browser (`valueAt`,
+[style-notes.ts](../packages/universal/lynx/styles/style-notes.ts)).
 
 **Animations.** `var()` works in the steps of `@keyframes`, but not at the very start and end: there Lynx takes the text `var(…)` itself, which
 says nothing. The element stops a little before its end, and does not wait at its start during a delay. So a step with a variable is written

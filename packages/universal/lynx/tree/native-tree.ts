@@ -65,7 +65,7 @@ import { Flow, isFlowTag, SCROLLER } from '../layout/flow';
 import { RowList } from '../layout/list';
 import { ratioStyle, type FilledGrid, type RatioBox } from '../layout/measured';
 import { addPageScroller, HOLDS_LAYERS } from '../layout/page-scroll';
-import { levelMayDiffer, mayBeLayer } from '../layout/piles';
+import { levelMayDiffer, levelsArrived, mayBeLayer } from '../layout/piles';
 import { PagedView } from '../layout/paged-view';
 import { showPageStyle, withSafeAreaVariables } from '../layout/safe-area';
 import { hasSticky } from '../layout/sticky';
@@ -75,7 +75,7 @@ import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { liveStyles, type LiveStyle } from '../styles/live-hook';
 import { movesIn, withOwnMoves } from '../styles/own-moves';
-import { colorOf, generatedIn, hasPiles, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from '../styles/style-notes';
+import { colorOf, generatedIn, hasPiles, hintsAt, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from '../styles/style-notes';
 import { setActiveElement } from '../window/document';
 import { hearOutside } from '../window/outside-events';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
@@ -92,7 +92,7 @@ import { beforeFlush, flushPage, holdsEmptiedView, pageChanged, removeNow, remov
 import type { Frame } from './frame';
 import { listenAgain, silence, type Listening } from './listeners';
 import type { NativeKind } from './native-kind';
-import { NativeStyle, styleByName, variablesIn } from './native-style';
+import { NativeStyle, saidIn, styleByName, variablesIn } from './native-style';
 import { noteElement } from './node-ids';
 import { scrollingOf, type Scrolling } from './scrolling';
 import { matcher } from './select';
@@ -923,6 +923,8 @@ export class NativeNode extends TagMembers {
       return node;
     }
 
+    // From a fragment it is new, or it comes back (`takeBack`).
+    const isMoved = node.parentNode !== null && node.parentNode !== this && node.parentNode.nodeType !== FRAGMENT;
     node.parentNode?.detach(node);
     if (this.list !== undefined) {
       // Off-screen virtualized rows defer `flow.settle()` until Lynx asks for them (`prepareForList`).
@@ -952,7 +954,7 @@ export class NativeNode extends TagMembers {
     this.childNodes.splice(index, 0, node);
     node.parentNode = this;
     treeChanges?.children(this, [node], [], this.childNodes[index - 1] ?? null, before);
-    this.noteWhatCameIn(node);
+    this.noteWhatCameIn(node, isMoved);
     if (this.holdsShapes) {
       redraw(this);
     }
@@ -989,8 +991,11 @@ export class NativeNode extends TagMembers {
   }
 
   /** `node` has just come in here, and what an HTML element looks like may depend on what it stands in. */
-  private noteWhatCameIn(node: NativeNode): void {
-    liveStyles?.arrived(node);
+  private noteWhatCameIn(node: NativeNode, isMoved: boolean): void {
+    liveStyles?.arrived(node, isMoved);
+    if (hasPiles()) {
+      levelsArrived(node, isMoved);
+    }
     if (node.picture !== undefined || node.holdsImages) {
       for (let around: NativeNode | null = this; around !== null && !around.holdsImages; around = around.parentNode) {
         around.holdsImages = true;
@@ -1170,12 +1175,12 @@ export class NativeNode extends TagMembers {
    * one, which gets a `z-index` (`raiseSticky`, `src/css/css-layers.ts`), and one in the window.
    */
   private isHungElsewhere(): boolean {
-    const { zIndex, fixed, sticky } = this.allClasses === '' ? {} as Hints : hintsOf(this);
+    const { zIndex, fixed, sticky } = hintsAt(this);
     if (zIndex === true || (isPhone() && (fixed === true || sticky === true))) {
       return true;
     }
-    const inline = this.getAttribute('style');
-    return inline !== null && (/(?:^|;)\s*z-index\s*:/i.test(inline) || (isPhone() && /(?:^|;)\s*position\s*:\s*(?:fixed|sticky)/i.test(inline)));
+    const own = this.getAttribute('style') ?? '';
+    return saidIn(own, 'z-index') !== undefined || (isPhone() && /^(?:fixed|sticky)$/.test(saidIn(own, 'position') ?? ''));
   }
 
   /** It is back on the page, with all that is in it. */
@@ -1459,7 +1464,7 @@ export class NativeNode extends TagMembers {
       }
       liveStyles?.tellVariables(this, this.shownStyle, own);
       this.shownStyle = own;
-      const display = own.includes('display') ? /(?:^|[;\s])display\s*:\s*([\w-]+)/i.exec(own)?.[1]?.toLowerCase() : undefined;
+      const display = saidIn(own, 'display');
       if (display !== this.ownDisplay) {
         this.ownDisplay = display;
         this.parentNode?.flow?.update();
@@ -1711,8 +1716,8 @@ export class NativeNode extends TagMembers {
     this.frame?.showClasses(all);
     touchActionChanged(this);
     liveStyles?.changed(this);
-    if (hasPiles() && this.allClasses !== '') {
-      if (hintsOf(this).zIndex === true) {
+    if (hasPiles()) {
+      if (hintsAt(this).zIndex === true) {
         levelMayDiffer(this);
       }
       if (!this.isLifted && mayLift(all)) {

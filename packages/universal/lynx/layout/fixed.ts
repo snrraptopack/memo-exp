@@ -14,7 +14,8 @@
  * page and put back shows nothing: the second time a chat was opened, it was empty.
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
-import { hintsOf, type Hints } from '../styles/style-notes';
+import { hintsAt, type Hints } from '../styles/style-notes';
+import { saidIn } from '../tree/native-style';
 import { ancestorsOf } from '../tree/ancestors';
 import { afterFlush, flushPage } from '../tree/flush';
 import type { NativeNode } from '../tree/native-tree';
@@ -36,13 +37,14 @@ export function noteFixed(node: NativeNode, isFixed: boolean): void {
 
 /** Find out whether `node` is such an element, by its classes and its own `style`. */
 export function noteIfFixed(node: NativeNode): void {
-  const { fixed, zIndex } = node.allClasses === '' ? {} as Hints : hintsOf(node);
+  const { fixed, zIndex } = hintsAt(node);
   const own = node.getAttribute('style') ?? '';
   if (fixed !== true && !node.isFixedOver && !own.includes('fixed')) {
     return;
   }
-  const isFixed = fixed === true || /(?:^|;)\s*position\s*:\s*fixed/i.test(own);
-  const isFixedOver = isFixed && (zIndex === true || node.raisedTo !== undefined || /(?:^|;)\s*z-index\s*:/i.test(own));
+  const position = saidIn(own, 'position');
+  const isFixed = position === undefined ? fixed === true : position === 'fixed';
+  const isFixedOver = isFixed && (zIndex === true || node.raisedTo !== undefined || saidIn(own, 'z-index') !== undefined);
   if (isFixedOver !== node.isFixedOver) {
     node.isFixedOver = isFixedOver;
     noteFixed(node, isFixedOver);
@@ -58,7 +60,7 @@ export function keepOver(node: NativeNode, { fixed, level = 0 }: Hints): void {
   let least = level;
   if (fixed === true) {
     for (const outer of ancestorsOf(node).slice(1)) {
-      const around = outer.allClasses === '' ? {} as Hints : hintsOf(outer);
+      const around = hintsAt(outer);
       if (around.fixed === true) {
         least = Math.max(least, around.level ?? 0);
       }

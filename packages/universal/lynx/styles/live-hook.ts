@@ -22,8 +22,8 @@ interface LiveStyles {
   style(node: NativeNode, own: string): string;
   /** `node` has other classes, another `style`, or stands in something else: work it out before the next flush. */
   changed(node: NativeNode): void;
-  /** `node` was put on the page, or in something that is. */
-  arrived(node: NativeNode): void;
+  /** `node` was put in something. `isMoved` is for one that stood in something else until now. */
+  arrived(node: NativeNode, isMoved: boolean): void;
   /** It left the page. It has to be asked for again as it returns. */
   left(node: NativeNode): void;
   /** The theme or the size of the page changed, or a variable on it. */

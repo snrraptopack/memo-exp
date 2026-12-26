@@ -5,6 +5,9 @@
  * - **Stops in pixels** become a part of the line they lie on, where the size of the picture is known: by its
  *   `background-size`, or by the box once that is laid out.
  * - **What repeats** is written out as often as it fits on that line.
+ * - **Two places of one color**, `red 0% 25%`, are two stops. The build's CSS has them often (`flatCss`).
+ * - **A place between two colors**, `red, 20%, blue`, is where they are half of each: the colors on the way there and back.
+ * - **A conic one** goes all the way round in its last color, where Lynx leaves the rest empty.
  * - **Stripes in pixels** need no size at all. They are the same again after some way across and some way down, so a small
  *   picture of that size makes them all, set side by side from the corner that the line starts in:
  *
@@ -14,6 +17,7 @@
  * The build does it for an app's CSS (`src/css/css-gradients.ts`). The page does it for what depends on the box, and for an
  * element's own `style` (`lynx/styles/gradients.ts`).
  */
+import { colorFrom, hexWithAlpha, mixed } from './colors.ts';
 import { withSumsWorkedOut, workOut } from './sums.ts';
 import { commaParts, partsBy, words } from './value-parts.ts';
 
@@ -119,10 +123,14 @@ export function declarationsOf({ color, says }: Background, layers: readonly Lay
 
 const SUM = /^(?:calc|min|max|clamp)\(/;
 
+/** What a stop begins with that has a place and no color. */
+const IS_PLACE = /^(?:[-+.\d]|(?:calc|min|max|clamp)\()/;
+
 /**
- * Whether Lynx draws a picture as it is written: nothing that repeats, and no length or sum among its stops. And of a
- * radial one no stop behind its end, and of any other no more than one there or before its start. Its middle may not be in
- * pixels either: Android takes those for the pixels of the screen, of which one of CSS has several.
+ * Whether Lynx draws a picture as it is written: nothing that repeats, one place for each stop, none ahead of the one
+ * before it, and no length or sum among them. And of a radial one no stop behind its end, and of any no more than one there or before its start. One that goes
+ * round has to say its last color up to the end. Its middle may not be in pixels either: Android takes those for the
+ * pixels of the screen, of which one of CSS has several.
  */
 export function isDrawn(image: string): boolean {
   const [, repeating, sort, inside = ''] = GRADIENT.exec(image) ?? [];
@@ -133,14 +141,26 @@ export function isDrawn(image: string): boolean {
     return false;
   }
   let outside = 0;
-  return commaParts(inside).every((part) => (SHAPE.test(part) ? !/calc\(|\bat\b.*\d(?:px|rem)/.test(part) : words(part).every((word, index) => {
-    if (index === 0) {
-      return !SUM.test(word);
+  let before = -Infinity;
+  const parts = commaParts(inside);
+  return parts.every((part, index) => {
+    if (index === 0 && SHAPE.test(part)) {
+      return !/calc\(|\bat\b.*\d(?:px|rem)/.test(part);
     }
-    const [, size, unit] = /^(-?[\d.]+)(px|rem|%|deg|turn)$/.exec(word) ?? [];
-    outside += unit === '%' && (Number(size) < 0 || Number(size) > 100) ? (sort === 'radial' ? 2 : 1) : 0;
-    return !SUM.test(word) && (unit === undefined || unit === '%') && outside < 2;
-  })));
+    const [color, place, second] = words(part);
+    if (IS_PLACE.test(color!) || second !== undefined || SUM.test(place ?? '')) {
+      return false;
+    }
+    const [, size, unit] = /^(-?[\d.]+)(px|rem|%|deg|turn)?$/.exec(place ?? '') ?? [];
+    if (size === undefined) {
+      return true;
+    }
+    const at = Number(size);
+    outside += at < 0 ? 1 : at > 100 ? (sort === 'radial' ? 2 : 1) : 0;
+    const isInOrder = at >= before;
+    before = at;
+    return (unit ?? '%') === '%' && isInOrder && outside < 2 && !(sort === 'conic' && index === parts.length - 1 && at < 100);
+  });
 }
 
 /**
@@ -155,18 +175,24 @@ export function drawnLayers(layer: Layer, box?: Size): readonly Layer[] {
   const parts = commaParts(withSumsWorkedOut(inside!));
   const shape = SHAPE.test(parts[0]!) ? parts.shift()! : '';
   const angle = sort === 'linear' ? angleOf(shape) : undefined;
-  if (repeating !== undefined && angle !== undefined && /^auto(?: auto)?$/.test(layer.size)) {
-    const lengths = stopsOf(parts, sort);
-    if (lengths?.isLength === true) {
-      return tiled(angle, shape, lengths.stops);
-    }
+  const alone = repeating === undefined ? undefined : stopsOf(parts, sort);
+  if (alone !== undefined && alone.stops.at(-1)!.at - alone.stops[0]!.at < 1e-6) {
+    // As a browser has it: the last color alone.
+    const color = words(parts.at(-1)!)[0]!;
+    return [{ ...layer, image: `linear-gradient(${color}, ${color})` }];
+  }
+
+  if (alone?.isLength === true && angle !== undefined && /^auto(?: auto)?$/.test(layer.size)) {
+    return tiled(angle, shape, alone.stops) ?? [layer];
   }
 
   const tile = tileOf(layer.size, box);
   const rings = tile !== undefined && sort === 'radial' ? ringsOf(shape, tile) : undefined;
   const read = stopsOf(parts, sort, rings?.radii[0] ?? (tile !== undefined && sort === 'linear' ? linearLength(shape, tile) : undefined));
-  // How far a radial one reaches is known without the box only where it goes to the farthest corner.
-  const isSure = tile !== undefined || !/\bat\b.*\d(?:px|rem)/.test(shape) && (sort !== 'radial' || (!/closest-|-side/.test(shape) && !/\d(?:px|rem|%)/.test(shape.split(/\bat\b/)[0]!)));
+  // How far a radial one reaches is known without the box only where it goes to the farthest corner. It counts for one that
+  // goes on behind its end.
+  const isWithin = repeating === undefined && read !== undefined && read.stops.at(-1)!.at <= 100;
+  const isSure = tile !== undefined || !/\bat\b.*\d(?:px|rem)/.test(shape) && (sort !== 'radial' || isWithin || (!/closest-|-side/.test(shape) && !/\d(?:px|rem|%)/.test(shape.split(/\bat\b/)[0]!)));
   if (read === undefined || read.isLength || !isSure) {
     return [layer];
   }
@@ -174,6 +200,10 @@ export function drawnLayers(layer: Layer, box?: Size): readonly Layer[] {
   const stops = repeating === undefined ? within(read.stops, end) : repeated(read.stops, end);
   if (stops === undefined) {
     return [layer];
+  }
+  const last = stops.at(-1)!;
+  if (sort === 'conic' && last.at < 100) {
+    stops.push({ color: last.color, at: 100 });
   }
   if (rings === undefined) {
     const middle = tile !== undefined && /\bat\b/.test(shape) ? placeIn(shape, tile) : undefined;
@@ -233,16 +263,16 @@ function tileOf(size: string, box: Size | undefined): Size | undefined {
   return width === undefined || height === undefined || width === 0 || height === 0 ? undefined : [width, height];
 }
 
-/** The stripes of a box of any size, as one small picture that is set side by side. */
-function tiled(angle: number, shape: string, stops: readonly Stop[]): Layer[] {
+/** The stripes of a box of any size, as one small picture that is set side by side. Undefined for too many of them. */
+function tiled(angle: number, shape: string, stops: readonly Stop[]): Layer[] | undefined {
   const period = stops.at(-1)!.at - stops[0]!.at;
   const [sin, cos] = [Math.sin((angle * Math.PI) / 180), Math.cos((angle * Math.PI) / 180)];
   const isAcross = Math.abs(cos) < 1e-6;
   const isDown = Math.abs(sin) < 1e-6;
   // The line of a gradient in this picture is two periods long, and one where it goes straight.
   const length = isAcross || isDown ? period : 2 * period;
-  const written = repeated(stops.map(({ color, at }) => ({ color, at: (at / length) * 100 })), 100)!;
-  return pictures('linear', shape, written).map((image) => ({
+  const written = repeated(stops.map(({ color, at }) => ({ color, at: (at / length) * 100 })), 100);
+  return written && pictures('linear', shape, written).map((image) => ({
     image,
     size: `${isDown ? '100%' : `${rounded(period / Math.abs(sin))}px`} ${isAcross ? '100%' : `${rounded(period / Math.abs(cos))}px`}`,
     // The corner that the line starts in.
@@ -264,11 +294,14 @@ interface Stop {
  * place is not known here, or lengths and percentages are mixed and there is no `length`.
  */
 function stopsOf(parts: readonly string[], sort: string, length?: number): { readonly stops: readonly Stop[]; readonly isLength: boolean } | undefined {
-  const read: { readonly color: string; at: number | undefined }[] = [];
+  const read: { readonly color: string | undefined; at: number | undefined }[] = [];
   const units = new Set<string>();
   for (const part of parts) {
-    const [color, ...places] = words(part);
-    if (color === undefined || /^[-+.\d]|^calc\(/.test(color) || places.length > 2) {
+    const said = words(part);
+    // One without a color is where the two beside it are half of each.
+    const color = IS_PLACE.test(said[0]!) ? undefined : said[0]!;
+    const places = said.slice(color === undefined ? 0 : 1);
+    if (places.length > (color === undefined ? 1 : 2)) {
       return undefined;
     }
     for (const place of places.length === 0 ? [undefined] : places) {
@@ -286,7 +319,9 @@ function stopsOf(parts: readonly string[], sort: string, length?: number): { rea
     }
   }
   const isLength = units.has('length');
-  if (read.length < 2 || units.size > 1 || (isLength && read.at(-1)!.at === undefined)) {
+  // A place without a color stands between two colors.
+  const isLoose = read.some(({ color }, index) => color === undefined && (read[index - 1]?.color === undefined || read[index + 1]?.color === undefined));
+  if (read.length < 2 || units.size > 1 || (isLength && read.at(-1)!.at === undefined) || isLoose) {
     return undefined;
   }
 
@@ -307,7 +342,31 @@ function stopsOf(parts: readonly string[], sort: string, length?: number): { rea
       stop.at = before + (read[next]!.at! - before) / (next - index + 1);
     }
   });
-  return { stops: read as Stop[], isLength };
+  return { stops: read.flatMap(({ color, at }, index) => (color === undefined ? halfway(read[index - 1] as Stop, at!, read[index + 1] as Stop) : [{ color, at: at! }])), isLength };
+}
+
+/** How many colors are written for the way between two that are half of each at a place of its own. */
+const STEPS_BETWEEN = 8;
+
+/**
+ * The stops between two with a place where they are half of each. The color bends there in a browser, and goes straight
+ * from stop to stop here. None where the page knows a color only by its name, `var(--ink)`: then it goes straight.
+ */
+function halfway(before: Stop, half: number, after: Stop): Stop[] {
+  const [length, part] = [after.at - before.at, (half - before.at) / (after.at - before.at)];
+  if (!(length > 0) || part <= 0 || part >= 1) {
+    // Where the two meet, the color changes at once.
+    return [{ color: part >= 1 ? before.color : after.color, at: half }];
+  }
+  const [from, to] = [colorFrom(before.color), colorFrom(after.color)];
+  if (from === undefined || to === undefined) {
+    return [];
+  }
+  return Array.from({ length: STEPS_BETWEEN - 1 }, (_, index) => {
+    const share = (index + 1) / STEPS_BETWEEN;
+    // Half of each at `part` of the way, and as much of the way for each step of color.
+    return { color: hexWithAlpha(mixed(from, to, share)), at: before.at + length * share ** (Math.log(part) / Math.log(0.5)) };
+  });
 }
 
 /** Where a stop is, with a sum of lengths and percentages worked out for a line of this length. */

@@ -1,6 +1,6 @@
 /** What `fillStyle` and `strokeStyle` take beside a colour: a gradient, or a picture laid over and over. */
 import { markHandle } from '@auwla/runtime/client';
-import { colorFrom, colorText, type Rgba } from './colors';
+import { colorFrom, colorText, type Rgba } from '../../src/shared/colors';
 import { UNCHANGED, type Matrix } from './matrix';
 import type { Gradient, Style } from './paint';
 import type { Source } from './pictures';

@@ -38,6 +38,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | `mix-blend-mode` | both | the colors are not mixed; choose the mixed color yourself |
 | `clip-path: polygon(…)`, and any `clip-path` that moves | both | nothing is cut; use an `<svg>`, or `mask-image` |
 | Depth in a turn: `perspective`, also as `perspective(…)` in a `transform` | both | the first looks flat, and with the second the whole `transform` is left out; use `rotateY()` alone, which looks flat |
+| A `z-index` below 0 in a box with a background, while a `transform` or an `opacity` moves or fades the box | both | the second time it lies over what else is in the box; give the box itself `z-index: 0` |
 | Words filled with a gradient, `background-clip: text` | Android | a filled box is shown; give them one `color` |
 | Styles that code adds as the app runs, `document.head.append(style)` | both | they do nothing; [import a CSS file](../web/document.md#head) |
 | `getComputedStyle()` for `display`, `position`, `font-size` and [some others](../web/window.md#how-an-element-looks) | both | it gives an empty text; keep the value in a variable of your own |

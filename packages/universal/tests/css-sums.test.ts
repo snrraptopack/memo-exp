@@ -1,7 +1,8 @@
 /** A `calc()` where Lynx has none (`src/css/css-sums.ts`, `src/shared/sums.ts`). */
 import { expect, it } from 'bun:test';
 import { cssContext, flatCss, toLynxCss } from '../src/css/lynx-css.ts';
-import { isLostSum, withSumsWorkedOut, workOut } from '../src/shared/sums.ts';
+import { writesSums } from '../src/css/css-sums.ts';
+import { asPart, isLostSum, withSumsWorkedOut, workOut } from '../src/shared/sums.ts';
 
 function told(css: string) {
   const context = cssContext([css]);
@@ -45,6 +46,33 @@ it('does so for a variable that holds a sum', () => {
   expect(css).toContain('.b{transition-delay:var(--aw-sum-0)}');
   expect(sums).toEqual([{ classes: ['b'], sums: { '--aw-sum-0': 'var(--d)' } }]);
   expect(moving).toEqual(['--d', '--i']);
+  // What it comes to at first stands there as it is, and with brackets only within another sum.
+  expect(told('.a{--i:2;--d:calc(var(--i) * 80ms);animation-delay:var(--d)}').css).toContain('animation-delay:var(--aw-sum-0, 160ms)');
+  expect(told('.a{--i:1 + 2;opacity:calc(2 * var(--i) / 10)}').css).toContain('var(--aw-sum-0, 0.6)');
+  // One that holds it by another.
+  expect(told('.a{--i:2;--d:calc(var(--i) * 80ms);--e:var(--d);animation-delay:var(--e)}').css).toContain('animation-delay:var(--aw-sum-0, 160ms)');
+  expect(told('.a{--o:sin(30deg);opacity:var(--o)}').css).toContain('opacity:var(--aw-sum-0, 0.5)');
+});
+
+it('puts a variable in a sum as one part of it, and anywhere else as it is', () => {
+  expect(asPart('1px + 2px', 'calc(2 * ')).toBe('(1px + 2px)');
+  expect(asPart('2*3', 'calc(2 / (1 + ')).toBe('(2*3)');
+  expect(asPart('calc(1px + 2px)', 'calc(2 * ')).toBe('calc(1px + 2px)');
+  expect(asPart('calc(1px) + calc(2px)', 'calc(2 * ')).toBe('(calc(1px) + calc(2px))');
+  expect(asPart('-2px', 'calc(2 * ')).toBe('-2px');
+  expect(asPart('1px, -2px', 'min(')).toBe('1px, -2px');
+  expect(asPart('239 71 111 / 50%', 'rgb(')).toBe('239 71 111 / 50%');
+  expect(asPart('10px, 5px', 'calc(1px) translate(')).toBe('10px, 5px');
+});
+
+it('knows whether the code has a sum in a style that Lynx has nothing for', () => {
+  const summed = new Set(['--delay']);
+  for (const code of ['style: "opacity: sin(1)"', "style.animationDelay = 'calc(2 * 80ms)'", "setProperty('opacity', 'abs(-0.5)')", 'color: rgb(calc(1 * 2) 3 4)', '{ animationDelay: "var(--delay)" }', 'transition-duration: var(--delay)']) {
+    expect([code, writesSums(code, summed)]).toEqual([code, true]);
+  }
+  for (const code of ['opacity = Math.min(1, x)', 'width: calc(1px + 2px)', 'opacity: var(--o)', 'left: var(--delay)', 'orders.map(round(1))']) {
+    expect([code, writesSums(code, summed)]).toEqual([code, false]);
+  }
 });
 
 it('gives the page the sums in the steps of an animation, for the elements that have it', () => {

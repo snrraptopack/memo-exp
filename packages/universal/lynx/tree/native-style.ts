@@ -85,6 +85,14 @@ export function styleByName(style: NativeStyle): NativeStyle {
   });
 }
 
+/** What a `style` text says of one property: of two that do, the last one counts. */
+export function saidIn(style: string, property: string): string | undefined {
+  // Most say nothing of it, and this runs each time one changes.
+  return !style.includes(property) ? undefined : style.split(';')
+    .findLast((declaration) => declaration.slice(0, declaration.indexOf(':')).trim().toLowerCase() === property)
+    ?.replace(/^[^:]*:|!\s*important\s*$/g, '').trim().toLowerCase();
+}
+
 /** The variables a `style` text sets, by their names. The last few texts are kept: each icon of a page asks for the same. */
 export function variablesIn(style: string): ReadonlyMap<string, string> {
   let variables = knownVariables.get(style);

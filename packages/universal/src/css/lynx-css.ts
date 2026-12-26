@@ -57,7 +57,7 @@ import { noteImages, tileOfRule } from './css-gradients.ts';
 import { joinLooseTracks, stackPlainGrids, stackSingleColumns, type NoteStack } from './css-grids.ts';
 import { noteHints, pushHint } from './css-hints.ts';
 import { insetsAsVariables } from './css-insets.ts';
-import { noteLifts, raiseSticky, steadyLayers } from './css-layers.ts';
+import { noteLifts, notePaints, raiseSticky, steadyLayers } from './css-layers.ts';
 import { movesAsTransform } from './css-moves.ts';
 import { mediaOf } from './css-read.ts';
 import { heightRules } from './css-rows.ts';
@@ -177,6 +177,9 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   noteInherited(ast, notes);
   if (context.piles) {
     noteLifts(ast, notes);
+    if (context.below) {
+      notePaints(ast, notes);
+    }
   }
 
   return restorePercentSpaces(generate(ast) + heightRules(heights));

@@ -6,7 +6,7 @@
  * is written again for the `<svg>` that shows a canvas on the desktop. Neighbours of one colour are written as one box, and
  * all that has a colour as one path, which Lynx draws four times as fast as a box each.
  */
-import { hexOf, type Rgba } from './colors';
+import { hexOf, type Rgba } from '../../src/shared/colors';
 import type { Box } from './paint';
 import { short } from './path';
 

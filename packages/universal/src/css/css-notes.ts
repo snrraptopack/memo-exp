@@ -43,8 +43,10 @@ export interface CssNotes {
   sides?: true;
   /** Each edge of the safe area that a style wants to be some pixels at least (`css-insets.ts`). */
   insets?: LeastInset[];
-  /** In an app that has more than one `z-index`, the classes that may make a layer of an element (`noteLifts`, `css-layers.ts`). */
+  /** In an app where things may lie in another order than they come in, the classes that may make a layer of an element (`noteLifts`, `css-layers.ts`). */
   lifts?: string[];
+  /** In one with a `z-index` below 0, those that may paint something behind it (`notePaints`, there too). */
+  paints?: string[];
 }
 
 /**

@@ -171,9 +171,12 @@ function callOf(name: string, values: readonly Amount[]): Amount {
 
 // ---- Where they stand in a style -----------------------------------------------------------------
 
-const OPENS_SUM = /(?<![\w-])(?:calc|min|max|clamp|abs|sign|sin|cos|tan|sqrt|pow|mod|rem|round)\(/g;
-/** What Lynx's own `calc()` has none of. */
-const BEYOND_LYNX = /(?<![\w-])(?:abs|sign|sin|cos|tan|sqrt|pow|mod|rem|round)\(/;
+const BEYOND = 'abs|sign|sin|cos|tan|sqrt|pow|mod|rem|round';
+/** The names of all that is a sum, for a pattern. Lynx's own `calc()` has nothing for those of `BEYOND`. */
+export const SUMS = `calc|min|max|clamp|${BEYOND}`;
+const BEYOND_LYNX = new RegExp(`(?<![\\w-])(?:${BEYOND})\\(`);
+const OPENS_SUM = new RegExp(`(?<![\\w-])(?:${SUMS})\\(`, 'g');
+const IS_SUM = new RegExp(`^(?:${SUMS})$`);
 /** The properties that take a number or a time. */
 const NUMBERS = /^(?:opacity|z-index|order|flex(?:-grow|-shrink)?|font-weight|line-height|aspect-ratio|filter|grid-(?:row|column).*|(?:animation|transition)(?:-delay|-duration|-iteration-count)?|scale|rotate)$/;
 /** What takes them in any property: a turn, and the parts of a color. The stops of a gradient are in `gradients.ts`. */
@@ -199,6 +202,20 @@ export function sumsIn(value: string): ValuePiece[] {
     done = end;
   }
   return [...pieces, { text: value.slice(done), isSum: false }];
+}
+
+/** Whether `text` has a sum anywhere in it. */
+export function hasSum(text: string): boolean {
+  return text.includes('(') && text.search(OPENS_SUM) !== -1;
+}
+
+/**
+ * What a variable holds, as it is written behind `before`. In a sum it counts as one part: `calc(2 * var(--a))` with
+ * `1px + 2px` in it is `calc(2 * (1px + 2px))`. Anywhere else it stands as it is: `translate(var(--at))`, `rgb(var(--ink))`.
+ */
+export function asPart(value: string, before: string): string {
+  const isWhole = !/\s[-+]\s|[*/]/.test(value) || (/^[\w-]*\(/.test(value) && endOf(value, value.indexOf('(')) === value.length);
+  return isWhole || !IS_SUM.test(functionAt(before)) ? value : `(${value})`;
 }
 
 /** `text` with each sum in it worked out, as far as that can be done here. */
@@ -229,7 +246,10 @@ export function isLostSum(property: string, before: string, sum: string): boolea
   return NUMBERS.test(property) || BEYOND_LYNX.test(sum) || TAKES_NUMBERS.test(inside);
 }
 
-/** The function that a value is still in where `before` ends, empty for none: `hsl` for `red, hsl(calc(1 * 2) `. */
+/**
+ * The function that a value is still in where `before` ends, empty for none: `hsl` for `red, hsl(calc(1 * 2) `. Brackets
+ * alone are a part of the one around them.
+ */
 function functionAt(before: string): string {
   const open: string[] = [];
   for (const [, name, sign] of before.matchAll(/([\w-]*)([()])/g)) {
@@ -239,5 +259,5 @@ function functionAt(before: string): string {
       open.pop();
     }
   }
-  return open.at(-1) ?? '';
+  return open.findLast((name) => name !== '') ?? '';
 }

@@ -11,7 +11,7 @@
  */
 import { markHandle } from '@auwla/runtime/client';
 import type { NativeNode } from '../../lynx/tree/native-tree';
-import { colorFrom, colorText, type Rgba } from './colors';
+import { colorFrom, colorText, type Rgba } from '../../src/shared/colors';
 import { combined, isUnchanged, placed, scaleOf, undoing, UNCHANGED, type Matrix } from './matrix';
 import { holds, lined, turnsRound } from './outline';
 import { ERASING, type Clip, type FillRule, type Font, type Line, type Paint, type Picture, type Shadow, type Style } from './paint';

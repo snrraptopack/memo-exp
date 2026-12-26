@@ -4,7 +4,7 @@
  * A context only keeps its state and says what is drawn. What puts it on the screen takes these: Android's own canvas
  * (`android-lines.ts`), an `<svg>` on the desktop (`as-svg.ts`), and the pixels made here (`raster.ts`).
  */
-import type { Rgba } from './colors';
+import type { Rgba } from '../../src/shared/colors';
 import type { Matrix } from './matrix';
 import type { Step } from './path';
 

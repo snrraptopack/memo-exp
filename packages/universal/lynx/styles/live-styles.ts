@@ -4,7 +4,8 @@
  *
  * - **A sum that is no length**: `animation-delay: calc(var(--i) * 80ms)`. The rule takes it from a variable of ours
  *   (`src/css/css-sums.ts`).
- * - **A variable in a sum or a `transform` of the element's own `style`**, where Lynx knows none.
+ * - **A sum in the element's own `style`**, as `opacity: sin(1)`, and a variable in one or in a `transform`, where Lynx knows
+ *   none.
  * - **`rotate` and the like in its own `style`**, beside what its classes say of the other three (`src/css/css-moves.ts`).
  * - **A variable in the frames of `element.animate()`**, where Lynx knows none either.
  * - **A gradient that depends on the size of the box**, in the apps that have one (`gradients.ts`).
@@ -13,7 +14,7 @@
  * the flush that shows it, and again as a class, a variable or the theme changes. Most elements have none of it, and most
  * apps: the build puts this file into the pages of those that do, and the native tree asks for it in `live-hook.ts`.
  */
-import { endOf, isLostSum, sumsIn, withSumsWorkedOut } from '../../src/shared/sums';
+import { endOf, hasSum, isLostSum, sumsIn, withSumsWorkedOut } from '../../src/shared/sums';
 import { isOwnMove, MOVES, moveVariable, asTransform, UNMOVED, type Move, type Moves } from '../../src/shared/moves';
 import type { Frames } from '../tree/animate';
 import { beforeFlush } from '../tree/flush';
@@ -21,7 +22,7 @@ import { variablesIn } from '../tree/native-style';
 import type { NativeNode } from '../tree/native-tree';
 import { workOutStylesBy, type LiveStyle } from './live-hook';
 import { NAMES_MOVES, movesIn, withoutMoves, withOwnMoves } from './own-moves';
-import { hintsOf, movingVariables, stylesMove, sumsFor, valueAt, type PlacedNode } from './style-notes';
+import { hintsAt, movingVariables, stylesMove, sumsFor, valueAt, type PlacedNode } from './style-notes';
 
 /** What writes the gradients. It is only in the pages of apps that have some it is for. */
 interface GradientWriter {
@@ -46,12 +47,16 @@ let waiting = new Set<NativeNode>();
 let isAnyApart = false;
 const apart = new WeakSet<NativeNode>();
 
-/** Whether an element's own `style` has a variable where Lynx knows none. */
-function asksInStyle(style: string): boolean {
-  return style.includes('var(') && (/(?:^|[;\s])(?:transform|translate|rotate|scale)\s*:[^;]*var\(/.test(style) || /\b(?:calc|min|max|clamp)\([^;]*var\(/.test(style) || HOLDS_SUM.test(style));
-}
+/** The declarations of a `style`, with what stands around each. */
+const DECLARATION = /(^|;)(\s*)([\w-]+)(\s*:)([^;]*)/g;
 
-const HOLDS_SUM = /--[\w-]+\s*:\s*(?:calc|min|max|clamp)\(/;
+/** Whether an element's own `style` has something that depends on its variables, and that Lynx cannot work out itself. */
+function asksInStyle(style: string): boolean {
+  return style.includes('var(') && [...style.matchAll(DECLARATION)].some(([, , , property, , value]) => (
+    !property!.startsWith('--') && value!.includes('var(')
+      && (NAMES_MOVES.test(property!) || hasSum(value!) || isLostSum(property!, value!.slice(0, value!.indexOf('var(')), ''))
+  ));
+}
 
 function isLive(node: NativeNode, style: string): boolean {
   return node.live !== undefined || sumsFor(node.shownClasses) !== undefined || asksInStyle(style)
@@ -59,11 +64,7 @@ function isLive(node: NativeNode, style: string): boolean {
 }
 
 function movesOfRules(node: NativeNode): { readonly group: number; readonly said: Moves; readonly plays?: true } | undefined {
-  const { shownClasses, parentNode } = node;
-  if (shownClasses === '') {
-    return undefined;
-  }
-  const { moves, plays } = hintsOf({ allClasses: shownClasses, shownClasses, parentNode });
+  const { moves, plays } = hintsAt(node);
   if (plays === undefined || (moves === undefined && plays === true)) {
     return moves;
   }
@@ -74,7 +75,7 @@ function movesOfRules(node: NativeNode): { readonly group: number; readonly said
 function workedOut(said: string, node: NativeNode): string {
   const name = /^var\(\s*(--aw-sum-\d+)/.exec(said)?.[1];
   const sum = name === undefined ? undefined : sumsFor(node.shownClasses)?.[name];
-  const value = sum === undefined ? undefined : resolved(sum, node);
+  const value = sum === undefined ? undefined : valueAt(sum, node);
   return value === undefined ? said : withSumsWorkedOut(value);
 }
 
@@ -109,14 +110,15 @@ function settle(node: NativeNode): void {
   }
 }
 
-function liveStylesArrived(node: NativeNode): void {
-  if (!isAnyApart) {
+function liveStylesArrived(node: NativeNode, isMoved: boolean): void {
+  if (!isAnyApart && !isMoved) {
     return;
   }
-  if (apart.delete(node)) {
+  // What stands around one that moved is another now. Nothing else tells of it, as it never left the page.
+  if (apart.delete(node) || (isMoved && node.live !== undefined)) {
     wait(node);
   }
-  node.childNodes.forEach(liveStylesArrived);
+  node.childNodes.forEach((child) => liveStylesArrived(child, isMoved));
 }
 
 function liveStyleLeft(node: NativeNode): void {
@@ -150,13 +152,13 @@ function tellVariables(node: NativeNode, before: string, now: string): void {
 }
 
 function liveStyle(node: NativeNode, own: string): string {
+  const written = asksInStyle(own) || hasSum(own) ? withVariables(own, node) : own;
   if (!isLive(node, own)) {
-    return withOwnMoves(own);
+    return withOwnMoves(written);
   }
-  const written = asksInStyle(own) ? withVariables(own, node) : own;
   let before = '';
   for (const [name, sum] of Object.entries(sumsFor(node.shownClasses) ?? {})) {
-    const value = resolved(sum, node);
+    const value = valueAt(sum, node);
     if (value !== undefined) {
       before += `${name}: ${withSumsWorkedOut(value)}; `;
     }
@@ -230,7 +232,7 @@ function movesBeside(node: NativeNode): Moves {
 
 function framesAt(node: NativeNode, frames: Frames): Frames {
   const known = <Value>(value: Value): Value => (
-    typeof value === 'string' && value.includes('var(') ? withSumsWorkedOut(resolved(value, node) ?? value) as Value : value
+    typeof value === 'string' && value.includes('var(') ? withSumsWorkedOut(valueAt(value, node) ?? value) as Value : value
   );
   const knownIn = <Given extends object>(given: Given) => Object.fromEntries(
     Object.entries(given).map(([name, value]) => [name, Array.isArray(value) ? value.map(known) : known(value)]),
@@ -240,17 +242,15 @@ function framesAt(node: NativeNode, frames: Frames): Frames {
 
 // ---- Variables -----------------------------------------------------------------------------------
 
-/** An element's own `style` with what its variables are, where Lynx would know none. */
+/** An element's own `style` with what its variables are and what its sums come to, where Lynx would know neither. */
 function withVariables(style: string, node: NativeNode): string {
-  return style.replace(/(^|;)(\s*)([\w-]+)(\s*:)([^;]*)/g, (whole, start: string, space: string, property: string, colon: string, value: string) => {
-    if (property.startsWith('--') || !value.includes('var(')) {
+  return style.replace(DECLARATION, (whole, start: string, space: string, property: string, colon: string, value: string) => {
+    if (property.startsWith('--') || !value.includes('(')) {
       return whole;
     }
-    const isMove = NAMES_MOVES.test(property);
     let before = '';
-    const written = sumsIn(isMove ? resolved(value, node) ?? value : value).map(({ text, isSum }) => {
-      const known = isSum ? resolved(text, node) ?? text : text;
-      const result = isSum && isLostSum(property, before, known) ? withSumsWorkedOut(known) : known;
+    const written = sumsIn(NAMES_MOVES.test(property) ? valueAt(value, node) ?? value : value).map(({ text, isSum }) => {
+      const result = isSum ? sumAt(text, property, before, node) : withHeldSums(text, property, before, node);
       before += text;
       return result;
     }).join('');
@@ -258,22 +258,22 @@ function withVariables(style: string, node: NativeNode): string {
   });
 }
 
-/** `text` with the value of each variable at `node`. Undefined where one has none. */
-export function resolved(text: string, node: PlacedNode, depth = 0): string | undefined {
+function sumAt(sum: string, property: string, before: string, node: PlacedNode): string {
+  const value = valueAt(sum, node) ?? sum;
+  return isLostSum(property, before, value) ? withSumsWorkedOut(value) : value;
+}
+
+/** `text` with what its variables come to that hold a sum, `--delay: calc(var(--i) * 80ms)`. Lynx knows the others itself. */
+function withHeldSums(text: string, property: string, before: string, node: PlacedNode): string {
   const at = text.indexOf('var(');
   if (at === -1) {
     return text;
   }
   const end = endOf(text, at + 3);
-  const [, name, instead] = /^\s*(--[\w-]+)\s*(?:,(.*))?$/s.exec(text.slice(at + 4, end - 1)) ?? [];
-  const value = name === undefined || depth > 20 ? undefined : valueAt(`var(${name})`, node) ?? instead?.trim();
-  const inside = value === undefined ? undefined : resolved(value, node, depth + 1);
-  if (inside === undefined) {
-    return undefined;
-  }
-  // One that stands in a sum is a part of it by itself.
-  const isInSum = /\([^()]*$/.test(text.slice(0, at)) && /[-+*/]/.test(inside.slice(1)) && !/^\w*\(.*\)$/s.test(inside);
-  return resolved(`${text.slice(0, at)}${isInSum ? `(${inside})` : inside}${text.slice(end)}`, node, depth + 1);
+  const [ahead, variable] = [text.slice(0, at), text.slice(at, end)];
+  const value = valueAt(variable, node);
+  const isHeld = value !== undefined && hasSum(value) && isLostSum(property, before + ahead, value);
+  return ahead + (isHeld ? withSumsWorkedOut(value) : variable) + withHeldSums(text.slice(end), property, before + text.slice(0, end), node);
 }
 
 workOutStylesBy({

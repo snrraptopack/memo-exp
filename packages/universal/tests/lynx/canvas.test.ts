@@ -4,7 +4,7 @@ import { inflateSync } from 'node:zlib';
 import { calleeOf, callHanded } from '@auwla/runtime';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { lineOf } from '../../elements/canvas/android-lines';
-import { colorFrom, colorText } from '../../elements/canvas/colors';
+import { colorFrom, colorText } from '../../src/shared/colors';
 import { CanvasRenderingContext2D, fontFrom, ImageData, type Surface } from '../../elements/canvas/context';
 import type { Paint } from '../../elements/canvas/paint';
 import { Path2D, written } from '../../elements/canvas/path';

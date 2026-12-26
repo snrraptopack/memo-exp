@@ -30,11 +30,13 @@ import { createApplication, fileSystemHost, importCandidates, type Application, 
 import { asOnDisk } from './disk-path.ts';
 import { HTML_TAGS, PLAIN_TAGS } from '../shared/html-tags.ts';
 import { INHERITED, RENEWAL_PROPERTY } from '../shared/lynx-names.ts';
+import { SUMS } from '../shared/sums.ts';
 import type { CssNotes } from '../css/css-notes.ts';
 import { laysTiles } from '../css/css-effects.ts';
-import { animatesByVariable } from '../css/css-context.ts';
+import { animatesByVariable, type CssContext } from '../css/css-context.ts';
 import { easeBetweenSteps } from '../css/css-easings.ts';
 import { movesTogether } from '../css/css-moves.ts';
+import { writesSums } from '../css/css-sums.ts';
 import { cssContext, flatCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
 import type { UsedByStyles } from '../../elements/element.ts';
@@ -317,15 +319,16 @@ export function usedBrowserParts(code: string, isBundle = false): string[] {
 /** The one for what the page works out of an element's styles. */
 const LIVE_STYLES_PART = 'lynx/styles/live-styles.ts';
 
+/** A variable in a sum or a move of an element's own `style`. */
+const VARIABLE_IN_STYLE = new RegExp(`(?:(?<![\\w.-])(?:${SUMS})\\(|\\b(?:transform|translate|rotate|scale)["']?\\s*[:,=])[^;\`]{0,200}?\\bvar\\(`);
+
 /**
- * Whether some styles are left to it: by the CSS, or by a variable in a sum or a move of an element's own `style`, or in the
- * frames of its `animate()`.
+ * Whether some styles are left to it: by the CSS, or by a sum or a variable of an element's own `style` that Lynx has
+ * nothing for, or by a variable in the frames of its `animate()`.
  */
-function leavesStyles({ sums, hints }: CssNotes, code: string): boolean {
+function leavesStyles({ notes: { sums, hints }, summed }: Pick<CssContext, 'notes' | 'summed'>, code: string): boolean {
   return (sums?.length ?? 0) > 0 || hints.some(({ moves }) => moves !== undefined)
-    || /\b(?:(?:calc|min|max|clamp)\(|(?:transform|translate|rotate|scale)["']?\s*[:,=])[^;`]{0,200}?\bvar\(/.test(code)
-    || /--[\w-]+["']?\s*[:,]\s*["'`]?\s*(?:calc|min|max|clamp)\(/.test(code)
-    || animatesByVariable(code);
+    || VARIABLE_IN_STYLE.test(code) || writesSums(code, summed) || animatesByVariable(code);
 }
 
 /** The one for the gradients that depend on how large their box is. */
@@ -464,7 +467,7 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   const code = `${modules}\n${madeByCall}`;
   const browserParts = [
     ...usedBrowserParts(code),
-    ...(leavesStyles(context.notes, modules) ? [LIVE_STYLES_PART] : []),
+    ...(leavesStyles(context, modules) ? [LIVE_STYLES_PART] : []),
     // Some only the page can write: those a rule leaves to it, and those in an element's own `style`.
     ...((context.notes.images?.length ?? 0) > 0 || /-gradient\(/.test(modules) ? [GRADIENTS_PART] : []),
     ...(asks ? [ASK_PART] : []),

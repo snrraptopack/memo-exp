@@ -40,18 +40,28 @@ export function isLayerBy(property: string, value: string): boolean {
 
 /** Note the classes that may make a layer of an element, in some state or by an animation too (`lynx/layout/piles.ts`). */
 export function noteLifts(ast: CssNode, notes: CssNotes): void {
-  const lifts = new Set(notes.lifts);
-  for (const rule of rulesIn(ast)) {
-    if (makesLayer(rule) || rule.said.has('animation') || rule.said.has('animation-name')) {
-      for (const classes of rule.subjects) {
-        const name = classes.findLast((one) => !one.startsWith('aw-s-'));
-        if (name !== undefined) {
-          lifts.add(name);
-        }
+  notes.lifts = classesOf(ast, notes.lifts, (rule) => makesLayer(rule) || rule.said.has('animation') || rule.said.has('animation-name'));
+}
+
+/** Note the classes that may give an element something which a level below 0 lies behind: a background, an edge or a shadow. */
+export function notePaints(ast: CssNode, notes: CssNotes): void {
+  notes.paints = classesOf(ast, notes.paints, ({ said }) => [...said].some(([property, value]) => (
+    /^(?:background(?:-color|-image)?|border(?:-(?:top|right|bottom|left))?(?:-style|-width)?|box-shadow)$/.test(property) && !/^(?:none|transparent|0(?:px)?)$/.test(value)
+  )));
+}
+
+/** Those of `before`, and one class for each selector of the rules that `test` is true for. */
+function classesOf(ast: CssNode, before: readonly string[] | undefined, test: (rule: ReadRule) => boolean): string[] {
+  const found = new Set(before);
+  for (const rule of rulesIn(ast).filter(test)) {
+    for (const classes of rule.subjects) {
+      const name = classes.findLast((one) => !one.startsWith('aw-s-'));
+      if (name !== undefined) {
+        found.add(name);
       }
     }
   }
-  notes.lifts = [...lifts];
+  return [...found];
 }
 
 /** What has Lynx on Android make a view of its own of a box that it otherwise draws into the one around it. */

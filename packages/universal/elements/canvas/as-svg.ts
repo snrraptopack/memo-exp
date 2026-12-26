@@ -14,7 +14,7 @@
  * - Mixes that look at the colour below, such as `multiply`: nothing. The part they are painted on becomes pixels (`sheet.ts`).
  */
 import { clippedBy, hasMask, maskedBy, maskOverMasks } from '../svg/limits';
-import { hexOf, type Rgba } from './colors';
+import { hexOf, type Rgba } from '../../src/shared/colors';
 import { isUnchanged, placed, scaleOf, undoing, UNCHANGED, type Matrix } from './matrix';
 import { lined } from './outline';
 import { ERASING, isColor, type Bitmap, type Clip, type Gradient, type Paint, type Pattern, type Picture, type Shadow, type Shape } from './paint';

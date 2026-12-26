@@ -9,12 +9,13 @@ import { cssNotes, type CssNotes } from './css-notes.ts';
 import { asksPage, gradientVariables, type GradientVariables } from './css-gradients.ts';
 import { needsSides } from './css-sides.ts';
 import { animationsIn, isAnimation } from './css-steps.ts';
-import { askedBySums, sumsOfSteps } from './css-sums.ts';
+import { askedBySums, sumsOfSteps, variablesWithSums } from './css-sums.ts';
 import { COLOR_MIX, paintsOf, sameMix, valueOf, type Paint } from './css-values.ts';
 import { HTML_TAGS } from '../shared/html-tags.ts';
+import { SUMS } from '../shared/sums.ts';
 
-/** What makes a variable hold a sum. */
-const HAS_SUM = /(?<![\w-])(?:calc|min|max|clamp)\(/;
+/** A sum or a move in an element's own `style`, up to where the text ends. */
+const IN_STYLES = new RegExp(`(?:(?<![\\w.-])(?:${SUMS})\\(|\\b(?:rotate|scale|skew[XY]?|translate|transform)\\b)[^"'\`;]*`, 'g');
 
 /** Whether an app's code animates by `element.animate()`, and names a variable that its frames may have. */
 export function animatesByVariable(code: string): boolean {
@@ -65,8 +66,10 @@ export interface CssContext {
   readonly easesApart: boolean;
   /** Whether a style has something stay as the page scrolls: `position: sticky` or `fixed`. */
   readonly stays: boolean;
-  /** Whether there may be things with a different `z-index`. What the app's code says of one is not known. */
+  /** Whether there may be things with a different `z-index`, or with one below 0. What the app's code says of one is not known. */
   readonly piles: boolean;
+  /** Whether there may be one below 0. */
+  readonly below: boolean;
 }
 
 /**
@@ -83,7 +86,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   const rules: Rule[] = [];
   const animations: Atrule[] = [];
   const said: (readonly [property: string, value: string])[] = [];
-  const bySums = [...code.matchAll(/(?:calc\(|\b(?:rotate|scale|skew[XY]?|translate|transform)\b)[^"'`;]*/g)].map(([text]) => text).filter((text) => text.includes('var('));
+  const bySums = [...code.matchAll(IN_STYLES)].map(([text]) => text).filter((text) => text.includes('var('));
   let stylesTags = false;
   let placesOwn = files.some((css) => /\b(?:align|justify|place)-self\b/.test(css));
   for (const css of files) {
@@ -132,10 +135,9 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   if (needsSides(files, rules)) {
     notes.sides = true;
   }
-  const summed = new Set([
-    ...[...definitions].filter(([, values]) => values.some((value) => HAS_SUM.test(value))).map(([name]) => name),
-    ...[...code.matchAll(/(--[\w-]+)["']?\s*[:,]\s*["'`]?\s*(?:calc|min|max|clamp)\(/g)].map(([, name]) => name!),
-  ]);
+  const summed = variablesWithSums(definitions, code);
+  // One in an element's own `style`, for a time or a number: `animation-delay: var(--delay)`.
+  bySums.push(...[...code.matchAll(/\bvar\(\s*(--[\w-]+)/g)].filter(([, name]) => summed.has(name!)).map(([text]) => text));
   if (animatesByVariable(code)) {
     // The frames may stand anywhere in it.
     bySums.push(...[...code.matchAll(/\bvar\(\s*--[\w-]+/g)].map(([text]) => text));
@@ -153,7 +155,9 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   const sums = new Map<string, string>();
   const stepSums = sumsOfSteps(animations, used, summed, sums);
   notes.moving = [...variablesWithin(bySums, definitions)];
+  const isInCode = /\bz-index\b|\bzIndex\b/.test(code);
   const levels = new Set(said.filter(([property, value]) => property === 'z-index' && !/^(?:auto|0)$/.test(value)).map(([, value]) => value));
+  const below = isInCode || [...levels].some((value) => !/^\d+$/.test(value));
   return {
     notes,
     variables: new Map([...definitions].map(([name, [first]]) => [name, first!])),
@@ -175,6 +179,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     placesOwn,
     easesApart: files.some((css) => /\b(?:transition|animation)-timing-function\b/.test(css.replace(/@[\w-]*keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, ''))),
     stays: files.some((css) => /\bposition\s*:\s*(?:fixed|(?:-webkit-)?sticky)\b/.test(css)),
-    piles: levels.size > 1 || /\bz-index\b|\bzIndex\b/.test(code),
+    piles: below || levels.size > 1,
+    below,
   };
 }

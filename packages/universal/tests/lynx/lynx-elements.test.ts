@@ -1167,6 +1167,65 @@ it('works out the sums with a variable for each element, and again as that chang
   expect(fake(list).styles).not.toContain('--aw-sum');
 });
 
+it('works out a sum that a variable holds, where that is set', () => {
+  const view = styled(':root{--i:1;--far:calc(var(--i) * 1s)}.row{--delay:calc(var(--i) * 80ms)}.a{animation-delay:var(--delay)}.b{animation-delay:var(--far)}');
+  const row = html('div', 'row', view);
+  row.setAttribute('style', '--i: 2');
+  const [a, b] = [html('i', 'a', row), html('i', 'b', row)];
+  // As in a browser, `--delay` is made at the row and not here.
+  a.setAttribute('style', '--i: 9');
+  flushPage();
+  expect(fake(a).styles).toContain('--aw-sum-0: 160ms;');
+  expect(fake(b).styles).toContain('--aw-sum-1: 1000ms;');
+  row.setAttribute('style', '--i: 3');
+  flushPage();
+  expect(fake(a).styles).toContain('--aw-sum-0: 240ms;');
+});
+
+it('works out every sum in an own style that Lynx has nothing for', () => {
+  const view = styled('.a{color:red}');
+  const styles = (style: string) => {
+    const node = html('i', 'a', view);
+    node.setAttribute('style', style);
+    flushPage();
+    return fake(node).styles;
+  };
+  expect(styles('--a: 30deg; opacity: sin(var(--a))')).toContain('opacity: 0.5');
+  expect(styles('animation-delay: calc(2 * 80ms)')).toContain('animation-delay: 160ms');
+  expect(styles('opacity: abs(-0.5)')).toContain('opacity: 0.5');
+  expect(styles('--i: 2; --d: calc(var(--i) * 80ms); animation-delay: var(--d)')).toContain('animation-delay: 160ms');
+  expect(styles('--ink: 1 2 3; color: rgb(var(--ink) / calc(1 / 2))')).toContain('color: rgb(var(--ink) / 0.5)');
+  // Lynx knows these.
+  expect(styles('width: calc(100% - 4px); opacity: var(--o)')).toContain('width: calc(100% - 4px); opacity: var(--o)');
+});
+
+it('works them out again for an element that comes back, and for one that moves', () => {
+  const view = styled('.list{--i:1}.dark{--i:3}.a{opacity:calc(var(--i) * .2)}');
+  const [list, dark] = [html('div', 'list', view), html('div', 'dark', view)];
+  const box = html('div', '', list);
+  const a = html('i', 'a', box);
+  flushPage();
+  list.removeChild(box);
+  flushPage();
+  list.appendChild(box);
+  flushPage();
+  list.setAttribute('style', '--i: 4');
+  flushPage();
+  expect(fake(a).styles).toContain('--aw-sum-0: 0.8;');
+  dark.appendChild(box);
+  flushPage();
+  expect(fake(a).styles).toContain('--aw-sum-0: 0.6;');
+});
+
+it('counts the last of two styles that say the same', () => {
+  const view = styled('.a{color:red}');
+  const a = html('div', 'a', view);
+  a.setAttribute('style', 'display: none; display: flex');
+  expect(a.isUnshown).toBeFalse();
+  a.setAttribute('style', 'display: flex; display: none !important');
+  expect(a.isUnshown).toBeTrue();
+});
+
 it('tells an animation of the transform that an element has itself', () => {
   const view = styled('.a{animation:pop 1s}.c{animation-name:pop;animation-duration:1s}.b{rotate:3deg}@keyframes pop{from{scale:0}}');
   const [a, b, c] = [html('i', 'a', view), html('i', 'b', view), html('i', 'c', view)];
@@ -1370,6 +1429,49 @@ it('keeps a box a layer once it was one, where what is in it has different level
   pile!.setAttribute('class', '');
   flushPage();
   expect(layerFor(pile!)).toBe(true);
+});
+
+it('does so for a <View> too, and as something with a level is put into the box', () => {
+  const view = styled('.faded{opacity:.5}.one{z-index:2}.two{z-index:1}');
+  const layerFor = (node: InstanceType<typeof NativeNode>) => fake(node).styles.includes('z-index: 0');
+  const make = (tag: string, name: string, parent: InstanceType<typeof NativeNode>) => {
+    const node = NativeNode.element(tag, 0);
+    node.setAttribute('class', name);
+    parent.appendChild(node);
+    return node;
+  };
+  const deck = make('view', 'faded', view);
+  make('view', 'one', deck);
+  make('view', 'two', deck);
+  flushPage();
+  expect(layerFor(deck)).toBe(true);
+
+  // Moved there from elsewhere on the page, with nothing else about it changed, and one that was made before it came.
+  const [box, other, aside] = [html('div', 'faded', view), html('div', 'faded', view), html('div', '', view)];
+  html('i', 'one', box);
+  html('i', 'one', other);
+  const inside = html('b', '', aside);
+  html('i', 'two', inside);
+  const late = NativeNode.element('i', 0);
+  late.setAttribute('class', 'two');
+  flushPage();
+  expect([box, other].map(layerFor)).toEqual([false, false]);
+  box.appendChild(inside);
+  other.appendChild(late);
+  flushPage();
+  expect([box, other].map(layerFor)).toEqual([true, true]);
+});
+
+it('keeps a box with something below 0 a layer, but for one with a background it would come out from behind', () => {
+  const view = styled('.faded{opacity:.5}.glow{z-index:-1}.paper{background:white}.bare{background:none}');
+  const layerFor = (node: InstanceType<typeof NativeNode>) => fake(node).styles.includes('z-index: 0');
+  const [plain, card, inCard, own] = [html('div', 'faded', view), html('div', 'faded paper', view), html('div', 'faded bare', html('div', 'paper', view)), html('div', 'faded', view)];
+  own.setAttribute('style', 'background: white');
+  for (const box of [plain, card, inCard, own]) {
+    html('i', 'glow', box);
+  }
+  flushPage();
+  expect([plain, card, inCard, own].map(layerFor)).toEqual([true, false, false, false]);
 });
 
 it('has nothing in the Lynx tree that shows nothing, so that its animation begins as it appears', () => {

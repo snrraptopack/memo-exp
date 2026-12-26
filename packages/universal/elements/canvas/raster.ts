@@ -8,7 +8,7 @@
  * Lynx only interprets this code. So only the pixels at an edge are looked at one by one, and all between two edges are
  * filled together. A colour that comes to lie on the same colour again is not mixed again.
  */
-import type { Rgba } from './colors';
+import type { Rgba } from '../../src/shared/colors';
 import { combined, scaleOf, UNCHANGED } from './matrix';
 import { filled, lined, type Polygon } from './outline';
 import { isColor, type Box, type Clip, type FillRule, type Paint, type Picture, type Pixels, type Pixmap, type Shadow, type Shape } from './paint';

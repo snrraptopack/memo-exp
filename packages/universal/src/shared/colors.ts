@@ -1,9 +1,8 @@
 /**
- * The CSS colours a canvas's context takes for its `fillStyle` and the others: `#ef476f`, `rgb(239 71 111 / 50%)`,
- * `hsl(347, 84%, 61%)` and the names.
+ * CSS colours as numbers: `#ef476f`, `rgb(239 71 111 / 50%)`, `hsl(347, 84%, 61%)` and the names.
  *
- * Lynx reads the colours in an app's CSS itself, and tells nobody what they are. What a canvas draws needs them as
- * numbers, to mix one with what is under it.
+ * Lynx reads the colours in an app's CSS itself, and tells nobody what they are. What mixes two of them has to know: a
+ * canvas, with what is under what it draws, and a gradient with its middle set apart (`gradients.ts`).
  */
 
 /** Red, green and blue from 0 to 255, and how much covers what is under it, from 0 to 1. */
@@ -128,6 +127,13 @@ export function hexOf([red, green, blue]: Rgba): string {
 /** `#rrggbbaa`, which has all of it. */
 export function hexWithAlpha(color: Rgba, alpha = 1): string {
   return hexOf(color) + twoDigits(Math.round(color[3] * alpha * 255));
+}
+
+/** What lies between two colours, `part` of the way to the second, as a browser has it: a clear one brings no colour with it. */
+export function mixed(one: Rgba, other: Rgba, part: number): Rgba {
+  const alpha = one[3] + (other[3] - one[3]) * part;
+  const channel = (at: 0 | 1 | 2) => (alpha === 0 ? 0 : (one[at] * one[3] * (1 - part) + other[at] * other[3] * part) / alpha);
+  return [channel(0), channel(1), channel(2), alpha];
 }
 
 /** A colour as a browser's context gives it back: `#ef476f`, or `rgba(239, 71, 111, 0.5)`. */

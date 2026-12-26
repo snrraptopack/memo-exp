@@ -13,7 +13,7 @@ import { classesOfSubject, isForPage, isForPart } from './css-selectors.ts';
 import { animationsIn, stepsOf } from './css-steps.ts';
 import { declarationOf, valueOf } from './css-values.ts';
 import { BESIDE, movesInRule, moveVariable, type Move } from '../shared/moves.ts';
-import { isLostSum, sumsIn, withSumsWorkedOut } from '../shared/sums.ts';
+import { asPart, hasSum, isLostSum, SUMS, sumsIn, withSumsWorkedOut } from '../shared/sums.ts';
 import { words } from '../shared/value-parts.ts';
 
 /** Say the sums of a rule that Lynx would leave out. `inSteps` is for one of an animation, whose sums `sumsOfSteps` has named. */
@@ -54,6 +54,37 @@ export function nameSums(rule: Rule, { notes, variables, sums, summed, stepSums 
       }
     });
   }
+}
+
+/** The variables that hold a sum, by themselves or by another one: by what the CSS sets them to and what the app's own code does. */
+export function variablesWithSums(definitions: ReadonlyMap<string, readonly string[]>, code: string): Set<string> {
+  const held = new Set([...code.matchAll(HOLDS_SUM)].map(([, name]) => name!));
+  for (let size = -1; size !== held.size;) {
+    size = held.size;
+    for (const [name, values] of definitions) {
+      if (values.some((value) => hasSum(value) || variablesNamed(value).some((one) => held.has(one)))) {
+        held.add(name);
+      }
+    }
+  }
+  return held;
+}
+
+const variablesNamed = (text: string) => [...text.matchAll(/\bvar\(\s*(--[\w-]+)/g)].map(([, name]) => name!);
+
+/** `--delay: calc(` in code, as in a `style` and in `setProperty('--delay', 'calc(…)')`. No `Math.min(`. */
+const HOLDS_SUM = new RegExp(`(--[\\w-]+)["']?\\s*[:,]\\s*["'\`]?\\s*(?:${SUMS})\\(`, 'g');
+/** What takes a number or a turn in an element's own `style`, up to a sum or a variable in it: `opacity: sin(`, `style.animationDelay = 'var(--delay`. */
+const TAKES_SUM = new RegExp(
+  '(?:\\b(?:opacity|z-?[iI]ndex|order|flex(?:-?[gG]row|-?[sS]hrink)?|font-?[wW]eight|line-?[hH]eight|aspect-?[rR]atio|filter|(?:animation|transition)[-a-zA-Z]*|scale|rotate|transform)["\']?\\s*[:,=]'
+  + '|\\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\\()'
+  + `\\s*["'\`]?[^;"'\`]{0,200}?(?:(?<![\\w.-])(?:${SUMS})\\(|\\bvar\\(\\s*(--[\\w-]+))`,
+  'g',
+);
+
+/** Whether an app's code has a sum in an element's own `style` that Lynx cannot work out. `summed` are the variables that hold one. */
+export function writesSums(code: string, summed: ReadonlySet<string>): boolean {
+  return [...code.matchAll(TAKES_SUM)].some(([, name]) => name === undefined || summed.has(name));
 }
 
 function nameOf(sum: string, sums: Map<string, string>): string {
@@ -128,9 +159,9 @@ function withSums(property: string, value: string, summed: ReadonlySet<string>, 
 
 /** `sum` with what its variables are first set to. */
 function withKnown(sum: string, variables: ReadonlyMap<string, string>, depth = 0): string {
-  const known = sum.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (whole, name: string, instead?: string) => {
+  const known = sum.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (whole, name: string, instead: string | undefined, at: number) => {
     const value = variables.get(name) ?? instead?.trim();
-    return value === undefined ? whole : `(${value})`;
+    return value === undefined ? whole : asPart(value, sum.slice(0, at));
   });
   return known === sum || depth > 4 ? known : withKnown(known, variables, depth + 1);
 }

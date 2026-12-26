@@ -117,10 +117,10 @@ it('draws one of many stops as several over each other', () => {
 });
 
 it('knows what Lynx draws', () => {
-  for (const image of ['linear-gradient(red, blue 40%)', 'radial-gradient(circle 20px at 4% 5%, red, blue)', 'linear-gradient(red -20%, blue 130%)', 'url(a.png)', 'none']) {
+  for (const image of ['linear-gradient(red, blue 40%)', 'radial-gradient(circle 20px at 4% 5%, red, blue)', 'linear-gradient(red -20%, blue 130%)', 'radial-gradient(red -20%, blue 50%)', 'conic-gradient(from 45deg, red, blue)', 'url(a.png)', 'none']) {
     expect([image, isDrawn(image) || image.includes('130%')]).toEqual([image, true]);
   }
-  for (const image of ['repeating-conic-gradient(red, blue 10%)', 'linear-gradient(red 1px, blue)', 'linear-gradient(red, blue calc(1% + 2px))', 'linear-gradient(red -20%, blue -10%, red)', 'radial-gradient(red, blue 120%)', 'radial-gradient(circle at 4px 5px, red, blue)']) {
+  for (const image of ['repeating-conic-gradient(red, blue 10%)', 'linear-gradient(red 1px, blue)', 'linear-gradient(red, blue calc(1% + 2px))', 'linear-gradient(red -20%, blue -10%, red)', 'radial-gradient(red, blue 120%)', 'linear-gradient(red 0% 25%, blue)', 'linear-gradient(red, 20%, blue)', 'linear-gradient(red 25%, blue 0)', 'conic-gradient(red 0%, blue 50%)', 'radial-gradient(circle at 4px 5px, red, blue)']) {
     expect([image, isDrawn(image)]).toEqual([image, false]);
   }
 });
@@ -129,4 +129,41 @@ it('knows the size that stands in the shorthand itself, for a plain gradient too
   const css = '.a { background: linear-gradient(#111 1px, transparent 1px); background-size: 20px 20px }';
   const context = cssContext([css]);
   expect(toLynxCss(flatCss(css), context)).toContain('#111 5%');
+});
+
+it('writes two places of one color as two stops, as Lightning CSS joins them', () => {
+  expect(native('background: linear-gradient(90deg, red 0% 25%, #222 25% 100%)')).toContain('linear-gradient(90deg,red 0%,red 25%,#222 25%,#222 100%)');
+  expect(native('background: linear-gradient(red 0%, red 25%, #222 25%, #222 100%)')).toContain('linear-gradient(red 0%,red 25%,#222 25%,#222 100%)');
+  expect(native('background: linear-gradient(red 25%, #222 0)')).toContain('linear-gradient(red 25%,#222 25%)');
+  // How far this one reaches depends on the box, and its stops do not.
+  expect(native('background: radial-gradient(closest-side, red 0 40%, #222 0)')).toContain('radial-gradient(closest-side,red 0%,red 40%,#222 40%)');
+});
+
+it('fills a conic one all the way round', () => {
+  expect(native('background: conic-gradient(red 0 25%, gold 0 50%)')).toContain('conic-gradient(red 0%,red 25%,gold 25%,gold 50%,gold 100%)');
+  expect(drawn('conic-gradient(from 90deg, red 0deg, blue 180deg)')).toEqual(['conic-gradient(from 90deg, red 0%, blue 50%, blue 100%)']);
+});
+
+it('bends the color between two that are half of each at a place of its own', () => {
+  const [image] = drawn('linear-gradient(90deg, #000, 25%, #fff)');
+  expect(isDrawn(image!)).toBeTrue();
+  expect(image).toStartWith('linear-gradient(90deg, #000 0%, #202020ff 1.5625%,');
+  expect(image).toContain('#808080ff 25%,');
+  expect(image).toEndWith('#fff 100%)');
+  // A clear one brings no color with it.
+  expect(drawn('linear-gradient(transparent, 50%, red)')[0]).toContain('#ff000080 50%');
+  expect(drawn('linear-gradient(red 20%, 20%, blue 60%)')).toEqual(['linear-gradient(red 20%, blue 20%, blue 60%)']);
+  expect(drawn('linear-gradient(var(--a), 30%, blue)')).toEqual(['linear-gradient(var(--a) 0%, blue 100%)']);
+  expect(drawn('linear-gradient(red, 30%, 40%, blue)')).toEqual(['linear-gradient(red, 30%, 40%, blue)']);
+});
+
+it('paints one that repeats and has no length in its last color', () => {
+  for (const image of ['repeating-linear-gradient(45deg, red 0px, blue 0px)', 'repeating-linear-gradient(red 50%, blue 50%)', 'repeating-linear-gradient(red 10px, lime 10px, blue 10px)', 'repeating-radial-gradient(red 20px, blue 20px)', 'repeating-conic-gradient(red 10deg, blue 10deg)']) {
+    expect([image, drawn(image)]).toEqual([image, ['linear-gradient(blue, blue)']]);
+  }
+});
+
+it('leaves one with too many stops to write out as it is', () => {
+  const stops = Array.from({ length: 700 }, (_, index) => `red ${index}px`).join(', ');
+  expect(drawn(`repeating-linear-gradient(45deg, ${stops})`)).toEqual([`repeating-linear-gradient(45deg, ${stops})`]);
 });

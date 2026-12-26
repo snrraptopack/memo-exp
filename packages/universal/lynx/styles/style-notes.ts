@@ -8,6 +8,7 @@
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
 import type { ColorNote, CssNotes, GeneratedBox, ScopedVars, StyleHint } from '../../src/css/css-notes';
+import { asPart, endOf } from '../../src/shared/sums';
 import { COLOR_VARIABLE, NO_LIMIT, type GeneratedPlace, type LeastInset } from '../../src/shared/lynx-names';
 import { isPhone } from '../platform';
 import type { Reach } from './inherited';
@@ -379,48 +380,53 @@ export function pageColor(): string | undefined {
 }
 
 /**
- * What `value` is at `node`: itself, or for a `var(--x)` what the nearest element around it sets, by its `style` or by a
- * rule for it, and else what `:root` does, for the active page classes and `@media` state.
+ * `text` with the value of each variable in it at `node`: `var(--ink)`, or `calc(var(--i) * 80ms)`. Undefined where one has
+ * none, nor says what to take instead.
  */
-export function valueAt(value: string, node: PlacedNode, depth = 0): string | undefined {
-  const trimmed = value.trim();
-  if (!trimmed.includes('var(')) {
-    return trimmed;
+export function valueAt(text: string, node: PlacedNode, depth = 0): string | undefined {
+  let written = '';
+  let done = 0;
+  for (let at = text.indexOf('var('); at !== -1; at = text.indexOf('var(', done)) {
+    written += text.slice(done, at);
+    done = endOf(text, at + 3);
+    const [, name, instead] = /^\s*(--[\w-]+)\s*(?:,(.*))?$/s.exec(text.slice(at + 4, done - 1)) ?? [];
+    if (name === undefined || depth > MOST_WITHIN) {
+      return undefined;
+    }
+    const found = variableAt(name, node);
+    const value = (found && valueAt(found.value.trim(), found.node, depth + 1)) ?? (instead && valueAt(instead.trim(), node, depth + 1));
+    if (value === undefined) {
+      return undefined;
+    }
+    written += asPart(value, written);
   }
-  if (depth >= 4) {
-    return undefined;
-  }
-  const match = /^var\(\s*(--[\w-]+)(?:\s*,\s*([^)]+))?\s*\)$/.exec(trimmed);
-  if (match === null) {
-    return undefined;
-  }
-  const name = match[1]!;
+  return done === 0 ? text : written + text.slice(done);
+}
+
+/** So many variables may stand in each other. One that stands in itself has no value. */
+const MOST_WITHIN = 20;
+
+/** The page as the place of what `:root` sets. */
+const PAGE: PlacedNode = { allClasses: '', shownClasses: '', parentNode: null };
+
+/**
+ * What a variable is set to at `node`, and where: by the `style` of the nearest element around it or by a rule for that,
+ * and else what `:root` says, for the active page classes and `@media` state. As in a browser, the variables in the value
+ * are those of the place it is set at.
+ */
+function variableAt(name: string, node: PlacedNode): { readonly value: string; readonly node: PlacedNode } | undefined {
   for (let around: PlacedNode | null = node; around !== null; around = around.parentNode) {
-    const own = around.ownVariable?.(name) ?? scopedVariable(name, around);
-    if (own !== undefined) {
-      return valueAt(own, around, depth + 1);
+    const value = around.ownVariable?.(name) ?? scopedVariable(name, around);
+    if (value !== undefined) {
+      return { value, node: around };
     }
   }
-  const ofRoot = pageVariables.get(name);
-  if (ofRoot !== undefined) {
-    return valueAt(ofRoot, node, depth + 1);
-  }
-  const vars = notes.vars ?? [];
   // `[data-theme="dark"]` alone may be for the page too, and names more than `:root` does.
-  const ofPage = scopedVariable(name, { allClasses: '', shownClasses: [...pageClasses].join(' '), parentNode: null });
-  if (ofPage !== undefined) {
-    return valueAt(ofPage, node, depth + 1);
-  }
-  for (let i = vars.length - 1; i >= 0; i--) {
-    const entry = vars[i]!;
-    if (entry.name !== name) {
-      continue;
-    }
-    if (entry.classes.every((cls) => pageClasses.has(cls)) && (entry.media === undefined || matchesMedia(entry.media))) {
-      return valueAt(entry.value, node, depth + 1);
-    }
-  }
-  return match[2] !== undefined ? valueAt(match[2], node, depth + 1) : undefined;
+  const value = pageVariables.get(name)
+    ?? scopedVariable(name, { allClasses: '', shownClasses: [...pageClasses].join(' '), parentNode: null })
+    ?? notes.vars?.findLast((entry) => entry.name === name
+      && entry.classes.every((cls) => pageClasses.has(cls)) && (entry.media === undefined || matchesMedia(entry.media)))?.value;
+  return value === undefined ? undefined : { value, node: PAGE };
 }
 
 /** The value that a rule for `node` gives a variable: `[data-theme="kiosk"] { --title-letters: uppercase }`. */
@@ -498,6 +504,14 @@ export interface PlacedNode {
   /** The value of a variable its own `style` sets. */
   ownVariable?(name: string): string | undefined;
 }
+
+/** The same for any element: one that is no HTML tag has its classes in `shownClasses` alone, as a `<View>`. */
+export function hintsAt(node: PlacedNode): Hints {
+  const { allClasses, shownClasses, parentNode } = node;
+  return allClasses !== '' ? hintsOf(node) : shownClasses === '' ? NO_HINTS : hintsOf({ allClasses: shownClasses, shownClasses, parentNode });
+}
+
+const NO_HINTS: Hints = {};
 
 /** What the CSS says of how this element is built, where it stands: the same object each time. */
 export function hintsOf(node: PlacedNode): Hints {
@@ -659,6 +673,11 @@ export function mayLift(classes: string): boolean {
     knownLifts.set(classes, may);
   }
   return may;
+}
+
+/** Whether some rule may give an element with these classes a background or an edge. Known in an app with levels below 0. */
+export function mayPaint(classes: string): boolean {
+  return notes.paints !== undefined && classes.split(' ').some((name) => notes.paints!.includes(name));
 }
 
 /** Whether the hints say what boxes have beside their width. */

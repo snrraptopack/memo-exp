@@ -14,7 +14,7 @@
  * what is filled.
  */
 import { bytesToBase64 } from '../../lynx/web-platform/bytes';
-import { hexWithAlpha } from './colors';
+import { hexWithAlpha } from '../../src/shared/colors';
 import { isUnchanged, type Matrix } from './matrix';
 import { isColor, type Font, type Line, type Paint, type Picture, type Shape, type Style, type Words } from './paint';
 import { short, written } from './path';

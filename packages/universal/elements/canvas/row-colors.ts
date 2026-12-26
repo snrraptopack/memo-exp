@@ -5,7 +5,7 @@
  * colour is one number, and nothing in these loops makes an object or takes an array apart, which costs as much as
  * everything else that a pixel needs.
  */
-import type { Rgba } from './colors';
+import type { Rgba } from '../../src/shared/colors';
 import { combined, scaleOf, undoing, type Matrix } from './matrix';
 import type { Gradient, Pattern, Picture, Pixmap } from './paint';
 

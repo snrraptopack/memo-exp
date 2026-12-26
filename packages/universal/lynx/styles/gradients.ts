@@ -18,15 +18,15 @@ import { pageChanged } from '../tree/flush';
 import type { NativeNode } from '../tree/native-tree';
 import { windowSize } from '../window/device';
 import type { LiveStyle } from './live-hook';
-import { drawGradientsBy, resolved } from './live-styles';
-import { hintsOf, imagesFor, type PlacedNode } from './style-notes';
+import { drawGradientsBy } from './live-styles';
+import { hintsAt, imagesFor, valueAt, type PlacedNode } from './style-notes';
 
 const PAGE: PlacedNode = { allClasses: '', shownClasses: '', parentNode: null };
 const BACKGROUND = /^\s*(background(?:-image|-color|-size|-position|-repeat)?)\s*:(.*)$/s;
 
 /** `text` with what its variables and sums come to at `node`, and the window's units in pixels. */
 function plain(text: string, node: PlacedNode): string | undefined {
-  const known = resolved(text, node);
+  const known = valueAt(text, node);
   if (known === undefined) {
     return undefined;
   }
@@ -86,9 +86,9 @@ function writtenOwn(style: string, said: ReadonlyMap<string, string>, node: Plac
   return { style: [...others, ...written].join('; '), asks: asksForSize(background.layers) };
 }
 
-/** Whether an element's own `style` may have one that Lynx does not draw. */
+/** Whether an element's own `style` may have one that Lynx does not draw. `writtenOwn` leaves those that it does. */
 function hasOwn(style: string): boolean {
-  return style.includes('background') && /repeating-|gradient\([^;]*(?:\d(?:px|rem)|calc\(|var\()|background(?:-image)?\s*:[^;]*var\(/.test(style);
+  return style.includes('background') && /gradient\(|background(?:-image)?\s*:[^;]*var\(/.test(style);
 }
 
 /** Have `live` know how large its box is, or no more. */
@@ -121,9 +121,8 @@ drawGradientsBy({
   isIn: (node, style) => imagesFor(node.shownClasses) !== undefined || hasOwn(style),
   write(node, style, live) {
     const said = ownBackground(style);
-    const { allClasses: _all, shownClasses, parentNode } = node;
-    const images = imagesFor(shownClasses) ?? [];
-    const { tile } = images.length === 0 ? {} as { readonly tile?: string } : hintsOf({ allClasses: shownClasses, shownClasses, parentNode });
+    const images = imagesFor(node.shownClasses) ?? [];
+    const { tile } = images.length === 0 ? {} as { readonly tile?: string } : hintsAt(node);
     const box = live?.box?.size;
     const given = images.map((one) => variablesOf(one, node, said, tile, box));
     const own = hasOwn(style) ? writtenOwn(style, said, node, box) : { style, asks: false };
