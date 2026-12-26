@@ -1,0 +1,127 @@
+import { Group } from '@auwla/data';
+import { getPeople } from '#server-functions';
+import { Pending, LoadError } from '../components/States.auwla';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import { isOnline } from '../lib/presence';
+
+/** A searchable list of people with checkboxes. `selected` is owned by the caller. */
+export function PeoplePicker({ selected, exclude = [] }: { selected: Set<string>; exclude?: string[] }) {
+  const people = getPeople();
+  let query = '';
+  const needle = query.trim().toLowerCase();
+  const shown = people.filter((person) => !exclude.includes(person.id)
+    && (needle === '' || person.name.toLowerCase().includes(needle) || person.handle.includes(needle)));
+
+  function toggle(id: string) {
+    if (selected.has(id)) selected.delete(id);
+    else selected.add(id);
+  }
+
+  return (
+    <div class="picker">
+      <label class="search-field">
+        <Icon name="search" size={18} />
+        <input
+          value=query
+          onInput=((event: InputEvent) => (query = (event.currentTarget as HTMLInputElement).value))
+          placeholder="Search people"
+          aria-label="Search people"
+        />
+      </label>
+      <Group pending=Pending error=LoadError>
+      <ul class="people" suspend>
+        for (const person of shown) {
+          <li key={person.id}>
+            <label class="person">
+              <Avatar name={person.name} color={person.color} src={person.avatar} size={40} online={isOnline(person.id)} />
+              <span class="who">
+                <strong>person.name</strong>
+                <span>"@{person.handle}"</span>
+              </span>
+              <input type="checkbox" checked={selected.has(person.id)} onChange=(() => toggle(person.id)) />
+              <span class="box"><Icon name="check" size={14} stroke={3} /></span>
+            </label>
+          </li>
+        }
+        if (shown.length === 0) {
+          <li class="none">people.length === 0 ? "Nobody else is on Kasa yet." : "No one matches."</li>
+        }
+      </ul>
+      </Group>
+    </div>
+  );
+}
+
+<style>
+  .picker {
+    display: grid;
+    gap: 10px;
+  }
+
+  .people {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 300px;
+    overflow-y: auto;
+  }
+
+  .person {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px;
+    border-radius: 12px;
+    cursor: pointer;
+  }
+
+  .person:hover {
+    background: var(--hover);
+  }
+
+  .who {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+
+    span {
+      font-size: 13px;
+      color: var(--ink-3);
+    }
+  }
+
+  input[type='checkbox'] {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .box {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    border: 2px solid var(--line-strong);
+    color: transparent;
+    transition: background 0.12s, border-color 0.12s;
+  }
+
+  input:checked + .box {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+  }
+
+  input:focus-visible + .box {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .none {
+    padding: 16px;
+    text-align: center;
+    color: var(--ink-3);
+  }
+</style>

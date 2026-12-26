@@ -1,0 +1,221 @@
+// What was taken for today, in the order it is to be done.
+import { dabi, MOST_IN_A_DAY } from '../model/dabi';
+import { thingsToday } from '../model/words';
+import { buzz } from '../motion/buzz';
+import { Mover } from '../motion/mover';
+import { Character } from '../shared/Character.auwla';
+import { say } from '../shared/toast';
+import { TodayRow } from './TodayRow.auwla';
+
+/** From one row to the next: its height and the gap under it. */
+const STEP = 96;
+
+/** The row in the hand, and the others, which make room for it. */
+interface Carried {
+  row: HTMLElement;
+  rows: HTMLElement[];
+  from: number;
+  to: number;
+  mover: Mover;
+}
+
+export function Today() {
+  let list: HTMLUListElement | undefined;
+  let carried: Carried | undefined;
+
+  function grab(row: HTMLElement) {
+    if (carried !== undefined || list === undefined) {
+      return;
+    }
+    const rows = [...list.children] as HTMLElement[];
+    const from = rows.indexOf(row);
+    row.classList.add('carried');
+    buzz('tick');
+    carried = {
+      row,
+      rows,
+      from,
+      to: from,
+      mover: new Mover((_x, y) => {
+        row.style.transform = `translateY(${y}px) scale(1.03)`;
+      }),
+    };
+  }
+
+  function carry(dy: number) {
+    if (carried === undefined) {
+      return;
+    }
+    const { rows, from, mover } = carried;
+    const highest = -from * STEP;
+    const lowest = (rows.length - 1 - from) * STEP;
+    // Past the ends it follows less and less.
+    const y = dy < highest ? highest + (dy - highest) * 0.25 : dy > lowest ? lowest + (dy - lowest) * 0.25 : dy;
+    mover.place(0, y);
+
+    const to = from + Math.round(Math.max(highest, Math.min(lowest, dy)) / STEP);
+    if (to !== carried.to) {
+      carried.to = to;
+      buzz('tick');
+      makeRoom(carried);
+    }
+  }
+
+  function makeRoom({ row, rows, from, to }: Carried) {
+    for (const [index, other] of rows.entries()) {
+      if (other === row) {
+        continue;
+      }
+      const isPassedDown = index > from && index <= to;
+      const isPassedUp = index < from && index >= to;
+      const y = isPassedDown ? -STEP : isPassedUp ? STEP : 0;
+      other.style.transition = 'transform 220ms cubic-bezier(0.2, 0, 0, 1)';
+      other.style.transform = `translateY(${y}px)`;
+    }
+  }
+
+  async function drop(vy: number) {
+    if (carried === undefined) {
+      return;
+    }
+    const { row, rows, from, to, mover } = carried;
+    await mover.spring(0, (to - from) * STEP, { vy, stiffness: 420, damping: 34 });
+
+    // The list takes over from the styles, in the same moment.
+    for (const one of rows) {
+      one.style.transition = '';
+      one.style.transform = '';
+    }
+    row.classList.remove('carried');
+    carried = undefined;
+    if (to !== from) {
+      dabi.move(from, to);
+    }
+  }
+
+  function step(from: number, by: -1 | 1) {
+    const to = from + by;
+    if (to >= 0 && to < dabi.today.length) {
+      dabi.move(from, to);
+    }
+  }
+
+  function finish(id: string) {
+    dabi.finish(id);
+    buzz(dabi.today.length === 0 ? 'hooray' : 'done');
+    say(dabi.today.length === 0 ? 'That was today. Well done!' : 'Done! Its sticker is on your board');
+  }
+
+  function putBack(id: string) {
+    dabi.putBack(id);
+    say('Back on top of the deck');
+  }
+
+  return (
+    <section class="today">
+      <header class="head">
+        <h1>thingsToday(dabi.today.length)</h1>
+        <div class="places" aria-hidden="true">
+          for (const place of Array.from({ length: MOST_IN_A_DAY }, (_, index) => index)) {
+            <span key=place class="place {place < dabi.today.length ? 'taken' : ''}" />
+          }
+        </div>
+      </header>
+
+      if (dabi.today.length > 0) {
+        <ul class="list" ref=list>
+          for (const [index, idea] of dabi.today.entries()) {
+            <TodayRow
+              key={idea.id}
+              idea=idea
+              onDone={() => finish(idea.id)}
+              onBack={() => putBack(idea.id)}
+              onGrab=grab
+              onCarry=carry
+              onDrop=drop
+              onStep={(by) => step(index, by)}
+            />
+          }
+        </ul>
+        <p class="hint">"Swipe right when it is done, left for another day."</p>
+      } else {
+        <div class="empty">
+          <div class="alone"><Character kind="arch" tone="sky" mood="happy" /></div>
+          <p>"Nothing on your plate. Pick something from the deck, or enjoy it."</p>
+          <a class="go" route-to="/">"To the deck"</a>
+        </div>
+      }
+    </section>
+  );
+}
+
+<style>
+  .today {
+    height: 100%;
+    padding: 20px 20px 120px;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .head {
+    padding: 0 4px 24px;
+  }
+
+  /* One line for each number of things, so the list stays where it is. */
+  .head h1 {
+    font-size: 37px;
+    white-space: nowrap;
+  }
+
+  .places {
+    display: flex;
+    gap: 8px;
+    margin-top: 18px;
+  }
+
+  .place {
+    flex: 1;
+    height: 10px;
+    border-radius: 99px;
+    background: var(--line);
+    transition: background-color 260ms ease;
+  }
+
+  .taken {
+    background: var(--sun);
+  }
+
+  .list {
+    margin: 0;
+    padding: 0;
+  }
+
+  .hint {
+    padding: 6px 4px;
+    color: var(--muted);
+  }
+
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    padding: 40px 24px 0;
+    text-align: center;
+    font-size: 18px;
+    animation: rise-in 420ms var(--settle);
+  }
+
+  .alone {
+    width: 170px;
+  }
+
+  .go {
+    padding: 15px 26px;
+    border-radius: 99px;
+    background: var(--ink);
+    color: var(--sun);
+    font-weight: 800;
+    text-decoration: none;
+  }
+</style>

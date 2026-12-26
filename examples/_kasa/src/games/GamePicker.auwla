@@ -1,0 +1,135 @@
+import { inviteToGame } from '#server-functions';
+import { Icon } from '../components/Icon.auwla';
+import { GAMES, type GameKind } from '../../shared/games';
+
+/** Choose a game; an invite card goes into the chat for someone to accept. */
+export function GamePicker({ chatId, onClose, onInvited }: { chatId: string; onClose: () => void; onInvited: (gameId: string) => void }) {
+  let dialog: HTMLDialogElement | undefined;
+  let sending: GameKind | null = null;
+  let failure = '';
+
+  $effect(() => {
+    if (dialog && !dialog.open) dialog.showModal();
+  });
+
+  async function invite(kind: GameKind) {
+    if (sending !== null) return;
+    sending = kind;
+    failure = '';
+    try {
+      const { gameId } = await inviteToGame(chatId, kind);
+      dialog?.close();
+      onInvited(gameId);
+    } catch (error) {
+      failure = error instanceof Error ? error.message : 'The invite didn’t send.';
+    } finally {
+      sending = null;
+    }
+  }
+
+  return (
+    <dialog class="sheet" ref=dialog onClose=onClose>
+      <div class="content">
+        <header>
+          <h2>"Play a game"</h2>
+          <button class="icon-button" onClick=(() => dialog?.close()) aria-label="Close"><Icon name="close" /></button>
+        </header>
+        <p class="muted-text">"Send an invite to this chat — whoever accepts plays with you."</p>
+        <ul class="games">
+          for (const game of GAMES) {
+            <li key={game.kind}>
+              <button class="game" onClick=(() => invite(game.kind)) disabled=(sending !== null)>
+                <span class="emoji">game.emoji</span>
+                <span class="text">
+                  <strong>game.title</strong>
+                  <span>game.blurb</span>
+                </span>
+                <span class="go">sending === game.kind ? "Sending…" : "Invite"</span>
+              </button>
+            </li>
+          }
+        </ul>
+        if (failure !== '') {
+          <p class="error-text" role="alert">failure</p>
+        }
+      </div>
+    </dialog>
+  );
+}
+
+<style>
+  .content {
+    display: grid;
+    gap: 10px;
+    padding: 18px 18px 20px;
+    overflow-y: auto;
+
+    p {
+      margin: 0;
+    }
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    h2 {
+      margin: 0;
+      font-size: 20px;
+    }
+  }
+
+  .games {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+
+  .game {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px;
+    border-radius: 16px;
+    text-align: left;
+    transition: background 0.15s;
+  }
+
+  .game:hover:not(:disabled) {
+    background: var(--hover);
+  }
+
+  .emoji {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    font-size: 26px;
+    background: var(--surface-3);
+  }
+
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+
+    span {
+      font-size: 13px;
+      color: var(--ink-3);
+    }
+  }
+
+  .go {
+    padding: 6px 12px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+</style>

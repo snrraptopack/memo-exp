@@ -1,0 +1,252 @@
+import { navigate, route } from '@auwla/router';
+import { getInbox } from '#server-functions';
+import { Icon } from '../components/Icon.auwla';
+import { Avatar } from '../components/Avatar.auwla';
+import { ChatsLayout } from '../chats/ChatsLayout.auwla';
+import { StatusPage } from '../status/StatusPage.auwla';
+import { CallsPage } from '../calls/CallsPage.auwla';
+import { CallScreen } from '../calls/CallScreen.auwla';
+import { PeoplePage } from '../people/PeoplePage.auwla';
+import { SettingsPage } from '../settings/SettingsPage.auwla';
+import { NotFound } from './NotFound.auwla';
+import { connectPresence } from '../lib/presence';
+import { rememberTimeZone } from '../lib/time';
+import { settings } from '../lib/settings';
+import { playIncoming } from '../lib/sound';
+import type { Me } from '../lib/types';
+
+function sectionOf(pathname: string) {
+  if (pathname === '/' || pathname.startsWith('/chat/')) return '/';
+  return '/' + (pathname.split('/')[1] ?? '');
+}
+
+/** The signed-in app: navigation, the current section, and the call screen over everything. */
+export function Shell({ me }: { me: Me }) {
+  const inbox = getInbox();
+  const loaded = $track(inbox).status === 'success';
+  const unread = loaded ? inbox.reduce((sum, chat) => sum + (chat.muted ? 0 : chat.unread), 0) : 0;
+  const section = sectionOf(route.pathname);
+  // A conversation fills the screen on phones, so the tab bar steps aside.
+  const inConversation = route.pathname.startsWith('/chat/');
+
+  $effect(() => {
+    rememberTimeZone();
+    return connectPresence(me.id);
+  });
+
+  // New messages from others ring and, when the tab is in the background, notify.
+  const lastSeen = new Map<string, string>();
+  let primed = false;
+  $effect(() => {
+    if (!loaded) return;
+    for (const chat of inbox) {
+      const last = chat.lastMessage;
+      const previous = lastSeen.get(chat.id);
+      if (last !== null) lastSeen.set(chat.id, last.id);
+      if (!primed || last === null || previous === last.id || last.senderId === me.id || chat.muted || last.kind === 'system') {
+        continue;
+      }
+      const viewing = route.pathname === `/chat/${chat.id}` && document.visibilityState === 'visible';
+      if (viewing) continue;
+      playIncoming();
+      if (settings.notifications && document.visibilityState === 'hidden' && 'Notification' in window && Notification.permission === 'granted') {
+        const note = new Notification(chat.title, {
+          body: chat.kind === 'group' ? `${last.senderName}: ${last.preview}` : last.preview,
+          tag: chat.id,
+          icon: '/favicon.svg',
+        });
+        note.onclick = () => {
+          window.focus();
+          navigate(`/chat/${chat.id}`);
+          note.close();
+        };
+      }
+    }
+    primed = true;
+  });
+
+  return (
+    <div class="shell" data-section=section>
+      <head>
+        <title>unread > 0 ? "({unread}) Kasa" : "Kasa"</title>
+      </head>
+
+      <nav class="rail {inConversation ? 'hidden-mobile' : ''}" aria-label="Main">
+        <span class="brand" aria-hidden="true"><Icon name="chat" size={22} stroke={2.3} /></span>
+        <a class="tab" route-to="/" aria-current={section === '/' ? 'page' : 'false'} title="Chats">
+          <span class="tab-icon">
+            <Icon name="chat" size={23} />
+            if (unread > 0) {
+              <span class="badge">unread > 99 ? "99+" : unread</span>
+            }
+          </span>
+          <span class="tab-label">"Chats"</span>
+        </a>
+        <a class="tab" route-to="/status" aria-current={section === '/status' ? 'page' : 'false'} title="Status">
+          <span class="tab-icon">
+            <Icon name="status" size={23} />
+          </span>
+          <span class="tab-label">"Status"</span>
+        </a>
+        <a class="tab" route-to="/calls" aria-current={section === '/calls' ? 'page' : 'false'} title="Calls">
+          <span class="tab-icon">
+            <Icon name="phone" size={23} />
+          </span>
+          <span class="tab-label">"Calls"</span>
+        </a>
+        <a class="tab" route-to="/people" aria-current={section === '/people' ? 'page' : 'false'} title="People">
+          <span class="tab-icon">
+            <Icon name="people" size={23} />
+          </span>
+          <span class="tab-label">"People"</span>
+        </a>
+        <a class="tab me" route-to="/settings" aria-current={section === '/settings' ? 'page' : 'false'} title="Settings">
+          <span class="tab-icon">
+            <Avatar name={me.name} color={me.color} src={me.avatar} size={30} />
+          </span>
+          <span class="tab-label">"You"</span>
+        </a>
+      </nav>
+
+      <main class="content">
+        <ChatsLayout route="/" me=me />
+        <StatusPage route="/status" me=me />
+        <CallsPage route="/calls" me=me />
+        <PeoplePage route="/people" me=me />
+        <SettingsPage route="/settings" me=me />
+        <NotFound route="/*" route-status={404} />
+      </main>
+
+      <CallScreen me=me />
+    </div>
+  );
+}
+
+<style>
+  .shell {
+    height: 100%;
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+
+    @760 {
+      grid-template-columns: 76px minmax(0, 1fr);
+      grid-template-rows: 1fr;
+    }
+  }
+
+  .content {
+    min-width: 0;
+    min-height: 0;
+    grid-row: 1;
+    /* Below the phone's clock and battery, where the page goes under them. */
+    padding-top: env(safe-area-inset-top);
+    background: var(--surface);
+
+    @760 {
+      grid-column: 2;
+    }
+  }
+
+  .rail {
+    grid-row: 2;
+    display: flex;
+    justify-content: space-around;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    z-index: 5;
+
+    @760 {
+      grid-row: 1;
+      grid-column: 1;
+      flex-direction: column;
+      justify-content: flex-start;
+      align-items: center;
+      gap: 6px;
+      padding: calc(16px + env(safe-area-inset-top)) 0 16px;
+      border-top: none;
+      border-right: 1px solid var(--line);
+    }
+  }
+
+  .hidden-mobile {
+    display: none @760:flex;
+  }
+
+  .brand {
+    display: none @760:grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-bottom: 14px;
+    border-radius: 14px;
+    color: white;
+    background: linear-gradient(135deg, #4f86ff, #2148d8);
+    box-shadow: 0 8px 20px rgb(47 107 255 / 0.3);
+  }
+
+  .tab {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    min-width: 60px;
+    padding: 6px 4px;
+    border-radius: 14px;
+    text-decoration: none;
+    color: var(--ink-3);
+    font-size: 11.5px;
+    font-weight: 600;
+    transition: color 0.15s, background 0.15s;
+
+    @760 {
+      width: 60px;
+    }
+  }
+
+  .tab:hover {
+    color: var(--ink);
+  }
+
+  .tab[aria-current='page'] {
+    color: var(--accent);
+  }
+
+  .tab[aria-current='page'] .tab-icon {
+    background: var(--accent-soft);
+  }
+
+  .tab-icon {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 32px;
+    border-radius: 16px;
+    transition: background 0.15s;
+  }
+
+  .me {
+    @760 {
+      margin-top: auto;
+    }
+  }
+
+  .badge {
+    position: absolute;
+    top: -4px;
+    right: 2px;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: var(--danger);
+    color: white;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 19px;
+    text-align: center;
+    border: 2px solid var(--surface);
+    box-sizing: content-box;
+  }
+</style>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- The status bar / browser top bar: the app's top bar colour, light and dark.
+         src/lib/system-bars.ts keeps these in step with the theme picked in Settings. -->
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#10141d" media="(prefers-color-scheme: dark)" />
+    <meta name="description" content="Kasa — fast, private-feeling messaging with calls, groups and stories." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- Installable: opened from the home screen, Kasa runs in its own window without the address bar. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Kasa" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <title>Kasa</title>
+  </head>
+  <body>
+    <!-- The server renders the app here. -->
+    <div id="root"><!--ssr-outlet--></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

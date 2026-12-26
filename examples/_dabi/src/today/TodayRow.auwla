@@ -1,0 +1,218 @@
+// One thing for today. Swiped to the right it is done, to the left it goes back to the deck. The grip moves it up or down.
+import type { Idea } from '../model/ideas';
+import { timeFor } from '../model/words';
+import { buzz } from '../motion/buzz';
+import { drag, type Pull } from '../motion/drag';
+import { Mover } from '../motion/mover';
+import { fold, pop } from '../motion/moves';
+import { Character } from '../shared/Character.auwla';
+import { lookAt } from '../shared/look-at';
+import { burstAt } from '../shared/sparks';
+
+interface TodayRowProps {
+  idea: Idea;
+  onDone: () => void;
+  onBack: () => void;
+  /** The grip was taken, moved by so many pixels, and let go. */
+  onGrab: (row: HTMLElement) => void;
+  onCarry: (dy: number) => void;
+  onDrop: (vy: number) => void;
+  /** One place up or down, with the keyboard. */
+  onStep: (by: -1 | 1) => void;
+}
+
+const FAR = 120;
+const FAST = 700;
+
+export function TodayRow({ idea, onDone, onBack, onGrab, onCarry, onDrop, onStep }: TodayRowProps) {
+  let row: HTMLLIElement | undefined;
+  let slip: HTMLDivElement | undefined;
+  let done: HTMLDivElement | undefined;
+  let back: HTMLDivElement | undefined;
+  /** Whether it would go if the finger let go now. */
+  let isReady = false;
+
+  const mover = new Mover((x) => {
+    if (slip === undefined || done === undefined || back === undefined) {
+      return;
+    }
+    slip.style.transform = `translateX(${x}px)`;
+    done.style.opacity = x > 0 ? '1' : '0';
+    back.style.opacity = x < 0 ? '1' : '0';
+    lookAt(slip, x / 70, 0);
+
+    const isFar = Math.abs(x) > FAR;
+    if (isFar !== isReady) {
+      isReady = isFar;
+      if (isFar) {
+        buzz('tick');
+        void pop((x > 0 ? done : back).firstElementChild ?? undefined);
+      }
+    }
+  });
+
+  async function finish(vx = 0) {
+    const box = row!.getBoundingClientRect();
+    burstAt(box.left + 60, box.top + box.height / 2);
+    if (await mover.fling(1, box.width + 20, { vx })) {
+      onDone();
+    }
+  }
+
+  async function putBack(vx = 0) {
+    if (await mover.fling(-1, row!.clientWidth + 20, { vx })) {
+      onBack();
+    }
+  }
+
+  function letGo({ dx, vx }: Pull, isCancelled: boolean) {
+    const isThrown = Math.abs(dx) > FAR || (Math.abs(vx) > FAST && Math.sign(vx) === Math.sign(dx));
+    if (isCancelled || !isThrown) {
+      void mover.spring(0, 0, { vx });
+    } else if (dx > 0) {
+      void finish(vx);
+    } else {
+      void putBack(vx);
+    }
+  }
+
+  const swipe = drag({
+    axis: 'x',
+    onStart: () => mover.stop(),
+    onMove: ({ dx }) => mover.place(dx, 0),
+    onEnd: letGo,
+  });
+
+  const grip = drag({
+    axis: 'y',
+    onStart: () => onGrab(row!),
+    onMove: ({ dy }) => onCarry(dy),
+    onEnd: ({ vy }) => onDrop(vy),
+  });
+
+  function step(event: KeyboardEvent) {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      onStep(event.key === 'ArrowUp' ? -1 : 1);
+    }
+  }
+
+  return (
+    <li class="row" ref=row leave=fold>
+      <div class="under done" ref=done><span>"Done!"</span></div>
+      <div class="under back" ref=back><span>"Not today"</span></div>
+
+      <div class="slip" ref={[slip, swipe]}>
+        <button class="face" aria-label="{idea.title} is done" onClick={() => finish()}>
+          <Character kind={idea.kind} tone={idea.tone} mood={isReady ? 'happy' : 'calm'} />
+        </button>
+        <div class="words">
+          <p class="title">idea.title</p>
+          <p class="time">timeFor(idea.minutes)</p>
+        </div>
+        <button class="grip" aria-label="Move {idea.title}. Use the arrow keys." ref=grip onKeyDown=step>
+          <span class="bar" />
+          <span class="bar" />
+          <span class="bar" />
+        </button>
+      </div>
+    </li>
+  );
+}
+
+<style>
+  .row {
+    position: relative;
+    height: 84px;
+    margin-bottom: 12px;
+    border-radius: 26px;
+    list-style: none;
+  }
+
+  /* In the hand (`Today.auwla`). */
+  .carried {
+    z-index: 5;
+    box-shadow: 0 14px 28px rgba(22, 20, 15, 0.18);
+  }
+
+  .under {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 26px;
+    border-radius: 26px;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    opacity: 0;
+  }
+
+  .done {
+    background: var(--leaf);
+    color: #ffffff;
+  }
+
+  .back {
+    justify-content: flex-end;
+    background: var(--line);
+  }
+
+  .slip {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 100%;
+    padding: 0 60px 0 14px;
+    border-radius: 26px;
+    background: var(--white);
+    touch-action: pan-y;
+    user-select: none;
+  }
+
+  .face {
+    flex: none;
+    width: 56px;
+  }
+
+  .words {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .title {
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.12;
+  }
+
+  .time {
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 15px;
+  }
+
+  .grip {
+    position: absolute;
+    top: 0;
+    right: 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 52px;
+    height: 84px;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .bar {
+    width: 20px;
+    height: 3px;
+    border-radius: 2px;
+    background: #c4c0b4;
+  }
+</style>

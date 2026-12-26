@@ -1,0 +1,252 @@
+// The sheet to write an idea of your own. It is pulled down to close it.
+import { navigate } from '@auwla/router';
+import { dabi } from '../model/dabi';
+import { KIND_OF_TONE, TONES, type Tone } from '../model/ideas';
+import { timeFor } from '../model/words';
+import { drag } from '../motion/drag';
+import { Mover } from '../motion/mover';
+import { pop, shake } from '../motion/moves';
+import { Character } from '../shared/Character.auwla';
+import { say } from '../shared/toast';
+
+const TIMES = [5, 15, 30, 60] as const;
+
+/** How far down it is pulled, or how fast, to close. */
+const FAR = 130;
+const FAST = 700;
+
+export function AddIdea({ onClose }: { onClose: () => void }) {
+  let sheet: HTMLFormElement | undefined;
+  let who: HTMLDivElement | undefined;
+  let field: HTMLInputElement | undefined;
+  let title = '';
+  let minutes: number = 15;
+  let tone: Tone = 'sun';
+
+  const mover = new Mover((_x, y) => {
+    if (sheet !== undefined) {
+      sheet.style.transform = `translateY(${y}px)`;
+    }
+  });
+
+  const pull = drag({
+    axis: 'y',
+    onStart: () => mover.stop(),
+    onMove: ({ dy }) => mover.place(0, dy > 0 ? dy : dy * 0.12),
+    onEnd: ({ dy, vy }) => {
+      if (dy > FAR || vy > FAST) {
+        onClose();
+      } else {
+        void mover.spring(0, 0, { vy });
+      }
+    },
+  });
+
+  function choose(next: Tone) {
+    tone = next;
+    void pop(who);
+  }
+
+  function save(event: SubmitEvent) {
+    event.preventDefault();
+    const written = title.trim();
+    if (written === '') {
+      void shake(field);
+      field?.focus();
+      return;
+    }
+    dabi.write(written, minutes, tone);
+    say('On top of the deck');
+    onClose();
+    navigate('/');
+  }
+
+  return (
+    <div class="cover" leave="closing">
+      <button class="shade" aria-label="Close" onClick=onClose />
+      <form class="sheet" role="dialog" aria-label="A new idea" ref=sheet onSubmit=save>
+        <div class="handle" ref=pull><span class="bar" /></div>
+
+        <div class="top">
+          <h2>"Someday I’ll…"</h2>
+          <div class="who" ref=who><Character kind={KIND_OF_TONE[tone]} tone=tone mood={title.trim() === '' ? 'calm' : 'happy'} /></div>
+        </div>
+
+        <input
+          class="field"
+          ref=field
+          value=title
+          onInput={(event: InputEvent) => { title = (event.currentTarget as HTMLInputElement).value; }}
+          placeholder="learn to whistle"
+          aria-label="Your idea"
+          maxlength={48}
+        />
+
+        <div class="choices" role="group" aria-label="How long it takes">
+          for (const time of TIMES) {
+            <button key=time type="button" class="time" aria-pressed={time === minutes} onClick={() => { minutes = time; }}>timeFor(time)</button>
+          }
+        </div>
+
+        <div class="choices" role="group" aria-label="Its colour">
+          for (const one of TONES) {
+            <button key=one type="button" class="tone tone-{one}" aria-label=one aria-pressed={one === tone} onClick={() => choose(one)} />
+          }
+        </div>
+
+        <button class="save">"Put it in the deck"</button>
+      </form>
+    </div>
+  );
+}
+
+<style>
+  .cover {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .shade {
+    position: absolute;
+    inset: 0;
+    background: rgba(22, 20, 15, 0.45);
+    animation: shade-in 220ms ease;
+  }
+
+  .sheet {
+    position: relative;
+    padding: 0 24px 28px;
+    border-radius: 36px 36px 0 0;
+    background: var(--paper);
+    animation: sheet-in 380ms cubic-bezier(0.2, 0.9, 0.3, 1.08);
+  }
+
+  .closing .shade {
+    animation: fade-away 220ms ease forwards;
+  }
+
+  .closing .sheet {
+    animation: sheet-out 220ms ease-in forwards;
+  }
+
+  .handle {
+    display: flex;
+    justify-content: center;
+    padding: 14px 0 22px;
+    margin: 0 -24px;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .bar {
+    width: 44px;
+    height: 5px;
+    border-radius: 99px;
+    background: #c9c5b8;
+  }
+
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  h2 {
+    font-size: 36px;
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 1;
+  }
+
+  .who {
+    width: 84px;
+  }
+
+  .field {
+    display: block;
+    width: 100%;
+    height: 62px;
+    margin: 16px 0 14px;
+    padding: 0 20px;
+    border: none;
+    border-radius: 22px;
+    background: var(--white);
+    color: var(--ink);
+    font: inherit;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .field::placeholder {
+    color: #aba79b;
+  }
+
+  .choices {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .time {
+    flex: 1;
+    height: 46px;
+    border-radius: 99px;
+    background: var(--white);
+    font-weight: 700;
+    transition: background-color 160ms ease, transform 160ms var(--bounce);
+  }
+
+  .time[aria-pressed='true'] {
+    background: var(--ink);
+    color: var(--sun);
+  }
+
+  .tone {
+    flex: 1;
+    height: 46px;
+    border-radius: 99px;
+    transition: transform 220ms var(--bounce);
+  }
+
+  .tone[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 4px var(--ink);
+  }
+
+  .time:active,
+  .tone:active,
+  .save:active {
+    transform: scale(0.94);
+  }
+
+  .save {
+    width: 100%;
+    height: 60px;
+    margin-top: 6px;
+    border-radius: 99px;
+    background: var(--ink);
+    color: var(--sun);
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    transition: transform 160ms var(--bounce);
+  }
+</style>
+
+<style global>
+  @keyframes shade-in {
+    from { opacity: 0; }
+  }
+
+  @keyframes sheet-in {
+    from { transform: translateY(100%); }
+  }
+
+  @keyframes sheet-out {
+    to { transform: translateY(100%); }
+  }
+</style>

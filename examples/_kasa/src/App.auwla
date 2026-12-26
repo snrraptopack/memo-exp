@@ -1,0 +1,28 @@
+import { Group } from '@auwla/data';
+import { getMe } from '#server-functions';
+import './theme.auwla';
+import { AuthScreen } from './auth/AuthScreen.auwla';
+import { Shell } from './shell/Shell.auwla';
+import { Splash, LoadError } from './components/States.auwla';
+
+export function App() {
+  const me = getMe();
+
+  return (
+    <Group pending=Splash error=LoadError>
+      <div class="app" suspend>
+        if (me === null) {
+          <AuthScreen />
+        } else {
+          <Shell me=me />
+        }
+      </div>
+    </Group>
+  );
+}
+
+<style>
+  .app {
+    height: 100%;
+  }
+</style>

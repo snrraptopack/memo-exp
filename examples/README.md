@@ -49,3 +49,15 @@ and targeted retry.
 The Kanban, class-todo, CMS, incident, cart, dashboard, music, todo, and wizard
 applications remain available as additional authored graphs under their
 respective folders.
+
+## Web apps that are native apps too
+
+These apps are written with HTML tags for the browser, and run on the desktop and on Android from the same files
+([the guide](../verse/README.md)). In the folder of one, `node ../../packages/vite/dist/cli.js desktop` opens it in a
+window, `android` puts it on a phone, and `dev` serves it to a browser.
+
+| App | What it is | Its server |
+| --- | --- | --- |
+| [`_dabi`](_dabi) | cards to swipe, a list to put in order, a board to drag things on | none |
+| [`_kasa`](_kasa/README.md) | chats, groups, stories and games | its own, on Cloudflare |
+| [`_plaza`](_plaza/README.md) | a canvas that people draw on together | its own, on Cloudflare |

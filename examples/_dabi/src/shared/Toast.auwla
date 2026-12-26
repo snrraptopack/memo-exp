@@ -1,0 +1,37 @@
+import { toast } from './toast';
+
+export function Toast() {
+  return (
+    <div class="place" role="status">
+      if (toast.text !== '') {
+        <p class="toast" key={toast.id} leave="leaving">toast.text</p>
+      }
+    </div>
+  );
+}
+
+<style>
+  .place {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 18px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 30;
+  }
+
+  .toast {
+    padding: 11px 18px;
+    border-radius: 99px;
+    background: var(--ink);
+    color: var(--white);
+    font-weight: 700;
+    animation: rise-in 260ms var(--bounce);
+  }
+
+  .leaving {
+    animation: fade-away 160ms ease forwards;
+  }
+</style>

@@ -1,0 +1,608 @@
+import { navigate } from '@auwla/router';
+import {
+  addMembers,
+  leaveGroup,
+  openDirect,
+  removeMember,
+  setAdmin,
+  setChatOption,
+  updateGroup,
+} from '#server-functions';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import { PeoplePicker } from './PeoplePicker.auwla';
+import { isOnline, lastSeenOf } from '../lib/presence';
+import { clock } from '../lib/clock';
+import { lastSeenText, listTime } from '../lib/time';
+import type { Chat, Me, Member, Message } from '../lib/types';
+import { AVATAR_COLORS } from '../../shared/chat';
+
+type InfoProps = {
+  chat: Chat;
+  me: Me;
+  onClose: () => void;
+  onJump: (id: string) => void;
+  onView: (message: Message) => void;
+};
+
+/** Details of a chat: who's in it, shared photos, starred messages and settings. */
+export function ChatInfo({ chat, me, onClose, onJump, onView }: InfoProps) {
+  let tab: 'media' | 'starred' = 'media';
+  let editing = false;
+  let adding = false;
+  let error = '';
+  let memberMenu: string | null = null;
+  let name = chat.title;
+  let description = chat.description;
+  let color = chat.color as (typeof AVATAR_COLORS)[number];
+  const toAdd = new Set<string>();
+
+  const peer = chat.kind === 'direct' ? chat.members.find((member) => member.id === chat.peerId) ?? null : null;
+  const photos = chat.messages.filter((message) => message.kind === 'image' && message.media !== null && !message.deleted).reverse();
+  const starred = chat.messages.filter((message) => message.starred && !message.deleted).reverse();
+  const members = [...chat.members].sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id)
+    || Number(b.admin) - Number(a.admin) || a.name.localeCompare(b.name));
+
+  async function attempt(action: () => Promise<unknown>) {
+    error = '';
+    try {
+      await action();
+      return true;
+    } catch (failure) {
+      error = failure instanceof Error ? failure.message : 'That didn’t work.';
+      return false;
+    }
+  }
+
+  async function saveGroup(event: SubmitEvent) {
+    event.preventDefault();
+    if (await attempt(() => updateGroup({ chatId: chat.id, name, description, color }))) editing = false;
+  }
+
+  async function addSelected() {
+    if (toAdd.size === 0) return;
+    if (await attempt(() => addMembers(chat.id, [...toAdd]))) {
+      toAdd.clear();
+      adding = false;
+    }
+  }
+
+  async function leave() {
+    if (!window.confirm(`Leave “${chat.title}”?`)) return;
+    if (await attempt(() => leaveGroup(chat.id))) navigate('/', { replace: true });
+  }
+
+  async function clearHistory() {
+    if (!window.confirm('Clear all messages in this chat for you? Others keep their copy.')) return;
+    await attempt(() => setChatOption(chat.id, 'cleared', true));
+  }
+
+  async function messageMember(member: Member) {
+    memberMenu = null;
+    const { chatId } = await openDirect(member.id);
+    navigate('/chat/:id', { params: { id: chatId } });
+  }
+
+  return (
+    <aside class="info" aria-label="Chat info">
+      <header class="bar">
+        <button class="icon-button" onClick=onClose aria-label="Close"><Icon name="close" /></button>
+        <h2>chat.kind === 'group' ? "Group info" : "Contact info"</h2>
+      </header>
+
+      <div class="scroll">
+        <section class="hero">
+          <Avatar name={chat.title} color={chat.color} src={chat.avatar} group={chat.kind === 'group'} size={96} />
+          <h3>chat.title</h3>
+          if (peer !== null) {
+            <p class="handle">"@{peer.handle}"</p>
+            <p class="seen">isOnline(peer.id) ? "online" : lastSeenText(lastSeenOf(peer.id, peer.lastSeen), clock.now)</p>
+          } else {
+            <p class="seen">"Group · {chat.members.length} members"</p>
+          }
+        </section>
+
+        if (peer !== null && peer.about !== '') {
+          <section class="card">
+            <span class="label">"About"</span>
+            <p>peer.about</p>
+          </section>
+        }
+
+        if (chat.kind === 'group') {
+          <section class="card">
+            if (editing) {
+              <form class="edit" onSubmit=saveGroup>
+                <input class="field" value=name onInput=((event: InputEvent) => (name = (event.currentTarget as HTMLInputElement).value)) aria-label="Group name" maxlength={40} required />
+                <textarea class="field" rows={2} value=description onInput=((event: InputEvent) => (description = (event.currentTarget as HTMLTextAreaElement).value)) placeholder="Description" aria-label="Description" maxlength={140} />
+                <div class="colors">
+                  for (const option of AVATAR_COLORS) {
+                    <button key=option type="button" class="swatch" aria-pressed={option === color} style="--swatch: {option}" onClick=(() => (color = option)) aria-label="Colour {option}" />
+                  }
+                </div>
+                <div class="row-buttons">
+                  <button type="button" class="button secondary" onClick=(() => (editing = false))>"Cancel"</button>
+                  <button type="submit" class="button">"Save"</button>
+                </div>
+              </form>
+            } else {
+              <span class="label">"Description"</span>
+              <p>chat.description || "No description yet."</p>
+              <p class="muted-text small">"Created {listTime(chat.createdAt, clock.now)}"</p>
+              if (chat.isAdmin) {
+                <button class="link" onClick=(() => (editing = true))><Icon name="edit" size={16} />"Edit group info"</button>
+              }
+            }
+          </section>
+        }
+
+        <section class="card toggles">
+          <label class="toggle">
+            <Icon name="mute" size={19} />
+            <span>"Mute notifications"</span>
+            <input type="checkbox" checked={chat.muted} onChange=(() => attempt(() => setChatOption(chat.id, 'muted', !chat.muted))) />
+          </label>
+          <label class="toggle">
+            <Icon name="pin" size={19} />
+            <span>"Pin chat"</span>
+            <input type="checkbox" checked={chat.pinned} onChange=(() => attempt(() => setChatOption(chat.id, 'pinned', !chat.pinned))) />
+          </label>
+        </section>
+
+        <section class="card">
+          <div class="tabs">
+            <button class="tab" aria-pressed={tab === 'media'} onClick=(() => (tab = 'media'))>"Photos · {photos.length}"</button>
+            <button class="tab" aria-pressed={tab === 'starred'} onClick=(() => (tab = 'starred'))>"Starred · {starred.length}"</button>
+          </div>
+          if (tab === 'media') {
+            if (photos.length === 0) {
+              <p class="muted-text small">"Photos you share appear here."</p>
+            } else {
+              <div class="gallery">
+                for (const photo of photos) {
+                  <button key={photo.id} onClick=(() => onView(photo))><img src={photo.media!} alt="" loading="lazy" /></button>
+                }
+              </div>
+            }
+          } else {
+            if (starred.length === 0) {
+              <p class="muted-text small">"Star messages to find them here quickly."</p>
+            } else {
+              <ul class="starred">
+                for (const message of starred) {
+                  <li key={message.id}>
+                    <button onClick=(() => onJump(message.id))>
+                      <span>message.text || (message.kind === 'image' ? '📷 Photo' : '🎤 Voice message')</span>
+                      <time>listTime(message.createdAt, clock.now)</time>
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+          }
+        </section>
+
+        if (chat.kind === 'group') {
+          <section class="card">
+            <div class="members-head">
+              <span class="label">"{chat.members.length} members"</span>
+              if (chat.isAdmin) {
+                <button class="link" onClick=(() => (adding = !adding))><Icon name="userPlus" size={17} />"Add"</button>
+              }
+            </div>
+            if (adding) {
+              <div class="adding">
+                <PeoplePicker selected=toAdd exclude={chat.members.map((member) => member.id)} />
+                <button class="button" onClick=addSelected disabled=(toAdd.size === 0)>"Add {toAdd.size || ''} to group"</button>
+              </div>
+            }
+            <ul class="members">
+              for (const member of members) {
+                <li key={member.id} class="member">
+                  <Avatar name={member.name} color={member.color} src={member.avatar} size={40} online={member.id !== me.id && isOnline(member.id)} />
+                  <span class="who">
+                    <strong>member.id === me.id ? "You" : member.name</strong>
+                    <span>member.about || "@" + member.handle</span>
+                  </span>
+                  if (member.admin) {
+                    <span class="admin">"Admin"</span>
+                  }
+                  if (member.id !== me.id) {
+                    <button class="icon-button small" onClick=(() => (memberMenu = memberMenu === member.id ? null : member.id)) aria-label="Options for {member.name}"><Icon name="more" size={18} /></button>
+                  }
+                  if (memberMenu === member.id) {
+                    <div class="member-menu">
+                      <button onClick=(() => messageMember(member))>"Message {member.name.split(' ')[0]}"</button>
+                      if (chat.isAdmin) {
+                        <button onClick=(() => attempt(() => setAdmin(chat.id, member.id, !member.admin)).then(() => (memberMenu = null)))>
+                          member.admin ? "Dismiss as admin" : "Make group admin"
+                        </button>
+                        <button class="danger" onClick=(() => attempt(() => removeMember(chat.id, member.id)).then(() => (memberMenu = null)))>"Remove from group"</button>
+                      }
+                    </div>
+                  }
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        if (error !== '') {
+          <p class="error-text pad" role="alert">error</p>
+        }
+
+        <section class="card danger-zone">
+          <button onClick=clearHistory><Icon name="trash" size={18} />"Clear chat history"</button>
+          if (chat.kind === 'group') {
+            <button onClick=leave><Icon name="exit" size={18} />"Leave group"</button>
+          }
+        </section>
+      </div>
+    </aside>
+  );
+}
+
+<style>
+  .info {
+    position: absolute;
+    inset: 0;
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--surface-2);
+    animation: fade-in 0.15s ease-out;
+
+    @1100 {
+      position: relative;
+      inset: auto;
+      border-left: 1px solid var(--line);
+    }
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 64px;
+    padding: 8px 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+
+    h2 {
+      margin: 0;
+      font-size: 17px;
+    }
+  }
+
+  .scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    display: grid;
+    align-content: start;
+    gap: 12px;
+  }
+
+  .hero {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 20px 12px;
+    text-align: center;
+
+    h3 {
+      margin: 10px 0 0;
+      font-size: 22px;
+    }
+
+    p {
+      margin: 0;
+    }
+  }
+
+  .handle {
+    color: var(--ink-2);
+  }
+
+  .seen {
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+
+  .card {
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+
+    p {
+      margin: 4px 0 0;
+    }
+  }
+
+  .label {
+    font-size: 12.5px;
+    font-weight: 650;
+    color: var(--ink-3);
+  }
+
+  .small {
+    font-size: 13px;
+  }
+
+  .link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 10px;
+    color: var(--accent);
+    font-weight: 650;
+    font-size: 14px;
+  }
+
+  .edit {
+    display: grid;
+    gap: 10px;
+  }
+
+  .colors {
+    display: flex;
+    gap: 8px;
+  }
+
+  .swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--swatch);
+  }
+
+  .swatch[aria-pressed='true'] {
+    outline: 2.5px solid var(--swatch);
+    outline-offset: 2px;
+  }
+
+  .row-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .toggles {
+    display: grid;
+    gap: 4px;
+    padding: 6px 8px;
+  }
+
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 8px;
+    color: var(--ink-2);
+    cursor: pointer;
+
+    span {
+      flex: 1;
+      color: var(--ink);
+    }
+
+    input {
+      appearance: none;
+      width: 40px;
+      height: 24px;
+      border-radius: 12px;
+      background: var(--line-strong);
+      position: relative;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    input::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: white;
+      transition: translate 0.15s;
+    }
+
+    input:checked {
+      background: var(--accent);
+    }
+
+    input:checked::after {
+      translate: 16px 0;
+    }
+  }
+
+  .tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .tab {
+    padding: 6px 12px;
+    border-radius: 10px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+
+  .tab[aria-pressed='true'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .gallery {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+
+    button {
+      aspect-ratio: 1;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.2s;
+    }
+
+    button:hover img {
+      transform: scale(1.06);
+    }
+  }
+
+  .starred {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+
+    button {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      padding: 8px;
+      border-radius: 10px;
+      text-align: left;
+      font-size: 14px;
+    }
+
+    button:hover {
+      background: var(--hover);
+    }
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    time {
+      flex: none;
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+  }
+
+  .members-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    .link {
+      margin: 0;
+    }
+  }
+
+  .adding {
+    display: grid;
+    gap: 10px;
+    margin: 12px 0;
+  }
+
+  .members {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+  }
+
+  .member {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+  }
+
+  .who {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+
+    span {
+      font-size: 13px;
+      color: var(--ink-3);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .admin {
+    padding: 2px 8px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .icon-button.small {
+    width: 32px;
+    height: 32px;
+  }
+
+  .member-menu {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    z-index: 5;
+    min-width: 200px;
+    padding: 6px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+
+    button {
+      display: block;
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 9px;
+      text-align: left;
+      font-size: 14px;
+    }
+
+    button:hover {
+      background: var(--hover);
+    }
+  }
+
+  .danger,
+  .danger-zone button {
+    color: var(--danger);
+  }
+
+  .danger-zone {
+    display: grid;
+    padding: 6px 8px;
+
+    button {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 8px;
+      border-radius: 10px;
+      font-weight: 600;
+    }
+
+    button:hover {
+      background: var(--danger-soft);
+    }
+  }
+
+  .pad {
+    padding: 0 8px;
+  }
+</style>

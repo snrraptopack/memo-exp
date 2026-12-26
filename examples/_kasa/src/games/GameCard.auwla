@@ -1,0 +1,238 @@
+import { answerGameInvite } from '#server-functions';
+import { Avatar } from '../components/Avatar.auwla';
+import type { Me, Message } from '../lib/types';
+
+type Summary = NonNullable<Message['game']>;
+
+/** The card a game leaves in the chat: who's playing, whose turn, who won. */
+type CardProps = { game: Summary; me: Me; mine: boolean; first: boolean; time: string; onOpen: (gameId: string) => void };
+
+export function GameCard({ game, me, mine, first: tail, time, onOpen }: CardProps) {
+  let failure = '';
+  const first = (id: string | null) => game.players.find((player) => player.id === id)?.name.split(' ')[0] ?? 'Someone';
+  // A rematch invite names both players; only they can answer it.
+  const named = game.players.length === 2;
+  const invitedMe = game.status === 'invited' && game.createdBy !== me.id && (!named || game.players.some((player) => player.id === me.id));
+  const other = game.players.find((player) => player.id !== game.createdBy);
+
+  let line = '';
+  if (game.status === 'invited') {
+    if (game.createdBy === me.id) line = named && other ? `Waiting for ${other.name.split(' ')[0]}` : 'Waiting for someone to join';
+    else line = named ? `${first(game.createdBy)} wants a rematch` : `${first(game.createdBy)} wants to play`;
+  }
+  else if (game.status === 'declined') line = 'Invite declined';
+  else if (game.status === 'cancelled') line = 'Invite withdrawn';
+  else if (game.status === 'finished') {
+    line = game.winnerId === null ? (game.score === 'Draw' ? 'Draw' : `Finished${game.score ? ` · ${game.score}` : ''}`)
+      : game.winnerId === me.id ? 'You won 🎉' : `${first(game.winnerId)} won`;
+  } else if (game.turnUserId === me.id) line = 'Your turn';
+  else if (game.turnUserId !== null) line = `${first(game.turnUserId)}’s turn`;
+  else line = game.score === '' ? 'In progress' : `In progress · ${game.score}`;
+
+  async function answer(accept: boolean) {
+    failure = '';
+    try {
+      await answerGameInvite(game.id, accept);
+      if (accept) onOpen(game.id);
+    } catch (error) {
+      failure = error instanceof Error ? error.message : 'That didn’t work.';
+    }
+  }
+
+  return (
+    <div class="card {mine ? 'out' : 'in'} {tail ? 'first' : ''} status-{game.status}">
+      <button class="top" onClick=(() => onOpen(game.id))>
+        <span class="emoji">game.emoji</span>
+        <span class="text">
+          <strong>game.title</strong>
+          <span class="line {game.turnUserId === me.id && game.status === 'active' ? 'hot' : ''}">line</span>
+        </span>
+        if (game.players.length > 1) {
+          <span class="faces">
+            for (const player of game.players) {
+              <Avatar key={player.id} name={player.name} color={player.color} src={player.avatar} size={24} />
+            }
+          </span>
+        }
+      </button>
+      <span class="meta">time</span>
+      if (invitedMe) {
+        <div class="actions two">
+          <button class="action" onClick=(() => answer(false))>"Not now"</button>
+          <button class="action strong" onClick=(() => answer(true))>"Play"</button>
+        </div>
+      } else if (game.status === 'active' || game.status === 'finished') {
+        <div class="actions">
+          <button class="action {game.turnUserId === me.id && game.status === 'active' ? 'strong' : ''}" onClick=(() => onOpen(game.id))>
+            game.status === 'finished' ? "See result" : game.seat === null ? "Watch" : game.turnUserId === me.id ? "Play your turn" : "Open game"
+          </button>
+        </div>
+      }
+      if (failure !== '') {
+        <p class="failure">failure</p>
+      }
+    </div>
+  );
+}
+
+<style>
+  /* Looks like a message bubble: same colours, corners and shadow. */
+  .card {
+    width: min(280px, 72vw);
+    display: grid;
+    border-radius: 18px;
+    background: var(--bubble-in);
+    color: var(--ink);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+
+  .in.first {
+    border-top-left-radius: 6px;
+  }
+
+  .out {
+    background: var(--bubble-out);
+    color: var(--bubble-out-ink);
+  }
+
+  .out.first {
+    border-top-right-radius: 6px;
+  }
+
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px 2px;
+    text-align: left;
+    color: inherit;
+  }
+
+  .emoji {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    font-size: 22px;
+    background: var(--accent-soft);
+  }
+
+  .out .emoji {
+    background: rgb(255 255 255 / 0.18);
+  }
+
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    line-height: 1.3;
+
+    strong {
+      font-size: 14.5px;
+    }
+  }
+
+  .line {
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+
+  .out .line {
+    color: var(--bubble-out-meta);
+  }
+
+  .line.hot {
+    color: var(--accent);
+    font-weight: 650;
+  }
+
+  .out .line.hot {
+    color: var(--bubble-out-ink);
+  }
+
+  .faces {
+    flex: none;
+    display: flex;
+  }
+
+  .faces > :nth-child(2) {
+    margin-left: -7px;
+  }
+
+  .meta {
+    justify-self: end;
+    padding: 0 12px 6px;
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+
+  .out .meta {
+    color: var(--bubble-out-meta);
+  }
+
+  .status-declined .emoji,
+  .status-cancelled .emoji {
+    filter: grayscale(1);
+    opacity: 0.6;
+  }
+
+  /* Buttons under a divider, like a chat app's interactive messages. */
+  .actions {
+    display: grid;
+    border-top: 1px solid var(--line);
+  }
+
+  .out .actions {
+    border-top-color: rgb(255 255 255 / 0.2);
+  }
+
+  .actions.two {
+    grid-template-columns: 1fr 1fr;
+
+    .action + .action {
+      border-left: 1px solid var(--line);
+    }
+  }
+
+  .out .actions.two .action + .action {
+    border-left-color: rgb(255 255 255 / 0.2);
+  }
+
+  .action {
+    height: 40px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--accent);
+    transition: background 0.12s;
+  }
+
+  .action:hover {
+    background: var(--hover);
+  }
+
+  .action.strong {
+    font-weight: 750;
+  }
+
+  .out .action {
+    color: var(--bubble-out-ink);
+  }
+
+  .out .action:hover {
+    background: rgb(255 255 255 / 0.1);
+  }
+
+  .failure {
+    margin: 0;
+    padding: 0 12px 8px;
+    font-size: 12.5px;
+    color: var(--danger);
+  }
+
+  .out .failure {
+    color: var(--bubble-out-ink);
+  }
+</style>

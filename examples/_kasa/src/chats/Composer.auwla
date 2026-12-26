@@ -1,0 +1,448 @@
+import { Icon } from '../components/Icon.auwla';
+import { EmojiPanel } from './EmojiPanel.auwla';
+import { settings } from '../lib/settings';
+import { duration } from '../lib/time';
+import { upload } from '../lib/upload';
+import type { Message } from '../lib/types';
+import { MAX_MESSAGE_LENGTH } from '../../shared/chat';
+
+export type Outgoing = {
+  kind: 'text' | 'image' | 'voice' | 'sticker';
+  text: string;
+  media: string | null;
+  duration: number;
+};
+
+type ComposerProps = {
+  chatId: string;
+  reply: Message | null;
+  editing: Message | null;
+  onCancel: () => void;
+  onSend: (outgoing: Outgoing) => Promise<void>;
+  onPhotos: (files: File[]) => Promise<void>;
+  onActivity: (activity: 'typing' | 'recording' | 'idle') => void;
+  onGame: () => void;
+};
+
+/** Unsent text per chat, kept while the page is open. */
+const drafts = new Map<string, string>();
+
+function pickRecordingType() {
+  for (const type of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']) {
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(type)) return type;
+  }
+  return '';
+}
+
+export function Composer({ chatId, reply, editing, onCancel, onSend, onPhotos, onActivity, onGame }: ComposerProps) {
+  let text = $snapshot(drafts.get(chatId) ?? '');
+  let field: HTMLTextAreaElement | undefined;
+  let fileInput: HTMLInputElement | undefined;
+  let panelOpen = false;
+  let lastTyping = 0;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Voice notes.
+  let recorder: MediaRecorder | null = null;
+  let recordingStarted = 0;
+  let recordingSeconds = 0;
+  let recordingTimer: ReturnType<typeof setInterval> | undefined;
+  let chunks: Blob[] = [];
+  let sendingVoice = false;
+  let micError = '';
+
+  const recording = recorder !== null;
+  const quoted = editing ?? reply;
+  const quotedText = quoted === null ? ''
+    : quoted.text !== '' ? quoted.text
+      : quoted.kind === 'image' ? '📷 Photo' : quoted.kind === 'voice' ? '🎤 Voice message' : '';
+  const canSend = text.trim() !== '' && text.length <= MAX_MESSAGE_LENGTH;
+
+  // Starting an edit puts the message in the box.
+  $effect(() => {
+    if (editing !== null) {
+      text = editing.text;
+      field?.focus();
+    }
+  });
+
+  $effect(() => {
+    if (reply !== null) field?.focus();
+  });
+
+  // Keep the draft, and grow the box with its text up to six lines.
+  $effect(() => {
+    if (editing === null) drafts.set(chatId, text);
+    if (field) {
+      field.style.height = 'auto';
+      field.style.height = `${Math.min(field.scrollHeight, 160)}px`;
+    }
+  });
+
+  $cleanup(() => {
+    clearTimeout(idleTimer);
+    clearInterval(recordingTimer);
+    if (recorder !== null && recorder.state !== 'inactive') {
+      recorder.onstop = null;
+      recorder.stop();
+      for (const track of recorder.stream.getTracks()) track.stop();
+    }
+  });
+
+  function noteTyping() {
+    const now = Date.now();
+    if (now - lastTyping > 2500) {
+      lastTyping = now;
+      onActivity('typing');
+    }
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      lastTyping = 0;
+      onActivity('idle');
+    }, 3500);
+  }
+
+  function updateText(event: InputEvent) {
+    text = (event.currentTarget as HTMLTextAreaElement).value;
+    if (text !== '') noteTyping();
+  }
+
+  async function sendText() {
+    if (!canSend) return;
+    const value = text.trim();
+    text = '';
+    drafts.delete(chatId);
+    clearTimeout(idleTimer);
+    lastTyping = 0;
+    onActivity('idle');
+    await onSend({ kind: 'text', text: value, media: null, duration: 0 });
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && settings.enterToSend) {
+      event.preventDefault();
+      void sendText();
+    } else if (event.key === 'Escape' && (reply !== null || editing !== null)) {
+      if (editing !== null) text = '';
+      onCancel();
+    }
+  }
+
+  function onSubmit(event: SubmitEvent) {
+    event.preventDefault();
+    void sendText();
+  }
+
+  function insertEmoji(emoji: string) {
+    const start = field?.selectionStart ?? text.length;
+    const end = field?.selectionEnd ?? text.length;
+    text = text.slice(0, start) + emoji + text.slice(end);
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  }
+
+  async function sendSticker(sticker: string) {
+    panelOpen = false;
+    await onSend({ kind: 'sticker', text: sticker, media: null, duration: 0 });
+  }
+
+  function choosePhotos(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = [...input.files ?? []];
+    input.value = '';
+    void onPhotos(files);
+  }
+
+  function onPaste(event: ClipboardEvent) {
+    const files = [...event.clipboardData?.files ?? []].filter((file) => file.type.startsWith('image/'));
+    if (files.length > 0) {
+      event.preventDefault();
+      void onPhotos(files);
+    }
+  }
+
+  function cancelEdit() {
+    if (editing !== null) text = '';
+    onCancel();
+  }
+
+  async function startRecording() {
+    micError = '';
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const type = pickRecordingType();
+      const next = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      chunks = [];
+      next.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      next.start(250);
+      recorder = next;
+      recordingStarted = Date.now();
+      recordingSeconds = 0;
+      recordingTimer = setInterval(() => {
+        recordingSeconds = (Date.now() - recordingStarted) / 1000;
+        if (recordingSeconds >= 600) void finishRecording(true);
+      }, 200);
+      onActivity('recording');
+    } catch {
+      micError = 'Allow microphone access to record voice messages.';
+    }
+  }
+
+  async function finishRecording(send: boolean) {
+    const active = recorder;
+    if (active === null) return;
+    clearInterval(recordingTimer);
+    const seconds = (Date.now() - recordingStarted) / 1000;
+    const stopped = new Promise<void>((resolve) => {
+      active.onstop = () => resolve();
+    });
+    active.stop();
+    await stopped;
+    for (const track of active.stream.getTracks()) track.stop();
+    recorder = null;
+    onActivity('idle');
+    if (!send || seconds < 0.6) return;
+
+    sendingVoice = true;
+    try {
+      const type = (active.mimeType || 'audio/webm').split(';')[0];
+      const file = new File(chunks, `voice.${type.split('/')[1]}`, { type });
+      const key = await upload(file);
+      await onSend({ kind: 'voice', text: '', media: key, duration: seconds });
+    } catch (error) {
+      micError = error instanceof Error ? error.message : 'The voice message didn’t send.';
+    } finally {
+      sendingVoice = false;
+    }
+  }
+
+  return (
+    <div class="composer">
+      if (quoted !== null) {
+        <div class="context">
+          <span class="context-icon"><Icon name={editing !== null ? 'edit' : 'reply'} size={18} /></span>
+          <span class="context-body">
+            <strong>editing !== null ? "Edit message" : "Replying"</strong>
+            <span>quotedText</span>
+          </span>
+          <button class="icon-button" onClick=cancelEdit aria-label="Cancel"><Icon name="close" size={18} /></button>
+        </div>
+      }
+
+      if (micError !== '') {
+        <p class="mic-error" role="alert">micError</p>
+      }
+
+      if (panelOpen) {
+        <EmojiPanel onEmoji=insertEmoji onSticker=sendSticker onClose=(() => (panelOpen = false)) />
+      }
+
+      if (recording) {
+        <div class="recording">
+          <button class="icon-button" onClick=(() => finishRecording(false)) aria-label="Discard recording"><Icon name="trash" /></button>
+          <span class="dot" />
+          <span class="elapsed">duration(recordingSeconds)</span>
+          <span class="wave" aria-hidden="true">
+            for (const bar of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) {
+              <span key=bar style="animation-delay: {bar * 70}ms" />
+            }
+          </span>
+          <button class="send" onClick=(() => finishRecording(true)) aria-label="Send voice message"><Icon name="send" size={20} /></button>
+        </div>
+      } else {
+        <form class="bar" onSubmit=onSubmit>
+          <button type="button" class="icon-button {panelOpen ? 'active' : ''}" onClick=(() => (panelOpen = !panelOpen)) aria-label="Emoji and stickers">
+            <Icon name="smile" size={22} />
+          </button>
+          <button type="button" class="icon-button" onClick=(() => fileInput?.click()) aria-label="Send photos" disabled=(editing !== null)>
+            <Icon name="paperclip" size={21} />
+          </button>
+          <button type="button" class="icon-button game-button" onClick=onGame aria-label="Play a game" title="Play a game" disabled=(editing !== null)>
+            <Icon name="game" size={22} />
+          </button>
+          <input ref=fileInput type="file" accept="image/*" multiple hidden onChange=choosePhotos />
+          <textarea
+            ref=field
+            class="input"
+            rows={1}
+            value=text
+            onInput=updateText
+            onKeyDown=onKeyDown
+            onPaste=onPaste
+            placeholder={editing !== null ? 'Edit message' : 'Message'}
+            aria-label="Message"
+            maxlength={MAX_MESSAGE_LENGTH}
+          />
+          if (canSend || editing !== null) {
+            <button type="submit" class="send" disabled=(!canSend) aria-label={editing !== null ? 'Save edit' : 'Send'}>
+              <Icon name={editing !== null ? 'check' : 'send'} size={20} stroke={2} />
+            </button>
+          } else {
+            <button type="button" class="send" onClick=startRecording disabled=sendingVoice aria-label="Record voice message">
+              <Icon name="mic" size={21} />
+            </button>
+          }
+        </form>
+      }
+    </div>
+  );
+}
+
+<style>
+  .composer {
+    position: relative;
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+
+  .context {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 920px;
+    margin: 0 auto 8px;
+    padding: 8px 6px 8px 12px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border-left: 3px solid var(--accent);
+    animation: slide-up 0.15s ease-out;
+  }
+
+  .context-icon {
+    color: var(--accent);
+  }
+
+  .context-body {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    font-size: 13.5px;
+
+    strong {
+      color: var(--accent);
+    }
+
+    span {
+      color: var(--ink-2);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .mic-error {
+    max-width: 920px;
+    margin: 0 auto 8px;
+    font-size: 13px;
+    color: var(--danger);
+  }
+
+  .bar,
+  .recording {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    max-width: 920px;
+    margin: 0 auto;
+  }
+
+  .input {
+    flex: 1;
+    min-height: 44px;
+    max-height: 160px;
+    padding: 11px 16px;
+    border: none;
+    border-radius: 22px;
+    background: var(--surface-3);
+    outline: none;
+    resize: none;
+    line-height: 1.4;
+  }
+
+  .input:focus {
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+
+  .bar .icon-button {
+    width: 42px;
+    height: 44px;
+  }
+
+  .send {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: 4px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: white;
+    transition: transform 0.12s, background 0.15s, opacity 0.15s;
+    animation: pop-in 0.15s ease-out;
+  }
+
+  .send:hover:not(:disabled) {
+    background: var(--accent-strong);
+  }
+
+  .send:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+
+  .send:disabled {
+    opacity: 0.5;
+  }
+
+  .recording {
+    align-items: center;
+    gap: 10px;
+    padding: 0 0 0 4px;
+    animation: slide-up 0.15s ease-out;
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--danger);
+    animation: pulse 1s infinite;
+  }
+
+  .elapsed {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    min-width: 42px;
+  }
+
+  .wave {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 28px;
+    overflow: hidden;
+
+    span {
+      flex: 1;
+      max-width: 4px;
+      height: 30%;
+      border-radius: 2px;
+      background: var(--accent);
+      animation: wave 0.9s infinite ease-in-out alternate;
+    }
+  }
+</style>
+
+<style global>
+  @keyframes wave {
+    from { height: 18%; }
+    to { height: 95%; }
+  }
+</style>

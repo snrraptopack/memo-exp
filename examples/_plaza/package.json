@@ -1,0 +1,11 @@
+{
+  "name": "plaza-native",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "android": "auwla android",
+    "watch": "auwla android --watch",
+    "desktop": "auwla desktop",
+    "release": "auwla android --release"
+  }
+}

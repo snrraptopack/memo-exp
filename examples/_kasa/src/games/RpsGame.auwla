@@ -1,0 +1,217 @@
+import type { Game, Hand, Play, RpsBoard } from './types';
+
+const HANDS: { hand: Hand; emoji: string; label: string }[] = [
+  { hand: 'rock', emoji: '✊', label: 'Rock' },
+  { hand: 'paper', emoji: '✋', label: 'Paper' },
+  { hand: 'scissors', emoji: '✌️', label: 'Scissors' },
+];
+
+const EMOJI: Record<Hand, string> = { rock: '✊', paper: '✋', scissors: '✌️' };
+
+/** Both pick in secret; the round shows once both have picked. */
+export function RpsGame({ game, board, play }: { game: Game; board: RpsBoard; play: Play }) {
+  const seat = game.seat;
+  const playing = game.status === 'active' && seat !== null;
+  const otherSeat = seat === 1 ? 0 : 1;
+  const otherName = game.players[otherSeat]?.name.split(' ')[0] ?? 'They';
+  const lastRound = board.rounds.at(-1) ?? null;
+  let showAll = false;
+  const recent = [...board.rounds].reverse();
+  const shown = showAll ? recent : recent.slice(0, 3);
+
+  return (
+    <div class="rps">
+      if (lastRound !== null) {
+        <div class="reveal" key={board.rounds.length}>
+          <span class="hand">EMOJI[lastRound.picks[0]]</span>
+          <span class="vs">
+            if (lastRound.winner === null) {
+              "Tie"
+            } else {
+              "{game.players[lastRound.winner]?.name.split(' ')[0]} wins the round"
+            }
+          </span>
+          <span class="hand flip">EMOJI[lastRound.picks[1]]</span>
+        </div>
+      }
+
+      if (playing) {
+        if (board.mine === null) {
+          <p class="prompt">"Pick your move — {otherName} can’t see it until you both pick."</p>
+          <div class="hands">
+            for (const option of HANDS) {
+              <button key={option.hand} class="choice" onClick=(() => play({ hand: option.hand }))>
+                <span>option.emoji</span>
+                option.label
+              </button>
+            }
+          </div>
+        } else {
+          <p class="prompt">
+            "You picked {EMOJI[board.mine]}. "
+            board.picked[otherSeat] ? "Revealing…" : "Waiting for {otherName}…"
+          </p>
+        }
+      }
+
+      if (recent.length > 0) {
+        <section class="log">
+          <h3 class="log-head"><span>"Rounds"</span><span>board.rounds.length</span></h3>
+          <ol class="history">
+            for (const [index, round] of shown.entries()) {
+              <li key={board.rounds.length - index}>
+                <span class="num">"#{board.rounds.length - index}"</span>
+                <span>EMOJI[round.picks[0]]</span>
+                <span class="small">round.winner === null ? "tie" : round.winner === 0 ? "◀ win" : "win ▶"</span>
+                <span>EMOJI[round.picks[1]]</span>
+              </li>
+            }
+          </ol>
+          if (recent.length > 3) {
+            <button class="more" onClick=(() => (showAll = !showAll))>showAll ? "Show less" : "Show all {recent.length}"</button>
+          }
+        </section>
+      }
+      <p class="muted-text rule">"First to {board.target} wins."</p>
+    </div>
+  );
+}
+
+<style>
+  .rps {
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+  }
+
+  .reveal {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    animation: pop-in 0.25s ease-out;
+  }
+
+  .hand {
+    font-size: 56px;
+  }
+
+  .flip {
+    transform: scaleX(-1);
+  }
+
+  .vs {
+    font-weight: 700;
+    color: var(--ink-2);
+    text-align: center;
+    max-width: 110px;
+  }
+
+  .prompt {
+    margin: 0;
+    text-align: center;
+    color: var(--ink-2);
+  }
+
+  .hands {
+    display: flex;
+    gap: 12px;
+  }
+
+  .choice {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    width: 96px;
+    padding: 12px 6px;
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    font-weight: 650;
+    font-size: 13px;
+    transition: transform 0.12s, background 0.15s;
+
+    span {
+      font-size: 40px;
+    }
+  }
+
+  .choice:hover {
+    background: var(--accent-soft);
+    transform: translateY(-3px);
+  }
+
+  .log {
+    width: 100%;
+  }
+
+  .history {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 4px;
+
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 4px 10px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      font-size: 22px;
+    }
+  }
+
+  .num {
+    min-width: 28px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink-3);
+  }
+
+  .small {
+    min-width: 54px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--ink-3);
+  }
+
+  .rule {
+    margin: 0;
+    font-size: 13px;
+  }
+  /* Past rounds: the latest few, the rest on request, so the page doesn't keep growing. */
+  .log {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .log-head {
+    display: flex;
+    justify-content: space-between;
+    margin: 0 4px;
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+
+  .more {
+    justify-self: center;
+    padding: 4px 12px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--accent);
+  }
+
+  .more:hover {
+    background: var(--hover);
+  }
+</style>

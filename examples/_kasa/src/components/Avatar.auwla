@@ -1,0 +1,103 @@
+import { Icon } from './Icon.auwla';
+
+function initialsOf(name: string) {
+  const words = name.trim().split(/\s+/).filter((word) => word !== '');
+  if (words.length === 0) return '?';
+  const letters = words.length === 1 ? [...words[0]].slice(0, 2) : [[...words[0]][0], [...words[words.length - 1]][0]];
+  return letters.join('').toUpperCase();
+}
+
+type AvatarProps = {
+  name: string;
+  color: string;
+  src?: string | null;
+  size?: number;
+  online?: boolean;
+  group?: boolean;
+  ring?: 'none' | 'new' | 'seen';
+};
+
+/** A person's or group's photo, or their initials on their colour. */
+export function Avatar({ name, color, src = null, size = 44, online = false, group = false, ring = 'none' }: AvatarProps) {
+  const initials = initialsOf(name);
+
+  return (
+    <span class="avatar ring-{ring}" style="--size: {size}px; --tint: {color}">
+      if (src !== null) {
+        <img src=src alt="" loading="lazy" draggable={false} />
+      } else if (group) {
+        <span class="initials"><Icon name="group" size={Math.round(size * 0.48)} /></span>
+      } else {
+        <span class="initials">initials</span>
+      }
+      if (online) {
+        <span class="online" aria-label="Online" />
+      }
+    </span>
+  );
+}
+
+<style>
+  .avatar {
+    position: relative;
+    flex: none;
+    width: var(--size);
+    height: var(--size);
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+  }
+
+  .ring-new,
+  .ring-seen {
+    padding: 2.5px;
+    box-shadow: inset 0 0 0 2.5px var(--accent);
+  }
+
+  .ring-seen {
+    box-shadow: inset 0 0 0 2px var(--line-strong);
+  }
+
+  /* Always a square, cropped to the circle. A height of 100% can't be used here: inside the grid
+     it has nothing fixed to measure against, so a tall photo kept its own shape and spilled out. */
+  img,
+  .initials {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    min-width: 0;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+
+  .ring-new img,
+  .ring-new .initials,
+  .ring-seen img,
+  .ring-seen .initials {
+    border: 2px solid var(--surface);
+  }
+
+  .initials {
+    display: grid;
+    place-items: center;
+    color: white;
+    font-weight: 650;
+    font-size: calc(var(--size) * 0.36);
+    letter-spacing: 0.02em;
+    background:
+      radial-gradient(circle at 30% 25%, rgb(255 255 255 / 0.28), transparent 60%),
+      var(--tint);
+    user-select: none;
+  }
+
+  .online {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    width: max(10px, calc(var(--size) * 0.26));
+    height: max(10px, calc(var(--size) * 0.26));
+    border-radius: 50%;
+    background: var(--online);
+    border: 2.5px solid var(--surface);
+  }
+</style>

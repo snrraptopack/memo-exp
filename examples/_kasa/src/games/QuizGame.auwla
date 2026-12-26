@@ -1,0 +1,213 @@
+import type { Game, Play, QuizBoard } from './types';
+
+/** Each round is about one player: they answer honestly, the other guesses. */
+export function QuizGame({ game, board, play }: { game: Game; board: QuizBoard; play: Play }) {
+  const seat = game.seat;
+  const done = board.index >= board.rounds.length;
+  const round = done ? null : board.rounds[board.index];
+  const nameOf = (index: 0 | 1) => game.players[index]?.name.split(' ')[0] ?? 'They';
+  const aboutMe = round !== null && seat === round.about;
+  const myPick = round === null || seat === null ? null : aboutMe ? round.truth : round.guess;
+  /** Fills in `{who}` / `{whose}`: "you"/"your" for the player it's about, their name otherwise. */
+  const phrase = (question: string, about: 0 | 1) => {
+    const mine = seat === about;
+    return question
+      .replaceAll('{whose}', mine ? 'your' : `${nameOf(about)}’s`)
+      .replaceAll('{who}', mine ? 'you' : nameOf(about));
+  };
+  const past = board.rounds.slice(0, board.index).map((entry, index) => ({ ...entry, number: index + 1 })).reverse();
+  let showAll = false;
+  const shown = showAll ? past : past.slice(0, 3);
+
+  return (
+    <div class="quiz">
+      if (round !== null && game.status === 'active') {
+        <div class="question" key={board.index}>
+          <span class="about">
+            seat === null ? "About {nameOf(round.about)}" : aboutMe ? "About you — answer honestly" : "Guess what {nameOf(round.about)} picks"
+          </span>
+          <p>phrase(round.question, round.about)</p>
+        </div>
+        if (seat !== null && myPick === null) {
+          <div class="options">
+            for (const [index, option] of round.options.entries()) {
+              <button key=index class="option" onClick=(() => play({ option: index }))>option</button>
+            }
+          </div>
+        } else if (seat !== null) {
+          <p class="muted-text center">"You picked “{round.options[myPick ?? 0]}”. Waiting for {nameOf(seat === 0 ? 1 : 0)}…"</p>
+        }
+        <p class="muted-text center small">"Round {board.index + 1} of {board.rounds.length}"</p>
+      } else if (done) {
+        <div class="result">
+          <span class="big">"{board.scores[0]} – {board.scores[1]}"</span>
+          <p>
+            board.scores[0] === board.scores[1]
+              ? "A tie — you know each other equally well 💞"
+              : "{nameOf(board.scores[0] > board.scores[1] ? 0 : 1)} knows the other best!"
+          </p>
+        </div>
+      }
+
+      if (past.length > 0) {
+        <section class="log">
+          <h3 class="log-head"><span>"Rounds"</span><span>"{past.length} of {board.rounds.length}"</span></h3>
+          <ol class="history">
+            for (const entry of shown) {
+              <li key={entry.number} class={entry.truth === entry.guess ? 'right' : ''}>
+                <span class="mark">entry.truth === entry.guess ? "✓" : "✗"</span>
+                <span class="detail">
+                  <strong>phrase(entry.question, entry.about)</strong>
+                  <span>"Answer: {entry.options[entry.truth ?? 0]} · Guess: {entry.options[entry.guess ?? 0]}"</span>
+                </span>
+              </li>
+            }
+          </ol>
+          if (past.length > 3) {
+            <button class="more" onClick=(() => (showAll = !showAll))>showAll ? "Show less" : "Show all {past.length}"</button>
+          }
+        </section>
+      }
+    </div>
+  );
+}
+
+<style>
+  .quiz {
+    display: grid;
+    gap: 12px;
+  }
+
+  .question {
+    padding: 16px;
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    animation: pop-in 0.2s ease-out;
+
+    p {
+      margin: 6px 0 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+  }
+
+  .about {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .option {
+    padding: 14px 10px;
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    font-weight: 650;
+    transition: background 0.15s, transform 0.12s;
+  }
+
+  .option:hover {
+    background: var(--accent-soft);
+    transform: translateY(-2px);
+  }
+
+  .center {
+    text-align: center;
+    margin: 0;
+  }
+
+  .small {
+    font-size: 12.5px;
+  }
+
+  .result {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+
+    p {
+      margin: 0;
+      font-weight: 650;
+    }
+  }
+
+  .big {
+    font-size: 46px;
+    font-weight: 800;
+    color: var(--accent);
+  }
+
+  .history {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+
+    li {
+      display: flex;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      font-size: 13px;
+    }
+  }
+
+  .detail {
+    display: grid;
+
+    span {
+      color: var(--ink-2);
+    }
+  }
+
+  .mark {
+    font-weight: 800;
+    color: var(--danger);
+  }
+
+  .right .mark {
+    color: var(--online);
+  }
+  /* Past rounds: the latest few, the rest on request, so the page doesn't keep growing. */
+  .log {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .log-head {
+    display: flex;
+    justify-content: space-between;
+    margin: 0 4px;
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+
+  .more {
+    justify-self: center;
+    padding: 4px 12px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--accent);
+  }
+
+  .more:hover {
+    background: var(--hover);
+  }
+</style>

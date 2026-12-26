@@ -1,0 +1,156 @@
+// The first cards that someone sees. They are thrown away like the ones in the deck, so nobody has to be taught.
+import { dabi } from '../model/dabi';
+import type { Tone } from '../model/ideas';
+import { WelcomeCard, type Leave } from './WelcomeCard.auwla';
+import { OrderShow, StickerShow, SwipeShow, WaveShow } from './shows.auwla';
+
+interface Step {
+  id: 'hello' | 'swipe' | 'order' | 'stickers';
+  tone: Tone;
+  title: string;
+  text: string;
+}
+
+const STEPS: readonly Step[] = [
+  { id: 'hello', tone: 'sun', title: 'Dabi means someday', text: 'Everyone has things they will do someday. Here they are a deck of cards.' },
+  { id: 'swipe', tone: 'sky', title: 'Right is today, left is later', text: 'Throw a card, the way you throw this one.' },
+  { id: 'order', tone: 'blush', title: 'Hold it, move it', text: 'Put your day in the order you like. Five things and no more.' },
+  { id: 'stickers', tone: 'sun', title: 'What is done sticks', text: 'Each thing you do is a sticker for your board.' },
+];
+
+export function Welcome() {
+  let at = 0;
+  const leaves = new Map<string, Leave>();
+  const left = STEPS.slice(at, at + 3);
+  const isLast = at >= STEPS.length - 1;
+
+  function next() {
+    if (at === STEPS.length - 1) {
+      dabi.welcome();
+    } else {
+      at++;
+    }
+  }
+
+  return (
+    <main class="welcome" leave="closing">
+      <div class="pile">
+        for (const [depth, step] of left.entries()) {
+          <WelcomeCard key={step.id} tone={step.tone} depth=depth onGone=next onReady={(leave) => leaves.set(step.id, leave)}>
+            <div class="show">
+              if (step.id === 'hello') {
+                <WaveShow />
+              } else if (step.id === 'swipe') {
+                <SwipeShow />
+              } else if (step.id === 'order') {
+                <OrderShow />
+              } else {
+                <StickerShow />
+              }
+            </div>
+            <h1 class="title">step.title</h1>
+            <p class="text">step.text</p>
+          </WelcomeCard>
+        }
+      </div>
+
+      <footer class="foot">
+        <div class="dots" aria-hidden="true">
+          for (const [index, step] of STEPS.entries()) {
+            <span key={step.id} class="dot {index === at ? 'here' : ''}" />
+          }
+        </div>
+        <button class="next" onClick={() => leaves.get(STEPS[at]!.id)?.()}>isLast ? 'Deal me in' : 'Next'</button>
+      </footer>
+    </main>
+  );
+}
+
+<style>
+  .welcome {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 24px 20px;
+  }
+
+  .closing {
+    animation: fade-away 200ms ease forwards;
+  }
+
+  .pile {
+    position: relative;
+    flex: 1;
+    margin-bottom: 52px;
+    animation: rise-in 420ms var(--settle);
+  }
+
+  .show {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+  }
+
+  .title {
+    font-size: 52px;
+  }
+
+  .text {
+    margin-top: 16px;
+    font-size: 19px;
+    letter-spacing: -0.01em;
+  }
+
+  @media (max-height: 720px) {
+    .show {
+      transform: scale(0.85);
+    }
+
+    .title {
+      font-size: 40px;
+    }
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 6px;
+  }
+
+  .dots {
+    display: flex;
+    gap: 8px;
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 99px;
+    background: var(--line);
+    transition: width 320ms var(--bounce), background-color 200ms ease;
+  }
+
+  .here {
+    width: 32px;
+    background: var(--ink);
+  }
+
+  .next {
+    height: 60px;
+    padding: 0 34px;
+    border-radius: 99px;
+    background: var(--ink);
+    color: var(--sun);
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    transition: transform 160ms var(--bounce);
+  }
+
+  .next:active {
+    transform: scale(0.94);
+  }
+</style>

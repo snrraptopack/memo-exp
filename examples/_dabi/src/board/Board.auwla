@@ -1,0 +1,145 @@
+// The stickers of all that was done, to be put anywhere. One that is dropped on the bin is gone.
+import { dabi } from '../model/dabi';
+import { buzz } from '../motion/buzz';
+import { pop } from '../motion/moves';
+import { say } from '../shared/toast';
+import { BoardSticker } from './BoardSticker.auwla';
+
+/** How near to the middle of the bin a sticker falls in. */
+const BIN_REACH = 74;
+
+/** From the bottom of the board to the middle of the bin. */
+const BIN_HEIGHT = 46;
+
+export function Board() {
+  let board: HTMLDivElement | undefined;
+  let bin: HTMLDivElement | undefined;
+  let chosen: string | undefined;
+  let isCarrying = false;
+  let isOverBin = false;
+
+  const title = dabi.stickers.find(({ id }) => id === chosen)?.idea.title;
+
+  function size() {
+    return { width: board!.clientWidth, height: board!.clientHeight };
+  }
+
+  function carry(x: number, y: number): boolean {
+    const { width, height } = size();
+    const isOver = Math.hypot(x - width / 2, y - (height - BIN_HEIGHT)) < BIN_REACH;
+    if (!isCarrying) {
+      isCarrying = true;
+    }
+    if (isOver !== isOverBin) {
+      isOverBin = isOver;
+      if (isOver) {
+        buzz('tick');
+        void pop(bin);
+      }
+    }
+    return isOver;
+  }
+
+  function drop(id: string): boolean {
+    const isGone = isOverBin;
+    isCarrying = false;
+    isOverBin = false;
+    if (isGone) {
+      dabi.peel(id);
+      buzz('done');
+      say('Gone from the board');
+    }
+    return !isGone;
+  }
+
+  return (
+    <section class="page">
+      <header class="head">
+        <h1>dabi.stickers.length === 0 ? 'Your board is waiting' : 'Look what you did'</h1>
+        <p class="what">title ?? (dabi.stickers.length === 0 ? 'What you finish lands here.' : 'Move them around, or tap one.')</p>
+      </header>
+
+      <div class="board" ref=board>
+        for (const sticker of dabi.stickers) {
+          <BoardSticker
+            key={sticker.id}
+            sticker=sticker
+            isChosen={sticker.id === chosen}
+            board=size
+            onCarry=carry
+            onDrop={() => drop(sticker.id)}
+            onPlace={(x, y) => dabi.place(sticker, x, y)}
+            onChoose={() => { chosen = sticker.id; }}
+          />
+        }
+
+        <div class="bin {isCarrying ? 'shown' : ''} {isOverBin ? 'open' : ''}" ref=bin aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7" />
+          </svg>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+<style>
+  .page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 20px 20px 112px;
+  }
+
+  .head {
+    padding: 0 4px 18px;
+  }
+
+  .what {
+    margin-top: 12px;
+    color: var(--muted);
+    font-size: 17px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .board {
+    position: relative;
+    flex: 1;
+    border-radius: 36px;
+    background-color: var(--sun);
+    overflow: hidden;
+  }
+
+  .bin {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 60px;
+    height: 60px;
+    margin-left: -30px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--sun);
+    opacity: 0;
+    transition: opacity 160ms ease, background-color 160ms ease;
+  }
+
+  .shown {
+    opacity: 1;
+  }
+
+  .open {
+    background: var(--tomato);
+    color: var(--ink);
+  }
+
+  .bin svg {
+    width: 28px;
+    height: 28px;
+  }
+</style>

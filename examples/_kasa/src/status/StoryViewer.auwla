@@ -1,0 +1,560 @@
+import { holdSystemBars, topColour } from '../lib/system-bars';
+import { deleteStory, likeStory, replyToStory, viewStory } from '#server-functions';
+import { follow, settle, swipe, type Direction } from '../lib/swipe';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import { relativeTime } from '../lib/time';
+import { clock } from '../lib/clock';
+import type { Me, StoryGroup } from '../lib/types';
+
+const STORY_MS = 5000;
+
+/** Full-screen stories: tap or arrow through them, hold to pause. */
+export function StoryViewer({ groups, startWith, me, onClose }: {
+  groups: StoryGroup[];
+  startWith: string;
+  me: Me;
+  onClose: () => void;
+}) {
+  let dialog: HTMLDialogElement | undefined;
+  // The order people were in when the viewer opened. Watching changes the live list's order
+  // (seen stories move down), so the viewer walks this fixed order instead.
+  const order = $snapshot(groups.map((entry) => entry.user.id));
+  let groupIndex = Math.max(0, order.indexOf(startWith));
+  // Start at the first unseen story of that person.
+  let itemIndex = $snapshot(Math.max(0, groups.find((entry) => entry.user.id === startWith)?.items.findIndex((item) => !item.seen) ?? 0));
+  let elapsed = 0;
+  let paused = false;
+  let showViewers = false;
+  let reply = '';
+  let replying = false;
+  let replyNote = '';
+  let burst = 0;
+
+  const group = groups.find((entry) => entry.user.id === order[groupIndex]);
+  const story = group?.items[Math.min(itemIndex, Math.max(0, (group?.items.length ?? 1) - 1))];
+  const own = group?.mine ?? false;
+
+  $effect(() => {
+    if (dialog && !dialog.open) dialog.showModal();
+  });
+
+  // The status bar matches the top of the story on screen: its colour, or black behind a photo.
+  $effect(() => holdSystemBars(story?.kind === 'text' ? topColour(story.background) : '#000000'));
+
+  // Count a view once per story shown.
+  $effect(() => {
+    if (story !== undefined && !own && !story.seen) {
+      story.seen = true;
+      void viewStory(story.id).catch(() => {});
+    }
+  });
+
+  // The progress clock: advances unless paused or the viewers list is open.
+  $effect(() => {
+    if (paused || showViewers || replying || story === undefined) return;
+    let last = performance.now();
+    let frame = requestAnimationFrame(function tick(now) {
+      elapsed += now - last;
+      last = now;
+      if (elapsed >= STORY_MS) {
+        next();
+      } else {
+        frame = requestAnimationFrame(tick);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  function next() {
+    elapsed = 0;
+    if (group !== undefined && itemIndex < group.items.length - 1) {
+      itemIndex++;
+    } else if (groupIndex < order.length - 1) {
+      groupIndex++;
+      itemIndex = 0;
+    } else {
+      dialog?.close();
+    }
+  }
+
+  function previous() {
+    elapsed = 0;
+    if (itemIndex > 0) {
+      itemIndex--;
+    } else if (groupIndex > 0) {
+      groupIndex--;
+      itemIndex = Math.max(0, (groups.find((entry) => entry.user.id === order[groupIndex])?.items.length ?? 1) - 1);
+    }
+  }
+
+  function nextPerson() {
+    elapsed = 0;
+    if (groupIndex < order.length - 1) {
+      groupIndex++;
+      itemIndex = 0;
+    } else {
+      dialog?.close();
+    }
+  }
+
+  function previousPerson() {
+    elapsed = 0;
+    if (groupIndex > 0) {
+      groupIndex--;
+      itemIndex = 0;
+    } else {
+      itemIndex = 0;
+    }
+  }
+
+  // Swipe left or right between people, down to close.
+  const swipeStories = swipe({
+    axis: 'both',
+    threshold: 60,
+    onMove(dx, dy, element) {
+      paused = true;
+      follow(element, dx * 0.6, Math.max(0, dy), 400);
+    },
+    onEnd(direction: Direction | null, _dx, _dy, element) {
+      settle(element);
+      paused = false;
+      if (direction === 'left') nextPerson();
+      else if (direction === 'right') previousPerson();
+      else if (direction === 'down') dialog?.close();
+    },
+  });
+
+  async function toggleLike() {
+    if (story === undefined || own) return;
+    const target = story;
+    target.liked = !target.liked;
+    target.likeCount += target.liked ? 1 : -1;
+    if (target.liked) burst++;
+    try {
+      await likeStory(target.id);
+    } catch {
+      target.liked = !target.liked;
+      target.likeCount += target.liked ? 1 : -1;
+    }
+  }
+
+  function doubleTap() {
+    if (story !== undefined && !own && !story.liked) void toggleLike();
+    else if (story !== undefined && !own) burst++;
+  }
+
+  async function sendReply(event: SubmitEvent) {
+    event.preventDefault();
+    const text = reply.trim();
+    if (story === undefined || text === '') return;
+    reply = '';
+    try {
+      await replyToStory(story.id, text);
+      replyNote = 'Reply sent';
+    } catch (error) {
+      replyNote = error instanceof Error ? error.message : 'The reply didn’t send.';
+    }
+    (document.activeElement as HTMLElement | null)?.blur();
+    setTimeout(() => (replyNote = ''), 1800);
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (replying) return;
+    if (event.key === 'ArrowRight') next();
+    if (event.key === 'ArrowLeft') previous();
+    if (event.key === ' ') {
+      event.preventDefault();
+      paused = !paused;
+    }
+  }
+
+  async function remove() {
+    if (story === undefined || !window.confirm('Delete this status update?')) return;
+    await deleteStory(story.id);
+    dialog?.close();
+  }
+
+  return (
+    <dialog class="viewer" ref=dialog onClose=onClose onKeyDown=onKeyDown>
+      if (group !== undefined && story !== undefined) {
+        <div class="frame" ref=swipeStories style={story.kind === 'text' ? `background: ${story.background}` : 'background: #000'}>
+          <div class="bars">
+            for (const [index, item] of group.items.entries()) {
+              <span key={item.id} class="bar">
+                <span class="fill" style="width: {index < itemIndex ? 100 : index === itemIndex ? Math.min(100, (elapsed / STORY_MS) * 100) : 0}%" />
+              </span>
+            }
+          </div>
+
+          <header>
+            <Avatar name={group.user.name} color={group.user.color} src={group.user.avatar} size={38} />
+            <span class="who">
+              <strong>own ? "My status" : group.user.name</strong>
+              <span>relativeTime(story.createdAt, clock.now)</span>
+            </span>
+            <button class="icon-button" onClick=(() => (paused = !paused)) aria-label={paused ? 'Play' : 'Pause'}>
+              <Icon name={paused ? 'play' : 'pause'} size={18} />
+            </button>
+            if (own) {
+              <button class="icon-button" onClick=remove aria-label="Delete"><Icon name="trash" size={19} /></button>
+            }
+            <button class="icon-button" onClick=(() => dialog?.close()) aria-label="Close"><Icon name="close" /></button>
+          </header>
+
+          <div
+            class="content"
+            onPointerDown=(() => (paused = true))
+            onPointerUp=(() => (paused = false))
+            onPointerLeave=(() => (paused = false))
+            onDblClick=doubleTap
+          >
+            if (story.kind === 'image' && story.media !== null) {
+              <img key={story.id} src={story.media} alt="Status photo" />
+            } else {
+              <p key={story.id} class="story-text {story.text.length < 60 ? 'large' : ''}">story.text</p>
+            }
+          </div>
+
+          <button class="tap prev" onClick=previous onDblClick=doubleTap aria-label="Previous" />
+          <button class="tap next" onClick=next onDblClick=doubleTap aria-label="Next" />
+
+          if (burst > 0) {
+            <span key=burst class="burst" aria-hidden="true"><Icon name="heartFilled" size={110} /></span>
+          }
+
+          if (!own) {
+            <form class="reply-bar" onSubmit=sendReply>
+              <input
+                value=reply
+                onInput=((event: InputEvent) => (reply = (event.currentTarget as HTMLInputElement).value))
+                onFocus=(() => (replying = true))
+                onBlur=(() => (replying = false))
+                placeholder={replyNote || `Reply to ${group.user.name.split(' ')[0]}…`}
+                aria-label="Reply privately"
+                maxlength={1000}
+              />
+              if (reply.trim() !== '') {
+                <button class="send" type="submit" aria-label="Send reply"><Icon name="send" size={20} /></button>
+              } else {
+                <button class="like {story.liked ? 'on' : ''}" type="button" onClick=toggleLike aria-label={story.liked ? 'Unlike' : 'Like'} aria-pressed={story.liked}>
+                  <Icon name={story.liked ? 'heartFilled' : 'heart'} size={26} />
+                </button>
+              }
+            </form>
+          }
+
+          if (own) {
+            <button class="viewers-toggle" onClick=(() => (showViewers = !showViewers))>
+              <Icon name="eye" size={18} />"{story.viewCount}"
+              <span class="likes"><Icon name="heartFilled" size={16} />"{story.likeCount}"</span>
+            </button>
+            if (showViewers) {
+              <div class="viewers">
+                <h3>"Viewed by {story.viewCount} · liked by {story.likeCount}"</h3>
+                if (story.viewers.length === 0) {
+                  <p>"No views yet."</p>
+                }
+                for (const viewer of story.viewers) {
+                  <div key={viewer.user.id} class="viewer-row">
+                    <Avatar name={viewer.user.name} color={viewer.user.color} src={viewer.user.avatar} size={36} />
+                    <span>viewer.user.name</span>
+                    if (viewer.liked) {
+                      <span class="liked-mark" aria-label="Liked"><Icon name="heartFilled" size={18} /></span>
+                    }
+                    <time>relativeTime(viewer.at, clock.now)</time>
+                  </div>
+                }
+              </div>
+            }
+          }
+        </div>
+      }
+    </dialog>
+  );
+}
+
+<style global>
+  @keyframes heart-burst {
+    0% { opacity: 0; transform: scale(0.3); }
+    25% { opacity: 1; transform: scale(1.1); }
+    45% { transform: scale(0.95); }
+    100% { opacity: 0; transform: scale(1.15) translateY(-30px); }
+  }
+</style>
+
+<style>
+  .viewer {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: #05070c;
+    color: white;
+  }
+
+  .viewer[open] {
+    display: grid;
+    place-items: center;
+    animation: fade-in 0.15s ease-out;
+  }
+
+  .frame {
+    position: relative;
+    width: min(100vw, calc(100dvh * 0.5625));
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+
+    @760 {
+      height: calc(100dvh - 40px);
+      border-radius: 20px;
+    }
+  }
+
+  .bars {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    gap: 4px;
+    padding: calc(10px + env(safe-area-inset-top)) 12px 0;
+  }
+
+  .bar {
+    flex: 1;
+    height: 3px;
+    border-radius: 2px;
+    background: rgb(255 255 255 / 0.35);
+    overflow: hidden;
+  }
+
+  .fill {
+    display: block;
+    height: 100%;
+    background: white;
+  }
+
+  header {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 8px 10px 14px;
+
+    .icon-button {
+      color: white;
+    }
+
+    .icon-button:hover {
+      background: rgb(255 255 255 / 0.15);
+    }
+  }
+
+  .who {
+    flex: 1;
+    display: grid;
+    text-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+
+    span {
+      font-size: 12.5px;
+      opacity: 0.8;
+    }
+  }
+
+  .content {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      animation: fade-in 0.2s ease-out;
+    }
+  }
+
+  .story-text {
+    margin: 0;
+    padding: 32px;
+    font-size: 24px;
+    font-weight: 650;
+    line-height: 1.3;
+    text-align: center;
+    white-space: pre-wrap;
+    text-shadow: 0 2px 10px rgb(0 0 0 / 0.2);
+    animation: pop-in 0.2s ease-out;
+  }
+
+  .story-text.large {
+    font-size: 34px;
+  }
+
+  .tap {
+    position: absolute;
+    top: 90px;
+    bottom: 90px;
+    z-index: 2;
+    width: 30%;
+  }
+
+  .prev {
+    left: 0;
+  }
+
+  .next {
+    right: 0;
+  }
+
+  .likes {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 6px;
+    color: #ff5c8a;
+  }
+
+  .liked-mark {
+    flex: none !important;
+    color: #ff3b6b;
+  }
+
+  .burst {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    display: grid;
+    place-items: center;
+    color: #ff3b6b;
+    pointer-events: none;
+    filter: drop-shadow(0 6px 20px rgb(0 0 0 / 0.35));
+    animation: heart-burst 0.9s ease-out forwards;
+  }
+
+  .reply-bar {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    input {
+      flex: 1;
+      min-width: 0;
+      height: 46px;
+      padding: 0 18px;
+      border-radius: 23px;
+      border: 1.5px solid rgb(255 255 255 / 0.55);
+      background: rgb(0 0 0 / 0.25);
+      color: white;
+      outline: none;
+      backdrop-filter: blur(6px);
+    }
+
+    input::placeholder {
+      color: rgb(255 255 255 / 0.8);
+    }
+
+    input:focus {
+      border-color: white;
+      background: rgb(0 0 0 / 0.45);
+    }
+  }
+
+  .like {
+    background: rgb(0 0 0 / 0.28);
+    backdrop-filter: blur(6px);
+  }
+
+  .like,
+  .send {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    color: white;
+    transition: transform 0.15s;
+  }
+
+  .like.on {
+    color: #ff3b6b;
+    animation: pop-in 0.25s ease-out;
+  }
+
+  .like:active {
+    transform: scale(0.85);
+  }
+
+  .send {
+    background: var(--accent);
+  }
+
+  .viewers-toggle {
+    position: absolute;
+    left: 50%;
+    bottom: 22px;
+    z-index: 4;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: 20px;
+    background: rgb(0 0 0 / 0.45);
+    color: white;
+    font-weight: 600;
+    backdrop-filter: blur(6px);
+  }
+
+  .viewers {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 5;
+    max-height: 55%;
+    overflow-y: auto;
+    padding: 18px 18px 70px;
+    border-radius: 20px 20px 0 0;
+    background: var(--surface);
+    color: var(--ink);
+    animation: slide-up 0.18s ease-out;
+
+    h3 {
+      margin: 0 0 10px;
+      font-size: 15px;
+    }
+
+    p {
+      color: var(--ink-3);
+    }
+  }
+
+  .viewer-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 0;
+
+    span {
+      flex: 1;
+      font-weight: 600;
+    }
+
+    time {
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+  }
+</style>

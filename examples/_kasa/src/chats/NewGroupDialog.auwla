@@ -1,0 +1,146 @@
+import { navigate } from '@auwla/router';
+import { createGroup } from '#server-functions';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import { PeoplePicker } from './PeoplePicker.auwla';
+import { AVATAR_COLORS, randomAvatarColor } from '../../shared/chat';
+
+/** Name a group, pick its colour and members, and open it. */
+export function NewGroupDialog({ onClose }: { onClose: () => void }) {
+  let dialog: HTMLDialogElement | undefined;
+  let name = '';
+  let description = '';
+  let color: (typeof AVATAR_COLORS)[number] = randomAvatarColor();
+  const selected = new Set<string>();
+
+  const form = $forms(async () => {
+    const { chatId } = await createGroup({ name, description, color, members: [...selected] });
+    onClose();
+    navigate('/chat/:id', { params: { id: chatId } });
+    return chatId;
+  });
+
+  $effect(() => {
+    if (dialog && !dialog.open) dialog.showModal();
+  });
+
+  return (
+    <dialog class="sheet" ref=dialog onClose=onClose>
+      <form class="content" onSubmit=(form.submit)>
+        <header>
+          <h2>"New group"</h2>
+          <button type="button" class="icon-button" onClick=onClose aria-label="Close"><Icon name="close" /></button>
+        </header>
+
+        <div class="identity">
+          <Avatar name={name || 'Group'} color=color group={name === ''} size={64} />
+          <div class="fields">
+            <input
+              class="field"
+              value=name
+              onInput=((event: InputEvent) => (name = (event.currentTarget as HTMLInputElement).value))
+              placeholder="Group name"
+              aria-label="Group name"
+              maxlength={40}
+              required
+            />
+            <div class="colors" role="radiogroup" aria-label="Group colour">
+              for (const option of AVATAR_COLORS) {
+                <button
+                  key=option
+                  type="button"
+                  role="radio"
+                  class="swatch"
+                  aria-checked={option === color}
+                  aria-label="Colour {option}"
+                  style="--swatch: {option}"
+                  onClick=(() => (color = option))
+                />
+              }
+            </div>
+          </div>
+        </div>
+
+        <input
+          class="field"
+          value=description
+          onInput=((event: InputEvent) => (description = (event.currentTarget as HTMLInputElement).value))
+          placeholder="What's it about? (optional)"
+          aria-label="Description"
+          maxlength={140}
+        />
+
+        <div class="members">
+          <span class="label">"Members · {selected.size} selected"</span>
+          <PeoplePicker selected=selected />
+        </div>
+
+        for (const failure of form.errors) {
+          <p class="error-text" role="alert">failure.message</p>
+        }
+
+        <button class="button" type="submit" disabled=(form.pending || name.trim() === '' || selected.size === 0)>
+          form.pending ? "Creating…" : "Create group"
+        </button>
+      </form>
+    </dialog>
+  );
+}
+
+<style>
+  .content {
+    display: grid;
+    gap: 14px;
+    padding: 18px 20px 20px;
+    overflow-y: auto;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    h2 {
+      margin: 0;
+      font-size: 20px;
+    }
+  }
+
+  .identity {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+
+  .fields {
+    flex: 1;
+    display: grid;
+    gap: 10px;
+  }
+
+  .colors {
+    display: flex;
+    gap: 8px;
+  }
+
+  .swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--swatch);
+    box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.35);
+  }
+
+  .swatch[aria-checked='true'] {
+    outline: 2.5px solid var(--swatch);
+    outline-offset: 2px;
+  }
+
+  .label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--ink-3);
+  }
+</style>

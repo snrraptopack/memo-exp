@@ -1,0 +1,301 @@
+import { holdSystemBars } from '../lib/system-bars';
+import { getCalls } from '#server-functions';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import { acceptCall, call, followServer, hangUp, toggleCamera, toggleMute } from '../lib/calls';
+import { duration } from '../lib/time';
+import type { Me } from '../lib/types';
+
+/** Rings for incoming calls and shows the call in progress, over every screen. */
+export function CallScreen({ me }: { me: Me }) {
+  const calls = getCalls();
+  const ready = $track(calls).status === 'success';
+  let now = Date.now();
+  let minimized = false;
+
+  // Follow the server: a new ring, the other side's answer, or a hang-up.
+  $effect(() => {
+    if (ready) followServer(calls.current);
+  });
+
+  $effect(() => {
+    if (call.phase !== 'active') return;
+    const timer = setInterval(() => {
+      now = Date.now();
+    }, 1000);
+    return () => clearInterval(timer);
+  });
+
+  const peer = call.peer;
+  const showVideo = call.video && (call.phase === 'active' || call.phase === 'connecting');
+  const remoteHasVideo = call.remote !== null && call.remote.getVideoTracks().length > 0;
+  const label = call.phase === 'preparing' ? 'Starting…'
+    : call.phase === 'outgoing' ? 'Ringing…'
+      : call.phase === 'incoming' ? (call.video ? 'Incoming video call' : 'Incoming voice call')
+        : call.phase === 'connecting' ? 'Connecting…'
+          : call.phase === 'active' ? duration((now - call.connectedAt) / 1000)
+            : call.notice || 'Call ended';
+
+  // While the call fills the screen, the status bar matches its dark background.
+  const darkBars = () => holdSystemBars('#0a0f1c');
+
+  function attach(stream: MediaStream | null, muted: boolean) {
+    return (element: HTMLVideoElement | HTMLAudioElement) => {
+      element.srcObject = stream;
+      element.muted = muted;
+      void element.play?.().catch(() => {});
+    };
+  }
+
+  return (
+    <>
+      if (call.phase !== 'idle' && peer !== null) {
+        if (minimized && call.phase === 'active') {
+          <button class="pill" onClick=(() => (minimized = false))>
+            <span class="pulse-dot" />
+            "{peer.name} · {label}"
+          </button>
+        } else {
+          <section class="call {showVideo && remoteHasVideo ? 'video' : 'voice'} phase-{call.phase}" role="dialog" aria-label="Call with {peer.name}" ref=darkBars>
+            if (showVideo) {
+              <video key={`remote-${call.remote?.id ?? 'none'}`} class="remote" ref={attach(call.remote, false)} autoplay playsinline />
+            } else if (call.remote !== null) {
+              <audio key={`audio-${call.remote.id}`} ref={attach(call.remote, false)} autoplay />
+            }
+
+            <div class="center">
+              <span class="ring-wrap {call.phase === 'incoming' || call.phase === 'outgoing' ? 'ringing' : ''}">
+                <Avatar name={peer.name} color={peer.color} src={peer.avatar} size={112} />
+              </span>
+              <h2>peer.name</h2>
+              <p class="state">label</p>
+              if (call.notice !== '' && call.phase !== 'ended') {
+                <p class="notice">call.notice</p>
+              }
+            </div>
+
+            if (call.video && call.local !== null && call.local.getVideoTracks().length > 0) {
+              <video key={`local-${call.local.id}`} class="local {call.cameraOff ? 'off' : ''}" ref={attach(call.local, true)} autoplay playsinline />
+            }
+
+            <div class="controls">
+              if (call.phase === 'incoming') {
+                <button class="control decline" onClick=hangUp aria-label="Decline"><Icon name="hangup" size={28} /></button>
+                <button class="control accept" onClick=acceptCall aria-label="Accept">
+                  <Icon name={call.video ? 'video' : 'phone'} size={26} />
+                </button>
+              } else if (call.phase !== 'ended') {
+                <button class="control {call.muted ? 'on' : ''}" onClick=toggleMute aria-label={call.muted ? 'Unmute' : 'Mute'}>
+                  <Icon name={call.muted ? 'micOff' : 'mic'} size={24} />
+                </button>
+                if (call.video) {
+                  <button class="control {call.cameraOff ? 'on' : ''}" onClick=toggleCamera aria-label={call.cameraOff ? 'Turn camera on' : 'Turn camera off'}>
+                    <Icon name={call.cameraOff ? 'cameraOff' : 'camera'} size={24} />
+                  </button>
+                }
+                if (call.phase === 'active') {
+                  <button class="control" onClick=(() => (minimized = true)) aria-label="Minimise"><Icon name="arrowDown" size={24} /></button>
+                }
+                <button class="control decline" onClick=hangUp aria-label="End call"><Icon name="hangup" size={28} /></button>
+              }
+            </div>
+            <p class="secure"><Icon name="lock" size={13} />"Browser-to-browser, never stored · {me.name.split(' ')[0]}"</p>
+          </section>
+        }
+      }
+    </>
+  );
+}
+
+<style>
+  .call {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: calc(48px + env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom));
+    color: white;
+    background:
+      radial-gradient(800px 500px at 50% 0%, rgb(79 134 255 / 0.45), transparent 70%),
+      radial-gradient(600px 400px at 100% 100%, rgb(168 85 247 / 0.3), transparent 70%),
+      #0a0f1c;
+    animation: fade-in 0.2s ease-out;
+  }
+
+  .call.video {
+    background: #000;
+  }
+
+  .remote {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: #000;
+  }
+
+  .center {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    margin-top: 6vh;
+    text-align: center;
+
+    h2 {
+      margin: 18px 0 0;
+      font-size: 30px;
+      letter-spacing: -0.02em;
+    }
+  }
+
+  .video .center {
+    margin-top: 0;
+    text-shadow: 0 2px 8px rgb(0 0 0 / 0.5);
+  }
+
+  .video .ring-wrap {
+    display: none;
+  }
+
+  .video .center h2 {
+    font-size: 20px;
+    margin: 0;
+  }
+
+  .ring-wrap {
+    position: relative;
+    display: grid;
+    place-items: center;
+  }
+
+  .ringing::before,
+  .ringing::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2px solid rgb(255 255 255 / 0.5);
+    animation: ripple 1.8s infinite ease-out;
+  }
+
+  .ringing::after {
+    animation-delay: 0.9s;
+  }
+
+  .state {
+    margin: 0;
+    font-size: 16px;
+    opacity: 0.8;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .notice {
+    margin: 6px 0 0;
+    padding: 6px 12px;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 0.12);
+    font-size: 13px;
+  }
+
+  .local {
+    position: absolute;
+    right: 16px;
+    top: 16px;
+    z-index: 2;
+    width: min(28vw, 180px);
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+    border-radius: 16px;
+    background: #111;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+    transform: scaleX(-1);
+  }
+
+  .local.off {
+    opacity: 0.25;
+  }
+
+  .controls {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    gap: 18px;
+    margin-top: auto;
+  }
+
+  .control {
+    display: grid;
+    place-items: center;
+    width: 62px;
+    height: 62px;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.16);
+    color: white;
+    backdrop-filter: blur(8px);
+    transition: transform 0.12s, background 0.15s;
+  }
+
+  .control:hover {
+    background: rgb(255 255 255 / 0.26);
+  }
+
+  .control:active {
+    transform: scale(0.94);
+  }
+
+  .control.on {
+    background: white;
+    color: #0a0f1c;
+  }
+
+  .decline {
+    background: #ef4444 !important;
+  }
+
+  .accept {
+    background: #22c55e !important;
+    animation: pulse 1.4s infinite;
+  }
+
+  .secure {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 14px 0 0;
+    font-size: 12px;
+    opacity: 0.6;
+  }
+
+  .pill {
+    position: fixed;
+    left: 50%;
+    top: 12px;
+    z-index: 100;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 18px;
+    border-radius: 24px;
+    background: #16a34a;
+    color: white;
+    font-weight: 650;
+    box-shadow: var(--shadow);
+  }
+
+  .pulse-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: white;
+    animation: pulse 1.2s infinite;
+  }
+</style>

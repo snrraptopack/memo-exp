@@ -1,0 +1,119 @@
+// The bar at the bottom: the three pages, and the plus.
+import { route } from '@auwla/router';
+import { dabi } from '../model/dabi';
+
+export function TabBar({ onAdd }: { onAdd: () => void }) {
+  const place = route.pathname === '/today' ? 1 : route.pathname === '/board' ? 2 : 0;
+
+  return (
+    <div class="bar">
+      <nav class="tabs">
+        <span class="here" style="transform: translateX({place * 100}%);" />
+        <a class="tab" route-to="/">"Deck"</a>
+        <a class="tab" route-to="/today">
+          "Today"
+          if (dabi.today.length > 0) {
+            <span class="count" key={dabi.today.length}>dabi.today.length</span>
+          }
+        </a>
+        <a class="tab" route-to="/board">"Board"</a>
+      </nav>
+      <button class="add" aria-label="Write an idea" onClick=onAdd>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+<style>
+  .bar {
+    position: absolute;
+    left: 20px;
+    right: 20px;
+    bottom: 20px;
+    display: flex;
+    gap: 10px;
+    z-index: 10;
+  }
+
+  .tabs {
+    position: relative;
+    flex: 1;
+    display: flex;
+    height: 64px;
+    padding: 6px;
+    border-radius: 99px;
+    background: var(--ink);
+  }
+
+  .here {
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    width: calc((100% - 12px) / 3);
+    height: 52px;
+    border-radius: 99px;
+    background: var(--sun);
+    transition: transform 380ms var(--bounce);
+  }
+
+  .tab {
+    position: relative;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    color: #ffffff;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+    transition: color 200ms ease;
+  }
+
+  .tab[aria-current='page'] {
+    color: var(--ink);
+  }
+
+  .count {
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 99px;
+    background: var(--tomato);
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 21px;
+    text-align: center;
+    animation: count-in 360ms var(--bounce);
+  }
+
+  .add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: var(--sun);
+    transition: transform 200ms var(--bounce);
+  }
+
+  .add:active {
+    transform: scale(0.88) rotate(45deg);
+  }
+
+  .add svg {
+    width: 28px;
+    height: 28px;
+  }
+</style>
+
+<style global>
+  @keyframes count-in {
+    from { transform: scale(0.2); }
+  }
+</style>

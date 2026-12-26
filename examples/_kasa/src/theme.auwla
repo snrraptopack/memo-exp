@@ -1,0 +1,348 @@
+// Colours, type and resets for the whole app. Imported once, from App.auwla.
+
+<style global>
+  :root {
+    color-scheme: light;
+    --font: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --text-size: 15px;
+
+    --accent: #2f6bff;
+    --accent-strong: #1f55e0;
+    --accent-soft: #e8efff;
+    --on-accent: #ffffff;
+    --online: #22c55e;
+    --danger: #e5484d;
+    --danger-soft: #fdecec;
+    --warn: #f59e0b;
+
+    --bg: #eef1f6;
+    --surface: #ffffff;
+    --surface-2: #f6f7fb;
+    --surface-3: #eceff5;
+    --hover: #f1f3f8;
+    --line: #e5e8ef;
+    --line-strong: #cfd5e1;
+    --ink: #111827;
+    --ink-2: #4b5565;
+    --ink-3: #8a93a6;
+
+    --bubble-in: #ffffff;
+    --bubble-out: #2f6bff;
+    --bubble-out-ink: #ffffff;
+    --bubble-out-meta: rgb(255 255 255 / 0.75);
+    --chat-bg: #e9edf5;
+    --pattern: rgb(47 107 255 / 0.07);
+    --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06);
+    --shadow: 0 8px 30px rgb(16 24 40 / 0.12);
+    --shadow-lg: 0 24px 60px rgb(16 24 40 / 0.22);
+    --radius: 18px;
+  }
+
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --accent: #5b8cff;
+    --accent-strong: #7aa2ff;
+    --accent-soft: #1c2a4d;
+    --bg: #07090f;
+    --surface: #10141d;
+    --surface-2: #161b26;
+    --surface-3: #1d2330;
+    --hover: #1a202c;
+    --line: #232a38;
+    --line-strong: #323b4d;
+    --ink: #eef1f7;
+    --ink-2: #b4bccb;
+    --ink-3: #7c8699;
+    --bubble-in: #1b2130;
+    --bubble-out: #3b6cf0;
+    --chat-bg: #0b0f17;
+    --pattern: rgb(91 140 255 / 0.07);
+    --danger-soft: #3a1618;
+    --shadow: 0 8px 30px rgb(0 0 0 / 0.45);
+    --shadow-lg: 0 24px 60px rgb(0 0 0 / 0.6);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root[data-theme='system'] {
+      color-scheme: dark;
+      --accent: #5b8cff;
+      --accent-strong: #7aa2ff;
+      --accent-soft: #1c2a4d;
+      --bg: #07090f;
+      --surface: #10141d;
+      --surface-2: #161b26;
+      --surface-3: #1d2330;
+      --hover: #1a202c;
+      --line: #232a38;
+      --line-strong: #323b4d;
+      --ink: #eef1f7;
+      --ink-2: #b4bccb;
+      --ink-3: #7c8699;
+      --bubble-in: #1b2130;
+      --bubble-out: #3b6cf0;
+      --chat-bg: #0b0f17;
+      --pattern: rgb(91 140 255 / 0.07);
+      --danger-soft: #3a1618;
+      --shadow: 0 8px 30px rgb(0 0 0 / 0.45);
+      --shadow-lg: 0 24px 60px rgb(0 0 0 / 0.6);
+    }
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--font);
+    font-size: var(--text-size);
+    line-height: 1.45;
+    color: var(--ink);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overflow: hidden;
+  }
+
+  #root {
+    height: 100dvh;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+    border: none;
+    background: none;
+    padding: 0;
+  }
+
+  button:disabled {
+    cursor: default;
+  }
+
+  a {
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+
+  /* Thin scrollbars that match the surface. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Shared controls. */
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 42px;
+    padding: 0 18px;
+    border-radius: 12px;
+    font-weight: 600;
+    background: var(--accent);
+    color: var(--on-accent);
+    transition: background 0.15s, transform 0.1s, opacity 0.15s;
+  }
+
+  .button:hover:not(:disabled) {
+    background: var(--accent-strong);
+  }
+
+  .button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .button:disabled {
+    opacity: 0.55;
+  }
+
+  .button.secondary {
+    background: var(--surface-3);
+    color: var(--ink);
+  }
+
+  .button.secondary:hover:not(:disabled) {
+    background: var(--line);
+  }
+
+  .button.danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .icon-button {
+    display: inline-grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    color: var(--ink-2);
+    transition: background 0.15s, color 0.15s;
+  }
+
+  .icon-button:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  .icon-button.active {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .field {
+    width: 100%;
+    height: 44px;
+    padding: 0 14px;
+    border-radius: 12px;
+    border: 1.5px solid var(--line);
+    background: var(--surface-2);
+    outline: none;
+    transition: border-color 0.15s, background 0.15s;
+  }
+
+  .field:focus {
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+
+  textarea.field {
+    height: auto;
+    padding: 10px 14px;
+    resize: vertical;
+  }
+
+  .search-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 12px;
+    background: var(--surface-3);
+    color: var(--ink-3);
+  }
+
+  .search-field input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: none;
+    color: var(--ink);
+  }
+
+  .error-text {
+    color: var(--danger);
+    font-size: 0.9em;
+    margin: 6px 0 0;
+  }
+
+  .muted-text {
+    color: var(--ink-3);
+  }
+
+  dialog.sheet {
+    border: none;
+    padding: 0;
+    border-radius: 22px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--shadow-lg);
+    width: min(440px, calc(100vw - 24px));
+    max-height: min(680px, calc(100dvh - 32px));
+    overflow: hidden;
+  }
+
+  dialog.sheet[open] {
+    display: flex;
+    flex-direction: column;
+    animation: sheet-in 0.18s ease-out;
+  }
+
+  dialog.sheet::backdrop {
+    background: rgb(8 12 20 / 0.5);
+    backdrop-filter: blur(3px);
+  }
+
+  @keyframes sheet-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  }
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+  }
+
+  @keyframes pop-in {
+    from { opacity: 0; transform: scale(0.92); }
+  }
+
+  @keyframes slide-up {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 0.35; transform: translateY(0); }
+    50% { opacity: 1; transform: translateY(-2px); }
+  }
+
+  @keyframes ripple {
+    from { transform: scale(0.9); opacity: 0.55; }
+    to { transform: scale(1.9); opacity: 0; }
+  }
+
+  @keyframes shimmer {
+    from { background-position: 100% 0; }
+    to { background-position: -50% 0; }
+  }
+
+  @keyframes leave-fade {
+    to { opacity: 0; transform: scale(0.97); }
+  }
+
+  .leaving {
+    animation: leave-fade 0.16s ease-in forwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>

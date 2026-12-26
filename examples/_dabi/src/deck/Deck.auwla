@@ -1,0 +1,172 @@
+// The deck: one card at a time, thrown to today or to later.
+import { dabi, MOST_IN_A_DAY } from '../model/dabi';
+import { Character } from '../shared/Character.auwla';
+import { say } from '../shared/toast';
+import { IdeaCard, type Side, type Throw } from './IdeaCard.auwla';
+
+const CARDS_SHOWN = 3;
+
+export function Deck() {
+  const shown = dabi.deck.slice(0, CARDS_SHOWN);
+  const throws = new Map<string, Throw>();
+
+  function mayGo(side: Side): boolean {
+    if (side === 'yes' && dabi.isFull) {
+      say(`${MOST_IN_A_DAY} is plenty for one day`);
+      return false;
+    }
+    return true;
+  }
+
+  function gone(side: Side) {
+    if (side === 'yes') {
+      dabi.take();
+    } else {
+      dabi.later();
+    }
+  }
+
+  function throwTop(side: Side) {
+    const top = dabi.deck[0];
+    if (top !== undefined) {
+      throws.get(`${top.id}-${top.turn}`)?.(side);
+    }
+  }
+
+  return (
+    <section class="deck">
+      <header class="head">
+        <h1>"What about today?"</h1>
+      </header>
+
+      <div class="pile">
+        for (const [depth, card] of shown.entries()) {
+          <IdeaCard
+            key="{card.id}-{card.turn}"
+            card=card
+            depth=depth
+            mayGo=mayGo
+            onGone=gone
+            onReady={(id, throwIt) => throws.set(id, throwIt)}
+          />
+        }
+
+        if (shown.length === 0) {
+          <div class="empty">
+            <div class="alone"><Character kind="pebble" tone="sun" mood="happy" /></div>
+            <h2>"That was the whole deck"</h2>
+            <p>"Write an idea of your own with the plus below."</p>
+          </div>
+        }
+      </div>
+
+      <div class="choices">
+        <button class="choice later" onClick={() => throwTop('later')}>"Later"</button>
+        <button class="undo" aria-label="Take the last one back" disabled={dabi.last === undefined} onClick={() => dabi.undo()}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 5L4 9l4 4" />
+            <path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3" />
+          </svg>
+        </button>
+        <button class="choice yes" onClick={() => throwTop('yes')}>"Today"</button>
+      </div>
+    </section>
+  );
+}
+
+<style>
+  .deck {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 20px 20px 108px;
+  }
+
+  .head {
+    padding: 0 4px 20px;
+  }
+
+  @media (max-height: 720px) {
+    .head h1 {
+      font-size: 36px;
+      white-space: nowrap;
+    }
+  }
+
+  .pile {
+    position: relative;
+    flex: 1;
+    margin-bottom: 44px;
+    animation: rise-in 420ms var(--settle);
+  }
+
+  .choices {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .choice {
+    flex: 1;
+    height: 58px;
+    border-radius: 99px;
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    transition: transform 160ms var(--bounce);
+  }
+
+  .choice:active,
+  .undo:active {
+    transform: scale(0.93);
+  }
+
+  .later {
+    background: var(--white);
+  }
+
+  .yes {
+    background: var(--ink);
+    color: var(--sun);
+  }
+
+  .undo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    transition: transform 160ms var(--bounce), opacity 160ms ease;
+  }
+
+  .undo:disabled {
+    opacity: 0.25;
+  }
+
+  .undo svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    height: 100%;
+    text-align: center;
+  }
+
+  .empty h2 {
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+  }
+
+  .alone {
+    width: 150px;
+    margin-bottom: 12px;
+  }
+</style>

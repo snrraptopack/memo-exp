@@ -1,0 +1,48 @@
+import './theme.auwla';
+import { AddIdea } from './add/AddIdea.auwla';
+import { Board } from './board/Board.auwla';
+import { Deck } from './deck/Deck.auwla';
+import { dabi } from './model/dabi';
+import { Sparks } from './shared/Sparks.auwla';
+import { TabBar } from './shared/TabBar.auwla';
+import { Toast } from './shared/Toast.auwla';
+import { Today } from './today/Today.auwla';
+import { Welcome } from './welcome/Welcome.auwla';
+
+export function App() {
+  let isWriting = false;
+
+  return (
+    <div class="app">
+      if (dabi.welcomed) {
+        <main class="page">
+          <Deck route="/" />
+          <Today route="/today" />
+          <Board route="/board" />
+        </main>
+        <TabBar onAdd={() => { isWriting = true; }} />
+        if (isWriting) {
+          <AddIdea onClose={() => { isWriting = false; }} />
+        }
+      } else {
+        <Welcome />
+      }
+      <Toast />
+      <Sparks />
+    </div>
+  );
+}
+
+<style>
+  .app {
+    position: relative;
+    height: 100%;
+    max-width: 480px;
+    margin: 0 auto;
+    overflow: hidden;
+  }
+
+  .page {
+    height: 100%;
+  }
+</style>

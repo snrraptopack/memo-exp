@@ -1,0 +1,143 @@
+import { holdSystemBars, topColour } from '../lib/system-bars';
+import { postStory } from '#server-functions';
+import { Icon } from '../components/Icon.auwla';
+import { STORY_BACKGROUNDS } from '../../shared/chat';
+
+/** Writes a text status on a coloured background. */
+export function StoryComposer({ onClose }: { onClose: () => void }) {
+  let dialog: HTMLDialogElement | undefined;
+  let text = '';
+  let backgroundIndex = 0;
+  const background = STORY_BACKGROUNDS[backgroundIndex];
+
+  const form = $forms(async () => {
+    await postStory({ kind: 'text', text, background, media: null });
+    dialog?.close();
+    return true;
+  });
+
+  $effect(() => {
+    if (dialog && !dialog.open) dialog.showModal();
+  });
+
+  // The status bar takes the colour at the top of the chosen background.
+  $effect(() => holdSystemBars(topColour(background)));
+
+  function nextBackground() {
+    backgroundIndex = (backgroundIndex + 1) % STORY_BACKGROUNDS.length;
+  }
+
+  return (
+    <dialog class="composer" ref=dialog onClose=onClose style="background: {background}">
+      <form class="frame" onSubmit=(form.submit)>
+        <header>
+          <button type="button" class="icon-button" onClick=(() => dialog?.close()) aria-label="Close"><Icon name="close" /></button>
+          <button type="button" class="icon-button" onClick=nextBackground aria-label="Change colour"><Icon name="sparkle" /></button>
+        </header>
+        <textarea
+          value=text
+          onInput=((event: InputEvent) => (text = (event.currentTarget as HTMLTextAreaElement).value))
+          placeholder="Type a status"
+          aria-label="Status text"
+          maxlength={280}
+          autofocus
+        />
+        <footer>
+          for (const failure of form.errors) {
+            <p role="alert">failure.message</p>
+          }
+          <span class="count">"{text.length}/280"</span>
+          <button type="submit" class="post" disabled=(text.trim() === '' || form.pending) aria-label="Post status">
+            <Icon name="send" size={22} />
+          </button>
+        </footer>
+      </form>
+    </dialog>
+  );
+}
+
+<style>
+  .composer {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    color: white;
+    transition: background 0.3s;
+  }
+
+  .composer[open] {
+    display: block;
+    animation: fade-in 0.15s ease-out;
+  }
+
+  .frame {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: calc(12px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
+  }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+
+    .icon-button {
+      color: white;
+      background: rgb(0 0 0 / 0.15);
+    }
+  }
+
+  textarea {
+    flex: 1;
+    border: none;
+    outline: none;
+    resize: none;
+    background: none;
+    color: white;
+    font-size: 32px;
+    font-weight: 650;
+    text-align: center;
+    padding-top: 22vh;
+  }
+
+  textarea::placeholder {
+    color: rgb(255 255 255 / 0.6);
+  }
+
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
+
+    p {
+      margin: 0 auto 0 0;
+    }
+  }
+
+  .count {
+    opacity: 0.75;
+    font-size: 13px;
+  }
+
+  .post {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: white;
+    color: #2f6bff;
+    box-shadow: 0 8px 20px rgb(0 0 0 / 0.25);
+  }
+
+  .post:disabled {
+    opacity: 0.6;
+  }
+</style>

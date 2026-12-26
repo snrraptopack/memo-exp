@@ -1,0 +1,12 @@
+{
+  "name": "dabi",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "auwla dev",
+    "build": "auwla build",
+    "desktop": "auwla desktop",
+    "android": "auwla android",
+    "check": "auwla types && tsc --runExternalCode"
+  }
+}

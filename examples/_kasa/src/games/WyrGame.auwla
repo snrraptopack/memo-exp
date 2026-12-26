@@ -1,0 +1,202 @@
+import type { Game, Play, WyrBoard } from './types';
+
+/** Both choose in secret, then see whether they matched. */
+export function WyrGame({ game, board, play }: { game: Game; board: WyrBoard; play: Play }) {
+  const seat = game.seat;
+  const done = board.index >= board.questions.length;
+  const current = done ? null : board.questions[board.index];
+  const otherSeat = seat === 1 ? 0 : 1;
+  const otherName = game.players[otherSeat]?.name.split(' ')[0] ?? 'They';
+  const names = [game.players[0]?.name.split(' ')[0] ?? '', game.players[1]?.name.split(' ')[0] ?? ''];
+  const past = board.questions.slice(0, board.index).map((question, index) => ({
+    question,
+    first: board.answers[0][index],
+    second: board.answers[1][index],
+  })).reverse();
+  let showAll = false;
+  const shown = showAll ? past : past.slice(0, 3);
+
+  return (
+    <div class="wyr">
+      if (current !== null && game.status === 'active') {
+        <p class="lead">"Would you rather… ({board.index + 1}/{board.questions.length})"</p>
+        if (seat !== null && board.mine === null) {
+          <div class="options" key={board.index}>
+            <button class="option a" onClick=(() => play({ choice: 0 }))>current[0]</button>
+            <span class="or">"or"</span>
+            <button class="option b" onClick=(() => play({ choice: 1 }))>current[1]</button>
+          </div>
+        } else if (seat !== null) {
+          <div class="chosen">
+            <span>"You chose: "</span>
+            <strong>current[board.mine ?? 0]</strong>
+            <p class="muted-text">"Waiting for {otherName}…"</p>
+          </div>
+        } else {
+          <p class="muted-text center">"Both players are choosing…"</p>
+        }
+      } else if (done) {
+        <div class="result">
+          <span class="big">"{board.matches}/{board.questions.length}"</span>
+          <p>board.matches >= 6 ? "You two think alike! 💞" : board.matches >= 3 ? "Some things in common 😄" : "Opposites attract? 🤔"</p>
+        </div>
+      }
+
+      if (past.length > 0) {
+        <section class="log">
+          <h3 class="log-head"><span>"Rounds"</span><span>"{board.matches} matched"</span></h3>
+          <ol class="history">
+            for (const [index, entry] of shown.entries()) {
+              <li key={board.index - index} class={entry.first === entry.second ? 'match' : ''}>
+                <span class="mark">entry.first === entry.second ? "✓" : "✗"</span>
+                <span class="pair">
+                  <span>"{names[0]}: {entry.question[entry.first]}"</span>
+                  <span>"{names[1]}: {entry.question[entry.second]}"</span>
+                </span>
+              </li>
+            }
+          </ol>
+          if (past.length > 3) {
+            <button class="more" onClick=(() => (showAll = !showAll))>showAll ? "Show less" : "Show all {past.length}"</button>
+          }
+        </section>
+      }
+    </div>
+  );
+}
+
+<style>
+  .wyr {
+    display: grid;
+    gap: 12px;
+  }
+
+  .lead {
+    margin: 0;
+    text-align: center;
+    font-weight: 700;
+  }
+
+  .center {
+    text-align: center;
+  }
+
+  .options {
+    display: grid;
+    gap: 8px;
+    animation: slide-up 0.2s ease-out;
+  }
+
+  .option {
+    padding: 18px 14px;
+    border-radius: 18px;
+    font-size: 17px;
+    font-weight: 700;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    border: 2px solid transparent;
+    transition: border-color 0.12s, background 0.12s;
+  }
+
+  .option:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .or {
+    text-align: center;
+    font-weight: 700;
+    color: var(--ink-3);
+  }
+
+  .chosen {
+    text-align: center;
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--surface-2);
+
+    p {
+      margin: 6px 0 0;
+    }
+  }
+
+  .result {
+    display: grid;
+    justify-items: center;
+
+    p {
+      margin: 0;
+      font-weight: 650;
+    }
+  }
+
+  .big {
+    font-size: 48px;
+    font-weight: 800;
+    color: var(--accent);
+  }
+
+  .history {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+
+    li {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      font-size: 13.5px;
+    }
+  }
+
+  .mark {
+    font-weight: 800;
+    color: var(--danger);
+  }
+
+  .match .mark {
+    color: var(--online);
+  }
+
+  .pair {
+    display: grid;
+  }
+  /* Past rounds: the latest few, the rest on request, so the page doesn't keep growing. */
+  .log {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .log-head {
+    display: flex;
+    justify-content: space-between;
+    margin: 0 4px;
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+
+  .more {
+    justify-self: center;
+    padding: 4px 12px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--accent);
+  }
+
+  .more:hover {
+    background: var(--hover);
+  }
+</style>

@@ -1,0 +1,105 @@
+// Colours, type and resets for the whole app. Imported once, from App.auwla.
+
+<style global>
+  :root {
+    --paper: #f4f3ee;
+    --white: #ffffff;
+    --ink: #16140f;
+    --muted: #77736a;
+    --line: #dfdcd1;
+
+    --sun: #ffd21e;
+    --tomato: #ff6b47;
+    --leaf: #1c7c4a;
+    --sky: #a9d4ff;
+    --blush: #ffc4d6;
+
+    --bounce: cubic-bezier(0.3, 1.5, 0.5, 1);
+    --settle: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.35;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  p {
+    margin: 0;
+  }
+
+  h1 {
+    font-size: 44px;
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 0.96;
+  }
+
+  button {
+    border: none;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: 3px;
+  }
+
+  .tone-sun { background-color: var(--sun); }
+  .tone-tomato { background-color: var(--tomato); }
+  .tone-leaf { background-color: var(--leaf); }
+  .tone-sky { background-color: var(--sky); }
+  .tone-blush { background-color: var(--blush); }
+
+  @keyframes rise-in {
+    from { opacity: 0; transform: translateY(26px); }
+  }
+
+  /* The last card of a pile comes out from behind the others. No card is ever see-through on top of another. */
+  @keyframes deal {
+    from { transform: translateY(-20px); }
+  }
+
+  @keyframes land {
+    0% { opacity: 0; transform: translateY(-160px) scale(1.5); }
+    60% { opacity: 1; transform: translateY(0) scale(0.88); }
+    80% { transform: scale(1.07); }
+    100% { transform: scale(1); }
+  }
+
+  @keyframes fade-away {
+    to { opacity: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>
