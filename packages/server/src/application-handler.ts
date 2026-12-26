@@ -23,6 +23,8 @@ import {
   type RequestScope,
 } from './http-router';
 import { makeServerPageFetch } from './handler-results';
+import { hostText, textResponse } from './json-check';
+import { renderForDocument } from './render';
 import {
   composeDocumentStream,
   loadDocumentTemplate,
@@ -411,15 +413,20 @@ function createServerFetch<
   }) as typeof globalThis.fetch;
 }
 
-function htmlResponse(body: BodyInit | null, init: ResponseInit = {}): Response {
+/**
+ * A page can hold one person's data. It may stay in their browser (Back restores it at once) and
+ * nowhere else; `no-store` would take Back away.
+ */
+const PAGE_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-cache' };
+
+function htmlResponse(body: string | ReadableStream<Uint8Array>, init: ResponseInit = {}): Response {
+  const made = typeof body === 'string' ? hostText(body, PAGE_HEADERS, init) : undefined;
+  if (made !== undefined) return made;
   const headers = new Headers(init.headers);
-  if (!headers.has('content-type')) {
-    headers.set('content-type', 'text/html; charset=utf-8');
+  for (const [name, value] of Object.entries(PAGE_HEADERS)) {
+    if (!headers.has(name)) headers.set(name, value);
   }
-  // A page can hold one person's data. It may stay in their browser (Back restores it at once) and
-  // nowhere else; `no-store` would take Back away.
-  if (!headers.has('cache-control')) headers.set('cache-control', 'private, no-cache');
-  return new Response(body, { ...init, headers });
+  return typeof body === 'string' ? textResponse(body, { ...init, headers }) : new Response(body, { ...init, headers });
 }
 
 /** How a render ended, as a trace says it (`trace.ts`). */
@@ -554,6 +561,28 @@ async function renderPage<
       );
     }
 
+    if (waitsForRender) {
+      // The page waits for all its data anyway, so it waits for its render too before answering
+      // (FINALIZE N1): a render that throws answers 500, not an empty page with 200 that a
+      // crawler would index. The document still goes with it, its outlet empty, so the browser
+      // renders the page itself, as a component that needs the browser expects.
+      const page = await renderForDocument(target.component, renderOptions);
+      const prefix = withCspNonce(withPageHead(withRouteStyles(template.prefix, page.routeComponents, options.routeStyles), page.head), nonce);
+      if (page.failure !== undefined) {
+        const { error } = page.failure;
+        report(failureOutcome(error, context.request), { error });
+        return htmlResponse(prefix + (developmentRenderFailure(error, context.url) ?? '') + template.suffix, {
+          ...options.init,
+          status: 500,
+        });
+      }
+      settled(page.settlement!);
+      return htmlResponse(
+        prefix + page.html + template.suffix,
+        page.status === undefined ? options.init : { ...options.init, status: page.status },
+      );
+    }
+
     const application = prepareRenderToReadableStream(target.component, renderOptions);
     // Commit only once preparation has decided the response: redirects and
     // gate failures still produce their own status through the error path.
@@ -565,30 +594,9 @@ async function renderPage<
     // head tags of its own, and the stream reports the failure, as before head tags existed.
     const head = await application.head.catch(() => []);
     const prefix = withCspNonce(withPageHead(withRouteStyles(template.prefix, routeComponents, options.routeStyles), head), nonce);
-    if (waitsForRender) {
-      // The page waits for all its data anyway, so it waits for its render too before answering
-      // (FINALIZE N1): a render that throws answers 500, not an empty page with 200 that a
-      // crawler would index. The document still goes with it, its outlet empty, so the browser
-      // renders the page itself, as a component that needs the browser expects. Nothing waits on
-      // a reader here: only `stream` mode's regions do.
-      const failed = await application.ready.then(
-        (settlement) => { settled(settlement); return undefined; },
-        (error: unknown) => ({ error }),
-      );
-      if (failed !== undefined) {
-        report(failureOutcome(failed.error, context.request), { error: failed.error });
-        // The render is over; release its unread stream.
-        void application.stream.cancel().catch(() => {});
-        return htmlResponse(prefix + (developmentRenderFailure(failed.error, context.url) ?? '') + template.suffix, {
-          ...options.init,
-          status: 500,
-        });
-      }
-    } else {
-      application.ready.then(settled, (error: unknown) => {
-        report(failureOutcome(error, context.request), { error });
-      });
-    }
+    application.ready.then(settled, (error: unknown) => {
+      report(failureOutcome(error, context.request), { error });
+    });
     return htmlResponse(
       composeDocumentStream({
         prefix,
