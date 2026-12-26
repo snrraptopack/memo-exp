@@ -87,6 +87,10 @@ it("gives a link's whole address, from the page shown, and the written one as an
   expect(link.href).toBe('/orders');
   link.href = 'https://shop.test';
   expect(link.getAttribute('href')).toBe('https://shop.test');
+  // The rest of a link is there too, empty when it has none: code asks `link.target.toLowerCase()`.
+  expect([link.target, link.rel, link.download]).toEqual(['', '', '']);
+  link.download = 'notes.txt';
+  expect(link.getAttribute('download')).toBe('notes.txt');
   expect(link.href).toBe('https://shop.test/');
 
   setLinkFollower(() => {}, () => 'https://shop.test/orders/7?tab=1');

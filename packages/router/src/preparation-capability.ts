@@ -1,4 +1,5 @@
 /** Navigation discovers preparation work without importing its execution code. */
+import { browserWindow } from './route-environment';
 import type { RouteMatch } from './types';
 import type { RoutedPreparationInput, RoutedPreparationOutcome, RoutedPreparationMetadata } from './preparation';
 import type { CoreRouteRuntime as RouteRuntime } from './runtime';
@@ -34,11 +35,10 @@ const RELOADED = 'auwla:reloaded-for-module';
  * browser's import fails with a `TypeError`. The page is loaded anew at the destination, where the
  * new files are. Once: if that page fails the same way within 30 seconds, the error stands.
  *
- * A native app has all of its files in it, so there the error always stands. It is told by its having no `sessionStorage`:
- * a browser has the name even where it refuses it.
+ * A native app has all of its files in it, so there the error always stands.
  */
 function loadAnew(error: unknown, href: string): boolean {
-  if (!(error instanceof TypeError) || typeof window === 'undefined' || typeof location === 'undefined' || !('sessionStorage' in window)) return false;
+  if (!(error instanceof TypeError) || browserWindow() === undefined || typeof location === 'undefined') return false;
   // Navigation stays on this origin: only the path, query and hash of the destination matter.
   const destination = new URL(href, location.href);
   const target = new URL(destination.pathname + destination.search + destination.hash, location.href).href;

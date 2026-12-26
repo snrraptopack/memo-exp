@@ -25,7 +25,7 @@ import {
 import { generateHistoryKey, unwrapHistoryState, wrapHistoryState, type HistoryPosition } from './history-state';
 import { createHistoryHost } from './history-host';
 import { createNavigationHost } from './navigation-host';
-import { supportsNavigationAPI, type RouteEnvironment } from './route-environment';
+import { browserWindow, supportsNavigationAPI, type RouteEnvironment } from './route-environment';
 import type { RouteBrowserHost, RouteHostContext } from './route-host';
 import { prepareKnownMatches, sameMatches, sameMatchesAndTable } from './route-matches';
 import { readonlyQuery } from './route-query';
@@ -156,11 +156,8 @@ export function createRouteRuntime(
   normalizeMatches: (matches: readonly RouteMatch[]) => PreparedRouteMatches = prepareKnownMatches,
 ): CoreRouteRuntime {
   let prepareMatches = normalizeMatches;
-  /**
-   * The browser page this router drives. None on a server, and none for a host that gives its own page (`page`): a native
-   * app has a `window` too, and yet its host keeps the history, scrolls, and has a screen reader hear of a new page.
-   */
-  const browser = options.page !== undefined || typeof window === 'undefined' ? undefined : window;
+  /** The browser page this router drives. None for a host that gives its own (`page`). */
+  const browser = options.page !== undefined ? undefined : browserWindow();
   const environment: RouteEnvironment = options.environment ?? ((browser ?? {}) as unknown as RouteEnvironment);
   const routeHistory = options.routeHistory;
   /** Replaced once by a compiled application that declares its base (`replaceBasePath`). */

@@ -320,7 +320,7 @@ describe('a route file gone after a deploy', () => {
 
   it('leaves the error as it is in a native app, whose files do not change', async () => {
     const assigned = browser();
-    // It has a window, and nothing in it that lasts for the session.
+    // It has a window, without a history.
     stubGlobal('window', { location: globalThis.location });
     const app = runtime(missing);
     const result = app.navigate('/page');

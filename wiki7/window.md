@@ -43,10 +43,15 @@ second look finds more, the page is written again with it.
 
 `typeof window` no longer tells a browser from a native app, so Auwla's own packages ask for what they mean:
 
-- The **router** gets the page to mark from the native app (`page` in `createRouteRuntime`). With it, it leaves the browser's history, the
-  scrolling and the announcing alone.
-- After a deploy a browser may ask for a file that is gone, and **the router loads the page anew**, once. It notes that in
-  `sessionStorage`. A native page has none and all of its files, so the error stands, and it does not start over for ever.
+- The **router** drives a browser's page only where there is a `history` (`browserWindow` in
+  [route-environment.ts](../packages/router/src/route-environment.ts)), and all of it asks that one function. A router starts as its
+  module loads, before the native page has given it anything. When it took any `window` for a browser's, it heard each pressed link as
+  a browser's router does, and ended with an error.
+- After a deploy a browser may ask for a file that is gone, and **the router loads the page anew**. A native page has all of its files, so
+  there the error stands, and the app does not start over for ever.
+
+An error in a listener on `window` does not stop the page, so a check of what is shown may pass all the same. The smoke checks
+([run.ts](../packages/universal/tests/smoke/run.ts)) fail for any error that nothing caught.
 
 ## The observers
 

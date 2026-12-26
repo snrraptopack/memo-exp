@@ -5,13 +5,13 @@ import { createRoutePreparationTransaction } from './preparation';
 import { prepareRouteModules } from './route-modules';
 import { installRoutePreparationRunner, installRouteModuleLoader } from './preparation-capability';
 import { exposeRouteRuntime } from './runtime-controls';
-import type { RouteEnvironment } from './route-environment';
+import { browserWindow, type RouteEnvironment } from './route-environment';
 import type { RouteRuntime, RouteRuntimeOptions } from './runtime';
 import { validateRouteMatches } from './match-validation';
 import { noteOwnBasePath, noteOwnRoutes } from './own-routes';
 
 export function createRouteRuntime(
-  optionsOrEnvironment: RouteEnvironment | RouteRuntimeOptions = typeof window === 'undefined' ? {} : (window as unknown as RouteEnvironment),
+  optionsOrEnvironment: RouteEnvironment | RouteRuntimeOptions = (browserWindow() ?? {}) as unknown as RouteEnvironment,
 ): RouteRuntime {
   installRoutePreparationRunner(createRoutePreparationTransaction);
   installRouteModuleLoader(prepareRouteModules);

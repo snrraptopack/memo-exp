@@ -40,13 +40,35 @@ const AUWLA = join(REPOSITORY, 'packages', 'vite', 'dist', 'cli.js');
 /** Where the starters are written, each in a folder named as its app: `tasks`, `notes`. */
 const STARTERS = join(BUNDLES, 'starters');
 
+/** How Lynx writes down an error that nothing caught, such as one in a listener. */
+const UNCAUGHT = /\bexception: .+/;
+
+/**
+ * Run a command and show its output. What it ended with: 0 when all is well. An error that nothing caught fails it too:
+ * the page goes on after one, so what the check looks at may still be right.
+ */
+function outcomeOf(what: string, command: string, args: readonly string[]): number {
+  console.log(`\n${what}`);
+  const { status, stdout, stderr } = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, cwd: SMOKE_FOLDER });
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+
+  const uncaught = UNCAUGHT.exec(stdout + stderr)?.[0];
+  if (uncaught !== undefined) {
+    console.error(`An error that nothing caught: ${uncaught}`);
+  }
+  if (status !== 0 || uncaught !== undefined) {
+    console.error(`${what} failed.`);
+    return status || 1;
+  }
+  return 0;
+}
+
 /** Run a command, showing its output; stop everything when it fails. */
 function run(what: string, command: string, args: readonly string[]): void {
-  console.log(`\n${what}`);
-  const result = spawnSync(command, args, { stdio: 'inherit', cwd: SMOKE_FOLDER });
-  if (result.status !== 0) {
-    console.error(`${what} failed.`);
-    process.exit(result.status ?? 1);
+  const status = outcomeOf(what, command, args);
+  if (status !== 0) {
+    process.exit(status);
   }
 }
 
@@ -187,8 +209,7 @@ for (let attempt = 0; ; attempt++) {
   await new Promise((wait) => setTimeout(wait, 200));
 }
 // Not `run`, which ends the process on a failure: the server must be stopped either way.
-console.log('\nChecking the universal full-stack starter on the desktop');
-const notesChecked = spawnSync(process.execPath, [
+const notesOutcome = outcomeOf('Checking the universal full-stack starter on the desktop', process.execPath, [
   LYNXTRON,
   join(SMOKE_FOLDER, 'desktop-smoke.js'),
   '--app',
@@ -197,11 +218,10 @@ const notesChecked = spawnSync(process.execPath, [
   join(BUNDLES, 'notes', 'notes.bundle'),
   '--server',
   origin,
-], { stdio: 'inherit', cwd: SMOKE_FOLDER });
+]);
 notesServer.kill();
-if (notesChecked.status !== 0) {
-  console.error('Checking the universal full-stack starter on the desktop failed.');
-  process.exit(notesChecked.status ?? 1);
+if (notesOutcome !== 0) {
+  process.exit(notesOutcome);
 }
 
 console.log('\nEvery smoke check passed.');

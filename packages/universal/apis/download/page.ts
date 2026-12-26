@@ -17,22 +17,10 @@
  */
 import { callHost } from '../../lynx/host/host-calls';
 import { setFileKeeper } from '../../lynx/tree/default-actions';
-import type { NativeNode } from '../../lynx/tree/native-tree';
-import { TagMembers } from '../../lynx/tree/tag-members';
 
 const NAME = 'download';
 
 export function installDownload(): void {
-  Object.defineProperty(TagMembers.prototype, NAME, {
-    configurable: true,
-    get(this: NativeNode): string {
-      return this.getAttribute(NAME) ?? '';
-    },
-    set(this: NativeNode, name: unknown) {
-      this.setAttribute(NAME, String(name));
-    },
-  });
-
   setFileKeeper((link, address) => {
     const name = link.getAttribute(NAME);
     if (name === null || !isOurs(address)) {

@@ -190,6 +190,36 @@ export abstract class TagMembers extends ElementMembers {
     this.setAttribute('href', String(address));
   }
 
+  /** The file a link keeps when it is pressed (`apis/download/`). */
+  get download(): string | undefined {
+    return this.ofLink('download');
+  }
+
+  set download(name: unknown) {
+    this.setAttribute('download', String(name));
+  }
+
+  get target(): string | undefined {
+    return this.ofLink('target');
+  }
+
+  set target(target: unknown) {
+    this.setAttribute('target', String(target));
+  }
+
+  get rel(): string | undefined {
+    return this.ofLink('rel');
+  }
+
+  set rel(rel: unknown) {
+    this.setAttribute('rel', String(rel));
+  }
+
+  /** An attribute of a link, empty when it is not there. Undefined for an element that is no link. */
+  private ofLink(name: string): string | undefined {
+    return this.localName === 'a' ? this.getAttribute(name) ?? '' : undefined;
+  }
+
   /** Have the rest of this touch for this element, as on the web: what it is in does not scroll meanwhile. */
   setPointerCapture(pointerId: number): void {
     capture(this.node, pointerId);
