@@ -32,6 +32,7 @@ import { HTML_TAGS, PLAIN_TAGS } from '../shared/html-tags.ts';
 import { INHERITED, RENEWAL_PROPERTY } from '../shared/lynx-names.ts';
 import type { CssNotes } from '../css/css-notes.ts';
 import { laysTiles } from '../css/css-effects.ts';
+import { movesTogether } from '../css/css-moves.ts';
 import { cssContext, flatCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
 import type { UsedByStyles } from '../../elements/element.ts';
@@ -426,7 +427,9 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
     }
   }
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
-  const sheets = Object.entries(client.css ?? {}).map(([path, css]) => [path, flatCss(css)] as const);
+  const written = Object.entries(client.css ?? {});
+  const together = movesTogether(written.map(([, css]) => flatCss(css)));
+  const sheets = written.map(([path], index) => [path, together[index]!] as const);
   const axes = axesOf(fonts);
   const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family), axes);
   for (const [path, css] of sheets) {

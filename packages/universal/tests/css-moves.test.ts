@@ -1,0 +1,70 @@
+/** `translate`, `rotate` and `scale` as the one `transform` that Lynx knows (`src/css/css-moves.ts`, `src/shared/moves.ts`). */
+import { expect, it } from 'bun:test';
+import { movesTogether } from '../src/css/css-moves.ts';
+import { flatCss, toLynxCss } from '../src/css/lynx-css.ts';
+import { asTransform, transformsOf } from '../src/shared/moves.ts';
+
+const native = (css: string) => toLynxCss(flatCss(css));
+
+it('puts them before the transform of the same rule, in the order of a browser', () => {
+  expect(native('.a { transform: skewX(4deg); scale: 120%; rotate: 3deg; translate: 0 -50% }'))
+    .toBe('.a{transform:translate(0,-50%) rotate(3deg) scale(1.2) skewX(4deg)}');
+  expect(native('.a { rotate: y 40deg !important }')).toBe('.a{transform:rotateY(40deg)!important}');
+  expect(native('.a { rotate: none; translate: none }')).toBe('.a{transform:none}');
+});
+
+it('leaves out only the part that Lynx has no way to draw', () => {
+  expect(native('.a { translate: 0 -50%; scale: calc(0.6 + var(--hint, 0) * 0.4) }')).toBe('.a{transform:translate(0,-50%)}');
+  expect(native('.a { translate: calc(var(--i) * 10px); rotate: var(--turn) }')).toBe('.a{transform:translate(calc(var(--i)*10px)) rotate(var(--turn))}');
+});
+
+it('leaves a rule with only a transform as it is', () => {
+  expect(native('.a { transform: rotate(3deg) } .a.on { transform: scale(2) }')).toBe('.a{transform:rotate(3deg)}.a.on{transform:scale(2)}');
+});
+
+it('keeps what the element has from its other rules', () => {
+  expect(native('.a { rotate: 3deg } .a:active { scale: .9 }'))
+    .toBe('.a{transform:rotate(3deg)}.a:active{transform:rotate(3deg) scale(.9)}');
+  // The weightier rule counts, whatever their order.
+  expect(native('.a.on { scale: 2; translate: 4px } .a { scale: 1; rotate: 3deg }'))
+    .toBe('.a.on{transform:translate(4px) rotate(3deg) scale(2)}.a{transform:rotate(3deg) scale(1)}');
+});
+
+it('has a rule for an element that two others may meet on, and none for two that cannot', () => {
+  expect(native('.tilted { rotate: 3deg } .big { scale: 1.2 }'))
+    .toBe('.tilted{transform:rotate(3deg)}.big{transform:scale(1.2)}.big.tilted{transform:rotate(3deg) scale(1.2)}');
+  expect(native('.a:where([data-aw-s-x-1]) { rotate: 3deg } .b:where([data-aw-s-y-1]) { scale: 1.2 }')).not.toContain('rotate(3deg) scale');
+});
+
+it('keeps what a wide window adds in the states of the element', () => {
+  const css = native('.a { rotate: 3deg } @media (min-width: 600px) { .a { scale: 2 } } .a:hover { translate: 4px }');
+  expect(css).toContain('.a{transform:rotate(3deg) scale(2)}');
+  expect(css).toMatch(/\.a:hover\{transform:translate\(4px\) rotate\(3deg\)\}@media [^{]*\{\.a:hover\{transform:translate\(4px\) rotate\(3deg\) scale\(2\)\}\}$/);
+});
+
+it('has an animation keep what the element has beside it', () => {
+  const css = native('.a { translate: -50% 0; animation: spin 1s } @keyframes spin { to { rotate: 360deg } }');
+  expect(css).toContain('@keyframes spin{to{transform:rotate(360deg)}}');
+  expect(css).toContain('@keyframes spin-aw1{0%{transform:translate(-50%,0) rotate(0deg)}to{transform:translate(-50%,0) rotate(360deg)}}');
+  expect(css).toMatch(/animation:[^;}]*spin-aw1/);
+  // One that says the same itself needs no steps of its own.
+  expect(native('.a { rotate: 2deg; animation: spin 1s } @keyframes spin { from { rotate: 0deg } to { rotate: 360deg } }')).not.toContain('-aw1');
+});
+
+it('finds the animation and the other rules of an element in the other files of the app', () => {
+  const [first, second] = movesTogether(['@keyframes spin { to { rotate: 360deg } } h2 { rotate: 1deg }', '.a { translate: -50% 0; animation: spin 1s } .a.on { scale: 2 }']);
+  expect(first).toContain('@keyframes spin-aw1{0%{transform:translate(-50%,0) rotate(0deg)}to{transform:translate(-50%,0) rotate(360deg)}}');
+  expect(second).toContain('.a.on{transform:translate(-50%,0) scale(2)}');
+  expect(movesTogether(['.a { color: red }'])).toEqual(['.a { color: red }']);
+});
+
+it('names in each step what the other steps move', () => {
+  expect(native('.a { animation: pop 1s } @keyframes pop { 0%, 100% { scale: 1; opacity: 0 } 50% { scale: 2; rotate: 10deg } }'))
+    .toContain('@keyframes pop{0%{opacity:0;transform:rotate(0deg) scale(1)}100%{opacity:0;transform:rotate(0deg) scale(1)}50%{transform:rotate(10deg) scale(2)}}');
+});
+
+it('moves each by itself between the moments that name it', () => {
+  const moments = [{ at: 0, moves: { translate: '0px 0px' } }, { at: 0.25, moves: { scale: '2' } }, { at: 1, moves: { translate: '40px 8px' } }];
+  expect(transformsOf(moments)).toEqual(['translate(0px, 0px) scale(1)', 'translate(10px, 2px) scale(2)', 'translate(40px, 8px) scale(1)']);
+  expect(asTransform({ translate: '1px 2px 3px', scale: '2 3 4' })).toBe('translate3d(1px, 2px, 3px) scale(2, 3)');
+});

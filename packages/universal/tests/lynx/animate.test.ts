@@ -31,3 +31,21 @@ it('starts from the element as it is when only the end is given', () => {
   expect(toLynxKeyframes([{ transform: 'scale(2)', easing: 'ease-in' }]))
     .toEqual({ '0%': {}, '100%': { transform: 'scale(2)', 'animation-timing-function': 'ease-in' } });
 });
+
+it('says translate, rotate and scale as the one transform that Lynx knows', () => {
+  expect(toLynxKeyframes({ rotate: ['0deg', '90deg'], scale: [1, 2] })).toEqual({
+    '0%': { transform: 'rotate(0deg) scale(1)' },
+    '100%': { transform: 'rotate(90deg) scale(2)' },
+  });
+  expect(toLynxKeyframes({ rotate: '90deg' })).toEqual({ '0%': {}, '100%': { transform: 'rotate(90deg)' } });
+});
+
+it('keeps what the style of the element moves beside it', () => {
+  expect(toLynxKeyframes({ transform: ['scale(1)', 'scale(1.2)'] }, { rotate: '8deg' })).toEqual({
+    '0%': { transform: 'rotate(8deg) scale(1)' },
+    '100%': { transform: 'rotate(8deg) scale(1.2)' },
+  });
+  // A transform of the frames takes the place of one in the style, and other styles change nothing.
+  expect(toLynxKeyframes({ transform: ['none', 'scale(2)'] }, { transform: 'scale(3)' })).toEqual({ '0%': { transform: 'none' }, '100%': { transform: 'scale(2)' } });
+  expect(toLynxKeyframes({ opacity: [0, 1] }, { rotate: '8deg' })).toEqual({ '0%': { opacity: 0 }, '100%': { opacity: 1 } });
+});

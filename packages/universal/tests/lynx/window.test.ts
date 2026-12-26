@@ -74,6 +74,14 @@ it('says what code has just set, which Lynx knows only at the next frame', () =>
   expect(computedStyle(styled('width: 2em', lynx), 'width')).toBe('80px');
 });
 
+it('tells a rotate of the style from its transform, as a library adds the two up', () => {
+  const lynx = { transform: 'matrix(0, 1, -1, 0, 0, 0)' };
+  const own = styled('rotate: 90deg', lynx);
+  expect(['translate', 'rotate', 'scale', 'transform'].map((name) => computedStyle(own, name))).toEqual(['none', '90deg', 'none', 'none']);
+  // One that a class sets is known as a part of the transform.
+  expect(['rotate', 'transform'].map((name) => computedStyle(styled('', lynx), name))).toEqual(['none', 'matrix(0, 1, -1, 0, 0, 0)']);
+});
+
 it('never asks Lynx for transform-origin, and never for what it answers otherwise than CSS', () => {
   expect(computedStyle(styled(''), 'transform-origin')).toBe('100px 25px');
   expect(computedStyle(styled('transform-origin: 0 0'), 'transform-origin')).toBe('0 0');

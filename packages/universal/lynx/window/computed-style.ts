@@ -28,7 +28,10 @@ const ANSWERED: ReadonlySet<string> = new Set([
   ...CORNERS.map((corner) => `border-${corner}-radius`),
 ]);
 
-const UNSET: Readonly<Record<string, string>> = { transform: 'none', filter: 'none' };
+const UNSET: Readonly<Record<string, string>> = { transform: 'none', filter: 'none', translate: 'none', rotate: 'none', scale: 'none' };
+
+/** What a browser moves an element with beside its `transform`. */
+const MOVES_ALONE: ReadonlySet<string> = new Set(['translate', 'rotate', 'scale']);
 
 /** A value that says the same wherever it stands. `50%`, `2em`, `auto` and `var(--x)` depend on what is around. */
 const IS_PLAIN = /^(?!auto|inherit|initial|unset|revert)[^%()]*$/;
@@ -76,6 +79,14 @@ export function computedStyle(element: StyledElement, name: string): string {
   }
   if (name === 'transform-origin') {
     return own === '' ? `${element.offsetWidth / 2}px ${element.offsetHeight / 2}px` : own;
+  }
+  if (MOVES_ALONE.has(name)) {
+    // One that a class sets is a part of the `transform` that Lynx knows.
+    return own || UNSET[name]!;
+  }
+  if (name === 'transform' && own === '' && [...MOVES_ALONE].some((move) => element.style.getPropertyValue(move) !== '')) {
+    // Lynx would give what those do, which a browser does not count to it.
+    return 'none';
   }
   if (element.element === undefined || !(ANSWERED.has(name) || name.startsWith('--'))) {
     return own;

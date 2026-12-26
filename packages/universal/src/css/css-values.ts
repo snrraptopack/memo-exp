@@ -78,10 +78,6 @@ export function nativeDeclarations(
 ): Pair[] {
   const value = withPlainChoices(nativeValue(written, variables, mixes));
 
-  // `translate`, `rotate` and `scale` by themselves are a `transform` here. An element with two of them keeps the last.
-  if (/^(?:translate|rotate|scale)$/.test(property) && value !== 'none') {
-    return [['transform', `${property}(${words(value).join(', ')})`]];
-  }
   if (property === 'accent-color' && value !== 'auto') {
     // For the controls that `lynx/styles/html.css` draws.
     return [['--aw-accent', value]];
@@ -238,6 +234,11 @@ function paintOf(word: string, paints: ReadonlyMap<string, Paint>): Paint | unde
   return /^(?:#[\da-f]{3,8}|(?:rgba?|hsla?|color-mix)\(.*\)|transparent|black|white|currentcolor)$/is.test(word) ? 'color' : undefined;
 }
 
+/** Whether a word is a color or an image by its look alone. */
+export function isPaintOf(word: string): boolean {
+  return paintOf(word, new Map()) !== undefined;
+}
+
 /** What each variable holds in all the places that set it: a color, an image, or left out where that is not sure. */
 export function paintsOf(definitions: ReadonlyMap<string, readonly string[]>): Map<string, Paint> {
   const paints = new Map<string, Paint>();
@@ -351,7 +352,7 @@ export function stopsByBox(images: string, tile: readonly [width: number, height
 }
 
 /** How much of the width and of the height the line of a linear gradient is long, by its first part. Undefined for one to a corner. */
-function linearParts(direction: string): readonly [across: number, down: number] | undefined {
+export function linearParts(direction: string): readonly [across: number, down: number] | undefined {
   if (/^to (?:left|right)$/.test(direction)) {
     return [1, 0];
   }
@@ -369,7 +370,7 @@ function linearLength(direction: string, [width, height]: readonly [number, numb
 }
 
 /** How far a radial gradient reaches, from its middle to the farthest corner. Undefined for one with a size of its own. */
-function radialLength(shape: string, [width, height]: readonly [number, number]): number | undefined {
+export function radialLength(shape: string, [width, height]: readonly [number, number]): number | undefined {
   const isShape = /^(?:circle|ellipse|at)\b/.test(shape);
   if ((!isShape && /^[\d.]+(?:px|%)|^(?:closest|farthest)-/.test(shape)) || /^(?:circle|ellipse) (?!at\b)/.test(shape)) {
     return undefined;
@@ -487,11 +488,12 @@ function part(text: string): string {
 /** The parts of a value that spaces keep apart, with what is in brackets left whole. */
 export function words(value: string): string[] {
   // `css-tree`'s `generate()` can omit spaces after `)` (e.g. `calc(…)0`) or before a signed
-  // second length/percentage (e.g. `translate: 0 -50%` → `0-50%`). Split outside parentheses only.
+  // second length/percentage (e.g. `translate: 0 -50%` → `0-50%`), or behind a percentage (`-50% 0` → `-50%0`).
+  // Split outside parentheses only.
   const spaced = value.trim()
     .replace(/\)(?=[^\s),/])/g, ') ')
-    .replace(/\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|(\d|%|(?:px|em|rem|vw|vh|dvh|svh|lvh|vmin|vmax|ch|ex|cm|mm|in|pt|pc))(?=-\d|-\.\d)/g, (match, unit?: string) => (
-      unit === undefined ? match : `${unit} `
+    .replace(/\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|(\d|%|(?:px|em|rem|vw|vh|dvh|svh|lvh|vmin|vmax|ch|ex|cm|mm|in|pt|pc))(?=-\d|-\.\d)|(?<=%)(?=[.\d])/g, (match, unit?: string) => (
+      match === '' ? ' ' : unit === undefined ? match : `${unit} `
     ));
   return partsBy(/\s/, spaced);
 }

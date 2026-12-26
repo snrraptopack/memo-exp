@@ -3,7 +3,9 @@
  */
 import { generate, parse, walk, type CssNode, type List, type ListItem, type Rule } from 'css-tree';
 import type { CssNotes } from './css-notes.ts';
+import { layerOf } from './css-repeats.ts';
 import { classesOfSubject, isForPart } from './css-selectors.ts';
+import { commaParts } from './css-sizes.ts';
 import { declarationOf, stopsByBox, stopsInPercent, valueOf, type MeasuredStop } from './css-values.ts';
 
 /** Take `backdrop-filter` out of a rule, and note how far it blurs what is behind the rule's elements. */
@@ -217,24 +219,34 @@ export function insetRingAsBorder(rule: Rule, paddedInsetRings: ReadonlySet<stri
  */
 export function gradientStops(declarations: List<CssNode>): readonly MeasuredStop[] {
   const sizeOf = (node: CssNode) => (node.type === 'Declaration' && node.property === 'background-size' ? valueOf(node) : undefined);
-  const size = declarations.toArray().map(sizeOf).findLast((value) => value !== undefined) ?? 'auto';
-  const [, width, height = width] = /^([\d.]+)px(?: ([\d.]+)px)?$/.exec(size) ?? [];
-  const part = partOfBox(size);
+  const sizes = commaParts(declarations.toArray().map(sizeOf).findLast((value) => value !== undefined) ?? 'auto');
   const stops: MeasuredStop[] = [];
   declarations.forEach((node, item) => {
     if (node.type !== 'Declaration' || !/^background(?:-image)?$/.test(node.property)) {
       return;
     }
     const value = valueOf(node);
-    let written = value;
-    if (width !== undefined) {
-      written = stopsInPercent(value, [Number(width), Number(height)]);
-    } else if (part !== undefined) {
-      const measured = stopsByBox(value, part);
-      written = measured.images;
-      stops.push(...measured.stops);
+    if (!/\b(?:linear|radial)-gradient\(/.test(value)) {
+      return;
     }
-    if (written !== value) {
+    // Each picture has a size of its own, and with fewer sizes than pictures those begin again.
+    const written = commaParts(value).map((image, index) => {
+      // One in the shorthand itself, `… 0 0 / 20px 20px`, where nothing else gives one.
+      const own = sizes.join() === 'auto' ? layerOf(image)?.size : undefined;
+      const size = own ?? sizes[index % sizes.length]!;
+      const [, width, height = width] = /^([\d.]+)px(?: ([\d.]+)px)?$/.exec(size) ?? [];
+      if (width !== undefined) {
+        return stopsInPercent(image, [Number(width), Number(height)]);
+      }
+      const part = partOfBox(size);
+      if (part === undefined) {
+        return image;
+      }
+      const measured = stopsByBox(image, part);
+      stops.push(...measured.stops);
+      return measured.images;
+    }).join(', ');
+    if (written !== commaParts(value).join(', ')) {
       const declaration = declarationOf([node.property, written]);
       if (declaration.type === 'Declaration') {
         declaration.important = node.important;

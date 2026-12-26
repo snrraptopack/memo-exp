@@ -17,6 +17,8 @@ import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { flushPage } from './flush';
 import { listen, unlisten } from './listeners';
+import { withOneTransform } from '../styles/own-moves';
+import type { Moves } from '../../src/shared/moves';
 
 /** A style at one moment: `{ opacity: 0, transform: 'translateX(40px)', offset: 0.5 }`. */
 export type Frame = Readonly<Record<string, string | number | undefined>>;
@@ -60,7 +62,7 @@ export class ElementAnimation {
   private since = Date.now();
   private settle!: { resolve(animation: ElementAnimation): void; reject(reason: unknown): void };
 
-  constructor(private readonly element: ElementRef, frames: Frames, options: number | AnimateOptions = {}) {
+  constructor(private readonly element: ElementRef, frames: Frames, options: number | AnimateOptions = {}, resting: Moves = {}) {
     const settings = typeof options === 'number' ? { duration: options } : options;
     const { duration = 0, delay = 0, easing = 'linear', fill = 'none', iterations = 1, direction = 'normal' } = settings;
 
@@ -72,7 +74,7 @@ export class ElementAnimation {
 
     running.get(element)?.replaced();
     running.set(element, this);
-    this.send(START, toLynxKeyframes(frames), {
+    this.send(START, toLynxKeyframes(frames, resting), {
       name: this.name,
       // The web's names, which the engine takes, though Lynx's own types call some differently.
       duration,
@@ -174,9 +176,9 @@ function showSoon(): void {
 /**
  * The web's keyframes as Lynx takes them: each moment's style by its place in percent. A moment
  * without an `offset` lies evenly between the ones that have one, and the first and last are the
- * start and the end.
+ * start and the end. `resting` is how the element's own `style` moves it: a frame with a `transform` leaves its `rotate`.
  */
-export function toLynxKeyframes(frames: Frames): Record<string, Record<string, string | number>> {
+export function toLynxKeyframes(frames: Frames, resting: Moves = {}): Record<string, Record<string, string | number>> {
   const moments = isList(frames) ? frames : momentsOf(frames);
   // One moment is where the animation ends; it starts from the element as it is.
   const offsets = moments.length === 1 ? [1] : evenOffsets(moments);
@@ -191,7 +193,7 @@ export function toLynxKeyframes(frames: Frames): Record<string, Record<string, s
     const at = `${Math.round(offsets[index]! * 10_000) / 100}%`;
     keyframes[at] = { ...keyframes[at], ...style };
   }
-  return keyframes;
+  return withOneTransform(keyframes, resting);
 }
 
 function isList(frames: Frames): frames is readonly Frame[] {

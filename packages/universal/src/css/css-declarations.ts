@@ -9,6 +9,7 @@ import { gradientStops, insetRingAsBorder, outlineWithOffsetAsShadow } from './c
 import { fontByPart, sayFamilies } from './css-fonts.ts';
 import { AS_MANY_AS_FIT } from './css-hints.ts';
 import { STICKY } from './css-layers.ts';
+import { writeRepeats } from './css-repeats.ts';
 import { colorOfMix, declarationOf, nativeDeclarations, nativeVariable, valueOf, type MeasuredStop, type Pair } from './css-values.ts';
 
 /** Say what the rule's declarations say in Lynx's words. Gives the stops of its gradients that the page has to measure. */
@@ -57,6 +58,7 @@ export function rewriteDeclarations(rule: Rule, { notes, variables, mixes, paint
   });
   widthForRatio(children);
   marginsBySide(children);
+  writeRepeats(children);
   return gradientStops(children);
 }
 

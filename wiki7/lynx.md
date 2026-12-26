@@ -822,6 +822,21 @@ gradient in a small tile, so the build works the lengths out from its `backgroun
 as the lines of a grid are (`background-size: calc(100% / 32) …`), the build notes the stops, and the page works them out once the box is laid
 out (`stopsByBox`, and `placeStops` in [measured.ts](../packages/universal/lynx/layout/measured.ts)). Not so for a radial gradient, nor in `::before` and `::after`.
 
+It draws nothing for a repeating gradient. Stripes are the same again after some way across and some way down, so those with stops in
+pixels become one small picture that is set side by side, from the corner that their line starts in. Those in percent are written out
+as often as they fit ([css-repeats.ts](../packages/universal/src/css/css-repeats.ts)). Each picture of a background has its own size, so
+`gradientStops` looks at them one by one.
+
+`translate`, `rotate` and `scale` are unknown to it, and all go into the one `transform`, in the order of a browser. A `transform` takes the
+place of the whole one before, where a browser keeps the four apart. So each rule says all that its element has: from the other rules for
+it, in a rule for the elements that two may meet on (`.tilted.big`), and in the steps of an animation
+([css-moves.ts](../packages/universal/src/css/css-moves.ts)). The page does the same for an element's `style` and for `animate()`
+([own-moves.ts](../packages/universal/lynx/styles/own-moves.ts)). An app without the three gets no rule more. Lynx works out a `calc()` with
+a variable for a length alone, and drops a whole `transform` with one in a `rotate()` or a `scale()`, so `asTransform` leaves that part out.
+
+Lightning CSS, which takes the nested rules apart, makes one `transform` of a rule's `rotate` and `transform` by itself, and wrongly:
+one of the two is lost, or they come in the other order. `flatCss` hides the three from it.
+
 **A blur is of what lies under it at that moment.** Lynx's `blur-view` keeps the place it was last laid out at, and a sticky header moves without a
 layout: it blurred a part of the page that was no longer there. `android-capture-target` names the page itself, which is asked anew each time
 ([blur.ts](../packages/universal/elements/blur/blur.ts)). It costs some frames while the page scrolls, for an app that asks for a blur.

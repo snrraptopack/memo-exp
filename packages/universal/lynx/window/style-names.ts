@@ -35,7 +35,8 @@ let known: ReadonlySet<string> | undefined;
 
 /** Whether Lynx draws the style with this name, as CSS writes it: `background-color`. */
 export function isDrawnStyle(name: string): boolean {
-  known ??= new Set(NAMES.trim().split(/\s+/));
+  // The three are drawn as a part of the `transform` (`lynx/styles/own-moves.ts`).
+  known ??= new Set([...NAMES.trim().split(/\s+/), 'translate', 'rotate', 'scale']);
   return known.has(name);
 }
 

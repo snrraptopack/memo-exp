@@ -71,6 +71,7 @@ import { keepSticky, type StickyBox } from '../layout/sticky-box';
 import { touchActionChanged } from '../layout/touch-action';
 import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
+import { movesIn, withOwnMoves } from '../styles/own-moves';
 import { colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, reachOfInherited, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from '../styles/style-notes';
 import { setActiveElement } from '../window/document';
 import { hearOutside } from '../window/outside-events';
@@ -1439,7 +1440,7 @@ export class NativeNode extends TagMembers {
       }
       this.shownStyle = own;
     }
-    style += withLimitsLifted(withColorVariable(withSafeAreaVariables(own)));
+    style += withOwnMoves(withLimitsLifted(withColorVariable(withSafeAreaVariables(own))));
     style += sticky?.styleAfter ?? '';
     if (this.isLevelOff) {
       style += '; z-index: 0;';
@@ -1459,7 +1460,7 @@ export class NativeNode extends TagMembers {
     if (this.element === undefined) {
       throw new TypeError(`auwla: <${this.localName}> is not shown, so it cannot be animated.`);
     }
-    const animation = new ElementAnimation(this.element, frames, options);
+    const animation = new ElementAnimation(this.element, frames, options, movesIn(this.getAttribute('style') ?? ''));
     const isOver = () => boxChangedLayer(this);
     animation.finished.then(isOver, isOver);
     return animation;

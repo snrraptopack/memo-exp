@@ -57,6 +57,7 @@ import { joinLooseTracks, stackPlainGrids, stackSingleColumns, type NoteStack } 
 import { noteHints, pushHint } from './css-hints.ts';
 import { insetsAsVariables } from './css-insets.ts';
 import { raiseSticky, steadyLayers } from './css-layers.ts';
+import { movesAsTransform } from './css-moves.ts';
 import { mediaOf } from './css-read.ts';
 import { heightRules } from './css-rows.ts';
 import { gatherRules } from './css-rules.ts';
@@ -70,8 +71,11 @@ export { cssContext };
 
 /** `css` without rules inside rules, which Lynx knows nothing of: `.card { h2 { … } }` as `.card h2 { … }`. */
 export function flatCss(css: string): string {
-  const { code } = transform({ filename: 'style.css', code: Buffer.from(css), include: Features.Nesting, errorRecovery: true });
-  return code.toString();
+  // Lightning CSS makes one `transform` of a rule's `rotate` and `transform`, and leaves out the first of the two or turns
+  // their order around. It keeps what it does not know, so those have another name while it works (`css-moves.ts` does this).
+  const hidden = css.replace(/(?<![\w-])(translate|rotate|scale)(?=\s*:)/g, '-aw-$1');
+  const { code } = transform({ filename: 'style.css', code: Buffer.from(hidden), include: Features.Nesting, errorRecovery: true });
+  return code.toString().replace(/(?<![\w-])-aw-(translate|rotate|scale)(?=\s*:)/g, '$1');
 }
 
 /** `css` as Lynx takes it. What it can't take, but the native tree can do, is noted in the context. */
@@ -106,6 +110,8 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
 
   idsAsClasses(ast, notes);
   walk(ast, { visit: 'Rule', enter: (rule) => siblingsAsClasses(rule, notes, context.stylesTags) });
+
+  movesAsTransform([ast]);
 
   noteBreakpoints(ast, notes);
 
