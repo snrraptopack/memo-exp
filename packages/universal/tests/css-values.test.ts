@@ -1,6 +1,6 @@
 /** CSS that Lynx lacks, written with what it has (`src/css/css-values.ts`). */
 import { expect, it } from 'bun:test';
-import { nativeDeclarations, paintsOf, stopsByBox, stopsInPercent } from '../src/css/css-values.ts';
+import { nativeDeclarations, paintsOf } from '../src/css/css-values.ts';
 
 const variables = new Map([['--accent', '#2f6bff']]);
 const native = (property: string, value: string) => nativeDeclarations(property, value, variables).map((pair) => pair.join(': '));
@@ -93,29 +93,8 @@ it('takes a grid area apart into its lines, as Lynx knows only those', () => {
   expect(native('grid-area', '1/1/3/span 2')).toEqual(['grid-row-start: 1', 'grid-column-start: 1', 'grid-row-end: 3', 'grid-column-end: span 2']);
 });
 
-it('says the stops of a pattern in percent of its tile, as Lynx takes no lengths there', () => {
-  expect(stopsInPercent('linear-gradient(red 1px, transparent 1px), linear-gradient(90deg, var(--a) 1px, transparent 1px)', [20, 10]))
-    .toBe('linear-gradient(red 10%, transparent 10%), linear-gradient(90deg, var(--a) 5%, transparent 5%)');
-  expect(stopsInPercent('radial-gradient(red 1px, transparent 2px)', [6, 8])).toBe('radial-gradient(red 20%, transparent 40%)');
-  expect(stopsInPercent('radial-gradient(circle at 0% 50%, red 5px, blue)', [12, 10])).toBe('radial-gradient(circle at 0% 50%, red 38.46%, blue)');
-  // One with a size of its own stays.
-  expect(stopsInPercent('radial-gradient(30px 30px, red 1px, blue)', [6, 8])).toBe('radial-gradient(30px 30px, red 1px, blue)');
-});
-
 it('moves everything but the color of words', () => {
   expect(native('transition', 'color .2s, opacity .2s ease')).toEqual(['transition: opacity .2s ease']);
   expect(native('transition', 'color .2s')).toEqual(['transition: none']);
   expect(native('transition', 'all .2s')[0]).toStartWith('transition: opacity .2s, transform .2s, background-color .2s');
-});
-
-it('names the stops of a gradient that are lengths, for the page to measure', () => {
-  const { images, stops } = stopsByBox('linear-gradient(to right, red 1px, transparent 1px 2rem), linear-gradient(red, blue 50%)', [0.1, 0.2]);
-  expect(images).toBe('linear-gradient(to right, red var(--aw-stop-1-0_1-0, 0%), transparent var(--aw-stop-1-0_1-0, 0%) var(--aw-stop-32-0_1-0, 0%)), linear-gradient(red, blue 50%)');
-  expect(stops).toEqual([
-    { name: '--aw-stop-1-0_1-0', pixels: 1, across: 0.1, down: 0 },
-    { name: '--aw-stop-32-0_1-0', pixels: 32, across: 0.1, down: 0 },
-  ]);
-  // One to a corner, and a radial one, stay as they are.
-  expect(stopsByBox('linear-gradient(to top left, red 1px, blue)', [1, 1])).toEqual({ images: 'linear-gradient(to top left, red 1px, blue)', stops: [] });
-  expect(stopsByBox('radial-gradient(red 1px, blue)', [1, 1]).stops).toEqual([]);
 });

@@ -30,7 +30,7 @@ import { beforeFlush, takeOut } from '../tree/flush';
 import type { NativeNode } from '../tree/native-tree';
 import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } from './first-look';
 import { boxChangedLayer, keepOver } from './fixed';
-import { fillColumns, keepRatio, placeStops } from './measured';
+import { fillColumns, keepRatio } from './measured';
 import { rowClasses } from './row-shares';
 import { layersChanged } from './sticky';
 import { keepSticky } from './sticky-box';
@@ -278,7 +278,6 @@ export class Flow implements GrowingBox {
 
     fillColumns(this.node, this.hints, shown.length);
     keepRatio(this.node, this.hints);
-    placeStops(this.node, this.hints);
     keepOver(this.node, this.hints);
     keepSticky(this.node, this.hints);
     this.node.setStanding('isLaidOut', this.node.localName === 'button' && this.hints.display?.endsWith('flex') === true);

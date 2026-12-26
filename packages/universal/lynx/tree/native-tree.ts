@@ -62,7 +62,7 @@ import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HTML_CLASS, type Gener
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
 import { Flow, isFlowTag, SCROLLER } from '../layout/flow';
 import { RowList } from '../layout/list';
-import { ratioStyle, stopsStyle, type FilledGrid, type MeasuredGradient, type RatioBox } from '../layout/measured';
+import { ratioStyle, type FilledGrid, type RatioBox } from '../layout/measured';
 import { addPageScroller, HOLDS_LAYERS } from '../layout/page-scroll';
 import { PagedView } from '../layout/paged-view';
 import { showPageStyle, withSafeAreaVariables } from '../layout/safe-area';
@@ -71,6 +71,7 @@ import { keepSticky, type StickyBox } from '../layout/sticky-box';
 import { touchActionChanged } from '../layout/touch-action';
 import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
+import { liveStyles, type LiveStyle } from '../styles/live-hook';
 import { movesIn, withOwnMoves } from '../styles/own-moves';
 import { colorOf, generatedIn, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, reachOfInherited, selectedAttributes, selectsAttribute, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, type Hints } from '../styles/style-notes';
 import { setActiveElement } from '../window/document';
@@ -267,8 +268,6 @@ export class NativeNode extends TagMembers {
   declare sticky: StickyBox | undefined;
   /** For a box in a grid whose height comes from its `aspect-ratio`. */
   declare ratioBox: RatioBox | undefined;
-  /** A gradient with stops that are lengths. */
-  declare gradient: MeasuredGradient | undefined;
   /** For a grid with as many columns as fit. */
   declare filledGrid: FilledGrid | undefined;
   /** Whether it is `position: fixed` and has a `z-index`, so that it has to be kept in the window (`fixed.ts`). */
@@ -277,6 +276,8 @@ export class NativeNode extends TagMembers {
   declare raisedTo: number | undefined;
   /** Whether its `z-index` is 0 for this one flush, to be hung in the window again. */
   declare isLevelOff: boolean;
+  /** For one whose styles the page works out itself (`styles/live-styles.ts`). */
+  declare live: LiveStyle | undefined;
   /** Which way a finger on it may scroll what it is in, as its Lynx element was told, where that is not both ways (`touch-action.ts`). */
   declare touchAction: string | undefined;
   /** Whether it stands in a flexbox's row, is a button that lays out what is in it, or is a box that stands among words. */
@@ -963,6 +964,7 @@ export class NativeNode extends TagMembers {
 
   /** `node` has just come in here, and what an HTML element looks like may depend on what it stands in. */
   private noteWhatCameIn(node: NativeNode): void {
+    liveStyles?.arrived(node);
     if (node.picture !== undefined || node.holdsImages) {
       for (let around: NativeNode | null = this; around !== null && !around.holdsImages; around = around.parentNode) {
         around.holdsImages = true;
@@ -1117,6 +1119,7 @@ export class NativeNode extends TagMembers {
     this.list?.close();
     this.pager?.close();
     this.flow?.leavePage();
+    liveStyles?.left(this);
     if (this.isFixedOver) {
       noteFixed(this, false);
     }
@@ -1158,6 +1161,7 @@ export class NativeNode extends TagMembers {
       this.list?.reopen();
       this.pager?.reopen();
       this.flow?.comeBack();
+      liveStyles?.changed(this);
       if (this.isFixedOver) {
         noteFixed(this, true);
       }
@@ -1315,6 +1319,7 @@ export class NativeNode extends TagMembers {
     if (name === 'style') {
       noteIfFixed(this);
       touchActionChanged(this);
+      liveStyles?.changed(this);
       if (this.childNodes.length > 0) {
         recolorWithin(this);
       }
@@ -1410,6 +1415,11 @@ export class NativeNode extends TagMembers {
     return inline === undefined || !inline.includes(name) ? undefined : variablesIn(inline).get(name);
   }
 
+  /** This element's own `style`, in Lynx's words as far as those are the same wherever it stands. */
+  ownStyle(): string {
+    return withLimitsLifted(withColorVariable(withSafeAreaVariables(this.getAttribute('style') ?? '')));
+  }
+
   /** Give the Lynx element this node's own inline styles, with those its element and its layout add to them, and no others. */
   showStyle(): void {
     pageChanged();
@@ -1420,9 +1430,6 @@ export class NativeNode extends TagMembers {
     }
     if (this.ratioBox !== undefined) {
       style += ratioStyle(this.ratioBox);
-    }
-    if (this.gradient !== undefined) {
-      style += stopsStyle(this.gradient);
     }
     if (this.besideWidth !== undefined) {
       // A class takes it from the width (`html.css`), as Lynx knows no variable in a `calc()` of an element's own style.
@@ -1438,9 +1445,10 @@ export class NativeNode extends TagMembers {
       if (this.parentNode !== null && stylesOwnMore(this.shownStyle, own)) {
         this.renewInherited('itself');
       }
+      liveStyles?.tellVariables(this, this.shownStyle, own);
       this.shownStyle = own;
     }
-    style += withOwnMoves(withLimitsLifted(withColorVariable(withSafeAreaVariables(own))));
+    style += liveStyles === undefined ? withOwnMoves(this.ownStyle()) : liveStyles.style(this, this.ownStyle());
     style += sticky?.styleAfter ?? '';
     if (this.isLevelOff) {
       style += '; z-index: 0;';
@@ -1460,7 +1468,7 @@ export class NativeNode extends TagMembers {
     if (this.element === undefined) {
       throw new TypeError(`auwla: <${this.localName}> is not shown, so it cannot be animated.`);
     }
-    const animation = new ElementAnimation(this.element, frames, options, movesIn(this.getAttribute('style') ?? ''));
+    const animation = new ElementAnimation(this.element, frames, options, { ...liveStyles?.movesBeside(this), ...movesIn(this.getAttribute('style') ?? '') });
     const isOver = () => boxChangedLayer(this);
     animation.finished.then(isOver, isOver);
     return animation;
@@ -1633,6 +1641,7 @@ export class NativeNode extends TagMembers {
     }
     if (__AUWLA_HTML__ && before !== '' && tellsThoseWithin(before, all)) {
       this.tellThoseWithin();
+      liveStyles?.renewWithin(this);
     }
     if (__AUWLA_HTML__ && before !== '' && tellsThoseAfter(before, all)) {
       this.parentNode?.flow?.siblingChanged();
@@ -1656,6 +1665,7 @@ export class NativeNode extends TagMembers {
     }
     this.frame?.showClasses(all);
     touchActionChanged(this);
+    liveStyles?.changed(this);
     if (__AUWLA_HTML__ && this.generatedAs === undefined && (this.flow !== undefined || this.field?.isToggle === true)) {
       this.generate('before');
       this.generate('after');
@@ -1737,6 +1747,7 @@ export class NativeNode extends TagMembers {
   restyle(): void {
     // Lynx took all that the classes gave for taken away, and has the copies to match (`styles/inherited.ts`).
     this.renewInherited('all in it');
+    liveStyles?.renew();
     this.dressAgain();
   }
 

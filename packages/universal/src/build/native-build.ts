@@ -312,6 +312,19 @@ export function usedBrowserParts(code: string, isBundle = false): string[] {
   return BROWSER_PARTS.filter(({ usedAs, inBundle = usedAs }) => (isBundle ? inBundle : usedAs).test(code)).map(({ file }) => file);
 }
 
+/** The one for what the page works out of an element's styles. */
+const LIVE_STYLES_PART = 'lynx/styles/live-styles.ts';
+
+/** Whether some styles are left to it: by the CSS, or by a variable in a sum or a move of an element's own `style`. */
+function leavesStyles({ sums, hints }: CssNotes, code: string): boolean {
+  return (sums?.length ?? 0) > 0 || hints.some(({ moves }) => moves !== undefined)
+    || /\b(?:(?:calc|min|max|clamp)\(|(?:transform|translate|rotate|scale)["']?\s*[:,=])[^;`]{0,200}?\bvar\(/.test(code)
+    || /--[\w-]+["']?\s*[:,]\s*["'`]?\s*(?:calc|min|max|clamp)\(/.test(code);
+}
+
+/** The one for the gradients that depend on how large their box is. */
+const GRADIENTS_PART = 'lynx/styles/gradients.ts';
+
 /** The one for `confirm()` and `alert()`, whose calls the build rewrites (`waited-calls.ts`). */
 const ASK_PART = 'elements/dialog/ask.ts';
 
@@ -428,24 +441,26 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   }
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
   const written = Object.entries(client.css ?? {});
-  const together = movesTogether(written.map(([, css]) => flatCss(css)));
+  const modules = Object.values(client.output).join('\n');
+  const together = movesTogether(written.map(([, css]) => flatCss(css)), modules);
   const sheets = written.map(([path], index) => [path, together[index]!] as const);
   const axes = axesOf(fonts);
-  const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family), axes);
-  for (const [path, css] of sheets) {
-    files.set(path, toLynxCss(css, context));
-  }
+  const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family), axes, modules);
+  const native = sheets.map(([path, css]) => [path, toLynxCss(css, context)] as const);
+  native.forEach(([path, css]) => files.set(path, css));
 
   if (fonts.length > 0) {
     files.set(FONTS_MODULE, `${fontsApart ? '' : fontStyles(fonts)}\n${firstWeights(axes)}\n`);
   }
 
-  const modules = Object.values(client.output).join('\n');
   // Those made by a call, written as the templates have them, so that both are found alike.
   const madeByCall = [...new Set([...modules.matchAll(MADE_BY_CALL)].map(([, tag]) => `["${tag}"]`))].join();
   const code = `${modules}\n${madeByCall}`;
   const browserParts = [
     ...usedBrowserParts(code),
+    ...(leavesStyles(context.notes, modules) ? [LIVE_STYLES_PART] : []),
+    // Some only the page can write: those a rule leaves to it, and those in an element's own `style`.
+    ...((context.notes.images?.length ?? 0) > 0 || /-gradient\(/.test(modules) ? [GRADIENTS_PART] : []),
     ...(asks ? [ASK_PART] : []),
   ];
   const readsData = /@auwla\/data\b/.test(code);
@@ -453,7 +468,7 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   const usedByStyles: UsedByStyles = {
     blurs: context.notes.blurs.length > 0,
     // An element's own `style` may say it too.
-    tiles: sheets.some(([, css]) => laysTiles(css)) || /\bbackground-?size\b/i.test(modules),
+    tiles: native.some(([, css]) => laysTiles(css)) || /\bbackground-?size\b|\brepeating-\w+-gradient\(/i.test(modules),
   };
   return { usedByStyles, browserParts, readsData, fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), leavesRoom: ROOM_AT_TOP.test([...sheets.map(([, css]) => css), withoutComments(code)].join('\n')), madeByCall };
 }

@@ -3,8 +3,9 @@
  * a declaration it does not know, in silence.
  */
 import { generate, parse, type CssNode, type Declaration } from 'css-tree';
-import { chosenSize, commaParts, partsBy, withPlainChoices } from './css-sizes.ts';
+import { chosenSize, withPlainChoices } from './css-sizes.ts';
 import { NO_LIMIT } from '../shared/lynx-names.ts';
+import { commaParts, partsBy, words } from '../shared/value-parts.ts';
 
 /** A declaration, as its name and its value. */
 export type Pair = readonly [property: string, value: string];
@@ -234,11 +235,6 @@ function paintOf(word: string, paints: ReadonlyMap<string, Paint>): Paint | unde
   return /^(?:#[\da-f]{3,8}|(?:rgba?|hsla?|color-mix)\(.*\)|transparent|black|white|currentcolor)$/is.test(word) ? 'color' : undefined;
 }
 
-/** Whether a word is a color or an image by its look alone. */
-export function isPaintOf(word: string): boolean {
-  return paintOf(word, new Map()) !== undefined;
-}
-
 /** What each variable holds in all the places that set it: a color, an image, or left out where that is not sure. */
 export function paintsOf(definitions: ReadonlyMap<string, readonly string[]>): Map<string, Paint> {
   const paints = new Map<string, Paint>();
@@ -288,96 +284,6 @@ function limited(side: string, value: string): Pair[] | null {
     return [[side, second!], [`max-${side}`, first!]];
   }
   return [[side, first!], [`${whole[1] === 'min' ? 'max' : 'min'}-${side}`, second!]];
-}
-
-/**
- * The gradients of a small picture that repeats, with their stops in percent: Lynx takes no lengths there, and leaves
- * the whole gradient out. `tile` is the picture's size in pixels (`background-size`), which the lengths are a part of:
- * in a tile of 20 pixels, the line of `linear-gradient(red 1px, transparent 1px)` ends at 5%.
- */
-export function stopsInPercent(images: string, tile: readonly [width: number, height: number]): string {
-  return images.replace(GRADIENT, (whole, sort: string, inside: string) => {
-    const parts = commaParts(inside);
-    const length = sort === 'linear' ? linearLength(parts[0]!, tile) : radialLength(parts[0]!, tile);
-    if (length === undefined) {
-      return whole;
-    }
-    return `${sort}-gradient(${parts.map((part) => (
-      part.replace(LENGTH_OF_STOP, (_stop, size: string, unit: string) => ` ${Number(((pixelsOf(size, unit) / length) * 100).toFixed(2))}%`)
-    )).join(', ')})`;
-  });
-}
-
-const GRADIENT = /\b(linear|radial)-gradient\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g;
-
-/** Where a stop is as a length, of which it may have two: `red 1px`, `red 0 10px`. */
-const LENGTH_OF_STOP = /\s([\d.]+)(px|rem)(?=\s|$)/g;
-
-function pixelsOf(size: string, unit: string): number {
-  return Number(size) * (unit === 'rem' ? 16 : 1);
-}
-
-/** A stop that is so many pixels along a line, which is `across` times the box's width and `down` times its height long. */
-export interface MeasuredStop {
-  /** The variable that the page gives its place in percent, once it knows how large the box is (`lynx/layout/measured.ts`). */
-  readonly name: string;
-  readonly pixels: number;
-  readonly across: number;
-  readonly down: number;
-}
-
-/**
- * The gradients of a box whose size only the page knows, with a variable for each stop that is a length. `tile` is how much
- * of the box a picture takes: `[1, 1]`, or `[0.1, 0.1]` for `background-size: 10% 10%`. Radial ones stay as they are.
- */
-export function stopsByBox(images: string, tile: readonly [width: number, height: number]): { readonly images: string; readonly stops: readonly MeasuredStop[] } {
-  const stops = new Map<string, MeasuredStop>();
-  const written = images.replace(GRADIENT, (whole, sort: string, inside: string) => {
-    const parts = commaParts(inside);
-    const line = sort === 'linear' ? linearParts(parts[0]!) : undefined;
-    if (line === undefined) {
-      return whole;
-    }
-    const [across, down] = [line[0] * tile[0], line[1] * tile[1]].map((part) => Number(part.toFixed(6))) as [number, number];
-    return `linear-gradient(${parts.map((part) => part.replace(LENGTH_OF_STOP, (_stop, size: string, unit: string) => {
-      const pixels = pixelsOf(size, unit);
-      // The same place has the same name in every rule. A name takes no point.
-      const name = `--aw-stop-${[pixels, across, down].join('-').replaceAll('.', '_')}`;
-      stops.set(name, { name, pixels, across, down });
-      // Until it is measured, at the start, where a pattern shows nothing.
-      return ` var(${name}, 0%)`;
-    })).join(', ')})`;
-  });
-  return { images: written, stops: [...stops.values()] };
-}
-
-/** How much of the width and of the height the line of a linear gradient is long, by its first part. Undefined for one to a corner. */
-export function linearParts(direction: string): readonly [across: number, down: number] | undefined {
-  if (/^to (?:left|right)$/.test(direction)) {
-    return [1, 0];
-  }
-  if (/^to \w+ \w+$/.test(direction)) {
-    return undefined;
-  }
-  const degrees = Number(/^(-?[\d.]+)deg$/.exec(direction)?.[1] ?? 180);
-  const angle = (degrees * Math.PI) / 180;
-  return [Math.abs(Math.sin(angle)), Math.abs(Math.cos(angle))];
-}
-
-function linearLength(direction: string, [width, height]: readonly [number, number]): number | undefined {
-  const parts = linearParts(direction);
-  return parts === undefined ? undefined : parts[0] * width + parts[1] * height;
-}
-
-/** How far a radial gradient reaches, from its middle to the farthest corner. Undefined for one with a size of its own. */
-export function radialLength(shape: string, [width, height]: readonly [number, number]): number | undefined {
-  const isShape = /^(?:circle|ellipse|at)\b/.test(shape);
-  if ((!isShape && /^[\d.]+(?:px|%)|^(?:closest|farthest)-/.test(shape)) || /^(?:circle|ellipse) (?!at\b)/.test(shape)) {
-    return undefined;
-  }
-  const [, x = '50', y = '50'] = /\bat ([\d.]+)% ([\d.]+)%/.exec(shape) ?? [];
-  const farthest = (size: number, percent: number) => size * (Math.max(percent, 100 - percent) / 100);
-  return Math.hypot(farthest(width, Number(x)), farthest(height, Number(y)));
 }
 
 /** A value with its units and colors in the words Lynx knows. */
@@ -483,19 +389,6 @@ function colorOf(text: string, variables: ReadonlyMap<string, string>): Color | 
 /** `70%` or `0.7`, as a number from 0 to 1. */
 function part(text: string): string {
   return text.endsWith('%') ? String(Number(text.slice(0, -1)) / 100) : text;
-}
-
-/** The parts of a value that spaces keep apart, with what is in brackets left whole. */
-export function words(value: string): string[] {
-  // `css-tree`'s `generate()` can omit spaces after `)` (e.g. `calc(…)0`) or before a signed
-  // second length/percentage (e.g. `translate: 0 -50%` → `0-50%`), or behind a percentage (`-50% 0` → `-50%0`).
-  // Split outside parentheses only.
-  const spaced = value.trim()
-    .replace(/\)(?=[^\s),/])/g, ') ')
-    .replace(/\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|(\d|%|(?:px|em|rem|vw|vh|dvh|svh|lvh|vmin|vmax|ch|ex|cm|mm|in|pt|pc))(?=-\d|-\.\d)|(?<=%)(?=[.\d])/g, (match, unit?: string) => (
-      match === '' ? ' ' : unit === undefined ? match : `${unit} `
-    ));
-  return partsBy(/\s/, spaced);
 }
 
 /** A declaration's value as text. */

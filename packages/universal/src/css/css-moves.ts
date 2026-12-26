@@ -13,50 +13,72 @@
  * - **An animation** names what the element has beside it. `@keyframes spin { to { rotate: 360deg } }` on a box with a
  *   `translate` gets steps of its own with that in them, or the box would leave its place while it turns.
  *
+ * - **What the app's code says of an element**, in its `style`, counts beside its rules too. So in an app whose code says any,
+ *   a rule asks for each in a variable: `transform: var(--aw-rotate-2, rotate(3deg)) var(--aw-scale-2, scale(1))`. The page
+ *   sets those of the elements that have a `style` with one (`lynx/styles/live-styles.ts`). The number is that of the rules
+ *   that count together, so that nothing inside the element takes them for its own.
+ *
  * All of an app's files are looked at together: an animation often stands in another one than the element that has it. An app
  * that uses none of the three is left as it is.
  */
 import { generate, List, parse, walk, type Atrule, type CssNode, type Rule, type Selector } from 'css-tree';
-import { asTransform, isOwnMove, MOVES, transformsOf, type Move, type Moves } from '../shared/moves.ts';
+import { asTransform, isOwnMove, MOVES, moveVariable, UNMOVED, transformsOf, type Move, type Moves } from '../shared/moves.ts';
 import { rulesIn, takeDeclaration, type ReadRule } from './css-read.ts';
 import { TAG_CLASSES } from './css-classes.ts';
-import { classesIn } from './css-selectors.ts';
-import { commaParts } from './css-sizes.ts';
-import { declarationOf, valueOf, words } from './css-values.ts';
+import { classesIn, isTransientPart, isTransientSelector } from './css-selectors.ts';
+import { declarationOf, valueOf } from './css-values.ts';
+import { commaParts, words } from '../shared/value-parts.ts';
 
 /** How many rules there may be for elements that two others meet on. More than this is a list of utilities, and not used so. */
 const MOST_MEETINGS = 200;
 
-export function movesTogether(files: readonly string[]): string[] {
-  if (!files.some((css) => /(?<![\w-])(?:translate|rotate|scale)\s*:/.test(css))) {
+export function movesTogether(files: readonly string[], code = ''): string[] {
+  const byCode = new Set(MOVES.filter((name) => saysInCode(name, code)));
+  if (![...byCode].some(isOwnMove) && !files.some((css) => /(?<![\w-])(?:translate|rotate|scale)\s*:/.test(css))) {
     return [...files];
   }
   const asts = files.map((css) => parse(css));
-  movesAsTransform(asts);
+  movesAsTransform(asts, byCode);
   return asts.map((ast) => generate(ast));
 }
 
-/** The same for files that are read already. */
-export function movesAsTransform(asts: readonly CssNode[]): void {
+/** Whether an app's code sets this style of an element: `style="rotate: {tilt}deg"`, `box.style.rotate = …`. */
+function saysInCode(name: Move, code: string): boolean {
+  // `{ scale: [1, 2] }` is for `animate()`, which has its own way.
+  return new RegExp(`(?<![\\w-])${name}(?:["']?\\s*[:,](?!\\s*\\[)|\\s*=[^=])`).test(code);
+}
+
+/** The same for files that are read already. `byCode` is what the app's code sets of an element. */
+export function movesAsTransform(asts: readonly CssNode[], byCode: ReadonlySet<Move> = new Set()): void {
   const rules = asts.flatMap(rulesIn);
-  if (!rules.some(({ said }) => [...said.keys()].some(isOwnMove))) {
+  const isOurs = ({ said }: ReadRule) => [...said.keys()].some(isOwnMove);
+  if (![...byCode].some(isOwnMove) && !rules.some(isOurs)) {
     return;
   }
 
   const animations = asts.flatMap(animationsOf);
   const steps = new Set(animations.flatMap(({ atrule }) => stepsOf(atrule)));
-  const own = rules.filter(({ rule }) => !steps.has(rule));
-  const moving = [...own, ...meetings(own)].map((rule) => ({ rule, moves: movesOf(rule.said), all: {} as Moves }));
+  const own = apartBySelector(rules.filter(({ rule }) => !steps.has(rule)), byCode.size > 0);
+  const all = byCode.size === 0 ? own : withRest(own);
+  const moving = [...all, ...meetings(all)].map((rule) => ({ rule, moves: movesOf(rule.said), all: {} as Moves }));
   for (const one of moving) {
     one.all = { ...inherited(one.rule, moving), ...one.moves };
   }
 
   animateBesides(animations, moving.map(({ rule, all }) => ({ rule, all })));
-  for (const { rule, moves, all } of moving) {
-    if (Object.keys(moves).length > 0 && Object.keys(all).some(isOwnMove)) {
-      sayTransform(rule.block, all);
-    }
+  const saying = moving.filter(({ rule, moves }) => Object.keys(moves).length > 0 || rule.said.has(AT_REST));
+  if (byCode.size === 0) {
+    saying.filter(({ all }) => Object.keys(all).some(isOwnMove)).forEach(({ rule, all }) => sayTransform(rule.block, all));
+    return;
   }
+  groupsOf(saying).forEach((group, index) => {
+    const names = new Set([...byCode, ...group.flatMap(({ all }) => Object.keys(all) as Move[])]);
+    if ([...names].some(isOwnMove)) {
+      group.forEach(({ rule, all }) => sayTransform(rule.block, all, (name, said) => (
+        names.has(name) ? `var(${moveVariable(name, index)}, ${said || UNMOVED[name]})` : ''
+      )));
+    }
+  });
 }
 
 /** What a rule says of the four. */
@@ -66,14 +88,88 @@ function movesOf(said: ReadonlyMap<string, string>): Moves {
 }
 
 /** Put one `transform` where a rule says any of the four. */
-function sayTransform(block: List<CssNode>, moves: Moves): void {
+function sayTransform(block: List<CssNode>, moves: Moves, say?: (name: Move, said: string) => string): void {
   const isImportant = block.toArray().some((node) => node.type === 'Declaration' && MOVES.includes(node.property as Move) && node.important !== false);
   MOVES.forEach((name) => takeDeclaration(block, name));
-  const written = declarationOf(['transform', asTransform(moves)]);
+  const written = declarationOf(['transform', asTransform(moves, say)]);
   if (written.type === 'Declaration') {
     written.important = isImportant;
   }
   block.appendData(written);
+}
+
+/**
+ * `rules`, with one for each selector of `.a:active, .b:active { scale: 0.95 }` where other rules say more of `.a` than of
+ * `.b`: each is to keep what its own element has. `asksRest` is for an app whose code moves elements (`withRest`).
+ */
+function apartBySelector(rules: readonly ReadRule[], asksRest: boolean): ReadRule[] {
+  const isMoving = ({ said }: ReadRule) => [...MOVES, 'animation', 'animation-name'].some((name) => said.has(name));
+  const moving = rules.filter(isMoving);
+  return rules.flatMap((rule) => {
+    const selectors = selectorsOf(rule);
+    const isForSome = () => moving.some((other) => (
+      other !== rule && weightFor(rule, other) === undefined && selectors.some((selector) => weightAt(selector, other) !== undefined)
+    ));
+    if (selectors.length < 2 || !isMoving(rule) || !((asksRest && selectors.some(isTransientSelector)) || isForSome())) {
+      return [rule];
+    }
+    const block = generate(rule.rule.block);
+    const parts = selectors.map((selector): ReadRule => {
+      const made = parse(`${generate(selector)}${block}`, { context: 'rule' }) as Rule;
+      const item = rule.list.createItem(made as CssNode);
+      rule.list.insert(item, rule.item);
+      return { ...rule, rule: made, item, block: made.block.children };
+    });
+    rule.list.remove(rule.item);
+    return parts;
+  });
+}
+
+// ---- The rules that leave room for an element's own style ----------------------------------------
+
+/** What a rule of `withRest` says instead of a move. */
+const AT_REST = '';
+
+/**
+ * `rules`, with one for `.card` where there is only `.card:active { scale: 0.95 }`: an element with a `rotate` of its own has
+ * to have it at rest too, and in the same words. They stand at the start of their file, so that any other rule counts over them.
+ */
+function withRest(rules: readonly ReadRule[]): ReadRule[] {
+  const isMoving = ({ said }: ReadRule) => MOVES.some((name) => said.has(name));
+  const known = new Set(rules.filter(isMoving).flatMap((rule) => selectorsOf(rule).map((selector) => keyFor(selector, rule.media))));
+  const resting = rules.filter(isMoving).flatMap((rule) => (
+    selectorsOf(rule).filter(isTransientSelector).flatMap((selector) => {
+      const text = compoundsJoined(selector, compoundsOf(selector).map((parts) => (
+        parts.filter((part) => !isTransientPart(part)).map((part) => generate(part)).join('')
+      )));
+      const made = /(?:^|[ >+~])$/.test(text) || /[ >+~][>+~]/.test(text) ? undefined : parse(`${text}{}`, { context: 'rule' }) as Rule;
+      if (made?.prelude.type !== 'SelectorList') {
+        return [];
+      }
+      const key = keyFor(made.prelude.children.first as Selector, '');
+      if (known.has(key)) {
+        return [];
+      }
+      known.add(key);
+      const list = rules.find((other) => other.media === '' && other.file === rule.file)?.list ?? rule.list;
+      const item = list.createItem(made as CssNode);
+      list.prepend(item);
+      return [{ ...rule, said: new Map([[AT_REST, '']]), media: list === rule.list ? rule.media : '', rule: made, list, item, block: made.block.children }];
+    })
+  ));
+  return [...resting, ...rules];
+}
+
+/** The rules in groups of those that may count for one element. */
+function groupsOf<One extends Moving>(moving: readonly One[]): One[][] {
+  const groups: One[][] = [];
+  for (const one of moving) {
+    const isWith = (other: One) => weightFor(one.rule, other.rule) !== undefined || weightFor(other.rule, one.rule) !== undefined;
+    const near = groups.filter((group) => group.some(isWith));
+    near.forEach((group) => groups.splice(groups.indexOf(group), 1));
+    groups.push([...near.flat(), one]);
+  }
+  return groups;
 }
 
 // ---- Which rules count together ------------------------------------------------------------------
@@ -105,12 +201,15 @@ function weightFor(rule: ReadRule, other: ReadRule): number | undefined {
   if (other.media !== '' && other.media !== rule.media) {
     return undefined;
   }
-  const weights = selectorsOf(rule).map((selector) => {
-    const asked = asks(selector);
-    const matching = selectorsOf(other).map(asks).filter((needs) => needs.size > 0 && [...needs].every((one) => asked.has(one)));
-    return matching.length === 0 ? undefined : Math.max(...matching.map(weightOf));
-  });
+  const weights = selectorsOf(rule).map((selector) => weightAt(selector, other));
   return weights.length === 0 || weights.includes(undefined) ? undefined : Math.max(...weights as number[]);
+}
+
+/** The same for one of the selectors of a rule. */
+function weightAt(selector: Selector, other: ReadRule): number | undefined {
+  const asked = asks(selector);
+  const matching = selectorsOf(other).map(asks).filter((needs) => needs.size > 0 && [...needs].every((one) => asked.has(one)));
+  return matching.length === 0 ? undefined : Math.max(...matching.map(weightOf));
 }
 
 /** A tag weighs less than any number of classes there are likely to be. */
@@ -118,17 +217,34 @@ function weightOf(asked: ReadonlySet<string>): number {
   return [...asked].reduce((sum, name) => sum + (/^[\w*]/.test(name) || TAG_CLASSES.has(name.replace(/^\.| around$/g, '')) ? 1 : 100), 0);
 }
 
+function weightOfRule(rule: ReadRule): number {
+  return Math.max(...selectorsOf(rule).map((selector) => weightOf(asks(selector))));
+}
+
 function selectorsOf({ rule }: ReadRule): Selector[] {
   return rule.prelude.type === 'SelectorList' ? rule.prelude.children.toArray().filter((one): one is Selector => one.type === 'Selector') : [];
 }
 
 /** All that a selector asks for: of the element (`.card`, `:active`), and of what is around it (`.open .card` has `.open` around). */
-function asks(selector: Selector): Set<string> {
-  const compounds = compoundsOf(selector);
-  return new Set(compounds.flatMap((parts, index) => {
-    const names = parts.map((part) => generate(part));
-    return index === compounds.length - 1 ? names : names.map((name) => `${name} around`);
-  }));
+function asks(selector: Selector): ReadonlySet<string> {
+  let asked = knownAsks.get(selector);
+  if (asked === undefined) {
+    const compounds = compoundsOf(selector);
+    asked = new Set(compounds.flatMap((parts, index) => {
+      const names = parts.map((part) => generate(part));
+      return index === compounds.length - 1 ? names : names.map((name) => `${name} around`);
+    }));
+    knownAsks.set(selector, asked);
+  }
+  return asked;
+}
+
+/** Each rule is compared with all the others. */
+const knownAsks = new WeakMap<Selector, ReadonlySet<string>>();
+
+/** Two selectors with one key are for the same elements. */
+function keyFor(selector: Selector, media: string): string {
+  return [media, ...[...asks(selector)].sort()].join();
 }
 
 /** The parts of a selector for each element it names, from the outside in. */
@@ -149,23 +265,23 @@ function compoundsOf(selector: Selector): CssNode[][] {
  * They stand behind the later one.
  */
 function meetings(rules: readonly ReadRule[]): ReadRule[] {
-  const single = rules.filter((rule) => selectorsOf(rule).length === 1 && Object.keys(movesOf(rule.said)).length > 0);
+  const single = rules.filter((rule) => selectorsOf(rule).length === 1 && (Object.keys(movesOf(rule.said)).length > 0 || rule.said.has(AT_REST)));
   const made: ReadRule[] = [];
   const orders = new Map(rules.map((rule, index) => [rule, index]));
-  // Two rules with one key are for the same elements.
-  const keyOf = (rule: ReadRule) => [rule.media, ...[...asks(selectorsOf(rule)[0]!)].sort()].join();
+  const keyOf = (rule: ReadRule) => keyFor(selectorsOf(rule)[0]!, rule.media);
   const known = new Set(single.map(keyOf));
   // What was made may meet a third.
   const waiting = [...single];
   for (let first = waiting.shift(); first !== undefined && made.length < MOST_MEETINGS; first = waiting.shift()) {
     for (const second of single) {
-      const meeting = meet(first, second);
+      const isLater = orders.get(first)! > orders.get(second)!;
+      const meeting = isLater ? meet(second, first) : meet(first, second);
       const key = meeting === undefined ? '' : keyOf(meeting);
       if (meeting === undefined || known.has(key)) {
         continue;
       }
       known.add(key);
-      const later = orders.get(first)! > orders.get(second)! ? first : second;
+      const later = isLater ? first : second;
       const placed = placeBehind(later, meeting);
       orders.set(placed, orders.get(later)!);
       made.push(placed);
@@ -178,11 +294,15 @@ function meetings(rules: readonly ReadRule[]): ReadRule[] {
 /** The rule for an element that both are for, which is in no style sheet yet. Undefined where none is needed. */
 function meet(first: ReadRule, second: ReadRule): ReadRule | undefined {
   const [one, other] = [movesOf(first.said), movesOf(second.said)];
-  const says = Object.keys(other).some((name) => !(name in one)) && Object.keys(one).some((name) => !(name in other));
+  // One at rest says that nothing moves, and so must not count over one that does.
+  const isHeavier = first.said.has(AT_REST) && !second.said.has(AT_REST) && (first.file !== second.file || weightOfRule(first) > weightOfRule(second));
+  const says = isHeavier
+    ? Object.keys(other).length > 0
+    : Object.keys(other).some((name) => !(name in one)) && Object.keys(one).some((name) => !(name in other));
   const counts = weightFor(first, second) !== undefined || weightFor(second, first) !== undefined;
   // One of them for a window of some size is for that window with the other one. Two of those may never be together.
   // Two that only say a `transform` are as in a browser already.
-  const isOurs = [...Object.keys(one), ...Object.keys(other)].some(isOwnMove);
+  const isOurs = isHeavier || [...Object.keys(one), ...Object.keys(other)].some(isOwnMove);
   if (!says || !isOurs || counts || (first.media !== second.media && first.media !== '' && second.media !== '')) {
     return undefined;
   }

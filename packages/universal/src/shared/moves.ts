@@ -8,6 +8,9 @@
  * `element.animate()` (`lynx/styles/own-moves.ts`).
  */
 
+import { endOf } from './sums.ts';
+import { words } from './value-parts.ts';
+
 /** What moves an element, in the order a browser does it. */
 export const MOVES = ['translate', 'rotate', 'scale', 'transform'] as const;
 
@@ -21,11 +24,6 @@ export function isOwnMove(name: string): name is Exclude<Move, 'transform'> {
   return name === 'translate' || name === 'rotate' || name === 'scale';
 }
 
-/** A value's parts, by the spaces that are not in brackets. */
-function partsOf(value: string): string[] {
-  return value.trim().match(/(?:[^\s()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/g) ?? [];
-}
-
 /** `120%` as `1.2`. */
 function asNumber(size: string): string {
   return /^[-+.\d]+%$/.test(size) ? String(Number((parseFloat(size) / 100).toFixed(4))) : size;
@@ -36,10 +34,11 @@ function asFunction(name: Move, value: string): string {
   if (/^(?:none|initial|unset|revert)?$/.test(value.trim())) {
     return '';
   }
-  if (name === 'transform') {
+  if (name === 'transform' || new RegExp(`^${name}\\w*\\(`).test(value.trim())) {
+    // As a rule has it (`movesInRule`).
     return value.trim();
   }
-  const parts = partsOf(value);
+  const parts = words(value);
   if (name === 'translate') {
     return parts.length === 3 ? `translate3d(${parts.join(', ')})` : `translate(${parts.join(', ')})`;
   }
@@ -54,13 +53,33 @@ function asFunction(name: Move, value: string): string {
   return axis === 'x' || axis === 'y' ? `rotate${axis.toUpperCase()}(${angle})` : `rotate(${angle})`;
 }
 
-/** `rotate(calc(var(--i) * 10deg))`: Lynx works that out for a length alone, and draws nothing of a `transform` with it. */
-const IS_LOST = /^(?:rotate|scale|skew)\w*\(.*\bcalc\(.*\bvar\(/;
+/** The one `transform` that does what `moves` say. `say` may put something else for each: it gets it, or '' where it moves nothing. */
+export function asTransform(moves: Moves, say: (name: Move, said: string) => string = (_name, said) => said): string {
+  return MOVES.map((name) => say(name, asFunction(name, moves[name] ?? ''))).filter((text) => text !== '').join(' ') || 'none';
+}
 
-/** The one `transform` that does what `moves` say. A part that Lynx can't draw is left out, for the others to be drawn. */
-export function asTransform(moves: Moves): string {
-  const functions = MOVES.flatMap((name) => partsOf(asFunction(name, moves[name] ?? '')));
-  return functions.filter((one) => !IS_LOST.test(one)).join(' ') || 'none';
+/** What moves nothing, in the words of a `transform`. */
+export const UNMOVED: Readonly<Record<Move, string>> = {
+  translate: 'translate(0px, 0px)',
+  rotate: 'rotate(0deg)',
+  scale: 'scale(1)',
+  transform: 'scale(1)',
+};
+
+/** The variable that a rule takes one of them from, and an element's own style sets (`css-moves.ts`). */
+export function moveVariable(name: Move, group: number): string {
+  return `--aw-${name}-${group}`;
+}
+
+/** What such a rule says of each: the function that counts where no `style` says another. */
+export function movesInRule(transform: string): { readonly group: number; readonly said: Moves } | undefined {
+  const said: { [name in Move]?: string } = {};
+  let group: number | undefined;
+  for (const { 0: start, 1: name, 2: at, index } of transform.matchAll(/var\(\s*--aw-(translate|rotate|scale|transform)-(\d+)\s*,/g)) {
+    group = Number(at);
+    said[name as Move] = transform.slice(index + start.length, endOf(transform, index + 3) - 1).trim();
+  }
+  return group === undefined ? undefined : { group, said };
 }
 
 /** What an animation says at one moment, from 0 to 1. */
@@ -100,9 +119,9 @@ function unmoved(name: Move, like: string): string {
     return 'none';
   }
   if (name === 'rotate') {
-    return partsOf(like).map((part, index, all) => (index === all.length - 1 ? '0deg' : part)).join(' ');
+    return words(like).map((part, index, all) => (index === all.length - 1 ? '0deg' : part)).join(' ');
   }
-  return partsOf(like).map(() => (name === 'scale' ? '1' : '0px')).join(' ');
+  return words(like).map(() => (name === 'scale' ? '1' : '0px')).join(' ');
 }
 
 /** The value at a moment, between those that are known. */
@@ -118,7 +137,7 @@ function valueAt(known: readonly { readonly at: number; readonly value: string }
 
 /** What lies between two values whose numbers have the same units. Undefined for any others, as `50%` and `10px`. */
 function between(from: string, to: string, share: number): string | undefined {
-  const [first, second] = [partsOf(from), partsOf(to)];
+  const [first, second] = [words(from), words(to)];
   if (first.length !== second.length) {
     return undefined;
   }

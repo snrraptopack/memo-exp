@@ -5,15 +5,16 @@
 import type { CssNode, List, Rule } from 'css-tree';
 import { followColor, weightByAxis } from './css-companions.ts';
 import type { CssContext } from './css-context.ts';
-import { gradientStops, insetRingAsBorder, outlineWithOffsetAsShadow } from './css-effects.ts';
+import { insetRingAsBorder, outlineWithOffsetAsShadow } from './css-effects.ts';
 import { fontByPart, sayFamilies } from './css-fonts.ts';
 import { AS_MANY_AS_FIT } from './css-hints.ts';
 import { STICKY } from './css-layers.ts';
-import { writeRepeats } from './css-repeats.ts';
-import { colorOfMix, declarationOf, nativeDeclarations, nativeVariable, valueOf, type MeasuredStop, type Pair } from './css-values.ts';
+import { writeGradients, type MeasuredImages } from './css-gradients.ts';
+import { colorOfMix, declarationOf, nativeDeclarations, nativeVariable, valueOf, type Pair } from './css-values.ts';
 
-/** Say what the rule's declarations say in Lynx's words. Gives the stops of its gradients that the page has to measure. */
-export function rewriteDeclarations(rule: Rule, { notes, variables, mixes, paints, rings, fonts, axes, weights }: CssContext, paddedInsetRings: ReadonlySet<string>): readonly MeasuredStop[] {
+/** Say what the rule's declarations say in Lynx's words. Gives the pictures of it that the page has to write. */
+export function rewriteDeclarations(rule: Rule, context: CssContext, paddedInsetRings: ReadonlySet<string>, inSteps = false): MeasuredImages | undefined {
+  const { notes, variables, mixes, paints, rings, fonts, axes, weights } = context;
   const { children } = rule.block;
   fontByPart(children);
   sayFamilies(children, fonts);
@@ -58,8 +59,7 @@ export function rewriteDeclarations(rule: Rule, { notes, variables, mixes, paint
   });
   widthForRatio(children);
   marginsBySide(children);
-  writeRepeats(children);
-  return gradientStops(children);
+  return writeGradients(children, context, inSteps);
 }
 
 /**

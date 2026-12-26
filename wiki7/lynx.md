@@ -817,22 +817,42 @@ the padding and the edges too ([css-sides.ts](../packages/universal/src/css/css-
 An app with `* { box-sizing: border-box }` needs none of that, and gets no such notes. A `<button>` and a `<table>` in the middle are
 as wide as what is in them, as in a browser.
 
-A gradient's stops are only percentages in Lynx, and with a length it leaves the gradient out. A dotted background is such a
-gradient in a small tile, so the build works the lengths out from its `background-size` (`stopsInPercent`). Where the tile is in percent,
-as the lines of a grid are (`background-size: calc(100% / 32) …`), the build notes the stops, and the page works them out once the box is laid
-out (`stopsByBox`, and `placeStops` in [measured.ts](../packages/universal/lynx/layout/measured.ts)). Not so for a radial gradient, nor in `::before` and `::after`.
+**Gradients.** Lynx draws less of them than a browser, and what it cannot draw it leaves out, with all other pictures of the box:
 
-It draws nothing for a repeating gradient. Stripes are the same again after some way across and some way down, so those with stops in
-pixels become one small picture that is set side by side, from the corner that their line starts in. Those in percent are written out
-as often as they fit ([css-repeats.ts](../packages/universal/src/css/css-repeats.ts)). Each picture of a background has its own size, so
-`gradientStops` looks at them one by one.
+- a length or a sum among the stops, and `repeating-…-gradient()`: nothing is drawn
+- the first 64 stops only, and on a radial one none behind 100%
+- the middle in pixels, `at 40px 20px`: Android takes them for pixels of the screen
 
-`translate`, `rotate` and `scale` are unknown to it, and all go into the one `transform`, in the order of a browser. A `transform` takes the
-place of the whole one before, where a browser keeps the four apart. So each rule says all that its element has: from the other rules for
-it, in a rule for the elements that two may meet on (`.tilted.big`), and in the steps of an animation
+[gradients.ts](../packages/universal/src/shared/gradients.ts) writes any gradient with what Lynx does draw, for a picture of a known size:
+stops in percent, what repeats written out, one of many stops as several over each other. Stripes in pixels need no size: they become one
+small picture that is set side by side. The build does it where it knows the size
+([css-gradients.ts](../packages/universal/src/css/css-gradients.ts)). For the rest the rule takes its pictures from a variable,
+`background-image: var(--aw-image-0, none)`, and the page writes that once the box is laid out
+([styles/gradients.ts](../packages/universal/lynx/styles/gradients.ts)). So it does for a gradient in an element's own `style`, for one in a
+variable, and for `<body>`.
+
+**Moves.** `translate`, `rotate` and `scale` are unknown to it, and all go into the one `transform`, in the order of a browser. A `transform`
+takes the place of the whole one before, where a browser keeps the four apart. So each rule says all that its element has: from the other
+rules for it, in a rule for the elements that two may meet on (`.tilted.big`), and in the steps of an animation
 ([css-moves.ts](../packages/universal/src/css/css-moves.ts)). The page does the same for an element's `style` and for `animate()`
-([own-moves.ts](../packages/universal/lynx/styles/own-moves.ts)). An app without the three gets no rule more. Lynx works out a `calc()` with
-a variable for a length alone, and drops a whole `transform` with one in a `rotate()` or a `scale()`, so `asTransform` leaves that part out.
+([own-moves.ts](../packages/universal/lynx/styles/own-moves.ts)). An app without the three gets no rule more.
+
+An element's own `rotate` has to stay while `.card:active { scale: 0.95 }` presses it, and only Lynx knows that it is pressed. So where an
+app's code sets any of the four, the rules ask for each in a variable that the page can set:
+`transform: var(--aw-rotate-2, rotate(3deg)) var(--aw-scale-2, scale(0.95))`. The number is that of the rules that count for the same element,
+or what is in the card would turn by it too.
+
+**Sums.** Lynx works out a `calc()` with a variable for a length alone. In an `opacity`, a turn, a time or a color it drops the whole
+declaration. The build works out what never changes, and gives each of the others a name: `opacity: var(--aw-sum-0, 0.4)`
+([css-sums.ts](../packages/universal/src/css/css-sums.ts)). The page sets it for each element, and again as a variable around it changes
+([live-styles.ts](../packages/universal/lynx/styles/live-styles.ts)).
+
+What the page does of all this is in two files that only the apps that need them get (`leavesStyles`,
+[native-build.ts](../packages/universal/src/build/native-build.ts)). What Lynx takes of a variable is little:
+
+- as a whole function, `var(--a, scale(1))`, but not in one that stands for another variable, `var(--a, rotate(var(--b)))`
+- in an element's own `style` not in a `transform` or a `calc()`, and in `@keyframes` nowhere
+- one that is taken away from a `style` keeps its last value, so the page says what counts without it
 
 Lightning CSS, which takes the nested rules apart, makes one `transform` of a rule's `rotate` and `transform` by itself, and wrongly:
 one of the two is lost, or they come in the other order. `flatCss` hides the three from it.

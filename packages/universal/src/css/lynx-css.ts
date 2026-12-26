@@ -53,6 +53,7 @@ import { cssContext, type CssContext } from './css-context.ts';
 import { rewriteDeclarations } from './css-declarations.ts';
 import { collectPaddedInsetRingClasses, takeBackdropBlur } from './css-effects.ts';
 import { generatedAsClasses, takeMarkers } from './css-generated.ts';
+import { noteImages, tileOfRule } from './css-gradients.ts';
 import { joinLooseTracks, stackPlainGrids, stackSingleColumns, type NoteStack } from './css-grids.ts';
 import { noteHints, pushHint } from './css-hints.ts';
 import { insetsAsVariables } from './css-insets.ts';
@@ -64,6 +65,7 @@ import { gatherRules } from './css-rules.ts';
 import { siblingsAsClasses } from './css-siblings.ts';
 import { sidesOf } from './css-sides.ts';
 import { growWithWindow } from './css-sizes.ts';
+import { nameSums } from './css-sums.ts';
 import { noteBreakpoints, noteInherited, notePageVars, noteScheme, noteScopedVars, noteSurroundings } from './css-themes.ts';
 import { valueOf } from './css-values.ts';
 
@@ -133,6 +135,8 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       noteSurroundings(rule, notes);
       notePageVars(rule, media, notes);
       noteScopedVars(rule, media, context);
+      const inSteps = this.atrule?.name.endsWith('keyframes') === true;
+      nameSums(rule, context, inSteps);
       // Note layout hints before rewriting declarations (e.g. `inline-flex` → `flex`) so Flow
       // still knows whether an element stands inline among words.
       noteHints(rule, media, context);
@@ -140,10 +144,8 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       if (Object.keys(sides).length > 0) {
         pushHint(rule, media, sides, notes);
       }
-      const stops = rewriteDeclarations(rule, context, paddedInsetRings);
-      if (stops.length > 0) {
-        pushHint(rule, media, { stops }, notes);
-      }
+      const tile = tileOfRule(rule, context);
+      noteImages(rule, media, tile, rewriteDeclarations(rule, context, paddedInsetRings, inSteps), context);
       const textCursor = cursorTextRule(rule);
       if (textCursor !== null && list !== null && item !== null) {
         cursorRules.push({ list, item, rule: textCursor });

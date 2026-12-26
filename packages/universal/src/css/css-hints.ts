@@ -8,9 +8,16 @@ import { isLayerBy } from './css-layers.ts';
 import type { CssNotes, StyleHint } from './css-notes.ts';
 import { classesAround, classesOfSubject, isForPage, isForPart, isTransientSelector } from './css-selectors.ts';
 import { valueOf } from './css-values.ts';
+import { movesInRule, UNMOVED, type Move } from '../shared/moves.ts';
 
 /** What gives an element a size or an edge of its own. */
 const BOX_PROPERTY = /^(?:padding|border|width|height|min-width|min-height|background-image|box-shadow|margin|transform|aspect-ratio)(?!-(?:color|collapse))/;
+
+/** Whether a `transform` only leaves room for what an element's own style says, and moves nothing itself (`css-moves.ts`). */
+function restsHere(transform: string): boolean {
+  const moves = movesInRule(transform);
+  return moves !== undefined && Object.entries(moves.said).every(([name, said]) => said.replace(/\s/g, '') === UNMOVED[name as Move].replace(/\s/g, ''));
+}
 
 /** As many columns as fit, each at least so wide: `repeat(auto-fill, minmax(84px, 1fr))`. */
 export const AS_MANY_AS_FIT = /^repeat\(\s*auto-(fill|fit)\s*,\s*minmax\(\s*(?:min\(\s*100%\s*,\s*)?([\d.]+)(px|rem)\s*\)?\s*,\s*1fr\s*\)\s*\)$/;
@@ -34,6 +41,12 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays }
     const value = valueOf(node);
     if (stays && /^(?:opacity|transform)$/.test(node.property)) {
       say('layer', hint.layer === true || isLayerBy(node.property, value));
+    }
+    if (node.property === 'transform') {
+      const moves = movesInRule(value);
+      if (moves !== undefined) {
+        hint.moves = moves;
+      }
     }
     const across = acrossBy(node.property, value);
     if (across !== undefined && (across !== 'start' || node.property !== 'margin' || value !== '0')) {
@@ -141,7 +154,7 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays }
       if (!/^(?:0(?:px)?\s*)+$/.test(value)) {
         hint.boxed = true;
       }
-    } else if (BOX_PROPERTY.test(node.property) && !/^(?:0(?:px)?|none|static|relative|auto)$/.test(value)) {
+    } else if (BOX_PROPERTY.test(node.property) && !/^(?:0(?:px)?|none|static|relative|auto)$/.test(value) && !(node.property === 'transform' && restsHere(value))) {
       hint.boxed = true;
     }
   });

@@ -6,11 +6,12 @@ import { redrawWithin } from '../../elements/svg/redraw';
 import { attachedPage } from '../tree/attached-page';
 import { boxAt, ClassList, datasetOf, type Box, type WithAttributes } from '../tree/element-members';
 import { flushPage, pageChanged } from '../tree/flush';
-import { NativeStyle, styleByName } from '../tree/native-style';
+import { NativeStyle, styleByName, variablesIn } from '../tree/native-style';
 import { treeChanges } from '../tree/native-tree';
 import { setOwnPageStyle } from '../layout/safe-area';
 import { renewInheritedOnPage } from '../styles/inherited';
-import { reachOfInherited, schemeOfPage, selectedAttributes, setPageClasses, tellsThoseWithin } from '../styles/style-notes';
+import { liveStyles } from '../styles/live-hook';
+import { reachOfInherited, schemeOfPage, selectedAttributes, setPageClasses, setPageVariables, tellsThoseWithin } from '../styles/style-notes';
 import { windowSize } from './device';
 import { pageDocument } from './document';
 import { matchMedia } from './match-media';
@@ -34,6 +35,8 @@ class HtmlElement implements WithAttributes {
   private readonly attributes = new Map<string, string>();
   readonly style = styleByName(new NativeStyle('', (text) => {
     setOwnPageStyle(attachedPage()?.element, text);
+    setPageVariables(variablesIn(text));
+    liveStyles?.renew();
     pageChanged();
   }));
   readonly dataset = datasetOf(this);
@@ -156,6 +159,7 @@ class HtmlElement implements WithAttributes {
     this.shownClasses = [...this.classList, ...forAttributes];
     const now = this.shownClasses.join(' ');
     setPageClasses(this.shownClasses);
+    liveStyles?.renew();
     __SetClasses(page.element, now);
     if (reachOfInherited(before, now) === 'all in it') {
       renewInheritedOnPage(page.element);

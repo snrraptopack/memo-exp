@@ -4,6 +4,9 @@
  */
 import { asTransform, isOwnMove, MOVES, transformsOf, type Move, type Moves } from '../../src/shared/moves';
 
+/** The name of a property that moves an element. */
+export const NAMES_MOVES = /^(?:translate|rotate|scale|transform)$/;
+
 const NAMES_OWN = /(?:^|[;\s])(?:translate|rotate|scale)\s*:/;
 const DECLARATION = /(^|;)\s*(translate|rotate|scale|transform)\s*:([^;]*)/g;
 
@@ -19,13 +22,18 @@ export function movesIn(style: string): Moves {
   return moves;
 }
 
+/** An element's own `style` without any of the four. */
+export function withoutMoves(style: string): string {
+  return style.replace(DECLARATION, '');
+}
+
 /** An element's own `style`, with one `transform` for the four. */
 export function withOwnMoves(given: string): string {
   const style = /transition/.test(given) && /translate|rotate|scale/.test(given)
     ? given.replace(/(\btransition(?:-property)?\s*:)([^;]*)/g, (_all, name: string, value: string) => name + value.replace(/\b(?:translate|rotate|scale)\b/g, 'transform'))
     : given;
   return NAMES_OWN.test(style)
-    ? `${style.replace(DECLARATION, '').replace(/;\s*$/, '')}; transform: ${asTransform(movesIn(style))};`
+    ? `${withoutMoves(style).replace(/;\s*$/, '')}; transform: ${asTransform(movesIn(style))};`
     : style;
 }
 

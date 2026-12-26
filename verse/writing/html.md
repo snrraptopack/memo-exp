@@ -206,7 +206,8 @@ Write CSS as you would for a browser. These work on HTML tags beside what [Styli
 - `currentColor`, for an edge, a shadow or a background in the color of the words
 - variables that a part of the page sets for itself, `[data-theme="kiosk"] { --title-weight: 700 }`, in any property
 - `:focus`, `:focus-visible` and `:focus-within`, for the field a person types in. Nothing else gets the focus on a phone.
-- a pattern of gradients with a `background-size` in pixels, and stripes by `repeating-linear-gradient()`
+- gradients of any kind, repeating ones and those with stops in pixels too, also in a variable or in an element's own `style`
+- `calc()` with a variable in any property: `animation-delay: calc(var(--i) * 80ms)`
 
 The build puts `inset`, `place-items`, `min()`, `max()`, `clamp()`, `color-mix()`, `dvh` and `margin-inline` in words that Lynx
 knows.
@@ -225,9 +226,7 @@ What is different:
   up to its `max-height`, and so does one with `rows="1"`. Give it a `max-height` in your CSS: one that only the script knows is not
   seen. This works on the desktop, and is not tried on a phone yet.
 - **`text-transform` in a field** changes what the person sees on a phone, and only the placeholder on the desktop. The value is what was typed, as in a browser.
-- **`translate`, `rotate`, `scale` and `transform` are one thing**, which has two effects. A `transition` of one moves them all in the same
-  time. And one of them in an element's own `style` takes the place of all that its classes say: a card with `style="rotate: 4deg"`
-  does not get the `scale` of `.card:active`. Put one element in another, and give each its own.
+- **`translate`, `rotate`, `scale` and `transform` move together.** A `transition` of one of them moves all four in the same time.
 - **What is not drawn at all** is in [What does not work yet](../reference/limits.md#tags-styles-and-motion).
 
 ## Google Fonts

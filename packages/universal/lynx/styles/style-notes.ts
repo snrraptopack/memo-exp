@@ -39,6 +39,13 @@ let notes = NO_NOTES;
 /** The page's active `:root` classes (e.g. `aw-at-0` for `[data-theme="dark"]`), for theme variables. */
 let pageClasses: ReadonlySet<string> = new Set();
 
+/** The variables that code sets on the page, `document.documentElement.style.setProperty('--x', …)`. */
+let pageVariables: ReadonlyMap<string, string> = new Map();
+
+export function setPageVariables(variables: ReadonlyMap<string, string>): void {
+  pageVariables = variables;
+}
+
 /** Record the page element's active classes so `colorOf` resolves `:root` variables for the current theme. */
 export function setPageClasses(classes: readonly string[]): void {
   pageClasses = new Set(classes);
@@ -123,6 +130,12 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
     // And so does what changes the letters of a text.
     ...notes.hints.flatMap(({ classes, letters }) => (letters === undefined ? [] : classes)),
   ]);
+  sumRules = new RulesByClass(notes.sums ?? []);
+  knownSums = new Map();
+  imageRules = new RulesByClass((notes.images ?? []).filter(({ classes }) => classes.length > 0));
+  pageImages = (notes.images ?? []).filter(({ classes }) => classes.length === 0);
+  knownImages = new Map();
+  movesBeside = notes.hints.some(({ moves }) => moves !== undefined);
   boxRules = new RulesByClass(notes.generated);
   blurRules = new RulesByClass(notes.blurs);
 }
@@ -201,6 +214,51 @@ let colorRules = new RulesByClass<ColorNote>([]);
 let boxRules = new RulesByClass(NO_NOTES.generated);
 let blurRules = new RulesByClass(NO_NOTES.blurs);
 let scopeRules = new RulesByClass<ScopedVars>([]);
+
+let sumRules = new RulesByClass<NonNullable<StyleNotes['sums']>[number]>([]);
+let knownSums = new Map<string, Readonly<Record<string, string>> | undefined>();
+/** Whether some rule takes a move from an element's own `style`. */
+let movesBeside = false;
+
+/** The sums to work out for an element with these classes, by the variable each goes in. */
+export function sumsFor(classes: string): Readonly<Record<string, string>> | undefined {
+  if (sumRules.isEmpty || classes === '') {
+    return undefined;
+  }
+  if (!knownSums.has(classes)) {
+    const found = sumRules.for(new Set(classes.split(/\s+/))).map(({ sums }) => sums);
+    knownSums.set(classes, found.length === 0 ? undefined : Object.assign({}, ...found) as Record<string, string>);
+  }
+  return knownSums.get(classes);
+}
+
+let imageRules = new RulesByClass<NonNullable<StyleNotes['images']>[number]>([]);
+let pageImages: NonNullable<StyleNotes['images']> = [];
+let knownImages = new Map<string, NonNullable<StyleNotes['images']> | undefined>();
+
+/** The pictures to write for an element with these classes, or for the page itself (`gradients.ts`). */
+export function imagesFor(classes: string): StyleNotes['images'] {
+  if (classes === '') {
+    return pageImages;
+  }
+  if (imageRules.isEmpty) {
+    return undefined;
+  }
+  if (!knownImages.has(classes)) {
+    const found = imageRules.for(new Set(classes.split(/\s+/)));
+    knownImages.set(classes, found.length === 0 ? undefined : found);
+  }
+  return knownImages.get(classes);
+}
+
+export function stylesMove(): boolean {
+  return movesBeside;
+}
+
+/** The variables that something the page works out depends on (`live-styles.ts`). */
+export function movingVariables(): readonly string[] {
+  return notes.moving ?? [];
+}
 
 /** The rules that set variables on an element, by its classes: this is asked of everything around a text or an icon. */
 let knownScopes = new Map<string, ScopedVars[]>();
@@ -319,7 +377,7 @@ export function pageColor(): string | undefined {
  * What `value` is at `node`: itself, or for a `var(--x)` what the nearest element around it sets, by its `style` or by a
  * rule for it, and else what `:root` does, for the active page classes and `@media` state.
  */
-function valueAt(value: string, node: PlacedNode, depth = 0): string | undefined {
+export function valueAt(value: string, node: PlacedNode, depth = 0): string | undefined {
   const trimmed = value.trim();
   if (!trimmed.includes('var(')) {
     return trimmed;
@@ -337,6 +395,10 @@ function valueAt(value: string, node: PlacedNode, depth = 0): string | undefined
     if (own !== undefined) {
       return valueAt(own, around, depth + 1);
     }
+  }
+  const ofRoot = pageVariables.get(name);
+  if (ofRoot !== undefined) {
+    return valueAt(ofRoot, node, depth + 1);
   }
   const vars = notes.vars ?? [];
   // `[data-theme="dark"]` alone may be for the page too, and names more than `:root` does.

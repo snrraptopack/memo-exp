@@ -12,6 +12,8 @@
     "./lynx/window/observers/intersection-observer.ts",
     "./lynx/window/observers/mutation-observer.ts",
     "./lynx/saved/local-storage.ts",
+    "./lynx/styles/gradients.ts",
+    "./lynx/styles/live-styles.ts",
     "./lynx/web-platform/segmenter.ts"
   ],
   "files": [

@@ -1,7 +1,7 @@
 /** `translate`, `rotate` and `scale` as the one `transform` that Lynx knows (`src/css/css-moves.ts`, `src/shared/moves.ts`). */
 import { expect, it } from 'bun:test';
 import { movesTogether } from '../src/css/css-moves.ts';
-import { flatCss, toLynxCss } from '../src/css/lynx-css.ts';
+import { cssContext, flatCss, toLynxCss } from '../src/css/lynx-css.ts';
 import { asTransform, transformsOf } from '../src/shared/moves.ts';
 
 const native = (css: string) => toLynxCss(flatCss(css));
@@ -13,8 +13,8 @@ it('puts them before the transform of the same rule, in the order of a browser',
   expect(native('.a { rotate: none; translate: none }')).toBe('.a{transform:none}');
 });
 
-it('leaves out only the part that Lynx has no way to draw', () => {
-  expect(native('.a { translate: 0 -50%; scale: calc(0.6 + var(--hint, 0) * 0.4) }')).toBe('.a{transform:translate(0,-50%)}');
+it('takes a sum and a variable in them', () => {
+  expect(native('.a { translate: 0 -50%; scale: calc(0.6 + var(--hint, 0) * 0.4) }')).toBe('.a{transform:translate(0,-50%) scale(var(--aw-sum-0, 0.6))}');
   expect(native('.a { translate: calc(var(--i) * 10px); rotate: var(--turn) }')).toBe('.a{transform:translate(calc(var(--i)*10px)) rotate(var(--turn))}');
 });
 
@@ -28,6 +28,13 @@ it('keeps what the element has from its other rules', () => {
   // The weightier rule counts, whatever their order.
   expect(native('.a.on { scale: 2; translate: 4px } .a { scale: 1; rotate: 3deg }'))
     .toBe('.a.on{transform:translate(4px) rotate(3deg) scale(2)}.a{transform:rotate(3deg) scale(1)}');
+});
+
+it('does so for each selector of a rule by itself', () => {
+  expect(native('.a { rotate: 3deg } .b { color: red } .a:active, .b:active { scale: .9 }'))
+    .toBe('.a{transform:rotate(3deg)}.b{color:red}.a:active{transform:rotate(3deg) scale(.9)}.b:active{transform:scale(.9)}.b.a:active{transform:rotate(3deg) scale(.9)}');
+  // Where they have the same it stays one.
+  expect(native('.a, .b { rotate: 3deg } .a:active, .b:active { scale: .9 }')).toBe('.a,.b{transform:rotate(3deg)}.a:active,.b:active{transform:rotate(3deg) scale(.9)}');
 });
 
 it('has a rule for an element that two others may meet on, and none for two that cannot', () => {
@@ -67,4 +74,21 @@ it('moves each by itself between the moments that name it', () => {
   const moments = [{ at: 0, moves: { translate: '0px 0px' } }, { at: 0.25, moves: { scale: '2' } }, { at: 1, moves: { translate: '40px 8px' } }];
   expect(transformsOf(moments)).toEqual(['translate(0px, 0px) scale(1)', 'translate(10px, 2px) scale(2)', 'translate(40px, 8px) scale(1)']);
   expect(asTransform({ translate: '1px 2px 3px', scale: '2 3 4' })).toBe('translate3d(1px, 2px, 3px) scale(2, 3)');
+});
+
+it('leaves room for what the elements say themselves, in an app whose code moves them', () => {
+  const byCode = (css: string) => {
+    const [written] = movesTogether([flatCss(css)], 'style: "rotate: 4deg"');
+    const context = cssContext([written!]);
+    return { css: toLynxCss(written!, context), hints: context.notes.hints };
+  };
+  const { css, hints } = byCode('.a { rotate: 3deg } .a:active { scale: .9 } .b { color: red }');
+  expect(css).toBe('.a{transform:var(--aw-rotate-0, rotate(3deg)) var(--aw-scale-0, scale(1))}.a:active{transform:var(--aw-rotate-0, rotate(3deg)) var(--aw-scale-0, scale(.9))}.b{color:red}');
+  expect(hints.filter(({ moves }) => moves !== undefined)).toEqual([{ classes: ['a'], moves: { group: 0, said: { rotate: 'rotate(3deg)', scale: 'scale(1)' } }, boxed: true }]);
+  // One that only moves while it is pressed rests without, and is no box by that.
+  const pressed = byCode('.a:active { scale: .9 }');
+  expect(pressed.css).toMatch(/^\.a\{transform:var\(--aw-rotate-0, rotate\(0deg\)\)/);
+  expect(pressed.hints.some(({ boxed }) => boxed)).toBeFalse();
+  // Each of two has the variables of its own rules, also where one rule presses both.
+  expect(byCode('.a:active, .b:active { scale: .9 }').css.match(/rotate-\d/g)).toEqual(['rotate-1', 'rotate-0', 'rotate-0', 'rotate-1']);
 });

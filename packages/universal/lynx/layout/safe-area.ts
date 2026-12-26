@@ -38,6 +38,8 @@ const SAFE_AREA_LEAST = new RegExp(String.raw`\bmax\(\s*(?:([\d.]+)px\s*,\s*${ED
 /** The page's inline styles: these sizes, and what the app sets on `<html>` itself (`document.ts`). */
 let sizes = '';
 let own = '';
+/** The variables that the page's own pictures come from (`styles/gradients.ts`). */
+let pictures = '';
 
 /** Where the sizes were set last, and what they were, for a style that comes to ask for another. */
 let shown: { readonly page: ElementRef; readonly area: SafeArea } | undefined;
@@ -51,7 +53,14 @@ export function pageStyle(): string {
 
 /** Give the page's root element its inline styles, all at once: they replace those from before. */
 export function showPageStyle(page: ElementRef): void {
-  __SetInlineStyles(page, `${PAGE_RENEWAL_STYLE} ${pageVariables()} ${sizes} ${own}`.trim());
+  __SetInlineStyles(page, `${PAGE_RENEWAL_STYLE} ${pageVariables()} ${sizes} ${pictures}${own}`.trim());
+}
+
+export function setPagePictures(page: ElementRef, variables: string): void {
+  if (variables !== pictures) {
+    pictures = variables;
+    showPageStyle(page);
+  }
 }
 
 /** Set the sizes on the page's root element, where every element's style finds them. */

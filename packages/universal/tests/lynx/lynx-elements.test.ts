@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, expect, it, jest, mock } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
+import { movesTogether } from '../../src/css/css-moves';
 import { cssContext, toLynxCss } from '../../src/css/lynx-css';
 
 interface FakeElement {
@@ -82,6 +83,9 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
 const { flushPage } = await import('../../lynx/tree/flush');
 const { setStyleNotes } = await import('../../lynx/styles/style-notes');
 const { NativeNode, nativeRuntimeDocument } = await import('../../lynx/tree/native-tree');
+await import('../../lynx/styles/gradients');
+const { liveStyles } = await import('../../lynx/styles/live-hook');
+const { setPageSize } = await import('../../lynx/window/host-news');
 
 beforeEach(() => {
   nextId = 1;
@@ -91,15 +95,21 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.useRealTimers();
+  // What the page works out for an element, it does until that leaves, and the next file has other stand-ins.
+  views.splice(0).forEach((view) => view.remove());
+  flushPage();
   setStyleNotes(undefined);
   unstubAllGlobals();
 });
+
+const views: { remove(): void }[] = [];
 
 /** A page with a view on it, as a mounted app has. */
 function pageWithView() {
   const page = NativeNode.page(fakeElement('page') as never);
   const view = NativeNode.element('view', 0);
   page.appendChild(view);
+  views.push(view);
   return { page, view };
 }
 
@@ -1109,24 +1119,104 @@ it('marks what stands after an element as its style asks, and again as that one 
   expect(fake(words!).classes).toContain('aw-next-2--before');
 });
 
-it('puts the stops of a gradient that are lengths at their place, once the box has a size', async () => {
-  // The lines of a drawing board, ten across. Lynx takes no length there, and left the whole gradient out.
-  const css = '.lines{background-image:linear-gradient(to right,#ccc 1px,transparent 1px);background-size:10% 10%}';
+it('writes the gradients of the page itself for the size of the window', async () => {
+  const css = 'body{background-image:linear-gradient(90deg,red 40px,blue 40px)}';
   const context = cssContext([css]);
-  const written = toLynxCss(css, context);
+  toLynxCss(css, context);
+  // As a phone has it: the page first, then the styles, and its size at last.
+  const { page } = pageWithView();
   setStyleNotes(context.notes);
-  expect(written).toContain('var(--aw-stop-1-0_1-0');
+  liveStyles!.renew();
+  setPageSize(400, 800);
+  happen(fake(page), 'layoutchange', { width: 400, height: 800 });
+  await nextTimers();
+  expect(fake(page).styles).toContain('--aw-image-0: linear-gradient(90deg, red 10%, blue 10%);');
+});
+
+/** The page with some CSS of an app whose code has `rotate` and variables in it. */
+function styled(css: string) {
+  const [written] = movesTogether([css], 'style: "rotate: 4deg"');
+  const context = cssContext([written!]);
+  toLynxCss(written!, context);
+  setStyleNotes(context.notes);
+  return pageWithView().view;
+}
+
+it('works out the sums with a variable for each element, and again as that changes', async () => {
+  const view = styled('.list{--i:1}.a{opacity:calc(var(--i) * .2)}.dark{--i:3}');
+  const list = html('div', 'list', view);
+  const a = html('i', 'a', list);
+  flushPage();
+  expect(fake(a).styles).toContain('--aw-sum-0: 0.2;');
+  list.setAttribute('class', 'list dark');
+  flushPage();
+  expect(fake(a).styles).toContain('--aw-sum-0: 0.6;');
+  list.setAttribute('style', '--i: 4');
+  flushPage();
+  expect(fake(a).styles).toContain('--aw-sum-0: 0.8;');
+  a.setAttribute('style', '--i: 2; width: calc(var(--i) * 10px); opacity: calc(var(--i) * .5)');
+  flushPage();
+  expect(fake(a).styles).toContain('--aw-sum-0: 0.4;');
+  expect(fake(a).styles).toContain('opacity: 1');
+  // One without a sum has nothing of it.
+  expect(fake(list).styles).not.toContain('--aw-sum');
+});
+
+it('sums up how an element is moved by its classes and by its own style', () => {
+  const view = styled('.a{scale:.5}.a.on{scale:2}');
+  const a = html('i', 'a', view);
+  a.setAttribute('style', 'rotate: 10deg');
+  flushPage();
+  expect(fake(a).styles).toContain('--aw-rotate-0: rotate(10deg);');
+  expect(fake(a).styles).not.toContain('transform');
+  // Lynx keeps the last value of a variable that is taken away, so it is said again.
+  a.setAttribute('style', '');
+  flushPage();
+  expect(fake(a).styles).toContain('--aw-rotate-0: rotate(0deg);');
+  // Only with a `transform` of its own, one that no rule moves is as ever.
+  const b = html('i', 'b', view);
+  b.setAttribute('style', 'rotate: 10deg');
+  flushPage();
+  expect(fake(b).styles).toContain('transform: rotate(10deg);');
+});
+
+it('writes the gradients that depend on the size of the box, once that is laid out', async () => {
+  // The lines of a drawing board, ten across. Lynx takes no length there, and left the whole gradient out.
+  const css = '.lines{background-image:linear-gradient(to right,var(--ink) 1px,transparent 1px);background-size:10% 10%}.wide{background-size:50% 10%}:root{--ink:#ccc}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
   const { view } = pageWithView();
   const lines = html('div', 'lines', view);
   flushPage();
   await nextTimers();
-  happen(fake(lines), 'layoutchange', { width: 200, height: 100 });
-  await nextTimers();
+  expect(fake(lines).styles).toContain('--aw-image-0: none;');
+  const laidOut = async (width: number, height: number) => {
+    happen(fake(lines), 'layoutchange', { width, height });
+    await nextTimers();
+    flushPage();
+  };
+  await laidOut(200, 100);
+  expect(fake(lines).styles).toContain('--aw-image-0: linear-gradient(to right, #ccc 5%, transparent 5%); --aw-image-0-size: 10% 10%;');
+  await laidOut(400, 100);
+  expect(fake(lines).styles).toContain('#ccc 2.5%');
+  // The size that another rule gives, and the element's own `style`.
+  lines.setAttribute('class', 'lines wide');
   flushPage();
-  expect(fake(lines).styles).toContain('--aw-stop-1-0_1-0: 5%;');
+  expect(fake(lines).styles).toContain('#ccc 0.5%');
+  lines.setAttribute('style', 'background-size: 20px 20px');
+  flushPage();
+  expect(fake(lines).styles).toContain('#ccc 5%');
   lines.setAttribute('class', '');
+  lines.setAttribute('style', '');
   flushPage();
-  expect(fake(lines).styles).not.toContain('--aw-stop');
+  expect(fake(lines).styles).not.toContain('--aw-image');
+
+  lines.setAttribute('style', 'color: red; background: radial-gradient(circle at 0 0, red 10px, blue 10px); --at: 3');
+  flushPage();
+  await nextTimers();
+  await laidOut(30, 40);
+  expect(fake(lines).styles).toContain('color: red; --at: 3; background-color: transparent; background-image: radial-gradient(circle 50px at 0% 0%, red 20%, blue 20%)');
 });
 
 it('has an HTML box blur what is behind it, wherever the page is scrolled to', () => {

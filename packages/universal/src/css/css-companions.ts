@@ -13,8 +13,8 @@
  *   has that color as well. Only an app that uses one of these has the variable.
  */
 import type { CssNode, List } from 'css-tree';
-import { commaParts } from './css-sizes.ts';
-import { declarationOf, valueOf, words } from './css-values.ts';
+import { declarationOf, valueOf } from './css-values.ts';
+import { commaParts, words } from '../shared/value-parts.ts';
 import { COLOR_VARIABLE } from '../shared/lynx-names.ts';
 
 const NAMED_WEIGHTS: Readonly<Record<string, string>> = { normal: '400', bold: '700', bolder: '700', lighter: '300' };

@@ -35,9 +35,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | A [Google font](../writing/html.md#google-fonts) whose cut follows the size of the text, `opsz,wght@12..96,400..800` | both | name one cut in its address: `opsz,wght@48,400;48,800` |
 | `@starting-style` | both | a `@keyframes` animation |
 | `animate()` on a part of an `<svg>`, such as a `<circle>` | both | it throws an error; put a `<div>` over the drawing and move that, or use a CSS `transition` |
-| A repeating gradient with stops in pixels that is a radial one, or goes to a corner (`to top right`) | both | nothing is drawn; use percentages, or an angle such as `45deg` |
-| A repeating gradient in a variable, or in an element's own `style` | both | nothing is drawn; write it in a class |
-| A variable in the `calc()` of a turn or a size: `rotate: calc(var(--turn) * 10deg)` | both | the element is not turned; put the finished angle in the variable, and write `rotate: var(--angle)` |
+| A variable in the steps of `@keyframes`, and an element's own `rotate` while such an animation moves it | both | the step moves nothing, and the `rotate` waits until the animation is over; use [`animate()`](../writing/motion.md) |
 | `mix-blend-mode` | both | the colors are not mixed; choose the mixed color yourself |
 | `clip-path: polygon(…)`, and any `clip-path` that moves | both | nothing is cut; use an `<svg>`, or `mask-image` |
 | Depth in a turn: `perspective`, also as `perspective(…)` in a `transform` | both | the first looks flat, and with the second the whole `transform` is left out; use `rotateY()` alone, which looks flat |
@@ -111,13 +109,8 @@ The small ones first.
   (`lynx/styles/style-notes.ts`). Note `display`, `position` and `overflow` there, as is done for a few already, and answer from it in
   `lynx/window/computed-style.ts`. `IntersectionObserver` then knows what `overflow: hidden` cuts away.
 - **A pattern from a text.** Give the page a `RegExp` that spells out `\p{…}`, only when the app makes one with `u`. The lists are large.
-- **The other repeating gradients.** The page knows how large a box is once it is laid out, and gives plain gradients their stops then
-  (`stopsByBox`, `src/css/css-values.ts`). A radial one needs its reach (`radialLength`), one to a corner its angle, and then the stops
-  written as often as they fit (`src/css/css-repeats.ts`). For one in a variable, the build can do that where the variable is set.
-- **A `calc()` with a variable in a turn or a size.** The build could name each such sum, `rotate: var(--aw-sum-1)`, and note what it is.
-  The page works it out for an element as the variable changes there, as it does for the variables in `lynx/styles/style-notes.ts`.
-- **An element's own `rotate` beside the `scale` of its class.** The page writes both into one `transform`, and knows only the first. The
-  build can note what each class says of the four, but not `:active`, which Lynx alone knows of.
+- **Variables in `@keyframes`.** The page can play such an animation with `lynx/tree/animate.ts`, with the variables worked out for the element
+  (`lynx/styles/live-styles.ts`). The build has to note the rules with an `animation` that asks for one, and the steps.
 - **A part of an `<svg>` that is animated.** Draw the picture again for each frame, as a CSS `transition` on it does.
 - **To say so.** The build knows each style in this list, so it can name the file and the line of one that will not show.
 

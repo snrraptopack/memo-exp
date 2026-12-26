@@ -115,55 +115,6 @@ export function ratioStyle({ width, ratio }: RatioBox): string {
   return width === 0 ? '' : `height: ${Math.round((width / ratio) * 100) / 100}px; `;
 }
 
-// ---- The stops of a gradient that are so many pixels along it ------------------------------------
-
-/** A box with such a gradient: its stops, and how large it was laid out, 0 before that. */
-export interface MeasuredGradient {
-  stops: NonNullable<Hints['stops']>;
-  width: number;
-  height: number;
-  /** Hear of its size no more. */
-  readonly stop: () => void;
-}
-
-/**
- * Have each stop at its place in percent: Lynx takes no lengths there. The style has a variable for each
- * (`stopsByBox`, `src/css/css-values.ts`), which this gives its value.
- */
-export function placeStops(node: NativeNode, { stops }: Hints): void {
-  const before = node.gradient;
-  if (stops === before?.stops) {
-    return;
-  }
-  if (stops === undefined) {
-    before!.stop();
-    node.gradient = undefined;
-  } else if (before !== undefined) {
-    before.stops = stops;
-  } else {
-    const stop = hearSize(node, ({ width, height }) => {
-      const { gradient } = node;
-      if (gradient !== undefined && typeof width === 'number' && typeof height === 'number' && (width !== gradient.width || height !== gradient.height)) {
-        gradient.width = width;
-        gradient.height = height;
-        node.showStyle();
-      }
-    });
-    node.gradient = { stops, width: 0, height: 0, stop };
-    // It has no size yet, so there is nothing to say.
-    return;
-  }
-  node.showStyle();
-}
-
-/** The variables with those places. */
-export function stopsStyle({ stops, width, height }: MeasuredGradient): string {
-  return stops.map(({ name, pixels, across, down }) => {
-    const length = across * width + down * height;
-    return length === 0 ? '' : `${name}: ${Math.round((pixels / length) * 1e5) / 1e3}%; `;
-  }).join('');
-}
-
 // ---- As many columns as fit ----------------------------------------------------------------------
 
 /** A grid with as many columns as fit (`repeat(auto-fill, minmax(84px, 1fr))`): what it asks for, and what it has. */

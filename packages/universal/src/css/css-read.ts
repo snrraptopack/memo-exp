@@ -22,6 +22,8 @@ export interface ReadRule {
   /** The condition of the `@media` it is in, or ''. */
   readonly media: string;
   readonly rule: Rule;
+  /** What `rulesIn` was given: the file it is in. */
+  readonly file: CssNode;
 }
 
 export function rulesIn(ast: CssNode): ReadRule[] {
@@ -44,6 +46,7 @@ export function rulesIn(ast: CssNode): ReadRule[] {
           block: rule.block.children,
           media,
           rule,
+          file: ast,
         });
       }
     },

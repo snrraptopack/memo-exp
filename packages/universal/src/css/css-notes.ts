@@ -2,10 +2,11 @@
  * What the page has to know of the app's CSS, beside the CSS itself. The build notes it as it rewrites the styles, and
  * `lynx/styles/style-notes.ts` finds in it what counts for an element.
  */
+import type { MeasuredImages } from './css-gradients.ts';
 import type { RowShares } from './css-rows.ts';
 import type { SideHints } from './css-sides.ts';
-import type { MeasuredStop } from './css-values.ts';
 import type { GeneratedPlace, LeastInset } from '../shared/lynx-names.ts';
+import type { Moves } from '../shared/moves.ts';
 
 /** What the page has to know of the app's CSS, beside the CSS itself. */
 export interface CssNotes {
@@ -32,6 +33,12 @@ export interface CssNotes {
   readonly around?: string[];
   /** The classes that may give an element a color or a font of its own, or one to those in it (`noteInherited`). */
   readonly inherited?: { readonly own: string[]; readonly within: string[] };
+  /** The sums that the page has to work out for an element with some classes, by the variable each goes in (`css-sums.ts`). */
+  readonly sums?: { readonly classes: readonly string[]; readonly sums: Readonly<Record<string, string>> }[];
+  /** The pictures that the page has to write for an element with some classes, or with none for the page itself (`css-gradients.ts`). */
+  readonly images?: (MeasuredImages & { readonly classes: readonly string[] })[];
+  /** The variables those depend on, and the ones in an element's own `style`. */
+  moving?: readonly string[];
   /** Whether the hints say what boxes have beside their width (`css-sides.ts`). */
   sides?: true;
   /** Each edge of the safe area that a style wants to be some pixels at least (`css-insets.ts`). */
@@ -64,8 +71,8 @@ export interface StyleHint extends SideHints {
   readonly align?: string;
   /** A grid with as many columns as fit, each at least so many pixels wide. `stretch`: no more than it has children. */
   readonly columns?: { readonly least: number; readonly stretch?: true } | null;
-  /** The stops of its gradients that are lengths, which the page places once it knows how large the box is (`stopsByBox`). */
-  readonly stops?: readonly MeasuredStop[];
+  /** Its `background-size`, where some picture of the app has to be written for the size it has (`css-gradients.ts`). */
+  readonly tile?: string;
   /** The space between its columns, in pixels. */
   readonly gap?: number;
   /** `text-transform`, which Lynx does not know: the page changes the words themselves. */
@@ -120,6 +127,8 @@ export interface StyleHint extends SideHints {
   readonly top?: number;
   /** Whether it stands in the window: `position: fixed`. */
   readonly fixed?: true;
+  /** What its rules say of `translate`, `rotate`, `scale` and `transform`, where its own `style` may say another (`css-moves.ts`). */
+  readonly moves?: { readonly group: number; readonly said: Moves };
   /** Whether it is a layer of its own, by its `opacity` or `transform`. Only for an app that has something sticky or fixed. */
   readonly layer?: boolean;
 }
@@ -175,5 +184,5 @@ export interface SiblingNote {
 }
 
 export function cssNotes(): CssNotes {
-  return { blurs: [], hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], siblings: [], generated: [], breakpoints: [], schemes: [], around: [], inherited: { own: [], within: [] } };
+  return { blurs: [], hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], siblings: [], generated: [], breakpoints: [], schemes: [], sums: [], images: [], around: [], inherited: { own: [], within: [] } };
 }

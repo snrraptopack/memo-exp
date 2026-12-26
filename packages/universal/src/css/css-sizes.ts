@@ -10,6 +10,7 @@
  * A `rem` is 16 pixels, as on a page whose own letters have the size a browser gives them.
  */
 import { generate, parse, walk, type CssNode, type List, type ListItem } from 'css-tree';
+import { commaParts } from '../shared/value-parts.ts';
 
 /** A `min()`, `max()` or `clamp()`, with what it chooses from. */
 const CHOICE = /(?<![\w-])(min|max|clamp)\(((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*)\)/g;
@@ -120,30 +121,6 @@ function lengthOf(size: number, unit: string): Sum | null {
 /** Whether a sum is the same in every window. A bare 0 is a length too. */
 function isPlain(sum: Sum | null): sum is Sum {
   return sum !== null && sum.vw === 0 && sum.vh === 0 && (!sum.isNumber || sum.pixels === 0);
-}
-
-/** The parts of `value` that `separator` keeps apart, with what is in brackets or in quotes left whole. */
-export function partsBy(separator: RegExp, value: string): string[] {
-  const parts = [''];
-  let depth = 0;
-  let quote: string | undefined;
-  for (const letter of value) {
-    if (quote === undefined && depth === 0 && separator.test(letter)) {
-      parts.push('');
-      continue;
-    }
-    if (letter === '"' || letter === "'") {
-      quote = quote === undefined ? letter : quote === letter ? undefined : quote;
-    } else if (quote === undefined) {
-      depth += letter === '(' ? 1 : letter === ')' ? -1 : 0;
-    }
-    parts[parts.length - 1] += letter;
-  }
-  return parts.map((part) => part.trim()).filter((part) => part !== '');
-}
-
-export function commaParts(value: string): string[] {
-  return partsBy(/,/, value);
 }
 
 /** A sum needs no `calc()` within a `min()`, and does outside: `min(440px, 100vw - 24px)`. */

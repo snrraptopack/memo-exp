@@ -150,5 +150,5 @@ function ruleWithoutState(state: ReadRule, at: number): ReadRule | undefined {
     block: { type: 'Block', children: block },
   };
   state.list.insertData(rule, state.item);
-  return { said: new Map(), subjects: [names], arounds: [[]], block, media: state.media, rule, item: state.item, list: state.list };
+  return { said: new Map(), subjects: [names], arounds: [[]], block, media: state.media, rule, item: state.item, list: state.list, file: state.file };
 }

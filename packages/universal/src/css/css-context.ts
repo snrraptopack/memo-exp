@@ -6,9 +6,14 @@ import { parse, walk, type Rule } from 'css-tree';
 import { gridByPart, namedGrids, type NamedGrid } from './css-areas.ts';
 import { takesColorHere, variablesWithin } from './css-companions.ts';
 import { cssNotes, type CssNotes } from './css-notes.ts';
+import { asksPage, gradientVariables, type GradientVariables } from './css-gradients.ts';
 import { needsSides } from './css-sides.ts';
+import { askedBySums } from './css-sums.ts';
 import { COLOR_MIX, paintsOf, sameMix, valueOf, type Paint } from './css-values.ts';
 import { HTML_TAGS } from '../shared/html-tags.ts';
+
+/** What makes a variable hold a sum. */
+const HAS_SUM = /(?<![\w-])(?:calc|min|max|clamp)\(/;
 
 /** What all of an app's CSS says together, which each file is rewritten by. */
 export interface CssContext {
@@ -29,7 +34,17 @@ export interface CssContext {
   readonly axes: string;
   /** The variables that some `font-weight` takes its number from. */
   readonly weights: ReadonlySet<string>;
-  /** The variables that some `color` or `text-transform` takes its value from. */
+  /** Each sum that the page has to work out, and the variable it gives it in (`css-sums.ts`). */
+  readonly sums: Map<string, string>;
+  /** The variables that hold a sum themselves: `--delay: calc(var(--i) * 80ms)`. */
+  readonly summed: ReadonlySet<string>;
+  /** The variables that a gradient takes from, which Lynx may not draw then (`css-gradients.ts`). */
+  readonly gradients: GradientVariables;
+  /** Whether some gradient has to be written for the size of its picture. */
+  readonly measures: boolean;
+  /** How many pictures the page has to write so far, for a name for each. */
+  readonly images: { count: number };
+  /** The variables that some `color`, `text-transform` or sum of the page's takes its value from. */
   readonly asked: ReadonlySet<string>;
   /** The grids that name their places, for an element whose grid is in another file (`css-areas.ts`). */
   readonly grids: readonly NamedGrid[];
@@ -42,8 +57,11 @@ export interface CssContext {
   readonly stays: boolean;
 }
 
-/** What `files` have to know of each other. `fonts` are the families the app brings with it, and `axes` what those need. */
-export function cssContext(files: readonly string[], fonts: readonly string[] = [], axes = ''): CssContext {
+/**
+ * What `files` have to know of each other. `fonts` are the families the app brings with it, and `axes` what those need.
+ * `code` is the app's own, for what its elements say in their `style`.
+ */
+export function cssContext(files: readonly string[], fonts: readonly string[] = [], axes = '', code = ''): CssContext {
   const definitions = new Map<string, string[]>();
   const mixes = new Map<string, string>();
   const grids: NamedGrid[] = [];
@@ -51,6 +69,8 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   const asked: string[] = [];
   const notes = cssNotes();
   const rules: Rule[] = [];
+  const said: (readonly [property: string, value: string])[] = [];
+  const bySums = [...code.matchAll(/(?:calc\(|\b(?:rotate|scale|skew[XY]?|translate|transform)\b)[^"'`;]*/g)].map(([text]) => text).filter((text) => text.includes('var('));
   let stylesTags = false;
   let placesOwn = files.some((css) => /\b(?:align|justify|place)-self\b/.test(css));
   for (const css of files) {
@@ -75,6 +95,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
         }
       }
       if (node.type === 'Declaration') {
+        said.push([node.property, valueOf(node)]);
         if (node.property === 'font-weight') {
           weights.push(valueOf(node));
         } else if (/^(?:color|text-transform)$/.test(node.property)) {
@@ -96,6 +117,19 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   if (needsSides(files, rules)) {
     notes.sides = true;
   }
+  const summed = new Set([
+    ...[...definitions].filter(([, values]) => values.some((value) => HAS_SUM.test(value))).map(([name]) => name),
+    ...[...code.matchAll(/(--[\w-]+)["']?\s*[:,]\s*["'`]?\s*(?:calc|min|max|clamp)\(/g)].map(([, name]) => name!),
+  ]);
+  bySums.push(...said.flatMap(([property, value]) => askedBySums(property, value, summed)));
+  const gradients = gradientVariables(definitions, code);
+  // What the page writes a gradient with.
+  const written = said.filter(([property, value]) => /^background(?:-image)?$/.test(property) && asksPage(value, gradients));
+  const measures = written.length > 0;
+  if (measures) {
+    bySums.push(...written.map(([, value]) => value), ...said.filter(([property]) => /^background-(?:size|position)$/.test(property)).map(([, value]) => value));
+  }
+  notes.moving = [...variablesWithin(bySums, definitions)];
   return {
     notes,
     variables: new Map([...definitions].map(([name, [first]]) => [name, first!])),
@@ -106,7 +140,12 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     fonts: new Set(fonts),
     axes,
     weights: variablesWithin(weights, definitions),
-    asked: variablesWithin(asked, definitions),
+    sums: new Map(),
+    summed,
+    gradients,
+    measures,
+    images: { count: 0 },
+    asked: variablesWithin([...asked, ...bySums], definitions),
     grids,
     placesOwn,
     stays: files.some((css) => /\bposition\s*:\s*(?:fixed|(?:-webkit-)?sticky)\b/.test(css)),

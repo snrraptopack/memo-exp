@@ -73,7 +73,11 @@ export function isTransientSelector(selector: CssNode): boolean {
   if (selector.type !== 'Selector') {
     return false;
   }
-  return selector.children.toArray().some((part) => part.type === 'PseudoClassSelector' && TRANSIENT_PSEUDOS.has(part.name));
+  return selector.children.toArray().some(isTransientPart);
+}
+
+export function isTransientPart(part: CssNode): boolean {
+  return part.type === 'PseudoClassSelector' && TRANSIENT_PSEUDOS.has(part.name);
 }
 
 export const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';

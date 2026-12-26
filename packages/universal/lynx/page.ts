@@ -86,6 +86,7 @@ import { prepareApp, type CompiledApp, type MountedApp } from './mount-app';
 import type { NativeNode } from './tree/native-tree';
 import { setLinkOpener } from './pages/open-link';
 import { setMediaBase } from './tree/media-address';
+import { liveStyles } from './styles/live-hook';
 import { setStyleNotes, stylesDiffer, type StyleNotes } from './styles/style-notes';
 import { setSafeArea, type SafeArea } from './layout/safe-area';
 import { recheckSticky } from './layout/sticky';
@@ -372,6 +373,7 @@ export function renderPage(app: NativeApp): void {
     });
 
     setStyleNotes(app.styles);
+    liveStyles?.renew();
     // Before the app mounts too, or it would be built for a window of no width first, and then once more.
     if (data.size !== undefined) {
       setPageSize(data.size.width, data.size.height);
