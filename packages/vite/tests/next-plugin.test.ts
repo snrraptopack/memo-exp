@@ -313,6 +313,8 @@ export function App() { return <main>${names.map((name) => `<${name} route="/${n
       expect(error?.err?.stack).not.toMatch(/\n\s*at /);
     }, { timeout: 15_000 });
 
+    // The watcher reports two writes within about ten milliseconds as one, and a person isn't that fast.
+    await Bun.sleep(100);
     send.mockClear();
     write('broken/src/App.tsx', good);
     await waitFor(() => {
@@ -348,6 +350,23 @@ export function App() { return <main>${names.map((name) => `<${name} route="/${n
     await waitFor(async () => {
       expect(await (await fetch(`${origin}/`)).text()).toContain('<h1>Edited</h1>');
     }, { timeout: 15_000 });
+
+    // The page hears of an edit before the server's program is compiled, so a request made at
+    // that moment waits for it: never the page or the answer from before the edit.
+    const { hot } = nativeServer.vite.environments.client;
+    const send = hot.send.bind(hot) as (payload: { type: string }) => void;
+    const heard = Promise.withResolvers<[string, string]>();
+    vi.spyOn(hot, 'send').mockImplementation(((payload: { type: string }) => {
+      send(payload);
+      if (payload.type !== 'update') return;
+      const text = async (path: string): Promise<string> => (await fetch(origin + path)).text();
+      Promise.all([text('/'), text('/src/Page.tsx')]).then(heard.resolve, heard.reject);
+    }) as typeof hot.send);
+    await Bun.sleep(100);
+    write('live/src/Page.tsx', `export function Page() { return <main><h1>Again</h1></main>; }`);
+    const [document, module] = await heard.promise;
+    expect(document).toContain('<h1>Again</h1>');
+    expect(module).toContain('Again');
   }, 60_000);
 
   it('sends a page\'s <head> tags in its HTML, keeping the template\'s title for the browser', async () => {

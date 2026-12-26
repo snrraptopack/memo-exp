@@ -1,4 +1,7 @@
-import { createServer as createViteServer, mergeConfig, createServerModuleRunner, type InlineConfig, type Plugin, type ViteDevServer } from 'vite';
+import {
+  createServer as createViteServer, mergeConfig, createServerModuleRunner,
+  type DevEnvironment, type EnvironmentModuleNode, type InlineConfig, type Plugin, type ViteDevServer,
+} from 'vite';
 import { createServer as createHttpServer, type IncomingMessage, type Server } from 'node:http';
 import { createServer as createPortProbe } from 'node:net';
 import type { Duplex } from 'node:stream';
@@ -80,26 +83,37 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
       api.nativeDevelopment = true;
       api.invalidateBackend = () => { revision++; };
       api.serverBuildFailed = (error) => { buildFailure = error; };
+      if (!workerHost) {
+        api.serverChanged = (modules, timestamp) => {
+          serverChanged(vite.environments.ssr!, modules, timestamp);
+          // Loaded now, not by the next request, so live connections move to the new backend.
+          // A request that comes first shares this load. One that fails is tried again by the next.
+          void backend().catch(error => vite.config.logger.error(developmentError(error).text));
+        };
+      }
       entry = api.serverEntry;
     },
     hotUpdate(update) {
       if (workerHost) return;
       if (this.environment.name !== 'ssr') return;
       if (update.modules.length === 0 && !(failedBackend && update.type === 'create')) return;
-      // The compiler's hotUpdate has finished. Invalidate transforms before
-      // allowing a request to load the replacement backend.
-      const seen = new Set<import('vite').EnvironmentModuleNode>();
-      // A failed SSR resolution can have no edge to the newly created file.
-      // Retry its importer transforms as well, not just the restored module.
-      if (failedBackend) this.environment.moduleGraph.invalidateAll();
-      for (const module of update.modules) {
-        this.environment.moduleGraph.invalidateModule(module, seen, update.timestamp, true);
-      }
-      revision++;
-      // A document that failed before the application/template loaded still
-      // needs to hear server-only repairs, not just client module updates.
-      vite.ws.send({ type: 'custom', event: serverUpdateEvent, data: {} });
+      serverChanged(this.environment, update.modules, update.timestamp);
     },
+  };
+  /** The compiler finished an update. The next request loads the backend from the new modules. */
+  const serverChanged = (environment: DevEnvironment, modules: readonly EnvironmentModuleNode[], timestamp: number): void => {
+    // Invalidate transforms before allowing a request to load the replacement backend.
+    const seen = new Set<EnvironmentModuleNode>();
+    // A failed SSR resolution can have no edge to the newly created file.
+    // Retry its importer transforms as well, not just the restored module.
+    if (failedBackend) environment.moduleGraph.invalidateAll();
+    for (const module of modules) {
+      environment.moduleGraph.invalidateModule(module, seen, timestamp, true);
+    }
+    revision++;
+    // A document that failed before the application/template loaded still
+    // needs to hear server-only repairs, not just client module updates.
+    vite.ws.send({ type: 'custom', event: serverUpdateEvent, data: {} });
   };
   const vite = await createViteServer(mergeConfig(inline, { plugins: [launcher] }));
   if (workerHost) {
@@ -134,7 +148,20 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
     }
     catch (error) { vite.config.logger.error(`auwla: backend disposal failed: ${String(error)}`); }
   };
+  /**
+   * A file of the page, which Vite answers whatever the backend does. The last backend passes it
+   * on, so an edited module reaches the page without waiting for the server's half of the edit.
+   */
+  const isPageFile = (request: Request): boolean => {
+    if (request.method !== 'GET') return false;
+    const { pathname } = new URL(request.url);
+    const { base } = vite.config;
+    const path = pathname.startsWith(base) ? `/${pathname.slice(base.length)}` : pathname;
+    return vite.environments.client.moduleGraph.urlToModuleMap.has(path);
+  };
   const backend = async (): Promise<Generation> => {
+    // An edit the page had first (`serverChanged`): no other answer comes from the code before it.
+    await applicationApi?.serverBehind?.();
     if (current?.revision === revision) return current;
     if (loading) { await loading; return backend(); }
     loading = (async () => {
@@ -173,7 +200,7 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
     finally { loading = undefined; }
   };
   const dispatch = async (request: Request, platform?: unknown): Promise<Response | undefined> => {
-    const generation = await backend();
+    const generation = current !== undefined && isPageFile(request) ? current : await backend();
     generation.pending++;
     let released = false;
     const release = async () => {
