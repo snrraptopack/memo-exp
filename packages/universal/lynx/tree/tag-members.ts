@@ -190,14 +190,7 @@ export abstract class TagMembers extends ElementMembers {
     this.setAttribute('href', String(address));
   }
 
-  /** The file a link keeps when it is pressed (`apis/download/`). */
-  get download(): string | undefined {
-    return this.ofLink('download');
-  }
-
-  set download(name: unknown) {
-    this.setAttribute('download', String(name));
-  }
+  // `download` comes with what keeps the file (`apis/download/page.ts`). Named here, it would bring that into every app.
 
   get target(): string | undefined {
     return this.ofLink('target');
