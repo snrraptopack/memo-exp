@@ -130,7 +130,7 @@ export {
 export { mountSlot, staticProgram, staticBranch, slotBranch } from './mount-slot';
 export {
   componentValue, componentSetup, createCompiledValue, createKeyedComponent, createKeyedField, createComponentValue, createPropsCell,
-  defineComponent, sameProps, sameValue, valueComponent,
+  defineComponent, keepState, sameProps, sameValue, valueComponent,
 } from './components';
 export { publishVersions } from './computation';
 export { hostSiteNotes, noteSite, noteWrite } from './site-notes';

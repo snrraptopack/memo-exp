@@ -1,8 +1,7 @@
 /**
  * Hot replacement with the compiler in a real browser (`wiki/compiler/project.md`, "Hot
  * replacement"; the last part of the plan's HMR item): an edited component is replaced in place
- * and the rest of the page keeps its state, `.auwla` included; the edited component's own state
- * starts again; an error shows Vite's overlay and the fix clears it in place; an edit to the entry, which
+ * and the page keeps its state, `.auwla` and the edited component's own included; an error shows Vite's overlay and the fix clears it in place; an edit to the entry, which
  * accepts nothing, reloads the page.
  */
 import { afterAll, afterEach, expect, it } from 'bun:test';
@@ -121,10 +120,10 @@ it.skipIf(executablePath === null)('replaces edited components in place in a bro
   await page.waitForFunction(() => document.querySelector('#badge')?.textContent === 'two');
   expect(await state(page)).toEqual({ title: 'second', badge: 'two', count: '3', mains: 1, loads: '1', sameDocument: true });
 
-  // The edited component's own state starts again, as with the old compiler.
+  // The edited component keeps its own state, which starts from a value written in its code.
   await edit('src/Counter.tsx', '{count}</button>', '{count + 10}</button>');
-  await page.waitForFunction(() => document.querySelector('#count')?.textContent === '10');
-  expect(await state(page)).toEqual({ title: 'second', badge: 'two', count: '10', mains: 1, loads: '1', sameDocument: true });
+  await page.waitForFunction(() => document.querySelector('#count')?.textContent === '13');
+  expect(await state(page)).toEqual({ title: 'second', badge: 'two', count: '13', mains: 1, loads: '1', sameDocument: true });
   expect(sent).not.toContain('full-reload');
   expect(errors).toEqual([]);
 
@@ -133,11 +132,11 @@ it.skipIf(executablePath === null)('replaces edited components in place in a bro
   // the first update after a load is a fix.
   await edit('src/Title.tsx', '<h1>second</h1>', '<h1>second</h2>');
   await page.waitForFunction(() => document.querySelector('vite-error-overlay') !== null);
-  expect(await state(page)).toEqual({ title: 'second', badge: 'two', count: '10', mains: 1, loads: '1', sameDocument: true });
+  expect(await state(page)).toEqual({ title: 'second', badge: 'two', count: '13', mains: 1, loads: '1', sameDocument: true });
   await edit('src/Title.tsx', '<h1>second</h2>', '<h1>third</h1>');
   await page.waitForFunction(() => document.querySelector('vite-error-overlay') === null
     && document.querySelector('h1')?.textContent === 'third');
-  expect(await state(page)).toEqual({ title: 'third', badge: 'two', count: '10', mains: 1, loads: '1', sameDocument: true });
+  expect(await state(page)).toEqual({ title: 'third', badge: 'two', count: '13', mains: 1, loads: '1', sameDocument: true });
 
   // The entry accepts no update, so editing it loads the page again. A code change: a comment
   // alone prints the same output, so no update is sent at all.

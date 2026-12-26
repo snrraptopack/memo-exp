@@ -83,7 +83,56 @@ function ensureDisposeHook(): void {
     const record = recordsById.get(id);
     if (record !== undefined) forget(record);
     componentsById.delete(id);
+    const states = statesById.get(id);
+    if (states === undefined) return;
+    leaving?.set(id, new Map([...states].map(([slot, read]) => [slot, read()])));
+    statesById.delete(id);
   });
+}
+
+/*
+ * State an edit keeps (`keepState`, `components.ts`). The instance being replaced, and those it
+ * mounted, leave their values by id and slot; the new ones, mounted right after under the same
+ * ids, start from them.
+ */
+
+/** What replaced instances held: each one's values, by the slot that names its state. */
+type KeptState = ReadonlyMap<EntityId, ReadonlyMap<string, unknown>>;
+
+/** How to read the state each mounted instance keeps, by its slot. */
+const statesById = new Map<EntityId, Map<string, () => unknown>>();
+/** Collects the values of the instances leaving, while a replacement disposes them. */
+let leaving: Map<EntityId, ReadonlyMap<string, unknown>> | null = null;
+/** What the instances mounting now start from, while a replacement mounts them. */
+let entering: KeptState | null = null;
+
+function startState(id: EntityId, slot: string, initial: unknown, read: () => unknown): unknown {
+  ensureDisposeHook();
+  let states = statesById.get(id);
+  if (states === undefined) statesById.set(id, states = new Map());
+  states.set(slot, read);
+  const kept = entering?.get(id);
+  return kept?.has(slot) === true ? kept.get(slot) : initial;
+}
+
+/** Disposes the instance `id` and all it mounted. Gives the state they held. */
+function takeState(id: EntityId): KeptState {
+  const taken = leaving = new Map();
+  try {
+    unregisterSubtree(id);
+  } finally {
+    leaving = null;
+  }
+  return taken;
+}
+
+function mountWith<T>(kept: KeptState | null, mount: () => T): T {
+  entering = kept;
+  try {
+    return mount();
+  } finally {
+    entering = null;
+  }
 }
 
 export function registerHotComponent(
@@ -188,7 +237,8 @@ export function applyHotUpdate(
  * slot or a mount creates. A module evaluated again after an edit defines new functions under the
  * same keys; `acceptComponents()`, called by the module's hot boundary, then mounts each live
  * instance of a changed key again with the new function, in place, with the same props. State in
- * modules that were not evaluated again, and every other instance, is kept.
+ * modules that were not evaluated again, and every other instance, is kept. So is the replaced
+ * instance's own state that starts from a value written in its code (`keepState`).
  */
 
 interface ComponentRecord {
@@ -199,6 +249,8 @@ interface ComponentRecord {
   readonly nodes: Node[];
   /** The application it was mounted in: its writes and renders are that application's. */
   readonly application: ApplicationRuntime;
+  /** After an edit that threw: the state its instance held, for the edit that corrects it. */
+  readonly kept?: KeptState;
 }
 
 type CompiledComponent = (
@@ -365,6 +417,7 @@ export function inspectComponent(id: EntityId): InspectedComponent | null {
 
 installComponentHooks({
   host: updateHostSiteNotes,
+  state: startState,
   defined(component, key) {
     const previous = newestDefinitions.get(key);
     definitionKeys.set(component, key);
@@ -410,16 +463,28 @@ function replaceComponent(record: ComponentRecord, definition: Function): void {
   const anchor = first.ownerDocument!.createComment('aw:hot');
   host.insertBefore(anchor, first);
 
-  unregisterSubtree(id);
-  cell.receive = null;
+  const taken = takeState(id);
+  // An edit that threw left the state for the next one, which finds no instance to take it from.
+  const kept = taken.size > 0 ? taken : record.kept ?? taken;
+  const build = (state: KeptState | null): Node[] => {
+    cell.receive = null;
+    return mountWith(state, () => outputNodes((definition as CompiledComponent)(id, parent, cell, namespace)));
+  };
   let nodes: Node[];
   try {
-    nodes = outputNodes((definition as CompiledComponent)(id, parent, cell, namespace));
+    try {
+      nodes = build(kept);
+    } catch (error) {
+      if (kept.size === 0) throw error;
+      // The edited code may not take what the old code held, such as items of another shape.
+      unregisterSubtree(id);
+      nodes = build(null);
+    }
   } catch (error) {
     // Keep the last good DOM and record, so the next edit that compiles can replace it.
     unregisterSubtree(id);
     anchor.remove();
-    rememberComponent(record);
+    rememberComponent({ ...record, kept });
     throw error;
   }
   for (const node of record.nodes) node.parentNode?.removeChild(node);

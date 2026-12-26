@@ -170,11 +170,22 @@ export interface ComponentHooks {
   mount(component: Function, instance: ComponentMount): unknown;
   /** Records the current authored sites of a native host value. */
   host(element: Element, anchor: Text, props: Record<PropertyKey, unknown>): void;
+  /** What a state of the instance `id` starts from (`keepState`). */
+  state(id: string, slot: string, initial: unknown, read: () => unknown): unknown;
 }
 let hooks: ComponentHooks | null = null;
 
 export function installComponentHooks(installed: ComponentHooks): void {
   hooks = installed;
+}
+
+/**
+ * In a development build, a component's `let count = 0` starts from this: `initial`, or what the
+ * state held when an edit replaced the instance (`compiler/src/features/hot/kept-state.ts`).
+ * `slot` is the component's key and the declaration as written; `read` gives the state's value.
+ */
+export function keepState<T>(id: string, slot: string, initial: T, read: () => T): T {
+  return hooks === null ? initial : hooks.state(id, slot, initial, read) as T;
 }
 
 /** Keep calling-convention metadata outside authored functions and objects. */

@@ -46,6 +46,7 @@ import { emitSourceFlow, sourceReadinessStorage } from '../../features/sources/f
 import { markProcessWide } from '../../features/state/request-dom';
 import { emitSnapshots } from '../../features/state/snapshot';
 import { emitInstanceIds } from '../../features/ids/instance-id';
+import { keepComponentState } from '../../features/hot/kept-state';
 import { snapshotCalls } from '../resolve/ambient';
 
 /** A lazy route's component as the printed module reads it (`features/routes/split.ts`). */
@@ -330,6 +331,10 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
       continue;
     }
 
+    if (notes !== undefined) {
+      const key = componentKey(module, plan.module.path, component.fn);
+      keepComponentState(component, module, { key, id: names.of(component.fn, '_id') }, runtime, replacements);
+    }
     let emitted = emitComponent(component, names, runtime, replacements, rowComponents, plan.refs, plan.effects.groups,
       plan.effects.calls.some((call) => call.owner === component.fn), plan.effects.helperCleanups, data, plan.sourceFlow !== undefined, shared, {
         storage: sourceReadinessStorage(plan, component.fn, names),
