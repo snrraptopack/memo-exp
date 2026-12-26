@@ -517,6 +517,29 @@ describe('readiness reach', () => {
       expect(output).not.toMatch(/readSourceValue\((query|pressed|row|event)\b/);
     });
 
+    it('compiles what never waits beside a loaded value as in any other component', () => {
+      const output = program(`
+        export function App() {
+          const rows = getRows();
+          let query = '';
+          return <main>
+            <input value={query} onInput={(event) => { query = event.currentTarget.value; }} />
+            <b>{\`Search: \${query}\`}</b>
+            <ol>{rows.map((row) => <li key={row.id}>{\`\${row.title}!\`}</li>)}</ol>
+            <a title={rows[0].title}>First</a>
+            <p>{rows.length}</p>
+          </main>;
+        }`)['./App.tsx']!;
+
+      // The input is a part of the template, with its own setters.
+      expect(output).toMatch(/_input\["value"\] = /);
+      expect(output).toMatch(/setFixedListener\([^,]+, "input"/);
+      // A row's text is written into its node. Three children keep a slot: the list, the link
+      // whose attribute waits, and the count.
+      expect(output.match(/createValueSlot\(|createIndexedValueSlot\(/g)).toHaveLength(3 * 2);
+      expect(output.match(/createSiteComputation\(/g)).toHaveLength(3);
+    });
+
     it('still takes a request that may be paused, or whose method is not known, for a source', () => {
       for (const request of [`$fetch(url, { method: 'POST' })`, `$fetch('/save', url)`]) {
         const output = compileModules({

@@ -16,7 +16,7 @@ import type {
   ComponentPlan, MemoGroupPlan, ModulePlan, RenderValuePlan, SharedOwnerPlan,
   SharedReadPlan, Site, Template,
 } from './model';
-import { buildTemplate, containsJsx, unsupported, type TemplateContext } from './template';
+import { buildTemplate, containsJsx, readsWhileShown, unsupported, type TemplateContext } from './template';
 import { canPlanConditional, planReturnProgram } from '../../features/conditionals/plan';
 import { unwrap } from './jsx';
 import { planLocalState } from '../../features/state/plan';
@@ -121,7 +121,7 @@ function planModule(
   const sourceFlow = planSourceFlow(entry, graph, queries, components, sourceQueries);
   const claimed = new Set<Node>();
   const context: TemplateContext = {
-    sourceReadiness: sourceFlow !== undefined,
+    sources: sourceFlow,
     path: entry.path,
     source: module.source,
     reactive: (expression) => readsReactive(graph, queries, entry, expression),
@@ -239,7 +239,10 @@ function planModule(
         }),
       }, module, graph, queries),
       trackedReads,
-      dynamicSites: sourceFlow === undefined ? dynamicSites : new Set(allSites(component.sites).map((site) => site.expression)),
+      dynamicSites: sourceFlow === undefined ? dynamicSites : new Set([
+        ...dynamicSites,
+        ...allSites(component.sites).filter(readsWhileShown).map((site) => site.expression),
+      ]),
       ...(convertingSites.size === 0 ? {} : { convertingSites }),
       mutationRoots,
     };

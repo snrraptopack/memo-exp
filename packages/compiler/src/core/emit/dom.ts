@@ -19,6 +19,7 @@ import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/h
 import { inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
 import { planForeignCrossings } from '../../features/handlers/foreign-crossings';
 import { countUpdatingSites, emitSites } from './sites';
+import { siteWaits } from '../plan/template';
 import type { PrintedListInfo } from './printed-fill';
 import type { RouteRead, RouteReads } from './route-runs';
 import { emitMemos } from '../../features/derived/dom';
@@ -285,7 +286,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
         continue;
       }
     }
-    const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined, notes);
+    const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined && value.sites.some(siteWaits), notes);
     programs.push(emitted.declaration);
     replacements.set(value.node, emitted.replacement);
     if (emitted.printedList !== null) printedLists.set(value.node, emitted.printedList);

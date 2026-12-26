@@ -78,6 +78,12 @@ export interface TextSite extends SiteBase {
   readonly primitive: boolean;
   /** The expression is proven to evaluate to string | number | bigint (never null/undefined/boolean). */
   readonly directText?: boolean;
+  /**
+   * In a module with sources, the value is never a pending marker or markup that waits
+   * (`SourceFlowPlan.shownWaits`), so the site is compiled as in any other module. Every other site
+   * there keeps a slot from its first value.
+   */
+  readonly ready?: boolean;
   /** An optimized former value slot must still ignore writes after its disposal. */
   readonly guardDisposal?: boolean;
   /** `{...items}`: each item is a child, so the site shows `[...items]`. */
@@ -574,6 +580,13 @@ export interface SourceFlowPlan {
   readonly groups: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly calls: readonly { readonly call: Extract<Node, { type: 'CallExpression' }>; readonly read: boolean }[];
   readonly moduleSources: readonly { readonly declaration: VariableDeclarator; readonly call: Expression }[];
+  /**
+   * Whether a shown expression may be a pending marker, or holds an element whose attributes wait.
+   * Any other child, unless it shows a component, which waits itself, is an ordinary value.
+   */
+  readonly shownWaits: (expression: Node) => boolean;
+  /** Whether an element is a value of its own, which waits as a whole for what its attributes read. */
+  readonly elementWaits: (element: Extract<Node, { type: 'JSXElement' }>) => boolean;
 }
 
 export interface SourceBuilderPlan {

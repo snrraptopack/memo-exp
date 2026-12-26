@@ -370,7 +370,20 @@ export function planSourceFlow(
     }
   }
 
-  return { payloadReads, memberObjects, presented, guards, patterns, groups, calls, moduleSources, retained, suspends, builders, bindingBuilders, callbackStatements, elements };
+  const elementWaits = (element: Extract<Node, { type: 'JSXElement' }>): boolean => {
+    return elements.has(element) || suspends.has(element) || element.openingElement.attributes.some((attribute) => {
+      return is.JSXAttribute(attribute) && is.JSXExpressionContainer(attribute.value)
+        && !is.JSXEmptyExpression(attribute.value.expression) && guards.has(attribute.value.expression);
+    });
+  };
+  const shownWaits = (expression: Node): boolean => {
+    return findAll(expression, 'JSXElement').some(elementWaits) || presents(module, expression as Expression, reach, groups);
+  };
+
+  return {
+    payloadReads, memberObjects, presented, guards, patterns, groups, calls, moduleSources, retained, suspends, builders,
+    bindingBuilders, callbackStatements, elements, shownWaits, elementWaits,
+  };
 }
 
 function suspensionInputs(module: Module, root: Node, queries: InputQueries): Node[] {
