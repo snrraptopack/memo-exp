@@ -68,8 +68,8 @@ export interface ServerOptions {
   /**
    * The module the server build imports for the page's document and its assets: a default export
    * with `document(request)` and `assets(request)` (`@auwla/server`, `ServerIntegration`),
-   * and optionally `routeStyles`, the stylesheets each lazily loaded route component's chunk
-   * brings, by the client build's `routeComponents` keys. The tool supplies it. Default
+   * and optionally `routeStyles` and `routeScripts`, the stylesheets each lazily loaded route
+   * component's chunk brings and its scripts, by the client build's `routeComponents` keys. The tool supplies it. Default
    * `virtual:auwla/delivery`.
    */
   readonly delivery?: string;
@@ -770,6 +770,7 @@ ${socketImport}const __aw_integration = {
   document: (request) => __aw_delivery.document?.(request),
   assets: (request, platform) => __aw_delivery.assets?.(request, platform),
   routeStyles: __aw_delivery.routeStyles,
+  routeScripts: __aw_delivery.routeScripts,
   base: __aw_delivery.base,
 };
 ${serve}

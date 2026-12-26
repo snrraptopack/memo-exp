@@ -494,11 +494,18 @@ export function App() {
     expect(profile).toContain('<h2 class="profile">Profile</h2>');
     const head = profile.slice(0, profile.indexOf('</head>'));
     expect(head).toContain(`<link rel="stylesheet" href="/assets/${own!}">`);
+    // And preloads the route's own chunk, which the browser would find only after running the
+    // page's script. The script itself is linked once.
+    const chunk = readdirSync(assets).find((file) => /^Profile-.*\.js$/.test(file))!;
+    expect(head).toContain(`<link rel="modulepreload" crossorigin href="/assets/${chunk}">`);
+    const entry = /<script type="module" crossorigin src="([^"]+)"/.exec(head)![1]!;
+    expect(head.split(entry)).toHaveLength(2);
 
     // Another route's page does not.
     const home = await (await host.fetch(new Request('http://localhost/'))).text();
     expect(home).toContain('Home');
     expect(home).not.toContain(own!);
+    expect(home).not.toContain(chunk);
   }, 60_000);
 
   it("links every stylesheet a module's page loaded when two route pages share it, but only its own page's code", async () => {

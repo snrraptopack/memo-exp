@@ -389,6 +389,7 @@ export function serve<
         resolveDocumentTemplate: integration?.document,
         resolveAsset: integration?.assets,
         ...(integration?.routeStyles === undefined ? {} : { routeStyles: integration.routeStyles }),
+        ...(integration?.routeScripts === undefined ? {} : { routeScripts: integration.routeScripts }),
         ...(integration?.base === undefined ? {} : { base: integration.base }),
         ...(integration === undefined ? {} : { applicationBase: integration.base ?? '/' }),
         ...(fallback === undefined && ssr.length === 0 ? {} : { resolveApp }),

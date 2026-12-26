@@ -40,7 +40,7 @@ import {
 import type { RenderSettlement } from './session';
 import { prepareRenderToReadableStream } from './stream';
 import type { ServerIntegration } from './integration';
-import { withRouteStyles } from './route-styles';
+import { withRouteFiles } from './route-styles';
 import { withCspNonce, withPageHead } from './page-head';
 import { enhancedFormResponse, isFormRequest, submitNativeForm } from './native-forms';
 import { bodyTooLarge, limitBody } from './request-body';
@@ -130,6 +130,8 @@ export interface ApplicationHandlerOptions<
   readonly resolveAsset?: ServerIntegration['assets'];
   /** The stylesheets each lazily loaded route component's chunk brings (`route-styles.ts`). */
   readonly routeStyles?: ServerIntegration['routeStyles'];
+  /** The scripts of each such chunk (`route-styles.ts`). */
+  readonly routeScripts?: ServerIntegration['routeScripts'];
   readonly middleware?: readonly ServerMiddleware<TLocals, TPlatform, TServices>[];
   readonly routes?: readonly ServerRoute<TLocals, TPlatform, TServices>[];
   readonly groups?: readonly ServerMiddlewareGroup<TLocals, TPlatform, TServices>[];
@@ -547,7 +549,7 @@ async function renderPage<
         for (const cookie of nativeForm.cookies) headers.append('set-cookie', cookie);
       }
       return htmlResponse(
-        withCspNonce(withPageHead(withRouteStyles(template.prefix, result.routeComponents, options.routeStyles), result.head), nonce) +
+        withCspNonce(withPageHead(withRouteFiles(template.prefix, result.routeComponents, options, nonce), result.head), nonce) +
           (markers ? result.html + result.scriptTag : result.html) +
           template.suffix,
         {
@@ -566,7 +568,7 @@ async function renderPage<
       // crawler would index. The document still goes with it, its outlet empty, so the browser
       // renders the page itself, as a component that needs the browser expects.
       const page = await renderForDocument(target.component, renderOptions);
-      const prefix = withCspNonce(withPageHead(withRouteStyles(template.prefix, page.routeComponents, options.routeStyles), page.head), nonce);
+      const prefix = withCspNonce(withPageHead(withRouteFiles(template.prefix, page.routeComponents, options, nonce), page.head), nonce);
       if (page.failure !== undefined) {
         const { error } = page.failure;
         report(failureOutcome(error, context.request), { error });
@@ -592,7 +594,7 @@ async function renderPage<
     // The first render runs at once after preparation. One that fails sends the page with no
     // head tags of its own, and the stream reports the failure, as before head tags existed.
     const head = await application.head.catch(() => []);
-    const prefix = withCspNonce(withPageHead(withRouteStyles(template.prefix, routeComponents, options.routeStyles), head), nonce);
+    const prefix = withCspNonce(withPageHead(withRouteFiles(template.prefix, routeComponents, options, nonce), head), nonce);
     application.ready.then(settled, (error: unknown) => {
       report(failureOutcome(error, context.request), { error });
     });

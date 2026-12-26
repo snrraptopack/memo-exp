@@ -56,6 +56,8 @@ export interface DeliveryOptions {
   readonly clientRoot?: string;
   /** The stylesheets each lazily loaded route component's chunk brings, by its key (`ServerIntegration.routeStyles`). */
   readonly routeStyles?: Readonly<Record<string, readonly string[]>>;
+  /** The scripts of each such chunk: its own, then those it imports (`ServerIntegration.routeScripts`). */
+  readonly routeScripts?: Readonly<Record<string, readonly string[]>>;
 }
 
 export function deliveryModule(options: DeliveryOptions): string {
@@ -65,9 +67,10 @@ export function deliveryModule(options: DeliveryOptions): string {
     ...(options.base === undefined ? {} : { base: options.base }),
     ...(options.assetsDir === undefined ? {} : { assetsDir: options.assetsDir }),
   });
-  // The page links the styles of the lazily loaded routes it renders (`route-styles.ts`), and the
-  // server takes the base off its own endpoints.
+  // The page links the styles of the lazily loaded routes it renders and preloads their scripts
+  // (`route-styles.ts`), and the server takes the base off its own endpoints.
   const extras = (options.routeStyles === undefined ? '' : `\n  routeStyles: ${JSON.stringify(options.routeStyles)},`)
+    + (options.routeScripts === undefined ? '' : `\n  routeScripts: ${JSON.stringify(options.routeScripts)},`)
     + serverBase(options.base);
   if (options.runtime === 'cloudflare') {
     const binding = JSON.stringify(options.assetsBinding ?? 'ASSETS');

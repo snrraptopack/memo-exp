@@ -86,8 +86,8 @@ export function auwla(options: AuwlaViteOptions): Plugin {
   let productionDelivery: DeliveryOptions | undefined;
   /** The client's output folder relative to the server's, which each server chunk is pointed at. */
   let clientFolder = 'client';
-  /** The stylesheets each lazily loaded route component's client chunk brings, by its key. */
-  let clientRouteStyles: Record<string, string[]> | undefined;
+  /** The stylesheets each lazily loaded route component's client chunk brings, and its scripts, by its key. */
+  let clientRouteFiles: { readonly styles: Record<string, string[]>; readonly scripts: Record<string, string[]> } | undefined;
   /** The native packages the app depends on, found when Vite reads the config. */
   let nativeNames: readonly string[] = [];
 
@@ -478,7 +478,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
         // Where each server chunk lands is known only when it renders (`renderChunk`).
         clientRoot: clientRootPlaceholder,
         ...(api.cloudflareAssetsBinding === undefined ? {} : { assetsBinding: api.cloudflareAssetsBinding }),
-        ...(clientRouteStyles === undefined ? {} : { routeStyles: clientRouteStyles }),
+        ...(clientRouteFiles === undefined ? {} : { routeStyles: clientRouteFiles.styles, routeScripts: clientRouteFiles.scripts }),
       };
       await builder.build(ssr);
       if (vercel) {
@@ -615,9 +615,9 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
     /**
      * A route component that loads with its route has a chunk of its own, which brings its
-     * stylesheets only when it runs. The server links them on a page it renders
-     * (`@auwla/server`, `route-styles.ts`): here each chunk's CSS is found, with the CSS
-     * of the chunks it imports, under the key the compiler gave the component.
+     * stylesheets only when it runs, and which the browser asks for only then. The server links
+     * both on a page it renders (`@auwla/server`, `route-styles.ts`): here each chunk's files are
+     * found, with those of the chunks it imports, under the key the compiler gave the component.
      */
     async generateBundle(_options, bundle) {
       if (this.environment.name !== 'client' || serverEntry === undefined) return;
@@ -627,14 +627,17 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
       const chunks = Object.values(bundle).filter((output) => output.type === 'chunk');
       const styles: Record<string, string[]> = {};
+      const scripts: Record<string, string[]> = {};
       for (const [key, module] of Object.entries(components)) {
         const file = fileOf(module);
         const chunk = chunks.find((candidate) => candidate.facadeModuleId !== null && normalizePath(candidate.facadeModuleId) === file);
         if (chunk === undefined) continue;
-        const hrefs = chunkStyles(chunk, chunks).map((fileName) => `${config!.base}${fileName}`);
-        if (hrefs.length > 0) styles[key] = hrefs;
+        const files = chunkFiles(chunk, chunks);
+        const hrefs = (names: readonly string[]): string[] => names.map((fileName) => `${config!.base}${fileName}`);
+        scripts[key] = hrefs(files.scripts);
+        if (files.styles.length > 0) styles[key] = hrefs(files.styles);
       }
-      clientRouteStyles = styles;
+      clientRouteFiles = { styles, scripts };
     },
 
     /**
@@ -759,8 +762,8 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
 type BundleChunk = { readonly fileName: string; readonly imports: readonly string[]; readonly viteMetadata?: { readonly importedCss: ReadonlySet<string> } };
 
-/** The CSS files a chunk brings, and those of the chunks it imports statically, once each. */
-function chunkStyles(chunk: BundleChunk, chunks: readonly BundleChunk[]): string[] {
+/** A chunk's script and CSS files, and those of the chunks it imports statically, once each. */
+function chunkFiles(chunk: BundleChunk, chunks: readonly BundleChunk[]): { readonly scripts: readonly string[]; readonly styles: readonly string[] } {
   const styles: string[] = [];
   const seen = new Set<string>();
   const visit = (current: BundleChunk): void => {
@@ -775,7 +778,7 @@ function chunkStyles(chunk: BundleChunk, chunks: readonly BundleChunk[]): string
     }
   };
   visit(chunk);
-  return styles;
+  return { scripts: [...seen], styles };
 }
 
 function sideOf(environment: string): Side {
