@@ -132,8 +132,22 @@ export function internalSourceCall(module: Module, callee: Node): boolean {
     && imported.name !== null && INTERNAL_SOURCE_CREATORS.has(imported.name);
 }
 
+/**
+ * Whether a `$fetch` call certainly sends something: it returns a promise of the answer, never a
+ * source (`transparentFetchResult`, `data/src/transparent-actions.ts`). A target that may be `null`
+ * at run time gives a paused request, whatever its method.
+ */
+export function sendsAction(module: Module, call: Extract<Node, { type: 'CallExpression' }>): boolean {
+  const target = call.arguments[0];
+  const value = target === undefined ? null : unwrap(target as Expression);
+  if (!is.StringLiteral(value) && !is.TemplateLiteral(value)) return false;
+
+  const method = fetchMethod(module, call);
+  return method !== null && method !== 'GET';
+}
+
 /** Unknown request methods may be actions. Do not label their promises sources. */
-export function fetchMethod(call: Extract<Node, { type: 'CallExpression' }>): string | null {
+export function fetchMethod(module: Module, call: Extract<Node, { type: 'CallExpression' }>): string | null {
   const options = call.arguments[1];
 
   if (options === undefined) {
@@ -141,6 +155,15 @@ export function fetchMethod(call: Extract<Node, { type: 'CallExpression' }>): st
   }
 
   const value = unwrap(options as Expression);
+
+  // A server function's own request with arguments: `serverFunctionRequest("POST", …)`.
+  if (is.CallExpression(value)) {
+    const callee = importedValue(module, value.callee);
+    const method = value.arguments[0];
+    return callee?.specifier === '@auwla/data/internal' && callee.name === 'serverFunctionRequest' && is.StringLiteral(method)
+      ? method.value.toUpperCase()
+      : null;
+  }
 
   if (!is.ObjectExpression(value)) {
     return null;
@@ -297,7 +320,7 @@ export class SourceQueries {
     }
 
     if (api === '$fetch') {
-      return fetchMethod(call) === 'GET' ? 'fetch' : null;
+      return fetchMethod(module, call) === 'GET' ? 'fetch' : null;
     }
 
     // A live or generator server function's facade, or a server page's.

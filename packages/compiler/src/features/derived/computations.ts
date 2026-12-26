@@ -11,6 +11,7 @@ import type { InputQueries } from '../../core/graph/inputs';
 import { formAction } from '../../core/graph/data-calls';
 import type { BindingComputation } from '../../core/graph/classification';
 import type { BodyBuilder, ReadFact } from '../../core/graph';
+import { alwaysPrimitive } from '../../core/plan/template';
 import { callOnlyReads } from '../../optimize/effects';
 
 export function collectComputations(
@@ -18,10 +19,15 @@ export function collectComputations(
   queries: InputQueries,
 ): ReadonlyMap<Binding, BindingComputation> {
   const candidates = new Map<Binding, BodyBuilder[]>();
+  /** Bindings the body may give another value, rather than only pass on or call a method of. */
+  const replaced = new Set<Binding>();
 
   function addBuilder(
-    binding: Binding, statement: Node, certainty: BodyBuilder['certainty'], waits: boolean, invocation?: 'runtime',
+    binding: Binding, statement: Node, kind: string, waits: boolean, invocation?: 'runtime',
   ) {
+    const passedOn = kind === 'call' || kind === 'argument';
+    if (!passedOn) replaced.add(binding);
+    const certainty = passedOn || invocation !== undefined ? 'possible' : 'definite';
     const list = candidates.get(binding) ?? [];
     const existing = list.findIndex((builder) => builder.statement === statement);
     if (existing === -1) {
@@ -57,8 +63,7 @@ export function collectComputations(
         if (cannotReplay(module, statement, targetOwner)) continue;
         // `items.includes(x)` only reads `items`, so it does not build it.
         if (site.kind === 'call' && callOnlyReads(module, site.node)) continue;
-        const certainty = site.kind === 'call' || site.kind === 'argument' ? 'possible' : 'definite';
-        addBuilder(binding, statement, certainty, siteWaits(site));
+        addBuilder(binding, statement, site.kind, siteWaits(site));
       }
     }
 
@@ -73,8 +78,7 @@ export function collectComputations(
         const statement = bodyStatement(module, call, targetOwner);
         if (statement === null || cannotReplay(module, statement, targetOwner)) continue;
         if (ownedBy(binding, statement)) continue;
-        const certainty = site.kind === 'call' || site.kind === 'argument' ? 'possible' : 'definite';
-        addBuilder(binding, statement, certainty, siteWaits(site));
+        addBuilder(binding, statement, site.kind, siteWaits(site));
       }
 
       // An unknown caller may run a supplied callback now, later, or both.
@@ -94,7 +98,7 @@ export function collectComputations(
           const targetOwner = builderOwner(binding);
           const statement = bodyStatement(module, call, targetOwner);
           if (statement === null || cannotReplay(module, statement, targetOwner)) continue;
-          if (!ownedBy(binding, statement)) addBuilder(binding, statement, 'possible', true, 'runtime');
+          if (!ownedBy(binding, statement)) addBuilder(binding, statement, site.kind, true, 'runtime');
         }
       }
     }
@@ -106,7 +110,7 @@ export function collectComputations(
       if (!isRuntimeBinding(binding)) continue;
       const declaration = variableDeclaration(binding);
       const parameter = parameterPattern(binding);
-      const builders = candidates.get(binding) ?? [];
+      const builders = !replaced.has(binding) && startsPrimitive(binding, declaration) ? [] : candidates.get(binding) ?? [];
       // A `var` declared inside a body statement is computed by that whole
       // statement (`for (var i = 0; i < n; i++)`): it declares and builds it.
       const declaring = nestedVarStatement(binding);
@@ -168,6 +172,22 @@ export function collectComputations(
     }
   }
   return computations;
+}
+
+/**
+ * Whether `binding` certainly holds a primitive until something gives it another value. A primitive
+ * cannot be edited, so passing it to a call does not build it: `let filter = ''` in
+ * `rows.filter((row) => row.title.includes(filter))`. Before 2026-12-26 that made the statement a
+ * builder of `filter`, so with loaded rows `filter` waited while they did, the callback reading it
+ * returned a possible source to unknown code, and every component of the app carried readiness.
+ */
+function startsPrimitive(binding: Binding, declarator: ReturnType<typeof variableDeclaration>): boolean {
+  if (declarator === null || !is.Identifier(declarator.id)) return false;
+  if (declarator.init !== null) return alwaysPrimitive(declarator.init);
+  // `let filter;` holds `undefined`, but `for (const row of rows)` gives its variable a value.
+  const declaration = binding.file.parentOf(declarator);
+  const loop = declaration === null ? null : binding.file.parentOf(declaration);
+  return !((is.ForOfStatement(loop) || is.ForInStatement(loop)) && loop.left === declaration);
 }
 
 /**

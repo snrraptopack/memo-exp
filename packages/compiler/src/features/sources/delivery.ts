@@ -26,10 +26,10 @@ type Call = Extract<Node, { type: 'CallExpression' }>;
  * source rather than a promise, with no body to encode. Options the compiler cannot read
  * may hold either, so they do not count.
  */
-function loadsWithoutBody(call: Call): boolean {
+function loadsWithoutBody(module: Module, call: Call): boolean {
   const [target, options] = call.arguments;
   if (target === undefined || call.arguments.length > 2 || call.arguments.some((argument) => is.SpreadElement(argument))) return false;
-  if (fetchMethod(call) !== 'GET') return false;
+  if (fetchMethod(module, call) !== 'GET') return false;
   if (options === undefined) return true;
 
   const value = unwrap(options);
@@ -48,7 +48,7 @@ function everyUseLoads(module: Module, local: string): boolean {
   const uses = imported.local.references.filter((reference) => !reference.inTypePosition);
   return uses.length > 0 && uses.every((reference) => {
     const parent = module.parentOf(reference.node);
-    return parent !== null && is.CallExpression(parent) && parent.callee === reference.node && loadsWithoutBody(parent);
+    return parent !== null && is.CallExpression(parent) && parent.callee === reference.node && loadsWithoutBody(module, parent);
   });
 }
 

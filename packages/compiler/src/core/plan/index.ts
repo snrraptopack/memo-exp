@@ -38,7 +38,7 @@ import { planRefs, refMutations, refWrites } from '../../features/refs/plan';
 import { planEffects } from '../../features/effects/plan';
 import { planSources, planSourceMemos } from '../../features/sources/plan';
 import { SourceQueries } from '../../features/sources/classify';
-import { planSourceFlow } from '../../features/sources/flow-plan';
+import { hasSourceFlow, planSourceFlow } from '../../features/sources/flow-plan';
 import { validateSourceActions } from '../../features/sources/actions';
 import { inForeignProgram, markForeignProgram } from '../../features/handlers/foreign-values';
 
@@ -130,7 +130,8 @@ function planModule(
     },
   };
   const functions = findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
-  if (sourceFlow !== undefined) {
+  // A module without readiness can still send a request while a component is set up.
+  if (sourceFlow !== undefined || (hasSourceFlow(graph) && !graph.resolved.serverOnly(module))) {
     validateSourceActions(graph, entry, components);
   }
 

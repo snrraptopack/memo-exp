@@ -5,6 +5,7 @@ import { findAll } from '../syntax';
 import type { Binding, Module, Reference, Resolved, WriteSite } from '.';
 import { declaringRunner, isParameter, runnerOf } from '.';
 import type { PropertyReads } from './members';
+import { registeredFormAction } from './exports';
 import { insideSnapshot } from './ambient';
 import { isEditRoot } from './edit-roots';
 import { convertedOperands } from './conversions';
@@ -69,6 +70,8 @@ export function functionIn(
   )) {
     return functionIn(module, value.expression as Node, visited);
   }
+  const registered = registeredFormAction(module, value);
+  if (registered !== null) return functionIn(module, registered, visited);
   if (!is.Identifier(value) && !is.JSXIdentifier(value)) return null;
   const binding = module.bindingOf(value);
   if (binding === null || visited.has(binding)) return null;

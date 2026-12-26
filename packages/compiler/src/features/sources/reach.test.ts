@@ -327,7 +327,7 @@ describe('readiness reach', () => {
     const files = (form: string) => ({
       './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './App.tsx': `
-        function save(name) { return $fetch('/save', { method: 'POST', body: { name } }); }
+        function save(name) { return $fetch('/save', { query: { name } }); }
         export function App() {
           const items = $fetch('/items');
           const shout = 'hi'.toUpperCase();
@@ -458,6 +458,79 @@ describe('readiness reach', () => {
 
       expect(output).toMatch(/readSourceValue\(board\)/);
     }
+  });
+
+  describe('in an app with server functions', () => {
+    /** What `server/generate.ts` writes for a read, a write with a schema and one without. */
+    const FUNCTIONS = `
+      import { $fetch as __aw_fetch } from '@auwla/data';
+      import { serverFunctionRequest as __aw_request, serverFormAction as __aw_form } from '@auwla/data/internal';
+      export function getRows() { return __aw_fetch('/_fn/rows'); }
+      export const addRow = /* @__PURE__ */ __aw_form((input) => __aw_fetch('/_fn/add', __aw_request("POST", input, true)), '/_fn/add', __aw_fetch);
+      export function removeRow(id) { return __aw_fetch('/_fn/remove', __aw_request("DELETE", { id })); }`;
+    const program = (app: string, modules: Record<string, string> = {}) => compileModules({
+      './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './functions.ts': FUNCTIONS,
+      './App.tsx': `import { getRows, addRow, removeRow } from './functions';\n${app}`,
+      ...modules,
+    }, { entries: ['./main.ts'] });
+
+    it('takes a write for a promise, so nothing else becomes a possible source', () => {
+      // Its generated facade is a function given to `serverFormAction`, and its answer is awaited.
+      const output = program(`
+        import { Rows } from './Rows';
+        export function App() {
+          const rows = getRows();
+          let last = '';
+          const add = async () => { last = JSON.stringify(await addRow({ title: 'a' })); };
+          const remove = async () => { last = String(await removeRow(1)); };
+          return <main><p>{rows.length}</p><Rows /><button onClick={add} onBlur={remove}>{last}</button></main>;
+        }`, {
+        './Rows.tsx': `
+          const ROWS = [{ id: 1, title: 'One' }];
+          export function Rows() {
+            const shout = 'hi'.toUpperCase();
+            return <ul title={shout}>{ROWS.map((row) => <li key={row.id}>{row.title.trim()}</li>)}</ul>;
+          }`,
+      });
+
+      expect(output['./App.tsx']!).toMatch(/readSourceValue\(rows\)/);
+      expect(output['./Rows.tsx']!).not.toContain('_data');
+    });
+
+    it('keeps a search over loaded rows out of what waits', () => {
+      const output = program(`
+        export function App() {
+          const rows = getRows();
+          let query = '';
+          let pressed = 0;
+          const shown = rows.filter((row) => row.title.toLowerCase().includes(query.toLowerCase()));
+          return <main>
+            <input value={query} onInput={(event) => { query = event.currentTarget.value; }} />
+            <button onClick={() => { pressed++; }}>{pressed}</button>
+            <p>{shown.length}</p>
+          </main>;
+        }`)['./App.tsx']!;
+
+      expect(output).toMatch(/readSourceValue\(rows\)/);
+      expect(output).toMatch(/readSourceValue\(shown\)/);
+      expect(output).not.toMatch(/readSourceValue\((query|pressed|row|event)\b/);
+    });
+
+    it('still takes a request that may be paused, or whose method is not known, for a source', () => {
+      for (const request of [`$fetch(url, { method: 'POST' })`, `$fetch('/save', url)`]) {
+        const output = compileModules({
+          './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+          './App.tsx': `
+            export function App() {
+              let saved = null;
+              const save = (url) => ${request};
+              return <button onClick={() => { saved = save(null); }}>{saved}</button>;
+            }`,
+        }, { entries: ['./main.ts'] })['./App.tsx']!;
+        expect(output).toMatch(/readSourceValue\(saved\)/);
+      }
+    });
   });
 
   it('keeps every guard when eval is present', () => {
