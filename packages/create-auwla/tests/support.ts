@@ -178,7 +178,7 @@ async function launchBrowser() {
  * The universal starter's tasks in a browser, as a person uses them: it starts with its two tasks
  * and the title `2 left · <name>`; a task typed and submitted with Enter joins the top and the
  * field empties; ticking it leaves two open; and the page loaded again shows the same tasks, saved
- * by `storage` in `localStorage`.
+ * in `localStorage`.
  */
 export async function expectTasksFlow(server: Server, name: string): Promise<void> {
   const browser = await launchBrowser();

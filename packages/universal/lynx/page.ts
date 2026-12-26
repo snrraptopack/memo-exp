@@ -6,7 +6,7 @@
  *
  * - The main thread owns the element tree, so Auwla runs there (`renderPage`).
  * - The background thread can reach the host's bridge (`bridge.ts`), so it forwards what the main
- *   thread sends: the window title and menus, `storage`'s changes, a link to open, a request to
+ *   thread sends: the window title and menus, the saved values that changed, a link to open, a request to
  *   leave the app, and the smoke test's results. For an app with a network, it also makes the main thread's requests
  *   and sockets (`runBackground`, `network/`).
  *
@@ -62,7 +62,6 @@ import {
 import { isDestroyed, onDestroy, onMessage, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
-import { setStorageBackend } from '@auwla/universal/storage';
 import { hostBridgeSend } from './host/bridge';
 import { hostStorage, savedValuesIn } from './saved/host-storage';
 import type { OwnApis, serveHostCalls } from './host/background';
@@ -99,7 +98,7 @@ import './styles/initial-values.css';
 const WINDOW_TITLE = 'window-title';
 const THEME_COLOR = 'theme-color';
 
-/** The message carrying one of `storage`'s changes to the host, which writes its file. */
+/** The message carrying a saved value that changed to the host, which writes its file. */
 const STORAGE_CHANGE = 'storage-change';
 
 /** The message carrying the window menus to the host, which builds the menu bar from them. */
@@ -300,11 +299,13 @@ export function renderPage(app: NativeApp): void {
         onMessage<CookiesNow>(COOKIES, receive);
       },
     });
-    // Installed before the app's modules run, so its first `storage.get` already sees them.
+    // There before the app's modules run, so its first `localStorage.getItem` already sees them.
     const saved = hostStorage(savedValuesIn(data), (change) => {
-      sendMessage(STORAGE_CHANGE, change);
+      // Once the host has gone, a save would have nowhere to go.
+      if (!isDestroyed()) {
+        sendMessage(STORAGE_CHANGE, change);
+      }
     });
-    setStorageBackend(saved);
     // An app's modules may ask for data as they load, so the last is offered before.
     const kept = app.keepData?.start(app.keepData.runtime(), saved);
 
@@ -480,8 +481,6 @@ export function renderPage(app: NativeApp): void {
       mounted?.dispose();
       router?.dispose();
       setLinkOpener(null);
-      // The host has gone; a later save would have nowhere to go.
-      setStorageBackend(null);
     });
   });
 }

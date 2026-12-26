@@ -317,7 +317,7 @@ function methodReportsEdits(
       // 3. Pure host read (`Object.values(this.pages)`, `Object.keys(this.pages)`, `Array.isArray(this.items)`).
       if (callOnlyReads(module, node)) return;
 
-      // 4. Framework call (`storage.set(...)`) or compiled own function (reports edits through its parameters).
+      // 4. Framework call (`navigate(...)`) or compiled own function (reports edits through its parameters).
       if (is.Identifier(callee)) {
         const binding = module.referenceOf(callee)?.binding;
         if (binding !== undefined && binding !== null && frameworkPackage(binding) !== null) return;

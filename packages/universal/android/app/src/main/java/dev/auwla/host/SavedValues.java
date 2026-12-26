@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 /**
- * The app's saved values (`storage` in the app's code): each key with its value's text, kept in
+ * The app's saved values (`localStorage` in the app's code): each key with its value's text, kept in
  * one JSON file in the app's own folder, as the desktop host keeps `<app>.storage.json`.
  *
  * The page gets every value when it starts (the page's start data, `MainActivity`), and sends

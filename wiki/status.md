@@ -11,9 +11,8 @@ travel list from the same `.auwla` files in Chromium and in a Lynxtron desktop w
 menus (`Menu`, `MenuItem`), which the desktop window shows in its menu bar
 and a browser leaves out. A component's `<head>` sets the page
 title in a browser and the window title on the desktop, through the runtime's
-head target ([head](compiler/head.md)). `storage` saves values with one
-synchronous API: in `localStorage` in a browser, and in a file the desktop
-host reads before the page starts. An opt-in TypeScript mapper checks
+head target ([head](compiler/head.md)). `localStorage` saves values on
+every target: on a native one in a file that the host reads before the page starts. An opt-in TypeScript mapper checks
 component props and supports attribute completion. The SVG compatibility
 check runs in a separate web fixture. The todo app and Huddle also run in
 Lynx Explorer on an Android phone; iOS is pending. Huddle, a chat app with an Auwla

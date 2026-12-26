@@ -56,10 +56,9 @@ generated `#server-functions/*` types).
 4. **Style with `<style>` blocks and `class`, the same CSS on every target.**
    Keep to flex layouts with an explicit `flex-direction`, sizes in `px` and
    plain colors, and check other CSS with `npm run desktop`.
-5. **Save values with `storage`** from `@auwla/universal/storage`
-   (`storage.get(key, fallback)`, `storage.set(key, value)`), not
-   `localStorage`, which only a browser has. Don't reach for `window` or
-   `document`: the desktop and phone have neither.
+5. **Save values in `localStorage`.** It works on every target, and keeps
+   texts: save anything else with `JSON.stringify` and read it with
+   `JSON.parse`.
 6. **Wrap reads in `Group`.** The desktop and phone apps have no server render,
    so their first frame waits for the data: give it `pending` and `error` UI.
    Read saved values in `$effect`, since the server render has none.

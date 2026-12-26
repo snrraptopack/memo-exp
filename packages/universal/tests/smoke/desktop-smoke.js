@@ -691,9 +691,9 @@ app.whenReady().then(() => {
   });
 });
 
-/** The saved values with each key's JSON text parsed, for the checks to compare. */
+/** What the app has saved in `localStorage`, by its own keys and with each JSON text parsed, for the checks to compare. */
 function parsedValues(values) {
-  return Object.fromEntries(Object.entries(values).map(([key, text]) => [key, JSON.parse(text)]));
+  return Object.fromEntries(Object.entries(values).map(([key, text]) => [key.replace(/^localStorage:/, ''), JSON.parse(text)]));
 }
 
 /** A failed check: `details` are printed after the message, to see what was there instead. */

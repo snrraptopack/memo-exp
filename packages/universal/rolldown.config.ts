@@ -18,8 +18,6 @@ export default defineConfig({
     // The universal components for the browser build, and the native renderer's language.
     web: './src/web.ts',
     native: './src/native.ts',
-    // `storage`, which apps import.
-    storage: './src/storage.ts',
     // `pickFiles` and `takePhoto`, which apps import.
     files: './apis/files/app.ts',
     // `unlock` and `canUnlock`, which apps import.

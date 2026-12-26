@@ -1,11 +1,10 @@
 import { getChannels } from '#server-functions/chat';
-import { storage } from '@auwla/universal/storage';
 import { badgeColor, initials, NAME_KEY, timeLabel } from './people';
 
 /**
  * The channel list, the app's first page. Each channel shows its newest message and how many it
  * has; the list is live, so a message sent anywhere moves it here at once. Above it, the name
- * this device posts as, saved with `storage`.
+ * this device posts as, saved in `localStorage`.
  */
 export function Channels() {
   const channels = getChannels();
@@ -17,11 +16,11 @@ export function Channels() {
 
   const messageCount = channels.reduce((total, channel) => total + channel.count, 0);
 
-  // The saved name, read once the page runs in a browser or the native app: a server render has
-  // no saved values (`storage`). Auwla hands what was typed before the script ran to
+  // The saved name, read once the page runs in a browser or the native app: a server
+  // has no `localStorage`. Auwla hands what was typed before the script ran to
   // `onChangeText` before this runs, so a name typed by then is kept.
   $effect(() => {
-    const saved = storage.get(NAME_KEY, '');
+    const saved = localStorage.getItem(NAME_KEY) ?? '';
     if (!typed) {
       name = saved;
     }
@@ -31,7 +30,7 @@ export function Channels() {
   // Save the name whenever it changes, once it has been read, for the channel pages to post as.
   $effect(() => {
     if (nameLoaded) {
-      storage.set(NAME_KEY, name.trim());
+      localStorage.setItem(NAME_KEY, name.trim());
     }
   });
 

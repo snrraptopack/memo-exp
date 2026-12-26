@@ -1,4 +1,3 @@
-import { storage } from '@auwla/universal/storage';
 import { PlaceCard } from './PlaceCard.auwla';
 import {
   FIRST_PLACES,
@@ -202,7 +201,7 @@ import {
   }
 </style>
 
-/** The storage key the places are saved under. */
+/** The key in `localStorage` that the places are saved under. */
 const SAVED_PLACES = 'places';
 
 const FILTERS: readonly { readonly value: Filter; readonly label: string }[] = [
@@ -221,7 +220,8 @@ const EMPTY: Readonly<Record<Filter, { readonly title: string; readonly hint: st
 export function App() {
   // The places saved last time, or the first-start ones. The $effect below saves every change:
   // in a browser's localStorage on the web, in a file the host keeps on the desktop.
-  let places: Place[] = storage.get(SAVED_PLACES, [...FIRST_PLACES]);
+  const saved = localStorage.getItem(SAVED_PLACES);
+  let places: Place[] = saved === null ? [...FIRST_PLACES] : JSON.parse(saved);
   let nextId = nextIdAfter(places);
   let draft = '';
   let filter: Filter = 'all';
@@ -276,7 +276,7 @@ export function App() {
 
   // Save the places whenever they change. The effect reads `places`, so each new list runs it.
   $effect(() => {
-    storage.set(SAVED_PLACES, places);
+    localStorage.setItem(SAVED_PLACES, JSON.stringify(places));
   });
 
   return (

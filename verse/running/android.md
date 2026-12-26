@@ -31,7 +31,7 @@ This installs and opens the app once. From then on, save a file and the app show
 Press Ctrl+C to stop.
 
 - **You stay on the page you were on**, and the back button still goes back from it. What was only in memory
-  starts over, such as text you had typed. What you keep with [`storage`](../writing/storage.md) stays.
+  starts over, such as text you had typed. What you keep in [`localStorage`](../writing/storage.md) stays.
 - **A mistake in your code** is shown in the terminal. The app stays as it was until you save the fix.
 - **Your server follows too.** It is the one `auwla dev` runs, so you can have the app open in the browser at the
   same time. The terminal shows its address.

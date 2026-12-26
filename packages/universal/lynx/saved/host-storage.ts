@@ -1,17 +1,16 @@
 /**
- * `storage` on a desktop page: the saved values the host read from its file, kept in memory.
+ * What `localStorage` has on a native page: the saved values the host read from its file, kept in memory.
  *
  * The page can't read the file itself, and a question to the host would answer only later. So the
  * host reads the file before it loads the page and gives the page its contents with the page's
- * startup data (`desktop/app-host.js`). Reads come from memory, so `storage.get` answers at once, as it
+ * startup data (`desktop/app-host.js`). Reads come from memory, so `getItem` answers at once, as it
  * does in a browser. Each write changes memory at once and reports the change to the host, which
  * writes the file.
  *
  * https://lynxjs.org/lynxtron/learn/communication-between-node-and-lynx
  */
-import type { StorageBackend } from '@auwla/universal/storage';
 
-/** The saved values, as the host gives them to the page: each key's JSON text. */
+/** The saved values, as the host gives them to the page: each key's text. */
 export type SavedValues = Readonly<Record<string, string>>;
 
 /**
@@ -23,14 +22,20 @@ export interface StorageChange {
   readonly text: string | null;
 }
 
-/** The saved values, with the keys there are. */
-export interface HostStorage extends StorageBackend {
+/** The saved values. */
+export interface HostStorage {
   keys(): string[];
+  /** The text saved under `key`, or `null` when nothing is. */
+  read(key: string): string | null;
+  /** Save `text` under `key`, replacing what was there. */
+  write(key: string, text: string): void;
+  /** Forget `key`. Removing a key that isn't saved does nothing. */
+  remove(key: string): void;
 }
 
 let installed: HostStorage | undefined;
 
-/** A backend over `saved` that reports each change through `report`. */
+/** Keep `saved` for the page, and report each change through `report`. */
 export function hostStorage(saved: SavedValues, report: (change: StorageChange) => void): HostStorage {
   // A copy: the startup data belongs to Lynx and is read-only.
   const values = new Map(Object.entries(saved));

@@ -11,7 +11,7 @@
  * - `window-menu`: the window menus the app's `<head>` blocks declare (`<Menu>`, `<MenuItem>`).
  *   The host builds the menu bar from them; a click goes back to the page, which runs the item's
  *   `onSelect`. With no menus, the menu bar is the host's default again.
- * - `storage-change`: a value the app saved or removed with `storage`. The host writes it to the
+ * - `storage-change`: a value the app saved in `localStorage` or removed. The host writes it to the
  *   app's file, `<name>.storage.json` in the app's data folder.
  * - `<name>-probe`: the results of the smoke checks.
  *
@@ -215,7 +215,7 @@ function contentSize(window) {
 }
 
 /**
- * The app's saved values: a JSON object of each key's JSON text, as `storage` saved it. No file
+ * The app's saved values: a JSON object of each key's text, as `localStorage` saved it. No file
  * yet means nothing is saved.
  */
 export function readSavedValues(file) {

@@ -294,12 +294,12 @@ const COOKIES_PART = 'lynx/saved/document-cookie.ts';
  * app's compiled code, and in the finished bundle, which has its packages' code too. An app without it has none of it in
  * its bundle.
  *
- * Auwla's router and its `storage` name two of them as well, for a browser. `inBundle` is how a use shows that is not theirs.
+ * Auwla's router names one of them as well, for a browser. `inBundle` is how a use shows that is not theirs.
  */
 const BROWSER_PARTS: readonly { readonly file: string; readonly usedAs: RegExp; readonly inBundle?: RegExp }[] = [
   // In a template or made by a call, `["canvas",…`, or by the app's own code. A `Path2D` may be made in a module without one.
   { file: CANVAS_PART, usedAs: /\[["']canvas["']\s*[,\]]|["']?createElement["']?\s*[(),[\s]+["']canvas["']|\bPath2D\b/ },
-  { file: 'lynx/saved/local-storage.ts', usedAs: /\blocalStorage\b/, inBundle: /(?<!\bglobalThis\.)\blocalStorage\b/ },
+  { file: 'lynx/saved/local-storage.ts', usedAs: /\blocalStorage\b/ },
   { file: 'lynx/web-platform/segmenter.ts', usedAs: /\bIntl\s*\.\s*Segmenter\b/ },
   { file: 'lynx/window/observers/intersection-observer.ts', usedAs: /\bIntersectionObserver\b/ },
   {

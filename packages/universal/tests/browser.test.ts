@@ -314,9 +314,9 @@ async function exerciseTodos(browser: Browser, url: string): Promise<void> {
   await waitForTitles(['Buy milk']);
   expect(await page.title()).toBe('1 left · Todos');
 
-  /** The tasks `storage` saved, read straight from the browser's localStorage. */
+  /** The tasks the app saved, read straight from the browser's localStorage. */
   function savedTodos() {
-    return page.evaluate(() => JSON.parse(localStorage.getItem('auwla:todos') ?? 'null'));
+    return page.evaluate(() => JSON.parse(localStorage.getItem('todos') ?? 'null'));
   }
 
   // Every change was saved, so the list that is left is in localStorage.
@@ -425,7 +425,7 @@ async function exercisePlaces(browser: Browser, url: string): Promise<void> {
   await page.keyboard.press('Enter');
   await waitForNames(['Oslo', 'Lisbon', 'Kyoto', 'Banff', 'Marrakech', 'Reykjavík', 'Patagonia']);
   expect(await (await card('Oslo')).$eval('.country', (node) => node.textContent)).toBe('Somewhere new');
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('auwla:places') ?? 'null'));
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('places') ?? 'null'));
   expect(saved.map((place: { id: number }) => place.id)).toEqual([8, 7, 1, 3, 4, 5, 6]);
 }
 

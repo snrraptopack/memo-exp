@@ -1,47 +1,55 @@
 /**
- * `localStorage` on a native page, for an app that uses the browser's own: over the same saved values as `storage`
- * (`src/storage.ts`), which outlive the app. What `storage` saves is under `auwla:` there, as in a browser.
+ * `localStorage` on a native page: the browser's own, over the values that the host keeps in the app's file
+ * (`host-storage.ts`), which outlive the app.
  */
-import type { StorageBackend } from '@auwla/universal/storage';
-import { WEB_KEY_PREFIX } from '@auwla/universal/storage';
-import { savedValues } from './host-storage';
+import { savedValues, type HostStorage } from './host-storage';
 import { SAVED_DATA_KEY } from './saved-data';
 
-/** A key of `localStorage` that is not one of `storage`'s is kept under this, so the two never meet. */
-const OWN_PREFIX = 'localStorage:';
+/** Each key is kept under this, so that none is ever one of Auwla's own. */
+const PREFIX = 'localStorage:';
 
-/** Where the value of a browser's key is among the saved ones. */
-function placeOf(key: string): string {
-  return key.startsWith(WEB_KEY_PREFIX) ? key.slice(WEB_KEY_PREFIX.length) : OWN_PREFIX + key;
-}
+/** The store whose keys all have that. */
+let moved: HostStorage | undefined;
 
-function keyAt(place: string): string {
-  return place.startsWith(OWN_PREFIX) ? place.slice(OWN_PREFIX.length) : WEB_KEY_PREFIX + place;
-}
-
-/** The keys of the app's own values. */
-function ownKeys(): string[] {
-  return values().keys().filter((place) => place !== SAVED_DATA_KEY);
-}
-
-function values(): StorageBackend & { keys(): string[] } {
+function values(): HostStorage {
   const saved = savedValues();
   if (saved === undefined) {
     throw new Error('auwla: `localStorage` was used as a module loads, and a native app has its saved values a little later. Read it in a component or an $effect.');
   }
+  if (saved !== moved) {
+    moved = saved;
+    moveOlder(saved);
+  }
   return saved;
+}
+
+/** Take over what an app has saved with `@auwla/universal/storage`, which was here before and used no prefix. */
+function moveOlder(saved: HostStorage): void {
+  for (const key of saved.keys()) {
+    if (!key.startsWith(PREFIX) && key !== SAVED_DATA_KEY) {
+      if (saved.read(PREFIX + key) === null) {
+        saved.write(PREFIX + key, saved.read(key)!);
+      }
+      saved.remove(key);
+    }
+  }
+}
+
+/** The app's keys. */
+function keys(): string[] {
+  return values().keys().flatMap((key) => (key.startsWith(PREFIX) ? [key.slice(PREFIX.length)] : []));
 }
 
 function install(): void {
   const localStorage = {
     get length() {
-      return ownKeys().length;
+      return keys().length;
     },
-    key: (index: number) => ownKeys().map(keyAt)[index] ?? null,
-    getItem: (key: string) => values().read(placeOf(String(key))),
-    setItem: (key: string, text: string) => values().write(placeOf(String(key)), String(text)),
-    removeItem: (key: string) => values().remove(placeOf(String(key))),
-    clear: () => ownKeys().forEach((place) => values().remove(place)),
+    key: (index: number) => keys()[index] ?? null,
+    getItem: (key: string) => values().read(PREFIX + String(key)),
+    setItem: (key: string, text: string) => values().write(PREFIX + String(key), String(text)),
+    removeItem: (key: string) => values().remove(PREFIX + String(key)),
+    clear: () => keys().forEach((key) => values().remove(PREFIX + key)),
   };
   Object.assign(globalThis, { localStorage });
 }

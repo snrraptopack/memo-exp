@@ -148,8 +148,8 @@ it.if(process.platform === 'win32')('builds one app from either spelling of the 
       });
       return readFileSync(bundle);
     };
-    // The todo app reads `storage`, and so does the page that fills it. Taken for two modules, the bundle differed,
-    // and the app found nothing to save to.
+    // The page and the app both reach this package. Taken for two, the bundle differed, and what the page put in one
+    // the app looked for in the other.
     const upper = await bundleFrom(import.meta.dir[0]!.toUpperCase());
     const lower = await bundleFrom(import.meta.dir[0]!.toLowerCase());
     expect(lower.equals(upper)).toBe(true);

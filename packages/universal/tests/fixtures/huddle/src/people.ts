@@ -3,7 +3,7 @@
  * ago a message was sent. Plain functions, the same on the web and on a native host.
  */
 
-/** The `storage` key the name this device posts as is saved under. */
+/** The key in `localStorage` that the name this device posts as is saved under. */
 export const NAME_KEY = 'huddle-name';
 
 /** The colors a person's round badge can have, picked by their name so it stays the same. */

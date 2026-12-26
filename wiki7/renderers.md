@@ -38,7 +38,6 @@ meaning across platforms. The build configuration supplies the target.
 | [web.ts](../packages/universal/src/web.ts) | Define the browser components as ordinary TSX and opt in to them. |
 | [native.ts](../packages/universal/src/native.ts) | Lowercase the built-in tags for a native renderer, which creates their elements itself. |
 | [lowercase.ts](../packages/universal/src/language/lowercase.ts) | Lowercase bare, unbound tags of given names, keeping every offset: the native built-ins, and a `<head>`'s `Menu` and `MenuItem` in every build. |
-| [storage.ts](../packages/universal/src/storage.ts) | `storage`, over `localStorage` in a browser or a backend the renderer installs (`setStorageBackend`). |
 | [vite.ts](../packages/universal/src/vite.ts) | What `@auwla/vite` loads for `universal: true`: the web language and the native build. |
 | [native-build.ts](../packages/universal/src/build/native-build.ts) | Build the app's Lynx bundle from its client entry. |
 | [lynx-css.ts](../packages/universal/src/css/lynx-css.ts) | Rewrite a module's scoped CSS for Lynx. |

@@ -1,6 +1,4 @@
 /** What the person chose for the app itself. Kept on the device, as the journal is. */
-import { storage } from '@auwla/universal/storage';
-
 /** The look they want: always light, always dark, or whatever their phone has. */
 export type Look = 'phone' | 'light' | 'dark';
 
@@ -19,24 +17,24 @@ export const settings = {
 
 /** Read what the device has. The app does it as it starts. */
 export function openSettings(): void {
-  settings.look = storage.get<Look>(LOOK, 'phone');
-  settings.lock = storage.get(LOCK, false);
-  settings.buzz = storage.get(BUZZ, true);
+  settings.look = JSON.parse(localStorage.getItem(LOOK) ?? '"phone"');
+  settings.lock = JSON.parse(localStorage.getItem(LOCK) ?? 'false');
+  settings.buzz = JSON.parse(localStorage.getItem(BUZZ) ?? 'true');
 }
 
 export function setLook(look: Look): void {
   settings.look = look;
-  storage.set(LOOK, look);
+  localStorage.setItem(LOOK, JSON.stringify(look));
 }
 
 export function setLock(lock: boolean): void {
   settings.lock = lock;
-  storage.set(LOCK, lock);
+  localStorage.setItem(LOCK, JSON.stringify(lock));
 }
 
 export function setBuzz(buzz: boolean): void {
   settings.buzz = buzz;
-  storage.set(BUZZ, buzz);
+  localStorage.setItem(BUZZ, JSON.stringify(buzz));
 }
 
 /** A light tap under the finger, on a phone, for someone who wants them. */

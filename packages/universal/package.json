@@ -48,12 +48,6 @@
       "import": "./dist/native.js",
       "default": "./dist/native.js"
     },
-    "./storage": {
-      "bun": "./src/storage.ts",
-      "types": "./src/storage.ts",
-      "import": "./dist/storage.js",
-      "default": "./dist/storage.js"
-    },
     "./files": {
       "bun": "./apis/files/app.ts",
       "types": "./apis/files/app.ts",

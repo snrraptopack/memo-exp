@@ -37,9 +37,9 @@ An address such as `/api/notes` goes to [your app's server](../writing/data-and-
 
 | Name | In a native app |
 | --- | --- |
-| `localStorage` | yes; [`storage`](../writing/storage.md) keeps values other than text too |
+| `localStorage` | [yes](../writing/storage.md) |
 | `document.cookie` | [yes](./document.md#cookies) |
-| `sessionStorage`, `indexedDB`, `caches` | no; use `storage` |
+| `sessionStorage`, `indexedDB`, `caches` | no; use `localStorage` |
 
 ### Working things out
 

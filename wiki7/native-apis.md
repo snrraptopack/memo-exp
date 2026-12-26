@@ -9,7 +9,7 @@ The first table is built; the rest is a plan.
 makes it work. Code written for the browser then runs as it is, there is nothing new to learn, and
 the browser's own documentation applies.
 
-**Where the web has none, or a poor one, it is a small module of `@auwla/universal`**, as `storage`
+**Where the web has none, or a poor one, it is a small module of `@auwla/universal`**, as `unlock`
 is. It works on every target, and says so where a target can't do it.
 
 **Every one can be asked whether it is there.** A desktop has no vibration and a browser may refuse
@@ -20,7 +20,7 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | What | What the app writes |
 | --- | --- |
 | Requests and live data | `fetch`, `WebSocket`, server functions |
-| Saved values | `storage` |
+| Saved values | `localStorage` |
 | Navigation and the phone's back button | the router |
 | Screen edges | `env(safe-area-inset-top)` |
 | Scrolling and focus | a `ref`: `scrollTo()`, `focus()`, `blur()` |

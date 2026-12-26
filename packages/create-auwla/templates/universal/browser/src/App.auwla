@@ -3,8 +3,6 @@
 // elements, a <div> in a browser and a native view on the desktop and a phone.
 //
 // Ordinary variables are state; values computed from them stay in sync automatically.
-import { storage } from '@auwla/universal/storage';
-
 type Task = {
   id: number;
   title: string;
@@ -58,9 +56,10 @@ function TaskRow({
 }
 
 export function App() {
-  // The tasks saved last time, or the first ones. The $effect below saves every change: in the
-  // browser's localStorage on the web, and in a file the app keeps on the desktop.
-  let tasks: Task[] = storage.get(SAVED_TASKS, FIRST_TASKS);
+  // The tasks saved last time, or the first ones. The $effect below saves every change. On a desktop
+  // and a phone, localStorage is a file the app keeps.
+  const saved = localStorage.getItem(SAVED_TASKS);
+  let tasks: Task[] = saved === null ? FIRST_TASKS : JSON.parse(saved);
   let nextId = nextIdAfter(tasks);
   let title = '';
   let filter: Filter = 'all';
@@ -109,7 +108,7 @@ export function App() {
 
   // Save the tasks whenever they change. The effect reads `tasks`, so each new list runs it again.
   $effect(() => {
-    storage.set(SAVED_TASKS, tasks);
+    localStorage.setItem(SAVED_TASKS, JSON.stringify(tasks));
   });
 
   return (

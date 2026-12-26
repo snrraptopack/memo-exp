@@ -177,7 +177,7 @@ describe('createProject', () => {
     expect(await readFile(join(directory, 'native.config.ts'), 'utf8')).toContain("name: 'everywhere'");
     const app = await readFile(join(directory, 'src/App.auwla'), 'utf8');
     expect(app).toContain('"{remaining} left · everywhere"');
-    expect(app).toContain("from '@auwla/universal/storage'");
+    expect(app).toContain('localStorage.setItem(SAVED_TASKS');
     const agents = await readFile(join(directory, 'AGENTS.md'), 'utf8');
     expect(agents).toContain('# everywhere');
     expect(agents).toContain('`bun run desktop`');

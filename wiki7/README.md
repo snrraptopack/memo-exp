@@ -44,34 +44,24 @@ and sets the window title.
 
 ### Saving values
 
-`storage` saves small values between runs, with the same code on every
-target. Reads are synchronous, so saved values are there at the first render.
+`localStorage` keeps small values between runs on every target. Reads are
+synchronous, so saved values are there at the first render.
 
 ```tsx
-import { storage } from '@auwla/universal/storage';
-
 export function App() {
   // The saved tasks, or an empty list on the first start.
-  let todos = storage.get<Todo[]>('todos', []);
+  let todos: Todo[] = JSON.parse(localStorage.getItem('todos') ?? '[]');
 
   // Save every change.
   $effect(() => {
-    storage.set('todos', todos);
+    localStorage.setItem('todos', JSON.stringify(todos));
   });
 }
 ```
 
-| Call | What it does |
-| --- | --- |
-| `storage.get(key, fallback)` | The saved value, or `fallback` when nothing is saved. |
-| `storage.set(key, value)` | Saves a JSON value. Throws for one JSON would change, such as a `Date`, a `Map` or `NaN`. |
-| `storage.remove(key)` | Forgets the key. |
-| `storage.has(key)` | Whether something is saved under the key. |
-
-The web keeps the values in `localStorage`, under keys starting with
-`auwla:`. The desktop host keeps them in a file of its own
-([saved values](lynx.md#saved-values)). A server render has no saved values;
-read them in an `$effect` there.
+A native host keeps the values in a file of its own
+([saved values](lynx.md#saved-values)). A server has no `localStorage`:
+read it in an `$effect` there.
 
 ## Decisions
 
@@ -82,7 +72,7 @@ read them in an `$effect` there.
 | Chosen | Preserve existing HTML and SVG behavior. |
 | Chosen | Style built-ins with Auwla's own `<style>` blocks and `class` ([styling](elements.md#styling)). |
 | Chosen | On the desktop, a component's `<head>` title is the window's title. |
-| Chosen | `storage` saves values with one synchronous API on every target ([saved values](#saving-values)). |
+| Chosen | `localStorage` saves values on every target, with no module of our own beside it ([saved values](#saving-values)). |
 | Chosen | Window menus live in `<head>`, beside the title: `<Menu>` and `<MenuItem>` ([window menus](elements.md#window-menus)). A browser leaves them out. |
 | Implemented | Local and imported components take precedence over built-ins with the same name. |
 | Implemented | Web and Lynx desktop (Lynxtron) run the counter, the todo app, the travel list and Huddle from the same files. |

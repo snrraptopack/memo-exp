@@ -1,6 +1,5 @@
 import { getChannel, sendMessage } from '#server-functions/chat';
 import { route } from '@auwla/router';
-import { storage } from '@auwla/universal/storage';
 import { badgeColor, initials, NAME_KEY, timeLabel } from './people';
 
 /** One message: the sender's badge, their name and when, then the text. */
@@ -29,10 +28,10 @@ export function ChannelPage() {
   const id = route.params.id;
   const room = getChannel(id);
   // The name this device posts as, which the channel list saves. Read once the page runs in a
-  // browser or the native app: a server render has no saved values (`storage`).
+  // browser or the native app: a server has no `localStorage`.
   let author = '';
   $effect(() => {
-    author = storage.get(NAME_KEY, '');
+    author = localStorage.getItem(NAME_KEY) ?? '';
   });
 
   let draft = '';

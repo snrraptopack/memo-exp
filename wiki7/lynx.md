@@ -11,7 +11,7 @@ build:
 | Travel list | [App.auwla](../packages/universal/tests/fixtures/places/App.auwla), [PlaceCard.auwla](../packages/universal/tests/fixtures/places/PlaceCard.auwla), [places.ts](../packages/universal/tests/fixtures/places/places.ts) |
 | Huddle | [App.auwla](../packages/universal/tests/fixtures/huddle/src/App.auwla), [Channels.auwla](../packages/universal/tests/fixtures/huddle/src/Channels.auwla), [ChannelPage.auwla](../packages/universal/tests/fixtures/huddle/src/ChannelPage.auwla), and its server in [server/](../packages/universal/tests/fixtures/huddle/server/functions/chat.ts) |
 
-The todo app adds, finishes, filters, deletes and clears tasks, and saves them with `storage`
+The todo app adds, finishes, filters, deletes and clears tasks, and saves them in `localStorage`
 ([saved values](#saved-values)). It uses a keyed list that reorders, a condition, component
 `<style>` blocks and a `<head>` whose title follows the number of open tasks.
 
@@ -19,8 +19,8 @@ The travel list, Wanderlist, is the designed one: illustrated place cards (`Imag
 bar (`View`'s `style`), a segmented filter, a field pinned to the bottom, and the window's
 **View** and **Places** menus ([window menus](#window-menus)). It fills a narrow window, and in a
 wide one, such as a maximized window, it stays a 560-pixel column in the middle (`max-width` and
-auto margins on `.app`), the same on the web. It saves its places with
-`storage`. Its pictures are original illustrations in `images/`.
+auto margins on `.app`), the same on the web. It saves its places in
+`localStorage`. Its pictures are original illustrations in `images/`.
 
 Huddle is the full-stack one: a team chat with an Auwla server. The same app runs in a browser
 (rendered by the server, then hydrated), in a desktop window and on a phone. It has two pages, the
@@ -28,7 +28,7 @@ channel list at `/` and a channel at `/channels/:id`, joined by `<a route-to>` l
 ([routing](#routing)). Its data comes from server functions: the list and each channel are live
 queries, and sending a message is a server function that updates them, so every window and
 browser on a channel sees a new message without reloading ([data](#data-and-server-functions)).
-The name a person posts as is saved with `storage`.
+The name a person posts as is saved in `localStorage`.
 
 The native page uses
 [Lynx's Element API](https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime) for
@@ -40,7 +40,7 @@ The browser build uses none of it: there the app runs on Auwla's own runtime, as
 
 | Folder | What is in it |
 | --- | --- |
-| [src/](../packages/universal/src) | What runs on the PC: the universal languages ([web.ts](../packages/universal/src/web.ts), [native.ts](../packages/universal/src/native.ts)), `storage`, the native build ([native-build.ts](../packages/universal/src/build/native-build.ts)) and its CSS translation ([lynx-css.ts](../packages/universal/src/css/lynx-css.ts)), `auwla desktop` and `auwla phone` ([cli.ts](../packages/universal/src/cli.ts)), `auwla android` ([android.ts](../packages/universal/src/android/android.ts)), and an app's settings ([config.ts](../packages/universal/src/config.ts)). |
+| [src/](../packages/universal/src) | What runs on the PC: the universal languages ([web.ts](../packages/universal/src/web.ts), [native.ts](../packages/universal/src/native.ts)), the native build ([native-build.ts](../packages/universal/src/build/native-build.ts)) and its CSS translation ([lynx-css.ts](../packages/universal/src/css/lynx-css.ts)), `auwla desktop` and `auwla phone` ([cli.ts](../packages/universal/src/cli.ts)), `auwla android` ([android.ts](../packages/universal/src/android/android.ts)), and an app's settings ([config.ts](../packages/universal/src/config.ts)). |
 | [lynx/](../packages/universal/lynx) | What every page has, inside the Lynx bundle ([its folders](#where-things-are)). |
 | [elements/](../packages/universal/elements) | The elements that are more than a box or some words, each in a folder with [all it does](#adding-an-element): a form's fields, `<dialog>`, `<Video>`, `<svg>`. Those that Android has as a library have their Java in `android/` there. |
 | [apis/](../packages/universal/apis) | What a page asks of the device, each API in a folder: its page's side, its Java in `android/`, and what the desktop needs for it ([native APIs](native-apis.md#how-it-works)). |
@@ -66,7 +66,7 @@ alone knows where they are.
 | `layout/` | How HTML becomes Lynx elements that stand as in a browser: `flow.ts`, sticky and fixed elements, long lists, scrolling, the safe area |
 | `styles/` | What the page knows of the app's CSS (`style-notes.ts`), and a browser's first styles |
 | `pages/` | The router, going from page to page, and the pages kept behind |
-| `saved/` | What outlives the app: `storage`, `localStorage`, cookies, data shown before |
+| `saved/` | What outlives the app: `localStorage`, cookies, data shown before |
 | `host/` | The calls to the Android app or the desktop window around the page |
 | `web-platform/`, `network/`, `locales/` | What Lynx's main thread lacks of a browser: `fetch`, `URL`, `Blob`, timers, dates and numbers |
 
@@ -173,7 +173,7 @@ works for `.ts`, `.auwla` and `.css` files and for pictures, but not in the serv
 only the web build runs. TypeScript checks the app against `share.ts`.
 
 A native file runs where the rest of the app does, on Lynx's main thread. It has what the native
-page has: `fetch`, `storage`, timers, and the phone's own APIs ([native-apis.md](native-apis.md)).
+page has: `fetch`, `localStorage`, timers, and the phone's own APIs ([native-apis.md](native-apis.md)).
 
 ## Use what Lynx has
 
@@ -215,7 +215,7 @@ What is written here, because Lynx's own does not do the job:
 
 | What | What Lynx has | Why ours |
 | --- | --- | --- |
-| `storage` | session storage: `lynx.setSessionStorageItem` | It is for sharing data between several Lynx views, and lives in memory: closing the app loses it. For saved data Lynx's guide has each app write its own native module, which `SavedValues.java` is. |
+| `localStorage` | session storage: `lynx.setSessionStorageItem` | It is for sharing data between several Lynx views, and lives in memory: closing the app loses it. For saved data Lynx's guide has each app write its own native module, which `SavedValues.java` is. |
 | `fetch` | one on the background thread | Auwla runs on the main thread, which has none. Lynx's Android service also ends a stream that is quiet for 10 seconds, and does not stop a request the page called off. |
 | Sign-in cookies, `WebSocket` | none | |
 | `URL`, `AbortController`, `TextEncoder`, `Event` | some, on the background thread | The main thread has none of them. |
@@ -329,8 +329,8 @@ event sites (`onClick` becomes `click`), keyed lists, conditions and the head.
 
 Every folder the build starts from goes to the bundler by the disk's own spelling
 ([disk-path.ts](../packages/universal/src/build/disk-path.ts)). Windows takes `c:\Notes` and `C:\Notes` for one folder, and
-VS Code's terminal opens in `c:\`. The bundler took them for two: the page put the saved values in one copy of `storage`,
-and the app read the other, which had nothing to save to.
+VS Code's terminal opens in `c:\`. The bundler took them for two: what the page put in one copy of a module,
+the app looked for in the other.
 
 ### What the build changes
 
@@ -1077,7 +1077,7 @@ the built-ins, `URL` (about 17 kB of that), `AbortController`, events, the text 
 `structuredClone`. An app with a server or routes, or that calls `fetch`, also carries the network, about 40 kB with the
 background thread's side of it, which is why Huddle's bundle is the one that has it.
 
-The todo figure includes saving its tasks: `storage` and the runtime's `$effect` code. The same
+The todo figure includes saving its tasks: `localStorage` and the runtime's `$effect` code. The same
 todo app built for the web is 83.2 kB of JavaScript and 2.9 kB of CSS (26.3 kB and 0.7 kB
 gzipped).
 
@@ -1088,18 +1088,16 @@ before an installer; measured on 2026-12-21.
 
 ## Saved values
 
-`storage` ([storage.ts](../packages/universal/src/storage.ts)) gives every renderer the same
-synchronous API: `get(key, fallback)`, `set(key, value)`, `remove(key)` and `has(key)`. Values are
-saved as JSON text, and `set` refuses a value JSON would change, such as a `Date`. In a browser
-the text lives in `localStorage`, under keys starting with `auwla:`.
+An app saves in `localStorage`, on a native page too
+([local-storage.ts](../packages/universal/lynx/saved/local-storage.ts)). An app without it has none of that in its bundle.
 
 A Lynx page can't read a file, and a question to the host would only be answered later. So the
 host reads the app's file before it loads the page and passes the saved values with the page's
 startup data (`window.loadFile(bundle, { data: { storage } })`):
 
-1. On the main thread, `renderPage` installs a backend over those values
+1. On the main thread, `renderPage` keeps those values
    ([host-storage.ts](../packages/universal/lynx/saved/host-storage.ts)) before the app mounts,
-   so the app's first `storage.get` already sees them.
+   so the app's first `getItem` already sees them.
 2. Reads come from that memory copy. Each write changes it at once and sends a `storage-change`
    message, which the background thread forwards to the host. A write that changes nothing sends
    nothing.
@@ -1486,7 +1484,7 @@ The project ([android/](../packages/universal/android)) is one screen:
 | [HostBridgeModule.java](../packages/universal/android/app/src/main/java/dev/auwla/host/HostBridgeModule.java) | Takes the page's messages (`NativeModules.AuwlaHost`), as Lynxtron's bridge does on the desktop. |
 | [Cookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Cookies.java) | Keeps the app's cookies, for its requests and its sockets. |
 | [Device.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Device.java) | Tells the page of the phone's network, its dark look, its languages, and the app going behind and coming back. |
-| [SavedValues.java](../packages/universal/android/app/src/main/java/dev/auwla/host/SavedValues.java) | Keeps `storage`'s values in a file. |
+| [SavedValues.java](../packages/universal/android/app/src/main/java/dev/auwla/host/SavedValues.java) | Keeps the saved values in a file. |
 | [WebSocketModule.java](../packages/universal/android/app/src/main/java/dev/auwla/host/WebSocketModule.java) | WebSockets for live data, with the interface of the module in Lynx's devtool library, which would bring the V8 engine with it. |
 | [TextFieldBehavior.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextFieldBehavior.java) | Registers the `<input>`, which every app has from Lynx's XElement libraries. |
 | [TextFieldUI.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextFieldUI.java), [TextAreaUI.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextAreaUI.java) | Lynx's fields, with what a browser's do beside ([text fields](#text-fields)). |
@@ -1741,7 +1739,7 @@ platform-tools (and `adb reverse tcp:3001 tcp:3001` for the app's server), and u
 `--ip localhost`, which opens `http://localhost:3000/app.bundle` in Explorer.
 
 Lynx Explorer is a test shell, not the desktop host: it has no window title or menu bar, and
-nothing it saves outlasts the app. `storage` keeps an app's changes in memory until Explorer
+nothing it saves outlasts the app. `localStorage` keeps an app's changes in memory until Explorer
 closes. The page sends its messages only through Lynxtron's `bridge.send`, and drops them on a
 host whose `bridge` has none.
 

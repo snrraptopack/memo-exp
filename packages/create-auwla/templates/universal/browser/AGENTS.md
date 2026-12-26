@@ -47,10 +47,9 @@ Run `npm run check` after edits to verify types (including `.auwla` files).
 4. **Style with `<style>` blocks and `class`, the same CSS on every target.**
    Keep to flex layouts with an explicit `flex-direction`, sizes in `px` and
    plain colors, and check other CSS with `npm run desktop`.
-5. **Save values with `storage`** from `@auwla/universal/storage`
-   (`storage.get(key, fallback)`, `storage.set(key, value)`), not
-   `localStorage`, which only a browser has. Don't reach for `window` or
-   `document`: the desktop and phone have neither.
+5. **Save values in `localStorage`.** It works on every target, and keeps
+   texts: save anything else with `JSON.stringify` and read it with
+   `JSON.parse`.
 6. **Set the window's title with `<head><title>`.** It is the tab's title in a
    browser and the window's on the desktop.
 

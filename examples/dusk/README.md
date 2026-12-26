@@ -21,7 +21,7 @@ It starts empty. **Settings → Fill it with made-up days** gives it ten weeks t
 | Navigation at the bottom | [TabBar.auwla](./src/components/TabBar.auwla): links, styled with `[aria-current="page"]` |
 | A lock with a fingerprint, a face or the PIN | `unlock()` in [App.auwla](./src/App.auwla) |
 | The moving sky | [Sky.auwla](./src/components/Sky.auwla): views, gradients and `@keyframes`, with no picture |
-| Pages kept on the device | [journal.ts](./src/journal.ts), with `storage` |
+| Pages kept on the device | [journal.ts](./src/journal.ts), in `localStorage` |
 | Dates in the person's language | `toLocaleDateString` |
 
 The guides are in [verse/](../../verse/README.md): [locking an app](../../verse/features/unlock.md) and
