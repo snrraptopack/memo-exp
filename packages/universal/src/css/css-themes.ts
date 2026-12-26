@@ -99,7 +99,8 @@ export function noteScopedVars(rule: Rule, media: string, { asked, notes }: CssC
     }
   });
   if (Object.keys(vars).length > 0) {
-    notes.scopedVars?.push(...placementsOf(rule, media).map((placement) => ({ ...placement, vars })));
+    const after = notes.vars?.length ?? 0;
+    notes.scopedVars?.push(...placementsOf(rule, media).map((placement) => ({ ...placement, vars, ...(after === 0 ? {} : { after }) })));
   }
 }
 

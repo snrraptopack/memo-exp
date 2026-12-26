@@ -2,7 +2,7 @@
 import { expect, it } from 'bun:test';
 import { cssContext, flatCss, toLynxCss } from '../src/css/lynx-css.ts';
 import { writesSums } from '../src/css/css-sums.ts';
-import { asPart, isLostSum, withSumsWorkedOut, workOut } from '../src/shared/sums.ts';
+import { isLostSum, withSumsWorkedOut, workOut } from '../src/shared/sums.ts';
 
 function told(css: string) {
   const context = cssContext([css]);
@@ -46,23 +46,14 @@ it('does so for a variable that holds a sum', () => {
   expect(css).toContain('.b{transition-delay:var(--aw-sum-0)}');
   expect(sums).toEqual([{ classes: ['b'], sums: { '--aw-sum-0': 'var(--d)' } }]);
   expect(moving).toEqual(['--d', '--i']);
-  // What it comes to at first stands there as it is, and with brackets only within another sum.
+  // What it comes to at first stands there as it is, and so it does within another sum: 2 * 1 + 2 / 10.
   expect(told('.a{--i:2;--d:calc(var(--i) * 80ms);animation-delay:var(--d)}').css).toContain('animation-delay:var(--aw-sum-0, 160ms)');
-  expect(told('.a{--i:1 + 2;opacity:calc(2 * var(--i) / 10)}').css).toContain('var(--aw-sum-0, 0.6)');
+  expect(told('.a{--i:1 + 2;opacity:calc(2 * var(--i) / 10)}').css).toContain('var(--aw-sum-0, 2.2)');
+  // With `initial` it is not set.
+  expect(told('.a{--i:initial;opacity:calc(var(--i, 2) * .2)}').css).toContain('var(--aw-sum-0, 0.4)');
   // One that holds it by another.
   expect(told('.a{--i:2;--d:calc(var(--i) * 80ms);--e:var(--d);animation-delay:var(--e)}').css).toContain('animation-delay:var(--aw-sum-0, 160ms)');
   expect(told('.a{--o:sin(30deg);opacity:var(--o)}').css).toContain('opacity:var(--aw-sum-0, 0.5)');
-});
-
-it('puts a variable in a sum as one part of it, and anywhere else as it is', () => {
-  expect(asPart('1px + 2px', 'calc(2 * ')).toBe('(1px + 2px)');
-  expect(asPart('2*3', 'calc(2 / (1 + ')).toBe('(2*3)');
-  expect(asPart('calc(1px + 2px)', 'calc(2 * ')).toBe('calc(1px + 2px)');
-  expect(asPart('calc(1px) + calc(2px)', 'calc(2 * ')).toBe('(calc(1px) + calc(2px))');
-  expect(asPart('-2px', 'calc(2 * ')).toBe('-2px');
-  expect(asPart('1px, -2px', 'min(')).toBe('1px, -2px');
-  expect(asPart('239 71 111 / 50%', 'rgb(')).toBe('239 71 111 / 50%');
-  expect(asPart('10px, 5px', 'calc(1px) translate(')).toBe('10px, 5px');
 });
 
 it('knows whether the code has a sum in a style that Lynx has nothing for', () => {

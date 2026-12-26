@@ -37,7 +37,7 @@ function plain(text: string, node: PlacedNode): string | undefined {
 /** The pictures of a background as Lynx draws them in a box, and none for those it cannot. */
 function drawnIn(layers: readonly Layer[], box: Size | undefined): Layer[] {
   // One alone that Lynx does not know takes all the others with it.
-  return layers.flatMap((layer) => drawnLayers(layer, box)).map((layer) => (isDrawn(layer.image) ? layer : { ...layer, image: 'none' }));
+  return layers.flatMap((layer) => drawnLayers(layer, box, true)).map((layer) => (isDrawn(layer.image) ? layer : { ...layer, image: 'none' }));
 }
 
 /** Whether some picture is another for each size of the box. */

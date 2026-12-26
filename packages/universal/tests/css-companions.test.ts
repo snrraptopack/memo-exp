@@ -67,7 +67,7 @@ it('tells the page which variables an element sets, if it needs them itself', ()
     + '.t{color:var(--ink);text-transform:var(--letters)}';
   const context = cssContext([css]);
   toLynxCss(css, context);
-  expect(context.notes.scopedVars).toEqual([{ classes: ['aw-at-0'], vars: { '--ink': '#222', '--letters': 'uppercase' } }]);
+  expect(context.notes.scopedVars).toEqual([{ classes: ['aw-at-0'], vars: { '--ink': '#222', '--letters': 'uppercase' }, after: 1 }]);
 });
 
 it('takes a rule for a part of a field for that part alone', () => {

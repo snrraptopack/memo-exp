@@ -117,12 +117,23 @@ it('draws one of many stops as several over each other', () => {
 });
 
 it('knows what Lynx draws', () => {
-  for (const image of ['linear-gradient(red, blue 40%)', 'radial-gradient(circle 20px at 4% 5%, red, blue)', 'linear-gradient(red -20%, blue 130%)', 'radial-gradient(red -20%, blue 50%)', 'conic-gradient(from 45deg, red, blue)', 'url(a.png)', 'none']) {
-    expect([image, isDrawn(image) || image.includes('130%')]).toEqual([image, true]);
+  for (const image of ['linear-gradient(red, blue 40%)', 'radial-gradient(circle 20px at 4% 5%, red, blue)', 'linear-gradient(red -20%, blue 90%)', 'linear-gradient(red, blue 130%)', 'radial-gradient(red -20%, blue 50%)', 'conic-gradient(from 45deg, red, blue)', 'url(a.png)', 'none']) {
+    expect([image, isDrawn(image)]).toEqual([image, true]);
   }
-  for (const image of ['repeating-conic-gradient(red, blue 10%)', 'linear-gradient(red 1px, blue)', 'linear-gradient(red, blue calc(1% + 2px))', 'linear-gradient(red -20%, blue -10%, red)', 'radial-gradient(red, blue 120%)', 'linear-gradient(red 0% 25%, blue)', 'linear-gradient(red, 20%, blue)', 'linear-gradient(red 25%, blue 0)', 'conic-gradient(red 0%, blue 50%)', 'radial-gradient(circle at 4px 5px, red, blue)']) {
+  for (const image of ['linear-gradient(red -20%, blue 130%)', 'repeating-conic-gradient(red, blue 10%)', 'linear-gradient(red 1px, blue)', 'linear-gradient(red, blue calc(1% + 2px))', 'linear-gradient(red -20%, blue -10%, red)', 'radial-gradient(red, blue 120%)', 'linear-gradient(red 0% 25%, blue)', 'linear-gradient(red, 20%, blue)', 'linear-gradient(red 25%, blue 0)', 'conic-gradient(red 0%, blue 50%)', 'radial-gradient(circle at 4px 5px, red, blue)']) {
     expect([image, isDrawn(image)]).toEqual([image, false]);
   }
+});
+
+it('begins and ends a gradient at the edges where stops lie outside at both, with the colors there', () => {
+  expect(drawn('linear-gradient(red -50%, blue 150%)')).toEqual(['linear-gradient(#bf0040ff 0%, #4000bfff 100%)']);
+  expect(drawn('linear-gradient(90deg, red -50px, lime 50px, blue 250px)', [200, 100])).toEqual(['linear-gradient(90deg, #808000ff 0%, lime 25%, #0040bfff 100%)']);
+  expect(drawn('repeating-linear-gradient(90deg, #000 25%, #fff 75%)')).toEqual(['linear-gradient(90deg, #808080ff 0%, #fff 25%, #000 25%, #fff 75%, #000 75%, #808080ff 100%)']);
+  expect(drawn('conic-gradient(#000 -50%, #fff 150%)')).toEqual(['conic-gradient(#404040ff 0%, #bfbfbfff 100%)']);
+  // The page has the color of a variable, and draws one that it does not know as near as it can.
+  const unknown = { image: 'linear-gradient(var(--a) -20%, blue 120%)', size: 'auto', position: '0% 0%', repeat: 'repeat' };
+  expect(isDrawn(drawnLayers(unknown)[0]!.image)).toBeFalse();
+  expect(drawnLayers(unknown, undefined, true)[0]!.image).toBe('linear-gradient(var(--a) 0%, blue 100%)');
 });
 
 it('knows the size that stands in the shorthand itself, for a plain gradient too', () => {

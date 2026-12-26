@@ -958,6 +958,43 @@ it('takes letters and the color of an icon from the look around them, also once 
   });
 });
 
+it('gives a variable the value that a browser does', async () => {
+  const { setPageClasses, valueAt } = await import('../../lynx/styles/style-notes');
+  const css = ':root[data-theme="dark"]{--a:1px}[data-theme="dark"]{--b:1px}:root{--a:2px;--b:2px;--c:2px}[data-theme="dark"]{--c:1px}'
+    + '.box{--none:initial;--same:inherit;--d:10 + 20}.outer{--none:red;--same:red}.use{color:var(--none) var(--same) var(--a) var(--b) var(--c) var(--d)}';
+  await withStyles(css, () => {
+    const [outer, box] = [NativeNode.element('div', 0), NativeNode.element('div', 0)];
+    outer.className = 'outer';
+    box.className = 'box';
+    outer.appendChild(box);
+    NativeNode.page(fakeElement('page') as never).appendChild(outer);
+    setPageClasses(['aw-at-0']);
+    const read = (text: string) => valueAt(text, box);
+    // Of the page's own rules, the one that names more counts, and else the later one.
+    expect(['var(--a)', 'var(--b)', 'var(--c)'].map(read)).toEqual(['1px', '2px', '1px']);
+    expect(['var(--none, blue)', 'var(--none)', 'var(--same, blue)'].map(read)).toEqual(['blue', undefined, 'red']);
+    // It stands there as it is written.
+    expect(read('calc(var(--d) * 2)')).toBe('calc(10 + 20 * 2)');
+    expect(read('url(avatar(1).png)')).toBe('url(avatar(1).png)');
+    expect(read('var(--none, var(--a, 3px)) var(--a)')).toBe('1px 1px');
+    setPageClasses([]);
+  });
+});
+
+it('changes the letters of a text by the look of a <View> around it', async () => {
+  await withStyles('.loud{--t:uppercase;text-transform:var(--t)}', () => {
+    const view = NativeNode.element('view', 0);
+    view.className = 'loud';
+    const line = NativeNode.element('p', 0);
+    const words = nativeText('quiet', false);
+    line.appendChild(words);
+    view.appendChild(line);
+    NativeNode.page(fakeElement('page') as never).appendChild(view);
+    flushPage();
+    expect(fake(words).attributes.get('text')).toBe('QUIET');
+  });
+});
+
 it('gives a field its text once it is on the page, where Lynx refused it before', async () => {
   const frame = () => new Promise((resolve) => { setTimeout(resolve, 5); });
   const onPage = new Set<unknown>();

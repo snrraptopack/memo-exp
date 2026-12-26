@@ -851,12 +851,14 @@ as wide as what is in them, as in a browser.
 - two places for one color, `red 0% 25%`, and a place between two colors, `red, 20%, blue`: nothing is drawn. Lightning CSS,
   which takes the nested rules apart, writes the first by itself, for `red 0%, red 25%`
 - a conic one whose last color stands before the end: the rest of the circle is empty
+- a stop before the start and one behind the end, `red -20%, blue 120%`: nothing is drawn. One of the two alone is fine
 - the first 64 stops only, and on a radial one none behind 100%
 - the middle in pixels, `at 40px 20px`: Android takes them for pixels of the screen
 
 [gradients.ts](../packages/universal/src/shared/gradients.ts) writes any gradient with what Lynx does draw, for a picture of a known size:
 stops in percent, one place for each, what repeats written out, one of many stops as several over each other. For a place between two colors
-it writes seven mixed ones ([colors.ts](../packages/universal/src/shared/colors.ts)). Stripes in pixels need no size: they become one small
+it writes seven mixed ones ([colors.ts](../packages/universal/src/shared/colors.ts)). Where stops lie outside at both ends, it writes the colors that
+the two edges have. Stripes in pixels need no size: they become one small
 picture that is set side by side. The build does it where it knows the size
 ([css-gradients.ts](../packages/universal/src/css/css-gradients.ts)). For the rest the rule takes its pictures from a variable,
 `background-image: var(--aw-image-0, none)`, and the page writes that once the box is laid out

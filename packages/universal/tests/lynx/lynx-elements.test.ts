@@ -1463,7 +1463,7 @@ it('does so for a <View> too, and as something with a level is put into the box'
 });
 
 it('keeps a box with something below 0 a layer, but for one with a background it would come out from behind', () => {
-  const view = styled('.faded{opacity:.5}.glow{z-index:-1}.paper{background:white}.bare{background:none}');
+  const view = styled('.faded{opacity:.5}.glow{z-index:-1}.paper{background:white}.bare{background:none}.two{z-index:1}');
   const layerFor = (node: InstanceType<typeof NativeNode>) => fake(node).styles.includes('z-index: 0');
   const [plain, card, inCard, own] = [html('div', 'faded', view), html('div', 'faded paper', view), html('div', 'faded bare', html('div', 'paper', view)), html('div', 'faded', view)];
   own.setAttribute('style', 'background: white');
@@ -1472,6 +1472,40 @@ it('keeps a box with something below 0 a layer, but for one with a background it
   }
   flushPage();
   expect([plain, card, inCard, own].map(layerFor)).toEqual([true, false, false, false]);
+
+  // A `style` that draws nothing, and a layer around it whose background lies behind all.
+  const [round, bare, edged, inLayer] = [html('div', 'faded', view), html('div', 'faded', view), html('div', 'faded', view), html('div', 'faded', html('div', 'paper two', view))];
+  round.setAttribute('style', 'border-radius: 12px; background-size: cover');
+  bare.setAttribute('style', 'border: none; background: transparent');
+  edged.setAttribute('style', 'border: 1px solid red');
+  for (const box of [round, bare, edged, inLayer]) {
+    html('i', 'glow', box);
+  }
+  flushPage();
+  expect([round, bare, edged, inLayer].map(layerFor)).toEqual([true, true, false, true]);
+});
+
+it('counts one below 0 that comes behind two others, however the box comes to be a layer', () => {
+  const view = styled('.faded{opacity:.5}.glow{z-index:-1}.one{z-index:1}.two{z-index:2}.paper{background:white}');
+  const layerFor = (node: InstanceType<typeof NativeNode>) => fake(node).styles.includes('z-index: 0');
+  const [at, later, bare] = [html('div', 'faded paper', view), html('div', 'paper', view), html('div', 'faded', view)];
+  for (const box of [at, later, bare]) {
+    ['one', 'two', 'glow'].forEach((name) => html('i', name, box));
+  }
+  flushPage();
+  later.setAttribute('class', 'paper faded');
+  flushPage();
+  expect([at, later, bare].map(layerFor)).toEqual([false, false, true]);
+
+  // Or after the box has become one that stays.
+  const deck = html('div', 'faded paper', view);
+  html('i', 'one', deck);
+  html('i', 'two', deck);
+  flushPage();
+  expect(layerFor(deck)).toBeTrue();
+  html('i', 'glow', deck);
+  flushPage();
+  expect(layerFor(deck)).toBeFalse();
 });
 
 it('has nothing in the Lynx tree that shows nothing, so that its animation begins as it appears', () => {

@@ -8,6 +8,7 @@ import type { CssNotes } from './css-notes.ts';
 import { isAlso, rulesIn, takeDeclaration, type ReadRule } from './css-read.ts';
 import { declarationOf } from './css-values.ts';
 import { tagClass } from '../shared/html-tags.ts';
+import { drawsBox } from '../shared/paints.ts';
 
 /** `position: sticky`, as it is written for Lynx: its own on a phone, and none on the desktop (`lynx/layout/sticky.ts`). */
 export const STICKY = 'var(--aw-sticky, relative)';
@@ -45,9 +46,7 @@ export function noteLifts(ast: CssNode, notes: CssNotes): void {
 
 /** Note the classes that may give an element something which a level below 0 lies behind: a background, an edge or a shadow. */
 export function notePaints(ast: CssNode, notes: CssNotes): void {
-  notes.paints = classesOf(ast, notes.paints, ({ said }) => [...said].some(([property, value]) => (
-    /^(?:background(?:-color|-image)?|border(?:-(?:top|right|bottom|left))?(?:-style|-width)?|box-shadow)$/.test(property) && !/^(?:none|transparent|0(?:px)?)$/.test(value)
-  )));
+  notes.paints = classesOf(ast, notes.paints, ({ said }) => [...said].some(([property, value]) => drawsBox(property, value)));
 }
 
 /** Those of `before`, and one class for each selector of the rules that `test` is true for. */

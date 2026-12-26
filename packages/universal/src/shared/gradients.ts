@@ -165,9 +165,9 @@ export function isDrawn(image: string): boolean {
 
 /**
  * A layer as Lynx draws it, in a box of the size `box` where that is known: more than one for a gradient of many stops.
- * The same one where it cannot be said here.
+ * The same one where it cannot be said here. `isLast`: nobody says it better later, so near enough is good enough.
  */
-export function drawnLayers(layer: Layer, box?: Size): readonly Layer[] {
+export function drawnLayers(layer: Layer, box?: Size, isLast = false): readonly Layer[] {
   const [, repeating, sort, inside] = GRADIENT.exec(layer.image) ?? [];
   if (sort === undefined || isDrawn(layer.image)) {
     return [layer];
@@ -197,7 +197,7 @@ export function drawnLayers(layer: Layer, box?: Size): readonly Layer[] {
     return [layer];
   }
   const end = rings?.end ?? 100;
-  const stops = repeating === undefined ? within(read.stops, end) : repeated(read.stops, end);
+  const stops = repeating === undefined ? within(read.stops, end, isLast) : repeated(read.stops, end, isLast);
   if (stops === undefined) {
     return [layer];
   }
@@ -379,7 +379,7 @@ function plainPlace(place: string | undefined, length: number | undefined): stri
 }
 
 /** `stops` over and over from 0 to `length`. Undefined for too many, and for stops that take no room. */
-function repeated(stops: readonly Stop[], length: number): Stop[] | undefined {
+function repeated(stops: readonly Stop[], length: number, isLast = false): Stop[] | undefined {
   const first = stops[0]!.at;
   const period = stops.at(-1)!.at - first;
   const times = Math.ceil((length - first) / period - 1e-6);
@@ -392,21 +392,36 @@ function repeated(stops: readonly Stop[], length: number): Stop[] | undefined {
   for (let turn = start; turn < times; turn++) {
     all.push(...stops.map(({ color, at }) => ({ color, at: at + turn * period })));
   }
-  return within(all, length);
+  return within(all, length, isLast);
 }
 
 /** `all` without what lies before 0 and behind `length`, but for the nearest of each: a color changes up to it. */
-function within(all: readonly Stop[], length: number): Stop[] {
+function within(all: readonly Stop[], length: number, isLast = false): Stop[] {
   const begins = all.findLastIndex(({ at }) => at <= 1e-6);
   const ends = all.findIndex(({ at }) => at >= length - 1e-6);
   const left = all.slice(Math.max(begins, 0), ends === -1 ? undefined : ends + 1);
   // One stop alone is no gradient.
-  return (left.length === 1 ? [left[0]!, left[0]!] : left).map(({ color, at }, index, kept) => {
+  const cut = (left.length === 1 ? [left[0]!, left[0]!] : left).map(({ color, at }, index, kept) => {
     // Where the color stays the same up to the edge, it is at the edge.
     const [next, before] = [kept[index + 1], kept[index - 1]];
     const isCut = (at < 0 && next?.color === color) || (at > length && before?.color === color);
     return { color, at: isCut ? Math.min(Math.max(at, 0), length) : at };
   });
+  if (cut[0]!.at < 0 && cut.at(-1)!.at > length) {
+    // Lynx draws nothing with a stop outside at both ends. So each stands at its end, with the color that is there.
+    const [first, last] = [colorAt(0, cut[0]!, cut[1]!), colorAt(length, cut.at(-2)!, cut.at(-1)!)];
+    if ((first !== undefined && last !== undefined) || isLast) {
+      cut[0] = { color: first ?? cut[0]!.color, at: 0 };
+      cut[cut.length - 1] = { color: last ?? cut.at(-1)!.color, at: length };
+    }
+  }
+  return cut;
+}
+
+/** The color at a place between two stops. Undefined where one is not known here, `var(--ink)`. */
+function colorAt(at: number, before: Stop, after: Stop): string | undefined {
+  const [from, to] = [colorFrom(before.color), colorFrom(after.color)];
+  return from === undefined || to === undefined ? undefined : hexWithAlpha(mixed(from, to, (at - before.at) / (after.at - before.at)));
 }
 
 function rounded(number: number): number {

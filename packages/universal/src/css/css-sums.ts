@@ -13,7 +13,7 @@ import { classesOfSubject, isForPage, isForPart } from './css-selectors.ts';
 import { animationsIn, stepsOf } from './css-steps.ts';
 import { declarationOf, valueOf } from './css-values.ts';
 import { BESIDE, movesInRule, moveVariable, type Move } from '../shared/moves.ts';
-import { asPart, hasSum, isLostSum, SUMS, sumsIn, withSumsWorkedOut } from '../shared/sums.ts';
+import { hasSum, isLostSum, SUMS, sumsIn, withSumsWorkedOut } from '../shared/sums.ts';
 import { words } from '../shared/value-parts.ts';
 
 /** Say the sums of a rule that Lynx would leave out. `inSteps` is for one of an animation, whose sums `sumsOfSteps` has named. */
@@ -159,9 +159,9 @@ function withSums(property: string, value: string, summed: ReadonlySet<string>, 
 
 /** `sum` with what its variables are first set to. */
 function withKnown(sum: string, variables: ReadonlyMap<string, string>, depth = 0): string {
-  const known = sum.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (whole, name: string, instead: string | undefined, at: number) => {
-    const value = variables.get(name) ?? instead?.trim();
-    return value === undefined ? whole : asPart(value, sum.slice(0, at));
+  const known = sum.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (whole, name: string, instead: string | undefined) => {
+    const value = variables.get(name);
+    return (value === 'initial' ? undefined : value) ?? instead?.trim() ?? whole;
   });
   return known === sum || depth > 4 ? known : withKnown(known, variables, depth + 1);
 }

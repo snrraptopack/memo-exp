@@ -14,6 +14,7 @@
  * and in a layer it is before that. So a box with such a level stays a layer only where nothing is painted that it would
  * come out from behind. Else it is right as it rests, and Lynx has it in front once the box is moved a second time.
  */
+import { drawsBox } from '../../src/shared/paints';
 import { hasPiles, hintsAt, mayPaint } from '../styles/style-notes';
 import { beforeFlush } from '../tree/flush';
 import { saidIn } from '../tree/native-style';
@@ -21,8 +22,8 @@ import type { NativeNode } from '../tree/native-tree';
 
 const ELEMENT = 1;
 
-/** The first level that each box was seen to hold, of those that may be a layer. */
-const levelsIn = new WeakMap<NativeNode, number>();
+/** The levels that each box was seen to hold, of those that may be a layer. */
+const levelsIn = new WeakMap<NativeNode, Set<number>>();
 
 /** Those with a level that are new, have another one or stand elsewhere, until all are where they belong. */
 let waiting = new Set<NativeNode>();
@@ -46,7 +47,10 @@ export function levelMayDiffer(node: NativeNode): void {
     beforeFlush(() => {
       const nodes = waiting;
       waiting = new Set();
-      nodes.forEach(tellThoseAround);
+      const changed = [...nodes].filter(tellThoseAround);
+      // Once all are told of: one below 0 may come after two others.
+      const settled = new Set<NativeNode>();
+      changed.forEach((node) => settleThoseAround(node, settled));
     });
   }
   waiting.add(node);
@@ -66,24 +70,39 @@ export function levelsArrived(node: NativeNode, isMoved: boolean): void {
   node.childNodes.forEach((child) => levelsArrived(child, isMoved));
 }
 
-function tellThoseAround(node: NativeNode): void {
+/** Tell the boxes around `node` of its level. Whether it has one. */
+function tellThoseAround(node: NativeNode): boolean {
   const level = levelOf(node);
   if (level === undefined || level === 0) {
-    return;
+    return false;
   }
   if (!node.isConnected && !apart.has(node)) {
     apart.add(node);
     numberApart++;
   }
-  // A box with a level of its own is a layer for good, and so is a pile.
-  for (let box = node.parentNode; box !== null && !box.isPile && levelOf(box) === undefined; box = box.parentNode) {
+  for (const box of layersAround(node)) {
+    levelsIn.set(box, (levelsIn.get(box) ?? new Set()).add(level));
+  }
+  return true;
+}
+
+function settleThoseAround(node: NativeNode, settled: Set<NativeNode>): void {
+  for (const box of layersAround(node)) {
+    if (!settled.has(box)) {
+      settled.add(box);
+      settle(box);
+    }
+  }
+}
+
+/** The boxes around `node` that may be a layer, up to the first that is one for good: by a level of its own, or as a pile. */
+function* layersAround(node: NativeNode): Generator<NativeNode> {
+  for (let box = node.parentNode; box !== null && levelOf(box) === undefined; box = box.parentNode) {
     if (box.isLifted) {
-      const other = levelsIn.get(box) ?? level;
-      levelsIn.set(box, other);
-      if (staysLayer(box, [level, other])) {
-        keepLayer(box);
-        return;
-      }
+      yield box;
+    }
+    if (box.isPile) {
+      return;
     }
   }
 }
@@ -94,24 +113,16 @@ export function mayBeLayer(box: NativeNode): void {
     return;
   }
   box.isLifted = true;
-  if (!box.isPile && levelOf(box) === undefined) {
+  if (levelOf(box) === undefined) {
     const levels = new Set<number>();
     findLevels(box, levels);
-    const [first] = levels;
-    if (first !== undefined) {
-      levelsIn.set(box, first);
-    }
-    if (staysLayer(box, [...levels])) {
-      keepLayer(box);
-    }
+    levelsIn.set(box, levels);
+    settle(box);
   }
 }
 
 function findLevels(box: NativeNode, levels: Set<number>): void {
   for (const child of box.childNodes) {
-    if (levels.size > 1) {
-      return;
-    }
     if (child.nodeType === ELEMENT) {
       const level = levelOf(child);
       if (level !== undefined && level !== 0) {
@@ -124,28 +135,37 @@ function findLevels(box: NativeNode, levels: Set<number>): void {
   }
 }
 
-/** Whether Lynx would lose the order of `levels` in `box`, and nothing is seen of it that it stays a layer. */
-function staysLayer(box: NativeNode, levels: readonly number[]): boolean {
+/** Have `box` stay a layer if Lynx would lose the order of what is in it, and nothing is seen of it that it does. */
+function settle(box: NativeNode): void {
+  const levels = [...levelsIn.get(box) ?? []];
   const isAnyBelow = levels.some((level) => level < 0);
-  return (isAnyBelow || new Set(levels).size > 1) && !(isAnyBelow && isPaintedBehind(box));
+  const isPile = (isAnyBelow || levels.length > 1) && !(isAnyBelow && isPaintedBehind(box));
+  if (isPile !== box.isPile) {
+    box.isPile = isPile;
+    if (box.element !== undefined) {
+      box.showStyle();
+    }
+  }
 }
 
 /** Whether `box` may have a background or an edge, or one of those around it that are no layer for good. */
 function isPaintedBehind(box: NativeNode): boolean {
   for (let around: NativeNode | null = box; around !== null && !around.isPage; around = around.parentNode) {
-    if (mayPaint(around.shownClasses) || /(?:^|[;\s])(?:background|border|box-shadow)/.test(around.getAttribute('style') ?? '')) {
-      return true;
-    }
-    if (around.isPile || levelOf(around) !== undefined) {
+    if (around !== box && (around.isPile || levelOf(around) !== undefined)) {
+      // What is below 0 lies before the background of a layer, as in a browser.
       return false;
+    }
+    if (mayPaint(around.shownClasses) || drawsItself(around.getAttribute('style') ?? '')) {
+      return true;
     }
   }
   return false;
 }
 
-function keepLayer(box: NativeNode): void {
-  box.isPile = true;
-  if (box.element !== undefined) {
-    box.showStyle();
-  }
+/** Whether a `style` gives its element a background, an edge or a shadow. */
+function drawsItself(style: string): boolean {
+  return /background|border|box-shadow/.test(style) && style.split(';').some((declaration) => {
+    const colon = declaration.indexOf(':');
+    return colon !== -1 && drawsBox(declaration.slice(0, colon).trim().toLowerCase(), declaration.slice(colon + 1).trim().toLowerCase());
+  });
 }

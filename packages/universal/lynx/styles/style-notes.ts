@@ -8,7 +8,7 @@
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
 import type { ColorNote, CssNotes, GeneratedBox, ScopedVars, StyleHint } from '../../src/css/css-notes';
-import { asPart, endOf } from '../../src/shared/sums';
+import { endOf } from '../../src/shared/sums';
 import { COLOR_VARIABLE, NO_LIMIT, type GeneratedPlace, type LeastInset } from '../../src/shared/lynx-names';
 import { isPhone } from '../platform';
 import type { Reach } from './inherited';
@@ -275,9 +275,9 @@ let knownColors = new Map<string, ColorNote[]>();
 /** The attributes some rule asks for. */
 let attributeNames: ReadonlySet<string> = new Set();
 
-/** How much a rule weighs against others: a class more than a tag, which is a class with `aw-` before it here. */
+/** How much a rule weighs against others: a class more than a tag, which is a class with `aw-` before it here. An attribute and an `id` count as a class. */
 function weightOf({ classes, under = [] }: { readonly classes: readonly string[]; readonly under?: readonly (readonly string[])[] }): number {
-  const sum = (names: readonly string[]) => names.reduce((total, name) => total + (name.startsWith('aw-') ? 1 : 3), 0);
+  const sum = (names: readonly string[]) => names.reduce((total, name) => total + (/^aw-(?!at-|id-)/.test(name) ? 1 : 3), 0);
   return sum(classes) + under.reduce((total, part) => total + sum(part), 0);
 }
 
@@ -383,11 +383,17 @@ export function pageColor(): string | undefined {
 /**
  * `text` with the value of each variable in it at `node`: `var(--ink)`, or `calc(var(--i) * 80ms)`. Undefined where one has
  * none, nor says what to take instead.
+ *
+ * As in a browser, the value stands there as it is written: with `--a: 1px + 2px`, `calc(2 * var(--a))` is 4px.
  */
 export function valueAt(text: string, node: PlacedNode, depth = 0): string | undefined {
   let written = '';
   let done = 0;
-  for (let at = text.indexOf('var('); at !== -1; at = text.indexOf('var(', done)) {
+  for (const { index: at } of text.matchAll(VARIABLE)) {
+    if (at < done) {
+      // In what another says to take instead.
+      continue;
+    }
     written += text.slice(done, at);
     done = endOf(text, at + 3);
     const [, name, instead] = /^\s*(--[\w-]+)\s*(?:,(.*))?$/s.exec(text.slice(at + 4, done - 1)) ?? [];
@@ -399,10 +405,13 @@ export function valueAt(text: string, node: PlacedNode, depth = 0): string | und
     if (value === undefined) {
       return undefined;
     }
-    written += asPart(value, written);
+    written += value;
   }
   return done === 0 ? text : written + text.slice(done);
 }
+
+/** Where one begins, and not `avatar(`. */
+const VARIABLE = /(?<![\w-])var\(/g;
 
 /** So many variables may stand in each other. One that stands in itself has no value. */
 const MOST_WITHIN = 20;
@@ -417,21 +426,39 @@ const PAGE: PlacedNode = { allClasses: '', shownClasses: '', parentNode: null };
  */
 function variableAt(name: string, node: PlacedNode): { readonly value: string; readonly node: PlacedNode } | undefined {
   for (let around: PlacedNode | null = node; around !== null; around = around.parentNode) {
-    const value = around.ownVariable?.(name) ?? scopedVariable(name, around);
-    if (value !== undefined) {
-      return { value, node: around };
+    const value = around.ownVariable?.(name) ?? scopedRule(name, around)?.vars[name];
+    if (value !== undefined && !PASSES_ON.test(value)) {
+      // With `initial` it has none, whatever is set further out.
+      return value === 'initial' ? undefined : { value, node: around };
     }
   }
-  // `[data-theme="dark"]` alone may be for the page too, and names more than `:root` does.
-  const value = pageVariables.get(name)
-    ?? scopedVariable(name, { allClasses: '', shownClasses: [...pageClasses].join(' '), parentNode: null })
-    ?? notes.vars?.findLast((entry) => entry.name === name
-      && entry.classes.every((cls) => pageClasses.has(cls)) && (entry.media === undefined || matchesMedia(entry.media)))?.value;
-  return value === undefined ? undefined : { value, node: PAGE };
+  const value = pageVariables.get(name) ?? pageVariable(name);
+  return value === undefined || value === 'initial' || PASSES_ON.test(value) ? undefined : { value, node: PAGE };
 }
 
-/** The value that a rule for `node` gives a variable: `[data-theme="kiosk"] { --title-letters: uppercase }`. */
-function scopedVariable(name: string, node: PlacedNode): string | undefined {
+/** What leaves a variable as it is around the element. */
+const PASSES_ON = /^(?:inherit|unset|revert(?:-layer)?)$/;
+
+/**
+ * What the rules for the page itself say of a variable. `[data-theme="dark"]` alone may be one too, and is noted with the
+ * rules for elements. The one that names more counts, and of two that name as much the later one.
+ */
+function pageVariable(name: string): string | undefined {
+  const rule = scopedRule(name, { allClasses: '', shownClasses: [...pageClasses].join(' '), parentNode: null });
+  // Each has `:root` before its classes, which weighs as much as one.
+  let found = rule === undefined ? undefined : { value: rule.vars[name], weight: rule.classes.length, order: (rule.after ?? 0) - 0.5 };
+  notes.vars?.forEach((entry, order) => {
+    const weight = entry.classes.length + 1;
+    if (entry.name === name && (found === undefined || weight > found.weight || (weight === found.weight && order > found.order))
+      && entry.classes.every((one) => pageClasses.has(one)) && (entry.media === undefined || matchesMedia(entry.media))) {
+      found = { value: entry.value, weight, order };
+    }
+  });
+  return found?.value;
+}
+
+/** The rule that gives `node` a variable: `[data-theme="kiosk"] { --title-letters: uppercase }`. */
+function scopedRule(name: string, node: PlacedNode): ScopedVars | undefined {
   if (scopeRules.isEmpty || node.shownClasses === '') {
     return undefined;
   }
@@ -442,7 +469,7 @@ function scopedVariable(name: string, node: PlacedNode): string | undefined {
   }
   return rules.findLast(({ vars, media, under }) => (
     name in vars && (media === undefined || matchesMedia(media)) && (under === undefined || standsIn(node, under))
-  ))?.vars[name];
+  ));
 }
 
 /** What the CSS says of how an element with these classes is built: the same object each time. */
@@ -474,7 +501,7 @@ export function lettersOf(element: PlacedNode | null): string | undefined {
     return undefined;
   }
   for (let around = element; around !== null; around = around.parentNode) {
-    const said = around.allClasses === '' ? undefined : hintsOf(around).letters;
+    const said = hintsAt(around).letters;
     const letters = said === undefined ? undefined : valueAt(said, around);
     if (letters !== undefined && letters !== 'inherit') {
       return letters;

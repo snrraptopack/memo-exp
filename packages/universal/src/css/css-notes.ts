@@ -177,6 +177,8 @@ export interface CssVarNote {
  */
 export interface ScopedVars extends Pick<StyleHint, 'classes' | 'under' | 'media'> {
   readonly vars: Readonly<Record<string, string>>;
+  /** How many of the page's own (`vars`) are written before it. It may be for the page too: `[data-theme="dark"]`. */
+  readonly after?: number;
 }
 
 /** A rule that gives an element one of them, by its `content`. */

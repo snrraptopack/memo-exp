@@ -176,7 +176,6 @@ const BEYOND = 'abs|sign|sin|cos|tan|sqrt|pow|mod|rem|round';
 export const SUMS = `calc|min|max|clamp|${BEYOND}`;
 const BEYOND_LYNX = new RegExp(`(?<![\\w-])(?:${BEYOND})\\(`);
 const OPENS_SUM = new RegExp(`(?<![\\w-])(?:${SUMS})\\(`, 'g');
-const IS_SUM = new RegExp(`^(?:${SUMS})$`);
 /** The properties that take a number or a time. */
 const NUMBERS = /^(?:opacity|z-index|order|flex(?:-grow|-shrink)?|font-weight|line-height|aspect-ratio|filter|grid-(?:row|column).*|(?:animation|transition)(?:-delay|-duration|-iteration-count)?|scale|rotate)$/;
 /** What takes them in any property: a turn, and the parts of a color. The stops of a gradient are in `gradients.ts`. */
@@ -207,15 +206,6 @@ export function sumsIn(value: string): ValuePiece[] {
 /** Whether `text` has a sum anywhere in it. */
 export function hasSum(text: string): boolean {
   return text.includes('(') && text.search(OPENS_SUM) !== -1;
-}
-
-/**
- * What a variable holds, as it is written behind `before`. In a sum it counts as one part: `calc(2 * var(--a))` with
- * `1px + 2px` in it is `calc(2 * (1px + 2px))`. Anywhere else it stands as it is: `translate(var(--at))`, `rgb(var(--ink))`.
- */
-export function asPart(value: string, before: string): string {
-  const isWhole = !/\s[-+]\s|[*/]/.test(value) || (/^[\w-]*\(/.test(value) && endOf(value, value.indexOf('(')) === value.length);
-  return isWhole || !IS_SUM.test(functionAt(before)) ? value : `(${value})`;
 }
 
 /** `text` with each sum in it worked out, as far as that can be done here. */
