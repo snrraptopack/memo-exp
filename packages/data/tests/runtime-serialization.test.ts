@@ -135,6 +135,30 @@ describe('optional data transfer producer', () => {
     } finally { runtime.clear(); }
   });
 
+  it('transfers parsed JSON a component changed in place only while it is still JSON', async () => {
+    // Read faster than any other value (`staysJson`), so its own answers are checked here.
+    type Data = Record<string, unknown> & { list: unknown[]; deep: Record<string, unknown> };
+    const change = async (edit: (data: Data) => void): Promise<number> => {
+      const runtime = exposeDataRuntime(createCoreDataRuntime({fetch: async () => Response.json({list: [1, 'two', null], deep: {on: true}})}));
+      const resource = runtime.$fetch<Data>('/user');
+      try {
+        await runtime.settle();
+        edit(resource.data!);
+        return runtime.serializeState().sources.length;
+      } finally { runtime.clear(); }
+    };
+    const kept: ((data: Data) => void)[] = [
+      () => {}, data => { data.list.push({more: [1]}); }, data => { data.deep.same = data.list; }, data => { delete data.deep.on; },
+    ];
+    for (const edit of kept) expect(await change(edit)).toBe(1);
+    const lost: ((data: Data) => void)[] = [
+      data => { data.date = new Date(); }, data => { data.deep.none = undefined; }, data => { data.deep.count = NaN; },
+      data => { data.list[5] = 1; }, data => { (data.list as unknown as Record<string, unknown>).total = 3; },
+      data => { data.deep.up = data; }, data => { data.list.push(() => 1); }, data => { data.deep.set = new Set([1]); }, data => { data.list.push(10n); },
+    ];
+    for (const edit of lost) expect(await change(edit)).toBe(0);
+  });
+
   it.each(['refresh', 'update', 'abort'] as const)('ignores late stream outcomes after client %s', async operation => {
     const server = exposeDataRuntime(createCoreDataRuntime({fetch:async () => Response.json('server')}));
     const fetcher = vi.fn(async () => Response.json('client'));
