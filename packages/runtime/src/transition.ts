@@ -38,6 +38,11 @@ function regions() {
 }
 
 const program: RenderProgram = {
+  host: 'div',
+  attributes: (values) => {
+    const { class: classes, id, children } = values[0] as TransitionProps;
+    return { class: classes, id, children };
+  },
   mount(values, owner) {
     // A server writes a view, numbered as the browser's clone, as a server program does (`view.ts`).
     // Its children go before the `<div>`'s text; a server's view holds them as a region (`viewElement`).

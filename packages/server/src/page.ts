@@ -13,7 +13,7 @@ import { render } from './render';
 import type { RenderOptions } from './index';
 import type { ServerComponent } from './root-id';
 import { encodePageHtml, encodePageFrame, encodePageFailure, type PageContent } from '@auwla/runtime';
-import { isServerPage, pageUpdates, type ServerPageDefinition, type ServerPageUpdates } from './page-definition';
+import { isServerPage, pageText, pageUpdates, type ServerPageDefinition, type ServerPageUpdates } from './page-definition';
 import { encodePageInputs } from './page-inputs';
 import { RenderSession } from './session';
 import { stringTier } from './view';
@@ -133,6 +133,7 @@ export async function renderServerPage(
   const result = await render(component, {
     ...options,
     mode: 'resolve',
+    text: pageText(page) ?? false,
     markers: adopt,
     ...(!adopt && page.delivery ? { initialKey: page.delivery.key } : {}),
   });

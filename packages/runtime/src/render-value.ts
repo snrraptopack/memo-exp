@@ -42,8 +42,12 @@ export interface RenderProgram {
   /** The component a component call mounts, and the tag a host element's does (`components.ts`). */
   readonly component?: Function;
   readonly host?: string;
+  /** The attributes and children of `host`, where its values are not a props object. */
+  readonly attributes?: (values: readonly unknown[]) => Record<string, unknown>;
   /** An ordinary function a tag turned out to name, which returns what it shows. */
   readonly native?: Function;
+  /** A `<head>` block: adds what holds its tags to the page's blocks, and gives what takes it away (`head.ts`). */
+  readonly head?: (holder: { elements(): Element[] }, owner: RenderOwner) => () => void;
   /** Content shown once it is whole (`Group`, `suspend`; `data/src/source-presentation.ts`). */
   readonly suspends?: SuspendedContent;
 }

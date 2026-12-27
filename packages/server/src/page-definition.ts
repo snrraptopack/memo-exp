@@ -1,4 +1,6 @@
 import { createPropsCell, valueComponent, type PageContent } from '@auwla/runtime';
+
+type PropsCell = ReturnType<typeof createPropsCell>;
 import type { ServerComponent } from './root-id';
 import { projectPageInputs } from './page-inputs';
 
@@ -62,9 +64,25 @@ export function createComponentPage(
 ): ServerPageDefinition {
   const compiled = valueComponent(component) as (id: string, parent: string | null, props: unknown) => Node;
   const factory = (root: string, parent: null, inputs: readonly unknown[]) => compiled(root, parent, createPropsCell(inputs, [inputs]));
-  return Object.freeze({ ...createServerPage(id, factory, captures, contract, false), contained: true as const,
+  const definition = Object.freeze({ ...createServerPage(id, factory, captures, contract, false), contained: true as const,
     toJSON(): never { throw new TypeError('A server page requires renderable-result delivery; it cannot be serialized as ordinary data'); },
   });
+  const inputs = Object.freeze([...captures]);
+  pageTexts.set(definition, { component: compiled, props: () => createPropsCell(inputs, [inputs]) });
+  return definition;
+}
+
+/** A component to write as text, with the props it is given (`runtime/src/text-view.ts`). */
+export interface TextRoot {
+  readonly component: Function;
+  readonly props: () => PropsCell;
+}
+
+const pageTexts = new WeakMap<ServerPageDefinition, TextRoot>();
+
+/** What writes `page` as text: its component, which `create` calls with a wrapper's arguments. */
+export function pageText(page: ServerPageDefinition): TextRoot | undefined {
+  return pageTexts.get(page);
 }
 
 export function isServerPage(value: unknown): value is ServerPageDefinition {

@@ -19,6 +19,7 @@ import { createBuildScope, type BuildFrame, type BuildScope } from './build-scop
 import { cleanupOwners } from './cleanup';
 import { bindEventPipes, createPropsCell, disposeEventPipes, sameProps, type EventPipeHandle, type PropsCell } from './components';
 import { buildInScope, reserveIn, type CreationScope } from './creation-scope';
+import { pageStyles } from './content-region';
 import { patchDomProps } from './dom-props';
 import {
   endUnregistered, getActiveApplicationRuntime, type ApplicationRuntime, type Entity, type PreparationDependency,
@@ -28,6 +29,7 @@ import { identityOf, type Identity } from './list-index';
 import { readListLength } from './list-values';
 import type { TemplateNode } from './markup';
 import { mutatedSince, mutationTime } from './mutation';
+import { isPageContent, type PageContent } from './page-content';
 import { toPresentationError } from './presentation-error';
 import type { CapturedRender } from './render-capture';
 import {
@@ -153,10 +155,10 @@ export function openTextPage(
 }
 
 /** The root component as a text view, or null when the component has no text program. */
-export function mountTextRoot(page: TextPage, component: Function, id: string): TextView | null {
+export function mountTextRoot(page: TextPage, component: Function, id: string, cell = createPropsCell({})): TextView | null {
   if (!textComponents.has(component)) return null;
   const view = new ComponentView(id, null, page, undefined);
-  view.mount(component as unknown as TextComponent, createPropsCell({}));
+  view.mount(component as unknown as TextComponent, cell);
   return view;
 }
 
@@ -234,7 +236,8 @@ function withNumbers(page: TextPage, taken: readonly string[], build: () => void
 
 /** Whether a text view can show a program's value: one the compiler made, a component or an element. */
 function isTextProgram(program: RenderProgram): boolean {
-  return program.text !== undefined || program.host !== undefined || program.native !== undefined || program.suspends !== undefined
+  return program.text !== undefined || program.host !== undefined || program.native !== undefined
+    || program.suspends !== undefined || program.head !== undefined
     || (program.component !== undefined && textComponents.has(program.component));
 }
 
@@ -256,9 +259,10 @@ function mountIn(page: TextPage, program: RenderProgram, values: readonly unknow
     return textComponents.has(program.component)
       ? new ComponentEntry(program.component as unknown as TextComponent, values, owner, page) : null;
   }
-  if (program.host !== undefined) return new HostEntry(program.host, values, owner, page);
+  if (program.host !== undefined) return new HostEntry(program.host, program.attributes ?? propsObject, values, owner, page);
   if (program.native !== undefined) return new NativeEntry(program.native, values, owner, page);
-  return program.suspends === undefined ? null : new SuspendEntry(program.suspends, values, owner, page);
+  if (program.suspends !== undefined) return new SuspendEntry(program.suspends, values, owner, page);
+  return program.head === undefined ? null : new HeadEntry(program.head, values, owner, page);
 }
 
 /** A stored JSX value's, or a leaf component's: its program prints the values each evaluation captures. */
@@ -322,8 +326,11 @@ class HostEntry implements TextEntry {
   readonly view: TextView;
   private props: Record<string, unknown>;
 
-  constructor(private readonly tag: string, values: readonly unknown[], owner: RenderOwner, page: TextPage) {
-    this.props = objectOf(values[0]);
+  constructor(
+    private readonly tag: string, private readonly read: (values: readonly unknown[]) => Record<string, unknown>,
+    values: readonly unknown[], owner: RenderOwner, page: TextPage,
+  ) {
+    this.props = read(values);
     const namespace = owner.namespace === 'svg' || tag === 'svg' ? 'svg' : 'html';
     const view = this.view = new TextView(ownerIn(owner, namespace), page);
     view.evaluate(() => {
@@ -355,7 +362,7 @@ class HostEntry implements TextEntry {
   }
 
   update(values: readonly unknown[]): void {
-    this.props = objectOf(values[0]);
+    this.props = this.read(values);
     this.view.refresh();
   }
 
@@ -390,6 +397,38 @@ class NativeEntry implements TextEntry {
 
   dispose(): void {
     disposeEventPipes(this.pipes);
+    this.view.dispose();
+  }
+}
+
+/** A `<head>` block's: nothing where it is written, and its tags for the page's head (`head.ts`). */
+class HeadEntry implements TextEntry {
+  readonly view: HeadView;
+
+  constructor(add: NonNullable<RenderProgram['head']>, private values: readonly unknown[], owner: RenderOwner, page: TextPage) {
+    const view = this.view = new HeadView(owner, page);
+    const { tags } = view;
+    view.evaluate(() => {
+      tags.evaluate(() => {
+        tags.textRoot(true);
+        tags.again = () => { tags.html = tags.root(0, this.values[0], false, 0); };
+        tags.again();
+      });
+      view.again = () => tags.refresh();
+    });
+    view.away = add(tags, owner);
+  }
+
+  get nodes(): Node[] {
+    return [];
+  }
+
+  update(values: readonly unknown[]): void {
+    this.values = values;
+    this.view.refresh();
+  }
+
+  dispose(): void {
     this.view.dispose();
   }
 }
@@ -597,7 +636,7 @@ class SuspendEntry implements TextEntry {
 const NOT_FAILED = Symbol();
 const hostTemplates = new Map<string, TextTemplate>();
 
-function objectOf(value: unknown): Record<string, unknown> {
+function propsObject([value]: readonly unknown[]): Record<string, unknown> {
   return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 }
 
@@ -632,7 +671,9 @@ class TextSlot {
   rows: TextRow[] | null = null;
   /** The number the next such row takes. */
   rowsMade = 0;
-  /** Content written through records, as a view's: a page, or what only an ordinary mount shows. */
+  /** A server page's content (`page-content.ts`): the page shown, while a later one still streams. */
+  page: PageContent | null = null;
+  /** Content written through records, as a view's: what only an ordinary mount shows. */
   region: ViewRegion | null = null;
   /** The last value that did not wait, which a pending policy can ask to keep. */
   ready: unknown = undefined;
@@ -867,8 +908,16 @@ export class TextView {
 
     let html: string | null;
     let label: string;
-    if (captured !== undefined) {
+    if (captured === undefined && isPageContent(value)) {
+      label = PAGE;
+      const { page } = slot;
+      this.dropChild(slot);
+      this.dropRows(slot);
+      slot.page = page;
+      html = this.placePage(slot, value);
+    } else if (captured !== undefined) {
       label = VALUE;
+      slot.page = null;
       this.dropRows(slot);
       html = this.placeValue(k, slot, captured);
     } else {
@@ -889,6 +938,7 @@ export class TextView {
   }
 
   private dropChild(slot: TextSlot): void {
+    slot.page = null;
     const { child } = slot;
     if (child === null) return;
     slot.child = null;
@@ -902,6 +952,19 @@ export class TextView {
     if (rows === null) return;
     slot.rows = null;
     for (const row of rows) dropRow(row);
+  }
+
+  /** A server page's HTML and styles, as `mountPage` writes them on a server. */
+  private placePage(slot: TextSlot, next: PageContent): string {
+    const { page: shown, scope } = slot;
+    const follows = shown !== null && shown.progress !== undefined
+      && next.id === shown.id && next.progress?.id === shown.progress.id;
+    // A page still streaming its first content leaves the one before it in place.
+    if (shown === null || follows || next.progress === undefined || next.progress.complete) slot.page = next;
+    const page = slot.page!;
+    const id = scope === undefined ? undefined : `${scope.id}v:0`;
+    const mark = id === undefined ? '' : page.html === '' ? `<!--[${id}/-->` : `<!--[${id}-->`;
+    return mark + page.html + pageStyles(page, this.page.state.environment.nonce);
   }
 
   private within(k: number): 'html' | 'svg' {
@@ -1067,7 +1130,7 @@ export class TextView {
     return html;
   }
 
-  /** A page, and what only an ordinary mount shows: as a view shows them, then printed. */
+  /** What only an ordinary mount shows: as a view shows it, then printed. */
   private inRegion(k: number, slot: TextSlot, value: unknown, indexed: boolean): string {
     this.dropChild(slot);
     this.dropRows(slot);
@@ -1299,6 +1362,25 @@ export class TextView {
   remove(): void {}
 }
 
+/** A `<head>` block's view, which writes nothing and ends the view of its tags. */
+class HeadView extends TextView {
+  readonly tags: TextView;
+  /** Takes the block out of the page's head. */
+  away: () => void = nothing;
+
+  constructor(owner: RenderOwner, page: TextPage) {
+    super(owner, page);
+    this.tags = new TextView(owner, page);
+  }
+
+  override finish(errors: unknown[]): void {
+    if (this.ended) return;
+    super.finish(errors);
+    this.away();
+    this.tags.finish(errors);
+  }
+}
+
 /** A component's text view: the entity its children are mounted under, and its writes. */
 export class ComponentView extends TextView implements Entity, RenderOwner {
   children?: Set<string>;
@@ -1453,6 +1535,7 @@ export function textBranch(read: () => unknown): TextProgram {
 
 const VALUE = '<!--aw:value-->';
 const LIST = '<!--aw:list-->';
+const PAGE = '<!--aw:page-->';
 const NO_VALUES: readonly unknown[] = Object.freeze([]);
 /** Stands in until a component is its own owner. */
 const NO_OWNER: RenderOwner = Object.freeze({ id: '', batch: null, entity: undefined });

@@ -325,9 +325,13 @@ export class RenderSession {
    * change such a page after it is written, so nothing is kept to change it (`wiki5/text.md`).
    */
   private mountText(component: ServerComponent): Node | null {
-    if (this.options.text !== true || this.initialDelivery !== undefined || rendersNodes(this.tier.document)) return null;
+    const { text } = this.options;
+    if (text === undefined || text === false || rendersNodes(this.tier.document)) return null;
+    // Initial bindings name the page's empty texts, which only a view prints.
+    if (this.initialDelivery !== undefined && this.initialDelivery.browser !== 'none') return null;
+    const root = text === true ? { component, props: undefined } : { component: text.component, props: text.props() };
     const page = openTextPage(this.applicationRuntime, TEXT_PRINTER, this.markers, this.creations);
-    this.textRoot = this.numbering(() => mountTextRoot(page, component, this.rootId));
+    this.textRoot = this.numbering(() => mountTextRoot(page, root.component, this.rootId, root.props));
     if (this.textRoot !== null) this.writeText();
     // A text view answers what the session and a region ask of a server's node.
     return this.textRoot as unknown as Node | null;
