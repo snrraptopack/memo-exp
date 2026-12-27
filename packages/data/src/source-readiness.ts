@@ -393,6 +393,23 @@ export function whenSourceInputs<T>(readInputs: () => readonly unknown[], comput
 }
 
 /**
+ * `whenSourceInputs` for what a callback returns for one element of an array, where the call has a
+ * guard around it (`compiler/src/features/sources/flow-plan.ts`, `rows`). Nothing in `compute`
+ * waits by itself, so that guard's evaluation serves every row: it hears here what a row waits for,
+ * and catches a read this one did not name.
+ */
+export function whenRowInputs<T>(readInputs: () => readonly unknown[], compute: () => T): T | WaitingSourceInputs {
+  const waiting = waitingSourceInputs(readInputs());
+
+  if (waiting === undefined || !isSourceComputation()) {
+    return compute();
+  }
+
+  recordSourceWaiting(waiting);
+  return waiting;
+}
+
+/**
  * The one runtime `catch` around authored code (`wiki/decisions.md`, 2026-11-11). A read the
  * compiler could not name (`queries[tab].name`, a class field, `map.get(key).name`, a call) reaches
  * a source with no payload yet, or a failed one, and throws. That computation waits for the source,

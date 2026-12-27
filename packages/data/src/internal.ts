@@ -23,6 +23,7 @@ export {
   noteSourceReplacement,
   waitingSourceInputs,
   WaitingSourceInputs,
+  whenRowInputs,
   whenSourceInputs,
   beginSourceEvaluation,
   finishSourceEvaluation,

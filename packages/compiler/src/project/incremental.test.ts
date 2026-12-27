@@ -251,6 +251,28 @@ export function Reader() { return <p>{box.count}</p>; }
     await assertMatchesColdBuild(files, updated.build);
   });
 
+  it('compiles a file again when another, which it does not import, lets its values hold a request', async () => {
+    // Before 2026-12-27 `Rows` kept its output from the last build, without the readiness code a cold
+    // build gives it, until the dev server was started again.
+    const files: Record<string, string> = {
+      './src/side.ts': `export const title = 'x';`,
+      './src/rows.tsx': `export function Rows({ rows }) { return <ul>{rows.map((row) => <li key={row.id}>{row.name}</li>)}</ul>; }`,
+      './src/App.tsx': `
+import { $fetch } from '@auwla/data';
+import { title } from './side.ts';
+import { Rows } from './rows.tsx';
+export function App() { const user = $fetch('/user'); return <main title={title}><p>{user.name}</p><Rows rows={[{ id: 1, name: 'a' }]} /></main>; }
+`,
+    };
+    const project = createProject({ entries: ['./src/App.tsx'], host: { readFile: (p) => files[p] } });
+    expect((await project.build()).ok).toBe(true);
+
+    files['./src/side.ts'] = `import { $fetch } from '@auwla/data'; export const title = 'x'; export const all = [$fetch('/all')];`;
+    const updated = await project.update(['./src/side.ts']);
+    expect(updated.changed).toContain('./src/rows.tsx');
+    await assertMatchesColdBuild(files, updated.build, { entries: ['./src/App.tsx'] });
+  });
+
   it('invalidates cleanly on server builds when request-owned defaults swap without changing binding count', async () => {
     const files: Record<string, string> = {
       './src/d1.ts': `export default { items: [] as number[] };`,

@@ -253,7 +253,9 @@ export function emitSourceFlow(
     const guardBase = unwrapNestedBranchTests(root, replacements, preGuard);
     const guarded = sourceInputs(inputs, names, data, guardBase, (node) => raw(node, builder));
     const value = detachNestedBranchTests(copy(root, guarded.replacements), preGuard);
-    const body = expression('$$data.whenSourceInputs(() => $$inputs, () => $$value)', {
+    const body = expression(flow.rows.has(root)
+      ? '$$data.whenRowInputs(() => $$inputs, () => $$value)'
+      : '$$data.whenSourceInputs(() => $$inputs, () => $$value)', {
       data,
       inputs: guarded.inputs,
       value,

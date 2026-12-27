@@ -156,7 +156,7 @@ function compileAnalyzed(
   let signatures: ReadonlyMap<string, string> | undefined;
   let exportFacts: Map<string, string> | undefined;
   if (cache !== undefined) {
-    exportFacts = computeExportFacts(resolved, graph, planFacts);
+    exportFacts = computeExportFacts(resolved, graph, graph.components, planFacts);
     globalSignature = programInvariantSignature(resolved, options, planFacts.foreignProgram);
     const decision = reusableModules(
       cache,

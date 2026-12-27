@@ -585,6 +585,8 @@ export interface SourceFlowPlan {
   /** JSX children whose value may be a pending marker, presented through their boundary. */
   readonly presented: ReadonlySet<Node>;
   readonly guards: ReadonlyMap<Expression, SourceInputPlan>;
+  /** Of those, what a callback of an array method returns inside the guard around the call. */
+  readonly rows: ReadonlySet<Expression>;
   readonly patterns: ReadonlyMap<VariableDeclarator, SourceInputPlan>;
   readonly groups: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly calls: readonly { readonly call: Extract<Node, { type: 'CallExpression' }>; readonly read: boolean }[];

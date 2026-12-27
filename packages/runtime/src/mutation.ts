@@ -435,9 +435,21 @@ function stamp(object: object): void {
   if (timed) editedAt.set(object, ++clock);
 }
 
+/** The time a setup is given for its own instead of now (`mutationTimeOf`). */
+let earlier: number | null = null;
+
 export function mutationTime(): number {
   timed = true;
-  return clock;
+  return earlier ?? clock;
+}
+
+/**
+ * `mutationTime` answers `time` until this is given null: for a component whose instance is made
+ * after it was printed (`text-view.ts`, `UnmadeEntry`). It looks at what it was given as of that
+ * print, so its own rules find what an edit since then changed.
+ */
+export function mutationTimeOf(time: number | null): void {
+  earlier = time;
 }
 
 /** Whether an observed edit since `time` changed `value` or data reachable from it. */
@@ -1768,6 +1780,15 @@ export function mergeFields(
     if (key !== false) mutationTarget(current, key, notify).value = next[key];
   }
   return current;
+}
+
+/**
+ * Whether `mergeFields` has an object to keep. One that waited for a source has not been made, so
+ * the fields that are computed once are computed with it: `{ user, at: 1 }` lost `at` before
+ * 2026-12-27 when `user` loaded.
+ */
+export function hasFields(current: unknown): boolean {
+  return isPlainObject(current);
 }
 
 function isPlainObject(value: unknown): boolean {

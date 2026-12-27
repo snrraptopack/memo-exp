@@ -324,6 +324,7 @@ export function createApplication(options: ApplicationOptions): Application {
         return host.resolve?.(specifier, importer);
       },
       ...(host.list === undefined ? {} : { list: host.list.bind(host) }),
+      ...(host.makesNoSources === undefined ? {} : { makesNoSources: host.makesNoSources.bind(host) }),
     };
   }
 

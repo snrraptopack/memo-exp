@@ -22,7 +22,7 @@ import { walk, type Expression, type Node, type Binding } from 'yuku';
 import { is } from 'yuku/utils';
 import { enclosingFunction, findAll, type Module } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
-import { dataExport, formAction } from '../../core/graph/data-calls';
+import { dataExport, formAction, importedValue } from '../../core/graph/data-calls';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { hasComputedImport, importedDefinition, namespaceModule } from '../../core/resolve';
@@ -31,6 +31,7 @@ import { frameworkPackage, importOf, isFrameworkMount, registeredFormAction } fr
 import { functionValue, type FunctionNode } from '../../core/resolve/functions';
 import { isRouteModuleLoad, tableLoader } from '../../core/resolve/route-loads';
 import { lifecycleKind } from '../../core/resolve/ambient';
+import { methodFact, redefinedNames } from '../../optimize/method-facts';
 import { internalSourceCall, sendsAction } from './classify';
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;
@@ -189,6 +190,8 @@ interface Invocations {
   readonly module: Module;
   /** Calls whose callee is this function. Their arguments reach its parameters. */
   readonly calls: { readonly module: Module; readonly call: CallNode }[];
+  /** Array methods it is the callback of (`arrayCallback`), which run it while their call runs. */
+  readonly methods: ArrayCallback[];
   /** JSX elements naming this component. Their attributes reach its props. */
   readonly elements: { readonly module: Module; readonly element: JsxElement }[];
   /** Unknown code can call it with any arguments, and receives its result. */
@@ -205,6 +208,14 @@ interface Escape {
   readonly value: Node;
   /** Forwarded as is: an identifier here is not unwrapped to its payload. */
   readonly raw: boolean;
+}
+
+/** `rows.map(row => …)`: a call of a native array method, with the function it runs. */
+interface ArrayCallback {
+  readonly module: Module;
+  readonly call: CallNode;
+  /** What the function returns becomes part of the result: `map`, not `filter`. */
+  readonly keepsResult: boolean;
 }
 
 const reaches = new WeakMap<SemanticGraph, SourceReach>();
@@ -224,6 +235,7 @@ export function sourceReach(graph: SemanticGraph, components: ReadonlySet<Node>)
 export class SourceReach {
   readonly #components: ReadonlySet<Node>;
   readonly #usedOutside: SemanticGraph['resolved']['usedOutside'];
+  readonly #makesNoSources: SemanticGraph['resolved']['makesNoSources'];
   /** The import bindings naming each binding, through any re-exports. */
   readonly #importers = new Map<Binding, Binding[]>();
   readonly #free = new Map<Module, boolean>();
@@ -263,6 +275,7 @@ export class SourceReach {
   constructor(graph: SemanticGraph, components: ReadonlySet<Node>) {
     this.#components = components;
     this.#usedOutside = graph.resolved.usedOutside;
+    this.#makesNoSources = graph.resolved.makesNoSources;
 
     for (const binding of graph.bindings.values()) {
       const statements = binding.initial?.builders.filter((builder) => builder.waits).map((builder) => builder.statement) ?? [];
@@ -296,8 +309,8 @@ export class SourceReach {
         || module.imports.some((imported) => {
           return !imported.typeOnly && imported.kind !== 'dynamic'
             && imported.resolvedFile === null && !isFramework(imported.specifier)
-            && !isStylesheet(imported.specifier);
-        });
+            && !isStylesheet(imported.specifier) && !graph.resolved.makesNoSources(module, imported.specifier);
+        }) || handsOutRequests(module);
 
       if (readsUnknown) {
         this.#unknown = true;
@@ -332,13 +345,28 @@ export class SourceReach {
       this.#exported.push(...module.bindings.filter((binding) => exported(module, binding) && this.#usedOutside(module, binding)));
     }
 
-    this.#solve();
     this.#computeOutsideRender();
+    this.#solve();
   }
 
   /** Whether `fn` is proven to run only outside render/source computations (e.g. DOM listeners, effects, forms, timers). */
   outsideRender(fn: Node): boolean {
     return !this.#everything && this.#outsideRender.has(fn as FunctionNode);
+  }
+
+  /**
+   * What the proof settled that `module`'s output follows from, as text to compare between builds
+   * (`project/incremental.ts`): a request handed to a library in one file can give every other file
+   * readiness, whether or not one imports the other.
+   */
+  factsOf(module: Module): string {
+    const at = (nodes: Iterable<{ readonly start: number }>) => [...nodes].map((node) => node.start).sort((a, b) => a - b).join();
+    const own = (functions: ReadonlySet<FunctionNode>) => at([...functions].filter((fn) => this.#modules.get(fn) === module));
+    return [
+      Number(this.#everything), Number(this.#unknown), Number(this.#unknownWaits),
+      at(module.bindings.filter((binding) => this.#held.has(binding)).flatMap((binding) => binding.declarations.slice(0, 1))),
+      own(this.#returning), own(this.#waiting), own(this.#outsideRender),
+    ].join(' ');
   }
 
   /** Whether `binding` may hold a source handle or a pending-input marker. */
@@ -373,6 +401,11 @@ export class SourceReach {
   /** Whether evaluating `root` reads such a value or runs a function that waits. */
   waits(module: Module, root: Node): boolean {
     return this.#everything || (!this.#inTableLoader(module, root) && (this.#readsHeld(module, root) || this.#mayWait(module, root)));
+  }
+
+  /** Whether evaluating `root` may run a function that waits by itself. */
+  runsWaiting(module: Module, root: Node): boolean {
+    return this.#everything || this.#mayWait(module, root);
   }
 
   /** Whether `node` lies in a route loader of the compiler's table (`#tableLoaders`). */
@@ -473,7 +506,7 @@ export class SourceReach {
       }
 
       if (imported.resolvedFile === null) {
-        return !isFramework(imported.specifier);
+        return !isFramework(imported.specifier) && !this.#makesNoSources(binding.file, imported.specifier);
       }
 
       // A captured default expression has no binding of its own to inspect.
@@ -482,7 +515,10 @@ export class SourceReach {
     }
 
     // A value waits while a statement building it waits: it carries a readiness cell.
-    if (this.#builders.get(binding)?.some((statement) => this.waits(binding.file, statement))) {
+    if (this.#builders.get(binding)?.some((statement) => {
+      const owner = enclosingFunction(binding.file, statement);
+      return (owner === null || !this.#outsideRender.has(owner)) && this.waits(binding.file, statement);
+    })) {
       return true;
     }
 
@@ -522,7 +558,11 @@ export class SourceReach {
       if (declarator.init === null) {
         holds = this.#iterated(module, declarator);
       } else {
-        holds = this.#flows(module, declarator.init);
+        // In a handler no guard runs, so nothing there is ever a marker: only a source itself.
+        const owner = enclosingFunction(module, declarator);
+        holds = owner !== null && this.#outsideRender.has(owner)
+          ? this.#value(module, declarator.init)
+          : this.#flows(module, declarator.init);
 
         if (!direct) {
           holds ||= this.#unknown || this.#containerOf(module, declarator.init, new Set());
@@ -592,7 +632,10 @@ export class SourceReach {
 
     const direct = top === declaration || (is.AssignmentPattern(top) && top.left === declaration);
     const rest = is.RestElement(top);
-    let holds = invocations.unknown && this.#unknown;
+    let holds = (invocations.unknown || invocations.methods.length > 0) && this.#unknown;
+
+    // `rows.map(…).filter((row) => …)`: while `map`'s callback waits, `row` is its marker.
+    holds ||= invocations.methods.some(({ module: caller, call }) => this.#mapsWaiting(caller, call.callee));
 
     // A default applies when the argument is undefined, at any depth.
     for (const ancestor of module.ancestors(declaration)) {
@@ -653,10 +696,13 @@ export class SourceReach {
     }
 
     // `{ user: $read(…) }`, `[user]`: a literal holds what its entries hold.
+    // A name there is unwrapped to its payload (`{ user }` waits as a whole, then holds what
+    // `user` gave), except the requests handed whole to `optimistic({ source: notes })`.
     const entry = (node: Node | null): boolean => {
       if (node === null) return false;
       if (is.SpreadElement(node)) return this.#unknown || this.#containerOf(module, node.argument, visiting);
-      return this.#value(module, node) || this.#containerOf(module, node, visiting);
+      return (handedAsSource(module, node) ? this.#value(module, node) : this.#raw(module, node))
+        || this.#containerOf(module, node, visiting);
     };
     if (is.ObjectExpression(inner)) {
       return inner.properties.some((property) => is.SpreadElement(property) ? entry(property) : property.kind === 'init' && entry(property.value));
@@ -705,7 +751,7 @@ export class SourceReach {
         return false;
       }
 
-      if (invocations.exported || (invocations.unknown && this.#unknown)) {
+      if (invocations.exported || ((invocations.unknown || invocations.methods.length > 0) && this.#unknown)) {
         return true;
       }
 
@@ -780,6 +826,10 @@ export class SourceReach {
       return false;
     }
 
+    if (this.#outsideRender.has(fn)) {
+      return this.#returnsHeld(module, fn);
+    }
+
     if (!is.BlockStatement(fn.body)) {
       return this.#flows(module, fn.body);
     }
@@ -799,7 +849,56 @@ export class SourceReach {
   }
 
   #waits(module: Module, fn: FunctionNode): boolean {
-    return fn.body !== null && (this.#readsHeld(module, fn.body) || this.#mayWait(module, fn.body));
+    return fn.body !== null && !this.#outsideRender.has(fn) && (this.#readsHeld(module, fn.body) || this.#mayWait(module, fn.body));
+  }
+
+  /** Whether `fn` may return a source itself, not only a marker while something it reads waits. */
+  #returnsHeld(module: Module, fn: FunctionNode): boolean {
+    if (fn.async || fn.generator || fn.body === null) return false;
+    if (!is.BlockStatement(fn.body)) return this.#value(module, fn.body);
+    return findAll(fn.body, 'ReturnStatement').some((returned) => {
+      return enclosingFunction(module, returned) === fn && returned.argument !== null && this.#value(module, returned.argument);
+    });
+  }
+
+  /**
+   * Whether what the callback of an array method returns can leave the computation it runs in.
+   * A callback that waits returns a marker and blocks the guard around it, so nobody sees the
+   * array `map` made. That holds where the call's result goes straight to a guarded place
+   * (`guardedRoot`); a source it returns is an element like any other.
+   */
+  #leaves(fn: FunctionNode, { module, call, keepsResult }: ArrayCallback): boolean {
+    if (!keepsResult) return false;
+    const owner = this.#modules.get(fn)!;
+    return this.#returnsHeld(owner, fn) || (this.#returning.has(fn) && guardedRoot(module, call) === null);
+  }
+
+  /** Whether `root` calls `map` or `flatMap` with a function that may wait, not in a function. */
+  #mapsWaiting(module: Module, root: Node): boolean {
+    let found = false;
+
+    walk(root, { enter: (node, context) => {
+      if (is.Function(node)) {
+        context.skip();
+      } else if (is.CallExpression(node)) {
+        const run = this.#arrayRun(module, node);
+        if (run !== null && run.keepsResult && this.#returning.has(run.fn)) {
+          found = true;
+          context.stop();
+        }
+      }
+    } });
+
+    return found;
+  }
+
+  /** The graph function a native array method's call runs, or null. */
+  #arrayRun(module: Module, call: CallNode): { readonly fn: FunctionNode; readonly keepsResult: boolean } | null {
+    const position = call.arguments[0];
+    const known = position === undefined ? null : arrayCallback(module, call, position);
+    if (known === null) return null;
+    const fn = is.Function(unwrap(position as Expression)) ? unwrap(position as Expression) as FunctionNode : functionValue(module, position!);
+    return fn !== null && this.#modules.has(fn) ? { fn, keepsResult: known.keepsResult } : null;
   }
 
   // ---- Expressions ----
@@ -1013,8 +1112,10 @@ export class SourceReach {
 
       if (is.CallExpression(node) || is.NewExpression(node)) {
         const known = this.#callee(module, node);
+        const run = known === null ? this.#arrayRun(module, node) : null;
 
-        if (known !== null ? this.#waiting.has(known) : this.#unknownWaits && !this.#quiet(module, node)) {
+        if ((run !== null && this.#waiting.has(run.fn))
+          || (known !== null ? this.#waiting.has(known) : this.#unknownWaits && !this.#quiet(module, node))) {
           found = true;
           context.stop();
         }
@@ -1058,6 +1159,10 @@ export class SourceReach {
     }
 
     for (const [fn, invocations] of this.#invocations) {
+      if (invocations.methods.some((method) => this.#leaves(fn, method))) {
+        return true;
+      }
+
       if ((invocations.unknown || invocations.exported) && this.#returning.has(fn)) {
         return true;
       }
@@ -1088,7 +1193,7 @@ export class SourceReach {
       changed = false;
       for (const fn of [...this.#outsideRender]) {
         const invocations = this.#invocations.get(fn)!;
-        const calledDuringRender = invocations.calls.some(({ module, call }) => {
+        const calledDuringRender = [...invocations.calls, ...invocations.methods].some(({ module, call }) => {
           const caller = enclosingFunction(module, call);
           return caller === null || !this.#outsideRender.has(caller);
         });
@@ -1152,7 +1257,7 @@ export class SourceReach {
   // ---- Invocations ----
 
   #invocationsOf(module: Module, fn: FunctionNode): Invocations {
-    const invocations: Invocations = { module, calls: [], elements: [], unknown: false, syncUnknown: false, exported: false };
+    const invocations: Invocations = { module, calls: [], methods: [], elements: [], unknown: false, syncUnknown: false, exported: false };
     const visited = new Set<Binding>();
     let position: Node = fn;
     let parent = module.parentOf(fn);
@@ -1223,7 +1328,19 @@ export class SourceReach {
       return;
     }
 
+    // `rows.map(render)` runs it now, for each row, and hands it nothing but rows.
+    const method = is.CallExpression(parent) ? arrayCallback(module, parent, position) : null;
+    if (method !== null) {
+      invocations.methods.push(method);
+      return;
+    }
+
     // The runtime runs lifecycle callbacks itself, outside readiness guards.
+    // The router asks a blocker, and tells a listener, as a navigation starts or ends.
+    if (is.CallExpression(parent) && parent.arguments[0] === position && runsOnNavigation(module, parent.callee)) {
+      return;
+    }
+
     if (is.CallExpression(parent) && lifecycleKind(module, parent) !== null) {
       return;
     }
@@ -1408,6 +1525,28 @@ function backendModules(graph: SemanticGraph): Set<Module> {
   return backend;
 }
 
+function importOfName(module: Module, name: Node): ReturnType<typeof importOf> {
+  const value = unwrap(name as Expression);
+  const binding = is.Identifier(value) ? module.referenceOf(value)?.binding ?? null : null;
+  return binding === null ? undefined : importOf(binding);
+}
+
+/**
+ * Whether the module hands `$fetch` or `$read` itself to other code (`useQuery(key, $fetch)`),
+ * which can then make requests this graph does not see.
+ */
+function handsOutRequests(module: Module): boolean {
+  return module.imports.some((imported) => {
+    if (imported.typeOnly || !isDataPackage(imported.specifier) || (imported.name !== '$fetch' && imported.name !== '$read')) return false;
+    return imported.local?.references.some((reference) => {
+      const parent = reference.file.parentOf(reference.node);
+      // A server function's facade gives it to the framework's own helper (`serverFormAction`).
+      const framework = is.CallExpression(parent) && importOfName(reference.file, parent.callee)?.specifier.startsWith('@auwla/') === true;
+      return !reference.inTypePosition && !framework;
+    }) ?? false;
+  });
+}
+
 /** Visible to code outside the graph under an exported name. */
 function exported(module: Module, binding: Binding): boolean {
   const declarator = variableDeclaration(binding);
@@ -1421,6 +1560,96 @@ function exported(module: Module, binding: Binding): boolean {
     const parent = reference.file.parentOf(reference.node);
     return is.ExportSpecifier(parent) || is.ExportDefaultDeclaration(parent);
   });
+}
+
+/** Methods whose result is made of what their callback returned. */
+const KEEPS_RESULT = new Set(['map', 'flatMap']);
+
+/**
+ * `node` as the callback of a native array method called by name, by the rule the compiler reads
+ * method names with everywhere (`optimize/method-facts.ts`). `reduce` is not one of them here: it
+ * hands its callback what the callback returned before, which is a marker while it waits.
+ */
+function arrayCallback(module: Module, call: CallNode, node: Node): ArrayCallback | null {
+  const callee = unwrap(call.callee as Expression);
+  if (!is.CallExpression(call) || call.arguments[0] !== node || !is.MemberExpression(callee) || callee.computed
+    || !is.Identifier(callee.property)) {
+    return null;
+  }
+
+  const name = callee.property.name;
+  const fact = methodFact(name);
+  if (fact?.array !== true || fact.callback !== 0 || name.startsWith('reduce') || foreignReceiver(module, callee.object, name)) return null;
+  return { module, call, keepsResult: KEEPS_RESULT.has(name) };
+}
+
+/** A receiver whose methods need not be an array's: a library's object, or a class of the app's. */
+function foreignReceiver(module: Module, object: Node, method: string): boolean {
+  if (redefinedNames(module).has(method)) return true;
+  let root = unwrap(object as Expression);
+  while (is.MemberExpression(root)) root = unwrap(root.object as Expression);
+  if (!is.Identifier(root)) return false;
+
+  const binding = module.referenceOf(root)?.binding ?? null;
+  if (binding === null) return true;
+  if (importOf(binding) === undefined) return false;
+  const definition = importedDefinition(binding);
+  return definition === null || redefinedNames(definition.file).has(method);
+}
+
+/**
+ * The guarded expression around the call that runs `fn` for each element of an array, where it
+ * stays inside one (`guardedRoot`).
+ */
+export function arrayCallbackRoot(module: Module, fn: Node): Node | null {
+  const call = module.parentOf(fn);
+  return is.CallExpression(call) && arrayCallback(module, call, fn) !== null ? guardedRoot(module, call) : null;
+}
+
+/**
+ * The expression with a guard of its own that the array a call made goes to, as it is or through
+ * other array methods: a declaration's value, a JSX child or attribute, what a function returns.
+ * Null where it is an argument, an entry or a member of something else, which code outside the
+ * graph could keep.
+ */
+function guardedRoot(module: Module, call: Node): Node | null {
+  let node = call;
+
+  for (;;) {
+    const parent = module.parentOf(node);
+    if (parent === null) return null;
+
+    if (is.ParenthesizedExpression(parent) || is.TSAsExpression(parent) || is.TSSatisfiesExpression(parent)
+      || is.TSNonNullExpression(parent) || is.ChainExpression(parent) || is.LogicalExpression(parent)
+      || (is.ConditionalExpression(parent) && parent.test !== node)) {
+      node = parent;
+      continue;
+    }
+
+    if (is.MemberExpression(parent) && parent.object === node && !parent.computed && is.Identifier(parent.property)) {
+      if (parent.property.name === 'length') {
+        node = parent;
+        continue;
+      }
+      const outer = module.parentOf(parent);
+      const fact = methodFact(parent.property.name);
+      if (!is.CallExpression(outer) || outer.callee !== parent || fact?.array !== true || redefinedNames(module).has(parent.property.name)
+        || (!fact.primitive && fact.kind !== 'copy')) return null;
+      node = outer;
+      continue;
+    }
+
+    return (is.VariableDeclarator(parent) && parent.init === node && is.Identifier(parent.id))
+      || is.JSXExpressionContainer(parent) || is.ReturnStatement(parent)
+      || (is.ArrowFunctionExpression(parent) && parent.body === node) ? node : null;
+  }
+}
+
+/** `{ source: notes }`, `{ source: [notes, summary] }`: requests handed on whole (`classify.ts`). */
+function handedAsSource(module: Module, node: Node): boolean {
+  const parent = module.parentOf(node);
+  const property = is.ArrayExpression(parent) ? module.parentOf(parent) : parent;
+  return is.Property(property) && !property.computed && is.Identifier(property.key) && property.key.name === 'source';
 }
 
 function contains(outer: Node, inner: Node): boolean {
@@ -1529,6 +1758,12 @@ function frameworkImport(module: Module, callee: Node): boolean {
   const binding = is.Identifier(value) ? module.referenceOf(value)?.binding ?? null : null;
   const specifier = binding === null ? null : frameworkPackage(binding);
   return specifier !== null && !specifier.startsWith('@auwla/data');
+}
+
+/** `blockNavigation(() => …)` and `subscribeNavigation(…)` of the router. */
+function runsOnNavigation(module: Module, callee: Node): boolean {
+  const imported = importedValue(module, callee);
+  return imported?.specifier === '@auwla/router' && (imported.name === 'blockNavigation' || imported.name === 'subscribeNavigation');
 }
 
 const DEFERRED_TIMERS = new Set(['setTimeout', 'setInterval', 'requestAnimationFrame', 'queueMicrotask']);
