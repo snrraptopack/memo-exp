@@ -411,14 +411,32 @@ class Computation implements Frame {
     if (frame === null || frame.notifier === undefined) {
       // A borrowed frame still on the site at re-entry belongs to a failed
       // read. Leave it alone, just as we leave an enclosing site's frame.
-      const state = store();
-      frame = state.spareSite ?? new Computation(undefined, undefined);
-      state.spareSite = undefined;
-      frame.enter(state);
+      frame = Computation.borrow(store());
     } else {
       frame.begin();
     }
     return frame;
+  }
+
+  static borrow(state: ComputationStore): Computation {
+    const frame = state.spareSite ?? new Computation(undefined, undefined);
+    state.spareSite = undefined;
+    frame.enter(state);
+    return frame;
+  }
+
+  /** An uninterrupted, empty read leaves its borrowed frame for the next site. */
+  giveBack(state: ComputationStore): boolean {
+    if (!this.running || state.current !== this || !this.emptyFrame()) return false;
+    this.leave(state);
+    state.spareSite = this;
+    return true;
+  }
+
+  follow(frame: Computation): void {
+    if (frame.dependencies === null) return;
+    const own = this.dependencies ??= new Map();
+    for (const [key, dependency] of frame.dependencies) if (!own.has(key)) own.set(key, dependency);
   }
 
   private emptyFrame(): boolean {
@@ -435,15 +453,7 @@ class Computation implements Frame {
       if (this.notifier === undefined && this.emptyFrame()) state.spareSite = this;
       return true;
     }
-    if (this.notifier === undefined) {
-      const state = store();
-      if (this.running && state.current === this && this.emptyFrame()) {
-        this.leave(state);
-        state.spareSite = this;
-        return true;
-      }
-    }
-    return false;
+    return this.notifier === undefined && this.giveBack(store());
   }
 
   /** Promote before settlement, which can itself call application code or throw. */
@@ -696,6 +706,48 @@ export function createSiteComputation(batch: WriteBatch, entity: Entity) {
 }
 
 export type { Computation };
+
+/** What the running computation is, held by a page written as text: its views ask for it at each site. */
+export type TextReads = ComputationStore;
+
+export function textReads(): TextReads {
+  return store();
+}
+
+/**
+ * A guarded site of such a page (`TextView.same`), which asks whether what it read changed
+ * (`changed`) and is never notified. `known`: the frame of its last run, which holds what it edited
+ * then; without one it borrows a frame, and keeps it only when something was read.
+ */
+export function beginTextRead(state: TextReads, known: Computation | null): Computation {
+  if (known !== null) {
+    known.begin();
+    return known;
+  }
+  return Computation.borrow(state);
+}
+
+export function endTextRead(state: TextReads, frame: Computation, known: boolean): Computation | null {
+  if (!known && frame.giveBack(state)) return null;
+  frame.end();
+  return frame;
+}
+
+/** The running computation takes a value evaluated before it began: what `frame` read is its own from here on. */
+export function followReads(state: TextReads, frame: Computation): void {
+  (state.current as Computation | null)?.follow(frame);
+}
+
+/** Leaves the running computation until `resumeReads`: what is read meanwhile is not its own. */
+export function pauseReads(state: TextReads): unknown {
+  const { current } = state;
+  state.current = null;
+  return current;
+}
+
+export function resumeReads(state: TextReads, current: unknown): void {
+  state.current = current as Frame | null;
+}
 
 /** Internal site-frame hooks used by `leaf-computation.ts`. */
 export function beginSiteFrame(frame: Computation | null): Computation {

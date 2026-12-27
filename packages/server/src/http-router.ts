@@ -109,7 +109,14 @@ const LATER = Symbol('auwla:read-later');
 interface ReadLater {
   readonly request: Request;
   url: URL | undefined;
-  requestId: string | undefined;
+  /** The id, once it was read, or what gives it. Making one is a random number from the system. */
+  requestId: string | (() => string) | undefined;
+}
+
+function idFor(later: ReadLater): string {
+  const { requestId } = later;
+  if (typeof requestId === 'string') return requestId;
+  return later.requestId = requestId === undefined ? requestIdOf(later.request) : requestId();
 }
 
 /**
@@ -144,8 +151,7 @@ implements ServerContext<TLocals, TPlatform, TServices> {
   }
 
   get requestId(): string {
-    const later = this[LATER];
-    return later.requestId ??= requestIdOf(later.request);
+    return idFor(this[LATER]);
   }
 }
 
@@ -282,8 +288,8 @@ export interface ServerDispatchOptions<
   readonly state?: TLocals;
   readonly platform?: TPlatform;
   readonly services?: TServices;
-  /** The request id of the request an in-memory dispatch is made for. */
-  readonly requestId?: string;
+  /** The request id of the request an in-memory dispatch is made for, or what gives it when it is read. */
+  readonly requestId?: string | (() => string);
   /** The largest body, in bytes, the host itself reads for this request (`application-handler.ts`). */
   readonly hostBodyLimit?: number;
   /** The request's path, where the host matched it to one of the application's own (`fixedPath`). */
@@ -822,7 +828,7 @@ export function createServerRouter<
     readonly services: TServices;
     /** Both made when first read: most handlers read neither. */
     url: URL | undefined;
-    requestId: string | undefined;
+    requestId: string | (() => string) | undefined;
     tracer: ReturnType<typeof createTracer> | undefined;
     /** Whether its trace is a part of its page request's: an in-memory dispatch. */
     readonly inMemory: boolean;
@@ -943,7 +949,7 @@ export function createServerRouter<
   }
 
   function idOf(call: Call): string {
-    return call.requestId ??= requestIdOf(call.request);
+    return idFor(call);
   }
 
   function contextOf(call: Call, request: Request, state: TLocals): ServerContext<TLocals, TPlatform, TServices> {

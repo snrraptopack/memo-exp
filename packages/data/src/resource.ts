@@ -78,6 +78,7 @@ export interface FetchEnvironment {
   readonly baseURL: string | URL | undefined;
   prepareBody?: (input: unknown, headers: Headers) => PreparedRequestBody;
   transferIdentity?: typeof fetchTransferIdentity;
+  readJson?: (response: Response) => Promise<unknown>;
 }
 
 export interface StreamDelivery {
@@ -167,7 +168,7 @@ class FetchEntry {
   snapshot: MutableSnapshot<unknown> = initialSnapshot();
   hasData = false;
   cache: Exclude<FetchCache, false>;
-  request: Promise<unknown> | null = null;
+  private asked: Promise<unknown> | null = null;
   controller: Cancellation | null = null;
   operationId = createRequestId();
   private pendingOperationId: string | null = null;
@@ -178,6 +179,21 @@ class FetchEntry {
     readonly descriptor: FetchDescriptor,
   ) {
     this.cache = descriptor.cache === false ? 'active' : descriptor.cache;
+  }
+
+  /** Its request under way. The store keeps those there are (`FetchStore.pending`). */
+  get request(): Promise<unknown> | null {
+    return this.asked;
+  }
+
+  set request(work: Promise<unknown> | null) {
+    this.asked = work;
+    if (work === null) {
+      this.store.asking.delete(this);
+    } else {
+      this.store.asking.set(this, work);
+      this.store.started?.(work);
+    }
   }
 
   add(controller: ResourceController<unknown>): void {
@@ -334,7 +350,7 @@ class FetchEntry {
       () => this.transport(controller).then(response => {
         if (controller.aborted) throw abortReason(controller.signal);
         this.updates = updateStamps(response.headers.get('x-aw-updates'));
-        return decodeResponse(response, this.descriptor.schema);
+        return decodeResponse(response, this.descriptor.schema, this.store.environment.readJson);
       }, rejectedTransport),
     ))
       .then(
@@ -404,6 +420,10 @@ export interface FetchRestoration {
 export class FetchStore {
   readonly entries = new Map<string, FetchEntry>();
   readonly allEntries = new Set<FetchEntry>();
+  /** The entries with a request under way, and it. */
+  readonly asking = new Map<FetchEntry, Promise<unknown>>();
+  /** Set by whoever follows the requests of the runtime (`DataRuntimeProvider`). */
+  started?: (work: Promise<unknown>) => void;
   restoration?: FetchRestoration;
 
   constructor(readonly environment: FetchEnvironment) {}
@@ -450,10 +470,8 @@ export class FetchStore {
 
   readonly settleTimeoutMs = 5000;
 
-  *pending(): Iterable<Promise<unknown>> {
-    for (const entry of this.allEntries) {
-      if (entry.request !== null) yield entry.request;
-    }
+  pending(): Iterable<Promise<unknown>> {
+    return this.asking.values();
   }
 
   clear(): void {

@@ -372,15 +372,14 @@ describe('readiness reach', () => {
   });
 
   it('keeps a module of plain markup free of readiness once unknown values may hold a source', () => {
-    // A source inside an object literal counts as reaching unknown code. Before, that made every
+    // A source made inside an object literal counts as reaching unknown code. Before, that made every
     // module in the app need readiness, even a footer that evaluates nothing.
     const files = (footer: string) => ({
       './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './Footer.tsx': `export function Footer() { return <footer>${footer}</footer>; }`,
       './App.tsx': `import { Footer } from './Footer';
         export function App() {
-          const items = $fetch('/items');
-          const rows = [{ count: items }];
+          const rows = [{ count: $fetch('/items') }];
           return <main><p>{rows.length}</p><Footer /></main>;
         }`,
     });
@@ -405,18 +404,21 @@ describe('readiness reach', () => {
         export function App() {
           const items = $fetch('/items');
           function add(event) { event.preventDefault(); }
+          const made = make();
           ${extra}
-          return <main><form onSubmit={add}><p>{items.length}</p></form><Page route="/page" /></main>;
+          return <main><form onSubmit={add}><p>{items.length}{made.name}</p></form><Page route="/page" /></main>;
         }`,
     });
     const options = { entries: ['./main.ts'], routedEnvironment: 'client' as const };
 
     const lazy = compileModules(files(''), options)['./App.tsx']!;
     expect(lazy).toContain('import("./Page.tsx")');
-    expect(lazy).not.toMatch(/readSourceValue\(event\)/);
+    expect(lazy).not.toMatch(/readSourceValue\((event|made)\)/);
 
     const authored = compileModules(files("import('./Page').then((module) => record(module));"), options)['./App.tsx']!;
-    expect(authored).toMatch(/readSourceValue\(event\)/);
+    expect(authored).toMatch(/readSourceValue\(made\)/);
+    // Nothing waits in a handler, whatever unknown code may hold.
+    expect(authored).not.toMatch(/readSourceValue\(event\)/);
     // Where unknown code may hold a source, the route's loader still carries no readiness: it
     // resolves to a component only the router reads (review 2026-12-03: every route's loader in
     // every first page was wrapped in readiness guards).
@@ -431,8 +433,8 @@ describe('readiness reach', () => {
         ${call}
         export function App() {
           const items = $fetch('/items');
-          function add(event) { event.preventDefault(); }
-          return <main><form onSubmit={add}><p>{items.length}</p></form></main>;
+          const made = make();
+          return <main><p>{items.length}{made.name}</p></main>;
         }`,
     });
     const options = { entries: ['./main.ts'], routedEnvironment: 'client' as const };
@@ -440,7 +442,7 @@ describe('readiness reach', () => {
     // runs its loader as written, and the namespace may reach the app (review 2026-12-03: the rule
     // took any framework call's table, and a fetched message stayed blank).
     const own = compileModules(files("export const manifest = createRouteManifest([{ id: 'page', pattern: '/page', metadata: { moduleLoader: () => import('./Page').then((m) => [m['Page']]) } }]);"), options)['./App.tsx']!;
-    expect(own).toMatch(/readSourceValue\(event\)/);
+    expect(own).toMatch(/readSourceValue\(made\)/);
   });
 
   it("sees the source a server function's facade returns", () => {
@@ -570,6 +572,100 @@ describe('readiness reach', () => {
         }, { entries: ['./main.ts'] })['./App.tsx']!;
         expect(output).toMatch(/readSourceValue\(saved\)/);
       }
+    });
+  });
+
+  describe('what loaded rows are made into', () => {
+    /** The rows of one request changed by another's answer, as a list being edited is. */
+    const edited = (rows: string, shown = 'rows.map((row) => <li key={row.id}>{row.name}<b>{row.score}</b></li>)', more = '') => compile(`
+      import { $fetch } from '@auwla/data';
+      ${more}
+      export function App() {
+        const list = $fetch('/list');
+        const edit = $fetch('/edit');
+        const rows = ${rows};
+        return <ol>{${shown}}</ol>;
+      }`);
+    const CHANGED = 'list.rows.map((row) => row.id === edit.id ? { ...row, name: edit.name } : row)';
+
+    it('checks the list they are in, not each value of each row', () => {
+      const output = edited(CHANGED);
+      // The guard around `map` waits while a row does, so no row is ever a marker.
+      expect(output).toMatch(/whenSourceInputs\(\(\) => \[rows\]/);
+      expect(output).toMatch(/readSourceValue\(edit\)/);
+      expect(output).not.toMatch(/readSourceValue\(row\)|sourcePathInput/);
+    });
+
+    it('takes the function by name, and through the methods that hand rows on', () => {
+      const named = compile(`
+        import { $fetch } from '@auwla/data';
+        export function App() {
+          const list = $fetch('/list');
+          const edit = $fetch('/edit');
+          function change(row) { return row.id === edit.id ? { ...row, name: edit.name } : row; }
+          const rows = list.rows.map(change);
+          return <ol>{rows.map((row) => <li key={row.id}>{row.name}</li>)}</ol>;
+        }`);
+      expect(named).toMatch(/readSourceValue\(edit\)/);
+      expect(named).not.toMatch(/readSourceValue\(row\)|sourcePathInput/);
+      const chained = edited(`${CHANGED}.slice(1)`);
+      expect(chained).not.toMatch(/readSourceValue\(row\)|sourcePathInput/);
+    });
+
+    it("still checks a row that map's callback may have left waiting, in the same expression", () => {
+      const output = edited(`${CHANGED}.filter((kept) => kept.name.length > 2)`);
+      expect(output).toMatch(/readSourceValue\(kept\)/);
+    });
+
+    it('still checks rows once the array may have been kept elsewhere, or holds sources', () => {
+      expect(edited(`keep(${CHANGED})`)).toMatch(/readSourceValue\(row\)/);
+      expect(edited("list.rows.map((row) => $fetch('/rows/' + row.id))")).toMatch(/readSourceValue\(row\)/);
+      expect(edited('list.rows.reduce((all, row) => row.id === edit.id ? [...all, edit.name] : all, [])')).toMatch(/readSourceValue\(row\)/);
+    });
+
+    it("reads a library's map, or a class's own, as unknown code", () => {
+      expect(edited('stream.map((row) => edit.name + row.id)')).toMatch(/readSourceValue\(row\)/);
+      expect(edited(CHANGED, undefined, 'export class Rows { map(run) { this.run = run; return this; } }')).toMatch(/readSourceValue\(row\)/);
+    });
+
+    it('holds what a request gave, not the request, in an object made from it', () => {
+      const output = compile(`
+        import { $fetch } from '@auwla/data';
+        export function App() {
+          const user = $fetch('/user');
+          const box = { user, at: 1 };
+          return <p title={'x'.toUpperCase()}>{box.user.name}{box.at}</p>;
+        }`);
+      expect(output).toMatch(/let box = _data\.whenSourceInputs\(\(\) => \[user\]/);
+      expect(output).not.toMatch(/sourcePathInput|readSourceValue\(readSourceValue\(box\)/);
+    });
+  });
+
+  describe('packages', () => {
+    const files = (use = 'clsx("a", user.name)') => ({
+      './App.tsx': `
+        import { $fetch } from '@auwla/data';
+        import { clsx } from 'clsx';
+        export function App() {
+          const user = $fetch('/user');
+          const label = clsx('app');
+          return <p class={label.name}>{user.name}{${use}}{'x'.toUpperCase()}</p>;
+        }`,
+    });
+    const app = (makesNoSources: boolean, use?: string) => {
+      return compileModules(files(use), { entries: ['./App.tsx'], makesNoSources: (specifier) => makesNoSources && specifier === 'clsx' })['./App.tsx']!;
+    };
+
+    it('brings no sources in from a package that has none to bring', () => {
+      expect(app(false)).toMatch(/readSourceValue\(label\)/);
+      expect(app(true)).not.toMatch(/readSourceValue\((label|clsx)\)/);
+      expect(app(true)).toMatch(/readSourceValue\(user\)/);
+    });
+
+    it('still follows a source the app hands it, or the means to make one', () => {
+      expect(app(true, "clsx($fetch('/x'))")).toMatch(/readSourceValue\(label\)/);
+      expect(app(true, 'clsx(() => $fetch("/x"))')).toMatch(/readSourceValue\(label\)/);
+      expect(app(true, 'clsx("/x", $fetch)')).toMatch(/readSourceValue\(label\)/);
     });
   });
 

@@ -74,6 +74,8 @@ export {
   ViewFused, ViewLeaf, ViewRows,
 } from './view';
 export { createPrintedList, FlatRenderList, ViewRegion } from './view-region';
+export { createTextTemplate, defineFlat, defineText, endTextPage, mountTextRoot, needsView, openTextPage, textBranch, TextView } from './text-view';
+export type { FlatComponent, FlatProgram, TextElement, TextPage, TextPlan, TextPrinter, TextTemplate } from './text-view';
 export { ViewCond } from './view-cond';
 export type { PrintedRowBuffer, ServerView, ViewDocument, ViewTemplate } from './view';
 export {
@@ -82,7 +84,7 @@ export {
 } from './write-batch';
 export { createBuildScope, captureBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
 export {
-  mutationTarget, ownedTarget, mergeFields, deleteMutation, receiverMutationTarget, observeMutation, observeCompiled, watchForeign, touchedByForeign, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, observeOptional, globalData, watchShown, noteShownChange, editArray,
+  mutationTarget, ownedTarget, mergeFields, hasFields, deleteMutation, receiverMutationTarget, observeMutation, observeCompiled, watchForeign, touchedByForeign, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, observeOptional, globalData, watchShown, noteShownChange, editArray,
   watchMutationRoots, checkMutationRoots, watchSharedRoots,
   mutatedSince, mutationTime, reuseRow,
 } from './mutation';

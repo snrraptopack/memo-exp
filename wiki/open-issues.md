@@ -68,6 +68,15 @@ Compiler bugs and cases live on their `compiler/` page, under "Cases to test".
   it kept: `d` counts as building `rows`, so `rows[1].n++` in a handler makes `rows` again and the
   edit is lost. A package call in setup that edits nothing is fine.
 
+- **A component that edits request data in its own body fails while the data loads** (found 2026-12-27,
+  on `main` before it, in the browser and on the server). `const got = $fetch('/r'); got.rows.push(x);`
+  throws `UnresolvedDataReadError`, and so does a child that is given `rows={got.rows}` and pushes to
+  it. The statement is compiled to wait, but what it edits isn't listed as something to wait for
+  (`planInputs`, `features/sources/flow-plan.ts`). Listing it isn't enough: the statement would run again
+  on every later change of `got`, and push again. A local list is made anew before its statements run
+  again; an answer isn't. It would have to run once for each answer. An edit in a component made for a
+  loaded row works, and so does a loop that only reads.
+
 ## To discuss with the user first (2026-11-04)
 
 - **Unknown calls keep their deep before/after snapshot** (`observeMutation`,

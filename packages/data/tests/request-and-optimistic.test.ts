@@ -73,7 +73,7 @@ describe('request identity and errors', () => {
       ok: true,
       headers: new Headers({ 'content-type': 'application/json' }),
       json: () => Promise.reject(new DOMException('Aborted', 'AbortError')),
-      text: () => Promise.resolve(''),
+      text: () => Promise.reject(new DOMException('Aborted', 'AbortError')),
     } as unknown as Response;
     const runtime = createDataRuntime({ fetch: (async () => response) as FetchStub });
     const resource = runtime.$fetch('/aborted');

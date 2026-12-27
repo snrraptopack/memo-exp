@@ -14,8 +14,11 @@ function kept(runtime: RouteRuntime): RouteRuntime {
 }
 
 afterEach(() => {
-  setActiveRouteRuntime(null);
+  // A table connects the active runtime: with none, one of the window's, which answered the clicks
+  // of `runtime.test.ts` in a run of every file.
+  setActiveRouteRuntime(kept(createRouteRuntime({ environment: {} })));
   installRouteTable([]);
+  setActiveRouteRuntime(null);
   for (const runtime of runtimes.splice(0)) runtime.dispose();
 });
 

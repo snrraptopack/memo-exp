@@ -231,7 +231,10 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
           // Deduplicate owners and snapshot them before synchronous replay.
           const owners = new Set([...entry.consumers].map(scope => scope.owner));
           for (const id of owners) {
-            if (entities.get(id) === getEntity(id)) markDirty(id);
+            const entity = entities.get(id);
+            if (entity !== getEntity(id)) continue;
+            if (entity !== undefined) entity.answered = true;
+            markDirty(id);
           }
         });
         notify();

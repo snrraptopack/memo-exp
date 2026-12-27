@@ -2,6 +2,7 @@
  * The render plan (`wiki/compiler/core.md`, "plan"): what each component builds
  * and which spots in it change. Emit reads only this and the graph.
  */
+import type { SiteEvaluation } from './evaluation';
 import type { Expression, Node, Statement, VariableDeclaration, VariableDeclarator, Binding, Export } from 'yuku';
 import type { Module } from '../syntax';
 import type { ResolvedModule } from '../resolve';
@@ -545,6 +546,8 @@ export interface ModulePlan {
   readonly values: readonly RenderValuePlan[];
   readonly calls: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly componentReferences: ReadonlySet<Node>;
+  /** What evaluating one of this module's expressions again would do (`evaluation.ts`). */
+  readonly evaluation: SiteEvaluation;
   /** Calls with one stable host root or the two anchors of one conditional. */
   readonly boundedCalls?: ReadonlyMap<Node, BoundedCallShape>;
   /**
@@ -582,6 +585,8 @@ export interface SourceFlowPlan {
   /** JSX children whose value may be a pending marker, presented through their boundary. */
   readonly presented: ReadonlySet<Node>;
   readonly guards: ReadonlyMap<Expression, SourceInputPlan>;
+  /** Of those, what a callback of an array method returns inside the guard around the call. */
+  readonly rows: ReadonlySet<Expression>;
   readonly patterns: ReadonlyMap<VariableDeclarator, SourceInputPlan>;
   readonly groups: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly calls: readonly { readonly call: Extract<Node, { type: 'CallExpression' }>; readonly read: boolean }[];

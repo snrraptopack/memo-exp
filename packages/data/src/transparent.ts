@@ -7,6 +7,7 @@ import {
   getExtensionStore,
   publishVersions,
   runWithApplicationRuntime,
+  tracking,
   trackRead,
 } from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
@@ -150,6 +151,16 @@ function statusOnly(before: SourceView, after: SourceView): boolean {
   return samePayload && progressed;
 }
 
+/** Whether a request is still to give its value, or another one. */
+function waits(view: SourceView): boolean {
+  return view.pending || view.refreshing || view.streaming || view.status === 'idle';
+}
+
+/** Whether a request still moves, asked without following it. */
+export function sourceWaits(value: ResolvedValue<unknown>): boolean {
+  return waits(sourceView(source(value)));
+}
+
 /** Source transitions participate in the existing computation collector. */
 function trackSourceRead(value: unknown, read: SourceRead): void {
   if (!isSource(value)) {
@@ -172,6 +183,15 @@ export function trackExplicitResourceRead(value: unknown): void {
 }
 
 function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): void {
+  // On a page written as text, a view that reads a request that has not settled is evaluated again
+  // once data came (`runtime/src/text-view.ts`). Only a derivation or a guarded site in it, which is
+  // not evaluated again otherwise, has to follow the request itself.
+  const { text } = getActiveApplicationRuntime().state;
+  if (text !== undefined && waits(sourceView(resource as FetchResource<unknown>))) {
+    text.opened++;
+    if (!tracking()) return;
+  }
+
   const reads = getExtensionStore('aw:source-read-dependencies', () => new WeakMap<object, SourceReadDependency>());
   let dependency = reads.get(resource);
 
@@ -205,8 +225,12 @@ function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): 
           keys.push(created.payloadKey);
         }
 
+        const settling = waits(seen);
         seen = next;
         publishVersions(keys);
+        // A page written as text evaluates what read this again anyway (above).
+        const { text } = runtime.state;
+        if (settling && text !== undefined) text.clock--;
       });
     });
 

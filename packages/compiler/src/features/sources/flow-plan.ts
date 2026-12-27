@@ -10,8 +10,8 @@ import type { BindingNode } from '../../core/graph';
 import { intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { isParameter, runnerOf, type Module, type ResolvedModule } from '../../core/resolve';
 import { functionIn } from '../../core/resolve/functions';
-import { dataApi, SourceQueries } from './classify';
-import { sourceReach, type SourceReach } from './reach';
+import { dataApi, internalSourceCall, SourceQueries } from './classify';
+import { arrayCallbackRoot, sourceReach, type SourceReach } from './reach';
 
 const EMPTY_INPUTS: SourceInputPlan = { reads: [], branches: [] };
 
@@ -372,6 +372,15 @@ export function planSourceFlow(
     }
   }
 
+  // A row's guard inside the one around its `map`, with nothing in it that waits by itself.
+  const rows = new Set([...guards.keys()].filter((root) => {
+    const fn = is.ReturnStatement(module.parentOf(root)) ? runnerOf(module, root) : module.parentOf(root);
+    const around = is.Function(fn) ? arrayCallbackRoot(module, fn) : null;
+    return around !== null && guards.has(around as Expression) && !reach.runsWaiting(module, root)
+      && findAll(root, ['JSXElement', 'JSXFragment', 'NewExpression']).length === 0
+      && findAll(root, 'CallExpression').every((call) => dataApi(module, call.callee) === null && !internalSourceCall(module, call.callee));
+  }));
+
   const elementWaits = (element: Extract<Node, { type: 'JSXElement' }>): boolean => {
     return elements.has(element) || suspends.has(element) || element.openingElement.attributes.some((attribute) => {
       return is.JSXAttribute(attribute) && is.JSXExpressionContainer(attribute.value)
@@ -383,7 +392,7 @@ export function planSourceFlow(
   };
 
   return {
-    payloadReads, memberObjects, presented, guards, patterns, groups, calls, moduleSources, retained, suspends, builders,
+    payloadReads, memberObjects, presented, guards, rows, patterns, groups, calls, moduleSources, retained, suspends, builders,
     bindingBuilders, callbackStatements, elements, shownWaits, elementWaits, markup: planMarkup(module, elements, suspends, guards, reach, isCall),
   };
 }
@@ -671,10 +680,12 @@ function planInputs(
     return { reads, branches: selections };
   }
 
+  const folded = selections.map((branch) => foldBranch(module, branch, reads.filter((read) => !writtenWithin(module, read.value, root)), root));
+
   // A branch whose arms have no inputs selects nothing: lift its `testInputs` directly into the
   // enclosing input list so we skip `sourceBranchInputs`, `sourceChoice`, and the `_sourceChoices` IIFE.
   const keptBranches: SourceBranchInputs[] = [];
-  for (const branch of selections) {
+  for (const branch of folded) {
     if (!selects(branch)) {
       continue;
     }
@@ -691,6 +702,56 @@ function planInputs(
   }
 
   return { reads, branches: keptBranches };
+}
+
+/**
+ * A branch without what is settled before it is chosen. An arm need not ask again for what its test
+ * reads (`row.id === edit.id ? edit.name : row.name`), and where the test waits for nothing, what
+ * both arms read is waited for whichever is taken. An arm left with nothing to wait for then needs
+ * no choice made ahead of the code.
+ */
+function foldBranch(module: Module, branch: SourceBranchInputs, known: SourceInputPlan['reads'], root: Node): SourceBranchInputs {
+  const steady = (reads: SourceInputPlan['reads']) => reads.filter((read) => !writtenWithin(module, read.value, root));
+  const without = (plan: SourceInputPlan, settled: SourceInputPlan['reads']): SourceInputPlan => {
+    if (!hasInputs(plan)) return plan;
+    const reads = plan.reads.filter((read) => !settled.some((other) => sameRead(module, read, other)));
+    const all = [...settled, ...steady(reads)];
+    return { reads, branches: plan.branches.map((inner) => foldBranch(module, inner, all, root)).filter(selects) };
+  };
+  const testInputs = without(branch.testInputs, known);
+  const settled = [...known, ...steady(testInputs.reads)];
+
+  if (branch.kind === 'switch') {
+    return {
+      ...branch,
+      testInputs,
+      cases: branch.cases.map((entry) => ({ ...entry, testInputs: without(entry.testInputs, settled), body: without(entry.body, settled) })),
+    };
+  }
+
+  const consequent = without(branch.consequent, settled);
+  const alternate = without(branch.alternate, settled);
+  // A test that waits keeps its order: a failure only the arms can meet is not shown before it.
+  const both = hasInputs(testInputs) ? []
+    : steady(consequent.reads).filter((read) => alternate.reads.some((other) => sameRead(module, read, other)));
+  if (both.length === 0) {
+    return { ...branch, testInputs, consequent, alternate };
+  }
+
+  return {
+    ...branch,
+    testInputs: { ...testInputs, reads: [...testInputs.reads, ...both] },
+    consequent: without(consequent, both),
+    alternate: without(alternate, both),
+  };
+}
+
+/** Whether evaluating `root` gives the name `value` reads another value, outside its functions too. */
+function writtenWithin(module: Module, value: Node, root: Node): boolean {
+  const binding = module.referenceOf(value as never)?.binding ?? null;
+  return binding === null || binding.references.some((reference) => {
+    return reference.isWrite && reference.file === module && reference.node.start >= root.start && reference.node.end <= root.end;
+  });
 }
 
 function hasInputs(plan: SourceInputPlan): boolean {

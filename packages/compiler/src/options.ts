@@ -29,6 +29,13 @@ export interface CompileModulesOptions {
    */
   readonly routedEnvironment?: 'client' | 'server';
   /**
+   * In a server build: every page is sent once it is complete, so each component is compiled to the
+   * program that writes such a page and to no other (`core/emit/whole-pages.ts`). A page that streams,
+   * and `renderToString`, then fail. `detect` asks the server code in this graph
+   * (`server/whole-pages.ts`), which an application's build passes. Default false: both programs.
+   */
+  readonly wholePages?: boolean | 'detect';
+  /**
    * The path prefix the application is served below (`/app` or `/app/`), as Vite's `base`. Route
    * links are written with it in front, and the route table mounts the router there
    * (`wiki/compiler/routes.md`, "Base path"). Default `/`: nothing is added.
@@ -56,6 +63,13 @@ export interface CompileModulesOptions {
    * Return `false` for a module outside the compiled set, or `undefined` to use the default.
    */
   readonly resolveImport?: (specifier: string, importer: string) => string | false | undefined;
+  /**
+   * Whether an import the graph does not compile brings in no requests of its own: a package that
+   * neither uses the data package nor depends on one that does (`wiki/compiler/sources.md`, "What a
+   * package can bring"). Such an import leaves the values of the app's other code free of readiness.
+   * A project answers from the installed manifests. Default: any import may bring them.
+   */
+  readonly makesNoSources?: (specifier: string, importer: string) => boolean;
   /** The confirmed project path of a stylesheet, when the host can name it from another module. */
   readonly resolveStylesheet?: (specifier: string, importer: string) => string | undefined;
   /**

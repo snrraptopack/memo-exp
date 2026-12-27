@@ -1,5 +1,5 @@
 /** Remove the generated locals a body turned out not to use. */
-import type { Statement } from 'yuku';
+import type { Node, Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../syntax';
 
@@ -50,6 +50,11 @@ export function withoutUnusedLocals(body: readonly Statement[], candidates: read
     for (const read of reads(entry)) used.add(read);
   }
   return body.filter((entry) => !dropped.has(entry));
+}
+
+/** Whether `node` reads one of `names`. */
+export function readsAny(node: Node, names: readonly string[]): boolean {
+  return names.length > 0 && findAll(node, 'Identifier').some((identifier) => names.includes(identifier.name));
 }
 
 /** The initializer of a local whose node a server view does not have (`template.ts`). */

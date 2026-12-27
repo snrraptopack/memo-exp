@@ -316,7 +316,13 @@ export function emitMemos(
         // Reading a name or creating a function does nothing, and neither `{ token }` nor
         // `{ run() {} }` has a value that could be anything else.
         if (changing.includes(field) || is.Identifier(field.value) || is.Function(field.value)) continue;
-        replacements.set(field.value, expression('void 0'));
+        // A guarded object is first made here, once what it reads has loaded: then every field is.
+        const waits = memo.declarator.init !== null && replayReplacements.has(memo.declarator.init) && is.Identifier(memo.declarator.id);
+        replacements.set(field.value, waits
+          ? expression('$$runtime.hasFields($$target) ? void 0 : $$value', {
+            runtime, target: (memo.declarator.id as { name: string }).name, value: copy(field.value, replayReplacements),
+          })
+          : expression('void 0'));
       }
 
       const declarator = copy(memo.declarator, replacements);

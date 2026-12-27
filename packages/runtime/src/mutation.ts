@@ -435,9 +435,21 @@ function stamp(object: object): void {
   if (timed) editedAt.set(object, ++clock);
 }
 
+/** The time a setup is given for its own instead of now (`mutationTimeOf`). */
+let earlier: number | null = null;
+
 export function mutationTime(): number {
   timed = true;
-  return clock;
+  return earlier ?? clock;
+}
+
+/**
+ * `mutationTime` answers `time` until this is given null: for a component whose instance is made
+ * after it was printed (`text-view.ts`, `UnmadeEntry`). It looks at what it was given as of that
+ * print, so its own rules find what an edit since then changed.
+ */
+export function mutationTimeOf(time: number | null): void {
+  earlier = time;
 }
 
 /** Whether an observed edit since `time` changed `value` or data reachable from it. */
@@ -962,14 +974,16 @@ const forgetTouchable = new FinalizationRegistry<WeakRef<object>>((reference) =>
 });
 /**
  * The live application runtimes. Each is told what changed: any of them may read touchable data,
- * a package's object included, whichever runtime first made it touchable.
+ * a package's object included, whichever runtime first made it touchable. An array, not a `Set`,
+ * which would keep finished server renders alive (`pendingResets`, `build-scope.ts`).
  */
-const liveRuntimes = new Set<ApplicationRuntime>([getActiveApplicationRuntime()]);
+const liveRuntimes: ApplicationRuntime[] = [getActiveApplicationRuntime()];
 onRuntimeCreated((runtime) => {
-  liveRuntimes.add(runtime);
+  liveRuntimes.push(runtime);
 });
 onRuntimeDisposed((runtime) => {
-  liveRuntimes.delete(runtime);
+  const at = liveRuntimes.lastIndexOf(runtime);
+  if (at >= 0) liveRuntimes.splice(at, 1);
 });
 /** Reads of package imports and of globals no host defines, read again at each check. */
 const foreignSources: (() => readonly unknown[])[] = [];
@@ -1111,7 +1125,8 @@ function checkTouchable(): void {
   }
   if (changed.size === 0) return;
   for (const object of changed) stamp(object);
-  for (const runtime of liveRuntimes) {
+  // Copied: what an application runs when it hears of a change can start or end one.
+  for (const runtime of [...liveRuntimes]) {
     runInApplicationRuntime(runtime, () => notifyAliases({ one: null, many: changed }, { kind: 'unknown' }));
   }
 }
@@ -1765,6 +1780,15 @@ export function mergeFields(
     if (key !== false) mutationTarget(current, key, notify).value = next[key];
   }
   return current;
+}
+
+/**
+ * Whether `mergeFields` has an object to keep. One that waited for a source has not been made, so
+ * the fields that are computed once are computed with it: `{ user, at: 1 }` lost `at` before
+ * 2026-12-27 when `user` loaded.
+ */
+export function hasFields(current: unknown): boolean {
+  return isPlainObject(current);
 }
 
 function isPlainObject(value: unknown): boolean {

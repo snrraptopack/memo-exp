@@ -5,6 +5,7 @@
  */
 import { isServerPage } from './page-definition';
 import { assertNothingLost, hostJson, hostText, inDevelopment, jsonResponse, textResponse, type HeaderValues } from './json-check';
+import { jsonCopy } from './json-copy';
 import type { ServerContext, ServerRoute } from './http-router';
 
 /**
@@ -137,6 +138,24 @@ export function normalizeHandlerResult(value: unknown, cacheControl?: string): R
   if (typeof value === 'string') return hostText(value, known.textValues) ?? textResponse(value, { headers: known.text });
   if (value instanceof ReadableStream) return new Response(value, { headers: known.own });
   return hostJson(value, known.jsonValues) ?? jsonResponse(value, known.own === undefined ? undefined : { headers: known.own });
+}
+
+/** Where the page's own request finds what it was answered, without reading it (`data/src/serialization.ts`). */
+const ANSWER = Symbol.for('auwla:answer');
+
+/** The same for a page's own call, whose answer stays in the process: with the value it reads and its text. */
+export function answerToPage(value: unknown, cacheControl: string): Response {
+  if (value === null || typeof value !== 'object' || value instanceof Response || value instanceof ReadableStream) {
+    return normalizeHandlerResult(value, cacheControl);
+  }
+  const data = jsonCopy(value);
+  // Its `toJSON` gave nothing: `Response.json` says so.
+  if (data === undefined) return normalizeHandlerResult(value, cacheControl);
+  const text = JSON.stringify(data);
+  const { jsonValues } = headersFor(cacheControl);
+  const response = hostText(text, jsonValues) ?? textResponse(text, { headers: jsonValues });
+  if (data !== null && typeof data === 'object') Reflect.set(response, ANSWER, { data, text });
+  return response;
 }
 
 interface KnownHeaders {

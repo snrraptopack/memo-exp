@@ -186,6 +186,8 @@ calls for a template's nodes. Instead (`packages/runtime/src/adoption.ts`):
    (`writeCreations`, `packages/server/src/creation-numbers.ts`), and `<!--[N/-->` for one HTML cannot
    hold, such as an empty text. A template with several roots numbers them `N.0`, `N.1`. Only output
    that cloned a template is numbered, so the old compiler's HTML is unchanged.
+   A page sent whole writes them shorter, from the element around each, and leaves out what the browser
+   makes itself (`wiki5/text.md`, "The numbers in the HTML").
 3. **Pool them.** Before the program runs, the browser detaches every numbered node into a pool
    (`collectCreations`). What is left of each is its template's own nodes, in the shape its clone has.
    A row the program put straight in a `<table>` parses inside a `<tbody>` the parser opens after

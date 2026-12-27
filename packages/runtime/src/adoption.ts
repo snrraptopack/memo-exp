@@ -364,31 +364,47 @@ function withoutParsedWrapper(parent: Node, node: Node, unmarked: boolean): Node
  * the numbers. `<!--[N/-->` stands for a created node HTML cannot hold, such as an empty text:
  * that creation makes a new one. `<!--[N^-->` is a made table wrapper (`withoutParsedWrapper`).
  */
-export function collectCreations(start: Node | null, end: Node | null, pool: Map<string, Node>): void {
+export function collectCreations(start: Node | null, end: Node | null, pool: Map<string, Node>, base = ''): void {
   let node = start;
+  /** The last number among these siblings, which `.` alone continues (`text-numbers.ts`, `NEXT_ROW`). */
+  let last = '';
   while (node !== null && node !== end) {
     let next = node.nextSibling;
     if (node.nodeType === 8) {
-      const number = /^\[(\d[\da-z:]*(?:\.\d+)?)([/^]?)$/.exec((node as Comment).data);
+      const number = wholeNumber((node as Comment).data, base, last);
       if (number !== null) {
+        last = number[0];
         // A server page's HTML (`content-region.ts`) is one creation; the numbers inside it are
         // its own render's, which this program's must not meet.
         const page = isPageAnchor(node.previousSibling);
         const parent = node.parentNode!;
         parent.removeChild(node);
-        if (number[2] !== '/' && next !== null && next !== end) {
-          const created = withoutParsedWrapper(parent, next, number[2] === '');
+        if (number[1] !== '/' && next !== null && next !== end) {
+          const created = withoutParsedWrapper(parent, next, number[1] === '');
           next = created.nextSibling;
           created.parentNode!.removeChild(created);
-          pool.set(number[1]!, created);
-          if (!page) collectCreations(created.firstChild, null, pool);
+          pool.set(last, created);
+          if (!page) collectCreations(created.firstChild, null, pool, last.slice(0, last.lastIndexOf(':') + 1));
         }
       }
     } else if (node.nodeType === 1) {
-      collectCreations(node.firstChild, null, pool);
+      collectCreations(node.firstChild, null, pool, base);
     }
     node = next;
   }
+}
+
+/**
+ * A creation's number from its comment, and what follows it (`/` or `^`), or null for another comment.
+ * One that starts with `.` is written from the numbered element around it, whose region is `base`. Either
+ * can leave out the `:0` of a region's first node. `.` alone is the row after `last`.
+ */
+function wholeNumber(data: string, base: string, last: string): readonly [id: string, end: string] | null {
+  if (data === '.') return [last.replace(/r(\d+)(v?:0)$/, (_row, index, rest) => `r${Number(index) + 1}${rest}`), ''];
+  const number = /^([[.])(\d[\da-z:]*)((?:\.\d+)?)([/^]?)$/.exec(data);
+  if (number === null) return null;
+  const id = number[2]!;
+  return [`${number[1] === '[' ? '' : base}${id}${/[a-z]\d*$/.test(id) ? ':0' : ''}${number[3]!}`, number[4]!];
 }
 
 /** The anchor a value slot opens before a server page (`render-value.ts`, `writePage`). */
@@ -405,7 +421,7 @@ function isPageAnchor(node: Node | null): boolean {
  */
 export function carriesCreations(open: Node): boolean {
   for (let node = open.nextSibling; node !== null; node = node.nextSibling) {
-    if (node.nodeType === 8 && /^\[\d/.test((node as Comment).data)) return true;
+    if (node.nodeType === 8 && /^[[.]\d/.test((node as Comment).data)) return true;
   }
   return false;
 }

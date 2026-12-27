@@ -56,6 +56,8 @@ export interface Resolved {
   usedOutside(module: Module, binding: Binding | null): boolean;
   /** Whether the module is declared server-only code (the `serverOnly` option): backend code. */
   serverOnly(module: Module): boolean;
+  /** Whether an import from outside the graph brings in no requests of its own (`makesNoSources`). */
+  makesNoSources(module: Module, specifier: string): boolean;
 }
 
 /**
@@ -130,6 +132,9 @@ export function resolve(parsed: readonly ParsedModule[], options: CompileModules
     modules, globals, writesOf,
     usedOutside: outsideUses(modules, options.entries),
     serverOnly: declaredServerOnly(modules, options.serverOnly ?? []),
+    makesNoSources: (module, specifier) => {
+      return options.makesNoSources?.(specifier, byModule.get(module)?.path ?? '') === true;
+    },
   };
 }
 

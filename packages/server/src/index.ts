@@ -28,6 +28,7 @@ import type { RenderSettlement } from './session';
 
 export { serverRootId, type ServerComponent } from './root-id';
 export { integrateApplication, type ServerIntegration } from './integration';
+import type { TextRoot } from './page-definition';
 export type { RenderSettlement } from './session';
 
 export interface RenderPayload {
@@ -114,6 +115,12 @@ export interface RenderOptions {
    * clean HTML for hosts that never hydrate.
    */
   markers?: boolean;
+  /**
+   * @internal Write the page as text (`runtime/src/text-view.ts`). A renderer that gives a page
+   * whole sets it itself; `renderToString`, which a build runs to see what a page attaches, only
+   * when it is asked. A server page gives the component and props its own root stands for.
+   */
+  text?: boolean | TextRoot;
 }
 
 export { escapeJsonForScriptTag } from './json-script';

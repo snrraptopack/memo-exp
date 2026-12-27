@@ -25,9 +25,12 @@ import { childSlot, createRenderValue, disposeSlot, type RenderOwner, type Rende
 import { isServerView, rendersViews, type ServerView } from './view';
 import { serverViews } from './view-bridge';
 
+/** What a server holds a block's tags in: a view, or a text view. */
+type Tags = Pick<ServerView, 'elements'>;
+
 /** One mounted `<head>` block. */
 interface Block {
-  readonly holder: DocumentFragment | ServerView;
+  readonly holder: DocumentFragment | Tags;
   readonly depth: number;
   readonly order: number;
 }
@@ -53,6 +56,7 @@ function store(): HeadStore {
 }
 
 const HEAD_PROGRAM: RenderProgram = {
+  head: (holder, owner) => addBlock(holder, owner),
   mount(values, owner) {
     // Off the page: a fragment, one creation as an element was, so numbering is unchanged. On a
     // server, a view of the anchor taking the same two numbers holds the block (`viewHead`).
@@ -77,8 +81,7 @@ const HEAD_PROGRAM: RenderProgram = {
     }
     show(values[0]);
     const state = store();
-    const block: Block = { holder, depth: depthOf(owner), order: ++state.order };
-    state.blocks.add(block);
+    const remove = addBlock(holder, owner);
     reconcile(state);
     return {
       nodes: [],
@@ -88,12 +91,19 @@ const HEAD_PROGRAM: RenderProgram = {
       },
       dispose() {
         release();
-        state.blocks.delete(block);
+        remove();
         reconcile(state);
       },
     };
   },
 };
+
+function addBlock(holder: Block['holder'], owner: RenderOwner): () => void {
+  const state = store();
+  const block: Block = { holder, depth: depthOf(owner), order: ++state.order };
+  state.blocks.add(block);
+  return () => { state.blocks.delete(block); };
+}
 
 /** What `<head>…</head>` in markup compiles to. */
 export function headValue(children: unknown): object {
@@ -139,8 +149,8 @@ function elementsOf(parent: Node): Element[] {
 }
 
 /** A block's tags. On a server they are written in views, which give their elements to read. */
-function tagsOf(holder: DocumentFragment | ServerView): Element[] {
-  if (isServerView(holder)) return holder.elements();
+function tagsOf(holder: Block['holder']): Element[] {
+  if ('elements' in holder) return holder.elements();
   const tags: Element[] = [];
   for (const node of Array.from(holder.childNodes)) {
     if (isServerView(node)) tags.push(...node.elements());

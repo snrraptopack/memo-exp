@@ -1442,3 +1442,36 @@ it('routes item.id === selected in O(1) as well as selected === item.id', async 
   // Only the deselected row (1) and newly selected row (3) re-evaluated.
   expect(updated).toEqual([1, 3]);
 });
+
+// A row has no instance, so it cannot hold the pending policy its component would give what waits.
+// Each of these failed to compile: the row's program named a `_sourcePolicy` nothing declared.
+it.each([
+  ['shows another component', `
+    function Name({ x }) { return <b>{x}</b>; }
+    function Row({ x }) { return <li><Name x={x} /></li>; }`],
+  ['shows data the module reads', `
+    const team = $fetch('/team');
+    function Row({ x }) { return <li>{x}{team.name}</li>; }`],
+])('compiles a list of a component that %s, where the page reads data', (_what, components) => {
+  const source = `import { $fetch } from '@auwla/data';${components}
+    export function App() {
+      let rows = [1, 2];
+      const user = $fetch('/user');
+      return <main onClick={() => { rows = []; }}><ul>{rows.map((row) => <Row key={row} x={row} />)}</ul>{user.name}</main>;
+    }`;
+  for (const routedEnvironment of ['client', 'server'] as const) {
+    const { './App.tsx': code } = compileModules({ './App.tsx': source }, { routedEnvironment, resolveImport: () => false });
+    expect(code).toContain('App');
+  }
+});
+
+it('keeps a compiled row for a component that waits for nothing, where the page reads data', () => {
+  const { './App.tsx': code } = compileModules({ './App.tsx': `import { $fetch } from '@auwla/data';
+    function Row({ x }) { return <li>{x.name}</li>; }
+    export function App() {
+      let rows = [{ id: 1, name: 'a' }];
+      const user = $fetch('/user');
+      return <main onClick={() => { rows = []; }}><ul>{rows.map((row) => <Row key={row.id} x={row} />)}</ul>{user.name}</main>;
+    }` }, { resolveImport: () => false });
+  expect(code).toContain('_Row_row');
+});

@@ -9,6 +9,7 @@ import { is } from 'yuku/utils';
 import { findAll, type Module } from '../syntax';
 import { isReactive, type BindingNode, type SemanticGraph } from '../graph';
 import { variableDeclaration, type InputQueries } from '../graph/inputs';
+import { planEvaluation } from './evaluation';
 import { isWrittenGlobal, runnerOf, type ResolvedModule } from '../resolve';
 import { functionValue, type FunctionNode } from '../resolve/functions';
 import { isTrackedGlobal, planGlobalAccesses } from '../resolve/globals';
@@ -356,6 +357,7 @@ function planModule(
       const fn = functionValue(module, reference.node);
       return fn !== null && components.has(fn) ? [reference.node] : [];
     })),
+    evaluation: planEvaluation(graph, queries, entry, sourceFlow !== undefined),
   };
 }
 

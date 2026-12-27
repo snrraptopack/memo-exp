@@ -38,11 +38,37 @@ export interface NativePackageResolver {
    * package (so hosts do not fall through and compile local `file:` packages); otherwise undefined.
    */
   resolve(specifier: string, importer: string): string | false | undefined;
+  /**
+   * Whether `specifier` names an installed ordinary package that cannot make a request of its own:
+   * neither it nor any package it depends on names one of Auwla's. Its code then runs opaque, and
+   * holds only the requests the app hands it, which the compiler sees.
+   */
+  makesNoSources(specifier: string, importer: string): boolean;
 }
 
 /** A resolver that remembers what it learns of each folder, for one build or a dev server's life. */
 export function nativePackageResolver(): NativePackageResolver {
   const packages = new Map<string, FoundPackage>();
+  const plain = new Map<string, boolean>();
+
+  /** Whether the installed package at `directory` stays clear of Auwla, all the way down. */
+  function clearOfAuwla(directory: string): boolean {
+    const known = plain.get(directory);
+    if (known !== undefined) return known;
+    // Packages can depend on each other: a cycle is judged by the rest of what they name.
+    plain.set(directory, true);
+
+    const manifest = insideNodeModules(directory) ? readManifest(directory) : null;
+    const clear = manifest !== null && dependencyNames(manifest, false).every((name) => {
+      if (name.startsWith('@auwla/')) return false;
+      const installed = installedDirectory(name, directory);
+      return installed === null || clearOfAuwla(realpathSync.native(installed));
+    });
+    // Within a cycle an earlier answer may have counted on this one.
+    if (!clear) plain.clear();
+    plain.set(directory, clear);
+    return clear;
+  }
 
   function packageAt(directory: string, name: string): FoundPackage {
     let found = packages.get(directory);
@@ -64,6 +90,11 @@ export function nativePackageResolver(): NativePackageResolver {
       const found = packageAt(realpathSync.native(installed), name);
       if (found.kind === 'ordinary') return false;
       return found.entries.get(`.${specifier.slice(name.length)}`);
+    },
+    makesNoSources(specifier, importer) {
+      const name = packageNameOf(specifier);
+      const installed = name === undefined || name.startsWith('@auwla/') ? null : installedDirectory(name, dirname(importer));
+      return installed !== null && clearOfAuwla(realpathSync.native(installed));
     },
   };
 }

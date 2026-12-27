@@ -17,6 +17,7 @@ import {
   resolvedValueSnapshot,
   resolvedValuesError,
   retryResolvedValues,
+  sourceWaits,
   sourcesNotReady,
   trackExplicitResourceRead,
   UnresolvedDataReadError,
@@ -49,15 +50,31 @@ export class WaitingSourceInputs {
 const replacements = new WeakSet<object>();
 /** On the frame it runs in: every guard has one, so a map of them cost as much as the guard. */
 const EVALUATION = Symbol('auwla:source-evaluation');
+/**
+ * On the frame it ran in, an evaluation that ended: the next guard there takes it. A component
+ * guards each site that reads a request, one after the other, and a scope and a frame for each
+ * were a fifth of what a small page's render allocated.
+ */
+const SPARE = Symbol('auwla:spare-evaluation');
+
+interface EvaluationFrame {
+  /** Set by the runtime (`captureBuildScope`). */
+  readonly captured?: boolean;
+  [EVALUATION]?: SourceEvaluation;
+  [SPARE]?: SourceEvaluation;
+}
 
 /** One guarded computation, and what kept it from running, which most have none of. */
 export class SourceEvaluation {
   readonly scope: BuildScope = createBuildScope(false, true);
-  readonly frame: BuildFrame = this.scope.enter();
+  frame!: BuildFrame;
   blocked: Set<WaitingSourceInputs> | undefined;
 
-  constructor() {
-    (this.frame as { [EVALUATION]?: SourceEvaluation })[EVALUATION] = this;
+  open(): this {
+    this.frame = this.scope.enter();
+    (this.frame as EvaluationFrame)[EVALUATION] = this;
+    this.blocked = undefined;
+    return this;
   }
 
   block(waiting: WaitingSourceInputs): void {
@@ -78,7 +95,14 @@ function surroundingEvaluation(): SourceEvaluation | undefined {
 }
 
 export function beginSourceEvaluation(): SourceEvaluation | undefined {
-  return isSourceComputation() ? new SourceEvaluation() : undefined;
+  if (!isSourceComputation()) return undefined;
+
+  const around = currentBuildFrame() as EvaluationFrame;
+  const evaluation = around[SPARE] ?? new SourceEvaluation();
+
+  around[SPARE] = undefined;
+
+  return evaluation.open();
 }
 
 export function recordSourceWaiting(value: WaitingSourceInputs): void {
@@ -99,6 +123,14 @@ export function finishSourceEvaluation(evaluation: SourceEvaluation | undefined)
   const waiting = evaluation.blocked === undefined ? undefined : waitingSourceInputs([...evaluation.blocked]);
 
   evaluation.scope.leave(evaluation.frame);
+  evaluation.blocked = undefined;
+
+  const around = currentBuildFrame() as EvaluationFrame | null;
+
+  // Code that continues later, as after an authored `await`, can come back to a captured frame.
+  if (around !== null && (evaluation.frame as EvaluationFrame).captured !== true) {
+    around[SPARE] = evaluation;
+  }
 
   if (waiting !== undefined) {
     recordSourceWaiting(waiting);
@@ -263,6 +295,21 @@ export function recordSourceBuilder<T>(step: SourceBuilderReadiness, result: T):
   return result;
 }
 
+/**
+ * Whether a component given `props` can be printed without an instance on a server
+ * (`compiler/src/core/emit/flat-component.ts`): what it is given has its data, and the component
+ * around it follows any it reads itself. Asked first, so that none of its calls runs for nothing.
+ */
+export function printsWithoutInstance(props: Readonly<Record<string, unknown>>): boolean {
+  if (!isSourceComputation()) return false;
+  for (const name in props) {
+    const value = props[name];
+    if (value === null || (typeof value !== 'object' && typeof value !== 'function')) continue;
+    if (value instanceof WaitingSourceInputs || (isResolvedSource(value) && sourceWaits(value as ResolvedValue<unknown>))) return false;
+  }
+  return true;
+}
+
 export function sourceBuilderWaiting(inputs: () => readonly unknown[]): WaitingSourceInputs | undefined {
   return isSourceComputation() ? waitingSourceInputs(inputs()) : undefined;
 }
@@ -343,6 +390,23 @@ export function whenSourceInputs<T>(readInputs: () => readonly unknown[], comput
   }
 
   return finishSourceEvaluation(evaluation) ?? value as T;
+}
+
+/**
+ * `whenSourceInputs` for what a callback returns for one element of an array, where the call has a
+ * guard around it (`compiler/src/features/sources/flow-plan.ts`, `rows`). Nothing in `compute`
+ * waits by itself, so that guard's evaluation serves every row: it hears here what a row waits for,
+ * and catches a read this one did not name.
+ */
+export function whenRowInputs<T>(readInputs: () => readonly unknown[], compute: () => T): T | WaitingSourceInputs {
+  const waiting = waitingSourceInputs(readInputs());
+
+  if (waiting === undefined || !isSourceComputation()) {
+    return compute();
+  }
+
+  recordSourceWaiting(waiting);
+  return waiting;
 }
 
 /**

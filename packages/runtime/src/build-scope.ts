@@ -117,20 +117,24 @@ onRuntimeDisposed((runtime) => {
  * microtask for all of them: a queued microtask keeps the async context it was queued in, which
  * holds the render's runtime, so one per render kept each server render alive until the caller's
  * job ended, and a loop of synchronous renders grew the heap by every one.
+ *
+ * An array, replaced once taken, and not a `Set`: V8 links the table a `Set` clears to the one
+ * after it, so one finished render that outlived a young collection kept every later one alive
+ * until the next full collection. Collecting then cost more than rendering.
  */
-const pendingResets = new Set<BuildStore>();
+let pendingResets: BuildStore[] = [];
 
 function queueReset(store: BuildStore): void {
   if (store.queued) return;
   store.queued = true;
-  pendingResets.add(store);
-  if (pendingResets.size === 1) globalThis.queueMicrotask(resetPending);
+  pendingResets.push(store);
+  if (pendingResets.length === 1) globalThis.queueMicrotask(resetPending);
 }
 
 function resetPending(): void {
   // A reset may enter a scope again (an abandoned setup's cleanup), which queues anew.
-  const stores = [...pendingResets];
-  pendingResets.clear();
+  const stores = pendingResets;
+  pendingResets = [];
   for (const store of stores) {
     store.queued = false;
     reset(store);

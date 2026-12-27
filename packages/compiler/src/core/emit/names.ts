@@ -82,6 +82,8 @@ export function bitmaskBumpStatements(
 
 export class Names {
   readonly #taken = new Set<string>();
+  /** Where the numbers of a base go on: those before are taken, and a name is never given back. */
+  readonly #next = new Map<string, number>();
   readonly #owned = new Map<Node, Map<string, string>>();
   /**
    * Module-level declarations made while emitting nested code (a template's
@@ -105,9 +107,11 @@ export class Names {
 
   /** A fresh name based on `base`. */
   fresh(base: string): string {
-    let name = base;
-    for (let counter = 2; this.#taken.has(name); counter++) name = `${base}${counter}`;
+    let counter = this.#next.get(base) ?? 1;
+    let name = counter === 1 ? base : `${base}${counter}`;
+    while (this.#taken.has(name)) name = `${base}${++counter}`;
     this.#taken.add(name);
+    this.#next.set(base, counter + 1);
     return name;
   }
 

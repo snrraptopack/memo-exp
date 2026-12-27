@@ -290,7 +290,7 @@ function missing(index: number): never {
 }
 
 /** A text site's placeholder is an empty text node; a region's is a comment. */
-function describe(template: Template, index: number, texts: ReadonlySet<number>): Expression {
+export function describe(template: Template, index: number, texts: ReadonlySet<number>): Expression {
   const node = template.nodes[index]!;
   if (node.kind === 'text') return stringLiteral(node.text);
   if (node.kind === 'placeholder') return texts.has(index) ? stringLiteral('') : b.Literal({ value: null, raw: 'null' });

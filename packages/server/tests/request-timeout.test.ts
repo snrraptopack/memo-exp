@@ -122,10 +122,14 @@ describe('requestTimeout', () => {
       try {
         let cancelled = 0;
         const streaming = () => new Response(new ReadableStream({ cancel() { cancelled++; } }));
-        const lateBody = inTime(request, Promise.resolve(new Response('x')), async () => { await Bun.sleep(40); return streaming(); });
-        const lateFailure = inTime(request, Promise.resolve(new Response('x')), async () => { await Bun.sleep(40); throw new Error('too late'); });
+        // Both finish once the limit has passed, however late a busy process ran the timers: with a
+        // sleep of 40 ms instead, a full run could finish them before the limit of 20.
+        const passed = Promise.withResolvers<void>();
+        const lateBody = inTime(request, Promise.resolve(new Response('x')), async () => { await passed.promise; return streaming(); });
+        const lateFailure = inTime(request, Promise.resolve(new Response('x')), async () => { await passed.promise; throw new Error('too late'); });
         expect([(await lateBody).status, (await lateFailure).status]).toEqual([504, 504]);
-        await Bun.sleep(60);
+        passed.resolve();
+        await Bun.sleep(5);
         expect(cancelled).toBe(1);
         expect(unhandled).toEqual([]);
       } finally {

@@ -365,8 +365,10 @@ describe("a suspension's inputs", () => {
       }, { routedEnvironment })['./App.tsx']!;
       const reads = code.match(/readSourceValue\(shape\)\.r/g) ?? [];
       const guarded = code.match(/whenSourceInputs\(\(\) => \[shape\], \(\) => _MD\.createRenderValue\(_renderProgram\d*, \[_data\.readSourceValue\(shape\)\.r\]\)\)/g) ?? [];
-      // `kept` is made again when the shape changes, so its circle is written twice.
-      expect([routedEnvironment, reads.length, guarded.length]).toEqual([routedEnvironment, 3, 3]);
+      // `kept` is made again when the shape changes, so its circle is written twice; a server's text
+      // program (`core/emit/text.ts`) has all of them once more.
+      const written = routedEnvironment === 'server' ? 6 : 3;
+      expect([routedEnvironment, reads.length, guarded.length]).toEqual([routedEnvironment, written, written]);
     }
   });
 });

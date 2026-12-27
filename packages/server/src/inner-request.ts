@@ -14,6 +14,9 @@
 const REAL_REQUEST = Symbol.for('auwla:real-request');
 const ACCEPTED = Symbol.for('auwla:accepts-node-requests');
 
+/** The requests pages make of their own server, whichever kind they are: their answers stay in the process. */
+export const pageRequests = new WeakSet<Request>();
+
 /** What a page's own request carries of the browser's: who asks, and in which language. */
 const FORWARDED_REQUEST_HEADERS = ['cookie', 'authorization', 'accept-language', 'user-agent'];
 

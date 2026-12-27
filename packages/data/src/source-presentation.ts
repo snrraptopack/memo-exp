@@ -28,6 +28,7 @@ import { ownSourceFrame } from './source-scope';
 type RenderProgram = Parameters<typeof createRenderValue>[0];
 type RenderOwner = Parameters<RenderProgram['mount']>[1];
 type RenderEntry = ReturnType<RenderProgram['mount']>;
+type PresentationEntity = Parameters<typeof registerEntity>[0];
 type PresentationEntry = Omit<RenderEntry, 'nodes' | 'update'> & { nodes: Node[]; update(): void };
 
 const programs = new Map<string, RenderProgram>();
@@ -107,6 +108,7 @@ export function createSuspendedSourceValue(
 
 function suspendedProgram(site: string): RenderProgram {
   return {
+    suspends: { site, next: () => nextRegion++, pending: resolvePendingPresentation, own: ownSourceFrame },
     mount(values, owner) {
       const id = `${owner.id}/suspend${nextRegion++}`;
       let read = values[0] as () => unknown;
@@ -116,7 +118,10 @@ function suspendedProgram(site: string): RenderProgram {
       let stamp = mutationTime();
       let region: ReturnType<typeof createPreparedRegion> | undefined;
 
-      const entity = { id, parent: owner.entity?.id ?? null, render: () => update() };
+      // A write to a module wakes what reads any value it derives, a request included. Without a
+      // change the content is not evaluated again: content that itself writes such state would wake
+      // this again each time, for ever. New values from the owner come through `update` below.
+      const entity = { id, parent: owner.entity?.id ?? null, render: () => { if (changedSince(id, computation)) update(); } };
       const batch = createWriteBatch(entity);
       const computation = createComputation(batch.mark, entity);
 
@@ -190,9 +195,22 @@ function suspendedProgram(site: string): RenderProgram {
   };
 }
 
+/** Whether what `computation` read changed. A module derives its values again only for code that renders. */
+function changedSince(id: string, computation: ReturnType<typeof createComputation>): boolean {
+  const scope = createBuildScope();
+  const frame = scope.enter(() => unregisterSubtree(id));
+  const changed = computation.changed();
+  scope.leave(frame);
+  return changed;
+}
+
 /** This small entry owns only a value slot; the runtime owns staging and retry. */
 function presentationEntry(read: () => unknown, owner: RenderOwner, id: string): PresentationEntry {
-  const entity = { id, parent: owner.entity?.id ?? null, render: () => render() };
+  // Woken by a write that changed nothing it read, it is not evaluated again, as the region is not.
+  const entity: PresentationEntity = {
+    id, parent: owner.entity?.id ?? null,
+    render: () => { if (entity.answered === true || changedSince(id, computation)) render(); },
+  };
   const batch = createWriteBatch(entity);
   const scope = createBuildScope();
   const computation = createComputation(batch.mark, entity);
@@ -212,6 +230,7 @@ function presentationEntry(read: () => unknown, owner: RenderOwner, id: string):
       return;
     }
 
+    entity.answered = false;
     const frame = scope.enter(() => unregisterSubtree(id));
 
     ownSourceFrame(frame, id);

@@ -17,11 +17,13 @@ export {
   takeSourceBinding,
   settleSourceStep,
   noteSourceChange,
+  printsWithoutInstance,
   recordSourceBuilder,
   sourceBuilderWaiting,
   noteSourceReplacement,
   waitingSourceInputs,
   WaitingSourceInputs,
+  whenRowInputs,
   whenSourceInputs,
   beginSourceEvaluation,
   finishSourceEvaluation,
@@ -29,6 +31,7 @@ export {
 } from './source-readiness';
 export { captureCreatedSource, describeSourceValue, ownSourceFrame, retainSourceValue } from './source-scope';
 export { ownedSourceEffect } from './source-effects';
+export { answerText } from './serialization';
 export { createSourceComponentValue, createSuspendedSourceValue } from './source-presentation';
 export { createStreamingSource } from './streaming';
 export { createSocketConnection } from './socket';
@@ -40,7 +43,7 @@ export { applyLivePatch, LIVE_PATCH_MAX_DEPTH, LIVE_PATCH_MAX_OPERATIONS } from 
 export type { LiveJsonValue, LivePatchOperation } from './live-patch';
 export { protectLiveSources } from './source-protection';
 export { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from './live-diagnostics';
-export { nextDataRuntimeSettlement } from './runtime-lifetime';
+export { dataRuntimeWaits, followDataRuntimeSources, nextDataRuntimeSettlement } from './runtime-lifetime';
 export { Cancellation } from './request';
 export { jsonLoss, type JsonLoss, type JsonLossOptions } from './json-loss';
 export { checkServerFunctionArguments } from './server-function-arguments';

@@ -457,6 +457,9 @@ export function createRowList(
   /** Active `ReuseRow` hooks from the most recent pure non-closed pass, for `refresh()`. */
   let activeReuse: ReuseRow | null = null;
 
+  /** One more than the largest number a row has had in this list's region (`creation-scope.ts`). */
+  let numbered = 0;
+
   /** Build a new row entry, capturing tracked reads when `reuse !== null`. */
   function makeRow(
     item: unknown, index: number, identity: Identity, rowKey: unknown,
@@ -466,15 +469,19 @@ export function createRowList(
     let entry: RowEntry;
     let time = -1;
     let comp: ReturnType<typeof createComputation> | null = null;
+    // Beside rows made before, whose numbers their nodes keep, a row takes the next one. Before
+    // 2026-12-27 it took its index, which another row could have: the browser kept one of the two.
+    const number = rows.length === 0 ? index : numbered;
+    if (number >= numbered) numbered = number + 1;
     if (reuse === null) {
-      entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
+      entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${number}`, () => create(item, index));
     } else {
       const c = spareComp ?? createComputation();
       spareComp = null;
       time = reuse.time();
       c.begin();
       try {
-        entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
+        entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${number}`, () => create(item, index));
       } finally {
         c.end();
       }

@@ -10,6 +10,7 @@
 import type { Node } from 'yuku';
 import { findAll } from './core/syntax';
 import { CompileError, compilerBug, type CompileWarning } from './core/diagnostics';
+import { sendsWholePages } from './server/whole-pages';
 import { browserGlobalWarnings } from './features/browser-globals';
 import { authoredError, languageOf } from './core/parse/languages';
 import { emitDom } from './core/emit/dom';
@@ -123,6 +124,7 @@ export function compileProgram(
   routeLoads: ReadonlyMap<string, readonly string[]>; warnings: readonly CompileWarning[];
 } {
   const frontend = analyzeFrontend(modules, options, cache?.parsed);
+  if (options.wholePages === 'detect') options = { ...options, wholePages: sendsWholePages(frontend.resolved) };
   try {
     const { routeComponents, routePatterns, routeLoads } = frontend;
     const languageWarnings = frontend.resolved.modules.flatMap((entry) => entry.warnings ?? []);
@@ -154,7 +156,7 @@ function compileAnalyzed(
   let signatures: ReadonlyMap<string, string> | undefined;
   let exportFacts: Map<string, string> | undefined;
   if (cache !== undefined) {
-    exportFacts = computeExportFacts(resolved, graph, planFacts);
+    exportFacts = computeExportFacts(resolved, graph, graph.components, planFacts);
     globalSignature = programInvariantSignature(resolved, options, planFacts.foreignProgram);
     const decision = reusableModules(
       cache,

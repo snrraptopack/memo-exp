@@ -13,12 +13,17 @@ import { withoutUnusedLocals } from './locals';
 import { Names, type ComponentBitmask } from './names';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes } from './template';
+import { emitText } from './text';
+import { defineFlat, emitFlatComponent, handedCalls, planFlatComponent } from './flat-component';
+import { textComponent, withoutMounts, withoutUnread } from './whole-pages';
+import { emitInertText, emitTextComponent, propsParameter, withText } from './text-component';
 import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
 import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/handlers/callbacks';
 import { inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
 import { planForeignCrossings } from '../../features/handlers/foreign-crossings';
 import { countUpdatingSites, emitSites } from './sites';
+import { declaredNames } from '../../features/routes/route-modules';
 import { siteWaits } from '../plan/template';
 import { printGuardedList, type PrintedListInfo } from './printed-fill';
 import type { RouteRead, RouteReads } from './route-runs';
@@ -137,6 +142,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   }
 
   const names = new Names(module, options.routedEnvironment === 'server');
+  const wholePages = names.server && options.wholePages === true;
   for (const capture of plan.capturedExports ?? []) {
     names.reserve(capture.reader);
     names.reserve(capture.observer);
@@ -218,8 +224,13 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     }
     const discarded = is.CallExpression(parent) && parent.callee === reference.node
       && is.ExpressionStatement(module.parentOf(parent));
+    // A component of this module has a text program. One declared in a `namespace` is marked here,
+    // where it is used as a value: the module's own marks can't name it.
+    const found = names.server ? functionIn(module, reference.node) : null;
+    const marked = found !== null && found.file === module && plan.components.has(found.fn);
     replacements.set(reference.node, expression(discarded
       ? '$$runtime.componentSetup($$component)'
+      : marked ? '$$runtime.componentValue($$runtime.defineText($$component))'
       : '$$runtime.componentValue($$component)', {
       runtime, component: reference.node,
     }));
@@ -259,7 +270,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
       plan.sourceFlow === undefined ? undefined : sourceFlow.policyOf(call),
       plan.sourceFlow === undefined ? undefined : data,
       fn !== null && declaredWithFunction(module, tag), notes,
-      options.hot === true ? undefined : plan.boundedCalls?.get(call));
+      options.hot === true ? undefined : plan.boundedCalls?.get(call), names.server);
 
     replacements.set(call, sourceFlow.suspendValue(call, sourceFlow.elementValue(call, value)));
   }
@@ -287,7 +298,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
         continue;
       }
     }
-    const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined && value.sites.some(siteWaits), notes);
+    const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined && value.sites.some(siteWaits), plan.evaluation, notes);
     programs.push(emitted.declaration);
     replacements.set(value.node, sourceFlow.markupValue(value.node, emitted.replacement as Expression));
     if (emitted.printedList !== null) printedLists.set(value.node, emitted.printedList);
@@ -324,6 +335,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   const components = [...plan.components.values()].sort((left, right) => right.fn.start - left.fn.start);
   // A server renders once per request: nothing there goes out of date.
   const staleChecks = (options.staleChecks ?? options.hot === true) && options.routedEnvironment !== 'server';
+  const flats: Statement[] = [];
   for (const component of components) {
     // Its rows have their own factory, and nothing else can call it.
     if (plan.rowOnly?.has(component.fn) === true) {
@@ -335,9 +347,10 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
       const key = componentKey(module, plan.module.path, component.fn);
       keepComponentState(component, module, { key, id: names.of(component.fn, '_id') }, runtime, replacements);
     }
-    let emitted = emitComponent(component, names, runtime, replacements, rowComponents, plan.refs, plan.effects.groups,
+    const storage = sourceReadinessStorage(plan, component.fn, names);
+    const emit = (text?: Parameters<typeof emitComponent>[17]) => emitComponent(component, names, runtime, replacements, rowComponents, plan.refs, plan.effects.groups,
       plan.effects.calls.some((call) => call.owner === component.fn), plan.effects.helperCleanups, data, plan.sourceFlow !== undefined, shared, {
-        storage: sourceReadinessStorage(plan, component.fn, names),
+        storage: storage.map((entry) => copy(entry)),
         blocked: sourceFlow.blockedSteps,
         taken: sourceFlow.takenBindings,
         changed: sourceFlow.changedBindings,
@@ -349,7 +362,27 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
         printedLists: names.server && plan.sourceFlow === undefined && printedLists.size > 0
           ? printedLists
           : undefined,
-      });
+      }, text);
+    let emitted: Node;
+    let flat: Expression | null = null;
+    if (!names.server) {
+      emitted = emit();
+    } else {
+      const planned = planFlatComponent(component, plan, rowComponents);
+      const calls = planned?.calls ?? [];
+      if (wholePages) {
+        const parameters = [names.of(component.fn, '_id'), names.fresh('_parent'), names.fresh('_props')];
+        emitted = textComponent(component, parameters, emit({ props: parameters[2]!, calls }), runtime);
+      } else {
+        emitted = emit();
+        withText(emitted, emit({ props: propsParameter(emitted), calls }));
+      }
+      if (planned !== null) {
+        flat = emitFlatComponent(planned, {
+          names, runtime, external: replacements, rowComponents, data: plan.sourceFlow === undefined ? undefined : data, storage,
+        });
+      }
+    }
     const enclosingFunction = [...module.ancestors(component.fn)].find((ancestor) => {
       return ancestor !== component.fn && is.Function(ancestor);
     });
@@ -360,10 +393,14 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
           runtime, component: emitted, root: stringLiteral(rootId),
         })
         : expression('$$runtime.defineComponent($$component)', { runtime, component: emitted });
+      if (names.server) emitted = expression('$$runtime.defineText($$component)', { runtime, component: emitted });
+      if (flat !== null) emitted = defineFlat(emitted as Expression, flat, runtime);
     } else if (enclosingFunction === undefined && component.fn.id !== null) {
       hoisted.push(statement('$$runtime.defineComponent($$component, $$root);', {
         runtime, component: component.fn.id.name, root: stringLiteral(rootId),
       }));
+      if (names.server) hoisted.push(statement('$$runtime.defineText($$component);', { runtime, component: component.fn.id.name }));
+      if (flat !== null) flats.push(statement('$$define;', { define: defineFlat(b.Identifier({ name: component.fn.id.name }), flat, runtime) }));
     }
     const insideComponent = [...module.ancestors(component.fn)].some((ancestor) => {
       return ancestor !== component.fn && plan.components.has(ancestor);
@@ -373,13 +410,23 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     replacements.set(component.fn, insideComponent ? emitted : finishCopy(emitted));
   }
 
-  hoisted.push(...names.hoisted, ...rowComponents.declarations, ...shareProgramShapes(programs, names));
+  if (wholePages) {
+    const listed = new Set([...printedLists.values()].map(({ program }) => program));
+    withoutMounts([...rowComponents.declarations, ...programs], listed);
+  }
+  const shownBy = [...rowComponents.declarations, ...shareProgramShapes(programs, names)];
+  hoisted.push(...names.hoisted, ...shownBy, ...flats);
   const output = copy(module.program, replacements);
   const sharedBody = shared.moduleBody();
   if (sharedBody !== null) {
     const composed = copy(sharedBody, replacements);
     const directives = composed.filter((node) => is.ExpressionStatement(node) && typeof node.directive === 'string');
     output.body = [...directives, ...composed.filter((node) => !directives.includes(node))] as typeof output.body;
+  }
+  if (wholePages) {
+    // The templates and rows only a view shows.
+    const generated = new Set([...names.templates.values(), ...shownBy.flatMap((entry) => declaredNames(entry))]);
+    hoisted.splice(0, hoisted.length, ...withoutUnread(hoisted, [...output.body, ...trailing], generated));
   }
   // A module's directive prologue must remain before generated declarations.
   let insertion = 0;
@@ -444,6 +491,12 @@ function emitComponent(
     readonly module: import('../syntax').Module;
     readonly printedLists?: ReadonlyMap<Node, PrintedListInfo>;
   },
+  /** Emits the component's text program instead, a block at the start of the ordinary one (`text.ts`). */
+  text?: {
+    readonly props: string;
+    /** The calls of its setup, whose values a flat program can hand it (`flat-component.ts`). */
+    readonly calls: readonly Expression[];
+  },
 ): Node {
   const document = names.fresh('_document');
   const id = names.of(plan.fn, '_id');
@@ -467,7 +520,7 @@ function emitComponent(
     || plan.sources !== undefined;
   const needsBatch = plan.state.length > 0 || ownsWork;
   if (inert(plan, ownsWork || helperCleanups)) {
-    return emitInert(plan, names, runtime, id, parent);
+    return text === undefined ? emitInert(plan, names, runtime, id, parent) : emitInertText(plan, names, runtime, id, rowComponents.evaluation);
   }
   const batch = needsBatch || sourceFlow ? names.fresh('_writes') : null;
   const update = names.fresh('_update');
@@ -638,8 +691,12 @@ function emitComponent(
   const replay = emitWrites(plan.replayWrites, versions, names, runtime, null, replayMutations.replacements, handled, plan.primitive, replayBitmask);
   // One flag per setup segment after a return: whether control reached it.
   const reached = [...new Set(plan.deferred.values())].map(() => names.fresh('_reached'));
-  const memos = emitMemos(plan, versions, names, effects.replacements, replay.replacements, takeovers, runtime, trackKeys,
-    batch === null ? undefined : { batch, entity }, { statements: plan.deferred, flags: reached }, sources.values,
+  const view = text === undefined ? '' : names.fresh('_view');
+  const mounted = text === undefined ? effects.replacements : handedCalls(text.calls, view, effects.replacements);
+  const memos = emitMemos(plan, versions, names, mounted, replay.replacements, takeovers, runtime, trackKeys,
+    // A text program asks its derivations whether they changed; nothing has to tell it.
+    batch === null || text !== undefined ? undefined : { batch, entity },
+    { statements: plan.deferred, flags: reached }, sources.values,
     readiness.blocked, readiness.changed, bitmask);
   const once = (statements: readonly Statement[]): Statement[] => {
     const flag = reached[plan.deferred.get(statements[0]!)!]!;
@@ -651,6 +708,59 @@ function emitComponent(
       alternate: null,
     })];
   };
+  const sourceContext = sourceFlow ? { data, policy: expression('$$policy', { policy: names.of(plan.fn, '_sourcePolicy') }) } : undefined;
+  // The scope's first statements are the same in both programs of a server component.
+  const declarations = (unifiedMask: boolean): Statement[] => [
+    ...reached.map((flag) => statement('let $$flag = false;', { flag })),
+    ...(bitmask === undefined ? [] : [
+      ...bitmask.words.map((word) => statement('let $$dirty = 0;', { dirty: word.dirty })),
+      ...bitmask.words.map((word) => statement(unifiedMask ? 'let $$mask = -1;' : 'let $$mask = 0;', { mask: word.mask })),
+      ...[...bitmask.versioned].map((binding) => statement('let $$version = 0;', { version: versions.get(binding)! })),
+    ]),
+    ...[...trackKeys.values()].map((key) => statement('const $$key = {};', { key })),
+    ...[...trackVersions].map(([binding, reader]) => statement('const $$reader = () => $$version;', {
+      reader, version: versions.get(binding)!,
+    })),
+    ...readiness.storage,
+    ...mutations.declarations,
+    ...replayMutations.declarations,
+    ...writes.declarations,
+    ...replay.declarations,
+  ];
+  if (text !== undefined) {
+    const emitted = emitText(plan.template, plan, {
+      names, runtime, view, versions, replacements: effects.replacements, once, rowComponents,
+      evaluation: rowComponents.evaluation, bitmask, siteInputs: plan.siteInputs,
+      module: printedListContext?.module, printedLists: printedListContext?.printedLists,
+      select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
+      source: sourceContext,
+      whole: true,
+    });
+    return emitTextComponent({
+      names, runtime, view, id, update, scope, setupFrame, updateFrame, bitmask, versions, trackKeys, emitted,
+      batch: batch ?? names.fresh('_writes'), entity,
+      declarations: [
+        statement('const $$own = $$given;', { own: props.parameter, given: text.props }),
+        ...declarations(false),
+      ],
+      roots: plan.mutationRoots,
+      held: (binding) => sources.values.get(binding) ?? b.Identifier({ name: binding.binding.name }),
+      opened: [
+        ...(helperCleanups ? [statement('$$runtime.ownCleanups($$scope, $$id);', { runtime, scope, id })] : []),
+        ...takeovers.declarations,
+        ...effects.declarations,
+        ...(sourceFlow ? [
+          statement('$$data.ownSourceFrame($$frame, $$id);', { data, frame: setupFrame, id }),
+          statement('const $$policy = $$props?.presentation;', { policy: names.of(plan.fn, '_sourcePolicy'), props: props.parameter }),
+        ] : []),
+        ...props.setup,
+        ...memos.setup,
+        ...memos.snapshots,
+        ...props.receive,
+      ],
+      memos: memos.update,
+    });
+  }
   const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace, whole: true });
   const unifiedMask = bitmask !== undefined && !names.server && !sourceFlow && plan.deferred.size === 0
     && countUpdatingSites(plan.sites, plan, versions) >= 3;
@@ -662,7 +772,7 @@ function emitComponent(
     bitmask,
     unifiedMask,
     select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
-    source: sourceFlow ? { data, policy: expression('$$policy', { policy: names.of(plan.fn, '_sourcePolicy') }) } : undefined,
+    source: sourceContext,
   });
   const needsScope = !(plan.quietScope === true
     && groups.length === 0
@@ -672,26 +782,7 @@ function emitComponent(
     && props.setup.length === 0
     && props.receive.length === 0
     && sites.dispose.length === 0);
-  const stateDeclarations = bitmask === undefined
-    ? []
-    : [
-      ...bitmask.words.map((word) => statement('let $$dirty = 0;', { dirty: word.dirty })),
-      ...bitmask.words.map((word) => statement(unifiedMask ? 'let $$mask = -1;' : 'let $$mask = 0;', { mask: word.mask })),
-      ...[...bitmask.versioned].map((binding) => statement('let $$version = 0;', { version: versions.get(binding)! })),
-    ];
-  const body: Statement[] = [
-    ...reached.map((flag) => statement('let $$flag = false;', { flag })),
-    ...stateDeclarations,
-    ...[...trackKeys.values()].map((key) => statement('const $$key = {};', { key })),
-    ...[...trackVersions].map(([binding, reader]) => statement('const $$reader = () => $$version;', {
-      reader, version: versions.get(binding)!,
-    })),
-    ...readiness.storage,
-    ...mutations.declarations,
-    ...replayMutations.declarations,
-    ...writes.declarations,
-    ...replay.declarations,
-  ];
+  const body: Statement[] = declarations(unifiedMask);
   if (needsScope) {
     if (batch !== null) {
       // Setup already owns collectors and can mount children. `openComponent` creates

@@ -258,6 +258,9 @@ All paths below are under `packages/compiler/`. This is test code only.
   static part showed at once with only its data pending (case "a suspended element given a new key
   is prepared again behind the pending policy"). A route region keys its content this way, so a new
   param prepares a suspended page again.
+- A `suspend` region woken by a write asks whether anything it read changed before it evaluates its
+  content again (2026-12-27). A write to a module wakes every reader of what the module derives, so content
+  that writes such state woke itself for ever (`server/tests/text-evaluation.test.ts`).
 - A `suspend` region prepares its active subtree off-screen and publishes together on initial mount.
   Its refs/effects run only on publication. Inactive branches and unused sources
   do not block publication. Child-owned sources and sources consumed by active
@@ -703,6 +706,56 @@ its attributes' guards left none, and reading the value threw (a review of #28, 
 to the attribute: `<Group pending={Spinner}><g><circle r={shape.r} /></g></Group>` showed
 `r="[object Object]"` until the shape came, and no spinner. `packages/vite/tests/loaded-page-built.test.ts`
 has a browser take over such a page, in each way it can be sent.
+
+### Callbacks of array methods (2026-12-27)
+
+    const rows = list.rows.map((row) => row.id === edit.id ? { ...row, name: edit.name } : row);
+    … rows.map((row) => <li key={row.id}>{row.name}<b>{row.score}</b></li>)
+
+`map`'s callback waits for `edit`, so it returns a marker while `edit` loads. The proof counted it as a
+function unknown code calls, whose result reached unknown code: both flags were set, and every value of
+every row, in every component of the app, had a guard of its own. On a page of 100 such rows they were half
+the time of the render.
+
+A callback that waits also **blocks the guard around it** (`recordSourceWaiting`), which then gives its own
+marker, so nobody sees the array `map` made. A native array method called by name (`method-facts.ts`) is
+therefore followed like a function of the graph (`arrayCallback`, `reach.ts`):
+
+- it waits where its callback does, at that call and nowhere else;
+- what its callback returns sets the flag only when it is a source itself (`ids.map((id) => $fetch(…))`),
+  or when the array does not go straight to a guarded place (`guardedRoot`): a declaration, a JSX child or
+  attribute, a return, through other array methods. As an argument or an entry it could be kept;
+- in `rows.map(…).filter((row) => …)`, `filter`'s `row` can be the marker, so it keeps its guard;
+- `reduce` hands its callback what it returned before, and stays unknown code.
+
+An object's entry that is a name (`{ user, at: 1 }`) no longer sets the flag either: the object waits as a
+whole and then holds what `user` gave, not the request.
+
+**The row's own guard needs no evaluation of its own** when nothing in it waits by itself: the one around
+`map` hears it (`SourceFlowPlan.rows`, `whenRowInputs`).
+
+**A branch asks only for what is not settled before it is chosen** (`foldBranch`): `row.id === edit.id ?
+edit.name : row.name` waits for `edit` once, and `ready ? list.a : list.b` for `list`, with no choice made
+ahead. Where the test waits, what both arms read still waits after it, so that a failure only they can meet
+is not shown sooner.
+
+`reach-random.dom.test.ts` compiles generated programs beside a module with `eval`, which keeps every guard,
+and compares the page before and after each answer, in any order, after a failure and after a click. 1,900
+programs showed the same; it also found that `{ user, at: 1 }` lost `at` once `user` loaded (`hasFields`,
+`runtime/src/mutation.ts`), which was so before.
+
+### What a package can bring (2026-12-27)
+
+Importing any package set both flags, so in an app that uses `clsx` or `date-fns` every value could be a
+source. A package can only bring one in when it, or a package it depends on, uses `@auwla/data`. The project
+answers that from the installed manifests, all the way down (`makesNoSources`, `project/packages/native.ts`).
+A package of the workspace, one that is not found and a virtual module still count: their code need not name
+what it uses. So does handing `$fetch` itself to other code (`useQuery(key, $fetch)`). What the app hands such
+a package is followed as before.
+
+**An edit that changes these facts compiles every file they reach.** The incremental cache compared what each
+module exports, so a request put in an array in one file left the others without the readiness a cold build
+gives them, until the dev server was started again (`factsOf`, `project/incremental.ts`).
 
 ### Reads the compiler cannot name
 

@@ -417,6 +417,11 @@ function leafComponent(
   if (fn.async || fn.generator || fn.params.length > 1) return null;
   // A row has no instance of its own for a helper's `$cleanup` to belong to.
   if (general.effects.helperCleanups) return null;
+  // What waits for data shows its component's pending policy, which each component it shows is given
+  // too (`features/sources/flow-dom.ts`, `policyOf`). A row has no instance to receive one.
+  const { sourceFlow } = general;
+  if (sourceFlow !== undefined && (findAll(fn.body!, 'JSXElement').some((element) => isComponentCall(element) || sourceFlow.elements.has(element))
+    || [...sourceFlow.presented].some((shown) => shown.start >= fn.start && shown.end <= fn.end))) return null;
   // A row has no instance/entity of its own: `arguments` would see the row's parameters,
   // and `<head>` (`headValue`) would inherit its parent's entity depth.
   if (findAll(fn.body!, ['Identifier']).some((node) => {
