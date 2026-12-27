@@ -156,6 +156,11 @@ function waits(view: SourceView): boolean {
   return view.pending || view.refreshing || view.streaming || view.status === 'idle';
 }
 
+/** Whether a request still moves, asked without following it. */
+export function sourceWaits(value: ResolvedValue<unknown>): boolean {
+  return waits(sourceView(source(value)));
+}
+
 /** Source transitions participate in the existing computation collector. */
 function trackSourceRead(value: unknown, read: SourceRead): void {
   if (!isSource(value)) {

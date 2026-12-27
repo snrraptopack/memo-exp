@@ -53,19 +53,24 @@ export async function compileFixture(
   source: string,
   compilerOptions: Record<string, unknown> = {},
   root = 'App',
+  /** A second module for a server-only fixture, which imports it from `./parts`. */
+  parts?: string,
 ): Promise<CompiledTiers> {
   mkdirSync(outDir, { recursive: true });
+  if (parts !== undefined) source = source.replaceAll("'./parts'", `'./${name}-parts'`);
   const { routedEnvironment, ...shared } = compilerOptions;
   const serverOnly = routedEnvironment === 'server';
-  const compile = (environment: 'client' | 'server') => compileModules(
+  const compileAll = (environment: 'client' | 'server') => compileModules(
     { [`./${name}.tsx`]: source,
+      ...(parts === undefined ? {} : { [`./${name}-parts.tsx`]: parts }),
       './main.ts': `import {mount} from '@auwla/runtime';import {${root}} from './${name}';mount('root',${root});` },
     {
       runtimePath: '@auwla/runtime',
       ...shared,
       routedEnvironment: environment,
     },
-  )[`./${name}.tsx`]!;
+  );
+  const compile = (environment: 'client' | 'server') => compileAll(environment)[`./${name}.tsx`]!;
   const browser = serverOnly ? '' : compile('client');
   // Distinct module records per tier - see ssr.md slice 1.4 finding #1.
   // The compiled output may retain authored TypeScript annotations, so every
@@ -80,7 +85,9 @@ export async function compileFixture(
   // browser's does).
   const clientModule = serverOnly ? {} : await import(write('client', browser));
   const domModule = serverOnly ? {} : await import(write('dom', browser));
-  const serverModule = await import(write('server', compile('server')));
+  const compiled = compileAll('server');
+  if (parts !== undefined) writeFileSync(join(outDir, `${name}-parts.ts`), compiled[`./${name}-parts.tsx`]!);
+  const serverModule = await import(write('server', compiled[`./${name}.tsx`]!));
   return { serverModule, clientModule, domModule };
 }
 

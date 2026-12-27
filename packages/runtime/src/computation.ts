@@ -433,6 +433,12 @@ class Computation implements Frame {
     return true;
   }
 
+  follow(frame: Computation): void {
+    if (frame.dependencies === null) return;
+    const own = this.dependencies ??= new Map();
+    for (const [key, dependency] of frame.dependencies) if (!own.has(key)) own.set(key, dependency);
+  }
+
   private emptyFrame(): boolean {
     return !this.captured && this.dependencies === null && this.writes === null && this.edited === null;
   }
@@ -725,6 +731,11 @@ export function endTextRead(state: TextReads, frame: Computation, known: boolean
   if (!known && frame.giveBack(state)) return null;
   frame.end();
   return frame;
+}
+
+/** The running computation takes a value evaluated before it began: what `frame` read is its own from here on. */
+export function followReads(state: TextReads, frame: Computation): void {
+  (state.current as Computation | null)?.follow(frame);
 }
 
 /** Leaves the running computation until `resumeReads`: what is read meanwhile is not its own. */

@@ -16,7 +16,7 @@ import type { CreationScope } from './creation-scope';
 type Lead = '.' | '[';
 
 /** Where numbers are taken: a region's own, or the place of a leaf component. */
-interface Position {
+export interface Position {
   readonly lead: Lead;
   /** What the browser puts in front: the region of the numbered element around this. */
   readonly base: string;
@@ -117,6 +117,11 @@ export class TextNumbers implements Creations {
       this.base = base;
       this.prefix = prefix;
     }
+  }
+
+  /** Where the next numbers are taken, to take them again (`UnmadeEntry`). */
+  get here(): Position {
+    return this.position;
   }
 
   /** Runs `build` with numbers taken from `at` on, and restores the numbering. */

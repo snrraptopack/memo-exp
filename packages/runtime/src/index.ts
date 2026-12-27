@@ -74,8 +74,8 @@ export {
   ViewFused, ViewLeaf, ViewRows,
 } from './view';
 export { createPrintedList, FlatRenderList, ViewRegion } from './view-region';
-export { createTextTemplate, defineText, endTextPage, mountTextRoot, openTextPage, textBranch, TextView } from './text-view';
-export type { FlatProgram, TextElement, TextPage, TextPlan, TextPrinter, TextTemplate } from './text-view';
+export { createTextTemplate, defineFlat, defineText, endTextPage, mountTextRoot, openTextPage, textBranch, TextView } from './text-view';
+export type { FlatComponent, FlatProgram, TextElement, TextPage, TextPlan, TextPrinter, TextTemplate } from './text-view';
 export { ViewCond } from './view-cond';
 export type { PrintedRowBuffer, ServerView, ViewDocument, ViewTemplate } from './view';
 export {

@@ -14,6 +14,7 @@ import { Names, type ComponentBitmask } from './names';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes } from './template';
 import { emitText } from './text';
+import { defineFlat, emitFlatComponent, handedCalls, planFlatComponent } from './flat-component';
 import { emitInertText, emitTextComponent, propsParameter, withText } from './text-component';
 import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
@@ -331,6 +332,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   const components = [...plan.components.values()].sort((left, right) => right.fn.start - left.fn.start);
   // A server renders once per request: nothing there goes out of date.
   const staleChecks = (options.staleChecks ?? options.hot === true) && options.routedEnvironment !== 'server';
+  const flats: Statement[] = [];
   for (const component of components) {
     // Its rows have their own factory, and nothing else can call it.
     if (plan.rowOnly?.has(component.fn) === true) {
@@ -342,9 +344,10 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
       const key = componentKey(module, plan.module.path, component.fn);
       keepComponentState(component, module, { key, id: names.of(component.fn, '_id') }, runtime, replacements);
     }
+    const storage = sourceReadinessStorage(plan, component.fn, names);
     const emit = (text?: Parameters<typeof emitComponent>[17]) => emitComponent(component, names, runtime, replacements, rowComponents, plan.refs, plan.effects.groups,
       plan.effects.calls.some((call) => call.owner === component.fn), plan.effects.helperCleanups, data, plan.sourceFlow !== undefined, shared, {
-        storage: sourceReadinessStorage(plan, component.fn, names),
+        storage: storage.map((entry) => copy(entry)),
         blocked: sourceFlow.blockedSteps,
         taken: sourceFlow.takenBindings,
         changed: sourceFlow.changedBindings,
@@ -357,12 +360,16 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
           ? printedLists
           : undefined,
       }, text);
-    let emitted: Node;
+    let emitted: Node = emit();
+    let flat: Expression | null = null;
     if (names.server) {
-      emitted = emit();
-      withText(emitted, emit({ props: propsParameter(emitted) }));
-    } else {
-      emitted = emit();
+      const planned = planFlatComponent(component, plan, rowComponents);
+      withText(emitted, emit({ props: propsParameter(emitted), calls: planned?.calls ?? [] }));
+      if (planned !== null) {
+        flat = emitFlatComponent(planned, {
+          names, runtime, external: replacements, rowComponents, data: plan.sourceFlow === undefined ? undefined : data, storage,
+        });
+      }
     }
     const enclosingFunction = [...module.ancestors(component.fn)].find((ancestor) => {
       return ancestor !== component.fn && is.Function(ancestor);
@@ -375,11 +382,13 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
         })
         : expression('$$runtime.defineComponent($$component)', { runtime, component: emitted });
       if (names.server) emitted = expression('$$runtime.defineText($$component)', { runtime, component: emitted });
+      if (flat !== null) emitted = defineFlat(emitted as Expression, flat, runtime);
     } else if (enclosingFunction === undefined && component.fn.id !== null) {
       hoisted.push(statement('$$runtime.defineComponent($$component, $$root);', {
         runtime, component: component.fn.id.name, root: stringLiteral(rootId),
       }));
       if (names.server) hoisted.push(statement('$$runtime.defineText($$component);', { runtime, component: component.fn.id.name }));
+      if (flat !== null) flats.push(statement('$$define;', { define: defineFlat(b.Identifier({ name: component.fn.id.name }), flat, runtime) }));
     }
     const insideComponent = [...module.ancestors(component.fn)].some((ancestor) => {
       return ancestor !== component.fn && plan.components.has(ancestor);
@@ -389,7 +398,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     replacements.set(component.fn, insideComponent ? emitted : finishCopy(emitted));
   }
 
-  hoisted.push(...names.hoisted, ...rowComponents.declarations, ...shareProgramShapes(programs, names));
+  hoisted.push(...names.hoisted, ...rowComponents.declarations, ...shareProgramShapes(programs, names), ...flats);
   const output = copy(module.program, replacements);
   const sharedBody = shared.moduleBody();
   if (sharedBody !== null) {
@@ -461,7 +470,11 @@ function emitComponent(
     readonly printedLists?: ReadonlyMap<Node, PrintedListInfo>;
   },
   /** Emits the component's text program instead, a block at the start of the ordinary one (`text.ts`). */
-  text?: { readonly props: string },
+  text?: {
+    readonly props: string;
+    /** The calls of its setup, whose values a flat program can hand it (`flat-component.ts`). */
+    readonly calls: readonly Expression[];
+  },
 ): Node {
   const document = names.fresh('_document');
   const id = names.of(plan.fn, '_id');
@@ -656,7 +669,9 @@ function emitComponent(
   const replay = emitWrites(plan.replayWrites, versions, names, runtime, null, replayMutations.replacements, handled, plan.primitive, replayBitmask);
   // One flag per setup segment after a return: whether control reached it.
   const reached = [...new Set(plan.deferred.values())].map(() => names.fresh('_reached'));
-  const memos = emitMemos(plan, versions, names, effects.replacements, replay.replacements, takeovers, runtime, trackKeys,
+  const view = text === undefined ? '' : names.fresh('_view');
+  const mounted = text === undefined ? effects.replacements : handedCalls(text.calls, view, effects.replacements);
+  const memos = emitMemos(plan, versions, names, mounted, replay.replacements, takeovers, runtime, trackKeys,
     // A text program asks its derivations whether they changed; nothing has to tell it.
     batch === null || text !== undefined ? undefined : { batch, entity },
     { statements: plan.deferred, flags: reached }, sources.values,
@@ -691,7 +706,6 @@ function emitComponent(
     ...replay.declarations,
   ];
   if (text !== undefined) {
-    const view = names.fresh('_view');
     const emitted = emitText(plan.template, plan, {
       names, runtime, view, versions, replacements: effects.replacements, once, rowComponents,
       evaluation: rowComponents.evaluation, bitmask, siteInputs: plan.siteInputs,

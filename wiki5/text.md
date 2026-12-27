@@ -31,11 +31,48 @@ date:
 | It waited for data, which came | it is `open`, and the page's `round` moved |
 | Something was written after it was | the page's `clock` moved |
 
-**Markup that keeps nothing needs no view.** For one element whose sites show texts and write
-attributes, the compiler also prints a *flat program* (`RenderProgram.flat`): values in, HTML out. When a
-value turns out to be markup or a list it gives null, and the ordinary text program shows the same
-values. A site that calls something which may give markup gets no flat program, because the call would
-run twice.
+**Markup that keeps nothing needs no view.** For one element whose sites show texts, conditions and leaf
+components and write attributes, the compiler also prints a *flat program* (`RenderProgram.flat`): values
+in, HTML out. A row of a list and a leaf component are printed so. When a value turns out to be markup or a
+list the program gives null, and the ordinary text program shows the same values. What the flat program's
+calls gave goes with them (`Left`), so no call runs twice.
+
+## A component with no instance
+
+A component keeps an instance so that it can change: its state, what its props were, what each derived
+value read. On a server nothing is clicked, and most components are printed once. So a component whose
+setup only declares, and whose markup is flat, is printed by a function of its props
+(`core/emit/flat-component.ts`):
+
+    function Price({ value }) { const shown = '$' + value.toFixed(2); return <span>{shown}</span>; }
+
+    _MD.defineFlat(Price, { template: _text, svg: false, calls: 1, print: (_plan, _view, _props) => {
+      const _html = _plan.statics;
+      let { value } = _props;
+      const shown = _view.gave(_view.calls(), '$' + value.toFixed(2));
+      return `${_html[1]}${_view.text(shown)}${_html[2]}`;
+    } });
+
+**What it can hold.** Props, derived values, state that only handlers write (they never run here),
+handlers, conditions, leaf components, and any other component, which it keeps (`UnmadeEntry.child`).
+Values that come from a request too: when one has not come, no call of the component runs and the instance
+takes over. A component that is only another component, or an element that waits as a whole, is one value.
+
+**What needs the instance**: an effect or a cleanup, a request of its own, state written while it renders,
+a setup that does more than declare, a list, several elements at its top.
+
+**The instance is made when it is needed** (`UnmadeEntry.make`): the props changed, something it read or
+holds was edited, or a value is markup. It takes the same numbers and the same place among its owner's
+components, and it is handed what was already done:
+
+- what each call gave, with what the call read (`TextView.take`). The calls of the setup come first, and
+  the sites' follow in the order the instance guards them, so both programs count them alike. Setup that
+  makes an object counts as a call: the instance has to hold the same object;
+- the components it showed, which the instance's sites take as their own.
+
+So a call runs as often as with an instance from the start. A component whose program calls nothing is
+printed again instead, which costs less than an instance. `server/tests/text-unmade.test.ts` counts the
+calls. A comparison of 800 generated programs with and without this found no more calls with it.
 
 ## What is evaluated again
 

@@ -24,6 +24,8 @@ interface Scope {
   readonly root: boolean;
   /** Whether leaf components can be shown, which show none themselves. */
   readonly leaves: boolean;
+  /** In the module that reads no data, whose components a server can print without an instance. */
+  readonly parts?: true | undefined;
 }
 
 class Generator {
@@ -32,7 +34,7 @@ class Generator {
   /** Requests of the root component. */
   private readonly requests: readonly string[];
   /** Whether rendering writes state. */
-  private readonly writes: boolean;
+  private writes: boolean;
   /** Whether the module itself makes a request. */
   private readonly shared: boolean;
 
@@ -72,6 +74,11 @@ class Generator {
     return this.pick(plain);
   }
 
+  /** A value that never waits, and can change once data came: what it is given to need not follow data. */
+  private known(): string {
+    return this.pick(['a', "'k'", '1', ...this.requests.flatMap((name) => [`busy_${name} ? 1 : 'k'`, `busy_${name} ? 'w' : a`])]);
+  }
+
   private condition(scope: Scope): string {
     const all = ['plain.list.length > 1', `${scope.names[0]} !== 1`, `${scope.names[0]} === 9`];
     if (this.shared) all.push('g.ok');
@@ -81,7 +88,7 @@ class Generator {
   }
 
   private items(scope: Scope): string {
-    return scope.root ? this.pick(['rows', 'rows', 'picked', 'plain.list', ...this.requests.map((name) => `${name}.list`)]) : 'plain.list';
+    return scope.root && scope.parts === undefined ? this.pick(['rows', 'rows', 'picked', 'plain.list', ...this.requests.map((name) => `${name}.list`)]) : 'plain.list';
   }
 
   private children(scope: Scope, depth: number): string {
@@ -92,8 +99,10 @@ class Generator {
   private child(scope: Scope, depth: number): string {
     const kinds = ['text', 'text', 'element', 'element', 'attributes'];
     if (scope.leaves) kinds.push('leaf');
-    if (scope.root) kinds.push('leaf', 'stateful');
-    if (depth < DEEPEST) {
+    if (scope.root) kinds.push('leaf', 'stateful', 'derived', 'derived');
+    if (scope.parts) kinds.push('part', 'part');
+    if (scope.parts !== undefined && this.next() < 0.7) kinds.push('and', 'and', 'either');
+    else if (depth < DEEPEST) {
       kinds.push('and', 'either', 'list', 'fragment');
       if (scope.leaves) kinds.push('leaves');
       if (scope.root) kinds.push('stored', 'components', 'card', 'request', 'suspended');
@@ -107,11 +116,15 @@ class Generator {
       case 'attributes': return `<i title={${this.value(scope)}} class={${this.value(scope)}}>${this.children(scope, depth + 1)}</i>`;
       case 'leaf': return `<Leaf x={${this.value(scope)}} />`;
       case 'stateful': return `<Child x={${this.value(scope)}} />`;
+      case 'derived': return this.next() < 0.3 ? `<Derived x={${this.value(scope)}} y={${this.value(scope)}} />`
+        : `<Plain x={${this.known()}} y={${this.known()}} />`;
+      case 'part': return `<Part x={${this.value(scope)}} />`;
       case 'and': return `{${this.condition(scope)} && ${element()}}`;
       case 'either': return `{${this.condition(scope)} ? ${element()} : ${this.next() < 0.4 ? this.value(scope) : element()}}`;
       case 'list': return `<ul>{${this.items(scope)}.map((${row}) => <li key={${row}.id}>${this.children(inRow, depth + 2)}</li>)}</ul>`;
       case 'leaves': return `<div>{${this.items(scope)}.map((${row}) => <Leaf key={${row}.id} x={${this.value(inRow)}} />)}</div>`;
-      case 'components': return `<div>{${this.items(scope)}.map((${row}) => <Child key={${row}.id} x={${this.value(inRow)}} />)}</div>`;
+      case 'components': if (this.next() < 0.5) return `<div>{${this.items(scope)}.map((${row}) => <Plain key={${row}.id} x={${row}.id} y={${this.known()}} />)}</div>`;
+        return `<div>{${this.items(scope)}.map((${row}) => <Child key={${row}.id} x={${this.value(inRow)}} />)}</div>`;
       case 'fragment': return `<>${this.children(scope, depth + 1)}</>`;
       case 'stored': return '{stored}';
       case 'card': return `<Card x={${this.value(scope)}}>${this.children(scope, depth + 1)}</Card>`;
@@ -120,21 +133,34 @@ class Generator {
     }
   }
 
+  /** The module the components in `Scope.parts` are in. */
+  parts(): string {
+    // Most components only show what they are given.
+    this.writes &&= this.next() < 0.2;
+    const names = ['x', 'y', 'both', 'dash'];
+    const inner = (depth: number, parts?: true) => this.children({ names, root: false, leaves: true, parts }, depth);
+    const derived = (name: string) => `export function ${name}({ x, y }) {
+        const both = ${this.pick(['label(x)', "x + ',' + y", '`${label(x)}${label(y)}`'])}; const dash = label(y);
+        let open = ${this.pick(['true', 'false', "x === 'k'"])};
+        const flip = () => { open = !open; };
+        return <section title={both} onClick={flip}>{open && <s>{dash}</s>}${inner(1, true)}</section>; }`;
+    return `${HELPERS}
+      function Leaf({ x }) { return <i>{x}</i>; }
+      function Part({ x }) { let open = x !== 1; const y = ${this.pick(['x', "x + '.'", 'label(x)'])}; const both = y; const dash = y;
+        return <b class={open ? 'on' : 'off'} onClick={() => { open = !open; }}>${inner(2)}</b>; }
+      ${derived('Derived')}
+      ${derived('Plain')}`;
+  }
+
   program(): string {
     const paths: Record<string, string> = { u: '/fast', v: '/slow', w: '/other' };
     const leaf: Scope = { names: ['x'], root: false, leaves: false };
     const root: Scope = { names: ['a', 'half', ...this.requests.map((name) => `from_${name}`)], root: true, leaves: true };
     const effect = this.writes && this.next() < 0.4 ? this.pick(['n++;', 'seen.push(x);']) : '';
     const lines = [
-      "import { $fetch, $track, Group } from '@auwla/data';",
+      "import { $fetch, $track, Group } from '@auwla/data'; import { Derived, Plain } from './parts';",
       this.shared ? "const g = $fetch('/other'); const both = 'g' + g.name;" : '',
-      'let n = 0; let m = 0; const seen = [];',
-      "const plain = { word: 'w', list: [{ id: 1, name: 'one' }, { id: 2, name: 'two' }] };",
-      "function next() { n++; return 'N'; }",
-      'function tag(x) { m++; return x; }',
-      "function mark(x) { seen.push(x); return 'M'; }",
-      "function label(x) { return 'l' + x; }",
-      "const counter = { get val() { n++; return 'V'; } };",
+      HELPERS,
       `function Leaf({ x }) { return <i>${this.children(leaf, 2)}</i>; }`,
       `function Child({ x }) { let open = x !== 1; ${effect}`,
       `  return <b onClick={() => { open = !open; }}>{open && <span>{x}</span>}${this.children({ ...leaf, leaves: true }, 2)}</b>; }`,
@@ -155,6 +181,14 @@ class Generator {
   }
 }
 
+const HELPERS = `let n = 0; let m = 0; const seen = [];
+const plain = { word: 'w', list: [{ id: 1, name: 'one' }, { id: 2, name: 'two' }] };
+function next() { n++; return 'N'; }
+function tag(x) { m++; return x; }
+function mark(x) { seen.push(x); return 'M'; }
+function label(x) { return 'l' + x; }
+const counter = { get val() { n++; return 'V'; } };`;
+
 const DELAYS: Record<string, number> = { '/fast': 1, '/other': 4, '/slow': 9, '/fail': 2 };
 const answers = (async (input: RequestInfo | URL) => {
   const path = new URL(String(input), 'http://localhost').pathname;
@@ -163,9 +197,9 @@ const answers = (async (input: RequestInfo | URL) => {
   return Response.json({ ok: true, name: `<${path}>`, list: [{ id: 1, name: 'x' }, { id: 5, name: 'y' }] });
 }) as unknown as typeof globalThis.fetch;
 
-async function shown(seed: number, source: string, text: boolean): Promise<string> {
+async function shown(seed: number, source: string, parts: string, text: boolean): Promise<string> {
   // Module state is the program's own: each way gets a fresh module.
-  const { serverModule } = await compileFixture(`random-${seed}-${text ? 'text' : 'views'}`, source, { routedEnvironment: 'server' });
+  const { serverModule } = await compileFixture(`random-${seed}-${text ? 'text' : 'views'}`, source, { routedEnvironment: 'server' }, 'App', parts);
   try {
     const { html, settlement } = await render(serverModule.App, { mode: 'resolve', markers: true, text, fetch: answers, timeout: 2000 });
     return `${settlement.status} ${html.replace(/<!--[\s\S]*?-->/g, '')}`;
@@ -178,12 +212,14 @@ async function shown(seed: number, source: string, text: boolean): Promise<strin
 it(`shows the same as views and as text, for generated components ${FIRST} to ${LAST}`, async () => {
   let compared = 0;
   for (let seed = FIRST; seed <= LAST; seed++) {
-    const source = new Generator(seed).program();
-    const views = await shown(seed, source, false);
-    const text = await shown(seed, source, true);
+    const generator = new Generator(seed);
+    const source = generator.program();
+    const parts = generator.parts();
+    const views = await shown(seed, source, parts, false);
+    const text = await shown(seed, source, parts, true);
     // Views can call writing in suspended content a cycle where the text settles.
     if (views === 'failed' && text !== 'failed') continue;
-    if (text !== views) throw new Error(`seed ${seed}\n${source}\n\nviews ${views}\ntext  ${text}`);
+    if (text !== views) throw new Error(`seed ${seed}\n${source}\n\n${parts}\n\nviews ${views}\ntext  ${text}`);
     compared++;
   }
   expect(compared).toBeGreaterThan((LAST - FIRST) / 2);

@@ -15,14 +15,13 @@ import { is } from 'yuku/utils';
 import type { LeafProgramCall, ModulePlan, RowListPlan, Site, Template } from '../plan/model';
 import type { Names } from './names';
 import { copy } from './copy';
-import { withoutUnusedLocals } from './locals';
+import { readsAny, withoutUnusedLocals } from './locals';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes, type ViewHole } from './template';
 import { emitPrintedFill } from './printed-fill';
 import { emitSites, renderOwner, type SitesContext } from './sites';
 import { addProperty, buildPrintSpec, siteValue } from './render-value';
 import { emitFlatProgram, emitTextProgram } from './text';
-import { findAll } from '../syntax';
 import { destructuredProps, memberPropAccesses } from '../../features/components/plan';
 import { needsPropertyName } from '../../features/components/dom';
 import { emitMutations, seenEdits } from '../../features/handlers/mutations';
@@ -330,6 +329,10 @@ export class RowComponents {
     return this.plan.evaluation;
   }
 
+  sitesOf(fn: Node): readonly Site[] {
+    return this.plan.components.get(fn)!.sites;
+  }
+
   /** Whether rendering a leaf component, or one it shows, does more than give its markup. */
   acts(fn: Node, asked = new Set<Node>()): boolean {
     if (asked.has(fn)) return false;
@@ -509,15 +512,15 @@ export class RowComponents {
         receive: receive.map((entry) => copy(entry)),
         unused: declaredNames(component.setup),
       }));
-      const flat = component.mutations.length > 0 ? null : emitFlatProgram(component.template, { sites: component.sites }, {
-        names, runtime, replacements: handlers.replacements, versions: new Map(), evaluation: this.evaluation,
+      const flat = emitFlatProgram(component.template, { sites: component.sites }, {
+        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, evaluation: this.evaluation,
       }, (given, offset) => [
         ...propDeclarations.flatMap((entry) => declaredNames([entry]).map((local) => statement('let $$local;', { local }))),
         // `receive` reads a whole capture: a value shown alone starts at 0.
         statement('const $$next = $$offset === 0 ? $$given : $$given.slice($$offset);', { next: nextValues, given, offset }),
         ...receive.map((entry) => copy(entry)),
       ]);
-      if (flat !== null && !readsAny(flat, declaredNames(component.setup))) addProperty(decl, 'flat', flat);
+      if (flat !== null && !readsAny(flat, declaredNames([...component.setup, ...handlers.declarations]))) addProperty(decl, 'flat', flat);
     }
     this.declarations.push(decl);
   }
@@ -754,15 +757,15 @@ export class RowComponents {
         unused: declaredNames(component.setup),
       });
       this.declarations.push(statement('const $$name = $$program;', { name: factory.text, program }));
-      const flat = !positional || component.mutations.length > 0 ? null : emitFlatProgram(component.template, { sites }, {
-        names, runtime, replacements: handlers.replacements, versions: new Map(), evaluation: this.evaluation,
+      const flat = !positional ? null : emitFlatProgram(component.template, { sites }, {
+        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, evaluation: this.evaluation,
       }, (given, offset) => [
         ...positionalParams.map((local, index) => statement('let $$local = $$given[$$offset + $$index];', {
           local, given, offset, index: numberLiteral(index),
         })),
         ...propDeclarations.map((entry) => copy(entry)),
       ]);
-      if (flat !== null && !readsAny(flat, declaredNames(component.setup))) {
+      if (flat !== null && !readsAny(flat, declaredNames([...component.setup, ...handlers.declarations]))) {
         factory.flat = names.fresh(`${name}Flat`);
         this.declarations.push(statement('const $$name = $$flat;', { name: factory.flat, flat }));
       }
@@ -771,14 +774,9 @@ export class RowComponents {
   }
 }
 
-/** Whether `node` reads one of `names`. */
-function readsAny(node: Node, names: readonly string[]): boolean {
-  return names.length > 0 && findAll(node, 'Identifier').some((identifier) => names.includes(identifier.name));
-}
-
 /** The names a leaf's setup declares, its listeners: a page written as text attaches none of them. */
 function declaredNames(setup: readonly Statement[]): string[] {
-  return setup.flatMap((entry) => is.VariableDeclaration(entry)
+  return setup.flatMap((entry) => is.FunctionDeclaration(entry) && entry.id !== null ? [entry.id.name] : is.VariableDeclaration(entry)
     ? entry.declarations.flatMap(({ id }) => is.Identifier(id) ? [id.name] : []) : []);
 }
 

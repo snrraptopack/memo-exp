@@ -17,6 +17,7 @@ import {
   resolvedValueSnapshot,
   resolvedValuesError,
   retryResolvedValues,
+  sourceWaits,
   sourcesNotReady,
   trackExplicitResourceRead,
   UnresolvedDataReadError,
@@ -292,6 +293,21 @@ export function recordSourceBuilder<T>(step: SourceBuilderReadiness, result: T):
   settleSourceStep(step, result instanceof WaitingSourceInputs ? result : undefined);
 
   return result;
+}
+
+/**
+ * Whether a component given `props` can be printed without an instance on a server
+ * (`compiler/src/core/emit/flat-component.ts`): what it is given has its data, and the component
+ * around it follows any it reads itself. Asked first, so that none of its calls runs for nothing.
+ */
+export function printsWithoutInstance(props: Readonly<Record<string, unknown>>): boolean {
+  if (!isSourceComputation()) return false;
+  for (const name in props) {
+    const value = props[name];
+    if (value === null || (typeof value !== 'object' && typeof value !== 'function')) continue;
+    if (value instanceof WaitingSourceInputs || (isResolvedSource(value) && sourceWaits(value as ResolvedValue<unknown>))) return false;
+  }
+  return true;
 }
 
 export function sourceBuilderWaiting(inputs: () => readonly unknown[]): WaitingSourceInputs | undefined {

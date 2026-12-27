@@ -60,7 +60,7 @@ export function planEvaluation(graph: SemanticGraph, queries: InputQueries, entr
 }
 
 /** What makes an object each time it is evaluated. A call does as well, which `acts` itself finds. */
-const NEW_OBJECTS = ['ObjectExpression', 'ArrayExpression', 'FunctionExpression', 'ArrowFunctionExpression', 'ClassExpression', 'JSXElement', 'JSXFragment'] as const;
+export const NEW_OBJECTS = ['ObjectExpression', 'ArrayExpression', 'FunctionExpression', 'ArrowFunctionExpression', 'ClassExpression', 'JSXElement', 'JSXFragment'] as const;
 
 function givesNewProps(call: Extract<Node, { type: 'JSXElement' }>): boolean {
   return call.openingElement.attributes.some((attribute) => is.JSXSpreadAttribute(attribute)

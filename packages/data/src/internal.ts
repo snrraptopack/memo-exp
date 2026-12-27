@@ -17,6 +17,7 @@ export {
   takeSourceBinding,
   settleSourceStep,
   noteSourceChange,
+  printsWithoutInstance,
   recordSourceBuilder,
   sourceBuilderWaiting,
   noteSourceReplacement,

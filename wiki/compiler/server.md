@@ -27,7 +27,8 @@ Running it found two things, both fixed:
 In a server build each component has a second program, which writes its HTML while it runs
 (`wiki5/text.md` has the design and what it covers). `core/emit/text-component.ts` prints the component's
 setup with the ordinary emitters and joins the two in one function; `core/emit/text.ts` prints its markup,
-the flat programs of markup that keeps nothing, and the calls a view keeps. The runtime's side is
+the flat programs of markup that keeps nothing, and the calls a view keeps.
+`core/emit/flat-component.ts` decides which components are printed without an instance. The runtime's side is
 `runtime/src/text-view.ts`, and the server's `server/src/text-plan.ts`. `tests/delivery/views.test.ts`
 renders every case both ways.
 
