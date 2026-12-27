@@ -15,7 +15,7 @@ function serializeString(session:RenderSession,root:Node):string {
   return session.wrap(session.serialize(root as unknown as ServerNode));
 }
 /** A page given whole is written as text, unless the caller says otherwise (`RenderOptions.text`). */
-function asText(options:RenderOptions):RenderOptions {
+export function asText(options:RenderOptions):RenderOptions {
   return options.text===undefined?{...options,text:true}:options;
 }
 /** Prepare routes, settle request data, and return request-isolated HTML and payload. */

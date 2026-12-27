@@ -272,3 +272,29 @@ it.each([true, false])('gives suspended content what a module derives from its r
   const { html } = await render(serverModule.App, { mode: 'resolve', text, fetch: answers });
   expect(html).toBe('<main><i title="the Ada">the Ada</i><i title="k">k</i></main>');
 });
+
+it('prints a list once, however many requests beside it end', async () => {
+  // Each request ends in a turn of its own, and each ends a round of the page.
+  const { serverModule } = await compileFixture('evaluation-' + index++, `
+    import { $fetch } from '@auwla/data';
+    function User({ at }) { const user = $fetch('/user/' + at); return <b>{user.name}</b>; }
+    export function App() {
+      const rows = Array.from({ length: 200 }, (_, id) => ({ id }));
+      const users = Array.from({ length: 100 }, (_, at) => at);
+      return <main><ul>{rows.map((row) => <li key={row.id}>{Date.UTC(row.id)}</li>)}</ul>{users.map((at) => <User key={at} at={at} />)}</main>;
+    }`, { routedEnvironment: 'server' });
+  const real = Date.UTC;
+  let printed = 0;
+  Date.UTC = (id) => { printed++; return id; };
+  try {
+    const { html } = await render(serverModule.App, { mode: 'resolve', markers: true, fetch: (async (input: RequestInfo | URL) => {
+      const at = Number(/\d+$/.exec(String(input))![0]);
+      await new Promise((resolve) => setTimeout(resolve, at % 25));
+      return Response.json({ name: `u${at}` });
+    }) as unknown as typeof fetch });
+    expect(html.match(/<b>u\d+<\/b>/g)).toHaveLength(100);
+    expect(printed).toBe(200);
+  } finally {
+    Date.UTC = real;
+  }
+});

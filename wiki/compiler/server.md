@@ -28,7 +28,9 @@ In a server build each component has a second program, which writes its HTML whi
 (`wiki5/text.md` has the design and what it covers). `core/emit/text-component.ts` prints the component's
 setup with the ordinary emitters and joins the two in one function; `core/emit/text.ts` prints its markup,
 the flat programs of markup that keeps nothing, and the calls a view keeps.
-`core/emit/flat-component.ts` decides which components are printed without an instance. The runtime's side is
+`core/emit/flat-component.ts` decides which components are printed without an instance. When the server's
+code shows that no page streams (`src/server/whole-pages.ts`), the build holds this program alone
+(`core/emit/whole-pages.ts`, `CompileModulesOptions.wholePages`). The runtime's side is
 `runtime/src/text-view.ts`, and the server's `server/src/text-plan.ts`. `tests/delivery/views.test.ts`
 renders every case both ways.
 

@@ -29,6 +29,13 @@ export interface CompileModulesOptions {
    */
   readonly routedEnvironment?: 'client' | 'server';
   /**
+   * In a server build: every page is sent once it is complete, so each component is compiled to the
+   * program that writes such a page and to no other (`core/emit/whole-pages.ts`). A page that streams,
+   * and `renderToString`, then fail. `detect` asks the server code in this graph
+   * (`server/whole-pages.ts`), which an application's build passes. Default false: both programs.
+   */
+  readonly wholePages?: boolean | 'detect';
+  /**
    * The path prefix the application is served below (`/app` or `/app/`), as Vite's `base`. Route
    * links are written with it in front, and the route table mounts the router there
    * (`wiki/compiler/routes.md`, "Base path"). Default `/`: nothing is added.

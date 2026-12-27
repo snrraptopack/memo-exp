@@ -89,6 +89,15 @@ function fieldName(member: Member): string | null {
 
 /** `with` or a direct `eval` can reach any name, so no name's uses can all be seen. */
 export function hasDynamicScope(module: Module): boolean {
+  let dynamic = dynamicScopes.get(module);
+  if (dynamic === undefined) dynamicScopes.set(module, dynamic = readsNamesFromText(module));
+  return dynamic;
+}
+
+/** Asked for every component call of a module, and answered from all of its code. */
+const dynamicScopes = new WeakMap<Module, boolean>();
+
+function readsNamesFromText(module: Module): boolean {
   return findAll(module.program, 'WithStatement').length > 0 || findAll(module.program, 'CallExpression').some((call) => {
     const callee = unwrap(call.callee);
     return is.Identifier(callee) && callee.name === 'eval';

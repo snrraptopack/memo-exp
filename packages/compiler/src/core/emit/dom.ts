@@ -15,6 +15,7 @@ import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes } from './template';
 import { emitText } from './text';
 import { defineFlat, emitFlatComponent, handedCalls, planFlatComponent } from './flat-component';
+import { textComponent, withoutMounts, withoutUnread } from './whole-pages';
 import { emitInertText, emitTextComponent, propsParameter, withText } from './text-component';
 import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
@@ -22,6 +23,7 @@ import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/h
 import { inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
 import { planForeignCrossings } from '../../features/handlers/foreign-crossings';
 import { countUpdatingSites, emitSites } from './sites';
+import { declaredNames } from '../../features/routes/route-modules';
 import { siteWaits } from '../plan/template';
 import { printGuardedList, type PrintedListInfo } from './printed-fill';
 import type { RouteRead, RouteReads } from './route-runs';
@@ -140,6 +142,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   }
 
   const names = new Names(module, options.routedEnvironment === 'server');
+  const wholePages = names.server && options.wholePages === true;
   for (const capture of plan.capturedExports ?? []) {
     names.reserve(capture.reader);
     names.reserve(capture.observer);
@@ -360,11 +363,20 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
           ? printedLists
           : undefined,
       }, text);
-    let emitted: Node = emit();
+    let emitted: Node;
     let flat: Expression | null = null;
-    if (names.server) {
+    if (!names.server) {
+      emitted = emit();
+    } else {
       const planned = planFlatComponent(component, plan, rowComponents);
-      withText(emitted, emit({ props: propsParameter(emitted), calls: planned?.calls ?? [] }));
+      const calls = planned?.calls ?? [];
+      if (wholePages) {
+        const parameters = [names.of(component.fn, '_id'), names.fresh('_parent'), names.fresh('_props')];
+        emitted = textComponent(component, parameters, emit({ props: parameters[2]!, calls }), runtime);
+      } else {
+        emitted = emit();
+        withText(emitted, emit({ props: propsParameter(emitted), calls }));
+      }
       if (planned !== null) {
         flat = emitFlatComponent(planned, {
           names, runtime, external: replacements, rowComponents, data: plan.sourceFlow === undefined ? undefined : data, storage,
@@ -398,13 +410,20 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     replacements.set(component.fn, insideComponent ? emitted : finishCopy(emitted));
   }
 
-  hoisted.push(...names.hoisted, ...rowComponents.declarations, ...shareProgramShapes(programs, names), ...flats);
+  if (wholePages) withoutMounts([...rowComponents.declarations, ...programs]);
+  const shownBy = [...rowComponents.declarations, ...shareProgramShapes(programs, names)];
+  hoisted.push(...names.hoisted, ...shownBy, ...flats);
   const output = copy(module.program, replacements);
   const sharedBody = shared.moduleBody();
   if (sharedBody !== null) {
     const composed = copy(sharedBody, replacements);
     const directives = composed.filter((node) => is.ExpressionStatement(node) && typeof node.directive === 'string');
     output.body = [...directives, ...composed.filter((node) => !directives.includes(node))] as typeof output.body;
+  }
+  if (wholePages) {
+    // The templates and rows only a view shows.
+    const generated = new Set([...names.templates.values(), ...shownBy.flatMap((entry) => declaredNames(entry))]);
+    hoisted.splice(0, hoisted.length, ...withoutUnread(hoisted, [...output.body, ...trailing], generated));
   }
   // A module's directive prologue must remain before generated declarations.
   let insertion = 0;

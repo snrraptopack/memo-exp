@@ -6,7 +6,8 @@
  * else may differ. The delivered cases check that a browser adopts the marked HTML
  * (`harness/compilers.ts`). A third render, marked, mounts every stateless row its build prints
  * from its values (`PrintedProgram`), and must print the same. A fourth writes the page as text
- * (`wiki5/text.md`), and must print the same too. Until 2026-12-12 this gate compared with the browser's build rendered
+ * (`wiki5/text.md`), from a build that holds no other program (`wholePages`), and must print the same
+ * too. Until 2026-12-12 this gate compared with the browser's build rendered
  * on the string document, which went with slice 7 (`wiki5/plan.md`).
  *
  * It takes minutes, so it runs with the cases on GitHub Actions (`compiler.yml`). `CASES=core,refs`
@@ -80,17 +81,19 @@ const PRINTS = /\bprint: \{ template:/g;
  */
 async function serverHtml(at: string, testCase: Case): Promise<{ marked: string; plain: string; mounted: string; text: string }> {
   const sources = { ...testCase.modules, './App.tsx': testCase.source };
-  const compiled = compileModules(sources, {
+  const compile = (wholePages: boolean) => compileModules(sources, {
     runtimePath: '@auwla/runtime',
     routedEnvironment: 'server',
     entries: ['./App.tsx'],
     resolveImport: installedResolver(Object.keys(sources)),
+    wholePages,
   });
+  const compiled = compile(false);
   const mounting = Object.fromEntries(Object.entries(compiled).map(([name, code]) => [name, code.replace(PRINTS, 'unprinted: { template:')]));
   const request = testCase.url === undefined ? {} : { url: new URL(testCase.url, 'http://localhost').href };
   const html: string[] = [];
   for (const [label, markers, build] of [
-    ['marked', true, compiled], ['plain', false, compiled], ['mounted', true, mounting], ['text', true, compiled],
+    ['marked', true, compiled], ['plain', false, compiled], ['mounted', true, mounting], ['text', true, compile(true)],
   ] as const) {
     const directory = join(output, at, label);
     for (const [name, code] of Object.entries({ ...sources, ...build })) {

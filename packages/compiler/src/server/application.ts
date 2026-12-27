@@ -32,6 +32,7 @@ import { LIVE_BINDING, LIVE_HOST, nativeServerRuntime, SOCKET_BINDING, SOCKET_HO
 import { serverFunctionClient, serverFunctionDeclarations } from './generate';
 import { routeDeclarations } from '../features/routes/declarations';
 import { SERVER_CONFIG_DECLARATIONS, serverConfigDeclarations } from './config-declarations';
+import { SERVER_APPLICATION } from './whole-pages';
 import { modulePages, PAGE_HYDRATION, PAGES, pageTable, type ModulePages } from './page-build';
 import {
   checkServices, isMiddlewareFile, serverFunctionBarrel, serverFunctionRegistry, serverServices,
@@ -157,7 +158,7 @@ const NOTHING_CHANGED = { changed: [], removed: [] } as const;
 export const GENERATED = {
   barrel: './.auwla/server-functions.ts',
   registry: './.auwla/server-functions.server.ts',
-  server: './.auwla/server-application.ts',
+  server: SERVER_APPLICATION,
   /** On Cloudflare: the Durable Objects, the live host and the WebSocket host when there are sockets. */
   durableObjects: './.auwla/durable-objects.ts',
   facades: './.auwla/functions/',
@@ -341,6 +342,7 @@ export function createApplication(options: ApplicationOptions): Application {
     host: view('server'),
     routedEnvironment: 'server',
     dataDelivery: 'universal',
+    wholePages: 'detect',
     pureBarrels: [GENERATED.barrel],
     // Backend code, compiled as plain code (`options.ts`, `serverOnly`): the server folder, the
     // entry, and the generated routes and `serve()` wrapper. Not the facades: components call them.

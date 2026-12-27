@@ -34,8 +34,7 @@ export function wholeNumbers(html: string): string {
       }
       const [, lead, id, root, wrapper] = number;
       if (id === undefined) numbered = nextRow(around.last);
-      else if (lead === '[') numbered = id + root;
-      else numbered = `${around.base}${id}${/[a-z]\d*$/.test(id) ? ':0' : ''}${root}`;
+      else numbered = `${lead === '[' ? '' : around.base}${id}${/[a-z]\d*$/.test(id) ? ':0' : ''}${root}`;
       around.last = numbered;
       out += `<!--[${numbered}${wrapper}-->`;
       continue;

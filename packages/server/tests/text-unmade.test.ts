@@ -150,10 +150,14 @@ it('runs the calls of a row once when only a row of its own can show it', async 
   });
 });
 
-it('gives a leaf component the numbers after its own', async () => {
-  const source = `
+it.each([
+  ['a leaf component, after its own', `
     function Tag({ of }) { return <b>{of.name}{of.on && <i>{of.on}</i>}{of.last}</b>; }
-    export function App() { let a = { name: 'n', on: 'yes', last: 'z' }; return <main onClick={() => { a = {}; }}><Tag of={a} /><Tag of={{ name: <u>m</u>, on: 'no' }} /></main>; }`;
+    export function App() { let a = { name: 'n', on: 'yes', last: 'z' }; return <main onClick={() => { a = {}; }}><Tag of={a} /><Tag of={{ name: <u>m</u>, on: 'no' }} /></main>; }`],
+  ['markup that shares its text with other markup', `
+    function Tag({ of }) { return <b>{of}{of && <i>{of}</i>}</b>; }
+    export function App() { let a = 'n'; const one = <Tag of={a} />; const two = <u>{a}</u>; return <main onClick={() => { a = ''; }}>{one}|{two}{a}</main>; }`],
+])('gives the numbers a view gives to %s', async (_name, source) => {
   const { serverModule } = await compileFixture(`unmade-${index++}`, source, { routedEnvironment: 'server' });
   const [views, text] = await Promise.all([false, true].map(async (as) => wholeNumbers((await render(serverModule.App, { mode: 'resolve', markers: true, text: as })).html)));
   expect(text!).toBe(views!);
@@ -171,4 +175,12 @@ it('runs the calls of a stored leaf component once', async () => {
     html: '<main><div><b title="0">x</b></div><p><b title="10"><u>m</u><i>20</i></b></p><p><b title="30">a<i>40</i></b><b title="50"><u>b</u><i>60</i></b></p></main>',
     calls: [0, 1, 2, 3, 4, 5, 6],
   });
+});
+
+it('gives a component the id its instance has', async () => {
+  const { html } = await page(`
+    function Field({ label }) { const input = $id(); return <p><label for={input}>{label}</label><input id={input} /></p>; }
+    function Pair({ label }) { return <div><Field label={label} /><Field label="second" /></div>; }
+    export function App() { return <main><Field label="a" /><Pair label="b" />{['c', 'd'].map((name) => <Field key={name} label={name} />)}</main>; }`);
+  expect(new Set(html.match(/ id="[^"]+"/g))).toHaveProperty('size', 5);
 });

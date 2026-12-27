@@ -256,6 +256,9 @@ export function emitFlatComponent(
       ...(readsAny(program.print, [policy]) ? [statement('const $$policy = $$view.policy;', { policy, view })] : []),
     );
   }
+  // A component's own id is the one its instance will have (`features/ids/instance-id.ts`).
+  const id = names.of(component.fn, '_id');
+  if (readsAny(program.print, [id])) program.print.body.unshift(statement('const $$id = $$view.id;', { id, view }));
   return program.object;
 }
 

@@ -73,6 +73,7 @@ export function programInvariantSignature(
   return [
     options.routedEnvironment ?? '',
     options.dataDelivery ?? '',
+    options.wholePages === true ? '1' : '0',
     options.base ?? '',
     options.hot === true ? '1' : '0',
     options.sourceMaps === true ? '1' : '0',

@@ -10,6 +10,7 @@
 import type { Node } from 'yuku';
 import { findAll } from './core/syntax';
 import { CompileError, compilerBug, type CompileWarning } from './core/diagnostics';
+import { sendsWholePages } from './server/whole-pages';
 import { browserGlobalWarnings } from './features/browser-globals';
 import { authoredError, languageOf } from './core/parse/languages';
 import { emitDom } from './core/emit/dom';
@@ -123,6 +124,7 @@ export function compileProgram(
   routeLoads: ReadonlyMap<string, readonly string[]>; warnings: readonly CompileWarning[];
 } {
   const frontend = analyzeFrontend(modules, options, cache?.parsed);
+  if (options.wholePages === 'detect') options = { ...options, wholePages: sendsWholePages(frontend.resolved) };
   try {
     const { routeComponents, routePatterns, routeLoads } = frontend;
     const languageWarnings = frontend.resolved.modules.flatMap((entry) => entry.warnings ?? []);

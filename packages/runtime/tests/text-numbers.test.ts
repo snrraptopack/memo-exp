@@ -31,6 +31,12 @@ it('tells the roots of one program apart, and takes a whole number as it is', ()
     .toEqual({ '0': 'a', '2v:0.0': 'b', '2v:0.1': 'c', '7v:0': 'd', '7v:3': 'e' });
 });
 
+it('completes the first node of a region in a whole number too', () => {
+  // What a page written as text shows inside a view's region (`{shown}{all}`, sharing one text).
+  expect(read('<!--.0--><main id="a"><!--[4v--><b id="b"><!--.1v--><i id="c"></i></b><!--[5r0v--><b id="d"></b><!--.--><b id="e"></b></main>'))
+    .toEqual({ '0': 'a', '4v:0': 'b', '4v:1v:0': 'c', '5r0v:0': 'd', '5r1v:0': 'e' });
+});
+
 it('finds numbers of either kind, and none in other comments', () => {
   const holder = document.createElement('div');
   for (const [html, carries] of [['<i></i><!--.0--><b></b>', true], ['<i></i><!--[4v:0--><b></b>', true], ['<i></i><!--.x--><!--...--><!--3-->', false]] as const) {

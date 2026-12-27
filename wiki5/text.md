@@ -123,7 +123,8 @@ collects the nodes (`runtime/src/text-numbers.ts`, `adoption.ts`):
 - **Nothing a browser makes itself.** A region's comments, a slot's comment and an empty text hold nothing
   from the server. Only a page that streams needs the regions, to fill them later.
 - **A number is written from the numbered element around it**, whose region it would repeat:
-  `<!--.4b0-->` inside the element `3b0:2v:0` is `3b0:2v:4b0:0`. The first node of a region leaves out `:0`.
+  `<!--.4b0-->` inside the element `3b0:2v:0` is `3b0:2v:4b0:0`. The first node of a region leaves out `:0`,
+  in a whole number too.
 - **A row after another is `<!--.-->`**, when each is one element.
 
 A view shown inside such a page writes whole numbers (`<!--[3b0:2v:0-->`), as a page that streams does.
@@ -138,6 +139,30 @@ A view shown inside such a page writes whole numbers (`<!--[3b0:2v:0-->`), as a 
 
 Every compiler case is adopted from such a page and has to take each of its nodes
 (`compiler/tests/harness/compilers.ts`; `DELIVERED=views` adopts the other kind).
+
+## One program
+
+A server that sends every page whole never asks for the ordinary program, so its build leaves it out
+(`CompileModulesOptions.wholePages`, `core/emit/whole-pages.ts`): each component holds its text program,
+stored JSX its text and flat programs, and the templates and rows only a view shows go.
+
+The build decides it by reading the server's code (`src/server/whole-pages.ts`). It holds when each `serve()`
+and `app.ssr()` has its policy written where it is given, and none says `mode: 'stream'`. Both programs stay
+when a page streams, when the code renders to a string or sends a server page, and when something cannot be
+read: a policy that is a variable, or an app given to other code. A build with one program that is asked for
+the other fails with a message that says so (`needsView`).
+
+| | Both programs | One |
+|---|---:|---:|
+| Server file of the page benchmark's app (`bench/meta-frameworks/apps/auwla`) | 51.3 kB, 12.7 gzipped | 30.8 kB, 9.3 gzipped |
+| A module of 401 components: its code | 2,194 kB, 305 gzipped | 978 kB, 133 gzipped |
+| to compile it | 3.1 s | 1.8 s |
+| to load it, Node / Bun | 38 / 46 ms | 20 / 35 ms |
+| its first page, Node / Bun | 52 / 73 ms | 40 / 67 ms |
+
+The small app starts and answers its first page in the same time either way (91 ms, then 23): the framework
+is most of what it loads. Every compiler case is rendered as text from such a build
+(`compiler/tests/delivery/views.test.ts`).
 
 ## What is covered
 
@@ -159,7 +184,8 @@ server, router, data, JSX+ and Vite suites: no page fell back to an ordinary mou
 
 - A page that streams (`mode: 'stream'`), and a progressive server page: views are what let it send a
   region later.
-- `renderToString`, unless it is asked: a build runs it to see what a page attaches.
+- `renderToString`, unless it is asked: a build runs it to see what a page attaches. A stream of a page that
+  does not stream regions (`shell`, and a HEAD request) is text.
 - A component compiled without a text program, such as one from a package built before this. It mounts
   as before inside the page, and the page follows it.
 
@@ -177,8 +203,8 @@ runs can: mostly the view repeats it, and in two programs the text ran one more 
 that moved when data came keeps its first number in a view, where the text numbers the rows it first
 shows by their place.
 
-If this is kept, the views stay for streaming only, or streaming moves to text as well: a region that
-waits could be written on its own when its data comes.
+The views stay for streaming only. Streaming could move to text as well: a region that waits could be
+written on its own when its data comes.
 
 ## Measured
 
@@ -210,8 +236,7 @@ same VM: 2,718 on Node and 4,342 on Bun.
 | Nuxt 4.7.1 | 747 | 1,376 |
 | Next.js 16.5.3 | 435 | 565 |
 
-The cost is code: a server build holds both programs. That page's server file went from 50.5 to 62.0 kB
-(13.9 to 15.8 gzipped).
+Where a page can stream, the cost is code: the server's build then holds both programs ("One program").
 
 ## Memory
 

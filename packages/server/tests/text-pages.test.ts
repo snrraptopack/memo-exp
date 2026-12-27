@@ -5,6 +5,7 @@
  * the kinds that need a server's data, or that no case renders.
  */
 import { describe, expect, it } from 'bun:test';
+import { registerRootFactory } from '@auwla/runtime/server';
 import { render } from '../src/index';
 import { wholeNumbers } from '../../../test-support/page-numbers';
 import { compileFixture } from './parity-harness';
@@ -141,4 +142,18 @@ describe('a page written as text whose rendering writes state', () => {
   it('writes for the rows of data once', () => same(`import { $fetch } from '@auwla/data'; ${counter}
     export function App() { const user = $fetch('/user'); return <p>{user.list.map((x) => <b id={next()}>{x}</b>)}{n}</p>; }`,
   '<p><b id="1">1</b><b id="2">2</b>2</p>'));
+});
+
+it('writes no comment and no payload in a page no browser program takes', async () => {
+  const { serverModule } = await compileFixture('text-unmarked', `
+    import { $fetch } from '@auwla/data';
+    function Row({ of }) { return <li>{of}{of > 1 && <b>more</b>}</li>; }
+    export function App() { const got = $fetch('/list'); return <main><h1>{got.name}</h1><ul>{[1, 2].map((of) => <Row key={of} of={of} />)}</ul></main>; }`, { routedEnvironment: 'server' });
+  const key = 'a'.repeat(64);
+  registerRootFactory(serverModule.App, {
+    id: 'root', create: () => { throw new Error('mounted for a browser'); }, initialDelivery: { key, target: 'root', browser: 'none' },
+  });
+  const result = await render(serverModule.App, { mode: 'resolve', markers: true, initialKey: key, fetch: (async () => Response.json({ name: 'N' })) as unknown as typeof fetch });
+  expect(result.html).toBe('<main><h1>N</h1><ul><li>1</li><li>2<b>more</b></li></ul></main>');
+  expect(result.scriptTag).toBe('');
 });

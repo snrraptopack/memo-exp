@@ -396,16 +396,15 @@ export function collectCreations(start: Node | null, end: Node | null, pool: Map
 
 /**
  * A creation's number from its comment, and what follows it (`/` or `^`), or null for another comment.
- * One that starts with `.` is written from the numbered element around it, whose region is `base`, and
- * leaves out the `:0` of a region's first node. `.` alone is the row after `last`.
+ * One that starts with `.` is written from the numbered element around it, whose region is `base`. Either
+ * can leave out the `:0` of a region's first node. `.` alone is the row after `last`.
  */
 function wholeNumber(data: string, base: string, last: string): readonly [id: string, end: string] | null {
   if (data === '.') return [last.replace(/r(\d+)(v?:0)$/, (_row, index, rest) => `r${Number(index) + 1}${rest}`), ''];
   const number = /^([[.])(\d[\da-z:]*)((?:\.\d+)?)([/^]?)$/.exec(data);
   if (number === null) return null;
   const id = number[2]!;
-  if (number[1] === '[') return [id + number[3]!, number[4]!];
-  return [`${base}${id}${/[a-z]\d*$/.test(id) ? ':0' : ''}${number[3]!}`, number[4]!];
+  return [`${number[1] === '[' ? '' : base}${id}${/[a-z]\d*$/.test(id) ? ':0' : ''}${number[3]!}`, number[4]!];
 }
 
 /** The anchor a value slot opens before a server page (`render-value.ts`, `writePage`). */

@@ -391,6 +391,14 @@ export function defineText<T extends Function>(component: T): T {
   return component;
 }
 
+/** Where a component compiled only for whole pages (`compiler/src/core/emit/whole-pages.ts`) is asked for a view. */
+export function needsView(): never {
+  throw new Error(
+    '[auwla] this server was built to send whole pages only, and something asked for a page that streams or for renderToString(). '
+      + 'A build keeps both when the server code it reads can stream: `app.ssr(App, { mode: \'stream\' })`.',
+  );
+}
+
 /** Gives a component the program that prints it without an instance (`UnmadeEntry`). */
 export function defineFlat<T extends Function>(component: T, flat: FlatComponent): T {
   flatComponents.set(component, flat);
