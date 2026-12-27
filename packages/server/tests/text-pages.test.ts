@@ -120,6 +120,23 @@ describe('a page written as text whose rendering writes state', () => {
     export function App() { const user = $fetch('/user'); return <p id={next()}>{user.name}<b>{next()}</b>{n}</p>; }`,
   '<p id="1">Ada<b>2</b>2</p>'));
 
+  it('calls nothing again because data came', async () => {
+    const calls = globalThis as unknown as { calls: string[] };
+    calls.calls = [];
+    await same(`import { $fetch } from '@auwla/data';
+      const note = (name) => { globalThis.calls.push(name); return name; };
+      function Name() { const user = $fetch('/user'); return <b>{note(user.name)}</b>; }
+      export function App() { const team = $fetch('/team'); return <p title={note('title')}>{note('text')}<Name />{team.name}</p>; }`,
+    '<p title="title">text<b>Ada</b>Compilers</p>');
+    // Once as views, and once as text.
+    expect(calls.calls.toSorted()).toEqual(['Ada', 'Ada', 'text', 'text', 'title', 'title']);
+  });
+
+  it('calls again for a status that changed', () => same(`import { $fetch, $track } from '@auwla/data';
+    const show = (value) => String(value);
+    export function App() { const user = $fetch('/user'); const waiting = $track(user).pending; return <p title={show(waiting)}>{show(waiting ? 'wait' : 'done')}{waiting ? show('a') : show('b')}<b>{user.name}</b></p>; }`,
+  '<p title="false">doneb<b>Ada</b></p>'));
+
   it('writes for the rows of data once', () => same(`import { $fetch } from '@auwla/data'; ${counter}
     export function App() { const user = $fetch('/user'); return <p>{user.list.map((x) => <b id={next()}>{x}</b>)}{n}</p>; }`,
   '<p><b id="1">1</b><b id="2">2</b>2</p>'));

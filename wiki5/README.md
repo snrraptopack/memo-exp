@@ -15,6 +15,7 @@ A new session reads `../AGENTS.md`, `../wiki/rules.md`, then these pages in this
 | --- | --- |
 | [design.md](design.md) | The measurements, the design, how drift is ruled out, alternatives rejected |
 | [plan.md](plan.md) | The slices, in order. Continue at the first unchecked one |
+| [text.md](text.md) | An experiment: pages sent whole, written as text while they render |
 | [audit.md](audit.md) | Every place the server creates or reads a node today, and what replaces it |
 | [decisions.md](decisions.md) | Decisions made on this branch, with the reason for each |
 | [status.md](status.md) | What is done, what is verified, what is next |

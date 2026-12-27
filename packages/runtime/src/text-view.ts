@@ -698,6 +698,13 @@ interface TextRow {
   readonly slot?: TextSlot;
 }
 
+/** What a site gave, and the page's clock then; a site that wrote state never gives another (`WROTE`). */
+interface SiteValue {
+  readonly value: unknown;
+  readonly clock: number;
+}
+const WROTE = -1;
+
 /** A conditional: which branch it shows, and the numbers its two comments took. */
 class TextCond {
   readonly openId: string | undefined;
@@ -731,6 +738,8 @@ export class TextView {
   /** Whether a write came between this evaluation and the last, so what it holds may be edited. */
   protected edited = false;
   protected clock = 0;
+  /** The page's count of open views when this evaluation began. */
+  protected openedAt = 0;
   private round = 0;
   private number: string | undefined = undefined;
   private owned: TextPlan | null = null;
@@ -740,10 +749,12 @@ export class TextView {
   /** Views its entry shows itself (`SuspendEntry`), to end with it. */
   private held: Set<TextView> | null = null;
   protected ended = false;
-  /** The values of sites that wrote state while they were evaluated, by their number (`keep`). */
-  private wrote: Map<number, unknown> | null = null;
-  /** The component's props these were kept under: a site gives another value for other props. */
-  private writtenFor = 0;
+  /** What sites that call something gave, by their number (`keep`). */
+  private values: (SiteValue | undefined)[] | null = null;
+  /** The component's props these were given for. */
+  private valuesFor = 0;
+  /** The page's count of open views when the site evaluated now began. */
+  private openedBefore = 0;
   /** The value `kept` found. */
   was: any = undefined;
   /** The end text of the site placed last, as written. */
@@ -768,6 +779,7 @@ export class TextView {
     this.open = false;
     this.round = page.round;
     this.clock = clock;
+    this.openedAt = opened;
     write();
     if (page.opened !== opened) this.open = true;
     if (this.open) page.opened++;
@@ -789,38 +801,54 @@ export class TextView {
     return !this.stale && this.clock === this.page.clock;
   }
 
-  // Sites that write -------------------------------------------------------------------------
+  // Sites that call something ----------------------------------------------------------------
 
-  /** The page's clock, read before a site is evaluated (`keep`). */
+  /** The page's clock, read before such a site is evaluated (`keep`). */
   get now(): number {
+    this.openedBefore = this.page.opened;
     return this.page.clock;
   }
 
-  /** Whether site `n` wrote state when it was evaluated, for the props the component still has. */
+  /**
+   * Whether site `n` has nothing new to give: for the same props, it wrote state when it was
+   * evaluated, or nothing it can read has changed since. As in a browser, a call does not run again
+   * because the component does (`wiki/compiler/output.md`, "Unknown calls").
+   */
   kept(n: number): boolean {
-    const written = this.wrote;
-    if (written === null) return false;
-    if (this.writtenFor !== this.propsTurn) {
-      this.wrote = null;
+    const { values } = this;
+    if (values === null) return false;
+    if (this.valuesFor !== this.propsTurn) {
+      this.values = null;
       return false;
     }
-    if (!written.has(n)) return false;
-    this.was = written.get(n);
+    const known = values[n];
+    if (known === undefined || (known.clock !== WROTE && known.clock !== this.page.clock)) return false;
+    this.was = known.value;
     return true;
   }
 
-  /** Keeps `value` when evaluating it wrote something since `before`: it is not to run again. */
-  keep<T>(n: number, before: number, value: T): T {
-    if (this.page.clock !== before) {
-      this.writtenFor = this.propsTurn;
-      (this.wrote ??= new Map()).set(n, value);
+  /**
+   * Keeps what site `n` gave, unless it waits for data, or the component's own setup does. `selects`:
+   * it is a conditional's choice, which can hold a value that waits, so only a write keeps it.
+   */
+  keep<T>(n: number, before: number, value: T, selects = false): T {
+    const { page } = this;
+    const wrote = page.clock !== before;
+    if (wrote || (!selects && page.opened === this.openedBefore && !this.setupWaits && presentationOf(value) === undefined)) {
+      this.valuesFor = this.propsTurn;
+      (this.values ??= [])[n] = { value, clock: wrote ? WROTE : before };
     }
     return value;
   }
 
-  /** Lets sites that wrote state run again: what they read is another value now. */
+  /** Lets every site run again: what it reads is another value now. */
   runAgain(): void {
-    this.wrote = null;
+    this.values = null;
+  }
+
+  private get setupWaits(): boolean {
+    const { entity } = this.owner;
+    return !(entity instanceof ComponentView) || entity.waited;
   }
 
   private get propsTurn(): number {
@@ -1397,7 +1425,7 @@ export class TextView {
     this.conds = null;
     this.fused = null;
     this.held = null;
-    this.wrote = null;
+    this.values = null;
   }
 
   // What a server's node answers --------------------------------------------------------------
@@ -1454,6 +1482,8 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   private receiving = false;
   /** How often it was given different ones. */
   received = 0;
+  /** Its setup or derivations read data that had not come, so its locals can change when it does. */
+  waited = false;
 
   constructor(
     readonly id: string, readonly parent: string | null, page: TextPage, readonly namespace: 'html' | 'svg' | undefined,
@@ -1531,6 +1561,7 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   /** Prints: from here on a write of its state, from a child or a site, makes it out of date. */
   write(print: () => string): void {
     this.building = false;
+    this.waited = this.page.opened !== this.openedAt;
     // What its own setup or derivations wrote, it is about to print.
     this.clock = this.page.clock;
     this.html = print();

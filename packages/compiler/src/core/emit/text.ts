@@ -234,12 +234,13 @@ function evaluate(site: Site, index: number, plan: Pick<TextSites, 'convertingSi
 }
 
 /**
- * `value`, kept once evaluating it wrote state, such as `{nextId()}`. A view evaluates all its sites
- * again when anything it read may have changed, and a browser runs such a site once.
+ * `value`, which the view keeps (`TextView.keep`): a call in a site runs again only when what it reads
+ * may have changed, and never once it wrote state, such as `{nextId()}`. A text view evaluates all its
+ * sites together, so without this each call ran again for every part of the page that waited.
  */
-function kept(authored: Node, value: Expression, context: TextContext): Expression {
+function kept(authored: Node, value: Expression, context: TextContext, selects = false): Expression {
   if (context.keeps === undefined || !runsCode(authored)) return value;
-  return expression('$$view.kept($$n) ? $$view.was : $$view.keep($$n, $$view.now, $$value)', {
+  return expression(`$$view.kept($$n) ? $$view.was : $$view.keep($$n, $$view.now, $$value${selects ? ', true' : ''})`, {
     view: context.view, n: numberLiteral(context.keeps.count++), value,
   });
 }
@@ -525,7 +526,7 @@ function emitConditional(
     statement('let $$chosen;', { chosen }),
     statement('const $$branches = $$programs;', { branches, programs: b.ArrayExpression({ elements: programs }) }),
   );
-  const choice = kept(site.expression, context.select === undefined ? selection.expression : context.select(site, selection.expression), context);
+  const choice = kept(site.expression, context.select === undefined ? selection.expression : context.select(site, selection.expression), context, source !== undefined);
   const region = context.regions.get(site);
   if (region === undefined) throw new Error('auwla: a conditional printed as text has no ordinary program; this is a compiler bug');
   const shown = expression(`$$view.cond($$k, $$suffix, ${indexOnly ? '$$chosen' : '$$chosen.index'}, $$branches)`, {

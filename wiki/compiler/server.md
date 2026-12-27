@@ -22,6 +22,15 @@ Running it found two things, both fixed:
   (`valueComponent`, `packages/runtime/src/components.ts`; `packages/server/src/session.ts`); for
   an old compiled root it is the root itself.
 
+## Pages written as text
+
+In a server build each component has a second program, which writes its HTML while it runs
+(`wiki5/text.md` has the design and what it covers). `core/emit/text-component.ts` prints the component's
+setup with the ordinary emitters and joins the two in one function; `core/emit/text.ts` prints its markup,
+the flat programs of markup that keeps nothing, and the calls a view keeps. The runtime's side is
+`runtime/src/text-view.ts`, and the server's `server/src/text-plan.ts`. `tests/delivery/views.test.ts`
+renders every case both ways.
+
 ## What it does
 
 An application with a server has two programs: the client entry's and the server entry's

@@ -7,8 +7,9 @@
  *   bun run bench:ssr:kinds --node     # the same under Node
  *
  * The gate is that both give the same HTML. Each page is encoded to bytes, as a server writing it
- * does. A process renders one way only, as a server does: in one process, each would run code the
- * engine compiled for both.
+ * does. A process renders one kind one way. Both ways in one process would run code the engine
+ * compiled for both, and one kind rendered for seconds after another can leave V8 allocating every
+ * page in its old space, where collecting costs as much as rendering (`wiki5/text.md`, "Memory").
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -128,41 +129,37 @@ async function build(): Promise<void> {
   }
 }
 
-/** One process: renders every kind one way, and leaves what it measured in a file. */
-async function run(way: Way): Promise<void> {
+/** One process: renders a kind one way, and leaves what it measured in a file. */
+async function run(way: Way, index: number): Promise<void> {
   const { render } = await import('@auwla/server');
   const encode = new TextEncoder();
-  const measured: Measured[] = [];
-  for (const index of KINDS.keys()) {
-    const { App } = await import(pathToFileURL(join(outDir, `kind-${index}.js`)).href) as { App: Parameters<typeof render>[0] };
-    const page = async () => (await render(App, { mode: 'resolve', markers: true, text: way === 'text' })).html;
-    const round = async (pages: number): Promise<number> => {
-      const start = performance.now();
-      for (let done = 0; done < pages; done++) {
-        encode.encode(await page());
-        // Each request of a server is a turn of its own. Without one the engine keeps what a
-        // `WeakRef` of a finished page points at, and collecting that costs more than the page.
-        await new Promise(setImmediate);
-      }
-      return (performance.now() - start) * 1000 / pages;
-    };
-    const html = await page();
-    await round(quick ? 1 : 20);
-    // A round lasts about a tenth of a second whatever the page.
-    const pages = quick ? 5 : Math.max(5, Math.round(100_000 / await round(20)));
-    for (let warm = 0; warm < (quick ? 0 : 12); warm++) await round(pages);
-    const rounds: number[] = [];
-    for (let done = 0; done < (quick ? 1 : 10); done++) rounds.push(await round(pages));
-    measured.push({ html, rounds });
-  }
-  writeFileSync(join(outDir, `${way}.json`), JSON.stringify(measured));
+  const { App } = await import(pathToFileURL(join(outDir, `kind-${index}.js`)).href) as { App: Parameters<typeof render>[0] };
+  const page = async () => (await render(App, { mode: 'resolve', markers: true, text: way === 'text' })).html;
+  const round = async (pages: number): Promise<number> => {
+    const start = performance.now();
+    for (let done = 0; done < pages; done++) {
+      encode.encode(await page());
+      // Each request of a server is a turn of its own. Without one the engine keeps what a
+      // `WeakRef` of a finished page points at, and collecting that costs more than the page.
+      await new Promise(setImmediate);
+    }
+    return (performance.now() - start) * 1000 / pages;
+  };
+  const html = await page();
+  await round(quick ? 1 : 20);
+  // A round lasts about a tenth of a second whatever the page.
+  const pages = quick ? 5 : Math.max(5, Math.round(100_000 / await round(20)));
+  for (let warm = 0; warm < (quick ? 0 : 12); warm++) await round(pages);
+  const rounds: number[] = [];
+  for (let done = 0; done < (quick ? 1 : 10); done++) rounds.push(await round(pages));
+  writeFileSync(join(outDir, 'measured.json'), JSON.stringify({ html, rounds }));
 }
 
-function measure(way: Way): readonly Measured[] {
+function measure(way: Way, index: number): Measured {
   const command = args.includes('--node') ? 'node' : process.execPath;
-  const child = spawnSync(command, [import.meta.filename, `--run=${way}`, ...args], { stdio: 'inherit' });
+  const child = spawnSync(command, [import.meta.filename, `--run=${way}`, `--kind=${index}`, ...args], { stdio: 'inherit' });
   if (child.status !== 0) throw new Error(`bench: rendering as ${way} failed`);
-  return JSON.parse(readFileSync(join(outDir, `${way}.json`), 'utf8')) as Measured[];
+  return JSON.parse(readFileSync(join(outDir, 'measured.json'), 'utf8')) as Measured;
 }
 
 function sameHtml(name: string, views: string, text: string): void {
@@ -177,16 +174,16 @@ const median = (values: readonly number[]): number => values.toSorted((left, rig
 
 const only = args.find((arg) => arg.startsWith('--run='));
 if (only !== undefined) {
-  await run(only.slice('--run='.length) as Way);
+  await run(only.slice('--run='.length) as Way, Number(args.find((arg) => arg.startsWith('--kind='))!.slice('--kind='.length)));
 } else {
   await build();
   const spent = KINDS.map(() => ({ views: [] as number[], text: [] as number[] }));
   for (let turn = 0; turn < (quick ? 1 : 2); turn++) {
-    const [views, text] = [measure('views'), measure('text')];
     for (const [index, { name }] of KINDS.entries()) {
-      sameHtml(name, views[index]!.html, text[index]!.html);
-      spent[index]!.views.push(...views[index]!.rounds);
-      spent[index]!.text.push(...text[index]!.rounds);
+      const [views, text] = [measure('views', index), measure('text', index)];
+      sameHtml(name, views.html, text.html);
+      spent[index]!.views.push(...views.rounds);
+      spent[index]!.text.push(...text.rounds);
     }
   }
   console.log(`${args.includes('--node') ? 'Node' : `Bun ${process.versions.bun}`}: µs a page, median`);
