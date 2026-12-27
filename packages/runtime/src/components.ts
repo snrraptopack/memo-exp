@@ -8,7 +8,7 @@
  */
 import { getEntity, getExtensionStore, registerEntity, unregisterSubtree, type Entity } from './kernel';
 import { cleanup, ownCleanup } from './cleanup';
-import { mountRef, type RefValue } from './refs';
+import { mountRef, refreshRef, type RefValue } from './refs';
 import { patchDomProps } from './dom-props';
 import { cloneTemplate, createTemplateCache } from './markup';
 import { rendersViews } from './view';
@@ -16,6 +16,7 @@ import { serverViews } from './view-bridge';
 import { createContentHolder } from './content-holder';
 import { createComputation } from './computation';
 import { mutationTime } from './mutation';
+import { setSelectValue } from './setters';
 import { createWriteBatch } from './write-batch';
 import { createBuildScope } from './build-scope';
 import { aliasRoot, registerRootFactory, rootFactoryStore } from './mount-core';
@@ -355,6 +356,16 @@ interface EventPipeDescriptor {
   create(): EventPipeHandle;
 }
 
+/**
+ * Set by `pipe()` once it made one. Until then no prop can hold a pipeline, and looking through
+ * every prop of every component, at each mount and update, would be work for nothing.
+ */
+const EVENT_PIPES_MADE = Symbol.for('auwla.eventPipesMade');
+
+function eventPipesMade(): boolean {
+  return (globalThis as { [EVENT_PIPES_MADE]?: true })[EVENT_PIPES_MADE] === true;
+}
+
 function eventPipeOf(value: unknown): EventPipeDescriptor | undefined {
   if (typeof value !== 'function') return undefined;
   return (value as Function & { [EVENT_PIPE]?: EventPipeDescriptor })[EVENT_PIPE];
@@ -398,6 +409,7 @@ function bindEventPipes(
     }
     return { pipes, props };
   }
+  if (pipes === null && !eventPipesMade()) return { pipes, props };
   const record = props as Props;
   let map = pipes;
   let cloned: Props | null = null;
@@ -653,13 +665,19 @@ function hostProgram(tag: string): RenderProgram {
         // Hot replacement's (`hot.ts`), which a server build never has.
         if (anchor !== null) hooks?.host(element, anchor, attributes);
         content.write(children);
+        // The value was written before the options it selects were there.
+        if (tag === 'select' && Object.hasOwn(attributes, 'value')) {
+          setSelectValue(element as HTMLSelectElement, attributes.value);
+        }
       };
       apply(values[0]);
-      const releaseRef = ownCleanup(owner.entity?.id ?? owner.id, mountRef(element, asProps(values[0]).ref as RefValue<Element>));
+      const { ref } = asProps(values[0]);
+      const releaseRef = ownCleanup(owner.entity?.id ?? owner.id, mountRef(element, ref as RefValue<Element>));
       return {
         nodes: [node],
         update(next) {
           apply(next[0]);
+          refreshRef(ref, asProps(next[0]).ref);
         },
         dispose() {
           releaseRef();

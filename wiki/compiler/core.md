@@ -375,7 +375,12 @@ evaluation: parent attributes evaluate before child expressions.
 | `plan.test.ts` | Node addressing, expression order, literal children as template text, graph reactivity, fallback creation and unchanged authored AST |
 
 - `Template`: static DOM shape, hoisted.
-- `TextSite`, `AttributeSite`, `PropertySite`, `EventSite`, `RefSite`.
+- `TextSite`, `AttributeSite`, `PropertySite`, `EventSite`, `RefSite`. A form control's `value` is
+  planned by what the control does with it (`template.ts`): a `<select>`'s comes after its options,
+  and an `<input>`'s after `type`, `min`, `max` and `step`, since a range input cuts a value off at
+  the limits it has when written. `<input type="number">` is written by `setNumberValue`, which
+  leaves a box alone that already means the number, and `<select>` by `setSelectValue`, which
+  writes only when the value or the options changed (`runtime/src/setters.ts`).
 - `RefPlan` implicit assignments reuse ordinary write/mutation emission.
 - `LifecycleCallPlan` and `EffectGroupPlan` keep registration calls and their
   activation roots. Early-return ownership is reconciled with the selector.

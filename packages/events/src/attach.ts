@@ -8,6 +8,7 @@
  * SSR, deferring during `$routed` preparation, and tearing down automatically
  * when the element's component, `if` branch, or keyed list row unmounts.
  */
+import { mountChain, type ChainSource, type MountedChain } from './chain';
 import type {
   ElementEvent,
   EventHandler,
@@ -22,8 +23,26 @@ import type {
 /** Shared contract with `@auwla/runtime`'s `mountRef` for synchronous mount-time refs. */
 const EAGER_REF = Symbol.for('auwla.refAssign');
 
+/**
+ * Shared contract with `@auwla/runtime`'s `refreshRef`: a mounted ref receives the ref a later
+ * render made in its place. A list row makes a new `on(...)` for each new item.
+ */
+const REFRESH_REF = Symbol.for('auwla.refRefresh');
+
 /** Shared contract with `@auwla/runtime`'s component entries for component-owned event pipelines. */
 const EVENT_PIPE = Symbol.for('auwla.eventPipe');
+
+/** Tells `@auwla/runtime` that pipelines exist, so it looks for them among components' props. */
+const EVENT_PIPES_MADE = Symbol.for('auwla.eventPipesMade');
+
+/** The handler and modifiers an `on(...)` ref was made with. */
+const REF_SOURCE = Symbol('auwla.eventSource');
+
+interface EventRef {
+  [EAGER_REF]?: true;
+  [REFRESH_REF]?: (next: unknown) => void;
+  [REF_SOURCE]?: ChainSource<any>;
+}
 
 interface EventPipeHandle<E = unknown> {
   readonly event: string;
@@ -32,35 +51,12 @@ interface EventPipeHandle<E = unknown> {
   dispose(): void;
 }
 
-interface EventPipeDescriptor<E = unknown> {
+interface EventPipeDescriptor<E = unknown> extends ChainSource<E> {
   readonly event: string;
-  readonly handler: EventHandler<E>;
   create(): EventPipeHandle<E>;
 }
 
 const noop: EventHandler<Event> = () => {};
-
-/** Compose modifiers right-to-left so they execute in authored left-to-right order. */
-function buildChain<E>(
-  handler: EventHandler<E>,
-  modifiers: readonly EventModifier<E>[] | undefined,
-  context: ModifierContext,
-): EventHandler<E> {
-  let current: EventHandler<E> = handler;
-
-  if (modifiers === undefined) {
-    return current;
-  }
-
-  for (let index = modifiers.length - 1; index >= 0; index--) {
-    const modifier = modifiers[index];
-    if (modifier !== undefined) {
-      current = modifier(current, context);
-    }
-  }
-
-  return current;
-}
 
 /** Check whether an event originated inside `element`, accounting for Shadow DOM. */
 function isInsideElement(element: EventTarget, event: Event): boolean {
@@ -102,6 +98,16 @@ export function on<
   modifiers?: readonly ModifierInput<ElementEvent<K, TagElement<Tag>>>[],
   options?: ListenerOptions,
 ): (element: TagElement<Tag>) => () => void {
+  type TagEvent = ElementEvent<K, TagElement<Tag>>;
+
+  const source: ChainSource<TagEvent> = {
+    handler: (handler ?? noop) as EventHandler<TagEvent>,
+    modifiers: modifiers as readonly EventModifier<TagEvent>[] | undefined,
+  };
+  /** What a later render wrote, once it has. The modifiers mounted are always the first ones. */
+  let newest = source;
+  const mounted = new Set<MountedChain<TagEvent>>();
+
   const attach = (element: TagElement<Tag>): (() => void) => {
     const disposers: Array<() => void> = [];
     const outside = options?.outside === true;
@@ -138,20 +144,22 @@ export function on<
       },
     };
 
-    const terminal = (handler ?? noop) as EventHandler<ElementEvent<K, TagElement<Tag>>>;
-    const run = buildChain(terminal, modifiers as readonly EventModifier<ElementEvent<K, TagElement<Tag>>>[] | undefined, context);
+    const chain = mountChain(source, context);
+    if (newest !== source) chain.refresh(newest);
+    mounted.add(chain);
 
     const listener: EventListener = (rawEvent) => {
       if (outside && isInsideElement(host, rawEvent)) {
         return;
       }
-      run(rawEvent as ElementEvent<K, TagElement<Tag>>);
+      chain.run(rawEvent as TagEvent);
     };
 
     target.addEventListener(event, listener, addOptions);
 
     return () => {
       off();
+      mounted.delete(chain);
       for (let index = disposers.length - 1; index >= 0; index--) {
         disposers[index]!();
       }
@@ -159,18 +167,24 @@ export function on<
     };
   };
 
-  (attach as ((element: TagElement<Tag>) => () => void) & { [EAGER_REF]?: true })[EAGER_REF] = true;
+  const ref = attach as typeof attach & EventRef;
+  ref[EAGER_REF] = true;
+  ref[REF_SOURCE] = source;
+  ref[REFRESH_REF] = (next) => {
+    const later = typeof next === 'function' ? (next as EventRef)[REF_SOURCE] : undefined;
+    if (later === undefined) return;
+    newest = later;
+    for (const chain of mounted) chain.refresh(later);
+  };
   return attach;
 }
 
 function createPipeInstance<E>(
   event: string,
-  initialHandler: EventHandler<E>,
-  modifiers: readonly EventModifier<E>[] | undefined,
+  source: ChainSource<E>,
 ): { readonly handle: EventPipeHandle<E>; readonly hasCleanup: () => boolean } {
   const disposers: Array<() => void> = [];
   let active = true;
-  let currentHandler: EventHandler<E> = initialHandler;
 
   const off = (): void => {
     active = false;
@@ -184,18 +198,18 @@ function createPipeInstance<E>(
     },
   };
 
-  const run = buildChain<E>((incomingEvent) => currentHandler(incomingEvent), modifiers, context);
+  const chain = mountChain(source, context);
 
   const invoke: EventHandler<E> = (incomingEvent: E) => {
     if (!active) return;
-    return run(incomingEvent);
+    return chain.run(incomingEvent);
   };
 
   const handle: EventPipeHandle<E> = {
     event,
     invoke,
     update(next) {
-      currentHandler = next.handler;
+      chain.refresh(next);
     },
     dispose() {
       active = false;
@@ -218,8 +232,9 @@ function createPipeInstance<E>(
  * When passed as a prop to an Auwla component without `registerCleanup`, the
  * returned function carries a `Symbol.for('auwla.eventPipe')` descriptor so
  * `@auwla/runtime` binds the pipeline to that child component instance:
- * sibling prop updates refresh the handler without resetting active timers or
- * `once` state, and unmounting the child component cancels all pending timers.
+ * sibling prop updates refresh the handler and the modifiers' arguments without
+ * resetting active timers or `once` state, and unmounting the child component
+ * cancels all pending timers.
  * When `registerCleanup` is passed explicitly, the pipeline mounts immediately
  * and registers its disposer with that callback.
  */
@@ -229,11 +244,13 @@ export function pipe<E = Event>(
   modifiers?: readonly ModifierInput<NoInfer<E>>[],
   registerCleanup?: (disposer: () => void) => void,
 ): EventHandler<E> {
-  const terminal = (handler ?? noop) as EventHandler<E>;
-  const list = modifiers as readonly EventModifier<E>[] | undefined;
+  const source: ChainSource<E> = {
+    handler: (handler ?? noop) as EventHandler<E>,
+    modifiers: modifiers as readonly EventModifier<E>[] | undefined,
+  };
 
   if (registerCleanup !== undefined) {
-    const { handle, hasCleanup } = createPipeInstance(event, terminal, list);
+    const { handle, hasCleanup } = createPipeInstance(event, source);
     if (hasCleanup()) {
       registerCleanup(() => handle.dispose());
     }
@@ -243,8 +260,8 @@ export function pipe<E = Event>(
   let standalone: EventPipeHandle<E> | undefined;
   const descriptor: EventPipeDescriptor<E> = {
     event,
-    handler: terminal,
-    create: () => createPipeInstance(event, terminal, list).handle,
+    ...source,
+    create: () => createPipeInstance(event, source).handle,
   };
 
   const callable = ((incomingEvent: E) => {
@@ -255,6 +272,7 @@ export function pipe<E = Event>(
   }) as EventHandler<E> & { [EVENT_PIPE]?: EventPipeDescriptor<E> };
 
   callable[EVENT_PIPE] = descriptor;
+  (globalThis as { [EVENT_PIPES_MADE]?: true })[EVENT_PIPES_MADE] = true;
   return callable;
 }
 
@@ -268,6 +286,6 @@ export function pipe<E = Event>(
  */
 export function compose(...modifiers: readonly ModifierInput<any>[]): GenericEventModifier {
   return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
-    return buildChain(next, modifiers as readonly EventModifier<E>[], context);
+    return mountChain({ handler: next, modifiers: modifiers as readonly EventModifier<E>[] }, context).run;
   };
 }

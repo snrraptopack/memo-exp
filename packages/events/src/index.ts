@@ -8,6 +8,7 @@
  */
 
 export { on, pipe, compose } from './attach';
+export { made } from './chain';
 export { debounce, throttle, cooldown, delay } from './timing';
 export { once } from './once';
 export { log, logLazy, emit, emitLazy, flag, flagLazy } from './actions';

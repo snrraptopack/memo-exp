@@ -5,6 +5,7 @@
  * `*Lazy` form used by the JSX+ compiler when modifier arguments read reactive
  * state or `$event` so values are always fresh at event time.
  */
+import { liveModifier, type Live } from './chain';
 import type { EmitOptions, EventHandler, EventModifier, GenericEventModifier, ModifierContext } from './types';
 
 /**
@@ -12,32 +13,58 @@ import type { EmitOptions, EventHandler, EventModifier, GenericEventModifier, Mo
  * With no arguments, logs the event itself.
  */
 export function log(...args: readonly unknown[]): GenericEventModifier {
-  return <E = Event>(next: EventHandler<E>): EventHandler<E> => {
-    return (event: E): unknown => {
-      if (args.length === 0) {
-        console.log(event);
-      } else {
-        console.log(...args);
-      }
-      return next(event);
-    };
-  };
+  return liveModifier(() => args, createLog);
 }
 
 /** Compiler-targeted `log` whose arguments evaluate on every accepted event. */
 export function logLazy<E extends Event = Event>(
   read: (event: E) => readonly unknown[],
 ): EventModifier<E> {
-  return (next) => {
-    return (event: E): unknown => {
-      const values = read(event);
-      if (values.length === 0) {
-        console.log(event);
-      } else {
-        console.log(...values);
-      }
-      return next(event);
-    };
+  return liveModifier(read, createLog);
+}
+
+function createLog(
+  live: Live<(event: any) => readonly unknown[]>,
+  next: EventHandler<unknown>,
+): EventHandler<unknown> {
+  return (event) => {
+    const values = live.args(event);
+    if (values.length === 0) {
+      console.log(event);
+    } else {
+      console.log(...values);
+    }
+    return next(event);
+  };
+}
+
+type EmitArgs = readonly [name: string, detail?: unknown, options?: EmitOptions];
+
+/** Dispatch a bubbling, cancelable `CustomEvent` from the owning element. */
+export function emit(
+  name: string,
+  detail?: unknown,
+  options?: EmitOptions,
+): GenericEventModifier {
+  return liveModifier((): EmitArgs => [name, detail, options], createEmit);
+}
+
+/** Compiler-targeted `emit` whose arguments evaluate on every accepted event. */
+export function emitLazy<E extends Event = Event>(
+  read: (event: E) => EmitArgs,
+): EventModifier<E> {
+  return liveModifier(read, createEmit);
+}
+
+function createEmit(
+  live: Live<(event: any) => EmitArgs>,
+  next: EventHandler<unknown>,
+  context: ModifierContext,
+): EventHandler<unknown> {
+  return (event) => {
+    const [name, detail, options] = live.args(event);
+    dispatchCustom(context, event as Event, name, detail, options);
+    return next(event);
   };
 }
 
@@ -62,46 +89,29 @@ function dispatchCustom(
   target.dispatchEvent(custom);
 }
 
-/** Dispatch a bubbling, cancelable `CustomEvent` from the owning element. */
-export function emit(
-  name: string,
-  detail?: unknown,
-  options?: EmitOptions,
-): GenericEventModifier {
-  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
-    return (event: E): unknown => {
-      dispatchCustom(context, event as unknown as Event, name, detail, options);
-      return next(event);
-    };
-  };
+type FlagArgs = readonly [className: string, duration?: number];
+
+/**
+ * Add `className` to the owning element while the handler (or its returned
+ * Promise) runs, and for `duration` ms after it completes. Several classes can
+ * be given at once, separated by spaces.
+ */
+export function flag(className: string, duration?: number): GenericEventModifier {
+  return liveModifier((): FlagArgs => [className, duration], createFlag);
 }
 
-/** Compiler-targeted `emit` whose arguments evaluate on every accepted event. */
-export function emitLazy<E extends Event = Event>(
-  read: (event: E) => readonly [name: string, detail?: unknown, options?: EmitOptions],
+/** Compiler-targeted `flag` whose class name / duration evaluate on every event. */
+export function flagLazy<E extends Event = Event>(
+  read: (event: E) => FlagArgs,
 ): EventModifier<E> {
-  return (next, context) => {
-    return (event: E): unknown => {
-      const [name, detail, options] = read(event);
-      dispatchCustom(context, event, name, detail, options);
-      return next(event);
-    };
-  };
+  return liveModifier(read, createFlag);
 }
 
-function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  return (
-    value !== null
-    && (typeof value === 'object' || typeof value === 'function')
-    && typeof (value as { then?: unknown }).then === 'function'
-  );
-}
-
-function createFlag<E extends Event>(
-  read: (event: E) => readonly [className: string, duration?: number],
-  next: EventHandler<E>,
+function createFlag(
+  live: Live<(event: any) => FlagArgs>,
+  next: EventHandler<unknown>,
   context: ModifierContext,
-): EventHandler<E> {
+): EventHandler<unknown> {
   const counts = new Map<string, number>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let disposed = false;
@@ -123,43 +133,44 @@ function createFlag<E extends Event>(
 
     const element = targetOf();
     if (element !== null) {
-      for (const name of counts.keys()) {
-        element.classList.remove(name);
-      }
+      element.classList.remove(...counts.keys());
     }
     counts.clear();
   });
 
-  return (event: E): unknown => {
+  return (event) => {
     if (disposed) return;
 
-    const [className, duration] = read(event);
-    const element = targetOf(event);
+    const [className, duration] = live.args(event);
+    const element = targetOf(event as Event);
+    const names = new Set(className.split(/\s+/).filter((name) => name !== ''));
 
-    if (element === null || className === '') {
+    if (element === null || names.size === 0) {
       return next(event);
     }
 
     // Reference-count each class name so overlapping async calls do not remove
     // the class until every active call and minimum duration has finished.
-    const nextCount = (counts.get(className) ?? 0) + 1;
-    counts.set(className, nextCount);
-    element.classList.add(className);
+    for (const name of names) {
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    element.classList.add(...names);
 
-    let released = false;
     const release = (): void => {
-      if (released || disposed) return;
-      released = true;
-      const remaining = (counts.get(className) ?? 1) - 1;
-      if (remaining <= 0) {
-        counts.delete(className);
-        element.classList.remove(className);
-      } else {
-        counts.set(className, remaining);
+      if (disposed) return;
+      for (const name of names) {
+        const remaining = (counts.get(name) ?? 1) - 1;
+        if (remaining <= 0) {
+          counts.delete(name);
+          element.classList.remove(name);
+        } else {
+          counts.set(name, remaining);
+        }
       }
     };
 
     const scheduleRelease = (): void => {
+      if (disposed) return;
       if (duration !== undefined && duration > 0) {
         const id = setTimeout(() => {
           timers.delete(id);
@@ -179,29 +190,30 @@ function createFlag<E extends Event>(
       throw error;
     }
 
-    if (isPromiseLike(result)) {
-      result.then(scheduleRelease, scheduleRelease);
-    } else {
+    if (!isPromiseLike(result)) {
       scheduleRelease();
+      return result;
     }
 
-    return result;
+    // The promise handed on still rejects when the handler's does. Watching the handler's promise
+    // and returning that one would count as handling its error, and nothing would report it.
+    return result.then(
+      (value) => {
+        scheduleRelease();
+        return value;
+      },
+      (error: unknown) => {
+        scheduleRelease();
+        throw error;
+      },
+    );
   };
 }
 
-/**
- * Add `className` to the owning element while the handler (or its returned
- * Promise) runs, or for at least `duration` ms after completion.
- */
-export function flag(className: string, duration?: number): GenericEventModifier {
-  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
-    return createFlag(() => [className, duration], next as EventHandler<Event>, context) as EventHandler<E>;
-  };
-}
-
-/** Compiler-targeted `flag` whose class name / duration evaluate on every event. */
-export function flagLazy<E extends Event = Event>(
-  read: (event: E) => readonly [className: string, duration?: number],
-): EventModifier<E> {
-  return (next, context) => createFlag(read, next, context);
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return (
+    value !== null
+    && (typeof value === 'object' || typeof value === 'function')
+    && typeof (value as { then?: unknown }).then === 'function'
+  );
 }

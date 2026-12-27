@@ -1,6 +1,6 @@
 # Two-Way Form Bindings (`bind`)
 
-Version: **0.1-draft**, revision **14**.
+Version: **0.1-draft**, revision **15**.
 
 ## Syntax (`G-BIND`)
 
@@ -38,10 +38,10 @@ A `bind` attribute may appear on `<input>`, `<textarea>`, and `<select>` opening
 
 ### Edge-case rules
 
-1. **Dynamic `type={kind}` on `<input>`:** When `type` is not a static string literal, `bind` treats the input as a text `value` (`string`) binding.
-2. **`<input type="number">` empty input:** Clearing the input assigns `NaN` (matching `HTMLInputElement.valueAsNumber`), while the read prop evaluates the target once and renders `""` instead of `"NaN"` so `let age = 25` (`number`) type-checks cleanly and remains clearable.
+1. **Dynamic `type={kind}` on `<input>`:** When `type` is not a string literal (`type="number"` or `type={'number'}`), `bind` treats the input as a text `value` (`string`) binding.
+2. **`<input type="number">` empty input:** Clearing the input assigns `NaN` (matching `HTMLInputElement.valueAsNumber`), while the read prop evaluates the target once and renders `""` instead of `"NaN"` so `let age = 25` (`number`) type-checks cleanly and remains clearable. The box is left as typed while it already means the state's number (`1.0` on the way to `1.07`, `1e5`), and while it holds no number yet (`-`) and has the focus (`setNumberValue`).
 3. **`<input type="radio">`:** Requires a `value` attribute (`JPX1022`). Keeps the authored `value` attribute in place and assigns the exact `value` expression (preserving literal union types such as `'free' | 'pro'`).
-4. **`<select>` and `<select multiple>`:** `<select value={...}>` applies after `<option>` children mount (supporting dynamic `for` option lists) and `setSelectValue` accepts `readonly string[]` for `<select multiple>`.
+4. **`<select>` and `<select multiple>`:** `<select value={...}>` applies after `<option>` children mount (supporting dynamic `for` option lists) and `setSelectValue` accepts `readonly string[]` for `<select multiple>`. The value is selected again when it or the options changed, and only then: another update leaves the user's choice alone.
 5. **`<input type="file">`:** Rejected with `JPX1021` because file inputs are read-only in browsers; use `@change={files = $event.currentTarget.files}`.
 6. **Unsupported elements (`<div>`, `<button>`, components):** Rejected with `JPX1021` (reserving `bind:prop` for any future multi-prop component bindings).
 7. **Conflicting attributes:** Explicit `value` on text/number/range/select or explicit `checked` on checkbox/radio alongside `bind` reports `JPX1022`.

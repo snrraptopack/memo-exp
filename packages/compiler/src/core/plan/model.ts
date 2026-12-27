@@ -202,6 +202,8 @@ export interface PropertySite extends SiteBase {
   readonly select?: true;
   /** True when `<select value={...}>` has dynamic child sites so selection re-syncs after option updates. */
   readonly selectSyncChildren?: true;
+  /** True for the `value` of `<input type="number">`, where writing back what the user is typing would undo it. */
+  readonly number?: true;
 }
 
 export interface EventSite extends SiteBase {

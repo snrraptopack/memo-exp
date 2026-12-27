@@ -58,6 +58,13 @@ const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', '@a
  */
 const FRAMEWORK_SERVER_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', '@auwla/server'];
 
+/**
+ * What `.auwla` files import without the author writing it (`@click.debounce(300)`). A browser gets
+ * it as it is: found only when a page first uses a modifier, prebundling it would reload that page.
+ * A server bundles it, so nothing the author never installed has to be there where it runs.
+ */
+const EVENTS_PACKAGE = '@auwla/events';
+
 type Side = 'client' | 'server';
 
 /** Where a budget error says the budget was written. */
@@ -339,7 +346,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
             ...(runtime === 'cloudflare' ? {} : {
               ssr: {
                 resolve: vercel && command === 'build' ? { noExternal: true } : {
-                  noExternal: ['@auwla/adapters'],
+                  noExternal: ['@auwla/adapters', EVENTS_PACKAGE],
                   // A native package is compiled as source, so it is never an import.
                   external: FRAMEWORK_SERVER_PACKAGES.filter(name => !nativeNames.includes(name)),
                 },
@@ -359,14 +366,14 @@ export function auwla(options: AuwlaViteOptions): Plugin {
             }),
           },
         }),
-        optimizeDeps: { exclude: [...STATEFUL_PACKAGES, ...nativeNames] },
+        optimizeDeps: { exclude: [...STATEFUL_PACKAGES, EVENTS_PACKAGE, ...nativeNames] },
       };
     },
 
     configEnvironment(name) {
       if (name !== 'client' && name !== 'ssr') return;
       // Scan authored JSX without a React runtime import: this plugin compiles it.
-      return { optimizeDeps: { exclude: [...STATEFUL_PACKAGES, ...nativeNames], rolldownOptions: { transform: { jsx: 'preserve' as const } } } };
+      return { optimizeDeps: { exclude: [...STATEFUL_PACKAGES, EVENTS_PACKAGE, ...nativeNames], rolldownOptions: { transform: { jsx: 'preserve' as const } } } };
     },
 
     applyToEnvironment(environment) {

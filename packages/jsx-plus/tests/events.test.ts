@@ -144,6 +144,167 @@ describe('@event normalization and mappings', () => {
   });
 });
 
+describe('@event handler bodies', () => {
+  const lowered = (source: string) => normalize(source).code.replaceAll('_$aw_ev_', '').replace(/\s*\nimport .*$/s, '');
+
+  it('takes statements with runtime modifiers as it does without', () => {
+    expect(lowered('<button @click.debounce(30)={a = 1; b = 2} />')).toContain('() => { a = 1; b = 2; }, [debounce(30)]');
+    expect(lowered('<button @click.once={if (a) b()} />')).toContain('() => { if (a) b(); }, [once()]');
+    expect(lowered('<button @click.once={const x = $event.type; b(x)} />')).toContain('($event) => { const x = $event.type; b(x); }, [once()]');
+    expect(lowered('<Card @select.once={a = 1; b = 2} />')).toContain('() => { a = 1; b = 2; }, [once()]');
+    // One expression still hands its value on, which `.flag(...)` waits for.
+    expect(lowered('<button @click.once={{ a: 1 }} />')).toContain('() => ({ a: 1 }), [once()]');
+  });
+
+  it('is async when any of its statements awaits', () => {
+    expect(lowered('<button @click={await a(); b()} />')).toBe('<button onClick={async () => { await a(); b(); }} />');
+    expect(lowered('<button @click.once={await a(); b()} />')).toContain('async () => { await a(); b(); }, [once()]');
+    expect(lowered('<button @click={for await (const x of xs()) b(x)} />')).toBe('<button onClick={async () => { for await (const x of xs()) b(x); }} />');
+    expect(lowered('<button @click={run(async () => { await a(); }); b()} />')).toBe('<button onClick={() => { run(async () => { await a(); }); b(); }} />');
+  });
+
+  it('explains that a modifier cannot await', () => {
+    expect(() => normalize('<button @click.if(await allowed())={save()} />')).toThrow('`.if(…)` cannot `await`');
+    expect(() => normalize('<button @click.flag(await name())={save()} />')).toThrow('`.flag(…)` cannot `await`');
+  });
+
+  it('keeps a trailing comment out of the code that follows it', () => {
+    const cases = [
+      '<button @click={b() // note\n} />',
+      '<button @click.once={b() // note\n} />',
+      '<button @click.if(a // note\n)={b()} />',
+      '<button @click.debounce(w // note\n)={b()} />',
+      '<input bind={q // note\n} />',
+      '<input bind=q onInput={b // note\n} />',
+      '<button ref={el // note\n} @click.once={b()} />',
+    ];
+    for (const markup of cases) {
+      expect(() => compile(`export function App() { let a, b, q, w, el; return <p>${markup}</p>; }`)).not.toThrow();
+    }
+  });
+});
+
+describe('@event in list rows', () => {
+  const items = `
+    let items = [{ id: 1, v: 'a1', on: true, ms: 5 }, { id: 2, v: 'b1', on: true, ms: 5 }];
+    let picked: string[] = [];
+    const next = () => { items = items.map((item) => ({ ...item, v: item.v[0] + (Number(item.v.slice(1)) + 1), on: item.id === 1 })); };
+  `;
+
+  for (const optimize of [true, false]) {
+    it(`gives a mounted listener its row's newest item (optimize=${optimize})`, async () => {
+      const { container } = start(`
+        function Pick({ name, onPick }: { name: string; onPick: (name: string) => void }) {
+          return <button class="part" onClick={() => onPick(name)}>name</button>;
+        }
+        export function App() {
+          ${items}
+          return (
+            <main>
+              <button id="next" @click=next>"next"</button>
+              <ul>for (const item of items) {
+                <li key={item.id}>
+                  <button class="debounced" @click.debounce(item.ms)={picked.push('debounced ' + item.v)}>"x"</button>
+                  <button class="captured" @click.capture={picked.push('captured ' + item.v)}>"x"</button>
+                  <button class="guarded" @click.prevent.if(item.on).stop.once={picked.push('guarded ' + item.v)}>"x"</button>
+                  <button class="emitted" @click.emit("chosen", item.v).flag(item.v)={picked.push($event.currentTarget.className)}>"x"</button>
+                  <Pick name={item.v} @pick.debounce(5).if(item.on)={(name) => picked.push('part ' + name + ' ' + item.v)} />
+                </li>
+              }</ul>
+              <p id="picked">"{picked.join('|')}"</p>
+            </main>
+          );
+        }
+      `, optimize);
+      const click = (selector: string, row: number) => (container.querySelectorAll(selector)[row] as HTMLElement).click();
+      const chosen: unknown[] = [];
+      container.addEventListener('chosen', (event) => { chosen.push((event as CustomEvent).detail); });
+      const row = container.querySelector('li');
+
+      click('#next', 0);
+      expect(container.querySelector('li')).toBe(row!);
+      for (const selector of ['.captured', '.guarded', '.emitted', '.debounced', '.part']) {
+        click(selector, 0);
+        click(selector, 1);
+        await wait(12);
+      }
+
+      // The second row's item is off by then, so its two guards stop it.
+      expect(container.querySelector('#picked')!.textContent).toBe(
+        'captured a2|captured b2|guarded a2|emitted a2|emitted b2|debounced a2|debounced b2|part a2 a2',
+      );
+      expect(chosen).toEqual(['a2', 'b2']);
+    });
+
+    it(`makes the author's own modifier again only when its arguments change (optimize=${optimize})`, () => {
+      const { container, exports } = start(`
+        export const log: string[] = [];
+        const ask = (question: string) => (next, context) => {
+          let asked = 0;
+          context.onCleanup(() => log.push('left ' + question));
+          return (event) => { log.push(question + ' ' + ++asked); return next(event); };
+        };
+        export function App() {
+          ${items}
+          return (
+            <main>
+              <button id="next" @click=next>"next"</button>
+              <ul>for (const item of items) {
+                <li key={item.id}>
+                  <button class="delete" @click.ask('Delete ' + item.v + '?')={picked.push(item.v)}>"x"</button>
+                  <button class="same" @click.ask('Sure ' + item.id + '?')={picked.push(item.v)}>"x"</button>
+                </li>
+              }</ul>
+              <p id="picked">"{picked.join('|')}"</p>
+            </main>
+          );
+        }
+      `, optimize);
+      const click = (selector: string) => (container.querySelector(selector) as HTMLElement).click();
+      const log = exports.log as string[];
+
+      click('.delete');
+      click('.same');
+      click('#next');
+      expect(log.splice(0)).toEqual(['Delete a1? 1', 'Sure 1? 1', 'left Delete a1?', 'left Delete b1?']);
+      click('.delete');
+      click('.same');
+      expect(log.splice(0)).toEqual(['Delete a2? 1', 'Sure 1? 2']);
+      expect(container.querySelector('#picked')!.textContent).toBe('a1|a1|a2|a2');
+      applications.pop()!.unmount();
+      expect(log.sort()).toEqual(['left Delete a2?', 'left Delete b2?', 'left Sure 1?', 'left Sure 2?']);
+    });
+
+    it(`keeps a running timer and a used-up once while the row changes (optimize=${optimize})`, async () => {
+      const { container } = start(`
+        export function App() {
+          ${items}
+          return (
+            <main>
+              <button id="next" @click=next>"next"</button>
+              <ul>for (const item of items) {
+                <li key={item.id}>
+                  <button class="once" @click.once={picked.push('once ' + item.v)}>"x"</button>
+                  <button class="debounced" @click.debounce(20)={picked.push('debounced ' + item.v)}>"x"</button>
+                </li>
+              }</ul>
+              <p id="picked">"{picked.join('|')}"</p>
+            </main>
+          );
+        }
+      `, optimize);
+      const click = (selector: string) => (container.querySelector(selector) as HTMLElement).click();
+
+      click('.once');
+      click('.debounced');
+      click('#next');
+      click('.once');
+      await wait(40);
+      expect(container.querySelector('#picked')!.textContent).toBe('once a1|debounced a2');
+    });
+  }
+});
+
 describe('@event execution through @auwla/compiler', () => {
   for (const optimize of [true, false]) {
     it(`runs inline expressions, references, receiver preservation, $event, and modifier order (optimize=${optimize})`, () => {

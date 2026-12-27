@@ -326,6 +326,6 @@ function printable(site: Site): boolean {
       && site.routeRegion !== true && site.leaf === undefined;
   }
   if (site.kind === 'attribute') return site.name !== 'action';
-  if (site.kind === 'property') return site.name !== 'leave' && site.select !== true;
+  if (site.kind === 'property') return site.name !== 'leave';
   return false;
 }

@@ -10,7 +10,7 @@ import { classValue, setClassValue, setStyleValue } from './dom-values';
 import { isAriaAttribute, isHtmlBooleanAttribute } from './html-attributes';
 import { formActionHook, nativeFormTarget } from './form-target';
 import { setLeave } from './leave';
-import { setSelectValue } from './setters';
+import { setNumberValue, setSelectValue } from './setters';
 
 interface EventRecord {
   source: EventListener;
@@ -215,6 +215,10 @@ function setScalarDomValue(
   if (html && HTML_PROPERTIES.has(name)) {
     if (name === 'value' && element.tagName === 'SELECT') {
       setSelectValue(element as HTMLSelectElement, value);
+      return;
+    }
+    if (name === 'value' && element.tagName === 'INPUT' && element.getAttribute('type') === 'number') {
+      setNumberValue(element as HTMLInputElement, value);
       return;
     }
     if (name === 'tabIndex' && value == null) {

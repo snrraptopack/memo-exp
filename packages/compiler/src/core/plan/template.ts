@@ -81,6 +81,25 @@ export function containsJsx(node: Node): boolean {
   return findAll(node, ['JSXElement', 'JSXFragment']).length > 0;
 }
 
+/** Attributes that decide which values an `<input>` accepts. */
+const VALUE_LIMITS: ReadonlySet<string> = new Set(['type', 'min', 'max', 'step']);
+
+/**
+ * An `<input>`'s sites with its `value` after the limits it is checked against. A range input holds
+ * 150 only once its `max` is 200: written first, 150 becomes 100, and stays 100.
+ */
+function valueAfterLimits(sites: readonly UnplacedSite[]): readonly UnplacedSite[] {
+  const isValue = (site: UnplacedSite) => site.kind === 'property' && site.name === 'value';
+  const lastLimit = sites.findLastIndex((site) => site.kind === 'attribute' && VALUE_LIMITS.has(site.name));
+  const early = sites.filter((site, index) => index < lastLimit && isValue(site));
+  if (early.length === 0) return sites;
+  return [
+    ...sites.slice(0, lastLimit + 1).filter((site) => !isValue(site)),
+    ...early,
+    ...sites.slice(lastLimit + 1),
+  ];
+}
+
 class TemplateBuilder {
   readonly nodes: TemplateNode[] = [];
   readonly sites: Site[] = [];
@@ -233,11 +252,14 @@ class TemplateBuilder {
     // so dynamic option lists exist before the selection is set.
     const immediateSites: UnplacedSite[] = [];
     const deferredSites: UnplacedSite[] = [];
-    for (const site of sites) {
-      if (tag === 'select' && site.kind === 'property' && site.name === 'value') {
+    const isNumber = tag === 'input' && attributes.some((entry) => entry.name === 'type' && entry.value.toLowerCase() === 'number');
+    for (const site of tag === 'input' ? valueAfterLimits(sites) : sites) {
+      if (site.kind !== 'property' || site.name !== 'value') {
+        immediateSites.push(site);
+      } else if (tag === 'select') {
         deferredSites.push({ ...site, select: true });
       } else {
-        immediateSites.push(site);
+        immediateSites.push(isNumber ? { ...site, number: true } : site);
       }
     }
 

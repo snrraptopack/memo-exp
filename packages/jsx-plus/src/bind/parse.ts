@@ -16,7 +16,7 @@ import { childExpression, childStatements, closingDelimiter, hasError, isMarkupO
 import { blankRange, maskMarkup } from '../masks';
 import { MESSAGES } from '../messages';
 import { closeAttributeValue, closeChildString } from '../repairs';
-import { anchored, assemble, copied, replaceRange, type Piece, type Replacement } from '../source';
+import { anchored, assemble, copied, endComment, replaceRange, type Piece, type Replacement } from '../source';
 
 export interface ParsedBindAttribute {
   /** Authored offset of `b` in `bind`. */
@@ -133,7 +133,7 @@ function readDelimitedTarget(
             }
             return { closePos, pieces: [anchored(innerStart)], empty: true };
           }
-          const pieces = replaceRange(source, innerStart, closePos, nested);
+          const pieces = endComment(replaceRange(source, innerStart, closePos, nested));
           return { closePos, pieces, empty: false };
         }
       }

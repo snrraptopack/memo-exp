@@ -268,8 +268,17 @@ export function emitSites(
       // Refs mount once with the element and leave with that exact branch/row.
       // A new wrapper on an unrelated render must not remount a callback ref.
       const cleanup = names.fresh('_releaseRef');
-      const ref = context.values === undefined ? copy(site.expression, replacements)
+      let ref = context.values === undefined ? copy(site.expression, replacements)
         : buildExpression('$$values[$$index]', { values: context.values, index: b.Literal({ value: siteIndex, raw: String(siteIndex) }) });
+      if (context.values !== undefined && !names.server && makesRefs(site.expression)) {
+        // `on("click", () => pick(item))` in a list row: the next render makes the same ref for the
+        // next item. The mounted one stays, with its timers, and is given the newer one.
+        const mounted = names.fresh('_ref');
+        mount.push(statement('const $$mounted = $$ref;', { mounted, ref }));
+        update.push(statement('$$runtime.refreshRef($$mounted, $$ref);', { runtime, mounted, ref: copy(ref) }));
+        group = null;
+        ref = b.Identifier({ name: mounted });
+      }
       const refOwner = context.batch === null ? buildExpression('$$id', { id: context.id })
         : buildExpression('$$entity?.id ?? $$id', { entity: context.entity, id: context.id });
       if (unifiedMask) {
@@ -1395,6 +1404,7 @@ export function writeValue(
   if (site.kind === 'property') {
     if (site.name === 'leave') return [statement('$$runtime.setLeave($$node, $$value);', { node, value, runtime })];
     if (site.select === true) return [statement('$$runtime.setSelectValue($$node, $$value);', { node, value, runtime })];
+    if (site.number === true) return [statement('$$runtime.setNumberValue($$node, $$value);', { node, value, runtime })];
     return [statement('$$node[$$name] = $$value;', { node, value, name: stringLiteral(site.name) })];
   }
   if (site.kind === 'attribute') {
@@ -1408,6 +1418,19 @@ export function writeValue(
   return [statement(`${listener} = $$runtime.setListener($$node, $$event, ${listener}, $$value, $$batch);`, {
     runtime, node, value, event: stringLiteral(site.event), batch,
   })];
+}
+
+/**
+ * Whether a `ref` value is made by a call, alone or in a list (`ref={[el, on(...)]}`), so each
+ * render makes another one. A target the author assigns is the compiler's own call, `assignRef`,
+ * which reads the target anew by itself.
+ */
+function makesRefs(value: Node): boolean {
+  if (is.ParenthesizedExpression(value)) return makesRefs(value.expression);
+  if (is.ArrayExpression(value)) return value.elements.some((element) => element !== null && makesRefs(element));
+  if (!is.CallExpression(value)) return false;
+  const { callee } = value;
+  return !(is.MemberExpression(callee) && is.Identifier(callee.property) && callee.property.name === 'assignRef');
 }
 
 /** Whether `ident` refers to an unmutated outer `FunctionDeclaration` (never changes across row updates). */

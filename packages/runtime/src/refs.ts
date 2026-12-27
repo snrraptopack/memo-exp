@@ -96,6 +96,24 @@ export function assignRef<T extends Node>(read: () => unknown, write: (node: T |
   });
 }
 
+/**
+ * A ref that takes a later one's place without mounting again, as `@auwla/events`' `on(...)` does:
+ * its listener stays, and calls the newer handler.
+ */
+const REFRESH_REF = Symbol.for('auwla.refRefresh');
+
+/** Give mounted refs the ones the next render made in their place. A plain callback ignores it. */
+export function refreshRef(mounted: unknown, next: unknown): void {
+  if (mounted === next) return;
+  if (Array.isArray(mounted)) {
+    if (!Array.isArray(next)) return;
+    for (let index = 0; index < mounted.length; index++) refreshRef(mounted[index], next[index]);
+    return;
+  }
+  if (typeof mounted !== 'function') return;
+  (mounted as Function & { [REFRESH_REF]?: (next: unknown) => void })[REFRESH_REF]?.(next);
+}
+
 /** Mount refs left-to-right and return one idempotent reverse-order disposer. */
 export function mountRef<T extends Node>(
   node: T,

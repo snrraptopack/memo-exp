@@ -23,7 +23,7 @@ import { blankRange, maskMarkup } from '../masks';
 import { JsxPlusError, type Repair } from '../diagnostics';
 import type { ElementView, FragmentView, Range } from '../model';
 import { blank, closeAttributeValue, closeChildString, closeOpeningTag } from '../repairs';
-import { copied, replaceRange, type Piece, type Replacement } from '../source';
+import { assemble, copied, endComment, replaceRange, type Piece, type Replacement } from '../source';
 import { readChildren, separateSibling } from './children';
 import { MESSAGES } from '../messages';
 import { interpolatedText } from './text';
@@ -190,6 +190,7 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
         if (eventAttributes.length > 0) {
           const eventResult = lowerTagEvents({
             source: context.source,
+            checking: context.checking,
             tagName: name,
             events: eventAttributes,
             existingRef: extracted.existingRef,
@@ -367,7 +368,7 @@ function extractExistingTagAttributes(
     const braceEnd = topBraceRanges.get(valueStart);
     if (braceEnd !== undefined && braceEnd <= tagEnd) {
       const nested = attributes.filter((attr) => attr.start > valueStart && attr.end < braceEnd);
-      const innerPieces = replaceRange(source, valueStart + 1, braceEnd - 1, nested);
+      const innerPieces = endComment(replaceRange(source, valueStart + 1, braceEnd - 1, nested));
       return {
         attrStart,
         attrEnd: braceEnd,
@@ -426,7 +427,7 @@ function extractExistingTagAttributes(
       }
     } else if (text === 'type' && hasEquals) {
       const info = readAttributeValue(tokenStart, nextPos);
-      staticType = info?.isStaticString ? (info.staticString ?? null) : null;
+      staticType = info === null ? null : literalText(info);
     } else if (text === 'multiple') {
       if (!hasEquals) {
         hasMultiple = true;
@@ -478,7 +479,7 @@ function extractExistingTagAttributes(
   if (refBraceEnd !== undefined && refBraceEnd <= tagEnd) {
     const nested = attributes.filter((attr) => attr.start > valueStart && attr.end < refBraceEnd);
     const remaining = attributes.filter((attr) => !(attr.start > valueStart && attr.end < refBraceEnd));
-    const innerPieces = replaceRange(source, valueStart + 1, refBraceEnd - 1, nested);
+    const innerPieces = endComment(replaceRange(source, valueStart + 1, refBraceEnd - 1, nested));
     return {
       existingRef: { valueStart, valueEnd: refBraceEnd, exprPieces: innerPieces },
       existingEventProps,
@@ -488,6 +489,13 @@ function extractExistingTagAttributes(
   }
 
   return { existingRef: null, existingEventProps, bindContext, remaining: [...attributes] };
+}
+
+/** The text of `type="checkbox"` and `type={'checkbox'}` alike; `null` when only running it tells. */
+function literalText(info: ExistingAttributeInfo): string | null {
+  if (info.isStaticString) return info.staticString ?? null;
+  const { expression } = childExpression(assemble(info.exprPieces).code);
+  return expression?.type === 'Literal' && typeof expression.value === 'string' ? expression.value : null;
 }
 
 function skipWhitespace(source: string, cursor: number): number {

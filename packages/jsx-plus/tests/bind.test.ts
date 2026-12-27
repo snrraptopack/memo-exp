@@ -117,6 +117,89 @@ describe('bind normalization, mappings, and diagnostics', () => {
   });
 });
 
+describe('bind and what the user is doing', () => {
+  for (const optimize of [true, false]) {
+    it(`leaves a number box as typed while it means the state's number (optimize=${optimize})`, () => {
+      const { container } = start(`
+        export function App() {
+          let age = 5;
+          return <main><input type={'number'} bind=age /><p>"{age}"</p><button @click={age = 1}>"one"</button></main>;
+        }
+      `, optimize);
+      const box = container.querySelector('input')!;
+      const shown = () => container.querySelector('p')!.textContent;
+      const type = (text: string) => {
+        box.value = text;
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+
+      // On the way from 1.05 to 1.07 the box holds 1.0, which is the number 1.
+      type('1.05');
+      type('1.0');
+      expect([box.value, shown()]).toEqual(['1.0', '1']);
+      type('1e3');
+      expect([box.value, shown()]).toEqual(['1e3', '1000']);
+      type('-0');
+      expect(box.value).toBe('-0');
+
+      container.querySelector('button')!.click();
+      expect([box.value, shown()]).toEqual(['1', '1']);
+      type('');
+      expect([box.value, shown()]).toEqual(['', 'NaN']);
+    });
+
+    it(`keeps a select's choice through updates that change neither its value nor its options (optimize=${optimize})`, () => {
+      const { container } = start(`
+        export function App() {
+          let options = ['a', 'b', 'c'];
+          let initial = 'b';
+          let several = ['a'];
+          let count = 0;
+          return (
+            <main>
+              <select id="one" value={initial}>for (const option of options) { <option key={option} value={option}>option</option> }</select>
+              <select id="many" multiple value={several}>for (const option of options) { <option key={option} value={option}>option</option> }</select>
+              <select id="spread" {...{ title: 'x' }} value={initial}>for (const option of options) { <option key={option} value={option}>option</option> }</select>
+              <button id="count" @click={count++}>"{count}"</button>
+              <button id="options" @click={options = ['x', ...options]}>"options"</button>
+              <button id="value" @click={initial = 'a'; several = ['b', 'c']}>"value"</button>
+            </main>
+          );
+        }
+      `, optimize);
+      const one = container.querySelector('#one') as HTMLSelectElement;
+      const many = container.querySelector('#many') as HTMLSelectElement;
+      const spread = container.querySelector('#spread') as HTMLSelectElement;
+      const click = (id: string) => (container.querySelector(id) as HTMLElement).click();
+      const chosen = () => [one.value, [...many.options].filter((option) => option.selected).map((option) => option.value).join(), spread.value];
+      const choose = () => {
+        one.value = 'c';
+        spread.value = 'c';
+        [...many.options].forEach((option) => { option.selected = option.value === 'c'; });
+      };
+
+      expect(chosen()).toEqual(['b', 'a', 'b']);
+      choose();
+      click('#count');
+      expect(chosen()).toEqual(['c', 'c', 'c']);
+      // New options need the value selected again.
+      click('#options');
+      expect(chosen()).toEqual(['b', 'a', 'b']);
+      choose();
+      click('#value');
+      expect(chosen()).toEqual(['a', 'b,c', 'a']);
+    });
+  }
+
+  it('writes a range after its limits, which would cut the value off', () => {
+    const output = compile('export function App() { let v = 150; let top = 200; return <input type="range" bind=v max={top} />; }');
+    const limit = output.indexOf('"max"');
+    const value = output.search(/\["value"\] = /);
+    expect(limit).toBeGreaterThan(-1);
+    expect(value).toBeGreaterThan(limit);
+  });
+});
+
 describe('bind execution through @auwla/compiler', () => {
   for (const optimize of [true, false]) {
     it(`binds text input, textarea, checkbox, radio, number, range, and dynamic type (optimize=${optimize})`, () => {
