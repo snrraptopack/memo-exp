@@ -196,6 +196,24 @@ function endOwner(id: string, errors: unknown[]): void {
   }
 }
 
+/** Ends components in the order an owner ends what it holds: children first, siblings as they were made. */
+function endMade(made: readonly ComponentView[], errors: unknown[]): void {
+  const under = new Map<string | null, ComponentView[]>();
+  for (const view of made) {
+    const siblings = under.get(view.parent);
+    if (siblings === undefined) under.set(view.parent, [view]);
+    else siblings.push(view);
+  }
+  const end = (view: ComponentView): void => {
+    const children = under.get(view.id);
+    under.delete(view.id);
+    children?.forEach(end);
+    view.finish(errors);
+  };
+  // A component is made before those it shows, so one ended with its owner has already ended here.
+  for (const view of made) end(view);
+}
+
 function throwAll(errors: readonly unknown[]): void {
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) throw new AggregateError(errors, `auwla: ${errors.length} cleanups failed`);
@@ -632,14 +650,14 @@ class SuspendEntry implements TextEntry {
     return this.instead(NOT_FAILED);
   }
 
-  /** Ends the content, and what it had made of components it never showed, the last first. */
+  /** Ends the content, and what it had made of components it never showed. */
   private crash(cause: unknown, made: readonly ComponentView[]): unknown {
     this.state = 'crashed';
     this.dropFallback();
     const errors: unknown[] = [];
     this.content?.finish(errors);
     this.content = null;
-    for (let last = made.length - 1; last >= 0; last--) made[last]!.finish(errors);
+    endMade(made, errors);
     this.inputsChanged();
     return errors.length === 0 ? cause : new AggregateError([cause, ...errors], '[auwla] atomic render and rollback failed');
   }

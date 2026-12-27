@@ -215,3 +215,29 @@ it('names what never settles, as an update that never ends does', async () => {
     function Row({ at }) { return <li>{next(at)}</li>; }
     export function App() { return <ul><Row at={n} /></ul>; }`)).rejects.toThrow('a render cycle involves');
 });
+
+// A write to a module wakes every reader of a request the module holds. Suspended content woken so
+// was evaluated again though nothing it read had changed, and wrote the state that woke it.
+it.each([true, false])('ends when suspended content writes the state of a module that holds a request (text: %p)', async (text) => {
+  const { serverModule } = await compileFixture('evaluation-' + index++, `
+    import { $fetch, Group } from '@auwla/data';
+    const team = $fetch('/team');
+    let n = 0;
+    const seen = [];
+    const counter = { get next() { return n++; } };
+    const mark = (x) => { seen.push(x); return 'M'; };
+    function Name() { n++; return <b>{team.name}</b>; }
+    export function App() {
+      let rows = [1];
+      return <main>
+        <Group suspend>{rows.map((row) => <li key={row}>{mark(row)}<Name /></li>)}</Group>
+        {counter.next}
+      </main>;
+    }`, { routedEnvironment: 'server' });
+  const fetch = (async () => {
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    return Response.json({ name: 'Ada' });
+  }) as unknown as typeof globalThis.fetch;
+  const { html } = await render(serverModule.App, { mode: 'resolve', text, fetch });
+  expect(html).toContain('<li>M<b>Ada</b></li>');
+});

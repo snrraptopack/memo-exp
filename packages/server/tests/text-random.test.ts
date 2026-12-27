@@ -9,8 +9,7 @@
  *     TEXT_SEEDS=1000-1300 bun test --isolate tests/text-random.test.ts
  *
  * What writes state gives no number, so the order components render in does not show: neither way
- * promises one. A few seeds make the views render without end where the text does not; `TEXT_SEEDS`
- * can meet one, and the run then stops there.
+ * promises one.
  */
 import { expect, it } from 'bun:test';
 import { render } from '../src/index';

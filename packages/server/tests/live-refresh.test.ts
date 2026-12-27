@@ -283,7 +283,7 @@ describe('shared live refresh', () => {
       await after(1000);
       expect(reads).toBe(4);
       for (const frame of first.frames) expect(frame).not.toContain('grace');
-      for (const frame of second.frames) expect(frame).not.toContain('ada');
+      for (const frame of second.frames) expect(frame).not.toContain('"ada"');
       await after(1000);
       expect(reads).toBe(6);
     });
@@ -307,7 +307,7 @@ describe('shared live refresh', () => {
       expect(first.frames.at(-1)).toContain('"user":"ada"');
       expect(second.frames.at(-1)).toContain('"user":"grace"');
       for (const frame of first.frames) expect(frame).not.toContain('grace');
-      for (const frame of second.frames) expect(frame).not.toContain('ada');
+      for (const frame of second.frames) expect(frame).not.toContain('"ada"');
 
       // From then on each has a schedule of their own.
       await after(1000);

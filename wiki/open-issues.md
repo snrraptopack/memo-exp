@@ -11,20 +11,6 @@ Compiler bugs and cases live on their `compiler/` page, under "Cases to test".
   this test exposed two bugs there: weak collection edits were never seen, and a group
   re-run created its other members again and lost their edits.
 
-- **Suspended content that writes state three ways makes a view render without end** (found
-  2026-12-27 by generated components, `packages/server/tests/text-random.test.ts`). It takes a list
-  callback in the content that edits module state, a component in it that writes other module state,
-  and a getter outside it that writes that state too. Each preparation of the content repeats the
-  writes that start the next, and nothing counts them, unlike an update that never ends. Only views do
-  this, so on `experiment/text-ssr` only a page that streams:
-
-      const team = $fetch('/team'); let n = 0; const seen = [];
-      const counter = { get next() { return n++; } };
-      const mark = (x) => { seen.push(x); return 'M'; };
-      function Name() { n++; return <b>{team.name}</b>; }
-      // in App, with `let rows = [1]`:
-      <Group suspend>{rows.map((r) => <li key={r}>{mark(r)}<Name /></li>)}</Group>{counter.next}
-
 ## Decisions needed from the user (2026-11-06)
 
 

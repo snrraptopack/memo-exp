@@ -117,7 +117,10 @@ function suspendedProgram(site: string): RenderProgram {
       let stamp = mutationTime();
       let region: ReturnType<typeof createPreparedRegion> | undefined;
 
-      const entity = { id, parent: owner.entity?.id ?? null, render: () => update() };
+      // A write to a module wakes what reads any value it derives, a request included. Without a
+      // change the content is not evaluated again: content that itself writes such state would wake
+      // this again each time, for ever. New values from the owner come through `update` below.
+      const entity = { id, parent: owner.entity?.id ?? null, render: () => { if (computation.changed()) update(); } };
       const batch = createWriteBatch(entity);
       const computation = createComputation(batch.mark, entity);
 
