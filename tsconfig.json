@@ -64,6 +64,14 @@
     "examples/server-pages",
     "examples/conduit",
     "examples/common-ground",
-    "examples/banter"
+    "examples/banter",
+    "examples/dusk",
+    "examples/parts",
+    "examples/pocket",
+    "examples/_dabi",
+    "examples/_kasa",
+    "examples/_plaza",
+    "examples/_storefront",
+    "examples/_stores"
   ]
 }
