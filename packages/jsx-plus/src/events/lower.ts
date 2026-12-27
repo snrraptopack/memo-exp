@@ -19,6 +19,7 @@
  */
 import { walk, type Node } from 'yuku';
 import { is } from 'yuku/utils';
+import type { BindPlan } from '../bind/lower';
 import type { Explanation, Repair } from '../diagnostics';
 import { childExpression } from '../host';
 import { MESSAGES } from '../messages';
@@ -100,6 +101,8 @@ export interface LowerTagEventsOptions {
   readonly events: readonly ParsedEventAttribute[];
   readonly existingRef: ExistingRefAttribute | null;
   readonly existingEventProps?: ReadonlySet<string>;
+  /** Optional planned `bind` on this tag so `bind` runs before matching `@input`/`@change`. */
+  readonly bindPlan?: BindPlan | null;
   readonly shadowedScopes?: ReadonlyMap<number, ReadonlySet<string>>;
   readonly imports: Set<string>;
   readonly usedShadowable: Set<string>;
@@ -553,12 +556,13 @@ function analyzeEvent(
 function emitPureInlineAttribute(
   analyzed: AnalyzedEvent,
   useImport: (name: string) => string,
+  prependWrite?: (param: string) => Piece[],
 ): Piece[] {
   const propName = jsxEventPropName(analyzed.attr.eventName);
   const { handler, steps, eventType, exactSystem } = analyzed;
 
-  // Fast path: no modifiers at all.
-  if (steps.length === 0) {
+  // Fast path: no modifiers and no prepended `bind` assignment.
+  if (steps.length === 0 && prependWrite === undefined) {
     if (handler.kind === 'identifier' || handler.kind === 'function') {
       return [generated(`${propName}={`), ...handler.pieces, generated('}')];
     }
@@ -574,7 +578,7 @@ function emitPureInlineAttribute(
     return [generated(`${propName}={() => {}}`)];
   }
 
-  // Inline modifiers present: run all modifiers left-to-right, then invoke handler.
+  // Inline modifiers or prepended `bind` write: run `bind` first, then modifiers left-to-right, then handler.
   const anyIfUsesEvent = steps.some((step) => step.kind === 'inline'
     && step.modifier.name === 'if'
     && conditionUsesEvent(step.modifier.args![0]!.pieces));
@@ -583,6 +587,9 @@ function emitPureInlineAttribute(
   const prefix = isAsync ? 'async ' : '';
 
   const pieces: Piece[] = [generated(`${propName}={${prefix}(${param}) => { `)];
+  if (prependWrite !== undefined) {
+    pieces.push(...prependWrite(param));
+  }
   for (const step of steps) {
     if (step.kind === 'inline') {
       pieces.push(...emitInlineModifier(step.modifier, eventType, param, exactSystem, useImport));
@@ -822,8 +829,11 @@ function emitPipeAttribute(
  * Lower every `@event` attribute on one opening tag into non-overlapping
  * `Replacement` entries. Merges runtime DOM event refs with any existing `ref`.
  */
-export function lowerTagEvents(options: LowerTagEventsOptions): Replacement[] {
-  const { source, tagName, events, existingRef, existingEventProps, imports } = options;
+export function lowerTagEvents(options: LowerTagEventsOptions): {
+  readonly replacements: Replacement[];
+  readonly bindHandled: boolean;
+} {
+  const { source, tagName, events, existingRef, existingEventProps, bindPlan, imports } = options;
   const intrinsic = isIntrinsicTag(tagName);
 
   const useImport = (name: string): string => {
@@ -842,9 +852,45 @@ export function lowerTagEvents(options: LowerTagEventsOptions): Replacement[] {
     eventCounts.set(item.eventType, (eventCounts.get(item.eventType) ?? 0) + 1);
   }
 
+  // Coordinate with `bind` on this tag so `bind` always updates its target
+  // BEFORE any matching `@input` / `@change` handler runs (dx.md §6.3).
+  const activeBind = bindPlan != null && !bindPlan.attr.incomplete ? bindPlan : null;
+  const bindMatchingCount = activeBind !== null ? (eventCounts.get(activeBind.eventType) ?? 0) : 0;
+  let bindHandled = false;
+
   const replacements: Replacement[] = [];
-  const runtimeRefs: { readonly attr: ParsedEventAttribute; readonly pieces: Piece[] }[] = [];
+  const runtimeRefs: { readonly attr: ParsedEventAttribute | null; readonly pieces: Piece[] }[] = [];
   const seenComponentProps = new Set<string>(existingEventProps);
+
+  if (activeBind !== null && bindMatchingCount > 0) {
+    const existingBindProp = existingEventProps?.has(activeBind.eventPropName) ?? false;
+    const singleMatching = bindMatchingCount === 1
+      ? analyzedList.find((item) => item.eventType === activeBind.eventType)
+      : undefined;
+    const inlineMerge = singleMatching !== undefined && !singleMatching.needsRuntimePipeline && !existingBindProp;
+    if (!inlineMerge) {
+      // Prepend `bind` as the VERY FIRST runtime listener in `ref={[on(bind), ...]}` so it
+      // registers and fires before `@input.debounce(...)` / `@input.throttle(...)` / `@input.once`
+      // regardless of attribute order.
+      const onFn = useImport('on');
+      const eventLiteral = JSON.stringify(activeBind.eventType);
+      const tagLiteral = JSON.stringify(tagName);
+      runtimeRefs.push({
+        attr: null,
+        pieces: [
+          generated(`${onFn}<${eventLiteral}, ${tagLiteral}>(${eventLiteral}, (_$b) => { `),
+          ...activeBind.writeStatement('_$b'),
+          generated('})'),
+        ],
+      });
+      replacements.push({
+        start: activeBind.attr.start,
+        end: activeBind.attr.end,
+        pieces: activeBind.readPropPieces,
+      });
+      bindHandled = true;
+    }
+  }
 
   for (const item of analyzedList) {
     const propName = jsxEventPropName(item.attr.eventName);
@@ -874,10 +920,21 @@ export function lowerTagEvents(options: LowerTagEventsOptions): Replacement[] {
         pieces: emitPipeAttribute(item, source, useImport),
       });
     } else {
+      const prependBind = activeBind !== null && !bindHandled && item.eventType === activeBind.eventType
+        ? activeBind.writeStatement
+        : undefined;
+      if (prependBind !== undefined) {
+        replacements.push({
+          start: activeBind!.attr.start,
+          end: activeBind!.attr.end,
+          pieces: activeBind!.readPropPieces,
+        });
+        bindHandled = true;
+      }
       replacements.push({
         start: item.attr.start,
         end: item.attr.end,
-        pieces: emitPureInlineAttribute(item, useImport),
+        pieces: emitPureInlineAttribute(item, useImport, prependBind),
       });
     }
   }
@@ -896,39 +953,42 @@ export function lowerTagEvents(options: LowerTagEventsOptions): Replacement[] {
         pieces: merged,
       });
       for (const entry of runtimeRefs) {
-        replacements.push({
-          start: entry.attr.start,
-          end: entry.attr.end,
-          pieces: [],
-        });
+        if (entry.attr !== null) {
+          replacements.push({
+            start: entry.attr.start,
+            end: entry.attr.end,
+            pieces: [],
+          });
+        }
       }
     } else {
       // Emit `ref={...}` at the first runtime `@event` position, dropping the rest.
-      const first = runtimeRefs[0]!;
+      const hostEntry = runtimeRefs.find((entry) => entry.attr !== null)!;
       const refPieces: Piece[] = runtimeRefs.length === 1
-        ? [generated('ref={'), ...first.pieces, generated('}')]
+        ? [generated('ref={'), ...runtimeRefs[0]!.pieces, generated('}')]
         : [
           generated('ref={['),
           ...runtimeRefs.flatMap((entry, index) => (index > 0 ? [generated(', '), ...entry.pieces] : entry.pieces)),
           generated(']}'),
         ];
       replacements.push({
-        start: first.attr.start,
-        end: first.attr.end,
+        start: hostEntry.attr!.start,
+        end: hostEntry.attr!.end,
         pieces: refPieces,
       });
-      for (let index = 1; index < runtimeRefs.length; index++) {
-        const extra = runtimeRefs[index]!;
-        replacements.push({
-          start: extra.attr.start,
-          end: extra.attr.end,
-          pieces: [],
-        });
+      for (const entry of runtimeRefs) {
+        if (entry.attr !== null && entry !== hostEntry) {
+          replacements.push({
+            start: entry.attr.start,
+            end: entry.attr.end,
+            pieces: [],
+          });
+        }
       }
     }
   }
 
-  return replacements;
+  return { replacements, bindHandled };
 }
 
 /** Build the single appended ESM import statement for auto-imported `@auwla/events` helpers. */

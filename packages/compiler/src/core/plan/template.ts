@@ -229,8 +229,20 @@ class TemplateBuilder {
 
     // Attribute expressions run before child expressions, even though template
     // nodes are numbered children first. Keep evaluation order separate.
-    const firstSite = this.sites.length;
+    // Exception: `<select value={...}>` applies after `<option>` children mount
+    // so dynamic option lists exist before the selection is set.
+    const immediateSites: UnplacedSite[] = [];
+    const deferredSites: UnplacedSite[] = [];
     for (const site of sites) {
+      if (tag === 'select' && site.kind === 'property' && site.name === 'value') {
+        deferredSites.push({ ...site, select: true });
+      } else {
+        immediateSites.push(site);
+      }
+    }
+
+    const firstSite = this.sites.length;
+    for (const site of immediateSites) {
       if (hasStaticClass && site.kind === 'attribute' && site.directClass === true) {
         this.sites.push({ ...site, directClass: false, node: -1 } as Site);
       } else {
@@ -238,9 +250,16 @@ class TemplateBuilder {
       }
     }
     const children = this.children(element.children, [...ancestors, tag], childNamespace);
+    const deferredStart = this.sites.length;
+    for (const site of deferredSites) {
+      this.sites.push({ ...site, node: -1 } as Site);
+    }
     const node = this.add({ kind: 'element', tag, namespace, attributes, children });
-    for (let offset = 0; offset < sites.length; offset++) {
-      this.sites[firstSite + offset] = { ...sites[offset]!, node } as Site;
+    for (let offset = 0; offset < immediateSites.length; offset++) {
+      this.sites[firstSite + offset] = { ...this.sites[firstSite + offset]!, node } as Site;
+    }
+    for (let offset = 0; offset < deferredSites.length; offset++) {
+      this.sites[deferredStart + offset] = { ...this.sites[deferredStart + offset]!, node } as Site;
     }
     return node;
   }

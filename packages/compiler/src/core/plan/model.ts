@@ -198,6 +198,8 @@ export interface AttributeSite extends SiteBase {
 export interface PropertySite extends SiteBase {
   readonly kind: 'property';
   readonly name: string;
+  /** True for `<select value={...}>`, which syncs after children and accepts `string[]` for `multiple`. */
+  readonly select?: true;
 }
 
 export interface EventSite extends SiteBase {

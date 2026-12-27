@@ -153,6 +153,24 @@ export function setClassAttribute(node: Element, value: unknown): void {
   }
 }
 
+/**
+ * Set a `<select>` element's `value` property, supporting both single scalar
+ * values and `readonly string[]` arrays for `<select multiple>`.
+ */
+export function setSelectValue(node: HTMLSelectElement, value: unknown): void {
+  if (Array.isArray(value)) {
+    const selected = new Set(value.map((entry) => (entry == null ? '' : String(entry))));
+    const options = node.options;
+    if (options !== undefined) {
+      for (let index = 0; index < options.length; index++) {
+        options[index]!.selected = selected.has(options[index]!.value);
+      }
+    }
+    return;
+  }
+  node.value = value == null ? '' : String(value);
+}
+
 /** Normalize a dynamic text slot before comparing its cached value. */
 export function textValue(value: unknown): string {
   return value == null || typeof value === 'boolean' ? '' : String(value);

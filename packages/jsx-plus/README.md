@@ -78,6 +78,25 @@ modifiers alongside TypeScript 7.1's native checking, hover, rename, and complet
 reference, custom modifier guide, lifecycle rules, and diagnostics
 (`JPX1016`–`JPX1019`).
 
+Two-way form bindings (`bind=target` / `bind={target}` / `bind=(target)`,
+[spec/bind.md](../../wiki2/spec/bind.md)) compile directly to standard JSX
+props and assignments with zero runtime imports, auto-selecting by HTML form
+element:
+
+```auwla
+<input bind=query @input.debounce(300)={search(query)} />
+<input type="checkbox" bind={todo.done} />
+<input type="radio" value="pro" bind=plan />
+<input type="number" bind=age />
+<textarea bind=bio />
+<select bind=country>...</select>
+<select multiple bind=tags>...</select>
+```
+
+`bind` always updates its target before any authored `@input`/`@change` or
+`onInput`/`onChange` handler runs, rejects `const` / `readonly` / mismatched
+types through TypeScript 7.1, and reports early diagnostics `JPX1020`–`JPX1022`.
+
 For whole apps, JSX+ is a compiler **source language**, not a build tool, and it is
 built in, as JSX is: the compiler compiles, imports, maps and hot-updates `.auwla` files
 exactly as it does `.tsx` files, with no import and no option, wherever it runs (its core,

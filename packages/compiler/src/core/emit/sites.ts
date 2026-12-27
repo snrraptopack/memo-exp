@@ -1393,6 +1393,7 @@ export function writeValue(
   }
   if (site.kind === 'property') {
     if (site.name === 'leave') return [statement('$$runtime.setLeave($$node, $$value);', { node, value, runtime })];
+    if (site.select === true) return [statement('$$runtime.setSelectValue($$node, $$value);', { node, value, runtime })];
     return [statement('$$node[$$name] = $$value;', { node, value, name: stringLiteral(site.name) })];
   }
   if (site.kind === 'attribute') {

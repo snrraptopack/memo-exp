@@ -144,7 +144,18 @@ type Common<T> = JSX.IntrinsicAttributes &
   };
 
 type HTMLAttributes<T> = Common<T> &
-  Properties<Omit<T, 'style' | 'className' | 'download' | 'contentEditable' | 'action'>> & {
+  Properties<
+    Omit<
+      T,
+      | 'style'
+      | 'className'
+      | 'download'
+      | 'contentEditable'
+      | 'action'
+      | (T extends HTMLSelectElement ? 'value' : never)
+    >
+  > &
+  (T extends HTMLSelectElement ? { value?: string | number | readonly string[] | null } : {}) & {
     action?: T extends HTMLFormElement ? string | number | null | NativeFormAction : never;
     for?: string;
     // Content attributes differ from a few reflected DOM property types.
