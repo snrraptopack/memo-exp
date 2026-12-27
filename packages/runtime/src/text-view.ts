@@ -20,7 +20,7 @@ import { captureBuildScope, createBuildScope, type BuildFrame, type BuildScope }
 import { cleanupOwners } from './cleanup';
 import { beginTextRead, endTextRead, followReads, pauseReads, resumeReads, textReads, type Computation, type TextReads } from './computation';
 import { bindEventPipes, createPropsCell, disposeEventPipes, sameProps, type EventPipeHandle, type PropsCell } from './components';
-import { NEXT_ROW, TextScope, type Position, type TextNumbers } from './text-numbers';
+import { NEXT_ROW, TextScope, WHOLE_NUMBER, type Position, type TextNumbers } from './text-numbers';
 import { pageStyles } from './content-region';
 import { patchDomProps } from './dom-props';
 import {
@@ -30,7 +30,7 @@ import {
 import { identityOf, type Identity } from './list-index';
 import { readListLength } from './list-values';
 import type { TemplateNode } from './markup';
-import { mutatedSince, mutationTime } from './mutation';
+import { mutatedSince, mutationTime, mutationTimeOf } from './mutation';
 import { isPageContent, type PageContent } from './page-content';
 import { toPresentationError } from './presentation-error';
 import type { CapturedRender } from './render-capture';
@@ -265,6 +265,14 @@ abstract class TextNode {
   abstract readonly oneNode: boolean;
   /** Whether the row it is now comes straight after one that is one node. */
   abstract after(follows: boolean): void;
+  /** Whether it, or a view in it, waits for data: it is asked again each round. */
+  abstract readonly waits: boolean;
+  /**
+   * Takes the number `to` where it has `from`: a row whose place in its list changed, which the
+   * browser numbers by its place. Without `to`, only says whether it can. All in its element is
+   * numbered from that element, so its own number is the only one to change.
+   */
+  abstract renumber(from: string, to?: string): boolean;
   /** Ends what it shows, children before their owner. Each runs even when an earlier one throws. */
   abstract finish(errors: unknown[]): void;
 
@@ -525,8 +533,8 @@ class UnmadeEntry extends TextNode implements TextEntry, Entity, RenderOwner {
   /** Its number among its owner's components. */
   readonly index: number;
   private readonly plan: TextPlan | null;
-  private readonly at: Position | undefined;
-  private readonly number: string | undefined;
+  private at: Position | undefined;
+  private number: string | undefined;
   private follows = false;
   private body = '';
   private props: object;
@@ -657,11 +665,27 @@ class UnmadeEntry extends TextNode implements TextEntry, Entity, RenderOwner {
     return this.made === null ? this.plan !== null && this.plan.oneNode : this.made.view.oneNode;
   }
 
+  get waits(): boolean {
+    return this.made === null ? this.open : this.made.view.waits;
+  }
+
   after(follows: boolean): void {
     if (this.made !== null) this.made.view.after(follows);
     if (this.follows === follows) return;
     this.follows = follows;
     this.join();
+  }
+
+  renumber(from: string, to?: string): boolean {
+    const { at } = this;
+    if (this.number !== from || at === undefined || at.prefix !== `${from.slice(1)}:` || !this.oneNode) return false;
+    if (this.made !== null && !this.made.view.renumber(from, to)) return false;
+    if (this.html.includes(WHOLE_NUMBER)) return false;
+    if (to === undefined) return true;
+    this.number = to;
+    this.at = { ...at, prefix: `${to.slice(1)}:` };
+    this.join();
+    return true;
   }
 
   private join(): void {
@@ -691,10 +715,21 @@ class UnmadeEntry extends TextNode implements TextEntry, Entity, RenderOwner {
     return true;
   }
 
-  /** Makes the instance, where its numbers began. */
+  /**
+   * Makes the instance, where its numbers began, and as of when this was printed: it takes what every
+   * call gave then, and an update finds what an edit since made out of date. Before
+   * 2026-12-27 an edited prop dropped them all, so `const id = nextId()` ran twice.
+   */
   private make(): void {
     const { page: { numbers }, at } = this;
-    const mount = () => this.made = new ComponentEntry(this.component, this.values, this.owner, this.page, this);
+    const mount = () => {
+      mutationTimeOf(this.looked);
+      try {
+        this.made = new ComponentEntry(this.component, this.values, this.owner, this.page, this);
+      } finally {
+        mutationTimeOf(null);
+      }
+    };
     if (numbers === undefined || at === undefined) {
       mount();
     } else {
@@ -728,24 +763,29 @@ class UnmadeEntry extends TextNode implements TextEntry, Entity, RenderOwner {
   override toString(): string {
     if (this.made !== null) return this.html = this.made.view.toString();
     const { page, open, kids } = this;
-    if (this.clock !== page.clock || (open && this.round !== page.round) || (kids !== null && page.again)) this.look();
-    else if (open) page.opened++;
+    if (this.clock !== page.clock || (open && this.round !== page.round) || (kids !== null && page.again)) {
+      if (this.look()) return this.html = this.made!.view.toString();
+    } else if (open) {
+      page.opened++;
+    }
     return this.html;
   }
 
-  /** Something was written since it was printed. */
-  private look(): void {
+  /** Something was written since it was printed. Whether its instance, made now, has yet to show an edit. */
+  private look(): boolean {
     if (this.flat.calls < 0) {
       if (!this.print()) this.make();
     } else if (this.edited) {
-      this.left = null;
       this.make();
+      this.made!.update(this.values);
+      return true;
     } else if (this.left?.follows || mutationTime() !== this.looked || this.kids !== null) {
       // Its components show more than it knows of: an instance asks them without its calls.
       this.make();
     } else {
       this.clock = this.page.clock;
     }
+    return false;
   }
 
   update(values: readonly unknown[]): void {
@@ -764,7 +804,6 @@ class UnmadeEntry extends TextNode implements TextEntry, Entity, RenderOwner {
       if (!this.print()) this.make();
       return;
     }
-    if (this.edited) this.left = null;
     this.make();
     this.made!.update(values);
   }
@@ -1194,8 +1233,6 @@ class TextSlot {
   key: unknown = undefined;
   /** A list's rows, once one of them holds an instance. */
   rows: TextRow[] | null = null;
-  /** The number the next such row takes. */
-  rowsMade = 0;
   /** A server page's content (`page-content.ts`): the page shown, while a later one still streams. */
   page: PageContent | null = null;
   /** Content written through records, as a view's: what only an ordinary mount shows. */
@@ -1208,6 +1245,8 @@ class TextSlot {
   html = '';
   /** A leaf component's number, in front of its HTML. */
   mark: string | null = null;
+  /** The same of a list with rows that hold an instance. */
+  written: WrittenRows | null = null;
   list: object | null = null;
   time = 0;
   hasReady = false;
@@ -1218,7 +1257,8 @@ class TextSlot {
 
 interface TextRow {
   readonly identity: Identity;
-  readonly number: number;
+  /** Its place in the list, unless it is one that had to keep another (`RowNumbers`). */
+  number: number;
   readonly program: RenderProgram | null;
   /** Null for a row that holds no instance. */
   readonly entry: TextEntry | null;
@@ -1344,6 +1384,10 @@ export class TextView extends TextNode {
     if (this.stale || page.again || (this.open && this.round !== page.round) || this.clock !== page.clock) this.refresh();
     else if (this.open) page.opened++;
     return this.html;
+  }
+
+  get waits(): boolean {
+    return this.open;
   }
 
   /** Whether nothing was written since it was: it waits for nothing but data. */
@@ -1494,6 +1538,14 @@ export class TextView extends TextNode {
     if (this.follows === follows) return;
     this.follows = follows;
     if (this.oneNode) this.refresh();
+  }
+
+  renumber(from: string, to?: string): boolean {
+    if (this.number !== from || !this.oneNode || this.html.includes(WHOLE_NUMBER)) return false;
+    if (to === undefined) return true;
+    this.number = to;
+    this.stale = true;
+    return true;
   }
 
   /** The end text of root `index`, which carries its number. HTML holds no empty text: the browser makes it. */
@@ -1694,17 +1746,26 @@ export class TextView extends TextNode {
   }
 
   /**
-   * An array's rows, or null for what is no array. The same array gives the same rows while none
-   * holds an instance and nothing was edited in place.
+   * An array's rows, or null for what is no array. The same array gives the same rows while nothing
+   * was edited in place, but for those holding an instance (`WrittenRows`).
    */
   private placeList(k: number, slot: TextSlot, list: object, indexed: boolean): string | null {
     const time = mutationTime();
-    if (slot.list === list && slot.time === time) return slot.html;
+    if (slot.list === list && slot.time === time) {
+      const html = slot.written === null ? slot.html : slot.written.again();
+      if (html !== null) return html;
+    }
     slot.list = null;
     slot.html = '';
-    const opened = this.page.opened;
-    const html = this.placeRows(k, slot, list, indexed);
-    if (html !== null && slot.rows === null && this.page.opened === opened) {
+    slot.written = null;
+    const { opened, clock } = this.page;
+    const parts: (string | TextNode)[] = [];
+    const html = this.placeRows(k, slot, list, indexed, parts);
+    if (html !== null && slot.rows !== null && slot.rows.every((row) => row.slot === undefined)) {
+      slot.list = list;
+      slot.time = time;
+      slot.written = new WrittenRows(this.page, clock, parts, html);
+    } else if (html !== null && slot.rows === null && this.page.opened === opened) {
       slot.list = list;
       slot.time = time;
       slot.html = html;
@@ -1712,8 +1773,8 @@ export class TextView extends TextNode {
     return html;
   }
 
-  /** An array's rows, or null for what is no array. */
-  private placeRows(k: number, slot: TextSlot, list: object, indexed: boolean): string | null {
+  /** An array's rows, or null for what is no array. `parts` is given what `WrittenRows` takes. */
+  private placeRows(k: number, slot: TextSlot, list: object, indexed: boolean, parts: (string | TextNode)[]): string | null {
     const { page } = this;
     const { printer, markers } = page;
     const { scope } = slot;
@@ -1751,9 +1812,7 @@ export class TextView extends TextNode {
     }
 
     const kept = slot.rows === null ? null : new KeptRows(slot.rows);
-    // Rows without instances are numbered by their place, as a browser numbers a list it first
-    // makes. Instances keep the number they were made with.
-    if (kept === null) slot.rowsMade = 0;
+    const numbers = slot.rows === null || scope === undefined ? null : new RowNumbers(slot.rows, scope, 'v', items.length);
     const owner = ownerIn(this.owner, namespace);
     const rows: TextRow[] = [];
     let instances = false;
@@ -1770,7 +1829,7 @@ export class TextView extends TextNode {
         const identity = identityOf(capturedRender(items[at])?.key, index);
         const before = kept?.take(identity);
         if (before !== undefined && before.slot === undefined) dropRow(before);
-        const number = before?.number ?? slot.rowsMade++;
+        const number = before?.slot !== undefined ? before.number : numbers?.at(at) ?? at;
         const place = before?.slot
           ?? new TextSlot(scope?.row(number));
         last = -1;
@@ -1782,8 +1841,10 @@ export class TextView extends TextNode {
       }
       if (captured === null) {
         last = -1;
-        html += printer.text(items[at]);
-        rows.push({ identity: identityOf(undefined, index), number: slot.rowsMade++, program: null, entry: null });
+        const text = printer.text(items[at]);
+        html += text;
+        parts.push(text);
+        rows.push({ identity: identityOf(undefined, index), number: at, program: null, entry: null });
         continue;
       }
       const { program, values, key } = captured;
@@ -1791,16 +1852,18 @@ export class TextView extends TextNode {
       const before = kept?.take(identity);
       if (before !== undefined && before.entry !== null && before.program === program) {
         const { view } = before.entry;
+        numbers?.move(before, at);
         view.after(last !== -1 && last === before.number - 1);
         last = view.oneNode ? before.number : -1;
         before.entry.update(values);
         html += view.toString();
+        parts.push(view);
         rows.push(before);
         instances = true;
         continue;
       }
       if (before !== undefined) dropRow(before);
-      const number = before?.number ?? slot.rowsMade++;
+      const number = numbers?.at(at) ?? at;
 
       let written: string | null;
       if (program.flat !== undefined) {
@@ -1831,6 +1894,7 @@ export class TextView extends TextNode {
         instances = true;
       }
       html += written;
+      parts.push(entry?.view ?? written);
       rows.push({ identity, number, program, entry });
     }
     slot.rows = instances ? rows : null;
@@ -1936,7 +2000,7 @@ export class TextView extends TextNode {
   ): TextList {
     let plan: TextPlan | null = null;
     let suffix = '';
-    return new TextList((given, from, parts) => {
+    return new TextList(this.page, (given, from, parts) => {
       const { page } = this;
       const slot = this.slotAt(k);
       const { scope } = slot;
@@ -1955,6 +2019,7 @@ export class TextView extends TextNode {
       let last = -1;
       let html = '';
       const length = readListLength(items);
+      const numbers = slot.rows === null || scope === undefined ? null : new RowNumbers(slot.rows, scope, '', length);
       for (let index = 0; index < length; index++) {
         if (!from && !(index in items)) continue;
         const item = items[index];
@@ -1971,8 +2036,9 @@ export class TextView extends TextNode {
               html += written;
               continue;
             }
-            html += (last === index - 1 && last !== -1 && plan!.oneNode ? NEXT_ROW : `${head}${index}${suffix}`) + written;
-            last = plan!.oneNode ? index : -1;
+            const number = numbers?.at(index) ?? index;
+            html += (last === number - 1 && last !== -1 && plan!.oneNode ? NEXT_ROW : `${head}${number}${suffix}`) + written;
+            last = plan!.oneNode ? number : -1;
             page.numbers!.cloned = true;
             continue;
           }
@@ -1984,9 +2050,11 @@ export class TextView extends TextNode {
         if (row === undefined) {
           const left = flat === null ? null : this.left;
           const make = () => new ProgramEntry(program!, values, owner, page, left);
-          const entry = scope === undefined ? make() : scope.build(`r${index}`, make, last !== -1 && last === index - 1);
-          row = { identity, number: index, program: null, entry };
+          const number = numbers?.at(index) ?? index;
+          const entry = scope === undefined ? make() : scope.build(`r${number}`, make, last !== -1 && last === number - 1);
+          row = { identity, number, program: null, entry };
         } else {
+          numbers?.move(row, index);
           row.entry!.view.after(last !== -1 && last === row.number - 1);
           (row.entry as ProgramEntry).give(values);
         }
@@ -2212,7 +2280,8 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
     this.building = false;
     if (this.page.opened !== this.openedAt) this.waited = true;
     if (this.waited) this.open = true;
-    // What its own setup or derivations wrote, it is about to print.
+    // What its own setup or derivations wrote, it is about to print. What it shows was not printed before it.
+    mutationTimeOf(null);
     this.clock = this.page.clock;
     this.html = print();
   }
@@ -2303,8 +2372,11 @@ class TextList {
   html = '';
   /** The rows holding an instance, with the HTML between them; one string without any. */
   private parts: readonly (string | TextNode)[] = [];
+  private written: WrittenRows | null = null;
 
-  constructor(private readonly write: (items: unknown, from: boolean, parts: (string | TextNode)[]) => void) {}
+  constructor(
+    private readonly page: TextPage, private readonly write: (items: unknown, from: boolean, parts: (string | TextNode)[]) => void,
+  ) {}
 
   map(items: unknown): void {
     this.given(items, false);
@@ -2316,20 +2388,62 @@ class TextList {
 
   private given(items: unknown, from: boolean): void {
     const parts: (string | TextNode)[] = [];
+    const { clock } = this.page;
     this.write(items, from, parts);
     this.parts = parts;
-    this.join((view) => view.html);
+    this.join((view) => view.html, clock);
   }
 
   /** The same items: only a row that keeps an instance can show anything else. */
   again(): void {
-    if (this.parts.length > 1) this.join((view) => view.toString());
+    const { parts, written } = this;
+    if (parts.length <= 1) return;
+    const html = written?.again() ?? null;
+    if (html !== null) this.html = html;
+    else this.join((view) => view.toString(), this.page.clock);
   }
 
-  private join(read: (view: TextNode) => string): void {
+  /** `clock`: the page's before the first of them was evaluated. */
+  private join(read: (view: TextNode) => string, clock: number): void {
+    const { page, parts } = this;
     let html = '';
-    for (const part of this.parts) html += typeof part === 'string' ? part : read(part);
+    for (const part of parts) html += typeof part === 'string' ? part : read(part);
     this.html = html;
+    this.written = parts.length > 1 ? new WrittenRows(page, clock, parts, html) : null;
+  }
+}
+
+/**
+ * The HTML of a list some of whose rows hold an instance, to show again. While nothing in the page was
+ * written, only a row that waits for data can show anything else, so only those are asked: before
+ * 2026-12-27 each round asked every row, so a page with 1,000 cards and eight requests asked 9,000.
+ */
+class WrittenRows {
+  /** The rows that wait, once it was asked again. */
+  private waiting: readonly TextNode[] | null = null;
+
+  /** `parts`: the rows holding an instance, and the HTML between them. `clock`: the page's before they were written. */
+  constructor(
+    private readonly page: TextPage, private readonly clock: number, private readonly parts: readonly (string | TextNode)[],
+    private html: string,
+  ) {}
+
+  /** What it shows now, or null when every row has to be asked. */
+  again(): string | null {
+    const { page, clock, parts } = this;
+    if (page.clock !== clock || page.again || page.reads !== null) return null;
+    const waiting = this.waiting ?? parts.filter((part) => typeof part !== 'string' && part.waits) as TextNode[];
+    if (waiting.length === 0) return this.html;
+    for (const view of waiting) {
+      const { oneNode } = view;
+      view.toString();
+      // It wrote state another row may show, or how the row after it is numbered changed.
+      if (page.clock !== clock || view.oneNode !== oneNode) return null;
+    }
+    this.waiting = waiting.filter((view) => view.waits);
+    let html = '';
+    for (const part of parts) html += typeof part === 'string' ? part : part.html;
+    return this.html = html;
   }
 }
 
@@ -2368,6 +2482,62 @@ class KeptRows {
     for (; this.at < this.rows.length; this.at++) dropRow(this.rows[this.at]!);
     if (this.moved !== null) for (const left of this.moved.values()) for (const row of left) dropRow(row);
   }
+}
+
+/**
+ * The numbers of a list's rows. A browser numbers the rows it first makes by their place, so a row
+ * whose place changed as data came takes the number of the new one (`TextNode.renumber`). One that
+ * cannot, such as a row of several nodes, keeps its number, and no other row gets that. Before
+ * 2026-12-27 a row put in front of the others had the number of the first, and the browser kept one
+ * node of the two.
+ */
+class RowNumbers {
+  /** The numbers of the rows that hold an instance. */
+  private taken: Set<number> | null = null;
+  /** Of those, the ones that stay. */
+  private stay: Set<number> | null = null;
+  private next = 0;
+
+  /** `part`: what a row's number is followed by. */
+  constructor(
+    private readonly rows: readonly TextRow[], private readonly scope: TextScope, private readonly part: '' | 'v',
+    private readonly length: number,
+  ) {}
+
+  /** The number of a row at `place` that has none. */
+  at(place: number): number {
+    if (this.taken === null) {
+      this.taken = new Set();
+      for (const row of this.rows) if (holdsInstance(row)) this.taken.add(row.number);
+    }
+    return this.taken.has(place) && this.staying.has(place) ? this.next++ : place;
+  }
+
+  /** Gives `row`, which is at `place` now, its number. */
+  move(row: TextRow, place: number): void {
+    if (row.number === place || this.staying.has(row.number)) return;
+    const number = this.at(place);
+    if (row.entry!.view.renumber(this.name(row.number), this.name(number))) row.number = number;
+  }
+
+  private name(number: number): string {
+    return this.scope.part(`r${number}${this.part}`);
+  }
+
+  private get staying(): Set<number> {
+    if (this.stay !== null) return this.stay;
+    const stay = this.stay = new Set<number>();
+    this.next = this.length;
+    for (const row of this.rows) {
+      this.next = Math.max(this.next, row.number + 1);
+      if (holdsInstance(row) && !(row.entry !== null && row.entry.view.renumber(this.name(row.number)))) stay.add(row.number);
+    }
+    return stay;
+  }
+}
+
+function holdsInstance(row: TextRow): boolean {
+  return row.entry !== null || row.slot !== undefined;
 }
 
 function dropRow(row: TextRow): void {

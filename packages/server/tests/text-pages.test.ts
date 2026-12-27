@@ -144,6 +144,71 @@ describe('a page written as text whose rendering writes state', () => {
   '<p><b id="1">1</b><b id="2">2</b>2</p>'));
 });
 
+/**
+ * A browser numbers a list's rows by their place in it as it is now, whatever it was while the server
+ * waited for data. Before 2026-12-27 a row put in front had the number of the one it moved, so the
+ * browser kept one node for two rows (review of 2026-12-27).
+ */
+describe('the numbers of rows whose place changed as data came', () => {
+  const PARTS = `
+    import { $fetch, $track } from '@auwla/data';
+    const row = (id) => ({ id, name: 'n' + id, deep: [id, id + 1] });
+    function Plain({ x }) { return <li>{x.name}</li>; }
+    function Open({ x }) { let open = true; return <li onClick={() => { open = !open; }}>{open && <b>{x.name}</b>}</li>; }
+    function Loads({ x }) { const got = $fetch('/user'); return <li>{x.name}{got.name}</li>; }
+    function Two({ x }) { return <><li>{x.name}</li><li>2</li></>; }
+    function Same({ x }) { return x; }`;
+  const LISTS: readonly (readonly [string, string])[] = [
+    ['stored markup in rows', 'rows.map((x) => <li key={x.id}>{<i>{x.name}</i>}</li>)'],
+    ['a row that calls', 'rows.map((x) => <li key={x.id} title={String(x.id)}>{x.id > 1 ? <i>{x.name}</i> : x.name}</li>)'],
+    ['components', 'rows.map((x) => <Plain key={x.id} x={x} />)'],
+    ['components with state', 'rows.map((x) => <Open key={x.id} x={x} />)'],
+    ['components that load', 'rows.map((x) => <Loads key={x.id} x={x} />)'],
+    ['some components, some markup', 'rows.map((x) => x.id % 2 ? <Open key={x.id} x={x} /> : <li key={x.id}>{x.name}</li>)'],
+    ['lists in rows', 'rows.map((x) => <li key={x.id}><ol>{x.deep.map((y) => <Open key={y} x={{ name: y }} />)}</ol></li>)'],
+  ];
+  const ORDERS: readonly (readonly [string, string, string])[] = [
+    ['one is put in front', '[1]', '[2, 1]'],
+    ['two are, and one is put between', '[1, 4]', '[2, 3, 1, 5, 4]'],
+    ['they are turned around', '[1, 2, 3, 4]', '[4, 3, 2, 1]'],
+    ['the first is taken away', '[1, 2, 3]', '[2, 3]'],
+    ['some go and others come', '[1, 2, 3, 4, 5]', '[6, 5, 3, 7, 1]'],
+  ];
+  let answered = 0;
+
+  const written = async (list: string, before: string, after: string, start: boolean) => {
+    const { serverModule } = await compileFixture(`rows-${answered++}`, `${PARTS}
+      export function App() {
+        const u = $fetch('/user'); const busy = $track(u).pending;
+        const rows = (${start ? 'busy' : 'false'} ? ${before} : ${after}).map(row);
+        return <main><ul>{${list}}</ul><p>{u.name}</p></main>;
+      }`, { routedEnvironment: 'server' });
+    return (await render(serverModule.App as App, { mode: 'resolve', markers: true, text: true, fetch: answers })).html.replace(/rows-\d+/g, 'rows');
+  };
+
+  for (const [what, list] of LISTS) {
+    it.each(ORDERS)(`${what}: %s`, async (_name, before, after) => {
+      const moved = wholeNumbers(await written(list, before, after, true));
+      expect(moved).toBe(wholeNumbers(await written(list, before, after, false)));
+    });
+  }
+
+  it.each([
+    ['rows of several nodes', 'rows.map((x) => <Two key={x.id} x={x} />)'],
+    ['rows that are lists', 'rows.map((x) => x.deep.map((y) => <li key={y}>{y}</li>))'],
+    ['components that show what they are given', 'rows.map((x) => <Same key={x.id} x={<Open x={x} />} />)'],
+    ['several nodes among components', 'rows.map((x) => x.id % 2 ? <Two key={x.id} x={x} /> : <Open key={x.id} x={x} />)'],
+  ])('are never the same for two: %s', async (_name, list) => {
+    for (const [, before, after] of ORDERS) {
+      const html = wholeNumbers(await written(list, before, after, true));
+      const numbers = [...html.matchAll(/<!--\[([^>]*)-->/g)].map(([, number]) => number);
+      expect(numbers.length).toBeGreaterThan(3);
+      expect(new Set(numbers).size).toBe(numbers.length);
+      expect(visible(html)).toBe(visible(await written(list, before, after, false)));
+    }
+  });
+});
+
 it('writes no comment and no payload in a page no browser program takes', async () => {
   const { serverModule } = await compileFixture('text-unmarked', `
     import { $fetch } from '@auwla/data';

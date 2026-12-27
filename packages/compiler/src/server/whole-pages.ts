@@ -9,8 +9,8 @@
  */
 import { walk, type Binding, type Expression, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { importedDefinition, type Module, type Resolved } from '../core/resolve';
-import { unwrap } from '../core/syntax';
+import { importedDefinition, namespaceExport, namespaceModule, type Module, type Resolved } from '../core/resolve';
+import { findAll, unwrap } from '../core/syntax';
 
 const SERVER = '@auwla/server';
 /** The generated module that stands for `@auwla/server` where an application calls `serve()` (`application.ts`). */
@@ -20,6 +20,9 @@ const OTHER_RENDERERS = new Set(['renderToString', 'renderToReadableStream', 'pa
 
 export function sendsWholePages(resolved: Resolved): boolean {
   const applications = new Set<Binding>();
+  const name = (binding: Binding | null): void => {
+    if (binding !== null) applications.add(binding);
+  };
   let serves = false;
   let whole = true;
   for (const { module, path } of resolved.modules) {
@@ -36,27 +39,51 @@ export function sendsWholePages(resolved: Resolved): boolean {
         } else if (is.CallExpression(node)) {
           if (isServe(node.callee, module)) {
             serves = true;
-            whole = servesWhole(node.arguments);
-            const declarator = module.parentOf(node);
-            if (is.VariableDeclarator(declarator) && is.Identifier(declarator.id)) {
-              const binding = module.bindingOf(declarator.id);
-              if (binding !== null) applications.add(binding);
-            } else if (!is.ExportDefaultDeclaration(declarator)) {
-              whole = false;
-            }
+            whole = servesWhole(node.arguments) && staysHere(node, module, name);
           } else if (is.MemberExpression(node.callee) && propertyName(node.callee) === 'ssr') {
             whole = registersWhole(node.arguments);
           }
         }
       },
     });
-    if (!whole) return false;
+    if (!whole || startsElsewhere(module)) return false;
   }
-  return serves && resolved.modules.every(({ module }) => module.bindings.every((binding) => {
-    if (!applications.has(importedDefinition(binding) ?? binding)) return true;
-    // Given to other code, it could be told anything.
-    return binding.references.every((reference) => reference.inTypePosition || staysHere(reference.node, module));
-  }));
+
+  // Every name an application has, in any file. Following one can find another (`const api = app`).
+  for (const application of applications) {
+    for (const { module } of resolved.modules) {
+      for (const binding of module.bindings) {
+        const reached = namespaceModule(binding);
+        if (reached?.exportedNames().some((exported) => applications.has(namespaceExport(reached, exported)!))) return false;
+        if (binding !== application && importedDefinition(binding) !== application) continue;
+        // Given to other code, it could be told anything.
+        if (!binding.references.every((reference) => reference.inTypePosition || reference.isWrite || staysHere(reference.node, module, name))) return false;
+      }
+    }
+  }
+  return serves && resolved.modules.every(({ module }) => !handsOnDefault(module, resolved));
+}
+
+/** `const start = serve`: an application this does not see being made. */
+function startsElsewhere(module: Module): boolean {
+  return module.imports.some((entry) => entry.specifier === SERVER && entry.name === 'serve' && !entry.typeOnly
+    && entry.local?.references.some((reference) => {
+      const parent = module.parentOf(reference.node);
+      return !reference.inTypePosition && !(is.CallExpression(parent) && parent.callee === reference.node);
+    }));
+}
+
+/**
+ * Whether another module of the program uses what this one exports as its default, where that is an
+ * application: the import does not name the binding it came from.
+ */
+function handsOnDefault(module: Module, resolved: Resolved): boolean {
+  const exported = findAll(module.program, 'ExportDefaultDeclaration')[0];
+  if (exported === undefined || !findAll(module.program, 'CallExpression').some((call) => isServe(call.callee, module))) return false;
+  return resolved.modules.some((other) => {
+    return other.module.imports.some((entry) => entry.resolvedFile === module && entry.name === 'default' && !entry.typeOnly)
+      || other.module.exports.some((entry) => entry.resolvedFile === module && entry.fromName === 'default');
+  });
 }
 
 function isServe(callee: Node, module: Module): boolean {
@@ -86,7 +113,7 @@ function registersWhole(given: readonly Node[]): boolean {
 function isWhole(policy: Node): boolean {
   const written = unwrap(policy as Expression);
   if (!is.ObjectExpression(written) || !isPlain(written)) return false;
-  const mode = written.properties.find((entry) => is.Property(entry) && propertyKey(entry.key) === 'mode');
+  const mode = written.properties.findLast((entry) => is.Property(entry) && propertyKey(entry.key) === 'mode');
   if (mode === undefined) return true;
   const value = is.Property(mode) ? unwrap(mode.value as Expression) : null;
   return value !== null && is.Literal(value) && (value.value === 'resolve' || value.value === 'shell');
@@ -105,9 +132,36 @@ function propertyName(member: Extract<Node, { type: 'MemberExpression' }>): stri
   return member.computed && !is.Literal(member.property) ? null : propertyKey(member.property);
 }
 
-/** `app.get(…)`, `export default app` and `export { app }`. A computed member could be `ssr`. */
-function staysHere(reference: Node, module: Module): boolean {
-  const parent = module.parentOf(reference);
-  if (is.MemberExpression(parent)) return parent.object === reference && propertyName(parent) !== null;
-  return is.ExportDefaultDeclaration(parent) || is.ExportSpecifier(parent);
+/** The methods that register something and give the application back: `app.use(auth).ssr(App)`. */
+const REGISTERS = new Set(['use', 'get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'ssr']);
+/** What else it has, which code may take on its own (`Bun.serve({ fetch: app.fetch })`). */
+const OTHERS = new Set(['fetch', 'idleTimeout', 'maxRequestBodySize', 'hostPaths', 'installServerFunctions', 'installDocumentTemplate', 'installIntegration']);
+
+/**
+ * Whether `application`, an expression that gives the application, is only used where this file
+ * reads what it is told. A registration is called where it is named: taken as a value
+ * (`const register = app.ssr`), or under a computed name, it could be given any policy. The names
+ * it is given to are added to `named`.
+ */
+function staysHere(application: Node, module: Module, named: (binding: Binding | null) => void): boolean {
+  const parent = module.parentOf(application);
+
+  if (is.ParenthesizedExpression(parent) || is.TSAsExpression(parent) || is.TSSatisfiesExpression(parent) || is.TSNonNullExpression(parent)) {
+    return staysHere(parent, module, named);
+  }
+
+  if (is.MemberExpression(parent)) {
+    const name = parent.object === application ? propertyName(parent) : null;
+    if (name === null || !REGISTERS.has(name)) return name !== null && OTHERS.has(name);
+    const call = module.parentOf(parent);
+    return is.CallExpression(call) && call.callee === parent && staysHere(call, module, named);
+  }
+
+  if (is.VariableDeclarator(parent)) {
+    if (parent.init !== application || !is.Identifier(parent.id)) return false;
+    named(module.bindingOf(parent.id));
+    return true;
+  }
+
+  return is.ExpressionStatement(parent) || is.ExportDefaultDeclaration(parent) || is.ExportSpecifier(parent);
 }

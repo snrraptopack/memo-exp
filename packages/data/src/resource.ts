@@ -167,7 +167,7 @@ class FetchEntry {
   snapshot: MutableSnapshot<unknown> = initialSnapshot();
   hasData = false;
   cache: Exclude<FetchCache, false>;
-  request: Promise<unknown> | null = null;
+  private asked: Promise<unknown> | null = null;
   controller: Cancellation | null = null;
   operationId = createRequestId();
   private pendingOperationId: string | null = null;
@@ -178,6 +178,21 @@ class FetchEntry {
     readonly descriptor: FetchDescriptor,
   ) {
     this.cache = descriptor.cache === false ? 'active' : descriptor.cache;
+  }
+
+  /** Its request under way. The store keeps those there are (`FetchStore.pending`). */
+  get request(): Promise<unknown> | null {
+    return this.asked;
+  }
+
+  set request(work: Promise<unknown> | null) {
+    this.asked = work;
+    if (work === null) {
+      this.store.asking.delete(this);
+    } else {
+      this.store.asking.set(this, work);
+      this.store.started?.(work);
+    }
   }
 
   add(controller: ResourceController<unknown>): void {
@@ -404,6 +419,10 @@ export interface FetchRestoration {
 export class FetchStore {
   readonly entries = new Map<string, FetchEntry>();
   readonly allEntries = new Set<FetchEntry>();
+  /** The entries with a request under way, and it. */
+  readonly asking = new Map<FetchEntry, Promise<unknown>>();
+  /** Set by whoever follows the requests of the runtime (`DataRuntimeProvider`). */
+  started?: (work: Promise<unknown>) => void;
   restoration?: FetchRestoration;
 
   constructor(readonly environment: FetchEnvironment) {}
@@ -450,10 +469,8 @@ export class FetchStore {
 
   readonly settleTimeoutMs = 5000;
 
-  *pending(): Iterable<Promise<unknown>> {
-    for (const entry of this.allEntries) {
-      if (entry.request !== null) yield entry.request;
-    }
+  pending(): Iterable<Promise<unknown>> {
+    return this.asking.values();
   }
 
   clear(): void {

@@ -8,8 +8,9 @@ import { is } from 'yuku/utils';
 import type { BindingNode, SemanticGraph } from '../graph';
 import type { InputQueries } from '../graph/inputs';
 import { isComponentCall } from '../../features/components/plan';
-import type { ResolvedModule } from '../resolve';
+import type { Module, ResolvedModule } from '../resolve';
 import { findAll } from '../syntax';
+import { mayRunForeign } from './foreign-reads';
 
 export interface SiteEvaluation {
   /** The program's bindings that evaluating `node` reads, through every visible function it calls. */
@@ -17,16 +18,24 @@ export interface SiteEvaluation {
   /** Whether it is seen to write state. */
   writes(node: Node): boolean;
   /**
-   * Whether it can do more than give its value: it calls or assigns, or it reads a property where the
-   * program has getters or proxies of its own, whose code can write state (`{counter.next}`). Showing
-   * a component does too when a prop is another object each time (`givesNewProps`): the component
-   * would evaluate again what reads it.
+   * Whether it can do more than give its value: it calls or assigns, or it reads a property whose
+   * code can write state: where the program has getters or proxies of its own (`{counter.next}`), or
+   * the object may be one code outside it made (`foreign-reads.ts`). Showing a component does too
+   * when a prop is another object each time (`givesNewProps`): the component would evaluate again
+   * what reads it.
    */
   acts(node: Node): boolean;
+  /** Whether `const { next, ...rest } = object` can. */
+  takesApart(pattern: Node, object: Node): boolean;
 }
 
 /** `waits`: the module reads data, so a value it passes on can stand for one that has not come. */
 export function planEvaluation(graph: SemanticGraph, queries: InputQueries, entry: ResolvedModule, waits: boolean): SiteEvaluation {
+  const foreign = (object: Node) => mayRunForeign(graph, entry.module, object);
+  const unpacks = (object: Node) => {
+    const { any, names } = accessorsOf(graph);
+    return any || names.size > 0 || foreign(object);
+  };
   return {
     inputs(node) {
       const inputs = new Set<BindingNode>();
@@ -50,11 +59,21 @@ export function planEvaluation(graph: SemanticGraph, queries: InputQueries, entr
           acts ||= is.CallExpression(inner) || is.NewExpression(inner) || is.TaggedTemplateExpression(inner)
             || is.AssignmentExpression(inner) || is.UpdateExpression(inner)
             || (is.JSXElement(inner) && isComponentCall(inner) && (waits || givesNewProps(inner)))
-            || (is.MemberExpression(inner) && mayBeAccessor(accessors, inner))
-            || (is.SpreadElement(inner) && (accessors.any || accessors.names.size > 0));
+            || (is.MemberExpression(inner) && (mayBeAccessor(accessors, inner) || foreign(inner.object)))
+            || (is.SpreadElement(inner) && unpacks(inner.argument))
+            // Making text or a number of an object runs its `toString` or `valueOf`.
+            || (is.TemplateLiteral(inner) && inner.expressions.some(foreign))
+            || (is.BinaryExpression(inner) && !['===', '!==', 'instanceof'].includes(inner.operator)
+              && (foreign(inner.left as Node) || foreign(inner.right)));
         },
       });
       return acts;
+    },
+    takesApart(pattern, object) {
+      if (is.Identifier(pattern)) return false;
+      const { any, names } = accessorsOf(graph);
+      return any || foreign(object) || (names.size > 0 && (findAll(pattern, 'RestElement').length > 0
+        || findAll(pattern, 'Property').some(({ key, computed }) => names.has(propertyName(key, computed) ?? '') || propertyName(key, computed) === null)));
     },
   };
 }
@@ -80,6 +99,23 @@ interface Accessors {
 const ACCESSOR_MAKERS = new Set(['Proxy', 'defineProperty', 'defineProperties', '__defineGetter__']);
 const known = new WeakMap<SemanticGraph, Accessors>();
 
+/**
+ * Whether `node` is `Object.create` given descriptors, or taken to be called elsewhere: `Object` and
+ * its `create` only say something together, since much else has a `create` of its own.
+ */
+function createsWithDescriptors(module: Module, node: Node): boolean {
+  if (!is.Identifier(node) || node.name !== 'Object' || module.referenceOf(node)?.binding != null) return false;
+  const member = module.parentOf(node);
+  if (!is.MemberExpression(member) || member.object !== node) {
+    // `const O = Object`, `const { create } = Object`; not `Object(value)` nor `value instanceof Object`.
+    return !(is.CallExpression(member) && member.callee === node) && !is.BinaryExpression(member) && module.referenceOf(node)?.inTypePosition !== true;
+  }
+  const name = propertyName(member.property, member.computed);
+  if (name !== 'create') return name === null;
+  const call = module.parentOf(member);
+  return !is.CallExpression(call) || call.callee !== member || call.arguments.length > 1 || call.arguments.some(is.SpreadElement);
+}
+
 function accessorsOf(graph: SemanticGraph): Accessors {
   let accessors = known.get(graph);
   if (accessors !== undefined) return accessors;
@@ -92,7 +128,7 @@ function accessorsOf(graph: SemanticGraph): Accessors {
           const name = propertyName(node.key, node.computed);
           if (name === null) any = true;
           else names.add(name);
-        } else if (is.Identifier(node) && ACCESSOR_MAKERS.has(node.name)) {
+        } else if (is.Identifier(node) && (ACCESSOR_MAKERS.has(node.name) || createsWithDescriptors(module, node))) {
           any = true;
         }
       },

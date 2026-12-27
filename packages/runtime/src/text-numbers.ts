@@ -41,6 +41,11 @@ export class TextScope {
     return `<!--${this.lead}${this.id}${key}`;
   }
 
+  /** The number of the first creation of part `key`, as `TextNumbers.claim` gives it. */
+  part(key: string): string {
+    return this.lead + this.id + key;
+  }
+
   /** The same scope for one row of its own (`TextView.placeRows`). */
   row(number: number): TextScope {
     return new TextScope(this.numbers, this.lead, this.base, `${this.id}r${number}`);
@@ -161,6 +166,9 @@ export class TextNumbers implements Creations {
     return this.at({ lead: '[', base: '', prefix: `${scope}:`, count: 0 }, build);
   }
 }
+
+/** How a whole number starts, which names every region around it. */
+export const WHOLE_NUMBER = '<!--[';
 
 /** The number of a row straight after the row before it, when both hold one node. */
 export const NEXT_ROW = '<!--.-->';

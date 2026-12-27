@@ -368,6 +368,7 @@ evaluation: parent attributes evaluate before child expressions.
 | `model.ts` | `ModulePlan`, `ComponentPlan`, `Template`, memo groups, writes and text/attribute/property/event site contracts |
 | `index.ts` | Plans component setup and returned markup, retains each site's binding inputs and invokes state/write/memo feature planning; selects writable takeover candidates and distinguishes direct replay writes from nested callback writes |
 | `evaluation.ts` | What evaluating an expression again would do: what it reads, whether it writes state, and whether it does more than give its value. For the program that evaluates a component's sites together (`core/emit/text.ts`, `wiki5/text.md`) |
+| `foreign-reads.ts` | Which property reads may run a getter of an object code outside the program made, through props and arguments, for `evaluation.ts` |
 | `storage.ts` | Selects the lexical activation retaining a binding: module, function or nested block; var retains its function owner |
 | `template.ts` | Builds the node sequence, static markup and expression sites; keeps repeated attributes in authored order; shares the primitive-result query with the optional binding proof |
 | `jsx.ts` | JSX whitespace, attribute aliases, namespaces and conservative template-parsing eligibility |

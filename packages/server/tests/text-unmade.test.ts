@@ -4,7 +4,7 @@
  * whenever the instance is made later. `Date.UTC` stands for such a call: the compiler knows nothing
  * of the counting one it is replaced with here.
  */
-import { afterEach, beforeEach, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { render } from '../src/index';
 import { wholeNumbers } from '../../../test-support/page-numbers';
 import { compileFixture } from './parity-harness';
@@ -174,6 +174,78 @@ it('runs the calls of a stored leaf component once', async () => {
     }`)).toEqual({
     html: '<main><div><b title="0">x</b></div><p><b title="10"><u>m</u><i>20</i></b></p><p><b title="30">a<i>40</i></b><b title="50"><u>b</u><i>60</i></b></p></main>',
     calls: [0, 1, 2, 3, 4, 5, 6],
+  });
+});
+
+const EDIT = `function edit(item, name) { item.name = name; return ''; }`;
+
+it('keeps what does not follow a prop another component edits', async () => {
+  // Every call ran again before 2026-12-27: `serial` was 20 (review of 2026-12-27).
+  const source = (more: string) => `${EDIT}
+    let next = 0; function id() { next = Date.UTC(next + 1) / 10; return next; }
+    function Box({ item, other }) { const serial = id(); ${more} }
+    export function App() {
+      const item = { name: 'first', size: 2 }; const other = { size: 4 };
+      return <main><Box item={item} other={other} /><i>{edit(item, 'edited')}</i></main>;
+    }`;
+  expect(await page(source('return <b>{serial}:{item.name}</b>;'))).toEqual({ html: '<main><b>1:edited</b><i></i></main>', calls: [1] });
+  // A call that reads the edited prop follows it, and one that reads another does not run again.
+  const both = await page(source('const size = Date.UTC(other.size); const long = Date.UTC(item.name.length); return <b title={size}>{serial}:{long}</b>;'));
+  expect(both).toEqual({ html: '<main><b title="40">1:60</b><i></i></main>', calls: [1, 4, 5, 6] });
+  // The same where its markup calls, and shows a component of its own.
+  const inner = await page(`${EDIT}
+    function Name({ of, n }) { const at = Date.UTC(n); return <u>{at}{of.name}</u>; }
+    function Box({ item }) { const at = Date.UTC(1); return <b title={Date.UTC(2)}>{at}{item.name.length > 5 && <i>{Date.UTC(3)}</i>}<Name of={item} n={4} /></b>; }
+    export function App() { const item = { name: 'first' }; return <main><Box item={item} />{edit(item, 'edited')}</main>; }`);
+  expect(inner).toEqual({ html: '<main><b title="20">10<i>30</i><u>40edited</u></b></main>', calls: [1, 2, 4, 3] });
+});
+
+it('keeps them through several edits, and beside requests', async () => {
+  const { html, calls: ran } = await page(`${DATA} ${EDIT}
+    function Box({ item, n }) { const serial = Date.UTC(n); const shown = item.name + Date.UTC(item.name.length); return <b>{serial}:{shown}</b>; }
+    export function App() {
+      const u = $fetch('/fast'); const v = $fetch('/slow'); const early = $track(u).pending; const late = $track(v).pending; const item = { name: 'one' };
+      return <main><Box item={item} n={50} />{edit(item, early ? 'early' : late ? 'between' : 'at last')}<Box item={item} n={60} />{u.name}{v.name}</main>;
+    }`);
+  expect(html).toBe('<main><b>500:at last70</b><b>600:at last70</b>/fast/slow</main>');
+  expect(ran.filter((value) => value >= 50)).toEqual([50, 60]);
+});
+
+describe('a property whose code the compiler does not see is read once', () => {
+  const host = globalThis as { __host?: unknown };
+  const sdk = { get label() { return Date.UTC(5); }, plain: 'p', deep: { get label() { return Date.UTC(6); } } };
+  beforeEach(() => { host.__host = sdk; });
+  afterEach(() => { delete host.__host; });
+
+  it.each([
+    ['of the host', '', '{globalThis.__host.label}'],
+    ['further down', '', '{globalThis.__host.deep.label}'],
+    ['held by a name', 'const sdk = globalThis.__host;', '{sdk.label}'],
+    ['in an attribute', 'const sdk = globalThis.__host;', '<i title={sdk.label}>a</i>'],
+    ['taken apart', 'const { label } = globalThis.__host;', '{label}'],
+    ['given to a component', '', '<Show of={globalThis.__host} />'],
+    ['given through two', '', '<Pass sdk={globalThis.__host} />'],
+    ['given to a function', 'function shown(of) { return of.label; }', '{shown(globalThis.__host)}'],
+    ['in the rows of a list', 'const all = [globalThis.__host];', '{all.map((one, at) => <i key={at}>{one.label}</i>)}'],
+    ['installed by Object.create', 'const made = Object.create(null, { label: { get() { return Date.UTC(5); } } });', '{made.label}'],
+    ['installed by a create taken from Object', 'const { create } = Object; const made = create(null, { label: { get() { return Date.UTC(5); } } });', '{made.label}'],
+  ])('%s', async (_name, setup, shown) => {
+    const { html, calls: ran } = await page(`${DATA}
+      function Show({ of }) { return <b title={of.plain}>{of.label}</b>; }
+      function Inner({ all }) { const { of } = all; return <u>{of.label}</u>; }
+      function Pass({ sdk }) { const all = { of: sdk }; return <Inner all={all} />; }
+      export function App() { ${setup} const u = $fetch('/fast'); const v = $fetch('/slow'); return <main><p>${shown}</p>{u.name}{v.name}</main>; }`);
+    expect(html).toContain('/fast/slow</main>');
+    expect(ran).toHaveLength(1);
+  });
+
+  it('and again when what it follows has changed', async () => {
+    const { html } = await page(`${DATA}
+      let count = 1;
+      const counter = Object.create(null, { label: { get() { return 'n' + count; } } });
+      function set(value) { count = value; return ''; }
+      export function App() { const u = $fetch('/fast'); return <main><p>{counter.label}</p>{u.on ? set(2) : ''}{u.name}</main>; }`);
+    expect(html).toBe('<main><p>n2</p>/fast</main>');
   });
 });
 

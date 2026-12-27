@@ -5,8 +5,10 @@
  *
  * The first ten came from a review of the first version, which failed all of them.
  */
-import { expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
+import { TextView } from '@auwla/runtime/server';
 import { render } from '../src/index';
+import { wholeNumbers } from '../../../test-support/page-numbers';
 import { compileFixture } from './parity-harness';
 
 const answers = (async () => {
@@ -297,4 +299,64 @@ it('prints a list once, however many requests beside it end', async () => {
   } finally {
     Date.UTC = real;
   }
+});
+
+/** `WrittenRows` in `runtime/src/text-view.ts` (review of 2026-12-27). */
+describe('a list beside requests that end one by one', () => {
+  const CARDS = `
+    import { $fetch, $track } from '@auwla/data';
+    let made = 0;
+    function Card({ x }) { let open = true; return <li onClick={() => { open = !open; }}>{open && <b>{x.name}</b>}</li>; }
+    function Loads({ x }) { const got = $fetch('/u' + x.id % 4); return <li>{x.name}{got.name}</li>; }
+    function Late({ x }) { const got = $fetch('/u' + x.id % 4); return <li>{x.name}{got.ok && <Loads x={{ id: 2, name: got.name }} />}</li>; }
+    function Counts({ x, seen }) { const got = $fetch('/u3'); return <li>{x.name}{got.ok ? note(seen, x.id) : ''}</li>; }
+    function note(seen, id) { if (!seen.ids.includes(id)) { seen.ids = [...seen.ids, id]; made++; } return ''; }
+    function Total({ seen }) { return <i>{seen.ids.length}</i>; }`;
+  const app = (list: string) => `${CARDS}
+    export function App() {
+      const u0 = $fetch('/u0'); const u1 = $fetch('/u1'); const u2 = $fetch('/u2'); const u3 = $fetch('/u3');
+      const rows = Array.from({ length: 40 }, (_, id) => ({ id, name: 'n' + id })); const seen = { ids: [] };
+      return <main><Total seen={seen} /><ul>${list}</ul><p>{u0.name}{u1.name}{u2.name}{u3.name}</p></main>;
+    }`;
+  /** Each a turn of its own after the one before it. */
+  const one = (async (input: RequestInfo | URL) => {
+    const at = Number(/\d+$/.exec(String(input))![0]);
+    await new Promise((resolve) => setTimeout(resolve, 3 + at * 6));
+    return Response.json({ name: `u${at}`, ok: true });
+  }) as unknown as typeof globalThis.fetch;
+
+  it.each([
+    ['of components', '{rows.map((x) => <Card key={x.id} x={x} />)}'],
+    ['of markup and components', '{rows.map((x) => x.id % 3 ? <Card key={x.id} x={x} /> : <li key={x.id}>{x.name}</li>)}'],
+    ['with rows that load', '{rows.map((x) => x.id % 9 ? <Card key={x.id} x={x} /> : <Loads key={x.id} x={x} />)}'],
+    ['whose rows make others load', '{rows.map((x) => x.id % 9 ? <Card key={x.id} x={x} /> : <Late key={x.id} x={x} />)}'],
+    ['whose rows write what is shown before them', '{rows.map((x) => x.id % 9 ? <Card key={x.id} x={x} /> : <Counts key={x.id} x={x} seen={seen} />)}'],
+    ['compiled with its rows', '{rows.map((x) => <li key={x.id}>{x.id % 9 ? x.name : <Loads x={x} />}</li>)}'],
+  ])('shows what views show: %s', async (_name, list) => {
+    const { serverModule } = await compileFixture('evaluation-' + index++, app(list), { routedEnvironment: 'server' });
+    const [views, text] = await Promise.all([false, true].map(async (as) => wholeNumbers((await render(serverModule.App, { mode: 'resolve', markers: true, text: as, fetch: one })).html)));
+    expect(text!).toBe(views!);
+    expect(text!.match(/<li>/g)!.length).toBeGreaterThanOrEqual(40);
+  });
+
+  it('asks only the rows that wait', async () => {
+    const asked = async (list: string) => {
+      const { serverModule } = await compileFixture('evaluation-' + index++, app(list), { routedEnvironment: 'server' });
+      const real = TextView.prototype.toString;
+      let count = 0;
+      TextView.prototype.toString = function (this: TextView) {
+        count++;
+        return real.call(this);
+      };
+      try {
+        await render(serverModule.App, { mode: 'resolve', markers: true, text: true, fetch: one });
+      } finally {
+        TextView.prototype.toString = real;
+      }
+      return count;
+    };
+    // Four requests end in four turns: the page, and with it 40 rows, was asked each time.
+    expect(await asked('{rows.map((x) => <Card key={x.id} x={x} />)}')).toBeLessThan(40);
+    expect(await asked('{rows.map((x) => x.id === 9 ? <Loads key={x.id} x={x} /> : <Card key={x.id} x={x} />)}')).toBeLessThan(60);
+  });
 });

@@ -1,7 +1,13 @@
 /** One lifetime and settlement coordinator for the providers used by a runtime. */
 export interface DataRuntimeProvider {
   readonly settleTimeoutMs: number;
+  /** Its requests under way, and no others: this is asked after each evaluation of a page. */
   pending(): Iterable<Promise<unknown>>;
+  /**
+   * Set as the provider is registered; it calls this with each request it starts. Who follows the
+   * requests then need not look through all of them for the new ones (`followDataRuntimeSources`).
+   */
+  started?: (work: Promise<unknown>) => void;
   clear(): void;
   /** Start over what is in use, dropping what is cached (`reloadData`). */
   reload?(): void;
@@ -12,6 +18,8 @@ interface Lifetime {
   disposers: Set<() => void>;
   progress: boolean;
   listeners: Set<() => void>;
+  /** Told each request a provider starts (`DataRuntimeProvider.started`). */
+  followers: Set<(work: Promise<unknown>) => void>;
 }
 
 const lifetimes = new WeakMap<object, Lifetime>();
@@ -19,7 +27,7 @@ const lifetimes = new WeakMap<object, Lifetime>();
 function lifetime(runtime: object): Lifetime {
   let current = lifetimes.get(runtime);
   if (current === undefined) {
-    current = { providers: new Set(), disposers: new Set(), progress: false, listeners: new Set() };
+    current = { providers: new Set(), disposers: new Set(), progress: false, listeners: new Set(), followers: new Set() };
     lifetimes.set(runtime, current);
   }
   return current;
@@ -32,7 +40,11 @@ export function notifyDataRuntimeProgress(runtime: object): void {
 }
 
 export function registerDataRuntimeProvider(runtime: object, provider: DataRuntimeProvider): void {
-  lifetime(runtime).providers.add(provider);
+  const { providers, followers } = lifetime(runtime);
+  providers.add(provider);
+  provider.started = (work) => {
+    for (const follow of followers) follow(work);
+  };
 }
 
 export function registerDataRuntimeDisposer(runtime: object, dispose: () => void): void {
@@ -103,7 +115,9 @@ export function dataRuntimeWaits(runtime: object): boolean {
 /**
  * The requests of a runtime as they end, for a page written as text: it is evaluated again once some
  * have, which can show more of it and start the requests that part makes, without waiting for the
- * others. Each request is listened to once, and one timer covers the whole budget.
+ * others. Each request is listened to once, as it starts, and one timer covers the whole budget: before
+ * 2026-12-27 every look went through all the requests still under way, so a page whose requests ended
+ * one by one looked at 5,149 for its 100.
  */
 export interface DataRuntimeProgress {
   /** `progress` once a request ended, with whatever ended along with it; `idle` when none is left. */
@@ -113,33 +127,40 @@ export interface DataRuntimeProgress {
 
 export function followDataRuntimeSources(runtime: object, timeoutMs: number): DataRuntimeProgress {
   const deadline = performance.now() + timeoutMs;
-  /** Each request heard of, and whether it ended. */
-  const known = new Map<Promise<unknown>, boolean>();
+  const { providers, followers } = lifetime(runtime);
+  const known = new WeakSet<Promise<unknown>>();
+  /** Of those it was told of, how many have not ended. */
   let running = 0;
   let ended = 0;
   let wake: (() => void) | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  /** Whether any request is under way. Those new since the last look are followed from here on. */
-  const look = (): boolean => {
+  const follow = (work: Promise<unknown>): void => {
+    if (known.has(work)) return;
+    known.add(work);
+    running++;
+    const over = (): void => {
+      running--;
+      ended++;
+      wake?.();
+    };
+    work.then(over, over);
+  };
+  const followAll = (): boolean => {
     let waits = false;
-    for (const provider of lifetime(runtime).providers) {
+    for (const provider of providers) {
       for (const work of provider.pending()) {
         waits = true;
-        if (known.has(work)) continue;
-        known.set(work, false);
-        running++;
-        const over = (): void => {
-          known.set(work, true);
-          running--;
-          ended++;
-          wake?.();
-        };
-        work.then(over, over);
+        follow(work);
       }
     }
     return waits;
   };
+  // Those under way already, and from here on each as it starts.
+  followAll();
+  followers.add(follow);
+  /** Whether any request is under way. One that a provider did not tell of is found when no other is left. */
+  const look = (): boolean => running > 0 ? dataRuntimeWaits(runtime) : followAll();
   /** What comes from memory is here before the host does anything else, and needs no timer. */
   const turns = async (): Promise<void> => {
     for (let turn = 0; turn < TURNS_WITHOUT_TIMER && running > 0; turn++) await null;
@@ -176,6 +197,7 @@ export function followDataRuntimeSources(runtime: object, timeoutMs: number): Da
       }
     },
     end() {
+      followers.delete(follow);
       wake = null;
       clearTimeout(timer);
     },

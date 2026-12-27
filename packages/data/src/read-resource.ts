@@ -17,6 +17,7 @@ function readError(cause: unknown): RequestError {
 export class ReadStore {
   readonly controllers = new Set<ReadController<unknown>>();
   readonly active = new Set<Promise<unknown>>();
+  started?: (work: Promise<unknown>) => void;
 
   clear(): void {
     for (const controller of this.controllers) controller.dispose();
@@ -92,6 +93,7 @@ class ReadController<T> {
       },
     );
     this.store.active.add(work);
+    this.store.started?.(work);
     void work.finally(() => this.store.active.delete(work)).catch(() => {});
     void work.catch(() => {});
     return work;

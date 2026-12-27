@@ -70,6 +70,10 @@ components, and it is handed what was already done:
   makes an object counts as a call: the instance has to hold the same object;
 - the components it showed, which the instance's sites take as their own.
 
+It is made as of when the first print was (`mutationTimeOf`), so when a prop was edited in place since, its own
+rules find what that made out of date: `const id = nextId()` keeps its value, and `const long = item.name.length
+* scale(item)` runs again. Before 2026-12-27 every call ran again, and an id was given twice.
+
 So a call runs as often as with an instance from the start. A component whose program calls nothing is
 printed again instead, which costs less than an instance. `server/tests/text-unmade.test.ts` counts the
 calls. A comparison of 800 generated programs with and without this found no more calls with it.
@@ -91,18 +95,24 @@ So `{nextId()}` runs once, `{label(busy)}` runs again when `busy` changes althou
 request that ends re-runs only what reads it. In a row or a leaf component the condition is that it was
 given values again, as an ordinary row evaluates every site then.
 
-What is guarded (`core/plan/evaluation.ts`, `acts`): a call, an assignment, a read of a property some
-module gives a getter (any property, once the program makes a `Proxy`), and a component given a new object
-each time (`style={{ … }}`, markup, a value that can wait), which would otherwise evaluate again what reads
-it. Any other site is evaluated with its view: that costs less than asking.
+What is guarded (`core/plan/evaluation.ts`, `acts`): a call, an assignment, a read of a property that may run
+code, and a component given a new object each time (`style={{ … }}`, markup, a value that can wait), which
+would otherwise evaluate again what reads it. A property may run code when some module gives that name a
+getter, when the program makes a `Proxy` or installs descriptors (any property then), or when the object may
+be one that code outside the program made: a package's, or a global no host defines, followed through props
+and arguments (`core/plan/foreign-reads.ts`). A request's answer is plain data. Any other site is evaluated
+with its view: that costs less than asking.
 
 **A list is guarded as one site.** When its guard holds, `_rowList.again()` gives the same HTML without
-looking at an item; only rows that hold an instance are asked. A request elsewhere on the page does not
-print 1,000 rows again.
+looking at an item. Of the rows that hold an instance, only those that wait for data are asked while nothing
+in the page was written (`WrittenRows`). A request elsewhere on the page does not print 1,000 rows again, nor
+ask 1,000 cards.
 
 **Data is shown as it comes** (`session.ts`, `settleText`). Each time a request ends, with whatever ends in
 the same turn, the views that waited are evaluated again. A request such a part makes starts at once
-rather than after unrelated ones, and a page whose time runs out shows all that came.
+rather than after unrelated ones, and a page whose time runs out shows all that came. Each request is told of
+as it starts (`DataRuntimeProvider.started`), so 500 that end one by one are looked at 1,499 times, not
+125,749.
 
 **A component that crashes in suspended content is undone first**: its cleanups run, the last made
 first, before the error UI reads anything (`SuspendEntry.attempt`).
@@ -129,6 +139,12 @@ collects the nodes (`runtime/src/text-numbers.ts`, `adoption.ts`):
 
 A view shown inside such a page writes whole numbers (`<!--[3b0:2v:0-->`), as a page that streams does.
 
+**A row's number is its place in the list as it is sent.** A row kept while others came before it takes the
+number of its new place: what its element holds is numbered from that element, so only its own number changes
+(`RowNumbers`, `TextNode.renumber`). One that cannot, such as a component of several nodes, keeps its number
+and no other row gets it. Before 2026-12-27 a row put in front had the number of the one it moved, and the
+browser kept one of the two nodes. A view's row list, whose numbers are in its nodes, counts on instead.
+
 | | HTML, before → now | gzip, before → now | gzip without any comment |
 |---|---:|---:|---:|
 | Table, 200 rows | 17,148 → 15,861 | 1,371 → 982 | 942 |
@@ -149,7 +165,9 @@ stored JSX its text and flat programs, and the templates and rows only a view sh
 The build decides it by reading the server's code (`src/server/whole-pages.ts`). It holds when each `serve()`
 and `app.ssr()` has its policy written where it is given, and none says `mode: 'stream'`. Both programs stay
 when a page streams, when the code renders to a string or sends a server page, and when something cannot be
-read: a policy that is a variable, or an app given to other code. A build with one program that is asked for
+read: a policy that is a variable, or an app given to other code. A registration has to be called where it is
+named, on the app or what another registration returned (`app.use(auth).ssr(App)`): `const register = app.ssr`
+could be given any policy, and before 2026-12-27 such a server sent an empty page. A build with one program that is asked for
 the other fails with a message that says so (`needsView`).
 
 | | Both programs | One |

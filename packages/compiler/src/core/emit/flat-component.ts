@@ -155,7 +155,7 @@ function keptSetup(
     if (!is.VariableDeclaration(entry) || (entry.kind !== 'const' && entry.kind !== 'let' && entry.kind !== 'var')) return null;
     for (const declarator of entry.declarations) {
       const { id, init } = declarator;
-      if (evaluation.acts(id)) return null;
+      if (evaluation.acts(id) || (init !== null && evaluation.takesApart(id, init))) return null;
       const quiet = is.Identifier(id) && (init === null || is.Function(init) || is.Literal(init));
       declared.push({ statement: entry, node: declarator, names: is.Identifier(id) ? [id] : [], needed: !quiet });
     }
