@@ -104,6 +104,7 @@ export {
   setRowListener,
   setAttributeValue,
   setClassAttribute,
+  setSelectValue,
   textValue,
   convertToText,
 } from './setters';

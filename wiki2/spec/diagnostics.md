@@ -76,6 +76,9 @@ authored location. A failure inside the reader is AW-B001 (a compiler bug).
 | JPX1017 | `.passive` combined with `.prevent` on the same `@event` | The conflicting modifier |
 | JPX1018 | Dispatch-time modifier (`.prevent`, `.stop`, `.stopImmediate`) placed after a timing modifier (`.debounce`, `.throttle`, `.cooldown`, `.delay`) | The dispatch-time modifier |
 | JPX1019 | DOM-only listener modifier (`.capture`, `.passive`, `.outside`) used on a component tag | The DOM-only modifier |
+| JPX1020 | Invalid `bind` target: missing target, quoted string, non-assignable expression, or duplicate `bind` on one element | The malformed `bind` attribute or target span |
+| JPX1021 | `bind` used on an unsupported element (other than `<input>`, `<textarea>`, `<select>`, or `<input type="file">`) | The `bind` attribute |
+| JPX1022 | Missing `value` on `<input type="radio" bind=…>`, or conflicting `value`/`checked` attribute alongside `bind` | The `bind` or conflicting attribute |
 
 Do not infer duplicate-attribute, unknown-tag, unknown-method or key restrictions
 from this table. Existing JSX/host rules and agreed framework contracts decide

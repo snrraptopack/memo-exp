@@ -167,6 +167,12 @@ export function createAuwlaGrammar(tsx: IRawGrammar): IRawGrammar {
       ],
     },
     {
+      match: '(?<=\\s)(bind)(?=\\s*=|\\s|/?>)',
+      captures: {
+        1: { name: 'entity.other.attribute-name.bind.auwla' },
+      },
+    },
+    {
       begin: '(=)\\s*(\\()',
       beginCaptures: {
         1: { name: 'keyword.operator.assignment.tsx' },

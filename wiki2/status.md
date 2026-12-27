@@ -1,6 +1,26 @@
 # Prototype status
 
-## `@event` and event modifiers (2026-12-26, DX-53, branch `feat/event-modifiers`)
+## Two-way form bindings `bind` (2026-12-27, branch `feat/bind`)
+
+Spec revision 14 ([bind.md](spec/bind.md)). `bind=target` / `bind={target}` / `bind=(target)` is
+implemented in `packages/jsx-plus/src/bind/` (`parse.ts`, `lower.ts`) as pure compile-time lowering
+with zero runtime imports and no separate package:
+
+- Auto-selects by element: `<input>` / `<textarea>` (`value` + `input`, `string`), `<input type="checkbox">`
+  (`checked` + `change`, `boolean`), `<input type="radio" value=...>` (`checked={target === value}` + `change`),
+  `<input type="number">` / `type="range"` (`value` + `input`, `valueAsNumber`, rendering `NaN` as `""`),
+  `<select>` (`value` + `change`, `string`), and `<select multiple>` (`value` + `change`, `string[]`).
+- Ordering (`dx.md` §6.3): updates the bound target before any authored `@input`/`@change` (inline or
+  runtime-modified like `@input.debounce(300)` / `@input.throttle(300)`) or `onInput`/`onChange` handler,
+  regardless of attribute order.
+- Compiler/runtime interop (DX-34): `<select value={...}>` applies via `setSelectValue` after `<option>`
+  children mount (supporting dynamic `for` option lists) and accepts `readonly string[]` for `<select multiple>`.
+- Diagnostics `JPX1020`–`JPX1022` cover invalid/non-assignable targets, unsupported elements (including
+  `<input type="file">`), missing radio `value`, and conflicting `value`/`checked`. Shared TextMate grammar,
+  `bind` completions/hover (`@auwla/jsx-plus/editor/events`), and real TS 7.1 LSP writability/type/rename checks
+  are covered.
+
+## `@event` and event modifiers (2026-12-26, DX-53, merged to `main`)
 
 Spec revision 13 ([events.md](spec/events.md)). `@event.mod1.mod2(args)=value` is implemented in
 `packages/jsx-plus/src/events/` (`parse.ts`, `scope.ts`, `lower.ts`) backed by the new zero-dependency,

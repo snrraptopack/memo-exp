@@ -1,5 +1,15 @@
 # Spec revisions
 
+## 0.1-draft, revision 14 — 2026-12-27
+
+Two-way form control bindings (`bind=target` / `bind={target}` / `bind=(target)`):
+
+- New [bind.md](bind.md) (`G-BIND`, `S-BIND-ELEMENT`, `S-BIND-ORDER`, `D-BIND`): pure compile-time lowering inside `packages/jsx-plus/src/bind/` with zero runtime imports for standard bindings.
+- Auto-selects read prop, DOM event, and coercion from `<input>` (`text`/default/dynamic, `checkbox`, `radio`, `number`, `range`), `<textarea>`, and `<select>` (single and `multiple`).
+- Guarantees `bind` updates its target before any authored `@input`/`@change` or `onInput`/`onChange` handler runs, regardless of attribute order (`dx.md` §6.3).
+- Compiler/runtime `<select value={...}>` support: defers `<select>`'s `value` write until after `<option>` children mount (supporting dynamic `for` options) and accepts `readonly string[]` for `<select multiple>`.
+- New diagnostics `JPX1020`–`JPX1022`.
+
 ## 0.1-draft, revision 13 — 2026-12-26
 
 The user's direction (DX-53): `@event` attributes and modifier chains with a separate

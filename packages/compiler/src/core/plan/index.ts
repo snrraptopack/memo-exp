@@ -461,7 +461,7 @@ function planSiteInputs(
 function showsAsText(site: Site): boolean {
   if (site.kind === 'text') return site.listStrategy !== 'rows';
   if (site.kind === 'attribute') return site.name !== 'class' && site.name !== 'style' && site.name !== 'action';
-  if (site.kind === 'property') return site.name === 'value' || site.name === 'innerHTML';
+  if (site.kind === 'property') return (site.name === 'value' && site.select !== true) || site.name === 'innerHTML';
   return false;
 }
 

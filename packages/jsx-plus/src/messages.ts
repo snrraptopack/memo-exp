@@ -309,5 +309,67 @@ export const MESSAGES = {
     code: 'JPX1019',
   }),
 
+  // Two-way form bindings (`bind`, Spec revision 14).
+  bindMissingTarget: (): Explanation => ({
+    what: '`bind` needs a writable target variable or property',
+    why: '`bind` both reads from and writes back to a binding such as `bind=name` or `bind={todo.done}`.',
+    fix: 'Provide a writable identifier or property after `bind=`.',
+    example: { before: '<input bind />', after: '<input bind=name />' },
+    code: 'JPX1020',
+  }),
+  bindStringTarget: (): Explanation => ({
+    what: '`bind` takes a writable variable or property, not a quoted string',
+    why: 'A quoted string cannot be assigned to when the user edits the form control.',
+    fix: 'Pass a variable or property expression instead of quotes.',
+    example: { before: '<input bind="name" />', after: '<input bind=name />' },
+    code: 'JPX1020',
+  }),
+  bindInvalidTarget: (): Explanation => ({
+    what: 'This `bind` target cannot be assigned to',
+    why: '`bind` writes back using ordinary JavaScript assignment (`target = ...`), so the target must be a variable (`name`) or non-optional property (`todo.done`, `items[i].name`).',
+    fix: 'Bind to a writable variable or property instead of a computed value or call.',
+    example: { before: '<input bind={name.trim()} />', after: '<input bind=name />' },
+    code: 'JPX1020',
+  }),
+  duplicateBind: (): Explanation => ({
+    what: 'This element already has a `bind` attribute',
+    why: 'Each HTML form control binds to one target.',
+    fix: 'Remove the duplicate `bind` attribute.',
+    example: { before: '<input bind=a bind=b />', after: '<input bind=a />' },
+    code: 'JPX1020',
+  }),
+  bindUnsupportedElement: (tagName: string): Explanation => ({
+    what: `\`bind\` is only supported on \`<input>\`, \`<textarea>\`, and \`<select>\`, not \`<${tagName}>\``,
+    why: 'HTML form controls have a single built-in value or checked state that `bind` can read and write automatically.',
+    fix: tagName === 'button'
+      ? 'Use an explicit `@click` handler and conditional class instead of `bind` on `<button>`.'
+      : `Pass explicit props and an \`@event\` handler on \`<${tagName}>\` instead of \`bind\`.`,
+    example: tagName === 'button'
+      ? { before: '<button bind=filter value="active">"Active"</button>', after: '<button @click={filter = "active"}>"Active"</button>' }
+      : { before: `<${tagName} bind=value />`, after: `<input bind=value />` },
+    code: 'JPX1021',
+  }),
+  bindUnsupportedFileInput: (): Explanation => ({
+    what: '`bind` cannot be used on `<input type="file">`',
+    why: 'Browsers treat file inputs as read-only for security and do not allow setting their value programmatically.',
+    fix: 'Read `$event.currentTarget.files` inside a `@change` handler instead.',
+    example: { before: '<input type="file" bind=files />', after: '<input type="file" @change={files = $event.currentTarget.files} />' },
+    code: 'JPX1021',
+  }),
+  bindRadioMissingValue: (): Explanation => ({
+    what: '`<input type="radio" bind=…>` needs a `value` attribute',
+    why: 'A radio button checks `target === value` and assigns `target = value` when selected.',
+    fix: 'Add a `value="…"` or `value={…}` attribute alongside `bind`.',
+    example: { before: '<input type="radio" bind=plan />', after: '<input type="radio" value="pro" bind=plan />' },
+    code: 'JPX1022',
+  }),
+  bindConflictingAttribute: (attrName: 'value' | 'checked'): Explanation => ({
+    what: `\`${attrName}\` cannot be combined with \`bind\` on this element`,
+    why: `\`bind\` already manages the element's \`${attrName}\` property, so writing \`${attrName}\` separately would overwrite or conflict with it.`,
+    fix: `Remove the explicit \`${attrName}\` attribute, or remove \`bind\` and handle updates manually.`,
+    example: { before: `<input ${attrName}={draft} bind=draft />`, after: '<input bind=draft />' },
+    code: 'JPX1022',
+  }),
+
   blockNotRead: (owner: string): Explanation => compilerBug(`the ${owner} block was not read before its children`),
 } as const;

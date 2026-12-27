@@ -27,7 +27,7 @@ export interface EventCompletionItem {
 }
 
 export interface EventCompletionResult {
-  readonly kind: 'event' | 'modifier';
+  readonly kind: 'event' | 'modifier' | 'attribute';
   readonly items: readonly EventCompletionItem[];
 }
 
@@ -480,13 +480,233 @@ function inspectEventContext(source: string, offset: number): TagContext | null 
   return null;
 }
 
+const BIND_ELEMENTS = new Set(['input', 'textarea', 'select']);
+
+/** Describe what `bind` lowers to for a given form tag and opening tag snippet. */
+function describeBindForTag(tagName: string, tagText: string): { readonly detail: string; readonly docs: string } {
+  if (tagName === 'textarea') {
+    return {
+      detail: 'two-way bind · value + input (string)',
+      docs: 'Two-way binds `<textarea>` `value` on `input`. Lowers inline to `value={target}` and `onInput` with zero runtime imports; updates `target` before any `@input` or `onInput` handler.',
+    };
+  }
+  if (tagName === 'select') {
+    const multiple = /\smultiple(?=[\s=/>]|$)/.test(tagText) && !/\smultiple\s*=\s*\{\s*false\s*\}/.test(tagText);
+    return multiple
+      ? {
+        detail: 'two-way bind · selectedOptions + change (string[])',
+        docs: 'Two-way binds `<select multiple>` selected option values (`string[]`) on `change`. Updates `target` before any `@change` or `onChange` handler.',
+      }
+      : {
+        detail: 'two-way bind · value + change (string)',
+        docs: 'Two-way binds `<select>` `value` on `change`. Updates `target` before any `@change` or `onChange` handler.',
+      };
+  }
+  const typeMatch = /\stype\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tagText);
+  const inputType = (typeMatch?.[1] ?? typeMatch?.[2] ?? '').toLowerCase();
+  if (inputType === 'checkbox') {
+    return {
+      detail: 'two-way bind · checked + change (boolean)',
+      docs: 'Two-way binds `<input type="checkbox">` `checked` (`boolean`) on `change`. Updates `target` before any `@change` or `onChange` handler.',
+    };
+  }
+  if (inputType === 'radio') {
+    return {
+      detail: 'two-way bind · checked (target === value) + change',
+      docs: 'Two-way binds `<input type="radio" value="…">` to `checked={target === value}` and assigns `target = value` on `change`.',
+    };
+  }
+  if (inputType === 'number') {
+    return {
+      detail: 'two-way bind · value + input (number)',
+      docs: 'Two-way binds `<input type="number">` via `valueAsNumber` (`number`; `NaN` when cleared, rendered as `""`). Updates `target` before any `@input` or `onInput` handler.',
+    };
+  }
+  if (inputType === 'range') {
+    return {
+      detail: 'two-way bind · value + input (number)',
+      docs: 'Two-way binds `<input type="range">` via `valueAsNumber` (`number`) on `input`. Updates `target` before any `@input` or `onInput` handler.',
+    };
+  }
+  return {
+    detail: 'two-way bind · value + input (string)',
+    docs: 'Two-way binds form control state automatically (`value`/`checked` + `input`/`change`). Lowers inline with zero runtime imports and updates `target` before any `@input`/`@change` handler.',
+  };
+}
+
 /**
- * Built-in `@event` name and `.modifier` completions at UTF-16 `offset`.
- * Returns `null` outside `@event` attribute positions.
+ * Scan forward from `tagStart` (`<`) to the matching top-level `>` of the opening
+ * tag, skipping quoted strings, template literals, comments, and `{...}`/`(...)`
+ * attribute expressions so `>` inside strings like `placeholder="a > b"` never
+ * truncates the opening tag.
+ */
+function findOpeningTagEnd(source: string, tagStart: number): number {
+  const templateBraceDepths: number[] = [];
+  let quote: '"' | "'" | '`' | null = null;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let braceDepth = 0;
+  let parenDepth = 0;
+
+  let i = tagStart + 1;
+  while (i < source.length) {
+    const ch = source[i]!;
+    const next = source[i + 1];
+
+    if (inLineComment) {
+      if (ch === '\n' || ch === '\r') inLineComment = false;
+      i++;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 2;
+      } else {
+        i++;
+      }
+      continue;
+    }
+    if (quote !== null) {
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (quote === '`' && ch === '$' && next === '{') {
+        templateBraceDepths.push(braceDepth);
+        braceDepth++;
+        quote = null;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i++;
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      i++;
+      continue;
+    }
+    if (ch === '{') {
+      braceDepth++;
+      i++;
+      continue;
+    }
+    if (ch === '}') {
+      braceDepth = Math.max(0, braceDepth - 1);
+      if (templateBraceDepths.length > 0 && templateBraceDepths[templateBraceDepths.length - 1] === braceDepth) {
+        templateBraceDepths.pop();
+        quote = '`';
+      }
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      parenDepth++;
+      i++;
+      continue;
+    }
+    if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1);
+      i++;
+      continue;
+    }
+    if (braceDepth === 0 && parenDepth === 0 && ch === '>') {
+      return i + 1;
+    }
+    i++;
+  }
+  return source.length;
+}
+
+/** Check whether `offset` is at an attribute-name position on `<input>`, `<textarea>`, or `<select>` for `bind`. */
+function inspectBindContext(
+  source: string,
+  offset: number,
+  forHover: boolean,
+): { readonly tagName: string; readonly tagStart: number; readonly tagEnd: number; readonly start: number; readonly end: number } | null {
+  if (offset < 1 || offset > source.length) return null;
+  const styleRanges = readStyleRanges(source);
+  if (styleRanges.some((block) => offset >= block.start && offset <= block.end)) return null;
+
+  const tag = findOpeningTagStart(source, offset, styleRanges);
+  if (tag === null || !BIND_ELEMENTS.has(tag.tagName)) return null;
+
+  const headerEnd = tag.tagStart + 1 + tag.tagName.length;
+  if (offset <= headerEnd) return null;
+
+  // Locate the identifier word around/before `offset`.
+  let wordStart = offset;
+  while (wordStart > headerEnd && /[A-Za-z0-9_$-]/.test(source[wordStart - 1]!)) {
+    wordStart--;
+  }
+  let wordEnd = offset;
+  while (wordEnd < source.length && /[A-Za-z0-9_$-]/.test(source[wordEnd]!)) {
+    wordEnd++;
+  }
+
+  // Must start an attribute name (immediately preceded by whitespace).
+  if (wordStart <= headerEnd || !/\s/.test(source[wordStart - 1]!)) {
+    return null;
+  }
+
+  const tagEnd = findOpeningTagEnd(source, tag.tagStart);
+  const word = source.slice(wordStart, forHover ? wordEnd : offset);
+  if (forHover) {
+    if (word !== 'bind') return null;
+    const after = source[wordEnd];
+    if (after !== undefined && after !== '=' && !/[\s/>]/.test(after)) return null;
+    return { tagName: tag.tagName, tagStart: tag.tagStart, tagEnd, start: wordStart, end: wordEnd };
+  }
+
+  // Completion: only offer `bind` when typing a prefix of `bind` (or right after whitespace)
+  // and the tag doesn't already have another `bind=` attribute before or after the cursor.
+  if (word !== '' && !'bind'.startsWith(word)) return null;
+  const beforeWord = source.slice(tag.tagStart, wordStart);
+  const afterWord = source.slice(wordEnd, tagEnd);
+  if (/\sbind(?=\s*=)/.test(beforeWord) || /\sbind(?=\s*=)/.test(afterWord)) return null;
+  return { tagName: tag.tagName, tagStart: tag.tagStart, tagEnd, start: wordStart, end: offset };
+}
+
+/**
+ * Built-in `@event` name, `.modifier`, and `bind` attribute completions at UTF-16 `offset`.
+ * Returns `null` outside `@event` and form-control `bind` attribute positions.
  */
 export function eventCompletionsAt(source: string, offset: number): EventCompletionResult | null {
   const ctx = inspectEventContext(source, offset);
-  if (ctx === null) return null;
+  if (ctx === null) {
+    const bindCtx = inspectBindContext(source, offset, false);
+    if (bindCtx === null) return null;
+    const tagText = source.slice(bindCtx.tagStart, bindCtx.tagEnd);
+    if (/\stype\s*=\s*(?:"file"|'file')/i.test(tagText)) return null;
+    const info = describeBindForTag(bindCtx.tagName, tagText);
+    const hasEquals = source[offset] === '=';
+    return {
+      kind: 'attribute',
+      items: [{
+        label: 'bind',
+        kind: 'modifier',
+        detail: info.detail,
+        documentation: info.docs,
+        insertText: hasEquals ? 'bind' : 'bind=${1:value}',
+        snippet: !hasEquals,
+        replaceRange: [bindCtx.start, bindCtx.end],
+        sortText: '0_00_bind',
+      }],
+    };
+  }
 
   if (ctx.kind === 'event') {
     const replaceRange: [number, number] = [ctx.eventStart, offset];
@@ -556,7 +776,21 @@ export function eventCompletionsAt(source: string, offset: number): EventComplet
  */
 export function eventHoverAt(source: string, offset: number): EventHoverResult | null {
   const ctx = inspectEventContext(source, offset);
-  if (ctx === null || ctx.kind !== 'modifier' || ctx.modifierName === '') {
+  if (ctx === null) {
+    const bindCtx = inspectBindContext(source, offset, true);
+    if (bindCtx === null) return null;
+    const tagText = source.slice(bindCtx.tagStart, bindCtx.tagEnd);
+    const info = describeBindForTag(bindCtx.tagName, tagText);
+    return {
+      range: [bindCtx.start, bindCtx.end],
+      markdown: [
+        `\`bind\` on \`<${bindCtx.tagName}>\` — **${info.detail}**`,
+        '',
+        info.docs,
+      ].join('\n'),
+    };
+  }
+  if (ctx.kind !== 'modifier' || ctx.modifierName === '') {
     return null;
   }
 

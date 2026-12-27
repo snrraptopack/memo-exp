@@ -160,6 +160,7 @@ export class ViewElement implements ServerNode {
   private ownStyle: Style | null = null;
   /** A `<select>` value has no attribute; it selects a descendant option (`view.ts`). */
   private selectValue: string | undefined;
+  private selectValues: ReadonlySet<string> | undefined;
 
   /** `info`: the tag's, when the caller already has it (`tagInfo`), as a written row's plan does. */
   constructor(readonly tagName: string, readonly namespaceURI: string = HTML_NAMESPACE, info?: TagInfo) {
@@ -288,16 +289,25 @@ export class ViewElement implements ServerNode {
   }
 
   set value(value: unknown) {
-    const text = value == null ? '' : String(value);
     const tag = this.info.tag;
+    if (tag === 'select') {
+      if (Array.isArray(value)) {
+        this.selectValues = new Set(value.map((entry) => (entry == null ? '' : String(entry))));
+        this.selectValue = undefined;
+      } else {
+        this.selectValues = undefined;
+        this.selectValue = value == null ? '' : String(value);
+      }
+      return;
+    }
+    const text = value == null ? '' : String(value);
     if (tag === 'textarea') this.textContent = text;
-    else if (tag === 'select') this.selectValue = text;
     else this.setAttribute('value', text);
   }
 
-  /** The value a `<select>` was given, which selects its first matching option (`view.ts`). */
-  get selectedValue(): string | undefined {
-    return this.selectValue;
+  /** The value(s) a `<select>` was given, which select matching options (`view.ts`). */
+  get selectedValue(): string | ReadonlySet<string> | undefined {
+    return this.selectValues ?? this.selectValue;
   }
 
   get tabIndex(): number {

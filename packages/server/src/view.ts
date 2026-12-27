@@ -903,7 +903,7 @@ function printedParts(
 // ---------------------------------------------------------------------------------------------
 
 /** The value a `<select>` above was given, while its options are written. */
-let selecting: { readonly value: string; matched: boolean } | null = null;
+let selecting: { readonly value?: string; readonly values?: ReadonlySet<string>; matched: boolean } | null = null;
 
 const TAGS = /<[^>]*>/g;
 const ENTITIES = /&(amp|lt|gt|quot);/g;
@@ -1210,12 +1210,14 @@ export class ViewNode implements ServerNode, ServerView {
       return withChildren(rawText(tag, this.textOf(segment.at + 1, segment.close)));
     }
 
-    // A select given a value chooses its first matching option, wherever the options come from:
+    // A select given a value chooses its matching option(s), wherever the options come from:
     // the template, a list, a region.
     const value = tag === 'select' ? record?.selectedValue : undefined;
     if (value !== undefined) {
       const saved = selecting;
-      selecting = { value, matched: false };
+      selecting = typeof value === 'string'
+        ? { value, matched: false }
+        : { values: value, matched: false };
       const body = this.write(markers, initial, id, segment.at + 1, segment.close);
       selecting = saved;
       return withChildren(body);
@@ -1234,11 +1236,14 @@ export class ViewNode implements ServerNode, ServerView {
     return extra + `</${segment.info.tag}>`;
   }
 
-  /** As the string document chose: the first option whose value matches the select's. */
+  /** Single select: first option matching value; multiple select: every option in `values`. */
   private chooseOption(segment: OpenOp, record: ViewElement | undefined): boolean {
     const choice = selecting!;
     const value = (record !== undefined ? record.getAttribute('value') : segment.value)
       ?? this.textOf(segment.at + 1, segment.close).replace(/[\t\n\f\r ]+/g, ' ').trim();
+    if (choice.values !== undefined) {
+      return choice.values.has(value);
+    }
     const selected = !choice.matched && value === choice.value;
     choice.matched ||= selected;
     return selected;

@@ -153,6 +153,37 @@ export function setClassAttribute(node: Element, value: unknown): void {
   }
 }
 
+/**
+ * Set a `<select>` element's `value` property, supporting both single scalar
+ * values and `readonly string[]` arrays for `<select multiple>`.
+ */
+export function setSelectValue(node: HTMLSelectElement, value: unknown): void {
+  if (Array.isArray(value)) {
+    const options = node.options;
+    if (options !== undefined) {
+      const selected = new Set(value.map((entry) => (entry == null ? '' : String(entry))));
+      for (let index = 0; index < options.length; index++) {
+        const option = options[index]!;
+        const shouldSelect = selected.has(option.value);
+        if (option.selected !== shouldSelect) {
+          option.selected = shouldSelect;
+        }
+      }
+      return;
+    }
+    // Server ElementRecord has no `.options`; pass the array through `node.value`
+    // so SSR serializes `selected` on every matching `<option>`.
+    (node as unknown as { value: unknown }).value = value;
+    return;
+  }
+  const next = value == null ? '' : String(value);
+  if (node.options !== undefined) {
+    if (node.value !== next) node.value = next;
+  } else {
+    node.value = next;
+  }
+}
+
 /** Normalize a dynamic text slot before comparing its cached value. */
 export function textValue(value: unknown): string {
   return value == null || typeof value === 'boolean' ? '' : String(value);
