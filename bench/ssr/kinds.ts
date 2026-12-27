@@ -162,6 +162,7 @@ function measure(way: Way, index: number): Measured {
   return JSON.parse(readFileSync(join(outDir, 'measured.json'), 'utf8')) as Measured;
 }
 
+/** The same page: text writes its numbers shorter and leaves out what a browser makes itself (`wiki5/text.md`). */
 function sameHtml(name: string, views: string, text: string): void {
   if (views === text) return;
   let at = 0;
@@ -177,11 +178,13 @@ if (only !== undefined) {
   await run(only.slice('--run='.length) as Way, Number(args.find((arg) => arg.startsWith('--kind='))!.slice('--kind='.length)));
 } else {
   await build();
+  // Only here: the process that renders can be Node, which imports no path without its extension.
+  const { wholeNumbers } = await import('../../test-support/page-numbers');
   const spent = KINDS.map(() => ({ views: [] as number[], text: [] as number[] }));
   for (let turn = 0; turn < (quick ? 1 : 2); turn++) {
     for (const [index, { name }] of KINDS.entries()) {
       const [views, text] = [measure('views', index), measure('text', index)];
-      sameHtml(name, views.html, text.html);
+      sameHtml(name, wholeNumbers(views.html), wholeNumbers(text.html));
       spent[index]!.views.push(...views.rounds);
       spent[index]!.text.push(...text.rounds);
     }

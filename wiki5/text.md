@@ -212,15 +212,46 @@ written on its own when its data comes.
 
 | Page | Components | Node: views | text | | Bun: views | text | |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Static markup | 4 | 25 | 27 | 0.92x | 22 | 18 | 1.18x |
-| Table, 200 rows | 1 | 203 | 65 | 3.11x | 367 | 103 | 3.58x |
-| 100 cards with state | 301 | 604 | 339 | 1.78x | 756 | 469 | 1.61x |
-| Todo list | 32 | 116 | 97 | 1.20x | 128 | 118 | 1.08x |
-| Tree, 121 nested | 122 | 506 | 361 | 1.40x | 782 | 644 | 1.21x |
-| Data page, 50 rows | 53 | 382 | 289 | 1.32x | 294 | 233 | 1.26x |
+| Static markup | 4 | 38 | 21 | 1.84x | 21 | 17 | 1.22x |
+| Table, 200 rows | 1 | 213 | 61 | 3.51x | 418 | 88 | 4.73x |
+| 100 cards with state | 301 | 633 | 166 | 3.81x | 824 | 256 | 3.22x |
+| Todo list | 32 | 130 | 48 | 2.73x | 137 | 64 | 2.13x |
+| Tree, 121 nested | 122 | 919 | 213 | 4.32x | 904 | 264 | 3.43x |
+| Data page, 50 rows | 53 | 429 | 167 | 2.57x | 317 | 147 | 2.16x |
 
-The guards cost up to a tenth of a page with many small components (todo list, Node: 87 to 92 µs, ten
-processes each), and nothing measurable on a table.
+Before components were printed without an instance, the cards took 299 µs on Node, the todo list 89 and the
+data page 289.
+
+### Under load
+
+`bun run bench:ssr:mixed`: six pages in turn on every connection, the server on one core and the load on
+another, medians of three runs. The pages are cards with state, a list beside a 20 ms request, three
+requests that follow one another, a list with one edited row, a list whose keys repeat and whose order
+changes once data came, and an article. Requests take 1 to 3 ms otherwise, so one connection mostly waits.
+
+| | Connections | | Pages/s | p50 ms | p95 ms | p99 ms | CPU µs a page | Allocated kB | GC ms a second | Longest GC ms | Sent kB |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Bun 1.5 | 1 | views | 168 | 3.9 | 21.2 | 23.0 | 1,561 | | | | 9.2 |
+| | | text | 175 | 3.8 | 20.9 | 22.6 | 1,387 | | | | 6.0 |
+| | 8 | views | 809 | 6.8 | 26.9 | 33.2 | 1,189 | | | | 9.2 |
+| | | text | 1,052 | 4.9 | 23.6 | 29.0 | 850 | | | | 6.0 |
+| | 32 | views | 833 | 35.0 | 78.9 | 96.1 | 1,210 | | | | 9.2 |
+| | | text | 1,216 | 25.1 | 55.4 | 67.0 | 823 | | | | 6.0 |
+| | 128 | views | 906 | 144.3 | 277.2 | 325.6 | 1,125 | | | | 9.2 |
+| | | text | 1,137 | 113.1 | 226.5 | 265.8 | 889 | | | | 6.0 |
+| Node 26 | 1 | views | 148 | 4.2 | 21.8 | 30.3 | 2,454 | 1,148 | 74 | 15.1 | 9.3 |
+| | | text | 166 | 4.0 | 21.5 | 22.0 | 1,653 | 862 | 19 | 4.7 | 6.1 |
+| | 8 | views | 572 | 10.7 | 34.5 | 48.7 | 1,741 | 1,133 | 275 | 21.0 | 9.3 |
+| | | text | 822 | 6.4 | 27.0 | 37.6 | 1,173 | 844 | 123 | 17.8 | 6.1 |
+| | 32 | views | 567 | 49.5 | 119.4 | 172.8 | 1,789 | 1,143 | 330 | 48.8 | 9.3 |
+| | | text | 858 | 33.7 | 89.5 | 121.7 | 1,172 | 841 | 182 | 34.1 | 6.0 |
+| | 128 | views | 549 | 122.7 | 307.3 | 2,892 | 3,872 | 2,356 | 787 | 28.6 | 9.3 |
+| | | text | 830 | 103.0 | 271.7 | 2,469 | 1,539 | 1,071 | 317 | 25.9 | 6.0 |
+
+Text wins every column at every count. What is left of a page with data is mostly the data itself: a row of
+a list that came from a request asks whether each value it shows still waits, in both ways alike. Of the six
+shapes, only the edited list costs text as much as views in a process of its own (about 1.5 ms each on Node).
+Bun does not say what it allocates.
 
 Whole requests, on the page of `bench/meta-frameworks/PAGES.md` (`bun run bench:pages --parts=requests`,
 32 connections, pages a second). `main` was measured in an earlier run, on a slightly slower hour of the
