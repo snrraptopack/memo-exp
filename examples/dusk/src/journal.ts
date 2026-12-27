@@ -2,6 +2,7 @@
  * The journal: one page for each day. It is kept on the device, and goes nowhere else.
  */
 import { dayBefore, fullDate, monthName, monthOf, numberOf, todayKey, weekdayName, yearOf } from './dates';
+import { read, save } from './saved';
 import { weatherOf, type Mood } from './weather';
 
 /** One day's page. */
@@ -60,7 +61,7 @@ export const journal = {
 
 /** Read what the device has. The app does it as it starts. */
 export function openJournal(): void {
-  show(JSON.parse(localStorage.getItem(SAVED) ?? '{}'));
+  show(read<Record<string, Page>>(SAVED, {}));
 }
 
 /** Change part of a day's page, and keep it. A page with nothing left on it goes. */
@@ -121,7 +122,7 @@ export function fillWithExamples(): void {
 }
 
 function keep(pages: Record<string, Page>): void {
-  localStorage.setItem(SAVED, JSON.stringify(pages));
+  save(SAVED, pages);
   show(pages);
 }
 

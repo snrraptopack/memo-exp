@@ -17,14 +17,18 @@ const ME = 'me';
 const ROOMS = 'rooms';
 const READ = 'read';
 
+/** Where a browser once kept it. It is found there until it is next saved, which takes the old copy away. */
+const olderKey = (key: string) => `auwla:${key}`;
+
 /** What was saved under `key`, or `otherwise` the first time. */
 function read<T>(key: string, otherwise: T): T {
-  const saved = localStorage.getItem(key);
+  const saved = localStorage.getItem(key) ?? localStorage.getItem(olderKey(key));
   return saved === null ? otherwise : JSON.parse(saved);
 }
 
 function save(key: string, value: unknown): void {
   localStorage.setItem(key, JSON.stringify(value));
+  localStorage.removeItem(olderKey(key));
 }
 
 /** Everything the device remembers. The first time, that is nothing. */
