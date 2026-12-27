@@ -410,7 +410,10 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     replacements.set(component.fn, insideComponent ? emitted : finishCopy(emitted));
   }
 
-  if (wholePages) withoutMounts([...rowComponents.declarations, ...programs]);
+  if (wholePages) {
+    const listed = new Set([...printedLists.values()].map(({ program }) => program));
+    withoutMounts([...rowComponents.declarations, ...programs], listed);
+  }
   const shownBy = [...rowComponents.declarations, ...shareProgramShapes(programs, names)];
   hoisted.push(...names.hoisted, ...shownBy, ...flats);
   const output = copy(module.program, replacements);

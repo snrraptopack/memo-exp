@@ -23,13 +23,18 @@ export function textComponent(plan: ComponentPlan, params: readonly string[], bl
   return fn;
 }
 
-/** Takes what mounts a view out of each program declared: `const _renderProgram = { mount(…) { … }, text: … }`. */
-export function withoutMounts(declarations: readonly Statement[]): void {
+/**
+ * Takes what mounts a view out of each program declared: `const _renderProgram = { mount(…) { … }, text: … }`.
+ * A program prints from its values where a list is captured into one buffer (`listed`,
+ * `createPrintedList`), and where it has no flat program.
+ */
+export function withoutMounts(declarations: readonly Statement[], listed: ReadonlySet<string>): void {
   for (const declaration of declarations) {
     if (!is.VariableDeclaration(declaration)) continue;
-    for (const { init } of declaration.declarations) {
+    for (const { id, init } of declaration.declarations) {
       if (!is.ObjectExpression(init) || !init.properties.some((entry) => named(entry, 'text'))) continue;
-      init.properties = init.properties.filter((entry) => !named(entry, 'mount') && !named(entry, 'print'));
+      const prints = (is.Identifier(id) && listed.has(id.name)) || !init.properties.some((entry) => named(entry, 'flat'));
+      init.properties = init.properties.filter((entry) => !named(entry, 'mount') && (prints || !named(entry, 'print')));
     }
   }
 }

@@ -44,3 +44,14 @@ describe('both programs when a page can stream, or that cannot be read', () => {
   ];
   for (const [name, server, more] of examples) it(name, () => expect(streams(server, more)).toBe(true));
 });
+
+it('keeps what prints a list that is captured into one buffer', () => {
+  const app = `import { $fetch } from '@auwla/data';
+    export function App() { const got = $fetch('/list'); const shown = got.rows.filter((row) => row.on);
+      return <ul>{shown.map((row) => <li key={row.id}>{row.name}</li>)}</ul>; }`;
+  const output = compileModules({ './App.tsx': app }, { entries: ['./App.tsx'], routedEnvironment: 'server', wholePages: true, runtimePath: '@auwla/runtime' })['./App.tsx']!;
+  const [, program] = /createPrintedList\([^,]+, \w+, (\w+),/.exec(output)!;
+  const [declared] = new RegExp(`const ${program} = [\\s\\S]*?\\n\\S`).exec(output)!;
+  expect(declared).toContain('print: { template:');
+  expect(declared).not.toContain('mount(');
+});
