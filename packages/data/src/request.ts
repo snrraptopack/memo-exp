@@ -208,6 +208,7 @@ export function prepareRequestBody(
 export async function decodeResponse(
   response: Response,
   schema: StandardSchemaV1 | undefined,
+  readJson?: (response: Response) => Promise<unknown>,
 ): Promise<unknown> {
   // A call to a server function the server no longer has: this page is older than the server.
   if (!response.ok && missingFunction(response)) {
@@ -225,7 +226,8 @@ export async function decodeResponse(
       const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
       const decode = response.ok ? responseDecoder(schema) : undefined;
       data = decode ? await decode(response) : contentType.includes('json')
-        ? await response.json()
+        // A schema may change what it checks and give the same object: that is then not what came.
+        ? await (readJson === undefined || schema !== undefined ? response.json() : readJson(response))
         : await response.text();
     }
   } catch (cause) {

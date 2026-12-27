@@ -78,6 +78,7 @@ export interface FetchEnvironment {
   readonly baseURL: string | URL | undefined;
   prepareBody?: (input: unknown, headers: Headers) => PreparedRequestBody;
   transferIdentity?: typeof fetchTransferIdentity;
+  readJson?: (response: Response) => Promise<unknown>;
 }
 
 export interface StreamDelivery {
@@ -349,7 +350,7 @@ class FetchEntry {
       () => this.transport(controller).then(response => {
         if (controller.aborted) throw abortReason(controller.signal);
         this.updates = updateStamps(response.headers.get('x-aw-updates'));
-        return decodeResponse(response, this.descriptor.schema);
+        return decodeResponse(response, this.descriptor.schema, this.store.environment.readJson);
       }, rejectedTransport),
     ))
       .then(

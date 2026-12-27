@@ -23,7 +23,7 @@ import {
   type RequestScope,
 } from './http-router';
 import { makeServerPageFetch } from './handler-results';
-import { forwardedHeaders, InnerRequest, signalOf } from './inner-request';
+import { forwardedHeaders, InnerRequest, pageRequests, signalOf } from './inner-request';
 import { hostText, textResponse } from './json-check';
 import { renderForDocument } from './render';
 import {
@@ -385,6 +385,7 @@ function createServerFetch<
       // the call sets them explicitly.
       request = new Request(asked, { headers: forwardedHeaders(asked.headers, parent.request) });
     }
+    pageRequests.add(request);
     const current = activeServerContext.getStore();
     const dispatchDepth = (current?.dispatchDepth ?? 0) + 1;
     if (dispatchDepth > MAX_DISPATCH_DEPTH) {
@@ -408,7 +409,7 @@ function createServerFetch<
         // mutate the page request or one another through hidden shared locals.
         ...(parent.platform === undefined ? {} : { platform: parent.platform }),
         services: parent.services,
-        requestId: parent.requestId,
+        requestId: () => parent.requestId,
       }),
     );
   }) as typeof globalThis.fetch;

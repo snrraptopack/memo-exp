@@ -33,6 +33,7 @@ import {
   validateServerFunctionArguments,
 } from './server-function-arguments';
 import {
+  answerToPage,
   discardServerFunctionValue,
   isOrdinaryValue,
   normalizeHandlerResult,
@@ -43,7 +44,7 @@ import {
   withHeaders,
   type InternalServerFunctionRoute,
 } from './handler-results';
-import { InnerRequest } from './inner-request';
+import { InnerRequest, pageRequests } from './inner-request';
 import { requestQuery } from './request-path';
 import type {
   ServerContext,
@@ -186,8 +187,8 @@ async function onlyFirst(
 }
 
 /** A function's value as its response, already saying that it is this person's own (`withCacheControl`). */
-function ownResponse(value: unknown): Response {
-  return normalizeHandlerResult(value, PRIVATE_RESPONSE);
+function ownResponse(value: unknown, request: Request): Response {
+  return pageRequests.has(request) ? answerToPage(value, PRIVATE_RESPONSE) : normalizeHandlerResult(value, PRIVATE_RESPONSE);
 }
 
 /** Convert discovered named HTTP functions into ordinary router definitions. */
@@ -439,7 +440,7 @@ export function createServerFunctionRoutes<
     };
 
     const answerWith = (context: Context, args: unknown[], value: unknown, stamp: LiveStamp | undefined): Response => {
-      const response = ownResponse(value);
+      const response = ownResponse(value, context.request);
       if (!response.ok || (stamp === undefined && definition.updates === undefined)) return response;
       const stamps = announce(context, args);
       return withHeaders(response, [

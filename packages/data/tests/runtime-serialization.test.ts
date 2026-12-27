@@ -135,17 +135,57 @@ describe('optional data transfer producer', () => {
     } finally { runtime.clear(); }
   });
 
-  it('transfers parsed JSON a component changed in place only while it is still JSON', async () => {
-    // Parsed data has no getters, symbols or hidden properties, but what is put into it can. It was
-    // checked without looking for them, so one that threw failed the page (a review of #28).
+  it('transfers an answer as it came, whatever a component did to it in place', async () => {
+    // The browser runs the same component on it. Sent as changed, `rows.push(last)` was done twice.
+    const answer = {list: [1, 'two', null], text: '</script>&"$', deep: {on: true}};
+    const getter = vi.fn(() => { throw new Error('read'); });
+    for (const body of [JSON.stringify(answer), JSON.stringify(answer, null, 2), ` ${JSON.stringify(answer)}\n`]) {
+      const runtime = exposeDataRuntime(createCoreDataRuntime({fetch: async () => new Response(body, {headers: {'content-type': 'application/json'}})}));
+      const resource = runtime.$fetch<Record<string, unknown> & { list: unknown[] }>('/user');
+      try {
+        await runtime.settle();
+        const data = resource.data!;
+        data.list.push('last');
+        data.date = new Date();
+        Object.defineProperty(data, 'secret', {get: getter, enumerable: true});
+        const [record] = runtime.serializeState().sources;
+        expect(record!.snapshot).toEqual({status: 'success', data: answer, revalidate: false});
+        expect(JSON.stringify(record!.snapshot)).toBe(JSON.stringify({status: 'success', data: answer, revalidate: false}));
+        expect(getter).not.toHaveBeenCalled();
+      } finally { runtime.clear(); }
+    }
+  });
+
+  it('transfers what a schema made of an answer, also when it changed the answer itself', async () => {
+    const schema = {'~standard': {version: 1, vendor: 'test', validate(value: unknown) {
+      const user = value as Record<string, unknown>;
+      delete user.password;
+      user.name = String(user.name).trim();
+      return {value: user};
+    }}} as const;
+    const runtime = exposeDataRuntime(createCoreDataRuntime({fetch: async () => Response.json({name: ' Ada ', password: 'x'})}));
+    runtime.$fetch('/user', {validate: schema} as never);
+    try {
+      await runtime.settle();
+      expect(runtime.serializeState().sources.map((source) => source.snapshot)).toEqual([{status: 'success', data: {name: 'Ada'}, revalidate: false}]);
+    } finally { runtime.clear(); }
+  });
+
+  it('transfers other data only while it is JSON', async () => {
+    // It was checked without looking for getters, symbols and hidden properties, so one that threw
+    // failed the page (a review of #28).
     const getter = vi.fn(() => { throw new Error('read'); });
     type Data = Record<string, unknown> & { list: unknown[]; deep: Record<string, unknown> };
     const change = async (edit: (data: Data) => void): Promise<number> => {
-      const runtime = exposeDataRuntime(createCoreDataRuntime({fetch: async () => Response.json({list: [1, 'two', null], deep: {on: true}})}));
+      const runtime = exposeDataRuntime(createCoreDataRuntime({fetch: async () => Response.json({})}));
       const resource = runtime.$fetch<Data>('/user');
       try {
         await runtime.settle();
-        edit(resource.data!);
+        resource.update(() => {
+          const data: Data = {list: [1, 'two', null], deep: {on: true}};
+          edit(data);
+          return data;
+        });
         return runtime.serializeState().sources.length;
       } finally { runtime.clear(); }
     };

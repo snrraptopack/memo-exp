@@ -1,4 +1,5 @@
 /** Renderer implementation stays independent of the public HTTP/response barrel. */
+import { answerText } from '@auwla/data/internal';
 import { stringTier, type ServerNode } from './view';
 import { escapeJsonForScriptTag } from './json-script';
 import { RenderSession, type RenderSettlement } from './session';
@@ -6,8 +7,31 @@ import type { ServerHeadTag } from '@auwla/runtime/server';
 import type { RenderOptions, RenderPayload, RenderResult } from './index';
 import type { ServerComponent } from './root-id';
 
+/**
+ * Stands for an answer whose text is known. Random, so nothing in a page's data can hold it. Made by
+ * the first page: a Worker may not ask for a random number while it starts.
+ */
+let answerMark: string | undefined;
+
+/** `JSON.stringify(payload)`, with each answer whose text is known (`answerText`) as that text. */
+function payloadJson(payload: RenderPayload): string {
+  const { state } = payload;
+  const mark = answerMark ??= `auwla:answer:${crypto.randomUUID()}`;
+  const texts: string[] = [];
+  const sources = state?.sources.map((source) => {
+    const { snapshot } = source;
+    const text = snapshot.status === 'success' ? answerText(snapshot) : undefined;
+    if (text === undefined || snapshot.status !== 'success') return source;
+    texts.push(text);
+    return { ...source, snapshot: { status: snapshot.status, data: mark, revalidate: snapshot.revalidate } };
+  });
+  if (state === undefined || sources === undefined || texts.length === 0) return JSON.stringify(payload);
+  const [start, ...rest] = JSON.stringify({ ...payload, state: { ...state, sources } }).split(`"${mark}"`);
+  return rest.reduce((json, part, index) => json + texts[index]! + part, start!);
+}
+
 export function createPayloadScriptTag(rootId:string,payload:RenderPayload):string {
-  const safeJson=escapeJsonForScriptTag(JSON.stringify(payload));
+  const safeJson=escapeJsonForScriptTag(payloadJson(payload));
   const safeRootId=rootId.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   return `<script type="application/aw+json" data-aw-root="${safeRootId}">${safeJson}</script>`;
 }

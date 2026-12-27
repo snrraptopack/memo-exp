@@ -215,10 +215,23 @@ a stream for each body. `createNodeHost`, which the generated host calls, uses n
 - **A guard keeps no records when it has nothing to wait for** (`SourceEvaluation`, `data`), and
   neither does a scope entered twice (`captureBuildScope(kept)`, `runtime`). Waiting for data that is in
   memory takes no timer (`TURNS_WITHOUT_TIMER`, `data/src/runtime-lifetime.ts`).
-- **What a page takes with it is checked property by property** (`isJsonTransferValue`, `data`), parsed
-  JSON too: a component may have put a getter or a symbol into it. Reading parsed data without looking saved
-  6% of a page, and let a getter that throws fail it (a review of #28).
-- **Tried, and not worth it:** copying a function's value to the page without making JSON of it.
+- **An answer goes to the browser as the text it came as** (`readAnswer` and `answerText`,
+  `data/src/serialization.ts`; `payloadJson`, `render.ts`; 2026-12-27). It isn't made into JSON again, and
+  it is what the browser's own request would have got. That matters where a component edits its data in
+  place (`rows.push(last)`): the browser runs the same component, so sent as the render left it, `last`
+  was there twice. An answer written with spaces, for people, is sent without them. Data that didn't come
+  as an answer (`resource.update`, a page of a list) is still checked property by property
+  (`isJsonTransferValue`): a component may have put a getter or a symbol into it.
+- **A function's value is copied for the page, not made into text and read back** (`answerToPage`,
+  `handler-results.ts`; `jsonCopy`, `json-copy.ts`; 2026-12-27). The copy is what JSON would give,
+  `toJSON`, dates and left out fields included, and shares nothing with the function's objects. The text is
+  made once, for the browser. The response is an ordinary one that also carries both under
+  `Symbol.for('auwla:answer')`: a middleware that reads it, or answers with another, is given or gives
+  JSON. `json-copy.test.ts` compares the copy with `JSON.parse(JSON.stringify(value))`.
+- **A page's id is made when something reads it**, also for its calls to its own functions.
+- **Where the rest of the request around a page goes** (Node, 2026-12-27, of 304 µs): matching the page's
+  function a second time is under 0.2%, and writing the body as Latin-1 saves under 1 µs; about 8% is the
+  system call that sends it.
 - **What is left** is the render itself: components make records of their nodes, are updated once their
   data is there, and are then written as text. Writing the text at once needs another output from the
   compiler for the server.
