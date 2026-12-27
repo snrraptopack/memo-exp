@@ -90,14 +90,19 @@ waits could be written on its own when its data comes.
 
 | Page | Components | Node: views | text | | Bun: views | text | |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Static markup | 4 | 41 | 33 | 1.27x | 25 | 16 | 1.49x |
-| Table, 200 rows | 1 | 205 | 65 | 3.14x | 372 | 100 | 3.72x |
-| 100 cards with state | 301 | 616 | 352 | 1.75x | 782 | 483 | 1.62x |
-| Todo list | 32 | 114 | 88 | 1.29x | 129 | 110 | 1.17x |
-| Tree, 121 nested | 122 | 513 | 372 | 1.38x | 841 | 643 | 1.31x |
-| Data page, 50 rows | 53 | 483 | 297 | 1.63x | 307 | 224 | 1.37x |
+| Static markup | 4 | 27 to 54 | 35 to 40 | none sure | 20 | 16 | 1.28x |
+| Table, 200 rows | 1 | 203 | 64 | 3.16x | 368 | 102 | 3.62x |
+| 100 cards with state | 301 | 594 | 327 | 1.82x | 758 | 498 | 1.52x |
+| Todo list | 32 | 112 | 88 | 1.27x | 131 | 108 | 1.21x |
+| Tree, 121 nested | 122 | 483 | 347 | 1.39x | 824 | 628 | 1.31x |
+| Data page, 50 rows | 53 | 359 | 278 | 1.30x | 290 | 241 | 1.20x |
 
-The cost is code: a server build holds both programs.
+Whole requests, on the page of `bench/meta-frameworks/PAGES.md` (`bun run bench:pages --parts=requests`,
+32 connections, the same afternoon): Node 2,718 pages a second on `main` and 3,267 to 3,310 here; Bun 4,342
+and 5,327 to 5,433.
+
+The cost is code: a server build holds both programs. That page's server file went from 50.5 to 62.0 kB
+(13.9 to 15.8 gzipped).
 
 ## Memory
 
