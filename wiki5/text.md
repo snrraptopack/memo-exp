@@ -134,8 +134,18 @@ The guards cost up to a tenth of a page with many small components (todo list, N
 processes each), and nothing measurable on a table.
 
 Whole requests, on the page of `bench/meta-frameworks/PAGES.md` (`bun run bench:pages --parts=requests`,
-32 connections, the same afternoon): Node 2,718 pages a second on `main` and 3,267 to 3,310 here; Bun 4,342
-and 5,327 to 5,433.
+32 connections, pages a second). `main` was measured in an earlier run, on a slightly slower hour of the
+same VM: 2,718 on Node and 4,342 on Bun.
+
+| | Node 26.15 | Bun 1.5 |
+|---|---:|---:|
+| Vessel 0.2.0-alpha.18 | 5,030 | |
+| **Auwla, this branch** | **3,287** | **5,485** |
+| SvelteKit 3.7.0 | 2,783 | 5,154 |
+| TanStack 1.170.3 | 1,732 | 2,964 |
+| SolidStart 2.2.5 | 1,502 | 2,925 |
+| Nuxt 4.7.1 | 747 | 1,376 |
+| Next.js 16.5.3 | 435 | 565 |
 
 The cost is code: a server build holds both programs. That page's server file went from 50.5 to 62.0 kB
 (13.9 to 15.8 gzipped).
