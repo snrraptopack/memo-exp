@@ -158,3 +158,17 @@ it('gives a leaf component the numbers after its own', async () => {
   const [views, text] = await Promise.all([false, true].map(async (as) => wholeNumbers((await render(serverModule.App, { mode: 'resolve', markers: true, text: as })).html)));
   expect(text!).toBe(views!);
 });
+
+it('runs the calls of a stored leaf component once', async () => {
+  expect(await page(`
+    function Tag({ of, n }) { return <b title={Date.UTC(n)}>{of}{n > 0 && <i>{Date.UTC(n + 1)}</i>}</b>; }
+    export function App() {
+      let on = true;
+      const shown = on ? <Tag of={<u>m</u>} n={1} /> : null;
+      const all = [<Tag key="a" of="a" n={3} />, <Tag key="b" of={<u>b</u>} n={5} />];
+      return <main onClick={() => { on = false; }}>{on && <div><Tag of="x" n={0} /></div>}<p>{shown}</p><p>{all}</p></main>;
+    }`)).toEqual({
+    html: '<main><div><b title="0">x</b></div><p><b title="10"><u>m</u><i>20</i></b></p><p><b title="30">a<i>40</i></b><b title="50"><u>b</u><i>60</i></b></p></main>',
+    calls: [0, 1, 2, 3, 4, 5, 6],
+  });
+});

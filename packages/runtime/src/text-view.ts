@@ -419,10 +419,13 @@ export function mountText(program: RenderProgram, values: readonly unknown[], ow
   return page === undefined || owner.entity?.preparation !== undefined ? null : mountIn(page, program, values, owner);
 }
 
-function mountIn(page: TextPage, program: RenderProgram, values: readonly unknown[], owner: RenderOwner): TextEntry | null {
+/** `left`: what its flat program evaluated before it gave up. */
+function mountIn(
+  page: TextPage, program: RenderProgram, values: readonly unknown[], owner: RenderOwner, left: Left | null = null,
+): TextEntry | null {
   // Content an ordinary mount prepares off the page (`prepared-region.ts`) follows what it reads.
   if (page.state.preparation !== undefined && page.state.preparation !== page.reads) return null;
-  if (program.text !== undefined) return new ProgramEntry(program.text, values, owner, page);
+  if (program.text !== undefined) return new ProgramEntry(program.text, values, owner, page, left);
   if (program.component !== undefined) {
     const component = program.component as unknown as TextComponent;
     const flat = flatComponents.get(program.component);
@@ -1651,11 +1654,12 @@ export class TextView extends TextNode {
     const namespace = this.within(k);
     const written = this.withoutInstance(captured, scope, 'v', namespace);
     if (written !== null) return written;
+    const { left } = this;
 
     const { page } = this;
     const owner = ownerIn(this.owner, namespace);
-    const entry = scope === undefined ? mountIn(page, program, values, owner)
-      : scope.build('v', () => mountIn(page, program, values, owner));
+    const entry = scope === undefined ? mountIn(page, program, values, owner, left)
+      : scope.build('v', () => mountIn(page, program, values, owner, left));
     if (entry === null) return null;
     slot.child = entry;
     slot.program = program;
@@ -1666,10 +1670,11 @@ export class TextView extends TextNode {
   /** A value's HTML when it needs no view of its own, numbered as part `key` of `scope`; null when it does. */
   private withoutInstance(captured: CapturedRender, scope: TextScope | undefined, key: string, namespace: 'html' | 'svg'): string | null {
     const { page } = this;
+    this.left = null;
     const { flat } = captured.program;
     if (flat !== undefined) {
       const plan = page.printer.plan(flat.template, flat.svg ? 'svg' : namespace);
-      const html = flat.print(plan, this, captured.values, 0);
+      const html = this.flatly(flat, plan, captured.values, undefined, 0, 0);
       if (html === null || scope === undefined) return html;
       page.numbers!.cloned = true;
       return `${scope.first(key)}${plan.roots[0]!}-->${html}`;
@@ -1797,7 +1802,7 @@ export class TextView extends TextNode {
           mark = `v${plan.roots[0]!}-->`;
           last = -1;
         }
-        written = flat.print(plan!, this, values, 0);
+        written = this.flatly(flat, plan!, values, undefined, 0, 0);
         if (written !== null && scope !== undefined) {
           page.numbers!.cloned = true;
           written = (last === number - 1 && last !== -1 && plan!.oneNode ? NEXT_ROW : `${scope.first('r')}${number}${mark}`) + written;
@@ -1810,8 +1815,9 @@ export class TextView extends TextNode {
       let entry: TextEntry | null = null;
       if (written === null) {
         const follows = last !== -1 && last === number - 1;
-        entry = scope === undefined ? mountIn(page, program, values, owner)!
-          : scope.build(`r${number}v`, () => mountIn(page, program, values, owner)!, follows);
+        const { left } = this;
+        entry = scope === undefined ? mountIn(page, program, values, owner, left)!
+          : scope.build(`r${number}v`, () => mountIn(page, program, values, owner, left)!, follows);
         last = entry.view.oneNode ? number : -1;
         written = entry.view.html;
         instances = true;
