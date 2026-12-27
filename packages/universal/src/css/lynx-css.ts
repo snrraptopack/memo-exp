@@ -10,7 +10,7 @@
  *
  *     .row.done .title:where([data-aw-s-ab-cd])   →   .row.done .title.aw-s-ab-cd
  *
- * The class counts for one class of specificity, where `:where` counts for none. A scoped rule
+ * The class is written once, where `:where` counts for none (`css-weights.ts`). A scoped rule
  * therefore weighs a little more on a native host than in a browser; between two scoped rules
  * the order and weight stay as written.
  *
@@ -26,7 +26,7 @@
  * And those of HTML, which Lynx has none of. The native tree gives each element the class instead:
  *
  * - A tag: `h1` becomes `.aw-h1` (`html-tags.ts`). A tag weighs less than a class, so where an app styles
- *   tags, every class is written three times, which Lynx counts as three.
+ *   tags, every class is written more often, which Lynx counts (`css-weights.ts`).
  * - `:checked`, and an element's place among its siblings: `:first-child`, `:last-child`, `:nth-child(2)`.
  * - Any other attribute, `[data-kind="note"]`. Only the ones some style selects are looked for
  *   (`CssNotes.attributes`).
@@ -72,6 +72,7 @@ import { holdSteps } from './css-steps.ts';
 import { nameSums } from './css-sums.ts';
 import { noteBreakpoints, noteInherited, notePageVars, noteScheme, noteScopedVars, noteSurroundings } from './css-themes.ts';
 import { valueOf } from './css-values.ts';
+import { isLight, lightened, noteWeights } from './css-weights.ts';
 
 import { plainWideColors } from '../shared/wide-colors.ts';
 
@@ -113,15 +114,15 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
 
       const replacement = nativeSelector(node, notes);
       if (replacement !== null) {
-        list.replace(item, list.createItem(replacement));
+        list.replace(item, list.createItem(isLight(node) ? lightened(replacement) : replacement));
       }
     },
   });
 
-  idsAsClasses(ast, notes);
+  idsAsClasses(ast, notes, context.scale);
   walk(ast, { visit: 'Rule', enter: (rule) => noteHovers(rule, notes) });
-  walk(ast, { visit: 'Rule', enter: (rule) => statesAsClasses(rule, notes, context.stylesTags) });
-  walk(ast, { visit: 'Rule', enter: (rule) => siblingsAsClasses(rule, notes, context.stylesTags) });
+  walk(ast, { visit: 'Rule', enter: (rule) => statesAsClasses(rule, notes, context.scale) });
+  walk(ast, { visit: 'Rule', enter: (rule) => siblingsAsClasses(rule, notes, context.scale) });
 
   movesAsTransform([ast]);
 
@@ -135,8 +136,10 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
     enter(rule, item, list) {
       const media = mediaOf(this.atrule);
       noteScheme(rule, media, notes);
+      noteWeights(rule, context.scale);
       generatedAsClasses(rule, media, notes);
       starsForTags(rule);
+      noteWeights(rule, context.scale);
       takeBackdropBlur(rule, notes);
       if (takeMarkers(rule, media, notes) && item !== null && list !== null) {
         list.remove(item);
@@ -179,9 +182,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   for (const { list, item, rule } of cursorRules) {
     list.insert(list.createItem(rule), item.next);
   }
-  if (context.stylesTags) {
-    weighClasses(ast);
-  }
+  weighClasses(ast, context.scale);
   // Of the rules as Lynx gets them.
   noteInherited(ast, notes);
   if (context.piles) {

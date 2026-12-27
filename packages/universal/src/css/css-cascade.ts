@@ -3,11 +3,15 @@
  *
  * The rules of a later layer win over those of an earlier one, however much these name, and what is in no layer wins over
  * them all. Lynx counts only how much a selector names, and then the order. So the rules of the layers go first, layer by
- * layer, and where an earlier one names more, the classes of the later ones are written as often as it takes to win:
+ * layer, and all in a later one name as much more as the heaviest before them weighs:
  *
- *     @layer base, tools; .a { … } @layer tools { .b { … } } @layer base { .c.d { … } }   →   .c.d { … } .b.b { … } .a.a { … }
+ *     @layer base, tools; .a { … } @layer tools { .b { … } } @layer base { .c.d { … } }   →   .c.d { … } .b.b.b { … } .a.a.a.a { … }
  */
 import { clone, generate, List, parse, walk, type Atrule, type CssNode, type ListItem, type Selector } from 'css-tree';
+import { HTML_TAGS } from '../shared/html-tags.ts';
+import { HTML_CLASS } from '../shared/lynx-names.ts';
+import { scopeAttribute } from './css-selectors.ts';
+import { scaleOf, weightInCss, type CssScale } from './css-weights.ts';
 
 /** The rules of one layer, in the order they came, each with the `@media` and the like it is in. */
 interface Layer {
@@ -15,11 +19,8 @@ interface Layer {
   readonly rules: CssNode[];
 }
 
-/** So often a class is written at most. A rule of an earlier layer that names more wins after all. */
-const MOST_TIMES = 5;
-
 /** The style sheets of an app without `@layer`: all of them together, as a layer goes through all. */
-export function withoutLayers(sheets: readonly string[]): string[] {
+export function withoutLayers(sheets: readonly string[], scale: CssScale = scaleOf(sheets)): string[] {
   if (!sheets.some((css) => /@layer\b/.test(css))) {
     return [...sheets];
   }
@@ -34,16 +35,14 @@ export function withoutLayers(sheets: readonly string[]): string[] {
 
   let most = 0;
   const inLayers = layers.flatMap(({ rules }) => {
-    // Of two that name as much, the later one wins.
-    const times = Math.min(Math.max(most, 1), MOST_TIMES);
-    rules.forEach((rule) => { most = Math.max(most, weigh(rule, times)); });
+    most = Math.max(most, weighOver(most, rules, scale));
     return rules;
   });
+  weighOver(most, asts.filter((ast) => ast !== undefined), scale);
   return asts.map((ast, index) => {
     if (ast === undefined) {
       return sheets[index]!;
     }
-    weigh(ast, Math.min(Math.max(most, 1), MOST_TIMES));
     return `${index === first ? inLayers.map((rule) => generate(rule)).join('') : ''}${generate(ast)}`;
   });
 }
@@ -114,25 +113,90 @@ function within(rule: CssNode, around: readonly Atrule[]): CssNode {
   }), rule);
 }
 
-/** Write each class in `ast` so many times. Gives how many the longest selector has then. */
-function weigh(ast: CssNode, times: number): number {
-  let most = 0;
-  walk(ast, function enter(this: { readonly atrule: Atrule | null }, node: CssNode) {
-    if (node.type !== 'Selector' || this.atrule?.name.endsWith('keyframes') === true) {
-      return;
-    }
-    let classes = 0;
-    (node as Selector).children.forEach((part, item, list) => {
-      if (part.type === 'ClassSelector') {
-        classes += times;
-        for (let count = 1; count < times; count += 1) {
-          list.insertData({ type: 'ClassSelector', name: part.name }, item);
-        }
-      } else if (part.type === 'AttributeSelector' || (part.type === 'PseudoClassSelector' && part.name !== 'where')) {
-        classes += 1;
+/**
+ * Have each selector in `rules` weigh no less than `most`: of two that weigh as much, the later one wins. All get as many
+ * classes more, so between two of them nothing changes. Gives how much the heaviest weighs then.
+ */
+function weighOver(most: number, rules: readonly CssNode[], scale: CssScale): number {
+  const selectors = rules.flatMap(selectorsIn);
+  // Not the page itself, which has no class to write more often: a rule for it weighs what it does.
+  const least = Math.min(...selectors.filter((selector) => repeated(selector) !== undefined).map((selector) => weightInCss(selector, scale)));
+  const classes = Math.max(0, Math.ceil((most - least) / scale.class));
+  return Math.max(0, ...selectors.map((selector) => {
+    addClasses(selector, classes);
+    return weightInCss(selector, scale);
+  }));
+}
+
+/** The selectors of the rules in `ast`, without those in an `:is()` of theirs. */
+function selectorsIn(ast: CssNode): Selector[] {
+  const found: Selector[] = [];
+  walk(ast, {
+    visit: 'Rule',
+    enter(rule) {
+      if (rule.prelude.type === 'SelectorList' && this.atrule?.name.endsWith('keyframes') !== true) {
+        const selectors = rule.prelude.children.toArray().flatMap((selector) => (selector.type === 'Selector' ? apart(selector) : []));
+        rule.prelude.children = new List<CssNode>().fromArray(selectors);
+        found.push(...selectors);
       }
-    });
-    most = Math.max(most, classes);
+    },
   });
-  return most;
+  return found;
+}
+
+/** Write `selector` with so many classes more that say nothing new. */
+function addClasses(selector: Selector, classes: number): void {
+  const beside = repeated(selector);
+  if (beside !== undefined) {
+    const more = Array.from({ length: classes }, () => clone(beside.more));
+    const parts = selector.children.toArray();
+    selector.children = new List<CssNode>().fromArray([...parts.slice(0, beside.at + 1), ...more, ...parts.slice(beside.at + 1)]);
+  }
+}
+
+/**
+ * What a selector says already, and behind which of its parts: a class or an attribute, or the class that each of HTML's
+ * tags has here, `button.aw-html`. In one with no more than a choice, what that is about: `:where(.a).a`.
+ */
+function repeated(selector: Selector): { readonly at: number; readonly more: CssNode } | undefined {
+  const parts = selector.children.toArray();
+  const said = parts.findIndex(({ type }) => type === 'ClassSelector' || type === 'AttributeSelector');
+  if (said !== -1) {
+    return { at: said, more: parts[said]! };
+  }
+  const tag = parts.findIndex((part) => part.type === 'TypeSelector' && (part.name === '*' || HTML_TAGS.has(part.name)));
+  if (tag !== -1) {
+    return { at: tag, more: { type: 'ClassSelector', name: HTML_CLASS } };
+  }
+  const at = parts.findIndex(isChoice);
+  const choice = at === -1 ? undefined : choicesIn(parts[at]!)[0];
+  if (choice === undefined) {
+    return undefined;
+  }
+  const about = choice.children.toArray();
+  const last = new List<CssNode>().fromArray(about.slice(about.findLastIndex(({ type }) => type === 'Combinator') + 1));
+  const inside = repeated({ type: 'Selector', children: last });
+  return inside === undefined ? undefined : { at, more: inside.more };
+}
+
+function isChoice(part: CssNode): boolean {
+  return part.type === 'PseudoClassSelector' && (part.name === 'is' || (part.name === 'where' && scopeAttribute(part) === null));
+}
+
+function choicesIn(part: CssNode): Selector[] {
+  const list = part.type === 'PseudoClassSelector' ? part.children?.first : null;
+  return list?.type === 'SelectorList' ? list.children.toArray().filter((one) => one.type === 'Selector') : [];
+}
+
+/** A selector with no more than a choice, `:where(.a, .b) i`, for each that it chooses from, which are said more often apart. */
+function apart(selector: Selector): Selector[] {
+  const parts = selector.children.toArray();
+  const at = parts.findIndex(isChoice);
+  if (at === -1 || choicesIn(parts[at]!).length < 2 || parts.some(({ type }) => type === 'ClassSelector' || type === 'AttributeSelector' || type === 'TypeSelector')) {
+    return [selector];
+  }
+  return choicesIn(parts[at]!).map((one) => {
+    const choice = { ...parts[at]!, children: new List<CssNode>().fromArray([{ type: 'SelectorList', children: new List<CssNode>().fromArray([one]) }]) } as CssNode;
+    return { type: 'Selector', children: new List<CssNode>().fromArray([...parts.slice(0, at), choice, ...parts.slice(at + 1)]) };
+  });
 }

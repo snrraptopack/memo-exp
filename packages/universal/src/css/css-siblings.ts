@@ -2,7 +2,7 @@
  * What stands after another element, `.a + .b` and `.a ~ .b`, selected by a class.
  */
 import { List, type CssNode, type Rule } from 'css-tree';
-import { weightOfClass } from './css-classes.ts';
+import { weightOfParts, type CssScale } from './css-weights.ts';
 import type { CssNotes } from './css-notes.ts';
 
 /**
@@ -13,7 +13,7 @@ import type { CssNotes } from './css-notes.ts';
  * box around them that the app never wrote, so the two may not stand side by side there. And as an element's classes
  * change it looks again at that element and at what is in it, never at the one after it: a chosen size was not marked.
  */
-export function siblingsAsClasses(rule: Rule, notes: CssNotes, stylesTags: boolean): void {
+export function siblingsAsClasses(rule: Rule, notes: CssNotes, scale: CssScale): void {
   if (rule.prelude.type !== 'SelectorList' || notes.siblings === undefined) {
     return;
   }
@@ -33,7 +33,8 @@ export function siblingsAsClasses(rule: Rule, notes: CssNotes, stylesTags: boole
       }
       const before = [...done, ...rest.slice(0, at)];
       const begins = before.findLastIndex((part) => part.type === 'Combinator') + 1;
-      const asked = classesAsked(before.slice(begins));
+      const beside = before.slice(begins);
+      const asked = classesAsked(beside);
       const isAfterAnother = begins > 0 && isSiblingCombinator(before[begins - 1]!);
       if (asked === null || isAfterAnother) {
         // It asks for more than classes, as `:hover` does. Lynx has a try at it.
@@ -51,7 +52,7 @@ export function siblingsAsClasses(rule: Rule, notes: CssNotes, stylesTags: boole
         siblings.push(known);
       }
       // As many times as the classes it stands for weigh (`weighClasses`), so the rule wins over the same ones as before.
-      const weight = asked.reduce((sum, name) => sum + (stylesTags ? weightOfClass(name) : 1), 0);
+      const weight = weightOfParts(beside, scale);
       const marks = Array.from({ length: Math.max(1, weight) }, (): CssNode => ({ type: 'ClassSelector', name: known.className }));
       const after = rest.slice(at + 1);
       const isStar = after[0]?.type === 'TypeSelector' && after[0].name === '*';

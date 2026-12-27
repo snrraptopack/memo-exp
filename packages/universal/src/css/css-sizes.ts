@@ -11,6 +11,7 @@
  */
 import { generate, parse, walk, type CssNode, type List, type ListItem } from 'css-tree';
 import { commaParts } from '../shared/value-parts.ts';
+import { rulesOf, selectorsAsText } from './css-weights.ts';
 
 /** A `min()`, `max()` or `clamp()`, with what it chooses from. */
 const CHOICE = /(?<![\w-])(min|max|clamp)\(((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*)\)/g;
@@ -280,7 +281,7 @@ export function growWithWindow(ast: CssNode): void {
           added.push({
             list: outer?.list ?? list,
             after: outer?.item ?? item,
-            css: `@media ${query}{${generate(node.prelude)}{${declaration.property}:${value}${important}}}`,
+            css: `@media ${query}{${selectorsAsText(node.prelude)}{${declaration.property}:${value}${important}}}`,
           });
         }
         const written = parse(`${declaration.property}:${smallest!.value}`, { context: 'declaration' });
@@ -301,9 +302,6 @@ export function growWithWindow(ast: CssNode): void {
 
   // The last first, as each goes right after its rule.
   for (const { list, after, css } of added.reverse()) {
-    const sheet = parse(css);
-    if (sheet.type === 'StyleSheet' && sheet.children.first !== null) {
-      list.insert(list.createItem(sheet.children.first), after.next);
-    }
+    rulesOf(css).forEach((rule) => list.insert(list.createItem(rule), after.next));
   }
 }

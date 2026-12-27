@@ -6,21 +6,21 @@
  * (`lynx/styles/has.ts`). By now what a selector asks for is a class, `:not(:first-child)` and `:not([href])` too.
  */
 import { List, walk, type CssNode, type Rule } from 'css-tree';
-import { weightOfClass } from './css-classes.ts';
 import type { CssNotes, HasNote, HasStep } from './css-notes.ts';
 import { classesIn } from './css-selectors.ts';
+import { classFor, weightOfParts, type CssScale } from './css-weights.ts';
 import { HOVER_CLASS } from '../shared/lynx-names.ts';
 
 /** What no element is by itself: that it is not so is always true. */
 const PASSING = /^(?:active|visited|target)$/;
 
-export function statesAsClasses(rule: Rule, notes: CssNotes, stylesTags: boolean): void {
+export function statesAsClasses(rule: Rule, notes: CssNotes, scale: CssScale): void {
   if (rule.prelude.type !== 'SelectorList') {
     return;
   }
   rule.prelude.children.forEach((selector) => {
     if (selector.type === 'Selector' && selector.children.some(isState)) {
-      selector.children = new List<CssNode>().fromArray(withStateClasses(selector.children.toArray(), notes, stylesTags));
+      selector.children = new List<CssNode>().fromArray(withStateClasses(selector.children.toArray(), notes, scale));
     }
   });
 }
@@ -53,7 +53,7 @@ function isState(part: CssNode): boolean {
 }
 
 /** The parts of a selector with a class for each `:not()` and `:has()` that can be said by one. The others stay. */
-function withStateClasses(parts: readonly CssNode[], notes: CssNotes, stylesTags: boolean, around: readonly string[] = []): CssNode[] {
+function withStateClasses(parts: readonly CssNode[], notes: CssNotes, scale: CssScale, around: readonly string[] = []): CssNode[] {
   return elementsIn(parts).flatMap((element) => {
     // A class for a state goes to the elements that the rest of this is about.
     const needs = [...new Set([...around, ...classesIn(element)])];
@@ -64,16 +64,16 @@ function withStateClasses(parts: readonly CssNode[], notes: CssNotes, stylesTags
       }
       const list = part.children!.first!;
       const inside = list.type === 'SelectorList' ? list.children.toArray().map((one) => (
-        one.type === 'Selector' ? withStateClasses(one.children.toArray(), notes, stylesTags, part.name === 'not' ? needs : []) : []
+        one.type === 'Selector' ? withStateClasses(one.children.toArray(), notes, scale, part.name === 'not' ? needs : []) : []
       )) : [];
       if (part.name === 'not') {
-        return lacking(inside, needs, isPage, notes, stylesTags) ?? [part];
+        return lacking(part, inside, needs, isPage, notes, scale) ?? [part];
       }
       const ways = inside.map(stepsOf);
       if (ways.some((steps) => steps === undefined)) {
         return [part];
       }
-      return classNodes(hasClass({ needs, ways: ways as HasStep[][], ...(isPage ? { isPage } : {}) }, notes), 1);
+      return classFor(part, hasClass({ needs, ways: ways as HasStep[][], ...(isPage ? { isPage } : {}) }, notes), 1);
     });
   });
 }
@@ -91,8 +91,8 @@ function elementsIn(parts: readonly CssNode[]): CssNode[][] {
   return elements;
 }
 
-/** The class for an element that is none of `inside`. Undefined where one of them asks for more than classes of it. */
-function lacking(inside: readonly CssNode[][], needs: readonly string[], isPage: boolean, notes: CssNotes, stylesTags: boolean): CssNode[] | undefined {
+/** The class for an element that is none of `inside`, for the `:not()` that says so. Undefined where one of them asks for more than classes of it. */
+function lacking(not: CssNode, inside: readonly CssNode[][], needs: readonly string[], isPage: boolean, notes: CssNotes, scale: CssScale): CssNode[] | undefined {
   const lacks: string[][] = [];
   let weight = 0;
   for (const parts of inside) {
@@ -104,7 +104,7 @@ function lacking(inside: readonly CssNode[][], needs: readonly string[], isPage:
       return undefined;
     }
     lacks.push(classes);
-    weight = Math.max(weight, parts.reduce((sum, part) => sum + (part.type !== 'ClassSelector' ? 0 : stylesTags ? weightOfClass(part.name) : 1), 0));
+    weight = Math.max(weight, weightOfParts(parts, scale));
   }
   if (lacks.length === 0) {
     return [];
@@ -116,7 +116,7 @@ function lacking(inside: readonly CssNode[][], needs: readonly string[], isPage:
     known = { className: `aw-not-${states.length}`, needs, lacks, ...(isPage ? { isPage } : {}) };
     states.push(known);
   }
-  return classNodes(known.className, Math.max(weight, 1));
+  return classFor(not, known.className, Math.max(weight, 1));
 }
 
 /** The steps from an element to one in it or after it: `> .a .b` is a child, and one anywhere in that. */
@@ -149,8 +149,4 @@ function hasClass(asked: Omit<HasNote, 'className'>, notes: CssNotes): string {
     all.push(known);
   }
   return known.className;
-}
-
-function classNodes(name: string, times: number): CssNode[] {
-  return Array.from({ length: times }, () => ({ type: 'ClassSelector', name }));
 }

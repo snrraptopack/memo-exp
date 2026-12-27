@@ -131,6 +131,27 @@ it('knows the places by the tag, from the end, and whether nothing is in an elem
   expect(marked(all, 'aw-empty')).toEqual([true, true, true, true]);
 });
 
+it('sees an element become empty, or not, as the text that stays in it changes', () => {
+  const box = styled('.a:empty{top:0}');
+  const all = ['p', 'div'].map((tag) => html(tag, 'a', box));
+  // As a compiled page has it: a text for each value, which is there without words too.
+  const texts = all.map((one) => [0, 1].map(() => one.appendChild(nativeRuntimeDocument.createTextNode('') as never as Node) as unknown as Text));
+  const say = (at: number, words: string) => texts.forEach((own) => { own[at]!.data = words; });
+  expect(marked(all, 'aw-empty')).toEqual([true, true]);
+  say(1, 'hello');
+  expect(marked(all, 'aw-empty')).toEqual([false, false]);
+  say(0, 'more');
+  say(1, '');
+  expect(marked(all, 'aw-empty')).toEqual([false, false]);
+  say(0, '');
+  expect(marked(all, 'aw-empty')).toEqual([true, true]);
+  // And an element that comes in beside an empty text.
+  const inside = all.map((one) => html('b', '', one));
+  expect(marked(all, 'aw-empty')).toEqual([false, false]);
+  inside.forEach((one) => one.remove());
+  expect(marked(all, 'aw-empty')).toEqual([true, true]);
+});
+
 it('compares an attribute in each of the ways CSS has, and sees a field without words', () => {
   const box = styled('[href^="http"]{top:0}[href$=".pdf"]{top:0}[class*="col-"]{top:0}[rel~="next"]{top:0}[lang|="en"]{top:0}[href^=""]{top:0}input:placeholder-shown{top:0}');
   const link = html('a', 'x col-4', box);

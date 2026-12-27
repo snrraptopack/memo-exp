@@ -13,6 +13,8 @@ import type { Places } from '../shared/places.ts';
 export interface CssNotes {
   readonly blurs: BackdropBlur[];
   readonly hints: StyleHint[];
+  /** How much a tag and a class weigh, where that is not 1 and 3 (`css-weights.ts`). */
+  readonly scale?: { readonly tag: number; readonly class: number };
   readonly colors?: ColorNote[];
   readonly vars?: CssVarNote[];
   readonly scopedVars?: ScopedVars[];
@@ -69,6 +71,8 @@ export interface CssNotes {
 export interface StyleHint extends SideHints {
   /** The classes of the element the rule selects. */
   readonly classes: readonly string[];
+  /** How much the rule weighs, where that is not what its classes say (`noteWeights`, `css-weights.ts`). */
+  readonly weight?: number;
   /** The classes on what the element has to stand in, from the outside in: `.system span` has `[['system']]`. */
   readonly under?: readonly (readonly string[])[];
   /** `flex` is grid too: every child of either is a box of its own. */
@@ -181,6 +185,7 @@ export interface BackdropBlur {
 /** A rule's `color`, used to resolve `currentColor` in Lynx `<svg>` elements (`lynx/styles/style-notes.ts`). */
 export interface ColorNote {
   readonly classes: readonly string[];
+  readonly weight?: number;
   readonly under?: readonly (readonly string[])[];
   readonly media?: string;
   readonly color: string;
@@ -190,6 +195,7 @@ export interface ColorNote {
 /** A `:root`/`page` custom property declaration, used to resolve `var(--x)` colors per active theme. */
 export interface CssVarNote {
   readonly classes: readonly string[];
+  readonly weight?: number;
   readonly media?: string;
   readonly name: string;
   readonly value: string;
@@ -199,7 +205,7 @@ export interface CssVarNote {
  * The variables that a rule sets on an element other than the page, `[data-theme="kiosk"] { --title-letters: uppercase }`:
  * only those that a `color` or a `text-transform` takes its value from, as the page has to know these itself.
  */
-export interface ScopedVars extends Pick<StyleHint, 'classes' | 'under' | 'media'> {
+export interface ScopedVars extends Pick<StyleHint, 'classes' | 'weight' | 'under' | 'media'> {
   readonly vars: Readonly<Record<string, string>>;
   /** How many of the page's own (`vars`) are written before it. It may be for the page too: `[data-theme="dark"]`. */
   readonly after?: number;
@@ -210,6 +216,7 @@ export interface GeneratedBox {
   readonly place: GeneratedPlace;
   /** The classes of the element it is in, and what that has to stand in. */
   readonly classes: readonly string[];
+  readonly weight?: number;
   readonly under?: readonly (readonly string[])[];
   readonly media?: string;
   /** Its words, or none where the rule takes the box away: each a text, or the name of the element's attribute that has it (`attr(data-count)`). */

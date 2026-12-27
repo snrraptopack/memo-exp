@@ -554,7 +554,7 @@ it('selects an id by a class with the weight of one, which the page gives', () =
   expect(context.notes.attributes).toEqual([{ name: 'id', value: 'cart', className: 'aw-id-0' }]);
   // More than any list of classes a style has, and noted once all the same.
   expect(out.slice(0, out.indexOf('{')).split('.').length - 1).toBe(12);
-  expect(context.notes.hints).toEqual([{ classes: ['aw-id-0', 'open'], display: 'block' }]);
+  expect(context.notes.hints).toEqual([{ classes: ['aw-id-0', 'open'], weight: 39, display: 'block' }]);
 });
 
 it('knows widths from heights, so that a keyboard is not taken for a narrower window', () => {

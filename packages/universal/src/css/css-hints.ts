@@ -8,6 +8,7 @@ import { isLayerBy } from './css-layers.ts';
 import type { CssNotes, StyleHint } from './css-notes.ts';
 import { classesAround, classesOfSubject, isForPage, isForPart, isTransientSelector } from './css-selectors.ts';
 import { valueOf } from './css-values.ts';
+import { notedWeight } from './css-weights.ts';
 import { containerIn } from './css-containers.ts';
 import { isClipBySize } from '../shared/clips.ts';
 import { isEasing } from '../shared/easings.ts';
@@ -275,7 +276,7 @@ function acrossBy(property: string, value: string): StyleHint['across'] {
 }
 
 /** The elements a rule is for, by each of its selectors, as the notes tell them. */
-export function placementsOf(rule: Rule, media: string): Pick<StyleHint, 'classes' | 'under' | 'media'>[] {
+export function placementsOf(rule: Rule, media: string): Pick<StyleHint, 'classes' | 'weight' | 'under' | 'media'>[] {
   const selectors = rule.prelude.type === 'SelectorList' ? rule.prelude.children.toArray() : [];
   return selectors.flatMap((selector) => {
     // What is for the page, `:root[data-theme="dark"]`, is not for an element in it that has the attribute too.
@@ -284,7 +285,7 @@ export function placementsOf(rule: Rule, media: string): Pick<StyleHint, 'classe
       return [];
     }
     const under = classesAround(selector);
-    return [{ classes, ...(under.length === 0 ? {} : { under }), ...(media === '' ? {} : { media }) }];
+    return [{ classes, ...notedWeight(selector), ...(under.length === 0 ? {} : { under }), ...(media === '' ? {} : { media }) }];
   });
 }
 

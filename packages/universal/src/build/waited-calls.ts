@@ -9,10 +9,17 @@
  *       …                                         …
  *     }                                         }
  *
- * The rest of the function runs once the person has answered, as in a browser. The function becomes `async`, so one that
- * gives its caller something cannot be changed so: that caller would get a promise. It is refused with a message.
+ * The rest of the function runs once the person has answered, as in a browser. The function becomes `async`, so whoever calls
+ * it by its name in the same module waits for it too, and so on outwards:
+ *
+ *     const sure = () => confirm('Delete it?');         const sure = async () => await globalThis.__auwlaConfirm('Delete it?');
+ *     function remove() { if (sure()) … }          →    async function remove() { if (await sure()) … }
+ *
+ * **A caller that went on without the answer would do what was cancelled**: a promise counts as yes. So a function that
+ * gives its caller something, and whose callers are not all known here, is refused with a message. For a handler, nobody
+ * uses what it gives.
  */
-import { parse, type Node, type SourceFile } from 'yuku';
+import { parse, type Binding, type Node, type SourceFile } from 'yuku';
 import { calledName, textOf } from './script-names.ts';
 
 /** What a native page has in their place (`elements/dialog/ask.ts`). */
@@ -37,35 +44,14 @@ export function withWaitedCalls(code: string, path: string): { readonly code: st
   }
 
   const changes: Change[] = [];
-  const madeAsync = new Set<Node>();
   const file = parse(code, { lang: 'ts', sourceType: 'module', analyze: true });
-  visit(file.program as Node, [], (node, parents) => {
+  const waiting = new Waiting(file, path, changes);
+  visit(file.program as Node, (node) => {
     const asked = askedBy(node, file);
     if (asked === undefined) {
       return;
     }
-    const { name } = asked;
-
-    const index = parents.findLastIndex(isFunction);
-    const around = parents[index] as FunctionNode | undefined;
-    if (around === undefined) {
-      throw new Error(`auwla: ${path} calls \`${name}()\` as it loads. A native page cannot wait there: call it in a handler.`);
-    }
-    if (!around.async) {
-      if (givesSomething(around, parents[index - 1])) {
-        throw new Error(
-          `auwla: ${path} calls \`${name}()\` in a function that returns something. A native page waits for the answer, so its caller would get a promise. Make the function \`async\` and \`await\` it.`,
-        );
-      }
-      if (!madeAsync.has(around)) {
-        madeAsync.add(around);
-        // A method's own name comes before its function: `{ remove() { … } }`.
-        const holder = parents[index - 1];
-        const start = isMethod(holder, around) ? (holder as Node).start : around.start;
-        changes.push({ start, end: start, text: 'async ' });
-      }
-    }
-
+    waiting.waitAround(node, asked.name);
     // In brackets, as what follows may be a member of the answer: `confirm(…).toString()`.
     if (asked.start === node.start) {
       changes.push({ start: node.start, end: asked.end, text: `(await ${asked.text}` });
@@ -84,6 +70,113 @@ export function withWaitedCalls(code: string, path: string): { readonly code: st
     result = result.slice(0, start) + text + result.slice(end);
   }
   return { code: result, asks: true };
+}
+
+/** The functions of a module that have to wait, each with those that call it. */
+class Waiting {
+  private readonly madeAsync = new Set<Node>();
+  private readonly waitedFor = new Set<Node>();
+
+  // Written out: Node runs this file with its types taken away, and knows no `constructor(private …)`.
+  private readonly file: SourceFile;
+  private readonly path: string;
+  private readonly changes: Change[];
+
+  constructor(file: SourceFile, path: string, changes: Change[]) {
+    this.file = file;
+    this.path = path;
+    this.changes = changes;
+  }
+
+  /** Have the function around `node` be async, for `node` waits: for the answer of `name`, by way of `through` where that is another function. */
+  waitAround(node: Node, name: string, through?: string): void {
+    const { file, path } = this;
+    const asks = `auwla: ${path} calls \`${name}()\`${through === undefined ? '' : `, by way of \`${through}()\`,`}`;
+    let around = file.parentOf(node);
+    while (around !== null && !isFunction(around)) {
+      around = file.parentOf(around);
+    }
+    if (around === null) {
+      throw new Error(`${asks} as it loads. A native page cannot wait there: call it in a handler.`);
+    }
+    // One that is async already gives its callers a promise in a browser too.
+    if (around.async || this.madeAsync.has(around)) {
+      return;
+    }
+    const holder = file.parentOf(around) ?? undefined;
+    const cannot = `${asks} in a function that returns something. A native page waits for the answer, so its caller would get a promise, which counts as yes. `;
+    if (cannotWait(around, holder)) {
+      throw new Error(`${cannot}Ask in the function that calls it.`);
+    }
+    this.madeAsync.add(around);
+    // A method's own name comes before its function: `{ remove() { … } }`.
+    const start = isMethod(holder, around) ? (holder as Node).start : around.start;
+    this.changes.push({ start, end: start, text: 'async ' });
+
+    const gives = givesSomething(around);
+    const named = bindingFor(around, holder, file);
+    if (named === undefined) {
+      if (gives && !isListener(around, file)) {
+        throw new Error(`${cannot}Make the function \`async\` and \`await\` it, or write it with braces if nobody needs what it gives: \`() => { … }\`.`);
+      }
+      return;
+    }
+    for (const reference of named.references) {
+      this.waitForUse(reference.node as Node, name, named.name, gives, cannot);
+    }
+    if (gives && isExported(around, file)) {
+      throw new Error(`${cannot}Other modules may call \`${named.name}()\`: make it \`async\`, and \`await\` it there.`);
+    }
+  }
+
+  /** One place that names a function which waits now. */
+  private waitForUse(used: Node, name: string, through: string, gives: boolean, cannot: string): void {
+    const call = callOf(used, this.file);
+    if (call !== undefined) {
+      if (!this.waitedFor.has(call)) {
+        this.waitedFor.add(call);
+        this.changes.push({ start: call.start, end: call.start, text: '(await ' }, { start: call.end, end: call.end, text: ')' });
+        this.waitAround(call, name, through);
+      }
+    } else if (gives && !isListener(used, this.file)) {
+      throw new Error(`${cannot}\`${through}\` is handed on, to where nobody waits for it: make it \`async\`, and \`await\` it there.`);
+    }
+  }
+}
+
+/** The call that has `used` as what it calls: `sure()`, and `callHanded(calleeOf(sure), […])`, which the compiler makes of it. */
+function callOf(used: Node, file: SourceFile): Node | undefined {
+  const holder = file.parentOf(used);
+  if (holder?.type !== 'CallExpression') {
+    return undefined;
+  }
+  if (holder.callee === used) {
+    return holder;
+  }
+  const call = calledName(holder.callee as Node) === 'calleeOf' ? file.parentOf(holder) : null;
+  return call?.type === 'CallExpression' && calledName(call.callee as Node) === 'callHanded' ? call : undefined;
+}
+
+/** Whether a function is handed to what calls it for an event or a moment, and does nothing with what it gives. */
+function isListener(node: Node, file: SourceFile): boolean {
+  const holder = file.parentOf(node);
+  return holder?.type === 'CallExpression' && holder.callee !== node
+    && /^(?:set(?:Fixed|Row)?Listener|addEventListener|listen|setTimeout|setInterval|queueMicrotask|requestAnimationFrame)$/.test(calledName(holder.callee as Node) ?? '');
+}
+
+/** The name by which a function is called: its own, or that of the `const` it is in. Undefined for one without. */
+function bindingFor(node: FunctionNode, holder: Node | undefined, file: SourceFile): Binding | undefined {
+  const id = node.type === 'FunctionDeclaration' ? node.id : holder?.type === 'VariableDeclarator' && holder.init === node ? holder.id : null;
+  return id === null || (id as Node).type !== 'Identifier' ? undefined : file.bindingOf(id as Node) ?? undefined;
+}
+
+function isExported(node: Node, file: SourceFile): boolean {
+  for (let around = file.parentOf(node); around !== null && !isFunction(around); around = file.parentOf(around)) {
+    if (around.type === 'ExportNamedDeclaration' || around.type === 'ExportDefaultDeclaration') {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** A call of one of the two: which, and what to have where it is named. */
@@ -141,33 +234,30 @@ function isMethod(holder: Node | undefined, inside: Node): boolean {
     || (holder?.type === 'MethodDefinition' && holder.value === inside);
 }
 
-/**
- * Whether a function's caller may use what it gives. One that ends in `return value`, a getter, and a generator do.
- * An arrow without braces gives its value to whoever calls it, which for a handler is nobody, and for `list.filter(…)`
- * is the list.
- */
-function givesSomething(node: FunctionNode, holder: Node | undefined): boolean {
+/** Whether a function can never be async: a getter, a constructor and a generator. */
+function cannotWait(node: FunctionNode, holder: Node | undefined): boolean {
+  return ('generator' in node && node.generator) || (holder?.type === 'Property' && holder.kind !== 'init') || (holder?.type === 'MethodDefinition' && holder.kind !== 'method');
+}
+
+/** Whether a function's caller may use what it gives: one that ends in `return value`, or an arrow without braces. */
+function givesSomething(node: FunctionNode): boolean {
   if (node.type === 'ArrowFunctionExpression' && node.expression) {
-    return holder?.type === 'CallExpression' && holder.callee.type === 'MemberExpression';
-  }
-  if (('generator' in node && node.generator) || (holder?.type === 'Property' && holder.kind !== 'init') || (holder?.type === 'MethodDefinition' && holder.kind !== 'method')) {
     return true;
   }
   let gives = false;
-  visit(node.body as Node, [], (inside) => {
+  visit(node.body as Node, (inside) => {
     gives ||= inside.type === 'ReturnStatement' && inside.argument !== null;
   }, isFunction);
   return gives;
 }
 
-/** Call `see` for `node` and all in it, each with what it is in. What `skip` says yes to is not entered. */
-function visit(node: Node, parents: readonly Node[], see: (node: Node, parents: readonly Node[]) => void, skip: (node: Node) => boolean = () => false): void {
-  see(node, parents);
-  const within = [...parents, node];
+/** Call `see` for `node` and all in it. What `skip` says yes to is not entered. */
+function visit(node: Node, see: (node: Node) => void, skip: (node: Node) => boolean = () => false): void {
+  see(node);
   for (const value of Object.values(node)) {
     for (const child of Array.isArray(value) ? value : [value]) {
       if (typeof child === 'object' && child !== null && typeof (child as Node).type === 'string' && !skip(child as Node)) {
-        visit(child as Node, within, see, skip);
+        visit(child as Node, see, skip);
       }
     }
   }

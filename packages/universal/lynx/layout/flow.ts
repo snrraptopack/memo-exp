@@ -960,7 +960,7 @@ function isAtOfType(place: string, index: number, all: readonly NativeNode[]): b
 }
 
 /** Whether nothing is in it, `:empty`: what marks a place in the page is nothing. */
-function isEmpty({ childNodes }: NativeNode): boolean {
+export function isEmpty({ childNodes }: NativeNode): boolean {
   return !childNodes.some((child) => (child.nodeType === TEXT ? child.data !== '' : child.outerElement !== undefined || child.localName !== ''));
 }
 

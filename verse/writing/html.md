@@ -89,8 +89,17 @@ function remove() {
 }
 ```
 
-To wait, the build makes the function `async`. So call `confirm()` in a function that returns nothing, or in one that is `async`
-already. Anywhere else, the build says so.
+To wait, the build makes the function `async`, and each function of the same module that calls it. So a helper may give the answer:
+
+```ts
+const sure = () => confirm('Delete this message?');
+
+function remove() {
+  if (sure()) deleteMessage(id);
+}
+```
+
+A function that gives something and is called from elsewhere, as an exported one is, has to be `async` already. The build says so.
 
 ## Draw on a canvas
 

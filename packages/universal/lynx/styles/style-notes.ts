@@ -282,13 +282,22 @@ let knownColors = new Map<string, ColorNote[]>();
 let attributeNames: ReadonlySet<string> = new Set();
 
 /** How much a rule weighs against others: a class more than a tag, which is a class here too. An attribute and a place, `:first-child`, count as a class. */
-function weightOf({ classes, under = [] }: { readonly classes: readonly string[]; readonly under?: readonly (readonly string[])[] }): number {
-  const sum = (names: readonly string[]) => names.reduce((total, name) => total + (isLight(name) ? 1 : 3), 0);
+function weightOf({ classes, weight, under = [] }: { readonly classes: readonly string[]; readonly weight?: number; readonly under?: readonly (readonly string[])[] }): number {
+  if (weight !== undefined) {
+    return weight;
+  }
+  const scale = notes.scale ?? { tag: 1, class: 3 };
+  const sum = (names: readonly string[]) => names.reduce((total, name) => total + (isTag(name) ? scale.tag : isLight(name) ? 1 : scale.class), 0);
   return sum(classes) + under.reduce((total, part) => total + sum(part), 0);
 }
 
+function isTag(name: string): boolean {
+  return name.startsWith('aw-') && HTML_TAGS.has(name.slice('aw-'.length));
+}
+
+/** The scope of a component, and the class for `*`. */
 function isLight(name: string): boolean {
-  return name.startsWith('aw-') && (HTML_TAGS.has(name.slice('aw-'.length)) || name.startsWith(SCOPE_CLASS_PREFIX) || name === HTML_CLASS);
+  return name === HTML_CLASS || name.startsWith(SCOPE_CLASS_PREFIX);
 }
 
 function readNotes(own: ReadonlySet<string>): Said {
@@ -452,9 +461,9 @@ const PASSES_ON = /^(?:inherit|unset|revert(?:-layer)?)$/;
 function pageVariable(name: string): string | undefined {
   const rule = scopedRule(name, { allClasses: '', shownClasses: [...pageClasses].join(' '), parentNode: null });
   // Each has `:root` before its classes, which weighs as much as one.
-  let found = rule === undefined ? undefined : { value: rule.vars[name], weight: rule.classes.length, order: (rule.after ?? 0) - 0.5 };
+  let found = rule === undefined ? undefined : { value: rule.vars[name], weight: weightOf(rule), order: (rule.after ?? 0) - 0.5 };
   notes.vars?.forEach((entry, order) => {
-    const weight = entry.classes.length + 1;
+    const weight = weightOf({ ...entry, classes: ['root', ...entry.classes] });
     if (entry.name === name && (found === undefined || weight > found.weight || (weight === found.weight && order > found.order))
       && entry.classes.every((one) => pageClasses.has(one)) && (entry.media === undefined || matchesMedia(entry.media))) {
       found = { value: entry.value, weight, order };

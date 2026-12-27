@@ -3,7 +3,8 @@
  * comes and goes.
  */
 import { List, type CssNode, type Rule } from 'css-tree';
-import { ATTRIBUTE_CLASS_PREFIX, ID_CLASS_PREFIX, TAG_CLASSES } from './css-classes.ts';
+import { ATTRIBUTE_CLASS_PREFIX, ID_CLASS_PREFIX } from './css-classes.ts';
+import { TAG_CLASSES } from './css-weights.ts';
 import type { CssNotes } from './css-notes.ts';
 import { isAlso, rulesIn, takeDeclaration, type ReadRule } from './css-read.ts';
 import { declarationOf } from './css-values.ts';

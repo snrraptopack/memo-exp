@@ -45,7 +45,7 @@ it('selects by places of any sort, and by a part of an attribute', () => {
 
 it('writes out what :where() chooses between, on the element that it stands at', () => {
   expect(told(':where(.space > :not(:last-child)){top:0}').css).toBe('.space>.aw-not-0{top:0}');
-  expect(told('.night:where(.dark, .dark *){top:0}').css).toBe('.night.dark,.dark .night{top:0}');
+  expect(told('.night:where(.dark, .dark *){top:0}').css).toBe('.night.night.night.dark,.dark .night.night.night{top:0}');
   expect(told('.box .night:is(.dark *){top:0}').css).toBe('.box .dark .night,.dark .box .night{top:0}');
 });
 

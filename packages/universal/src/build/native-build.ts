@@ -38,6 +38,8 @@ import { easeBetweenSteps } from '../css/css-easings.ts';
 import { movesTogether } from '../css/css-moves.ts';
 import { writesSums } from '../css/css-sums.ts';
 import { withFirstValues, withoutLayers } from '../css/css-cascade.ts';
+import { scaleOf } from '../css/css-weights.ts';
+import { importsToRun, loadPagesWithTheApp, withNativeImports } from './module-imports.ts';
 import { cssContext, flatCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
 import type { UsedByStyles } from '../../elements/element.ts';
@@ -129,12 +131,6 @@ const DEFAULT_NAME = 'app';
  * folders of the app's own choosing.
  */
 export const RUNTIME_PATH = 'auwla-native-runtime';
-
-/**
- * What an application's client entry gets for adopting the server's HTML in a browser
- * (`createApplication`). A native page has no server HTML, so it is left out.
- */
-const HYDRATION_IMPORT = "import '@auwla/runtime/hydrate';\n";
 
 /** What `inspectNative` hands to `watchNative` so it reuses the compilation instead of compiling and bundling twice. */
 export interface PreparedNative {
@@ -442,8 +438,8 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
     const waited = withWaitedCalls(code, path);
     asks ||= waited.asks;
     files.set(path, forLynx(waited.code, path, paths, root));
-    for (const [, specifier] of code.matchAll(/^\s*import\s*["'](\.\.?\/[^"']+)["']/gm)) {
-      const module = (importCandidates(specifier!, path, ['.auwla']) ?? []).find((candidate) => candidate in client.output);
+    for (const specifier of importsToRun(code)) {
+      const module = (importCandidates(specifier, path, ['.auwla']) ?? []).find((candidate) => candidate in client.output);
       if (module !== undefined) {
         run.add(module);
       }
@@ -452,10 +448,12 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
   const written = Object.entries(client.css ?? {});
   const modules = Object.values(client.output).join('\n');
-  const together = easeBetweenSteps(movesTogether(withoutLayers(written.map(([, css]) => withFirstValues(flatCss(css)))), modules), modules);
+  const plain = written.map(([, css]) => withFirstValues(flatCss(css)));
+  const scale = scaleOf(plain);
+  const together = easeBetweenSteps(movesTogether(withoutLayers(plain, scale), modules), modules);
   const sheets = written.map(([path], index) => [path, together[index]!] as const);
   const axes = axesOf(fonts);
-  const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family), axes, modules);
+  const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family), axes, modules, scale);
   const native = sheets.map(([path, css]) => [path, toLynxCss(css, context)] as const);
   native.forEach(([path, css]) => files.set(path, css));
 
@@ -574,73 +572,18 @@ function toProjectPath(path: string): string {
  *   the project's own file: the module now sits in `.auwla/native/`, where the picture is not.
  */
 function forLynx(code: string, path: string, compiled: ReadonlySet<string>, root: string): string {
-  const withoutHydration = code.replace(HYDRATION_IMPORT, '');
-  const withPages = loadPagesWithTheApp(withoutHydration);
-  return withPages.replace(/(\bfrom\s*|\bimport\s*)(['"])(\.\.?\/[^'"]+)\2/g, (whole, keyword: string, quote: string, specifier: string) => {
+  return withNativeImports(loadPagesWithTheApp(code), (specifier) => {
     // The compiler's own reading of the import: `./places` may be `./places.ts`, and so on.
     const candidates = importCandidates(specifier, path, ['.auwla']) ?? [];
     if (candidates.some((candidate) => compiled.has(candidate))) {
-      return whole;
+      return undefined;
     }
-    const file = nativeFile(join(root, posix.normalize(posix.join(posix.dirname(path), specifier))));
-    return `${keyword}${quote}${file.replaceAll('\\', '/')}${quote}`;
+    return nativeFile(join(root, posix.normalize(posix.join(posix.dirname(path), specifier)))).replaceAll('\\', '/');
   });
 }
 
-/** The line of a compiled module that waits for the first pages, or for their data as well. */
-const WAIT_FOR_FIRST_PAGES = /^.*\bawait\b.*\$prepareInitialRoute(?:Modules)?\(\).*\n/m;
-
-/** The same for their data alone, which only an app with a `$routed` waits for. */
+/** What a module waits with for the first pages' data, which only an app with a `$routed` does. */
 const WAIT_FOR_FIRST_DATA = /\bawait\b.*\$prepareInitialRoute\(\)/;
-
-/**
- * The route table loads each page's module with `import()` when the page is first shown, so a
- * browser downloads only the pages a visitor opens (the compiler's lazy route chunks,
- * `moduleLoader`), and the app's module waits with a top-level `await` for the pages the first
- * address shows (`prepareInitialRouteModules`). Neither suits a Lynx bundle: it is one file per
- * thread, which holds every page already, and Lynx's main thread can load no chunk and runs no
- * module that waits at its top level.
- *
- * An app with a `$routed` waits there for the first page's data too (`prepareInitialRoute`). Its
- * native page does that before it mounts the app (`lynx/pages/first-page.ts`).
- *
- * So here every page loads with the app. Each `import("./Page.auwla")` becomes a static import of
- * the same module; its component is registered with the router at once, under the key the route
- * table names it by (`registerRouteComponent`), so any first address finds its page ready; and
- * each loader hands the router the component it already has.
- */
-export function loadPagesWithTheApp(code: string): string {
-  const LOADER = /componentKey: ("[^"]+"), moduleLoader: \(\) => import\(("[^"]+")\)\.then\(\(m\) => \[m\[("[^"]+")\]\]\)/g;
-
-  const imports: string[] = [];
-  const registrations: string[] = [];
-  const rewritten = code.replace(LOADER, (_loader, key: string, specifier: string, exportName: string) => {
-    const local = `__awPage${imports.length}`;
-    imports.push(`import * as ${local} from ${specifier};`);
-    registrations.push(`__awRegisterRoute(${key}, ${local}[${exportName}]);`);
-    return `componentKey: ${key}, moduleLoader: () => Promise.resolve([${local}[${exportName}]])`;
-  });
-
-  if (/\bimport\(/.test(rewritten)) {
-    throw new Error('auwla: a compiled module loads a module with import() in a way the native build does not know.');
-  }
-  if (imports.length === 0) {
-    return code.replace(WAIT_FOR_FIRST_PAGES, '');
-  }
-
-  // Where the module waited for the first pages, it now registers every page. A module that loads
-  // pages always waits for the first ones; without that line the compiler's output has changed
-  // shape, and the bundle would not register its pages.
-  if (!WAIT_FOR_FIRST_PAGES.test(rewritten)) {
-    throw new Error('auwla: a compiled module loads its pages without waiting for the first ones, which the native build does not know.');
-  }
-  const registered = rewritten.replace(WAIT_FOR_FIRST_PAGES, `${registrations.join('\n')}\n`);
-  return [
-    ...imports,
-    "import { registerRouteComponent as __awRegisterRoute } from '@auwla/router/internal';",
-    registered,
-  ].join('\n');
-}
 
 /** What the generated page entry needs. */
 interface PageEntry {

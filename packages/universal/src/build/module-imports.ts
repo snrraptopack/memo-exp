@@ -1,0 +1,127 @@
+/**
+ * What a compiled module of the app imports, as the Lynx bundle needs it.
+ *
+ * The parser says what is an import. An app may well show one in its text: `<code>"import('react')"</code>`.
+ */
+import { parse, walk } from 'yuku';
+
+/** The compiler's entry for a page that the server wrote (`createApplication`). A native page has no server HTML. */
+const HYDRATION = '@auwla/runtime/hydrate';
+
+/** A piece of the code, and what takes its place. */
+interface Change {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+/**
+ * `code` without what adopts the server's HTML, which a native page has none of, and with another specifier for each
+ * module beside it that `specifierFor` has one for: a picture is not where the compiled module now is.
+ */
+export function withNativeImports(code: string, specifierFor: (specifier: string) => string | undefined): string {
+  const changes: Change[] = [];
+  for (const node of parse(code, { lang: 'ts', sourceType: 'module' }).program.body) {
+    if (node.type !== 'ImportDeclaration' && node.type !== 'ExportNamedDeclaration' && node.type !== 'ExportAllDeclaration') {
+      continue;
+    }
+    const { source } = node;
+    if (source === null || source === undefined) {
+      continue;
+    }
+    if (source.value === HYDRATION && node.type === 'ImportDeclaration' && node.specifiers.length === 0) {
+      changes.push({ start: node.start, end: afterLine(code, node.end), text: '' });
+      continue;
+    }
+    const specifier = /^\.\.?\//.test(source.value) ? specifierFor(source.value) : undefined;
+    if (specifier !== undefined) {
+      changes.push({ start: source.start, end: source.end, text: JSON.stringify(specifier) });
+    }
+  }
+  return changed(code, changes);
+}
+
+/** The specifiers of the modules beside this one that `code` imports only to have them run: `import './theme.auwla'`. */
+export function importsToRun(code: string): string[] {
+  return parse(code, { lang: 'ts', sourceType: 'module' }).program.body.flatMap((node) => (
+    node.type === 'ImportDeclaration' && node.specifiers.length === 0 && /^\.\.?\//.test(node.source.value) ? [node.source.value] : []
+  ));
+}
+
+/** How the compiler writes the loading of a page's module (`moduleLoader`). */
+const LOADER = /componentKey: ("[^"]+"), moduleLoader: \(\) => import\(("[^"]+")\)\.then\(\(m\) => \[m\[("[^"]+")\]\]\)/g;
+
+/** The statement of a compiled module that waits for the first pages, or for their data as well. */
+const WAITS_FOR_FIRST_PAGES = /\bawait\b[^]*\$prepareInitialRoute(?:Modules)?\(\)/;
+
+/**
+ * The route table loads each page's module with `import()` when the page is first shown, so a
+ * browser downloads only the pages a visitor opens (the compiler's lazy route chunks,
+ * `moduleLoader`), and the app's module waits with a top-level `await` for the pages the first
+ * address shows (`prepareInitialRouteModules`). Neither suits a Lynx bundle: it is one file per
+ * thread, which holds every page already, and Lynx's main thread can load no chunk and runs no
+ * module that waits at its top level.
+ *
+ * An app with a `$routed` waits there for the first page's data too (`prepareInitialRoute`). Its
+ * native page does that before it mounts the app (`lynx/pages/first-page.ts`).
+ *
+ * So here every page loads with the app. Each `import("./Page.auwla")` becomes a static import of
+ * the same module; its component is registered with the router at once, under the key the route
+ * table names it by (`registerRouteComponent`), so any first address finds its page ready; and
+ * each loader hands the router the component it already has.
+ */
+export function loadPagesWithTheApp(code: string): string {
+  if (!/\bimport\s*\(|\$prepareInitialRoute/.test(code)) {
+    return code;
+  }
+  const { program } = parse(code, { lang: 'ts', sourceType: 'module' });
+  const loads = new Set<number>();
+  walk(program, { ImportExpression: (node) => { loads.add(node.start); } });
+
+  const imports: string[] = [];
+  const registrations: string[] = [];
+  const changes: Change[] = [];
+  for (const { 0: loader, 1: key, 2: specifier, 3: exportName, index } of code.matchAll(LOADER)) {
+    if (!loads.delete(index + loader.indexOf('import('))) {
+      continue;
+    }
+    const local = `__awPage${imports.length}`;
+    imports.push(`import * as ${local} from ${specifier};`);
+    registrations.push(`__awRegisterRoute(${key}, ${local}[${exportName}]);`);
+    changes.push({ start: index, end: index + loader.length, text: `componentKey: ${key}, moduleLoader: () => Promise.resolve([${local}[${exportName}]])` });
+  }
+  if (loads.size > 0) {
+    throw new Error('auwla: a compiled module loads a module with import() in a way the native build does not know.');
+  }
+
+  // Where the module waited for the first pages, it now registers every page. A module that loads
+  // pages always waits for the first ones; without that statement the compiler's output has changed
+  // shape, and the bundle would not register its pages.
+  const wait = program.body.find((node) => node.type === 'ExpressionStatement' && WAITS_FOR_FIRST_PAGES.test(code.slice(node.start, node.end)));
+  if (wait !== undefined) {
+    changes.push({ start: wait.start, end: afterLine(code, wait.end), text: registrations.map((line) => `${line}\n`).join('') });
+  } else if (imports.length > 0) {
+    throw new Error('auwla: a compiled module loads its pages without waiting for the first ones, which the native build does not know.');
+  }
+  const loaded = changed(code, changes);
+  return imports.length === 0 ? loaded : [
+    ...imports,
+    "import { registerRouteComponent as __awRegisterRoute } from '@auwla/router/internal';",
+    loaded,
+  ].join('\n');
+}
+
+/** Where the line ends that `at` is on, if nothing more is on it. */
+function afterLine(code: string, at: number): number {
+  return code[at] === '\n' ? at + 1 : at;
+}
+
+function changed(code: string, changes: readonly Change[]): string {
+  let result = '';
+  let done = 0;
+  for (const { start, end, text } of [...changes].sort((one, other) => one.start - other.start)) {
+    result += code.slice(done, start) + text;
+    done = end;
+  }
+  return result + code.slice(done);
+}

@@ -2,6 +2,7 @@
  * The boxes that a style adds to an element: `::before`, `::after` and `::backdrop`, and the triangle of a `<summary>`.
  */
 import { List, type CssNode, type Rule } from 'css-tree';
+import { notedWeight } from './css-weights.ts';
 import type { CssNotes, GeneratedBox } from './css-notes.ts';
 import { classesAround, classesOfSubject } from './css-selectors.ts';
 import { valueOf } from './css-values.ts';
@@ -45,12 +46,12 @@ export function generatedAsClasses(rule: Rule, media: string, notes: CssNotes): 
     const classes = classesOfSubject(selector);
     if (place !== 'backdrop' && content !== undefined) {
       const under = classesAround(selector);
-      notes.generated.push({ place, classes, ...(under.length === 0 ? {} : { under }), ...(media === '' ? {} : { media }), content });
+      notes.generated.push({ place, classes, ...notedWeight(selector), ...(under.length === 0 ? {} : { under }), ...(media === '' ? {} : { media }), content });
     }
     const subject = parts.findLastIndex((part) => part.type === 'Combinator') + 1;
     const own = parts.slice(subject).flatMap((part): CssNode[] => {
       if (part.type === 'ClassSelector') {
-        return [{ type: 'ClassSelector', name: generatedClass(part.name, place) }];
+        return [{ ...part, name: generatedClass(part.name, place) }];
       }
       return part === marker || part.type === 'TypeSelector' ? [] : [part];
     });

@@ -38,8 +38,52 @@ it("leaves the app's own function by that name, and code without either", () => 
   expect(withWaitedCalls('() => { confirm(1); }', './a.ts').asks).toBe(true);
 });
 
+it('has whoever calls a function that waits wait too', () => {
+  expect(waited("const sure = () => confirm('Sure?'); function remove() { if (sure()) gone = true; }"))
+    .toBe("const sure = async () => (await globalThis.__auwlaConfirm('Sure?')); async function remove() { if ((await sure())) gone = true; }");
+  // Several on the way, one that only sets what its caller reads, and one that is called before it is written.
+  expect(waited('function a() { if (b()) gone = true; } function b() { return c(); } function c() { return confirm(1); }'))
+    .toBe('async function a() { if ((await b())) gone = true; } async function b() { return (await c()); } async function c() { return (await globalThis.__auwlaConfirm(1)); }');
+  expect(waited('function ask() { if (!confirm(1)) stay = true; } const leave = () => { ask(); if (!stay) go(); };'))
+    .toBe('async function ask() { if (!(await globalThis.__auwlaConfirm(1))) stay = true; } const leave = async () => { (await ask()); if (!stay) go(); };');
+  expect(waited('function sure() { return confirm(1); } async function a() { if (_MD.callHanded(_MD.calleeOf(sure), [], [], false)) go(); }'))
+    .toBe('async function sure() { return (await globalThis.__auwlaConfirm(1)); } async function a() { if ((await _MD.callHanded(_MD.calleeOf(sure), [], [], false))) go(); }');
+  // One that calls itself ends.
+  expect(waited('function again() { if (confirm(1)) again(); }')).toBe('async function again() { if ((await globalThis.__auwlaConfirm(1))) (await again()); }');
+});
+
+it('does nothing before the person has answered, and nothing once they said no', async () => {
+  const code = waited('const sure = () => confirm(1); function remove() { if (sure()) done.push("deleted"); } return remove;');
+  for (const [answer, expected] of [[true, ['deleted']], [false, []]] as const) {
+    const done: string[] = [];
+    let tell = (_answer: boolean) => {};
+    (globalThis as Record<string, unknown>).__auwlaConfirm = () => new Promise<boolean>((resolve) => { tell = resolve; });
+    const remove = new Function('done', code)(done) as () => Promise<void>;
+    const removing = remove();
+    await Promise.resolve();
+    expect(done).toEqual([]);
+    tell(answer);
+    await removing;
+    expect(done).toEqual([...expected]);
+  }
+  delete (globalThis as Record<string, unknown>).__auwlaConfirm;
+});
+
+it('takes a handler without braces, whose value nobody uses', () => {
+  expect(waited('_MD.setFixedListener(node, "click", () => confirm(1) && remove(), _writes);'))
+    .toBe('_MD.setFixedListener(node, "click", async () => (await globalThis.__auwlaConfirm(1)) && remove(), _writes);');
+  expect(waited('const ask = () => confirm(1); _MD.setFixedListener(node, "click", ask, _writes);')).toContain('const ask = async () =>');
+});
+
 it('refuses where nothing can wait, and says why', () => {
   expect(() => waited('const yes = confirm(1);')).toThrow('calls `confirm()` as it loads');
-  expect(() => waited('function sure() { return confirm(1); }')).toThrow('in a function that returns something');
+  expect(() => waited('function sure() { return confirm(1); } const yes = sure();')).toThrow('calls `confirm()`, by way of `sure()`, as it loads');
   expect(() => waited('const kept = list.filter((one) => confirm(one));')).toThrow('in a function that returns something');
+  // Nobody knows who calls it, or what they make of a promise.
+  expect(() => waited('export const sure = () => confirm(1);')).toThrow('Other modules may call `sure()`');
+  expect(() => waited('function sure() { return confirm(1); } export { sure };')).toThrow('handed on');
+  expect(() => waited('const sure = () => confirm(1); props(() => sure());')).toThrow('in a function that returns something');
+  expect(() => waited('const sure = () => confirm(1); give(sure);')).toThrow('`sure` is handed on');
+  expect(() => waited('const props = { onAsk: () => confirm(1) };')).toThrow('write it with braces');
+  expect(() => waited('const o = { get sure() { return confirm(1); } };')).toThrow('in a function that returns something');
 });

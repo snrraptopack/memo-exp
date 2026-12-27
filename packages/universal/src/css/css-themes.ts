@@ -3,7 +3,7 @@
  * light, the variables, and the classes that a style looks for further out.
  */
 import { generate, walk, type CssNode, type Rule } from 'css-tree';
-import { TAG_CLASSES } from './css-classes.ts';
+import { TAG_CLASSES, notedWeight } from './css-weights.ts';
 import type { CssContext } from './css-context.ts';
 import { placementsOf } from './css-hints.ts';
 import type { CssNotes } from './css-notes.ts';
@@ -73,11 +73,12 @@ export function notePageVars(rule: Rule, media: string, notes: CssNotes): void {
     if (isForPage(selector)) {
       const classes = classesOfSubject(selector);
       for (const { name, value } of declarations) {
-        notes.vars?.push({ classes, ...(media === '' ? {} : { media }), name, value });
+        notes.vars?.push({ classes, ...notedWeight(selector), ...(media === '' ? {} : { media }), name, value });
       }
       if (pageColor !== undefined) {
         notes.colors?.push({
           classes: ['aw-page', ...classes],
+          ...notedWeight(selector),
           ...(media === '' ? {} : { media }),
           color: pageColor.value,
           ...(pageColor.important ? { important: true } : {}),

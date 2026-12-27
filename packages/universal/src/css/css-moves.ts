@@ -26,7 +26,7 @@
 import { generate, List, parse, walk, type Atrule, type CssNode, type Rule, type Selector } from 'css-tree';
 import { asTransform, BESIDE, isOwnMove, MOVES, moveVariable, PLAYS_IN, UNMOVED, unmovedAs, transformsOf, type Move, type Moves } from '../shared/moves.ts';
 import { rulesIn, takeDeclaration, type ReadRule } from './css-read.ts';
-import { TAG_CLASSES } from './css-classes.ts';
+import { TAG_CLASSES } from './css-weights.ts';
 import { classesIn, isTransientPart, isTransientSelector } from './css-selectors.ts';
 import { animationsIn, isAnimation, placesOf, stepsOf } from './css-steps.ts';
 import { declarationOf, valueOf } from './css-values.ts';

@@ -17,9 +17,10 @@
  *
  * https://drafts.csswg.org/css-grid/#line-placement
  */
-import { clone, generate, List, parse, walk, type CssNode, type ListItem, type Rule } from 'css-tree';
+import { generate, List, walk, type CssNode, type ListItem, type Rule } from 'css-tree';
 import { mediaOf } from './css-read.ts';
 import { declarationOf, valueOf, type Pair } from './css-values.ts';
+import { lightened, partsAsText, rulesOf, selectorsAsText } from './css-weights.ts';
 
 type Axis = 'row' | 'column';
 /** The number of each line that has a name. A name for an area, `main`, gives the lines `main-start` and `main-end`. */
@@ -197,7 +198,7 @@ export function namedGrids(ast: CssNode): NamedGrid[] {
       const media = mediaOf(this.atrule);
       rule.prelude.children.forEach((selector) => {
         if (selector.type === 'Selector') {
-          grids.push({ selector, text: generate(selector), parts: ownParts(selector), media, areas, row, column });
+          grids.push({ selector, text: generate(selector), parts: ownParts(selector).map((part) => generate(part)), media, areas, row, column });
         }
       });
     },
@@ -206,9 +207,9 @@ export function namedGrids(ast: CssNode): NamedGrid[] {
 }
 
 /** What a selector asks of the element itself, and not of those around it. */
-function ownParts(selector: CssNode): string[] {
+function ownParts(selector: CssNode): CssNode[] {
   const parts = selector.type === 'Selector' ? selector.children.toArray() : [];
-  return parts.slice(parts.findLastIndex((part) => part.type === 'Combinator') + 1).map((part) => generate(part));
+  return parts.slice(parts.findLastIndex((part) => part.type === 'Combinator') + 1);
 }
 
 /** Whether two rules may be for one grid: `.row` and `.row.wide`. */
@@ -295,10 +296,7 @@ export function numberPlaces(ast: CssNode, elsewhere: readonly NamedGrid[]): voi
 
   // Each goes right after its rule, so the last first.
   for (const { item, list, css } of added.reverse()) {
-    const written = parse(css);
-    if (written.type === 'StyleSheet') {
-      written.children.forEach((rule) => list.insert(list.createItem(rule), item.next));
-    }
+    rulesOf(css).forEach((rule) => list.insert(list.createItem(rule), item.next));
   }
 }
 
@@ -369,7 +367,7 @@ function placesIn(grids: readonly NamedGrid[][], rule: Rule, said: Sides, media:
         continue;
       }
       // Another grid than the first has to be named, as the element may be in either.
-      const selectors = grid.text === first.text ? generate(rule.prelude) : withinGrid(rule, grid);
+      const selectors = grid.text === first.text ? selectorsAsText(rule.prelude) : withinGrid(rule, grid);
       const condition = bothMedia(grid.media, media);
       written.push(condition === '' ? `${selectors}{${text}}` : `@media ${condition}{${selectors}{${text}}}`);
     }
@@ -377,14 +375,15 @@ function placesIn(grids: readonly NamedGrid[][], rule: Rule, said: Sides, media:
   return written;
 }
 
-/** The rule's selectors, for its elements straight in that grid only. */
+/** The rule's selectors, for its elements straight in that grid only. To name the grid adds nothing to what they weigh. */
 function withinGrid(rule: Rule, grid: NamedGrid): string {
   if (rule.prelude.type !== 'SelectorList') {
     return generate(rule.prelude);
   }
   return rule.prelude.children.toArray().map((selector) => {
-    const own = ownParts(selector).join('');
-    return `${generate(clone(grid.selector))}>${own}`;
+    const around = grid.selector.type === 'Selector' ? grid.selector.children.toArray() : [];
+    const named = around.map((part) => (part.type === 'Combinator' ? part : lightened(part)));
+    return `${partsAsText(named)}>${partsAsText(ownParts(selector))}`;
   }).join(',');
 }
 

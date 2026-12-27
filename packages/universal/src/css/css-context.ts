@@ -11,7 +11,7 @@ import { needsSides } from './css-sides.ts';
 import { animationsIn, isAnimation } from './css-steps.ts';
 import { askedBySums, sumsOfSteps, variablesWithSums } from './css-sums.ts';
 import { COLOR_MIX, paintsOf, sameMix, valueOf, type Paint } from './css-values.ts';
-import { HTML_TAGS } from '../shared/html-tags.ts';
+import { notedScale, scaleOf, type CssScale } from './css-weights.ts';
 import { SUMS } from '../shared/sums.ts';
 
 /** A sum or a move in an element's own `style`, up to where the text ends. */
@@ -31,8 +31,8 @@ export interface CssContext {
   readonly mixes: ReadonlyMap<string, string>;
   /** Whether each variable holds a color or an image, where that is sure. */
   readonly paints: ReadonlyMap<string, Paint>;
-  /** Whether a style selects a tag, so classes have to be made to weigh more. */
-  readonly stylesTags: boolean;
+  /** How much a class and the like weigh, for the tags and the `:where()`s that styles select by. */
+  readonly scale: CssScale;
   /** Whether a style draws an outline at a distance, which is a shadow here (`outlineWithOffsetAsShadow`). */
   readonly rings: boolean;
   /** The font families that the app brings with it (`google-fonts.ts`). */
@@ -76,20 +76,20 @@ export interface CssContext {
 
 /**
  * What `files` have to know of each other. `fonts` are the families the app brings with it, and `axes` what those need.
- * `code` is the app's own, for what its elements say in their `style`.
+ * `code` is the app's own, for what its elements say in their `style`. `scale` is that of the styles as the app has them,
+ * where some were written more often since (`withoutLayers`).
  */
-export function cssContext(files: readonly string[], fonts: readonly string[] = [], axes = '', code = ''): CssContext {
+export function cssContext(files: readonly string[], fonts: readonly string[] = [], axes = '', code = '', scale = scaleOf(files)): CssContext {
   const definitions = new Map<string, string[]>();
   const mixes = new Map<string, string>();
   const grids: NamedGrid[] = [];
   const weights: string[] = [];
   const asked: string[] = [];
-  const notes = cssNotes();
+  const notes = Object.assign(cssNotes(), notedScale(scale));
   const rules: Rule[] = [];
   const animations: Atrule[] = [];
   const said: (readonly [property: string, value: string])[] = [];
   const bySums = [...code.matchAll(IN_STYLES)].map(([text]) => text).filter((text) => text.includes('var('));
-  let stylesTags = false;
   let placesOwn = files.some((css) => /\b(?:align|justify|place)-self\b/.test(css));
   for (const css of files) {
     for (const [mix] of css.matchAll(COLOR_MIX)) {
@@ -126,7 +126,6 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
         const said = node.children.toArray().flatMap((one) => (one.type === 'Declaration' ? [one.property] : []));
         placesOwn = said.some((name) => /^(?:justify|place)-items$/.test(name)) && !said.includes('display');
       }
-      stylesTags ||= node.type === 'TypeSelector' && HTML_TAGS.has(node.name);
       if (node.type === 'Rule') {
         rules.push(node);
       } else if (node.type === 'Atrule' && isAnimation(node)) {
@@ -165,7 +164,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     variables: new Map([...definitions].map(([name, [first]]) => [name, first!])),
     mixes,
     paints: paintsOf(definitions),
-    stylesTags,
+    scale,
     rings: files.some((css) => css.includes('outline-offset')),
     fonts: new Set(fonts),
     axes,

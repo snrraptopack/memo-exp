@@ -8,7 +8,8 @@ import { afterAll, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildNative, findRootComponent, loadPagesWithTheApp, pageOf, tagsWithoutNative, type CompiledApp } from '../src/build/native-build.ts';
+import { loadPagesWithTheApp, withNativeImports } from '../src/build/module-imports.ts';
+import { buildNative, findRootComponent, pageOf, tagsWithoutNative, type CompiledApp } from '../src/build/native-build.ts';
 
 const folders: string[] = [];
 afterAll(() => {
@@ -90,6 +91,21 @@ it('loads every page with the app, registering each with the router', () => {
 
   // A module with no pages is left as it was.
   expect(loadPagesWithTheApp('export const x = 1;\n')).toBe('export const x = 1;\n');
+});
+
+it('leaves an import that an app shows in its text as it is', () => {
+  const shown = [
+    'const _template = "<p>import(\'react\')</p>";',
+    "const words = `\nimport './theme.css';\nimport { App } from './App.auwla'\nawait $prepareInitialRoute()`;",
+    '// import("./a.js")',
+    '',
+  ].join('\n');
+  const nativeOf = (code: string) => withNativeImports(loadPagesWithTheApp(code), (specifier) => `/app/${specifier}`);
+  expect(nativeOf(shown)).toBe(shown);
+  expect(nativeOf(`import '@auwla/runtime/hydrate';\nimport a from './a.png';\nexport { b } from "../b.svg";\nimport c from 'c';\n${shown}`))
+    .toBe(`import a from "/app/./a.png";\nexport { b } from "/app/../b.svg";\nimport c from 'c';\n${shown}`);
+  // One that the app does ask for is not known here.
+  expect(() => nativeOf(`${shown}import('./later.js');`)).toThrow('import()');
 });
 
 it('gives an app the native APIs it uses, and no others', async () => {

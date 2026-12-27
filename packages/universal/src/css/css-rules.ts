@@ -14,6 +14,7 @@
  * rule between the two says something of the same.
  */
 import { generate, walk, type CssNode, type List, type ListItem, type Rule } from 'css-tree';
+import { selectorsAsText } from './css-weights.ts';
 
 interface Piece {
   /** The `@media` and the like it is in, and its selector. Pieces with the same are of one rule. */
@@ -85,7 +86,7 @@ function piecesOf(ast: CssNode): Piece[] {
         around.push({ name: `@${node.name} ${node.prelude === null ? '' : generate(node.prelude)}`, item, list });
       } else if (node.type === 'Rule' && !inKeyframes) {
         pieces.push({
-          key: [...around.map(({ name }) => name), generate(node.prelude)].join('{'),
+          key: [...around.map(({ name }) => name), selectorsAsText(node.prelude)].join('{'),
           rule: node,
           subjects: new Set(node.block.children.toArray().map((one) => (one.type === 'Declaration' ? subjectOf(one.property) : EVERYTHING))),
           inside: [...around, { item, list }],

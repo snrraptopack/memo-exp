@@ -64,7 +64,7 @@ import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HOVER_CLASS, HTML_CLAS
 import { withSidesNamed } from '../../src/shared/places';
 import { plainWideColors } from '../../src/shared/wide-colors';
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
-import { Flow, isFlowTag, SCROLLER } from '../layout/flow';
+import { Flow, isEmpty, isFlowTag, SCROLLER } from '../layout/flow';
 import { RowList } from '../layout/list';
 import { clipStyle, keepClip, type Clip } from '../layout/clips';
 import { keepContainer } from '../layout/containers';
@@ -833,6 +833,9 @@ export class NativeNode extends TagMembers {
       return;
     }
 
+    if ((old === '') !== (value === '')) {
+      this.parentNode?.emptyMayDiffer();
+    }
     const flow = this.parentNode?.flow;
     if (flow !== undefined) {
       if (this.element !== undefined) {
@@ -989,7 +992,7 @@ export class NativeNode extends TagMembers {
     node.parentNode = this;
     treeChanges?.children(this, [node], [], this.childNodes[index - 1] ?? null, before);
     withinChanged();
-    this.emptyMayDiffer(1);
+    this.emptyMayDiffer();
     this.noteWhatCameIn(node, isMoved);
     if (this.holdsShapes) {
       redraw(this);
@@ -1010,9 +1013,14 @@ export class NativeNode extends TagMembers {
     return node;
   }
 
-  /** With so few children it may just have come to be empty, or not to be any more, which its parent tells it (`:empty`). */
-  private emptyMayDiffer(most: number): void {
-    if (this.childNodes.length <= most && selectedPlaces().includes('empty')) {
+  /** Whether nothing was in it as its parent last placed it, where some style asks (`:empty`). */
+  private wasEmpty: boolean | undefined;
+
+  /** What is in it changed. If it came to be empty, or is not any more, its parent has to tell it (`:empty`). */
+  private emptyMayDiffer(): void {
+    const is = selectedPlaces().includes('empty') ? isEmpty(this) : undefined;
+    if (is !== this.wasEmpty) {
+      this.wasEmpty = is;
       this.parentNode?.flow?.update();
     }
   }
@@ -1163,7 +1171,7 @@ export class NativeNode extends TagMembers {
     node.parentNode = null;
     treeChanges?.children(this, [], [node], this.childNodes[index - 1] ?? null, this.childNodes[index] ?? null);
     withinChanged();
-    this.emptyMayDiffer(0);
+    this.emptyMayDiffer();
     if (__AUWLA_HTML__) {
       choiceChanged(this);
     }

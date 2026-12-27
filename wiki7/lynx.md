@@ -990,8 +990,8 @@ browser understands: `"Segoe UI", "Helvetica Neue", system-ui, sans-serif`. On A
 showed one font for everything. [AppFonts.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AppFonts.java) gives it the phone's own.
 
 An element's Lynx classes are its scope classes, its authored `class`, then `aw-disabled` while
-it is disabled. The scope class counts for one class of specificity, where `:where` counts for
-none, so a scoped rule weighs slightly more on Lynx than in a browser. Between two scoped rules,
+it is disabled. The scope class is written once, where `:where` counts for
+none, so a scoped rule weighs slightly more on Lynx than in a browser (`css-weights.ts`). Between two scoped rules,
 order and weight stay as written.
 
 ### Fonts

@@ -4,6 +4,7 @@
 import { generate, List, walk, type CssNode, type Rule } from 'css-tree';
 import type { CssNotes } from './css-notes.ts';
 import { SCOPE_ATTRIBUTE_PREFIX, scopeAttribute } from './css-selectors.ts';
+import { classFor, lightened, weightOfClass, type CssScale } from './css-weights.ts';
 import { HTML_TAGS, placeClass, tagClass } from '../shared/html-tags.ts';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, HOVER_CLASS, HTML_CLASS, SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
 
@@ -125,53 +126,33 @@ function attributeClass({ attributes }: CssNotes, prefix: string, name: string, 
   return known.className;
 }
 
-/** How many times the class for an `id` is written: more than the classes of any other rule weigh (`weighClasses`). */
-const ID_WEIGHT = 12;
-
 /**
  * `#main` is `[id="main"]` in CSS, and wins over any classes. So it becomes a class as an attribute does. Lynx does know
  * ids, but then the page would have to know them too: `#menu.open { display: flex }` was noted for every `.open`.
  */
-export function idsAsClasses(ast: CssNode, notes: CssNotes): void {
+export function idsAsClasses(ast: CssNode, notes: CssNotes, { id }: CssScale): void {
   walk(ast, {
     visit: 'IdSelector',
-    enter({ name }, item, list) {
+    enter(node, item, list) {
       if (item !== null && list !== null) {
-        const className = attributeClass(notes, ID_CLASS_PREFIX, 'id', name);
-        for (let count = 1; count < ID_WEIGHT; count += 1) {
-          list.insertData({ type: 'ClassSelector', name: className }, item);
-        }
-        list.replace(item, list.createItem({ type: 'ClassSelector', name: className }));
+        const className = attributeClass(notes, ID_CLASS_PREFIX, 'id', node.name);
+        classFor(node, className, id).forEach((one) => list.insertData(one, item));
+        list.remove(item);
       }
     },
   });
 }
 
-/** The class of each tag. An element never changes its tag, so these say nothing of what may change around another. */
-export const TAG_CLASSES: ReadonlySet<string> = new Set([...HTML_TAGS].map(tagClass));
-
-/**
- * How often a class is written in an app that styles tags: it weighs more than a tag, which is a class here too. What stands
- * for an attribute or a place, `:first-child`, weighs as a class does in CSS. `aw-next-0` and the like are written as often
- * as what they stand for weighs, and an `id` as often as it takes.
- */
-export function weightOfClass(name: string): number {
-  // A box that a style adds, `.card::before`, has its element's classes with a word behind them (`generatedClass`).
-  const [ofElement] = name.split('--');
-  return TAG_CLASSES.has(ofElement!) || /^aw-(?:before|after)$/.test(name) || name === HTML_CLASS || name.startsWith(SCOPE_CLASS_PREFIX) ? 1 : 3;
-}
-
-const IS_WEIGHED = /^aw-(?:next|not|id)-/;
-
-/** Write each class three times, so that it wins over the class of a tag. */
-export function weighClasses(ast: CssNode): void {
+/** Write each class as often as it weighs, so that it wins over the class of a tag. */
+export function weighClasses(ast: CssNode, scale: CssScale): void {
   walk(ast, {
     visit: 'ClassSelector',
     enter(node, item, list) {
-      if (item !== null && list !== null && weightOfClass(node.name) > 1 && !IS_WEIGHED.test(node.name)) {
-        // Before it, where the walk has been already.
-        list.insert(list.createItem({ type: 'ClassSelector', name: node.name }), item);
-        list.insert(list.createItem({ type: 'ClassSelector', name: node.name }), item);
+      if (item !== null && list !== null) {
+        for (let count = weightOfClass(node, scale); count > 1; count -= 1) {
+          // Before it, where the walk has been already.
+          list.insert(list.createItem({ type: 'ClassSelector', name: node.name }), item);
+        }
       }
     },
   });
@@ -193,7 +174,7 @@ export function starsForTags(rule: Rule): void {
     const parts = selector.children.toArray();
     children.insert(children.createItem({
       type: 'Selector',
-      children: new List<CssNode>().fromArray([...parts.slice(0, -1), { type: 'ClassSelector', name: HTML_CLASS }]),
+      children: new List<CssNode>().fromArray([...parts.slice(0, -1), lightened({ type: 'ClassSelector', name: HTML_CLASS })]),
     }), item);
   });
 }
@@ -236,7 +217,7 @@ function choicesOf(selector: CssNode): CssNode[] {
     return [selector];
   }
   return list.children.toArray().flatMap((one) => {
-    const chosen = one.type === 'Selector' ? one.children.toArray() : [];
+    const chosen = one.type === 'Selector' ? one.children.toArray().map((part) => (choice.name === 'where' ? asLight(part) : part)) : [];
     // What is written beside the choice belongs to the last element of it: `:is(.a .b).c` is `.a .b.c`.
     // A tag has to stand first in its element: `.c:is(button)` is `button.c`.
     const begins = parts.slice(0, at).findLastIndex((part) => part.type === 'Combinator') + 1;
@@ -250,4 +231,9 @@ function choicesOf(selector: CssNode): CssNode[] {
     const ways = outer.length > 0 && around.length > 0 && outer.at(-1)!.type === 'Combinator' ? [[...outer, ...around], [...around, ...outer]] : [[...outer, ...around]];
     return ways.flatMap((way) => choicesOf({ type: 'Selector', children: new List<CssNode>().fromArray([...way, ...joined, ...parts.slice(at + 1)]) }));
   });
+}
+
+/** What stands in a `:where()` weighs nothing, and goes on as such when it becomes a class (`weightOfClass`, `css-weights.ts`). */
+function asLight(part: CssNode): CssNode {
+  return part.type === 'Combinator' ? part : lightened(part);
 }

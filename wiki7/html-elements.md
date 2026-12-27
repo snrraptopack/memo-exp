@@ -61,7 +61,10 @@ rule asks for classes further out, such as `.hero h1`, those of the elements aro
   put back together first, as far as no rule between them says something of the same.
 
 - **A tag is a class**: `h1` is `.aw-h1`. A tag must weigh less than a class, so when an app styles tags, each of its own classes is
-  written three times (`.card.card.card`), which Lynx counts as three. So is one for a place or an attribute.
+  written three times (`.card.card.card`), which Lynx counts as three. So is one for a place or an attribute. An app with
+  `nav ul li a` has every class written five times, as that names four tags, and an `id` is written as often as it takes to win over the
+  classes. What stands in a `:where()` is written once. [css-weights.ts](../packages/universal/src/css/css-weights.ts) works it out
+  for the app, and tells the page how much a rule weighs where its classes do not say (`weight` in a note).
 - **What Lynx does not select by is a class that the page gives**: a place, an attribute, what comes before
   ([css-siblings.ts](../packages/universal/src/css/css-siblings.ts)), what an element is not and what is in it
   ([css-states.ts](../packages/universal/src/css/css-states.ts)). `.tab:not(.active)` is `.tab.aw-not-0`, and the page works that out from
@@ -74,7 +77,9 @@ rule asks for classes further out, such as `.hero h1`, those of the elements aro
   ([css-containers.ts](../packages/universal/src/css/css-containers.ts)). Both are read by
   [media-query.ts](../packages/universal/lynx/window/media-query.ts), as `matchMedia` is.
 - **`@layer` is an order.** [css-cascade.ts](../packages/universal/src/css/css-cascade.ts) puts the rules of the layers first, over all style sheets
-  of the app, and writes the classes of the later ones as often as it takes to win over the earlier.
+  of the app, and has every rule of a later one name so many classes more that the lightest wins over the heaviest of the earlier. Between two
+  rules of one layer nothing changes. A rule with no class gets the one that all of HTML's tags have, `button.aw-html`. Only a rule for the
+  page itself, `:root`, has nothing to write more often, and loses to one of an earlier layer that names more.
 - **The `width` and `height` of an `<img>` and an `<svg>`** weigh less than any rule, as in a browser. They are variables on the element
   ([attribute-size.ts](../packages/universal/lynx/styles/attribute-size.ts)), which a first rule in `initial-values.css` reads. For a picture they also
   give its shape until it has loaded, so `width: 100%; height: auto` keeps the room it will need.
@@ -194,7 +199,8 @@ gives a PNG, as it must answer at once, and `toBlob()` gives the JPEG. How each 
 
 - **`<dialog>`** stands in a layer as big as the page, which has the classes of its `::backdrop` ([modal.ts](../packages/universal/elements/dialog/modal.ts)).
 - **`confirm()` and `alert()`** cannot stop the code, which runs on the thread that draws. The build puts `await` before each call and
-  makes the function around it `async` ([waited-calls.ts](../packages/universal/src/build/waited-calls.ts)). It refuses a function that returns something.
+  makes the function around it `async`, and so on for all that call that one in the module ([waited-calls.ts](../packages/universal/src/build/waited-calls.ts)).
+  It refuses a function that gives a caller something whom it does not know: a promise counts as yes, and what was cancelled would be done.
   [ask.ts](../packages/universal/elements/dialog/ask.ts) shows the question.
 - **`::before` and `::after`** are `<span>`s of the page's own (`NativeNode.generate`), laid out with the children. `.card::before` is the
   class `card--before` in the CSS, and the box has each class of its element with `--before` after it. The build notes the `content`.
