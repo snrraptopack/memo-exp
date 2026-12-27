@@ -284,6 +284,7 @@ class ProgramEntry implements TextEntry {
   }
 
   update(values: readonly unknown[]): void {
+    if (!sameValues(values, this.values)) this.view.runAgain();
     this.values = values;
     this.view.refresh();
   }
@@ -679,6 +680,8 @@ class TextSlot {
   ready: unknown = undefined;
   /** The numbers a leaf component took when it needed no view (`leaf`). */
   taken: string[] | null = null;
+  /** What a leaf component showed that wrote state, for these props: it is not to run again. */
+  wrote: { readonly values: readonly unknown[]; readonly html: string } | null = null;
   hasReady = false;
 
   /** `scope`: the number this site took, in the order the sites were first written. */
@@ -737,6 +740,12 @@ export class TextView {
   /** Views its entry shows itself (`SuspendEntry`), to end with it. */
   private held: Set<TextView> | null = null;
   protected ended = false;
+  /** The values of sites that wrote state while they were evaluated, by their number (`keep`). */
+  private wrote: Map<number, unknown> | null = null;
+  /** The component's props these were kept under: a site gives another value for other props. */
+  private writtenFor = 0;
+  /** The value `kept` found. */
+  was: any = undefined;
   /** The end text of the site placed last, as written. */
   private tail = '';
 
@@ -778,6 +787,45 @@ export class TextView {
   /** Whether nothing was written since it was: it waits for nothing but data. */
   get settled(): boolean {
     return !this.stale && this.clock === this.page.clock;
+  }
+
+  // Sites that write -------------------------------------------------------------------------
+
+  /** The page's clock, read before a site is evaluated (`keep`). */
+  get now(): number {
+    return this.page.clock;
+  }
+
+  /** Whether site `n` wrote state when it was evaluated, for the props the component still has. */
+  kept(n: number): boolean {
+    const written = this.wrote;
+    if (written === null) return false;
+    if (this.writtenFor !== this.propsTurn) {
+      this.wrote = null;
+      return false;
+    }
+    if (!written.has(n)) return false;
+    this.was = written.get(n);
+    return true;
+  }
+
+  /** Keeps `value` when evaluating it wrote something since `before`: it is not to run again. */
+  keep<T>(n: number, before: number, value: T): T {
+    if (this.page.clock !== before) {
+      this.writtenFor = this.propsTurn;
+      (this.wrote ??= new Map()).set(n, value);
+    }
+    return value;
+  }
+
+  /** Lets sites that wrote state run again: what they read is another value now. */
+  runAgain(): void {
+    this.wrote = null;
+  }
+
+  private get propsTurn(): number {
+    const { entity } = this.owner;
+    return entity instanceof ComponentView ? entity.received : 0;
   }
 
   // Its own numbers --------------------------------------------------------------------------
@@ -1222,8 +1270,12 @@ export class TextView {
   ): TextList {
     let print: PrintRow | null = null;
     let suffix = '';
+    // Rows that wrote state, such as an id each takes, are not to run again: `<li>{nextId()}</li>`.
+    let fixed: string | null = null;
     return new TextList((given, from) => {
       const { page } = this;
+      if (fixed !== null) return fixed;
+      const { clock, opened } = page;
       const slot = this.slotAt(k);
       const { scope } = slot;
       const items = listOf(given, from);
@@ -1266,6 +1318,7 @@ export class TextView {
       }
       slot.rows = rows.length > 0 ? rows : null;
       dropKept(kept);
+      if (page.clock !== clock && page.opened === opened && rows.length === 0) fixed = html;
       return html;
     });
   }
@@ -1278,19 +1331,25 @@ export class TextView {
       slot.child.update(values);
       return slot.child.view.html;
     }
+    const { wrote } = slot;
+    if (wrote !== null && sameValues(wrote.values, values)) return wrote.html;
     const namespace = this.within(k);
     if (flat !== null) {
       const plan = page.printer.plan(flat.template, flat.svg ? 'svg' : namespace);
+      const { clock, creations } = page;
       const html = flat.print(plan, this)(values, 0);
       if (html !== null) {
-        const { creations } = page;
-        if (creations === undefined) return html;
+        const shown = (written: string) => {
+          if (page.clock !== clock) slot.wrote = { values, html: written };
+          return written;
+        };
+        if (creations === undefined) return shown(html);
         if (slot.taken === null) {
           creations.cloned = true;
           slot.taken = [creations.next()];
           for (let site = 0; site < flat.sites; site++) slot.taken.push(creations.next());
         }
-        return `<!--[${slot.taken[0]!}${plan.roots[0]!}-->${html}`;
+        return shown(`<!--[${slot.taken[0]!}${plan.roots[0]!}-->${html}`);
       }
     }
     const mount = () => slot.child = new ProgramEntry(program, values, ownerIn(this.owner, namespace), page);
@@ -1338,6 +1397,7 @@ export class TextView {
     this.conds = null;
     this.fused = null;
     this.held = null;
+    this.wrote = null;
   }
 
   // What a server's node answers --------------------------------------------------------------
@@ -1392,6 +1452,8 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   building = false;
   /** Its parent gives it props: nothing else on the page read them. */
   private receiving = false;
+  /** How often it was given different ones. */
+  received = 0;
 
   constructor(
     readonly id: string, readonly parent: string | null, page: TextPage, readonly namespace: 'html' | 'svg' | undefined,
@@ -1419,7 +1481,8 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   written(): void {
     if (this.building) return;
     this.stale = true;
-    if (!this.receiving) advanceWriteEpoch();
+    if (this.receiving) this.received++;
+    else advanceWriteEpoch();
   }
 
   mount(component: TextComponent, cell: PropsCell): void {
@@ -1602,6 +1665,13 @@ function endSlot(slot: TextSlot, errors: unknown[]): void {
     row.entry?.view.finish(errors);
     if (row.slot !== undefined) endSlot(row.slot, errors);
   }
+}
+
+/** Whether two captures hold the same values; a leaf component's props can be one object of them. */
+function sameValues(left: readonly unknown[], right: readonly unknown[]): boolean {
+  return left.length === right.length && left.every((value, index) => {
+    return Object.is(value, right[index]) || (left.length === 1 && sameProps(value, right[index]));
+  });
 }
 
 /** The items of `items.map(…)`, or of `Array.from(items, …)`, each read once. */

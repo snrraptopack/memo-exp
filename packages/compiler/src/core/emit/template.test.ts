@@ -107,7 +107,7 @@ describe('a server view', () => {
     ]) {
       const code = server(`export function App({ label }) { const item = ${item}; return <ul>{item}</ul>; }`);
       expect(code).toContain('_renderProgram');
-      expect(code).not.toContain('print:');
+      expect(code).not.toContain('print: {');
     }
   });
 
