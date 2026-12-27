@@ -3,6 +3,7 @@ import type { ExtensionAPI } from 'typescript/vscode';
 import { createMapperContribution } from '@auwla/jsx-plus/editor';
 import { findMapperPackage } from './mapper-package';
 import { registerCss } from './css';
+import { registerEvents } from './events';
 import { registerTags } from './tags';
 
 /** The VS Code provider that exposes TypeScript's content-mapper API. */
@@ -20,6 +21,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const output = vscode.window.createOutputChannel('Auwla');
   context.subscriptions.push(output);
   registerCss(context);
+  registerEvents(context);
 
   function unavailable(message: string) {
     output.appendLine(message);

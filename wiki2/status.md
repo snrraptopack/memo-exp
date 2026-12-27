@@ -1,5 +1,34 @@
 # Prototype status
 
+## `@event` and event modifiers (2026-12-26, DX-53, branch `feat/event-modifiers`)
+
+Spec revision 13 ([events.md](spec/events.md)). `@event.mod1.mod2(args)=value` is implemented in
+`packages/jsx-plus/src/events/` (`parse.ts`, `scope.ts`, `lower.ts`) backed by the new zero-dependency,
+tree-shakeable `@auwla/events` runtime package (`packages/events/`).
+
+- Basic modifiers (`.prevent`, `.stop`, `.stopImmediate`, `.self`, `.ctrl`/`.shift`/`.alt`/`.meta`/`.exact`,
+  key/mouse guards, `.if(condition)`) and plain `@event` handlers compile inline to `onEvent={...}` with
+  zero `@auwla/events` imports.
+- Runtime modifiers (`.debounce`, `.throttle`, `.cooldown`, `.delay`, `.once`, `.outside`, `.log`,
+  `.emit`, `.flag`, `.sel`, `.closest`, `.mod`, `.key`) auto-import aliased helpers from `@auwla/events`
+  unless a binding of that name exists in lexical scope, in which case the in-scope binding wins (DX-53).
+  `.log(...)` always prints in development and production.
+- Intrinsic DOM runtime events attach synchronously via eager `ref` (`Symbol.for('auwla.refAssign')` in
+  `packages/runtime/src/refs.ts`), merging with any authored `ref`, skipping SSR, preserving keyed row
+  timers on moves, and cancelling timers/listeners on unmount, `if`-branch hide, or `for`-row removal.
+- Component tags lower `@event` to `onEvent` (`@search` → `onSearch`) and wrap runtime modifiers via
+  `pipe(...)`, tagged with `Symbol.for('auwla.eventPipe')` so `@auwla/runtime` binds the pipeline to
+  the child component instance (preserving active timers across sibling prop updates and cancelling
+  them on child unmount, `if`-branch hide, or `for`-row removal without emitting `$cleanup`). `pipe`
+  accepts both DOM `Event` and non-DOM callback payloads (e.g. `onSearch: (query: string) => void`)
+  with contextual inference via `NoInfer`.
+- Diagnostics `JPX1016`–`JPX1019` cover malformed syntax, `.passive`+`.prevent` conflicts, dispatch
+  modifiers after timing modifiers, and DOM-only modifiers on components. Shared TextMate highlighting,
+  shared `@event` / `.modifier` completions and hover (`@auwla/jsx-plus/editor/events`, wired into
+  `packages/editor-vscode`), checking-mode recovery for trailing `@event.` (so TypeScript 7.1 immediately
+  autocompletes in-scope custom modifiers), and real TypeScript 7.1 LSP contextual typing/hover/rename/diagnostics
+  are covered.
+
 On `ui-bench`, revision 12 of S-FOR preserves keys in conditional rows. See
 [syntax](syntax.md) and [verification](../wiki6/status.md).
 

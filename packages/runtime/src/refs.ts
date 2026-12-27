@@ -61,8 +61,8 @@ export type RefValue<T extends Node = Node> =
   | undefined
   | false;
 
-/** Flags compiler-emitted assignable-target adapters as creation-time safe. */
-const REF_ASSIGN = Symbol('auwla.refAssign');
+/** Flags compiler-emitted assignable-target adapters and eager event refs as creation-time safe. */
+const REF_ASSIGN = Symbol.for('auwla.refAssign');
 const refNodes = new WeakSet<object>();
 
 /** Mounted ref nodes are imperative DOM handles, not traversable state roots. */

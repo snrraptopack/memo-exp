@@ -72,6 +72,10 @@ authored location. A failure inside the reader is AW-B001 (a compiler bug).
 | JPX1013 | Quoted text interpolation contains no expression (including trivia-only content) | The opening `{` |
 | JPX1014 | A substitution in quoted text or an attribute string is not one host expression (`"{a b}"`; not checked in the editor, which keeps the host's error), or an attribute substitution is only a count (`pattern="\d{3}"`) | The substitution, `{` through `}` |
 | JPX1015 | A statement where a child is expected: a declaration other than `const` in an `if`/`for` block, any declaration directly in an element or fragment body, `return`/`break`/`continue`, or another statement (G-DECLARE, revision 11) | The statement, without its `;` |
+| JPX1016 | Invalid `@event` attribute syntax: missing event name, trailing `.`, unclosed modifier `(`, wrong modifier arguments, string handler value, or `@event` with neither modifiers nor a value | The malformed `@event`, modifier, or value span |
+| JPX1017 | `.passive` combined with `.prevent` on the same `@event` | The conflicting modifier |
+| JPX1018 | Dispatch-time modifier (`.prevent`, `.stop`, `.stopImmediate`) placed after a timing modifier (`.debounce`, `.throttle`, `.cooldown`, `.delay`) | The dispatch-time modifier |
+| JPX1019 | DOM-only listener modifier (`.capture`, `.passive`, `.outside`) used on a component tag | The DOM-only modifier |
 
 Do not infer duplicate-attribute, unknown-tag, unknown-method or key restrictions
 from this table. Existing JSX/host rules and agreed framework contracts decide

@@ -47,6 +47,37 @@ Single identifiers can omit delimiters entirely: `onClick=addTask` becomes
 applied LSP handler rename cover this spelling. Calls/members/other expressions
 still use parentheses or braces.
 
+Event attributes (`@event`) add lazy event handlers and left-to-right modifier
+chains in `.auwla` markup (DX-53, [spec/events.md](../../wiki2/spec/events.md)):
+
+```auwla
+<button @click={count++}>"Count: {count}"</button>
+<form @submit.prevent.debounce(300)={save()}>...</form>
+<input @input={query = $event.currentTarget.value} @keydown.enter.once={submit()} />
+<div @click.outside={open = false}>...</div>
+```
+
+Plain `@event` handlers and basic modifiers (`.prevent`, `.stop`, `.stopImmediate`,
+`.self`, `.ctrl`/`.shift`/`.alt`/`.meta`/`.exact`, key/mouse guards, `.if(...)`)
+compile inline to `onEvent={...}` with zero runtime imports. Stateful, timing,
+action, selector, and listener-option modifiers (`.debounce`, `.throttle`,
+`.cooldown`, `.delay`, `.once`, `.outside`, `.log`, `.emit`, `.flag`, `.sel`,
+`.closest`, `.mod`, `.key`, `.capture`, `.passive`) automatically import only
+the used tree-shakeable helpers from [`@auwla/events`](../events/README.md),
+while any binding of the same name in lexical scope wins. On uppercase component
+tags (`<SearchBox @search.debounce(250)={...} />`), `@search` passes the
+ordinary `onSearch` prop wrapped with `pipe(...)`, bound to the child
+component's lifecycle (preserving active timers across sibling prop updates and
+cancelling them on child unmount).
+
+Editor tooling (`@auwla/jsx-plus/editor/events`, wired into `packages/editor-vscode`)
+provides context-aware completions and hover docs for built-in `@event` names and
+modifiers alongside TypeScript 7.1's native checking, hover, rename, and completion
+(including immediately after `@click.`) for custom in-scope modifiers. See
+[`packages/events/README.md`](../events/README.md) for the complete modifier
+reference, custom modifier guide, lifecycle rules, and diagnostics
+(`JPX1016`–`JPX1019`).
+
 For whole apps, JSX+ is a compiler **source language**, not a build tool, and it is
 built in, as JSX is: the compiler compiles, imports, maps and hot-updates `.auwla` files
 exactly as it does `.tsx` files, with no import and no option, wherever it runs (its core,

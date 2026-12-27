@@ -211,5 +211,103 @@ export const MESSAGES = {
     code: 'JPX1015',
   }),
 
+  // Event attributes and modifiers (`@event`, G-EVENT / D-EVENT).
+  missingEventName: (): Explanation => ({
+    what: '`@` has no event name after it',
+    why: 'An event attribute starts with `@` followed immediately by the event name, such as `@click` or `@keydown`.',
+    fix: 'Write the event name directly after `@`.',
+    example: { before: '<button @={save()}>"Save"</button>', after: '<button @click={save()}>"Save"</button>' },
+    code: 'JPX1016',
+  }),
+  missingModifierName: (): Explanation => ({
+    what: '`.` in this event attribute has no modifier name after it',
+    why: 'Each `.` starts a modifier name such as `.prevent`, `.enter`, or `.debounce(300)`.',
+    fix: 'Write a modifier name after `.`, or remove the trailing `.`.',
+    example: { before: '<button @click.={save()}>"Save"</button>', after: '<button @click.prevent={save()}>"Save"</button>' },
+    code: 'JPX1016',
+  }),
+  unclosedModifierArgs: (modifier: string): Explanation => ({
+    what: `The \`(\` of \`.${modifier}(…)\` has no matching \`)\``,
+    why: 'A modifier argument list runs to its matching `)`, so without one the rest of the tag cannot be read.',
+    fix: 'Close the modifier arguments with `)`.',
+    example: { before: `<input @input.${modifier}(300={search()} />`, after: `<input @input.${modifier}(300)={search()} />` },
+    code: 'JPX1016',
+  }),
+  eventMissingHandlerOrModifier: (eventName: string): Explanation => ({
+    what: `\`@${eventName}\` has no handler and no modifiers`,
+    why: 'An event attribute needs a handler (`={...}`, `=(...)`, or `=fn`) or at least one modifier such as `.prevent`.',
+    fix: `Add a handler after \`@${eventName}=\`, or add a modifier like \`@${eventName}.prevent\`.`,
+    example: { before: `<button @${eventName}>"Go"</button>`, after: `<button @${eventName}={run()}>"Go"</button>` },
+    code: 'JPX1016',
+  }),
+  eventStringHandler: (eventName: string): Explanation => ({
+    what: `\`@${eventName}\` takes a handler expression, not a quoted string`,
+    why: 'In `.auwla`, event handlers are real JavaScript expressions inside `{…}` or `(…)`, or a function name.',
+    fix: 'Replace the quotes with `{…}` or `(…)`.',
+    example: { before: `<button @${eventName}="count++">"Add"</button>`, after: `<button @${eventName}={count++}>"Add"</button>` },
+    code: 'JPX1016',
+  }),
+  modifierUnexpectedArgs: (modifier: string): Explanation => ({
+    what: `Modifier \`.${modifier}\` does not take arguments`,
+    why: `\`.${modifier}\` is a flag modifier with fixed behavior and accepts no \`(…)\` arguments.`,
+    fix: `Remove the parentheses after \`.${modifier}\`.`,
+    example: { before: `@click.${modifier}(true)={run()}`, after: `@click.${modifier}={run()}` },
+    code: 'JPX1016',
+  }),
+  modifierMissingArgs: (modifier: string): Explanation => ({
+    what: `Modifier \`.${modifier}\` requires at least one argument`,
+    why: `\`.${modifier}(…)\` cannot run without its target argument.`,
+    fix: `Pass the required argument inside \`.${modifier}(…)\`.`,
+    example: {
+      before: `@click.${modifier}={run()}`,
+      after: modifier === 'sel' || modifier === 'closest'
+        ? `@click.${modifier}(".item")={run()}`
+        : modifier === 'emit'
+          ? `@click.${modifier}("saved")={run()}`
+          : modifier === 'flag'
+            ? `@click.${modifier}("saving")={run()}`
+            : `@keydown.${modifier}("s")={run()}`,
+    },
+    code: 'JPX1016',
+  }),
+  duplicateComponentEvent: (eventName: string, propName: string, tagName: string): Explanation => ({
+    what: `\`@${eventName}\` duplicates \`${propName}\` on component \`<${tagName}>\``,
+    why: `On a component tag, \`@${eventName}\` lowers to the \`${propName}\` prop, and a component can only receive one \`${propName}\` callback.`,
+    fix: `Combine the handlers into a single \`@${eventName}\` or \`${propName}\` prop on \`<${tagName}>\`.`,
+    example: { before: `<${tagName} ${propName}={a} @${eventName}={b()} />`, after: `<${tagName} @${eventName}={(e) => { a(e); b(); }} />` },
+    code: 'JPX1016',
+  }),
+  ifModifierNeedsCondition: (): Explanation => ({
+    what: '`.if(…)` needs a single condition expression',
+    why: '`.if(condition)` decides at event time whether to continue the event chain.',
+    fix: 'Pass one condition expression inside `.if(…)`.',
+    example: { before: '@click.if()={save()}', after: '@click.if(enabled)={save()}' },
+    code: 'JPX1016',
+  }),
+  passiveWithPrevent: (): Explanation => ({
+    what: '`.passive` and `.prevent` cannot be used together on the same event',
+    why: 'A passive listener tells the browser it will never call `preventDefault()`, so `.prevent` would be ignored.',
+    fix: 'Remove `.passive` if you need to prevent the default action, or remove `.prevent` to keep the listener passive.',
+    example: { before: '<div @wheel.passive.prevent={scroll()}>', after: '<div @wheel.prevent={scroll()}>' },
+    code: 'JPX1017',
+  }),
+  dispatchAfterTiming: (dispatchModifier: string, timingModifier: string): Explanation => ({
+    what: `\`.${dispatchModifier}\` cannot come after \`.${timingModifier}\``,
+    why: `Native event dispatch has already finished when \`.${timingModifier}\` fires later, so \`.${dispatchModifier}\` would have no effect there.`,
+    fix: `Place \`.${dispatchModifier}\` before \`.${timingModifier}\` so it runs during dispatch.`,
+    example: {
+      before: `@submit.${timingModifier}(300).${dispatchModifier}={save()}`,
+      after: `@submit.${dispatchModifier}.${timingModifier}(300)={save()}`,
+    },
+    code: 'JPX1018',
+  }),
+  domModifierOnComponent: (modifier: string, tagName: string): Explanation => ({
+    what: `\`.${modifier}\` cannot be used on component \`<${tagName}>\``,
+    why: `\`.${modifier}\` configures a native DOM \`addEventListener\` registration, while \`<${tagName}>\` receives a callback prop.`,
+    fix: `Move \`.${modifier}\` onto the HTML/SVG element inside \`${tagName}\`, or remove it from the component tag.`,
+    example: { before: `<${tagName} @click.${modifier}={run()} />`, after: `<${tagName} @click={run()} />` },
+    code: 'JPX1019',
+  }),
+
   blockNotRead: (owner: string): Explanation => compilerBug(`the ${owner} block was not read before its children`),
 } as const;
