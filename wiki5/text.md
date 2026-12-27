@@ -1,8 +1,9 @@
 # Pages written as text
 
-An experiment on branch `experiment/text-ssr` (2026-12-27). A server page that is sent once it is
-complete is written as HTML text while its components run, instead of into views that are printed
-afterwards. What it shows is the same, and its numbers are shorter ("The numbers in the HTML").
+How the server renders a page by default (2026-12-27, tried first on branch `experiment/text-ssr`). A
+page that is sent once it is complete is written as HTML text while its components run, instead of into
+views that are printed afterwards. What it shows is the same, and its numbers are shorter ("The numbers
+in the HTML"). A page that streams still uses views ("What is covered").
 
 ## Why
 
