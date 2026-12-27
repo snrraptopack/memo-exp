@@ -68,7 +68,9 @@ const RING = '--aw-ring';
 /**
  * Lynx ignores `outline-offset` and always draws `outline` as a sharp rectangle even on
  * `border-radius: 50%` circles. When a rule sets both `outline` and `outline-offset` (without a
- * `box-shadow` of its own), rewrite them as a rounded `box-shadow` ring that follows `border-radius`.
+ * `box-shadow` of its own), rewrite them as a rounded `box-shadow` ring that follows `border-radius`. With an offset
+ * below 0 the ring is within the box, as `outline-offset: -2px` on a focused row. One that does not reach the edge stays
+ * an outline, as a shadow always starts there.
  *
  * The ring is in a variable, so that `outline: none` in another rule for the same element takes it away again, and leaves
  * a shadow of the app's own alone.
@@ -96,17 +98,23 @@ export function outlineWithOffsetAsShadow(declarations: List<CssNode>, hasRings:
   }
   const offsetValue = offsetItem.data.type === 'Declaration' ? valueOf(offsetItem.data) : '';
   const widthMatch = /^([\d.]+)px\s+solid\s+(.+)$/i.exec(outlineValue.trim());
-  const offsetMatch = /^([\d.]+)px$/i.exec(offsetValue.trim());
+  const offsetMatch = /^(-?[\d.]+)px$/i.exec(offsetValue.trim());
   if (widthMatch === null || offsetMatch === null) {
     return;
   }
   const width = Number(widthMatch[1]);
   const offset = Number(offsetMatch[1]);
   const color = widthMatch[2]!.trim();
+  const total = Math.round((offset + width) * 100) / 100;
+  if (total < 0) {
+    return;
+  }
   declarations.remove(outlineItem);
   declarations.remove(offsetItem);
-  const total = Math.round((offset + width) * 100) / 100;
-  declarations.appendData(declarationOf([RING, `0 0 0 ${offset}px rgba(255, 255, 255, 0.85), 0 0 0 ${total}px ${color}`]));
+  const around = total === 0 ? '' : `, 0 0 0 ${total}px ${color}`;
+  declarations.appendData(declarationOf([RING, offset < 0
+    ? `inset 0 0 0 ${-offset}px ${color}${around}`
+    : `0 0 0 ${offset}px rgba(255, 255, 255, 0.85)${around}`]));
   declarations.appendData(declarationOf(['box-shadow', `var(${RING})`]));
 }
 

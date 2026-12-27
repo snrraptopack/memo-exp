@@ -17,7 +17,7 @@ interface Change {
 
 /**
  * `code` without what adopts the server's HTML, which a native page has none of, and with another specifier for each
- * module beside it that `specifierFor` has one for: a picture is not where the compiled module now is.
+ * module that `specifierFor` has one for: a picture is not where the compiled module now is.
  */
 export function withNativeImports(code: string, specifierFor: (specifier: string) => string | undefined): string {
   const changes: Change[] = [];
@@ -33,7 +33,7 @@ export function withNativeImports(code: string, specifierFor: (specifier: string
       changes.push({ start: node.start, end: afterLine(code, node.end), text: '' });
       continue;
     }
-    const specifier = /^\.\.?\//.test(source.value) ? specifierFor(source.value) : undefined;
+    const specifier = specifierFor(source.value);
     if (specifier !== undefined) {
       changes.push({ start: source.start, end: source.end, text: JSON.stringify(specifier) });
     }
@@ -41,11 +41,16 @@ export function withNativeImports(code: string, specifierFor: (specifier: string
   return changed(code, changes);
 }
 
-/** The specifiers of the modules beside this one that `code` imports only to have them run: `import './theme.auwla'`. */
+/** The specifiers of what `code` imports only to have it run: `import './theme.auwla'`, `import 'swiper/css'`. */
 export function importsToRun(code: string): string[] {
   return parse(code, { lang: 'ts', sourceType: 'module' }).program.body.flatMap((node) => (
-    node.type === 'ImportDeclaration' && node.specifiers.length === 0 && /^\.\.?\//.test(node.source.value) ? [node.source.value] : []
+    node.type === 'ImportDeclaration' && node.specifiers.length === 0 ? [node.source.value] : []
   ));
+}
+
+/** The specifiers of all that `code` imports, in their order. */
+export function importedBy(code: string): string[] {
+  return parse(code, { lang: 'ts', sourceType: 'module' }).program.body.flatMap((node) => (node.type === 'ImportDeclaration' ? [node.source.value] : []));
 }
 
 /** How the compiler writes the loading of a page's module (`moduleLoader`). */

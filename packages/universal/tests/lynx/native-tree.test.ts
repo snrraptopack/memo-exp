@@ -511,7 +511,7 @@ it('gives Lynx a drawing as one text, once for all that changes at a time', () =
   // Not before the flush, and what belongs to the element stays out of it.
   expect(fake(svg).attributes.has('content')).toBe(false);
   flushPage();
-  expect(fake(svg).attributes.get('content')).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h4"/></svg>');
+  expect(fake(svg).attributes.get('content')).toBe('<svg fill="black" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h4"/></svg>');
   expect(fake(svg).attributes.get('inline-styles')).toBe('--auwla-own-width: 24px; ');
   expect(fake(svg).children).toEqual([]);
 
@@ -521,7 +521,7 @@ it('gives Lynx a drawing as one text, once for all that changes at a time', () =
   svg.appendChild(words);
   path.remove();
   flushPage();
-  expect(fake(svg).attributes.get('content')).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text>Tom &amp; Jerry</text></svg>');
+  expect(fake(svg).attributes.get('content')).toBe('<svg fill="black" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text>Tom &amp; Jerry</text></svg>');
 
   expect(() => words.addEventListener('click', () => {})).toThrow('Listen on the <svg>');
 });
@@ -549,7 +549,7 @@ it('limits a part of a drawing once, where Lynx gives a clip and a mask to all t
   view.appendChild(svg);
   flushPage();
   const innermost = '<mask id="aw-innermost" maskUnits="userSpaceOnUse" x="0" y="0" width="1" height="1"/>';
-  expect(fake(svg).attributes.get('content')).toBe('<svg xmlns="http://www.w3.org/2000/svg">'
+  expect(fake(svg).attributes.get('content')).toBe('<svg fill="black" xmlns="http://www.w3.org/2000/svg">'
     + '<g><g clip-path="url(#round)"><g clip-path="none"><g>'
     + `<g transform="translate(5 5)">${innermost}`
     + '<g mask="url(#soft-over)"><g mask="url(#aw-innermost)"/><g mask="none"><g><path d="M0 0h4" transform="scale(2)"/><use href="#dot" transform="scale(2)"/></g></g></g></g>'
@@ -666,7 +666,7 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     page.appendChild(brand);
     flushPage();
     const svg = icon.childNodes[0]!;
-    expect(fake(svg).attributes.get('content')).toBe('<svg viewBox="0 0 24 24" stroke="white"><path d="M1 1"/></svg>');
+    expect(fake(svg).attributes.get('content')).toBe('<svg fill="black" viewBox="0 0 24 24" stroke="white"><path d="M1 1"/></svg>');
 
     // 2. Leaving ancestor hides deep `z-index` descendant and defers removal to the second flush.
     const chat = NativeNode.element('div', 0);

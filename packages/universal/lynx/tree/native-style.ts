@@ -1,4 +1,4 @@
-import { cssName, isDrawnStyle } from '../window/style-names';
+import { cssName, isDrawnStyle } from '../../src/shared/style-names';
 
 /**
  * An element's inline styles, the part of `CSSStyleDeclaration` the runtime writes

@@ -249,6 +249,34 @@ What is different:
 - **An animation that is `paused` with a negative `animation-delay`** shows its start, not the moment that the delay names.
 - **What is not drawn at all** is in [What does not work yet](../reference/limits.md#tags-styles-and-motion).
 
+### CSS files, yours and a package's
+
+Import them as on the web. They work as the styles in a component do, with their own `@import`s, pictures and fonts:
+
+```ts
+import './theme.css';
+import 'photoswipe/style.css';
+```
+
+Do it in your own code. A CSS file that a package imports by itself, from its own JavaScript, is not read yet.
+
+### Styles that will not show
+
+A browser passes over a style it does not know, and says nothing. Here the build tells you, once for each:
+
+```
+auwla: a native page does not show these styles as they are written:
+  src/theme.css:12, 40: columns: 2
+  src/Card.auwla:31: filter: brightness(1.2) (desktop)
+  photoswipe/style.css:88: mix-blend-mode: multiply
+```
+
+The numbers are lines. `(desktop)` is there when only that one does not show it. Nothing is wrong with your app on the web, and the app
+runs. What to use instead is in [What does not work yet](../reference/limits.md#tags-styles-and-motion).
+
+It reads your CSS files and each `<style>`, not an element's own `style="…"`. Styles that only a browser has a use for, such as
+`user-select` or a scroll bar's color, are not named.
+
 ## Google Fonts
 
 Link to them as on the web, in `index.html` or with an `@import` in your CSS:

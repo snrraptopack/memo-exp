@@ -48,7 +48,8 @@
 import { generate, parse, walk, type CssNode, type List, type ListItem, type Rule } from 'css-tree';
 import { Features, transform } from 'lightningcss';
 import { dropNames, gridByPart, numberPlaces, rowPlaces } from './css-areas.ts';
-import { idsAsClasses, nativeSelector, starsForTags, weighClasses, writeOutChoices } from './css-classes.ts';
+import { withFirstValues } from './css-cascade.ts';
+import { dropLostSelectors, idsAsClasses, nativeSelector, starsForTags, weighClasses, writeOutChoices } from './css-classes.ts';
 import { cssContext, type CssContext } from './css-context.ts';
 import { rewriteDeclarations } from './css-declarations.ts';
 import { collectPaddedInsetRingClasses, takeBackdropBlur } from './css-effects.ts';
@@ -57,10 +58,12 @@ import { noteImages, tileOfRule } from './css-gradients.ts';
 import { joinLooseTracks, stackPlainGrids, stackSingleColumns, type NoteStack } from './css-grids.ts';
 import { noteHints, pushHint } from './css-hints.ts';
 import { insetsAsVariables } from './css-insets.ts';
+import { saysKeyword, writeOutKeywords } from './css-keywords.ts';
 import { noteLifts, notePaints, raiseSticky, steadyLayers } from './css-layers.ts';
 import { movesAsTransform } from './css-moves.ts';
 import { containersAsClasses } from './css-containers.ts';
 import { mediaAsClasses } from './css-media.ts';
+import { usePlainNames } from './css-names.ts';
 import { mediaOf } from './css-read.ts';
 import { heightRules } from './css-rows.ts';
 import { gatherRules } from './css-rules.ts';
@@ -70,6 +73,7 @@ import { growWithWindow } from './css-sizes.ts';
 import { noteHovers, statesAsClasses } from './css-states.ts';
 import { holdSteps } from './css-steps.ts';
 import { nameSums } from './css-sums.ts';
+import { answerSupports } from './css-supports.ts';
 import { noteBreakpoints, noteInherited, notePageVars, noteScheme, noteScopedVars, noteSurroundings } from './css-themes.ts';
 import { valueOf } from './css-values.ts';
 import { isLight, lightened, noteWeights } from './css-weights.ts';
@@ -77,6 +81,32 @@ import { isLight, lightened, noteWeights } from './css-weights.ts';
 import { plainWideColors } from '../shared/wide-colors.ts';
 
 export { cssContext };
+
+/** Whether some file has what `plainCss` looks for after the first step. Most have none, and need not be read for it. */
+const OTHERWISE_SAID = /@supports\b|-webkit-|\bisolation\s*:/i;
+
+/**
+ * An app's style files, with what a browser takes in several ways said in the one that the steps after this read: no rules
+ * inside rules, no `@supports`, no `inherit`. All of them, as one may inherit what another says.
+ */
+export function plainCss(files: readonly string[]): string[] {
+  const flat = files.map((css) => withFirstValues(flatCss(css)));
+  const hasKeywords = flat.some(saysKeyword);
+  if (!hasKeywords && !flat.some((css) => OTHERWISE_SAID.test(css))) {
+    return flat;
+  }
+  const isPiled = flat.some((css) => /\bz-index\s*:\s*-/.test(css));
+  const asts = flat.map((css) => (hasKeywords || OTHERWISE_SAID.test(css) ? parse(css, { parseCustomProperty: false }) : undefined));
+  const read = asts.filter((ast) => ast !== undefined);
+  for (const ast of read) {
+    answerSupports(ast);
+    usePlainNames(ast, isPiled);
+  }
+  if (hasKeywords) {
+    writeOutKeywords(read);
+  }
+  return asts.map((ast, index) => (ast === undefined ? flat[index]! : generate(ast)));
+}
 
 /** `css` without rules inside rules, which Lynx knows nothing of: `.card { h2 { … } }` as `.card h2 { … }`. */
 export function flatCss(css: string): string {
@@ -182,6 +212,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   for (const { list, item, rule } of cursorRules) {
     list.insert(list.createItem(rule), item.next);
   }
+  dropLostSelectors(ast);
   weighClasses(ast, context.scale);
   // Of the rules as Lynx gets them.
   noteInherited(ast, notes);

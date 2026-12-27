@@ -45,9 +45,14 @@ export function redraw(node: NativeNode): void {
   beforeFlush(() => {
     changed.delete(drawing);
     if (!isDestroyed()) {
-      shownIn(drawing.element!).show(withCurrentColor(texts.get(drawing) ?? drawingOf(drawing), drawing));
+      shownIn(drawing.element!).show(withFirstFill(withCurrentColor(texts.get(drawing) ?? drawingOf(drawing), drawing)));
     }
   });
+}
+
+/** The text of a drawing, which is black where it names no `fill`. Lynx's desktop paints nothing there. */
+function withFirstFill(text: string): string {
+  return /^\s*<svg\b[^>]*\sfill\s*=/.test(text) ? text : text.replace(/^(\s*<svg)\b/, '$1 fill="black"');
 }
 
 /** The color of what `node` holds is another now, or the page's theme: draw every drawing in it again. */

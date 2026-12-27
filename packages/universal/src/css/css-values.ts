@@ -35,6 +35,24 @@ const LOGICAL: Readonly<Record<string, readonly string[]>> = {
   'max-inline-size': ['max-width'],
   'min-block-size': ['min-height'],
   'max-block-size': ['max-height'],
+  'inset-block-start': ['top'],
+  'inset-block-end': ['bottom'],
+  ...Object.fromEntries(['width', 'style', 'color'].flatMap((part) => [
+    [`border-inline-${part}`, [`border-left-${part}`, `border-right-${part}`]],
+    [`border-block-${part}`, [`border-top-${part}`, `border-bottom-${part}`]],
+    [`border-block-start-${part}`, [`border-top-${part}`]],
+    [`border-block-end-${part}`, [`border-bottom-${part}`]],
+  ])),
+};
+
+/** Those that say all of a border at once, the same for each side: `border-block: 1px solid gray`. */
+const LOGICAL_BORDERS: Readonly<Record<string, readonly string[]>> = {
+  'border-inline': ['border-left', 'border-right'],
+  'border-block': ['border-top', 'border-bottom'],
+  'border-inline-start': ['border-left'],
+  'border-inline-end': ['border-right'],
+  'border-block-start': ['border-top'],
+  'border-block-end': ['border-bottom'],
 };
 
 /** Shorthands of two values, the second being the first when it is left out. */
@@ -43,6 +61,27 @@ const PAIRED: Readonly<Record<string, readonly [string, string]>> = {
   'place-content': ['align-content', 'justify-content'],
   'place-self': ['align-self', 'justify-self'],
 };
+
+/** Words of a value that Lynx has another one for, which means the same here. `as` is the property that has it. */
+const OTHER_WORDS: readonly { readonly of: RegExp; readonly word: RegExp; readonly with: string; readonly as?: string }[] = [
+  { of: /^overflow(?:-[xy])?$/, word: /\bclip\b/g, with: 'hidden' },
+  // Words for a screen reader alone, and a link that shows itself once it is reached with the keyboard.
+  { of: /^clip$/, word: /^rect\((?:[01](?:px)?[\s,]*){4}\)$/, with: '0', as: 'opacity' },
+  { of: /^clip$/, word: /^auto$/, with: '1', as: 'opacity' },
+  // Of anything but a row of a table, which this has none of.
+  { of: /^visibility$/, word: /^collapse$/, with: 'hidden' },
+  // The desktop takes the word for a width, and set each letter on a line of its own.
+  { of: /^letter-spacing$/, word: /^normal$/, with: '0px' },
+  { of: /^(?:justify|place)-(?:content|items|self)$/, word: /\bleft\b/, with: 'start' },
+  { of: /^(?:justify|place)-(?:content|items|self)$/, word: /\bright\b/, with: 'end' },
+  { of: /^(?:align|justify|place)-(?:items|self)$/, word: /\bself-(start|end)\b/g, with: '$1' },
+  { of: /^text-wrap(?:-mode)?$/, word: /^nowrap$/, with: 'nowrap', as: 'white-space' },
+  { of: /^text-wrap(?:-mode)?$/, word: /^wrap$/, with: 'normal', as: 'white-space' },
+  // A turn around one of the axes, which has a name of its own.
+  { of: /^transform$/, word: /\brotate3d\(\s*(?:1\s*,\s*0\s*,\s*0)\s*,/gi, with: 'rotateX(' },
+  { of: /^transform$/, word: /\brotate3d\(\s*(?:0\s*,\s*1\s*,\s*0)\s*,/gi, with: 'rotateY(' },
+  { of: /^transform$/, word: /\brotate3d\(\s*(?:0\s*,\s*0\s*,\s*1)\s*,/gi, with: 'rotateZ(' },
+];
 
 /** What `transition: all` moves here: what an app changes with it, but for the color of its words. */
 const ALL_BUT_COLOR = [
@@ -139,6 +178,11 @@ export function nativeDeclarations(
     return [[property, 'grid']];
   }
 
+  const other = OTHER_WORDS.find(({ of, word }) => of.test(property) && value.search(word) !== -1);
+  if (other !== undefined) {
+    return nativeDeclarations(other.as ?? property, value.replace(other.word, other.with), variables, mixes, paints);
+  }
+
   if (property === 'grid-area' && /^[\w-]+(?: \d+)?(?:\s*\/\s*[\w-]+(?: \d+)?)*$/.test(value) && value !== 'auto') {
     // A build that makes the CSS short writes `grid-row: 1; grid-column: 1` as `grid-area: 1 / 1`. One with a name is a
     // number by now (`css-areas.ts`).
@@ -150,6 +194,12 @@ export function nativeDeclarations(
   if (property === 'outline' && /^(?:none|0(?:px)?)$/.test(value)) {
     // Lynx passes over `outline: none`, and an outline another rule gives would stay.
     return [['outline', '0px solid transparent']];
+  }
+
+  if (property === 'background' && /(?:^|[\s,)])text(?=$|[\s,])/.test(value)) {
+    // A gradient for the words. Lynx has this only as a property of its own, and a build that makes the CSS short puts it in here.
+    const plain = commaParts(value).map((layer) => words(layer).filter((word) => word !== 'text').join(' ')).join(', ');
+    return [...nativeDeclarations(property, plain, variables, mixes, paints), ['background-clip', 'text']];
   }
 
   if (value.includes('var(')) {
@@ -193,6 +243,10 @@ export function nativeDeclarations(
   if (paired !== undefined) {
     const [first, second = first] = words(value);
     return [[paired[0], first!], [paired[1], second!]];
+  }
+  const borders = LOGICAL_BORDERS[property];
+  if (borders !== undefined) {
+    return borders.map((side) => [side, value] as const);
   }
   const logical = LOGICAL[property];
   if (logical !== undefined) {

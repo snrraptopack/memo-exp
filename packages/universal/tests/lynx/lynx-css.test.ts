@@ -48,9 +48,10 @@ it("keeps a field's ::placeholder, after the class that stands for its scope", (
     .toBe('.input.aw-s-ab-cd::placeholder{color:#8fa59a}');
 });
 
-it('leaves other selectors as written', () => {
-  const css = '.a:active { color: red; } .c:not(.d .f) > .e { margin: 0; }';
-  expect(toLynxCss(css)).toBe('.a:active{color:red}.c:not(.d .f)>.e{margin:0}');
+it('leaves what Lynx selects by itself, and takes out the selectors that count for nothing', () => {
+  // Lynx leaves out a whole rule for one of them, and with it the others in the same list.
+  const css = '.a:active { color: red; } .c:not(.d .f) > .e, .g { margin: 0; } .h::first-letter { color: red }';
+  expect(toLynxCss(css)).toBe('.a:active{color:red}.g{margin:0}');
 });
 
 it("reads the safe area's sizes from the page's variables", () => {

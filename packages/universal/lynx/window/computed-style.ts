@@ -14,7 +14,7 @@
  * **Never ask Lynx for `transform-origin`**: the whole app closes when the element has none of its own.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
-import { cssName } from './style-names';
+import { cssName } from '../../src/shared/style-names';
 import { readOrigin, readTransform, writeMatrix } from './transforms';
 
 const SIDES = ['top', 'right', 'bottom', 'left'];

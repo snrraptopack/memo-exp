@@ -13,7 +13,7 @@
 import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  compiledApp, fontsOf, inspectNative, lynxBundler, pageOf, withoutComments, writeFile,
+  compiledApp, fontsOf, inspectNative, lynxBundler, pageOf, stylesOf, withoutComments, writeFile,
   LOCALES_MODULE, PAGE_ENTRY, RUNTIME_PATH,
   type CompiledApp, type NativeBuild, type NativeBuildOptions, type RootComponent,
 } from './native-build.ts';
@@ -157,8 +157,9 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
   /** Build what `paths` changed. Undefined when that takes a new beginning. */
   async function update(state: Warm, paths: readonly string[]): Promise<NativeBuild | undefined> {
     const { build } = await state.application.update(paths.map((path) => `./${path}`));
-    const fonts = await fontsOf(build, root);
-    const app = compiledApp(build, root, fonts, options.fontsApart);
+    const styles = stylesOf(build, root, options.clientEntry);
+    const fonts = await fontsOf(styles, root);
+    const app = compiledApp(build, root, styles, fonts, options.fontsApart);
     const files = filesOf(app, state.component, state.found);
     if (fonts.map(({ path }) => path).join() !== state.found.fonts.map(({ path }) => path).join() || app.leavesRoom !== state.found.leavesRoom || app.html !== state.html || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
       return undefined;

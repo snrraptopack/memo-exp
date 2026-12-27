@@ -30,7 +30,8 @@
 }
 
 .aw-code, .aw-kbd, .aw-samp, .aw-pre {
-  font-family: monospace;
+  /* The desktop's Lynx knows only names (`FOR_A_SORT`, `src/css/css-fonts.ts`). */
+  font-family: monospace, Consolas, Menlo, "Liberation Mono", "Courier New";
 }
 
 .aw-mark {

@@ -19,6 +19,8 @@ export function rewriteDeclarations(rule: Rule, context: CssContext, paddedInset
   const { notes, variables, mixes, paints, rings, fonts, axes, weights } = context;
   const { children } = rule.block;
   shadowOfBox(children);
+  joinParts(children, 'text-decoration', ['text-decoration-line', 'text-decoration-style', 'text-decoration-color']);
+  joinParts(children, 'background-position', ['background-position-x', 'background-position-y'], '0%');
   const isTable = children.toArray().some((node) => node.type === 'Declaration' && node.property === 'display' && valueOf(node) === 'table');
   fontByPart(children);
   sayFamilies(children, fonts);
@@ -74,19 +76,54 @@ export function rewriteDeclarations(rule: Rule, context: CssContext, paddedInset
 }
 
 /**
- * `filter: drop-shadow(…)`, which Lynx has none of, is the shadow of the box where the rule itself gives that a background. Of
- * anything else, such as a picture that is clear in places, it follows the shape.
+ * `filter: drop-shadow(…)`, which Lynx has none of, is the shadow of the box where the rule itself gives that a background, and
+ * of the words where it gives them a size and no background: an emoji, drawn large. Of anything else, such as a picture that
+ * is clear in places, it follows the shape.
  */
 function shadowOfBox(declarations: List<CssNode>): void {
   const said = new Map(declarations.toArray().flatMap((node) => (node.type === 'Declaration' ? [[node.property, valueOf(node)] as const] : [])));
   const shadow = /^drop-shadow\((.*)\)$/s.exec(said.get('filter') ?? '')?.[1];
   const background = said.get('background-color') ?? said.get('background');
+  if (shadow !== undefined && background === undefined && (said.has('font-size') || said.has('font')) && !said.has('text-shadow')) {
+    replaceFilter(declarations, 'text-shadow', shadow);
+    return;
+  }
   if (shadow === undefined || background === undefined || !drawsBox('background', background) || said.has('box-shadow') || said.has('clip-path')) {
     return;
   }
+  replaceFilter(declarations, 'box-shadow', shadow);
+}
+
+function replaceFilter(declarations: List<CssNode>, property: string, value: string): void {
   declarations.forEach((node, item) => {
     if (node.type === 'Declaration' && node.property === 'filter') {
-      declarations.replace(item, declarations.createItem(declarationOf(['box-shadow', shadow])));
+      declarations.replace(item, declarations.createItem(declarationOf([property, value])));
+    }
+  });
+}
+
+/**
+ * Say in one what a rule says by the parts of it, `text-decoration-line: underline`, where Lynx knows only the whole.
+ * Tailwind's `underline` is written so. `otherwise` is for a part that the rule leaves out, where the whole needs it.
+ *
+ * Without that, a rule has to say the first part. One with the color alone is left as it is: it goes with another rule's line.
+ */
+function joinParts(declarations: List<CssNode>, whole: string, parts: readonly string[], otherwise = ''): void {
+  const said = new Map(declarations.toArray().flatMap((node) => (node.type === 'Declaration' && parts.includes(node.property) ? [[node.property, node] as const] : [])));
+  if (said.size === 0 || (otherwise === '' && !said.has(parts[0]!))) {
+    return;
+  }
+  const last = [...said.values()].at(-1)!;
+  const values = parts.map((part) => (said.has(part) ? valueOf(said.get(part)!) : otherwise));
+  const joined = declarationOf([whole, values.filter((value) => value !== '').join(' ')]);
+  if (joined.type === 'Declaration') {
+    joined.important = last.important;
+  }
+  declarations.forEach((node, item) => {
+    if (node === last) {
+      declarations.replace(item, declarations.createItem(joined));
+    } else if (node.type === 'Declaration' && parts.includes(node.property)) {
+      declarations.remove(item);
     }
   });
 }

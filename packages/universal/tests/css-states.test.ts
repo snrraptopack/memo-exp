@@ -23,7 +23,9 @@ it('selects by a class what an element is not', () => {
   expect(told('.a:enabled{top:0}').notes.states).toEqual([{ className: 'aw-not-0', needs: ['a'], lacks: [['aw-disabled']] }]);
   // As much as what it says weighs, where an app styles tags.
   expect(told('p{top:0}.a:not(.b){top:0}').css).toBe('.aw-p{top:0}.a.a.a.aw-not-0.aw-not-0.aw-not-0{top:0}');
-  expect(told('.a:not(.b .c){top:0}').css).toBe('.a:not(.b .c){top:0}');
+  expect(told('.a:optional{top:0}').notes.states).toEqual([{ className: 'aw-not-0', needs: ['a'], lacks: [['aw-at-0']] }]);
+  // Of several elements there is no such class, and the rule goes (`dropLostSelectors`).
+  expect(told('.a:not(.b .c){top:0}').css).toBe('');
 });
 
 it('selects by a class what an element has in it', () => {

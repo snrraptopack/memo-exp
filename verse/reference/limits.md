@@ -27,6 +27,8 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 
 ## Tags, styles and motion
 
+`auwla desktop` and `auwla android` name the file and the line of [each style that will not show](../writing/html.md#styles-that-will-not-show).
+
 | Missing | Where | What to do instead |
 | --- | --- | --- |
 | `<table>` | both | its cells stand one below the other; use a grid |
@@ -38,10 +40,12 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | `mix-blend-mode` | both | the colors are not mixed; choose the mixed color yourself |
 | `filter` with `brightness()`, `contrast()` or `saturate()` | desktop | nothing changes; they work on Android. `blur()` and `grayscale()` work on both |
 | `filter` with `invert()`, `sepia()` or `hue-rotate()`, or a second function beside the first | both | nothing changes, and of two only the first counts; `opacity()` always does |
-| `filter: drop-shadow()` on a picture, or on anything without a background in the same rule | both | there is no shadow; use `box-shadow` for a box |
+| `filter: drop-shadow()` on a picture, or on anything whose rule gives no background and no `font-size` | both | there is no shadow; use `box-shadow` for a box, `text-shadow` for words |
 | An inset `box-shadow` that is blurred | desktop | it is not drawn; one without a blur is |
 | A dotted or a wavy underline | desktop | it is dashed |
-| `text-underline-offset`, how thick a line is, `word-spacing`, `font-variant: small-caps`, `font-stretch`, `writing-mode` | both | nothing changes |
+| `text-underline-offset`, how thick a line is, `word-spacing`, `font-variant` with `small-caps` or `tabular-nums`, `font-stretch`, `text-wrap: balance`, `writing-mode` | both | nothing changes |
+| An `outline` that stands apart from the edge on its inside: `outline: 2px solid; outline-offset: -6px` | both | it is drawn around the box; `-2px` works, and so does any `outline-offset` above 0 |
+| `fill`, `stroke` and the like in a rule, for an `<svg>` | both | the drawing has the colors of its attributes: `<path fill="red">`, or `fill="currentColor"` and a `color` |
 | `::first-letter` and `::first-line` | both | nothing changes; put a `<span>` around the letter |
 | `counter()` | both | it shows no number; an `<ol>` counts, or write the number |
 | `float` and `columns` | both | what is in them stands as without; use flexbox or a grid |
@@ -126,7 +130,8 @@ The small ones first.
   `lynx/window/computed-style.ts`. `IntersectionObserver` then knows what `overflow: hidden` cuts away.
 - **A pattern from a text.** Give the page a `RegExp` that spells out `\p{…}`, only when the app makes one with `u`. The lists are large.
 - **A part of an `<svg>` that is animated.** Draw the picture again for each frame, as a CSS `transition` on it does.
-- **To say so.** The build knows each style in this list, so it can name the file and the line of one that will not show.
+- **`fill` and `stroke` in a rule.** Note them for the page, as `color` is (`css-notes.ts`), write them into the drawing's text
+  (`elements/svg/drawing.ts`), and draw again when a class changes.
 
 ## To find out first
 

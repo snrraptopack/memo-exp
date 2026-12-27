@@ -8,7 +8,7 @@
  * | `window.matchMedia` | `match-media.ts` |
  * | `window.location` | `location.ts` |
  * | `window.getComputedStyle` | `computed-style.ts`, `transforms.ts` |
- * | `'gap' in element.style` | `style-names.ts` |
+ * | `'gap' in element.style` | `src/shared/style-names.ts` |
  * | `node instanceof HTMLElement`, `NodeList` | `element-types.ts` |
  * | `new CustomEvent()`, `event instanceof MouseEvent` | `event-types.ts` |
  * | `ResizeObserver`, `IntersectionObserver`, `MutationObserver` | `observers/` |

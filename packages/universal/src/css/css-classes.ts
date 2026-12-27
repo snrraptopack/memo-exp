@@ -34,8 +34,11 @@ export function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
   }
 
   if (node.type === 'PseudoClassSelector' && node.name === 'enabled') {
-    const disabled: CssNode = { type: 'Selector', children: new List<CssNode>().fromArray([{ type: 'ClassSelector', name: DISABLED_CLASS }]) };
-    return { type: 'PseudoClassSelector', name: 'not', children: new List<CssNode>().fromArray([{ type: 'SelectorList', children: new List<CssNode>().fromArray([disabled]) }]) };
+    return notOfClass(DISABLED_CLASS);
+  }
+
+  if (node.type === 'PseudoClassSelector' && node.name === 'optional') {
+    return notOfClass(attributeClass(notes, ATTRIBUTE_CLASS_PREFIX, 'required', null));
   }
 
   if (isAriaDisabled(node)) {
@@ -60,7 +63,7 @@ export function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
 
   if (node.type === 'PseudoClassSelector' && /^(?:(?:first|last|only|nth|nth-last)-(?:child|of-type)|empty)$/.test(node.name)) {
     const place = generate(node).slice(1);
-    if (/\sof\s/.test(place)) {
+    if (/\sof\b/.test(place)) {
       return null;
     }
     if (!notes.places.includes(place)) {
@@ -88,8 +91,15 @@ export function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
   return null;
 }
 
+/** `:not(.name)`, which a later step makes a class of its own of (`css-states.ts`). */
+function notOfClass(name: string): CssNode {
+  const listOf = (...nodes: CssNode[]) => new List<CssNode>().fromArray(nodes);
+  const selector: CssNode = { type: 'Selector', children: listOf({ type: 'ClassSelector', name }) };
+  return { type: 'PseudoClassSelector', name: 'not', children: listOf({ type: 'SelectorList', children: listOf(selector) }) };
+}
+
 /** What says no more than that an element has an attribute. */
-const ATTRIBUTE_STATES: Readonly<Record<string, string>> = { required: 'required', 'read-only': 'readonly' };
+const ATTRIBUTE_STATES: Readonly<Record<string, string>> = { required: 'required', 'read-only': 'readonly', link: 'href', 'any-link': 'href', open: 'open' };
 
 /**
  * Whether `node` is `[aria-disabled="true"]` (or `[aria-disabled=true]`): how a style selects a
@@ -137,6 +147,37 @@ export function idsAsClasses(ast: CssNode, notes: CssNotes, { id }: CssScale): v
       if (item !== null && list !== null) {
         const className = attributeClass(notes, ID_CLASS_PREFIX, 'id', node.name);
         classFor(node, className, id).forEach((one) => list.insertData(one, item));
+        list.remove(item);
+      }
+    },
+  });
+}
+
+/** What Lynx selects by itself, of what a selector may have after a `:`. All else is a class by the time that this is asked. */
+const KNOWN_PARTS = /^(?:active|root|placeholder|selection)$/;
+
+/**
+ * Take out the selectors that count for nothing here: `.lead::first-letter`. Lynx leaves out the whole rule for one that it
+ * does not know, and with it the others in the same list. The app need not have written them so: rules that say the same
+ * become one when the CSS is made short (`flatCss`).
+ */
+export function dropLostSelectors(ast: CssNode): void {
+  walk(ast, {
+    visit: 'Rule',
+    enter(rule, item, list) {
+      if (rule.prelude.type !== 'SelectorList' || item === null || list === null) {
+        return;
+      }
+      const { children } = rule.prelude;
+      children.forEach((selector, selectorItem) => {
+        const isLost = selector.type === 'Selector' && selector.children.some((part) => (
+          (part.type === 'PseudoClassSelector' || part.type === 'PseudoElementSelector') && !KNOWN_PARTS.test(part.name)
+        ));
+        if (isLost) {
+          children.remove(selectorItem);
+        }
+      });
+      if (children.isEmpty) {
         list.remove(item);
       }
     },

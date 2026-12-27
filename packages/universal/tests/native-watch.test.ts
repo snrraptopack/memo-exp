@@ -106,6 +106,22 @@ it('goes on after a mistake, with what was saved along with it', async () => {
   expect((await bothWays(['src/App.auwla'])).same).toBe(true);
 }, 120_000);
 
+it('follows a CSS file that a module imports, and what that one takes from another', async () => {
+  save('src/theme.css', "@import './sizes.css';\n.card { margin-top: 1313px }\n");
+  save('src/sizes.css', '.card { inset: 3px }\n');
+  save('src/Card.auwla', `import './theme.css';\n${CARD}`);
+  const added = await bothWays(['src/Card.auwla']);
+  expect([added.same, added.text.includes('1313px')]).toEqual([true, true]);
+
+  save('src/theme.css', "@import './sizes.css';\n.card { margin-top: 1919px }\n");
+  const own = await bothWays(['src/theme.css']);
+  expect([own.same, own.text.includes('1919px'), own.text.includes('1313px')]).toEqual([true, true, false]);
+
+  save('src/sizes.css', '.card { inset: 1717px }\n');
+  const taken = await bothWays(['src/sizes.css']);
+  expect([taken.same, taken.text.includes('1717px')]).toEqual([true, true]);
+}, 120_000);
+
 it('does not begin again for a comment', async () => {
   save('src/App.auwla', APP);
   save('src/Card.auwla', CARD);

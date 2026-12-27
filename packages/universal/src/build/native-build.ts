@@ -37,10 +37,11 @@ import { animatesByVariable, type CssContext } from '../css/css-context.ts';
 import { easeBetweenSteps } from '../css/css-easings.ts';
 import { movesTogether } from '../css/css-moves.ts';
 import { writesSums } from '../css/css-sums.ts';
-import { withFirstValues, withoutLayers } from '../css/css-cascade.ts';
+import { withoutLayers } from '../css/css-cascade.ts';
 import { scaleOf } from '../css/css-weights.ts';
-import { importsToRun, loadPagesWithTheApp, withNativeImports } from './module-imports.ts';
-import { cssContext, flatCss, toLynxCss } from '../css/lynx-css.ts';
+import { importedBy, importsToRun, loadPagesWithTheApp, withNativeImports } from './module-imports.ts';
+import { styleFilesOf, withFilesAt, type StyleFile, type StylePiece } from './style-files.ts';
+import { cssContext, plainCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
 import type { UsedByStyles } from '../../elements/element.ts';
 import type { NativeElement } from '../../elements/index.ts';
@@ -51,6 +52,7 @@ import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from '../native.ts';
 import { APIS_FOLDER, ELEMENTS_FOLDER, LYNX_FOLDER, packageFile } from '../package-folders.ts';
 import { usesDocument } from './script-names.ts';
+import { warnOfUnseen } from './unseen-styles.ts';
 import { withDashesSpelledOut, withPatternsKept } from './patterns.ts';
 import { withPlainExports } from './plain-exports.ts';
 import { withWaitedCalls } from './waited-calls.ts';
@@ -167,8 +169,9 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
   //    removed module leaves nothing behind.
   const application = nativeApplication(options, component);
   const build = await application.build();
-  const fonts = await fontsOf(build, root);
-  const compiled = compiledApp(build, root, fonts, options.fontsApart);
+  const styles = stylesOf(build, root, options.clientEntry);
+  const fonts = await fontsOf(styles, root);
+  const compiled = compiledApp(build, root, styles, fonts, options.fontsApart);
   rmSync(work, { recursive: true, force: true });
   for (const [path, text] of compiled.files) {
     writeFile(join(work, path), text);
@@ -393,9 +396,79 @@ function firstWeights(axes: string): string {
   return `page{font-variation-settings:"wght" 400${axes};--aw-bold:"wght" 700${axes}}`;
 }
 
+/** The styles of a compiled app, in `.auwla` files and in the CSS files it imports. */
+export interface AppStyles {
+  /** All of them, in the order a browser applies them, each with the file that it goes to. */
+  readonly sheets: readonly (StylePiece & { readonly path: string })[];
+  /** Where each CSS file goes that a module imports, by the module and by how it calls the file. */
+  readonly imported: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  /** Those that the browser's entry imports, `main.ts`, before the root component and after it. */
+  readonly byEntry: { readonly before: readonly string[]; readonly after: readonly string[] };
+  /** The module of that component, where the entry imports any. */
+  readonly component?: string;
+}
+
+/** The styles of an app that the compiler made something of. */
+export function stylesOf({ client }: ApplicationBuild, root: string, clientEntry?: string): AppStyles {
+  const sheets: AppStyles['sheets'][number][] = [];
+  const imported = new Map<string, ReadonlyMap<string, string>>();
+  const byEntry: { before: string[]; after: string[] } = { before: [], after: [] };
+  if (!client.ok) {
+    return { sheets, imported, byEntry };
+  }
+
+  const known = new Set<string>();
+  const add = ({ path, pieces }: StyleFile) => {
+    if (!known.has(path)) {
+      known.add(path);
+      sheets.push(...pieces.map((piece) => ({ ...piece, path })));
+    }
+    return path;
+  };
+  const entry = clientEntry === undefined ? undefined : toProjectPath(clientEntry);
+  const entryCode = entry === undefined ? '' : readFileSync(join(root, entry), 'utf8');
+  const ofEntry = entry === undefined ? new Map<string, StyleFile>() : styleFilesOf(entryCode, entry, root);
+  let component: string | undefined;
+  if (ofEntry.size > 0) {
+    // The native page has its own entry and mounts the component that this one does.
+    const order = importedBy(entryCode);
+    const { module } = findRootComponent(root, clientEntry!);
+    component = module;
+    const mounted = order.findIndex((specifier) => (importCandidates(specifier, entry!, ['.auwla']) ?? []).includes(module));
+    for (const [specifier, file] of ofEntry) {
+      const isBefore = order.indexOf(specifier) < mounted;
+      byEntry[isBefore ? 'before' : 'after'].push(file.path);
+      if (isBefore) {
+        add(file);
+      }
+    }
+  }
+
+  const own = new Map(Object.entries(client.css ?? {}));
+  const addOwn = (path: string, css: string) => {
+    const source = join(root, readPath(root, path.replace(/\.css$/, '')));
+    sheets.push({ path, source, css: withFilesAt(css, dirname(source), path, root) });
+    own.delete(path);
+  };
+  for (const [path, code] of Object.entries(client.output)) {
+    const files = styleFilesOf(code, path, root);
+    if (files.size > 0) {
+      imported.set(path, new Map([...files].map(([specifier, file]) => [specifier, add(file)])));
+    }
+    // What a module imports comes before its own `<style>`.
+    const css = own.get(`${path}.css`);
+    if (css !== undefined) {
+      addOwn(`${path}.css`, css);
+    }
+  }
+  own.forEach((css, path) => addOwn(path, css));
+  ofEntry.forEach((file) => add(file));
+  return { sheets, imported, byEntry, ...(component === undefined ? {} : { component }) };
+}
+
 /** The web fonts that the app links to. */
-export async function fontsOf({ client }: ApplicationBuild, root: string): Promise<readonly FontFile[]> {
-  return await projectFonts(root, client.ok ? Object.values(client.css ?? {}) : []);
+export async function fontsOf({ sheets }: Pick<AppStyles, 'sheets'>, root: string): Promise<readonly FontFile[]> {
+  return await projectFonts(root, sheets.map(({ css }) => css));
 }
 
 /**
@@ -413,7 +486,14 @@ export function withoutComments(code: string): string {
 const ROOM_AT_TOP = /\benv\(\s*safe-area-inset-top\b/;
 
 /** What the compiler made of the app, as Lynx needs it. Throws the app's mistake when it has one. */
-export function compiledApp({ client }: ApplicationBuild, root: string, fonts: readonly FontFile[] = [], fontsApart = false): CompiledApp {
+export function compiledApp(
+  build: ApplicationBuild,
+  root: string,
+  { sheets: written, imported, byEntry, component }: AppStyles = stylesOf(build, root),
+  fonts: readonly FontFile[] = [],
+  fontsApart = false,
+): CompiledApp {
+  const { client } = build;
   if (!client.ok) {
     const { error } = client;
     throw new Error(`auwla: the app did not compile for its native bundle.\n${readPath(root, error.path)}:${error.line}:${error.column}: ${error.message}`);
@@ -424,6 +504,8 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
     untold.forEach((place) => toldOf.add(place));
     console.warn(`auwla: a native page has no element for these tags, and shows what is in them as plain boxes:\n  ${untold.join('\n  ')}`);
   }
+
+  warnOfUnseen(written, root);
 
   // The compiled modules are free of side effects but for their CSS and the languages the page
   // carries, as the package of Lynx code declares its own (`package.json`): so the background
@@ -437,7 +519,7 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
   for (const [path, code] of Object.entries(client.output)) {
     const waited = withWaitedCalls(code, path);
     asks ||= waited.asks;
-    files.set(path, forLynx(waited.code, path, paths, root));
+    files.set(path, forLynx(waited.code, path, paths, root, imported.get(path)));
     for (const specifier of importsToRun(code)) {
       const module = (importCandidates(specifier, path, ['.auwla']) ?? []).find((candidate) => candidate in client.output);
       if (module !== undefined) {
@@ -446,16 +528,21 @@ export function compiledApp({ client }: ApplicationBuild, root: string, fonts: r
     }
   }
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
-  const written = Object.entries(client.css ?? {});
   const modules = Object.values(client.output).join('\n');
-  const plain = written.map(([, css]) => withFirstValues(flatCss(css)));
+  const plain = plainCss(written.map(({ css }) => css));
   const scale = scaleOf(plain);
   const together = easeBetweenSteps(movesTogether(withoutLayers(plain, scale), modules), modules);
-  const sheets = written.map(([path], index) => [path, together[index]!] as const);
+  const sheets = written.map(({ path }, index) => [path, together[index]!] as const);
   const axes = axesOf(fonts);
   const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family), axes, modules, scale);
   const native = sheets.map(([path, css]) => [path, toLynxCss(css, context)] as const);
-  native.forEach(([path, css]) => files.set(path, css));
+  // A file goes out together with what it took from others.
+  native.forEach(([path, css]) => files.set(path, `${files.get(path) ?? ''}${css}\n`));
+  // The native page mounts the root component itself, so that one brings what `main.ts` imports beside it.
+  if (component !== undefined) {
+    const importing = (styles: readonly string[]) => styles.map((style) => `import ${JSON.stringify(pathBetween(component, style))};\n`).join('');
+    files.set(component, `${importing(byEntry.before)}${files.get(component) ?? ''}\n${importing(byEntry.after)}`);
+  }
 
   if (fonts.length > 0) {
     files.set(FONTS_MODULE, `${fontsApart ? '' : fontStyles(fonts)}\n${firstWeights(axes)}\n`);
@@ -571,8 +658,15 @@ function toProjectPath(path: string): string {
  * - **Imports of what the compiler did not write**, such as a picture beside the module, point at
  *   the project's own file: the module now sits in `.auwla/native/`, where the picture is not.
  */
-function forLynx(code: string, path: string, compiled: ReadonlySet<string>, root: string): string {
+function forLynx(code: string, path: string, compiled: ReadonlySet<string>, root: string, styles?: ReadonlyMap<string, string>): string {
   return withNativeImports(loadPagesWithTheApp(code), (specifier) => {
+    const style = styles?.get(specifier);
+    if (style !== undefined) {
+      return pathBetween(path, style);
+    }
+    if (!/^\.\.?\//.test(specifier)) {
+      return undefined;
+    }
     // The compiler's own reading of the import: `./places` may be `./places.ts`, and so on.
     const candidates = importCandidates(specifier, path, ['.auwla']) ?? [];
     if (candidates.some((candidate) => compiled.has(candidate))) {
@@ -580,6 +674,12 @@ function forLynx(code: string, path: string, compiled: ReadonlySet<string>, root
     }
     return nativeFile(join(root, posix.normalize(posix.join(posix.dirname(path), specifier)))).replaceAll('\\', '/');
   });
+}
+
+/** How a module at `path` calls the file at `target`: `./theme.css`. */
+function pathBetween(path: string, target: string): string {
+  const way = posix.relative(posix.dirname(path), target);
+  return way.startsWith('.') ? way : `./${way}`;
 }
 
 /** What a module waits with for the first pages' data, which only an app with a `$routed` does. */

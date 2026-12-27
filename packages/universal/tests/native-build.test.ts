@@ -100,7 +100,7 @@ it('leaves an import that an app shows in its text as it is', () => {
     '// import("./a.js")',
     '',
   ].join('\n');
-  const nativeOf = (code: string) => withNativeImports(loadPagesWithTheApp(code), (specifier) => `/app/${specifier}`);
+  const nativeOf = (code: string) => withNativeImports(loadPagesWithTheApp(code), (specifier) => (specifier.startsWith('.') ? `/app/${specifier}` : undefined));
   expect(nativeOf(shown)).toBe(shown);
   expect(nativeOf(`import '@auwla/runtime/hydrate';\nimport a from './a.png';\nexport { b } from "../b.svg";\nimport c from 'c';\n${shown}`))
     .toBe(`import a from "/app/./a.png";\nexport { b } from "/app/../b.svg";\nimport c from 'c';\n${shown}`);

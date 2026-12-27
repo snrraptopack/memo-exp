@@ -13,6 +13,27 @@ it('writes a shorthand Lynx does not know as the properties it stands for', () =
   expect(native('padding-block-start', 'calc(1px + 2px)')).toEqual(['padding-top: calc(1px + 2px)']);
 });
 
+it('writes a border by the side it is on', () => {
+  expect(native('border-block', '1px solid gray')).toEqual(['border-top: 1px solid gray', 'border-bottom: 1px solid gray']);
+  expect(native('border-inline-start', '2px dashed red')).toEqual(['border-left: 2px dashed red']);
+  expect(native('border-block-end-color', 'red')).toEqual(['border-bottom-color: red']);
+});
+
+it('has another word where Lynx knows only that one', () => {
+  expect(native('overflow', 'clip')).toEqual(['overflow: hidden']);
+  // More than once, as one that remembers where it stopped would miss the second.
+  expect(native('overflow', 'clip')).toEqual(['overflow: hidden']);
+  expect(native('letter-spacing', 'normal')).toEqual(['letter-spacing: 0px']);
+  expect(native('justify-content', 'right')).toEqual(['justify-content: end']);
+  expect(native('text-wrap', 'nowrap')).toEqual(['white-space: nowrap']);
+  expect(native('clip', 'rect(0, 0, 0, 0)')).toEqual(['opacity: 0']);
+  expect(native('clip', 'auto')).toEqual(['opacity: 1']);
+});
+
+it('has a gradient for the words said apart from the gradient', () => {
+  expect(native('background', 'linear-gradient(red, blue) text')).toEqual(['background: linear-gradient(red, blue)', 'background-clip: text']);
+});
+
 it('gives a size and its limits for min(), max() and clamp()', () => {
   expect(native('width', 'min(100%, 420px)')).toEqual(['width: 420px', 'max-width: 100%']);
   expect(native('height', 'max(50%, 20px)')).toEqual(['height: 50%', 'min-height: 20px']);

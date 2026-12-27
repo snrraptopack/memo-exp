@@ -1020,7 +1020,7 @@ seconds: Lynx knows such a font by its address, here the whole font as text, and
 `lynx-css.ts` puts three more things in Lynx's words:
 
 - `font`, which Lynx does not have, as `font-style`, `font-weight`, `font-size`, `line-height` and `font-family`.
-- `font-family: inherit` is left out, for Lynx looks for a font of that name.
+- `font-family: inherit` is never left as it is, for Lynx looks for a font of that name ([below](#words-that-any-property-takes-and-questions)).
 - Of a list that begins with a font the app brings, only that one stays, in variables too. The desktop's text field takes a whole list for
   the name of one font (`EditableView::SetFontFamily`). Letters the font does not have still come from the system's.
 
@@ -1030,6 +1030,37 @@ A `rem` is 16 pixels, as `initial-values.css` sets on the page; Lynx's own is 14
 `aspect-ratio: auto` mean nothing to Lynx, and what a rule for smaller windows said stayed. They are written as `linear`, a very large size
 and `-1`. The desktop's Lynx does not know the window's size before the first layout, so the host sends it (`StartData.size`): the page was
 built for a window of no width first, and then again.
+
+### Words that any property takes, and questions
+
+`plainCss` (`src/css/lynx-css.ts`) comes before all other steps. It is given all of the app's styles at once:
+
+- **`inherit`, `initial`, `unset`, `revert`** (`css-keywords.ts`). Lynx passes over them, for every property. `initial` is written as the
+  value it stands for. `inherit` becomes a variable, `var(--aw-its-font-weight, normal)`, which each rule that says such a property sets
+  too, as variables do pass on. Only what some rule inherits has one, and none is needed for `button { font: inherit }`, as a text takes its
+  letters from around it anyway. If one rule gives an element a value and another says `inherit`, the variable has the first one's value.
+- **`@supports`** (`css-supports.ts`) is answered by the build. Lynx is asked about what the app wrote, and said no to much of what the
+  build puts in other words.
+- **Prefixes** (`css-names.ts`): `-webkit-mask-image` is `mask-image`, and `isolation: isolate` a `z-index` of 0.
+
+**Lynx leaves out a whole rule for one selector that it does not know**, and Lightning CSS joins rules that say the same:
+`.lead::first-letter, .title { color: red }`. So such selectors are taken out of their rule (`dropLostSelectors`).
+
+### CSS files
+
+`style-files.ts` reads the CSS files that modules import, a package's too, and gives each to the same steps as a component's
+`<style>`. What one file takes with `@import` is a piece of its own, so each line keeps its number. A package's go to `package-styles/`,
+as the bundler would look for packages themselves in a folder `node_modules`.
+
+### Say which styles will not show
+
+`unseen-styles.ts` names the file and the line, and `css-unseen.ts` decides. **It is not a list of what Lynx lacks.** It gives each style to
+the same steps as the build, and looks at what comes out: a property that Lynx draws (`src/shared/style-names.ts`), or a note for the page. So
+a style that the build learns to say is no longer named, with nothing to change there.
+
+Two short lists are needed besides: what has no look at all (`SAYS_NOTHING`), and the values that Lynx takes and does not show
+(`NOT_AS_WRITTEN`). Keep the second in step with [What does not work yet](../verse/reference/limits.md#tags-styles-and-motion), and read
+`style-names.ts` anew with each version of Lynx.
 
 ### Elements made by a call
 

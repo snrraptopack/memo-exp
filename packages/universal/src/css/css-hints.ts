@@ -169,7 +169,7 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
       color = { value: value.trim(), important: node.important !== false && node.important !== undefined };
     } else if (/^overflow(?:-[xy])?$/.test(node.property) && /auto|scroll/.test(value)) {
       hint.scroll = node.property === 'overflow-x' ? 'x' : 'y';
-    } else if (node.property === 'text-align') {
+    } else if (node.property === 'text-align' && !value.startsWith('var(')) {
       hint.align = value;
     } else if (node.property === 'grid-template-columns') {
       const [, sort, least, unit] = AS_MANY_AS_FIT.exec(value) ?? [];

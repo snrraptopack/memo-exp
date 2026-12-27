@@ -17,7 +17,7 @@ All of it is in [lynx/window/](../packages/universal/lynx/window/index.ts):
 | `html-element.ts` | `<html>`, which Lynx has no element for |
 | `navigator.ts` | The network and the languages. What needs the phone is in `apis/`, a folder for each |
 | `match-media.ts`, `location.ts` | `matchMedia`, `location` |
-| `computed-style.ts`, `transforms.ts`, `style-names.ts` | `getComputedStyle`, and which styles `element.style` has |
+| `computed-style.ts`, `transforms.ts` | `getComputedStyle`. Which styles `element.style` has is in `src/shared/style-names.ts` |
 | `element-types.ts`, `event-types.ts` | `HTMLElement`, `NodeList`, `CustomEvent`, `MouseEvent` and the like |
 | `observers/` | `ResizeObserver`, `IntersectionObserver`, `MutationObserver` |
 | `device.ts`, `host-news.ts`, `outside-events.ts` | How things are now, what the host says of it, and events that go on from the page to `document` |
