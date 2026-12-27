@@ -15,7 +15,7 @@ interface Chat {
 const chat = (): Chat => ({ title: 'Ama', messages: [{ id: 1, text: 'Hi' }, { id: 2, text: 'Hello' }] });
 
 /** How often a reader of `value`'s data was told to run again. */
-function reader(value: ResolvedValue<Chat>): { readonly runs: number } {
+function reader<T>(value: ResolvedValue<T>): { readonly runs: number } {
   const state = { runs: 0 };
   const computation = createComputation(() => {
     state.runs++;
@@ -118,7 +118,9 @@ describe('readers of the data', () => {
 
     const load = () => Promise.resolve(answer());
 
-    for (const start of [() => $fetch<Chat>('/chat'), () => runtime.$read(load(), load)]) {
+    const starts: readonly (() => unknown)[] = [() => $fetch<Chat>('/chat'), () => runtime.$read(load(), load)];
+
+    for (const start of starts) {
       title = 'Ama';
       const value = runWithDataRuntime(runtime, start) as unknown as ResolvedValue<Chat>;
       const tracked = $track(value);
@@ -137,7 +139,47 @@ describe('readers of the data', () => {
       expect(readResolvedValue(value).title).toBe('Kofi');
     }
   });
+
+  it('do not run again as a refresh gives the same text, number or nothing', async () => {
+    for (const answer of [1, 'word', null, true]) {
+      const { value, page, refresh } = await loaded<unknown>(() => answer);
+
+      await refresh();
+      expect(page.runs).toBe(0);
+      expect(readResolvedValue(value)).toBe(answer);
+    }
+  });
+
+  it('get an answer whose getter throws, which is never called', async () => {
+    let called = 0;
+    const answers = () => ({
+      get value(): number {
+        called++;
+        throw new Error('unexpected read');
+      },
+    });
+    const { value, page, refresh, tracked } = await loaded(answers);
+    const before = readResolvedValue(value);
+
+    await refresh();
+    expect(tracked.refreshing).toBe(false);
+    expect(tracked.error).toBe(null);
+    expect(readResolvedValue(value)).not.toBe(before);
+    expect(page.runs).toBe(1);
+    expect(called).toBe(0);
+  });
 });
+
+/** A `$read` that has its first answer, with a reader of it. */
+async function loaded<T>(answer: () => T) {
+  const load = () => Promise.resolve(answer());
+  const runtime = createDataRuntime({ baseURL: 'http://localhost/' });
+  const value = runWithDataRuntime(runtime, () => runtime.$read(load(), load)) as unknown as ResolvedValue<T>;
+  const tracked = $track(value);
+
+  await waitFor(() => expect(tracked.pending).toBe(false));
+  return { value, tracked, page: reader(value), refresh: () => tracked.refresh() };
+}
 
 describe('keepEqual', () => {
   const kept = (current: unknown, next: unknown) => keepEqual(current, next) === current;
@@ -161,6 +203,25 @@ describe('keepEqual', () => {
     expect(kept({ zero: 0 }, { zero: -0 })).toBe(false);
   });
 
+  it('takes what differs in what a loop over it does not show', () => {
+    const mark = Symbol('mark');
+    expect(kept([undefined], new Array(1))).toBe(false);
+    expect(kept({ [mark]: 1 }, { [mark]: 2 })).toBe(false);
+    expect(kept({ [mark]: 1 }, {})).toBe(false);
+    expect(kept(Object.assign([1], { total: 1 }), Object.assign([1], { total: 2 }))).toBe(false);
+    expect(kept(Object.defineProperty({}, 'id', { value: 1 }), { id: 1 })).toBe(false);
+  });
+
+  it('takes what it cannot look into without running its code', () => {
+    let ran = 0;
+    const lazy = () => ({ get value() { ran++; return 1; } });
+    const shy = () => new Proxy({}, { ownKeys() { throw new Error('no'); } });
+    expect(kept(lazy(), lazy())).toBe(false);
+    expect(kept({ inner: lazy() }, { inner: lazy() })).toBe(false);
+    expect(ran).toBe(0);
+    expect(kept(shy(), shy())).toBe(false);
+  });
+
   it('takes an object it cannot look into', () => {
     class Money {
       constructor(readonly amount: number) {}
@@ -173,6 +234,11 @@ describe('keepEqual', () => {
     const one = { n: 1 };
     expect(kept([one, one], [{ n: 1 }, { n: 1 }])).toBe(false);
     expect(kept([{ n: 1 }, { n: 1 }], [one, one])).toBe(false);
+    // Also where both sides hold it, or hold what it is in.
+    expect(kept([one, one], [one, { n: 1 }])).toBe(false);
+    const holder = { one };
+    expect(kept([holder, one], [holder, { n: 1 }])).toBe(false);
+    expect(kept([holder, one], [holder, one])).toBe(true);
 
     const ring = (): unknown[] => {
       const list: unknown[] = [];

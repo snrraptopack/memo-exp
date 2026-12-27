@@ -91,8 +91,11 @@ connection that opens again sends such ones, so each reader of its data ran agai
 An answer equal to the data that is there leaves that data in place
 ([same-data.ts](../../packages/data/src/same-data.ts)), so its readers do not run either.
 It is compared with the data as the app has edited it: an answer that undoes an edit
-is taken. Dates, maps and sets are looked into. Any other class of object is taken as new,
-as is data in which one object stands in two places on one side only.
+is taken. Dates, maps and sets are looked into. Whatever cannot be seen for certain is taken as new,
+which costs a reader one more run and is never wrong: any other class of object, data in which one
+object stands in two places on one side only, an empty place in a list against `undefined`, and an
+object with a getter. No getter is called for this: the app has not asked for what it gives, and one
+that threw left the read refreshing for ever (until 2026-12-27).
 Known limit: uncompiled code that edits a source's data outside any observed call, with an
 edit nothing was told of, no longer shows by the next answer if that answer has the same edit.
 Tests: `packages/data/tests/same-data.test.ts`.

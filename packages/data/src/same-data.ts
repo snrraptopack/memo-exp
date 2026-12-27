@@ -7,11 +7,27 @@
  *
  * The comparison is with the data as it is now, with what the app edited in it. An answer that undoes an edit differs
  * from it, and is taken.
+ *
+ * Only what nobody could tell from the answer is kept. Whatever cannot be seen for certain counts as different, which
+ * costs a reader one more run: the answer is right either way.
  */
 
 /** `current` if `next` is equal to it in all it holds, and otherwise `next`. */
 export function keepEqual<T>(current: T, next: T): T {
-  return isEqual(current, next, new Map(), new Map()) ? current : next;
+  if (Object.is(current, next)) {
+    return current;
+  }
+  try {
+    return isEqual(current, next, new Map(), new Map()) ? current : next;
+  } catch {
+    // It cannot be looked into: a proxy whose traps throw, or data too deep to follow.
+    return next;
+  }
+}
+
+/** Whether an answer is the very object that is there, which may have been added to since. Text and numbers cannot be. */
+export function isSameObject(current: unknown, next: unknown): boolean {
+  return Object.is(current, next) && (typeof next === 'object' && next !== null || typeof next === 'function');
 }
 
 /** The objects of the one side that were met, each with the one that stood in its place on the other. */
@@ -22,13 +38,11 @@ type Met = Map<object, object>;
  * what an answer is made of. Any other object is equal only to itself, as what it holds cannot be seen.
  *
  * Two places that hold the same object must do so on both sides (`Met`): an edit in one place then shows in the other.
+ * So an object both sides hold is followed as well, for what it holds may stand elsewhere too.
  */
 function isEqual(left: unknown, right: unknown, metLeft: Met, metRight: Met): boolean {
-  if (Object.is(left, right)) {
-    return true;
-  }
   if (typeof left !== 'object' || typeof right !== 'object' || left === null || right === null) {
-    return false;
+    return Object.is(left, right);
   }
   if (metLeft.has(left) || metRight.has(right)) {
     return metLeft.get(left) === right && metRight.get(right) === left;
@@ -41,47 +55,49 @@ function isEqual(left: unknown, right: unknown, metLeft: Met, metRight: Met): bo
   if (kind !== Object.getPrototypeOf(right)) {
     return false;
   }
-  if (kind === Array.prototype) {
-    return areEqual(left as unknown[], right as unknown[], metLeft, metRight);
-  }
-  if (kind === Object.prototype || kind === null) {
-    return haveEqualFields(left as Fields, right as Fields, metLeft, metRight);
+  if (kind === Array.prototype || kind === Object.prototype || kind === null) {
+    return Array.isArray(left) === Array.isArray(right) && haveEqualFields(left, right, metLeft, metRight);
   }
   if (kind === Date.prototype) {
-    return Object.is((left as Date).getTime(), (right as Date).getTime());
+    return Object.is((left as Date).getTime(), (right as Date).getTime()) && haveEqualFields(left, right, metLeft, metRight);
   }
   if (kind === Map.prototype || kind === Set.prototype) {
-    return areEqual([...left as Iterable<unknown>], [...right as Iterable<unknown>], metLeft, metRight);
+    return haveEqualFields([...left as Iterable<unknown>], [...right as Iterable<unknown>], metLeft, metRight)
+      && haveEqualFields(left, right, metLeft, metRight);
   }
-  return false;
+  return left === right;
 }
 
-type Fields = Readonly<Record<string, unknown>>;
+/**
+ * The same fields with equal values, and in the same order, which a page that lists them shows. An empty place in a
+ * list is no field, and one that holds `undefined` is.
+ *
+ * A getter is never called: it may throw, or do something, and the app has not asked for it. What it would give cannot
+ * be seen then, so objects with one are different.
+ */
+function haveEqualFields(left: object, right: object, metLeft: Met, metRight: Met): boolean {
+  const keys = Reflect.ownKeys(left);
+  const others = Reflect.ownKeys(right);
 
-/** The same fields with equal values, and in the same order, which a page that lists them shows. */
-function haveEqualFields(left: Fields, right: Fields, metLeft: Met, metRight: Met): boolean {
-  const names = Object.keys(left);
-  const others = Object.keys(right);
-
-  if (names.length !== others.length) {
+  if (keys.length !== others.length) {
     return false;
   }
-  for (let index = 0; index < names.length; index++) {
-    const name = names[index]!;
+  for (let index = 0; index < keys.length; index++) {
+    const key = keys[index]!;
 
-    if (name !== others[index] || !isEqual(left[name], right[name], metLeft, metRight)) {
+    if (key !== others[index]) {
       return false;
     }
-  }
-  return true;
-}
+    const field = Object.getOwnPropertyDescriptor(left, key);
+    const other = Object.getOwnPropertyDescriptor(right, key);
 
-function areEqual(left: readonly unknown[], right: readonly unknown[], metLeft: Met, metRight: Met): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index++) {
-    if (!isEqual(left[index], right[index], metLeft, metRight)) {
+    if (field === undefined || other === undefined || !('value' in field) || !('value' in other)) {
+      return false;
+    }
+    if (field.enumerable !== other.enumerable || field.writable !== other.writable) {
+      return false;
+    }
+    if (!isEqual(field.value, other.value, metLeft, metRight)) {
       return false;
     }
   }

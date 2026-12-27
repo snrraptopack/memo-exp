@@ -29,7 +29,7 @@ import {
   readResourceWritten,
   subscribeReadResource,
 } from './read-resource';
-import { keepEqual } from './same-data';
+import { isSameObject, keepEqual } from './same-data';
 import {
   abortable,
   abortReason,
@@ -240,7 +240,7 @@ class FetchEntry {
   private taken(answer: unknown): unknown {
     if (!this.hasData) return answer;
     // A stream may add to the object it gave and give it again.
-    if (Object.is(this.snapshot.data, answer)) this.written = {};
+    if (isSameObject(this.snapshot.data, answer)) this.written = {};
     return keepEqual(this.snapshot.data, answer);
   }
 

@@ -1,7 +1,7 @@
 import { RequestError } from './errors';
 import { SnapshotNotifier } from './notifications';
 import { registerDataRuntimeProvider } from './runtime-lifetime';
-import { keepEqual } from './same-data';
+import { isSameObject, keepEqual } from './same-data';
 import type { CoreDataRuntime } from './runtime-core';
 import type { DataRuntime, FetchResource, ResourceListener, ResourceSnapshot } from './types';
 
@@ -76,7 +76,7 @@ class ReadController<T> {
 
         if (this.refreshing) {
           // The same object may have been added to since. An equal one leaves what is there (`same-data.ts`).
-          if (Object.is(this.data, result)) this.written = {};
+          if (isSameObject(this.data, result)) this.written = {};
           result = keepEqual(this.data as Awaited<T>, result);
         }
         this.data = result;
