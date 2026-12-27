@@ -20,12 +20,34 @@ import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes, type ViewHole } from './template';
 import { emitPrintedFill } from './printed-fill';
 import { emitSites, renderOwner, type SitesContext } from './sites';
-import { buildPrintSpec, siteValue } from './render-value';
+import { addProperty, buildPrintSpec, siteValue } from './render-value';
+import { emitFlatProgram, emitTextProgram, type RegionNames } from './text';
+import { findAll } from '../syntax';
 import { destructuredProps, memberPropAccesses } from '../../features/components/plan';
 import { needsPropertyName } from '../../features/components/dom';
 import { emitMutations, seenEdits } from '../../features/handlers/mutations';
 
 type BlockStatement = Extract<Statement, { type: 'BlockStatement' }>;
+
+/** A row's routed comparisons (`RowListPlan.routes`), each reading its binding without tracking it. */
+export function untrackedRoutes(plan: RowListPlan, context: Pick<SitesContext, 'names' | 'versions'>): ReadonlyMap<Node, Node> {
+  const untracked = new Map<Node, Node>();
+  for (const route of plan.routes) {
+    const binding = route.binding.binding;
+    const local = context.versions.has(route.binding);
+    const peek = local ? expression(binding.name)
+      : expression('$$peek()', { peek: context.names.of(binding.declarations[0]!, `_peek_${binding.name}`) });
+    // The compiled row reads without tracking; preserve original operand order.
+    const onLeft = binding.references.some((reference) => reference.node === route.node.left);
+    const comparison = b.BinaryExpression({
+      operator: route.node.operator,
+      left: onLeft ? peek : route.node.left,
+      right: onLeft ? route.node.right : peek,
+    });
+    untracked.set(route.node, comparison);
+  }
+  return untracked;
+}
 
 /**
  * `const list = createRowList(anchor, owner, key, create);`, declared before the site is evaluated.
@@ -46,23 +68,8 @@ export function emitRowList(
   readonly init: readonly Statement[];
 } {
   const { names, runtime } = context;
-  const replacements = new Map(context.replacements);
-  const untracked = new Map<Node, Node>();
-  for (const route of plan.routes) {
-    const binding = route.binding.binding;
-    const local = context.versions.has(route.binding);
-    const peek = local ? expression(binding.name)
-      : expression('$$peek()', { peek: names.of(binding.declarations[0]!, `_peek_${binding.name}`) });
-    // The compiled row reads without tracking; preserve original operand order.
-    const onLeft = binding.references.some((reference) => reference.node === route.node.left);
-    const comparison = b.BinaryExpression({
-      operator: route.node.operator,
-      left: onLeft ? peek : route.node.left,
-      right: onLeft ? route.node.right : peek,
-    });
-    untracked.set(route.node, comparison);
-    replacements.set(route.node, comparison);
-  }
+  const untracked = untrackedRoutes(plan, context);
+  const replacements = new Map([...context.replacements, ...untracked]);
   const rowContext = { ...context, replacements };
   const list = names.of(plan.call, '_rowList');
   const params = plan.entries !== undefined
@@ -295,6 +302,10 @@ export function emitRowList(
 /** A compiled leaf row. Its entry has a `dispose` only when there is something to dispose. */
 interface RowFactory {
   readonly name: string;
+  /** In a server program, the row's text program (`text.ts`): its values are the props, or their object. */
+  readonly text: string;
+  /** The same for a row that needs no view of its own (`emitFlatProgram`), or `null`. */
+  flat: string;
   readonly positional: boolean;
   readonly invalidates: boolean;
   disposes: boolean;
@@ -415,6 +426,7 @@ export class RowComponents {
     const slots = emitNodes(component.template, component.sites, {
       names, runtime, document, namespace,
     });
+    const regions: RegionNames = new Map();
     const emitted = emitSites(
       {
         sites: component.sites,
@@ -426,6 +438,7 @@ export class RowComponents {
         localListeners: call.localListeners, owner, rowComponents: this,
         versions: new Map(), replacements: handlers.replacements,
         ref: slots.ref, hole: slots.hole, rows: true, once: undefined,
+        regions,
         ...(needsLeafComp ? { leafRerun: rerun } : {}),
       },
     );
@@ -470,6 +483,30 @@ export class RowComponents {
         }
       }
     }
+    if (names.server) {
+      addProperty(decl, 'text', emitTextProgram(component.template, { sites: component.sites }, {
+        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, regions,
+      }, {
+        values: nextValues,
+        before: [
+          // Each prop's variable, which `receive` gives its value.
+          ...propDeclarations.flatMap((entry) => declaredNames([entry]).map((local) => statement('let $$local;', { local }))),
+          ...handlers.declarations.map((entry) => copy(entry)),
+          ...component.setup.map((local) => copy(local, handlers.replacements)),
+        ],
+        receive: receive.map((entry) => copy(entry)),
+        unused: declaredNames(component.setup),
+      }));
+      const flat = component.mutations.length > 0 ? null : emitFlatProgram(component.template, { sites: component.sites }, {
+        names, runtime, replacements: handlers.replacements, versions: new Map(), regions,
+      }, (given, offset) => [
+        ...propDeclarations.flatMap((entry) => declaredNames([entry]).map((local) => statement('let $$local;', { local }))),
+        // `receive` reads a whole capture: a value shown alone starts at 0.
+        statement('const $$next = $$offset === 0 ? $$given : $$given.slice($$offset);', { next: nextValues, given, offset }),
+        ...receive.map((entry) => copy(entry)),
+      ]);
+      if (flat !== null && !readsAny(flat, declaredNames(component.setup))) addProperty(decl, 'flat', flat);
+    }
     this.declarations.push(decl);
   }
 
@@ -508,7 +545,7 @@ export class RowComponents {
     const { names, runtime } = this;
     const name = names.fresh(`_${is.FunctionDeclaration(fn) && fn.id !== null ? fn.id.name : 'component'}_row`);
     // Registered before its sites are compiled, so a row that shows itself ends here.
-    const factory: RowFactory = { name, positional, invalidates, disposes: false };
+    const factory: RowFactory = { name, text: names.server ? names.fresh(`${name}Text`) : '', flat: 'null', positional, invalidates, disposes: false };
     factories.set(signature, factory);
     const props = param !== undefined && is.Identifier(param) ? param.name : names.fresh('_props');
     const fields = (param === undefined ? null : destructuredProps(param)) ?? [];
@@ -584,10 +621,12 @@ export class RowComponents {
     const handlers = emitMutations(component.mutations, new Map(), names, runtime, null, replacements, {
       notifiers: new Map(component.state.map((binding) => [binding, invalidate])),
     });
+    const regions: RegionNames = new Map();
     const context: SitesContext = {
       names, runtime, batch, entity, id, document, namespace, localListeners, owner,
       rowComponents: this,
       versions: new Map(), replacements: handlers.replacements, ref: () => '', rows: true,
+      regions,
     };
     const sites = withScalarText(component.sites, scalarText);
 
@@ -678,8 +717,58 @@ export class RowComponents {
       }
     }
     this.declarations.push(declaration);
+    if (names.server) {
+      const values = names.fresh('_values');
+      const program = emitTextProgram(component.template, { sites }, {
+        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, regions,
+      }, {
+        values,
+        before: [
+          ...(invalidates ? [statement('const $$invalidate = () => {};', { invalidate })] : []),
+          ...(positional
+            ? [...positionalParams.map((local) => statement('let $$local;', { local })), ...propDeclarations.map((entry) => copy(entry))]
+            : [statement('let $$props;', { props }), ...fields.map(({ local }) => statement('let $$local;', { local: local.name }))]),
+          ...handlers.declarations.map((entry) => copy(entry)),
+          ...component.setup.map((local) => copy(local, handlers.replacements)),
+        ],
+        receive: positional
+          ? [
+            ...nextParams.map((next, index) => statement('const $$next = $$values[$$index];', { next, values, index: numberLiteral(index) })),
+            ...receive.map((entry) => copy(entry)),
+          ]
+          : [
+            statement('$$props = $$values[0];', { props, values }),
+            ...fields.map(({ key, local }) => statement('$$local = $$props[$$key];', { local: local.name, props, key: stringLiteral(key) })),
+          ],
+        unused: declaredNames(component.setup),
+      });
+      this.declarations.push(statement('const $$name = $$program;', { name: factory.text, program }));
+      const flat = !positional || component.mutations.length > 0 ? null : emitFlatProgram(component.template, { sites }, {
+        names, runtime, replacements: handlers.replacements, versions: new Map(), regions,
+      }, (given, offset) => [
+        ...positionalParams.map((local, index) => statement('let $$local = $$given[$$offset + $$index];', {
+          local, given, offset, index: numberLiteral(index),
+        })),
+        ...propDeclarations.map((entry) => copy(entry)),
+      ]);
+      if (flat !== null && !readsAny(flat, declaredNames(component.setup))) {
+        factory.flat = names.fresh(`${name}Flat`);
+        this.declarations.push(statement('const $$name = $$flat;', { name: factory.flat, flat }));
+      }
+    }
     return factory;
   }
+}
+
+/** Whether `node` reads one of `names`. */
+function readsAny(node: Node, names: readonly string[]): boolean {
+  return names.length > 0 && findAll(node, 'Identifier').some((identifier) => names.includes(identifier.name));
+}
+
+/** The names a leaf's setup declares, its listeners: a page written as text attaches none of them. */
+function declaredNames(setup: readonly Statement[]): string[] {
+  return setup.flatMap((entry) => is.VariableDeclaration(entry)
+    ? entry.declarations.flatMap(({ id }) => is.Identifier(id) ? [id.name] : []) : []);
 }
 
 /**

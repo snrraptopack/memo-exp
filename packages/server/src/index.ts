@@ -114,6 +114,12 @@ export interface RenderOptions {
    * clean HTML for hosts that never hydrate.
    */
   markers?: boolean;
+  /**
+   * @internal Write the page as text (`runtime/src/text-view.ts`). A renderer that gives a page
+   * whole sets it itself; `renderToString`, which a build runs to see what a page attaches, only
+   * when it is asked.
+   */
+  text?: boolean;
 }
 
 export { escapeJsonForScriptTag } from './json-script';

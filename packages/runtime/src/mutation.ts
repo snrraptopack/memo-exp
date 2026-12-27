@@ -962,14 +962,16 @@ const forgetTouchable = new FinalizationRegistry<WeakRef<object>>((reference) =>
 });
 /**
  * The live application runtimes. Each is told what changed: any of them may read touchable data,
- * a package's object included, whichever runtime first made it touchable.
+ * a package's object included, whichever runtime first made it touchable. An array, not a `Set`,
+ * which would keep finished server renders alive (`pendingResets`, `build-scope.ts`).
  */
-const liveRuntimes = new Set<ApplicationRuntime>([getActiveApplicationRuntime()]);
+const liveRuntimes: ApplicationRuntime[] = [getActiveApplicationRuntime()];
 onRuntimeCreated((runtime) => {
-  liveRuntimes.add(runtime);
+  liveRuntimes.push(runtime);
 });
 onRuntimeDisposed((runtime) => {
-  liveRuntimes.delete(runtime);
+  const at = liveRuntimes.lastIndexOf(runtime);
+  if (at >= 0) liveRuntimes.splice(at, 1);
 });
 /** Reads of package imports and of globals no host defines, read again at each check. */
 const foreignSources: (() => readonly unknown[])[] = [];
@@ -1111,7 +1113,8 @@ function checkTouchable(): void {
   }
   if (changed.size === 0) return;
   for (const object of changed) stamp(object);
-  for (const runtime of liveRuntimes) {
+  // Copied: what an application runs when it hears of a change can start or end one.
+  for (const runtime of [...liveRuntimes]) {
     runInApplicationRuntime(runtime, () => notifyAliases({ one: null, many: changed }, { kind: 'unknown' }));
   }
 }

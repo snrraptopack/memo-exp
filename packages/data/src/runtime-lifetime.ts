@@ -92,6 +92,14 @@ export async function settleDataRuntimeSources(runtime: object, timeoutMs?: numb
   }
 }
 
+/** Whether any request is under way: a page written as text looks after each evaluation. */
+export function dataRuntimeWaits(runtime: object): boolean {
+  for (const provider of lifetime(runtime).providers) {
+    for (const _work of provider.pending()) return true;
+  }
+  return false;
+}
+
 /** A server function that waits for nothing answers its page in about ten. */
 const TURNS_WITHOUT_TIMER = 32;
 

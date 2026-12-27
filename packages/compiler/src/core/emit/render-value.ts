@@ -8,6 +8,7 @@ import type { SiteNotes } from './site-notes';
 import { emitNodes, inheritedNodes } from './template';
 import { emitPrintedFill, type PrintedFill, type PrintedListInfo } from './printed-fill';
 import { emitSites } from './sites';
+import { emitFlatProgram, emitTextProgram, type RegionNames } from './text';
 
 export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, notes?: SiteNotes) {
   const program = names.fresh('_renderProgram');
@@ -46,6 +47,7 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
   // every site's DOM write is emitted once instead of twice.
   const unified = !names.server && !sourceValues && notes === undefined && canUnifyRenderValue(plan.sites);
   const unifiedInit = unified ? names.fresh('_init') : undefined;
+  const regions: RegionNames = new Map();
   const sites = emitSites(
     { sites: plan.sites, siteInputs: new Map(), dynamicSites: new Set() },
     {
@@ -66,6 +68,7 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
       replacements: new Map(),
       ref: slots.ref,
       hole: slots.hole,
+      regions,
     },
   );
   // A server view is the one node that carries every root.
@@ -121,6 +124,15 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
     ? emitPrintedFill(shape, plan.sites, slots.hole, slots.cuts ?? null, names, runtime)
     : null;
   if (printed !== null) addPrint(declaration, slots.template!, printed);
+  if (names.server) {
+    addProperty(declaration, 'text', emitTextProgram(shape, { sites: plan.sites }, {
+      names, runtime, values, regions, versions: new Map(), replacements: new Map(),
+    }, { values }));
+    const flat = emitFlatProgram(shape, { sites: plan.sites }, {
+      names, runtime, regions, versions: new Map(), replacements: new Map(),
+    });
+    if (flat !== null) addProperty(declaration, 'flat', flat);
+  }
 
   // Captures stay at the authored expression, outside the hoisted program.
   // Moving them into mount would change lexical access and evaluation order.
@@ -267,14 +279,18 @@ export function buildPrintSpec(template: string, printed: PrintedFill): Expressi
 }
 
 function addPrint(declaration: Statement, template: string, printed: PrintedFill): void {
+  const spec = buildPrintSpec(template, printed);
+  if (spec !== null) addProperty(declaration, 'print', spec);
+}
+
+/** `name: value` on a program's object: its printed row's (`print`) or its text program (`text`). */
+export function addProperty(declaration: Statement, name: string, value: Expression): void {
   if (declaration.type !== 'VariableDeclaration') return;
   const object = declaration.declarations[0]!.init;
   if (object?.type !== 'ObjectExpression') return;
-  const spec = buildPrintSpec(template, printed);
-  if (spec === null) return;
   object.properties.push(b.Property({
-    key: b.Identifier({ name: 'print' }),
-    value: spec,
+    key: b.Identifier({ name }),
+    value,
     kind: 'init',
     method: false,
     shorthand: false,

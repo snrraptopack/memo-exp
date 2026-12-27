@@ -14,9 +14,13 @@ export function createPayloadScriptTag(rootId:string,payload:RenderPayload):stri
 function serializeString(session:RenderSession,root:Node):string {
   return session.wrap(session.serialize(root as unknown as ServerNode));
 }
+/** A page given whole is written as text, unless the caller says otherwise (`RenderOptions.text`). */
+function asText(options:RenderOptions):RenderOptions {
+  return options.text===undefined?{...options,text:true}:options;
+}
 /** Prepare routes, settle request data, and return request-isolated HTML and payload. */
 export async function render(component:ServerComponent,options:RenderOptions={}):Promise<RenderResult> {
-  return RenderSession.execute(component,options,stringTier(),async session=>{
+  return RenderSession.execute(component,asText(options),stringTier(),async session=>{
     await session.prepare();const root=session.mount();await session.settle();
     const html=serializeString(session,root), payload=session.payload();
     return {html,payload,scriptTag:session.carriesPayload?createPayloadScriptTag(session.rootId,payload):'',settlement:session.settlement,routeComponents:session.routeComponents(),head:session.pageHead(),
@@ -46,7 +50,7 @@ export async function renderForDocument(component:ServerComponent,options:Render
   const page:DocumentRender={routeComponents:[],status:undefined,head:[],html:'',settlement:undefined,failure:undefined};
   let prepared=false;
   try {
-    await RenderSession.execute(component,options,stringTier(),async session=>{
+    await RenderSession.execute(component,asText(options),stringTier(),async session=>{
       await session.prepare();
       page.status=session.status;
       page.routeComponents=session.routeComponents();

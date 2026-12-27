@@ -1,6 +1,7 @@
 /** Stored JSX carries captured inputs for one compiled DOM binding program. */
 import type { Entity } from './kernel';
 import type { ServerView, ViewTemplate } from './view';
+import type { FlatProgram, TextProgram } from './text-view';
 import type { CondBranchFactory } from './cond';
 import { joinText, setTextData } from './setters';
 import type { createWriteBatch } from './write-batch';
@@ -33,6 +34,13 @@ export interface RenderProgram {
   mount(values: readonly unknown[], owner: RenderOwner): RenderEntry;
   /** A server program's row as its values, when its sites allow (`PrintedProgram`). */
   readonly print?: PrintedProgram;
+  /** A server program's printer for a page written as text (`text-view.ts`). */
+  readonly text?: TextProgram;
+  /** The same for markup that keeps nothing, printed from its values (`FlatProgram`). */
+  readonly flat?: FlatProgram;
+  /** The component a component call mounts, and the tag a host element's does (`components.ts`). */
+  readonly component?: Function;
+  readonly host?: string;
 }
 
 /**

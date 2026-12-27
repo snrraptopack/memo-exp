@@ -5,7 +5,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setStorageFactory } from './async-storage';
 import { installApplicationRuntimeStorage } from './application-scope';
+import { getActiveApplicationRuntime } from './kernel';
 import { installServerViews } from './view-bridge';
+import { watchWrites } from './write-epoch';
 import { viewContent, viewElement, viewHead, viewPrepared } from './view';
 
 setStorageFactory(<T>() => new AsyncLocalStorage<T>(), Symbol.for('auwla:node-async-storage'));
@@ -14,6 +16,11 @@ setStorageFactory(<T>() => new AsyncLocalStorage<T>(), Symbol.for('auwla:node-as
 installApplicationRuntimeStorage();
 // The runtime's own programs ship to browsers too, so they reach these through the bridge.
 installServerViews({ element: viewElement, content: viewContent, head: viewHead, prepared: viewPrepared });
+// What a page written as text wrote before a write may be out of date.
+watchWrites(() => {
+  const { text } = getActiveApplicationRuntime().state;
+  if (text !== undefined) text.clock++;
+});
 
 export * from './index';
 export { classValue } from './dom-values';

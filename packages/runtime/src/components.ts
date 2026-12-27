@@ -534,6 +534,7 @@ function componentProgram(
   }
 
   program = {
+    component,
     mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
       const id = childId(owner);
       const fieldsOnly = fieldMode(values);
@@ -623,8 +624,9 @@ function hostProgram(tag: string): RenderProgram {
   // clones (`viewElement`): one creation each, numbered alike, as a compiled element is.
   const template = createTemplateCache([[tag, 0, '']]);
   program = {
+    host: tag,
     mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
-      const svg = owner.namespace === 'svg' || tag === 'svg';
+      const svg =owner.namespace === 'svg' || tag === 'svg';
       const namespace = svg ? 'svg' : 'html';
       let element: Element;
       // The child's anchor in a browser; a server's view holds the child as a region in hole 1.

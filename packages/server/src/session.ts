@@ -21,12 +21,16 @@ import {
   type ApplicationRuntime,
   type DocumentLike,
   type Creations,
+  endTextPage,
+  mountTextRoot,
+  openTextPage,
   numberedDocument,
   prepareRequestModuleStates,
   serverCreations,
   serverPageHead,
   valueComponent,
   type ServerHeadTag,
+  type TextView,
 } from '@auwla/runtime/server';
 import type { RouteRuntime } from '@auwla/router';
 import {
@@ -45,6 +49,7 @@ import {
 } from '@auwla/data';
 import {
   Cancellation,
+  dataRuntimeWaits,
   nextDataRuntimeSettlement,
   restoreServerForm,
   runWithLazyDataRuntime,
@@ -54,6 +59,7 @@ import type { ViewDocument } from '@auwla/runtime';
 import type { RenderOptions, RenderPayload } from './index';
 import { serverRootId, type ServerComponent } from './root-id';
 import { writeCreations } from './creation-numbers';
+import { TEXT_PRINTER } from './text-plan';
 
 /**
  * How data settlement concluded:
@@ -78,6 +84,9 @@ const DEFAULT_SETTLE_TIMEOUT = 5000;
 const NO_DATA: SerializedDataState = Object.freeze({ formatVersion: 1, sources: [] });
 const SHELL: RenderSettlement = Object.freeze({ status: 'shell' });
 const NOOP_SCHEDULER = (): void => {};
+/** A page whose own rendering keeps writing what it reads is sent as it is after this many. */
+const MAX_TEXT_PASSES = 10;
+const CREATION_NUMBERS = /<!--\[[^>]*-->/g;
 let sessionSequence = 0;
 
 /**
@@ -305,7 +314,52 @@ export class RenderSession {
     // A component handed to the server as a value (`app.ssr(App)` compiled by the compiler) is a
     // callable adapter returning a render value; the root is the component behind it.
     const component = valueComponent(this.component) as ServerComponent;
-    return component(this.rootId, null);
+    return this.mountText(component) ?? component(this.rootId, null);
+  }
+
+  /** The root while the page is written as text (`runtime/src/text-view.ts`). */
+  private textRoot: TextView | null = null;
+
+  /**
+   * Mounts a page that is sent once it is complete as text, when the program has it: nothing can
+   * change such a page after it is written, so nothing is kept to change it (`wiki5/text.md`).
+   */
+  private mountText(component: ServerComponent): Node | null {
+    if (this.options.text !== true || this.initialDelivery !== undefined || rendersNodes(this.tier.document)) return null;
+    const page = openTextPage(this.applicationRuntime, TEXT_PRINTER, this.markers, this.creations);
+    this.textRoot = this.numbering(() => mountTextRoot(page, component, this.rootId));
+    if (this.textRoot !== null) this.writeText();
+    // A text view answers what the session and a region ask of a server's node.
+    return this.textRoot as unknown as Node | null;
+  }
+
+  private numbering<T>(write: () => T): T {
+    return this._creationIds === null ? write() : writeCreations(this._creationIds, write);
+  }
+
+  /** Writes the page again until no part of it is older than what it read. */
+  private writeText(): void {
+    this.numbering(() => {
+      for (let pass = 0; pass < MAX_TEXT_PASSES; pass++) {
+        this.textRoot!.toString();
+        if (this.textRoot!.settled) return;
+      }
+    });
+  }
+
+  /**
+   * After data came, writes again what waited for it. What is written then can ask for more, which
+   * is waited for within the same budget.
+   */
+  private async settleText(settled: boolean, started: number): Promise<boolean> {
+    for (;;) {
+      this.applicationRuntime.state.text!.round++;
+      this.writeText();
+      if (!settled || this._dataRuntime === null || !dataRuntimeWaits(this._dataRuntime)) return settled;
+      const left = this.settleTimeout - (performance.now() - started);
+      settled = await this.cancellation.race(() => this._dataRuntime!.settle(Math.max(0, left)));
+      this.throwIfAborted();
+    }
   }
 
   /**
@@ -319,10 +373,11 @@ export class RenderSession {
     // What the first render scheduled runs before this looks, as `settle` lets it itself.
     if (this._dataRuntime === null) await Promise.resolve().then(() => {});
     // A page that asked for no data has nothing to wait for.
-    const settled = this._dataRuntime === null || await this.cancellation.race(
+    let settled = this._dataRuntime === null || await this.cancellation.race(
       () => this._dataRuntime!.settle(this.settleTimeout),
     );
     this.throwIfAborted();
+    if (this.textRoot !== null) settled = await this.settleText(settled, started);
     if (!settled && this.initialDelivery && this.initialDelivery.html===undefined) {
       throw new DOMException('auwla: request-only HTML did not settle before its timeout','TimeoutError');
     }
@@ -373,6 +428,11 @@ export class RenderSession {
    */
   serialize(node: { toString(markers: boolean, initialTexts?: boolean): string }, markers = this.markers, initialBindings = this.initialBindings): string {
     const write = () => node.toString(markers, initialBindings);
+    if (this.textRoot !== null) {
+      const html = this.numbering(write);
+      // Numbers are read only where a template was cloned, as below.
+      return this.creations === undefined || this.creations.cloned === true ? html : html.replace(CREATION_NUMBERS, '');
+    }
     return this.creations?.cloned === true && this._creationIds !== null
       ? writeCreations(this._creationIds, write)
       : write();
@@ -421,6 +481,9 @@ export class RenderSession {
     if (failed) {
       attempt(() => runWithApplicationRuntime(this.applicationRuntime, () =>
         unregisterSubtree(this.rootId)));
+    }
+    if (this.applicationRuntime.state.text !== undefined) {
+      attempt(() => runWithApplicationRuntime(this.applicationRuntime, () => endTextPage(this.textRoot)));
     }
     attempt(() => this._routeRuntime?.dispose());
     // Before its data, whose readers would otherwise hear that it is gone.

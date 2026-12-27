@@ -87,6 +87,11 @@ export function ownCleanup(owner: EntityId, disposer: CleanupDisposer): CleanupD
   return release;
 }
 
+/** @internal The owners that still have disposers, the last to register first. */
+export function cleanupOwners(): EntityId[] {
+  return [...peekExtensionStore<CleanupStore>('cleanup')?.cleanups.keys() ?? []].reverse();
+}
+
 /**
  * Drain an owner's disposers in reverse registration order.
  * Teardown continues after individual failures; the kernel reports them once

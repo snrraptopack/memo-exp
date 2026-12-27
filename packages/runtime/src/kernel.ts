@@ -29,6 +29,7 @@ import { advanceWriteEpoch } from './write-epoch';
 import { markHandle } from './handles';
 export { runWithApplicationRuntime } from './application-scope';
 import { clientEnvironment, resolveEnvironment, type RenderEnvironment } from './environment';
+import type { TextPage } from './text-view';
 export type EntityId = string;
 
 /**
@@ -134,6 +135,8 @@ interface KernelState {
   environment: RenderEnvironment;
   /** @internal Preparation context for synchronous creation/update work. */
   preparation?: RenderPreparationOwner;
+  /** @internal Set on a server while a page is written as text (`text-view.ts`). */
+  text?: TextPage;
 }
 
 function createKernelState(
@@ -512,6 +515,11 @@ function removeRegisteredEntity(k: KernelState, id: EntityId): void {
   k.registry.delete(id);
   if (k.dirty.size > 0) k.dirty.delete(id);
   k.idsCache = null;
+}
+
+/** @internal Ends an owner that was never registered: a component of a page written as text. */
+export function endUnregistered(id: EntityId): void {
+  reportCleanupErrors(disposeEntity(id, null), id);
 }
 
 function disposeEntity(id: EntityId, cleanupErrors: unknown[] | null): unknown[] | null {
