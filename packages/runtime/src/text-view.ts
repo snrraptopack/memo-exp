@@ -10,13 +10,16 @@
  * A text view is evaluated again, whole, only when what it wrote could be out of date: it waited
  * for data (`open`), its props changed, or something was written while the page rendered
  * (`TextPage.clock`). Evaluating again keeps every instance: its state, its children and its rows.
+ * What a site can do besides giving a value is not repeated: a site that calls something is guarded
+ * by its own inputs, as in a browser (`TextView.same`).
  *
  * The HTML is the same as the view's, creation numbers included, so a browser adopts it the same
  * way. `compiler/tests/delivery/views.test.ts` compares the two for every compiler case.
  */
 import type { Creations } from './adoption';
-import { createBuildScope, type BuildFrame, type BuildScope } from './build-scope';
+import { captureBuildScope, createBuildScope, type BuildFrame, type BuildScope } from './build-scope';
 import { cleanupOwners } from './cleanup';
+import { beginTextRead, endTextRead, pauseReads, resumeReads, textReads, type Computation, type TextReads } from './computation';
 import { bindEventPipes, createPropsCell, disposeEventPipes, sameProps, type EventPipeHandle, type PropsCell } from './components';
 import { buildInScope, reserveIn, type CreationScope } from './creation-scope';
 import { pageStyles } from './content-region';
@@ -113,14 +116,14 @@ export interface FlatProgram {
   readonly svg: boolean;
   /** How many of its sites take a number, as each that may show markup does (`leaf`). */
   readonly sites: number;
-  print(plan: TextPlan, view: TextView): (values: readonly unknown[], offset: number) => string | null;
+  print(plan: TextPlan, view: TextView, values: readonly unknown[], offset: number): string | null;
 }
 
 /** The same for a row of a compiled row list, which reads its item where the list is written. */
 interface FlatRow {
   readonly template: TextTemplate;
   readonly svg: boolean;
-  print(plan: TextPlan): (item: any, index: number) => string | null;
+  print(plan: TextPlan, item: any, index: number): string | null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -132,18 +135,26 @@ export interface TextPage {
   readonly printer: TextPrinter;
   readonly markers: boolean;
   readonly state: ApplicationRuntime['state'];
+  /** What the site evaluated now has read. */
+  readonly tracking: TextReads;
   /** What numbers the page's creations, when it is written with markers. */
   creations: Creations | undefined;
   /** Counts the times data settled: an open view is evaluated again once per round. */
   round: number;
   /** Counts the open views printed so far, so an enclosing view hears of one inside it. */
   opened: number;
+  /** Of `opened`, what instances under a guarded site added: they are asked again themselves. */
+  nested: number;
   /** Counts the page's writes: what was written before one may be out of date. */
   clock: number;
+  /** The component written last, to name when writing never ends (`server/src/session.ts`). */
+  writer: string | null;
   /** Collects what suspended content reads, while it is evaluated (`SuspendEntry`). */
   reads: ContentReads | null;
   /** Every view printed now is evaluated again, so `reads` hears of all it shows. */
   again: boolean;
+  /** The components made for suspended content that is not shown yet, to end when it crashes. */
+  made: ComponentView[] | null;
 }
 
 /** Writes the page of `runtime` as text from here on. */
@@ -151,7 +162,7 @@ export function openTextPage(
   runtime: ApplicationRuntime, printer: TextPrinter, markers: boolean, creations: Creations | undefined,
 ): TextPage {
   const { state } = runtime;
-  return state.text = { printer, markers, state, creations, round: 0, opened: 0, clock: 0, reads: null, again: false };
+  return state.text = { printer, markers, state, tracking: textReads(), creations, round: 0, opened: 0, nested: 0, clock: 0, writer: null, reads: null, again: false, made: null };
 }
 
 /** The root component as a text view, or null when the component has no text program. */
@@ -265,7 +276,7 @@ function mountIn(page: TextPage, program: RenderProgram, values: readonly unknow
   return program.head === undefined ? null : new HeadEntry(program.head, values, owner, page);
 }
 
-/** A stored JSX value's, or a leaf component's: its program prints the values each evaluation captures. */
+/** A stored JSX value's, a row's or a leaf component's: its program prints the values it was given last. */
 class ProgramEntry implements TextEntry {
   readonly view: TextView;
   private print!: (values: readonly unknown[]) => string;
@@ -284,9 +295,16 @@ class ProgramEntry implements TextEntry {
   }
 
   update(values: readonly unknown[]): void {
-    if (!sameValues(values, this.values)) this.view.runAgain();
+    if (!sameValues(values, this.values)) this.give(values);
+  }
+
+  /** Evaluates every site for `values`, as an ordinary row does each time its list runs. */
+  give(values: readonly unknown[]): void {
+    const { view } = this;
     this.values = values;
-    this.view.refresh();
+    view.fresh = true;
+    view.refresh();
+    view.fresh = false;
   }
 
   dispose(): void {
@@ -377,14 +395,17 @@ class NativeEntry implements TextEntry {
   readonly view: ComponentView;
   private pipes: Map<string, EventPipeHandle> | null = null;
 
-  constructor(component: Function, private values: readonly unknown[], owner: RenderOwner, page: TextPage) {
-    this.view = new ComponentView(childId(owner), owner.entity?.id ?? null, page, owner.namespace);
-    this.view.mountValue(() => {
-      const args = this.values[1] as readonly unknown[] | undefined;
-      const bound = bindEventPipes(this.pipes, this.values[0], args !== undefined);
-      this.pipes = bound.pipes;
-      return Reflect.apply(component, undefined, args ?? [bound.props]);
-    });
+  constructor(private readonly component: Function, private values: readonly unknown[], owner: RenderOwner, page: TextPage) {
+    const view = this.view = new ComponentView(childId(owner), owner.entity?.id ?? null, page, owner.namespace);
+    // Called for other props, or when something it read changed.
+    view.mountValue(() => view.same(0, view.fresh) ? view.was : view.keep(0, this.called()));
+  }
+
+  private called(): unknown {
+    const args = this.values[1] as readonly unknown[] | undefined;
+    const bound = bindEventPipes(this.pipes, this.values[0], args !== undefined);
+    this.pipes = bound.pipes;
+    return Reflect.apply(this.component, undefined, args ?? [bound.props]);
   }
 
   get nodes(): Node[] {
@@ -392,8 +413,13 @@ class NativeEntry implements TextEntry {
   }
 
   update(values: readonly unknown[]): void {
+    const { view } = this;
+    const same = sameProps(values[0], this.values[0]) && values[1] === this.values[1];
     this.values = values;
-    this.view.refresh();
+    if (same) return;
+    view.fresh = true;
+    view.refresh();
+    view.fresh = false;
   }
 
   dispose(): void {
@@ -437,9 +463,12 @@ class HeadEntry implements TextEntry {
 /** What suspended content reads during one evaluation. Nothing on such a page is activated later. */
 class ContentReads implements RenderPreparationOwner {
   readonly found = new Map<object, PreparationDependency>();
+  /** Every read in order, of which a guarded site keeps its own (`TextView.same`). */
+  readonly heard: PreparationDependency[] = [];
 
   consume(read: PreparationDependency): void {
     this.found.set(read.key, read);
+    this.heard.push(read);
   }
 
   collect<T>(_owner: string, render: () => T): T {
@@ -474,11 +503,15 @@ class SuspendEntry implements TextEntry {
   private readonly nested: boolean;
   private state: 'waiting' | 'shown' | 'crashed' = 'waiting';
   private content: ComponentView | null = null;
+  /** What the content crashed with. */
+  private failure: unknown = NOT_FAILED;
   /** The pending or error UI, and the failure an error UI shows. */
   private fallback: ComponentView | null = null;
-  private failure: unknown = NOT_FAILED;
+  private shownFailure: unknown = NOT_FAILED;
   private inputs: readonly unknown[] = NO_VALUES;
   private looked = 0;
+  /** Whether an input of the content or of its policy changed since it was written last. */
+  private changed = false;
 
   constructor(
     private readonly suspends: SuspendedContent, private values: readonly unknown[],
@@ -516,23 +549,46 @@ class SuspendEntry implements TextEntry {
 
   private write(): void {
     const { view, page } = this;
+    this.changed = this.inputsChanged();
     const html = this.nested || this.state === 'shown' ? this.shown() : this.prepared();
     view.html = page.printer.range(`aw:g:${this.suspends.site}`, this.openId, this.closeId, html, page.markers);
   }
 
   /** The content where it is, evaluated with what it reads now. */
   private shown(): string {
+    if (this.nested) return this.evaluated().html;
+    return this.attempt() ?? this.instead(this.failure);
+  }
+
+  /**
+   * Evaluates the content, or gives null when it crashes. What it had set up is then undone, before
+   * the error policy looks at anything it changed.
+   */
+  private attempt(): string | null {
+    const { page } = this;
+    const around = page.made;
+    const made: ComponentView[] = page.made = [];
+    // No frame of the content's is used again.
+    const restore = captureBuildScope(false);
     try {
-      return this.evaluated().html;
+      const { html } = this.evaluated();
+      if (around !== null) around.push(...made);
+      return html;
     } catch (cause) {
-      if (this.nested) throw cause;
-      return this.crashed(cause);
+      restore();
+      this.failure = this.crash(cause, made);
+      return null;
+    } finally {
+      page.made = around;
     }
   }
 
   private evaluated(): ComponentView {
-    if (this.content === null) this.content = this.part('content', () => (this.values[0] as () => unknown)());
-    else this.content.refresh();
+    if (this.content === null) {
+      this.content = this.part('content', () => (this.values[0] as () => unknown)());
+    } else {
+      this.evaluateAgain(this.content);
+    }
     return this.content;
   }
 
@@ -540,7 +596,7 @@ class SuspendEntry implements TextEntry {
   private prepared(): string {
     if (this.state === 'crashed') {
       // It is made again only for other inputs: the same ones would crash it again.
-      if (!this.inputsChanged()) return this.instead(this.failure);
+      if (!this.changed) return this.instead(this.failure);
       this.state = 'waiting';
     }
     const { page } = this;
@@ -551,15 +607,15 @@ class SuspendEntry implements TextEntry {
     page.again = this.content !== null;
     // The browser makes the content in a fragment.
     if (this.content === null) page.creations?.next();
+    let html: string | null;
     try {
-      this.evaluated();
-    } catch (cause) {
-      return this.crashed(cause);
+      html = this.attempt();
     } finally {
       page.reads = null;
       state.preparation = around;
       page.again = again;
     }
+    if (html === null) return this.instead(this.failure);
 
     let waits = false;
     for (const read of reads.found.values()) {
@@ -570,31 +626,34 @@ class SuspendEntry implements TextEntry {
     if (!waits) {
       this.dropFallback();
       this.state = 'shown';
-      return this.content!.html;
+      return html;
     }
     page.opened++;
     return this.instead(NOT_FAILED);
   }
 
-  private crashed(cause: unknown): string {
+  /** Ends the content, and what it had made of components it never showed, the last first. */
+  private crash(cause: unknown, made: readonly ComponentView[]): unknown {
     this.state = 'crashed';
-    const { content } = this;
+    this.dropFallback();
+    const errors: unknown[] = [];
+    this.content?.finish(errors);
     this.content = null;
-    content?.dispose();
+    for (let last = made.length - 1; last >= 0; last--) made[last]!.finish(errors);
     this.inputsChanged();
-    return this.instead(cause);
+    return errors.length === 0 ? cause : new AggregateError([cause, ...errors], '[auwla] atomic render and rollback failed');
   }
 
   /** The pending UI, or the error UI for `failure`. Without an error policy the render fails. */
   private instead(failure: unknown): string {
     const { pending, error } = this.policy;
     if (failure !== NOT_FAILED && error === undefined) throw failure;
-    if (this.fallback !== null && Object.is(this.failure, failure)) {
-      this.fallback.refresh();
+    if (this.fallback !== null && Object.is(this.shownFailure, failure)) {
+      this.evaluateAgain(this.fallback);
       return this.fallback.html;
     }
     this.dropFallback();
-    this.failure = failure;
+    this.shownFailure = failure;
     if (failure !== NOT_FAILED) {
       const retry = () => Promise.resolve();
       this.fallback = this.part('error', () => this.policy.error?.({ error: toPresentationError(failure), retry }));
@@ -611,15 +670,23 @@ class SuspendEntry implements TextEntry {
   private dropFallback(): void {
     const { fallback } = this;
     this.fallback = null;
-    this.failure = NOT_FAILED;
     fallback?.dispose();
   }
 
-  /** One of the values it can show, in a view that owns what the value's own markup makes. */
+  private evaluateAgain(part: ComponentView): void {
+    part.fresh = this.changed;
+    part.refresh();
+    part.fresh = false;
+  }
+
+  /**
+   * One of the values it can show, in a view that owns what the value's own markup makes. It is read
+   * again for other inputs, or when something it read changed.
+   */
   private part(kind: string, read: () => unknown): ComponentView {
     const { owner, suspends } = this;
     const view = new ComponentView(`${this.id}/${kind}${suspends.next()}`, this.id, this.page, owner.namespace);
-    view.mountValue(read, suspends.own);
+    view.mountValue(() => view.same(0, view.fresh) ? view.was : view.keep(0, read()), suspends.own);
     this.view.holds(view);
     return view;
   }
@@ -680,8 +747,10 @@ class TextSlot {
   ready: unknown = undefined;
   /** The numbers a leaf component took when it needed no view (`leaf`). */
   taken: string[] | null = null;
-  /** What a leaf component showed that wrote state, for these props: it is not to run again. */
-  wrote: { readonly values: readonly unknown[]; readonly html: string } | null = null;
+  /** What it showed last without an instance: a leaf component, or a list that nothing edited since (`time`). */
+  html = '';
+  list: object | null = null;
+  time = 0;
   hasReady = false;
 
   /** `scope`: the number this site took, in the order the sites were first written. */
@@ -698,12 +767,23 @@ interface TextRow {
   readonly slot?: TextSlot;
 }
 
-/** What a site gave, and the page's clock then; a site that wrote state never gives another (`WROTE`). */
-interface SiteValue {
-  readonly value: unknown;
-  readonly clock: number;
+/** What a guarded site gave last, and what it read (`TextView.same`). */
+class TextSite {
+  value: unknown = undefined;
+  /** Whether `value` is there to be shown again: its last evaluation ended. */
+  known = false;
+  /** Null when it read nothing that can change. */
+  frame: Computation | null = null;
+  running: Computation | null = null;
+  /** It read data that had not come, so the view around it is evaluated again. */
+  waits = false;
+  /** What it read for suspended content (`ContentReads`). */
+  reads: readonly PreparationDependency[] | null = null;
+  /** The page's counts when it was begun. */
+  opened = 0;
+  nested = 0;
+  heard = 0;
 }
-const WROTE = -1;
 
 /** A conditional: which branch it shows, and the numbers its two comments took. */
 class TextCond {
@@ -738,8 +818,6 @@ export class TextView {
   /** Whether a write came between this evaluation and the last, so what it holds may be edited. */
   protected edited = false;
   protected clock = 0;
-  /** The page's count of open views when this evaluation began. */
-  protected openedAt = 0;
   private round = 0;
   private number: string | undefined = undefined;
   private owned: TextPlan | null = null;
@@ -749,14 +827,12 @@ export class TextView {
   /** Views its entry shows itself (`SuspendEntry`), to end with it. */
   private held: Set<TextView> | null = null;
   protected ended = false;
-  /** What sites that call something gave, by their number (`keep`). */
-  private values: (SiteValue | undefined)[] | null = null;
-  /** The component's props these were given for. */
-  private valuesFor = 0;
-  /** The page's count of open views when the site evaluated now began. */
-  private openedBefore = 0;
-  /** The value `kept` found. */
+  /** Its guarded sites, by their number. */
+  private sites: TextSite[] | null = null;
+  /** The value `same` found. */
   was: any = undefined;
+  /** It was given values to show, so every site of it is evaluated. */
+  fresh = false;
   /** The end text of the site placed last, as written. */
   private tail = '';
 
@@ -779,7 +855,6 @@ export class TextView {
     this.open = false;
     this.round = page.round;
     this.clock = clock;
-    this.openedAt = opened;
     write();
     if (page.opened !== opened) this.open = true;
     if (this.open) page.opened++;
@@ -801,59 +876,43 @@ export class TextView {
     return !this.stale && this.clock === this.page.clock;
   }
 
-  // Sites that call something ----------------------------------------------------------------
-
-  /** The page's clock, read before such a site is evaluated (`keep`). */
-  get now(): number {
-    this.openedBefore = this.page.opened;
-    return this.page.clock;
-  }
+  // Guarded sites ----------------------------------------------------------------------------
 
   /**
-   * Whether site `n` has nothing new to give: for the same props, it wrote state when it was
-   * evaluated, or nothing it can read has changed since. As in a browser, a call does not run again
-   * because the component does (`wiki/compiler/output.md`, "Unknown calls").
+   * Whether guarded site `n` still gives what it gave, which `was` then holds: no input the program
+   * can name changed (`changed`), and nothing it was found to read did. Otherwise its value is
+   * evaluated next, and `keep` takes it. The condition is the ordinary program's, so a call in a
+   * site runs as often as it does in a browser.
    */
-  kept(n: number): boolean {
-    const { values } = this;
-    if (values === null) return false;
-    if (this.valuesFor !== this.propsTurn) {
-      this.values = null;
-      return false;
-    }
-    const known = values[n];
-    if (known === undefined || (known.clock !== WROTE && known.clock !== this.page.clock)) return false;
-    this.was = known.value;
-    return true;
-  }
-
-  /**
-   * Keeps what site `n` gave, unless it waits for data, or the component's own setup does. `selects`:
-   * it is a conditional's choice, which can hold a value that waits, so only a write keeps it.
-   */
-  keep<T>(n: number, before: number, value: T, selects = false): T {
+  same(n: number, changed: unknown): boolean {
     const { page } = this;
-    const wrote = page.clock !== before;
-    if (wrote || (!selects && page.opened === this.openedBefore && !this.setupWaits && presentationOf(value) === undefined)) {
-      this.valuesFor = this.propsTurn;
-      (this.values ??= [])[n] = { value, clock: wrote ? WROTE : before };
+    const sites = this.sites ??= [];
+    const site = sites[n] ??= new TextSite();
+    if (site.known && !changed && !(site.frame !== null && site.frame.changed())) {
+      this.was = site.value;
+      if (site.waits) page.opened++;
+      if (page.reads !== null && site.reads !== null) for (const read of site.reads) page.reads.consume(read);
+      return true;
     }
+    site.known = false;
+    site.opened = page.opened;
+    site.nested = page.nested;
+    site.heard = page.reads === null ? 0 : page.reads.heard.length;
+    site.running = beginTextRead(page.tracking, site.frame);
+    return false;
+  }
+
+  /** Takes what guarded site `n` gave, and ends collecting what it read. */
+  keep<T>(n: number, value: T): T {
+    const { page } = this;
+    const site = this.sites![n]!;
+    site.frame = endTextRead(page.tracking, site.running!, site.frame !== null);
+    site.running = null;
+    site.value = value;
+    site.waits = page.opened - site.opened !== page.nested - site.nested;
+    site.reads = page.reads !== null && page.reads.heard.length > site.heard ? page.reads.heard.slice(site.heard) : null;
+    site.known = true;
     return value;
-  }
-
-  /** Lets every site run again: what it reads is another value now. */
-  runAgain(): void {
-    this.values = null;
-  }
-
-  private get setupWaits(): boolean {
-    const { entity } = this.owner;
-    return !(entity instanceof ComponentView) || entity.waited;
-  }
-
-  private get propsTurn(): number {
-    const { entity } = this.owner;
-    return entity instanceof ComponentView ? entity.received : 0;
   }
 
   // Its own numbers --------------------------------------------------------------------------
@@ -999,7 +1058,7 @@ export class TextView {
     } else {
       label = LIST;
       this.dropChild(slot);
-      html = this.placeRows(k, slot, value, indexed);
+      html = this.placeList(k, slot, value, indexed);
     }
     if (html === null) return this.inRegion(k, slot, value, indexed);
     this.tail = '';
@@ -1024,6 +1083,7 @@ export class TextView {
   }
 
   private dropRows(slot: TextSlot): void {
+    slot.list = null;
     const { rows } = slot;
     if (rows === null) return;
     slot.rows = null;
@@ -1079,7 +1139,7 @@ export class TextView {
     const { flat } = captured.program;
     if (flat !== undefined) {
       const plan = page.printer.plan(flat.template, flat.svg ? 'svg' : namespace);
-      const html = flat.print(plan, this)(captured.values, 0);
+      const html = flat.print(plan, this, captured.values, 0);
       if (html === null || id === undefined) return html;
       page.creations!.cloned = true;
       return `<!--[${id}${plan.roots[0]!}-->${html}`;
@@ -1089,7 +1149,26 @@ export class TextView {
     return page.printer.row(captured, id, namespace, page.markers);
   }
 
-  /** An array's rows, or null for what is no array, or has a key whose conversion runs the program's code. */
+  /**
+   * An array's rows, or null for what is no array. The same array gives the same rows while none
+   * holds an instance and nothing was edited in place.
+   */
+  private placeList(k: number, slot: TextSlot, list: object, indexed: boolean): string | null {
+    const time = mutationTime();
+    if (slot.list === list && slot.time === time) return slot.html;
+    slot.list = null;
+    slot.html = '';
+    const opened = this.page.opened;
+    const html = this.placeRows(k, slot, list, indexed);
+    if (html !== null && slot.rows === null && this.page.opened === opened) {
+      slot.list = list;
+      slot.time = time;
+      slot.html = html;
+    }
+    return html;
+  }
+
+  /** An array's rows, or null for what is no array. */
   private placeRows(k: number, slot: TextSlot, list: object, indexed: boolean): string | null {
     const { page } = this;
     const { printer, markers } = page;
@@ -1121,8 +1200,6 @@ export class TextView {
       let captured: CapturedRender | null | undefined = null;
       if (item !== null && typeof item === 'object') {
         captured = capturedRender(item);
-        const key = captured?.key ?? null;
-        if (key !== null && (typeof key === 'object' || typeof key === 'function')) return null;
         if (captured !== undefined && !isTextProgram(captured.program)) captured = undefined;
       }
       items.push(item);
@@ -1130,7 +1207,7 @@ export class TextView {
     }
 
     const open = markers ? VALUE : '';
-    const kept = keptRows(slot.rows);
+    const kept = slot.rows === null ? null : new KeptRows(slot.rows);
     // Rows without instances are numbered by their place, as a browser numbers a list it first
     // makes. Instances keep the number they were made with.
     if (kept === null) slot.rowsMade = 0;
@@ -1139,14 +1216,14 @@ export class TextView {
     let instances = false;
     let html = '';
     let flat: FlatProgram | null = null;
-    let print: ReturnType<FlatProgram['print']> | null = null;
+    let plan: TextPlan | null = null;
     let mark = '';
     for (let at = 0; at < items.length; at++) {
       const captured = captures[at];
       const index = places === null ? at : places[at]!;
       if (captured === undefined) {
         const identity = identityOf(capturedRender(items[at])?.key, index);
-        const before = kept?.get(identity)?.shift();
+        const before = kept?.take(identity);
         if (before !== undefined && before.slot === undefined) dropRow(before);
         const number = before?.number ?? slot.rowsMade++;
         const place = before?.slot
@@ -1164,7 +1241,7 @@ export class TextView {
       }
       const { program, values, key } = captured;
       const identity = identityOf(key, index);
-      const before = kept?.get(identity)?.shift();
+      const before = kept?.take(identity);
       if (before !== undefined && before.entry !== null && before.program === program) {
         before.entry.update(values);
         html += open + before.entry.view.toString();
@@ -1179,11 +1256,10 @@ export class TextView {
       if (program.flat !== undefined) {
         if (program.flat !== flat) {
           flat = program.flat;
-          const plan = printer.plan(flat.template, flat.svg ? 'svg' : namespace);
-          print = flat.print(plan, this);
+          plan = printer.plan(flat.template, flat.svg ? 'svg' : namespace);
           mark = `v:0${plan.roots[0]!}-->`;
         }
-        written = print!(values, 0);
+        written = flat.print(plan!, this, values, 0);
         if (written !== null && scope !== undefined) {
           scope.creations.cloned = true;
           written = `<!--[${scope.id}r${number}${mark}${written}`;
@@ -1202,7 +1278,7 @@ export class TextView {
       rows.push({ identity, number, program, entry });
     }
     slot.rows = instances ? rows : null;
-    dropKept(kept);
+    kept?.drop();
     return html;
   }
 
@@ -1284,8 +1360,8 @@ export class TextView {
   // Compiled lists and leaves ----------------------------------------------------------------
 
   /** A compiled row list at hole `k` whose rows never hold an instance: each is only its HTML. */
-  flatList(k: number, flat: FlatRow): TextList {
-    return this.list(k, null, null, null, flat);
+  flatList(k: number, key: RowKey | null, flat: FlatRow): TextList {
+    return this.list(k, key, null, null, flat);
   }
 
   /**
@@ -1296,26 +1372,21 @@ export class TextView {
   list(
     k: number, key: RowKey | null, program: TextProgram | null, capture: RowCapture | null, flat: FlatRow | FlatProgram | null,
   ): TextList {
-    let print: PrintRow | null = null;
+    let plan: TextPlan | null = null;
     let suffix = '';
-    // Rows that wrote state, such as an id each takes, are not to run again: `<li>{nextId()}</li>`.
-    let fixed: string | null = null;
-    return new TextList((given, from) => {
+    return new TextList((given, from, parts) => {
       const { page } = this;
-      if (fixed !== null) return fixed;
-      const { clock, opened } = page;
       const slot = this.slotAt(k);
       const { scope } = slot;
       const items = listOf(given, from);
       const namespace = this.within(k);
       const owner = ownerIn(this.owner, namespace);
-      if (flat !== null && print === null) {
-        const plan = page.printer.plan(flat.template, flat.svg ? 'svg' : namespace);
-        print = flat.print(plan, this) as PrintRow;
+      if (flat !== null && plan === null) {
+        plan = page.printer.plan(flat.template, flat.svg ? 'svg' : namespace);
         suffix = `:0${plan.roots[0]!}-->`;
       }
 
-      const kept = keptRows(slot.rows);
+      const kept = slot.rows === null ? null : new KeptRows(slot.rows);
       const rows: TextRow[] = [];
       const head = scope === undefined ? '' : `<!--[${scope.id}r`;
       let html = '';
@@ -1323,31 +1394,39 @@ export class TextView {
       for (let index = 0; index < length; index++) {
         if (!from && !(index in items)) continue;
         const item = items[index];
+        // The authored key runs once for each item, before its row.
+        const itemKey = key === null ? undefined : key(item, index);
         const captured = capture === null ? null : capture(item, index);
-        if (print !== null) {
-          const written = captured === null ? print(item, index) : print(captured, 0);
+        if (flat !== null) {
+          const written = captured === null ? (flat as FlatRow).print(plan!, item, index)
+            : (flat as FlatProgram).print(plan!, this, captured, 0);
           if (written !== null) {
             html += scope === undefined ? written : `${head}${index}${suffix}${written}`;
             if (scope !== undefined) scope.creations.cloned = true;
             continue;
           }
         }
-        const identity = identityOf(key === null ? undefined : key(item, index), index);
+        const identity = identityOf(itemKey, index);
         const values = captured ?? [item, index];
-        let row = kept?.get(identity)?.shift();
+        let row = kept?.take(identity);
+        // What an instance reads is its own to follow, without the list.
+        const reads = pauseReads(page.tracking);
+        const { opened, nested } = page;
         if (row === undefined) {
           const entry = buildInScope(scope, `r${index}`, () => new ProgramEntry(program!, values, owner, page));
           row = { identity, number: index, program: null, entry };
         } else {
-          row.entry!.update(values);
+          (row.entry as ProgramEntry).give(values);
         }
-        html += row.entry!.view.html;
+        page.nested = nested + page.opened - opened;
+        resumeReads(page.tracking, reads);
+        parts.push(html, row.entry!.view);
+        html = '';
         rows.push(row);
       }
+      parts.push(html);
       slot.rows = rows.length > 0 ? rows : null;
-      dropKept(kept);
-      if (page.clock !== clock && page.opened === opened && rows.length === 0) fixed = html;
-      return html;
+      kept?.drop();
     });
   }
 
@@ -1355,35 +1434,42 @@ export class TextView {
   leaf(k: number, program: TextProgram, flat: FlatProgram | null, values: readonly unknown[]): string {
     const { page } = this;
     const slot = (this.slots ??= [])[k] ??= new TextSlot(undefined);
+    const { opened, nested } = page;
     if (slot.child !== null) {
-      slot.child.update(values);
+      const reads = pauseReads(page.tracking);
+      (slot.child as ProgramEntry).give(values);
+      page.nested = nested + page.opened - opened;
+      resumeReads(page.tracking, reads);
       return slot.child.view.html;
     }
-    const { wrote } = slot;
-    if (wrote !== null && sameValues(wrote.values, values)) return wrote.html;
     const namespace = this.within(k);
     if (flat !== null) {
       const plan = page.printer.plan(flat.template, flat.svg ? 'svg' : namespace);
-      const { clock, creations } = page;
-      const html = flat.print(plan, this)(values, 0);
+      const { creations } = page;
+      const html = flat.print(plan, this, values, 0);
       if (html !== null) {
-        const shown = (written: string) => {
-          if (page.clock !== clock) slot.wrote = { values, html: written };
-          return written;
-        };
-        if (creations === undefined) return shown(html);
+        if (creations === undefined) return slot.html = html;
         if (slot.taken === null) {
           creations.cloned = true;
           slot.taken = [creations.next()];
           for (let site = 0; site < flat.sites; site++) slot.taken.push(creations.next());
         }
-        return shown(`<!--[${slot.taken[0]!}${plan.roots[0]!}-->${html}`);
+        return slot.html = `<!--[${slot.taken[0]!}${plan.roots[0]!}-->${html}`;
       }
     }
     const mount = () => slot.child = new ProgramEntry(program, values, ownerIn(this.owner, namespace), page);
+    const reads = pauseReads(page.tracking);
     if (slot.taken === null) mount();
     else withNumbers(page, slot.taken, mount);
+    page.nested = nested + page.opened - opened;
+    resumeReads(page.tracking, reads);
     return slot.child!.view.html;
+  }
+
+  /** What `leaf` showed at hole `k`, whose guard found nothing changed. */
+  leafAgain(k: number): string {
+    const slot = this.slots![k]!;
+    return slot.child === null ? slot.html : slot.child.view.toString();
   }
 
   /** Ends `view` with this one, unless it ended before. */
@@ -1425,7 +1511,7 @@ export class TextView {
     this.conds = null;
     this.fused = null;
     this.held = null;
-    this.values = null;
+    this.sites = null;
   }
 
   // What a server's node answers --------------------------------------------------------------
@@ -1480,10 +1566,12 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   building = false;
   /** Its parent gives it props: nothing else on the page read them. */
   private receiving = false;
-  /** How often it was given different ones. */
-  received = 0;
-  /** Its setup or derivations read data that had not come, so its locals can change when it does. */
-  waited = false;
+  /**
+   * Its setup or a derivation read data that had not come. A derivation runs again only once that
+   * changed, so from here on the view is evaluated again whenever some came, to let it look.
+   */
+  private waited = false;
+  private openedAt = 0;
 
   constructor(
     readonly id: string, readonly parent: string | null, page: TextPage, readonly namespace: 'html' | 'svg' | undefined,
@@ -1491,6 +1579,7 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
     super(NO_OWNER, page);
     this.owner = this;
     this.batch = new TextWrites(this);
+    if (page.made !== null) page.made.push(this);
   }
 
   get entity(): Entity {
@@ -1511,13 +1600,14 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   written(): void {
     if (this.building) return;
     this.stale = true;
-    if (this.receiving) this.received++;
-    else advanceWriteEpoch();
+    if (this.receiving) return;
+    this.page.writer = this.id;
+    advanceWriteEpoch();
   }
 
   mount(component: TextComponent, cell: PropsCell): void {
     this.evaluate(() => {
-      this.building = true;
+      this.build();
       component(this, null, cell);
     });
   }
@@ -1542,10 +1632,10 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
     };
     const scope = createBuildScope();
     this.evaluate(() => {
-      this.building = true;
+      this.build();
       this.textRoot(true);
       this.again = () => {
-        this.building = true;
+        this.build();
         write(scope.enter());
       };
       write(scope.enterSetup(this));
@@ -1554,14 +1644,20 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
 
   /** What an update runs before it prints. Whether what it holds may have been edited (`emitTextComponent`). */
   begin(): boolean {
-    this.building = true;
+    this.build();
     return this.edited;
+  }
+
+  private build(): void {
+    this.building = true;
+    this.openedAt = this.page.opened;
   }
 
   /** Prints: from here on a write of its state, from a child or a site, makes it out of date. */
   write(print: () => string): void {
     this.building = false;
-    this.waited = this.page.opened !== this.openedAt;
+    if (this.page.opened !== this.openedAt) this.waited = true;
+    if (this.waited) this.open = true;
     // What its own setup or derivations wrote, it is about to print.
     this.clock = this.page.clock;
     this.html = print();
@@ -1643,41 +1739,79 @@ function nothing(): void {}
 type RowKey = (item: any, index: number) => unknown;
 /** A leaf component's props, from the item its row shows. */
 type RowCapture = (item: any, index: number) => readonly unknown[];
-/** A `FlatRow`'s printer, of an item and its index, or a `FlatProgram`'s, of captured values from 0. */
-type PrintRow = (first: any, second: number) => string | null;
-
 /**
  * Stands where the ordinary program has its `RowList`: the site's own `map` call gives it the items
  * (`compiler/src/features/handlers/mutations.ts`), and the site shows `html`.
  */
 class TextList {
   html = '';
+  /** The rows holding an instance, with the HTML between them; one string without any. */
+  private parts: readonly (string | TextView)[] = [];
 
-  constructor(private readonly write: (items: unknown, from: boolean) => string) {}
+  constructor(private readonly write: (items: unknown, from: boolean, parts: (string | TextView)[]) => void) {}
 
   map(items: unknown): void {
-    this.html = this.write(items, false);
+    this.given(items, false);
   }
 
   from(items: unknown): void {
-    this.html = this.write(items, true);
+    this.given(items, true);
+  }
+
+  private given(items: unknown, from: boolean): void {
+    const parts: (string | TextView)[] = [];
+    this.write(items, from, parts);
+    this.parts = parts;
+    this.join((view) => view.html);
+  }
+
+  /** The same items: only a row that keeps an instance can show anything else. */
+  again(): void {
+    if (this.parts.length > 1) this.join((view) => view.toString());
+  }
+
+  private join(read: (view: TextView) => string): void {
+    let html = '';
+    for (const part of this.parts) html += typeof part === 'string' ? part : read(part);
+    this.html = html;
   }
 }
 
-/** The rows of the last evaluation by identity, in order; null when it kept none. */
-function keptRows(rows: readonly TextRow[] | null): Map<Identity, TextRow[]> | null {
-  if (rows === null) return null;
-  const kept = new Map<Identity, TextRow[]>();
-  for (const row of rows) {
-    const same = kept.get(row.identity);
-    if (same === undefined) kept.set(row.identity, [row]);
-    else same.push(row);
-  }
-  return kept;
-}
+/**
+ * The rows of the last evaluation, taken by identity: the first left of each. Most lists keep their
+ * order, so the next row is looked at first, and the rest are only indexed once one is elsewhere.
+ */
+class KeptRows {
+  private at = 0;
+  private moved: Map<Identity, TextRow[]> | null = null;
 
-function dropKept(kept: Map<Identity, TextRow[]> | null): void {
-  if (kept !== null) for (const left of kept.values()) for (const row of left) dropRow(row);
+  constructor(private readonly rows: readonly TextRow[]) {}
+
+  take(identity: Identity): TextRow | undefined {
+    const { rows } = this;
+    if (this.moved === null) {
+      if (this.at === rows.length) return undefined;
+      const next = rows[this.at]!;
+      if (next.identity === identity) {
+        this.at++;
+        return next;
+      }
+      const moved = this.moved = new Map<Identity, TextRow[]>();
+      for (; this.at < rows.length; this.at++) {
+        const row = rows[this.at]!;
+        const same = moved.get(row.identity);
+        if (same === undefined) moved.set(row.identity, [row]);
+        else same.push(row);
+      }
+    }
+    return this.moved.get(identity)?.shift();
+  }
+
+  /** Ends the rows nothing took. */
+  drop(): void {
+    for (; this.at < this.rows.length; this.at++) dropRow(this.rows[this.at]!);
+    if (this.moved !== null) for (const left of this.moved.values()) for (const row of left) dropRow(row);
+  }
 }
 
 function dropRow(row: TextRow): void {
@@ -1698,11 +1832,8 @@ function endSlot(slot: TextSlot, errors: unknown[]): void {
   }
 }
 
-/** Whether two captures hold the same values; a leaf component's props can be one object of them. */
 function sameValues(left: readonly unknown[], right: readonly unknown[]): boolean {
-  return left.length === right.length && left.every((value, index) => {
-    return Object.is(value, right[index]) || (left.length === 1 && sameProps(value, right[index]));
-  });
+  return left.length === right.length && left.every((value, index) => Object.is(value, right[index]));
 }
 
 /** The items of `items.map(…)`, or of `Array.from(items, …)`, each read once. */

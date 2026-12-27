@@ -37,15 +37,44 @@ value turns out to be markup or a list it gives null, and the ordinary text prog
 values. A site that calls something which may give markup gets no flat program, because the call would
 run twice.
 
-**A call does not run again because the component does** (`../wiki/compiler/output.md`, "Unknown calls").
-A text view evaluates all its sites together, so the compiler marks each site that calls or assigns
-(`kept`) and the view keeps what it gave (`TextView.keep`):
+## What is evaluated again
 
-- One that wrote state, such as `{nextId()}`, never runs again for the same props. Without this it kept
-  writing until the page's most passes: `Hello!!!!!!!!!!`.
-- Another runs again only once something was written, its props changed, or it waited for data. When the
-  component's own setup waited, its locals can change with the data, so all its sites run again.
-- The rows of a compiled list share this: rows that wrote state and hold no instance are not made again.
+A text view evaluates all its sites together, so a site that can do more than give its value is
+**guarded by its own inputs**, with the condition the ordinary program puts around its update
+(`guarded`, `core/emit/text.ts`):
+
+    const _shown = _view.show(1, _view.same(0, _mask & 2) ? _view.was : _view.keep(0, label(busy)), true);
+
+- `_mask & 2`: a binding of the component that it reads changed. The compiler knows these inputs for the
+  ordinary program already.
+- `same` asks the rest: whether state it was *found* to read, such as a module's variable or a request,
+  changed since (`Computation`, polled rather than subscribed).
+
+So `{nextId()}` runs once, `{label(busy)}` runs again when `busy` changes although it wrote state, and a
+request that ends re-runs only what reads it. In a row or a leaf component the condition is that it was
+given values again, as an ordinary row evaluates every site then.
+
+What is guarded (`core/plan/evaluation.ts`, `acts`): a call, an assignment, a read of a property some
+module gives a getter (any property, once the program makes a `Proxy`), and a component given a new object
+each time (`style={{ … }}`, markup, a value that can wait), which would otherwise evaluate again what reads
+it. Any other site is evaluated with its view: that costs less than asking.
+
+**A list is guarded as one site.** When its guard holds, `_rowList.again()` gives the same HTML without
+looking at an item; only rows that hold an instance are asked. A request elsewhere on the page does not
+print 1,000 rows again.
+
+**Data is shown as it comes** (`session.ts`, `settleText`). Each time a request ends, with whatever ends in
+the same turn, the views that waited are evaluated again. A request such a part makes starts at once
+rather than after unrelated ones, and a page whose time runs out shows all that came.
+
+**A component that crashes in suspended content is undone first**: its cleanups run, the last made
+first, before the error UI reads anything (`SuspendEntry.attempt`).
+
+**Rendering that never settles fails the page** after 13 passes, as an update that never ends does.
+
+The first version kept what a site gave by the page's clocks instead. A review (2026-12-27) showed the
+faults of that: a call that had written state kept its first value for good, a writing getter ran for
+every pass, and one request held back the others (`server/tests/text-evaluation.test.ts`).
 
 ## What is covered
 
@@ -70,16 +99,20 @@ server, router, data, JSX+ and Vite suites: no page fell back to an ordinary mou
 - `renderToString`, unless it is asked: a build runs it to see what a page attaches.
 - A component compiled without a text program, such as one from a package built before this. It mounts
   as before inside the page, and the page follows it.
-- An array whose keys are objects: turning such a key into text runs the program's code, whose order the
-  region keeps.
 
 ## How drift is ruled out
 
 `decisions.md` (2026-12-11) chose one server path so that two could not drift. This adds a second, so the
 two are compared: `compiler/tests/delivery/views.test.ts` renders every compiler case both ways and
 wants the same HTML, creation numbers included. `server/tests/text-pages.test.ts` does it for what needs
-a server's data and for rendering that writes state. One case differs and is named there
+a server's data and for rendering that writes state. One compiler case differs and is named there
 (`WRITES_WHILE_RENDERING`): the text shows what a browser shows, and the view does not.
+
+`text-random.test.ts` does it for generated components: 24 on every run, more on request. Over 1,200 were
+compared, and what the page showed never differed. Two other things can. How often a call that writes state
+runs can: mostly the view repeats it, and in two programs the text ran one more in a pending UI. And a row
+that moved when data came keeps its first number in a view, where the text numbers the rows it first
+shows by their place.
 
 If this is kept, the views stay for streaming only, or streaming moves to text as well: a region that
 waits could be written on its own when its data comes.
@@ -90,12 +123,15 @@ waits could be written on its own when its data comes.
 
 | Page | Components | Node: views | text | | Bun: views | text | |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Static markup | 4 | 27 to 54 | 35 to 40 | none sure | 20 | 16 | 1.28x |
-| Table, 200 rows | 1 | 203 | 64 | 3.16x | 368 | 102 | 3.62x |
-| 100 cards with state | 301 | 594 | 327 | 1.82x | 758 | 498 | 1.52x |
-| Todo list | 32 | 112 | 88 | 1.27x | 131 | 108 | 1.21x |
-| Tree, 121 nested | 122 | 483 | 347 | 1.39x | 824 | 628 | 1.31x |
-| Data page, 50 rows | 53 | 359 | 278 | 1.30x | 290 | 241 | 1.20x |
+| Static markup | 4 | 25 | 27 | 0.92x | 22 | 18 | 1.18x |
+| Table, 200 rows | 1 | 203 | 65 | 3.11x | 367 | 103 | 3.58x |
+| 100 cards with state | 301 | 604 | 339 | 1.78x | 756 | 469 | 1.61x |
+| Todo list | 32 | 116 | 97 | 1.20x | 128 | 118 | 1.08x |
+| Tree, 121 nested | 122 | 506 | 361 | 1.40x | 782 | 644 | 1.21x |
+| Data page, 50 rows | 53 | 382 | 289 | 1.32x | 294 | 233 | 1.26x |
+
+The guards cost up to a tenth of a page with many small components (todo list, Node: 87 to 92 µs, ten
+processes each), and nothing measurable on a table.
 
 Whole requests, on the page of `bench/meta-frameworks/PAGES.md` (`bun run bench:pages --parts=requests`,
 32 connections, the same afternoon): Node 2,718 pages a second on `main` and 3,267 to 3,310 here; Bun 4,342

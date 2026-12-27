@@ -50,6 +50,7 @@ import {
 import {
   Cancellation,
   dataRuntimeWaits,
+  followDataRuntimeSources,
   nextDataRuntimeSettlement,
   restoreServerForm,
   runWithLazyDataRuntime,
@@ -84,8 +85,8 @@ const DEFAULT_SETTLE_TIMEOUT = 5000;
 const NO_DATA: SerializedDataState = Object.freeze({ formatVersion: 1, sources: [] });
 const SHELL: RenderSettlement = Object.freeze({ status: 'shell' });
 const NOOP_SCHEDULER = (): void => {};
-/** A page whose own rendering keeps writing what it reads is sent as it is after this many. */
-const MAX_TEXT_PASSES = 10;
+/** Rendering that keeps writing what it reads ends after this many (`MAX_ENTITY_RENDERS_PER_COMMIT`). */
+const MAX_TEXT_PASSES = 13;
 const CREATION_NUMBERS = /<!--\[[^>]*-->/g;
 let sessionSequence = 0;
 
@@ -341,28 +342,48 @@ export class RenderSession {
     return this._creationIds === null ? write() : writeCreations(this._creationIds, write);
   }
 
-  /** Writes the page again until no part of it is older than what it read. */
-  private writeText(): void {
-    this.numbering(() => {
+  /** Writes the page again until no part of it is older than what it read. False when that never ends. */
+  private writeText(): boolean {
+    return this.numbering(() => {
       for (let pass = 0; pass < MAX_TEXT_PASSES; pass++) {
         this.textRoot!.toString();
-        if (this.textRoot!.settled) return;
+        if (this.textRoot!.settled) return true;
       }
+      return false;
     });
   }
 
   /**
-   * After data came, writes again what waited for it. What is written then can ask for more, which
-   * is waited for within the same budget.
+   * Each time data came, writes again what waited for it. What is written then can ask for more, at
+   * once rather than after the other requests, and is waited for within the same budget. What is
+   * written when the budget ends shows all that came.
    */
-  private async settleText(settled: boolean, started: number): Promise<boolean> {
-    for (;;) {
-      this.applicationRuntime.state.text!.round++;
-      this.writeText();
-      if (!settled || this._dataRuntime === null || !dataRuntimeWaits(this._dataRuntime)) return settled;
-      const left = this.settleTimeout - (performance.now() - started);
-      settled = await this.cancellation.race(() => this._dataRuntime!.settle(Math.max(0, left)));
-      this.throwIfAborted();
+  private async settleText(): Promise<boolean> {
+    const again = (): void => {
+      const page = this.applicationRuntime.state.text!;
+      page.round++;
+      if (this.writeText()) return;
+      throw new Error(
+        `[auwla] the page rendered ${MAX_TEXT_PASSES} times without settling — a render cycle involves '${page.writer ?? this.rootId}', `
+          + 'which was written last. Something it renders writes state that its own rendering reads again.',
+      );
+    };
+    if (this._dataRuntime === null) {
+      again();
+      // Few pages get here with a request: one only an update asked for.
+      if (this._dataRuntime === null) return true;
+    }
+    const progress = followDataRuntimeSources(this._dataRuntime, this.settleTimeout);
+    try {
+      for (;;) {
+        const step = await this.cancellation.race(() => progress.next());
+        this.throwIfAborted();
+        if (step === 'timeout') return false;
+        again();
+        if (!dataRuntimeWaits(this._dataRuntime)) return true;
+      }
+    } finally {
+      progress.end();
     }
   }
 
@@ -377,11 +398,9 @@ export class RenderSession {
     // What the first render scheduled runs before this looks, as `settle` lets it itself.
     if (this._dataRuntime === null) await Promise.resolve().then(() => {});
     // A page that asked for no data has nothing to wait for.
-    let settled = this._dataRuntime === null || await this.cancellation.race(
-      () => this._dataRuntime!.settle(this.settleTimeout),
-    );
+    const settled = this.textRoot !== null ? await this.settleText()
+      : this._dataRuntime === null || await this.cancellation.race(() => this._dataRuntime!.settle(this.settleTimeout));
     this.throwIfAborted();
-    if (this.textRoot !== null) settled = await this.settleText(settled, started);
     if (!settled && this.initialDelivery && this.initialDelivery.html===undefined) {
       throw new DOMException('auwla: request-only HTML did not settle before its timeout','TimeoutError');
     }

@@ -134,8 +134,8 @@ class Plan implements TextPlan {
 }
 
 const OPTION = /<option((?:\s+[^\s"=>]+(?:="[^"]*")?)*)>([\s\S]*?)<\/option>/g;
-const SELECTED = /\s+selected(?:="[^"]*")?(?=\s|$)/;
-const VALUE = /\svalue(?:="([^"]*)")?(?=\s|$)/;
+/** One attribute of a start tag: its name, and its text. Another attribute's text can hold any words. */
+const ATTRIBUTE = /\s+([^\s"=>]+)(?:="([^"]*)")?/g;
 const ENTITIES = /&(amp|lt|gt|quot);/g;
 const ENTITY_TEXT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"' };
 
@@ -153,11 +153,17 @@ function chooseOptions(select: ViewElement, html: string): string {
   if (chosen === undefined) return html;
   let matched = false;
   return html.replace(OPTION, (_option, attributes: string, body: string) => {
-    const own = VALUE.exec(attributes);
-    const value = own !== null ? unescape(own[1] ?? '') : textOfHtml(body).replace(/[\t\n\f\r ]+/g, ' ').trim();
+    let own: string | null = null;
+    let kept = '';
+    for (const [written, name, text] of attributes.matchAll(ATTRIBUTE)) {
+      if (name === 'selected') continue;
+      if (name === 'value') own = unescape(text ?? '');
+      kept += written;
+    }
+    const value = own ?? textOfHtml(body).replace(/[\t\n\f\r ]+/g, ' ').trim();
     const selected = typeof chosen === 'string' ? !matched && value === chosen : chosen.has(value);
     matched ||= selected;
-    return `<option${attributes.replace(SELECTED, '')}${selected ? ' selected' : ''}>${body}</option>`;
+    return `<option${kept}${selected ? ' selected' : ''}>${body}</option>`;
   });
 }
 
@@ -181,7 +187,7 @@ function topElements(html: string): Element[] {
     const top = depth === 0;
     const element = top ? new ViewElement(name) : null;
     if (element !== null) {
-      for (const [, attribute, value] of tag[3]!.matchAll(/\s+([^\s"=>]+)(?:="([^"]*)")?/g)) {
+      for (const [, attribute, value] of tag[3]!.matchAll(ATTRIBUTE)) {
         element.setAttribute(attribute!, unescape(value ?? ''));
       }
       elements.push(element as unknown as Element);

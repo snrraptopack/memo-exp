@@ -100,6 +100,88 @@ export function dataRuntimeWaits(runtime: object): boolean {
   return false;
 }
 
+/**
+ * The requests of a runtime as they end, for a page written as text: it is evaluated again once some
+ * have, which can show more of it and start the requests that part makes, without waiting for the
+ * others. Each request is listened to once, and one timer covers the whole budget.
+ */
+export interface DataRuntimeProgress {
+  /** `progress` once a request ended, with whatever ended along with it; `idle` when none is left. */
+  next(): Promise<'idle' | 'progress' | 'timeout'>;
+  end(): void;
+}
+
+export function followDataRuntimeSources(runtime: object, timeoutMs: number): DataRuntimeProgress {
+  const deadline = performance.now() + timeoutMs;
+  /** Each request heard of, and whether it ended. */
+  const known = new Map<Promise<unknown>, boolean>();
+  let running = 0;
+  let ended = 0;
+  let wake: (() => void) | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Whether any request is under way. Those new since the last look are followed from here on. */
+  const look = (): boolean => {
+    let waits = false;
+    for (const provider of lifetime(runtime).providers) {
+      for (const work of provider.pending()) {
+        waits = true;
+        if (known.has(work)) continue;
+        known.set(work, false);
+        running++;
+        const over = (): void => {
+          known.set(work, true);
+          running--;
+          ended++;
+          wake?.();
+        };
+        work.then(over, over);
+      }
+    }
+    return waits;
+  };
+  /** What comes from memory is here before the host does anything else, and needs no timer. */
+  const turns = async (): Promise<void> => {
+    for (let turn = 0; turn < TURNS_WITHOUT_TIMER && running > 0; turn++) await null;
+  };
+
+  return {
+    async next() {
+      for (;;) {
+        // Resource completion and derived callbacks can enqueue another request.
+        await Promise.resolve();
+        await Promise.resolve();
+        if (!look()) {
+          if (ended === 0) return 'idle';
+          ended = 0;
+          return 'progress';
+        }
+        await turns();
+        if (ended === 0 && running > 0) {
+          const left = deadline - performance.now();
+          if (left <= 0) return 'timeout';
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+            timer ??= setTimeout(() => wake?.(), left);
+          });
+          wake = null;
+          if (ended === 0) return 'timeout';
+          // Others can end in the same turn of the host, and one evaluation shows them all.
+          await turns();
+        }
+        if (ended > 0) {
+          ended = 0;
+          return 'progress';
+        }
+      }
+    },
+    end() {
+      wake = null;
+      clearTimeout(timer);
+    },
+  };
+}
+
 /** A server function that waits for nothing answers its page in about ten. */
 const TURNS_WITHOUT_TIMER = 32;
 

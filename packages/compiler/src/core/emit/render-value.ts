@@ -1,5 +1,6 @@
 /** A stored JSX expression captures native values for a compiled binding program. */
 import { b, type Expression, type Node, type Statement } from 'yuku';
+import type { SiteEvaluation } from '../plan/evaluation';
 import type { RenderValuePlan, Site } from '../plan/model';
 import { withoutUnusedLocals } from './locals';
 import type { Names } from './names';
@@ -10,7 +11,7 @@ import { emitPrintedFill, type PrintedFill, type PrintedListInfo } from './print
 import { emitSites } from './sites';
 import { emitFlatProgram, emitTextProgram, type RegionNames } from './text';
 
-export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, notes?: SiteNotes) {
+export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, evaluation: SiteEvaluation, notes?: SiteNotes) {
   const program = names.fresh('_renderProgram');
   const values = names.fresh('_values');
   const next = names.fresh('_values');
@@ -126,10 +127,10 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
   if (printed !== null) addPrint(declaration, slots.template!, printed);
   if (names.server) {
     addProperty(declaration, 'text', emitTextProgram(shape, { sites: plan.sites }, {
-      names, runtime, values, regions, versions: new Map(), replacements: new Map(),
+      names, runtime, values, regions, versions: new Map(), replacements: new Map(), evaluation,
     }, { values }));
     const flat = emitFlatProgram(shape, { sites: plan.sites }, {
-      names, runtime, regions, versions: new Map(), replacements: new Map(),
+      names, runtime, regions, versions: new Map(), replacements: new Map(), evaluation,
     });
     if (flat !== null) addProperty(declaration, 'flat', flat);
   }

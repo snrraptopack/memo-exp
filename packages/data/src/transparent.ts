@@ -178,8 +178,9 @@ export function trackExplicitResourceRead(value: unknown): void {
 }
 
 function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): void {
-  // On a page written as text, what reads a request that has not settled is evaluated again once
-  // data came (`runtime/src/text-view.ts`), so only a derivation has to follow the request itself.
+  // On a page written as text, a view that reads a request that has not settled is evaluated again
+  // once data came (`runtime/src/text-view.ts`). Only a derivation or a guarded site in it, which is
+  // not evaluated again otherwise, has to follow the request itself.
   const { text } = getActiveApplicationRuntime().state;
   if (text !== undefined && waits(sourceView(resource as FetchResource<unknown>))) {
     text.opened++;

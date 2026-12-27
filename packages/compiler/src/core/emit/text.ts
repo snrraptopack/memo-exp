@@ -12,17 +12,23 @@
  *       return `${_view.mark(0)}${_html[1]}${_view.text(_value)}${_html[2]}${_shown}${_html[3]}`;
  *     };
  *
+ * A page whose data came late, or whose rendering writes state, is evaluated again. A site that
+ * calls something is then guarded as the ordinary program guards it, by its own inputs (`guarded`).
+ *
  * What a child site or a branch keeps between two evaluations is the view's (`runtime/src/
  * text-view.ts`). The server cuts the constant HTML where the program says (`cuts`,
  * `server/src/text-plan.ts`), so tags, escaping and numbering stay in one place.
  */
-import { b, walk, type Expression, type Node, type Statement } from 'yuku';
+import { b, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import { unwrap } from '../syntax';
 import { emitSelection, isIndexOnlySelection, usedBranchIndices, type EmitOnce } from '../../features/conditionals/dom';
 import type { Site, Template } from '../plan';
+import type { BindingNode } from '../graph';
+import type { SiteEvaluation } from '../plan/evaluation';
 import type { ConditionalSite, RowListPlan, TextSite } from '../plan/model';
 import { copy } from './copy';
+import { bitmaskTest, type ComponentBitmask } from './names';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { conversionOf, siteValue } from './render-value';
 import { emitPrintedListExpression } from './printed-fill';
@@ -59,8 +65,18 @@ export interface TextContext extends Pick<SitesContext, 'names' | 'runtime' | 'r
   readonly flat?: boolean;
   /** In `values`, where this program's own begin. */
   readonly offset?: string;
-  /** Counts the sites whose value the view may keep (`kept`). Absent where a list's rows share the view. */
-  readonly keeps?: { count: number };
+  /** What evaluating an expression again would do. */
+  readonly evaluation: SiteEvaluation;
+  /** Which of a component's bindings changed (`ComponentBitmask`), and each site's own inputs. */
+  readonly bitmask?: ComponentBitmask | undefined;
+  readonly siteInputs?: ReadonlyMap<Expression, readonly BindingNode[]>;
+  /**
+   * In a row or a leaf component: the view it is given values in. As in the ordinary program, each
+   * time it is given some every site is evaluated.
+   */
+  readonly given?: string;
+  /** Counts the guarded sites of one view (`guarded`). Absent in a flat program, which has none. */
+  readonly guards?: { count: number };
 }
 
 export interface TextEmit {
@@ -77,11 +93,11 @@ type Cut = '.' | 't' | 'c' | 'o' | 'h';
 export function emitText(template: Template, plan: TextSites, context: TextContext): TextEmit {
   const { names, runtime, view } = context;
   if (template.roots.length === 0) {
-    return { prepare: [statement('$$view.none();', { view })], print: evaluated(plan, { ...context, keeps: { count: 0 } }), html: stringLiteral('') };
+    return { prepare: [statement('$$view.none();', { view })], print: evaluated(plan, { ...context, guards: { count: 0 } }), html: stringLiteral('') };
   }
 
   const nodes = new TemplateNodes(template, plan.sites);
-  if (context.flat !== true && context.values === undefined) context = { ...context, keeps: { count: 0 } };
+  if (context.flat !== true && context.values === undefined) context = { ...context, guards: { count: 0 } };
   const prepare: Statement[] = [];
   const print: Statement[] = [];
   const planName = names.fresh('_plan');
@@ -103,7 +119,7 @@ export function emitText(template: Template, plan: TextSites, context: TextConte
     if (site.kind === 'key' || site.kind === 'event' || last.get(siteKey(site)) !== site) {
       // Nothing shows it. It is evaluated for what evaluating it does, as the ordinary program does.
       if (context.values === undefined && !isInert(site.expression)) {
-        print.push(b.ExpressionStatement({ expression: kept(site.expression, copy(site.expression, context.replacements), context) }) as Statement);
+        print.push(b.ExpressionStatement({ expression: guarded(site.expression, copy(site.expression, context.replacements), context) }) as Statement);
       }
       continue;
     }
@@ -200,10 +216,13 @@ export function emitTextProgram(
     readonly before?: readonly Statement[];
     readonly receive?: readonly Statement[];
     readonly unused?: readonly string[];
+    /** Whether it reads an item or props, not what a stored JSX value captured (`TextContext.given`). */
+    readonly row?: true;
   },
 ): Expression {
   const view = context.names.fresh('_view');
-  const { prepare, print, html } = emitText(template, plan, { ...context, view });
+  const inner = given.row === true ? { ...context, given: view } : context;
+  const { prepare, print, html } = emitText(template, plan, { ...inner, view });
   return arrow([view], withoutUnusedLocals([
     ...given.before ?? [],
     ...prepare,
@@ -229,40 +248,40 @@ function evaluate(site: Site, index: number, plan: Pick<TextSites, 'convertingSi
   const converts = plan.convertingSites?.has(site.expression) === true;
   // A row list's call only gives the view its items (`emitTextRows`).
   if (site.kind === 'text' && site.listStrategy === 'rows') return value;
-  return kept(site.expression, converts
-    ? expression(`$$runtime.${conversionOf(site)}($$value)`, { runtime: context.runtime, value }) : value, context);
+  return guarded(site.expression, converts
+    ? expression(`$$runtime.${conversionOf(site)}($$value)`, { runtime: context.runtime, value }) : value, context, converts);
 }
 
 /**
- * `value`, which the view keeps (`TextView.keep`): a call in a site runs again only when what it reads
- * may have changed, and never once it wrote state, such as `{nextId()}`. A text view evaluates all its
- * sites together, so without this each call ran again for every part of the page that waited.
+ * `value`, evaluated again only when one of its inputs changed: a binding of the component, by the
+ * bits its update sets, or state it was found to read (`TextView.same`). These are the conditions the
+ * ordinary program puts around the site's update (`emitSites`). They matter here only for a site that
+ * can do more than give its value (`SiteEvaluation.acts`), such as `{nextId()}`: any other is evaluated
+ * with the view.
  */
-function kept(authored: Node, value: Expression, context: TextContext, selects = false): Expression {
-  if (context.keeps === undefined || !runsCode(authored)) return value;
-  return expression(`$$view.kept($$n) ? $$view.was : $$view.keep($$n, $$view.now, $$value${selects ? ', true' : ''})`, {
-    view: context.view, n: numberLiteral(context.keeps.count++), value,
+function guarded(authored: Expression, value: Expression, context: TextContext, always = false): Expression {
+  const { guards, view } = context;
+  if (guards === undefined || !(always || context.evaluation.acts(authored))) return value;
+  const n = numberLiteral(guards.count++);
+  return expression('$$view.same($$n, $$changed) ? $$view.was : $$view.keep($$n, $$value)', {
+    view, n, changed: inputsChanged([authored], context), value,
   });
 }
 
-/** Whether evaluating `node` calls or writes something where it stands. */
-function runsCode(node: Node): boolean {
-  let runs = false;
-  walk(node, {
-    enter(inner, path) {
-      if (is.Function(inner)) path.skip();
-      else if (is.CallExpression(inner) || is.NewExpression(inner) || is.TaggedTemplateExpression(inner)
-        || is.AssignmentExpression(inner) || is.UpdateExpression(inner)) runs = true;
-    },
-  });
-  return runs;
+/** Whether an input of `authored` that the program can name changed since its view was evaluated. */
+function inputsChanged(authored: readonly Expression[], context: TextContext): Expression {
+  const { bitmask, given, evaluation, siteInputs } = context;
+  if (given !== undefined) return expression('$$given.fresh', { given });
+  const bits = bitmask === undefined ? null
+    : bitmaskTest(bitmask, authored.flatMap((node) => siteInputs?.get(node) ?? evaluation.inputs(node)));
+  return expression(bits ?? 'false');
 }
 
 /** A component that renders nothing still evaluates what its markup would have. */
 function evaluated(plan: Pick<TextSites, 'sites'>, context: TextContext): Statement[] {
   if (context.values !== undefined) return [];
   return plan.sites.filter((site) => site.kind !== 'ref' && !isInert(site.expression))
-    .map((site) => b.ExpressionStatement({ expression: kept(site.expression, copy(site.expression, context.replacements), context) }) as Statement);
+    .map((site) => b.ExpressionStatement({ expression: guarded(site.expression, copy(site.expression, context.replacements), context) }) as Statement);
 }
 
 function emitTextSite(
@@ -279,26 +298,43 @@ function emitTextSite(
   if (site.leaf !== undefined && rowComponents !== undefined && context.values === undefined && context.source === undefined) {
     const { component, localListeners, props } = site.leaf;
     const factory = rowComponents.factory({ kind: 'component', component, localListeners, props }, new Map());
-    return [shows(expression('$$view.leaf($$k, $$program, $$flat, $$values)', {
-      view, k, program: factory.text, flat: expression(factory.flat), values: kept(site.expression, leafValues(factory.positional, props, context.replacements), context),
+    const shown = expression('$$view.leaf($$k, $$program, $$flat, $$values)', {
+      view, k, program: factory.text, flat: expression(factory.flat), values: leafValues(factory.positional, props, context.replacements),
+    });
+    const given = props.map(({ value }) => value);
+    const { guards, evaluation } = context;
+    if (guards === undefined || !(given.some((node) => evaluation.acts(node)) || rowComponents.acts(component))) return [shows(shown)];
+    // The component runs in its caller's guard, which collects what its body reads.
+    return [shows(expression('$$view.same($$n, $$changed) ? $$view.leafAgain($$k) : $$view.keep($$n, $$shown)', {
+      view, k, n: numberLiteral(guards.count++), changed: inputsChanged(given, context), shown,
     }))];
   }
 
   if (site.listStrategy === 'rows' && site.rows !== undefined) {
     const list = emitTextRows(site.rows, nodes.hole(site.node), context, prepare);
     const end = root < 0 ? '$$list.html' : "$$list.html + $$view.end('', $$at)";
-    return [
-      b.ExpressionStatement({ expression: evaluate(site, index, plan, context) }) as Statement,
-      shows(expression(end, root < 0 ? { list } : { list, view, at })),
-    ];
+    const map = b.ExpressionStatement({ expression: evaluate(site, index, plan, context) }) as Statement;
+    const html = shows(expression(end, root < 0 ? { list } : { list, view, at }));
+    if (context.guards === undefined) return [map, html];
+    // Its rows are most of what a page prints: they are printed again only for other items.
+    return [b.IfStatement({
+      test: expression('$$view.same($$n, $$changed)', {
+        view, n: numberLiteral(context.guards.count), changed: listChanged(site, site.rows, context),
+      }),
+      consequent: b.BlockStatement({ body: [statement('$$list.again();', { list })] }),
+      alternate: b.BlockStatement({ body: [map, statement('$$view.keep($$n, $$list);', {
+        view, n: numberLiteral(context.guards.count++), list,
+      })] }),
+    }), html];
   }
 
   if (site.parts !== undefined) {
     const parts = site.parts.map((part) => {
       if (typeof part === 'string') return stringLiteral(part);
       const value = copy(part, context.replacements);
-      return kept(part, plan.convertingSites?.has(part) === true
-        ? expression('$$runtime.convertShown($$value)', { runtime: context.runtime, value }) : value, context);
+      const converts = plan.convertingSites?.has(part) === true;
+      return guarded(part, converts
+        ? expression('$$runtime.convertShown($$value)', { runtime: context.runtime, value }) : value, context, converts);
     });
     if (raw || !site.primitive) {
       const fused = expression('$$view.fuse($$k, $$parts, $$at)', { view, k, parts: b.ArrayExpression({ elements: parts }), at });
@@ -311,7 +347,7 @@ function emitTextSite(
   }
 
   const list = context.values === undefined && !raw && plan.convertingSites?.has(site.expression) !== true ? printedList(site, plan, context, nodes.hole(site.node)) : null;
-  const value = list === null ? evaluate(site, index, plan, context) : kept(site.expression, list, context);
+  const value = list === null ? evaluate(site, index, plan, context) : guarded(site.expression, list, context, true);
   if (site.primitive) {
     if (raw) return [shows(expression('$$runtime.textValue($$value)', { runtime: context.runtime, value }))];
     return [shows(root < 0 ? expression('$$view.text($$value)', { view, value })
@@ -354,30 +390,34 @@ function printedList(site: TextSite, plan: Pick<TextSites, 'sites'>, context: Te
  * (`features/handlers/mutations.ts`), which here is the view's list: it prints each row's HTML.
  */
 function emitTextRows(plan: RowListPlan, k: number, context: TextContext, prepare: Statement[]): string {
-  const { names, view } = context;
+  const { names, view, evaluation } = context;
   const list = names.of(plan.call, '_rowList');
   if (plan.moved?.edited === true) prepare.push(statement('let $$seen = 0;', { seen: seenEdits(plan.call, names) }));
 
   const params = plan.entries !== undefined
     ? [plan.entries.item, plan.entries.index]
     : plan.callback.params.map((param) => (param as { name: string }).name);
-  const key = plan.key === null ? expression('null') : arrow(params, copy(plan.key, context.replacements));
   const declarations = plan.declarations.map(({ name, init }) => ({ name, init: () => copy(init, context.replacements) }));
+  // An authored key is evaluated for every row, as its callback would, whether or not it finds a row.
+  const key = plan.key === null ? expression('null') : arrow(params, copy(plan.key, context.replacements));
+  // A row that writes state is its own instance: another item of the list must not run it again.
+  const writes = evaluation.writes(plan.callback.body as Expression);
 
   if (plan.row.kind === 'element') {
     const value = plan.row.value;
     const sites = value.keyIndex === null ? value.sites : value.sites.filter((_, index) => index !== value.keyIndex);
     // The context's own setup steps are the component's; a row has none.
-    const { once: _once, select: _select, keeps: _keeps, ...rows } = context;
+    const { once: _once, select: _select, guards: _guards, siteInputs: _inputs, ...rows } = context;
     const rowPlan = { sites, convertingSites: value.convertingSites };
-    const flat = !printsInPlace(value.template, sites) || sites.some(mayGiveMarkup) ? expression('null') : emitFlatRow(value.template, rowPlan, rows, params, declarations);
+    const flat = writes || !printsInPlace(value.template, sites) || sites.some((site) => mayGiveMarkup(site, evaluation)) ? expression('null') : emitFlatRow(value.template, rowPlan, rows, params, declarations);
     if (!is.Literal(flat) && sites.every((site) => site.kind !== 'text' || site.primitive)) {
-      prepare.push(statement('const $$list = $$view.flatList($$k, $$flat);', { list, view, k: numberLiteral(k), flat }));
+      prepare.push(statement('const $$list = $$view.flatList($$k, $$key, $$flat);', { list, view, k: numberLiteral(k), key: plan.key === null || isInert(plan.key) ? expression('null') : key, flat }));
       return list;
     }
     const values = names.fresh('_values');
     const program = emitTextProgram(value.template, rowPlan, rows, {
       values,
+      row: true,
       before: [
         ...params.map((name) => statement('let $$name;', { name })),
         ...declarations.map(({ name }) => statement('let $$name;', { name })),
@@ -431,16 +471,16 @@ function printsInPlace(template: Template, sites: readonly Site[]): boolean {
  * Whether a site calls something that may give markup. A flat program would find that out by calling
  * it, and the program that shows markup would call it again.
  */
-function mayGiveMarkup(site: Site): boolean {
-  return site.kind === 'text' && !site.primitive && runsCode(site.expression);
+function mayGiveMarkup(site: Site, evaluation: SiteEvaluation): boolean {
+  return site.kind === 'text' && !site.primitive && evaluation.acts(site.expression);
 }
 
-/** `{ template, svg, print(plan) }`: a row with no instance, whose number the list writes (`flatList`). */
+/** `{ template, svg, print(plan, item, index) }`: a row with no instance, whose number the list writes (`flatList`). */
 function emitFlatRow(
   template: Template, plan: TextSites, context: TextContext,
   params: readonly string[], declarations: readonly { readonly name: string; init(): Expression }[],
 ): Expression {
-  return flatProgram(template, plan, context, [], params,
+  return flatProgram(template, plan, context, params,
     declarations.map(({ name, init }) => statement('const $$name = $$init;', { name, init: init() })));
 }
 
@@ -453,20 +493,20 @@ export function emitFlatProgram(
   /** A leaf component's: its props from what the call captured. Its sites read those, not the values. */
   before?: (values: string, offset: string) => readonly Statement[],
 ): Expression | null {
-  if (!printsInPlace(template, plan.sites) || (before !== undefined && plan.sites.some(mayGiveMarkup))) return null;
+  if (!printsInPlace(template, plan.sites) || (before !== undefined
+    && plan.sites.some((site) => mayGiveMarkup(site, context.evaluation) || (site.kind !== 'ref' && context.evaluation.writes(site.expression))))) return null;
   const { names } = context;
   const view = names.fresh('_view');
   const values = names.fresh('_values');
   const offset = names.fresh('_offset');
   return before === undefined
-    ? flatProgram(template, plan, { ...context, view, values, offset }, [view], [values, offset], [])
-    : flatProgram(template, plan, { ...context, view }, [view], [values, offset], before(values, offset));
+    ? flatProgram(template, plan, { ...context, view, values, offset }, [view, values, offset], [])
+    : flatProgram(template, plan, { ...context, view }, [view, values, offset], before(values, offset));
 }
 
-/** `print(plan, …given)` returns the printer; the plan is the one the list or the value takes. */
+/** `print(plan, …params)` gives the HTML; the plan is the one the list or the value takes. */
 function flatProgram(
-  template: Template, plan: TextSites, context: TextContext,
-  given: readonly string[], params: readonly string[], before: readonly Statement[],
+  template: Template, plan: TextSites, context: TextContext, params: readonly string[], before: readonly Statement[],
 ): Expression {
   const { print, html, prepare } = emitText(template, plan, { ...context, flat: true });
   const [first, ...rest] = prepare;
@@ -484,10 +524,7 @@ function flatProgram(
       property('template', described as Expression),
       property('svg', (svg ?? expression('false')) as Expression),
       property('sites', numberLiteral(numbered)),
-      property('print', arrow([name, ...given], [
-        ...rest,
-        b.ReturnStatement({ argument: arrow(params, [...before, ...print, b.ReturnStatement({ argument: joined })]) }),
-      ])),
+      property('print', arrow([name, ...params], [...rest, ...before, ...print, b.ReturnStatement({ argument: joined })])),
     ],
   });
 }
@@ -512,7 +549,7 @@ function emitConditional(
     source: source === undefined ? undefined : { ...source, fallback: site.branches.length },
     indexOnly,
   });
-  const { once: _once, select: _select, view: _view, whole: _whole, keeps: _keeps, ...branchContext } = context;
+  const { once: _once, select: _select, view: _view, whole: _whole, guards: _guards, ...branchContext } = context;
   const shownValue = () => expression('$$runtime.textBranch(() => $$chosen.value)', { runtime, chosen });
   const programs = site.branches.map((branch, index): Expression => {
     if (branch.template === null) return indexOnly && !used.has(index) ? expression('null') : shownValue();
@@ -526,18 +563,30 @@ function emitConditional(
     statement('let $$chosen;', { chosen }),
     statement('const $$branches = $$programs;', { branches, programs: b.ArrayExpression({ elements: programs }) }),
   );
-  const choice = kept(site.expression, context.select === undefined ? selection.expression : context.select(site, selection.expression), context, source !== undefined);
+  const selected = context.select === undefined ? selection.expression : context.select(site, selection.expression);
+  // Only what selects the branch: each branch guards its own sites.
+  const choice = guarded(site.expression, source === undefined ? selected : expression('$$view.choice($$selected)', { view, selected }),
+    context, site.selectorInputs.some((input) => context.evaluation.acts(input)));
   const region = context.regions.get(site);
   if (region === undefined) throw new Error('auwla: a conditional printed as text has no ordinary program; this is a compiler bug');
   const shown = expression(`$$view.cond($$k, $$suffix, ${indexOnly ? '$$chosen' : '$$chosen.index'}, $$branches)`, {
     view, k: numberLiteral(nodes.hole(site.node)), suffix: stringLiteral(`:${region}`), chosen, branches,
   });
   return [
-    statement('$$chosen = $$choice;', {
-      chosen, choice: source === undefined ? choice : expression('$$view.choice($$choice)', { view, choice }),
-    }),
+    statement('$$chosen = $$choice;', { chosen, choice }),
     statement('const $$html = $$shown;', { html, shown: nodes.raw(site.node) ? expression('$$view.plain($$shown)', { view, shown }) : shown }),
   ];
+}
+
+/** A list's inputs, and the state its rows compare with their key (`RowListPlan.routes`). */
+function listChanged(site: TextSite, rows: RowListPlan, context: TextContext): Expression {
+  const routed = rows.routes.map(({ binding }) => binding);
+  // A row's copy reads a routed binding of another owner untracked, so nothing says when it changed.
+  const seen = context.bitmask === undefined ? [] : routed.filter((binding) => bitmaskTest(context.bitmask!, [binding]) !== null);
+  if (seen.length < routed.length || context.given !== undefined) return expression(context.given === undefined ? 'true' : `${context.given}.fresh`);
+  const own = inputsChanged([site.expression], context);
+  if (seen.length === 0) return own;
+  return expression('$$own || $$routes', { own, routes: expression(bitmaskTest(context.bitmask!, seen)!) });
 }
 
 /** Whether evaluating a handler, a key or an overwritten attribute can do nothing but give its value. */

@@ -326,6 +326,19 @@ export class RowComponents {
     private readonly replacements: ReadonlyMap<Node, Node>,
   ) {}
 
+  get evaluation(): ModulePlan['evaluation'] {
+    return this.plan.evaluation;
+  }
+
+  /** Whether rendering a leaf component, or one it shows, does more than give its markup. */
+  acts(fn: Node, asked = new Set<Node>()): boolean {
+    if (asked.has(fn)) return false;
+    asked.add(fn);
+    if (this.evaluation.acts((fn as Extract<Node, { type: 'FunctionDeclaration' }>).body!)) return true;
+    return this.plan.components.get(fn)!.sites.some((site) => site.kind === 'text' && site.leaf !== undefined
+      && this.acts(site.leaf.component, asked));
+  }
+
   /** Reserve a module-level RenderProgram name for a stateless leaf component call. */
   reserveProgram(call: LeafProgramCall): string {
     const { component: fn, attributes, keyIndex } = call;
@@ -485,8 +498,9 @@ export class RowComponents {
     }
     if (names.server) {
       addProperty(decl, 'text', emitTextProgram(component.template, { sites: component.sites }, {
-        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, regions,
+        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, regions, evaluation: this.evaluation,
       }, {
+        row: true,
         values: nextValues,
         before: [
           // Each prop's variable, which `receive` gives its value.
@@ -498,7 +512,7 @@ export class RowComponents {
         unused: declaredNames(component.setup),
       }));
       const flat = component.mutations.length > 0 ? null : emitFlatProgram(component.template, { sites: component.sites }, {
-        names, runtime, replacements: handlers.replacements, versions: new Map(), regions,
+        names, runtime, replacements: handlers.replacements, versions: new Map(), regions, evaluation: this.evaluation,
       }, (given, offset) => [
         ...propDeclarations.flatMap((entry) => declaredNames([entry]).map((local) => statement('let $$local;', { local }))),
         // `receive` reads a whole capture: a value shown alone starts at 0.
@@ -720,8 +734,9 @@ export class RowComponents {
     if (names.server) {
       const values = names.fresh('_values');
       const program = emitTextProgram(component.template, { sites }, {
-        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, regions,
+        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, regions, evaluation: this.evaluation,
       }, {
+        row: true,
         values,
         before: [
           ...(invalidates ? [statement('const $$invalidate = () => {};', { invalidate })] : []),
@@ -744,7 +759,7 @@ export class RowComponents {
       });
       this.declarations.push(statement('const $$name = $$program;', { name: factory.text, program }));
       const flat = !positional || component.mutations.length > 0 ? null : emitFlatProgram(component.template, { sites }, {
-        names, runtime, replacements: handlers.replacements, versions: new Map(), regions,
+        names, runtime, replacements: handlers.replacements, versions: new Map(), regions, evaluation: this.evaluation,
       }, (given, offset) => [
         ...positionalParams.map((local, index) => statement('let $$local = $$given[$$offset + $$index];', {
           local, given, offset, index: numberLiteral(index),

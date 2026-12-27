@@ -294,7 +294,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
         continue;
       }
     }
-    const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined && value.sites.some(siteWaits), notes);
+    const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined && value.sites.some(siteWaits), plan.evaluation, notes);
     programs.push(emitted.declaration);
     replacements.set(value.node, sourceFlow.markupValue(value.node, emitted.replacement as Expression));
     if (emitted.printedList !== null) printedLists.set(value.node, emitted.printedList);
@@ -490,7 +490,7 @@ function emitComponent(
     || plan.sources !== undefined;
   const needsBatch = plan.state.length > 0 || ownsWork;
   if (inert(plan, ownsWork || helperCleanups)) {
-    return text?.print === undefined ? emitInert(plan, names, runtime, id, parent) : emitInertText(plan, names, runtime, id);
+    return text?.print === undefined ? emitInert(plan, names, runtime, id, parent) : emitInertText(plan, names, runtime, id, rowComponents.evaluation);
   }
   const batch = needsBatch || sourceFlow ? names.fresh('_writes') : null;
   const update = names.fresh('_update');
@@ -699,6 +699,7 @@ function emitComponent(
     const view = names.fresh('_view');
     const emitted = emitText(plan.template, plan, {
       names, runtime, view, versions, replacements: effects.replacements, regions: text.regions, once, rowComponents,
+      evaluation: rowComponents.evaluation, bitmask, siteInputs: plan.siteInputs,
       module: printedListContext?.module, printedLists: printedListContext?.printedLists,
       select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
       source: sourceContext,

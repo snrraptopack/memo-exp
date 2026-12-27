@@ -20,6 +20,7 @@
 import { b, type Expression, type Node, type Statement } from 'yuku';
 import type { BindingNode } from '../graph';
 import type { ComponentPlan } from '../plan';
+import type { SiteEvaluation } from '../plan/evaluation';
 import type { Names, ComponentBitmask } from './names';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitText, type TextEmit } from './text';
@@ -103,10 +104,10 @@ export function emitTextComponent(parts: TextComponentParts): Node {
 }
 
 /** A component whose setup runs nothing (`dom.ts`, `inert`): its HTML is constant. */
-export function emitInertText(plan: ComponentPlan, names: Names, runtime: string, id: string): Node {
+export function emitInertText(plan: ComponentPlan, names: Names, runtime: string, id: string, evaluation: SiteEvaluation): Node {
   const view = names.fresh('_view');
   const emitted = emitText(plan.template, plan, {
-    names, runtime, view, versions: new Map(), replacements: new Map(), regions: new Map(), whole: true,
+    names, runtime, view, versions: new Map(), replacements: new Map(), regions: new Map(), whole: true, evaluation,
   });
   return textBlock(id, [
     ...opening(view, id),
