@@ -19,7 +19,7 @@ describe('real TypeScript 7.1 LSP checking, rename, and completion for bind', ()
     const validSource = [
       'type Plan = "free" | "pro";',
       '',
-      'export function BindProbe() {',
+      'export function BindProbe(props: { onInput?: (e: Event) => void }) {',
       '  let draft = "hello";',
       '  let bio = "";',
       '  let done = false;',
@@ -32,6 +32,8 @@ describe('real TypeScript 7.1 LSP checking, rename, and completion for bind', ()
       '  return (',
       '    <form>',
       '      <input bind=draft @input.debounce(200)={void draft} />',
+      '      <input bind=bio onInput={props.onInput} />',
+      '      <input bind=bio onInput={(ev) => { void ev.currentTarget.value; }} />',
       '      <textarea bind=bio />',
       '      <input type="checkbox" bind={todo.done} />',
       '      <input type="checkbox" bind=done />',
@@ -146,6 +148,14 @@ describe('shared editor bind completions and hover (@auwla/jsx-plus/editor/event
     expect(eventCompletionsAt(div, div.indexOf('bi') + 2)).toBeNull();
     const alreadyBound = '<input bind=a bi />';
     expect(eventCompletionsAt(alreadyBound, alreadyBound.lastIndexOf('bi') + 2)).toBeNull();
+
+    // Attributes appearing AFTER the cursor (e.g. `type="file"`, `type="checkbox"`, `bind=x`) are respected.
+    const fileAfter = '<input bi type="file" />';
+    expect(eventCompletionsAt(fileAfter, fileAfter.indexOf('bi') + 2)).toBeNull();
+    const cbAfter = '<input bi type="checkbox" />';
+    expect(eventCompletionsAt(cbAfter, cbAfter.indexOf('bi') + 2)!.items[0]!.detail).toContain('checked + change');
+    const boundAfter = '<input bi bind=a />';
+    expect(eventCompletionsAt(boundAfter, boundAfter.indexOf('bi') + 2)).toBeNull();
   });
 
   it('shows context-aware hover docs for bind on input, checkbox, radio, number, textarea, and select', () => {
@@ -157,6 +167,10 @@ describe('shared editor bind completions and hover (@auwla/jsx-plus/editor/event
 
     const ta = '<textarea bind=bio />';
     expect(eventHoverAt(ta, ta.indexOf('bind') + 2)?.markdown).toContain('<textarea>');
+
+    // Hover inspects attributes after a quoted string containing `>`.
+    const cbAfterArrow = '<input bind=x placeholder="a > b" type="checkbox" />';
+    expect(eventHoverAt(cbAfterArrow, cbAfterArrow.indexOf('bind') + 2)?.markdown).toContain('checked + change');
 
     // Hovering over `data-bind` or `bind` on `<div>` returns null.
     const dataBind = '<input data-bind="x" />';

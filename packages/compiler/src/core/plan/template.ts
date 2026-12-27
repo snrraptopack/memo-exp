@@ -249,10 +249,16 @@ class TemplateBuilder {
         this.sites.push({ ...site, node: -1 } as Site);
       }
     }
+    const childSitesStart = this.sites.length;
     const children = this.children(element.children, [...ancestors, tag], childNamespace);
+    const hasDynamicChildren = this.sites.length > childSitesStart;
     const deferredStart = this.sites.length;
     for (const site of deferredSites) {
-      this.sites.push({ ...site, node: -1 } as Site);
+      this.sites.push({
+        ...site,
+        ...(hasDynamicChildren ? { selectSyncChildren: true as const } : {}),
+        node: -1,
+      } as Site);
     }
     const node = this.add({ kind: 'element', tag, namespace, attributes, children });
     for (let offset = 0; offset < immediateSites.length; offset++) {

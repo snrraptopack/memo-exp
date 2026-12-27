@@ -534,12 +534,109 @@ function describeBindForTag(tagName: string, tagText: string): { readonly detail
   };
 }
 
+/**
+ * Scan forward from `tagStart` (`<`) to the matching top-level `>` of the opening
+ * tag, skipping quoted strings, template literals, comments, and `{...}`/`(...)`
+ * attribute expressions so `>` inside strings like `placeholder="a > b"` never
+ * truncates the opening tag.
+ */
+function findOpeningTagEnd(source: string, tagStart: number): number {
+  const templateBraceDepths: number[] = [];
+  let quote: '"' | "'" | '`' | null = null;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let braceDepth = 0;
+  let parenDepth = 0;
+
+  let i = tagStart + 1;
+  while (i < source.length) {
+    const ch = source[i]!;
+    const next = source[i + 1];
+
+    if (inLineComment) {
+      if (ch === '\n' || ch === '\r') inLineComment = false;
+      i++;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 2;
+      } else {
+        i++;
+      }
+      continue;
+    }
+    if (quote !== null) {
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (quote === '`' && ch === '$' && next === '{') {
+        templateBraceDepths.push(braceDepth);
+        braceDepth++;
+        quote = null;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i++;
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      i++;
+      continue;
+    }
+    if (ch === '{') {
+      braceDepth++;
+      i++;
+      continue;
+    }
+    if (ch === '}') {
+      braceDepth = Math.max(0, braceDepth - 1);
+      if (templateBraceDepths.length > 0 && templateBraceDepths[templateBraceDepths.length - 1] === braceDepth) {
+        templateBraceDepths.pop();
+        quote = '`';
+      }
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      parenDepth++;
+      i++;
+      continue;
+    }
+    if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1);
+      i++;
+      continue;
+    }
+    if (braceDepth === 0 && parenDepth === 0 && ch === '>') {
+      return i + 1;
+    }
+    i++;
+  }
+  return source.length;
+}
+
 /** Check whether `offset` is at an attribute-name position on `<input>`, `<textarea>`, or `<select>` for `bind`. */
 function inspectBindContext(
   source: string,
   offset: number,
   forHover: boolean,
-): { readonly tagName: string; readonly tagStart: number; readonly start: number; readonly end: number } | null {
+): { readonly tagName: string; readonly tagStart: number; readonly tagEnd: number; readonly start: number; readonly end: number } | null {
   if (offset < 1 || offset > source.length) return null;
   const styleRanges = readStyleRanges(source);
   if (styleRanges.some((block) => offset >= block.start && offset <= block.end)) return null;
@@ -565,20 +662,22 @@ function inspectBindContext(
     return null;
   }
 
+  const tagEnd = findOpeningTagEnd(source, tag.tagStart);
   const word = source.slice(wordStart, forHover ? wordEnd : offset);
   if (forHover) {
     if (word !== 'bind') return null;
     const after = source[wordEnd];
     if (after !== undefined && after !== '=' && !/[\s/>]/.test(after)) return null;
-    return { tagName: tag.tagName, tagStart: tag.tagStart, start: wordStart, end: wordEnd };
+    return { tagName: tag.tagName, tagStart: tag.tagStart, tagEnd, start: wordStart, end: wordEnd };
   }
 
   // Completion: only offer `bind` when typing a prefix of `bind` (or right after whitespace)
-  // and the tag doesn't already have a `bind` attribute.
+  // and the tag doesn't already have another `bind=` attribute before or after the cursor.
   if (word !== '' && !'bind'.startsWith(word)) return null;
-  const tagSlice = source.slice(tag.tagStart, Math.min(source.length, offset + 200));
-  if (/\sbind(?=\s*=)/.test(tagSlice.slice(0, wordStart - tag.tagStart))) return null;
-  return { tagName: tag.tagName, tagStart: tag.tagStart, start: wordStart, end: offset };
+  const beforeWord = source.slice(tag.tagStart, wordStart);
+  const afterWord = source.slice(wordEnd, tagEnd);
+  if (/\sbind(?=\s*=)/.test(beforeWord) || /\sbind(?=\s*=)/.test(afterWord)) return null;
+  return { tagName: tag.tagName, tagStart: tag.tagStart, tagEnd, start: wordStart, end: offset };
 }
 
 /**
@@ -590,7 +689,7 @@ export function eventCompletionsAt(source: string, offset: number): EventComplet
   if (ctx === null) {
     const bindCtx = inspectBindContext(source, offset, false);
     if (bindCtx === null) return null;
-    const tagText = source.slice(bindCtx.tagStart, offset);
+    const tagText = source.slice(bindCtx.tagStart, bindCtx.tagEnd);
     if (/\stype\s*=\s*(?:"file"|'file')/i.test(tagText)) return null;
     const info = describeBindForTag(bindCtx.tagName, tagText);
     const hasEquals = source[offset] === '=';
@@ -680,8 +779,7 @@ export function eventHoverAt(source: string, offset: number): EventHoverResult |
   if (ctx === null) {
     const bindCtx = inspectBindContext(source, offset, true);
     if (bindCtx === null) return null;
-    const tagEnd = source.indexOf('>', bindCtx.end);
-    const tagText = source.slice(bindCtx.tagStart, tagEnd >= 0 ? tagEnd : source.length);
+    const tagText = source.slice(bindCtx.tagStart, bindCtx.tagEnd);
     const info = describeBindForTag(bindCtx.tagName, tagText);
     return {
       range: [bindCtx.start, bindCtx.end],

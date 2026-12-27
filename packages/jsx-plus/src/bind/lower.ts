@@ -17,7 +17,9 @@
  * authored `@input`/`@change` or `onInput`/`onChange` handler, `bind` ALWAYS
  * updates the target BEFORE the authored handler runs — regardless of attribute order.
  */
+import { is } from 'yuku/utils';
 import type { Explanation, Repair } from '../diagnostics';
+import { childExpression, hasError } from '../host';
 import { MESSAGES } from '../messages';
 import { assemble, generated, type Piece, type Replacement } from '../source';
 import type { ParsedBindAttribute } from './parse';
@@ -251,6 +253,33 @@ export function planTagBind(options: PlanBindOptions): BindPlan | null {
 }
 
 /**
+ * Emit a null-safe invocation of an authored JSX `onInput`/`onChange` handler
+ * after `bind` updates its target.
+ *
+ * - Member expressions (`props.onInput`, `obj.handle`) use optional call `(expr)?.(_$b)`
+ *   to preserve `this` binding while safely no-oping when `undefined`/`null`.
+ * - Inline arrows, identifiers, and other expressions bind through a contextually
+ *   typed local `const _$h: ((event: typeof _$b) => unknown) | null | undefined = ...`
+ *   so unannotated arrow parameters like `(e) => ...` keep full DOM event typing.
+ */
+export function emitOptionalHandlerCall(exprPieces: readonly Piece[], param: string): Piece[] {
+  const code = assemble(exprPieces).code;
+  const parsed = childExpression(code, true);
+  let node = !hasError(parsed.diagnostics) ? parsed.expression : undefined;
+  while (node != null && is.ParenthesizedExpression(node)) {
+    node = (node as { expression: typeof node }).expression;
+  }
+  if (node != null && is.MemberExpression(node)) {
+    return [generated('('), ...exprPieces, generated(`)?.(${param}); `)];
+  }
+  return [
+    generated(`const _$h: ((event: typeof ${param}) => unknown) | null | undefined = (`),
+    ...exprPieces,
+    generated(`); if (typeof _$h === "function") { _$h(${param}); } `),
+  ];
+}
+
+/**
  * Emit replacements for a `bind` attribute when there are NO `@event` attributes
  * on the tag (or when the tag's `@event` attributes are for a different event type).
  *
@@ -280,9 +309,8 @@ export function lowerStandaloneBind(
         pieces: [
           generated('{(_$b) => { '),
           ...plan.writeStatement('_$b'),
-          generated('('),
-          ...existingHandler.exprPieces,
-          generated(')(_$b); }}'),
+          ...emitOptionalHandlerCall(existingHandler.exprPieces, '_$b'),
+          generated('}}'),
         ],
       },
     ];

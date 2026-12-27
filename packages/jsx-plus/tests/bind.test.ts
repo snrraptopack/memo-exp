@@ -205,11 +205,13 @@ describe('bind execution through @auwla/compiler', () => {
       expect(emailEl.value).toBe('g@h.com');
     });
 
-    it(`binds single <select> (static & dynamic options) and <select multiple> bidirectionally (optimize=${optimize})`, () => {
+    it(`binds single <select> (static, dynamic, and async options) and <select multiple> (including in-place push) bidirectionally (optimize=${optimize})`, () => {
       const source = `
         export function App() {
           let country = 'gh';
           let countries = ['us', 'gh', 'jp'];
+          let asyncCountry = 'gh';
+          let asyncOpts: string[] = [];
           let tags = ['a', 'c'];
 
           return (
@@ -219,12 +221,19 @@ describe('bind execution through @auwla/compiler', () => {
                   <option value={c}>c</option>
                 }
               </select>
+              <select id="async-single" bind=asyncCountry>
+                for (const o of asyncOpts) {
+                  <option value={o}>o</option>
+                }
+              </select>
               <select id="multi" multiple bind=tags>
                 <option value="a">"A"</option>
                 <option value="b">"B"</option>
                 <option value="c">"C"</option>
               </select>
+              <button id="load-opts" @click={asyncOpts = ['us', 'gh', 'uk']}>"Load"</button>
               <button id="set-state" @click={country = 'jp'; tags = ['b']}>"Set"</button>
+              <button id="push-tag" @click={tags.push('c')}>"Push"</button>
               <p id="out">"{country}:{tags.join(',')}"</p>
             </div>
           );
@@ -233,6 +242,7 @@ describe('bind execution through @auwla/compiler', () => {
 
       const { container } = start(source, optimize);
       const single = container.querySelector('#single') as HTMLSelectElement;
+      const asyncSingle = container.querySelector('#async-single') as HTMLSelectElement;
       const multi = container.querySelector('#multi') as HTMLSelectElement;
       const out = container.querySelector('#out')!;
 
@@ -241,6 +251,10 @@ describe('bind execution through @auwla/compiler', () => {
       expect(single.value).toBe('gh');
       expect(selectedValues()).toEqual(['a', 'c']);
       expect(out.textContent).toBe('gh:a,c');
+
+      // Async/late-loaded options re-sync `asyncCountry = 'gh'` (not browser default 'us')!
+      (container.querySelector('#load-opts') as HTMLButtonElement).click();
+      expect(asyncSingle.value).toBe('gh');
 
       // DOM changes update state
       single.value = 'us';
@@ -251,21 +265,35 @@ describe('bind execution through @auwla/compiler', () => {
       multi.dispatchEvent(new Event('change', { bubbles: true }));
       expect(out.textContent).toBe('us:b,c');
 
-      // Reactive state changes update DOM `<select>` and `<select multiple>`
+      // Reactive state changes (and in-place array mutations like `tags.push('c')`) update DOM `<select multiple>`
       (container.querySelector('#set-state') as HTMLButtonElement).click();
       expect(single.value).toBe('jp');
       expect(selectedValues()).toEqual(['b']);
       expect(out.textContent).toBe('jp:b');
+
+      (container.querySelector('#push-tag') as HTMLButtonElement).click();
+      expect(selectedValues()).toEqual(['b', 'c']);
+      expect(out.textContent).toBe('jp:b,c');
     });
 
-    it(`updates bind before authored @input, @input.debounce, @input.throttle, and onInput regardless of attribute order (optimize=${optimize})`, async () => {
+    it(`updates bind before authored @input, @input.debounce, @input.throttle, optional onInput, and triple bind+onInput+@input (optimize=${optimize})`, async () => {
       const source = `
         export const seen: string[] = [];
+        function OptionalField(props: { onInput?: (e: Event) => void }) {
+          let val = '';
+          return (
+            <div>
+              <input id="opt-field" bind=val onInput={props.onInput} />
+              <span id="opt-out">val</span>
+            </div>
+          );
+        }
         export function App() {
           let q1 = '';
           let q2 = '';
           let q3 = '';
           let q4 = '';
+          let q5 = '';
           let elRef: HTMLInputElement | undefined;
 
           return (
@@ -274,6 +302,8 @@ describe('bind execution through @auwla/compiler', () => {
               <input id="inline-before" @input={seen.push('inline-before:' + q2)} bind=q2 />
               <input id="runtime-before" ref={elRef} @input.throttle(40)={seen.push('throttle:' + q3)} @input.debounce(25)={seen.push('debounce:' + q3)} bind=q3 />
               <input id="jsx-oninput" onInput={() => seen.push('jsx:' + q4)} bind=q4 />
+              <input id="triple" bind=q5 onInput={() => seen.push('triple-onInput:' + q5)} @input={seen.push('triple-@input:' + q5)} />
+              <OptionalField />
               <p id="ref-ok">elRef ? 'yes' : 'no'</p>
             </div>
           );
@@ -299,11 +329,36 @@ describe('bind execution through @auwla/compiler', () => {
       i4.value = 'four';
       i4.dispatchEvent(new Event('input', { bubbles: true }));
 
-      // Synchronous leading throttle + inline @input + JSX onInput ALL see the already-updated bound value!
-      expect(seen).toEqual(['inline-after:one', 'inline-before:two', 'throttle:three', 'jsx:four']);
+      const i5 = container.querySelector('#triple') as HTMLInputElement;
+      i5.value = 'five';
+      i5.dispatchEvent(new Event('input', { bubbles: true }));
+
+      // Optional `props.onInput` (undefined) does not throw and still updates `bind=val`
+      const optField = container.querySelector('#opt-field') as HTMLInputElement;
+      optField.value = 'ok';
+      optField.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(container.querySelector('#opt-out')!.textContent).toBe('ok');
+
+      // Synchronous leading throttle + inline @input + JSX onInput + triple bind+onInput+@input ALL see the updated bound value!
+      expect(seen).toEqual([
+        'inline-after:one',
+        'inline-before:two',
+        'throttle:three',
+        'jsx:four',
+        'triple-onInput:five',
+        'triple-@input:five',
+      ]);
 
       await wait(45);
-      expect(seen).toEqual(['inline-after:one', 'inline-before:two', 'throttle:three', 'jsx:four', 'debounce:three']);
+      expect(seen).toEqual([
+        'inline-after:one',
+        'inline-before:two',
+        'throttle:three',
+        'jsx:four',
+        'triple-onInput:five',
+        'triple-@input:five',
+        'debounce:three',
+      ]);
     });
 
     it(`supports property targets bind={todo.done}, dynamic radio value={opt}, and single-eval computed targets (optimize=${optimize})`, () => {
@@ -359,17 +414,23 @@ describe('bind execution through @auwla/compiler', () => {
     });
   }
 
-  it('renders bound initial values cleanly during SSR', async () => {
+  it('renders bound initial values including <select multiple> selected options cleanly during SSR', async () => {
     const serverRuntime = await import('../../runtime/src/server');
     const { renderToString } = await import('../../server/src/render');
     const source = `
       export function App() {
         let name = 'Ada';
         let done = true;
+        let tags = ['a', 'c'];
         return (
           <form>
             <input bind=name />
             <input type="checkbox" bind=done />
+            <select multiple bind=tags>
+              <option value="a">"A"</option>
+              <option value="b">"B"</option>
+              <option value="c">"C"</option>
+            </select>
           </form>
         );
       }
@@ -387,6 +448,9 @@ describe('bind execution through @auwla/compiler', () => {
     const html = renderToString(exports.App as Parameters<typeof renderToString>[0]);
     expect(html).toContain('<input');
     expect(html).toContain('Ada');
+    expect(html).toContain('<option value="a" selected>A</option>');
+    expect(html).toContain('<option value="b">B</option>');
+    expect(html).toContain('<option value="c" selected>C</option>');
   });
 
   it('highlights bind in the shared TextMate grammar', async () => {

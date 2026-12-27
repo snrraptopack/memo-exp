@@ -598,7 +598,8 @@ export function emitSites(
       mount.push(statement('const $$watch = $$runtime.watchShown(() => $$batch.mark());', { watch: shownWatch, runtime, batch: batch! }));
       dispose.push(statement('$$watch();', { watch: shownWatch }));
     }
-    const updates = !rowLiteral && (hasBitmaskInputs || computation !== null || replays || opaque || routed);
+    const selectSyncsChildren = !names.server && site.kind === 'property' && site.selectSyncChildren === true;
+    const updates = !rowLiteral && (hasBitmaskInputs || computation !== null || replays || opaque || routed || selectSyncsChildren);
     const eventBatch = batch === null ? buildExpression('null') : buildExpression(batch);
     if (site.kind === 'event' && used && rowLiteral && batch !== null) {
       mount.push(statement('$$runtime.setRowListener($$node, $$event, $$expression, $$batch);', {
@@ -673,7 +674,7 @@ export function emitSites(
 
     // Consecutive sites with the same bitmask share one guard block.
     const groupKey = updates && context.bitmask !== undefined && computation === null && !replays && !opaque
-      && !routed && siteAlwaysMaskTest !== null && siteShownMaskTest === null
+      && !routed && !selectSyncsChildren && siteAlwaysMaskTest !== null && siteShownMaskTest === null
       ? `mask:${siteAlwaysMaskTest}`
       : null;
     const joined: SiteGroup | null = groupKey !== null && group?.key === groupKey ? group : null;
@@ -976,7 +977,7 @@ export function emitSites(
     } else if (rowList === null && site.kind !== 'conditional') {
       const target: string | Expression = inlineSkipWrite ? expression : next;
       const writes = used ? write(target) : [];
-      if (skipValueCache || freshChildValue) {
+      if (skipValueCache || freshChildValue || (site.kind === 'property' && site.select === true)) {
         body.push(...writes);
       } else {
         const targetName = target as string;
@@ -1007,7 +1008,7 @@ export function emitSites(
         conditions.push(`${computation}.changed()`);
       }
       if (routed) conditions.push(`${rowList.list}.changed()`);
-      if (replays || opaque) {
+      if (replays || opaque || selectSyncsChildren) {
         update.push(...body);
       } else {
         update.push(guardedStatements(buildExpression(conditions.join(' || ')), body));

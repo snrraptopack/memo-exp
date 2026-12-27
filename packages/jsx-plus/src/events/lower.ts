@@ -19,7 +19,11 @@
  */
 import { walk, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import type { BindPlan } from '../bind/lower';
+import {
+  emitOptionalHandlerCall,
+  type BindPlan,
+  type ExistingAttributeInfo,
+} from '../bind/lower';
 import type { Explanation, Repair } from '../diagnostics';
 import { childExpression } from '../host';
 import { MESSAGES } from '../messages';
@@ -101,6 +105,8 @@ export interface LowerTagEventsOptions {
   readonly events: readonly ParsedEventAttribute[];
   readonly existingRef: ExistingRefAttribute | null;
   readonly existingEventProps?: ReadonlySet<string>;
+  /** Full info for authored JSX `onEvent` handlers so `bind` + `onInput` + `@input` keep `bind`-first order. */
+  readonly existingEventHandlers?: ReadonlyMap<string, ExistingAttributeInfo>;
   /** Optional planned `bind` on this tag so `bind` runs before matching `@input`/`@change`. */
   readonly bindPlan?: BindPlan | null;
   readonly shadowedScopes?: ReadonlyMap<number, ReadonlySet<string>>;
@@ -832,8 +838,9 @@ function emitPipeAttribute(
 export function lowerTagEvents(options: LowerTagEventsOptions): {
   readonly replacements: Replacement[];
   readonly bindHandled: boolean;
+  readonly absorbedEventProp: ExistingAttributeInfo | null;
 } {
-  const { source, tagName, events, existingRef, existingEventProps, bindPlan, imports } = options;
+  const { source, tagName, events, existingRef, existingEventProps, existingEventHandlers, bindPlan, imports } = options;
   const intrinsic = isIntrinsicTag(tagName);
 
   const useImport = (name: string): string => {
@@ -853,16 +860,18 @@ export function lowerTagEvents(options: LowerTagEventsOptions): {
   }
 
   // Coordinate with `bind` on this tag so `bind` always updates its target
-  // BEFORE any matching `@input` / `@change` handler runs (dx.md §6.3).
+  // BEFORE any matching `@input` / `@change` or `onInput` / `onChange` handler runs (dx.md §6.3).
   const activeBind = bindPlan != null && !bindPlan.attr.incomplete ? bindPlan : null;
   const bindMatchingCount = activeBind !== null ? (eventCounts.get(activeBind.eventType) ?? 0) : 0;
   let bindHandled = false;
+  let absorbedEventProp: ExistingAttributeInfo | null = null;
 
   const replacements: Replacement[] = [];
   const runtimeRefs: { readonly attr: ParsedEventAttribute | null; readonly pieces: Piece[] }[] = [];
   const seenComponentProps = new Set<string>(existingEventProps);
 
   if (activeBind !== null && bindMatchingCount > 0) {
+    const existingHandler = existingEventHandlers?.get(activeBind.eventPropName);
     const existingBindProp = existingEventProps?.has(activeBind.eventPropName) ?? false;
     const singleMatching = bindMatchingCount === 1
       ? analyzedList.find((item) => item.eventType === activeBind.eventType)
@@ -870,8 +879,8 @@ export function lowerTagEvents(options: LowerTagEventsOptions): {
     const inlineMerge = singleMatching !== undefined && !singleMatching.needsRuntimePipeline && !existingBindProp;
     if (!inlineMerge) {
       // Prepend `bind` as the VERY FIRST runtime listener in `ref={[on(bind), ...]}` so it
-      // registers and fires before `@input.debounce(...)` / `@input.throttle(...)` / `@input.once`
-      // regardless of attribute order.
+      // registers and fires before authored `onInput`/`onChange` and `@input`/`@change`
+      // modifiers regardless of attribute order.
       const onFn = useImport('on');
       const eventLiteral = JSON.stringify(activeBind.eventType);
       const tagLiteral = JSON.stringify(tagName);
@@ -883,6 +892,24 @@ export function lowerTagEvents(options: LowerTagEventsOptions): {
           generated('})'),
         ],
       });
+      // When the tag combines ALL THREE (`bind`, `onInput`, and `@input`), lift the authored
+      // JSX `onInput`/`onChange` into `ref` right after `bind` so `onInput` cannot fire before `bind`.
+      if (existingHandler !== undefined) {
+        absorbedEventProp = existingHandler;
+        runtimeRefs.push({
+          attr: null,
+          pieces: [
+            generated(`${onFn}<${eventLiteral}, ${tagLiteral}>(${eventLiteral}, (_$b) => { `),
+            ...emitOptionalHandlerCall(existingHandler.exprPieces, '_$b'),
+            generated('})'),
+          ],
+        });
+        replacements.push({
+          start: existingHandler.attrStart,
+          end: existingHandler.attrEnd,
+          pieces: [],
+        });
+      }
       replacements.push({
         start: activeBind.attr.start,
         end: activeBind.attr.end,
@@ -988,7 +1015,7 @@ export function lowerTagEvents(options: LowerTagEventsOptions): {
     }
   }
 
-  return { replacements, bindHandled };
+  return { replacements, bindHandled, absorbedEventProp };
 }
 
 /** Build the single appended ESM import statement for auto-imported `@auwla/events` helpers. */

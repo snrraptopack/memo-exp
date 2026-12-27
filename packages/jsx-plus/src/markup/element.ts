@@ -194,6 +194,7 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
             events: eventAttributes,
             existingRef: extracted.existingRef,
             existingEventProps: extracted.existingEventProps,
+            existingEventHandlers: extracted.bindContext.existingEventHandlers,
             bindPlan,
             shadowedScopes: context.shadowedEventScopes,
             imports: context.eventImports,
@@ -201,6 +202,12 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
             scopeSites: context.eventScopeSites,
             error: (explanation, from, to, repairs) => context.error(explanation, from, to, repairs),
           });
+          if (eventResult.absorbedEventProp !== null) {
+            const absorbed = eventResult.absorbedEventProp;
+            remaining = remaining.filter(
+              (attr) => !(attr.start >= absorbed.attrStart && attr.end <= absorbed.attrEnd),
+            );
+          }
           lowered.push(...eventResult.replacements);
           bindHandled = eventResult.bindHandled;
         }
