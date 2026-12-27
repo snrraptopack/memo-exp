@@ -274,16 +274,31 @@ it allocates.
 
 A row of a list asked whether each value it showed still waited, where the list was built from several
 requests or the app had such a list anywhere or imported a package. Since 2026-12-27 it asks once for the row, or
-not at all (`wiki/compiler/sources.md`). CPU a page on Node, text, before and after in turn, median of three:
+not at all (`wiki/compiler/sources.md`).
+
+**What the second review's work changed**, `555f7f81` and `623b3313` built whole and run in turn, both as
+text, medians. CPU a page on Node:
 
 | Shape | Before, µs | After, µs |
 |---|---:|---:|
-| Cards with state | 430 | 161 |
-| A list beside a slow request | 935 | 454 |
-| Three requests in a row | 408 | 400 |
-| A list with one edited row | 1,213 | 569 |
-| Keys that repeat, order that changes | 1,111 | 630 |
-| Article | 28 | 25 |
+| Cards with state | 394 | 171 |
+| A list beside a slow request | 941 | 430 |
+| Three requests in a row (longer runs, the payload's JSON joined directly) | 311 | 319 |
+| A list with one edited row | 1,210 | 557 |
+| Keys that repeat, order that changes | 1,032 | 621 |
+| Article | 25 | 24 |
+
+Pages a second under the mixed load, three runs each:
+
+| Connections | Node before | after | Bun before | after |
+|---:|---:|---:|---:|---:|
+| 1 | 169 | 175 | 175 | 181 |
+| 8 | 872 | 1,144 | 1,032 | 1,272 |
+| 32 | 979 | 1,847 | 1,213 | 2,405 |
+| 128 | 800 | 1,855 | 1,173 | 2,259 |
+
+The page of the framework benchmark, six runs each: 3,316 to 3,649 on Node, 5,357 to 6,132 on Bun. The
+page kinds above did not get faster: each is within 3% of what it was, more often slower than faster.
 
 Whole requests, on the page of `bench/meta-frameworks/PAGES.md` (`bun run bench:pages --parts=requests`,
 32 connections, pages a second). All in one run. The VM is shared, and the same build gives up to a tenth

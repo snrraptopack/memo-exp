@@ -7,27 +7,27 @@ import type { ServerHeadTag } from '@auwla/runtime/server';
 import type { RenderOptions, RenderPayload, RenderResult } from './index';
 import type { ServerComponent } from './root-id';
 
-/**
- * Stands for an answer whose text is known. Random, so nothing in a page's data can hold it. Made by
- * the first page: a Worker may not ask for a random number while it starts.
- */
-let answerMark: string | undefined;
+/** `JSON.stringify(value)`, where the JSON of the property `name` is there already. */
+function jsonWith<T extends object>(value: T, name: keyof T & string, json: string): string {
+  let written = '';
+  for (const key of Object.keys(value)) {
+    const field = key === name ? json : JSON.stringify(value[key as keyof T]) as string | undefined;
+    if (field !== undefined) written += `${written === '' ? '{' : ','}${JSON.stringify(key)}:${field}`;
+  }
+  return `${written}}`;
+}
 
 /** `JSON.stringify(payload)`, with each answer whose text is known (`answerText`) as that text. */
 function payloadJson(payload: RenderPayload): string {
   const { state } = payload;
-  const mark = answerMark ??= `auwla:answer:${crypto.randomUUID()}`;
-  const texts: string[] = [];
-  const sources = state?.sources.map((source) => {
+  if (state === undefined || state.sources.length === 0) return JSON.stringify(payload);
+  const sources = state.sources.map((source) => {
     const { snapshot } = source;
     const text = snapshot.status === 'success' ? answerText(snapshot) : undefined;
-    if (text === undefined || snapshot.status !== 'success') return source;
-    texts.push(text);
-    return { ...source, snapshot: { status: snapshot.status, data: mark, revalidate: snapshot.revalidate } };
+    return text === undefined ? JSON.stringify(source)
+      : jsonWith(source, 'snapshot', jsonWith(snapshot as { data: unknown }, 'data', text));
   });
-  if (state === undefined || sources === undefined || texts.length === 0) return JSON.stringify(payload);
-  const [start, ...rest] = JSON.stringify({ ...payload, state: { ...state, sources } }).split(`"${mark}"`);
-  return rest.reduce((json, part, index) => json + texts[index]! + part, start!);
+  return jsonWith(payload, 'state', jsonWith(state, 'sources', `[${sources.join(',')}]`));
 }
 
 export function createPayloadScriptTag(rootId:string,payload:RenderPayload):string {
