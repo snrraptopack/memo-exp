@@ -80,6 +80,8 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
   const touched: Wrapper = (value) => expression('$$runtime.touchedByForeign($$value)', { runtime, value });
   // Coming in from code the program names as foreign: that code ran, or may have.
   const received: Wrapper = (value) => expression('$$runtime.fromForeign($$value)', { runtime, value });
+  // Foreign code ran, or is about to, and what stands here is no value of its making.
+  const ran: Wrapper = (value) => expression('$$runtime.touchedAfter($$value)', { runtime, value });
   const set = (node: Node, value: Node) => {
     if (!replacements.has(node)) replacements.set(node, value);
   };
@@ -186,30 +188,42 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
         return;
       }
       if (is.MemberExpression(node)) {
-        if (!readsForeign(module, node) || !valuePosition(module, node)) return;
+        if (!readsForeign(module, node)) return;
+        // `lib.value;` drops what the getter gives, and the getter ran.
+        const dropped = !valueUsed(module, node);
+        if (!dropped && !valuePosition(module, node)) return;
         crossings.push(() => {
           if (wrappedArguments.has(node)) return;
           const chain = chainOf(module, node);
           if (chain === null) return;
-          cross(chain ?? node, received);
+          cross(chain ?? node, dropped ? ran : received);
         });
         return;
       }
       if (is.Identifier(node)) {
+        if (runsUnseen(module, node) && inPlainFunction(module, node)) {
+          crossings.push(() => set(node, ran(node)));
+          return;
+        }
         if (!foreignGlobalRead(module, node) || !valuePosition(module, node)) return;
         crossings.push(() => {
           if (!wrappedArguments.has(node)) set(node, received(node));
         });
         return;
       }
-      if (convertsForeign(module, node) && valueUsed(module, node)) {
-        // `${box}`, `box + 1`: a `toString` or `valueOf` foreign code wrote runs. Where a page is
-        // rendered its emitter owns the expression, and nothing is compared until the next boundary.
-        const fn = enclosingFunction(module, node);
-        if (fn !== null && !containsJsx(fn)) crossings.push(() => set(node, received(node)));
+      if (convertsForeign(module, node)) {
+        // `${box}`, `box + 1`, `value instanceof Kind`: a `toString`, `valueOf` or `Symbol.hasInstance`
+        // foreign code wrote runs.
+        const wrapped = valueUsed(module, node) ? received : ran;
+        if (inPlainFunction(module, node)) crossings.push(() => set(node, wrapped(node)));
         return;
       }
       if (is.AssignmentExpression(node)) {
+        if (convertsAssigned(module, node) && inPlainFunction(module, node)) {
+          // `text += box`: noted on the right, since the store is another emitter's.
+          crossings.push(() => set(node.right, ran(node.right)));
+          return;
+        }
         if (node.operator === '=' && setsForeign(module, node.left) && crossingValue(module, node.right)) {
           crossings.push(() => set(node.right, touched(node.right)));
         } else if (node.operator === '=' && (is.ObjectPattern(node.left) || is.ArrayPattern(node.left))
@@ -231,7 +245,7 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
         const bound = is.VariableDeclaration(node.left)
           ? node.left.declarations.flatMap((declarator) => patternNames(declarator.id))
           : patternNames(node.left);
-        if (bound.length > 0) crossings.push(() => set(node.body, prepend(node.body, register(runtime, bound))));
+        crossings.push(() => set(node.body, prepend(node.body, register(runtime, bound))));
         return;
       }
       if (is.VariableDeclaration(node)) {
@@ -252,8 +266,8 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
         }
         const destructured = node.declarations
           .filter((declarator) => !is.Identifier(declarator.id) && declarator.init !== null && mayBeForeign(module, declarator.init));
+        if (destructured.length === 0) return;
         const bound = destructured.flatMap((declarator) => patternNames(declarator.id));
-        if (bound.length === 0) return;
         // The value destructured is taken whole, wherever the declaration stands; what it reaches
         // through data properties is then touchable. What a getter gave a name is registered after
         // the binding, where that cannot disturb another emitter: at the module's end for the
@@ -263,6 +277,8 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
         crossings.push(() => {
           for (const declarator of destructured) set(declarator.init!, received(declarator.init!));
         });
+        // `const { value: {} } = lib` binds nothing, and still ran the getter.
+        if (bound.length === 0) return;
         const fn = enclosingFunction(module, node);
         if (fn === null) {
           crossings.push(() => trailing.push(register(runtime, bound)));
@@ -278,11 +294,12 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
         });
         return;
       }
-      if (is.CatchClause(node) && node.param !== null) {
+      if (is.CatchClause(node)) {
         const parent = module.parentOf(node);
         if (!is.TryStatement(parent) || !mayRunForeignCode(module, parent.block)) return;
-        const bound = patternNames(node.param);
-        if (bound.length > 0) crossings.push(() => set(node.body, prepend(node.body, register(runtime, bound))));
+        // Foreign code that threw had run, and what notes that stands after it: here it is noted.
+        const bound = node.param === null ? [] : patternNames(node.param);
+        crossings.push(() => set(node.body, prepend(node.body, register(runtime, bound))));
       }
     },
   });
@@ -394,20 +411,69 @@ function handedCall(
   };
 }
 
-/** Operators that take their operands as they are, or only ask what they are: none converts one. */
-const NOT_CONVERTING = new Set(['===', '!==', 'instanceof', 'in']);
+/** The operators that run no code of their operands'. */
+const COMPARES_AS_IS = new Set(['===', '!==']);
+/** The assignments that store the value as it is, converting neither side. */
+const STORES_AS_IS = new Set(['=', '??=', '||=', '&&=']);
 
-/** Whether an expression turns a value foreign code made into text or a number, by its name alone. */
+/** Whether an operand is a value foreign code made, by its name alone: a member read or a call is a crossing of its own. */
+function namesForeign(module: Module, operand: Node): boolean {
+  const value = unwrapExpression(operand);
+  return is.Identifier(value) && mayBeForeign(module, value);
+}
+
+/**
+ * Whether an expression runs code of a value foreign code made: turning it into text or a number
+ * (`toString`, `valueOf`), or asking it `instanceof` or `in` (`Symbol.hasInstance`, a proxy's traps).
+ */
 function convertsForeign(module: Module, node: Node): boolean {
-  const named = (operand: Node) => {
-    const value = unwrapExpression(operand);
-    // A member read or a call among the operands is a crossing of its own.
-    return is.Identifier(value) && mayBeForeign(module, value);
-  };
+  const named = (operand: Node) => namesForeign(module, operand);
   // A tag gets the parts as they are.
   if (is.TemplateLiteral(node)) return !is.TaggedTemplateExpression(module.parentOf(node)) && node.expressions.some(named);
-  if (is.BinaryExpression(node)) return !NOT_CONVERTING.has(node.operator) && (named(node.left) || named(node.right));
+  if (is.BinaryExpression(node)) return !COMPARES_AS_IS.has(node.operator) && (named(node.left) || named(node.right));
+  if (is.UpdateExpression(node)) return named(node.argument);
   return is.UnaryExpression(node) && ['+', '-', '~'].includes(node.operator) && named(node.argument);
+}
+
+/** `text += box`, `box -= 1`: an assignment that converts both sides. */
+function convertsAssigned(module: Module, node: Extract<Node, { type: 'AssignmentExpression' }>): boolean {
+  return !STORES_AS_IS.has(node.operator) && (namesForeign(module, node.left) || namesForeign(module, node.right));
+}
+
+/**
+ * Whether a foreign value's name stands where the language runs its code with no call or read in
+ * sight: as a property key (`map[box]`, `{ [box]: 1 }`, converted to text), spread (its iterator,
+ * its getters), or looped over (`for … in` asks a proxy, `for … of` starts its iterator).
+ */
+function runsUnseen(module: Module, identifier: Extract<Node, { type: 'Identifier' }>): boolean {
+  const node = outermostWrapping(module, identifier);
+  const parent = module.parentOf(node);
+  const stands = is.SpreadElement(parent)
+    || is.MemberExpression(parent) && parent.computed && parent.property === node
+    || (is.Property(parent) || is.MethodDefinition(parent) || is.PropertyDefinition(parent)) && parent.computed && parent.key === node
+    || (is.ForInStatement(parent) || is.ForOfStatement(parent)) && parent.right === node
+    || is.YieldExpression(parent) && parent.delegate;
+  return stands && mayBeForeign(module, identifier);
+}
+
+/** The parentheses and type notes around a node, up to the outermost. */
+function outermostWrapping(module: Module, node: Node): Node {
+  let current = node;
+  let parent = module.parentOf(node);
+  while (is.ParenthesizedExpression(parent) || is.TSNonNullExpression(parent) || is.TSAsExpression(parent) || is.TSSatisfiesExpression(parent)) {
+    current = parent;
+    parent = module.parentOf(parent);
+  }
+  return current;
+}
+
+/**
+ * Whether a node runs in a function that makes no markup. Where a page is rendered its emitter
+ * owns the expression, and nothing is compared until the next boundary.
+ */
+function inPlainFunction(module: Module, node: Node): boolean {
+  const fn = enclosingFunction(module, node);
+  return fn !== null && !containsJsx(fn);
 }
 
 /** Whether the program names the foreign code a call runs: its callee, or a value a host function is given. */

@@ -580,3 +580,57 @@ it('a call handed a primitive compares the least there is: the list it came from
     });
   });
 });
+
+it('a store in data a package made compares what the program handed over, and not what the package holds', () => {
+  const { objects, reads } = countedObjects(1000);
+  const rows = Array.from({ length: 80 }, () => ({ count: 0 }));
+  const form = { name: 'a' };
+  watchForeign(() => [objects, form]);
+  application(() => {
+    const row = owner('row', () => rows[3]);
+    handOver(rows);
+    boundary(() => {});
+    boundary(() => {});
+    const [heldBefore, noticesBefore] = [reads(), row.notices];
+    // `form` could be a proxy, and this what its trap did.
+    boundary(() => {
+      mutationTarget(form, 'name', () => {}).value = 'b';
+      rows[3]!.count++;
+    });
+    expect(row.notices).toBeGreaterThan(noticesBefore);
+    expect(reads() - heldBefore).toBeLessThanOrEqual(64);
+  });
+});
+
+it('a store that runs a package\'s setter compares everything it can touch', () => {
+  const held = Array.from({ length: 1000 }, () => ({ count: 0 }));
+  class Model { set value(next: number) { held[3]!.count = next; } }
+  const model = new Model();
+  watchForeign(() => [held, model]);
+  application(() => {
+    const row = owner('row', () => held[3]);
+    boundary(() => {});
+    const before = row.notices;
+    boundary(() => { mutationTarget(model, 'value', () => {}).value = 2; });
+    expect(row.notices).toBeGreaterThan(before);
+  });
+});
+
+it('a stretch that throws compares everything, at the recovery', async () => {
+  const library = { rows: Array.from({ length: 1000 }, () => ({ count: 0 })) };
+  watchForeign(() => [library]);
+  const runtime = newRuntime();
+  let row!: { notices: number };
+  let before = 0;
+  runWithApplicationRuntime(runtime, () => {
+    row = owner('row', () => library.rows[3]);
+    boundary(() => {});
+    before = row.notices;
+    // What a throwing getter of the package leaves: a stretch with no end, and nothing noted.
+    enterCallback();
+    library.rows[3]!.count++;
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(row.notices).toBeGreaterThan(before);
+});

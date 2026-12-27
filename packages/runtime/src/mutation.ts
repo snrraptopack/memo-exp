@@ -1104,9 +1104,11 @@ interface Baseline {
 // Held by the object itself, never by `touchable`: a snapshot holds its object.
 const baselines = new WeakMap<object, Baseline>();
 const forgetTouchable = new FinalizationRegistry<WeakRef<object>>((reference) => {
-  touchable.delete(reference);
-  recent.delete(reference);
+  forget(reference);
 });
+
+/** The touchable objects that are the program's own, handed to foreign code: not what foreign code made. */
+const handedOver = new Set<WeakRef<object>>();
 
 /** How many objects a boundary compares when no foreign code ran, and one later slice does. */
 const SLICE = 32;
@@ -1116,6 +1118,12 @@ const PAUSE = 32;
 const SLICES = 32;
 /** The touchable objects that crossed or changed most recently, latest last; at most `SLICE`. */
 const recent = new Set<WeakRef<object>>();
+
+function forget(reference: WeakRef<object>): void {
+  touchable.delete(reference);
+  recent.delete(reference);
+  handedOver.delete(reference);
+}
 
 function noteRecent(reference: WeakRef<object>): void {
   recent.delete(reference);
@@ -1132,6 +1140,14 @@ const madeByForeign = new WeakSet<object>();
 
 /** Foreign code may have run since everything touchable was last compared. */
 let foreignRan = false;
+
+/**
+ * The program stored in an object foreign code made. If that is a proxy (`reactive(state)`), a trap
+ * ran and may have changed what the program handed over; if it is plain data (`schema.parse(form)`),
+ * nothing did. So a boundary compares what the program handed over, and leaves what the packages
+ * themselves made to the later slices.
+ */
+let foreignMayHaveRun = false;
 
 /** Foreign code was handed a function, so it may call into the program whenever it runs. */
 let foreignHoldsFunction = false;
@@ -1170,6 +1186,8 @@ interface ForeignSource {
 const foreignSources: ForeignSource[] = [];
 /** A boundary of the app's code passed since the last check: one is due at the next recovery. */
 let checkDue = false;
+/** A stretch of the app's own code began, and has not come to its end. */
+let stretchOpen = false;
 
 /**
  * Add `value`, and what it reaches, to the objects foreign code can touch. A function's own
@@ -1241,6 +1259,7 @@ function register(object: object): void {
   const reference = new WeakRef(object);
   baselines.set(object, { reference, contents: snapshot(object) });
   touchable.add(reference);
+  if (!madeByForeign.has(object)) handedOver.add(reference);
   noteRecent(reference);
   forgetTouchable.register(object, reference);
 }
@@ -1251,6 +1270,9 @@ function register(object: object): void {
  * foreign code changed the object since the last check, which that check must still report.
  */
 function editTouchable(object: object, stored: readonly unknown[], apply: () => void): void {
+  // Before the store reads anything: an object foreign code made may be its proxy, whose traps the
+  // store runs, and nothing tells a proxy from the object it stands for.
+  if (madeByForeign.has(object)) foreignMayHaveRun = true;
   const baseline = baselines.get(object);
   if (baseline === undefined) {
     apply();
@@ -1260,6 +1282,22 @@ function editTouchable(object: object, stored: readonly unknown[], apply: () => 
   const untouched = unchanged(object, baseline.contents);
   apply();
   if (untouched) baseline.contents = snapshot(object);
+}
+
+/** A read or store of a property of an object foreign code made runs its getter or setter, where it has one. */
+function noteForeignAccessor(object: unknown, property: PropertyKey): void {
+  if (!isObject(object) || !madeByForeign.has(object)) return;
+  try {
+    for (let holder: object | null = object; holder !== null; holder = Object.getPrototypeOf(holder)) {
+      const found = ownField(holder, property);
+      if (found === undefined) continue;
+      if (!('value' in found)) noteForeignRun();
+      return;
+    }
+  } catch {
+    // A proxy's trap ran, and threw. The store itself is the program's to try.
+    noteForeignRun();
+  }
 }
 
 /**
@@ -1305,10 +1343,15 @@ let comparing = false;
 function foreignBoundary(): void {
   if (comparing || (touchable.size === 0 && foreignSources.length === 0)) return;
   checkDue = true;
+  stretchOpen = true;
 }
 
 function checkForeignIfDue(): void {
-  if (checkDue) checkTouchable();
+  if (!checkDue) return;
+  // The stretch threw before its end, perhaps out of foreign code, whose run is noted after what
+  // it gives (`fromForeign`).
+  if (stretchOpen) foreignRan = true;
+  checkTouchable();
 }
 
 /**
@@ -1321,14 +1364,17 @@ function checkTouchable(): void {
   // Not inside a computation: the check stays due, for the next boundary or recovery to make.
   if (tracking() || isBuilding()) return;
   checkDue = false;
+  stretchOpen = false;
   if (touchable.size === 0 && foreignSources.length === 0) return;
+  const mayHaveRun = foreignMayHaveRun;
+  foreignMayHaveRun = false;
   if (foreignRan || touchable.size <= SLICE) {
     foreignRan = false;
     // Nothing is left for the later slices: this compares it all.
     left = 0;
     compareAndReport(touchable, true);
   } else {
-    compareAndReport(recent, false);
+    compareAndReport(mayHaveRun ? new Set([...handedOver, ...recent]) : recent, false);
     compareLater();
   }
 }
@@ -1358,8 +1404,7 @@ function compareAndReport(references: Iterable<WeakRef<object>>, everything: boo
     for (const reference of [...references]) {
       const object = reference.deref();
       if (object === undefined) {
-        touchable.delete(reference);
-        recent.delete(reference);
+        forget(reference);
         continue;
       }
       const baseline = baselines.get(object)!;
@@ -2150,11 +2195,13 @@ class MutationTarget {
   }
 
   get value(): any {
+    noteForeignAccessor(this.object, this.property);
     return this.object[this.property];
   }
 
   set value(value: unknown) {
     const { object, property, notify } = this;
+    noteForeignAccessor(object, property);
     if (isObject(object) && (isRefNode(object) || isHandle(object))) {
       this.storeInHandle(value);
       return;

@@ -25,6 +25,7 @@ Finds every place that changes state and makes the UI update after it.
 | `foreign-crossings.ts` | Each place a value crosses between the program and foreign code, wrapped so the runtime registers the value itself (below, "State foreign code keeps") |
 | `packages/runtime/tests/foreign-code.test.ts` | The registry of data foreign code can touch: reported when it changed and not otherwise, kept children, two runtimes, promises, late globals, a proxy trap during a check, a stretch that throws |
 | `tests/generator/foreign.test.ts` | Random programs with a foreign library against the reference |
+| `tests/cases/handlers.foreign-unseen.test.ts` | With more handed over than a boundary compares: a package's code that no call shows (getters, setters, conversions, iterators, `instanceof`, traps, a call that throws) edits a row, and the page shows it as the listener returns |
 | `tests/cases/handlers.foreign-values.test.ts` | Foreign getters, conversions and iterators read through helpers, known methods, state, lists, assignments, listeners and module helpers |
 | `tests/cases/handlers.compiled-calls.test.ts` | Reference comparisons for edits made through a compiled function's parameters: stores, known edits, foreign calls, callbacks, nested helpers, destructuring, props, throws, other modules |
 | `packages/runtime/tests/compiled-calls.test.ts` | `observeCompiled`: no notification without an edit, deep and detached edits, foreign calls inside, recovery after a throw, before an `await` and at the next microtask, returned promises |
@@ -741,6 +742,18 @@ go.
     (`madeByForeign`). A callback called from outside any other code of the app counts once foreign
     code was ever handed a function (`noteOutsideCaller`; `enterCallback` is given something,
     `void 0` for no parameters, in a function foreign code may call).
+    What runs with no call in sight is noted as well (2026-12-27, `convertsForeign`, `runsUnseen`,
+    `convertsAssigned`): a getter whose value is dropped, `text += box`, `map[box]`, `{ ...box }`,
+    `value instanceof Kind`, `key in box`, a loop or a pattern that binds nothing. Where the operand
+    itself is wrapped (`touchedAfter(box)`), the store around it stays its own emitter's.
+  - Foreign code threw: what notes that it ran stands after what it gives, and is never reached. So a
+    `catch` whose `try` may run some notes it, with a parameter or without, and a stretch that ended
+    without its check (`stretchOpen`) counts as one in which it ran, at the recovery.
+  - The program stored in an object that a package made: a setter ran, if there is one
+    (`noteForeignAccessor`). Otherwise it may be a proxy, which nothing tells from the object it stands
+    for, and its trap may have changed what the program handed over. So what was handed over is compared
+    (`handedOver`), and not what the packages themselves hold: typing in a form that `schema.parse`
+    gave reads no schema.
   - None ran: only the 32 objects that crossed or changed most recently (`recent`). The rest are
     compared in slices with a pause between them (`compareLater`), a round taking about a second.
     That finds what foreign code changed on its own schedule, and what a getter did where nothing
