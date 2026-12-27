@@ -7,7 +7,7 @@ import { createProject, layersOf, packageManifest, packageName } from '../src/cr
 
 const templates = resolve(import.meta.dirname, '../templates');
 const out = resolve(import.meta.dirname, 'out');
-const versions = { '@auwla/data': '0.0.5', '@auwla/jsx-plus': '0.0.1', '@auwla/runtime': '0.0.9', '@auwla/server': '0.0.3', '@auwla/vite': '0.0.9' };
+const versions = { '@auwla/data': '0.0.5', '@auwla/events': '0.0.2','@auwla/jsx-plus': '0.0.1', '@auwla/runtime': '0.0.9', '@auwla/server': '0.0.3', '@auwla/vite': '0.0.9' };
 const folders: string[] = [];
 
 async function folder(name: string): Promise<string> {
@@ -61,7 +61,8 @@ describe('createProject', () => {
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
     expect(manifest.name).toBe('my-notes');
     expect(manifest.scripts).toEqual({ dev: 'auwla dev', build: 'auwla build', check: 'tsc --runExternalCode', preview: 'vite preview' });
-    expect(manifest.dependencies).toEqual({ '@auwla/runtime': '^0.0.9' });
+    // `@click.debounce(300)` in a page imports `@auwla/events`, so the project itself depends on it.
+    expect(manifest.dependencies).toEqual({ '@auwla/events': '^0.0.2', '@auwla/runtime': '^0.0.9' });
     // The README and AGENTS.md show the package manager that ran the starter; the page names the project.
     const readme = await readFile(join(directory, 'README.md'), 'utf8');
     expect(readme).toContain('# my-notes');
@@ -100,7 +101,7 @@ describe('createProject', () => {
     expect(manifest.scripts.start).toBe('auwla start');
     expect(manifest.scripts.preview).toBe('auwla start');
     expect(manifest.scripts.deploy).toBe('auwla build && cf deploy --prebuilt');
-    expect(manifest.dependencies).toEqual({ '@auwla/data': '^0.0.5', '@auwla/runtime': '^0.0.9', '@auwla/server': '^0.0.3' });
+    expect(manifest.dependencies).toEqual({ '@auwla/data': '^0.0.5', '@auwla/events': '^0.0.2', '@auwla/runtime': '^0.0.9', '@auwla/server': '^0.0.3' });
     expect(Object.keys(manifest.devDependencies)).toEqual(['@auwla/jsx-plus', '@auwla/vite', '@cloudflare/vite-plugin', 'cf', 'typescript', 'vite']);
   });
 

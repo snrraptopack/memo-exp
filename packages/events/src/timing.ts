@@ -6,6 +6,7 @@
  * unmounts. Durations accept a plain number or a getter `() => number` so
  * reactive wait times stay fresh without tearing down pending timers.
  */
+import { liveModifier, type Live } from './chain';
 import type {
   DebounceOptions,
   Duration,
@@ -21,6 +22,33 @@ function readDuration(wait: Duration): number {
 }
 
 /**
+ * Hand a DOM event on after its dispatch ended. The browser has set `currentTarget` back to `null`
+ * by then, so for this call it is the element the listener was written on, as its type says.
+ */
+function runLate<E>(next: EventHandler<E>, event: E, context: ModifierContext): void {
+  const { element } = context;
+  const native = event as { eventPhase?: number };
+  // A component's payload is not an event, and one dispatched again right now has its own target.
+  if (element === undefined || typeof event !== 'object' || event === null || native.eventPhase !== 0) {
+    next(event);
+    return;
+  }
+
+  Object.defineProperty(event, 'currentTarget', { configurable: true, value: element });
+  try {
+    next(event);
+  } finally {
+    // The event object is the browser's again: other listeners may hold it too.
+    delete (event as { currentTarget?: unknown }).currentTarget;
+  }
+}
+
+interface TimingArgs<Options> {
+  readonly wait: Duration;
+  readonly options: Options;
+}
+
+/**
  * Debounce an event stream. Defaults to trailing execution after `wait` ms of
  * quiet; supports optional `leading`, `trailing`, and `maxWait`.
  */
@@ -28,89 +56,79 @@ export function debounce(
   wait: Duration = 250,
   options: DebounceOptions = {},
 ): GenericEventModifier {
-  const leading = options.leading === true;
-  const trailing = options.trailing !== false;
-  const maxWait = options.maxWait;
+  return liveModifier({ wait, options }, createDebounce);
+}
 
-  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let maxTimer: ReturnType<typeof setTimeout> | undefined;
-    let pendingEvent: E | undefined;
-    let hasPending = false;
-    let disposed = false;
+function createDebounce(
+  live: Live<TimingArgs<DebounceOptions>>,
+  next: EventHandler<unknown>,
+  context: ModifierContext,
+): EventHandler<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let maxTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingEvent: unknown;
+  let hasPending = false;
+  let disposed = false;
 
-    const clearTimers = (): void => {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-        timer = undefined;
-      }
-      if (maxTimer !== undefined) {
-        clearTimeout(maxTimer);
-        maxTimer = undefined;
-      }
-    };
+  const clearTimers = (): void => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    if (maxTimer !== undefined) {
+      clearTimeout(maxTimer);
+      maxTimer = undefined;
+    }
+  };
 
-    const flush = (): void => {
-      clearTimers();
-      if (disposed || !hasPending) return;
-      const event = pendingEvent as E;
-      pendingEvent = undefined;
+  /** The quiet window, or the longest wait, is over. */
+  const finish = (): void => {
+    clearTimers();
+    if (disposed || !hasPending) return;
+    const event = pendingEvent;
+    pendingEvent = undefined;
+    hasPending = false;
+    runLate(next, event, context);
+  };
+
+  context.onCleanup(() => {
+    disposed = true;
+    hasPending = false;
+    pendingEvent = undefined;
+    clearTimers();
+  });
+
+  return (event): void => {
+    if (disposed) return;
+
+    const { wait, options } = live.args;
+    const leading = options.leading === true;
+    const trailing = options.trailing !== false;
+    const { maxWait } = options;
+    const ms = readDuration(wait);
+    const isFirstInBurst = timer === undefined;
+
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    timer = setTimeout(finish, ms);
+
+    if (leading && isFirstInBurst) {
+      // Run immediately on the leading edge; suppress trailing unless another
+      // event arrives before the quiet window finishes.
       hasPending = false;
+      pendingEvent = undefined;
       next(event);
-    };
+      return;
+    }
 
-    context.onCleanup(() => {
-      disposed = true;
-      hasPending = false;
-      pendingEvent = undefined;
-      clearTimers();
-    });
+    if (!trailing) return;
+    pendingEvent = event;
+    hasPending = true;
 
-    return (event: E): void => {
-      if (disposed) return;
-
-      const ms = readDuration(wait);
-      const isFirstInBurst = timer === undefined;
-
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
-
-      if (leading && isFirstInBurst) {
-        // Run immediately on the leading edge; suppress trailing unless another
-        // event arrives before the quiet window finishes.
-        hasPending = false;
-        pendingEvent = undefined;
-        timer = setTimeout(() => {
-          if (trailing && hasPending) {
-            flush();
-          } else {
-            clearTimers();
-          }
-        }, ms);
-        next(event);
-        return;
-      }
-
-      if (trailing) {
-        pendingEvent = event;
-        hasPending = true;
-      }
-
-      timer = setTimeout(() => {
-        if (trailing && hasPending) {
-          flush();
-        } else {
-          clearTimers();
-        }
-      }, ms);
-
-      if (maxWait !== undefined && maxWait >= 0 && maxTimer === undefined && trailing) {
-        maxTimer = setTimeout(() => {
-          flush();
-        }, maxWait);
-      }
-    };
+    if (maxWait !== undefined && maxWait >= 0 && maxTimer === undefined) {
+      maxTimer = setTimeout(finish, maxWait);
+    }
   };
 }
 
@@ -122,84 +140,77 @@ export function throttle(
   wait: Duration = 250,
   options: ThrottleOptions = {},
 ): GenericEventModifier {
-  const leading = options.leading !== false;
-  const trailing = options.trailing !== false;
+  return liveModifier({ wait, options }, createThrottle);
+}
 
-  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let lastInvoke = 0;
-    let pendingEvent: E | undefined;
-    let hasPending = false;
-    let disposed = false;
+function createThrottle(
+  live: Live<TimingArgs<ThrottleOptions>>,
+  next: EventHandler<unknown>,
+  context: ModifierContext,
+): EventHandler<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastInvoke = 0;
+  let pendingEvent: unknown;
+  let hasPending = false;
+  let disposed = false;
 
-    const clearTimer = (): void => {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-        timer = undefined;
-      }
-    };
+  const clearTimer = (): void => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
 
-    context.onCleanup(() => {
-      disposed = true;
+  /** Run the last event of a window when the window ends. */
+  const scheduleTrailing = (event: unknown, ms: number, leading: boolean): void => {
+    pendingEvent = event;
+    hasPending = true;
+    if (timer !== undefined) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (disposed || !hasPending) return;
+      lastInvoke = leading ? Date.now() : 0;
+      const queued = pendingEvent;
+      pendingEvent = undefined;
+      hasPending = false;
+      runLate(next, queued, context);
+    }, ms);
+  };
+
+  context.onCleanup(() => {
+    disposed = true;
+    hasPending = false;
+    pendingEvent = undefined;
+    clearTimer();
+  });
+
+  return (event): void => {
+    if (disposed) return;
+
+    const { wait, options } = live.args;
+    const leading = options.leading !== false;
+    const trailing = options.trailing !== false;
+    const ms = readDuration(wait);
+    const now = Date.now();
+
+    if (lastInvoke === 0 && !leading) {
+      lastInvoke = now;
+      if (trailing) scheduleTrailing(event, ms, leading);
+      return;
+    }
+
+    const elapsed = now - lastInvoke;
+    const remaining = ms - elapsed;
+
+    if (timer === undefined && (remaining <= 0 || remaining > ms)) {
+      lastInvoke = now;
       hasPending = false;
       pendingEvent = undefined;
-      clearTimer();
-    });
+      next(event);
+      return;
+    }
 
-    return (event: E): void => {
-      if (disposed) return;
-
-      const ms = readDuration(wait);
-      const now = Date.now();
-
-      if (lastInvoke === 0 && !leading) {
-        lastInvoke = now;
-        if (trailing) {
-          pendingEvent = event;
-          hasPending = true;
-          if (timer === undefined) {
-            timer = setTimeout(() => {
-              timer = undefined;
-              if (disposed || !hasPending) return;
-              lastInvoke = 0;
-              const queued = pendingEvent as E;
-              pendingEvent = undefined;
-              hasPending = false;
-              next(queued);
-            }, ms);
-          }
-        }
-        return;
-      }
-
-      const elapsed = now - lastInvoke;
-      const remaining = ms - elapsed;
-
-      if (timer === undefined && (remaining <= 0 || remaining > ms)) {
-        clearTimer();
-        lastInvoke = now;
-        hasPending = false;
-        pendingEvent = undefined;
-        next(event);
-        return;
-      }
-
-      if (trailing) {
-        pendingEvent = event;
-        hasPending = true;
-        if (timer === undefined) {
-          timer = setTimeout(() => {
-            timer = undefined;
-            if (disposed || !hasPending) return;
-            lastInvoke = leading ? Date.now() : 0;
-            const queued = pendingEvent as E;
-            pendingEvent = undefined;
-            hasPending = false;
-            next(queued);
-          }, remaining);
-        }
-      }
-    };
+    if (trailing) scheduleTrailing(event, remaining, leading);
   };
 }
 
@@ -208,34 +219,40 @@ export function throttle(
  * until `wait` ms have elapsed (no trailing invocation).
  */
 export function cooldown(wait: Duration = 250): GenericEventModifier {
-  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
-    let locked = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let disposed = false;
+  return liveModifier(wait, createCooldown);
+}
 
-    context.onCleanup(() => {
-      disposed = true;
-      locked = false;
-      if (timer !== undefined) {
-        clearTimeout(timer);
+function createCooldown(
+  live: Live<Duration>,
+  next: EventHandler<unknown>,
+  context: ModifierContext,
+): EventHandler<unknown> {
+  let locked = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+
+  context.onCleanup(() => {
+    disposed = true;
+    locked = false;
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  });
+
+  return (event): unknown => {
+    if (disposed || locked) return;
+
+    const ms = readDuration(live.args);
+    if (ms > 0) {
+      locked = true;
+      timer = setTimeout(() => {
         timer = undefined;
-      }
-    });
+        locked = false;
+      }, ms);
+    }
 
-    return (event: E): unknown => {
-      if (disposed || locked) return;
-
-      const ms = readDuration(wait);
-      if (ms > 0) {
-        locked = true;
-        timer = setTimeout(() => {
-          timer = undefined;
-          locked = false;
-        }, ms);
-      }
-
-      return next(event);
-    };
+    return next(event);
   };
 }
 
@@ -244,29 +261,32 @@ export function cooldown(wait: Duration = 250): GenericEventModifier {
  * when the owning element unmounts.
  */
 export function delay(wait: Duration = 0): GenericEventModifier {
-  return <E = Event>(next: EventHandler<E>, context: ModifierContext): EventHandler<E> => {
-    const active = new Set<ReturnType<typeof setTimeout>>();
-    let disposed = false;
+  return liveModifier(wait, createDelay);
+}
 
-    context.onCleanup(() => {
-      disposed = true;
-      for (const id of active) {
-        clearTimeout(id);
-      }
-      active.clear();
-    });
+function createDelay(
+  live: Live<Duration>,
+  next: EventHandler<unknown>,
+  context: ModifierContext,
+): EventHandler<unknown> {
+  const active = new Set<ReturnType<typeof setTimeout>>();
+  let disposed = false;
 
-    return (event: E): void => {
-      if (disposed) return;
+  context.onCleanup(() => {
+    disposed = true;
+    for (const id of active) {
+      clearTimeout(id);
+    }
+    active.clear();
+  });
 
-      const ms = readDuration(wait);
-      const id = setTimeout(() => {
-        active.delete(id);
-        if (!disposed) {
-          next(event);
-        }
-      }, ms);
-      active.add(id);
-    };
+  return (event): void => {
+    if (disposed) return;
+
+    const id = setTimeout(() => {
+      active.delete(id);
+      if (!disposed) runLate(next, event, context);
+    }, readDuration(live.args));
+    active.add(id);
   };
 }

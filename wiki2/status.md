@@ -1,5 +1,24 @@
 # Prototype status
 
+## Review of `@event` and `bind` (2026-12-27, branch `review/events-bind`)
+
+Spec revision 15. Both were tried in a built page in real Chrome
+(`packages/vite/tests/form-events-built.test.ts`); each bug found has a test that failed before:
+
+- In a `for` row, an event with a runtime modifier kept the row's first item after the data changed.
+- `$event.currentTarget` was `null` in a debounced, throttled or delayed handler.
+- `a = 1; b = 2` or `if (x) y()` failed to compile once a runtime modifier was added, and so did a
+  handler ending in a `//` comment.
+- `.flag(...)` hid a rejected handler's error and could not take two classes.
+- A number box lost `-0.5` and `1e5` while they were typed.
+- `<select value={x}>` with a `for` list of options went back to `x` on any update, and one on an
+  element with a spread never selected `x`.
+- `@auwla/events` was missing from the packages known to do nothing as they load
+  (`frameworkQuiet`), so a routed page using a modifier was not split off, and from new projects'
+  dependencies.
+- Every component's props were searched for event pipelines at each mount and update (about 0.2 µs
+  a component on Node), also in apps that use none.
+
 ## Two-way form bindings `bind` (2026-12-27, branch `feat/bind`)
 
 Spec revision 14 ([bind.md](spec/bind.md)). `bind=target` / `bind={target}` / `bind=(target)` is
@@ -681,6 +700,7 @@ ways). Retain the record and track new changes here:
 | `56fbe0d5` | New `serverOnly` option (`options.ts`) and `Resolved.serverOnly(module)` (`core/resolve/index.ts`); `features/state/reactive-reads.ts` never marks a server-only binding; `core/plan/index.ts` skips `planImportedMutations` there and sets `ModulePlan.serverOnly`; `features/sources/flow-plan.ts` plans no readiness there unless the module uses the data intrinsics or holds markup; `core/emit/dom.ts` adds no `try`/`await` guards to server-only code that renders nothing. `server/application.ts` declares the server folder, entry, registry and `serve()` wrapper. Tests: `server/application.test.ts` (no machinery in server-only output; fails with nothing declared), the readiness-storage test moved to `features/state/shared-dom.test.ts` ([server](../wiki/compiler/server.md#backend-code)) | DX-30: `.auwla` backend code is not reactive; plain `.ts` server code benefits the same |
 | `9b5428e0` | `server/application.ts`, `server/functions.ts`, `server/registry.ts`: the application's `languages` reach server code. Language modules in the server folder are found, analyzed as TSX with authored error lines (`analyzeServerFunctions(…, languages)`, `serverServices(…, languages)`), named and given `.ts` facades without the language's extension (`serverFunctionModuleName(…, extensions)`, `facadePath`), and `#server/` probes language extensions; `importsServe` reads TSX. `core/emit/shared.ts`: module-level readiness storage is declared when no module owner exists. Tests in `server/application.test.ts` (a toy language; undeclared-storage check that fails without the fix) ([server](../wiki/compiler/server.md#application)) | `.auwla` server functions, services and `#server/` modules; the storage fix is a genuine bug (any `.tsx` server whose page reads a server function crashed on start) |
 | `bd2b1eac` | `features/state/shared-dom.ts`: no trailing `$$complete(void 0)` when the shared setup's last statement is `return` or `throw`; `shared-dom.test.ts` checks compiled output has no unreachable statement ([linking](../wiki/compiler/linking.md)) | Found as a browser warning in the `.auwla` team example's `Person` chunk; a genuine emission bug, plain JSX too |
+| `review/events-bind` | `core/emit/sites.ts`: a stored-markup ref made by a call is given the next render's (`refreshRef`, `runtime/src/refs.ts`; also dynamic hosts, `components.ts`) ([refs](../wiki/compiler/refs.md)). `core/plan/template.ts`: an `<input>`'s `value` is written after `type`, `min`, `max` and `step`, and a number input's through `setNumberValue`; `setSelectValue` remembers what it wrote (`runtime/src/setters.ts`) ([core](../wiki/compiler/core.md)). `printed-fill.ts` prints a row with a `<select value>` again. `features/routes/load-effects.ts` knows `@auwla/events` | `@event` modifiers in list rows and `bind`; plain JSX number inputs and selects too |
 
 These histories used different commits for the same code before synchronization,
 so commit-range output alone does not show whether a change was adopted. Compare

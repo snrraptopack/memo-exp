@@ -62,7 +62,7 @@ export { collectRenderReadiness, isRenderReady } from './render-readiness';
 export { readRouteTransition } from './route-transition';
 export { toPresentationError, type PresentationError, type PresentationErrorKind } from './presentation-error';
 export type { CleanupDisposer } from './cleanup';
-export { mountRef, assignRef, isRefNode } from './refs';
+export { mountRef, assignRef, refreshRef, isRefNode } from './refs';
 export type { RefCallback, RefValue } from './refs';
 export { createEffectScope, ownedEffect, ownedCleanup, ownCleanups } from './effect-scope';
 export type { EffectCallback } from './effect';
@@ -105,6 +105,7 @@ export {
   setAttributeValue,
   setClassAttribute,
   setSelectValue,
+  setNumberValue,
   textValue,
   convertToText,
 } from './setters';

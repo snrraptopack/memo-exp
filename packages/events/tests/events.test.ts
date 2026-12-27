@@ -438,4 +438,77 @@ describe('@auwla/events', () => {
     expect(throttleCalls).toBe(1);
     throttleCleanups[0]!();
   });
+
+  it('gives a delayed event its own element as currentTarget, and leaves the event as it was', async () => {
+    const outer = document.createElement('div');
+    const inner = document.createElement('button');
+    outer.append(inner);
+    document.body.append(outer);
+
+    const seen: unknown[] = [];
+    // One event object reaches both, and both handle it later.
+    cleanups.push(on('click', (event) => { seen.push(event.currentTarget); }, [debounce(5)])(outer));
+    cleanups.push(on('click', (event) => { seen.push(event.currentTarget); }, [throttle(5, { leading: false })])(inner));
+    cleanups.push(on('click', (event) => { seen.push(event.currentTarget); }, [delay(10), when((event) => event.currentTarget === inner)])(inner));
+
+    const event = new Event('click', { bubbles: true });
+    inner.dispatchEvent(event);
+    await wait(30);
+    expect(seen).toHaveLength(3);
+    expect(seen.filter((element) => element === outer)).toHaveLength(1);
+    expect(seen.filter((element) => element === inner)).toHaveLength(2);
+    expect(Object.hasOwn(event, 'currentTarget')).toBe(false);
+  });
+
+  it('refreshes a mounted listener with the one a later render made', async () => {
+    const button = document.createElement('button');
+    document.body.append(button);
+    const REFRESH = Symbol.for('auwla.refRefresh');
+
+    const seen: string[] = [];
+    const row = (name: string, wanted: boolean, ms: number) => on(
+      'click',
+      () => { seen.push(name); },
+      [when(() => wanted), debounce(() => ms), emitLazy(() => ['row', name])],
+    );
+    button.addEventListener('row', (event) => { seen.push(`emit ${(event as CustomEvent).detail}`); });
+
+    const mounted = row('first', false, 5) as ReturnType<typeof row> & Record<symbol, (next: unknown) => void>;
+    const dispose = mounted(button);
+    cleanups.push(dispose);
+    button.click();
+    await wait(10);
+    expect(seen).toEqual([]);
+
+    mounted[REFRESH]!(row('second', true, 5));
+    button.click();
+    await wait(10);
+    expect(seen).toEqual(['emit second', 'second']);
+
+    // One that mounts only after it was refreshed starts with the newest.
+    dispose();
+    const late = row('old', false, 5) as typeof mounted;
+    late[REFRESH]!(row('new', true, 5));
+    cleanups.push(late(button));
+    button.click();
+    await wait(10);
+    expect(seen.slice(2)).toEqual(['emit new', 'new']);
+  });
+
+  it('flags several classes, and hands on a rejection the handler did not catch', async () => {
+    const button = document.createElement('button');
+    button.className = 'btn';
+    document.body.append(button);
+
+    let fail!: (error: Error) => void;
+    const chain = flag('busy opacity-50')(
+      () => new Promise((_, reject) => { fail = reject; }),
+      { event: 'click', element: button, off() {}, onCleanup() {} },
+    );
+    const result = chain(new Event('click')) as Promise<unknown>;
+    expect(button.className).toBe('btn busy opacity-50');
+    fail(new Error('offline'));
+    await expect(result).rejects.toThrow('offline');
+    expect(button.className).toBe('btn');
+  });
 });

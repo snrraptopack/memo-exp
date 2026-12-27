@@ -1,6 +1,6 @@
 # Events and modifiers (`@event`)
 
-0.1-draft, revision 13 (DX-53). Status: implemented profile in `packages/jsx-plus`
+0.1-draft, revision 15 (DX-53). Status: implemented profile in `packages/jsx-plus`
 with runtime helpers in `packages/events` (`@auwla/events`).
 
 `@event` establishes an event context in `.auwla` markup. Ordinary JSX `onClick={handler}`
@@ -41,6 +41,7 @@ ModifierArgs   ::= HostAssignmentExpression ("," HostAssignmentExpression)*
 | `@click={(e) => save(e)}` / `@click={function (e) { ... }}` | Call the authored function with `event` |
 | `@click={count++}` / `@click={save()}` / `@click={makeHandler()}` | Evaluate the expression lazily on each accepted event; never implicitly invoke its return value |
 | `@click={await save()}` | Wrap in an `async` handler when top-level `await` appears outside nested functions |
+| `@click={a = 1; b = 2}` / `@click={if (ready) save()}` | Run the statements as the handler's body, with or without runtime modifiers, and `async` when one of them awaits. Only a single expression hands its value on, which `.flag(...)` waits for |
 
 Inline expressions may read `$event` to access the typed event object without shadowing an
 ordinary `e` binding in scope (`<input @input={query = $event.currentTarget.value} />`).
@@ -68,6 +69,13 @@ The parameter is named `$event` only when the expression references `$event`.
 Modifiers execute strictly **left to right** (`@click.self.prevent` tests `self` before calling
 `preventDefault()`; `@click.prevent.self` calls `preventDefault()` first).
 
+A chain mounts once with its element or component and lives as long as it. When a list row renders
+again with a new item, the mounted chain keeps its timers and its used-up `.once`, and its handler
+and modifier arguments read the new item (`refreshRef`, `../../wiki/compiler/refs.md`). A handler
+that a timing modifier runs after the dispatch finds its element in `$event.currentTarget`.
+
+A modifier's arguments cannot `await` (JPX1016): a modifier decides while the event is handled.
+
 ### Basic inline modifiers (compiled inline, zero runtime import)
 
 | Group | Modifiers | Compiled behavior |
@@ -77,7 +85,7 @@ Modifiers execute strictly **left to right** (`@click.self.prevent` tests `self`
 | System keys | `.ctrl`, `.shift`, `.alt`, `.meta`, `.exact` | Require listed system keys; `.exact` rejects unlisted system keys |
 | Keyboard keys | `.enter`, `.esc` / `.escape`, `.tab`, `.space`, `.backspace`, `.delete`, `.up`, `.down` | Match `event.key` |
 | Context-aware | `.left`, `.right`, `.middle` | On `keydown`/`keyup`/`keypress`: `.left` = `ArrowLeft`, `.right` = `ArrowRight`. Otherwise mouse buttons `0`, `2`, `1`. |
-| Conditional guard | `.if(condition)` | Evaluates `condition` at event time; stops chain if falsy |
+| Conditional guard | `.if(condition)` | Evaluates `condition` at event time; stops chain if falsy. In a chain with runtime modifiers it is `@auwla/events`'s `when(...)` |
 | Listener options | `.capture`, `.passive` | Native `addEventListener` options (attached via `on(...)`) |
 
 ### Runtime modifiers (`@auwla/events`, auto-imported unless shadowed in scope)
@@ -97,7 +105,7 @@ scope wins.
 | `.outside` | Listens on `ownerDocument` (capture phase by default) and passes events whose target/composedPath is outside the element |
 | `.log(...args)` | Always logs via `console.log` in development and production (DX-53). No args logs `event`; expressions evaluate at event time |
 | `.emit(name, detail?, options?)` | Dispatches a bubbling, cancelable `CustomEvent` from the element; expressions evaluate at event time |
-| `.flag(className, duration?)` | Adds `className` while the handler (or its returned Promise) runs, or for at least `duration` ms; cleans up on unmount |
+| `.flag(className, duration?)` | Adds `className` while the handler (or its returned Promise) runs, and for `duration` ms after it; several classes are separated by spaces; cleans up on unmount |
 | `.sel(selector)` | Passes when `event.target` is an `Element` matching `selector` |
 | `.closest(selector)` | Passes when `event.target` has an ancestor matching `selector` within the owning element |
 | `.mod` | Platform primary modifier (`metaKey` on macOS/iOS, `ctrlKey` elsewhere) |
@@ -108,7 +116,9 @@ scope wins.
 Any modifier whose name is bound in lexical scope (including any unknown modifier name such as
 `.confirm("Delete?")` or `.auth`) resolves directly to that binding:
 
-- `.name(a, b)` emits `name(a, b)`, which must return an `EventModifier`.
+- `.name(a, b)` calls `name(a, b)`, which must return an `EventModifier`. A build emits
+  `made(name, a, b)`, which remembers the arguments: a list row's modifier is made again, after its
+  cleanup, only when they change. Checking emits the plain call.
 - `.name` (without parentheses) passes `name` directly as an `EventModifier`.
 
 ```ts
@@ -122,7 +132,7 @@ export type EventModifier<E = Event> = (
 
 | Code | Condition |
 | --- | --- |
-| JPX1016 | Invalid `@event` syntax: missing event name, trailing `.`, unclosed `(`, unexpected/missing modifier args, string value, duplicate component `onEvent`/`@event`, or `@event` with neither modifiers nor value |
+| JPX1016 | Invalid `@event` syntax: missing event name, trailing `.`, unclosed `(`, unexpected/missing modifier args, `await` in modifier args, string value, duplicate component `onEvent`/`@event`, or `@event` with neither modifiers nor value |
 | JPX1017 | `.passive` combined with `.prevent` on the same event |
 | JPX1018 | Dispatch-time modifier (`.prevent`, `.stop`, `.stopImmediate`) placed after a timing modifier (`.debounce`, `.throttle`, `.cooldown`, `.delay`) |
 | JPX1019 | DOM-only listener modifier (`.capture`, `.passive`, `.outside`) used on a component tag |

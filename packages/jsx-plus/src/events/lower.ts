@@ -25,7 +25,7 @@ import {
   type ExistingAttributeInfo,
 } from '../bind/lower';
 import type { Explanation, Repair } from '../diagnostics';
-import { childExpression } from '../host';
+import { childExpression, childStatements, hasError } from '../host';
 import { MESSAGES } from '../messages';
 import { anchored, assemble, copied, generated, type Piece, type Replacement } from '../source';
 import type { ParsedEventAttribute, ParsedEventHandler, ParsedModifier } from './parse';
@@ -101,6 +101,8 @@ export interface ExistingRefAttribute {
 
 export interface LowerTagEventsOptions {
   readonly source: string;
+  /** The code is for TypeScript to check, not to run. */
+  readonly checking: boolean;
   readonly tagName: string;
   readonly events: readonly ParsedEventAttribute[];
   readonly existingRef: ExistingRefAttribute | null;
@@ -144,6 +146,8 @@ type HandlerShape =
     readonly pieces: readonly Piece[];
     readonly usesEvent: boolean;
     readonly isAsync: boolean;
+    /** `{a = 1; b = 2}` or `{if (ready) save()}`: a function body, with no value of its own. */
+    readonly isStatements: boolean;
   };
 
 /** Unwrap parens and TS assertions to classify the handler expression shape. */
@@ -163,12 +167,12 @@ function unwrapAst(node: Node): Node {
   }
 }
 
-/** Check whether an AST expression contains a free reference to `$event` or top-level `await`. */
-function inspectExpression(expr: Node): { usesEvent: boolean; isAsync: boolean } {
+/** Check whether code contains a free reference to `$event` or top-level `await`. */
+function inspectCode(code: Node): { usesEvent: boolean; isAsync: boolean } {
   let usesEvent = false;
   let isAsync = false;
 
-  walk(expr, {
+  walk(code, {
     enter(node, ctx) {
       if (is.Function(node)) {
         // An `await` inside a nested arrow/function belongs to that nested function.
@@ -179,7 +183,7 @@ function inspectExpression(expr: Node): { usesEvent: boolean; isAsync: boolean }
         ctx.skip();
         return;
       }
-      if (is.AwaitExpression(node)) {
+      if (is.AwaitExpression(node) || (is.ForOfStatement(node) && node.await)) {
         isAsync = true;
       }
       if (is.Identifier(node) && node.name === '$event') {
@@ -214,9 +218,24 @@ function classifyHandler(handler: ParsedEventHandler | null): HandlerShape {
 
   const exprText = assemble(handler.pieces).code;
   const parsed = childExpression(exprText);
+  if (parsed.expression === undefined || hasError(parsed.diagnostics)) {
+    const body = childStatements(exprText);
+    if (!hasError(body.diagnostics)) {
+      const inspected = body.statements.map(inspectCode);
+      return {
+        kind: 'expression',
+        pieces: handler.pieces,
+        usesEvent: inspected.some((statement) => statement.usesEvent),
+        isAsync: inspected.some((statement) => statement.isAsync),
+        isStatements: true,
+      };
+    }
+  }
   if (parsed.expression === undefined) {
     // Let host/TS validation diagnose malformed expressions while preserving spans.
-    return { kind: 'expression', pieces: handler.pieces, usesEvent: exprText.includes('$event'), isAsync: false };
+    return {
+      kind: 'expression', pieces: handler.pieces, usesEvent: exprText.includes('$event'), isAsync: false, isStatements: false,
+    };
   }
 
   const unwrapped = unwrapAst(parsed.expression);
@@ -233,8 +252,8 @@ function classifyHandler(handler: ParsedEventHandler | null): HandlerShape {
     return { kind: 'member', pieces: handler.pieces, optional: true };
   }
 
-  const { usesEvent, isAsync } = inspectExpression(parsed.expression);
-  return { kind: 'expression', pieces: handler.pieces, usesEvent, isAsync };
+  const { usesEvent, isAsync } = inspectCode(parsed.expression);
+  return { kind: 'expression', pieces: handler.pieces, usesEvent, isAsync, isStatements: false };
 }
 
 /** Check whether a modifier argument expression is a simple constant literal. */
@@ -280,7 +299,15 @@ function conditionUsesEvent(pieces: readonly Piece[]): boolean {
   const code = assemble(pieces).code;
   const parsed = childExpression(code);
   if (parsed.expression === undefined) return code.includes('$event');
-  return inspectExpression(parsed.expression).usesEvent;
+  return inspectCode(parsed.expression).usesEvent;
+}
+
+/** Check whether a modifier argument waits for a promise, which no modifier does. */
+function awaits(pieces: readonly Piece[]): boolean {
+  const { code } = assemble(pieces);
+  if (!code.includes('await')) return false;
+  const parsed = childExpression(code);
+  return parsed.expression !== undefined && inspectCode(parsed.expression).isAsync;
 }
 
 /** Emit the JS statement(s) for one inline modifier using parameter `param`. */
@@ -374,6 +401,7 @@ function emitInlineModifier(
 }
 
 interface AnalyzedEvent {
+  readonly checking: boolean;
   readonly attr: ParsedEventAttribute;
   readonly eventType: string;
   readonly handler: HandlerShape;
@@ -432,6 +460,11 @@ function analyzeEvent(
       needsRuntimePipeline = true;
       steps.push({ kind: 'incomplete', modifier: mod });
       continue;
+    }
+
+    const awaited = mod.args?.find((arg) => awaits(arg.pieces));
+    if (awaited !== undefined) {
+      options.error(MESSAGES.modifierAwait(name), awaited.start, awaited.end);
     }
 
     // 1. Native listener options (`.capture`, `.passive`).
@@ -546,6 +579,7 @@ function analyzeEvent(
   }
 
   return {
+    checking: options.checking,
     attr,
     eventType: domEventType(attr.eventName),
     handler: classifyHandler(attr.handler),
@@ -638,6 +672,9 @@ function emitPipelineHandler(handler: HandlerShape): Piece[] {
   }
   const prefix = handler.isAsync ? 'async ' : '';
   const param = handler.usesEvent ? '$event' : '';
+  if (handler.isStatements) {
+    return [generated(`${prefix}(${param}) => { `), ...handler.pieces, generated('; }')];
+  }
   // Return the expression's value so modifiers such as `.flag("saving")` can
   // observe a returned Promise from `@click.flag("saving")={save()}`.
   return [generated(`${prefix}(${param}) => (`), ...handler.pieces, generated(')')];
@@ -723,24 +760,28 @@ function emitModifierList(
 
   const flushInline = (): void => {
     if (pendingInline.length === 0) return;
-    const usesEvent = pendingInline.some((mod) => mod.name === 'if' && conditionUsesEvent(mod.args![0]!.pieces));
-    const param = usesEvent ? '$event' : '_$e';
-    const stage: Piece[] = [generated(`(_$n) => (${param}) => { `)];
+    const stage: Piece[] = [generated('(_$n) => (_$e) => { ')];
     for (const mod of pendingInline) {
-      stage.push(...emitInlineModifier(mod, eventType, param, exactSystem, useImport));
+      stage.push(...emitInlineModifier(mod, eventType, '_$e', exactSystem, useImport));
     }
-    stage.push(generated(`return _$n(${param}); }`));
+    stage.push(generated('return _$n(_$e); }'));
     entries.push(stage);
     pendingInline = [];
   };
 
   for (const step of steps) {
-    if (step.kind === 'inline') {
+    if (step.kind === 'inline' && step.modifier.name !== 'if') {
       pendingInline.push(step.modifier);
       continue;
     }
     flushInline();
-    if (step.kind === 'builtin') {
+    if (step.kind === 'inline') {
+      // The condition may read a list row's item. `when(...)` takes a newer row's condition while
+      // the chain stays mounted; an inline stage would keep reading the first row's.
+      const condition = step.modifier.args![0]!.pieces;
+      const param = conditionUsesEvent(condition) ? '$event' : '';
+      entries.push([generated(`${useImport('when')}((${param}) => (`), ...condition, generated('))')]);
+    } else if (step.kind === 'builtin') {
       entries.push(emitBuiltinModifier(step.modifier, useImport));
     } else if (step.kind === 'incomplete') {
       entries.push([anchored(step.modifier.nameStart)]);
@@ -750,9 +791,13 @@ function emitModifierList(
       if (mod.args === null) {
         entries.push([ident]);
       } else {
-        const call: Piece[] = [ident, generated('(')];
+        // `made(confirm, "Delete " + name)` calls `confirm(...)` and remembers the arguments, so a
+        // list row's next render can tell whether they changed. TypeScript checks the plain call.
+        const call: Piece[] = analyzed.checking
+          ? [ident, generated('(')]
+          : [generated(`${useImport('made')}(`), ident];
         mod.args.forEach((arg, index) => {
-          if (index > 0) call.push(generated(', '));
+          if (index > 0 || !analyzed.checking) call.push(generated(', '));
           call.push(...arg.pieces);
         });
         call.push(generated(')'));

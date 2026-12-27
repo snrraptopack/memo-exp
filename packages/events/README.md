@@ -117,7 +117,7 @@ Auto-imported automatically when used (unless shadowed in scope):
 | `.passive` | none | Registers the native listener with `{ passive: true }`. |
 | `.log(...args)` | optional args | **Always logs** via `console.log` in both development and production (DX-53). No args logs the event; dynamic expressions evaluate fresh values at event time. |
 | `.emit(name, detail?, options?)` | `name: string`, optional `detail`, optional `{ bubbles?, cancelable?, composed? }` | Dispatches a bubbling, cancelable `CustomEvent` from the element. Dynamic arguments evaluate fresh values at event time. |
-| `.flag(className, duration?)` | `className: string`, optional `duration?: number` (ms) | Adds `className` to the element while the handler (or its returned `Promise`) executes, or for at least `duration` ms. Overlapping calls are reference-counted; cleans up timers and class on unmount. |
+| `.flag(className, duration?)` | `className: string`, optional `duration?: number` (ms) | Adds `className` to the element while the handler (or its returned `Promise`) executes, and for `duration` ms after it. Several classes can be given at once (`"busy opacity-50"`). Overlapping calls are reference-counted; cleans up timers and class on unmount. |
 | `.sel(selector)` | `selector: string` | Passes only when `event.target` itself matches `selector` (`Element.prototype.matches`). |
 | `.closest(selector)` | `selector: string` | Passes when `event.target.closest(selector)` matches an ancestor **inside the owning element**. |
 | `.mod` | none | Requires `metaKey` on macOS/iOS and `ctrlKey` elsewhere (SSR-safe). |
@@ -182,10 +182,27 @@ element to call `addEventListener` on — `@search` simply passes the ordinary
   and unmounting `<Card>` (including hiding its `if` branch or removing its `for`
   row) cancels pending timers immediately.
 
-> **Note on `event.currentTarget` after timing modifiers:** Per the DOM specification,
-> `event.currentTarget` is reset to `null` after synchronous dispatch ends. In delayed
-> handlers (`.debounce`, `.throttle`, `.delay`), read `event.target` or an element `ref`
-> instead of `event.currentTarget`.
+### 6. Delayed handlers and `currentTarget`
+
+The browser sets `event.currentTarget` back to `null` when it has finished dispatching. A handler
+that `.debounce`, `.throttle` or `.delay` runs later still finds the element there, so this works:
+
+```auwla
+<input @input.debounce(300)={query = $event.currentTarget.value} />
+```
+
+It is there until the handler returns. After an `await` in the handler it is `null` again, as in
+any handler, so read what you need first.
+
+### 7. Modifiers in a list
+
+A row's listener stays when the row gets a new item, with its running timers and its used-up
+`.once`. The handler and the modifiers' arguments (`.debounce(item.wait)`, `.if(item.ready)`,
+`.emit("picked", item)`) always read the newest item.
+
+A modifier of your own is kept while its arguments are the same. When they change
+(`.confirmAction("Delete " + item.name)`), its `onCleanup` callbacks run and it is made again with
+the new ones. A function written in the arguments is new on every render of the row.
 
 ---
 

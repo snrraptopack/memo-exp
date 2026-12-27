@@ -153,35 +153,91 @@ export function setClassAttribute(node: Element, value: unknown): void {
   }
 }
 
+/** What a `<select>` was last told to select, and the options it had then. */
+interface WrittenSelection {
+  readonly wanted: string | readonly string[];
+  readonly options: readonly HTMLOptionElement[];
+  readonly values: readonly string[];
+}
+
+const writtenSelections = new WeakMap<HTMLSelectElement, WrittenSelection>();
+
 /**
  * Set a `<select>` element's `value` property, supporting both single scalar
  * values and `readonly string[]` arrays for `<select multiple>`.
+ *
+ * An element whose options can change calls this on every update, because new options need the
+ * value selected again. When neither the value nor the options changed there is nothing to write,
+ * and writing anyway would undo a choice the user made (`<select value={initial}>`).
  */
 export function setSelectValue(node: HTMLSelectElement, value: unknown): void {
-  if (Array.isArray(value)) {
-    const options = node.options;
-    if (options !== undefined) {
-      const selected = new Set(value.map((entry) => (entry == null ? '' : String(entry))));
-      for (let index = 0; index < options.length; index++) {
-        const option = options[index]!;
-        const shouldSelect = selected.has(option.value);
-        if (option.selected !== shouldSelect) {
-          option.selected = shouldSelect;
-        }
-      }
-      return;
-    }
-    // Server ElementRecord has no `.options`; pass the array through `node.value`
-    // so SSR serializes `selected` on every matching `<option>`.
-    (node as unknown as { value: unknown }).value = value;
+  const wanted = Array.isArray(value) ? value.map(optionText) : optionText(value);
+  if (node.options === undefined) {
+    // A server's element record has no `options`. It selects the matching ones as it prints them,
+    // several for an array.
+    (node as unknown as { value: unknown }).value = wanted;
     return;
   }
-  const next = value == null ? '' : String(value);
-  if (node.options !== undefined) {
-    if (node.value !== next) node.value = next;
-  } else {
-    node.value = next;
+
+  const options = Array.from(node.options);
+  const values = options.map((option) => option.value);
+  const written = writtenSelections.get(node);
+  if (
+    written !== undefined
+    && sameSelection(written.wanted, wanted)
+    && sameEntries(written.options, options)
+    && sameEntries(written.values, values)
+  ) {
+    return;
   }
+  writtenSelections.set(node, { wanted, options, values });
+
+  if (typeof wanted === 'string') {
+    if (node.value !== wanted) node.value = wanted;
+    return;
+  }
+  const selected = new Set(wanted);
+  options.forEach((option, index) => {
+    const shouldSelect = selected.has(values[index]!);
+    if (option.selected !== shouldSelect) option.selected = shouldSelect;
+  });
+}
+
+function optionText(value: unknown): string {
+  return value == null ? '' : String(value);
+}
+
+function sameSelection(left: string | readonly string[], right: string | readonly string[]): boolean {
+  return typeof left === 'string' || typeof right === 'string' ? left === right : sameEntries(left, right);
+}
+
+function sameEntries<T>(left: readonly T[], right: readonly T[]): boolean {
+  return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
+/**
+ * Set the `value` of an `<input type="number">` without undoing what is being typed in it.
+ *
+ * The box holds text, and the state only its number. While `-0.5` is typed the box holds `-`,
+ * which is no number yet, and then `-0`; `1.0` on the way to `1.07` is the number 1. Writing the
+ * state's `''`, `0` or `1` back would take away what was typed, so a box that already means the
+ * value is left as it is.
+ */
+export function setNumberValue(node: HTMLInputElement, value: unknown): void {
+  if (!('valueAsNumber' in node)) {
+    // A server's element record prints what it is given.
+    (node as { value: unknown }).value = value;
+    return;
+  }
+
+  if (value == null || value === '' || Number.isNaN(value)) {
+    const unfinished = node.validity?.badInput === true && node.matches(':focus');
+    if (!unfinished) node.value = '';
+    return;
+  }
+  if (node.valueAsNumber === value) return;
+  const next = String(value);
+  if (node.value !== next) node.value = next;
 }
 
 /** Normalize a dynamic text slot before comparing its cached value. */

@@ -8,6 +8,7 @@
     "check": "tsc --runExternalCode"
   },
   "dependencies": {
+    "@auwla/events": "*",
     "@auwla/runtime": "*"
   },
   "devDependencies": {

@@ -37,6 +37,16 @@ export function replaceRange(source: string, start: number, end: number, replace
   return pieces;
 }
 
+/**
+ * Copied code that generated code will follow. When it ends in a `//` comment, the generated code
+ * goes on a new line, or the comment would swallow it. A `//` inside a string only costs a line.
+ */
+export function endComment(pieces: Piece[]): Piece[] {
+  const code = pieces.map((piece) => piece.text).join('');
+  const lastLine = code.slice(code.lastIndexOf('\n') + 1);
+  return lastLine.includes('//') ? [...pieces, generated('\n')] : pieces;
+}
+
 export function assemble(pieces: readonly Piece[]): Pick<NormalizedSource, 'code' | 'mappings'> {
   const mappings: VerbatimMapping[] = [];
   let position = 0;

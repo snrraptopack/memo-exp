@@ -11,7 +11,7 @@ import { childExpression, childStatements, closingDelimiter, hasError, isMarkupO
 import { blankRange, maskMarkup } from '../masks';
 import { MESSAGES } from '../messages';
 import { closeAttributeValue, closeChildString } from '../repairs';
-import { anchored, replaceRange, type Piece, type Replacement } from '../source';
+import { anchored, endComment, replaceRange, type Piece, type Replacement } from '../source';
 
 export interface ParsedModifierArg {
   readonly start: number;
@@ -188,7 +188,7 @@ function splitArgs(
       args.push({
         start: from,
         end: to,
-        pieces: replaceRange(source, from, to, sliceNested),
+        pieces: endComment(replaceRange(source, from, to, sliceNested)),
       });
     }
     cursor = boundary + 1;
@@ -256,7 +256,7 @@ function readDelimitedHandler(
             equalsOffset,
             exprStart,
             exprEnd,
-            pieces: replaceRange(source, exprStart, exprEnd, innerNested),
+            pieces: endComment(replaceRange(source, exprStart, exprEnd, innerNested)),
             end,
           };
         }

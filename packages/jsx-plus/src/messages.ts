@@ -277,6 +277,13 @@ export const MESSAGES = {
     example: { before: `<${tagName} ${propName}={a} @${eventName}={b()} />`, after: `<${tagName} @${eventName}={(e) => { a(e); b(); }} />` },
     code: 'JPX1016',
   }),
+  modifierAwait: (modifier: string): Explanation => ({
+    what: `\`.${modifier}(…)\` cannot \`await\``,
+    why: 'Modifiers decide while the event is being handled, and a promise answers only later.',
+    fix: 'Await inside the handler instead.',
+    example: { before: '@click.if(await allowed())={save()}', after: '@click={if (await allowed()) save()}' },
+    code: 'JPX1016',
+  }),
   ifModifierNeedsCondition: (): Explanation => ({
     what: '`.if(…)` needs a single condition expression',
     why: '`.if(condition)` decides at event time whether to continue the event chain.',
