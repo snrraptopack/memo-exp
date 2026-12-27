@@ -231,22 +231,22 @@ changes once data came, and an article. Requests take 1 to 3 ms otherwise, so on
 
 | | Connections | | Pages/s | p50 ms | p95 ms | p99 ms | CPU µs a page | Allocated kB | GC ms a second | Longest GC ms | Sent kB |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Bun 1.5 | 1 | views | 168 | 3.9 | 21.2 | 23.0 | 1,561 | | | | 9.2 |
-| | | text | 175 | 3.8 | 20.9 | 22.6 | 1,387 | | | | 6.0 |
-| | 8 | views | 809 | 6.8 | 26.9 | 33.2 | 1,189 | | | | 9.2 |
-| | | text | 1,052 | 4.9 | 23.6 | 29.0 | 850 | | | | 6.0 |
-| | 32 | views | 833 | 35.0 | 78.9 | 96.1 | 1,210 | | | | 9.2 |
-| | | text | 1,216 | 25.1 | 55.4 | 67.0 | 823 | | | | 6.0 |
-| | 128 | views | 906 | 144.3 | 277.2 | 325.6 | 1,125 | | | | 9.2 |
-| | | text | 1,137 | 113.1 | 226.5 | 265.8 | 889 | | | | 6.0 |
-| Node 26 | 1 | views | 148 | 4.2 | 21.8 | 30.3 | 2,454 | 1,148 | 74 | 15.1 | 9.3 |
-| | | text | 166 | 4.0 | 21.5 | 22.0 | 1,653 | 862 | 19 | 4.7 | 6.1 |
-| | 8 | views | 572 | 10.7 | 34.5 | 48.7 | 1,741 | 1,133 | 275 | 21.0 | 9.3 |
-| | | text | 822 | 6.4 | 27.0 | 37.6 | 1,173 | 844 | 123 | 17.8 | 6.1 |
-| | 32 | views | 567 | 49.5 | 119.4 | 172.8 | 1,789 | 1,143 | 330 | 48.8 | 9.3 |
-| | | text | 858 | 33.7 | 89.5 | 121.7 | 1,172 | 841 | 182 | 34.1 | 6.0 |
-| | 128 | views | 549 | 122.7 | 307.3 | 2,892 | 3,872 | 2,356 | 787 | 28.6 | 9.3 |
-| | | text | 830 | 103.0 | 271.7 | 2,469 | 1,539 | 1,071 | 317 | 25.9 | 6.0 |
+| Bun 1.5 | 1 | views | 167 | 3.9 | 21.1 | 23.0 | 1,548 |  |  |  | 9.2 |
+|  |  | text | 177 | 3.8 | 20.8 | 22.2 | 1,303 |  |  |  | 6.0 |
+|  | 8 | views | 836 | 6.5 | 26.4 | 32.4 | 1,137 |  |  |  | 9.2 |
+|  |  | text | 1,056 | 4.8 | 23.2 | 28.0 | 843 |  |  |  | 6.0 |
+|  | 32 | views | 879 | 34.9 | 75.9 | 93.5 | 1,139 |  |  |  | 9.2 |
+|  |  | text | 1,241 | 25.1 | 54.0 | 65.8 | 809 |  |  |  | 6.0 |
+|  | 128 | views | 899 | 146.5 | 270.6 | 330.6 | 1,128 |  |  |  | 9.2 |
+|  |  | text | 1,219 | 98.9 | 220.4 | 263.1 | 833 |  |  |  | 6.0 |
+| Node 26 | 1 | views | 153 | 4.0 | 21.7 | 29.8 | 2,211 | 1,146 | 74 | 14.9 | 9.3 |
+|  |  | text | 168 | 3.8 | 21.5 | 24.3 | 1,537 | 861 | 19 | 4.9 | 6.1 |
+|  | 8 | views | 589 | 10.6 | 33.9 | 48.4 | 1,692 | 1,131 | 278 | 18.6 | 9.3 |
+|  |  | text | 849 | 6.2 | 26.5 | 34.6 | 1,128 | 842 | 124 | 18.2 | 6.1 |
+|  | 32 | views | 593 | 48.6 | 116.1 | 149.3 | 1,694 | 1,124 | 320 | 38.5 | 9.3 |
+|  |  | text | 984 | 29.5 | 73.6 | 105.6 | 1,018 | 839 | 183 | 29.3 | 6.0 |
+|  | 128 | views | 503 | 224.5 | 507.8 | 598.6 | 2,072 | 1,167 | 375 | 25.4 | 9.2 |
+|  |  | text | 803 | 149.9 | 335.0 | 398.4 | 1,296 | 867 | 270 | 22.6 | 6.1 |
 
 Text wins every column at every count. What is left of a page with data is mostly the data itself: a row of
 a list that came from a request asks whether each value it shows still waits, in both ways alike. Of the six
@@ -254,18 +254,22 @@ shapes, only the edited list costs text as much as views in a process of its own
 Bun does not say what it allocates.
 
 Whole requests, on the page of `bench/meta-frameworks/PAGES.md` (`bun run bench:pages --parts=requests`,
-32 connections, pages a second). `main` was measured in an earlier run, on a slightly slower hour of the
-same VM: 2,718 on Node and 4,342 on Bun.
+32 connections, pages a second). All in one run. The VM is shared, and the same build gives up to a tenth
+more or less from one hour to the next (this branch gave 3,287 and 5,485 in another run, `main` 2,718 and
+4,342 in a third), so only compare within a run.
 
 | | Node 26.15 | Bun 1.5 |
 |---|---:|---:|
-| Vessel 0.2.0-alpha.18 | 5,030 | |
-| **Auwla, this branch** | **3,287** | **5,485** |
-| SvelteKit 3.7.0 | 2,783 | 5,154 |
-| TanStack 1.170.3 | 1,732 | 2,964 |
-| SolidStart 2.2.5 | 1,502 | 2,925 |
-| Nuxt 4.7.1 | 747 | 1,376 |
-| Next.js 16.5.3 | 435 | 565 |
+| Vessel 0.2.0-alpha.18 | 4,359 | |
+| **Auwla, this branch** | **2,942** | **4,781** |
+| SvelteKit 3.7.0 | 2,470 | 3,793 |
+| SolidStart 2.2.5 | 1,508 | 2,667 |
+| TanStack 1.170.3 | 1,493 | 2,737 |
+| Nuxt 4.7.1 | 747 | 1,113 |
+| Next.js 16.5.3 | 395 | 491 |
+
+This page is one component with a list, and most of its time is the request around it: printing components
+without an instance changed nothing on it (395 and 396 µs of CPU a page before and after, ten runs in turn).
 
 Where a page can stream, the cost is code: the server's build then holds both programs ("One program").
 

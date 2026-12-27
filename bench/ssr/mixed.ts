@@ -181,6 +181,29 @@ interface Measured {
   readonly sent: number;
 }
 
+/** A connection of its own, open before the load is, so that asking what the server did waits for one turn only. */
+async function control(port: number): Promise<(path: string) => Promise<string>> {
+  const { answerLength, requestBytes } = await import('../server/load');
+  let pending = Buffer.alloc(0);
+  let answered = (_body: string): void => {};
+  const socket = await Bun.connect({
+    hostname: '127.0.0.1', port,
+    socket: {
+      data(_socket, chunk) {
+        pending = Buffer.concat([pending, chunk]);
+        if (answerLength(pending) === 0) return;
+        const body = pending.toString('utf8', pending.indexOf('\r\n\r\n') + 4);
+        pending = Buffer.alloc(0);
+        answered(body);
+      },
+    },
+  });
+  return (path) => new Promise((resolve) => {
+    answered = resolve;
+    socket.write(requestBytes({ method: 'GET', path }, port));
+  });
+}
+
 /** Every connection asks for the shapes in turn, each starting at another one. */
 async function load(port: number, connections: number, seconds: number, warmup: number): Promise<Measured> {
   const { answerLength, requestBytes } = await import('../server/load');
@@ -190,9 +213,10 @@ async function load(port: number, connections: number, seconds: number, warmup: 
   let measuring = false;
   let stopping = false;
   let failed: string | null = null;
-  interface Connection { at: number; sent: number; pending: Buffer | null }
+  const ask = await control(port);
+  interface Connection { at: number; sent: number; pending: Buffer | null; answered: boolean }
   const sockets = await Promise.all(Array.from({ length: connections }, (_, index) => Bun.connect<Connection>({
-    hostname: '127.0.0.1', port, data: { at: index % SHAPES.length, sent: 0, pending: null },
+    hostname: '127.0.0.1', port, data: { at: index % SHAPES.length, sent: 0, pending: null, answered: false },
     socket: {
       data(socket, chunk) {
         const { data } = socket;
@@ -200,6 +224,7 @@ async function load(port: number, connections: number, seconds: number, warmup: 
         const length = answerLength(received);
         if (length === 0) { data.pending = Buffer.from(received); return; }
         data.pending = null;
+        data.answered = true;
         const now = performance.now();
         if (received[9] !== 50) failed = received.toString('utf8', 0, 400);
         if (measuring) { took.push(now - data.sent); bytes += length; }
@@ -213,13 +238,16 @@ async function load(port: number, connections: number, seconds: number, warmup: 
   })));
   for (const socket of sockets) { socket.data.sent = performance.now(); socket.write(requests[socket.data.at]!); }
   await Bun.sleep(warmup * 1000);
-  await fetch(`http://127.0.0.1:${port}/begin`);
+  // Node takes new connections slowly while those it has keep it busy: with 128, some wait seconds
+  // for their first answer. That is the load starting, not a page.
+  while (sockets.some((socket) => !socket.data.answered)) await Bun.sleep(20);
+  await ask('/begin');
   const started = performance.now();
   measuring = true;
   await Bun.sleep(seconds * 1000);
   measuring = false;
   const elapsed = (performance.now() - started) / 1000;
-  const work = await (await fetch(`http://127.0.0.1:${port}/end`)).json() as Work;
+  const work = JSON.parse(await ask('/end')) as Work;
   stopping = true;
   for (const socket of sockets) socket.end();
   if (failed !== null) throw new Error(`bench: a page failed: ${failed}`);
