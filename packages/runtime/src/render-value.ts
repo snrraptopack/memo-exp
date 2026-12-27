@@ -1,6 +1,7 @@
 /** Stored JSX carries captured inputs for one compiled DOM binding program. */
 import type { Entity } from './kernel';
 import type { ServerView, ViewTemplate } from './view';
+import type { BuildFrame } from './build-scope';
 import type { FlatProgram, TextProgram } from './text-view';
 import type { CondBranchFactory } from './cond';
 import { joinText, setTextData } from './setters';
@@ -41,6 +42,23 @@ export interface RenderProgram {
   /** The component a component call mounts, and the tag a host element's does (`components.ts`). */
   readonly component?: Function;
   readonly host?: string;
+  /** An ordinary function a tag turned out to name, which returns what it shows. */
+  readonly native?: Function;
+  /** Content shown once it is whole (`Group`, `suspend`; `data/src/source-presentation.ts`). */
+  readonly suspends?: SuspendedContent;
+}
+
+/**
+ * What a page written as text needs to show suspended content (`SuspendEntry`, `text-view.ts`). Its
+ * value is the content's reader, its policy, and the inputs a crashed content is made again for.
+ */
+export interface SuspendedContent {
+  readonly site: string;
+  /** Numbers the regions and what they show, for their ids. */
+  readonly next: () => number;
+  readonly pending: (pending: unknown) => unknown;
+  /** Makes `id` own the sources the content's own markup makes. */
+  readonly own: (frame: BuildFrame, id: string) => void;
 }
 
 /**

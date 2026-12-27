@@ -17,15 +17,22 @@
 import type { Creations } from './adoption';
 import { createBuildScope, type BuildFrame, type BuildScope } from './build-scope';
 import { cleanupOwners } from './cleanup';
-import { createPropsCell, sameProps, type PropsCell } from './components';
+import { bindEventPipes, createPropsCell, disposeEventPipes, sameProps, type EventPipeHandle, type PropsCell } from './components';
 import { buildInScope, reserveIn, type CreationScope } from './creation-scope';
 import { patchDomProps } from './dom-props';
-import { endUnregistered, getActiveApplicationRuntime, type ApplicationRuntime, type Entity } from './kernel';
+import {
+  endUnregistered, getActiveApplicationRuntime, type ApplicationRuntime, type Entity, type PreparationDependency,
+  type RenderPreparationOwner,
+} from './kernel';
 import { identityOf, type Identity } from './list-index';
 import { readListLength } from './list-values';
 import type { TemplateNode } from './markup';
+import { mutatedSince, mutationTime } from './mutation';
+import { toPresentationError } from './presentation-error';
 import type { CapturedRender } from './render-capture';
-import { capturedRender, presentationOf, type RenderEntry, type RenderOwner, type RenderProgram } from './render-value';
+import {
+  capturedRender, presentationOf, type RenderEntry, type RenderOwner, type RenderProgram, type SuspendedContent,
+} from './render-value';
 import { setSelectValue } from './setters';
 import { FlatRenderList, printsFromValues, ViewRegion } from './view-region';
 import type { WriteBatch } from './write-batch';
@@ -131,6 +138,10 @@ export interface TextPage {
   opened: number;
   /** Counts the page's writes: what was written before one may be out of date. */
   clock: number;
+  /** Collects what suspended content reads, while it is evaluated (`SuspendEntry`). */
+  reads: ContentReads | null;
+  /** Every view printed now is evaluated again, so `reads` hears of all it shows. */
+  again: boolean;
 }
 
 /** Writes the page of `runtime` as text from here on. */
@@ -138,7 +149,7 @@ export function openTextPage(
   runtime: ApplicationRuntime, printer: TextPrinter, markers: boolean, creations: Creations | undefined,
 ): TextPage {
   const { state } = runtime;
-  return state.text = { printer, markers, state, creations, round: 0, opened: 0, clock: 0 };
+  return state.text = { printer, markers, state, creations, round: 0, opened: 0, clock: 0, reads: null, again: false };
 }
 
 /** The root component as a text view, or null when the component has no text program. */
@@ -223,7 +234,7 @@ function withNumbers(page: TextPage, taken: readonly string[], build: () => void
 
 /** Whether a text view can show a program's value: one the compiler made, a component or an element. */
 function isTextProgram(program: RenderProgram): boolean {
-  return program.text !== undefined || program.host !== undefined
+  return program.text !== undefined || program.host !== undefined || program.native !== undefined || program.suspends !== undefined
     || (program.component !== undefined && textComponents.has(program.component));
 }
 
@@ -238,13 +249,16 @@ export function mountText(program: RenderProgram, values: readonly unknown[], ow
 }
 
 function mountIn(page: TextPage, program: RenderProgram, values: readonly unknown[], owner: RenderOwner): TextEntry | null {
-  if (page.state.preparation !== undefined) return null;
+  // Content an ordinary mount prepares off the page (`prepared-region.ts`) follows what it reads.
+  if (page.state.preparation !== undefined && page.state.preparation !== page.reads) return null;
   if (program.text !== undefined) return new ProgramEntry(program.text, values, owner, page);
   if (program.component !== undefined) {
     return textComponents.has(program.component)
       ? new ComponentEntry(program.component as unknown as TextComponent, values, owner, page) : null;
   }
-  return program.host === undefined ? null : new HostEntry(program.host, values, owner, page);
+  if (program.host !== undefined) return new HostEntry(program.host, values, owner, page);
+  if (program.native !== undefined) return new NativeEntry(program.native, values, owner, page);
+  return program.suspends === undefined ? null : new SuspendEntry(program.suspends, values, owner, page);
 }
 
 /** A stored JSX value's, or a leaf component's: its program prints the values each evaluation captures. */
@@ -350,6 +364,237 @@ class HostEntry implements TextEntry {
   }
 }
 
+/** An ordinary function's, called again for every evaluation (`nativeComponentProgram`). */
+class NativeEntry implements TextEntry {
+  readonly view: ComponentView;
+  private pipes: Map<string, EventPipeHandle> | null = null;
+
+  constructor(component: Function, private values: readonly unknown[], owner: RenderOwner, page: TextPage) {
+    this.view = new ComponentView(childId(owner), owner.entity?.id ?? null, page, owner.namespace);
+    this.view.mountValue(() => {
+      const args = this.values[1] as readonly unknown[] | undefined;
+      const bound = bindEventPipes(this.pipes, this.values[0], args !== undefined);
+      this.pipes = bound.pipes;
+      return Reflect.apply(component, undefined, args ?? [bound.props]);
+    });
+  }
+
+  get nodes(): Node[] {
+    return [this.view as unknown as Node];
+  }
+
+  update(values: readonly unknown[]): void {
+    this.values = values;
+    this.view.refresh();
+  }
+
+  dispose(): void {
+    disposeEventPipes(this.pipes);
+    this.view.dispose();
+  }
+}
+
+/** What suspended content reads during one evaluation. Nothing on such a page is activated later. */
+class ContentReads implements RenderPreparationOwner {
+  readonly found = new Map<object, PreparationDependency>();
+
+  consume(read: PreparationDependency): void {
+    this.found.set(read.key, read);
+  }
+
+  collect<T>(_owner: string, render: () => T): T {
+    return render();
+  }
+
+  attach(): void {}
+  releaseRead(): void {}
+
+  deferRef(): () => void {
+    return nothing;
+  }
+}
+
+interface ContentPolicy {
+  readonly pending?: unknown;
+  readonly error?: (failure: { error: unknown; retry: () => Promise<void> }) => unknown;
+}
+
+/**
+ * Suspended content (`Group`, `suspend`): the policy's pending UI until every request the content
+ * reads has its data, its error UI once one fails, and otherwise the content. It decides as
+ * `createPreparedRegion` does, and takes the same numbers. While the content is not shown, all of it
+ * is evaluated again each round, which finds what it reads then, so nothing follows a request.
+ */
+class SuspendEntry implements TextEntry {
+  readonly view: TextView;
+  private readonly id: string;
+  private readonly openId: string | undefined;
+  private readonly closeId: string | undefined;
+  /** Inside content still being prepared, which waits for this content's requests itself. */
+  private readonly nested: boolean;
+  private state: 'waiting' | 'shown' | 'crashed' = 'waiting';
+  private content: ComponentView | null = null;
+  /** The pending or error UI, and the failure an error UI shows. */
+  private fallback: ComponentView | null = null;
+  private failure: unknown = NOT_FAILED;
+  private inputs: readonly unknown[] = NO_VALUES;
+  private looked = 0;
+
+  constructor(
+    private readonly suspends: SuspendedContent, private values: readonly unknown[],
+    private readonly owner: RenderOwner, private readonly page: TextPage,
+  ) {
+    const { creations } = page;
+    this.id = `${owner.id}/suspend${suspends.next()}`;
+    this.nested = page.reads !== null;
+    if (creations !== undefined) {
+      // The browser's holder, then its two comments.
+      creations.next();
+      this.openId = creations.next();
+      this.closeId = creations.next();
+    }
+    const view = this.view = new TextView(owner, page);
+    this.inputsChanged();
+    view.evaluate(() => {
+      view.again = () => this.write();
+      this.write();
+    });
+  }
+
+  get nodes(): Node[] {
+    return [this.view as unknown as Node];
+  }
+
+  update(values: readonly unknown[]): void {
+    this.values = values;
+    this.view.refresh();
+  }
+
+  dispose(): void {
+    this.view.dispose();
+  }
+
+  private write(): void {
+    const { view, page } = this;
+    const html = this.nested || this.state === 'shown' ? this.shown() : this.prepared();
+    view.html = page.printer.range(`aw:g:${this.suspends.site}`, this.openId, this.closeId, html, page.markers);
+  }
+
+  /** The content where it is, evaluated with what it reads now. */
+  private shown(): string {
+    try {
+      return this.evaluated().html;
+    } catch (cause) {
+      if (this.nested) throw cause;
+      return this.crashed(cause);
+    }
+  }
+
+  private evaluated(): ComponentView {
+    if (this.content === null) this.content = this.part('content', () => (this.values[0] as () => unknown)());
+    else this.content.refresh();
+    return this.content;
+  }
+
+  /** The content once nothing it reads waits, or what its policy shows until then. */
+  private prepared(): string {
+    if (this.state === 'crashed') {
+      // It is made again only for other inputs: the same ones would crash it again.
+      if (!this.inputsChanged()) return this.instead(this.failure);
+      this.state = 'waiting';
+    }
+    const { page } = this;
+    const { state } = page;
+    const [around, again] = [state.preparation, page.again];
+    const reads = page.reads = new ContentReads();
+    state.preparation = reads;
+    page.again = this.content !== null;
+    // The browser makes the content in a fragment.
+    if (this.content === null) page.creations?.next();
+    try {
+      this.evaluated();
+    } catch (cause) {
+      return this.crashed(cause);
+    } finally {
+      page.reads = null;
+      state.preparation = around;
+      page.again = again;
+    }
+
+    let waits = false;
+    for (const read of reads.found.values()) {
+      const { status, error } = read.snapshot();
+      if (status === 'error') return this.instead(error);
+      if (status === 'pending') waits = true;
+    }
+    if (!waits) {
+      this.dropFallback();
+      this.state = 'shown';
+      return this.content!.html;
+    }
+    page.opened++;
+    return this.instead(NOT_FAILED);
+  }
+
+  private crashed(cause: unknown): string {
+    this.state = 'crashed';
+    const { content } = this;
+    this.content = null;
+    content?.dispose();
+    this.inputsChanged();
+    return this.instead(cause);
+  }
+
+  /** The pending UI, or the error UI for `failure`. Without an error policy the render fails. */
+  private instead(failure: unknown): string {
+    const { pending, error } = this.policy;
+    if (failure !== NOT_FAILED && error === undefined) throw failure;
+    if (this.fallback !== null && Object.is(this.failure, failure)) {
+      this.fallback.refresh();
+      return this.fallback.html;
+    }
+    this.dropFallback();
+    this.failure = failure;
+    if (failure !== NOT_FAILED) {
+      const retry = () => Promise.resolve();
+      this.fallback = this.part('error', () => this.policy.error?.({ error: toPresentationError(failure), retry }));
+    } else if (pending !== undefined) {
+      this.fallback = this.part('pending', () => this.suspends.pending(this.policy.pending));
+    }
+    return this.fallback?.html ?? '';
+  }
+
+  private get policy(): ContentPolicy {
+    return this.values[1] as ContentPolicy;
+  }
+
+  private dropFallback(): void {
+    const { fallback } = this;
+    this.fallback = null;
+    this.failure = NOT_FAILED;
+    fallback?.dispose();
+  }
+
+  /** One of the values it can show, in a view that owns what the value's own markup makes. */
+  private part(kind: string, read: () => unknown): ComponentView {
+    const { owner, suspends } = this;
+    const view = new ComponentView(`${this.id}/${kind}${suspends.next()}`, this.id, this.page, owner.namespace);
+    view.mountValue(read, suspends.own);
+    this.view.holds(view);
+    return view;
+  }
+
+  private inputsChanged(): boolean {
+    const next = (this.values[2] as () => readonly unknown[])();
+    const { inputs, looked } = this;
+    this.inputs = next;
+    this.looked = mutationTime();
+    return next.length !== inputs.length
+      || next.some((value, index) => !Object.is(value, inputs[index]) || mutatedSince(value, looked));
+  }
+}
+
+const NOT_FAILED = Symbol();
 const hostTemplates = new Map<string, TextTemplate>();
 
 function objectOf(value: unknown): Record<string, unknown> {
@@ -405,6 +650,8 @@ interface TextRow {
   readonly program: RenderProgram | null;
   /** Null for a row that holds no instance. */
   readonly entry: TextEntry | null;
+  /** What a row that is itself a list, a page or a value still waiting shows, as a child site does. */
+  readonly slot?: TextSlot;
 }
 
 /** A conditional: which branch it shows, and the numbers its two comments took. */
@@ -446,6 +693,9 @@ export class TextView {
   private slots: (TextSlot | undefined)[] | null = null;
   private conds: (TextCond | undefined)[] | null = null;
   private fused: (ViewRegion[] | undefined)[] | null = null;
+  /** Views its entry shows itself (`SuspendEntry`), to end with it. */
+  private held: Set<TextView> | null = null;
+  protected ended = false;
   /** The end text of the site placed last, as written. */
   private tail = '';
 
@@ -479,7 +729,7 @@ export class TextView {
 
   toString(): string {
     const { page } = this;
-    if (this.stale || (this.open && this.round !== page.round) || this.clock !== page.clock) this.refresh();
+    if (this.stale || page.again || (this.open && this.round !== page.round) || this.clock !== page.clock) this.refresh();
     else if (this.open) page.opened++;
     return this.html;
   }
@@ -587,7 +837,11 @@ export class TextView {
 
   /** The content before a child site's end text, which it leaves in `tail`. */
   private place(k: number, given: unknown, indexed: boolean): string {
-    const slot = this.slotAt(k);
+    return this.placeIn(k, this.slotAt(k), given, indexed);
+  }
+
+  /** The same for a slot of its own: a row's, in a list at hole `k`. */
+  private placeIn(k: number, slot: TextSlot, given: unknown, indexed: boolean): string {
     if (given === null || typeof given !== 'object') {
       slot.ready = given;
       slot.hasReady = true;
@@ -620,7 +874,7 @@ export class TextView {
     } else {
       label = LIST;
       this.dropChild(slot);
-      html = this.placeRows(k, slot, value);
+      html = this.placeRows(k, slot, value, indexed);
     }
     if (html === null) return this.inRegion(k, slot, value, indexed);
     this.tail = '';
@@ -647,7 +901,7 @@ export class TextView {
     const { rows } = slot;
     if (rows === null) return;
     slot.rows = null;
-    for (const row of rows) row.entry?.dispose();
+    for (const row of rows) dropRow(row);
   }
 
   private within(k: number): 'html' | 'svg' {
@@ -696,8 +950,8 @@ export class TextView {
     return page.printer.row(captured, id, namespace, page.markers);
   }
 
-  /** An array's rows, or null when one of them is not a text, a stored JSX value or a component call. */
-  private placeRows(k: number, slot: TextSlot, list: object): string | null {
+  /** An array's rows, or null for what is no array, or has a key whose conversion runs the program's code. */
+  private placeRows(k: number, slot: TextSlot, list: object, indexed: boolean): string | null {
     const { page } = this;
     const { printer, markers } = page;
     const { scope } = slot;
@@ -714,19 +968,26 @@ export class TextView {
     // Each item is read once, and all of them are known before the first is shown.
     const length = readListLength(list);
     const items: unknown[] = [];
-    const captures: (CapturedRender | null)[] = [];
+    // Null for a text; undefined for what only a site can show: another list, a page, a value still waiting.
+    const captures: (CapturedRender | null | undefined)[] = [];
+    let places: number[] | null = null;
     for (let index = 0; index < length; index++) {
-      if (!(index in list)) return null;
+      if (!(index in list)) {
+        // A hole shows nothing. The rows after it keep their place in the array as their identity.
+        places ??= items.map((_item, at) => at);
+        continue;
+      }
+      places?.push(index);
       const item: unknown = list[index];
-      let captured: CapturedRender | undefined;
+      let captured: CapturedRender | null | undefined = null;
       if (item !== null && typeof item === 'object') {
         captured = capturedRender(item);
-        if (captured === undefined || !isTextProgram(captured.program)) return null;
-        const { key } = captured;
+        const key = captured?.key ?? null;
         if (key !== null && (typeof key === 'object' || typeof key === 'function')) return null;
+        if (captured !== undefined && !isTextProgram(captured.program)) captured = undefined;
       }
       items.push(item);
-      captures.push(captured ?? null);
+      captures.push(captured);
     }
 
     const open = markers ? VALUE : '';
@@ -741,10 +1002,24 @@ export class TextView {
     let flat: FlatProgram | null = null;
     let print: ReturnType<FlatProgram['print']> | null = null;
     let mark = '';
-    for (let index = 0; index < length; index++) {
-      const captured = captures[index]!;
+    for (let at = 0; at < items.length; at++) {
+      const captured = captures[at];
+      const index = places === null ? at : places[at]!;
+      if (captured === undefined) {
+        const identity = identityOf(capturedRender(items[at])?.key, index);
+        const before = kept?.get(identity)?.shift();
+        if (before !== undefined && before.slot === undefined) dropRow(before);
+        const number = before?.number ?? slot.rowsMade++;
+        const place = before?.slot
+          ?? new TextSlot(scope === undefined ? undefined : { creations: scope.creations, id: `${scope.id}r${number}` });
+        const content = this.placeIn(k, place, items[at], indexed);
+        html += content + this.tail;
+        rows.push({ identity, number, program: null, entry: null, slot: place });
+        instances = true;
+        continue;
+      }
       if (captured === null) {
-        html += printer.text(items[index]);
+        html += printer.text(items[at]);
         rows.push({ identity: identityOf(undefined, index), number: slot.rowsMade++, program: null, entry: null });
         continue;
       }
@@ -758,7 +1033,7 @@ export class TextView {
         instances = true;
         continue;
       }
-      before?.entry?.dispose();
+      if (before !== undefined) dropRow(before);
       const number = before?.number ?? slot.rowsMade++;
 
       let written: string | null;
@@ -792,7 +1067,7 @@ export class TextView {
     return html;
   }
 
-  /** Pages, sparse lists, and programs that mount records: as a view shows them, then printed. */
+  /** A page, and what only an ordinary mount shows: as a view shows them, then printed. */
   private inRegion(k: number, slot: TextSlot, value: unknown, indexed: boolean): string {
     this.dropChild(slot);
     this.dropRows(slot);
@@ -961,6 +1236,11 @@ export class TextView {
     return slot.child!.view.html;
   }
 
+  /** Ends `view` with this one, unless it ended before. */
+  holds(view: TextView): void {
+    (this.held ??= new Set()).add(view);
+  }
+
   // Ending -----------------------------------------------------------------------------------
 
   /** Ends what it shows, children before their owner. Each runs even when an earlier one throws. */
@@ -971,17 +1251,15 @@ export class TextView {
   }
 
   finish(errors: unknown[]): void {
-    const { slots, conds, fused } = this;
+    const { slots, conds, fused, held } = this;
+    if (this.ended) return;
+    this.ended = true;
     this.release();
     if (slots !== null) {
-      for (const slot of slots) {
-        if (slot === undefined) continue;
-        slot.child?.view.finish(errors);
-        if (slot.region !== null) endRegion(slot.region, errors);
-        if (slot.rows !== null) for (const row of slot.rows) row.entry?.view.finish(errors);
-      }
+      for (const slot of slots) if (slot !== undefined) endSlot(slot, errors);
     }
     if (conds !== null) for (const cond of conds) cond?.branch?.finish(errors);
+    if (held !== null) for (const view of held) view.finish(errors);
     if (fused !== null) for (const regions of fused) if (regions !== undefined) for (const region of regions) endRegion(region, errors);
   }
 
@@ -996,6 +1274,7 @@ export class TextView {
     this.slots = null;
     this.conds = null;
     this.fused = null;
+    this.held = null;
   }
 
   // What a server's node answers --------------------------------------------------------------
@@ -1078,6 +1357,26 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
     return [this, this.batch, scope, scope.enterSetup(this)];
   }
 
+  /** Shows the value `read` gives, read again for every evaluation, as an ordinary program's holder does. */
+  mountValue(read: () => unknown, own?: (frame: BuildFrame, id: string) => void): void {
+    const write = (frame: BuildFrame) => {
+      own?.(frame, this.id);
+      const value = read();
+      this.write(() => this.root(0, value, false, 0));
+      scope.leave(frame);
+    };
+    const scope = createBuildScope();
+    this.evaluate(() => {
+      this.building = true;
+      this.textRoot(true);
+      this.again = () => {
+        this.building = true;
+        write(scope.enter());
+      };
+      write(scope.enterSetup(this));
+    });
+  }
+
   /** What an update runs before it prints. Whether what it holds may have been edited (`emitTextComponent`). */
   begin(): boolean {
     this.building = true;
@@ -1109,6 +1408,7 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   }
 
   override finish(errors: unknown[]): void {
+    if (this.ended) return;
     super.finish(errors);
     endOwner(this.id, errors);
   }
@@ -1200,7 +1500,25 @@ function keptRows(rows: readonly TextRow[] | null): Map<Identity, TextRow[]> | n
 }
 
 function dropKept(kept: Map<Identity, TextRow[]> | null): void {
-  if (kept !== null) for (const left of kept.values()) for (const row of left) row.entry?.dispose();
+  if (kept !== null) for (const left of kept.values()) for (const row of left) dropRow(row);
+}
+
+function dropRow(row: TextRow): void {
+  row.entry?.dispose();
+  if (row.slot === undefined) return;
+  const errors: unknown[] = [];
+  endSlot(row.slot, errors);
+  throwAll(errors);
+}
+
+function endSlot(slot: TextSlot, errors: unknown[]): void {
+  slot.child?.view.finish(errors);
+  if (slot.region !== null) endRegion(slot.region, errors);
+  if (slot.rows === null) return;
+  for (const row of slot.rows) {
+    row.entry?.view.finish(errors);
+    if (row.slot !== undefined) endSlot(row.slot, errors);
+  }
 }
 
 /** The items of `items.map(…)`, or of `Array.from(items, …)`, each read once. */

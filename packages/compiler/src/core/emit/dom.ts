@@ -220,8 +220,13 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     }
     const discarded = is.CallExpression(parent) && parent.callee === reference.node
       && is.ExpressionStatement(module.parentOf(parent));
+    // A component of this module has a text program. One declared in a `namespace` is marked here,
+    // where it is used as a value: the module's own marks can't name it.
+    const found = names.server ? functionIn(module, reference.node) : null;
+    const marked = found !== null && found.file === module && plan.components.has(found.fn);
     replacements.set(reference.node, expression(discarded
       ? '$$runtime.componentSetup($$component)'
+      : marked ? '$$runtime.componentValue($$runtime.defineText($$component))'
       : '$$runtime.componentValue($$component)', {
       runtime, component: reference.node,
     }));

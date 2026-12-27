@@ -344,7 +344,7 @@ function fieldMode(values: readonly unknown[]): boolean | string {
 /** Shared contract with `@auwla/events`'s `pipe()` for component-owned event pipelines. */
 const EVENT_PIPE = Symbol.for('auwla.eventPipe');
 
-interface EventPipeHandle {
+export interface EventPipeHandle {
   readonly event: string;
   readonly invoke: Function;
   update(next: EventPipeDescriptor): void;
@@ -397,7 +397,7 @@ function bindSingleEventPipe(
   return { pipes: map, value: handle.invoke };
 }
 
-function bindEventPipes(
+export function bindEventPipes(
   pipes: Map<string, EventPipeHandle> | null,
   props: unknown,
   directCall = false,
@@ -452,7 +452,7 @@ function bindEventPipes(
   return { pipes: map, props: cloned ?? props };
 }
 
-function disposeEventPipes(pipes: Map<string, EventPipeHandle> | null): void {
+export function disposeEventPipes(pipes: Map<string, EventPipeHandle> | null): void {
   if (pipes === null || pipes.size === 0) return;
   for (const handle of pipes.values()) {
     handle.dispose();
@@ -562,6 +562,7 @@ function componentProgram(
  */
 function nativeComponentProgram(component: Function): RenderProgram {
   return {
+    native: component,
     mount(initial: readonly unknown[], owner: RenderOwner): RenderEntry {
       const id = childId(owner);
       let values = initial;

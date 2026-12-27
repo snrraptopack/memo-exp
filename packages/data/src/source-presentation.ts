@@ -107,6 +107,7 @@ export function createSuspendedSourceValue(
 
 function suspendedProgram(site: string): RenderProgram {
   return {
+    suspends: { site, next: () => nextRegion++, pending: resolvePendingPresentation, own: ownSourceFrame },
     mount(values, owner) {
       const id = `${owner.id}/suspend${nextRegion++}`;
       let read = values[0] as () => unknown;
