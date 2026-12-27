@@ -23,7 +23,7 @@
  *    threads' code, the CSS and the pictures, in one file.
  */
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates, type Application, type ApplicationBuild } from '@auwla/compiler';
@@ -46,7 +46,7 @@ import type { NativeApi } from '../../apis/index.ts';
 import type { UsedByStyles } from '../../elements/element.ts';
 import type { NativeElement } from '../../elements/index.ts';
 import { namedLocales, usedNativeApis, usesNetwork } from './native-apis.ts';
-import { axesOf, fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
+import { axesOf, fontBytes, fontFilePath, FONTS_FOLDER, fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
 import { drawsSvgText, usedNativeElements } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from '../native.ts';
@@ -54,6 +54,7 @@ import { APIS_FOLDER, ELEMENTS_FOLDER, LYNX_FOLDER, packageFile } from '../packa
 import { usesDocument } from './script-names.ts';
 import { warnOfUnseen } from './unseen-styles.ts';
 import { withDashesSpelledOut, withPatternsKept } from './patterns.ts';
+import { classModule } from './unicode-classes.ts';
 import { withPlainExports } from './plain-exports.ts';
 import { withWaitedCalls } from './waited-calls.ts';
 
@@ -92,17 +93,24 @@ export interface NativeBuildOptions {
   readonly earlier?: Pick<NativeBuild, 'apis' | 'network' | 'browserParts'>;
   /** Say only what went wrong. */
   readonly quiet?: boolean;
-  /**
-   * Leave the web fonts out of the bundle, for a host that has them as files beside it (`NativeBuild.fonts`): Android
-   * compares the whole of a font in a bundle for each text it draws.
-   */
-  readonly fontsApart?: boolean;
+  /** Where the web fonts go. Default `beside`. */
+  readonly fontsGo?: FontPlace;
   /**
    * A module exporting `checks`, for the smoke tests: the page runs one when the desktop host
    * asks (`tests/smoke/`). Apps leave it out.
    */
   readonly checks?: string;
 }
+
+/**
+ * Where the web fonts of an app are for its host:
+ *
+ * - `beside`: files in a folder `fonts` beside the bundle, for the desktop. A font is often as large as all else in it.
+ * - `inside`: in the bundle, for Lynx Explorer on a phone, which is given nothing but that.
+ * - `apart`: the host has them in a way of its own (`NativeBuild.fonts`): Android compares the whole of a font in a bundle for
+ *   each text it draws.
+ */
+export type FontPlace = 'beside' | 'inside' | 'apart';
 
 /** What `buildNative` made. */
 export interface NativeBuild {
@@ -171,11 +179,12 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
   const build = await application.build();
   const styles = stylesOf(build, root, options.clientEntry);
   const fonts = await fontsOf(styles, root);
-  const compiled = compiledApp(build, root, styles, fonts, options.fontsApart);
+  const compiled = compiledApp(build, root, styles, fonts, options.fontsGo);
   rmSync(work, { recursive: true, force: true });
   for (const [path, text] of compiled.files) {
     writeFile(join(work, path), text);
   }
+  writeFonts(fonts, work, options.fontsGo);
 
   // 3. The page. The router comes with routes; the network with a server or with routes, as the
   //    router makes a `Request` for each page it prepares. An app with neither may still call
@@ -196,6 +205,7 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     networkLog: options.networkLog === true,
     html: compiled.html,
     fingerprint: compiled.fingerprint,
+    fontsInside: options.fontsGo === 'inside',
     quiet: options.quiet === true,
   });
 
@@ -227,13 +237,6 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     }
   }
 
-  // A desktop's canvas draws words from the fonts' files (`apis/letters/desktop.js`), which finds the app's own there.
-  if (options.fontsApart !== true && fonts.length > 0 && apis.some((api) => api.name === 'letters')) {
-    const fontsFolder = join(outDir, 'fonts');
-    mkdirSync(fontsFolder, { recursive: true });
-    fonts.forEach(({ family, path }) => copyFileSync(path, join(fontsFolder, `${family}.ttf`)));
-  }
-
   const built: NativeBuild = {
     bundle: join(outDir, `${name}.bundle`),
     router,
@@ -245,6 +248,15 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     fonts,
   };
   return { built, component, application, app: compiled, ...(localesCode === undefined ? {} : { localesCode }) };
+}
+
+/** Put the web fonts where the page's styles name them, in the folder `work`. A host that has them apart is told of none. */
+export function writeFonts(fonts: readonly FontFile[], work: string, fontsGo: FontPlace = 'beside'): void {
+  if (fontsGo === 'apart' || fonts.length === 0) {
+    return;
+  }
+  mkdirSync(join(work, FONTS_FOLDER), { recursive: true });
+  fonts.forEach((font) => writeFileSync(join(work, fontFilePath(font)), fontBytes(font)));
 }
 
 /** The page's entry and the languages it carries, in the folder a build works in. */
@@ -491,7 +503,7 @@ export function compiledApp(
   root: string,
   { sheets: written, imported, byEntry, component }: AppStyles = stylesOf(build, root),
   fonts: readonly FontFile[] = [],
-  fontsApart = false,
+  fontsGo: FontPlace = 'beside',
 ): CompiledApp {
   const { client } = build;
   if (!client.ok) {
@@ -545,7 +557,7 @@ export function compiledApp(
   }
 
   if (fonts.length > 0) {
-    files.set(FONTS_MODULE, `${fontsApart ? '' : fontStyles(fonts)}\n${firstWeights(axes)}\n`);
+    files.set(FONTS_MODULE, `${fontsGo === 'apart' ? '' : fontStyles(fonts)}\n${firstWeights(axes)}\n`);
   }
 
   // Those made by a call, written as the templates have them, so that both are found alike.
@@ -855,6 +867,8 @@ export interface LynxPageOptions {
   readonly html?: boolean;
   /** Another for each app whose code is another, for the data it saves. */
   readonly fingerprint?: string;
+  /** Whether the fonts go into the bundle, and not beside it (`FontPlace`). */
+  readonly fontsInside?: boolean;
   /** Say only what went wrong. */
   readonly quiet?: boolean;
   /**
@@ -1036,12 +1050,12 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
     },
   };
 
-  /** Patterns that the engine can read, each made once (`patterns.ts`). Before Lynx's plugin spells out `\p{…}`. */
+  /** Patterns that the engine can read, each made once (`patterns.ts`). Before Lynx's plugin sees any `\p{…}`. */
   const pluginPatterns: RsbuildPlugin = {
     name: 'auwla:patterns',
     setup(api) {
       api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/ }, ({ code, resourcePath }) => {
-        return withPatternsKept(withDashesSpelledOut(code, resourcePath), resourcePath);
+        return withPatternsKept(withDashesSpelledOut(code, resourcePath), resourcePath, (property) => classModule(property, work, writeFile));
       });
     },
   };
@@ -1116,12 +1130,13 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
         },
       },
       output: {
-        distPath: { root: options.outDir },
+        // The desktop reads fonts from this folder, those of a canvas too (`apis/letters/desktop.js`).
+        distPath: { root: options.outDir, font: FONTS_FOLDER },
         cleanDistPath: true,
         minify: options.stays === true ? false : { css: false },
         // Pictures go inside the bundle as data URLs. A bundle is one file the host loads from
         // disk or a phone downloads, so there is no server to fetch a picture from beside it.
-        dataUriLimit: { image: Number.MAX_SAFE_INTEGER },
+        dataUriLimit: { image: Number.MAX_SAFE_INTEGER, font: options.fontsInside === true ? Number.MAX_SAFE_INTEGER : 0 },
       },
       performance: {
         chunkSplit: { strategy: 'all-in-one' },

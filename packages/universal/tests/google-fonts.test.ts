@@ -115,7 +115,10 @@ it('gets the regular font, once, and puts it in the styles', async () => {
   const { asked, get } = network(REGULAR);
   const fonts = await fontFiles([{ family: 'Syne', weights: false }], root, get);
   expect(await fontFiles([{ family: 'Syne', weights: false }], root, get)).toEqual(fonts);
-  expect(fontStyles(fonts)).toBe(`@font-face{font-family:"Syne";src:url(data:font/ttf;base64,${btoa('regular')}) format("truetype")}`);
+  expect(fontStyles([...fonts, { ...fonts[0]!, family: 'Space Grotesk' }])).toBe(
+    '@font-face{font-family:"Syne";src:url(./fonts/Syne.ttf) format("truetype")}\n'
+    + '@font-face{font-family:"Space Grotesk";src:url(./fonts/Space-Grotesk.ttf) format("truetype")}',
+  );
   expect(asked).toHaveLength(2);
 });
 

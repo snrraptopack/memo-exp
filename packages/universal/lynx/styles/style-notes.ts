@@ -532,7 +532,8 @@ function changeLetters(text: string, letters: string): string {
     case 'lowercase':
       return text.toLowerCase();
     case 'capitalize':
-      return text.replace(/(^|[\s(\[{"'“‘-])(\p{L})/gu, (_whole, before: string, letter: string) => before + letter.toUpperCase());
+      // Whatever is no letter has no capital.
+      return text.replace(/(^|[\s([{"'“‘-])([^\s([{"'“‘-])/gu, (_whole, before: string, letter: string) => before + letter.toUpperCase());
     default:
       return text;
   }

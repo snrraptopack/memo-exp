@@ -285,7 +285,7 @@ Link to them as on the web, in `index.html` or with an `@import` in your CSS:
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700&family=Fraunces&display=swap" rel="stylesheet">
 ```
 
-`auwla desktop` and `auwla android` get the fonts and put them in the app, so they are there without a network and from the first moment.
+`auwla desktop` and `auwla android` get the fonts and put them in the app, so they are there without a network.
 
 - **The first build with a font needs the internet.** After that it is kept in `node_modules/.cache/auwla-fonts`. If Google cannot be
   reached, the build says so and goes on, and the next font of your `font-family` is used.

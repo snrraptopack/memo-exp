@@ -65,7 +65,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
   const file = join(dataFolder, `${name}.storage.json`);
   const values = readSavedValues(file);
   const cookies = openCookies(join(dataFolder, `${name}.cookies.json`));
-  // The web fonts the app links to, which the build puts there for an app that writes on a canvas.
+  // The app's web fonts, which the build puts there. A canvas makes its letters from them.
   fontsBeside(join(dirname(bundle), 'fonts'));
   // Proxy same-origin media through loopback with `cookies`, since Lynxtron's image loader sends none.
   const mediaProxy = server === undefined ? Promise.resolve(undefined) : startMediaProxy(server, cookies).catch(() => undefined);

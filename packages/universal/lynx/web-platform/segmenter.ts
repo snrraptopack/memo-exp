@@ -22,25 +22,32 @@ interface Segment {
  * emoji, or several joined into one, such as a family; a Korean syllable written in its parts; any other letter; the
  * end of a line. Each takes along what is added to it: accents, the choice between a sign and an emoji, skin colors.
  *
- * Written as one expression, as long as it is: the engine knows no `\p{…}`, and the build spells it out only here.
+ * It is made for the first text that asks, from thousands of characters (`src/build/patterns.ts`).
  */
-const GRAPHEME = /\r\n|[\u{1f1e6}-\u{1f1ff}]{2}[\p{M}\p{Emoji_Modifier}\u200c\u200d\ufe0e\ufe0f\u{e0020}-\u{e007f}]*|\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}\u200c\u200d\ufe0e\ufe0f\u{e0020}-\u{e007f}]*(?:(?<=\u200d)\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}\u200c\u200d\ufe0e\ufe0f\u{e0020}-\u{e007f}]*)*|[\u1100-\u115f\ua960-\ua97c]*(?:[\uac00-\ud7a3]|[\u1160-\u11a7])[\u1160-\u11ff]*[\p{M}\p{Emoji_Modifier}\u200c\u200d\ufe0e\ufe0f\u{e0020}-\u{e007f}]*|[^\r\n][\p{M}\p{Emoji_Modifier}\u200c\u200d\ufe0e\ufe0f\u{e0020}-\u{e007f}]*|[\r\n]/gu;
+function letterFrom(input: string, index: number): string {
+  graphemes ??= /\r\n|[\u{1f1e6}-\u{1f1ff}]{2}[\p{M}\p{Emoji_Modifier}\u200c\u200d\ufe0e\ufe0f\u{e0020}-\u{e007f}]*|\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}\u200c\u200d\ufe0e\ufe0f\u{e0020}-\u{e007f}]*(?:(?<=\u200d)\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}\u200c\u200d\ufe0e\ufe0f\u{e0020}-\u{e007f}]*)*|[\u1100-\u115f\ua960-\ua97c]*(?:[\uac00-\ud7a3]|[\u1160-\u11a7])[\u1160-\u11ff]*[\p{M}\p{Emoji_Modifier}\u200c\u200d\ufe0e\ufe0f\u{e0020}-\u{e007f}]*|[^\r\n][\p{M}\p{Emoji_Modifier}\u200c\u200d\ufe0e\ufe0f\u{e0020}-\u{e007f}]*|[\r\n]/gu;
+  graphemes.lastIndex = index;
+  return graphemes.exec(input)![0];
+}
 
-const WORD = /[\p{L}\p{N}\p{M}_]+(?:['’.][\p{L}\p{N}\p{M}_]+)*|\s+|[^\p{L}\p{N}\p{M}_\s]/gu;
+function wordFrom(input: string, index: number): string {
+  words ??= /[\p{L}\p{N}\p{M}_]+(?:['’.][\p{L}\p{N}\p{M}_]+)*|\s+|[^\p{L}\p{N}\p{M}_\s]/gu;
+  words.lastIndex = index;
+  return words.exec(input)![0];
+}
+
+let graphemes: RegExp | undefined;
+let words: RegExp | undefined;
 
 class Segments {
   constructor(private readonly input: string, private readonly granularity: Granularity) {}
 
   * [Symbol.iterator](): Generator<Segment> {
     const { input, granularity } = this;
-    for (const match of input.matchAll(granularity === 'word' ? WORD : GRAPHEME)) {
-      const [segment] = match;
-      yield {
-        segment,
-        index: match.index,
-        input,
-        ...(granularity === 'word' ? { isWordLike: /[\p{L}\p{N}]/u.test(segment) } : {}),
-      };
+    for (let index = 0; index < input.length;) {
+      const segment = granularity === 'word' ? wordFrom(input, index) : letterFrom(input, index);
+      yield { segment, index, input, ...(granularity === 'word' ? { isWordLike: /[\p{L}\p{N}]/u.test(segment) } : {}) };
+      index += segment.length;
     }
   }
 

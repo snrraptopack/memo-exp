@@ -354,9 +354,13 @@ The native build keeps that output and changes three things a Lynx bundle cannot
 - **Packages from npm** go through the same lowering. Rsbuild leaves `node_modules` as it is, and one `??=` in a package stopped the
   whole build. The engine also stops at `\-` in a pattern with `u`, which no lowering covers: `withDashesSpelledOut`
   ([patterns.ts](../packages/universal/src/build/patterns.ts)) writes `\x2d`.
-- **`\p{…}` in a pattern.** The engine does not read it, so Lynx's plugin spells it out: `\p{L}` becomes ten thousand characters, read
-  from text each time the code comes by. Two of them made writing one price take 5 to 9 ms on a desktop. The build keeps such a pattern
-  after its first use, where nothing can hold on to it ([patterns.ts](../packages/universal/src/build/patterns.ts)): 0.2 ms.
+- **`\p{…}` in a pattern.** The engine does not read it, so it is spelled out: `\p{L}` is ten thousand characters. Lynx's plugin does that
+  in each pattern, and the split of texts into words (`segmenter.ts`) alone was 220 KB of Kasa. So the build does it first: the
+  characters of `\p{L}` are a module of their own ([unicode-classes.ts](../packages/universal/src/build/unicode-classes.ts)), which every
+  pattern with it is made from. A pattern with the flag `i`, `v` or `y`, or with named groups, is left to Lynx's plugin.
+  Reading the characters takes milliseconds, each time the code comes by: two of them made writing one price take 5 to 9 ms on a
+  desktop. The build keeps such a pattern after its first use, where nothing can hold on to it
+  ([patterns.ts](../packages/universal/src/build/patterns.ts)): 0.2 ms.
 - **Calls between modules.** Rspack cannot join modules that both the page and the app use, and then each call of another
   module's function first calls a getter for it. An interpreter pays for that each time: it was one call in six. The build
   gives a function that is declared and never assigned to as a plain value instead
@@ -1013,9 +1017,15 @@ Two things about that one file, both found with Bricolage Grotesque:
   on top of the real bold. So a font that has all weights is packed as one that says it is bold (`fontBytes`), and only its own bold
   is drawn. Before, a phone got the font's own beginning for bold, which was a thickened regular one for most fonts.
 
-**On the desktop** the fonts are in the bundle, as `@font-face` with a `data:` address in the module `web-fonts.css`. **On Android** they are
-files in the app's assets (`fontsApart`), which `AppFonts.java` gives to Lynx by their names. In the bundle they made the app stand still for
-seconds: Lynx knows such a font by its address, here the whole font as text, and compares it for each piece of text it draws.
+Where the fonts go is the host's (`FontPlace`, `native-build.ts`):
+
+- **On the desktop**, files in `fonts/` beside the bundle (`beside`). The module `web-fonts.css` names them with `@font-face`, and Lynxtron
+  looks for an address without a host in the bundle's folder. A canvas takes its letters from the same files. Dabi's bundle is 777 KB
+  so, with a font of 408 KB beside it, and was 1.3 MB with the font as text in it. It starts as fast either way.
+- **In Lynx Explorer** (`auwla phone`), inside the bundle as `data:` addresses (`inside`), as it is given nothing else.
+- **On Android**, files in the app's assets (`apart`), which `AppFonts.java` gives to Lynx by their names. In the bundle they made the app
+  stand still for seconds: Lynx knows such a font by its address, here the whole font as text, and compares it for each piece of
+  text it draws.
 
 `lynx-css.ts` puts three more things in Lynx's words:
 

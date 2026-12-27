@@ -2,8 +2,7 @@
  * The Google Fonts an app links to, brought into its native build.
  *
  * A browser follows the `<link>` in `index.html`, or an `@import` in the CSS. A native page has neither, so the build
- * reads the same address, gets the fonts itself, and puts them in the app: they are there without a network, and from
- * the first frame on.
+ * reads the same address, gets the fonts itself, and puts them in the app: they are there without a network.
  *
  * Lynx takes one file for a family. For a family that the app asks more weights of than the regular one, that is the
  * file with all of them, a "variable" font, and `font-weight` picks one (`weightByAxis` in `css-companions.ts`). Google's own
@@ -163,11 +162,17 @@ export function fontBytes({ path }: FontFile): Buffer {
   return font;
 }
 
-/** The CSS with these fonts in it, for a host that takes them with the page. */
+/** The folder for an app's fonts: where it is built, and then beside its bundle. */
+export const FONTS_FOLDER = 'fonts';
+
+/** The file of a font, in the folder that the app is built in: `fonts/Space-Grotesk.ttf`. */
+export function fontFilePath({ family }: FontFile): string {
+  return `${FONTS_FOLDER}/${family.replaceAll(' ', '-')}.ttf`;
+}
+
+/** The CSS that names these fonts, by their files. The bundler gives each the address that it ends up at. */
 export function fontStyles(fonts: readonly FontFile[]): string {
-  return fonts
-    .map((font) => `@font-face{font-family:"${font.family}";src:url(data:font/ttf;base64,${fontBytes(font).toString('base64')}) format("truetype")}`)
-    .join('\n');
+  return fonts.map((font) => `@font-face{font-family:"${font.family}";src:url(./${fontFilePath(font)}) format("truetype")}`).join('\n');
 }
 
 /** The file of one family: the one kept from an earlier build, or Google's. Nothing when it cannot be had. */

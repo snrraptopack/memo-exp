@@ -145,7 +145,7 @@ function bundleOptions(options: AndroidOptions, settings: NativeSettings, server
     leaveOut: settings.leaveOut,
     keepData: settings.keepData,
     outDir: join('dist', 'native-android'),
-    fontsApart: true,
+    fontsGo: 'apart',
   };
 }
 

@@ -104,6 +104,8 @@ export async function runPhone(asked: PhoneOptions): Promise<void> {
     leaveOut,
     keepData,
     outDir: join('dist', 'native-phone'),
+    // It is given the bundle, and no files beside it.
+    fontsGo: 'inside',
   });
 
   const server = startsServer ? await startServer({ ...options, port: serverPort }, ip) : undefined;

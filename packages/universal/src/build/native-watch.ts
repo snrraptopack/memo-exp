@@ -13,7 +13,7 @@
 import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  compiledApp, fontsOf, inspectNative, lynxBundler, pageOf, stylesOf, withoutComments, writeFile,
+  compiledApp, fontsOf, inspectNative, lynxBundler, pageOf, stylesOf, withoutComments, writeFile, writeFonts,
   LOCALES_MODULE, PAGE_ENTRY, RUNTIME_PATH,
   type CompiledApp, type NativeBuild, type NativeBuildOptions, type RootComponent,
 } from './native-build.ts';
@@ -82,6 +82,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
     for (const [path, text] of files) {
       writeFile(join(work, path), text);
     }
+    writeFonts(built.fonts, work, options.fontsGo);
     if (localesCode !== undefined) {
       writeFile(join(work, LOCALES_MODULE), localesCode);
     }
@@ -106,6 +107,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
       serverURL: options.serverURL ?? '',
       networkLog: options.networkLog === true,
       html,
+      fontsInside: options.fontsGo === 'inside',
       quiet: true,
       stays: true,
     });
@@ -159,7 +161,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
     const { build } = await state.application.update(paths.map((path) => `./${path}`));
     const styles = stylesOf(build, root, options.clientEntry);
     const fonts = await fontsOf(styles, root);
-    const app = compiledApp(build, root, styles, fonts, options.fontsApart);
+    const app = compiledApp(build, root, styles, fonts, options.fontsGo);
     const files = filesOf(app, state.component, state.found);
     if (fonts.map(({ path }) => path).join() !== state.found.fonts.map(({ path }) => path).join() || app.leavesRoom !== state.found.leavesRoom || app.html !== state.html || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
       return undefined;
