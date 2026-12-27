@@ -652,14 +652,18 @@ class SuspendEntry implements TextEntry {
 
   /** Ends the content, and what it had made of components it never showed. */
   private crash(cause: unknown, made: readonly ComponentView[]): unknown {
+    const preparing = this.state !== 'shown';
     this.state = 'crashed';
-    this.dropFallback();
     const errors: unknown[] = [];
     this.content?.finish(errors);
     this.content = null;
     endMade(made, errors);
+    // The pending UI is there until its content is gone.
+    this.dropFallback();
     this.inputsChanged();
-    return errors.length === 0 ? cause : new AggregateError([cause, ...errors], '[auwla] atomic render and rollback failed');
+    if (errors.length === 0) return cause;
+    // As a region says it (`preparation.ts`, `prepared-region.ts`).
+    return new AggregateError([cause, ...errors], `[auwla] ${preparing ? 'preparation' : 'atomic render'} and rollback failed`);
   }
 
   /** The pending UI, or the error UI for `failure`. Without an error policy the render fails. */

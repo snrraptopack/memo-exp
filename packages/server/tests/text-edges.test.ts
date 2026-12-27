@@ -112,7 +112,7 @@ describe('a component that crashes in suspended content is undone before its err
     'where a cleanup throws too': {
       source: crash(`<Group suspend error={({ error }) => <b>{error.message}</b>}><Bad /></Group>`,
         "function Bad() { $cleanup(() => { log('end bad'); throw new Error('cleanup'); }); throw new Error('no'); }"),
-      shows: '<main><b>[auwla] atomic render and rollback failed</b></main>',
+      shows: '<main><b>[auwla] preparation and rollback failed</b></main>',
     },
     'and a request that failed keeps its error UI': {
       source: crash(`<Group suspend ${failed}><Bad /></Group><p>{log('after')}</p>`,
