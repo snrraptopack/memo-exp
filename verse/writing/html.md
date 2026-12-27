@@ -193,6 +193,22 @@ A phone puts it among its downloads, and a PC asks where to. This works for file
 `<audio>` plays, without buttons of its own: use `play()`, `pause()`, `currentTime` and `playbackRate` through a `ref`, and `onPlay`,
 `onPause`, `onEnded` and `onTimeUpdate`. On the desktop nothing is heard yet.
 
+## Pictures
+
+Import one, or put it in `public/` and name it from there. Both work in markup and in CSS:
+
+```tsx
+import logo from './logo.png';
+
+<img src={logo} alt="Stall" />
+<img src="/paper.png" alt="" />
+<img src={`/flags/${code}.svg`} alt={country} />
+```
+
+- **In an app without a server**, the pictures of `public/` that your code names are in the app. Of a folder that you add the rest of the address
+  to, as with the flags above, all are.
+- **In an app with a server**, a phone and a desktop get them from the server, as a browser does. Import a picture to have it in the app.
+
 ## Pictures and sounds behind a sign-in
 
 `<img src="/media/12">` is on your app's server, as in a browser, and gets the person's sign-in cookie. This is so for `<audio>` and
@@ -295,7 +311,31 @@ Link to them as on the web, in `index.html` or with an `@import` in your CSS:
   changes with the size when the address has a range, `opsz,wght@12..96,400..800`. Name one, and it is the same everywhere:
   `opsz,wght@48,400;48,800`.
 - **Each family adds its font file to the app**, some hundred KB with all weights. Leave out the ones you do not use.
-- **Font files of your own**, with `@font-face` and a `url(…)`, are not brought in yet.
+
+## Fonts of your own
+
+Font files in your project or in a package work as on the web:
+
+```css
+@font-face {
+  font-family: 'Own';
+  src: url('./own.woff2') format('woff2');
+  font-weight: 100 900;
+}
+```
+
+```ts
+import '@fontsource-variable/geist';
+```
+
+The build puts them in the app: `.woff2`, `.woff`, `.ttf` and `.otf`, beside the style that names them or in `public/`.
+
+- **Use a file with all weights** where there is one, a "variable" font. Each `font-weight` then looks as in a browser. With a file for each
+  weight, Android shows the regular one and the bold one, and the desktop makes the bold itself out of the regular one. An italic of
+  your own is shown on Android, and the desktop slants the upright one.
+- **Of a font that is split by its letters** (`unicode-range`), as `@fontsource` packages are, the app has the part with the Latin ones. All others
+  are shown in the system's font. For another script, name one file that has it.
+- **A file on another server** (`url(https://…)`) is not brought in. Copy it into your project.
 
 ## A theme on `<html>`
 

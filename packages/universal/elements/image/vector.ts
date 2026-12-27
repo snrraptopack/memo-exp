@@ -13,13 +13,14 @@ export function isDrawing(address: string | null): boolean {
 
 /** The text of the drawing at `address`. */
 export async function drawingAt(address: string): Promise<string> {
-  const [, how, inside] = /^data:image\/svg\+xml([^,]*),(.*)$/is.exec(address) ?? [];
+  const from = mediaAddress(address);
+  const [, how, inside] = /^data:image\/svg\+xml([^,]*),(.*)$/is.exec(from) ?? [];
   if (inside !== undefined) {
     return drawingIn(how!, inside);
   }
   // By another name: the build puts the network in an app where it finds `fetch`, and this is in every app.
   const { fetch: load } = globalThis;
-  const answer = await load(mediaAddress(address));
+  const answer = await load(from);
   if (!answer.ok) {
     throw new Error(`auwla: ${address} could not be loaded: ${answer.status}.`);
   }

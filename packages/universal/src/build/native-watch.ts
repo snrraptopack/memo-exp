@@ -163,12 +163,16 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
     const fonts = await fontsOf(styles, root);
     const app = compiledApp(build, root, styles, fonts, options.fontsGo);
     const files = filesOf(app, state.component, state.found);
-    if (fonts.map(({ path }) => path).join() !== state.found.fonts.map(({ path }) => path).join() || app.leavesRoom !== state.found.leavesRoom || app.html !== state.html || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
+    const saved = new Set(paths.map((path) => join(root, path)));
+    if (fonts.some(({ path, styles = {} }) => [path, ...Object.values(styles)].some((file) => saved.has(file)))) {
+      return undefined;
+    }
+    if (JSON.stringify(fonts) !== JSON.stringify(state.found.fonts) || app.leavesRoom !== state.found.leavesRoom || app.html !== state.html || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
       return undefined;
     }
 
     // The bundler reads the compiled modules, and what they import as it is, such as a picture.
-    const changed = new Set(paths.map((path) => join(root, path)));
+    const changed = new Set(saved);
     const removed = new Set<string>();
     const changedCode: string[] = [];
     for (const [path, text] of files) {

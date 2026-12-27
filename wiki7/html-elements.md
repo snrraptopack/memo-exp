@@ -246,6 +246,10 @@ process's `CookieHandler`, which is [MediaCookies.java](../packages/universal/an
 desktop they come through a small server of the host's own, which adds it ([media-proxy.js](../packages/universal/desktop/media-proxy.js)). An `<audio>` has Lynx's `<video>` as its player, made when it is first played
 ([sound.ts](../packages/universal/elements/video/sound.ts)).
 
+An app without a server has nobody to ask for `src="/logo.png"`. Its build puts the pictures of `public/` that the code names in the bundle
+([public-files.ts](../packages/universal/src/build/public-files.ts)), and `mediaAddress` gives those by their addresses. In CSS,
+`url(/logo.png)` is a file of `public/` for every app (`withFilesAt`, [style-files.ts](../packages/universal/src/build/style-files.ts)): the bundler takes it in.
+
 ## Tried on Kasa
 
 Kasa is a chat app of about 700 tags, written for browsers alone. It runs on Lynxtron from its own source, against its own server built with

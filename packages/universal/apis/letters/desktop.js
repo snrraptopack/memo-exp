@@ -5,7 +5,7 @@
  */
 import { open, readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { familiesIn, Font, fontsIn, lookIn, partsAt, UNITS } from './font-file.js';
 import { weightsIn } from './font-weights.js';
 
@@ -177,6 +177,11 @@ async function findFamilies(isWanted) {
   return found;
 }
 
+/** The family that the app calls one of its own fonts, by its file: `Space-Grotesk.8353c5eb1c.ttf` (`fontFilePath`, `google-fonts.ts`). */
+function familyAt(file) {
+  return basename(file).replace(/(?:\.[\da-f]+)?\.ttf$/i, '').replace(/--?/g, (dashes) => (dashes === '-' ? ' ' : '-')).toLowerCase();
+}
+
 /** What the fonts in a file say of themselves. Only those parts of it are read, as some files have many megabytes. */
 async function fontsAt(file) {
   const handle = await open(file);
@@ -192,9 +197,10 @@ async function fontsAt(file) {
         continue;
       }
       const whole = ({ offset, length }) => part(offset, length);
+      const isOwn = ownFolder !== undefined && dirname(file) === ownFolder;
       const weights = parts.has('fvar') ? weightsIn(await whole(parts.get('fvar'))) : undefined;
       fonts.push({
-        file, start, names: familiesIn(await whole(parts.get('name'))), ...lookIn(await whole(parts.get('OS/2'))), weights, isOwn: ownFolder !== undefined && file.startsWith(ownFolder),
+        file, start, names: isOwn ? [familyAt(file)] : familiesIn(await whole(parts.get('name'))), ...lookIn(await whole(parts.get('OS/2'))), weights, isOwn,
       });
     }
     return fonts;

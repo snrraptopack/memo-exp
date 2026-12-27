@@ -65,3 +65,8 @@ it('names a picture by its way from where the style goes', () => {
   const [file] = stylesOf("import './theme.css';", { 'src/theme.css': '.a{background:url(./paper.png)}.b{background:url(https://a.test/b.png)}', 'src/paper.png': '' });
   expect(file!.pieces[0]).toBe('.a{background:url("../../../src/paper.png")}.b{background:url(https://a.test/b.png)}');
 });
+
+it('finds a picture that is named from the root of the server, in `public/`', () => {
+  const [file] = stylesOf("import './theme.css';", { 'src/theme.css': '.a{background:url(/paper.png)}.b{background:url(//a.test/b.png)}.c{background:url("/gone.png")}', 'public/paper.png': '' });
+  expect(file!.pieces[0]).toBe('.a{background:url("../../../public/paper.png")}.b{background:url(//a.test/b.png)}.c{background:url("/gone.png")}');
+});

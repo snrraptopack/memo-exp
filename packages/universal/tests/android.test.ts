@@ -120,9 +120,11 @@ it('gives the app its web fonts as files, by the names of their families', () =>
   const root = mkdtempSync(join(tmpdir(), 'auwla-android-fonts-'));
   writeFileSync(join(root, 'app.bundle'), '');
   writeFileSync(join(root, 'plus.ttf'), 'font');
-  const fonts = [{ family: 'Plus Jakarta Sans', path: join(root, 'plus.ttf') }];
+  writeFileSync(join(root, 'plus-bold.ttf'), 'bold');
+  const fonts = [{ family: 'Plus Jakarta Sans', path: join(root, 'plus.ttf'), styles: { bold: join(root, 'plus-bold.ttf') } }];
   const project = writeProject({ root, settings: settingsOf({}, root), bundle: join(root, 'app.bundle'), sdk: '/sdk', fonts });
   expect(readFileSync(join(project, 'app/src/main/assets/fonts/Plus Jakarta Sans.ttf'), 'utf8')).toBe('font');
+  expect(readFileSync(join(project, 'app/src/main/assets/fonts/Plus Jakarta Sans_bold.ttf'), 'utf8')).toBe('bold');
   rmSync(root, { recursive: true, force: true });
 });
 

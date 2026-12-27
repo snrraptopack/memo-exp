@@ -1017,6 +1017,17 @@ Two things about that one file, both found with Bricolage Grotesque:
   on top of the real bold. So a font that has all weights is packed as one that says it is bold (`fontBytes`), and only its own bold
   is drawn. Before, a phone got the font's own beginning for bold, which was a thickened regular one for most fonts.
 
+**Italic letters on Android** came out upright in an app with web fonts. Lynx keeps each font it has made ready by its settings, its family
+and its size (`FontSettingsKey`), and not by its style, so an `<em>` got the upright one that was shown before it.
+[TextBehaviors.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextBehaviors.java) registers Lynx's own `<text>` and inline text
+with a part in the layout that gives italic letters one more setting, an axis that no font has.
+
+**An app's own `@font-face`** ([own-fonts.ts](../packages/universal/src/build/own-fonts.ts)) goes the same way, and the rule is taken out of the CSS.
+Lynx keeps one file for a family, the first (`FontCollection::PreLoadFontOnMem`), whatever a rule says of its weight or letters. So the
+build picks it: upright, nearest to 400, with the Latin letters. Real bold and italic files go along for Android alone
+(`<family>_bold.ttf`), whose Lynx asks for a font by its style. A `.woff2` is unpacked
+([web-font.ts](../packages/universal/src/build/web-font.ts)), as Android reads none.
+
 Where the fonts go is the host's (`FontPlace`, `native-build.ts`):
 
 - **On the desktop**, files in `fonts/` beside the bundle (`beside`). The module `web-fonts.css` names them with `@font-face`, and Lynxtron

@@ -505,7 +505,7 @@ export interface AndroidParts {
 export function androidParts(settings: NativeSettings, { apis, elements, fonts = [] }: Pick<NativeBuild, 'apis' | 'elements'> & Partial<Pick<NativeBuild, 'fonts'>>): AndroidParts {
   return {
     settings: JSON.stringify([settings, settings.icon === undefined ? '' : readFileSync(settings.icon, 'base64')]),
-    names: [...apis.map(({ name }) => `api ${name}`), ...elements.map(({ name }) => `element ${name}`), ...fonts.map(({ path }) => `font ${basename(path)}`)],
+    names: [...apis.map(({ name }) => `api ${name}`), ...elements.map(({ name }) => `element ${name}`), ...fonts.flatMap(({ path, styles = {} }) => [path, ...Object.values(styles)]).map((path) => `font ${basename(path)}`)],
   };
 }
 
@@ -536,7 +536,7 @@ export function writeProject({ root, settings, bundle, sdk, apis = [], elements 
   readonly apis?: readonly NativeApi[];
   /** The elements the app uses that come as libraries, likewise. */
   readonly elements?: readonly NativeElement[];
-  /** The web fonts the app links to. */
+  /** The web fonts of the app. */
   readonly fonts?: readonly FontFile[];
   /** The phone's port that leads to this PC's bundles (`WATCH_PORT`), for `--watch` alone. */
   readonly watchPort?: number;
@@ -553,6 +553,9 @@ export function writeProject({ root, settings, bundle, sdk, apis = [], elements 
   for (const font of fonts) {
     // By the family's name, which `AppFonts.java` finds it by.
     writeFileSync(join(main, 'assets', 'fonts', `${font.family}.ttf`), fontBytes(font));
+    for (const [style, path] of Object.entries(font.styles ?? {})) {
+      writeFileSync(join(main, 'assets', 'fonts', `${font.family}_${style}.ttf`), fontBytes({ path }));
+    }
   }
   if (settings.icon !== undefined) {
     writeIcon(join(main, 'res'), settings.icon);

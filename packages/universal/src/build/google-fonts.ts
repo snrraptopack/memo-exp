@@ -15,10 +15,11 @@
  *
  * The files are kept in `node_modules/.cache/auwla-fonts`, so only the first build with a font needs a network.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { axesIn, USUAL_PLACES } from '../../apis/letters/font-weights.js';
 import { partsAt } from '../../apis/letters/font-file.js';
+import { unpackedFont } from './web-font.ts';
 
 /** An address that asks for fonts: `https://fonts.googleapis.com/css2?family=Syne:wght@600&family=Fraunces`. */
 const FONT_ADDRESS = /https:\/\/fonts\.googleapis\.com\/css2?\?[^"'\s)<>]+/g;
@@ -30,6 +31,9 @@ const FONT_FOLDERS = ['ofl', 'apache', 'ufl'].map((license) => `https://raw.gith
 const LARGEST = 700_000;
 
 const BOLD_WEIGHT = 700;
+
+/** Where fonts are kept from one build to the next, in the project. */
+export const FONTS_CACHE = 'node_modules/.cache/auwla-fonts';
 
 /** How long to wait for an answer, in milliseconds. */
 const PATIENCE = 15_000;
@@ -43,10 +47,15 @@ export interface AskedFont {
   readonly places?: Readonly<Record<string, number>>;
 }
 
+/** Letters that a family may have a file of its own for, by what Android's Lynx calls them. */
+export type FontStyle = 'bold' | 'italic' | 'bold_italic';
+
 /** The file of a font family, on this PC. */
 export interface FontFile {
   readonly family: string;
   readonly path: string;
+  /** Its other files, for a host that takes more than one: Android. */
+  readonly styles?: Readonly<Partial<Record<FontStyle, string>>>;
   readonly places?: Readonly<Record<string, number>>;
 }
 
@@ -95,10 +104,7 @@ function namedPlaces(styles: string): Record<string, number> {
 export function axesOf(fonts: readonly FontFile[]): string {
   const said = new Map<string, number>();
   for (const { path, places = {} } of fonts) {
-    const file = readFileSync(path);
-    const view = new DataView(file.buffer, file.byteOffset, file.length);
-    const part = partsAt(view, 0, 0).get('fvar');
-    for (const { tag, least, own, most } of part === undefined ? [] : axesIn(view, part.offset)) {
+    for (const { tag, least, own, most } of axesAt(path)) {
       const usual = places[tag] ?? USUAL_PLACES[tag];
       const place = usual === undefined ? own : Math.min(most, Math.max(least, usual));
       if (tag !== 'wght' && place !== own && !said.has(tag)) {
@@ -107,6 +113,29 @@ export function axesOf(fonts: readonly FontFile[]): string {
     }
   }
   return [...said].map(([tag, place]) => `, "${tag}" ${place}`).join('');
+}
+
+/** The axes of the files that were read, each with when that file was saved: `--watch` asks for them on every save. */
+const knownAxes = new Map<string, { readonly saved: number; readonly axes: ReturnType<typeof axesIn> }>();
+
+/** The axes of the font in a file: how heavy it can be, how wide, and others. */
+function axesAt(path: string): ReturnType<typeof axesIn> {
+  const saved = statSync(path).mtimeMs;
+  const before = knownAxes.get(path);
+  if (before?.saved === saved) {
+    return before.axes;
+  }
+  const file = unpackedFont(readFileSync(path));
+  const view = new DataView(file.buffer, file.byteOffset, file.length);
+  const part = partsAt(view, 0, 0).get('fvar');
+  const axes = part === undefined ? [] : axesIn(view, part.offset);
+  knownAxes.set(path, { saved, axes });
+  return axes;
+}
+
+/** Whether the file has all weights of its font. */
+export function hasWeights(path: string): boolean {
+  return axesAt(path).some(({ tag }) => tag === 'wght');
 }
 
 /** Whether `ital,wght@0,400;0,600`, `wght@400;500` or the older `400,700` names a weight other than the regular one. */
@@ -127,7 +156,7 @@ const known = new Map<string, Promise<FontFile | undefined>>();
  * shown in the next font of its `font-family`: a build must work without a network too.
  */
 export async function fontFiles(fonts: readonly AskedFont[], root: string, get: typeof fetch = fetch): Promise<FontFile[]> {
-  const cache = join(root, 'node_modules', '.cache', 'auwla-fonts');
+  const cache = join(root, FONTS_CACHE);
   const files = await Promise.all(fonts.map((font) => {
     const key = join(cache, `${font.family} ${font.weights}`);
     const file = known.get(key) ?? fontFile(font, cache, get);
@@ -151,8 +180,8 @@ export async function projectFonts(root: string, styles: readonly string[] = [])
  * letters of a font that says it is lighter than the text asks for, and here each weight is drawn as it was designed,
  * by the font itself (`weightByAxis`, `css-companions.ts`).
  */
-export function fontBytes({ path }: FontFile): Buffer {
-  const font = readFileSync(path);
+export function fontBytes({ path }: Pick<FontFile, 'path'>): Buffer {
+  const font = unpackedFont(readFileSync(path));
   const view = new DataView(font.buffer, font.byteOffset, font.length);
   const parts = partsAt(view, 0, 0);
   const [axes, about] = [parts.get('fvar'), parts.get('OS/2')];
@@ -165,9 +194,12 @@ export function fontBytes({ path }: FontFile): Buffer {
 /** The folder for an app's fonts: where it is built, and then beside its bundle. */
 export const FONTS_FOLDER = 'fonts';
 
-/** The file of a font, in the folder that the app is built in: `fonts/Space-Grotesk.ttf`. */
+/**
+ * The file of a font, in the folder that the app is built in: `fonts/Space-Grotesk.ttf`. A canvas on the desktop knows the
+ * family by it (`familyAt`, `apis/letters/desktop.js`), as an app may call a font as it likes.
+ */
 export function fontFilePath({ family }: FontFile): string {
-  return `${FONTS_FOLDER}/${family.replaceAll(' ', '-')}.ttf`;
+  return `${FONTS_FOLDER}/${family.replace(/[\\/:*?"<>|%#]/g, '').replaceAll('-', '--').replaceAll(' ', '-')}.ttf`;
 }
 
 /** The CSS that names these fonts, by their files. The bundler gives each the address that it ends up at. */

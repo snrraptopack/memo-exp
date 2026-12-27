@@ -34,7 +34,7 @@ export interface StyleFile {
 const PACKAGES_FOLDER = './package-styles';
 
 /** How deep the folder is that a build works in, `.auwla/native`, for the way from a style there to a picture. */
-const WORK_FOLDER = '.auwla/native';
+export const WORK_FOLDER = '.auwla/native';
 
 /** The files that `code` imports, a module at `path` in the project `root`, each by how the module calls it. */
 export function styleFilesOf(code: string, path: string, root: string): Map<string, StyleFile> {
@@ -160,13 +160,19 @@ function importOf(text: string): { readonly specifier: string; readonly before: 
   };
 }
 
+/** Where Vite has the files that a page names from the root of its server: `/paper.png`. */
+export const PUBLIC_FOLDER = 'public';
+
 /** `css` with another way to each picture and font that it names, `url(./paper.png)`: the style is in another folder now. */
 export function withFilesAt(css: string, folder: string, path: string, root: string): string {
   return css.replace(/\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"')]*))\s*\)/g, (whole, double?: string, single?: string, bare?: string) => {
     const named = double ?? single ?? bare ?? '';
     const [, file = '', rest = ''] = /^([^?#]*)(.*)$/s.exec(named) ?? [];
-    const target = file === '' || /^(?:[a-z][a-z\d+.-]*:|\/)/i.test(file) ? undefined : nativeFile(resolve(folder, file));
-    if (target === undefined || !existsSync(target)) {
+    if (file === '' || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(file)) {
+      return whole;
+    }
+    const target = nativeFile(file.startsWith('/') ? join(root, PUBLIC_FOLDER, file) : resolve(folder, file));
+    if (!existsSync(target)) {
       return whole;
     }
     const from = posix.join(root.replaceAll('\\', '/'), WORK_FOLDER, posix.dirname(path));

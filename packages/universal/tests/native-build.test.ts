@@ -5,7 +5,7 @@
  * test's (`browser.test.ts`, Huddle).
  */
 import { afterAll, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadPagesWithTheApp, withNativeImports } from '../src/build/module-imports.ts';
@@ -196,5 +196,36 @@ it('sees whether the styles leave room for the clock, and not only a comment', a
     expect(rooms).toEqual([true, true, false]);
   } finally {
     roots.forEach((root) => rmSync(root, { recursive: true, force: true }));
+  }
+}, 60_000);
+
+it('puts in the fonts and the pictures that an app brings itself', async () => {
+  const root = join(import.meta.dir, 'fixtures', `.brings-${Math.random().toString(36).slice(2)}`);
+  mkdirSync(join(root, 'public', 'flags'), { recursive: true });
+  const font = new URL('../../../node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2', import.meta.url);
+  writeFileSync(join(root, 'mono.woff2'), readFileSync(font));
+  const drawing = (color: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2"><rect width="3" height="2" fill="${color}"/></svg>`;
+  writeFileSync(join(root, 'public', 'flags', 'gh.svg'), drawing('#a1b2c3'));
+  writeFileSync(join(root, 'public', 'unused.svg'), drawing('#d4e5f6'));
+  writeFileSync(join(root, 'main.ts'), "import { mount } from '@auwla/runtime';\nimport { App } from './App.auwla';\nmount('app', App);\n");
+  writeFileSync(join(root, 'App.auwla'), [
+    "export function App() {\n  return <img src=\"/flags/gh.svg\" alt=\"Ghana\" />;\n}\n<style global>",
+    "@font-face { font-family: 'My Mono'; src: url(./mono.woff2) format('woff2'); font-weight: 100 900; }",
+    "p { font-family: 'My Mono', monospace; }\n</style>\n",
+  ].join('\n'));
+  try {
+    const { bundle, fonts } = await buildNative({ root, clientEntry: 'main.ts', quiet: true });
+    expect(fonts.map(({ family }) => family)).toEqual(['My Mono']);
+    // Beside the bundle, and as a font that Lynx can read.
+    const files = readdirSync(join(bundle, '..', 'fonts'));
+    expect(files).toEqual([expect.stringMatching(/^My-Mono\.\w+\.ttf$/)]);
+    expect(readFileSync(join(bundle, '..', 'fonts', files[0]!)).readUInt32BE(0)).toBe(0x00010000);
+
+    const text = readFileSync(bundle, 'latin1');
+    const has = (color: string) => text.includes(Buffer.from(drawing(color)).toString('base64')) || text.includes(encodeURIComponent(color)) || text.includes(color);
+    expect(has('#a1b2c3')).toBe(true);
+    expect(has('#d4e5f6')).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 }, 60_000);

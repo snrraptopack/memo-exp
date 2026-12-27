@@ -15,8 +15,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The fonts a page can name: the web fonts the app links to, which its build put in the app's assets
- * (`fonts/<family>.ttf`, `src/build/google-fonts.ts`), and the phone's own.
+ * The fonts a page can name: the app's web fonts, which its build put in the app's assets (`src/build/google-fonts.ts`), and
+ * the phone's own. A family is in `fonts/<family>.ttf`, and may have files of its own for bold and italic letters beside it:
+ * `<family>_bold.ttf`, `<family>_italic.ttf` and `<family>_bold_italic.ttf`.
  *
  * Lynx asks for each name in a `font-family` in turn, until it is given a font, and keeps what it gets. It knows none by
  * itself, not even `serif`, and shows its one font where nobody does. A font in the page's own CSS would work too, but
@@ -34,8 +35,8 @@ final class AppFonts implements TypefaceCache.LazyProvider {
 
     private final AssetManager assets;
 
-    /** The families the app brings. */
-    private final Set<String> families = new HashSet<>();
+    /** The files the app brings, without their ending: `Syne`, `Syne_bold`. */
+    private final Set<String> files = new HashSet<>();
 
     /** Each font by its name, once it was asked for. A name that is no font here has a null. */
     private final Map<String, Typeface> fonts = new HashMap<>();
@@ -45,7 +46,7 @@ final class AppFonts implements TypefaceCache.LazyProvider {
         try {
             for (String file : assets.list(FOLDER)) {
                 if (file.endsWith(ENDING)) {
-                    families.add(file.substring(0, file.length() - ENDING.length()));
+                    files.add(file.substring(0, file.length() - ENDING.length()));
                 }
             }
         } catch (IOException error) {
@@ -56,13 +57,32 @@ final class AppFonts implements TypefaceCache.LazyProvider {
     /** The font of `family` in `style`, bold or italic, or null for one that is neither the app's nor the phone's. */
     @Override
     public synchronized Typeface getTypeface(String family, int style) {
-        if (!fonts.containsKey(family)) {
-            fonts.put(family, families.contains(family)
-                    ? Typeface.createFromAsset(assets, FOLDER + "/" + family + ENDING)
-                    : phoneFont(family.toLowerCase(Locale.ROOT)));
-        }
-        Typeface font = fonts.get(family);
+        Typeface font = fontAt(files.contains(family) ? nearest(family, style) : family);
+        // What the font does not have of the style, Android makes itself.
         return font == null || style == Typeface.NORMAL ? font : Typeface.create(font, style);
+    }
+
+    /** The file of the app's `family` that looks most like `style`. */
+    private String nearest(String family, int style) {
+        boolean isItalic = (style & Typeface.ITALIC) != 0;
+        boolean isBold = (style & Typeface.BOLD) != 0;
+        if (isBold && isItalic && files.contains(family + "_bold_italic")) {
+            return family + "_bold_italic";
+        }
+        if (isItalic && files.contains(family + "_italic")) {
+            return family + "_italic";
+        }
+        return isBold && files.contains(family + "_bold") ? family + "_bold" : family;
+    }
+
+    /** The font in the app's file `name`, or the phone's font of that name. */
+    private Typeface fontAt(String name) {
+        if (!fonts.containsKey(name)) {
+            fonts.put(name, files.contains(name)
+                    ? Typeface.createFromAsset(assets, FOLDER + "/" + name + ENDING)
+                    : phoneFont(name.toLowerCase(Locale.ROOT)));
+        }
+        return fonts.get(name);
     }
 
     /**

@@ -55,6 +55,8 @@ import { usesDocument } from './script-names.ts';
 import { warnOfUnseen } from './unseen-styles.ts';
 import { withDashesSpelledOut, withPatternsKept } from './patterns.ts';
 import { classModule } from './unicode-classes.ts';
+import { ownFonts, withoutFaces } from './own-fonts.ts';
+import { publicFilesModule, publicPictures } from './public-files.ts';
 import { withPlainExports } from './plain-exports.ts';
 import { withWaitedCalls } from './waited-calls.ts';
 
@@ -128,7 +130,7 @@ export interface NativeBuild {
   readonly elements: readonly NativeElement[];
   /** Whether its styles leave room for the phone's status bar anywhere: `env(safe-area-inset-top)`. */
   readonly leavesRoom: boolean;
-  /** The web fonts the app links to, as files on this PC (`google-fonts.ts`). */
+  /** The web fonts of the app, as files on this PC (`google-fonts.ts`, `own-fonts.ts`). */
   readonly fonts: readonly FontFile[];
 }
 
@@ -408,6 +410,9 @@ function firstWeights(axes: string): string {
   return `page{font-variation-settings:"wght" 400${axes};--aw-bold:"wght" 700${axes}}`;
 }
 
+/** The module with the pictures of `public/`, in an app without a server that names any. */
+const PUBLIC_MODULE = 'public-files.js';
+
 /** The styles of a compiled app, in `.auwla` files and in the CSS files it imports. */
 export interface AppStyles {
   /** All of them, in the order a browser applies them, each with the file that it goes to. */
@@ -478,9 +483,11 @@ export function stylesOf({ client }: ApplicationBuild, root: string, clientEntry
   return { sheets, imported, byEntry, ...(component === undefined ? {} : { component }) };
 }
 
-/** The web fonts that the app links to. */
+/** The web fonts of the app: its own and those it links to. */
 export async function fontsOf({ sheets }: Pick<AppStyles, 'sheets'>, root: string): Promise<readonly FontFile[]> {
-  return await projectFonts(root, sheets.map(({ css }) => css));
+  const own = ownFonts(sheets, root);
+  const linked = await projectFonts(root, sheets.map(({ css }) => css));
+  return [...own, ...linked.filter(({ family }) => !own.some((font) => font.family === family))];
 }
 
 /**
@@ -539,14 +546,15 @@ export function compiledApp(
       }
     }
   }
-  files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, ...run] }, null, 2)}\n`);
+  files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, `./${PUBLIC_MODULE}`, ...run] }, null, 2)}\n`);
   const modules = Object.values(client.output).join('\n');
-  const plain = plainCss(written.map(({ css }) => css));
+  const families = new Set(fonts.map(({ family }) => family));
+  const plain = plainCss(written.map(({ css }) => withoutFaces(css, families)));
   const scale = scaleOf(plain);
   const together = easeBetweenSteps(movesTogether(withoutLayers(plain, scale), modules), modules);
   const sheets = written.map(({ path }, index) => [path, together[index]!] as const);
   const axes = axesOf(fonts);
-  const context = cssContext(sheets.map(([, css]) => css), fonts.map(({ family }) => family), axes, modules, scale);
+  const context = cssContext(sheets.map(([, css]) => css), [...families], axes, modules, scale);
   const native = sheets.map(([path, css]) => [path, toLynxCss(css, context)] as const);
   // A file goes out together with what it took from others.
   native.forEach(([path, css]) => files.set(path, `${files.get(path) ?? ''}${css}\n`));
@@ -556,6 +564,10 @@ export function compiledApp(
     files.set(component, `${importing(byEntry.before)}${files.get(component) ?? ''}\n${importing(byEntry.after)}`);
   }
 
+  const pictures = build.server === undefined ? publicPictures(modules, root) : [];
+  if (pictures.length > 0) {
+    files.set(PUBLIC_MODULE, publicFilesModule(pictures, root, packageFile('lynx/tree/media-address.ts')));
+  }
   if (fonts.length > 0) {
     files.set(FONTS_MODULE, `${fontsGo === 'apart' ? '' : fontStyles(fonts)}\n${firstWeights(axes)}\n`);
   }
@@ -602,6 +614,7 @@ export function pageOf({ files, router, preparesPages, styles, html, picksFiles,
     html,
     picksFiles,
     ...(files.has(FONTS_MODULE) ? { fonts: join(work, FONTS_MODULE) } : {}),
+    ...(files.has(PUBLIC_MODULE) ? { publicFiles: join(work, PUBLIC_MODULE) } : {}),
     browserParts,
     keepsData: network && readsData && options.keepData !== false,
     keepsPages: router && options.keepData !== false,
@@ -717,6 +730,8 @@ interface PageEntry {
   readonly picksFiles: boolean;
   /** The module with its web fonts, as a file, if it has any. */
   readonly fonts?: string;
+  /** The module with the pictures of `public/`, as a file, if the page has to bring any. */
+  readonly publicFiles?: string;
   /** The files that bring what it uses of the browser (`BROWSER_PARTS`). */
   readonly browserParts: readonly string[];
   /** Whether the page keeps the last data it showed. */
@@ -747,6 +762,9 @@ function pageEntry(entry: PageEntry): string {
   }
   if (entry.fonts !== undefined) {
     lines.push(`import ${JSON.stringify(entry.fonts.replaceAll('\\', '/'))};`);
+  }
+  if (entry.publicFiles !== undefined) {
+    lines.push(`import ${JSON.stringify(entry.publicFiles.replaceAll('\\', '/'))};`);
   }
   // What they add to the page is there before the app's modules too, which may use it as they load.
   for (const file of entry.browserParts) {

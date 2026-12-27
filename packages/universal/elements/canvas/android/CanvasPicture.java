@@ -250,12 +250,12 @@ final class CanvasPicture {
     static Paint letters(LynxContext context, float size, int weight, boolean isItalic, String families) {
         Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         pen.setTextSize(size);
-        Typeface family = TypefaceCache.getTypeface(context, families, Typeface.NORMAL);
+        int style = (weight >= 600 ? Typeface.BOLD : Typeface.NORMAL) | (isItalic ? Typeface.ITALIC : Typeface.NORMAL);
+        Typeface family = TypefaceCache.getTypeface(context, families, style);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             pen.setTypeface(Typeface.create(family, weight, isItalic));
         } else {
-            int bold = weight >= 600 ? Typeface.BOLD : Typeface.NORMAL;
-            pen.setTypeface(Typeface.create(family, isItalic ? bold | Typeface.ITALIC : bold));
+            pen.setTypeface(Typeface.create(family, style));
         }
         // A font with all weights draws the asked one itself, in its cut for text, as `USUAL_PLACES` has it in
         // `apis/letters/font-weights.js`. Any other font passes over what it has not.
