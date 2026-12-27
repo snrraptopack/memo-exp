@@ -172,11 +172,21 @@ the other fails with a message that says so (`needsView`).
 
 | | Both programs | One |
 |---|---:|---:|
-| Server file of the page benchmark's app (`bench/meta-frameworks/apps/auwla`) | 51.3 kB, 12.7 gzipped | 30.8 kB, 9.3 gzipped |
+| Bun server file of the page benchmark's app (`bench/meta-frameworks/apps/auwla`), when this was added | 51.3 kB, 12.7 gzipped | 30.8 kB, 9.3 gzipped |
 | A module of 401 components: its code | 2,194 kB, 305 gzipped | 978 kB, 133 gzipped |
 | to compile it | 3.1 s | 1.8 s |
 | to load it, Node / Bun | 38 / 46 ms | 20 / 35 ms |
 | its first page, Node / Bun | 52 / 73 ms | 40 / 67 ms |
+
+"Both programs" is this branch without the change, not `main`, which has only the views. The same app
+against `main`, each built whole (the server file is the app's own code; the framework's packages are beside
+it):
+
+| | `main` | `555f7f81` | `7bef4a57` |
+|---|---:|---:|---:|
+| Server file, Node | 50.5 kB, 13.9 gzipped | 43.9, 12.9 | 43.9, 12.9 |
+| Server file, Bun | 38.6 kB, 10.5 gzipped | 32.0, 9.5 | 32.0, 9.5 |
+| All the browser's JavaScript, three files | 179.5 kB, 59.9 gzipped | 180.3, 60.3 | 180.7, 60.4 |
 
 The small app starts and answers its first page in the same time either way (91 ms, then 23): the framework
 is most of what it loads. Every compiler case is rendered as text from such a build
