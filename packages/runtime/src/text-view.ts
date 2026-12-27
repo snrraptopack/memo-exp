@@ -13,15 +13,14 @@
  * What a site can do besides giving a value is not repeated: a site that calls something is guarded
  * by its own inputs, as in a browser (`TextView.same`).
  *
- * The HTML is the same as the view's, creation numbers included, so a browser adopts it the same
- * way. `compiler/tests/delivery/views.test.ts` compares the two for every compiler case.
+ * It shows what the view does, with the same creation numbers written shorter (`text-numbers.ts`), so a
+ * browser adopts it the same way. `compiler/tests/delivery/views.test.ts` compares the two for every compiler case.
  */
-import type { Creations } from './adoption';
 import { captureBuildScope, createBuildScope, type BuildFrame, type BuildScope } from './build-scope';
 import { cleanupOwners } from './cleanup';
 import { beginTextRead, endTextRead, pauseReads, resumeReads, textReads, type Computation, type TextReads } from './computation';
 import { bindEventPipes, createPropsCell, disposeEventPipes, sameProps, type EventPipeHandle, type PropsCell } from './components';
-import { buildInScope, reserveIn, type CreationScope } from './creation-scope';
+import { NEXT_ROW, type TextNumbers, type TextScope } from './text-numbers';
 import { pageStyles } from './content-region';
 import { patchDomProps } from './dom-props';
 import {
@@ -77,12 +76,16 @@ export interface TextPlan {
   readonly statics: readonly string[];
   /** What follows the view's number at each root: `''`, or `.1` of several, `^` for a made wrapper. */
   readonly roots: readonly string[];
+  /** Whether that is one element, whose number a row after it can continue (`NEXT_ROW`). */
+  readonly oneNode: boolean;
   /** A fresh record of the element at hole `k`, which the browser's setters write. */
   element(k: number): TextElement;
   /** The start tag of an element whose only attribute is a class, with the HTML after it. */
   classTag(k: number, value: unknown, nextStatic: number): string;
   /** The namespace content at hole `k` is created in (`ServerView.n`). */
   n(k: number, inherited: 'html' | 'svg' | undefined): 'html' | 'svg';
+  /** Whether hole `k` is in one of the template's elements, and not at its top. */
+  inside(k: number): boolean;
 }
 
 /** How the server's document prints what a text view shows (`server/src/text-plan.ts`). */
@@ -91,9 +94,9 @@ export interface TextPrinter {
   text(value: unknown): string;
   /** What a region prints before its end text. */
   region(region: ViewRegion, markers: boolean): string;
-  row(captured: CapturedRender, id: string | undefined, namespace: 'html' | 'svg', markers: boolean): string;
-  flatRows(rows: FlatRenderList, scope: string | undefined, namespace: 'html' | 'svg', markers: boolean): string;
-  range(label: string, openId: string | undefined, closeId: string | undefined, html: string, markers: boolean): string;
+  /** A printed row, its number opened by `first`; `id` is the whole number. */
+  row(captured: CapturedRender, first: string | undefined, id: string | undefined, namespace: 'html' | 'svg', markers: boolean): string;
+  flatRows(rows: FlatRenderList, first: string | undefined, namespace: 'html' | 'svg', markers: boolean): string;
   /** A `<select>`'s options, the one its value names selected. */
   options(select: TextElement, html: string): string;
   /** A `<script>`'s or `<style>`'s text, and the text of HTML shown in one. */
@@ -138,7 +141,7 @@ export interface TextPage {
   /** What the site evaluated now has read. */
   readonly tracking: TextReads;
   /** What numbers the page's creations, when it is written with markers. */
-  creations: Creations | undefined;
+  readonly numbers: TextNumbers | undefined;
   /** Counts the times data settled: an open view is evaluated again once per round. */
   round: number;
   /** Counts the open views printed so far, so an enclosing view hears of one inside it. */
@@ -159,10 +162,10 @@ export interface TextPage {
 
 /** Writes the page of `runtime` as text from here on. */
 export function openTextPage(
-  runtime: ApplicationRuntime, printer: TextPrinter, markers: boolean, creations: Creations | undefined,
+  runtime: ApplicationRuntime, printer: TextPrinter, markers: boolean, numbers: TextNumbers | undefined,
 ): TextPage {
   const { state } = runtime;
-  return state.text = { printer, markers, state, tracking: textReads(), creations, round: 0, opened: 0, nested: 0, clock: 0, writer: null, reads: null, again: false, made: null };
+  return state.text = { printer, markers, state, tracking: textReads(), numbers, round: 0, opened: 0, nested: 0, clock: 0, writer: null, reads: null, again: false, made: null };
 }
 
 /** The root component as a text view, or null when the component has no text program. */
@@ -237,30 +240,6 @@ export function defineText<T extends Function>(component: T): T {
 /** What a region or another view shows as a text view. */
 export interface TextEntry extends RenderEntry {
   readonly view: TextView;
-}
-
-/**
- * Runs `build`, whose own creations take the numbers in `taken` first: a value that needed no view
- * took them, and now it shows markup. What it mounts inside a site is numbered under the site.
- */
-function withNumbers(page: TextPage, taken: readonly string[], build: () => void): void {
-  const creations = page.creations!;
-  let used = 0;
-  const using = <T>(next: Creations, run: () => T): T => {
-    const before = page.creations;
-    page.creations = next;
-    try {
-      return run();
-    } finally {
-      page.creations = before;
-    }
-  };
-  const replayed: Creations = {
-    cloned: true,
-    next: () => used < taken.length ? taken[used++]! : creations.next(),
-    within: (scope, inner) => using(creations, () => creations.within(scope, inner)),
-  };
-  using(replayed, build);
 }
 
 /** Whether a text view can show a program's value: one the compiler made, a component or an element. */
@@ -515,8 +494,6 @@ interface ContentPolicy {
 class SuspendEntry implements TextEntry {
   readonly view: TextView;
   private readonly id: string;
-  private readonly openId: string | undefined;
-  private readonly closeId: string | undefined;
   /** Inside content still being prepared, which waits for this content's requests itself. */
   private readonly nested: boolean;
   private state: 'waiting' | 'shown' | 'crashed' = 'waiting';
@@ -535,15 +512,10 @@ class SuspendEntry implements TextEntry {
     private readonly suspends: SuspendedContent, private values: readonly unknown[],
     private readonly owner: RenderOwner, private readonly page: TextPage,
   ) {
-    const { creations } = page;
     this.id = `${owner.id}/suspend${suspends.next()}`;
     this.nested = page.reads !== null;
-    if (creations !== undefined) {
-      // The browser's holder, then its two comments.
-      creations.next();
-      this.openId = creations.next();
-      this.closeId = creations.next();
-    }
+    // The browser's holder, then its two comments.
+    page.numbers?.skip(3);
     const view = this.view = new TextView(owner, page);
     this.inputsChanged();
     view.evaluate(() => {
@@ -566,10 +538,9 @@ class SuspendEntry implements TextEntry {
   }
 
   private write(): void {
-    const { view, page } = this;
+    const { view } = this;
     this.changed = this.inputsChanged();
-    const html = this.nested || this.state === 'shown' ? this.shown() : this.prepared();
-    view.html = page.printer.range(`aw:g:${this.suspends.site}`, this.openId, this.closeId, html, page.markers);
+    view.html = this.nested || this.state === 'shown' ? this.shown() : this.prepared();
   }
 
   /** The content where it is, evaluated with what it reads now. */
@@ -624,7 +595,7 @@ class SuspendEntry implements TextEntry {
     state.preparation = reads;
     page.again = this.content !== null;
     // The browser makes the content in a fragment.
-    if (this.content === null) page.creations?.next();
+    if (this.content === null) page.numbers?.skip(1);
     let html: string | null;
     try {
       html = this.attempt();
@@ -767,16 +738,18 @@ class TextSlot {
   region: ViewRegion | null = null;
   /** The last value that did not wait, which a pending policy can ask to keep. */
   ready: unknown = undefined;
-  /** The numbers a leaf component took when it needed no view (`leaf`). */
-  taken: string[] | null = null;
+  /** Where a leaf component's numbers start (`leaf`). */
+  taken: ReturnType<TextNumbers['place']> | null = null;
   /** What it showed last without an instance: a leaf component, or a list that nothing edited since (`time`). */
   html = '';
+  /** A leaf component's number, in front of its HTML. */
+  mark: string | null = null;
   list: object | null = null;
   time = 0;
   hasReady = false;
 
   /** `scope`: the number this site took, in the order the sites were first written. */
-  constructor(readonly scope: CreationScope | undefined) {}
+  constructor(readonly scope: TextScope | undefined) {}
 }
 
 interface TextRow {
@@ -807,19 +780,16 @@ class TextSite {
   heard = 0;
 }
 
-/** A conditional: which branch it shows, and the numbers its two comments took. */
+/** A conditional: which branch it shows. */
 class TextCond {
-  readonly openId: string | undefined;
-  readonly closeId: string | undefined;
-  readonly scope: CreationScope | undefined;
+  readonly scope: TextScope | undefined;
   current = -1;
   branch: TextView | null = null;
 
-  constructor(creations: Creations | undefined) {
-    if (creations === undefined) return;
-    this.openId = creations.next();
-    this.closeId = creations.next();
-    this.scope = reserveIn(creations);
+  constructor(numbers: TextNumbers | undefined, inside: boolean) {
+    // The browser makes its two comments itself.
+    numbers?.skip(2);
+    this.scope = numbers?.region(inside);
   }
 }
 
@@ -941,41 +911,58 @@ export class TextView {
 
   /** Clones `template`: takes its numbers, as `cloneView` does, and gives its constant HTML. */
   plan(template: TextTemplate, svg = false): TextPlan {
-    const { creations, printer } = this.page;
-    if (creations !== undefined) {
-      creations.cloned = true;
-      this.number = creations.next();
-      for (let fragment = 0; fragment < template.fragments; fragment++) creations.next();
+    const { numbers, printer } = this.page;
+    if (numbers !== undefined) {
+      numbers.cloned = true;
+      this.number = numbers.claim();
+      numbers.skip(template.fragments);
+      this.follows = numbers.follows;
+      numbers.follows = false;
     }
     return this.owned = printer.plan(template, svg ? 'svg' : this.owner.namespace ?? 'html');
   }
 
   /** A component that renders nothing: it takes the number of the browser's empty fragment (`emptyView`). */
   none(): void {
-    this.page.creations?.next();
+    this.page.numbers?.skip(1);
   }
 
   /** A text and nothing else. The browser's program makes it before its fragment, or after (`cloneTextView`). */
   textRoot(fragmentFirst: boolean): void {
-    const { creations } = this.page;
-    if (creations !== undefined) {
-      if (fragmentFirst) creations.next();
-      this.number = creations.next();
-      if (!fragmentFirst) creations.next();
+    const { numbers } = this.page;
+    if (numbers !== undefined) {
+      if (fragmentFirst) numbers.skip(1);
+      this.number = numbers.claim();
+      if (!fragmentFirst) numbers.skip(1);
     }
     this.owned = TEXT_ROOT;
   }
 
+  /** Whether its number is left to the row before it. */
+  private follows = false;
+
   /** The number in front of root `index`. */
   mark(index: number): string {
-    return this.number === undefined ? '' : `<!--[${this.number}${this.owned!.roots[index]!}-->`;
+    if (this.number === undefined) return '';
+    return this.follows && this.oneNode ? NEXT_ROW : `<!--${this.number}${this.owned!.roots[index]!}-->`;
   }
 
-  /** The end text of root `index`, which carries its number. */
+  /** Whether it shows one node of its own, whose number a row after it can continue (`NEXT_ROW`). */
+  get oneNode(): boolean {
+    const { owned } = this;
+    return owned !== null && owned.oneNode;
+  }
+
+  /** Whether the row it is now comes straight after one that is one node. */
+  after(follows: boolean): void {
+    if (this.follows === follows) return;
+    this.follows = follows;
+    if (this.oneNode) this.refresh();
+  }
+
+  /** The end text of root `index`, which carries its number. HTML holds no empty text: the browser makes it. */
   end(written: string, index: number): string {
-    if (this.number === undefined) return written;
-    const suffix = this.owned!.roots[index]!;
-    return written === '' ? `<!--[${this.number}${suffix}/-->` : `<!--[${this.number}${suffix}-->${written}`;
+    return written === '' ? '' : this.mark(index) + written;
   }
 
   // Texts and elements -----------------------------------------------------------------------
@@ -1029,8 +1016,11 @@ export class TextView {
     const slots = this.slots ??= [];
     const known = slots[k];
     if (known !== undefined) return known;
-    const { creations } = this.page;
-    return slots[k] = new TextSlot(creations === undefined ? undefined : reserveIn(creations));
+    return slots[k] = new TextSlot(this.page.numbers?.region(this.inside(k)));
+  }
+
+  private inside(k: number): boolean {
+    return this.owned !== null && this.owned.inside(k);
   }
 
   /** The content before a child site's end text, which it leaves in `tail`. */
@@ -1064,27 +1054,23 @@ export class TextView {
     if (value === null || typeof value !== 'object') return this.placeText(slot, value);
 
     let html: string | null;
-    let label: string;
     if (captured === undefined && isPageContent(value)) {
-      label = PAGE;
       const { page } = slot;
       this.dropChild(slot);
       this.dropRows(slot);
       slot.page = page;
-      html = this.placePage(slot, value);
+      html = (this.page.markers ? PAGE : '') + this.placePage(slot, value);
     } else if (captured !== undefined) {
-      label = VALUE;
       slot.page = null;
       this.dropRows(slot);
       html = this.placeValue(k, slot, captured);
     } else {
-      label = LIST;
       this.dropChild(slot);
       html = this.placeList(k, slot, value, indexed);
     }
     if (html === null) return this.inRegion(k, slot, value, indexed);
     this.tail = '';
-    return this.page.markers ? label + html : html;
+    return html;
   }
 
   private placeText(slot: TextSlot, value: unknown): string {
@@ -1120,8 +1106,7 @@ export class TextView {
     // A page still streaming its first content leaves the one before it in place.
     if (shown === null || follows || next.progress === undefined || next.progress.complete) slot.page = next;
     const page = slot.page!;
-    const id = scope === undefined ? undefined : `${scope.id}v:0`;
-    const mark = id === undefined ? '' : page.html === '' ? `<!--[${id}/-->` : `<!--[${id}-->`;
+    const mark = scope === undefined || page.html === '' ? '' : `${scope.first('v')}-->`;
     return mark + page.html + pageStyles(page, this.page.state.environment.nonce);
   }
 
@@ -1141,13 +1126,13 @@ export class TextView {
     }
     const { scope } = slot;
     const namespace = this.within(k);
-    const written = this.withoutInstance(captured, scope === undefined ? undefined : `${scope.id}v:0`, namespace);
+    const written = this.withoutInstance(captured, scope, 'v', namespace);
     if (written !== null) return written;
 
     const { page } = this;
     const owner = ownerIn(this.owner, namespace);
     const entry = scope === undefined ? mountIn(page, program, values, owner)
-      : scope.creations.within(`${scope.id}v`, () => mountIn(page, program, values, owner));
+      : scope.build('v', () => mountIn(page, program, values, owner));
     if (entry === null) return null;
     slot.child = entry;
     slot.program = program;
@@ -1155,20 +1140,21 @@ export class TextView {
     return entry.view.html;
   }
 
-  /** A value's HTML when it needs no view of its own, numbered `id`; null when it does. */
-  private withoutInstance(captured: CapturedRender, id: string | undefined, namespace: 'html' | 'svg'): string | null {
+  /** A value's HTML when it needs no view of its own, numbered as part `key` of `scope`; null when it does. */
+  private withoutInstance(captured: CapturedRender, scope: TextScope | undefined, key: string, namespace: 'html' | 'svg'): string | null {
     const { page } = this;
     const { flat } = captured.program;
     if (flat !== undefined) {
       const plan = page.printer.plan(flat.template, flat.svg ? 'svg' : namespace);
       const html = flat.print(plan, this, captured.values, 0);
-      if (html === null || id === undefined) return html;
-      page.creations!.cloned = true;
-      return `<!--[${id}${plan.roots[0]!}-->${html}`;
+      if (html === null || scope === undefined) return html;
+      page.numbers!.cloned = true;
+      return `${scope.first(key)}${plan.roots[0]!}-->${html}`;
     }
     if (!printsFromValues(captured)) return null;
-    if (id !== undefined) page.creations!.cloned = true;
-    return page.printer.row(captured, id, namespace, page.markers);
+    if (scope === undefined) return page.printer.row(captured, undefined, undefined, namespace, page.markers);
+    page.numbers!.cloned = true;
+    return page.printer.row(captured, scope.first(key), `${scope.whole.id}${key}:0`, namespace, page.markers);
   }
 
   /**
@@ -1200,8 +1186,8 @@ export class TextView {
     const printed = FlatRenderList.of(list);
     if (printed !== undefined) {
       this.dropRows(slot);
-      if (scope !== undefined && printed.count > 0) scope.creations.cloned = true;
-      return printer.flatRows(printed, scope?.id, namespace, markers);
+      if (page.numbers !== undefined && printed.count > 0) page.numbers.cloned = true;
+      return printer.flatRows(printed, scope?.first('r'), namespace, markers);
     }
     if (!Array.isArray(list)) return null;
 
@@ -1228,7 +1214,6 @@ export class TextView {
       captures.push(captured);
     }
 
-    const open = markers ? VALUE : '';
     const kept = slot.rows === null ? null : new KeptRows(slot.rows);
     // Rows without instances are numbered by their place, as a browser numbers a list it first
     // makes. Instances keep the number they were made with.
@@ -1240,6 +1225,8 @@ export class TextView {
     let flat: FlatProgram | null = null;
     let plan: TextPlan | null = null;
     let mark = '';
+    // The number of the row just written, when it is one node of the same program (`NEXT_ROW`).
+    let last = -1;
     for (let at = 0; at < items.length; at++) {
       const captured = captures[at];
       const index = places === null ? at : places[at]!;
@@ -1249,7 +1236,8 @@ export class TextView {
         if (before !== undefined && before.slot === undefined) dropRow(before);
         const number = before?.number ?? slot.rowsMade++;
         const place = before?.slot
-          ?? new TextSlot(scope === undefined ? undefined : { creations: scope.creations, id: `${scope.id}r${number}` });
+          ?? new TextSlot(scope?.row(number));
+        last = -1;
         const content = this.placeIn(k, place, items[at], indexed);
         html += content + this.tail;
         rows.push({ identity, number, program: null, entry: null, slot: place });
@@ -1257,6 +1245,7 @@ export class TextView {
         continue;
       }
       if (captured === null) {
+        last = -1;
         html += printer.text(items[at]);
         rows.push({ identity: identityOf(undefined, index), number: slot.rowsMade++, program: null, entry: null });
         continue;
@@ -1265,8 +1254,11 @@ export class TextView {
       const identity = identityOf(key, index);
       const before = kept?.take(identity);
       if (before !== undefined && before.entry !== null && before.program === program) {
+        const { view } = before.entry;
+        view.after(last !== -1 && last === before.number - 1);
+        last = view.oneNode ? before.number : -1;
         before.entry.update(values);
-        html += open + before.entry.view.toString();
+        html += view.toString();
         rows.push(before);
         instances = true;
         continue;
@@ -1279,24 +1271,29 @@ export class TextView {
         if (program.flat !== flat) {
           flat = program.flat;
           plan = printer.plan(flat.template, flat.svg ? 'svg' : namespace);
-          mark = `v:0${plan.roots[0]!}-->`;
+          mark = `v${plan.roots[0]!}-->`;
+          last = -1;
         }
         written = flat.print(plan!, this, values, 0);
         if (written !== null && scope !== undefined) {
-          scope.creations.cloned = true;
-          written = `<!--[${scope.id}r${number}${mark}${written}`;
+          page.numbers!.cloned = true;
+          written = (last === number - 1 && last !== -1 && plan!.oneNode ? NEXT_ROW : `${scope.first('r')}${number}${mark}`) + written;
+          last = plan!.oneNode ? number : -1;
         }
       } else {
-        written = this.withoutInstance(captured, scope === undefined ? undefined : `${scope.id}r${number}v:0`, namespace);
+        written = this.withoutInstance(captured, scope, `r${number}v`, namespace);
+        if (written !== null) last = -1;
       }
       let entry: TextEntry | null = null;
       if (written === null) {
+        const follows = last !== -1 && last === number - 1;
         entry = scope === undefined ? mountIn(page, program, values, owner)!
-          : scope.creations.within(`${scope.id}r${number}v`, () => mountIn(page, program, values, owner)!);
+          : scope.build(`r${number}v`, () => mountIn(page, program, values, owner)!, follows);
+        last = entry.view.oneNode ? number : -1;
         written = entry.view.html;
         instances = true;
       }
-      html += open + written;
+      html += written;
       rows.push({ identity, number, program, entry });
     }
     slot.rows = instances ? rows : null;
@@ -1308,7 +1305,7 @@ export class TextView {
   private inRegion(k: number, slot: TextSlot, value: unknown, indexed: boolean): string {
     this.dropChild(slot);
     this.dropRows(slot);
-    const region = slot.region ??= new ViewRegion(ownerIn(this.owner, this.within(k)), indexed, slot.scope, '');
+    const region = slot.region ??= new ViewRegion(ownerIn(this.owner, this.within(k)), indexed, slot.scope?.whole, '');
     region.write(value);
     return this.regionHtml(region);
   }
@@ -1330,8 +1327,8 @@ export class TextView {
         return index < 0 ? text : this.end(text, index);
       }
       const owner = ownerIn(this.owner, this.within(k));
-      const { creations } = this.page;
-      regions = parts.map(() => new ViewRegion(owner, true, creations === undefined ? undefined : reserveIn(creations), ''));
+      const { numbers } = this.page;
+      regions = parts.map(() => new ViewRegion(owner, true, numbers?.reserve(), ''));
       (this.fused ??= [])[k] = regions;
     }
     for (let at = 0; at < regions.length; at++) {
@@ -1347,9 +1344,8 @@ export class TextView {
   }
 
   /** A conditional at hole `k` showing branch `index` (`viewCond`). */
-  cond(k: number, suffix: string, index: number, branches: readonly (TextProgram | null)[]): string {
-    const { page, owner } = this;
-    const cond = (this.conds ??= [])[k] ??= new TextCond(page.creations);
+  cond(k: number, index: number, branches: readonly (TextProgram | null)[]): string {
+    const cond = (this.conds ??= [])[k] ??= new TextCond(this.page.numbers, this.inside(k));
     if (index === cond.current) {
       cond.branch?.refresh();
     } else {
@@ -1357,9 +1353,11 @@ export class TextView {
       cond.branch = null;
       cond.current = index;
       const program = branches[index] ?? null;
-      if (program !== null) cond.branch = buildInScope(cond.scope, `b${index}`, () => this.branch(program, k));
+      if (program !== null) {
+        cond.branch = cond.scope === undefined ? this.branch(program, k) : cond.scope.build(`b${index}`, () => this.branch(program, k));
+      }
     }
-    return page.printer.range(`aw:g:${owner.id}${suffix}`, cond.openId, cond.closeId, cond.branch?.html ?? '', page.markers);
+    return cond.branch?.html ?? '';
   }
 
   /** A view of `program`, which reads what it shows from the scope it was made in. */
@@ -1405,12 +1403,14 @@ export class TextView {
       const owner = ownerIn(this.owner, namespace);
       if (flat !== null && plan === null) {
         plan = page.printer.plan(flat.template, flat.svg ? 'svg' : namespace);
-        suffix = `:0${plan.roots[0]!}-->`;
+        suffix = `${plan.roots[0]!}-->`;
       }
 
       const kept = slot.rows === null ? null : new KeptRows(slot.rows);
       const rows: TextRow[] = [];
-      const head = scope === undefined ? '' : `<!--[${scope.id}r`;
+      const head = scope?.first('r');
+      // The index of the row just written, when it holds no instance (`NEXT_ROW`).
+      let last = -1;
       let html = '';
       const length = readListLength(items);
       for (let index = 0; index < length; index++) {
@@ -1423,8 +1423,13 @@ export class TextView {
           const written = captured === null ? (flat as FlatRow).print(plan!, item, index)
             : (flat as FlatProgram).print(plan!, this, captured, 0);
           if (written !== null) {
-            html += scope === undefined ? written : `${head}${index}${suffix}${written}`;
-            if (scope !== undefined) scope.creations.cloned = true;
+            if (head === undefined) {
+              html += written;
+              continue;
+            }
+            html += (last === index - 1 && last !== -1 && plan!.oneNode ? NEXT_ROW : `${head}${index}${suffix}`) + written;
+            last = plan!.oneNode ? index : -1;
+            page.numbers!.cloned = true;
             continue;
           }
         }
@@ -1435,15 +1440,18 @@ export class TextView {
         const reads = pauseReads(page.tracking);
         const { opened, nested } = page;
         if (row === undefined) {
-          const entry = buildInScope(scope, `r${index}`, () => new ProgramEntry(program!, values, owner, page));
+          const make = () => new ProgramEntry(program!, values, owner, page);
+          const entry = scope === undefined ? make() : scope.build(`r${index}`, make, last !== -1 && last === index - 1);
           row = { identity, number: index, program: null, entry };
         } else {
+          row.entry!.view.after(last !== -1 && last === row.number - 1);
           (row.entry as ProgramEntry).give(values);
         }
         page.nested = nested + page.opened - opened;
         resumeReads(page.tracking, reads);
         parts.push(html, row.entry!.view);
         html = '';
+        last = row.entry!.view.oneNode ? row.number : -1;
         rows.push(row);
       }
       parts.push(html);
@@ -1467,22 +1475,20 @@ export class TextView {
     const namespace = this.within(k);
     if (flat !== null) {
       const plan = page.printer.plan(flat.template, flat.svg ? 'svg' : namespace);
-      const { creations } = page;
       const html = flat.print(plan, this, values, 0);
       if (html !== null) {
-        if (creations === undefined) return slot.html = html;
-        if (slot.taken === null) {
-          creations.cloned = true;
-          slot.taken = [creations.next()];
-          for (let site = 0; site < flat.sites; site++) slot.taken.push(creations.next());
-        }
-        return slot.html = `<!--[${slot.taken[0]!}${plan.roots[0]!}-->${html}`;
+        if (page.numbers === undefined) return slot.html = html;
+        slot.taken ??= page.numbers.place(this.inside(k), flat.sites + 1);
+        page.numbers.cloned = true;
+        slot.mark ??= `<!--${page.numbers.at(slot.taken, () => page.numbers!.claim())}${plan.roots[0]!}-->`;
+        return slot.html = slot.mark + html;
       }
     }
     const mount = () => slot.child = new ProgramEntry(program, values, ownerIn(this.owner, namespace), page);
     const reads = pauseReads(page.tracking);
-    if (slot.taken === null) mount();
-    else withNumbers(page, slot.taken, mount);
+    if (page.numbers === undefined) mount();
+    else if (slot.taken !== null) page.numbers.at(slot.taken, mount);
+    else page.numbers.follow(this.inside(k), mount);
     page.nested = nested + page.opened - opened;
     resumeReads(page.tracking, reads);
     return slot.child!.view.html;
@@ -1732,9 +1738,11 @@ class TextWrites implements WriteBatch {
 const TEXT_ROOT: TextPlan = {
   statics: ['', ''],
   roots: [''],
+  oneNode: false,
   element: () => { throw new Error('auwla: a text has no element; this is a compiler bug'); },
   classTag: () => '',
   n: (_k, inherited) => inherited ?? 'html',
+  inside: () => false,
 };
 
 /** The branch of a conditional that shows its selector's value (`valueBranch`). */
@@ -1745,8 +1753,7 @@ export function textBranch(read: () => unknown): TextProgram {
   };
 }
 
-const VALUE = '<!--aw:value-->';
-const LIST = '<!--aw:list-->';
+/** In front of a server page's HTML, whose numbers are its own (`adoption.ts`, `isPageAnchor`). */
 const PAGE = '<!--aw:page-->';
 const NO_VALUES: readonly unknown[] = Object.freeze([]);
 /** Stands in until a component is its own owner. */

@@ -27,6 +27,7 @@ import {
   numberedDocument,
   prepareRequestModuleStates,
   serverCreations,
+  TextNumbers,
   serverPageHead,
   valueComponent,
   type ServerHeadTag,
@@ -87,7 +88,7 @@ const SHELL: RenderSettlement = Object.freeze({ status: 'shell' });
 const NOOP_SCHEDULER = (): void => {};
 /** Rendering that keeps writing what it reads ends after this many (`MAX_ENTITY_RENDERS_PER_COMMIT`). */
 const MAX_TEXT_PASSES = 13;
-const CREATION_NUMBERS = /<!--\[[^>]*-->/g;
+const CREATION_NUMBERS = /<!--[[.][^>]*-->/g;
 let sessionSequence = 0;
 
 /**
@@ -167,9 +168,9 @@ export class RenderSession {
   ) {
     this.rootId = serverRootId(component);
     // HTML a browser adopts numbers what the program creates (`runtime/src/adoption.ts`).
-    const creations = options.markers === true && options.initialKey === undefined
-      ? serverCreations(this.creationIds)
-      : undefined;
+    const numbered = options.markers === true && options.initialKey === undefined ? serverCreations(this.creationIds) : undefined;
+    // A page written as text writes them shorter, and those of a view inside it as ever.
+    const creations = numbered !== undefined && this.asksForText ? new TextNumbers(numbered.note) : numbered;
     this.creations = creations;
     this.applicationRuntime = createApplicationRuntime(`ssr-${++sessionSequence}`, {
       mode: tier.mode,
@@ -327,15 +328,21 @@ export class RenderSession {
    */
   private mountText(component: ServerComponent): Node | null {
     const { text } = this.options;
-    if (text === undefined || text === false || rendersNodes(this.tier.document)) return null;
+    if (text === undefined || text === false || !this.asksForText) return null;
     // Initial bindings name the page's empty texts, which only a view prints.
     if (this.initialDelivery !== undefined && this.initialDelivery.browser !== 'none') return null;
     const root = text === true ? { component, props: undefined } : { component: text.component, props: text.props() };
-    const page = openTextPage(this.applicationRuntime, TEXT_PRINTER, this.markers, this.creations);
+    const page = openTextPage(this.applicationRuntime, TEXT_PRINTER, this.markers, this.creations as TextNumbers | undefined);
     this.textRoot = this.numbering(() => mountTextRoot(page, root.component, this.rootId, root.props));
     if (this.textRoot !== null) this.writeText();
     // A text view answers what the session and a region ask of a server's node.
     return this.textRoot as unknown as Node | null;
+  }
+
+  /** Whether the page is to be written as text, when its program can be. */
+  private get asksForText(): boolean {
+    const { text } = this.options;
+    return text !== undefined && text !== false && !rendersNodes(this.tier.document);
   }
 
   private numbering<T>(write: () => T): T {

@@ -9,7 +9,7 @@
 import type {
   FlatRenderList, TemplateNode, TextElement, TextPlan, TextPrinter, TextTemplate, ViewRegion,
 } from '@auwla/runtime';
-import { classValue } from '@auwla/runtime/server';
+import { classValue, NEXT_ROW } from '@auwla/runtime/server';
 import { escapeAttribute, escapeHtml, rawText, tagInfo, ViewElement, type TagInfo } from './element-record';
 import {
   flat, HTML_NAMESPACE, madeWrapperMark, planFor, regionContent, rowHtml, staticElement, SVG_NAMESPACE, textOfHtml, writtenText,
@@ -91,7 +91,7 @@ function compileText(template: TextTemplate, namespace: 'html' | 'svg'): TextPla
     return Array.isArray(root) ? suffix + madeWrapperMark(root[0]) : suffix;
   });
   if (holes.length !== cuts.length) throw new Error('auwla: a text template has fewer nodes than its program; this is a compiler bug');
-  return new Plan(statics.map(flat), roots, holes);
+  return new Plan(statics.map(flat), roots, roots.length === 1 && roots[0] === '' && Array.isArray(template.roots[0]), holes);
 }
 
 class Plan implements TextPlan {
@@ -104,6 +104,7 @@ class Plan implements TextPlan {
   constructor(
     readonly statics: readonly string[],
     readonly roots: readonly string[],
+    readonly oneNode: boolean,
     private readonly holes: readonly Hole[],
   ) {}
 
@@ -130,6 +131,10 @@ class Plan implements TextPlan {
 
   n(k: number, inherited: 'html' | 'svg' | undefined): 'html' | 'svg' {
     return this.holes[k]!.content ?? inherited ?? 'html';
+  }
+
+  inside(k: number): boolean {
+    return this.holes[k]!.content !== null;
   }
 }
 
@@ -206,29 +211,25 @@ export const TEXT_PRINTER: TextPrinter = {
   },
   text: writtenText,
   region: (region: ViewRegion, markers) => regionContent(region, markers, false),
-  row: (captured, id, namespace, markers) => rowHtml(captured, id, namespace, markers, false),
-  flatRows(rows: FlatRenderList, scope, namespace, markers) {
+  row(captured, first, id, namespace, markers) {
+    const { print } = captured.program;
+    // One a view prints writes its own number.
+    if (first === undefined || print!.write === undefined) return rowHtml(captured, id, namespace, markers, false);
+    return `${first}${planFor(print!, namespace).suffix}-->${rowHtml(captured, undefined, namespace, markers, false)}`;
+  },
+  flatRows(rows: FlatRenderList, first, namespace, markers) {
     const { count, stride, values } = rows;
     const print = rows.program.print!;
     const write = print.write!;
     const plan = planFor(print, namespace);
     // A record answers the Element API the browser's setters use (`element-record.ts`).
     const element = plan.element as unknown as Parameters<typeof write>[3];
-    const open = markers ? '<!--aw:value-->' : '';
-    const head = scope === undefined ? open : `${open}<!--[${scope}r`;
-    const tail = scope === undefined ? '' : `v:0${plan.suffix}-->`;
     let html = '';
     for (let row = 0, offset = 0; row < count; row++, offset += stride) {
-      const written = write(values, plan.statics, writtenText, element, markers, plan.classTag, offset);
-      html += scope === undefined ? head + written : `${head}${row}${tail}${written}`;
+      if (first !== undefined) html += row === 0 || plan.suffix !== '' ? `${first}${row}v${plan.suffix}-->` : NEXT_ROW;
+      html += write(values, plan.statics, writtenText, element, markers, plan.classTag, offset);
     }
     return html;
-  },
-  range(label, openId, closeId, html, markers) {
-    const open = markers && !label.includes('-->') && !label.endsWith('-') ? `<!--${label}-->` : '';
-    const close = markers ? '<!--/aw-->' : '';
-    if (openId === undefined) return open + html + close;
-    return numbered(openId, open) + html + numbered(closeId!, close);
   },
   // Only this module makes a text program's records.
   options: (select, html) => chooseOptions(select as unknown as ViewElement, html),
@@ -236,8 +237,3 @@ export const TEXT_PRINTER: TextPrinter = {
   textOf: textOfHtml,
   elements: topElements,
 };
-
-/** A creation's number in front of what it prints. */
-function numbered(id: string, html: string): string {
-  return html === '' ? `<!--[${id}/-->` : `<!--[${id}-->${html}`;
-}

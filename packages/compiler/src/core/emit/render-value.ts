@@ -9,7 +9,7 @@ import type { SiteNotes } from './site-notes';
 import { emitNodes, inheritedNodes } from './template';
 import { emitPrintedFill, type PrintedFill, type PrintedListInfo } from './printed-fill';
 import { emitSites } from './sites';
-import { emitFlatProgram, emitTextProgram, type RegionNames } from './text';
+import { emitFlatProgram, emitTextProgram } from './text';
 
 export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, evaluation: SiteEvaluation, notes?: SiteNotes) {
   const program = names.fresh('_renderProgram');
@@ -48,7 +48,6 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
   // every site's DOM write is emitted once instead of twice.
   const unified = !names.server && !sourceValues && notes === undefined && canUnifyRenderValue(plan.sites);
   const unifiedInit = unified ? names.fresh('_init') : undefined;
-  const regions: RegionNames = new Map();
   const sites = emitSites(
     { sites: plan.sites, siteInputs: new Map(), dynamicSites: new Set() },
     {
@@ -69,7 +68,6 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
       replacements: new Map(),
       ref: slots.ref,
       hole: slots.hole,
-      regions,
     },
   );
   // A server view is the one node that carries every root.
@@ -127,10 +125,10 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
   if (printed !== null) addPrint(declaration, slots.template!, printed);
   if (names.server) {
     addProperty(declaration, 'text', emitTextProgram(shape, { sites: plan.sites }, {
-      names, runtime, values, regions, versions: new Map(), replacements: new Map(), evaluation,
+      names, runtime, values, versions: new Map(), replacements: new Map(), evaluation,
     }, { values }));
     const flat = emitFlatProgram(shape, { sites: plan.sites }, {
-      names, runtime, regions, versions: new Map(), replacements: new Map(), evaluation,
+      names, runtime, versions: new Map(), replacements: new Map(), evaluation,
     });
     if (flat !== null) addProperty(declaration, 'flat', flat);
   }

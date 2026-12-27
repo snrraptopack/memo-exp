@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { render } from '../src/index';
+import { wholeNumbers } from '../../../test-support/page-numbers';
 import { compileFixture } from './parity-harness';
 
 type App = Parameters<typeof render>[0];
@@ -30,7 +31,7 @@ async function bothWays(source: string): Promise<readonly [views: string, text: 
     // Module state is the program's own: each way gets a fresh module.
     const { serverModule } = await compileFixture(`text-${fixtures++}`, source, { routedEnvironment: 'server' });
     const { html } = await render(serverModule.App as App, { mode: 'resolve', markers: true, text, fetch: answers });
-    return html.replace(/(?:text-|suspend|content|pending|error)\d+/g, '#');
+    return wholeNumbers(html).replace(/(?:text-|suspend|content|pending|error)\d+/g, '#');
   };
   return [await written(false), await written(true)];
 }

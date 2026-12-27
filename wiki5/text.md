@@ -2,7 +2,7 @@
 
 An experiment on branch `experiment/text-ssr` (2026-12-27). A server page that is sent once it is
 complete is written as HTML text while its components run, instead of into views that are printed
-afterwards. The HTML is the same, so nothing changes for a browser.
+afterwards. What it shows is the same, and its numbers are shorter ("The numbers in the HTML").
 
 ## Why
 
@@ -76,6 +76,32 @@ The first version kept what a site gave by the page's clocks instead. A review (
 faults of that: a call that had written state kept its first value for good, a writing getter ran for
 every pass, and one request held back the others (`server/tests/text-evaluation.test.ts`).
 
+## The numbers in the HTML
+
+A browser takes the server's node for each node its program creates, by number
+(`../wiki/compiler/delivery.md`, "Adopting existing nodes"). As views write them, a nested page is mostly
+numbers and region comments: 88% of a recursive tree. Text writes less, which the browser completes as it
+collects the nodes (`runtime/src/text-numbers.ts`, `adoption.ts`):
+
+- **Nothing a browser makes itself.** A region's comments, a slot's comment and an empty text hold nothing
+  from the server. Only a page that streams needs the regions, to fill them later.
+- **A number is written from the numbered element around it**, whose region it would repeat:
+  `<!--.4b0-->` inside the element `3b0:2v:0` is `3b0:2v:4b0:0`. The first node of a region leaves out `:0`.
+- **A row after another is `<!--.-->`**, when each is one element.
+
+A view shown inside such a page writes whole numbers (`<!--[3b0:2v:0-->`), as a page that streams does.
+
+| | HTML, before → now | gzip, before → now | gzip without any comment |
+|---|---:|---:|---:|
+| Table, 200 rows | 17,148 → 15,861 | 1,371 → 982 | 942 |
+| 100 cards with state | 27,293 → 14,043 | 2,239 → 723 | 641 |
+| Tree, 121 nested | 35,944 → 5,981 | 2,024 → 465 | 378 |
+| Todo list | 5,769 → 3,022 | 734 → 399 | 369 |
+| Data page, 50 rows | 4,280 → 3,163 | 632 → 503 | 447 |
+
+Every compiler case is adopted from such a page and has to take each of its nodes
+(`compiler/tests/harness/compilers.ts`; `DELIVERED=views` adopts the other kind).
+
 ## What is covered
 
 Everything a page sent whole can show. Noted on 2026-12-27 over the compiler's 1,092 cases and the
@@ -104,7 +130,7 @@ server, router, data, JSX+ and Vite suites: no page fell back to an ordinary mou
 
 `decisions.md` (2026-12-11) chose one server path so that two could not drift. This adds a second, so the
 two are compared: `compiler/tests/delivery/views.test.ts` renders every compiler case both ways and
-wants the same HTML, creation numbers included. `server/tests/text-pages.test.ts` does it for what needs
+wants the same HTML with the same numbers, written whole (`test-support/page-numbers.ts`). `server/tests/text-pages.test.ts` does it for what needs
 a server's data and for rendering that writes state. One compiler case differs and is named there
 (`WRITES_WHILE_RENDERING`): the text shows what a browser shows, and the view does not.
 

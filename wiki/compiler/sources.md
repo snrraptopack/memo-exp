@@ -258,6 +258,9 @@ All paths below are under `packages/compiler/`. This is test code only.
   static part showed at once with only its data pending (case "a suspended element given a new key
   is prepared again behind the pending policy"). A route region keys its content this way, so a new
   param prepares a suspended page again.
+- A `suspend` region woken by a write asks whether anything it read changed before it evaluates its
+  content again (2026-12-27). A write to a module wakes every reader of what the module derives, so content
+  that writes such state woke itself for ever (`server/tests/text-evaluation.test.ts`).
 - A `suspend` region prepares its active subtree off-screen and publishes together on initial mount.
   Its refs/effects run only on publication. Inactive branches and unused sources
   do not block publication. Child-owned sources and sources consumed by active

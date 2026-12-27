@@ -138,8 +138,6 @@ export interface SitesContext {
    * `let _init = true;` flag used to run mount and update through one `_sync()` function.
    */
   readonly unifiedBranchInit?: string;
-  /** In a server program, takes each conditional's region name, which its text program prints too (`text.ts`). */
-  readonly regions?: Map<Site, string>;
 }
 
 /** The update block the next site with the same inputs joins. */
@@ -813,7 +811,6 @@ export function emitSites(
     let condMountBody: Statement[] | null = null;
     if (site.kind === 'conditional') {
       region = names.fresh('_conditional');
-      context.regions?.set(site, region);
       // A server view holds the region as a record in the placeholder's hole (`viewCond`).
       const condHole = context.hole?.(site.node) ?? null;
       const inherited = context.namespace ?? stringLiteral(site.namespace);

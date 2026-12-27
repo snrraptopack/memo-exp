@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { render } from '../src/index';
+import { wholeNumbers } from '../../../test-support/page-numbers';
 import { compileFixture } from './parity-harness';
 
 interface Page {
@@ -35,7 +36,7 @@ async function ran(source: string, text: boolean, timeout: number) {
   try {
     const { html, settlement } = await render(serverModule.App, { mode: 'resolve', markers: true, timeout, fetch, text });
     // Regions of suspended content are counted over the life of the module, not of the page.
-    return { status: settlement.status, html: html.replace(/edge-\d+|(?<=suspend|content|pending|error)\d+/g, ''), log: log.join(', ') };
+    return { status: settlement.status, html: wholeNumbers(html).replace(/edge-\d+|(?<=suspend|content|pending|error)\d+/g, ''), log: log.join(', ') };
   } catch (error) {
     return { status: 'failed', html: String(error), log: log.join(', ') };
   }

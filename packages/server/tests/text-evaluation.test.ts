@@ -241,3 +241,34 @@ it.each([true, false])('ends when suspended content writes the state of a module
   const { html } = await render(serverModule.App, { mode: 'resolve', text, fetch });
   expect(html).toContain('<li>M<b>Ada</b></li>');
 });
+
+it.each([true, false])('ends when suspended content writes state beside what a request derives (text: %p)', async (text) => {
+  const { serverModule } = await compileFixture('evaluation-' + index++, `
+    import { $fetch, Group } from '@auwla/data';
+    const team = $fetch('/team');
+    const title = 'the ' + team.name;
+    let n = 0;
+    const label = (x) => 'l' + x;
+    const counter = { get next() { n++; return 'V'; } };
+    function Leaf({ x }) { return <i>{x}</i>; }
+    export function App() {
+      const user = $fetch('/user');
+      return <main>
+        <Group suspend pending={() => <b>wait</b>}><Leaf x={label(counter.next)} /></Group>
+        <Leaf x={label(title)} /><Leaf x={user.name} />
+      </main>;
+    }`, { routedEnvironment: 'server' });
+  const { html } = await render(serverModule.App, { mode: 'resolve', text, fetch: answers });
+  expect(html.replace(/\s+/g, ' ')).toContain('<i>lV</i><i>lthe Ada</i><i>Ada</i>');
+});
+
+it.each([true, false])('gives suspended content what a module derives from its request (text: %p)', async (text) => {
+  const { serverModule } = await compileFixture('evaluation-' + index++, `
+    import { $fetch, Group } from '@auwla/data';
+    const team = $fetch('/team');
+    const title = 'the ' + team.name;
+    function Leaf({ x }) { return <i title={x}>{x}</i>; }
+    export function App() { return <main><Group suspend><Leaf x={title} /><Leaf x="k" /></Group></main>; }`, { routedEnvironment: 'server' });
+  const { html } = await render(serverModule.App, { mode: 'resolve', text, fetch: answers });
+  expect(html).toBe('<main><i title="the Ada">the Ada</i><i title="k">k</i></main>');
+});

@@ -21,7 +21,7 @@ import { emitNodes, type ViewHole } from './template';
 import { emitPrintedFill } from './printed-fill';
 import { emitSites, renderOwner, type SitesContext } from './sites';
 import { addProperty, buildPrintSpec, siteValue } from './render-value';
-import { emitFlatProgram, emitTextProgram, type RegionNames } from './text';
+import { emitFlatProgram, emitTextProgram } from './text';
 import { findAll } from '../syntax';
 import { destructuredProps, memberPropAccesses } from '../../features/components/plan';
 import { needsPropertyName } from '../../features/components/dom';
@@ -439,7 +439,6 @@ export class RowComponents {
     const slots = emitNodes(component.template, component.sites, {
       names, runtime, document, namespace,
     });
-    const regions: RegionNames = new Map();
     const emitted = emitSites(
       {
         sites: component.sites,
@@ -451,7 +450,6 @@ export class RowComponents {
         localListeners: call.localListeners, owner, rowComponents: this,
         versions: new Map(), replacements: handlers.replacements,
         ref: slots.ref, hole: slots.hole, rows: true, once: undefined,
-        regions,
         ...(needsLeafComp ? { leafRerun: rerun } : {}),
       },
     );
@@ -498,7 +496,7 @@ export class RowComponents {
     }
     if (names.server) {
       addProperty(decl, 'text', emitTextProgram(component.template, { sites: component.sites }, {
-        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, regions, evaluation: this.evaluation,
+        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, evaluation: this.evaluation,
       }, {
         row: true,
         values: nextValues,
@@ -512,7 +510,7 @@ export class RowComponents {
         unused: declaredNames(component.setup),
       }));
       const flat = component.mutations.length > 0 ? null : emitFlatProgram(component.template, { sites: component.sites }, {
-        names, runtime, replacements: handlers.replacements, versions: new Map(), regions, evaluation: this.evaluation,
+        names, runtime, replacements: handlers.replacements, versions: new Map(), evaluation: this.evaluation,
       }, (given, offset) => [
         ...propDeclarations.flatMap((entry) => declaredNames([entry]).map((local) => statement('let $$local;', { local }))),
         // `receive` reads a whole capture: a value shown alone starts at 0.
@@ -635,12 +633,10 @@ export class RowComponents {
     const handlers = emitMutations(component.mutations, new Map(), names, runtime, null, replacements, {
       notifiers: new Map(component.state.map((binding) => [binding, invalidate])),
     });
-    const regions: RegionNames = new Map();
     const context: SitesContext = {
       names, runtime, batch, entity, id, document, namespace, localListeners, owner,
       rowComponents: this,
       versions: new Map(), replacements: handlers.replacements, ref: () => '', rows: true,
-      regions,
     };
     const sites = withScalarText(component.sites, scalarText);
 
@@ -734,7 +730,7 @@ export class RowComponents {
     if (names.server) {
       const values = names.fresh('_values');
       const program = emitTextProgram(component.template, { sites }, {
-        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, regions, evaluation: this.evaluation,
+        names, runtime, replacements: handlers.replacements, versions: new Map(), rowComponents: this, evaluation: this.evaluation,
       }, {
         row: true,
         values,
@@ -759,7 +755,7 @@ export class RowComponents {
       });
       this.declarations.push(statement('const $$name = $$program;', { name: factory.text, program }));
       const flat = !positional || component.mutations.length > 0 ? null : emitFlatProgram(component.template, { sites }, {
-        names, runtime, replacements: handlers.replacements, versions: new Map(), regions, evaluation: this.evaluation,
+        names, runtime, replacements: handlers.replacements, versions: new Map(), evaluation: this.evaluation,
       }, (given, offset) => [
         ...positionalParams.map((local, index) => statement('let $$local = $$given[$$offset + $$index];', {
           local, given, offset, index: numberLiteral(index),

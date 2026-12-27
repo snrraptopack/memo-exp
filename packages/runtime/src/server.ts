@@ -28,3 +28,4 @@ export { initialBootstrapDescriptor, readInitialBootstrap } from './initial-deli
 export type { InitialBootstrap } from './initial-delivery';
 export { numberedDocument, serverCreations } from './adoption';
 export type { Creations } from './adoption';
+export { NEXT_ROW, TextNumbers } from './text-numbers';

@@ -20,6 +20,7 @@ import { renderToString } from '@auwla/server';
 import { createDataRuntime, setActiveDataRuntime } from '@auwla/data';
 import { compileModules } from '../../src';
 import { installedResolver } from '../harness/installed';
+import { wholeNumbers } from '../../../../test-support/page-numbers';
 // Also installs the cases' `defer`, as the harness does.
 import { asServer, type Case } from '../harness/case';
 
@@ -118,8 +119,10 @@ collected.forEach(({ file, name, testCase }, index) => {
     try {
       const { marked, plain, mounted, text } = await serverHtml(`${run}/${index}`, testCase);
       // A page written as text is the same page (`core/emit/text.ts`, `wiki5/text.md`).
-      if (name === WRITES_WHILE_RENDERING) expect(text).toBe(marked.replace('0:0:0:0', '1:0:0:0'));
-      else expect(text).toBe(marked);
+      // It leaves out what a browser makes itself and shortens its numbers, which are the same ones.
+      const expected = name === WRITES_WHILE_RENDERING ? marked.replace('0:0:0:0', '1:0:0:0') : marked;
+      expect(wholeNumbers(text)).toBe(wholeNumbers(expected));
+      expect(text.length).toBeLessThanOrEqual(expected.length);
       expect(plain).toBe(marked.replace(COMMENTS, ''));
       // A row printed from its values is what its mount prints, numbers and all.
       expect(marked).toBe(mounted);

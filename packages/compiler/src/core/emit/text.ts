@@ -38,9 +38,6 @@ import { untrackedRoutes, type RowComponents } from './row-list';
 import { siteKey, writeValue, type SitesContext } from './sites';
 import { describe, inheritedNodes } from './template';
 
-/** The name each conditional's region has in its ordinary program, which the page's comments carry. */
-export type RegionNames = Map<Site, string>;
-
 /** The sites a program shows, and those whose value converts itself with the program's code (`SitesPlan`). */
 export interface TextSites {
   readonly sites: readonly Site[];
@@ -50,7 +47,6 @@ export interface TextSites {
 export interface TextContext extends Pick<SitesContext, 'names' | 'runtime' | 'replacements' | 'versions' | 'source' | 'sourceValues' | 'module' | 'printedLists'> {
   /** The variable holding the text view the program prints for. */
   readonly view: string;
-  readonly regions: RegionNames;
   /** The captured values of a stored JSX value, evaluated where it was written. */
   readonly values?: string;
   readonly once?: EmitOnce;
@@ -567,10 +563,8 @@ function emitConditional(
   // Only what selects the branch: each branch guards its own sites.
   const choice = guarded(site.expression, source === undefined ? selected : expression('$$view.choice($$selected)', { view, selected }),
     context, site.selectorInputs.some((input) => context.evaluation.acts(input)));
-  const region = context.regions.get(site);
-  if (region === undefined) throw new Error('auwla: a conditional printed as text has no ordinary program; this is a compiler bug');
-  const shown = expression(`$$view.cond($$k, $$suffix, ${indexOnly ? '$$chosen' : '$$chosen.index'}, $$branches)`, {
-    view, k: numberLiteral(nodes.hole(site.node)), suffix: stringLiteral(`:${region}`), chosen, branches,
+  const shown = expression(`$$view.cond($$k, ${indexOnly ? '$$chosen' : '$$chosen.index'}, $$branches)`, {
+    view, k: numberLiteral(nodes.hole(site.node)), chosen, branches,
   });
   return [
     statement('$$chosen = $$choice;', { chosen, choice }),

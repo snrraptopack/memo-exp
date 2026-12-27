@@ -107,7 +107,7 @@ export function emitTextComponent(parts: TextComponentParts): Node {
 export function emitInertText(plan: ComponentPlan, names: Names, runtime: string, id: string, evaluation: SiteEvaluation): Node {
   const view = names.fresh('_view');
   const emitted = emitText(plan.template, plan, {
-    names, runtime, view, versions: new Map(), replacements: new Map(), regions: new Map(), whole: true, evaluation,
+    names, runtime, view, versions: new Map(), replacements: new Map(), whole: true, evaluation,
   });
   return textBlock(id, [
     ...opening(view, id),

@@ -13,7 +13,7 @@ import { withoutUnusedLocals } from './locals';
 import { Names, type ComponentBitmask } from './names';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes } from './template';
-import { emitText, type RegionNames } from './text';
+import { emitText } from './text';
 import { emitInertText, emitTextComponent, propsParameter, withText } from './text-component';
 import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
@@ -359,10 +359,8 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
       }, text);
     let emitted: Node;
     if (names.server) {
-      // The ordinary program first: its names are the browser's, whose regions the page's comments name.
-      const regions: RegionNames = new Map();
-      emitted = emit({ regions });
-      withText(emitted, emit({ regions, print: { props: propsParameter(emitted) } }));
+      emitted = emit();
+      withText(emitted, emit({ props: propsParameter(emitted) }));
     } else {
       emitted = emit();
     }
@@ -462,11 +460,8 @@ function emitComponent(
     readonly module: import('../syntax').Module;
     readonly printedLists?: ReadonlyMap<Node, PrintedListInfo>;
   },
-  /**
-   * In a server program, the ordinary program's conditional region names. `print` then emits the
-   * component's text program instead, a block at the start of the ordinary one (`text.ts`).
-   */
-  text?: { readonly regions: RegionNames; readonly print?: { readonly props: string } },
+  /** Emits the component's text program instead, a block at the start of the ordinary one (`text.ts`). */
+  text?: { readonly props: string },
 ): Node {
   const document = names.fresh('_document');
   const id = names.of(plan.fn, '_id');
@@ -490,7 +485,7 @@ function emitComponent(
     || plan.sources !== undefined;
   const needsBatch = plan.state.length > 0 || ownsWork;
   if (inert(plan, ownsWork || helperCleanups)) {
-    return text?.print === undefined ? emitInert(plan, names, runtime, id, parent) : emitInertText(plan, names, runtime, id, rowComponents.evaluation);
+    return text === undefined ? emitInert(plan, names, runtime, id, parent) : emitInertText(plan, names, runtime, id, rowComponents.evaluation);
   }
   const batch = needsBatch || sourceFlow ? names.fresh('_writes') : null;
   const update = names.fresh('_update');
@@ -663,7 +658,7 @@ function emitComponent(
   const reached = [...new Set(plan.deferred.values())].map(() => names.fresh('_reached'));
   const memos = emitMemos(plan, versions, names, effects.replacements, replay.replacements, takeovers, runtime, trackKeys,
     // A text program asks its derivations whether they changed; nothing has to tell it.
-    batch === null || text?.print !== undefined ? undefined : { batch, entity },
+    batch === null || text !== undefined ? undefined : { batch, entity },
     { statements: plan.deferred, flags: reached }, sources.values,
     readiness.blocked, readiness.changed, bitmask);
   const once = (statements: readonly Statement[]): Statement[] => {
@@ -695,10 +690,10 @@ function emitComponent(
     ...writes.declarations,
     ...replay.declarations,
   ];
-  if (text?.print !== undefined) {
+  if (text !== undefined) {
     const view = names.fresh('_view');
     const emitted = emitText(plan.template, plan, {
-      names, runtime, view, versions, replacements: effects.replacements, regions: text.regions, once, rowComponents,
+      names, runtime, view, versions, replacements: effects.replacements, once, rowComponents,
       evaluation: rowComponents.evaluation, bitmask, siteInputs: plan.siteInputs,
       module: printedListContext?.module, printedLists: printedListContext?.printedLists,
       select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
@@ -709,7 +704,7 @@ function emitComponent(
       names, runtime, view, id, update, scope, setupFrame, updateFrame, bitmask, versions, trackKeys, emitted,
       batch: batch ?? names.fresh('_writes'), entity,
       declarations: [
-        statement('const $$own = $$given;', { own: props.parameter, given: text.print.props }),
+        statement('const $$own = $$given;', { own: props.parameter, given: text.props }),
         ...declarations(false),
       ],
       roots: plan.mutationRoots,
@@ -742,7 +737,6 @@ function emitComponent(
     unifiedMask,
     select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
     source: sourceContext,
-    regions: text?.regions,
   });
   const needsScope = !(plan.quietScope === true
     && groups.length === 0

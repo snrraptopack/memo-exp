@@ -49,6 +49,8 @@ export interface Entity {
   childCount?: number;
   /** @internal Detached activation owner, propagated through child creation. */
   preparation?: RenderPreparationOwner;
+  /** A request it read while it was prepared has ended (`preparation.ts`): it is to render whatever else it follows. */
+  answered?: boolean;
 }
 
 /** @internal Lifecycle interception used by detached subtree preparation. */
