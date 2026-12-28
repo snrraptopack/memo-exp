@@ -1656,6 +1656,61 @@ it('sends a form on Enter, as its button does', () => {
   expect(heard).toEqual([button]);
 });
 
+it('tells of a change on Enter, before the form is sent, and not again as the field is left', () => {
+  const { view } = pageWithView();
+  const form = html('form', '', view);
+  const field = html('input', '', form);
+  const heard: string[] = [];
+  for (const type of ['keydown', 'change', 'submit']) {
+    form.addEventListener(type, () => { heard.push(type); });
+  }
+  happen(fake(field), 'focus');
+  happen(fake(field), 'input', { value: 'KQ7X' });
+  happen(fake(field), 'confirm', { value: 'KQ7X' });
+  expect(heard).toEqual(['keydown', 'change', 'submit']);
+  happen(fake(field), 'confirm', { value: 'KQ7X' });
+  happen(fake(field), 'blur');
+  expect(heard).toEqual(['keydown', 'change', 'submit', 'keydown', 'submit']);
+});
+
+it('gives a field the focus back that the desktop takes on Enter, and tells the app nothing of it', async () => {
+  stubGlobal('SystemInfo', { platform: 'windows' });
+  const { view } = pageWithView();
+  const field = html('input', '', view);
+  const heard: string[] = [];
+  for (const type of ['focus', 'blur', 'focusin', 'focusout']) {
+    field.addEventListener(type, () => { heard.push(type); });
+  }
+  const called: string[] = [];
+  stubGlobal('__InvokeUIMethod', (_element: unknown, method: string, _parameters: unknown, answered: (answer: { code: number }) => void) => {
+    called.push(method);
+    happen(fake(field), method);
+    answered({ code: 0 });
+  });
+  happen(fake(field), 'focus');
+  expect(heard).toEqual(['focus', 'focusin']);
+
+  // The desktop's Lynx: `confirm`, and `blur` in the same step.
+  happen(fake(field), 'confirm', { value: '' });
+  happen(fake(field), 'blur');
+  expect(called).toEqual(['focus']);
+  expect(heard).toEqual(['focus', 'focusin']);
+  expect(field.typing).toBe('here');
+
+  // The person leaves it a moment later, or the engine kept the focus and they leave it then.
+  happen(fake(field), 'confirm', { value: '' });
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  happen(fake(field), 'blur');
+  expect(called).toEqual(['focus']);
+  expect(heard).toEqual(['focus', 'focusin', 'blur', 'focusout']);
+
+  // A phone's field keeps it: a `blur` there is one that a handler asked for.
+  stubGlobal('SystemInfo', { platform: 'Android' });
+  happen(fake(field), 'confirm', { value: '' });
+  happen(fake(field), 'blur');
+  expect(called).toEqual(['focus']);
+});
+
 it('gives a field at least the height of its text, so that it can be as tall as the button beside it', () => {
   const css = '.own{padding:10px 12px}.least{padding:10px;min-height:60px}.fixed{height:44px}';
   const context = cssContext([css]);

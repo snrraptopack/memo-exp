@@ -13,7 +13,7 @@
  * https://lynxjs.org/next/api/elements/built-in/input
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
-import { isAndroid } from '../../lynx/platform';
+import { isPhone } from '../../lynx/platform';
 import { callMethod } from '../../lynx/tree/call-method';
 import { afterAnyFlush, afterFlush } from '../../lynx/tree/flush';
 import { listen } from '../../lynx/tree/listeners';
@@ -127,6 +127,54 @@ export function selectText(field: NativeNode, start: number, end: number): void 
   callMethod(field, 'setSelectionRange', { selectionStart: first, selectionEnd: last });
 }
 
+// ---- The focus after Enter -----------------------------------------------------------------------
+
+/** Lynx's name for a field that keeps the focus as Enter is pressed, and the keyboard open, as a browser's does. */
+const KEEPS_FOCUS = 'confirm-enter';
+
+/**
+ * The field that Enter was just pressed in, on a desktop whose Lynx does not know `KEEPS_FOCUS` yet: that of Lynxtron 0.x
+ * lets the focus go as soon as the handlers for Enter have run. `isLeft` says that it has.
+ */
+let entered: { readonly element: ElementRef; isLeft: boolean } | undefined;
+
+/** Enter was pressed. The field loses the focus in this same step or not at all, and a later `blur` is a real one. */
+function noteEnter(element: ElementRef): void {
+  if (isPhone()) {
+    return;
+  }
+  const now = { element, isLeft: false };
+  entered = now;
+  setTimeout(() => {
+    if (entered === now && !now.isLeft) {
+      entered = undefined;
+    }
+  }, 0);
+}
+
+/**
+ * Whether the field lost the focus to Enter. It gets it back at once, before anything the handlers asked for: a `blur()` or
+ * another field's `focus()` of theirs comes after this, and counts.
+ */
+function isLeftByEnter(element: ElementRef): boolean {
+  const now = entered;
+  if (now?.element !== element || now.isLeft) {
+    return false;
+  }
+  now.isLeft = true;
+  __InvokeUIMethod(element, 'focus', {}, () => {
+    if (entered === now) {
+      entered = undefined;
+    }
+  });
+  return true;
+}
+
+/** Whether this is the focus that `isLeftByEnter` gave back. */
+function isBackAfterEnter(element: ElementRef): boolean {
+  return entered?.isLeft === true && entered.element === element;
+}
+
 // ---- The elements --------------------------------------------------------------------------------
 
 /** The most text a field without `maxLength` takes, in Lynx's terms. */
@@ -153,14 +201,13 @@ const FIELD_ATTRIBUTES: Readonly<Record<string, { readonly native: string; read(
 
 /** `<input>` for a line of text, or `<textarea>`. The other controls of a form are boxes (`controls.ts`). */
 function textField(tag: 'input' | 'textarea'): NativeKind {
-  // A browser keeps the focus in a text field when Enter submits it. On Android the host's own field
-  // does too, and the keyboard stays open (`TextFieldUI.java`). The desktop's does not.
-  const keepsFocus = () => tag === 'input' && isAndroid();
-
   return {
     create(pageId) {
       const element = __CreateElement(tag, pageId);
       shownText.set(element, '');
+      if (tag === 'input') {
+        __SetAttribute(element, KEEPS_FOCUS, true);
+      }
       listen(element, 'selection', (event) => {
         const { selectionStart: start, selectionEnd: end } = (event.detail ?? {}) as { readonly selectionStart?: number; readonly selectionEnd?: number };
         // Less than 0 in a field that has no cursor.
@@ -185,21 +232,19 @@ function textField(tag: 'input' | 'textarea'): NativeKind {
         native: 'confirm',
         bubbles: true,
         more: { key: 'Enter', code: 'Enter', keyCode: 13, isComposing: false },
-        // Where the field lets the focus go on Enter, it takes it back once the app has handled that, after any `setValue`
-        // the handler caused. Unless the handler gave the focus to another, or took it away.
-        after(node) {
-          if (!keepsFocus() && node.typing === 'here') {
-            __InvokeUIMethod(node.element!, 'focus', {}, () => {});
-          }
-        },
+        before: noteEnter,
       },
-      focus: { native: 'focus' },
-      blur: { native: 'blur' },
+      focus: { native: 'focus', isEcho: isBackAfterEnter },
+      blur: { native: 'blur', isEcho: isLeftByEnter },
     },
     applyAttribute(element, name, value) {
       const attribute = FIELD_ATTRIBUTES[name];
       if (attribute !== undefined) {
         __SetAttribute(element, attribute.native, attribute.read(value));
+      }
+      if (name === 'enterkeyhint' && tag === 'textarea') {
+        // Such a key says it was pressed and makes no new line. Without the hint it has to make one.
+        __SetAttribute(element, KEEPS_FOCUS, value !== null);
       }
     },
     applyValue: setInputText,

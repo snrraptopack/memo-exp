@@ -28,8 +28,6 @@ export interface NativeEventSource {
   readonly more?: Readonly<Record<string, unknown>>;
   /** Whether `event` is only Lynx's echo of something the app did, which no handler should hear of. */
   isEcho?(element: ElementRef, event: ElementEvent, node: NativeNode): boolean;
-  /** What the element does once the handlers have run and the page has been flushed. */
-  after?(node: NativeNode): void;
 }
 
 export interface NativeKind {

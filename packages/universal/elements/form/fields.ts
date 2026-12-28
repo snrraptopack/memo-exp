@@ -190,11 +190,18 @@ export class Field {
     }
   }
 
-  /** The field has the focus, or has lost it: a text that is another by then has changed. */
+  /** The field has the focus, or has lost it. */
   focused(has: boolean): void {
     if (has) {
       this.textBefore = this.value;
-    } else if (this.value !== this.textBefore) {
+    } else {
+      this.finishText();
+    }
+  }
+
+  /** The person is done with the text, as they left the field or pressed Enter: one that is another by now has changed. */
+  finishText(): void {
+    if (this.value !== this.textBefore) {
       this.textBefore = this.value;
       this.node.fire('change', true);
     }

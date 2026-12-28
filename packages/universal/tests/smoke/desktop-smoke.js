@@ -80,7 +80,7 @@ const APPS = {
         typed: 'name Ama, on false, kind b, sent nothing, changes 1',
         agreed: 'name Ama, on true, kind b, sent nothing, changes 1',
         sent: 'name Ama, on true, kind b, sent name=Ama&agree=on&size=s&kind=b&note=&by=button, changes 1',
-        entered: 'name Kofi, on true, kind b, sent name=Kofi&agree=on&size=s&kind=b&note=&by=button, changes 1',
+        entered: 'name Kofi, on true, kind b, sent name=Kofi&agree=on&size=s&kind=b&note=&by=button, changes 2',
         kinds: [true, true, true],
         besideWords: [true, false],
         list: { opened: 1, options: 2, keepsTouches: true, closed: true },

@@ -502,21 +502,23 @@ function fieldInForm() {
   return input;
 }
 
-it('keeps the focus in a field after Enter, once the handler has cleared it', () => {
+it('has Lynx keep the focus in a field after Enter, and gives it no focus of its own', () => {
   const input = fieldInForm();
+  expect(fake(input).attributes.get('confirm-enter')).toBe(true);
   calls = [];
   // Lynx reports Enter as `confirm`.
   fake(input).listeners.get('confirm')!({});
   flushPage();
-  expect(calls.filter((call) => call !== 'flush')).toEqual(['handler', 'ui setValue', 'ui focus']);
+  expect(calls.filter((call) => call !== 'flush')).toEqual(['handler', 'ui setValue']);
 });
 
-it("leaves the focus to the host's own input on Android, which keeps it after Enter", () => {
-  stubGlobal('SystemInfo', { platform: 'Android' });
-  const input = fieldInForm();
-  calls = [];
-  fake(input).listeners.get('confirm')!({});
-  expect(calls).not.toContain('ui focus');
+it('leaves Enter in a <textarea> for new lines, unless its key says something else', () => {
+  const words = NativeNode.element('textarea', 0);
+  expect(fake(words).attributes.get('confirm-enter')).toBeUndefined();
+  words.setAttribute('enterkeyhint', 'send');
+  expect(fake(words).attributes.get('confirm-enter')).toBe(true);
+  words.removeAttribute('enterkeyhint');
+  expect(fake(words).attributes.get('confirm-enter')).toBe(false);
 });
 
 it('gives Lynx a drawing as one text, once for all that changes at a time', () => {

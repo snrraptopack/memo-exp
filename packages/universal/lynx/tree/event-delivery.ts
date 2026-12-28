@@ -240,9 +240,6 @@ function tellNode(
   if (source.bubbles === true) {
     lastHeard.set(event, { by: ancestorsBefore, at: Date.now(), stamp: lynxEvent.timestamp, on: numberOf(lynxEvent) });
   }
-
-  // Anything the element does after its handlers: a text input keeps the focus on submit.
-  source.after?.(node);
 }
 
 /**

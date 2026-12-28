@@ -15,6 +15,8 @@ export const PRESSED_TAGS: ReadonlySet<string> = new Set(['a', 'button', 'input'
 /** What comes after the handlers for `type`, which `heard` was told of. `path` leads from the event's target up. */
 export function actOn(type: string, heard: NativeNode, path: readonly NativeNode[]): void {
   if (type === 'keydown' && heard.localName === 'input') {
+    // The change first, as in a browser: the form's handler finds what the one for `change` made of it.
+    heard.field?.finishText();
     sendFormOf(heard);
   } else if (type === 'click') {
     press(path);

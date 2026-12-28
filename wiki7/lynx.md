@@ -365,7 +365,7 @@ the head.
   | Tag | Lynx element | Events of its own |
   | --- | --- | --- |
   | Most, such as `<div>`, `<p>` and `<li>` | `text` for words, `scroll-view` with `overflow: auto`, `blur-view` with a `backdrop-filter`, and else `view` ([how it is decided](html-elements.md#words-or-a-box)) | `scroll` and `scrollend` |
-  | `<input>` for a line of text | `input`, its text set with `setValue` | `input`, `keydown` for Enter (Lynx's `confirm`), after which it takes the focus back, as a browser's does; `focus` and `blur` |
+  | `<input>` for a line of text | `input`, its text set with `setValue` | `input`, `keydown` for Enter (Lynx's `confirm`); `focus` and `blur` |
   | `<textarea>` | `textarea`, its text set the same way | the same |
   | `<img>` | `image`: `src`, `object-fit` as its `mode` (`fill` is `scaleToFill`, `contain` is `aspectFit`, `cover` is `aspectFill`), `alt` as its accessibility label | `load` and `error` |
   | `<a>` | as most, and it follows its `href` when pressed ([routing](#routing)) | |
@@ -499,7 +499,11 @@ into its fields for what a handler changed.
 
 A text field's web attributes get Lynx's names and values in `FIELD_ATTRIBUTES`
 ([text-field.ts](../packages/universal/elements/form/text-field.ts)): `enterkeyhint` is `confirm-type`, and the type
-`number` is `digit`, since Lynx's own `number` takes whole numbers only. On Android the app registers
+`number` is `digit`, since Lynx's own `number` takes whole numbers only. Each `<input>` has Lynx's `confirm-enter`, with which
+Enter leaves the focus in the field, as in a browser. A `<textarea>` has it only with an `enterkeyhint`: with it, Enter makes no
+new line. The desktop's Lynx has `confirm-enter` since 25 December 2026, and no Lynxtron with it is out: there the field loses the
+focus as soon as the handlers have run. It takes it back at that `blur`, and the app hears of neither (`isLeftByEnter`). Enter also
+says `change` before the form is sent (`finishText`). On Android the app registers
 both fields itself, from Lynx's `xelement-input` library (`TextFieldBehavior.java`,
 `TextAreaBehavior.java`), each with a class of our own around Lynx's (`TextFieldUI.java`, `TextAreaUI.java`):
 
