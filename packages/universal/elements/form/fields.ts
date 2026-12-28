@@ -37,7 +37,7 @@ export class Field {
   type: string | null = null;
   /** A toggle's, and an option's: null until the app or the person says. */
   private on: boolean | null = null;
-  /** What the app gave: a toggle's or an option's value, and a hidden input's. */
+  /** What the app or the person gave a slider or a color field. */
   private given: string | null = null;
   /** The option the person or the app chose, by its value. */
   private chosen: string | null = null;
@@ -71,7 +71,7 @@ export class Field {
         return inputText(this.node.element!) ?? '';
       case 'checkbox':
       case 'radio':
-        return this.given ?? this.node.getAttribute('value') ?? 'on';
+        return this.node.getAttribute('value') ?? 'on';
       case 'range':
         return String(this.stand);
       case 'color':
@@ -79,11 +79,11 @@ export class Field {
       case 'select':
         return this.option?.field!.value ?? '';
       case 'option':
-        return this.given ?? this.node.getAttribute('value') ?? this.node.textContent;
+        return this.node.getAttribute('value') ?? this.node.textContent;
       case 'file':
         return this.files.length === 0 ? '' : `C:\\fakepath\\${this.files[0]!.name}`;
       default:
-        return this.given ?? this.node.getAttribute('value') ?? '';
+        return this.node.getAttribute('value') ?? '';
     }
   }
 
@@ -96,10 +96,13 @@ export class Field {
     } else if (this.sort === 'file') {
       // A page can only empty it, as `input.value = ''` does.
       this.files = [];
-    } else {
+    } else if (this.sort === 'range' || this.sort === 'color') {
       this.given = String(value);
       this.showRange();
       this.showColor();
+    } else {
+      // Of the others it is the attribute, as in a browser: `input[value=eco]` finds it, however it was set.
+      this.node.setAttribute('value', String(value));
       choiceChanged(this.node);
     }
   }

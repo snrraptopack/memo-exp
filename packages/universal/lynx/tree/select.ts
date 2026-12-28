@@ -1,12 +1,15 @@
 /**
  * Finding elements by a CSS selector, for `querySelector`: a tag, classes, an id and attributes, alone or together
- * (`button.primary[data-kind="send"]`), the same for what the element is in (`.nav a`, `ul > li`), and several with
- * commas between.
+ * (`button.primary[data-kind="send"]`), the state of a field (`input:checked`), the same for what the element is in
+ * (`.nav a`, `ul > li`), and several with commas between.
  */
+
+import { pageDocument } from '../window/document';
 
 /** The part of an element a selector asks about. */
 interface Selected {
   readonly localName: string;
+  readonly checked?: boolean;
   readonly classList: { contains(name: string): boolean };
   readonly parentNode: Selected | null;
   getAttribute(name: string): string | null;
@@ -20,7 +23,7 @@ interface Step {
   readonly isChild: boolean;
 }
 
-const PART = /([a-z][\w-]*|\*)|\.([\w-]+)|#([\w-]+)|\[\s*([\w-]+)\s*(?:([~|^$*]?)=\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]+))\s*)?\]/iy;
+const PART = /([a-z][\w-]*|\*)|\.([\w-]+)|#([\w-]+)|\[\s*([\w-]+)\s*(?:([~|^$*]?)=\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]+))\s*)?\]|:(focus|checked|disabled)(?![\w-])/iy;
 /** Between two elements, but not within an attribute's value. */
 const BETWEEN = /\s*(>)\s*|\s+/y;
 const COMMA = /,(?=(?:[^"']|"[^"]*"|'[^']*')*$)/;
@@ -81,13 +84,23 @@ function stepsOf(text: string, whole: string): Step[] {
     read = BETWEEN.lastIndex;
   }
   if (parts.length === 0 || read < text.length) {
-    throw new Error(`auwla: a native page finds elements by a tag, a class, an id or an attribute, and by what they are in, and "${whole}" asks for more. Use a \`ref\`.`);
+    throw new Error(`auwla: a native page finds elements by a tag, a class, an id or an attribute, by \`:checked\`, \`:disabled\` and \`:focus\`, and by what they are in, and "${whole}" asks for more. Use a \`ref\`.`);
   }
   endStep();
   return steps;
 }
 
-function testOf([, tag, className, id, attribute, comparison, ...values]: RegExpExecArray): Test {
+/** The states of a field that a selector may ask for. */
+const STATES: Readonly<Record<string, Test>> = {
+  focus: (element) => pageDocument.activeElement === element,
+  checked: (element) => element.checked === true,
+  disabled: (element) => element.getAttribute('disabled') !== null,
+};
+
+function testOf([, tag, className, id, attribute, comparison, double, single, bare, state]: RegExpExecArray): Test {
+  if (state !== undefined) {
+    return STATES[state.toLowerCase()]!;
+  }
   if (tag !== undefined) {
     const name = tag.toLowerCase();
     return (element) => name === '*' || element.localName === name;
@@ -98,7 +111,7 @@ function testOf([, tag, className, id, attribute, comparison, ...values]: RegExp
   if (id !== undefined) {
     return (element) => element.getAttribute('id') === id;
   }
-  const wanted = values.find((value) => value !== undefined);
+  const wanted = double ?? single ?? bare;
   return (element) => {
     const value = element.getAttribute(attribute!);
     return value !== null && (wanted === undefined || compares(value, comparison ?? '', wanted));

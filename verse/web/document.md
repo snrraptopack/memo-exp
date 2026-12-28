@@ -23,7 +23,8 @@ document.getElementById('comments')?.scrollIntoView({ behavior: 'smooth' });
 const open = document.querySelectorAll('.card.open');
 ```
 
-- A selector may have tags, classes, ids, attributes (`[href^="/s/"]`), and what an element is in (`ul > li`, `.card a`).
+- A selector may have tags, classes, ids, attributes (`[href^="/s/"]`), what an element is in (`ul > li`, `.card a`), and
+  `:checked`, `:disabled` and `:focus`.
 - You get a plain array, so `map` and `filter` work on it. It does not follow what changes later.
 
 ## Make an element

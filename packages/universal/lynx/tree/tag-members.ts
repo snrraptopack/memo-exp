@@ -12,6 +12,7 @@ import type { Modal } from '../../elements/dialog/modal';
 import type { Field } from '../../elements/form/fields';
 import { controlsIn, formEntries, formOf, requestSubmit, resetForm } from '../../elements/form/forms';
 import { inputText, selectText, textSelection } from '../../elements/form/text-field';
+import { numberOf, validityOf, type Validity } from '../../elements/form/validity';
 import type { Picture } from '../../elements/image/picture';
 import type { Player } from '../../elements/video/player';
 import { ancestorsOf } from './ancestors';
@@ -61,6 +62,20 @@ export abstract class TagMembers extends ElementMembers {
     } else if (this.node.element !== undefined) {
       this.kind?.applyValue?.(this.node, text);
     }
+  }
+
+  /** The number of a slider or a number field, and `NaN` where there is none. Undefined for what is no `<input>`. */
+  get valueAsNumber(): number | undefined {
+    return this.localName === 'input' ? numberOf(this) : undefined;
+  }
+
+  set valueAsNumber(number: number) {
+    this.value = Number.isNaN(number) ? '' : number;
+  }
+
+  /** Whether what is in a field is what it asks for: a number, one within `min` and `max`, anything at all. */
+  get validity(): Validity | undefined {
+    return this.field === undefined ? undefined : validityOf(this);
   }
 
   /** Whether a checkbox or a radio button is on. */

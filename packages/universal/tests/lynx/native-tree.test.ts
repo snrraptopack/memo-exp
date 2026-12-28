@@ -294,7 +294,7 @@ it('passes a press on to document, also one that nothing on the page wants', () 
   button.dispatchNative('click');
   expect(heard.splice(0)).toEqual(['capture from the button', 'button', 'document from the button']);
   stops = true;
-  button.dispatchNative('click');
+  button.dispatchNative('click', { target: { uid: __GetElementUniqueID(button.element!) } } as never);
   expect(heard.splice(0)).toEqual(['capture from the button', 'button']);
 
   // The view beside it has no listener, so Lynx gives the press to the page.

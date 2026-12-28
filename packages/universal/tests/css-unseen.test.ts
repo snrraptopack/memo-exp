@@ -65,6 +65,9 @@ it('names the values that Lynx takes and shows as something else, and where it d
   expect(said('.a { box-shadow: inset 0 2px 8px red; filter: brightness(1.2) }')).toEqual([
     '1: box-shadow: inset 0 2px 8px red (desktop)', '1: filter: brightness(1.2) (desktop)',
   ]);
+  expect(said('.a { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px) }\n.b { backdrop-filter: saturate(2) }\n.c { backdrop-filter: none }')).toEqual([
+    '1: backdrop-filter: blur(4px) (desktop)', '2: backdrop-filter: saturate(2)',
+  ]);
   // Half of what it needs.
   expect(said('.a { outline-offset: 2px }')).toEqual(['1: outline-offset: 2px']);
 });

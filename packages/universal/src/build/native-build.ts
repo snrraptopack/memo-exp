@@ -36,6 +36,7 @@ import { laysTiles } from '../css/css-effects.ts';
 import { animatesByVariable, type CssContext } from '../css/css-context.ts';
 import { easeBetweenSteps } from '../css/css-easings.ts';
 import { movesTogether } from '../css/css-moves.ts';
+import { smoothShadows } from '../css/css-shadows.ts';
 import { writesSums } from '../css/css-sums.ts';
 import { withoutLayers } from '../css/css-cascade.ts';
 import { dropOtherSteps, movesShapes } from '../css/css-drawings.ts';
@@ -550,7 +551,9 @@ export function compiledApp(
   const families = new Set(fonts.map(({ family }) => family));
   const plain = plainCss(written.map(({ css }) => withoutFaces(css, families)));
   const scale = scaleOf(plain);
-  const together = easeBetweenSteps(movesTogether(withoutLayers(plain, scale), modules), modules);
+  const moved = easeBetweenSteps(movesTogether(withoutLayers(plain, scale), modules), modules);
+  // Only the desktop has its fonts beside the bundle.
+  const together = fontsGo === 'beside' ? smoothShadows(moved) : moved;
   const sheets = written.map(({ path }, index) => [path, together[index]!] as const);
   const axes = axesOf(fonts);
   const context = cssContext(sheets.map(([, css]) => css), [...families], axes, modules, scale);

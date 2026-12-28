@@ -30,7 +30,7 @@ Elsewhere on the page, use [`document.querySelector`](./document.md#find-an-elem
 | read or set its words | `textContent`, `innerText` |
 | look around it | `parentElement`, `children`, `firstElementChild`, `nextElementSibling`, `closest()`, `contains()`, `matches()`, `querySelector()` |
 | put something in, or take it out | `append`, `prepend`, `before`, `after`, `replaceWith`, `replaceChildren`, `insertAdjacentElement`, `cloneNode`, `remove` |
-| use a field | `value`, `checked`, `disabled`, `focus()`, `blur()`, `select()`, `setSelectionRange()` |
+| use a field | `value`, `valueAsNumber`, `validity`, `checked`, `disabled`, `focus()`, `blur()`, `select()`, `setSelectionRange()` |
 | scroll | `scrollIntoView()`, `scrollTo()`, `scrollBy()`, `scrollTop`, `scrollLeft`, `scrollHeight` |
 | move it | [`animate()`](../writing/motion.md#from-code) |
 

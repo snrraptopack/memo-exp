@@ -149,8 +149,16 @@ export function bind(node: NativeNode, event: string): EventBinding {
 
 // ---- Hearing -------------------------------------------------------------------------------------
 
-/** For each event that bubbles: which elements were around the last one told of it, and when its handlers were done. */
-const lastHeard = new Map<string, { readonly by: readonly NativeNode[]; readonly at: number; readonly stamp: unknown }>();
+/** For each event that bubbles: which elements were around the last one told of it, when its handlers were done, and what it happened on. */
+const lastHeard = new Map<string, { readonly by: readonly NativeNode[]; readonly at: number; readonly stamp: unknown; readonly on: unknown }>();
+
+/** Lynx's number for the element an event happened on, where it says so. */
+const numberOf = (lynxEvent: ElementEvent) => (lynxEvent.target as { uid?: unknown } | undefined)?.uid;
+
+/** `node` was told of a press that Lynx knows as one on something else, such as the layer around a dialog. The page is not told again. */
+export function noteTold(node: NativeNode, event: string): void {
+  lastHeard.set(event, { by: ancestorsOf(node).slice(1), at: Date.now(), stamp: undefined, on: undefined });
+}
 
 /** Lynx goes on to the next element at once. Nobody touches twice within this many milliseconds. */
 const SAME_EVENT = 40;
@@ -230,7 +238,7 @@ function tellNode(
   noteEvent(event, node, lynxEvent, Date.now() - began);
 
   if (source.bubbles === true) {
-    lastHeard.set(event, { by: ancestorsBefore, at: Date.now(), stamp: lynxEvent.timestamp });
+    lastHeard.set(event, { by: ancestorsBefore, at: Date.now(), stamp: lynxEvent.timestamp, on: numberOf(lynxEvent) });
   }
 
   // Anything the element does after its handlers: a text input keeps the focus on submit.
@@ -250,7 +258,9 @@ function isHeardCloser(node: NativeNode, event: string, lynxEvent: ElementEvent)
   const last = lastHeard.get(event);
   if (last !== undefined && last.by.includes(node)) {
     // A mouse moves on to the next element sooner than that, and Lynx gives one event of it the same time everywhere.
-    const isSame = isMouseEvent(lynxEvent) ? last.stamp === lynxEvent.timestamp : Date.now() - last.at < SAME_EVENT;
+    const isSame = isMouseEvent(lynxEvent)
+      ? last.stamp === lynxEvent.timestamp
+      : Date.now() - last.at < SAME_EVENT && (last.on === undefined || last.on === numberOf(lynxEvent));
     if (isSame) {
       return true;
     }
@@ -264,7 +274,7 @@ function isHeardCloser(node: NativeNode, event: string, lynxEvent: ElementEvent)
  * names that is not inside `node`, or not known, leaves `node` as the target.
  */
 function targetOf(node: NativeNode, lynxEvent: ElementEvent): NativeNode {
-  const named = nodeWithId((lynxEvent.target as { uid?: unknown } | undefined)?.uid);
+  const named = nodeWithId(numberOf(lynxEvent));
   // A press on what a style added is one on its element.
   const target = named?.isGenerated === true ? named.parentNode! : named;
   return target !== undefined && ancestorsOf(target).includes(node) ? target : node;
@@ -420,8 +430,11 @@ export function listenOnPage(page: NativeNode, type: string): void {
     return;
   }
   const native = (lynxEvent: ElementEvent) => {
-    // Lynx tells the page of each event of a mouse, also of one that an element has passed on.
-    if (isMouseEvent(lynxEvent) && (isMouseHeld() || source.isMouses?.(lynxEvent) === false || isHeardCloser(page, type, lynxEvent))) {
+    if (isMouseEvent(lynxEvent) && (isMouseHeld() || source.isMouses?.(lynxEvent) === false)) {
+      return;
+    }
+    // The desktop's Lynx tells the page of a press that an element has passed on too, by a mouse and by a tap.
+    if (isHeardCloser(page, type, lynxEvent)) {
       return;
     }
     const runtime = page.childNodes.find((child) => child.runtime !== undefined)?.runtime;

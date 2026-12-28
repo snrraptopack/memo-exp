@@ -72,6 +72,9 @@ const NOT_AS_WRITTEN: readonly { readonly of: RegExp; readonly value: RegExp; re
   { of: /^text-decoration(?:-style)?$/, value: /\b(?:dotted|wavy)\b/, on: 'desktop' },
   { of: /^text-decoration-thickness$/, value: /^(?!auto$|from-font$)/, on: 'desktop' },
   { of: /^offset-(?:path|distance)$/, value: /^(?!none$|0$)/, on: 'desktop' },
+  // The desktop's `blur-view` is a plain box.
+  { of: /^backdrop-filter$/, value: /^(?!none$)(?!.*\b(?:blur|var)\()/s },
+  { of: /^backdrop-filter$/, value: /^(?!none$)/, on: 'desktop' },
 ];
 
 /** Parts of a selector for what no native page has, or that the browser keeps to itself. */

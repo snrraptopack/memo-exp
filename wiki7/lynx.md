@@ -190,7 +190,7 @@ tuned for each phone, and a copy written here is slower and feels wrong.
 | Films | XElement `video`, on Android | `<video>`, [playback.ts](../packages/universal/elements/video/playback.ts) |
 | A web page | XElement `webview` | `<iframe>`, [webview.ts](../packages/universal/elements/webview/webview.ts) |
 | What an app draws itself | nothing | `<canvas>`, [canvas.ts](../packages/universal/elements/canvas/canvas.ts) ([below](html-elements.md#canvas)) |
-| Blurring what is behind | XElement `blur-view` | `backdrop-filter`, [blur.ts](../packages/universal/elements/blur/blur.ts) |
+| Blurring what is behind | XElement `blur-view`, on a phone | `backdrop-filter`, [blur.ts](../packages/universal/elements/blur/blur.ts) |
 | A background in tiles | `view`, which rounds their size | the same `view` with a background of ours, on Android, [tiles](../packages/universal/elements/tiles/about.ts) |
 | A row's or view's coming on the screen | exposure events, `IntersectionObserver` | not connected |
 
@@ -700,7 +700,8 @@ opened and closed. Lynx does that although the first listener catches the event 
 
 Do not call `__StopPropagation` on an event. Lynx answers some of them with `FiberStopPropagation param 0 should be RefCounted`, an
 error that ends the listener before the app's handlers run. Which events, depends on the platform, and Linux had none. The tree
-remembers instead which elements were around the last one told, for 40 ms.
+remembers instead which elements were around the last one told, for 40 ms, and which one was pressed. The page's own listener, which
+`document` hears a press by, asks the same: on the desktop it is told of a tap that an element has passed on already.
 
 **The `identifier` of a touch is no number to go by.** With one finger, Lynx gives a place in its own memory
 (`reinterpret_cast<int64_t>(&touch)` in its `touch_event.cc`). On Linux it happens to stay the same from the press to the lift, so swipes worked there.
@@ -940,6 +941,15 @@ half of its shorter side (`lynx/layout/round-corners.ts`). The build notes which
 `shared/round-corners.ts`), so an app without them does no work for it. A mask in the shape of the corners was tried for the other shapes: it is
 drawn in low resolution, and cuts shadows off.
 
+A box with a shadow had steps as well, the most visible ones on a light card. The engine draws the background, then the shadows with the
+shape of the box cut out of them, and that cut (`ClipPath` in `box_shadow_painter.cc`) is hard. So the desktop's bundle has one more shadow on
+top, `0 0 0 0.3px` in the color of the box: its smooth edge covers the steps ([css-shadows.ts](../packages/universal/src/css/css-shadows.ts)).
+Where the color differs by a state, a class or the dark look, each rule with a background sets it in `--aw-fill`. A box whose background
+one can see through gets none, and neither does one with its shadow or its color in its own `style`.
+
+**It does not blur what is behind.** It takes a `<blur-view>` and draws it as a plain box, so a `backdrop-filter` shows only its own color
+there. Nothing in the engine calls its layer for that (`BackdropFilterLayer`).
+
 It breaks a line after an "@", where a browser keeps `@name` whole. A word joiner (U+2060) does not stop it.
 
 `grid-area: 1 / 2`, which a build makes of `grid-row` and `grid-column` to save room, is taken apart again.
@@ -985,7 +995,10 @@ A grid with **several columns** still has the fault: a flexbox in it, with a `ma
 above that. In such a place, a `max-width` in pixels or `em` is right.
 
 Lynx draws elements in the order they come. A browser draws what has a `position` over what has none, so an "@" laid over the
-start of a field may come before it. `inDrawingOrder` in `flow.ts` puts it after.
+start of a field may come before it. `inDrawingOrder` in `flow.ts` puts it after. A browser lifts what has a `transform`, a `filter` or an
+`opacity` below 1 in the same way, such as the knob of a slider beside the icon laid over its track, so a box laid out of the line stays before
+those (`isDrawnOver` in `apart.ts`). An element whose own `style` has said one of them once counts so from then on, as a knob that comes back
+to rest would change the order each time.
 
 When a rule stops matching, a browser falls back to the property's initial value; Lynx keeps the
 value the rule gave until another rule sets it. A reopened task kept its strike, since nothing but

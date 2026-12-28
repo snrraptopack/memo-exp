@@ -32,7 +32,7 @@ import { classesForThoseAfter, generatesByPlace, hintsOf, notesSides, selectedPl
 import { beforeFlush, takeOut } from '../tree/flush';
 import { noteTaken, putIn } from '../tree/moved-elements';
 import type { NativeNode } from '../tree/native-tree';
-import { isApart, keepApart } from './apart';
+import { isApart, isDrawnOver, keepApart } from './apart';
 import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } from './first-look';
 import { boxChangedLayer, keepOver } from './fixed';
 import { fillColumns, keepRatio } from './measured';
@@ -943,7 +943,8 @@ function farBefore(children: readonly NativeNode[]): ReadonlyMap<NativeNode | un
 /**
  * The children in the order Lynx is to draw them. A browser draws what has a `position` over what has none, whichever
  * comes first: the "@" laid over the start of a field, before the field. Lynx draws them as they come. One laid over
- * the others (`absolute`) takes no room among them, so it can simply come later: before the next one with a `position`.
+ * the others (`absolute`) takes no room among them, so it can simply come later: before the next one that a browser draws
+ * over them too, by a `position` or as the knob of a slider that a `transform` moves (`isDrawnOver`).
  */
 function inDrawingOrder(children: readonly NativeNode[]): readonly NativeNode[] {
   let hasApart = false;
@@ -966,7 +967,7 @@ function inDrawingOrder(children: readonly NativeNode[]): readonly NativeNode[] 
       over.push(child);
       continue;
     }
-    if (!isText && hintsOf(child).layered === true) {
+    if (!isText && over.length > 0 && isDrawnOver(child)) {
       ordered.push(...over);
       over = [];
     }

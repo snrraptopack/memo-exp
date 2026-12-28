@@ -27,7 +27,7 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
   let color: { readonly value: string; readonly important: boolean } | undefined;
   /** Say that something is so. That it is not is said only where it takes back what another rule may have said. */
-  const say = (name: 'layer' | 'full' | 'sticky' | 'column' | 'reverse' | 'wraps' | 'layered' | 'apart' | 'fixed' | 'moved' | 'glides' | 'edge', isSo: boolean) => {
+  const say = (name: 'layer' | 'full' | 'sticky' | 'column' | 'reverse' | 'wraps' | 'layered' | 'apart' | 'fixed' | 'moved' | 'pale' | 'glides' | 'edge', isSo: boolean) => {
     if (isSo || notes.hints.some((other) => other[name] === true)) {
       hint[name] = isSo;
     } else {
@@ -55,6 +55,9 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
       }
       if (/^(?:transform|filter|backdrop-filter|perspective)$/.test(node.property)) {
         say('moved', hint.moved === true || (value !== 'none' && !(node.property === 'transform' && restsHere(value))));
+      }
+      if (node.property === 'opacity') {
+        say('pale', isLayerBy('opacity', value));
       }
     }
     const size = hasRooms ? sizeIn(node.property, value) : undefined;

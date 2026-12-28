@@ -76,7 +76,28 @@ export function placesDiffer(before: string, now: string): boolean {
 }
 
 /** A `style` that has the boxes within count from this one. */
-const MOVES = /(?:^|;)\s*(?:transform|translate|rotate|scale|filter|perspective)\s*:\s*(?!none)/;
+const MOVES = /(?:^|;)\s*(?:transform|translate|rotate|scale|filter|perspective)\s*:(?!\s*none)/;
+
+/** An `opacity` below 1 in a `style`. */
+const PALE = /(?:^|;)\s*opacity\s*:(?!\s*(?:1(?:\.0*)?|100%)\s*(?:;|!|$))/;
+
+/** Whether a `style` lifts its element over its plain neighbors, as a `transform` and an `opacity` do in a browser. */
+export function liftsOver(style: string): boolean {
+  return MOVES.test(style) || PALE.test(style);
+}
+
+/**
+ * Whether a browser draws `node` over its neighbors that have none of this: a `position`, a `transform`, a `filter`, or an
+ * `opacity` below 1. An element that its own `style` has lifted once stays so (`isOver`): what follows a finger or fades comes
+ * back to rest all the time, and each time the order of all around it would be another.
+ */
+export function isDrawnOver(node: NativeNode): boolean {
+  if (node.isOver || positionOf(node) !== 'static') {
+    return true;
+  }
+  const { moved, pale, blur } = hintsOf(node);
+  return moved === true || pale === true || (blur !== undefined && blur !== '');
+}
 
 /** Whether what is out of the line in `node` counts from it. A component of Lynx's own always is such a box. */
 function isCountedFrom(node: NativeNode): boolean {

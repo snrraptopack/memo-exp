@@ -40,6 +40,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | `filter` with `brightness()`, `contrast()` or `saturate()` | desktop | nothing changes; they work on Android. `blur()` and `grayscale()` work on both |
 | `filter` with `invert()`, `sepia()` or `hue-rotate()`, or a second function beside the first | both | nothing changes, and of two only the first counts; `opacity()` always does |
 | `filter: drop-shadow()` on a picture, or on anything whose rule gives no background and no `font-size` | both | there is no shadow; use `box-shadow` for a box, `text-shadow` for words |
+| [`backdrop-filter: blur()`](../writing/styling.md#blur-what-is-behind) | desktop | what is behind shows through sharp; give the box a color that lets less through |
 | An inset `box-shadow` that is blurred | desktop | it is not drawn; one without a blur is |
 | A dotted or a wavy underline | desktop | it is dashed |
 | `text-underline-offset`, how thick a line is, `word-spacing`, `font-variant` with `small-caps` or `tabular-nums`, `font-stretch`, `text-wrap: balance`, `writing-mode` | both | nothing changes |

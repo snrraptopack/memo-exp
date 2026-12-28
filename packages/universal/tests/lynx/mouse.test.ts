@@ -51,6 +51,8 @@ function stubLynx(platform: string): void {
 mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestroyed: () => false }));
 
 const { NativeNode } = await import('../../lynx/tree/native-tree');
+const { pageDocument } = await import('../../lynx/window/document');
+const { getActiveApplicationRuntime } = await import('@auwla/runtime/client');
 type Node = InstanceType<typeof NativeNode>;
 
 let page: Node;
@@ -121,6 +123,23 @@ it('tells each element once, whichever of the names it listens for', () => {
   // The mouse is on the outer one alone a moment later.
   mouse(outer, 'mousedown');
   expect(seen.slice(3)).toEqual(['outer pointerdown', 'outer mousedown']);
+});
+
+it('tells the document once of a click, whether an element listens for it too or none does', () => {
+  // An app is on the page, which the document's handlers run in.
+  const app = add(page);
+  Object.assign(app, { runtime: getActiveApplicationRuntime() });
+  const [button, plain] = [add(app, 'button'), add(app)];
+  const seen: string[] = [];
+  note(button, 'button', ['click'], seen);
+  const heard = () => seen.push('document click');
+  pageDocument.addEventListener('click', heard);
+
+  mouse(button, 'tap');
+  expect(seen).toEqual(['button click', 'document click']);
+  mouse(plain, 'tap');
+  expect(seen.slice(2)).toEqual(['document click']);
+  pageDocument.removeEventListener('click', heard);
 });
 
 it('tells an element when the mouse comes and goes, and when its other button asks for a menu', () => {

@@ -68,7 +68,7 @@ import { hasFarRows, wholeWithin, type FarGap } from '../layout/far-rows';
 import { Flow, isEmpty, isFlowTag, SCROLLER } from '../layout/flow';
 import { clipStyle, keepClip, type Clip } from '../layout/clips';
 import { keepContainer } from '../layout/containers';
-import { isApart, placesDiffer, type ApartBox } from '../layout/apart';
+import { isApart, liftsOver, placesDiffer, type ApartBox } from '../layout/apart';
 import { ratioStyle, type FilledGrid, type RatioBox } from '../layout/measured';
 import { addPageScroller, HOLDS_LAYERS } from '../layout/page-scroll';
 import { levelMayDiffer, levelsArrived, mayBeLayer } from '../layout/piles';
@@ -318,6 +318,8 @@ export class NativeNode extends TagMembers {
   /** Whether it may have been a layer, and whether it stays one to keep the order of what is in it (`piles.ts`). */
   declare isLifted: boolean;
   declare isPile: boolean;
+  /** Whether its own `style` has lifted it over its plain neighbors, now or before (`isDrawnOver`, `apart.ts`). */
+  declare isOver: boolean;
   /** For one whose styles the page works out itself (`styles/live-styles.ts`). */
   declare live: LiveStyle | undefined;
   /** Which way a finger on it may scroll what it is in, as its Lynx element was told, where that is not both ways (`touch-action.ts`). */
@@ -377,6 +379,7 @@ export class NativeNode extends TagMembers {
     every.isLevelOff = false;
     every.isLifted = false;
     every.isPile = false;
+    every.isOver = false;
     every.ownHints = undefined;
     every.ownDisplay = undefined;
     every.ownPosition = undefined;
@@ -1393,6 +1396,10 @@ export class NativeNode extends TagMembers {
       const position = saidIn(own, 'position');
       if (position !== this.ownPosition || (isApart(this) && placesDiffer(this.shownStyle, own))) {
         this.ownPosition = position;
+        this.parentNode?.flow?.update(this);
+      }
+      if (!this.isOver && liftsOver(own)) {
+        this.isOver = true;
         this.parentNode?.flow?.update(this);
       }
       if (own.includes('clip-path') || this.shownStyle.includes('clip-path')) {

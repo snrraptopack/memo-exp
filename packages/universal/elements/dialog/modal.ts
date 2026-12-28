@@ -9,6 +9,7 @@
  * nothing of the space the app's window keeps clear of the keyboard and the bars; and the desktop's Lynx has none.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { noteTold } from '../../lynx/tree/event-delivery';
 import type { Frame } from '../../lynx/tree/frame';
 import { htmlBox, type NativeKind } from '../../lynx/tree/native-kind';
 import type { NativeNode } from '../../lynx/tree/native-tree';
@@ -110,7 +111,9 @@ export class Modal implements Frame {
 
   /** A press on the backdrop is one on the dialog itself. It closes one with `closedby="any"`. */
   private pressedBeside(): void {
-    if (this.dialog.fire('click', true) && this.dialog.getAttribute('closedby') === 'any') {
+    const isWanted = this.dialog.fire('click', true);
+    noteTold(this.dialog, 'click');
+    if (isWanted && this.dialog.getAttribute('closedby') === 'any') {
       this.cancel();
     }
   }

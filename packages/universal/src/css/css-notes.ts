@@ -114,6 +114,8 @@ export interface StyleHint extends SideHints {
   readonly glides?: boolean;
   /** Whether a box out of the line counts from this one by its `transform` or `filter`, as from one with a `position`. */
   readonly moved?: boolean;
+  /** Whether it is see-through, by an `opacity` below 1. It is drawn over its plain neighbors then. */
+  readonly pale?: boolean;
   /** Whether it has a `position`, and so is drawn over those that have none. */
   readonly layered?: boolean;
   readonly align?: string;

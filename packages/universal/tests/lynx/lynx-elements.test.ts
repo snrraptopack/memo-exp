@@ -628,6 +628,44 @@ it('draws what is laid over the others after them, up to the next one with a pos
   expect(fake(box).children).toEqual([fake(plain!), fake(over!), fake(above!)]);
 });
 
+it('draws what a transform, an opacity or its own style lifts over what is laid over the others before it', () => {
+  setStyleNotes({
+    hints: [
+      { classes: ['over'], layered: true, apart: true, placed: { top: '0', left: '0' } },
+      { classes: ['moved'], moved: true },
+      { classes: ['pale'], pale: true },
+    ],
+    attributes: [], places: [], generated: [], breakpoints: [], schemes: [],
+  });
+  const { view } = pageWithView();
+  const orderWith = (classes: string, style?: string) => {
+    const box = html('div', 'box', view);
+    const over = html('div', 'over', box);
+    const next = html('div', classes, box);
+    if (style !== undefined) {
+      next.setAttribute('style', style);
+    }
+    flushPage();
+    return { next, isOver: () => fake(box).children.indexOf(fake(next)) > fake(box).children.indexOf(fake(over)) };
+  };
+  expect(orderWith('plain').isOver()).toBe(false);
+  expect(orderWith('plain', 'opacity: 1; transform: none').isOver()).toBe(false);
+  expect(orderWith('moved').isOver()).toBe(true);
+  expect(orderWith('pale').isOver()).toBe(true);
+  expect(orderWith('plain', 'opacity: 0.5').isOver()).toBe(true);
+  expect(orderWith('plain', 'position: relative').isOver()).toBe(true);
+
+  // The knob of a slider, which the app moves only once it is held. At rest again it stays where it is among the others.
+  const { next: knob, isOver } = orderWith('plain');
+  expect(isOver()).toBe(false);
+  knob.setAttribute('style', 'transform: translateX(4px)');
+  flushPage();
+  expect(isOver()).toBe(true);
+  knob.setAttribute('style', '');
+  flushPage();
+  expect(isOver()).toBe(true);
+});
+
 it('puts a box with auto margins across its parent, unless that is a flexbox', () => {
   setStyleNotes({ hints: [{ classes: ['middle'], across: 'center' }, { classes: ['row'], display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
   const { view } = pageWithView();
@@ -1181,6 +1219,49 @@ it('marks what stands after an element as its style asks, and again as that one 
   expect(fake(after).classes).toContain('aw-next-2');
   const words = after.shownNodes.find((node) => node.isGenerated);
   expect(fake(words!).classes).toContain('aw-next-2--before');
+});
+
+it('finds a radio button by a value that code gave it, but not a text field by what was typed', () => {
+  const { view } = pageWithView();
+  const [eco, field] = [html('input', '', view), html('input', '', view)];
+  eco.setAttribute('type', 'radio');
+  flushPage();
+  expect(eco.value).toBe('on');
+  Object.assign(eco, { value: 'eco' });
+  Object.assign(field, { value: 'eco' });
+  expect(view.querySelectorAll('input[value=eco]')).toEqual([eco]);
+  eco.setAttribute('value', 'sport');
+  expect(eco.value).toBe('sport');
+});
+
+it('gives the number of a slider and of a number field, as bind asks for it', () => {
+  const { view } = pageWithView();
+  const [slider, field, box, words] = [html('input', '', view), html('input', '', view), html('input', '', view), html('p', '', view)];
+  for (const [name, value] of Object.entries({ type: 'range', min: '0', max: '5', value: '4' })) {
+    slider.setAttribute(name, value);
+  }
+  field.setAttribute('type', 'number');
+  field.setAttribute('max', '10');
+  box.setAttribute('type', 'checkbox');
+  flushPage();
+
+  expect(slider.valueAsNumber).toBe(4);
+  slider.value = 0;
+  expect(slider.valueAsNumber).toBe(0);
+  expect(field.valueAsNumber).toBeNaN();
+  expect(words.valueAsNumber).toBeUndefined();
+
+  // A half-typed number is none yet, and `setNumberValue` leaves it alone while the field has the focus.
+  field.value = '-';
+  expect([field.valueAsNumber, field.validity!.badInput, field.validity!.valid, field.matches(':focus')]).toEqual([NaN, true, false, false]);
+  field.value = '1.50';
+  expect([field.valueAsNumber, field.validity!.valid]).toEqual([1.5, true]);
+  field.valueAsNumber = 12;
+  expect([field.value, field.validity!.rangeOverflow]).toEqual(['12', true]);
+
+  Object.assign(box, { checked: true });
+  field.setAttribute('disabled', '');
+  expect([view.querySelectorAll('input:checked'), view.querySelectorAll('input:disabled')]).toEqual([[box], [field]]);
 });
 
 it('writes the gradients of the page itself for the size of the window', async () => {

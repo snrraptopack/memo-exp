@@ -49,14 +49,16 @@ In code, ask [`window.matchMedia()`](../web/window.md#the-size-of-the-app).
 ```css
 .bar {
   position: absolute;
-  background-color: rgba(255, 255, 255, 0.6);
+  background-color: rgba(255, 255, 255, 0.8);
   backdrop-filter: blur(16px);
 }
 ```
 
-Leave the color see-through, or there is nothing to see. Of `backdrop-filter`, only `blur()` works in a native app, and not on a box
-that scrolls itself: put it on the one around that. A web page in an `<iframe>` does not show through the blur. Add
-`-webkit-backdrop-filter` too, for older iPhones.
+Leave the color see-through, or there is nothing to see. It blurs in a browser and on a phone. A desktop window shows what is behind
+sharp, so choose a color that words on the bar can be read on without the blur too: 0.8 rather than 0.3.
+
+Of `backdrop-filter`, only `blur()` works in a native app, and not on a box that scrolls itself: put it on the one around that. A web
+page in an `<iframe>` does not show through the blur. Add `-webkit-backdrop-filter` too, for older iPhones.
 
 ## One style that changes often
 

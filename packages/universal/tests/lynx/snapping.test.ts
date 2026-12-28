@@ -237,7 +237,7 @@ describe('scroll-snap-type', () => {
     // A wheel moves it by the same step each time.
     for (const nudge of [60, 60, 40]) {
       scroll(lynx(row), nudge);
-      await rest(140);
+      await rest(300);
       expect(lynx(row).offset).toBe(0);
     }
     expect(asked).toHaveLength(3);
