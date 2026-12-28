@@ -49,10 +49,20 @@ let lastName = 0;
 /** The animation each element runs now. */
 const running = new WeakMap<ElementRef, ElementAnimation>();
 
-/** One animation, as far as it can be followed: the web's `Animation`. */
-export class ElementAnimation {
-  playState: 'running' | 'paused' | 'finished' | 'idle' = 'running';
+/** One animation, as far as it can be followed: the web's `Animation`. A shape in a drawing has one of its own (`elements/svg/shape-motion.ts`). */
+export interface PlayedAnimation {
+  playState: 'running' | 'paused' | 'finished' | 'idle';
   /** Settles when the animation has ended, and rejects when it is canceled, as the web's does. */
+  readonly finished: Promise<PlayedAnimation>;
+  onfinish: (() => unknown) | null;
+  oncancel: (() => unknown) | null;
+  cancel(): void;
+  pause(): void;
+  play(): void;
+}
+
+export class ElementAnimation implements PlayedAnimation {
+  playState: PlayedAnimation['playState'] = 'running';
   readonly finished: Promise<ElementAnimation>;
   onfinish: (() => unknown) | null = null;
   oncancel: (() => unknown) | null = null;

@@ -52,7 +52,7 @@ import { withFirstValues } from './css-cascade.ts';
 import { dropLostSelectors, idsAsClasses, nativeSelector, starsForTags, weighClasses, writeOutChoices } from './css-classes.ts';
 import { cssContext, type CssContext } from './css-context.ts';
 import { rewriteDeclarations } from './css-declarations.ts';
-import { takeDrawn } from './css-drawings.ts';
+import { takeDrawn, takeDrawnStep } from './css-drawings.ts';
 import { collectPaddedInsetRingClasses, takeBackdropBlur } from './css-effects.ts';
 import { generatedAsClasses, takeMarkers } from './css-generated.ts';
 import { noteImages, tileOfRule } from './css-gradients.ts';
@@ -180,7 +180,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       notePageVars(rule, media, notes);
       noteScopedVars(rule, media, context);
       const inSteps = this.atrule?.name.endsWith('keyframes') === true;
-      if (!inSteps && takeDrawn(rule, media, context) && item !== null && list !== null) {
+      if ((inSteps ? takeDrawnStep(rule, this.atrule!, context) : takeDrawn(rule, media, context)) && item !== null && list !== null) {
         list.remove(item);
         return;
       }

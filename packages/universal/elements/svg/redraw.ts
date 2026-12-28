@@ -7,6 +7,7 @@ import type { ElementRef } from '@lynx-js/type-element-api';
 import { ancestorsOf } from '../../lynx/tree/ancestors';
 import { beforeFlush } from '../../lynx/tree/flush';
 import type { NativeNode } from '../../lynx/tree/native-tree';
+import type { AnimateOptions, Frames, PlayedAnimation } from '../../lynx/tree/animate';
 import { colorOf, hintsAt, pageColor } from '../../lynx/styles/style-notes';
 import { DRAWING_TAG } from '../../src/shared/html-tags';
 import { drawingOf, withoutSize, type DrawnNode } from './drawing';
@@ -16,17 +17,34 @@ import { ShownDrawing } from './shown-drawing';
 interface DrawingStyles {
   /** A drawing with what they say of each part of it as attributes. */
   drawing(svg: NativeNode): DrawnNode;
+  /** The same drawing as it is at the next moment, while something in it moves. */
+  next(svg: NativeNode): DrawnNode | undefined;
+  isMoving(svg: NativeNode): boolean;
   /** The same for one that is given as a text. */
   text(text: string, svg: NativeNode): string;
+  /** The whole text, with what Lynx's drawing library leaves out or sees otherwise. */
+  finished(text: string): string;
   /** The `color` that they give an `<svg>` itself. */
   color(svg: NativeNode): string | undefined;
 }
+
+/** Lynx calls back at its next frame, as a browser does. */
+declare function requestAnimationFrame(callback: (time: number) => void): number;
 
 let styles: DrawingStyles | undefined;
 
 /** The page has drawings: `drawing-styles.ts` says so as it loads. */
 export function styleDrawingsBy(given: DrawingStyles): void {
   styles = given;
+}
+
+/** `shape.animate(…)`, which `shape-motion.ts` has. */
+type AnimateShape = (shape: NativeNode, frames: Frames, options?: number | AnimateOptions) => PlayedAnimation;
+
+export let animateShape: AnimateShape | undefined;
+
+export function animateShapesBy(given: AnimateShape): void {
+  animateShape = given;
 }
 
 /** The drawings whose text Lynx gets with the next flush. */
@@ -64,8 +82,52 @@ export function redraw(node: NativeNode): void {
     changed.delete(drawing);
     if (!isDestroyed()) {
       sizeDrawing(drawing);
-      shownIn(drawing.element!).show(withFirstFill(withCurrentColor(textOf(drawing), drawing)));
+      show(drawing, textOf(drawing));
     }
+  });
+}
+
+function show(drawing: NativeNode, text: string): void {
+  const finished = styles?.finished ?? ((whole: string) => whole);
+  shownIn(drawing.element!).show(finished(withFirstFill(withCurrentColor(text, drawing))));
+  if (styles?.isMoving(drawing) === true) {
+    showNext(drawing);
+  }
+}
+
+/** The drawings that are drawn again with the next frame, as something in them moves. */
+const awaited = new Set<NativeNode>();
+
+/** What stopped moving as it left the page: such drawings, and all that they stand in. */
+const resting = new WeakSet<NativeNode>();
+
+/** `node` has come in somewhere. If something in it moved as it left the page, that goes on. */
+export function moveAgain(node: NativeNode): void {
+  if (resting.delete(node)) {
+    redrawWithin(node);
+  }
+}
+
+function showNext(drawing: NativeNode): void {
+  if (awaited.has(drawing)) {
+    return;
+  }
+  awaited.add(drawing);
+  requestAnimationFrame(() => {
+    awaited.delete(drawing);
+    if (isDestroyed() || changed.has(drawing)) {
+      return;
+    }
+    if (!drawing.isConnected) {
+      ancestorsOf(drawing).forEach((around) => resting.add(around));
+      return;
+    }
+    beforeFlush(() => {
+      const next = changed.has(drawing) || isDestroyed() ? undefined : styles?.next(drawing);
+      if (next !== undefined) {
+        show(drawing, drawingOf(next));
+      }
+    });
   });
 }
 

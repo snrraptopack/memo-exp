@@ -18,6 +18,8 @@ export interface CssNotes {
   readonly colors?: ColorNote[];
   /** What the rules say of the drawings (`css-drawings.ts`). */
   drawn?: DrawnNote[];
+  /** The frames of the animations that shapes in a drawing have, by their names. */
+  drawnSteps?: Record<string, DrawnStep[]>;
   readonly vars?: CssVarNote[];
   readonly scopedVars?: ScopedVars[];
   /** Whether the app draws something in the color of the words, which is a variable then (`css-companions.ts`). */
@@ -203,6 +205,14 @@ export interface DrawnNote extends Pick<StyleHint, 'classes' | 'under' | 'media'
   readonly weight: number;
   readonly said: Readonly<Record<string, string>>;
   readonly important?: true;
+}
+
+/** A frame of an animation, or several that say the same. */
+export interface DrawnStep {
+  /** From 0 to 1. */
+  readonly at: readonly number[];
+  readonly said: Readonly<Record<string, string>>;
+  readonly easing?: string;
 }
 
 /** A `:root`/`page` custom property declaration, used to resolve `var(--x)` colors per active theme. */

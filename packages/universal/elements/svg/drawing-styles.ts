@@ -11,11 +11,13 @@
  * and paints any other grey, `hsl(…)` too. It passes over a `30%`, and over dashes in `px` or without a pair, and knows no `inherit`,
  * no `display` and no `visibility`.
  *
+ * What moves a shape, a `transition` or an `animation`, is in a file of its own (`shape-motion.ts`).
+ *
  * Only the pages of apps with a drawing have this file (`src/build/native-build.ts`). It says so to `redraw.ts` as it loads.
  */
 import type { DrawnNote } from '../../src/css/css-notes';
 import { colorFrom, colorText, mixed } from '../../src/shared/colors';
-import { isForDrawing, isForShapesToo, PASSED_ON } from '../../src/shared/drawings';
+import { isForDrawing, isForShapesToo, isTiming, PASSED_ON } from '../../src/shared/drawings';
 import { tagClass } from '../../src/shared/html-tags';
 import { HTML_CLASS, SCOPE_CLASS_PREFIX } from '../../src/shared/lynx-names';
 import { hasSum, withSumsWorkedOut } from '../../src/shared/sums';
@@ -23,6 +25,9 @@ import { placeClassesOf } from '../../lynx/layout/flow';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import { attributeFits, countsAt, drawnRules, RulesByClass, selectedAttributes, selectedPlaces, valueAt, withStates, type PlacedNode } from '../../lynx/styles/style-notes';
 import type { DrawnNode } from './drawing';
+import { withHandedOn } from './handed-on';
+import { measuredPath } from './measured';
+import { withOutlines } from './outlines';
 import { drawingSize, matrixOf } from './placing';
 import { inheritedColor, styleDrawingsBy } from './redraw';
 
@@ -88,6 +93,85 @@ function workedOut(value: string, place: PlacedNode): string | undefined {
   return known === undefined || known === '' || PASSES_ON.test(known) ? undefined : hasSum(known) ? withSumsWorkedOut(known) : known;
 }
 
+// ---- What moves ----------------------------------------------------------------------------------
+
+/** What a shape has at one moment, as it is about to be written. */
+export interface AtRest {
+  /** What it has once nothing moves. */
+  readonly values: ReadonlyMap<string, string>;
+  /** What its styles say of it, with its `transition` and its `animation`. */
+  readonly said: WorkedOut;
+  /** The same of the elements around it that have a `transition`, the nearest first. */
+  readonly near: readonly WorkedOut[];
+  /** Whether it is the `<svg>` itself, which Lynx moves, but for what it gives the shapes in it. */
+  readonly isRoot: boolean;
+  /** What it takes from around it where it says nothing. */
+  readonly inherited: (name: string) => string | undefined;
+  readonly color: () => string | undefined;
+  readonly workOut: (value: string) => string | undefined;
+}
+
+/** Puts what moves into the values of a shape as they are now, and gives whether it goes on. */
+export type Mover = (values: Map<string, string>) => boolean;
+
+export type Follow = (shape: NativeNode, rest: AtRest) => Mover | undefined;
+
+/** Undefined in an app that moves no shape. */
+let follow: Follow | undefined;
+
+export function moveShapesBy(given: Follow): void {
+  follow = given;
+}
+
+/** A drawing of which something moves, and how to write that anew. */
+interface Moving {
+  readonly drawing: DrawnNode;
+  readonly shapes: (() => boolean)[];
+}
+
+const moving = new WeakMap<NativeNode, Moving>();
+
+/** What moves in the drawing that is being written. */
+let movers: (() => boolean)[] = [];
+
+/**
+ * Write what a shape has into `attributes`, by `finish` in Lynx's words. Of one that moves this is done again for each
+ * frame, from what it has at rest.
+ */
+function write(shape: NativeNode, attributes: Map<string, string>, rest: Omit<AtRest, 'values'>, finish: (hasMoved: boolean) => void): void {
+  const mover = follow?.(shape, { ...rest, values: attributes });
+  if (mover === undefined) {
+    finish(false);
+    return;
+  }
+  const values = new Map(attributes);
+  const again = () => {
+    attributes.clear();
+    values.forEach((value, name) => attributes.set(name, value));
+    const goesOn = mover(attributes);
+    finish(attributes.get('transform') !== values.get('transform'));
+    return goesOn;
+  };
+  if (again()) {
+    movers.push(again);
+  }
+}
+
+/** The drawing at the next moment, where something in it moves. */
+function nextOf(svg: NativeNode): DrawnNode | undefined {
+  const known = moving.get(svg);
+  if (known === undefined) {
+    return undefined;
+  }
+  // What has come to its end is written once more, as it is then.
+  const left = known.shapes.filter((again) => again());
+  known.shapes.splice(0, known.shapes.length, ...left);
+  if (left.length === 0) {
+    moving.delete(svg);
+  }
+  return known.drawing;
+}
+
 // ---- The drawing ---------------------------------------------------------------------------------
 
 /** A node of a drawing as rules find it, with the classes that an element of the page would have. */
@@ -131,6 +215,10 @@ interface Around {
    * chart are hundreds, of two or three kinds, and those of a kind stand in the same place.
    */
   readonly known: Map<string, WorkedOut>;
+  /** What is said of one of those that a drawing hands on, by the nearest around it. */
+  readonly given: (name: string) => string | undefined;
+  /** What those around it say that have a `transition`, the nearest first. */
+  readonly near: readonly WorkedOut[];
 }
 
 /** Undefined for what a shape takes from around it. */
@@ -140,7 +228,8 @@ type WorkedOut = ReadonlyMap<string, string | undefined>;
 function styledDrawing(svg: NativeNode): DrawnNode {
   const place = placeOf(svg, svg.parentNode, svg.shownClasses);
   const attributes = new Map(svg.attributes);
-  attributesOfRoot(svg, place).forEach((value, name) => (value === undefined ? attributes.delete(name) : attributes.set(name, value)));
+  const { found, near } = attributesOfRoot(svg, place);
+  found.forEach((value, name) => (value === undefined ? attributes.delete(name) : attributes.set(name, value)));
   let color: string | undefined;
   let isAsked = false;
   const around: Around = {
@@ -153,16 +242,46 @@ function styledDrawing(svg: NativeNode): DrawnNode {
     isHidden: false,
     size: drawingSize(svg),
     known: new Map(),
+    given: (name) => (PASSED_ON.has(name) ? attributes.get(name) : undefined),
+    near,
   };
-  sayForLynx(attributes, around.color);
-  return { localName: svg.localName, nodeName: svg.nodeName, data: '', attributes, childNodes: styledShapes(svg, around) };
+  movers = [];
+  const timing = follow === undefined ? NOTHING_SAID : timingOf(saidOf(svg, place), place);
+  const rest = { said: timing, near, isRoot: true, inherited: () => undefined, color: around.color, workOut: (value: string) => workedOut(value, place) };
+  write(svg, attributes, rest, () => sayForLynx(attributes, around.color));
+  const drawing: DrawnNode = { localName: svg.localName, nodeName: svg.nodeName, data: '', attributes, childNodes: styledShapes(svg, around) };
+  if (movers.length > 0) {
+    moving.set(svg, { drawing, shapes: movers });
+  } else {
+    moving.delete(svg);
+  }
+  return drawing;
+}
+
+const NOTHING_SAID: WorkedOut = new Map();
+
+/** What some styles say of how an element moves. */
+function timingOf(said: Said, place: PlacedNode): WorkedOut {
+  let timing: Map<string, string | undefined> | undefined;
+  said.forEach((value, name) => {
+    if (isTiming(name)) {
+      (timing ??= new Map()).set(name, workedOut(value, place));
+    }
+  });
+  return timing ?? NOTHING_SAID;
 }
 
 /** What the styles say of the `<svg>` itself, and of the elements that it stands in, as far as a drawing takes that from them. */
-function attributesOfRoot(svg: NativeNode, place: PlacedNode): ReadonlyMap<string, string | undefined> {
+function attributesOfRoot(svg: NativeNode, place: PlacedNode): { readonly found: ReadonlyMap<string, string | undefined>; readonly near: readonly WorkedOut[] } {
   const found = new Map<string, string | undefined>();
+  const near: WorkedOut[] = [];
   const take = (node: NativeNode, at: PlacedNode) => {
-    (node === svg ? withAttributes(saidOf(node, at), svg.attributes) : saidOf(node, at)).forEach((value, name) => {
+    const said = saidOf(node, at);
+    const timing = follow === undefined ? NOTHING_SAID : timingOf(said, at);
+    if (timing.size > 0) {
+      near.push(timing);
+    }
+    (node === svg ? withAttributes(said, svg.attributes) : said).forEach((value, name) => {
       if (PASSED_ON.has(name) && found.get(name) === undefined && (node === svg || found.has(name) || !svg.attributes.has(name))) {
         found.set(name, workedOut(value, at));
       }
@@ -172,7 +291,7 @@ function attributesOfRoot(svg: NativeNode, place: PlacedNode): ReadonlyMap<strin
   for (let around = svg.parentNode; around !== null; around = around.parentNode) {
     take(around, around);
   }
-  return found;
+  return { found, near };
 }
 
 /** What the styles say, with the attributes that have to be worked out too. Each is as a rule that weighs less than any other. */
@@ -208,6 +327,9 @@ function styledShape(shape: NativeNode, index: number, beside: readonly NativeNo
   attributes.delete('style');
   let isPlaced = false;
   const take = (name: string, value: string | undefined) => {
+    if (isTiming(name)) {
+      return;
+    }
     isPlaced ||= name.startsWith('transform');
     if (value === undefined) {
       attributes.delete(name);
@@ -236,13 +358,37 @@ function styledShape(shape: NativeNode, index: number, beside: readonly NativeNo
   attributes.delete('visibility');
   attributes.delete('color');
 
-  const childNodes = shape.childNodes.length === 0 ? NO_SHAPES : styledShapes(shape, { place, isHidden, color, size: around.size, known: new Map() });
+  const isMoving = follow !== undefined && [...said.keys()].some(isTiming);
+  const near = isMoving ? [said, ...around.near] : around.near;
+  const inherited = (name: string) => (PASSED_ON.has(name) ? around.given(name) : undefined);
+  const given = (name: string) => attributes.get(name) ?? around.given(name);
+  const childNodes = shape.childNodes.length === 0
+    ? NO_SHAPES
+    : styledShapes(shape, { place, isHidden, color, size: around.size, known: new Map(), given, near });
   const node: DrawnNode = { localName: shape.localName, nodeName: shape.nodeName, data: '', attributes, childNodes };
-  if (isPlaced) {
-    placeShape(node, attributes, around.size);
-  }
-  sayForLynx(attributes, color);
+  write(shape, attributes, { said, near, isRoot: false, inherited, color, workOut: (value) => workedOut(value, place) }, (hasMoved) => {
+    if (isPlaced || hasMoved) {
+      placeShape(node, attributes, around.size);
+    }
+    if (attributes.has('pathLength')) {
+      measureDashes(node, attributes, around.given);
+    }
+    sayForLynx(attributes, color);
+  });
   return node;
+}
+
+/** `pathLength="1"` counts the dashes of a shape in parts of its outline. Lynx counts in the drawing's own size alone. */
+function measureDashes(shape: DrawnNode, attributes: Map<string, string>, given: Around['given']): void {
+  const said = Number.parseFloat(attributes.get('pathLength')!);
+  const length = measuredPath(shape.localName, attributes)?.length;
+  attributes.delete('pathLength');
+  for (const name of said > 0 && length !== undefined ? ['stroke-dasharray', 'stroke-dashoffset'] : []) {
+    const value = attributes.get(name) ?? given(name);
+    if (value !== undefined && value !== 'none') {
+      attributes.set(name, value.replace(/px/g, '').replace(/[-+]?(?:\d*\.)?\d+/g, (size) => String(Math.round(Number(size) / said * length! * 1e4) / 1e4)));
+    }
+  }
 }
 
 const NO_SHAPES: readonly DrawnNode[] = [];
@@ -282,6 +428,10 @@ function sayForLynx(attributes: Map<string, string>, color: Around['color']): vo
       if (value.endsWith('%')) {
         attributes.set(name, String(Number.parseFloat(value) / 100));
       }
+    } else if (name === 'stroke-dashoffset') {
+      attributes.set(name, value.replace(/px$/, ''));
+    } else if (name === 'd' && value.startsWith('path(')) {
+      attributes.set(name, value.replace(/^path\(\s*["']|["']\s*\)$/g, ''));
     } else if (name === 'stroke-dasharray' && value !== 'none') {
       const dashes = value.replace(/px\b/g, '').trim().split(/[\s,]+/);
       // A dash and the room behind it come in pairs. As many as are left over are gone through twice, as in a browser.
@@ -307,6 +457,11 @@ function paintFor(paint: string, colorHere: () => string | undefined): string {
     knownPaints.set(color, said);
   }
   return said;
+}
+
+/** A paint without a `color-mix()`, for one that reads colors (`shape-motion.ts`). */
+export function plainPaint(paint: string): string {
+  return mixedColor(paint);
 }
 
 /** The colors that were worked out, by the words for each. */
@@ -338,7 +493,7 @@ function mixedColor(text: string): string {
 function styledText(text: string, svg: NativeNode): string {
   const place = placeOf(svg, svg.parentNode, svg.shownClasses);
   let styled = text;
-  const said = attributesOfRoot(svg, place);
+  const { found: said } = attributesOfRoot(svg, place);
   if (said.size > 0) {
     styled = styled.replace(/^\s*<svg\b([^>]*)>/, (_whole, own: string) => {
       const left = own.replace(/\s([\w:-]+)\s*=\s*(?:"[^"]*"|'[^']*')/g, (attribute: string, name: string) => (said.has(name) ? '' : attribute));
@@ -358,4 +513,4 @@ function ownColor(svg: NativeNode): string | undefined {
   return said === undefined || /^currentcolor$/i.test(said) ? undefined : workedOut(said, place);
 }
 
-styleDrawingsBy({ drawing: styledDrawing, text: styledText, color: ownColor });
+styleDrawingsBy({ drawing: styledDrawing, next: nextOf, isMoving: (svg) => moving.has(svg), text: styledText, finished: (text) => withOutlines(withHandedOn(text)), color: ownColor });

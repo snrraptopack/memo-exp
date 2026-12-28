@@ -2,98 +2,11 @@
  * What the styles of an app make of its drawings: `src/css/css-drawings.ts` notes the rules, and `elements/svg/drawing-styles.ts`
  * writes what they say into the text that Lynx draws. Each case says what a browser would paint.
  */
-import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
-import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
-import { cssContext, plainCss, toLynxCss } from '../../src/css/lynx-css.ts';
+import { afterEach, beforeEach, expect, it } from 'bun:test';
+import { documentElement, drawn, endPage, flushPage, html, nativeText, notesOf, setDark, shape, startPage, styled, type FakeElement, type Node } from './drawn-page';
 
-interface FakeElement {
-  readonly children: FakeElement[];
-  styles?: string;
-  content?: string;
-}
-
-mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestroyed: () => false }));
-
-const { flushPage } = await import('../../lynx/tree/flush');
-const { setStyleNotes } = await import('../../lynx/styles/style-notes');
-const { NativeNode, nativeText } = await import('../../lynx/tree/native-tree');
-const { documentElement } = await import('../../lynx/window/html-element');
-await import('../../elements/svg/drawing-styles');
-type Node = InstanceType<typeof NativeNode>;
-
-const make = (): FakeElement => ({ children: [] });
-const parents = new Map<FakeElement, FakeElement>();
-let isDark = false;
-let id = 1;
-beforeEach(() => {
-  isDark = false;
-  stubGlobal('SystemInfo', { platform: 'Linux' });
-  stubGlobal('matchMedia', (query: string) => ({ get matches() { return isDark && query.includes('dark'); }, addEventListener() {} }));
-  for (const name of ['__CreateView', '__CreateText', '__CreateScrollView', '__CreateRawText', '__CreateImage', '__CreateElement']) {
-    stubGlobal(name, make);
-  }
-  for (const name of ['__SetID', '__SetClasses', '__AddInlineStyle', '__AddEventListener', '__RemoveEventListener', '__InvokeUIMethod']) {
-    stubGlobal(name, () => undefined);
-  }
-  stubGlobal('__SetInlineStyles', (element: FakeElement, styles: string) => { element.styles = styles; });
-  stubGlobal('__SetAttribute', (element: FakeElement, name: string, value: string) => {
-    if (name === 'content') {
-      element.content = value;
-    }
-  });
-  stubGlobal('__GetElementUniqueID', (element: { id?: number }) => (element.id ??= id++));
-  stubGlobal('__GetParent', (child: FakeElement) => parents.get(child));
-  stubGlobal('__AppendElement', (parent: FakeElement, child: FakeElement) => { parent.children.push(child); parents.set(child, parent); });
-  stubGlobal('__InsertElementBefore', (parent: FakeElement, child: FakeElement, before: FakeElement) => {
-    parent.children.splice(parent.children.indexOf(before), 0, child);
-    parents.set(child, parent);
-  });
-  stubGlobal('__RemoveElement', (parent: FakeElement, child: FakeElement) => { parent.children.splice(parent.children.indexOf(child), 1); });
-});
-
-let main: Node | undefined;
-afterEach(() => {
-  main?.remove();
-  flushPage();
-  documentElement.removeAttribute('data-theme');
-  setStyleNotes(undefined);
-  unstubAllGlobals();
-});
-
-/** The start of a page with these styles. `code` is what the app's templates have. */
-function styled(css: string, code = ''): Node {
-  setStyleNotes(notesOf(css, code).notes);
-  const page = NativeNode.page(make() as never);
-  documentElement.show();
-  main = html('main', {}, page);
-  return main;
-}
-
-function notesOf(css: string, code = '') {
-  const [plain = ''] = plainCss([css]);
-  const context = cssContext([plain], [], '', code);
-  return { lynx: toLynxCss(plain, context), notes: context.notes };
-}
-
-function html(tag: string, attributes: Readonly<Record<string, string>>, parent: Node): Node {
-  return put(NativeNode.element(tag, 0), attributes, parent);
-}
-
-function shape(tag: string, attributes: Readonly<Record<string, string>>, parent: Node): Node {
-  return put(NativeNode.shape(tag), attributes, parent);
-}
-
-function put(node: Node, attributes: Readonly<Record<string, string>>, parent: Node): Node {
-  Object.entries(attributes).forEach(([name, value]) => node.setAttribute(name, value));
-  parent.appendChild(node);
-  return node;
-}
-
-/** What Lynx is to draw, without what each drawing has. */
-function drawn(svg: Node): string {
-  flushPage();
-  return (svg.element as unknown as FakeElement).content!.replace(' xmlns="http://www.w3.org/2000/svg"', '');
-}
+beforeEach(startPage);
+afterEach(endPage);
 
 it('paints a drawing as the rules for it say, over its attributes', () => {
   const page = styled('.icon { fill: none; stroke: teal; stroke-width: 2px }');
@@ -231,7 +144,7 @@ it('counts a rule for as long as its @media holds, and only in its own component
   shape('path', { 'data-aw-s-ab': '' }, svg);
   shape('path', { 'data-aw-s-cd': '' }, svg);
   expect(drawn(svg)).toBe('<svg fill="black"><path fill="#ff0000"/><path/></svg>');
-  isDark = true;
+  setDark(true);
   documentElement.show();
   expect(drawn(svg)).toBe('<svg fill="black"><path fill="#ff0000" stroke="#fff"/><path stroke="#fff"/></svg>');
 });
@@ -275,6 +188,23 @@ it('paints shapes with the same classes each as it stands: by its group, its own
     + '<path d="c" fill="#aa0000" stroke="#111111"/>'
     + '<path d="d" fill="#00aa00" stroke="#222222"/>'
     + '<path d="e" fill="#00aa00" stroke="#111111"/></svg>');
+});
+
+it('writes on each shape what Lynx does not hand on to it', () => {
+  const page = styled('.icon { stroke-linejoin: round }');
+  const svg = html('svg', { class: 'icon', 'stroke-linecap': 'round', stroke: 'red' }, page);
+  shape('path', { d: 'a' }, svg);
+  const group = shape('g', { 'stroke-linecap': 'square' }, svg);
+  shape('path', { d: 'b' }, group);
+  shape('path', { d: 'c', 'stroke-linejoin': 'bevel' }, group);
+  shape('path', { d: 'd' }, svg);
+  expect(drawn(svg)).toBe('<svg fill="black" stroke-linecap="round" stroke="#ff0000" stroke-linejoin="round">'
+    + '<path d="a" stroke-linecap="round" stroke-linejoin="round"/>'
+    + '<g stroke-linecap="square"><path d="b" stroke-linecap="square" stroke-linejoin="round"/><path d="c" stroke-linejoin="bevel" stroke-linecap="square"/></g>'
+    + '<path d="d" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+  const box = html('span', {}, page);
+  box.innerHTML = '<svg stroke-linecap="round"><path d="a"/></svg>';
+  expect(drawn(box.childNodes[0]!)).toContain('<path d="a" stroke-linecap="round"/>');
 });
 
 it('writes words and what stands between the shapes as they are', () => {

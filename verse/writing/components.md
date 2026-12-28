@@ -140,7 +140,8 @@ dark looks. Shapes can come from components, conditions and lists, and their val
 
 In a native app Lynx draws the whole `<svg>` as one picture, so:
 
-- A shape changes at once. A `transition` and an `animation` work on the `<svg>`, and not on a shape in it.
+- A shape moves by a `transition`, an `animation` or `animate()`, as on the web. The page draws the whole `<svg>` again for each
+  frame, so keep one that never stops small, such as a spinner. A `transform` or an `opacity` on the `<svg>` itself costs less.
 - Put `onClick` on the `<svg>`, or on a `View` around it. A shape takes no events.
 - Give it a `width`, in its class or as an attribute. The height follows from the `viewBox`. With neither, it is as wide as
   what it stands in.

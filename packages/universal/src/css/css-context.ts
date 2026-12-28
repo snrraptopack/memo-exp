@@ -9,7 +9,7 @@ import { classesOfShapes, type ShapeClasses } from './css-drawings.ts';
 import { cssNotes, type CssNotes } from './css-notes.ts';
 import { asksPage, gradientVariables, type GradientVariables } from './css-gradients.ts';
 import { needsSides } from './css-sides.ts';
-import { animationsIn, isAnimation } from './css-steps.ts';
+import { animationsIn, isAnimation, stepsOf } from './css-steps.ts';
 import { askedBySums, sumsOfSteps, variablesWithSums } from './css-sums.ts';
 import { COLOR_MIX, paintsOf, sameMix, valueOf, type Paint } from './css-values.ts';
 import { notedScale, scaleOf, type CssScale } from './css-weights.ts';
@@ -57,6 +57,8 @@ export interface CssContext {
   readonly images: { count: number };
   /** The classes that the app's code gives to shapes in a drawing (`css-drawings.ts`). */
   readonly shapes: ShapeClasses;
+  /** The animations that change what only a drawing has: a `stroke-dashoffset`. */
+  readonly drawnAnimations: ReadonlySet<string>;
   /** The variables that some `color`, `text-transform`, drawing or sum of the page's takes its value from. */
   readonly asked: ReadonlySet<string>;
   /** The grids that name their places, for an element whose grid is in another file (`css-areas.ts`). */
@@ -188,6 +190,9 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     measures,
     images: { count: 0 },
     shapes,
+    drawnAnimations: new Set(animations.filter((one) => stepsOf(one).some(({ block }) => (
+      block.children.some((node) => node.type === 'Declaration' && isForDrawing(node.property))
+    ))).map(({ prelude }) => generate(prelude!))),
     asked: variablesWithin([...asked, ...bySums], definitions),
     grids,
     placesOwn,

@@ -38,6 +38,7 @@ import { easeBetweenSteps } from '../css/css-easings.ts';
 import { movesTogether } from '../css/css-moves.ts';
 import { writesSums } from '../css/css-sums.ts';
 import { withoutLayers } from '../css/css-cascade.ts';
+import { dropOtherSteps, movesShapes } from '../css/css-drawings.ts';
 import { scaleOf } from '../css/css-weights.ts';
 import { importedBy, importsToRun, loadPagesWithTheApp, withNativeImports } from './module-imports.ts';
 import { styleFilesOf, withFilesAt, type StyleFile, type StylePiece } from './style-files.ts';
@@ -333,6 +334,13 @@ export function usedBrowserParts(code: string, isBundle = false): string[] {
 /** The one for the styles of a drawing, in a template, made by a call, or as a text (`drawsSvgText`). */
 const DRAWING_STYLES_PART = 'elements/svg/drawing-styles.ts';
 
+/** The one for what moves in a drawing. */
+const SHAPE_MOTION_PART = 'elements/svg/shape-motion.ts';
+
+/** The one for how long an outline is, and how it is asked for: by an attribute, by code, or by a `transform-box`. */
+const PATH_MEASURE_PART = 'elements/svg/path-measure.ts';
+const MEASURES_PATHS = /\bpathLength\b|\bget(?:TotalLength|PointAtLength)\b|\btransform-?box\b/i;
+
 /** The one for what the page works out of an element's styles. */
 const LIVE_STYLES_PART = 'lynx/styles/live-styles.ts';
 
@@ -578,9 +586,13 @@ export function compiledApp(
   // Those made by a call, written as the templates have them, so that both are found alike.
   const madeByCall = [...new Set([...modules.matchAll(MADE_BY_CALL)].map(([, tag]) => `["${tag}"]`))].join();
   const code = `${modules}\n${madeByCall}`;
+  const draws = usedNativeElements(code, undefined, drawsSvgText(modules)).some(({ name }) => name === 'svg');
+  dropOtherSteps(context.notes, modules);
   const browserParts = [
     ...usedBrowserParts(code),
-    ...(usedNativeElements(code, undefined, drawsSvgText(modules)).some(({ name }) => name === 'svg') ? [DRAWING_STYLES_PART] : []),
+    ...(draws ? [DRAWING_STYLES_PART] : []),
+    ...(draws && movesShapes(context.notes, modules) ? [SHAPE_MOTION_PART] : []),
+    ...(draws && MEASURES_PATHS.test(modules + JSON.stringify(context.notes.drawn ?? [])) ? [PATH_MEASURE_PART] : []),
     ...(leavesStyles(context, modules) ? [LIVE_STYLES_PART] : []),
     // Some only the page can write: those a rule leaves to it, and those in an element's own `style`.
     ...((context.notes.images?.length ?? 0) > 0 || /-gradient\(/.test(modules) ? [GRADIENTS_PART] : []),

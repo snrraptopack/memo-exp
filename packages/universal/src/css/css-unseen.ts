@@ -67,7 +67,7 @@ const NOT_AS_WRITTEN: readonly { readonly of: RegExp; readonly value: RegExp; re
   { of: /^content$/, value: /\bcounters?\(/ },
   { of: /^perspective$/, value: /^(?!none$)/ },
   { of: /^transform$/, value: /\bperspective\(/ },
-  { of: /^transition(?:-property)?$/, value: /\b(?:clip-path|fill|stroke)\b/ },
+  { of: /^transition(?:-property)?$/, value: /\bclip-path\b/ },
   { of: /^vector-effect$/, value: /^(?!none$)/ },
   { of: /^text-decoration(?:-style)?$/, value: /\b(?:dotted|wavy)\b/, on: 'desktop' },
   { of: /^text-decoration-thickness$/, value: /^(?!auto$|from-font$)/, on: 'desktop' },
@@ -128,8 +128,11 @@ function lostValue(name: string, written: string, beside: readonly Said[], inSte
   if (name.startsWith('--') || SAYS_NOTHING.test(name) || value === '') {
     return undefined;
   }
-  if (inSteps && (name === 'clip-path' || isForDrawing(name))) {
+  if (inSteps && name === 'clip-path') {
     return {};
+  }
+  if (inSteps && isForDrawing(name) && name !== 'vector-effect') {
+    return undefined;
   }
   if (name === 'filter') {
     return lostFilter(value, beside);

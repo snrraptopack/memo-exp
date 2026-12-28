@@ -55,7 +55,8 @@ import type { Modal } from '../../elements/dialog/modal';
 import { choiceChanged, Field } from '../../elements/form/fields';
 import { fitWithin, type Picture } from '../../elements/image/picture';
 import { forgetRefresh, hearRefresh, type PullToRefresh } from '../../elements/refresh/refresh';
-import { drawText, recolorWithin, redraw, redrawWithin } from '../../elements/svg/redraw';
+import { measuredPath } from '../../elements/svg/measured';
+import { animateShape, drawText, moveAgain, recolorWithin, redraw, redrawWithin } from '../../elements/svg/redraw';
 import type { Player } from '../../elements/video/player';
 import { withEaseInStyle } from '../../src/shared/easings';
 import { DRAWING_TAG, HTML_TAGS, SILENT_TAGS, tagClass } from '../../src/shared/html-tags';
@@ -86,7 +87,7 @@ import { setActiveElement } from '../window/document';
 import { hearOutside } from '../window/outside-events';
 import { describeElement, isAccessibilityAttribute } from './accessibility';
 import { ancestorsOf } from './ancestors';
-import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
+import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames, type PlayedAnimation } from './animate';
 import { attachPage } from './attached-page';
 import { PRESSED_TAGS } from './default-actions';
 import { HEAD_TAGS, nativeKind } from './elements';
@@ -1048,6 +1049,7 @@ export class NativeNode extends TagMembers {
   /** `node` has just come in here, and what an HTML element looks like may depend on what it stands in. */
   private noteWhatCameIn(node: NativeNode, isMoved: boolean): void {
     liveStyles?.arrived(node, isMoved);
+    moveAgain(node);
     if (hasPiles()) {
       levelsArrived(node, isMoved);
     }
@@ -1594,8 +1596,11 @@ export class NativeNode extends TagMembers {
   }
 
   /** Animate the element, as on the web (`animate.ts`). */
-  animate(frames: Frames, options?: number | AnimateOptions): ElementAnimation {
+  animate(frames: Frames, options?: number | AnimateOptions): PlayedAnimation {
     if (this.element === undefined) {
+      if (animateShape !== undefined && this.localName !== '') {
+        return animateShape(this, frames, options);
+      }
       throw new TypeError(`auwla: <${this.localName}> is not shown, so it cannot be animated.`);
     }
     mayBeLayer(this);
@@ -1603,6 +1608,16 @@ export class NativeNode extends TagMembers {
     const isOver = () => boxChangedLayer(this);
     animation.finished.then(isOver, isOver);
     return animation;
+  }
+
+  /** How long the outline of a shape in a drawing is, and where one is that has gone some way on it (`elements/svg/path-measure.ts`). */
+  getTotalLength(): number {
+    return measuredPath(this.localName, this.attributes)?.length ?? 0;
+  }
+
+  getPointAtLength(distance: number): { readonly x: number; readonly y: number } {
+    const [x, y] = measuredPath(this.localName, this.attributes)?.pointAt(distance) ?? [0, 0];
+    return { x, y };
   }
 
   /**

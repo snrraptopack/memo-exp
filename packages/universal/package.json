@@ -9,6 +9,8 @@
     "./elements/dialog/ask.ts",
     "./elements/canvas/canvas.ts",
     "./elements/svg/drawing-styles.ts",
+    "./elements/svg/path-measure.ts",
+    "./elements/svg/shape-motion.ts",
     "./lynx/window/document-elements.ts",
     "./lynx/window/observers/intersection-observer.ts",
     "./lynx/window/observers/mutation-observer.ts",

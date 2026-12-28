@@ -516,7 +516,8 @@ async function exerciseHuddle(browser: Browser, origin: string): Promise<void> {
 
   /** Wait until a channel page shows `count` messages. */
   function waitForMessages(on: typeof page, count: number) {
-    return on.waitForFunction((wanted) => document.querySelectorAll('.message').length === wanted, {}, count);
+    // By time: the first page stands behind the second, and a page there gets no animation frames.
+    return on.waitForFunction((wanted) => document.querySelectorAll('.message').length === wanted, { polling: 50 }, count);
   }
 
   // The server rendered the list, with each channel's newest message.

@@ -4,9 +4,7 @@
  */
 import { combined, UNCHANGED, type Matrix } from '../canvas/matrix';
 import type { DrawnNode } from './drawing';
-
-/** `x, y, width, height`. */
-type Box = readonly [x: number, y: number, width: number, height: number];
+import { measuredPath, type Box } from './measured';
 
 /** The width and the height that a drawing's own coordinates have. */
 export function drawingSize({ attributes }: Pick<DrawnNode, 'attributes'>): readonly [width: number, height: number] {
@@ -119,7 +117,7 @@ function boxOf(shape: DrawnNode): Box | undefined {
       return corners.length === 0 ? undefined : boxAround(corners);
     }
     default:
-      return undefined;
+      return measuredPath(shape.localName, shape.attributes)?.box;
   }
 }
 

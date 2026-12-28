@@ -89,6 +89,12 @@ rule asks for classes further out, such as `.hero h1`, those of the elements aro
   ([drawing-styles.ts](../packages/universal/elements/svg/drawing-styles.ts)). A rule for `.high` alone may be for a shape or a box. Its `fill` is noted
   in any case, and its `opacity` only if the app's code has such a shape. Only apps with an `<svg>` have that file in their bundle. An `<svg>` has the
   class `aw-svg` for the notes, and stays a tag in Lynx's CSS.
+- **A shape that moves**, by `transition`, `animation` or `animate()`. The build notes the frames that a drawing needs (`takeDrawnStep`,
+  [css-drawings.ts](../packages/universal/src/css/css-drawings.ts)), and [shape-motion.ts](../packages/universal/elements/svg/shape-motion.ts) works out
+  where each shape is. While something moves, `showNext` ([redraw.ts](../packages/universal/elements/svg/redraw.ts)) gives Lynx the text again for each
+  frame. The styles are not looked up again for that: `nextOf` writes only what moves. The loop ends with the last movement, and as the drawing leaves
+  the page. `currentColor` goes along with the `transition` of the element that has the color. How long an outline is, for `pathLength` and
+  `getTotalLength()`, is in [path-measure.ts](../packages/universal/elements/svg/path-measure.ts). Each of the two files is only in apps that need it.
 - **The size of an `<svg>`** follows from its `viewBox` where one side is said, by `aspect-ratio`. With no side said, it is as wide as what it
   stands in (`sizeDrawing` in [redraw.ts](../packages/universal/elements/svg/redraw.ts)).
 - **The first styles** a browser gives the tags are in [html.css](../packages/universal/lynx/styles/html.css).
@@ -196,8 +202,13 @@ the answer over as it should. The answers of `boundingClientRect` and the like c
 - A colour is grey unless it is `#0af`, `rgba(0, 170, 255, 0.5)` or one of the common names: `hsl(…)`, `rgb(0 170 255)`, a name in capitals and
   `inherit` are not known, nor is one that is not in whole numbers. `hexOf` rounds. In an app's own `<svg>`, `paintFor`
   ([drawing-styles.ts](../packages/universal/elements/svg/drawing-styles.ts)) writes each in words that it knows.
+- **An `<svg>` and a `<g>` hand on `fill`, `stroke`, `stroke-width` and the opacities, and nothing else.** The round ends of an icon,
+  `stroke-linecap="round"` on its `<svg>`, its joins, `fill-rule` and dashes were lost. [handed-on.ts](../packages/universal/elements/svg/handed-on.ts)
+  writes them on each shape.
+- Dashes begin elsewhere on an ellipse and a rounded box on an Android phone, and on a circle on the emulator, which draws with another library.
+  [outlines.ts](../packages/universal/elements/svg/outlines.ts) writes them as paths.
 - `opacity: 30%`, dashes in `px`, dashes without a pair (`stroke-dasharray: 251`), `display` and `visibility` count for nothing. That file says these in
-  other words too, and a `transform` with its origin as one matrix. `paint-order`, `pathLength` and `vector-effect` still do nothing.
+  other words too, and a `transform` with its origin as one matrix. `paint-order` and `vector-effect` still do nothing.
 - An `<image>` whose size is not that of its file is made larger or smaller twice, and its `x` and `y` count for nothing. A canvas gives it its own size and a
   transform. **In an app's own `<svg>` this is still so**, as nothing there knows the size of the file.
 - A picture in a `<pattern>`, the even-odd rule in a `<clipPath>`, `<text>`, and `mix-blend-mode` do nothing.

@@ -7,7 +7,7 @@
  * For how an element is built, the app's classes around it are compared too: `.system span { text-align: center }`
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
-import type { ColorNote, CssNotes, DrawnNote, GeneratedBox, HasNote, ScopedVars, StyleHint } from '../../src/css/css-notes';
+import type { ColorNote, CssNotes, DrawnNote, DrawnStep, GeneratedBox, HasNote, ScopedVars, StyleHint } from '../../src/css/css-notes';
 import { PASSED_ON } from '../../src/shared/drawings';
 import { endOf } from '../../src/shared/sums';
 import { DRAWING_TAG, HTML_TAGS } from '../../src/shared/html-tags';
@@ -357,6 +357,11 @@ export function drawnRules(): readonly DrawnNote[] {
 }
 
 const NO_DRAWN: readonly DrawnNote[] = [];
+
+/** The frames of the `@keyframes` of a name, for a shape in a drawing. */
+export function drawnSteps(name: string): readonly DrawnStep[] | undefined {
+  return notes.drawnSteps?.[name];
+}
 
 /** Whether a rule that is for an element with the classes of `node` counts where that stands, and as the window is now. */
 export function countsAt({ media, under }: Pick<StyleHint, 'under' | 'media'>, node: PlacedNode): boolean {
