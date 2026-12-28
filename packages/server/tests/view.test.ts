@@ -1237,4 +1237,18 @@ describe('server views', () => {
       return tbody as unknown as ServerNode;
     });
   });
+
+  it('escapes HTML text and attributes cleanly across empty, clean, leading, trailing, and consecutive specials', async () => {
+    const { escapeHtml, escapeAttribute } = await import('../src/element-record');
+    expect(escapeHtml('')).toBe('');
+    expect(escapeHtml('plain text 123')).toBe('plain text 123');
+    expect(escapeHtml('<script>alert("a&b")</script>')).toBe('&lt;script&gt;alert("a&amp;b")&lt;/script&gt;');
+    expect(escapeHtml('&&<<>>')).toBe('&amp;&amp;&lt;&lt;&gt;&gt;');
+    expect(escapeHtml('x>')).toBe('x&gt;');
+    expect(escapeHtml('&x')).toBe('&amp;x');
+    expect(escapeAttribute('')).toBe('');
+    expect(escapeAttribute('clean-attr')).toBe('clean-attr');
+    expect(escapeAttribute('"a&<b>"')).toBe('&quot;a&amp;&lt;b&gt;&quot;');
+    expect(escapeAttribute('""&&')).toBe('&quot;&quot;&amp;&amp;');
+  });
 });

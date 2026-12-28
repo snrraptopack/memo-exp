@@ -108,7 +108,7 @@ const MAX_ENTITY_RENDERS_PER_COMMIT = 12;
  * All mutable kernel bookkeeping for one application/request. Nothing else
  * in the kernel may hold render-affecting state at module scope.
  */
-interface KernelState {
+export interface KernelState {
   readonly registry: Map<EntityId, Entity>;
   readonly dirty: Set<EntityId>;
   /** Cached id array for `registeredIds()` — null when stale. */
@@ -133,6 +133,10 @@ interface KernelState {
    * shapes; the kernel only provides request-scoped storage and lifetime.
    */
   readonly extensions: Map<string, unknown>;
+  /** Direct slots for hot kernel-adjacent stores, avoiding repeated Map lookups. */
+  buildScope?: unknown;
+  computation?: unknown;
+  mutations?: unknown;
   /** Capability descriptor selecting browser/server behavior. */
   environment: RenderEnvironment;
   /** @internal Preparation context for synchronous creation/update work. */
@@ -210,6 +214,9 @@ export function createApplicationRuntime(
         state.renderCounts = null;
         state.markedBy = null;
         state.preparation = undefined;
+        state.buildScope = undefined;
+        state.computation = undefined;
+        state.mutations = undefined;
         state.extensions.clear();
       });
       if (activeRuntime === runtime) {

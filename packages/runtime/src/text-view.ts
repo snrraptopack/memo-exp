@@ -1434,18 +1434,29 @@ export class TextView extends TextNode {
   private handed: readonly TextSite[] | null = null;
   /** What the branch each conditional shows first already evaluated, by its hole. */
   private inBranches: (TextSite[] | undefined)[] | null = null;
+  /** Reusable scratch sites for flat rows/leaves: avoids allocating TextSite + Left when printing succeeds. */
+  private scratchSites: TextSite[] | null = null;
+  private scratchCount = 0;
+  private flatActive = false;
 
   /**
    * A row and a leaf component are evaluated in the guard of the site that shows them, which collects
    * what their calls read.
    */
   calls(): TextSite {
+    if (this.flatActive) {
+      const pool = this.scratchSites ??= [];
+      const index = this.scratchCount++;
+      return pool[index] ??= new TextSite();
+    }
     return new TextSite();
   }
 
   override gave<T>(site: TextSite, value: T): T {
     site.gave(value);
-    (this.left ??= new Left()).sites.push(site);
+    if (!this.flatActive) {
+      (this.left ??= new Left()).sites.push(site);
+    }
     return value;
   }
 
@@ -1464,7 +1475,25 @@ export class TextView extends TextNode {
   private flatly(flat: FlatRow | FlatProgram, plan: TextPlan, captured: readonly unknown[] | null, item: unknown, index: number, from: number): string | null {
     this.left = null;
     this.from = from;
-    return captured === null ? (flat as FlatRow).print(plan, item, index) : (flat as FlatProgram).print(plan, this, captured, 0);
+    this.scratchCount = 0;
+    this.flatActive = true;
+    let html: string | null;
+    try {
+      html = captured === null ? (flat as FlatRow).print(plan, item, index) : (flat as FlatProgram).print(plan, this, captured, 0);
+    } finally {
+      this.flatActive = false;
+    }
+    // Only materialize `Left` from scratch sites when the flat program bails out (`html === null`).
+    if (html === null && this.scratchCount > 0) {
+      const left = this.left ??= new Left();
+      const pool = this.scratchSites!;
+      for (let i = 0; i < this.scratchCount; i++) {
+        left.sites.push(pool[i]!);
+        // Detach handed-over site so a later row cannot overwrite its stored value.
+        pool[i] = new TextSite();
+      }
+    }
+    return html;
   }
 
   /** Whether call `n` of its setup was run before it was made, and gave `was`. */
@@ -1814,7 +1843,7 @@ export class TextView extends TextNode {
     const kept = slot.rows === null ? null : new KeptRows(slot.rows);
     const numbers = slot.rows === null || scope === undefined ? null : new RowNumbers(slot.rows, scope, 'v', items.length);
     const owner = ownerIn(this.owner, namespace);
-    const rows: TextRow[] = [];
+    let rows: TextRow[] | null = null;
     let instances = false;
     let html = '';
     let flat: FlatProgram | null = null;
@@ -1822,6 +1851,21 @@ export class TextView extends TextNode {
     let mark = '';
     // The number of the row just written, when it is one node of the same program (`NEXT_ROW`).
     let last = -1;
+    const ensureRows = (upTo: number): TextRow[] => {
+      if (rows !== null) return rows;
+      const built: TextRow[] = [];
+      for (let prev = 0; prev < upTo; prev++) {
+        const prevCap = captures[prev];
+        const prevIdx = places === null ? prev : places[prev]!;
+        if (prevCap === null) {
+          built.push({ identity: identityOf(undefined, prevIdx), number: prev, program: null, entry: null });
+        } else {
+          built.push({ identity: identityOf(prevCap!.key, prevIdx), number: numbers?.at(prev) ?? prev, program: prevCap!.program, entry: null });
+        }
+      }
+      if (html !== '') parts.push(html);
+      return built;
+    };
     for (let at = 0; at < items.length; at++) {
       const captured = captures[at];
       const index = places === null ? at : places[at]!;
@@ -1834,6 +1878,7 @@ export class TextView extends TextNode {
           ?? new TextSlot(scope?.row(number));
         last = -1;
         const content = this.placeIn(k, place, items[at], indexed);
+        rows = ensureRows(at);
         html += content + this.tail;
         rows.push({ identity, number, program: null, entry: null, slot: place });
         instances = true;
@@ -1843,19 +1888,21 @@ export class TextView extends TextNode {
         last = -1;
         const text = printer.text(items[at]);
         html += text;
-        parts.push(text);
-        rows.push({ identity: identityOf(undefined, index), number: at, program: null, entry: null });
+        if (rows !== null) {
+          parts.push(text);
+          rows.push({ identity: identityOf(undefined, index), number: at, program: null, entry: null });
+        }
         continue;
       }
       const { program, values, key } = captured;
-      const identity = identityOf(key, index);
-      const before = kept?.take(identity);
+      const before = kept === null ? undefined : kept.take(identityOf(key, index));
       if (before !== undefined && before.entry !== null && before.program === program) {
         const { view } = before.entry;
         numbers?.move(before, at);
         view.after(last !== -1 && last === before.number - 1);
         last = view.oneNode ? before.number : -1;
         before.entry.update(values);
+        rows = ensureRows(at);
         html += view.toString();
         parts.push(view);
         rows.push(before);
@@ -1891,11 +1938,18 @@ export class TextView extends TextNode {
           : scope.build(`r${number}v`, () => mountIn(page, program, values, owner, left)!, follows);
         last = entry.view.oneNode ? number : -1;
         written = entry.view.html;
+        rows = ensureRows(at);
+        html += written;
+        parts.push(entry.view);
+        rows.push({ identity: identityOf(key, index), number, program, entry });
         instances = true;
+        continue;
       }
       html += written;
-      parts.push(entry?.view ?? written);
-      rows.push({ identity, number, program, entry });
+      if (rows !== null) {
+        parts.push(written);
+        rows.push({ identity: identityOf(key, index), number, program, entry: null });
+      }
     }
     slot.rows = instances ? rows : null;
     kept?.drop();
@@ -2026,9 +2080,9 @@ export class TextView extends TextNode {
         // The authored key runs once for each item, before its row.
         const itemKey = key === null ? undefined : key(item, index);
         const captured = capture === null ? null : capture(item, index);
-        const identity = identityOf(itemKey, index);
-        // A row that has an instance keeps it.
-        let row = kept?.take(identity);
+        // A row that has an instance keeps it; skip `identityOf` when no kept rows exist and the row prints flat.
+        let identity: Identity | undefined;
+        let row = kept === null ? undefined : kept.take(identity = identityOf(itemKey, index));
         if (flat !== null && row === undefined) {
           const written = this.flatly(flat, plan!, captured, item, index, 0);
           if (written !== null) {
@@ -2052,7 +2106,7 @@ export class TextView extends TextNode {
           const make = () => new ProgramEntry(program!, values, owner, page, left);
           const number = numbers?.at(index) ?? index;
           const entry = scope === undefined ? make() : scope.build(`r${number}`, make, last !== -1 && last === number - 1);
-          row = { identity, number, program: null, entry };
+          row = { identity: identity ?? identityOf(itemKey, index), number, program: null, entry };
         } else {
           numbers?.move(row, index);
           row.entry!.view.after(last !== -1 && last === row.number - 1);

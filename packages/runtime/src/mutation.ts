@@ -9,6 +9,7 @@ import {
   runInApplicationRuntime,
   type ApplicationRuntime,
   type Entity,
+  type KernelState,
 } from './kernel';
 import { advanceWriteEpoch } from './write-epoch';
 import { recoveryHooks } from './recovery-hooks';
@@ -834,12 +835,18 @@ interface MutationStore {
 }
 
 function mutationStore(): MutationStore {
-  return getExtensionStore('aw:mutations', () => ({
-    pending: new Set(),
-    unrecovered: new Map(),
-    compiled: [],
-    queued: false,
-  }));
+  const kernelState = getActiveApplicationRuntime().state;
+  let current = kernelState.mutations as MutationStore | undefined;
+  if (current === undefined) {
+    current = {
+      pending: new Set(),
+      unrecovered: new Map(),
+      compiled: [],
+      queued: false,
+    };
+    kernelState.mutations = current;
+  }
+  return current;
 }
 
 function recoverObservation(state: MutationStore, reference: WeakRef<Observation>): void {
@@ -1023,6 +1030,18 @@ recoveryHooks.checkForeignIfDue = checkForeignIfDue;
 recoveryHooks.touchedByForeign = makeTouchable;
 recoveryHooks.resumeMutations = resumeMutations;
 recoveryHooks.captureMutations = captureMutationScope;
+recoveryHooks.hasPendingMutations = (kernelState?: KernelState): boolean => {
+  const state = (kernelState !== undefined
+    ? kernelState.mutations
+    : getActiveApplicationRuntime().state.mutations) as MutationStore | undefined;
+  return state !== undefined && (state.pending.size > 0 || state.compiled.length > 0);
+};
+recoveryHooks.restoreEmptyMutations = (): void => {
+  const state = peekExtensionStore<MutationStore>('aw:mutations');
+  if (state === undefined) return;
+  for (const reference of state.pending) recoverObservation(state, reference);
+  closeAbove(state.compiled, 0);
+};
 
 /**
  * The native promise an `async` function returns. Only that: a data value such as a
@@ -1302,7 +1321,7 @@ function changedTouchable(): Set<object> {
           }
         }
       }
-      const mutations = runtime.state.extensions.get('aw:mutations') as MutationStore | undefined;
+      const mutations = runtime.state.mutations as MutationStore | undefined;
       if (mutations !== undefined) {
         const calls = mutations.compiled;
         for (let c = 0; c < calls.length; c++) {
@@ -1727,6 +1746,37 @@ export function observeMutation(
   const byRegistry = handed && handing === 'primitives' && !tracking() && !isBuilding();
   let activeReads = byRegistry ? pick(reads, packageReads) : reads;
   let notifications = byRegistry ? pick(notify, packageReads) : notify;
+
+  // Fast path: non-foreign calls with no hidden foreign reads where every observed
+  // read currently holds a primitive, ref node, or immutable framework handle cannot
+  // produce in-place object mutations. Only check for synchronous value replacement.
+  if (!handed && hidden === undefined) {
+    const count = activeReads.length;
+    const initial = new Array<unknown>(count);
+    let hasTrackable = false;
+    for (let i = 0; i < count; i++) {
+      const value = activeReads[i]!();
+      initial[i] = value;
+      if (isObject(value) && !isRefNode(value) && !isHandle(value)) {
+        hasTrackable = true;
+      }
+    }
+    if (!hasTrackable) {
+      let done = false;
+      return {
+        finish(result) {
+          if (done) return result;
+          done = true;
+          for (let i = 0; i < count; i++) {
+            if (!Object.is(activeReads[i]!(), initial[i])) notifications[i]!();
+          }
+          return result;
+        },
+        recover() {},
+      };
+    }
+  }
+
   let values: unknown[] = [];
   let reached: Set<object>[] = [];
   const objects = new Map<object, unknown[]>();

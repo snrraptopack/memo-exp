@@ -46,13 +46,18 @@ export function ownSourceFrame(frame: BuildFrame, owner: string | null): void {
 
 /** Imperative callbacks keep native values while setup/replay may defer work. */
 export function isSourceComputation(): boolean {
-  for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
+  return currentSourceFrame() !== null;
+}
+
+/** Topmost build frame when inside a source-owned computation, or null (single ALS lookup). */
+export function currentSourceFrame(): BuildFrame | null {
+  const top = currentBuildFrame();
+  for (let frame = top; frame !== null; frame = frame.previous) {
     if (owners.has(frame.owner)) {
-      return true;
+      return top;
     }
   }
-
-  return false;
+  return null;
 }
 
 /** A declaration retains its holder while its request inputs change. */

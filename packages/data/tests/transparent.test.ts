@@ -769,4 +769,65 @@ describe('transparent resolved values', () => {
     expect(resolvePendingPresentation('Loading...')).toBe('Loading...');
     expect(resolvePendingPresentation(undefined)).toBeUndefined();
   });
+
+  it('suspends cleanly inside whenSourceInputs zero-source fast path and invalidates cached ReadResource snapshots', async () => {
+    const { whenSourceInputs, WaitingSourceInputs } = await import('../src/source-readiness');
+    const { ownSourceFrame } = await import('../src/source-scope');
+    const { runWithLazyDataRuntime } = await import('../src/active-runtime');
+    const { readResourceSnapshot } = await import('../src/read-resource');
+    const { createBuildScope } = await import('@auwla/runtime');
+    let resolve!: (value: number) => void;
+    const promise = new Promise<number>((r) => { resolve = r; });
+
+    let lazyRuntime: ReturnType<typeof createDataRuntime> | null = null;
+    const lazy = {
+      get: () => (lazyRuntime ??= createDataRuntime()),
+      peek: () => lazyRuntime,
+    };
+
+    const appRuntime = createApplicationRuntime('when-zero-source-fast-path', {
+      mode: 'server-string',
+      document: {} as never,
+      effects: 'disabled',
+      refs: 'disabled',
+    });
+
+    let resource!: ReturnType<ReturnType<typeof createDataRuntime>['$read']>;
+    runWithApplicationRuntime(appRuntime, () => {
+      runWithLazyDataRuntime(lazy, () => {
+        const scope = createBuildScope();
+        const frame = scope.enter();
+        ownSourceFrame(frame, 'when-zero-source-owner');
+        try {
+          const first = whenSourceInputs(() => [], () => {
+            resource = lazy.get().$read(promise);
+            return readResolvedValue(resource as unknown as ResolvedValue<number>);
+          });
+          expect(first).toBeInstanceOf(WaitingSourceInputs);
+          const pendingSnap1 = readResourceSnapshot(resource);
+          const pendingSnap2 = readResourceSnapshot(resource);
+          expect(pendingSnap1).toBe(pendingSnap2);
+          expect(pendingSnap1.status).toBe('pending');
+        } finally {
+          scope.leave(frame);
+        }
+      });
+    });
+
+    resolve(42);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const resolvedSnap = readResourceSnapshot(resource);
+    expect(resolvedSnap.status).toBe('success');
+    expect(resolvedSnap.data).toBe(42);
+
+    resource.update((prev) => (prev as number) + 1);
+    const updatedSnap = readResourceSnapshot(resource);
+    expect(updatedSnap).not.toBe(resolvedSnap);
+    expect(updatedSnap.data).toBe(43);
+
+    appRuntime.dispose();
+    lazyRuntime?.clear();
+  });
 });

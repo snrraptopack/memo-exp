@@ -1,3 +1,5 @@
+import { noteActiveProviderRuntime, noteProviderRegistration, releaseActiveProviderRuntime } from './active-runtime';
+
 /** One lifetime and settlement coordinator for the providers used by a runtime. */
 export interface DataRuntimeProvider {
   readonly settleTimeoutMs: number;
@@ -20,6 +22,7 @@ interface Lifetime {
   listeners: Set<() => void>;
   /** Told each request a provider starts (`DataRuntimeProvider.started`). */
   followers: Set<(work: Promise<unknown>) => void>;
+  counted: boolean;
 }
 
 const lifetimes = new WeakMap<object, Lifetime>();
@@ -27,7 +30,7 @@ const lifetimes = new WeakMap<object, Lifetime>();
 function lifetime(runtime: object): Lifetime {
   let current = lifetimes.get(runtime);
   if (current === undefined) {
-    current = { providers: new Set(), disposers: new Set(), progress: false, listeners: new Set(), followers: new Set() };
+    current = { providers: new Set(), disposers: new Set(), progress: false, listeners: new Set(), followers: new Set(), counted: false };
     lifetimes.set(runtime, current);
   }
   return current;
@@ -40,7 +43,13 @@ export function notifyDataRuntimeProgress(runtime: object): void {
 }
 
 export function registerDataRuntimeProvider(runtime: object, provider: DataRuntimeProvider): void {
-  const { providers, followers } = lifetime(runtime);
+  noteProviderRegistration();
+  const current = lifetime(runtime);
+  if (!current.counted) {
+    current.counted = true;
+    noteActiveProviderRuntime();
+  }
+  const { providers, followers } = current;
   providers.add(provider);
   provider.started = (work) => {
     for (const follow of followers) follow(work);
@@ -52,11 +61,16 @@ export function registerDataRuntimeDisposer(runtime: object, dispose: () => void
 }
 
 export function clearDataRuntimeSources(runtime: object): void {
-  const current = lifetime(runtime);
+  const current = lifetimes.get(runtime);
+  if (current === undefined) return;
   // Include a provider installed by a cancellation callback during clearing.
   for (const provider of current.providers) provider.clear();
   for (const dispose of current.disposers) dispose();
   current.disposers.clear();
+  if (current.counted) {
+    current.counted = false;
+    releaseActiveProviderRuntime();
+  }
 }
 
 /**

@@ -36,6 +36,7 @@ import {
 import type { RouteRuntime } from '@auwla/router';
 import {
   createRequestRouteRuntime,
+  hasRequestRoutes,
   hasRoutedPreparations,
   prepareInitialRoutedRuntime,
   RoutedPreparationRedirectError,
@@ -136,6 +137,7 @@ export class RenderSession {
   };
 
   private readonly dataLazy: LazyDataRuntime = {
+    peek: () => this._dataRuntime,
     get: () => {
       if (this._dataRuntime === null) {
         // Relative targets stay relative: the request's own fetch (serve()'s
@@ -254,6 +256,9 @@ export class RenderSession {
     // (`runtime/src/module-state.ts`): a component cannot stop to wait for it.
     await prepareRequestModuleStates();
     this.throwIfAborted();
+    if (this._routeRuntime === null && this.options.basePath === undefined && !hasRequestRoutes()) {
+      return;
+    }
     if (hasRoutedPreparations(this.routeRuntime.route.matches)) {
       const outcome = await prepareInitialRoutedRuntime(this.routeRuntime, {
         ...(this.options.routedContext === undefined
@@ -288,6 +293,9 @@ export class RenderSession {
    * (`route-styles.ts`).
    */
   routeComponents(): readonly string[] {
+    if (this._routeRuntime === null && this.options.basePath === undefined && !hasRequestRoutes()) {
+      return [];
+    }
     const keys: string[] = [];
     for (const match of this.routeRuntime.route.matches) {
       const key = (match.metadata as { readonly componentKey?: unknown } | undefined)?.componentKey;
@@ -444,7 +452,7 @@ export class RenderSession {
   payload(): RenderPayload {
     if (this.initialDelivery?.browser==='none') return {version:1};
     const state = this._dataRuntime?.serializeState() ?? NO_DATA;
-    const routed = serializeRoutedPreparationState(this.routeRuntime);
+    const routed = this._routeRuntime === null ? undefined : serializeRoutedPreparationState(this._routeRuntime);
     return {
       version: 1,
       ...(state.sources.length > 0 || state.form !== undefined ? { state } : {}),

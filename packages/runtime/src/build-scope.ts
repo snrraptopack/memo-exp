@@ -2,7 +2,6 @@
 import {
   getActiveApplicationRuntime,
   getEntity,
-  getExtensionStore,
   onCommitFinished,
   onRuntimeDisposed,
   runInApplicationRuntime,
@@ -10,7 +9,7 @@ import {
   type ApplicationRuntime,
   type Entity,
 } from './kernel';
-import { recoveryHooks } from './recovery-hooks';
+import { recoveryHooks, SLOW_CAPTURE } from './recovery-hooks';
 
 interface BuildStore {
   /**
@@ -64,12 +63,18 @@ interface SetupScope extends BuildScope {
 }
 
 function buildStore(): BuildStore {
-  return getExtensionStore('aw:build-scope', () => ({
-    runtime: getActiveApplicationRuntime(),
-    current: null,
-    epoch: 0,
-    queued: false,
-  }));
+  const runtime = getActiveApplicationRuntime();
+  let store = runtime.state.buildScope as BuildStore | undefined;
+  if (store === undefined) {
+    store = {
+      runtime,
+      current: null,
+      epoch: 0,
+      queued: false,
+    };
+    runtime.state.buildScope = store;
+  }
+  return store;
 }
 
 export function isBuilding(): boolean {
@@ -105,7 +110,7 @@ export function isEffectInvocation(): boolean {
 
 /** Disposing a runtime unregistered everything its frames could abandon: they leave with it. */
 onRuntimeDisposed((runtime) => {
-  const store = runtime.state.extensions.get('aw:build-scope') as BuildStore | undefined;
+  const store = runtime.state.buildScope as BuildStore | undefined;
   if (store === undefined) return;
   store.runtime = null;
   store.current = null;
@@ -203,6 +208,43 @@ export function captureBuildScope(kept = true): () => void {
       }
     });
   };
+}
+
+/**
+ * Run `run()` inside a synchronous guarded scope without allocating recovery closures on the
+ * normal non-throwing path. Only when `run()` throws does `onCatch` receive a `restore` callback
+ * that restores the exact build, computation, and mutation scopes as `captureBuildScope(false)`.
+ */
+export function tryBuildScope<T, R>(
+  run: () => T,
+  onCatch: (error: unknown, restore: () => void) => R,
+  activeFrame?: BuildFrame | null,
+): T | R {
+  const store = activeFrame != null ? activeFrame.store : buildStore();
+  const current = store.current;
+  const epoch = store.epoch;
+  const kernelState = store.runtime?.state;
+  const compFrame = recoveryHooks.peekComputation(kernelState);
+  const compSlow = compFrame === SLOW_CAPTURE ? recoveryHooks.captureComputations(false) : null;
+  const mutSlow = recoveryHooks.hasPendingMutations(kernelState) ? recoveryHooks.captureMutations() : null;
+  try {
+    return run();
+  } catch (error) {
+    return onCatch(error, () => {
+      const runtime = store.runtime;
+      if (runtime === null) return;
+      runInApplicationRuntime(runtime, () => {
+        if (store.epoch === epoch) {
+          settleAbandoned(store, current);
+          store.current = current;
+          if (compSlow !== null) compSlow();
+          else recoveryHooks.restoreComputation(compFrame);
+          if (mutSlow !== null) mutSlow();
+          else recoveryHooks.restoreEmptyMutations();
+        }
+      });
+    });
+  }
 }
 
 /** A class, not closures: a component row creates one per instance. */

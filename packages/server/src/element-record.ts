@@ -20,23 +20,48 @@ const INVALID_ELEMENT_NAME = /[\0-\x20\x7F"'`/<> =]/u;
 const TEXT_ESCAPE = /[&<>]/;
 const ATTRIBUTE_ESCAPE = /[&"<>]/;
 
-// Most text and attribute values need no escaping; test once before paying
-// for replacement passes.
+// Most text and attribute values need no escaping; the regex engine's SIMD scan rejects clean
+// strings in one C++ call, and for strings that do match, starts a single-pass charCode scan
+// directly at the first special character instead of running 3-4 full-string `.replace()` passes.
 export function escapeHtml(text: string): string {
-  if (!TEXT_ESCAPE.test(text)) return text;
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+  const match = TEXT_ESCAPE.exec(text);
+  if (match === null) return text;
+  const len = text.length;
+  let last = 0;
+  let out = '';
+  for (let i = match.index; i < len; i++) {
+    const code = text.charCodeAt(i);
+    let escaped: string;
+    if (code === 38) escaped = '&amp;';
+    else if (code === 60) escaped = '&lt;';
+    else if (code === 62) escaped = '&gt;';
+    else continue;
+    if (last !== i) out += text.slice(last, i);
+    out += escaped;
+    last = i + 1;
+  }
+  return last < len ? out + text.slice(last) : out;
 }
 
 export function escapeAttribute(value: string): string {
-  if (!ATTRIBUTE_ESCAPE.test(value)) return value;
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+  const match = ATTRIBUTE_ESCAPE.exec(value);
+  if (match === null) return value;
+  const len = value.length;
+  let last = 0;
+  let out = '';
+  for (let i = match.index; i < len; i++) {
+    const code = value.charCodeAt(i);
+    let escaped: string;
+    if (code === 38) escaped = '&amp;';
+    else if (code === 34) escaped = '&quot;';
+    else if (code === 60) escaped = '&lt;';
+    else if (code === 62) escaped = '&gt;';
+    else continue;
+    if (last !== i) out += value.slice(last, i);
+    out += escaped;
+    last = i + 1;
+  }
+  return last < len ? out + value.slice(last) : out;
 }
 
 /**

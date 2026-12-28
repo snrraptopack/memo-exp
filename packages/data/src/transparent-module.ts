@@ -49,6 +49,11 @@ interface CachedInstance {
 
 const describedSources = new Map<string, DescribedSource>();
 
+/** Whether any module-scope source description has been registered in this process. */
+export function hasModuleSources(): boolean {
+  return describedSources.size > 0;
+}
+
 /**
  * Register (or replace) the factory for a module-scope source. Called by the
  * compiled declaration; replacing an existing factory bumps the description
