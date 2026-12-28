@@ -744,6 +744,32 @@ export function createRowList(
     return true;
   }
 
+  /** Check whether a prefix/suffix row keeps the same untouched item and stable key. */
+  function rowUnchanged(
+    row: Row,
+    item: unknown,
+    idx: number,
+    stamp: number,
+    reuse: ReuseRow | null,
+    reuseNow: number,
+    unedited: Unedited,
+    record: UneditedRecord | null,
+    predicate: ((item: unknown) => boolean) | null,
+    startEpoch: number,
+  ): -1 | 0 | 1 {
+    if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, idx, indexed)) return 0;
+    if (reuse !== null) {
+      const k = checkSameKey(row, item, idx, stamp, canRoute && row.time === reuseNow);
+      if (k !== 1) return k;
+      if (!(row.time === reuseNow && row.comp === null && writeEpoch() === startEpoch) && !reuseClean(row, item, reuse)) {
+        return pass !== stamp || disposed ? -1 : 0;
+      }
+    } else if (!itemKept(item, unedited, record, predicate, startEpoch)) {
+      return pass !== stamp || disposed ? -1 : 0;
+    }
+    return pass !== stamp || disposed ? -1 : 1;
+  }
+
   /**
    * Pure removal (common prefix + suffix) and pure insertion (common prefix + suffix with fresh
    * increasing numeric keys) on dense closed or pure non-closed lists without ListPass or placeRows.
@@ -763,19 +789,6 @@ export function createRowList(
   ): boolean {
     const reuseNow = reuse !== null ? reuse.time() : -1;
     const minLen = length < previous.length ? length : previous.length;
-    const rowUnchanged = (row: Row, item: unknown, idx: number): -1 | 0 | 1 => {
-      if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, idx, indexed)) return 0;
-      if (reuse !== null) {
-        const k = checkSameKey(row, item, idx, stamp, canRoute && row.time === reuseNow);
-        if (k !== 1) return k;
-        if (!(row.time === reuseNow && row.comp === null && writeEpoch() === startEpoch) && !reuseClean(row, item, reuse)) {
-          return pass !== stamp || disposed ? -1 : 0;
-        }
-      } else if (!itemKept(item, unedited, record, predicate, startEpoch)) {
-        return pass !== stamp || disposed ? -1 : 0;
-      }
-      return pass !== stamp || disposed ? -1 : 1;
-    };
     let prefix = 0;
     while (prefix < minLen) {
       if (!dense) {
@@ -785,7 +798,7 @@ export function createRowList(
       }
       const item = array[prefix];
       if (pass !== stamp || disposed) return true;
-      const ok = rowUnchanged(previous[prefix]!, item, prefix);
+      const ok = rowUnchanged(previous[prefix]!, item, prefix, stamp, reuse, reuseNow, unedited, record, predicate, startEpoch);
       if (ok === -1) return true;
       if (ok === 0) break;
       prefix++;
@@ -801,7 +814,7 @@ export function createRowList(
       }
       const item = array[nextIdx];
       if (pass !== stamp || disposed) return true;
-      const ok = rowUnchanged(previous[prevIdx]!, item, nextIdx);
+      const ok = rowUnchanged(previous[prevIdx]!, item, nextIdx, stamp, reuse, reuseNow, unedited, record, predicate, startEpoch);
       if (ok === -1) return true;
       if (ok === 0) break;
       suffix++;

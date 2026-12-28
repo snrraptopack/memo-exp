@@ -829,6 +829,6 @@ describe('transparent resolved values', () => {
     expect(updatedSnap.data).toBe(43);
 
     appRuntime.dispose();
-    lazyRuntime?.clear();
+    (lazyRuntime as ReturnType<typeof createDataRuntime> | null)?.clear();
   });
 });
