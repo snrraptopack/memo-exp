@@ -30,6 +30,8 @@ const FLICK = 0.25;
 const RECENT = 100;
 /** How long it stands still before it goes to its place. */
 const REST = 120;
+/** How far beside the place that it was sent to Lynx may stop, in pixels. */
+const BESIDE = 4;
 /** How near a place has to be with `proximity`, as a part of what is seen. */
 const NEAR = 0.3;
 
@@ -67,8 +69,8 @@ export class Snapping {
   /** Where it was in the last moments. */
   private moves: { readonly at: number; readonly time: number }[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** Where it was sent last, until something else moves it: it may not get there to the pixel. */
-  private asked: number | undefined;
+  /** Where it was sent last, and from where. */
+  private asked: { readonly to: number; readonly from: number } | undefined;
   /** What it rests at, to stay there as the box or what is in it gets another size. */
   private restsAt: NativeNode | undefined;
   /** Whether it stands still there. */
@@ -112,7 +114,7 @@ export class Snapping {
       const place = this.places().find(({ node: at }) => at === this.restsAt);
       const from = this.drawnAt();
       if (place !== undefined && from !== undefined && Math.abs(place.at - from) > 1) {
-        this.go(place.at, false);
+        this.go(place.at, from, false);
       }
     }
   }
@@ -176,14 +178,20 @@ export class Snapping {
     const to = restPlace(places, from, speed, this.strictness, this.seen ?? 0);
     this.restsAt = places.find(({ at }) => at === to)?.node;
     this.isStill = to === undefined || Math.abs(to - from) <= 1;
+    if (this.isStill) {
+      this.asked = undefined;
+    }
     if (to !== undefined && (speed !== 0 || !this.isStill)) {
-      this.go(to, true);
+      this.go(to, from, true);
     }
   }
 
-  private go(to: number | undefined, smooth: boolean): void {
-    if (to !== undefined && (to !== this.asked || !smooth)) {
-      this.asked = to;
+  /** Go from where it stands. Lynx may stop a little beside the place, and asked from right there it would do so again. */
+  private go(to: number, from: number, smooth: boolean): void {
+    const { asked } = this;
+    const isAskedAgain = asked !== undefined && asked.to === to && Math.abs(asked.from - from) < 1 && Math.abs(to - from) <= BESIDE;
+    if (!isAskedAgain || !smooth) {
+      this.asked = { to, from };
       callMethod(this.node, 'scrollTo', { offset: to, smooth });
     }
   }

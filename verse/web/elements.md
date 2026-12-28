@@ -31,7 +31,7 @@ Elsewhere on the page, use [`document.querySelector`](./document.md#find-an-elem
 | look around it | `parentElement`, `children`, `firstElementChild`, `nextElementSibling`, `closest()`, `contains()`, `matches()`, `querySelector()` |
 | put something in, or take it out | `append`, `prepend`, `before`, `after`, `replaceWith`, `replaceChildren`, `insertAdjacentElement`, `cloneNode`, `remove` |
 | use a field | `value`, `checked`, `disabled`, `focus()`, `blur()`, `select()`, `setSelectionRange()` |
-| scroll | `scrollIntoView()`, `scrollTo()`, `scrollTop`, `scrollHeight` |
+| scroll | `scrollIntoView()`, `scrollTo()`, `scrollBy()`, `scrollTop`, `scrollLeft`, `scrollHeight` |
 | move it | [`animate()`](../writing/motion.md#from-code) |
 
 What a timer or an answer from the server changes shows with the next frame, as in a browser.
@@ -51,6 +51,7 @@ Not there: `innerHTML` for anything but one `<svg>`, `outerHTML`, `insertAdjacen
 | `offsetLeft`, `offsetTop` | how far it is from the corner of the page; `offsetParent` is always the page |
 
 In a native app all of them are **as it was last shown**. A browser first works out what you have just changed; a native app does not.
+Only a scroll counts at once: after `list.scrollTop = 200`, the next line reads the new places.
 
 ```ts
 // Not like this: it is as tall as before the text went in.

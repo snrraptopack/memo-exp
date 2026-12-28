@@ -11,8 +11,10 @@
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { computedStyle } from '../window/computed-style';
 import { moved, readOrigin, readTransform, type Rectangle } from '../window/transforms';
+import { anyUnderway, pageLeftToGo } from './destination';
 import { placeNow, type Place } from './measure';
 import { wholeWithin } from '../layout/far-rows';
+import { isFixed } from '../layout/fixed';
 import type { NativeNode } from './native-tree';
 
 const ELEMENT = 1;
@@ -145,10 +147,30 @@ function moveOf(node: NativeNode): Move | undefined {
   return matrix === undefined ? undefined : (place) => moved(place, matrix, ...originOf(node, laid));
 }
 
-/** Where `place`, that of `node` as it is laid out, is seen: moved by the `transform` of the node, and then of each around it. */
+/** How far what is in `around` has still to move, until Lynx has scrolled it to where the app has sent it (`destination.ts`). */
+function leftToGo(around: NativeNode): { readonly left: number; readonly top: number } {
+  if (around.isPage) {
+    return { left: 0, top: pageLeftToGo() };
+  }
+  const left = around.scrolling?.destination.left ?? 0;
+  return around.scrolling?.isAcross === true ? { left, top: 0 } : { left: 0, top: left };
+}
+
+/**
+ * Where `place`, that of `node` as it is laid out, is seen: moved by the `transform` of the node, and then of each around it.
+ * What an element around it has been scrolled by, a line earlier, counts too.
+ */
 function seenAt(node: NativeNode, place: Place, moves: Moves): Rectangle {
   let seen: Rectangle = place;
+  let goesAlong = anyUnderway();
   for (let around: NativeNode | null = node; around !== null; around = around.parentNode) {
+    if (goesAlong) {
+      if (around !== node) {
+        const { left, top } = leftToGo(around);
+        seen = { ...seen, left: seen.left - left, top: seen.top - top };
+      }
+      goesAlong = !isFixed(around);
+    }
     if (!moves.has(around)) {
       moves.set(around, moveOf(around));
     }
@@ -456,8 +478,13 @@ export abstract class ElementMembers implements WithAttributes {
   /** How far all that is around it is scrolled, which moves it on the screen and not in the page. */
   private scrolledAround(side: 'scrollLeft' | 'scrollTop'): number {
     let far = side === 'scrollTop' ? (globalThis as { readonly scrollY?: number }).scrollY ?? 0 : 0;
+    const isUnderway = anyUnderway();
     for (let node = this.parentNode; node !== null; node = node.parentNode) {
       far += node.isScrollable ? node[side] : 0;
+      if (isUnderway) {
+        // `laidOut` is where it is on the screen still.
+        far -= leftToGo(node)[side === 'scrollTop' ? 'top' : 'left'];
+      }
     }
     return far;
   }

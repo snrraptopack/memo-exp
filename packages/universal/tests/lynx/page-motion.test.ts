@@ -101,6 +101,7 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
 const { NativeNode, attachNativePage, nativeRuntimeDocument } = await import('../../lynx/tree/native-tree');
 const { setStyleNotes } = await import('../../lynx/styles/style-notes');
 const { startPageMotion } = await import('../../lynx/pages/page-motion');
+const { Destination, setPageDestination } = await import('../../lynx/tree/destination');
 const { flushPage } = await import('../../lynx/tree/flush');
 const { surroundingsOf, windowStylesChanged } = await import('../../lynx/styles/surroundings');
 const { readRouteTransition, runWithApplicationRuntime } = await import('@auwla/runtime/client');
@@ -145,6 +146,8 @@ describe('page-motion', () => {
 
   afterEach(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
+    // The page's scroller goes with the stubs, and nobody waits for it any longer.
+    setPageDestination(new Destination(() => 0));
     setStyleNotes(undefined);
     unstubAllGlobals();
   });

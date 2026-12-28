@@ -17,10 +17,13 @@ import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { afterDrawing } from '../tree/after-drawing';
 import { attachedPage } from '../tree/attached-page';
+import { Destination, setPageDestination } from '../tree/destination';
 import { afterFlush, flushPage } from '../tree/flush';
 import { listen } from '../tree/listeners';
+import { scrolledNow } from '../tree/measure';
 import { mayHaveMoved } from '../tree/moves';
 import { makeAhead } from './far-rows';
+import { windowSize } from '../window/device';
 import { tellPageScrolled } from '../window/document';
 
 /** The scroll view is as big as the page, and lays out what is in it as the page did. */
@@ -36,7 +39,19 @@ const TRIES = [50, 150, 300, 600, 1000];
 const NEAR = 2;
 
 let scroller: ElementRef | undefined;
+/** How far down it is, as Lynx said last. */
 let top = 0;
+/** Where the app has sent it, until Lynx is there. */
+let destination = new Destination(drawnTop, pageScrollTop);
+
+function drawnTop(): number {
+  return (scroller === undefined ? undefined : scrolledNow(scroller))?.scrollY ?? top;
+}
+
+/** `scrollHeight` of the page: at least as tall as the window. */
+export function pageScrollHeight(): number {
+  return Math.round(windowSize().height + (scroller === undefined ? 0 : scrolledNow(scroller)?.scrollRange ?? 0));
+}
 
 /** Where each page of the history was, by the key of its entry. */
 const places = new Map<string, number>();
@@ -65,6 +80,8 @@ export function addPageScroller(page: ElementRef): ElementRef {
 
   scroller = added;
   top = 0;
+  destination = new Destination(drawnTop, pageScrollTop);
+  setPageDestination(destination);
   installOnWindow();
   return added;
 }
@@ -77,7 +94,11 @@ export function pageScroller(): ElementRef | undefined {
 /** Lynx says where the page is now. */
 function heard(event: ElementEvent): void {
   const { scrollTop } = (event.detail ?? {}) as { readonly scrollTop?: unknown };
-  if (typeof scrollTop === 'number' && scrollTop !== top) {
+  if (typeof scrollTop !== 'number') {
+    return;
+  }
+  destination.heard(scrollTop);
+  if (scrollTop !== top) {
     top = scrollTop;
     mayHaveMoved();
     // Lynx tells of a scroll while it draws, where the app may not change the page.
@@ -92,19 +113,34 @@ function tellApp(): void {
   }
 }
 
-/** How far down the page is scrolled. */
+/** How far down the page is scrolled, as Lynx said last. */
 export function pageScrollTop(): number {
   return top;
 }
 
+/** The same for the app: where it has just sent the page, though Lynx is not there yet. */
+function readTop(): number {
+  return destination.at ?? top;
+}
+
 /** Scroll the page to this far down, once the changes being made now are shown. */
 export function scrollPageTo(offset: number, smooth = false): void {
+  const place = Math.max(0, offset);
+  if (smooth || scroller === undefined) {
+    destination.end();
+  } else {
+    destination.start(() => {
+      const range = scroller === undefined ? undefined : scrolledNow(scroller)?.scrollRange;
+      return range === undefined ? undefined : Math.min(place, range);
+    });
+  }
   afterFlush(() => {
     if (scroller !== undefined && !isDestroyed()) {
       if (!smooth) {
-        makeAhead(() => Math.max(0, offset) - top);
+        makeAhead(() => place - top);
+        destination.asked();
       }
-      __InvokeUIMethod(scroller, 'scrollTo', { offset: Math.max(0, offset), smooth }, () => {});
+      __InvokeUIMethod(scroller, 'scrollTo', { offset: place, smooth }, () => {});
     }
   });
 }
@@ -188,7 +224,7 @@ function installOnWindow(): void {
   };
   const scrollTo = (across: number | ScrollTarget, down?: number) => {
     const target = targetOf(across, down);
-    go(target.top ?? top, target);
+    go(target.top ?? readTop(), target);
   };
 
   Object.assign(globalThis, {
@@ -196,10 +232,10 @@ function installOnWindow(): void {
     scroll: scrollTo,
     scrollBy(across: number | ScrollTarget, down?: number) {
       const target = targetOf(across, down);
-      go(top + (target.top ?? 0), target);
+      go(readTop() + (target.top ?? 0), target);
     },
   });
-  for (const [name, read] of [['scrollY', () => top], ['pageYOffset', () => top], ['scrollX', () => 0], ['pageXOffset', () => 0]] as const) {
+  for (const [name, read] of [['scrollY', readTop], ['pageYOffset', readTop], ['scrollX', () => 0], ['pageXOffset', () => 0]] as const) {
     Object.defineProperty(globalThis, name, { get: read, configurable: true });
   }
 }

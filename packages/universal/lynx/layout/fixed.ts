@@ -35,16 +35,21 @@ export function noteFixed(node: NativeNode, isFixed: boolean): void {
   }
 }
 
-/** Find out whether `node` is such an element, by its classes and its own `style`. */
-export function noteIfFixed(node: NativeNode): void {
-  const { fixed, zIndex } = hintsAt(node);
+/** Whether `node` is `position: fixed`, by its classes or its own `style`. Then nothing around it scrolls it. */
+export function isFixed(node: NativeNode): boolean {
+  const { fixed } = hintsAt(node);
   const own = node.getAttribute('style') ?? '';
-  if (fixed !== true && !node.isFixedOver && !own.includes('fixed')) {
-    return;
+  if (fixed !== true && !own.includes('fixed')) {
+    return false;
   }
   const position = saidIn(own, 'position');
-  const isFixed = position === undefined ? fixed === true : position === 'fixed';
-  const isFixedOver = isFixed && (zIndex === true || node.raisedTo !== undefined || saidIn(own, 'z-index') !== undefined);
+  return position === undefined ? fixed === true : position === 'fixed';
+}
+
+/** Find out whether `node` is such an element. */
+export function noteIfFixed(node: NativeNode): void {
+  const isFixedOver = isFixed(node)
+    && (hintsAt(node).zIndex === true || node.raisedTo !== undefined || saidIn(node.getAttribute('style') ?? '', 'z-index') !== undefined);
   if (isFixedOver !== node.isFixedOver) {
     node.isFixedOver = isFixedOver;
     noteFixed(node, isFixedOver);

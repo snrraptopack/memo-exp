@@ -17,7 +17,7 @@ A page taller than the window scrolls as a whole, as in a browser. For a part of
 - **It needs an end to scroll within**: a `height`, a `max-height`, or what is left of a column, as above
   ([Layout](./styling.md#layout)).
 - `overflow-x: auto` scrolls to the side.
-- `scrollTo()`, `scrollIntoView()`, `scrollTop`, `onScroll` and `onScrollEnd` work as on the web.
+- `scrollTo()`, `scrollBy()`, `scrollIntoView()`, `scrollTop`, `onScroll` and `onScrollEnd` work as on the web.
 - However long the list, only the rows near the reader are made: [Long lists](./speed.md#long-lists).
 
 ## Pull to refresh
@@ -68,6 +68,9 @@ export function Slides() {
 </style>
 ```
 
+- `x mandatory` never leaves it between two pages: let go before the middle, and it goes back. After the middle, or with a quick
+  flick, it goes on. With `x proximity` it stays where you let go, unless a page is near. Without `scroll-snap-type` it always stays there.
+- `y mandatory` does the same for a box that scrolls down.
 - `scroll-snap-stop: always` goes one page on, however hard the swipe is.
 - `scroll-snap-align` takes `start`, `center` and `end`. `scroll-padding` and `scroll-margin` keep room beside what it rests at.
 - It works for a box that scrolls, and not yet for the page as a whole.

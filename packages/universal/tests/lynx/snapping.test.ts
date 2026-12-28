@@ -232,6 +232,29 @@ describe('scroll-snap-type', () => {
     expect(asked.slice(1)).toEqual([{ offset: 800, smooth: false }]);
   });
 
+  it('goes back each time a wheel moves it a little, and not only the first', async () => {
+    const { row } = await pages();
+    // A wheel moves it by the same step each time.
+    for (const nudge of [60, 60, 40]) {
+      scroll(lynx(row), nudge);
+      await rest(140);
+      expect(lynx(row).offset).toBe(0);
+    }
+    expect(asked).toHaveLength(3);
+  });
+
+  it('does not ask over and over for a place that Lynx cannot get to', async () => {
+    const { row } = await pages();
+    const invoke = (globalThis as Record<string, unknown>).__InvokeUIMethod as (...args: unknown[]) => void;
+    stubGlobal('__InvokeUIMethod', (element: FakeElement, method: string, parameters: { offset: number; smooth: boolean }, answer: unknown) => {
+      invoke(element, method, method === 'scrollTo' ? { ...parameters, offset: parameters.offset - 3 } : parameters, answer);
+    });
+    scroll(lynx(row), 330);
+    await rest(600);
+    expect(lynx(row).offset).toBe(397);
+    expect(asked).toHaveLength(2);
+  });
+
   it('stays at what it rests at as it gets another size', async () => {
     const { row } = await pages();
     row.scrollTo({ left: 800 });

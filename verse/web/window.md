@@ -77,7 +77,7 @@ A page taller than the screen scrolls by itself, and `window` moves it:
 window.scrollTo({ top: 0, behavior: 'smooth' });
 ```
 
-`window.scrollY` says how far down it is. An element with `overflow: auto` has its own `scrollTop` and `scrollTo()`.
+`window.scrollY` says how far down it is, and `document.documentElement.scrollHeight` how tall the whole page is. An element with `overflow: auto` has its own `scrollTop` and `scrollTo()`.
 
 ## How an element looks
 

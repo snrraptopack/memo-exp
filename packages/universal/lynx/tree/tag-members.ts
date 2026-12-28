@@ -22,7 +22,7 @@ import type { NativeKind } from './native-kind';
 import { wholeWithin } from '../layout/far-rows';
 import type { NativeNode } from './native-tree';
 import { capture, hasCapture, releaseCapture } from './pointer-capture';
-import { scrollIntoView, scrollHeightOf, scrollingOf, type IntoViewOptions, type Scrolling, type ScrollOptions } from './scrolling';
+import { scrollIntoView, scrollHeightOf, scrollingOf, scrollOptions, type IntoViewOptions, type Scrolling, type ScrollOptions } from './scrolling';
 
 /** The `type` of a control that is given none. */
 const TYPE_OF_TAG: Readonly<Record<string, string>> = { button: 'submit', input: 'text', select: 'select-one', textarea: 'textarea' };
@@ -427,7 +427,7 @@ export abstract class TagMembers extends ElementMembers {
 
   /** How far it has scrolled down. */
   get scrollTop(): number {
-    return this.scrolling?.top ?? 0;
+    return this.scrolling?.readPlace('top') ?? 0;
   }
 
   /** Scroll to this far down. Past its end, it stops at the end. */
@@ -437,15 +437,24 @@ export abstract class TagMembers extends ElementMembers {
 
   /** How far one that scrolls across has. */
   get scrollLeft(): number {
-    return this.scrolling?.left ?? 0;
+    return this.scrolling?.readPlace('left') ?? 0;
   }
 
   set scrollLeft(left: number) {
     this.scrollTo({ left });
   }
 
-  scrollTo(options: ScrollOptions): void {
-    scrollingOf(this.node).to(options);
+  scrollTo(across?: number | ScrollOptions, down?: number): void {
+    scrollingOf(this.node).to(scrollOptions(across, down));
+  }
+
+  scroll(across?: number | ScrollOptions, down?: number): void {
+    this.scrollTo(across, down);
+  }
+
+  /** Scroll on by so much. */
+  scrollBy(across?: number | ScrollOptions, down?: number): void {
+    scrollingOf(this.node).by(scrollOptions(across, down));
   }
 
   scrollIntoView(options: IntoViewOptions = true): void {

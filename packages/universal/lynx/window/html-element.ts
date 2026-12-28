@@ -8,6 +8,7 @@ import { boxAt, ClassList, datasetOf, type Box, type WithAttributes } from '../t
 import { flushPage, pageChanged } from '../tree/flush';
 import { NativeStyle, styleByName, variablesIn } from '../tree/native-style';
 import { treeChanges, type NativeNode } from '../tree/native-tree';
+import { pageScrollHeight } from '../layout/page-scroll';
 import { setOwnPageStyle } from '../layout/safe-area';
 import { renewInheritedOnPage } from '../styles/inherited';
 import { liveStyles } from '../styles/live-hook';
@@ -120,6 +121,27 @@ class HtmlElement implements WithAttributes {
   }
 
   readonly scrollLeft = 0;
+
+  /** The height of the page with what is scrolled out of the window. */
+  get scrollHeight(): number {
+    return pageScrollHeight();
+  }
+
+  get scrollWidth(): number {
+    return windowSize().width;
+  }
+
+  scrollTo(...to: unknown[]): void {
+    (globalThis as { scrollTo?: (...to: unknown[]) => void }).scrollTo?.(...to);
+  }
+
+  scroll(...to: unknown[]): void {
+    this.scrollTo(...to);
+  }
+
+  scrollBy(...by: unknown[]): void {
+    (globalThis as { scrollBy?: (...by: unknown[]) => void }).scrollBy?.(...by);
+  }
 
   getBoundingClientRect(): Box {
     return boxAt({ left: 0, top: -this.scrollTop, ...windowSize() });

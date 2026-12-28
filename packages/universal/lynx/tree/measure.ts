@@ -25,14 +25,32 @@ const RECT_AND_SIZE = { rect: true, size: true };
 
 /** Where `element` was when the page was last laid out. Undefined when it was not, as for one that is on no page. */
 export function placeNow(element: ElementRef): Place | undefined {
-  let place: Place | undefined;
+  const [method, wanted] = isAndroid() ? ['requestUIInfo', RECT_AND_SIZE] as const : ['boundingClientRect', {}] as const;
+  return answerNow(element, method, wanted) as Place | undefined;
+}
+
+/** How far a scroll view is scrolled on the screen, and how far it can be at most. */
+export interface Scrolled {
+  readonly scrollX: number;
+  readonly scrollY: number;
+  readonly scrollRange: number;
+}
+
+/** The same of a scroll view. Its `scroll` events tell of it a little later. Undefined for one that was not laid out. */
+export function scrolledNow(element: ElementRef): Scrolled | undefined {
+  const answer = answerNow(element, 'getScrollInfo', {}) as Partial<Scrolled> | undefined;
+  return typeof answer?.scrollRange === 'number' && typeof answer.scrollX === 'number' && typeof answer.scrollY === 'number' ? answer as Scrolled : undefined;
+}
+
+/** What Lynx answers before the call returns. */
+function answerNow(element: ElementRef, method: string, wanted: Record<string, unknown>): unknown {
+  let answer: unknown;
   if (!isDestroyed()) {
-    const [method, wanted] = isAndroid() ? ['requestUIInfo', RECT_AND_SIZE] as const : ['boundingClientRect', {}] as const;
     __InvokeUIMethod(element, method, wanted, ({ code, data }) => {
       if (code === 0) {
-        place = data as Place;
+        answer = data;
       }
     });
   }
-  return place;
+  return answer;
 }

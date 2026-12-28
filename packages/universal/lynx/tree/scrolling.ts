@@ -8,14 +8,16 @@ import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent } from '@lynx-js/type-element-api';
 import { makeAhead, showEndWithin } from '../layout/far-rows';
 import { placeRest } from '../layout/first-look';
+import { pageScrollHeight } from '../layout/page-scroll';
 import { hintsOf } from '../styles/style-notes';
 import { afterDrawing } from './after-drawing';
 import { callMethod } from './call-method';
+import { Destination } from './destination';
 import { bind } from './event-delivery';
 import { afterFlush, beforeFlush, flushPage, isFlushing, pageChanged } from './flush';
 import { listen } from './listeners';
 import { mayHaveMoved } from './moves';
-import { placeNow } from './measure';
+import { placeNow, scrolledNow } from './measure';
 import type { NativeNode } from './native-tree';
 import { noteScroll } from './touch-notes';
 
@@ -23,6 +25,11 @@ export interface ScrollOptions {
   readonly top?: number;
   readonly left?: number;
   readonly behavior?: 'auto' | 'instant' | 'smooth';
+}
+
+/** What `scrollTo` and `scrollBy` are given: `(0, 100)`, or `({ top: 100 })`. Without anything they do nothing. */
+export function scrollOptions(across: number | ScrollOptions | undefined, down: number | undefined): ScrollOptions {
+  return typeof across === 'object' || across === undefined ? across ?? {} : { left: across, top: down ?? 0 };
 }
 
 /** What an element that scrolls keeps of that. One that does not has none, until something asks it to scroll. */
@@ -36,8 +43,11 @@ function isToScroll(node: NativeNode): boolean {
   return node.isScrollable || (node.flow !== undefined && hintsOf(node).scroll !== undefined);
 }
 
-/** `scrollHeight`, for the app. */
+/** `scrollHeight`, for the app. That of the page itself is `document.body`'s. */
 export function scrollHeightOf(node: NativeNode): number {
+  if (node.isPage) {
+    return pageScrollHeight();
+  }
   return node.scrolling === undefined && !isToScroll(node) ? 0 : scrollingOf(node).readHeight();
 }
 
@@ -56,8 +66,26 @@ export class Scrolling {
   private gaveHeight = false;
   /** Where the next frame is to show it, and what Lynx was asked for (`drawAt`). */
   private nextPlace: { readonly place: () => number; asked: number } | undefined;
+  /** Where the app has sent it, until Lynx is there. */
+  readonly destination: Destination;
 
-  constructor(private readonly node: NativeNode) {}
+  constructor(private readonly node: NativeNode) {
+    const told = () => (this.isAcross ? this.left : this.top);
+    this.destination = new Destination(() => {
+      const now = scrolledNow(node.element!);
+      return (this.isAcross ? now?.scrollX : now?.scrollY) ?? told();
+    }, told);
+  }
+
+  /** Whether it scrolls across. Its styles say so before it is made. */
+  get isAcross(): boolean {
+    return (this.node.flow?.scrolls ?? hintsOf(this.node).scroll) === 'x';
+  }
+
+  /** How far it is scrolled, for the app: where it has just sent it, though Lynx is not there yet. */
+  readPlace(side: 'top' | 'left'): number {
+    return (this.isAcross === (side === 'left') ? this.destination.at : undefined) ?? this[side];
+  }
 
   /** Hear of its moves and its sizes. It keeps its position whether or not the app listens for it. */
   follow(): void {
@@ -101,6 +129,7 @@ export class Scrolling {
     this.left = said('scrollLeft', left);
     this.contentHeight = said('scrollHeight', this.contentHeight);
     this.contentWidth = said('scrollWidth', this.contentWidth);
+    this.destination.heard(this.isAcross ? this.left : this.top);
 
     const moved = this.top !== top || this.left !== left;
     noteScroll(moved);
@@ -133,19 +162,53 @@ export class Scrolling {
    * scrolls across takes `left`.
    */
   to(options: ScrollOptions): void {
-    const { node } = this;
-    const isAcross = node.flow?.scrolls === 'x';
-    const offset = isAcross ? options.left : options.top;
-    if (offset === undefined) {
+    const { isAcross, node } = this;
+    // An app may set a text: `list.scrollTop = field.value`.
+    const offset = Number(isAcross ? options.left : options.top);
+    if (Number.isNaN(offset)) {
       return;
     }
 
     const smooth = options.behavior === 'smooth';
     if (isAcross) {
-      callMethod(node, 'scrollTo', () => ({ offset: Math.max(0, node.snapping?.placeFor(offset) ?? offset), smooth }));
+      this.go(() => Math.max(0, offset), smooth);
     } else {
       this.down(offset, smooth);
     }
+  }
+
+  /** Scroll on by so much from where it is: `row.scrollBy({ left: 200, behavior: 'smooth' })`. */
+  by({ top, left, behavior }: ScrollOptions): void {
+    this.to({
+      top: top === undefined ? undefined : this.readPlace('top') + top,
+      left: left === undefined ? undefined : this.readPlace('left') + left,
+      behavior,
+    });
+  }
+
+  /** Have Lynx scroll to `place`, with the coming flush. `before` runs right before that. */
+  private go(place: () => number, smooth: boolean, before: () => void = () => {}): void {
+    const { destination, node } = this;
+    const restPlace = () => node.snapping?.placeFor(place()) ?? place();
+    callMethod(node, 'scrollTo', () => {
+      before();
+      const offset = restPlace();
+      if (!smooth) {
+        destination.asked();
+      }
+      return { offset, smooth };
+    });
+    if (smooth || !node.isConnected) {
+      destination.end();
+      return;
+    }
+    destination.start(() => {
+      // Nobody knows how far it can go before it is laid out. Then it is where it was, as far as the app can see.
+      const range = node.element === undefined ? undefined : scrolledNow(node.element)?.scrollRange;
+      return range === undefined ? undefined : Math.min(restPlace(), range);
+    });
+    // Right after that call, which does nothing for one that has left the page by then.
+    setTimeout(() => destination.endUnasked(), 0);
   }
 
   private down(offset: number, smooth: boolean): void {
@@ -166,11 +229,10 @@ export class Scrolling {
     if (!smooth && this.gaveHeight) {
       this.drawAt(place);
     }
-    callMethod(this.node, 'scrollTo', () => {
+    this.go(place, smooth, () => {
       if (!smooth) {
         makeAhead(() => place() - this.drawnTop, this.node);
       }
-      return { offset: this.node.snapping?.placeFor(place()) ?? place(), smooth };
     });
   }
 

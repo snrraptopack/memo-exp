@@ -194,7 +194,7 @@ function tellNode(
   }
 
   if (event === 'scroll') {
-    if (node.pull?.allow(node.scrollTop <= 0) === true) {
+    if (node.pull?.allow(scrollingOf(node).top <= 0) === true) {
       flushPage();
     }
     // Most scroll views have no listener, and hear of each step all the same.

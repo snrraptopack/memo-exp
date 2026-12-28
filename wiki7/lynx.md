@@ -617,8 +617,14 @@ An app's own `<Transition>` installs itself as the router's way between pages, w
 scrolling with it. So the native page keeps the hook (`installForGood`).
 
 A `ref` gives the element, as on the web. A box that scrolls has
-`scrollTop`, to read and to set, and `scrollTo({ top, behavior })`; a distance past the end stops at
+`scrollTop`, to read and to set, `scrollTo()` and `scrollBy()`, with two numbers or `{ top, left, behavior }`; a distance past the end stops at
 the end. A text field has `focus()` and `blur()`, which open and close the phone's keyboard.
+
+**A scroll is done as it is said, for the app.** Lynx goes there after the coming flush, and tells of it in a `scroll` event that comes later still.
+Read in between, `scrollTop` gave the place from before, so `scrollTop += 10` twice went 10 further. So the app reads where it is going until Lynx says
+that it is there ([destination.ts](../packages/universal/lynx/tree/destination.ts)), and `getBoundingClientRect()` counts what is still to go. The end
+to stop at is asked of Lynx itself, by the scroll view's `getScrollInfo`, which answers before the call returns. What the framework does by itself goes by
+the place that Lynx has told (`Scrolling.top`, `pageScrollTop()`). A smooth scroll has nothing of this, as a browser too says where it is on its way.
 
 `autofocus` waits until its field is on the page (`focusOnceShown` in [controls.ts](../packages/universal/elements/form/controls.ts)). It takes
 nothing from a field someone is typing in, and in a `<dialog>` it is `showModal()` that looks for it.
