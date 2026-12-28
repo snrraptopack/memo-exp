@@ -1,5 +1,6 @@
 /**
- * The steps of an animation that take a value from a variable: `@keyframes in { to { left: var(--far) } }`.
+ * `@keyframes`: which of several with one name counts (`withLastSteps`), and the steps that take a value from a variable:
+ * `@keyframes in { to { left: var(--far) } }`.
  *
  * Between two steps Lynx knows what the variable is. Right on one it uses the words `var(--far)`, which say nothing to it, so
  * the element stays as the last picture had it: a little before its end, or at rest while the animation waits to start.
@@ -33,6 +34,47 @@ export function holdSteps(ast: CssNode): void {
       }
     },
   });
+}
+
+/** An `@keyframes`, by the name it gives. An old one for a single browser, `@-webkit-keyframes`, has something in front. */
+const NAMED_STEPS = /@(?:-\w+-)?keyframes\s+["']?([^\s"'{]+)/g;
+
+/**
+ * An app's style files, in the order a browser applies them, with one `@keyframes` for each name: the last, as in a browser.
+ * Two parts of an app may each have a `rise` of their own, and Lynx takes the first of them.
+ */
+export function withLastSteps(files: readonly string[]): string[] {
+  const names = files.flatMap((css) => [...css.matchAll(NAMED_STEPS)].map(([, name]) => name!));
+  const twice = new Set(names.filter((name, index) => names.indexOf(name) !== index));
+  if (twice.size === 0) {
+    return [...files];
+  }
+  const asts = files.map((css) => ([...twice].some((name) => css.includes(name)) ? parse(css, { parseCustomProperty: false }) : undefined));
+  const shown = new Map<string, Atrule>();
+  // Those in a condition, `@media (prefers-reduced-motion)`, take no other's place: the condition may not hold.
+  const all = asts.map((ast) => (ast?.type === 'StyleSheet' ? ast.children.toArray().filter((node): node is Atrule => node.type === 'Atrule' && isAnimation(node)) : []));
+  for (const atrule of all.flat()) {
+    const before = shown.get(nameOf(atrule));
+    // One for a single browser is there for old ones, and gives way to one for all.
+    if (before === undefined || atrule.name === 'keyframes' || before.name !== 'keyframes') {
+      shown.set(nameOf(atrule), atrule);
+    }
+  }
+  return asts.map((ast, index) => {
+    if (ast?.type !== 'StyleSheet' || all[index]!.every((atrule) => shown.get(nameOf(atrule)) === atrule)) {
+      return files[index]!;
+    }
+    ast.children.forEach((node, item, list) => {
+      if (node.type === 'Atrule' && isAnimation(node) && shown.get(nameOf(node)) !== node) {
+        list.remove(item);
+      }
+    });
+    return generate(ast);
+  });
+}
+
+function nameOf({ prelude }: Atrule): string {
+  return generate(prelude!).replace(/^["']|["']$/g, '');
 }
 
 export function isAnimation(atrule: Atrule): boolean {

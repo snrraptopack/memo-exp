@@ -903,6 +903,16 @@ declaration. The build works out what never changes, and gives each of the other
 variable is that of the place where the outer one is set, as in a browser (`valueAt`,
 [style-notes.ts](../packages/universal/lynx/styles/style-notes.ts)).
 
+**A box that fades, on Android.** Android fades a view by drawing it into a layer first, as large as the view. All that sticks out of a box with
+an `opacity` was cut off at it: the shadow of a card in it, a child that a margin or a `transform` puts further out. So a box has a view of
+the host's own ([BoxView.java](../packages/universal/android/app/src/main/java/dev/auwla/host/BoxView.java)), which says that it fades itself
+(`View.onSetAlpha`) and takes a layer for all it holds. Around a shadow, whose size Lynx keeps to itself, that is all of the window that shows.
+
+**Two `@keyframes` with one name.** A browser takes the last, Lynx the first. Two parts of an app may each have a `rise` in a `<style global>`,
+so the build leaves only the last one in ([css-steps.ts](../packages/universal/src/css/css-steps.ts), `withLastSteps`). Which one is last goes
+by the order in which the modules are imported, with a route's pages after the app itself, as in a browser (`stylesOf`,
+[native-build.ts](../packages/universal/src/build/native-build.ts)).
+
 **Animations.** `var()` works in the steps of `@keyframes`, but not at the very start and end: there Lynx takes the text `var(…)` itself, which
 says nothing. The element stops a little before its end, and does not wait at its start during a delay. So a step with a variable is written
 twice, 0.01% apart, and an easing keeps the outer one from being reached ([css-steps.ts](../packages/universal/src/css/css-steps.ts)).

@@ -37,11 +37,12 @@ import { animatesByVariable, type CssContext } from '../css/css-context.ts';
 import { easeBetweenSteps } from '../css/css-easings.ts';
 import { movesTogether } from '../css/css-moves.ts';
 import { smoothShadows } from '../css/css-shadows.ts';
+import { withLastSteps } from '../css/css-steps.ts';
 import { writesSums } from '../css/css-sums.ts';
 import { withoutLayers } from '../css/css-cascade.ts';
 import { dropOtherSteps, movesShapes } from '../css/css-drawings.ts';
 import { scaleOf } from '../css/css-weights.ts';
-import { importedBy, importsToRun, loadPagesWithTheApp, withNativeImports } from './module-imports.ts';
+import { broughtBy, importedBy, importsToRun, loadPagesWithTheApp, withNativeImports } from './module-imports.ts';
 import { styleFilesOf, withFilesAt, type StyleFile, type StylePiece } from './style-files.ts';
 import { cssContext, plainCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
@@ -470,17 +471,38 @@ export function stylesOf({ client }: ApplicationBuild, root: string, clientEntry
     sheets.push({ path, source, css: withFilesAt(css, dirname(source), path, root) });
     own.delete(path);
   };
-  for (const [path, code] of Object.entries(client.output)) {
+  // A module's styles are applied as it runs: after those of what it imports before them. The bundle has them so as well.
+  const met = new Set<string>();
+  const visit = (path: string) => {
+    if (met.has(path)) {
+      return;
+    }
+    met.add(path);
+    const code = client.output[path]!;
     const files = styleFilesOf(code, path, root);
     if (files.size > 0) {
-      imported.set(path, new Map([...files].map(([specifier, file]) => [specifier, add(file)])));
+      imported.set(path, new Map([...files].map(([specifier, file]) => [specifier, file.path])));
     }
-    // What a module imports comes before its own `<style>`.
-    const css = own.get(`${path}.css`);
-    if (css !== undefined) {
-      addOwn(`${path}.css`, css);
+    for (const specifier of broughtBy(code)) {
+      const file = files.get(specifier);
+      if (file !== undefined) {
+        add(file);
+        continue;
+      }
+      const candidates = importCandidates(specifier, path, ['.auwla']) ?? [];
+      const ownStyle = candidates.find((candidate) => own.has(candidate));
+      if (ownStyle !== undefined) {
+        addOwn(ownStyle, own.get(ownStyle)!);
+        continue;
+      }
+      const module = candidates.find((candidate) => candidate in client.output);
+      if (module !== undefined) {
+        visit(module);
+      }
     }
-  }
+  };
+  const first = clientEntry === undefined ? undefined : findRootComponent(root, clientEntry).module;
+  [...(first !== undefined && first in client.output ? [first] : []), ...Object.keys(client.output)].forEach(visit);
   own.forEach((css, path) => addOwn(path, css));
   ofEntry.forEach((file) => add(file));
   return { sheets, imported, byEntry, ...(component === undefined ? {} : { component }) };
@@ -554,7 +576,7 @@ export function compiledApp(
   const families = new Set(fonts.map(({ family }) => family));
   const plain = plainCss(written.map(({ css }) => withoutFaces(css, families)));
   const scale = scaleOf(plain);
-  const moved = easeBetweenSteps(movesTogether(withoutLayers(plain, scale), modules), modules);
+  const moved = easeBetweenSteps(movesTogether(withLastSteps(withoutLayers(plain, scale)), modules), modules);
   // Only the desktop has its fonts beside the bundle.
   const together = fontsGo === 'beside' ? smoothShadows(moved) : moved;
   const sheets = written.map(({ path }, index) => [path, together[index]!] as const);

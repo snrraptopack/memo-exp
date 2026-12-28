@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadPagesWithTheApp, withNativeImports } from '../src/build/module-imports.ts';
-import { buildNative, findRootComponent, pageOf, tagsWithoutNative, type CompiledApp } from '../src/build/native-build.ts';
+import { buildNative, findRootComponent, pageOf, tagsWithoutNative, type CompiledApp, stylesOf } from '../src/build/native-build.ts';
 
 const folders: string[] = [];
 afterAll(() => {
@@ -85,12 +85,34 @@ it('loads every page with the app, registering each with the router', () => {
   expect(loaded).not.toContain('import(');
   expect(loaded).not.toContain('await');
 
+  // After what the app imports itself, as in a browser: a page's styles win over the app's.
+  const withStyles = loadPagesWithTheApp(`${compiled}import "./App.auwla.css";\n`);
+  expect(withStyles.indexOf('./App.auwla.css')).toBeLessThan(withStyles.indexOf('from "./Home.auwla"'));
+
   // With a `$routed`, the module waits for the first page's data, which the native page does itself.
   const waits = "import { prepareInitialRoute as $prepareInitialRoute } from '@auwla/router/internal';\nresume(await flush($prepareInitialRoute()));\nexport {};\n";
   expect(loadPagesWithTheApp(waits)).not.toContain('await');
 
   // A module with no pages is left as it was.
   expect(loadPagesWithTheApp('export const x = 1;\n')).toBe('export const x = 1;\n');
+});
+
+it("lists an app's styles in the order a browser applies them, whatever order the compiler found its modules in", () => {
+  const output = {
+    './App.auwla': [
+      "import { Card } from './parts.ts';",
+      "import { Row } from './Row.auwla';",
+      '$installRouteTable([{ componentKey: "./Home.auwla#Home", moduleLoader: () => import("./Home.auwla").then((m) => [m["Home"]]) }]);',
+      'import "./App.auwla.css";',
+    ].join('\n'),
+    './Home.auwla': 'import { Row } from \'./Row.auwla\';\nimport "./Home.auwla.css";',
+    './Row.auwla': 'import "./Row.auwla.css";',
+    './Card.auwla': 'import "./Card.auwla.css";',
+    './parts.ts': "export { Card } from './Card.auwla';",
+  };
+  const css = Object.fromEntries(['Home', 'App', 'Row', 'Card'].map((name) => [`./${name}.auwla.css`, `.${name}{top:0}`]));
+  const { sheets } = stylesOf({ client: { ok: true, output, css } } as never, '/app');
+  expect(sheets.map(({ css: text }) => text)).toEqual(['.Card{top:0}', '.Row{top:0}', '.App{top:0}', '.Home{top:0}']);
 });
 
 it('leaves an import that an app shows in its text as it is', () => {

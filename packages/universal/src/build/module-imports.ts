@@ -48,9 +48,19 @@ export function importsToRun(code: string): string[] {
   ));
 }
 
-/** The specifiers of all that `code` imports, in their order. */
+/** The specifiers of all that `code` imports, or passes on from others (`export * from './Row.auwla'`), in their order. */
 export function importedBy(code: string): string[] {
-  return parse(code, { lang: 'ts', sourceType: 'module' }).program.body.flatMap((node) => (node.type === 'ImportDeclaration' ? [node.source.value] : []));
+  return parse(code, { lang: 'ts', sourceType: 'module' }).program.body.flatMap((node) => {
+    if (node.type !== 'ImportDeclaration' && node.type !== 'ExportNamedDeclaration' && node.type !== 'ExportAllDeclaration') {
+      return [];
+    }
+    return node.source === null || node.source === undefined ? [] : [node.source.value];
+  });
+}
+
+/** The specifiers of all that a compiled module brings into the app, in their order: what it imports, then the pages it loads. */
+export function broughtBy(code: string): string[] {
+  return [...importedBy(code), ...[...code.matchAll(LOADER)].map(([, , specifier]) => JSON.parse(specifier!) as string)];
 }
 
 /** How the compiler writes the loading of a page's module (`moduleLoader`). */
@@ -74,6 +84,9 @@ const WAITS_FOR_FIRST_PAGES = /\bawait\b[^]*\$prepareInitialRoute(?:Modules)?\(\
  * the same module; its component is registered with the router at once, under the key the route
  * table names it by (`registerRouteComponent`), so any first address finds its page ready; and
  * each loader hands the router the component it already has.
+ *
+ * The pages come after all that the module imports itself. In a browser they are loaded later too, and their styles
+ * win over the app's where both weigh the same.
  */
 export function loadPagesWithTheApp(code: string): string {
   if (!/\bimport\s*\(|\$prepareInitialRoute/.test(code)) {
@@ -110,9 +123,10 @@ export function loadPagesWithTheApp(code: string): string {
   }
   const loaded = changed(code, changes);
   return imports.length === 0 ? loaded : [
-    ...imports,
-    "import { registerRouteComponent as __awRegisterRoute } from '@auwla/router/internal';",
     loaded,
+    "import { registerRouteComponent as __awRegisterRoute } from '@auwla/router/internal';",
+    ...imports,
+    '',
   ].join('\n');
 }
 

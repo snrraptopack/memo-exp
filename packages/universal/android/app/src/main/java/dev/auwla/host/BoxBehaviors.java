@@ -1,5 +1,7 @@
 package dev.auwla.host;
 
+import android.content.Context;
+
 import com.lynx.tasm.behavior.Behavior;
 import com.lynx.tasm.behavior.LynxContext;
 import com.lynx.tasm.behavior.ui.LynxFlattenUI;
@@ -7,6 +9,7 @@ import com.lynx.tasm.behavior.ui.LynxUI;
 import com.lynx.tasm.behavior.ui.scroll.UIScrollView;
 import com.lynx.tasm.behavior.ui.scroll.UIScrollView$$MethodInvoker;
 import com.lynx.tasm.behavior.ui.scroll.UIScrollView$$PropsSetter;
+import com.lynx.tasm.behavior.ui.view.AndroidView;
 import com.lynx.tasm.behavior.ui.view.UIView;
 import com.lynx.tasm.behavior.ui.view.UIView$$MethodInvoker;
 import com.lynx.tasm.behavior.ui.view.UIView$$PropsSetter;
@@ -14,7 +17,7 @@ import com.lynx.tasm.behavior.ui.view.UIView$$PropsSetter;
 import java.util.Arrays;
 import java.util.List;
 
-/** Lynx's `<view>` and `<scroll-view>`, with a mask as a browser has it (`Mask`). */
+/** Lynx's `<view>` and `<scroll-view>`, with a mask as a browser has it (`Mask`), and a box that fades as one (`BoxView`). */
 final class BoxBehaviors {
 
     static List<Behavior> all() {
@@ -47,6 +50,11 @@ final class BoxBehaviors {
         Box(LynxContext context, Object params) {
             super(context, params);
             setLynxMask(Mask.inView(this, mDrawableCallback));
+        }
+
+        @Override
+        protected AndroidView onCreateView(Context context) {
+            return new BoxView(context, this);
         }
 
         public static class $PropsSetter extends UIView$$PropsSetter {
