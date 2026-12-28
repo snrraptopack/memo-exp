@@ -30,7 +30,7 @@ import { expectNotesFlow, expectUniversalNotesFlow, freePort, run, serve, stopAl
 
 const repository = resolve(import.meta.dirname, '../../..');
 /** What a full-stack starter installs, directly or through another package, and the starter itself. */
-const PACKAGES = ['adapters', 'runtime', 'data', 'router', 'compiler', 'jsx-plus', 'server', 'vite', 'devtools', 'universal', 'create-auwla'];
+const PACKAGES = ['adapters', 'runtime', 'events', 'data', 'router', 'compiler', 'jsx-plus', 'server', 'vite', 'devtools', 'universal', 'create-auwla'];
 /** Over a minute: past the live connection's heartbeats and any idle timeout on the way. */
 const STAY_OPEN = 65_000;
 

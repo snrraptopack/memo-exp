@@ -10,6 +10,7 @@ import { classValue, setClassValue, setStyleValue } from './dom-values';
 import { isAriaAttribute, isHtmlBooleanAttribute } from './html-attributes';
 import { formActionHook, nativeFormTarget } from './form-target';
 import { setLeave } from './leave';
+import { setNumberValue, setSelectValue } from './setters';
 
 interface EventRecord {
   source: EventListener;
@@ -146,6 +147,9 @@ function snapshotValue(name: string, value: unknown): unknown {
   if (name === 'action' && nativeFormTarget(value) !== undefined) return value;
   if (name === 'class' || name === 'className') return classValue(value);
   if (name === 'style') return Symbol('style-snapshot');
+  if (name === 'value' && Array.isArray(value)) {
+    return value.map((entry) => (entry == null ? '' : String(entry))).join('\u0000');
+  }
   if (
     value === null ||
     value === undefined ||
@@ -209,6 +213,14 @@ function setScalarDomValue(
 ): void {
   const html = element.namespaceURI !== 'http://www.w3.org/2000/svg';
   if (html && HTML_PROPERTIES.has(name)) {
+    if (name === 'value' && element.tagName === 'SELECT') {
+      setSelectValue(element as HTMLSelectElement, value);
+      return;
+    }
+    if (name === 'value' && element.tagName === 'INPUT' && element.getAttribute('type') === 'number') {
+      setNumberValue(element as HTMLInputElement, value);
+      return;
+    }
     if (name === 'tabIndex' && value == null) {
       element.removeAttribute('tabindex');
       return;

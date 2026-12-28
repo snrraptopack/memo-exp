@@ -132,6 +132,8 @@ export function createProject(options: ProjectOptions): Project {
         assetSources: { ...options.assetSources, ...Object.fromEntries(styles.sources) },
         resolveImport: (specifier, importer) => styles.imports.get(importer)?.get(specifier)
           ?? resolveJavaScript(specifier, importer),
+        makesNoSources: (specifier, importer) => host.makesNoSources?.(specifier, importer)
+          ?? options.makesNoSources?.(specifier, importer) ?? false,
         resolveStylesheet: (specifier, importer) => known.get(importer)?.stylesheets?.get(specifier)
           ?? options.resolveStylesheet?.(specifier, importer),
       }, cache);

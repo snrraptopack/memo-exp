@@ -5,8 +5,36 @@ const path = require('node:path');
 const { readFileSync, promises: filesystem } = require('node:fs');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 
-let completionProvider;
-let hoverProvider;
+const completionProviders = [];
+const hoverProviders = [];
+const completionProvider = {
+  async provideCompletionItems(doc, pos, token, ctx) {
+    const merged = [];
+    let isIncomplete = false;
+    let matched = false;
+    for (const provider of completionProviders) {
+      const result = await provider.provideCompletionItems(doc, pos, token, ctx);
+      if (result == null) continue;
+      matched = true;
+      if (Array.isArray(result)) {
+        merged.push(...result);
+      } else {
+        merged.push(...result.items);
+        isIncomplete = isIncomplete || Boolean(result.isIncomplete);
+      }
+    }
+    return matched ? new vscode.CompletionList(merged, isIncomplete) : undefined;
+  },
+};
+const hoverProvider = {
+  async provideHover(doc, pos, token) {
+    for (const provider of hoverProviders) {
+      const result = await provider.provideHover(doc, pos, token);
+      if (result != null) return result;
+    }
+    return undefined;
+  },
+};
 let autoInsert;
 let problems = [];
 const changeListeners = [];
@@ -33,7 +61,7 @@ const vscode = {
   Position: class { constructor(line, character) { Object.assign(this, { line, character }); } },
   Uri: { parse: value => ({ toString: () => value, path: new URL(value).pathname }) },
   FileType: { File: 1, Directory: 2 },
-  CompletionItemKind: { Folder: 18 },
+  CompletionItemKind: { Method: 1, Keyword: 13, Folder: 18, Event: 22 },
   Location: class { constructor(uri, range) { Object.assign(this, { uri, range }); } },
   DiagnosticRelatedInformation: class { constructor(location, message) { Object.assign(this, { location, message }); } },
   Range: class {
@@ -64,8 +92,8 @@ const vscode = {
       set: (_uri, entries) => { problems = entries; },
       delete() {}, dispose() {},
     }),
-    registerCompletionItemProvider(_selector, provider) { completionProvider = provider; return disposable(); },
-    registerHoverProvider(_selector, provider) { hoverProvider = provider; return disposable(); },
+    registerCompletionItemProvider(_selector, provider) { completionProviders.push(provider); return disposable(); },
+    registerHoverProvider(_selector, provider) { hoverProviders.push(provider); return disposable(); },
   },
   workspace: {
     workspaceFolders: process.argv[4] === '--tags'
@@ -204,6 +232,21 @@ async function run() {
   const red = conditional.items.find((item) => item.label === 'red');
   assert.ok(red, 'the installed artifact must complete native values inside a class condition');
   assert.deepEqual(red.range.start, { line: 3, character: 30 });
+
+  // Also verify @event completions and hover work from the built Node bundle.
+  source = '<button @click.deb @click.debounce(200)={save()}>"Save"</button>';
+  document.version++;
+  const eventComp = await completionProvider.provideCompletionItems(
+    document,
+    document.positionAt(source.indexOf('@click.deb') + '@click.deb'.length),
+  );
+  assert.ok(eventComp.items.some((item) => item.label === 'debounce'), 'the installed artifact must complete @event modifiers');
+  const eventHover = await hoverProvider.provideHover(
+    document,
+    document.positionAt(source.indexOf('debounce(200)') + 3),
+  );
+  assert.ok(eventHover && eventHover.contents.length > 0, 'the installed artifact must show hover docs for built-in modifiers');
+
   for (const subscription of context.subscriptions) {
     subscription.dispose();
   }

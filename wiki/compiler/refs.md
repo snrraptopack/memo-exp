@@ -27,6 +27,11 @@ Makes element refs reactive, so a user never needs a ref plus an effect
   `settings.document.addEventListener(...)`, or a method on an object holding a runtime, looked
   like an edit of that object on every run (a DOM shim's listener lists grew; a runtime's weak
   maps never compare equal), and an effect reading it ran again forever.
+- A ref mounts once with its element. Stored markup (a list row) evaluates its `ref` again on every
+  render, and a call there makes a new ref each time: `ref={on("click", () => pick(item))}`. The
+  mounted ref stays, and `refreshRef` hands it the newer one, which `@auwla/events`' `on` takes over
+  (`Symbol.for('auwla.refRefresh')`). A plain callback ref ignores it. `sites.ts` emits this only
+  for refs made by a call (`makesRefs`).
 - `runtime/src/cleanup.ts` attaches each ref disposer as soon as it mounts, so
   later setup failure clears it too. Early branch disposal detaches that cleanup
   from the owner, preserving idempotence without retaining historical ref nodes.

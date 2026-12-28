@@ -84,6 +84,23 @@ export function isFrameworkMount(module: Module, call: Node, runtimePath = '@auw
   return binding !== null && frameworkPackage(binding, runtimePath) !== null && importedName(binding) === 'mount';
 }
 
+/**
+ * The function `serverFormAction(call, …)` returns: `call` itself, which it registers for a form's
+ * native submit. A server function that writes and takes a schema is generated as
+ * `export const addNote = serverFormAction((input) => $fetch(…), …)` (`server/generate.ts`).
+ */
+export function registeredFormAction(module: Module, node: Node): Node | null {
+  if (!is.CallExpression(node) || !is.Identifier(node.callee)) {
+    return null;
+  }
+
+  const binding = module.referenceOf(node.callee)?.binding ?? null;
+  const imported = binding === null ? undefined : importOf(binding);
+  const registers = imported !== undefined && !imported.typeOnly
+    && imported.specifier === '@auwla/data/internal' && imported.name === 'serverFormAction';
+  return registers ? node.arguments[0] ?? null : null;
+}
+
 export function isValueImport(binding: Binding): boolean {
   const entry = importOf(binding);
   return entry !== undefined && !entry.typeOnly;

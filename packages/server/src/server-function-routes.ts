@@ -33,6 +33,7 @@ import {
   validateServerFunctionArguments,
 } from './server-function-arguments';
 import {
+  answerToPage,
   discardServerFunctionValue,
   isOrdinaryValue,
   normalizeHandlerResult,
@@ -43,6 +44,7 @@ import {
   withHeaders,
   type InternalServerFunctionRoute,
 } from './handler-results';
+import { InnerRequest, pageRequests } from './inner-request';
 import { requestQuery } from './request-path';
 import type {
   ServerContext,
@@ -185,8 +187,8 @@ async function onlyFirst(
 }
 
 /** A function's value as its response, already saying that it is this person's own (`withCacheControl`). */
-function ownResponse(value: unknown): Response {
-  return normalizeHandlerResult(value, PRIVATE_RESPONSE);
+function ownResponse(value: unknown, request: Request): Response {
+  return pageRequests.has(request) ? answerToPage(value, PRIVATE_RESPONSE) : normalizeHandlerResult(value, PRIVATE_RESPONSE);
 }
 
 /** Convert discovered named HTTP functions into ordinary router definitions. */
@@ -351,7 +353,7 @@ export function createServerFunctionRoutes<
 
     /** Runs the handler once more for a call: the first time, or because its data changed meanwhile. */
     const runHandler = (call: FunctionRun<TLocals, TPlatform, TServices>, context: Context, args: unknown[]): unknown => {
-      context.request.signal.throwIfAborted();
+      InnerRequest.checkReader(context.request);
       call.stamp = call.read?.start();
       call.run = call.cancellable ? new HandlerRun(context) : undefined;
       return settled(definition.handler(call.run?.context ?? context, ...args));
@@ -359,7 +361,7 @@ export function createServerFunctionRoutes<
 
     const answerCall = (context: Context, args: unknown[] | Response): Answer => {
       if (args instanceof Response) return args;
-      const mode = context.request.headers.get('x-aw-stream');
+      const mode = InnerRequest.streamMode(context.request);
       const key = definition.live === undefined ? undefined : scopedLiveKey(definition.live(context, ...args), currentLivePartition());
       if (key !== undefined && mode === 'live') return answerLive(context, args, key);
       const call: FunctionRun<TLocals, TPlatform, TServices> = {
@@ -438,7 +440,7 @@ export function createServerFunctionRoutes<
     };
 
     const answerWith = (context: Context, args: unknown[], value: unknown, stamp: LiveStamp | undefined): Response => {
-      const response = ownResponse(value);
+      const response = ownResponse(value, context.request);
       if (!response.ok || (stamp === undefined && definition.updates === undefined)) return response;
       const stamps = announce(context, args);
       return withHeaders(response, [

@@ -5,6 +5,7 @@ import { enclosingFunction, findAll, unwrap } from '../syntax';
 import type { BindingNode } from '../graph';
 import type { ComponentPlan, Site, Template } from '../plan';
 import type { ConditionalBranch } from '../plan/model';
+import { siteWaits } from '../plan/template';
 import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import type { ComponentBitmask, Names } from './names';
@@ -145,6 +146,17 @@ interface SiteGroup {
   readonly body: Statement[];
 }
 
+/**
+ * How `site` is evaluated when what it shows may not be ready: undefined for a site that never waits, though its
+ * component reads a source elsewhere (`planSourceSites`). The program for views and the one for text ask here, so that
+ * both write a leaf component where its own function is dropped (`optimize/row-lists.ts`).
+ */
+export function sourceOf(
+  site: Site, sourceSites: ComponentPlan['sourceSites'], source: SitesContext['source'],
+): SitesContext['source'] {
+  return siteWaits(site) && (sourceSites === undefined || sourceSites.has(site.expression)) ? source : undefined;
+}
+
 export function emitSites(
   plan: SitesPlan,
   context: SitesContext,
@@ -267,8 +279,17 @@ export function emitSites(
       // Refs mount once with the element and leave with that exact branch/row.
       // A new wrapper on an unrelated render must not remount a callback ref.
       const cleanup = names.fresh('_releaseRef');
-      const ref = context.values === undefined ? copy(site.expression, replacements)
+      let ref = context.values === undefined ? copy(site.expression, replacements)
         : buildExpression('$$values[$$index]', { values: context.values, index: b.Literal({ value: siteIndex, raw: String(siteIndex) }) });
+      if (context.values !== undefined && !names.server && makesRefs(site.expression)) {
+        // `on("click", () => pick(item))` in a list row: the next render makes the same ref for the
+        // next item. The mounted one stays, with its timers, and is given the newer one.
+        const mounted = names.fresh('_ref');
+        mount.push(statement('const $$mounted = $$ref;', { mounted, ref }));
+        update.push(statement('$$runtime.refreshRef($$mounted, $$ref);', { runtime, mounted, ref: copy(ref) }));
+        group = null;
+        ref = b.Identifier({ name: mounted });
+      }
       const refOwner = context.batch === null ? buildExpression('$$id', { id: context.id })
         : buildExpression('$$entity?.id ?? $$id', { entity: context.entity, id: context.id });
       if (unifiedMask) {
@@ -285,8 +306,7 @@ export function emitSites(
       }
       continue;
     }
-    const siteUsesSource = context.source !== undefined
-      && (plan.sourceSites === undefined || plan.sourceSites.has(site.expression));
+    const siteUsesSource = sourceOf(site, plan.sourceSites, context.source) !== undefined;
     if (
       site.kind === 'text'
       && site.leaf !== undefined
@@ -511,7 +531,7 @@ export function emitSites(
       const printedList = selection === null ? emitPrintedListExpression(site, plan, context, rowList !== null, hole) : null;
       expression = printedList ?? selection?.expression ?? copy(siteValue(site), replacements);
       if (selection !== null && context.select !== undefined) expression = context.select(site, expression);
-      if (siteUsesSource && site.kind !== 'event' && site.kind !== 'key') {
+      if (siteUsesSource) {
         // Numbered per module (`Names.key`): only the runtime's preparation reads it, and a number
         // ships shorter than the site's place in the source.
         const siteKey = names.key(`${site.expression.start}:${site.expression.end}:${site.kind}`);
@@ -599,7 +619,8 @@ export function emitSites(
       mount.push(statement('const $$watch = $$runtime.watchShown(() => $$batch.mark());', { watch: shownWatch, runtime, batch: batch! }));
       dispose.push(statement('$$watch();', { watch: shownWatch }));
     }
-    const updates = !rowLiteral && (hasBitmaskInputs || computation !== null || replays || opaque || routed);
+    const selectSyncsChildren = !names.server && site.kind === 'property' && site.selectSyncChildren === true;
+    const updates = !rowLiteral && (hasBitmaskInputs || computation !== null || replays || opaque || routed || selectSyncsChildren);
     const eventBatch = batch === null ? buildExpression('null') : buildExpression(batch);
     if (site.kind === 'event' && used && rowLiteral && batch !== null) {
       mount.push(statement('$$runtime.setRowListener($$node, $$event, $$expression, $$batch);', {
@@ -674,7 +695,7 @@ export function emitSites(
 
     // Consecutive sites with the same bitmask share one guard block.
     const groupKey = updates && context.bitmask !== undefined && computation === null && !replays && !opaque
-      && !routed && siteAlwaysMaskTest !== null && siteShownMaskTest === null
+      && !routed && !selectSyncsChildren && siteAlwaysMaskTest !== null && siteShownMaskTest === null
       ? `mask:${siteAlwaysMaskTest}`
       : null;
 
@@ -753,7 +774,7 @@ export function emitSites(
       const slot = names.fresh('_valueSlot');
       valueSlot = {
         name: slot,
-        always: siteUsesSource || context.sourceValues === true,
+        always: siteUsesSource || (context.sourceValues === true && siteWaits(site)),
         indexed: site.listStrategy === 'retained-index',
         owner: slotOwner(),
       };
@@ -976,7 +997,7 @@ export function emitSites(
     } else if (rowList === null && site.kind !== 'conditional') {
       const target: string | Expression = inlineSkipWrite ? expression : next;
       const writes = used ? write(target) : [];
-      if (skipValueCache || freshChildValue) {
+      if (skipValueCache || freshChildValue || (site.kind === 'property' && site.select === true)) {
         body.push(...writes);
       } else {
         const targetName = target as string;
@@ -1010,7 +1031,7 @@ export function emitSites(
         conditions.push(`${computation}.changed()`);
       }
       if (routed) conditions.push(`${rowList.list}.changed()`);
-      if (replays || opaque) {
+      if (replays || opaque || selectSyncsChildren) {
         update.push(...body);
       } else {
         update.push(guardedStatements(buildExpression(conditions.join(' || ')), body));
@@ -1166,8 +1187,7 @@ function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan
     && context.sourceValues !== true
     && context.notes === undefined) {
     const only = branch.sites[0]!;
-    const onlyUsesSource = context.source !== undefined
-      && (plan.sourceSites === undefined || plan.sourceSites.has(only.expression));
+    const onlyUsesSource = sourceOf(only, plan.sourceSites, context.source) !== undefined;
     if (only.kind === 'text' && !only.primitive && only.rows === undefined && only.leaf === undefined
       && only.parts === undefined && only.routeRegion !== true
       && !onlyUsesSource
@@ -1398,6 +1418,8 @@ export function writeValue(
   }
   if (site.kind === 'property') {
     if (site.name === 'leave') return [statement('$$runtime.setLeave($$node, $$value);', { node, value, runtime })];
+    if (site.select === true) return [statement('$$runtime.setSelectValue($$node, $$value);', { node, value, runtime })];
+    if (site.number === true) return [statement('$$runtime.setNumberValue($$node, $$value);', { node, value, runtime })];
     return [statement('$$node[$$name] = $$value;', { node, value, name: stringLiteral(site.name) })];
   }
   if (site.kind === 'attribute') {
@@ -1411,6 +1433,19 @@ export function writeValue(
   return [statement(`${listener} = $$runtime.setListener($$node, $$event, ${listener}, $$value, $$batch);`, {
     runtime, node, value, event: stringLiteral(site.event), batch,
   })];
+}
+
+/**
+ * Whether a `ref` value is made by a call, alone or in a list (`ref={[el, on(...)]}`), so each
+ * render makes another one. A target the author assigns is the compiler's own call, `assignRef`,
+ * which reads the target anew by itself.
+ */
+function makesRefs(value: Node): boolean {
+  if (is.ParenthesizedExpression(value)) return makesRefs(value.expression);
+  if (is.ArrayExpression(value)) return value.elements.some((element) => element !== null && makesRefs(element));
+  if (!is.CallExpression(value)) return false;
+  const { callee } = value;
+  return !(is.MemberExpression(callee) && is.Identifier(callee.property) && callee.property.name === 'assignRef');
 }
 
 /** Whether `ident` refers to an unmutated outer `FunctionDeclaration` (never changes across row updates). */

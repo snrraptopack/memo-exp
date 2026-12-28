@@ -3,7 +3,7 @@ import { walk, type Expression, type Node, type Statement, type VariableDeclarat
 import { is } from 'yuku/utils';
 import { findAll, referencesWithin } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
-import { dataApi, dataExport } from '../../core/graph/data-calls';
+import { dataApi, dataExport, internalSourceCall } from '../../core/graph/data-calls';
 import type { InputQueries } from '../../core/graph/inputs';
 import type { Site, SourceBranchInputs, SourceBuilderPlan, SourceFlowPlan, SourceInputPlan } from '../../core/plan/model';
 import type { BindingNode } from '../../core/graph';
@@ -11,7 +11,7 @@ import { intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { isParameter, runnerOf, type Module, type ResolvedModule } from '../../core/resolve';
 import { functionIn } from '../../core/resolve/functions';
 import { SourceQueries } from './classify';
-import { sourceReach, type SourceReach } from './reach';
+import { arrayCallbackRoot, sourceReach, type SourceReach } from './reach';
 
 const EMPTY_INPUTS: SourceInputPlan = { reads: [], branches: [] };
 
@@ -36,6 +36,8 @@ export function planSourceFlow(
   queries: InputQueries,
   components: ReadonlySet<Node>,
   sources: SourceQueries,
+  /** Whether an element is planned as a component's call, never as stored markup (`core/plan/index.ts`). */
+  isCall: (element: Node) => boolean,
 ): SourceFlowPlan | undefined {
   if (!hasSourceFlow(graph)) {
     return undefined;
@@ -376,7 +378,92 @@ export function planSourceFlow(
     }
   }
 
-  return { payloadReads, memberObjects, presented, guards, patterns, groups, calls, moduleSources, retained, suspends, builders, bindingBuilders, callbackStatements, elements };
+  // A row's guard inside the one around its `map`, with nothing in it that waits by itself.
+  const rows = new Set([...guards.keys()].filter((root) => {
+    const fn = is.ReturnStatement(module.parentOf(root)) ? runnerOf(module, root) : module.parentOf(root);
+    const around = is.Function(fn) ? arrayCallbackRoot(module, fn) : null;
+    return around !== null && guards.has(around as Expression) && !reach.runsWaiting(module, root)
+      && findAll(root, ['JSXElement', 'JSXFragment', 'NewExpression']).length === 0
+      && findAll(root, 'CallExpression').every((call) => dataApi(module, call.callee) === null && !internalSourceCall(module, call.callee));
+  }));
+
+  const elementWaits = (element: Extract<Node, { type: 'JSXElement' }>): boolean => {
+    return elements.has(element) || suspends.has(element) || element.openingElement.attributes.some((attribute) => {
+      return is.JSXAttribute(attribute) && is.JSXExpressionContainer(attribute.value)
+        && !is.JSXEmptyExpression(attribute.value.expression) && guards.has(attribute.value.expression);
+    });
+  };
+  const shownWaits = (expression: Node): boolean => {
+    return findAll(expression, 'JSXElement').some(elementWaits) || presents(module, expression as Expression, reach, groups);
+  };
+
+  return {
+    payloadReads, memberObjects, presented, guards, rows, patterns, groups, calls, moduleSources, retained, suspends, builders,
+    bindingBuilders, callbackStatements, elements, shownWaits, elementWaits, markup: planMarkup(module, elements, suspends, guards, reach, isCall),
+  };
+}
+
+/**
+ * The elements a template can hold: no spread, no presentation of its own, and no listener that
+ * waits, which leaves an element shown without it. Nor one planned as a call all the same, such as
+ * an element with `children` as an attribute or one attribute written twice (`isComponentCall`): it
+ * is never stored markup, so without its attributes' guards nothing would wait.
+ */
+function planMarkup(
+  module: Module,
+  elements: ReadonlyMap<Extract<Node, { type: 'JSXElement' }>, SourceInputPlan>,
+  suspends: ReadonlyMap<Node, unknown>,
+  guards: ReadonlyMap<Expression, SourceInputPlan>,
+  reach: SourceReach,
+  isCall: (element: Node) => boolean,
+): SourceFlowPlan['markup'] {
+  const markup = new Map<Extract<Node, { type: 'JSXElement' }>, SourceFlowPlan['markup'] extends ReadonlyMap<unknown, infer Value> ? Value : never>();
+
+  for (const element of elements.keys()) {
+    const tag = intrinsicTag(element);
+    // A form's action can be a server function, which its own component reads.
+    if (tag === null || tag === 'form' || suspends.has(element) || isCall(element)) {
+      continue;
+    }
+
+    const reads: SourceInputPlan['reads'][number][] = [];
+    const covered: Expression[] = [];
+    const named = element.openingElement.attributes.every((attribute) => {
+      if (!is.JSXAttribute(attribute) || !is.JSXIdentifier(attribute.name) || ['pending', 'error'].includes(attribute.name.name)) {
+        return false;
+      }
+      if (!is.JSXExpressionContainer(attribute.value) || is.JSXEmptyExpression(attribute.value.expression)) {
+        return true;
+      }
+
+      const value = attribute.value.expression;
+      const inputs = guards.get(value);
+      if (attribute.name.name.startsWith('on') && !is.Function(value) && (inputs !== undefined || reach.waits(module, value))) {
+        return false;
+      }
+      // A choice picks what it waits for as it is made, so that attribute keeps its own guard.
+      if (inputs !== undefined && inputs.branches.length === 0) {
+        covered.push(value);
+        for (const read of inputs.reads) {
+          if (!reads.some((known) => sameRead(module, known, read))) reads.push(read);
+        }
+      }
+      return true;
+    });
+
+    if (named) {
+      markup.set(element, { inputs: { reads, branches: [] }, covered });
+    }
+  }
+
+  return markup;
+}
+
+function sameRead(module: Module, left: SourceInputPlan['reads'][number], right: SourceInputPlan['reads'][number]): boolean {
+  const binding = is.Identifier(left.value) && is.Identifier(right.value) ? module.referenceOf(left.value)?.binding : null;
+  return binding != null && binding === module.referenceOf(right.value as Extract<Node, { type: 'Identifier' }>)?.binding
+    && left.status === right.status && left.handed === right.handed
+    && left.path.length === right.path.length && left.path.every((key, index) => key === right.path[index]);
 }
 
 /**
@@ -654,10 +741,12 @@ function planInputs(
     return { reads, branches: selections };
   }
 
+  const folded = selections.map((branch) => foldBranch(module, branch, reads.filter((read) => !writtenWithin(module, read.value, root)), root));
+
   // A branch whose arms have no inputs selects nothing: lift its `testInputs` directly into the
   // enclosing input list so we skip `sourceBranchInputs`, `sourceChoice`, and the `_sourceChoices` IIFE.
   const keptBranches: SourceBranchInputs[] = [];
-  for (const branch of selections) {
+  for (const branch of folded) {
     if (!selects(branch)) {
       continue;
     }
@@ -674,6 +763,56 @@ function planInputs(
   }
 
   return { reads, branches: keptBranches };
+}
+
+/**
+ * A branch without what is settled before it is chosen. An arm need not ask again for what its test
+ * reads (`row.id === edit.id ? edit.name : row.name`), and where the test waits for nothing, what
+ * both arms read is waited for whichever is taken. An arm left with nothing to wait for then needs
+ * no choice made ahead of the code.
+ */
+function foldBranch(module: Module, branch: SourceBranchInputs, known: SourceInputPlan['reads'], root: Node): SourceBranchInputs {
+  const steady = (reads: SourceInputPlan['reads']) => reads.filter((read) => !writtenWithin(module, read.value, root));
+  const without = (plan: SourceInputPlan, settled: SourceInputPlan['reads']): SourceInputPlan => {
+    if (!hasInputs(plan)) return plan;
+    const reads = plan.reads.filter((read) => !settled.some((other) => sameRead(module, read, other)));
+    const all = [...settled, ...steady(reads)];
+    return { reads, branches: plan.branches.map((inner) => foldBranch(module, inner, all, root)).filter(selects) };
+  };
+  const testInputs = without(branch.testInputs, known);
+  const settled = [...known, ...steady(testInputs.reads)];
+
+  if (branch.kind === 'switch') {
+    return {
+      ...branch,
+      testInputs,
+      cases: branch.cases.map((entry) => ({ ...entry, testInputs: without(entry.testInputs, settled), body: without(entry.body, settled) })),
+    };
+  }
+
+  const consequent = without(branch.consequent, settled);
+  const alternate = without(branch.alternate, settled);
+  // A test that waits keeps its order: a failure only the arms can meet is not shown before it.
+  const both = hasInputs(testInputs) ? []
+    : steady(consequent.reads).filter((read) => alternate.reads.some((other) => sameRead(module, read, other)));
+  if (both.length === 0) {
+    return { ...branch, testInputs, consequent, alternate };
+  }
+
+  return {
+    ...branch,
+    testInputs: { ...testInputs, reads: [...testInputs.reads, ...both] },
+    consequent: without(consequent, both),
+    alternate: without(alternate, both),
+  };
+}
+
+/** Whether evaluating `root` gives the name `value` reads another value, outside its functions too. */
+function writtenWithin(module: Module, value: Node, root: Node): boolean {
+  const binding = module.referenceOf(value as never)?.binding ?? null;
+  return binding === null || binding.references.some((reference) => {
+    return reference.isWrite && reference.file === module && reference.node.start >= root.start && reference.node.end <= root.end;
+  });
 }
 
 function hasInputs(plan: SourceInputPlan): boolean {

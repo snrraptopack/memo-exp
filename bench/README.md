@@ -7,6 +7,10 @@ from the root. Set `PUPPETEER_EXECUTABLE_PATH` if Chromium is outside the
 listed locations. The check records DOM operations, focus, listener behavior
 and tree visits. It takes no timing samples. See [the results](../wiki6/status.md).
 
+## A server under load, and hostile input
+
+See [soak](./soak/README.md): a built app with many live tabs for hours, and what an attacker would send.
+
 ## On the benchmark VM: one command
 
 From the repository root, with Git, Node (>= 24.11), Bun and Chrome or

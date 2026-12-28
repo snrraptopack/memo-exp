@@ -49,7 +49,8 @@ export async function serve(cwd: string, command: string, args: readonly string[
   let output = '';
   child.stdout!.on('data', chunk => { output += chunk; });
   child.stderr!.on('data', chunk => { output += chunk; });
-  const origin = `http://127.0.0.1:${port}`;
+  // The address the server prints. Vite listens on this name alone, which Windows reads as IPv6's `::1`.
+  const origin = `http://localhost:${port}`;
   for (let attempt = 0; attempt < 480; attempt++) {
     if (child.exitCode !== null) throw new Error(`${command} ${args.join(' ')} exited:\n${output}`);
     if (await fetch(origin).then(response => response.ok, () => false)) return { origin, output: () => output, stop: () => stop(child) };

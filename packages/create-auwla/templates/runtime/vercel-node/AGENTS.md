@@ -1,7 +1,7 @@
 # auwla-app
 
 This is a full-stack **Auwla** app (not React) targeting **Vercel Functions on
-Node.js 24 (`vercel-node`)**.
+Node.js 26 (`vercel-node`)**.
 
 State is plain TypeScript — both `let` bindings you reassign and `const`
 objects, arrays, `Map`, `Set`, and classes you mutate in place. Derived values

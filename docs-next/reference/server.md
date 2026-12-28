@@ -144,7 +144,7 @@ export default app;
 | `liveHeartbeatInterval` | Milliseconds between keep-alive messages on idle live connections. Default `15000` |
 | `maxBodySize` | The largest request body, like `'500kb'`, `'25mb'` or `'1gb'`. A larger one answers 413. Default `'10mb'` |
 | `maxLiveSessions` | Live connections one server process keeps open; each tab with live data holds one. A tab over the limit waits and keeps trying. Default `5000` |
-| `requestTimeout` | Milliseconds a request may take to start its answer before the server answers 504; `0` for none. A live read, a streamed page or a download starts at once and streams as long as it needs. Default `60000` |
+| `requestTimeout` | Milliseconds a request may take to start its answer before the server answers 504; `0` for none. The 504 comes at the limit or up to a sixteenth of it later, never earlier. A live read, a streamed page or a download starts at once and streams as long as it needs. Default `60000` |
 | `trustProxy` | Behind a proxy that handles HTTPS: read the address the browser used from `X-Forwarded-Proto` and `X-Forwarded-Host`. Default `false` |
 | `trustedOrigins` | Other origins whose pages may call server functions, like `['https://admin.example.com']`. Default none |
 

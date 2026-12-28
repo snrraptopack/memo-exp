@@ -212,6 +212,46 @@ describe('reading .lib.config.ts', () => {
   });
 });
 
+/** `features/sources/reach.ts`: such a package leaves the app's values free of readiness code. */
+describe('whether an ordinary package can make requests of its own', () => {
+  const root = folder({
+    'package.json': manifest({ name: 'app' }),
+    'src/App.tsx': `
+      import { $fetch } from '@auwla/data';
+      import { format } from 'plain';
+      export function App() { const user = $fetch('/user'); const label = format('x'); return <p title={label.text}>{user.name}</p>; }`,
+    ...PLAIN,
+    'node_modules/deep/package.json': manifest({ name: 'deep', dependencies: { plain: '1', loop: '1', absent: '1' } }),
+    'node_modules/loop/package.json': manifest({ name: 'loop', peerDependencies: { deep: '1' } }),
+    'node_modules/direct/package.json': manifest({ name: 'direct', peerDependencies: { '@auwla/data': '1' } }),
+    'node_modules/through/package.json': manifest({ name: 'through', dependencies: { circle: '1' } }),
+    'node_modules/circle/package.json': manifest({ name: 'circle', dependencies: { through: '1', direct: '1' } }),
+    ...installedKit('node_modules/kit'),
+  });
+  const makesNone = (specifier: string) => fileSystemHost(root).makesNoSources!(specifier, './src/App.tsx');
+
+  it('follows what its manifest depends on, all the way down', () => {
+    expect(['plain', 'plain/sub', 'deep', 'loop', 'node:fs'].map(makesNone)).toEqual([true, true, true, true, true]);
+    expect(['direct', 'through', 'circle'].map(makesNone)).toEqual([false, false, false]);
+  });
+
+  it('answers no for what it cannot find or name', () => {
+    expect(['missing', './local', '#server/x', 'virtual:thing', '@auwla/data'].map(makesNone)).toEqual([false, false, false, false, false]);
+  });
+
+  it('answers no for a package of the workspace, whose code need not name what it uses', () => {
+    const workspace = folder({ 'packages/tools/package.json': manifest({ name: 'tools' }), 'app/node_modules/.keep': '' });
+    symlinkSync(join(workspace, 'packages/tools'), join(workspace, 'app/node_modules/tools'), 'junction');
+    expect(fileSystemHost(join(workspace, 'app')).makesNoSources!('tools', './src/App.tsx')).toBe(false);
+  });
+
+  it("reaches the compiler: what such a package returns isn't checked", async () => {
+    const { output } = await build(root);
+    expect(output['./src/App.tsx']).toMatch(/readSourceValue\(user\)/);
+    expect(output['./src/App.tsx']).not.toMatch(/readSourceValue\((label|format)\)/);
+  });
+});
+
 describe('the Bun plugin', () => {
   it('bundles an installed native package compiled, not as the source it ships', async () => {
     const root = folder({

@@ -26,6 +26,8 @@ export function emitComponentCall(
   known = false,
   siteNotes?: SiteNotes,
   shape?: BoundedCallShape,
+  /** In a server program, whose components have a text program as well (`core/emit/text.ts`). */
+  server = false,
 ): Expression {
   const intrinsic = intrinsicTag(call);
   let tag = intrinsic === null ? tagExpression(call.openingElement.name) : stringLiteral(intrinsic);
@@ -35,6 +37,7 @@ export function emitComponentCall(
   }
   if (compiled) {
     tag = expression('$$runtime.defineComponent($$tag)', { runtime, tag });
+    if (server) tag = expression('$$runtime.defineText($$tag)', { runtime, tag });
   }
   const properties: Extract<Expression, { type: 'ObjectExpression' }>['properties'] = [];
   for (const attribute of call.openingElement.attributes) {

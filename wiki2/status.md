@@ -1,5 +1,73 @@
 # Prototype status
 
+## Review of `@event` and `bind` (2026-12-27, branch `review/events-bind`)
+
+Spec revision 15. Both were tried in a built page in real Chrome
+(`packages/vite/tests/form-events-built.test.ts`); each bug found has a test that failed before:
+
+- In a `for` row, an event with a runtime modifier kept the row's first item after the data changed.
+- `$event.currentTarget` was `null` in a debounced, throttled or delayed handler.
+- `a = 1; b = 2` or `if (x) y()` failed to compile once a runtime modifier was added, and so did a
+  handler ending in a `//` comment.
+- `.flag(...)` hid a rejected handler's error and could not take two classes.
+- A number box lost `-0.5` and `1e5` while they were typed.
+- `<select value={x}>` with a `for` list of options went back to `x` on any update, and one on an
+  element with a spread never selected `x`.
+- `@auwla/events` was missing from the packages known to do nothing as they load
+  (`frameworkQuiet`), so a routed page using a modifier was not split off, and from new projects'
+  dependencies.
+- Every component's props were searched for event pipelines at each mount and update (about 0.2 µs
+  a component on Node), also in apps that use none.
+
+## Two-way form bindings `bind` (2026-12-27, branch `feat/bind`)
+
+Spec revision 14 ([bind.md](spec/bind.md)). `bind=target` / `bind={target}` / `bind=(target)` is
+implemented in `packages/jsx-plus/src/bind/` (`parse.ts`, `lower.ts`) as pure compile-time lowering
+with zero runtime imports and no separate package:
+
+- Auto-selects by element: `<input>` / `<textarea>` (`value` + `input`, `string`), `<input type="checkbox">`
+  (`checked` + `change`, `boolean`), `<input type="radio" value=...>` (`checked={target === value}` + `change`),
+  `<input type="number">` / `type="range"` (`value` + `input`, `valueAsNumber`, rendering `NaN` as `""`),
+  `<select>` (`value` + `change`, `string`), and `<select multiple>` (`value` + `change`, `string[]`).
+- Ordering (`dx.md` §6.3): updates the bound target before any authored `@input`/`@change` (inline or
+  runtime-modified like `@input.debounce(300)` / `@input.throttle(300)`) or `onInput`/`onChange` handler,
+  regardless of attribute order.
+- Compiler/runtime interop (DX-34): `<select value={...}>` applies via `setSelectValue` after `<option>`
+  children mount (supporting dynamic `for` option lists) and accepts `readonly string[]` for `<select multiple>`.
+- Diagnostics `JPX1020`–`JPX1022` cover invalid/non-assignable targets, unsupported elements (including
+  `<input type="file">`), missing radio `value`, and conflicting `value`/`checked`. Shared TextMate grammar,
+  `bind` completions/hover (`@auwla/jsx-plus/editor/events`), and real TS 7.1 LSP writability/type/rename checks
+  are covered.
+
+## `@event` and event modifiers (2026-12-26, DX-53, merged to `main`)
+
+Spec revision 13 ([events.md](spec/events.md)). `@event.mod1.mod2(args)=value` is implemented in
+`packages/jsx-plus/src/events/` (`parse.ts`, `scope.ts`, `lower.ts`) backed by the new zero-dependency,
+tree-shakeable `@auwla/events` runtime package (`packages/events/`).
+
+- Basic modifiers (`.prevent`, `.stop`, `.stopImmediate`, `.self`, `.ctrl`/`.shift`/`.alt`/`.meta`/`.exact`,
+  key/mouse guards, `.if(condition)`) and plain `@event` handlers compile inline to `onEvent={...}` with
+  zero `@auwla/events` imports.
+- Runtime modifiers (`.debounce`, `.throttle`, `.cooldown`, `.delay`, `.once`, `.outside`, `.log`,
+  `.emit`, `.flag`, `.sel`, `.closest`, `.mod`, `.key`) auto-import aliased helpers from `@auwla/events`
+  unless a binding of that name exists in lexical scope, in which case the in-scope binding wins (DX-53).
+  `.log(...)` always prints in development and production.
+- Intrinsic DOM runtime events attach synchronously via eager `ref` (`Symbol.for('auwla.refAssign')` in
+  `packages/runtime/src/refs.ts`), merging with any authored `ref`, skipping SSR, preserving keyed row
+  timers on moves, and cancelling timers/listeners on unmount, `if`-branch hide, or `for`-row removal.
+- Component tags lower `@event` to `onEvent` (`@search` → `onSearch`) and wrap runtime modifiers via
+  `pipe(...)`, tagged with `Symbol.for('auwla.eventPipe')` so `@auwla/runtime` binds the pipeline to
+  the child component instance (preserving active timers across sibling prop updates and cancelling
+  them on child unmount, `if`-branch hide, or `for`-row removal without emitting `$cleanup`). `pipe`
+  accepts both DOM `Event` and non-DOM callback payloads (e.g. `onSearch: (query: string) => void`)
+  with contextual inference via `NoInfer`.
+- Diagnostics `JPX1016`–`JPX1019` cover malformed syntax, `.passive`+`.prevent` conflicts, dispatch
+  modifiers after timing modifiers, and DOM-only modifiers on components. Shared TextMate highlighting,
+  shared `@event` / `.modifier` completions and hover (`@auwla/jsx-plus/editor/events`, wired into
+  `packages/editor-vscode`), checking-mode recovery for trailing `@event.` (so TypeScript 7.1 immediately
+  autocompletes in-scope custom modifiers), and real TypeScript 7.1 LSP contextual typing/hover/rename/diagnostics
+  are covered.
+
 On `ui-bench`, revision 12 of S-FOR preserves keys in conditional rows. See
 [syntax](syntax.md) and [verification](../wiki6/status.md).
 
@@ -632,6 +700,7 @@ ways). Retain the record and track new changes here:
 | `56fbe0d5` | New `serverOnly` option (`options.ts`) and `Resolved.serverOnly(module)` (`core/resolve/index.ts`); `features/state/reactive-reads.ts` never marks a server-only binding; `core/plan/index.ts` skips `planImportedMutations` there and sets `ModulePlan.serverOnly`; `features/sources/flow-plan.ts` plans no readiness there unless the module uses the data intrinsics or holds markup; `core/emit/dom.ts` adds no `try`/`await` guards to server-only code that renders nothing. `server/application.ts` declares the server folder, entry, registry and `serve()` wrapper. Tests: `server/application.test.ts` (no machinery in server-only output; fails with nothing declared), the readiness-storage test moved to `features/state/shared-dom.test.ts` ([server](../wiki/compiler/server.md#backend-code)) | DX-30: `.auwla` backend code is not reactive; plain `.ts` server code benefits the same |
 | `9b5428e0` | `server/application.ts`, `server/functions.ts`, `server/registry.ts`: the application's `languages` reach server code. Language modules in the server folder are found, analyzed as TSX with authored error lines (`analyzeServerFunctions(…, languages)`, `serverServices(…, languages)`), named and given `.ts` facades without the language's extension (`serverFunctionModuleName(…, extensions)`, `facadePath`), and `#server/` probes language extensions; `importsServe` reads TSX. `core/emit/shared.ts`: module-level readiness storage is declared when no module owner exists. Tests in `server/application.test.ts` (a toy language; undeclared-storage check that fails without the fix) ([server](../wiki/compiler/server.md#application)) | `.auwla` server functions, services and `#server/` modules; the storage fix is a genuine bug (any `.tsx` server whose page reads a server function crashed on start) |
 | `bd2b1eac` | `features/state/shared-dom.ts`: no trailing `$$complete(void 0)` when the shared setup's last statement is `return` or `throw`; `shared-dom.test.ts` checks compiled output has no unreachable statement ([linking](../wiki/compiler/linking.md)) | Found as a browser warning in the `.auwla` team example's `Person` chunk; a genuine emission bug, plain JSX too |
+| `review/events-bind` | `core/emit/sites.ts`: a stored-markup ref made by a call is given the next render's (`refreshRef`, `runtime/src/refs.ts`; also dynamic hosts, `components.ts`) ([refs](../wiki/compiler/refs.md)). `core/plan/template.ts`: an `<input>`'s `value` is written after `type`, `min`, `max` and `step`, and a number input's through `setNumberValue`; `setSelectValue` remembers what it wrote (`runtime/src/setters.ts`) ([core](../wiki/compiler/core.md)). `printed-fill.ts` prints a row with a `<select value>` again. `features/routes/load-effects.ts` knows `@auwla/events` | `@event` modifiers in list rows and `bind`; plain JSX number inputs and selects too |
 
 These histories used different commits for the same code before synchronization,
 so commit-range output alone does not show whether a change was adopted. Compare

@@ -15,7 +15,7 @@ import {
   PROPERTIES, RESERVED_ATTRIBUTES, VOID_ELEMENTS, attributeName, booleanAttributeText, cleanJsxText, escapeAttribute,
   escapeText, eventName, intrinsicTag, jsxAttributeName, parsesAsWritten, unwrap,
 } from './jsx';
-import type { Site, StaticAttribute, Template, TemplateNode, UnplacedSite } from './model';
+import type { Site, SourceFlowPlan, StaticAttribute, Template, TemplateNode, UnplacedSite } from './model';
 import { canPlanConditional, planConditional } from '../../features/conditionals/plan';
 import { isComponentCall } from '../../features/components/plan';
 
@@ -29,9 +29,8 @@ export interface TemplateContext {
   claimMarkup?(node: Node): void;
   /** Capture child expressions at creation instead of planning lazy DOM selectors. */
   readonly captureValues?: boolean;
-  readonly sourceReadiness?: boolean;
-  /** Intrinsic elements whose dynamic attributes may wait on a source (`flow-plan.ts`). */
-  readonly sourceElements?: ReadonlySet<Node>;
+  /** In a module with sources: which children and elements may wait for one. */
+  readonly sources?: Pick<SourceFlowPlan, 'shownWaits' | 'elementWaits'>;
 }
 
 type JsxRoot = Extract<Node, { type: 'JSXElement' | 'JSXFragment' }>;
@@ -60,8 +59,36 @@ export function unsupported(context: TemplateContext, node: Node, what: string):
   throw CompileError.at(compilerBug(`${what} reached the template stage uncompiled`), context.path, context.source, node.start);
 }
 
+/**
+ * Whether a site in a module with sources may show one that isn't ready: a child or a condition,
+ * unless its value is known never to wait (`TextSite.ready`). An element whose attributes wait is a
+ * value of its own (`SourceFlowPlan.elementWaits`), so an attribute here never does.
+ */
+export function siteWaits(site: Site): boolean {
+  return site.kind === 'conditional' || (site.kind === 'text' && site.ready !== true);
+}
+
 export function containsJsx(node: Node): boolean {
   return findAll(node, ['JSXElement', 'JSXFragment']).length > 0;
+}
+
+/** Attributes that decide which values an `<input>` accepts. */
+const VALUE_LIMITS: ReadonlySet<string> = new Set(['type', 'min', 'max', 'step']);
+
+/**
+ * An `<input>`'s sites with its `value` after the limits it is checked against. A range input holds
+ * 150 only once its `max` is 200: written first, 150 becomes 100, and stays 100.
+ */
+function valueAfterLimits(sites: readonly UnplacedSite[]): readonly UnplacedSite[] {
+  const isValue = (site: UnplacedSite) => site.kind === 'property' && site.name === 'value';
+  const lastLimit = sites.findLastIndex((site) => site.kind === 'attribute' && VALUE_LIMITS.has(site.name));
+  const early = sites.filter((site, index) => index < lastLimit && isValue(site));
+  if (early.length === 0) return sites;
+  return [
+    ...sites.slice(0, lastLimit + 1).filter((site) => !isValue(site)),
+    ...early,
+    ...sites.slice(lastLimit + 1),
+  ];
 }
 
 class TemplateBuilder {
@@ -137,8 +164,13 @@ class TemplateBuilder {
     return this.context.reactive(key);
   }
 
+  /**
+   * An element whose attributes wait for a source is a value of its own, shown once they are ready.
+   * Not the root of stored markup, which is that value and waits as a whole (`SourceFlowPlan.markup`).
+   */
   private isSourceAttributeSite(element: JsxElement): boolean {
-    return this.context.sourceElements?.has(element) === true && !this.context.captureValues;
+    const own = !this.context.captureValues || element !== this.root;
+    return own && this.context.sources?.elementWaits(element) === true;
   }
 
   private flushText(run: ChildRun): void {
@@ -172,14 +204,18 @@ class TemplateBuilder {
       return node;
     }
     const node = this.add({ kind: 'placeholder' });
-    const directText = !spread && !this.context.sourceReadiness && alwaysDirectText(expression);
+    const { sources } = this.context;
+    const waits = sources !== undefined
+      && (spread || findAll(expression, 'JSXElement').some(isComponentCall) || sources.shownWaits(expression));
+    const directText = !spread && !waits && alwaysDirectText(expression);
     this.sites.push({
       kind: 'text',
       node,
       expression,
       reactive: this.context.reactive(expression),
-      primitive: !spread && !this.context.sourceReadiness && alwaysPrimitive(expression),
+      primitive: !spread && !waits && alwaysPrimitive(expression),
       ...(directText ? { directText: true } : {}),
+      ...(sources !== undefined && !waits ? { ready: true } : {}),
       spread,
     });
     return node;
@@ -203,18 +239,46 @@ class TemplateBuilder {
 
     // Attribute expressions run before child expressions, even though template
     // nodes are numbered children first. Keep evaluation order separate.
+    // Exception: `<select value={...}>` applies after `<option>` children mount
+    // so dynamic option lists exist before the selection is set.
+    const immediateSites: UnplacedSite[] = [];
+    const deferredSites: UnplacedSite[] = [];
+    const isNumber = tag === 'input' && attributes.some((entry) => entry.name === 'type' && entry.value.toLowerCase() === 'number');
+    for (const site of tag === 'input' ? valueAfterLimits(sites) : sites) {
+      if (site.kind !== 'property' || site.name !== 'value') {
+        immediateSites.push(site);
+      } else if (tag === 'select') {
+        deferredSites.push({ ...site, select: true });
+      } else {
+        immediateSites.push(isNumber ? { ...site, number: true } : site);
+      }
+    }
+
     const firstSite = this.sites.length;
-    for (const site of sites) {
+    for (const site of immediateSites) {
       if (hasStaticClass && site.kind === 'attribute' && site.directClass === true) {
         this.sites.push({ ...site, directClass: false, node: -1 } as Site);
       } else {
         this.sites.push({ ...site, node: -1 } as Site);
       }
     }
+    const childSitesStart = this.sites.length;
     const children = this.children(element.children, [...ancestors, tag], childNamespace);
+    const hasDynamicChildren = this.sites.length > childSitesStart;
+    const deferredStart = this.sites.length;
+    for (const site of deferredSites) {
+      this.sites.push({
+        ...site,
+        ...(hasDynamicChildren ? { selectSyncChildren: true as const } : {}),
+        node: -1,
+      } as Site);
+    }
     const node = this.add({ kind: 'element', tag, namespace, attributes, children });
-    for (let offset = 0; offset < sites.length; offset++) {
-      this.sites[firstSite + offset] = { ...sites[offset]!, node } as Site;
+    for (let offset = 0; offset < immediateSites.length; offset++) {
+      this.sites[firstSite + offset] = { ...this.sites[firstSite + offset]!, node } as Site;
+    }
+    for (let offset = 0; offset < deferredSites.length; offset++) {
+      this.sites[deferredStart + offset] = { ...this.sites[deferredStart + offset]!, node } as Site;
     }
     return node;
   }

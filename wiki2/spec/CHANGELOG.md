@@ -1,5 +1,40 @@
 # Spec revisions
 
+## 0.1-draft, revision 15 — 2026-12-27
+
+From a review of revisions 13 and 14 in a real browser. No syntax changed.
+
+- [events.md](events.md): a handler of several statements works with runtime modifiers as it does
+  without, and is `async` when any statement awaits. `await` in a modifier's arguments is JPX1016.
+  A list row's mounted chain reads the row's newest item. A delayed handler has `currentTarget`.
+- [bind.md](bind.md): a number box keeps what is being typed. A `<select>` is written again only
+  when its value or its options changed. `type={'checkbox'}` counts as a literal type.
+
+## 0.1-draft, revision 14 — 2026-12-27
+
+Two-way form control bindings (`bind=target` / `bind={target}` / `bind=(target)`):
+
+- New [bind.md](bind.md) (`G-BIND`, `S-BIND-ELEMENT`, `S-BIND-ORDER`, `D-BIND`): pure compile-time lowering inside `packages/jsx-plus/src/bind/` with zero runtime imports for standard bindings.
+- Auto-selects read prop, DOM event, and coercion from `<input>` (`text`/default/dynamic, `checkbox`, `radio`, `number`, `range`), `<textarea>`, and `<select>` (single and `multiple`).
+- Guarantees `bind` updates its target before any authored `@input`/`@change` or `onInput`/`onChange` handler runs, regardless of attribute order (`dx.md` §6.3).
+- Compiler/runtime `<select value={...}>` support: defers `<select>`'s `value` write until after `<option>` children mount (supporting dynamic `for` options) and accepts `readonly string[]` for `<select multiple>`.
+- New diagnostics `JPX1020`–`JPX1022`.
+
+## 0.1-draft, revision 13 — 2026-12-26
+
+The user's direction (DX-53): `@event` attributes and modifier chains with a separate
+tree-shakeable runtime package (`@auwla/events`).
+
+- New [events.md](events.md) (`G-EVENT`, `S-EVENT-VALUE`, `S-EVENT-TARGET`, `S-EVENT-MOD`,
+  `D-EVENT`): `@event.mod1.mod2(args)=value` in `.auwla` opening tags.
+- Basic modifiers (`.prevent`, `.stop`, `.stopImmediate`, `.self`, `.ctrl`/`.shift`/`.alt`/`.meta`/`.exact`,
+  key/mouse guards, `.if(condition)`) compile inline with zero runtime imports.
+- Runtime modifiers (`.debounce`, `.throttle`, `.cooldown`, `.delay`, `.once`, `.outside`,
+  `.log`, `.emit`, `.flag`, `.sel`, `.closest`, `.mod`, `.key`) auto-import aliased helpers
+  from `@auwla/events` unless shadowed by a binding of that name in lexical scope.
+- New diagnostics `JPX1016`–`JPX1019` for malformed event syntax, `.passive`+`.prevent`
+  conflicts, dispatch modifiers after timing modifiers, and DOM-only modifiers on components.
+
 ## 0.1-draft, revision 12 — 2026-12-13
 
 S-FOR and S-LIST make a sole conditional the row expression. A selected

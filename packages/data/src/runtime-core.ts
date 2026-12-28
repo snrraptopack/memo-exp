@@ -35,9 +35,13 @@ export function installFetchBodyPreparer(
 export function installFetchTransferIdentity(
   runtime: CoreDataRuntime,
   identity: NonNullable<FetchEnvironment['transferIdentity']>,
+  /** How an answer is read by who sends it on (`serialization.ts`). */
+  readJson?: FetchEnvironment['readJson'],
 ): void {
   const store = stores.get(runtime);
-  if (store !== undefined) store.environment.transferIdentity = identity;
+  if (store === undefined) return;
+  store.environment.transferIdentity = identity;
+  if (readJson !== undefined) store.environment.readJson = readJson;
 }
 
 export function fetchStoreForRuntime(runtime: CoreDataRuntime): FetchStore {

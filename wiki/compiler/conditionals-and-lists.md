@@ -246,6 +246,8 @@ scope, and a folded tail that never updated.
   - keyed `.map` over state, reusing rows;
   - targeted `push`, `splice` and `sort`;
   - DOM-only rows (built), including leaf components;
+    in a module that reads data, not a leaf that shows what can wait or another component: its pending
+    policy belongs to an instance, which a row does not have (2026-12-27: this failed to compile);
   - selection routed to old/new keys (built; `optimize.md`, "Selection routing").
 
   Selection comparisons cover local/shared state and inline/leaf rows through

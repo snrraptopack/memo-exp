@@ -1,6 +1,6 @@
 import type { ServerApplication } from './serve';
 import type { ServerRoute } from './http-router';
-import type { RouteStyles } from './route-styles';
+import type { RouteScripts, RouteStyles } from './route-styles';
 
 /** Host-supplied frontend delivery. The server core never opens a listener. */
 export interface ServerIntegration {
@@ -13,6 +13,8 @@ export interface ServerIntegration {
    * its head (`route-styles.ts`). Absent: the chunks load their styles when they run.
    */
   readonly routeStyles?: RouteStyles;
+  /** The script URLs of each such chunk, which a page of that route preloads. Absent: it preloads none. */
+  readonly routeScripts?: RouteScripts;
   /**
    * The path the application is served below (`/app`), when not `/`. The browser calls the
    * server's own endpoints below it (`/app/_fn/…`, `/app/_aw/live`), which reach the same routes.

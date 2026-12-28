@@ -291,7 +291,17 @@ interface InstallableServerApplication<
   ): void;
   installDocumentTemplate(template: string): void;
   installIntegration(integration: ServerIntegration): void;
+  /**
+   * The paths of its routes that a host may match itself, giving the one it matched as
+   * `ServerDispatchOptions.path`: Bun finds them before a request's address is made, which costs
+   * more than all the router does with it (`bench/server`). Each stands for itself alone, and a
+   * request written any other way (`/a/../b`, `/%61`) is the router's.
+   */
+  hostPaths(): readonly string[];
 }
+
+/** A path with nothing in it to match, resolve or decode. */
+const FIXED_PATH = /^(?:\/|(?:\/(?!\.{1,2}(?:\/|$))[\w.\-~]+)+)$/;
 
 /**
  * Create one composable Web application. Registration methods validate and
@@ -379,6 +389,7 @@ export function serve<
         resolveDocumentTemplate: integration?.document,
         resolveAsset: integration?.assets,
         ...(integration?.routeStyles === undefined ? {} : { routeStyles: integration.routeStyles }),
+        ...(integration?.routeScripts === undefined ? {} : { routeScripts: integration.routeScripts }),
         ...(integration?.base === undefined ? {} : { base: integration.base }),
         ...(integration === undefined ? {} : { applicationBase: integration.base ?? '/' }),
         ...(fallback === undefined && ssr.length === 0 ? {} : { resolveApp }),
@@ -532,6 +543,12 @@ export function serve<
     installIntegration(next) {
       integration = next;
       invalidate();
+    },
+
+    hostPaths() {
+      // Below a base or behind a proxy, a request's own address isn't the one the routes are for.
+      if (integration?.base !== undefined || options.trustProxy === true) return [];
+      return [...new Set([...installedServerFunctions, ...routes].map(({ path }) => path))].filter((path) => FIXED_PATH.test(path));
     },
   };
 

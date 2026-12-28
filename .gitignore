@@ -41,5 +41,8 @@ tests/dbg-out.txt
 # generated framework artifacts (declarations, routes)
 .auwla/
 .tmp-bundle/
+
+# Gradle's cache, from building the Android app
+.gradle/
 .vercel
 packages/vite/docs/

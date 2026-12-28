@@ -25,6 +25,14 @@ export function identityOf(key: unknown, index: number): Identity {
   return first === 35 ? `#${text}` : text;
 }
 
+/**
+ * Whether making `key` an identity runs the program's own `toString`. Who skips making identities that nothing needs
+ * still makes this one, and once: what the program does there happens as often as on any other page.
+ */
+export function convertsItself(key: unknown): boolean {
+  return (typeof key === 'object' && key !== null) || typeof key === 'function';
+}
+
 export interface ListRow {
   readonly identity: Identity;
   /** Old list position, or -1 for a row first seen in this pass. */

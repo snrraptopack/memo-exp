@@ -25,7 +25,7 @@ export function validateSourceActions(graph: SemanticGraph, entry: ResolvedModul
       }
 
       if (dataApi(module, node.callee) === '$fetch') {
-        const method = fetchMethod(node);
+        const method = fetchMethod(module, node);
         const target = node.arguments[0];
         const paused = is.NullLiteral(target);
 

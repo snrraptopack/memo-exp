@@ -7,6 +7,7 @@ import {
   getExtensionStore,
   publishVersions,
   runWithApplicationRuntime,
+  tracking,
   trackRead,
 } from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
@@ -96,7 +97,7 @@ function source<T>(value: ResolvedValue<T> | ModuleSourceRef): FetchResource<T> 
  */
 export function isResolvedSource(value: unknown): boolean {
   // Every read that may be a source is asked this, and most values are text and numbers.
-  if (typeof value !== 'object' || value === null) return false;
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
   return isModuleSourceRef(value) || (isFetchResource(value) && !isExplicitResource(value));
 }
 
@@ -123,6 +124,8 @@ interface SourceView {
   readonly status: string;
   /** Another value after a write to the data in place (`fetchResourceWritten`). */
   readonly written: unknown;
+  /** Whether the request is still to give its value, or another one. */
+  readonly waits: boolean;
 }
 
 function sourceView(resource: FetchResource<unknown>): SourceView {
@@ -133,6 +136,7 @@ function sourceView(resource: FetchResource<unknown>): SourceView {
     error: snapshot.error,
     status: snapshot.status,
     written: fetchResourceWritten(resource),
+    waits: snapshotWaits(snapshot),
   };
 }
 
@@ -144,6 +148,16 @@ function sourceView(resource: FetchResource<unknown>): SourceView {
 function statusOnly(before: SourceView, after: SourceView): boolean {
   return Object.is(before.data, after.data) && before.written === after.written && before.error === after.error
     && (before.status === 'success') === (after.status === 'success');
+}
+
+/** Whether a request is still to give its value, or another one. */
+function snapshotWaits(snapshot: ResourceSnapshot<unknown>): boolean {
+  return snapshot.pending || snapshot.refreshing || snapshot.streaming === true || snapshot.status === 'idle';
+}
+
+/** Whether a request still moves, asked without following it. */
+export function sourceWaits(value: ResolvedValue<unknown>): boolean {
+  return snapshotWaits(fetchResourcePayloadSnapshot(source(value)));
 }
 
 /** Source transitions participate in the existing computation collector. */
@@ -168,6 +182,18 @@ export function trackExplicitResourceRead(value: unknown): void {
 }
 
 function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): void {
+  // On a page written as text, a view that reads a request that has not settled is evaluated again
+  // once data came (`runtime/src/text-view.ts`). Only a derivation or a guarded site in it, which is
+  // not evaluated again otherwise, has to follow the request itself.
+  const { text } = getActiveApplicationRuntime().state;
+  if (text !== undefined && snapshotWaits(fetchResourcePayloadSnapshot(resource))) {
+    text.opened++;
+    if (text.onWait !== null) {
+      text.onWait(() => snapshotWaits(fetchResourcePayloadSnapshot(resource)));
+    }
+  }
+  if (!tracking()) return;
+
   const reads = getExtensionStore('aw:source-read-dependencies', () => new WeakMap<object, SourceReadDependency>());
   let dependency = reads.get(resource);
 
@@ -201,8 +227,12 @@ function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): 
           keys.push(created.payloadKey);
         }
 
+        const settling = seen.waits;
         seen = next;
         publishVersions(keys);
+        // A page written as text evaluates what read this again anyway (above).
+        const { text } = runtime.state;
+        if (settling && text !== undefined) text.clock--;
       });
     });
 

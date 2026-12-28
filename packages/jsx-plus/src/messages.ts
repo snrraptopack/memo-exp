@@ -211,5 +211,172 @@ export const MESSAGES = {
     code: 'JPX1015',
   }),
 
+  // Event attributes and modifiers (`@event`, G-EVENT / D-EVENT).
+  missingEventName: (): Explanation => ({
+    what: '`@` has no event name after it',
+    why: 'An event attribute starts with `@` followed immediately by the event name, such as `@click` or `@keydown`.',
+    fix: 'Write the event name directly after `@`.',
+    example: { before: '<button @={save()}>"Save"</button>', after: '<button @click={save()}>"Save"</button>' },
+    code: 'JPX1016',
+  }),
+  missingModifierName: (): Explanation => ({
+    what: '`.` in this event attribute has no modifier name after it',
+    why: 'Each `.` starts a modifier name such as `.prevent`, `.enter`, or `.debounce(300)`.',
+    fix: 'Write a modifier name after `.`, or remove the trailing `.`.',
+    example: { before: '<button @click.={save()}>"Save"</button>', after: '<button @click.prevent={save()}>"Save"</button>' },
+    code: 'JPX1016',
+  }),
+  unclosedModifierArgs: (modifier: string): Explanation => ({
+    what: `The \`(\` of \`.${modifier}(…)\` has no matching \`)\``,
+    why: 'A modifier argument list runs to its matching `)`, so without one the rest of the tag cannot be read.',
+    fix: 'Close the modifier arguments with `)`.',
+    example: { before: `<input @input.${modifier}(300={search()} />`, after: `<input @input.${modifier}(300)={search()} />` },
+    code: 'JPX1016',
+  }),
+  eventMissingHandlerOrModifier: (eventName: string): Explanation => ({
+    what: `\`@${eventName}\` has no handler and no modifiers`,
+    why: 'An event attribute needs a handler (`={...}`, `=(...)`, or `=fn`) or at least one modifier such as `.prevent`.',
+    fix: `Add a handler after \`@${eventName}=\`, or add a modifier like \`@${eventName}.prevent\`.`,
+    example: { before: `<button @${eventName}>"Go"</button>`, after: `<button @${eventName}={run()}>"Go"</button>` },
+    code: 'JPX1016',
+  }),
+  eventStringHandler: (eventName: string): Explanation => ({
+    what: `\`@${eventName}\` takes a handler expression, not a quoted string`,
+    why: 'In `.auwla`, event handlers are real JavaScript expressions inside `{…}` or `(…)`, or a function name.',
+    fix: 'Replace the quotes with `{…}` or `(…)`.',
+    example: { before: `<button @${eventName}="count++">"Add"</button>`, after: `<button @${eventName}={count++}>"Add"</button>` },
+    code: 'JPX1016',
+  }),
+  modifierUnexpectedArgs: (modifier: string): Explanation => ({
+    what: `Modifier \`.${modifier}\` does not take arguments`,
+    why: `\`.${modifier}\` is a flag modifier with fixed behavior and accepts no \`(…)\` arguments.`,
+    fix: `Remove the parentheses after \`.${modifier}\`.`,
+    example: { before: `@click.${modifier}(true)={run()}`, after: `@click.${modifier}={run()}` },
+    code: 'JPX1016',
+  }),
+  modifierMissingArgs: (modifier: string): Explanation => ({
+    what: `Modifier \`.${modifier}\` requires at least one argument`,
+    why: `\`.${modifier}(…)\` cannot run without its target argument.`,
+    fix: `Pass the required argument inside \`.${modifier}(…)\`.`,
+    example: {
+      before: `@click.${modifier}={run()}`,
+      after: modifier === 'sel' || modifier === 'closest'
+        ? `@click.${modifier}(".item")={run()}`
+        : modifier === 'emit'
+          ? `@click.${modifier}("saved")={run()}`
+          : modifier === 'flag'
+            ? `@click.${modifier}("saving")={run()}`
+            : `@keydown.${modifier}("s")={run()}`,
+    },
+    code: 'JPX1016',
+  }),
+  duplicateComponentEvent: (eventName: string, propName: string, tagName: string): Explanation => ({
+    what: `\`@${eventName}\` duplicates \`${propName}\` on component \`<${tagName}>\``,
+    why: `On a component tag, \`@${eventName}\` lowers to the \`${propName}\` prop, and a component can only receive one \`${propName}\` callback.`,
+    fix: `Combine the handlers into a single \`@${eventName}\` or \`${propName}\` prop on \`<${tagName}>\`.`,
+    example: { before: `<${tagName} ${propName}={a} @${eventName}={b()} />`, after: `<${tagName} @${eventName}={(e) => { a(e); b(); }} />` },
+    code: 'JPX1016',
+  }),
+  modifierAwait: (modifier: string): Explanation => ({
+    what: `\`.${modifier}(…)\` cannot \`await\``,
+    why: 'Modifiers decide while the event is being handled, and a promise answers only later.',
+    fix: 'Await inside the handler instead.',
+    example: { before: '@click.if(await allowed())={save()}', after: '@click={if (await allowed()) save()}' },
+    code: 'JPX1016',
+  }),
+  ifModifierNeedsCondition: (): Explanation => ({
+    what: '`.if(…)` needs a single condition expression',
+    why: '`.if(condition)` decides at event time whether to continue the event chain.',
+    fix: 'Pass one condition expression inside `.if(…)`.',
+    example: { before: '@click.if()={save()}', after: '@click.if(enabled)={save()}' },
+    code: 'JPX1016',
+  }),
+  passiveWithPrevent: (): Explanation => ({
+    what: '`.passive` and `.prevent` cannot be used together on the same event',
+    why: 'A passive listener tells the browser it will never call `preventDefault()`, so `.prevent` would be ignored.',
+    fix: 'Remove `.passive` if you need to prevent the default action, or remove `.prevent` to keep the listener passive.',
+    example: { before: '<div @wheel.passive.prevent={scroll()}>', after: '<div @wheel.prevent={scroll()}>' },
+    code: 'JPX1017',
+  }),
+  dispatchAfterTiming: (dispatchModifier: string, timingModifier: string): Explanation => ({
+    what: `\`.${dispatchModifier}\` cannot come after \`.${timingModifier}\``,
+    why: `Native event dispatch has already finished when \`.${timingModifier}\` fires later, so \`.${dispatchModifier}\` would have no effect there.`,
+    fix: `Place \`.${dispatchModifier}\` before \`.${timingModifier}\` so it runs during dispatch.`,
+    example: {
+      before: `@submit.${timingModifier}(300).${dispatchModifier}={save()}`,
+      after: `@submit.${dispatchModifier}.${timingModifier}(300)={save()}`,
+    },
+    code: 'JPX1018',
+  }),
+  domModifierOnComponent: (modifier: string, tagName: string): Explanation => ({
+    what: `\`.${modifier}\` cannot be used on component \`<${tagName}>\``,
+    why: `\`.${modifier}\` configures a native DOM \`addEventListener\` registration, while \`<${tagName}>\` receives a callback prop.`,
+    fix: `Move \`.${modifier}\` onto the HTML/SVG element inside \`${tagName}\`, or remove it from the component tag.`,
+    example: { before: `<${tagName} @click.${modifier}={run()} />`, after: `<${tagName} @click={run()} />` },
+    code: 'JPX1019',
+  }),
+
+  // Two-way form bindings (`bind`, Spec revision 14).
+  bindMissingTarget: (): Explanation => ({
+    what: '`bind` needs a writable target variable or property',
+    why: '`bind` both reads from and writes back to a binding such as `bind=name` or `bind={todo.done}`.',
+    fix: 'Provide a writable identifier or property after `bind=`.',
+    example: { before: '<input bind />', after: '<input bind=name />' },
+    code: 'JPX1020',
+  }),
+  bindStringTarget: (): Explanation => ({
+    what: '`bind` takes a writable variable or property, not a quoted string',
+    why: 'A quoted string cannot be assigned to when the user edits the form control.',
+    fix: 'Pass a variable or property expression instead of quotes.',
+    example: { before: '<input bind="name" />', after: '<input bind=name />' },
+    code: 'JPX1020',
+  }),
+  bindInvalidTarget: (): Explanation => ({
+    what: 'This `bind` target cannot be assigned to',
+    why: '`bind` writes back using ordinary JavaScript assignment (`target = ...`), so the target must be a variable (`name`) or non-optional property (`todo.done`, `items[i].name`).',
+    fix: 'Bind to a writable variable or property instead of a computed value or call.',
+    example: { before: '<input bind={name.trim()} />', after: '<input bind=name />' },
+    code: 'JPX1020',
+  }),
+  duplicateBind: (): Explanation => ({
+    what: 'This element already has a `bind` attribute',
+    why: 'Each HTML form control binds to one target.',
+    fix: 'Remove the duplicate `bind` attribute.',
+    example: { before: '<input bind=a bind=b />', after: '<input bind=a />' },
+    code: 'JPX1020',
+  }),
+  bindUnsupportedElement: (tagName: string): Explanation => ({
+    what: `\`bind\` is only supported on \`<input>\`, \`<textarea>\`, and \`<select>\`, not \`<${tagName}>\``,
+    why: 'HTML form controls have a single built-in value or checked state that `bind` can read and write automatically.',
+    fix: tagName === 'button'
+      ? 'Use an explicit `@click` handler and conditional class instead of `bind` on `<button>`.'
+      : `Pass explicit props and an \`@event\` handler on \`<${tagName}>\` instead of \`bind\`.`,
+    example: tagName === 'button'
+      ? { before: '<button bind=filter value="active">"Active"</button>', after: '<button @click={filter = "active"}>"Active"</button>' }
+      : { before: `<${tagName} bind=value />`, after: `<input bind=value />` },
+    code: 'JPX1021',
+  }),
+  bindUnsupportedFileInput: (): Explanation => ({
+    what: '`bind` cannot be used on `<input type="file">`',
+    why: 'Browsers treat file inputs as read-only for security and do not allow setting their value programmatically.',
+    fix: 'Read `$event.currentTarget.files` inside a `@change` handler instead.',
+    example: { before: '<input type="file" bind=files />', after: '<input type="file" @change={files = $event.currentTarget.files} />' },
+    code: 'JPX1021',
+  }),
+  bindRadioMissingValue: (): Explanation => ({
+    what: '`<input type="radio" bind=…>` needs a `value` attribute',
+    why: 'A radio button checks `target === value` and assigns `target = value` when selected.',
+    fix: 'Add a `value="…"` or `value={…}` attribute alongside `bind`.',
+    example: { before: '<input type="radio" bind=plan />', after: '<input type="radio" value="pro" bind=plan />' },
+    code: 'JPX1022',
+  }),
+  bindConflictingAttribute: (attrName: 'value' | 'checked'): Explanation => ({
+    what: `\`${attrName}\` cannot be combined with \`bind\` on this element`,
+    why: `\`bind\` already manages the element's \`${attrName}\` property, so writing \`${attrName}\` separately would overwrite or conflict with it.`,
+    fix: `Remove the explicit \`${attrName}\` attribute, or remove \`bind\` and handle updates manually.`,
+    example: { before: `<input ${attrName}={draft} bind=draft />`, after: '<input bind=draft />' },
+    code: 'JPX1022',
+  }),
+
   blockNotRead: (owner: string): Explanation => compilerBug(`the ${owner} block was not read before its children`),
 } as const;

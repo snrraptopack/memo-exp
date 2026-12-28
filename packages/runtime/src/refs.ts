@@ -61,8 +61,8 @@ export type RefValue<T extends Node = Node> =
   | undefined
   | false;
 
-/** Flags compiler-emitted assignable-target adapters as creation-time safe. */
-const REF_ASSIGN = Symbol('auwla.refAssign');
+/** Flags compiler-emitted assignable-target adapters and eager event refs as creation-time safe. */
+const REF_ASSIGN = Symbol.for('auwla.refAssign');
 const refNodes = new WeakSet<object>();
 
 /** Mounted ref nodes are imperative DOM handles, not traversable state roots. */
@@ -94,6 +94,24 @@ export function assignRef<T extends Node>(read: () => unknown, write: (node: T |
       if (read() === node) write(undefined);
     };
   });
+}
+
+/**
+ * A ref that takes a later one's place without mounting again, as `@auwla/events`' `on(...)` does:
+ * its listener stays, and calls the newer handler.
+ */
+const REFRESH_REF = Symbol.for('auwla.refRefresh');
+
+/** Give mounted refs the ones the next render made in their place. A plain callback ignores it. */
+export function refreshRef(mounted: unknown, next: unknown): void {
+  if (mounted === next) return;
+  if (Array.isArray(mounted)) {
+    if (!Array.isArray(next)) return;
+    for (let index = 0; index < mounted.length; index++) refreshRef(mounted[index], next[index]);
+    return;
+  }
+  if (typeof mounted !== 'function') return;
+  (mounted as Function & { [REFRESH_REF]?: (next: unknown) => void })[REFRESH_REF]?.(next);
 }
 
 /** Mount refs left-to-right and return one idempotent reverse-order disposer. */

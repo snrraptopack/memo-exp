@@ -131,7 +131,7 @@ function staticBasePath(value: string): string {
 }
 
 /** The route pathname of `pathname` below a validated `basePath`, or null outside it. */
-function pathBelowBase(pathname: string, basePath: string): string | null {
+export function pathBelowBase(pathname: string, basePath: string): string | null {
   const normalized = normalizeRoutePath(pathname);
   if (basePath === '/') return normalized;
   if (normalized === basePath) return '/';

@@ -25,8 +25,8 @@ type PrintedProgram = NonNullable<CapturedRender['program']['print']>;
 
 export type { ServerNode };
 
-const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+export const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
 // ---------------------------------------------------------------------------------------------
 // Compiling a template
@@ -129,7 +129,7 @@ function needsOps(tag: string): boolean {
  * template builder gives them (`runtime/src/markup.ts`), so its start tag is what a browser's clone
  * of the template holds, name case and duplicates included.
  */
-function staticElement(tag: string, namespace: string, statics: readonly string[]): ViewElement {
+export function staticElement(tag: string, namespace: string, statics: readonly string[]): ViewElement {
   const element = new ViewElement(tag, namespace);
   for (let index = 0; index < statics.length; index += 2) element.setAttribute(statics[index]!, statics[index + 1]!);
   return element;
@@ -142,7 +142,7 @@ function staticElement(tag: string, namespace: string, statics: readonly string[
  * the row's (`runtime/src/adoption.ts`, `collectCreations`); a made wrapper is the rarer case, so
  * it carries the mark.
  */
-function madeWrapperMark(tag: string): string {
+export function madeWrapperMark(tag: string): string {
   return tag === 'tbody' || tag === 'colgroup' ? '^' : '';
 }
 
@@ -240,7 +240,7 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
  * encodes in 0.07 ms (`bench/ssr`, 2026-12-13). Read back from JSON, it is a new string in one
  * piece. The value is the same either way; this only changes how the engine holds it.
  */
-function flat(text: string): string {
+export function flat(text: string): string {
   return text.length < 13 ? text : JSON.parse(JSON.stringify(text)) as string;
 }
 
@@ -258,7 +258,7 @@ function compiled(template: ViewTemplate, namespace: 'html' | 'svg'): CompiledVi
  * holds between its anchors. Its opening comment, written with markers, then what a stored JSX value
  * or a page shows, or each row with its own end text.
  */
-function regionContent(region: ViewRegion, markers: boolean, initial: boolean): string {
+export function regionContent(region: ViewRegion, markers: boolean, initial: boolean): string {
   let out = markers && region.label !== null ? LABELS[region.label] ?? `<!--${region.label}-->` : '';
   const nodes = region.nodes;
   if (nodes !== null) {
@@ -562,7 +562,7 @@ function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
  * (`endText`), with and without initial bindings. A string is its own text; a number's has no
  * character to escape and is never empty, so it is printed as it is.
  */
-function writtenText(value: unknown): string {
+export function writtenText(value: unknown): string {
   if (typeof value === 'string') return value === '' ? '' : escapeHtml(value);
   if (typeof value === 'number') return String(value);
   if (value == null || typeof value === 'boolean') return '';
@@ -582,7 +582,7 @@ let lastNamespace: 'html' | 'svg' = 'html';
 let lastPlan: PrintPlan | null = null;
 
 /** A written program's plan in `namespace` (`printPlan`), the last one kept at hand. */
-function planFor(print: PrintedProgram, namespace: 'html' | 'svg'): PrintPlan {
+export function planFor(print: PrintedProgram, namespace: 'html' | 'svg'): PrintPlan {
   if (print === lastPrint && namespace === lastNamespace && lastPlan !== null) return lastPlan;
   const plan = printPlan(compiled(print.template, namespace), print.cuts!);
   lastPrint = print;
@@ -595,7 +595,7 @@ function planFor(print: PrintedProgram, namespace: 'html' | 'svg'): PrintPlan {
  * A printed row's HTML, numbered `id` (given only while the page is numbered, `writingCreations`):
  * written from its values when its program has a writer, otherwise its print view's, filled.
  */
-function rowHtml(captured: CapturedRender, id: string | undefined, namespace: 'html' | 'svg', markers: boolean, initial: boolean): string {
+export function rowHtml(captured: CapturedRender, id: string | undefined, namespace: 'html' | 'svg', markers: boolean, initial: boolean): string {
   const print = captured.program.print!;
   const write = print.write;
   if (write === undefined) return printedView(captured, id, namespace).toString(markers, initial);
@@ -918,14 +918,14 @@ function printedParts(
 // ---------------------------------------------------------------------------------------------
 
 /** The value a `<select>` above was given, while its options are written. */
-let selecting: { readonly value: string; matched: boolean } | null = null;
+let selecting: { readonly value?: string; readonly values?: ReadonlySet<string>; matched: boolean } | null = null;
 
 const TAGS = /<[^>]*>/g;
 const ENTITIES = /&(amp|lt|gt|quot);/g;
 const ENTITY_TEXT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"' };
 
 /** The text of written HTML: what `textContent` reads from the nodes it would make. */
-function textOfHtml(html: string): string {
+export function textOfHtml(html: string): string {
   return html.replace(TAGS, '').replace(ENTITIES, (_entity, name: string) => ENTITY_TEXT[name]!);
 }
 
@@ -1225,12 +1225,14 @@ export class ViewNode implements ServerNode, ServerView {
       return withChildren(rawText(tag, this.textOf(segment.at + 1, segment.close)));
     }
 
-    // A select given a value chooses its first matching option, wherever the options come from:
+    // A select given a value chooses its matching option(s), wherever the options come from:
     // the template, a list, a region.
     const value = tag === 'select' ? record?.selectedValue : undefined;
     if (value !== undefined) {
       const saved = selecting;
-      selecting = { value, matched: false };
+      selecting = typeof value === 'string'
+        ? { value, matched: false }
+        : { values: value, matched: false };
       const body = this.write(markers, initial, id, segment.at + 1, segment.close);
       selecting = saved;
       return withChildren(body);
@@ -1249,11 +1251,14 @@ export class ViewNode implements ServerNode, ServerView {
     return extra + `</${segment.info.tag}>`;
   }
 
-  /** As the string document chose: the first option whose value matches the select's. */
+  /** Single select: first option matching value; multiple select: every option in `values`. */
   private chooseOption(segment: OpenOp, record: ViewElement | undefined): boolean {
     const choice = selecting!;
     const value = (record !== undefined ? record.getAttribute('value') : segment.value)
       ?? this.textOf(segment.at + 1, segment.close).replace(/[\t\n\f\r ]+/g, ' ').trim();
+    if (choice.values !== undefined) {
+      return choice.values.has(value);
+    }
     const selected = !choice.matched && value === choice.value;
     choice.matched ||= selected;
     return selected;

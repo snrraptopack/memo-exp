@@ -202,7 +202,7 @@ it('sees whether the styles leave room for the clock, and not only a comment', a
 it('puts in the fonts and the pictures that an app brings itself', async () => {
   const root = join(import.meta.dir, 'fixtures', `.brings-${Math.random().toString(36).slice(2)}`);
   mkdirSync(join(root, 'public', 'flags'), { recursive: true });
-  const font = new URL('../../../node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2', import.meta.url);
+  const font = new URL('../../../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2', import.meta.url);
   writeFileSync(join(root, 'mono.woff2'), readFileSync(font));
   const drawing = (color: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2"><rect width="3" height="2" fill="${color}"/></svg>`;
   writeFileSync(join(root, 'public', 'flags', 'gh.svg'), drawing('#a1b2c3'));

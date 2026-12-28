@@ -14,7 +14,7 @@ const sumOf = (bytes: Buffer) => {
 };
 
 it('unpacks a .woff2 to a whole font', () => {
-  const file = packed('geist-mono/files/geist-mono-latin-wght-normal.woff2');
+  const file = packed('geist/files/geist-latin-wght-normal.woff2');
   const font = unpackedFont(file);
   const parts = partsAt(viewOf(font), 0);
   expect(['glyf', 'loca', 'cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name', 'OS/2', 'fvar', 'gvar', 'GSUB'].filter((name) => !parts.has(name))).toEqual([]);
@@ -22,9 +22,11 @@ it('unpacks a .woff2 to a whole font', () => {
   expect(sumOf(font)).toBe(0xb1b0afba);
 
   const letters = new Font(font);
-  // Every letter is as wide here. An H has its twelve corners and no more, and stands on the line.
-  const [width, h] = letters.letter(0x48, 400) as [number, string];
-  expect([...'iWé0'].map((letter) => (letters.letter(letter.codePointAt(0)!, 400) as [number, string])[0])).toEqual([width, width, width, width]);
+  // Each letter has a width of its own. An H has its twelve corners and no more, and stands on the line.
+  const widthOf = (letter: string) => (letters.letter(letter.codePointAt(0)!, 400) as [number, string])[0];
+  expect(widthOf('i')).toBeLessThan(widthOf('é'));
+  expect(widthOf('é')).toBeLessThan(widthOf('W'));
+  const [, h] = letters.letter(0x48, 400) as [number, string];
   expect(h).not.toMatch(/[QC]/);
   expect(h.match(/[ML]/g)!.length).toBeGreaterThanOrEqual(12);
   expect(h).toMatch(/ 0\b/);

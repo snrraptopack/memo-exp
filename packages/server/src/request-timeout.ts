@@ -18,6 +18,9 @@ import { warn } from './warning';
 /** One minute: a 10 MB body (the default `maxBodySize`) still arrives over a slow connection. */
 export const DEFAULT_REQUEST_TIMEOUT = 60_000;
 
+/** How many times the shared timer ticks within the limit. */
+const TICKS = 16;
+
 /** The limit in milliseconds, `0` for none. Anything else fails when the server starts. */
 export function resolveRequestTimeout(value: number | undefined): number {
   if (value === undefined) return DEFAULT_REQUEST_TIMEOUT;
@@ -32,6 +35,7 @@ interface Waiting {
   readonly request: Request;
   readonly resolve: (response: Response) => void;
   readonly reject: (error: unknown) => void;
+  /** The tick at which its time is up. */
   readonly deadline: number;
   /** Answered 504 already: what comes now goes nowhere. */
   expired: boolean;
@@ -42,16 +46,18 @@ interface Waiting {
 /**
  * An answer within the limit. `finish` and `fail` are the last steps of answering, run on what comes:
  * here, since a promise of their own for each would cost as much as the limit does. They are within
- * the limit too, as an `onError` that stalls holds the connection just as a handler does.
+ * the limit too, as an `onError` that stalls holds the connection just as a handler does. What comes
+ * needn't be a response yet, when `finish` makes one of it.
  */
-export type AnswerLimit = (
+export type AnswerLimit = <TValue = Response>(
   request: Request,
-  answer: Promise<Response>,
-  finish?: (response: Response) => Answer,
+  answer: Promise<TValue>,
+  finish?: (value: TValue) => Answer,
   fail?: (error: unknown) => Answer,
 ) => Promise<Response>;
 
-const asItIs = (response: Response): Response => response;
+/** Without a `finish`, what comes is a response already. */
+const asItIs = (response: unknown): Response => response as Response;
 const asItFailed = (error: unknown): never => { throw error; };
 
 /** Bun's and Node's timers can be told not to keep the process running; a browser's or a Worker's is a number. */
@@ -78,9 +84,11 @@ function discard(response: Response): void {
  * The limit for one server: each answer, or a 504 when it hasn't started within `timeout`
  * milliseconds.
  *
- * Every request waits equally long, so they run out in the order they came, and one timer, set for
- * the oldest, serves them all. A timer of its own for each request was a tenth of what a short
- * answer costs (`bench/server`).
+ * Every request waits equally long, so they run out in the order they came, and one timer, which
+ * ticks while any waits, serves them all. A timer of its own for each request was a tenth of what a
+ * short answer costs, and reading the clock for each a fiftieth (`bench/server`), so ticks are the
+ * time. A request comes somewhere within one, which doesn't count: it waits at least the limit, and a
+ * sixteenth longer at most. A process that was busy for a while ticks late, never early.
  */
 export function createAnswerLimit(timeout: number, shared = !IN_WORKER): AnswerLimit {
   if (timeout === 0) return (_request, answer, finish = asItIs, fail = asItFailed) => answer.then(finish, fail);
@@ -109,6 +117,8 @@ export function createAnswerLimit(timeout: number, shared = !IN_WORKER): AnswerL
   let oldest: Waiting | undefined;
   let newest: Waiting | undefined;
   let timer: Timer | undefined;
+  const tick = Math.ceil(timeout / TICKS);
+  let ticks = 0;
 
   const leave = (entry: Waiting): void => {
     if (entry.previous === undefined) {
@@ -123,22 +133,20 @@ export function createAnswerLimit(timeout: number, shared = !IN_WORKER): AnswerL
     entry.previous = entry.next = undefined;
   };
 
-  // The timer never keeps a process running: a server's own connections do while it answers. It isn't
-  // cleared when nothing waits, since the next request would make another.
-  const watch = (delay: number): void => {
-    timer = setTimeout(watchOldest, delay);
+  // The timer never keeps a process running: a server's own connections do while it answers. It stops
+  // at the first tick that finds nobody waiting, and the next request starts it again.
+  const watch = (): void => {
+    timer = setTimeout(watchOldest, tick);
     timer.unref?.();
   };
 
   const watchOldest = (): void => {
     timer = undefined;
-    const now = performance.now();
-    while (oldest !== undefined) {
-      const entry = oldest;
-      if (entry.deadline > now) {
-        watch(Math.ceil(entry.deadline - now));
-        return;
-      }
+    if (oldest === undefined) return;
+    ticks++;
+    watch();
+    while (oldest !== undefined && oldest.deadline <= ticks) {
+      const entry: Waiting = oldest;
       leave(entry);
       entry.expired = true;
       expire(entry.request, timeout, entry.resolve);
@@ -169,13 +177,13 @@ export function createAnswerLimit(timeout: number, shared = !IN_WORKER): AnswerL
   };
 
   return (request, answer, finish = asItIs, fail = asItFailed) => new Promise<Response>((resolve, reject) => {
+    if (timer === undefined) watch();
     const entry: Waiting = {
-      request, resolve, reject, deadline: performance.now() + timeout, expired: false, previous: newest, next: undefined,
+      request, resolve, reject, deadline: ticks + TICKS + 1, expired: false, previous: newest, next: undefined,
     };
     if (newest === undefined) oldest = entry;
     else newest.next = entry;
     newest = entry;
-    if (timer === undefined) watch(timeout);
     answer.then(
       response => settle(entry, finish, response),
       (error: unknown) => settle(entry, fail, error),

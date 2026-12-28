@@ -29,6 +29,7 @@ import { advanceWriteEpoch } from './write-epoch';
 import { markHandle } from './handles';
 export { runWithApplicationRuntime } from './application-scope';
 import { clientEnvironment, resolveEnvironment, type RenderEnvironment } from './environment';
+import type { TextPage } from './text-view';
 export type EntityId = string;
 
 /**
@@ -53,6 +54,8 @@ export interface Entity {
   childCount?: number;
   /** @internal Detached activation owner, propagated through child creation. */
   preparation?: RenderPreparationOwner;
+  /** A request it read while it was prepared has ended (`preparation.ts`): it is to render whatever else it follows. */
+  answered?: boolean;
 }
 
 /** @internal Lifecycle interception used by detached subtree preparation. */
@@ -110,7 +113,7 @@ const MAX_ENTITY_RENDERS_PER_COMMIT = 12;
  * All mutable kernel bookkeeping for one application/request. Nothing else
  * in the kernel may hold render-affecting state at module scope.
  */
-interface KernelState {
+export interface KernelState {
   readonly registry: Map<EntityId, Entity>;
   readonly dirty: Set<EntityId>;
   /** Cached id array for `registeredIds()` — null when stale. */
@@ -135,10 +138,18 @@ interface KernelState {
    * shapes; the kernel only provides request-scoped storage and lifetime.
    */
   readonly extensions: Map<string, unknown>;
+  /** Direct slots for hot kernel-adjacent stores, avoiding repeated Map lookups. */
+  buildScope?: unknown;
+  computation?: unknown;
+  mutations?: unknown;
+  /** True once a request-scoped data runtime has been materialized for this application runtime. */
+  hasRequestData?: boolean;
   /** Capability descriptor selecting browser/server behavior. */
   environment: RenderEnvironment;
   /** @internal Preparation context for synchronous creation/update work. */
   preparation?: RenderPreparationOwner;
+  /** @internal Set on a server while a page is written as text (`text-view.ts`). */
+  text?: TextPage;
 }
 
 function createKernelState(
@@ -210,6 +221,10 @@ export function createApplicationRuntime(
         state.renderCounts = null;
         state.markedBy = null;
         state.preparation = undefined;
+        state.buildScope = undefined;
+        state.computation = undefined;
+        state.mutations = undefined;
+        state.hasRequestData = undefined;
         state.extensions.clear();
       });
       if (activeRuntime === runtime) {
@@ -297,7 +312,8 @@ export function runInApplicationRuntime<T>(
       activeRuntime = previous;
     }
   };
-  return applicationScope ? applicationScope.run(runtime, invoke) : invoke();
+  // Inside its own scope already: entering it again would copy the host's context for nothing.
+  return applicationScope !== undefined && applicationScope.getStore() !== runtime ? applicationScope.run(runtime, invoke) : invoke();
 }
 
 /** Swap the scheduling policy of the ACTIVE runtime (tests, SSR, hosts). */
@@ -516,6 +532,11 @@ function removeRegisteredEntity(k: KernelState, id: EntityId): void {
   k.registry.delete(id);
   if (k.dirty.size > 0) k.dirty.delete(id);
   k.idsCache = null;
+}
+
+/** @internal Ends an owner that was never registered: a component of a page written as text. */
+export function endUnregistered(id: EntityId): void {
+  reportCleanupErrors(disposeEntity(id, null), id);
 }
 
 function disposeEntity(id: EntityId, cleanupErrors: unknown[] | null): unknown[] | null {

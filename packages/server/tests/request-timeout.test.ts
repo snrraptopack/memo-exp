@@ -122,10 +122,14 @@ describe('requestTimeout', () => {
       try {
         let cancelled = 0;
         const streaming = () => new Response(new ReadableStream({ cancel() { cancelled++; } }));
-        const lateBody = inTime(request, Promise.resolve(new Response('x')), async () => { await Bun.sleep(40); return streaming(); });
-        const lateFailure = inTime(request, Promise.resolve(new Response('x')), async () => { await Bun.sleep(40); throw new Error('too late'); });
+        // Both finish once the limit has passed, however late a busy process ran the timers: with a
+        // sleep of 40 ms instead, a full run could finish them before the limit of 20.
+        const passed = Promise.withResolvers<void>();
+        const lateBody = inTime(request, Promise.resolve(new Response('x')), async () => { await passed.promise; return streaming(); });
+        const lateFailure = inTime(request, Promise.resolve(new Response('x')), async () => { await passed.promise; throw new Error('too late'); });
         expect([(await lateBody).status, (await lateFailure).status]).toEqual([504, 504]);
-        await Bun.sleep(60);
+        passed.resolve();
+        await Bun.sleep(5);
         expect(cancelled).toBe(1);
         expect(unhandled).toEqual([]);
       } finally {
@@ -142,6 +146,22 @@ describe('requestTimeout', () => {
       const answer = await Promise.race([app.fetch(new Request(`http://localhost${path}`)), Bun.sleep(1_000)]);
       expect(answer?.status).toBe(504);
     }
+  });
+
+  it('gives a whole limit to a request that comes after the process was busy', async () => {
+    const inTime = createAnswerLimit(160);
+    const request = new Request('http://localhost/x');
+    const never = () => new Promise<Response>(() => {});
+    const first = inTime(request, never());
+    // Nothing ticks meanwhile, longer than half the limit.
+    const busyUntil = performance.now() + 100;
+    while (performance.now() < busyUntil);
+    const started = performance.now();
+    const second = inTime(request, never()).then(() => performance.now() - started);
+    expect((await first).status).toBe(504);
+    const took = await second;
+    expect(took).toBeGreaterThanOrEqual(159);
+    expect(took).toBeLessThan(400);
   });
 
   it('does not keep an idle process running', async () => {

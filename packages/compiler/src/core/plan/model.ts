@@ -2,6 +2,7 @@
  * The render plan (`wiki/compiler/core.md`, "plan"): what each component builds
  * and which spots in it change. Emit reads only this and the graph.
  */
+import type { SiteEvaluation } from './evaluation';
 import type { Expression, Node, Statement, VariableDeclaration, VariableDeclarator, Binding, Export } from 'yuku';
 import type { Module } from '../syntax';
 import type { ResolvedModule } from '../resolve';
@@ -78,6 +79,12 @@ export interface TextSite extends SiteBase {
   readonly primitive: boolean;
   /** The expression is proven to evaluate to string | number | bigint (never null/undefined/boolean). */
   readonly directText?: boolean;
+  /**
+   * In a module with sources, the value is never a pending marker or markup that waits
+   * (`SourceFlowPlan.shownWaits`), so the site is compiled as in any other module. Every other site
+   * there keeps a slot from its first value.
+   */
+  readonly ready?: boolean;
   /** An optimized former value slot must still ignore writes after its disposal. */
   readonly guardDisposal?: boolean;
   /** `{...items}`: each item is a child, so the site shows `[...items]`. */
@@ -192,6 +199,12 @@ export interface AttributeSite extends SiteBase {
 export interface PropertySite extends SiteBase {
   readonly kind: 'property';
   readonly name: string;
+  /** True for `<select value={...}>`, which syncs after children and accepts `string[]` for `multiple`. */
+  readonly select?: true;
+  /** True when `<select value={...}>` has dynamic child sites so selection re-syncs after option updates. */
+  readonly selectSyncChildren?: true;
+  /** True for the `value` of `<input type="number">`, where writing back what the user is typing would undo it. */
+  readonly number?: true;
 }
 
 export interface EventSite extends SiteBase {
@@ -535,6 +548,8 @@ export interface ModulePlan {
   readonly values: readonly RenderValuePlan[];
   readonly calls: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly componentReferences: ReadonlySet<Node>;
+  /** What evaluating one of this module's expressions again would do (`evaluation.ts`). */
+  readonly evaluation: SiteEvaluation;
   /** Calls with one stable host root or the two anchors of one conditional. */
   readonly boundedCalls?: ReadonlyMap<Node, BoundedCallShape>;
   /**
@@ -572,10 +587,25 @@ export interface SourceFlowPlan {
   /** JSX children whose value may be a pending marker, presented through their boundary. */
   readonly presented: ReadonlySet<Node>;
   readonly guards: ReadonlyMap<Expression, SourceInputPlan>;
+  /** Of those, what a callback of an array method returns inside the guard around the call. */
+  readonly rows: ReadonlySet<Expression>;
   readonly patterns: ReadonlyMap<VariableDeclarator, SourceInputPlan>;
   readonly groups: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly calls: readonly { readonly call: Extract<Node, { type: 'CallExpression' }>; readonly read: boolean }[];
   readonly moduleSources: readonly { readonly declaration: VariableDeclarator; readonly call: Expression }[];
+  /**
+   * Whether a shown expression may be a pending marker, or holds an element whose attributes wait.
+   * Any other child, unless it shows a component, which waits itself, is an ordinary value.
+   */
+  readonly shownWaits: (expression: Node) => boolean;
+  /** Whether an element is a value of its own, which waits as a whole for what its attributes read. */
+  readonly elementWaits: (element: Extract<Node, { type: 'JSXElement' }>) => boolean;
+  /**
+   * The HTML elements of `elements` whose attributes are all named: each is compiled as stored markup
+   * (`RenderValuePlan`), captured once what its attributes read is ready. The value is what they
+   * read together, and which of them the shared guard covers, so that they need none of their own.
+   */
+  readonly markup: ReadonlyMap<Extract<Node, { type: 'JSXElement' }>, { readonly inputs: SourceInputPlan; readonly covered: readonly Expression[] }>;
 }
 
 export interface SourceBuilderPlan {

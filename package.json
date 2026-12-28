@@ -3,8 +3,8 @@
   "type": "module",
   "private": false,
   "engines": {
-    "bun": ">=1.4.3-0",
-    "node": ">=24.11.0"
+    "bun": ">=1.5.0-0",
+    "node": ">=26.0.0"
   },
   "workspaces": [
     "packages/*",
@@ -15,11 +15,12 @@
     "website"
   ],
   "scripts": {
-    "test": "bun run test:root && bun run test:adapters && bun run test:data && bun run test:utils && bun run test:devtools && bun run test:router && bun run test:server && bun run test:language-service && bun run test:vite && bun run test:create && bun run test:bench",
-    "build": "bun run --cwd packages/adapters build && bun run --cwd packages/runtime build && bun run --cwd packages/data build && bun run --cwd packages/router build && bun run --cwd packages/server build && bun run --cwd packages/compiler build && bun run --cwd packages/jsx-plus build && bun run --cwd packages/vite build && bun run --cwd packages/universal build && bun run --cwd packages/devtools build && bun run --cwd packages/utils build && bun run --cwd packages/language-service build && bun run --cwd packages/editor-vscode build && bun run --cwd packages/create-auwla build",
+    "test": "bun run test:root && bun run test:adapters && bun run test:data && bun run test:events && bun run test:utils && bun run test:devtools && bun run test:router && bun run test:server && bun run test:language-service && bun run test:vite && bun run test:create && bun run test:bench",
+    "build": "bun run --cwd packages/adapters build && bun run --cwd packages/runtime build && bun run --cwd packages/events build && bun run --cwd packages/data build && bun run --cwd packages/router build && bun run --cwd packages/server build && bun run --cwd packages/compiler build && bun run --cwd packages/jsx-plus build && bun run --cwd packages/vite build && bun run --cwd packages/universal build && bun run --cwd packages/devtools build && bun run --cwd packages/utils build && bun run --cwd packages/language-service build && bun run --cwd packages/editor-vscode build && bun run --cwd packages/create-auwla build",
     "test:root": "bun test --parallel=2 ./tests",
     "test:adapters": "bun run --cwd packages/adapters test",
     "test:data": "bun run --cwd packages/data test",
+    "test:events": "bun run --cwd packages/events test",
     "test:utils": "bun run --cwd packages/utils test",
     "test:devtools": "bun run --cwd packages/devtools test",
     "test:router": "bun run --cwd packages/router test",
@@ -67,7 +68,10 @@
     "bench:invalidation": "bun run bench/invalidation/run.ts",
     "bench:server": "cd bench/server && bun run.ts",
     "bench:meta": "cd bench/meta-frameworks && bun run.ts",
+    "bench:pages": "cd bench/meta-frameworks && bun pages.ts",
     "bench:ssr": "bun run bench/ssr/run.ts",
+    "bench:ssr:kinds": "bun run bench/ssr/kinds.ts",
+    "bench:ssr:mixed": "bun run bench/ssr/mixed.ts",
     "bench:ssr:http": "bun run bench/ssr/http.ts",
     "bench:ssr:throughput": "bun run bench/ssr/throughput.ts",
     "bench:linker": "bun run bench/linker/run.ts",
@@ -102,12 +106,13 @@
     "@jridgewell/trace-mapping": "^0.3.31",
     "@auwla/compiler": "workspace:*",
     "@auwla/data": "workspace:*",
+    "@auwla/events": "workspace:*",
     "@auwla/router": "workspace:*",
     "@auwla/runtime": "workspace:*",
     "@auwla/utils": "workspace:*",
     "@auwla/vite": "workspace:*",
-    "@types/bun": "^1.4.4",
-    "@types/node": "^26.5.1",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.1",
     "happy-dom": "^20.11.0",
     "hono": "^4.13.13",

@@ -149,10 +149,12 @@ it('gives a renderer with no document head the winners through its head target',
     }
 
     export function start(host, shown) {
-      // Everything a document does, except that it has no head.
+      // Everything a document does, except that it has no head. Every node of a native renderer has
+      // "elements", as a form's fields are asked for by that name: it must not be taken for a server's view.
       const headless = new Proxy(document, {
         get(target, key) {
           if (key === 'head') return null;
+          if (key === 'createDocumentFragment') return () => Object.assign(target.createDocumentFragment(), { elements: [] });
           const value = Reflect.get(target, key, target);
           return typeof value === 'function' ? value.bind(target) : value;
         },

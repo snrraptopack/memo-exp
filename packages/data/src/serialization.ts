@@ -9,39 +9,104 @@ import { serializeServerForm } from './server-form-state';
 type FetchEntry = FetchStore['allEntries'] extends Set<infer Entry> ? Entry : never;
 
 /** Transfer values must be plain JSON data; do not invoke authored getters. */
-function isJsonTransferValue(
-  value: unknown,
-  ancestors = new Set<object>(),
-  depth = 0,
-): boolean {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
-  if (typeof value === 'number') return Number.isFinite(value);
-  if (typeof value !== 'object' || depth > 100 || ancestors.has(value)) return false;
+function isJsonTransferValue(value: unknown): boolean {
   try {
-    const array = Array.isArray(value);
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== null && prototype !== (array ? Array.prototype : Object.prototype)) {
-      return false;
-    }
-    const keys = Reflect.ownKeys(value);
-    if (array && (
-      keys.length !== value.length + 1 ||
-      keys.some((key, index) => index < value.length && key !== String(index))
-    )) return false;
-    ancestors.add(value);
-    for (const key of keys) {
-      if (array && key === 'length') continue;
-      if (typeof key !== 'string') return false;
-      const property = Object.getOwnPropertyDescriptor(value, key);
-      if (property === undefined || !('value' in property) ||
-        !isJsonTransferValue(property.value, ancestors, depth + 1)) return false;
-    }
-    return true;
+    return isPlainJson(value, []);
   } catch {
+    // A proxy's own code.
     return false;
-  } finally {
-    ancestors.delete(value);
   }
+}
+
+/** The getter a property has, if any, without the object a property descriptor would make for each. */
+const getterOf = (Object.prototype as unknown as { __lookupGetter__(this: object, key: PropertyKey): unknown }).__lookupGetter__;
+
+function isPlainJson(value: unknown, ancestors: object[]): boolean {
+  switch (typeof value) {
+    case 'string': case 'boolean': return true;
+    case 'number': return Number.isFinite(value);
+    case 'object': return value === null || holdsPlainJson(value, ancestors);
+    default: return false;
+  }
+}
+
+/**
+ * `ancestors` are the objects `value` is in. No property is read before it is known to have no
+ * getter, whatever the value came from: a component may have put one, a symbol or a hidden property
+ * into data that `JSON.parse` made. Not looking there was faster, and wrong (2026-12-26).
+ */
+function holdsPlainJson(value: object, ancestors: object[]): boolean {
+  if (ancestors.length > 100 || ancestors.includes(value)) return false;
+  const array = Array.isArray(value);
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== null && prototype !== (array ? Array.prototype : Object.prototype)) return false;
+
+  ancestors.push(value);
+  let names = 0;
+  if (array) {
+    // A gap reads as `undefined`, which isn't JSON.
+    for (; names < value.length; names++) {
+      if (getterOf.call(value, names) !== undefined || !isPlainJson(value[names], ancestors)) return false;
+    }
+    names++; // `length`
+  } else {
+    for (const key in value) {
+      names++;
+      if (getterOf.call(value, key) !== undefined || !isPlainJson((value as Record<string, unknown>)[key], ancestors)) return false;
+    }
+  }
+  ancestors.pop();
+  // Anything besides those would be lost: a hidden property, a symbol, an array's own field.
+  return Object.getOwnPropertyNames(value).length === names && Object.getOwnPropertySymbols(value).length === 0;
+}
+
+/**
+ * The text each answer was read from. The page's payload carries that and not the data as the render
+ * left it: the browser runs the same components, so what one does to its data in place
+ * (`got.rows.push(last)`) is done there again. Sent as changed, it was done twice before 2026-12-27.
+ */
+const answers = new WeakMap<object, string>();
+const ANSWER = Symbol.for('auwla:answer');
+
+/** `response.json()`, keeping the text. A stand-in for a response, as a test's `fetch` gives, may only have `json`. */
+async function readAnswer(response: Response): Promise<unknown> {
+  if (typeof response.text !== 'function') return response.json();
+  // The page's own server function answered in the process, with the value as JSON carries it
+  // (`answerToPage`, `server/src/handler-results.ts`).
+  const own = Reflect.get(response, ANSWER) as { readonly data: object; readonly text: string } | undefined;
+  if (own !== undefined && !response.bodyUsed) {
+    Reflect.deleteProperty(response, ANSWER);
+    answers.set(own.data, own.text);
+    return own.data;
+  }
+  const text = await response.text();
+  const data: unknown = JSON.parse(text);
+  if (data !== null && typeof data === 'object') answers.set(data, text);
+  return data;
+}
+
+/** Whether a text starts as one written for people does: with space after its first bracket or name. */
+const SPACED = /^\s*[[{]?\s|^\s*\{"[^"]*":\s/;
+
+const texts = new WeakMap<SerializedSourceSnapshot, string>();
+
+/** The JSON a snapshot's data is written as, where it is known without the data. */
+export function answerText(snapshot: SerializedSourceSnapshot): string | undefined {
+  return texts.get(snapshot);
+}
+
+function answeredSnapshot(text: string, revalidate: boolean): SerializedSourceSnapshot {
+  let data: unknown;
+  const snapshot: SerializedSourceSnapshot = {
+    status: 'success',
+    // Read only by who wants the payload as an object: a page writes the text.
+    get data() {
+      return data ??= JSON.parse(text);
+    },
+    revalidate,
+  };
+  texts.set(snapshot, text);
+  return snapshot;
 }
 
 /** Omit idle entries and payloads that cannot be transferred without loss. */
@@ -56,12 +121,15 @@ function serializeEntry(entry: FetchEntry): SerializedSourceRecord | undefined {
   const incompletePageError = snapshot.error && fetchTransferContract(entry.descriptor.schema) === 'aw-fetch/v1:page:1' &&
     isPageContent(snapshot.data) && snapshot.data.progress?.complete === false;
   if (snapshot.status === 'success' && !incompletePageError) {
-    if (!isJsonTransferValue(snapshot.data)) return undefined;
-    serialized = {
-      status: 'success',
-      data: snapshot.data,
-      revalidate: snapshot.refreshing,
-    };
+    const { data, refreshing } = snapshot;
+    const text = data !== null && typeof data === 'object' ? answers.get(data) : undefined;
+    if (text !== undefined && !SPACED.test(text)) serialized = answeredSnapshot(text, refreshing);
+    else {
+      // One written for people is sent without its spaces.
+      const sent = text === undefined ? data : JSON.parse(text) as unknown;
+      if (!isJsonTransferValue(sent)) return undefined;
+      serialized = { status: 'success', data: sent, revalidate: refreshing };
+    }
   } else if (snapshot.status === 'error' || incompletePageError) {
     const error = snapshot.error;
     serialized = {
@@ -94,7 +162,7 @@ export function enableDataSerialization<T extends CoreDataRuntime>(
   runtime: T,
 ): T & Pick<DataRuntime, 'serializeState'> {
   if ('serializeState' in runtime) return runtime as T & Pick<DataRuntime, 'serializeState'>;
-  installFetchTransferIdentity(runtime, fetchTransferIdentity);
+  installFetchTransferIdentity(runtime, fetchTransferIdentity, readAnswer);
   return Object.assign(runtime, {
     serializeState() {
       const sources: SerializedSourceRecord[] = [];

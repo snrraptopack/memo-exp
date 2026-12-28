@@ -22,6 +22,11 @@ export interface ProjectHost {
    */
   resolve?(specifier: string, importer: string): string | false | undefined | Promise<string | false | undefined>;
   /**
+   * Whether a package the project does not compile brings in no requests of its own
+   * (`makesNoSources` in `options.ts`). A host without it cannot say, and then any package may.
+   */
+  makesNoSources?(specifier: string, importer: string): boolean;
+  /**
    * The project paths of the files under a folder, at any depth. An application lists its server
    * functions this way (`wiki/compiler/server.md`); a host without it has none.
    */
@@ -47,6 +52,9 @@ export function fileSystemHost(root: string): ProjectHost {
       if (file === false || file === undefined) return file;
       realRoot ??= realpathSync.native(root);
       return projectPath(realRoot, file);
+    },
+    makesNoSources(specifier, importer) {
+      return runtimeBuiltin(specifier) || packages.makesNoSources(specifier, join(root, importer));
     },
     readFile(path) {
       const file = join(root, path);

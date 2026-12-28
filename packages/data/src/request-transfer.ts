@@ -14,7 +14,11 @@ export function fetchTransferContract(schema: StandardSchemaV1 | undefined): str
   return `aw-fetch/v1:validated:${standard.vendor}:${validator}`;
 }
 
+/** A path and one query that parsing a URL gives back as they are: nearly every generated read's. */
+const PLAIN_FUNCTION_URL = /^\/_fn\/(?!.*\/\.)[\w\-./]*(?:\?[\w\-.*=&]+)?$/;
+
 function transferableTarget(target: string | URL, url: string): string | null {
+  if (typeof target === 'string' && target.startsWith('/') && PLAIN_FUNCTION_URL.test(url)) return url;
   try {
     const parsed = new URL(url, 'http://auwla.invalid');
     if (parsed.username !== '' || parsed.password !== '') return null;
@@ -33,14 +37,14 @@ export function fetchTransferIdentity(
   target: string | URL,
   url: string,
   method: FetchMethod,
-  headers: Headers,
+  headers: Headers | undefined,
   bodyIdentity: string,
   key: RequestKey | undefined,
   schema: StandardSchemaV1 | undefined,
 ): string | null {
   const contract = fetchTransferContract(schema);
   if (key !== undefined || (method !== 'GET' && method !== 'HEAD') ||
-      [...headers].length > 0 || bodyIdentity !== 'none') return null;
+      (headers !== undefined && [...headers].length > 0) || bodyIdentity !== 'none') return null;
   const transferTarget = transferableTarget(target, url);
   return transferTarget === null ? null : textIdentity(
     'transfer', `${method}|target:${transferTarget}|${contract}`,

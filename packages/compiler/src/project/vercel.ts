@@ -80,7 +80,8 @@ export async function writeVercelOutput(options: VercelOutputOptions): Promise<s
   });
 
   await writeJson(join(functionDirectory, '.vc-config.json'), {
-    runtime: runtime === 'vercel-bun' ? 'bun1.4.x' : 'nodejs24.x',
+    // Node 26 needs Vercel CLI 65.8.0 or later to deploy a prebuilt output. Vercel has no Bun 1.5 yet.
+    runtime: runtime === 'vercel-bun' ? 'bun1.4.x' : 'nodejs26.x',
     launcherType: 'Nodejs',
     handler: VERCEL_HANDLER,
     maxDuration: VERCEL_MAX_DURATION,

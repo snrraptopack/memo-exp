@@ -8,12 +8,22 @@ import { parenthesizedAttribute } from '../attributes/parenthesized';
 import { identifierAttribute } from '../attributes/identifier';
 import { interpolatedAttribute } from '../attributes/interpolated';
 import type { AttributeValue } from '../attributes/value';
+import {
+  lowerStandaloneBind,
+  planTagBind,
+  type BindPlan,
+  type ExistingAttributeInfo,
+  type TagBindContext,
+} from '../bind/lower';
+import { readBindAttribute, type ParsedBindAttribute } from '../bind/parse';
+import { lowerTagEvents, type ExistingRefAttribute } from '../events/lower';
+import { readEventAttribute, type ParsedEventAttribute } from '../events/parse';
 import { childExpression, childStatements, closingDelimiter, hasError, isMarkupOpening, unterminatedLiteral, type HostTokens } from '../host';
 import { blankRange, maskMarkup } from '../masks';
 import { JsxPlusError, type Repair } from '../diagnostics';
 import type { ElementView, FragmentView, Range } from '../model';
 import { blank, closeAttributeValue, closeChildString, closeOpeningTag } from '../repairs';
-import { copied, replaceRange } from '../source';
+import { assemble, copied, endComment, replaceRange, type Piece, type Replacement } from '../source';
 import { readChildren, separateSibling } from './children';
 import { MESSAGES } from '../messages';
 import { interpolatedText } from './text';
@@ -48,7 +58,7 @@ export function readElement(context: MarkupContext, start: number): Markup {
 interface OpeningTag {
   /** Empty for a fragment. */
   readonly name: string;
-  readonly attributes: readonly AttributeValue[];
+  readonly attributes: readonly Replacement[];
   /** Authored offset just after the tag's `>`. */
   readonly end: number;
   readonly selfClosing: boolean;
@@ -65,13 +75,15 @@ function elementName(context: MarkupContext, tokens: HostTokens, start: number):
 
 export function readOpeningTag(context: MarkupContext, start: number): OpeningTag {
   const attributes: AttributeValue[] = [];
+  const eventAttributes: ParsedEventAttribute[] = [];
+  let bindAttribute: ParsedBindAttribute | null = null;
   let shadow = context.source.slice(start);
 
   // Each pass scans the opening tag until it either reaches the closing `>`
-  // or finds one value needing a rewrite (a bare identifier, a `(...)` value,
-  // a quoted value with `{...}` inside, or markup nested in `{...}`). That
-  // value is read, masked in the shadow, and the tag is scanned again, so the
-  // host lexer never sees extended syntax.
+  // or finds one extended construct needing a rewrite (`@event`, a bare
+  // identifier, a `(...)` value, a quoted value with `{...}` inside, or markup
+  // nested in `{...}`). That construct is read, masked in the shadow, and the
+  // tag is scanned again, so the host lexer never sees extended syntax.
   for (;;) {
     const tokens = childStatements(shadow, context.checking).tokens;
     if (tokens.kind(0) !== K.LessThan) context.error(MESSAGES.notAnElement(), start);
@@ -88,6 +100,37 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
     let value: AttributeValue | null = null;
     for (let index = 2; index < tokens.length && value === null; index++) {
       const kind = tokens.kind(index);
+      if (braces.length === 0 && context.source[start + tokens.start(index)] === '@') {
+        const parsedEvent = readEventAttribute({
+          source: context.source,
+          checking: context.checking,
+          start: start + tokens.start(index),
+          element: (position) => readElement(context, position),
+          error: (explanation, from, to, repairs) => context.error(explanation, from, to, repairs),
+        });
+        eventAttributes.push(parsedEvent);
+        shadow = parsedEvent.mask(shadow, start);
+        value = { start: parsedEvent.start, end: parsedEvent.end, pieces: [], mask: parsedEvent.mask };
+        // Handled separately by `lowerTagEvents` once the whole tag finishes.
+        break;
+      }
+      if (braces.length === 0 && isBindAttributeToken(context.source, start, tokens, index)) {
+        const parsedBind = readBindAttribute({
+          source: context.source,
+          checking: context.checking,
+          start: start + tokens.start(index),
+          element: (position) => readElement(context, position),
+          error: (explanation, from, to, repairs) => context.error(explanation, from, to, repairs),
+        });
+        if (bindAttribute !== null) {
+          context.error(MESSAGES.duplicateBind(), parsedBind.start, parsedBind.end);
+        }
+        bindAttribute = parsedBind;
+        shadow = parsedBind.mask(shadow, start);
+        value = { start: parsedBind.start, end: parsedBind.end, pieces: [], mask: parsedBind.mask };
+        // Handled together with `@event` once the whole tag finishes.
+        break;
+      }
       if (braces.length === 0 && kind === K.Arrow) {
         // `class=>`: the lexer reads `=>` as one token, so the tag would run on
         // to a later `>`. The value is missing (JPX1009, an empty value).
@@ -117,7 +160,79 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
           containers.push([open, start + tokens.start(index)]);
         }
       } else if (kind === K.GreaterThan && braces.length === 0) {
-        return { name, attributes, end: start + tokens.end(index), selfClosing: tokens.kind(index - 1) === K.Slash };
+        const end = start + tokens.end(index);
+        const selfClosing = tokens.kind(index - 1) === K.Slash;
+        if (eventAttributes.length === 0 && bindAttribute === null) {
+          return { name, attributes, end, selfClosing };
+        }
+        const extracted = extractExistingTagAttributes(
+          context.source,
+          start,
+          end,
+          tokens,
+          index,
+          attributes,
+        );
+        const bindPlan: BindPlan | null = bindAttribute === null
+          ? null
+          : planTagBind({
+            tagName: name,
+            bind: bindAttribute,
+            tagContext: extracted.bindContext,
+            checking: context.checking,
+            error: (explanation, from, to, repairs) => context.error(explanation, from, to, repairs),
+          });
+
+        const lowered: Replacement[] = [];
+        let remaining: Replacement[] = [...attributes];
+        let bindHandled = false;
+
+        if (eventAttributes.length > 0) {
+          const eventResult = lowerTagEvents({
+            source: context.source,
+            checking: context.checking,
+            tagName: name,
+            events: eventAttributes,
+            existingRef: extracted.existingRef,
+            existingEventProps: extracted.existingEventProps,
+            existingEventHandlers: extracted.bindContext.existingEventHandlers,
+            bindPlan,
+            shadowedScopes: context.shadowedEventScopes,
+            imports: context.eventImports,
+            usedShadowable: context.usedShadowableModifiers,
+            scopeSites: context.eventScopeSites,
+            error: (explanation, from, to, repairs) => context.error(explanation, from, to, repairs),
+          });
+          if (eventResult.absorbedEventProp !== null) {
+            const absorbed = eventResult.absorbedEventProp;
+            remaining = remaining.filter(
+              (attr) => !(attr.start >= absorbed.attrStart && attr.end <= absorbed.attrEnd),
+            );
+          }
+          const { existingRef } = extracted;
+          if (eventResult.refMerged && existingRef !== null) {
+            remaining = remaining.filter(
+              (attr) => !(attr.start >= existingRef.valueStart && attr.end <= existingRef.valueEnd),
+            );
+          }
+          lowered.push(...eventResult.replacements);
+          bindHandled = eventResult.bindHandled;
+        }
+
+        if (bindPlan !== null && !bindHandled) {
+          const bindReplacements = lowerStandaloneBind(bindPlan, extracted.bindContext.existingEventHandlers);
+          // Drop any AttributeValue absorbed into a merged `onInput`/`onChange` replacement.
+          const mergedHandler = extracted.bindContext.existingEventHandlers.get(bindPlan.eventPropName);
+          if (mergedHandler !== undefined && !bindPlan.attr.incomplete) {
+            remaining = remaining.filter(
+              (attr) => !(attr.start >= mergedHandler.valueStart && attr.end <= mergedHandler.valueEnd),
+            );
+          }
+          lowered.push(...bindReplacements);
+        }
+
+        const merged = [...remaining, ...lowered].sort((left, right) => left.start - right.start);
+        return { name, attributes: merged, end, selfClosing };
       } else if (kind === K.LessThan && braces.length === 0 && tokens.kind(index + 1) === K.Slash) {
         // `<Badg</section>` while typing: a closing tag is never part of an opening tag, so do
         // not take its `>` as this tag's end (D-RECOVERY). The tag stops before it.
@@ -146,9 +261,249 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
       context.error(MESSAGES.incompleteOpeningTag(name), start, context.source.length,
         closeOpeningTag(context.source, start, context.source.length, context.open));
     }
-    attributes.push(value);
-    shadow = value.mask(shadow, start);
+    const isEvent = eventAttributes.length > 0 && eventAttributes[eventAttributes.length - 1]!.start === value.start;
+    const isBind = bindAttribute !== null && bindAttribute.start === value.start;
+    if (!isEvent && !isBind) {
+      attributes.push(value);
+      shadow = value.mask(shadow, start);
+    }
   }
+}
+
+/** Check whether token `index` is a standalone `bind` attribute name (not `data-bind` or `bind:prop`). */
+function isBindAttributeToken(source: string, tagStart: number, tokens: HostTokens, index: number): boolean {
+  const tokenStart = tagStart + tokens.start(index);
+  const tokenEnd = tagStart + tokens.end(index);
+  if (tokenEnd - tokenStart !== 4 || source.slice(tokenStart, tokenEnd) !== 'bind') {
+    return false;
+  }
+  if (tokenStart <= tagStart || !/\s/.test(source[tokenStart - 1]!)) {
+    return false;
+  }
+  const after = source[tokenEnd];
+  return after === undefined || after === '=' || /\s/.test(after) || after === '/' || after === '>';
+}
+
+/** Read a plain quoted string literal starting at `quoteStart` (with no `{...}` interpolation). */
+function readStaticStringAttribute(source: string, quoteStart: number): { readonly end: number; readonly value: string } | null {
+  const quote = source[quoteStart];
+  if (quote !== '"' && quote !== "'") return null;
+  let cursor = quoteStart + 1;
+  let value = '';
+  while (cursor < source.length) {
+    const ch = source[cursor]!;
+    if (ch === quote) {
+      return { end: cursor + 1, value };
+    }
+    if (ch === '\\' && cursor + 1 < source.length) {
+      value += source[cursor + 1]!;
+      cursor += 2;
+      continue;
+    }
+    value += ch;
+    cursor++;
+  }
+  return null;
+}
+
+/**
+ * Inspect existing attributes on an opening tag carrying `@event` and/or `bind`:
+ * - `ref` so runtime `@event` refs merge cleanly into `ref={[existingRef, on(...)]}`
+ * - `onEvent` props so mixing `onClick` + `@click` or `onInput` + `bind` never duplicates JSX props
+ * - `type`, `multiple`, `value`, `checked` for `bind` element auto-selection and conflict checks
+ */
+function extractExistingTagAttributes(
+  source: string,
+  tagStart: number,
+  tagEnd: number,
+  tokens: HostTokens,
+  closeIndex: number,
+  attributes: readonly AttributeValue[],
+): {
+  readonly existingRef: ExistingRefAttribute | null;
+  readonly existingEventProps: ReadonlySet<string>;
+  readonly bindContext: TagBindContext;
+} {
+  const existingEventProps = new Set<string>();
+  const existingEventHandlers = new Map<string, ExistingAttributeInfo>();
+  const topBraceRanges = new Map<number, number>();
+  let depth = 0;
+  let openBraceStart = -1;
+
+  for (let index = 2; index < closeIndex; index++) {
+    const kind = tokens.kind(index);
+    if (kind === K.LeftBrace) {
+      if (depth === 0) openBraceStart = tagStart + tokens.start(index);
+      depth++;
+    } else if (kind === K.RightBrace) {
+      depth--;
+      if (depth === 0 && openBraceStart >= 0) {
+        topBraceRanges.set(openBraceStart, tagStart + tokens.end(index));
+        openBraceStart = -1;
+      }
+    }
+  }
+
+  let refEquals = -1;
+  let staticType: string | null = null;
+  let hasMultiple = false;
+  let existingValue: ExistingAttributeInfo | null = null;
+  let existingChecked: { readonly attrStart: number; readonly attrEnd: number } | null = null;
+
+  function readAttributeValue(attrStart: number, equalsPos: number): ExistingAttributeInfo | null {
+    const valueStart = skipWhitespace(source, equalsPos + 1);
+    const matched = attributes.find((attr) => attr.start === valueStart);
+    if (matched !== undefined) {
+      // `identifierAttribute`, `parenthesizedAttribute`, and `interpolatedAttribute` wrap with `{...}`.
+      const innerPieces = matched.pieces.length >= 2
+        && matched.pieces[0]!.text === '{'
+        && matched.pieces[matched.pieces.length - 1]!.text === '}'
+        ? matched.pieces.slice(1, -1)
+        : matched.pieces;
+      return {
+        attrStart,
+        attrEnd: matched.end,
+        valueStart: matched.start,
+        valueEnd: matched.end,
+        exprPieces: innerPieces,
+        isStaticString: false,
+      };
+    }
+
+    const braceEnd = topBraceRanges.get(valueStart);
+    if (braceEnd !== undefined && braceEnd <= tagEnd) {
+      const nested = attributes.filter((attr) => attr.start > valueStart && attr.end < braceEnd);
+      const innerPieces = endComment(replaceRange(source, valueStart + 1, braceEnd - 1, nested));
+      return {
+        attrStart,
+        attrEnd: braceEnd,
+        valueStart,
+        valueEnd: braceEnd,
+        exprPieces: innerPieces,
+        isStaticString: false,
+      };
+    }
+
+    const literal = readStaticStringAttribute(source, valueStart);
+    if (literal !== null) {
+      return {
+        attrStart,
+        attrEnd: literal.end,
+        valueStart,
+        valueEnd: literal.end,
+        exprPieces: [copied(source, valueStart, literal.end)],
+        isStaticString: true,
+        staticString: literal.value,
+      };
+    }
+
+    return null;
+  }
+
+  depth = 0;
+  for (let index = 2; index < closeIndex; index++) {
+    const kind = tokens.kind(index);
+    if (kind === K.LeftBrace) {
+      depth++;
+      continue;
+    }
+    if (kind === K.RightBrace) {
+      depth--;
+      continue;
+    }
+    if (depth > 0) continue;
+
+    const tokenStart = tagStart + tokens.start(index);
+    const tokenEnd = tagStart + tokens.end(index);
+    const text = source.slice(tokenStart, tokenEnd);
+    const precededBySpace = tokenStart > tagStart && /\s/.test(source[tokenStart - 1]!);
+    if (!precededBySpace) continue;
+
+    const nextPos = skipWhitespace(source, tokenEnd);
+    const hasEquals = source[nextPos] === '=';
+
+    if (text === 'ref' && hasEquals) {
+      refEquals = nextPos;
+    } else if (/^on[A-Z]/.test(text) && hasEquals) {
+      existingEventProps.add(text);
+      const info = readAttributeValue(tokenStart, nextPos);
+      if (info !== null) {
+        existingEventHandlers.set(text, info);
+      }
+    } else if (text === 'type' && hasEquals) {
+      const info = readAttributeValue(tokenStart, nextPos);
+      staticType = info === null ? null : literalText(info);
+    } else if (text === 'multiple') {
+      if (!hasEquals) {
+        hasMultiple = true;
+      } else {
+        const info = readAttributeValue(tokenStart, nextPos);
+        if (info === null) {
+          hasMultiple = true;
+        } else if (info.isStaticString) {
+          hasMultiple = true;
+        } else {
+          const textVal = source.slice(info.valueStart + 1, info.valueEnd - 1).trim();
+          hasMultiple = textVal !== 'false';
+        }
+      }
+    } else if (text === 'value' && hasEquals) {
+      existingValue = readAttributeValue(tokenStart, nextPos);
+    } else if (text === 'checked') {
+      const info = hasEquals ? readAttributeValue(tokenStart, nextPos) : null;
+      existingChecked = { attrStart: tokenStart, attrEnd: info?.attrEnd ?? tokenEnd };
+    }
+  }
+
+  const bindContext: TagBindContext = {
+    staticType,
+    hasMultiple,
+    existingValue,
+    existingChecked,
+    existingEventHandlers,
+  };
+
+  if (refEquals < 0) {
+    return { existingRef: null, existingEventProps, bindContext };
+  }
+
+  const valueStart = skipWhitespace(source, refEquals + 1);
+  const matched = attributes.find((attr) => attr.start === valueStart);
+  if (matched !== undefined) {
+    const innerPieces: Piece[] = matched.pieces.slice(1, -1);
+    return {
+      existingRef: { valueStart: matched.start, valueEnd: matched.end, exprPieces: innerPieces },
+      existingEventProps,
+      bindContext,
+    };
+  }
+
+  const refBraceEnd = topBraceRanges.get(valueStart);
+  if (refBraceEnd !== undefined && refBraceEnd <= tagEnd) {
+    const nested = attributes.filter((attr) => attr.start > valueStart && attr.end < refBraceEnd);
+    const innerPieces = endComment(replaceRange(source, valueStart + 1, refBraceEnd - 1, nested));
+    return {
+      existingRef: { valueStart, valueEnd: refBraceEnd, exprPieces: innerPieces },
+      existingEventProps,
+      bindContext,
+    };
+  }
+
+  return { existingRef: null, existingEventProps, bindContext };
+}
+
+/** The text of `type="checkbox"` and `type={'checkbox'}` alike; `null` when only running it tells. */
+function literalText(info: ExistingAttributeInfo): string | null {
+  if (info.isStaticString) return info.staticString ?? null;
+  const { expression } = childExpression(assemble(info.exprPieces).code);
+  return expression?.type === 'Literal' && typeof expression.value === 'string' ? expression.value : null;
+}
+
+function skipWhitespace(source: string, cursor: number): number {
+  while (cursor < source.length && /\s/.test(source[cursor]!)) {
+    cursor++;
+  }
+  return cursor;
 }
 
 /** An open delimiter on the body scanner's stack. */

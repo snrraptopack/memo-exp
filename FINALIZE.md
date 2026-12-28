@@ -1,5 +1,8 @@
 ﻿# Finalize: what is left before Auwla goes public
 
+**Parts of this list are out of date (2026-12-26).** `docs-next/` and the code say what works now;
+check an open item against them before relying on it.
+
 The one list of open work. Cleaned up 2026-11-28: every open item says what is wrong, what to build
 and who it waits on. Finished work is a one-line log at the end, with its commits. Background for an
 item is in its wiki page (`wiki/compiler/`, `wiki2/`), not here.
@@ -107,8 +110,8 @@ renders on the server, submits a form and shows a live read, built and in develo
   fails with a message. **Later, after gate 1;** it must not slow plain JSON or break live patches.
 - [ ] **D14. Refetch when a tab regains focus.** **No:** live reads push changes, and reconnecting on
   wake is built (L3).
-- [ ] **D15. What gate 1 promises for live data.** **One server process, nothing to configure,**
-  said on the limits page. Two replicas, PM2 cluster mode or autoscaling are several processes.
+- [x] **D15. What gate 1 promises for live data.** Out of date: several processes work with a bus
+  (L5 to L8, part 4), and the docs say so (`docs-next/server-instances.md`).
 - [ ] **D18. Which hosts.** **Gate 1:** static hosting; Node and Bun on one process; Cloudflare
   Workers with live data as a preview until L6. The command line gets `--runtime node`. **Gate 2:** a
   `vercel` target (P7).
@@ -127,7 +130,7 @@ renders on the server, submits a form and shows a live read, built and in develo
   repository without Triaxis and its history. The workspace can prepare versioned tarballs with
   [`release:pack`](CONTRIBUTING.md#prepare-npm-packages).
 - [ ] **D36. What we promise.** **`0.x` until gate 2,** a changelog per release, breaking changes in
-  minor versions with a note; Node 24.11+, Bun 1.4.3+, Vite 8, the last two versions of each browser.
+  minor versions with a note; Node 24.11+, Bun 1.5+, Vite 8, the last two versions of each browser.
 - [ ] **D37. CI on every push:** build, types and package tests on Linux, macOS and Windows; slow suites
   nightly. Needs your GitHub sign-in.
 - [ ] **D38. Text that converts an object whose hook the source never names.** Reactivity assumes

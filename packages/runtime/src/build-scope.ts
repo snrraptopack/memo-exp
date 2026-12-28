@@ -2,7 +2,6 @@
 import {
   getActiveApplicationRuntime,
   getEntity,
-  getExtensionStore,
   onCommitFinished,
   onRuntimeDisposed,
   runInApplicationRuntime,
@@ -10,7 +9,7 @@ import {
   type ApplicationRuntime,
   type Entity,
 } from './kernel';
-import { recoveryHooks } from './recovery-hooks';
+import { recoveryHooks, SLOW_CAPTURE } from './recovery-hooks';
 
 interface BuildStore {
   /**
@@ -64,12 +63,18 @@ interface SetupScope extends BuildScope {
 }
 
 function buildStore(): BuildStore {
-  return getExtensionStore('aw:build-scope', () => ({
-    runtime: getActiveApplicationRuntime(),
-    current: null,
-    epoch: 0,
-    queued: false,
-  }));
+  const runtime = getActiveApplicationRuntime();
+  let store = runtime.state.buildScope as BuildStore | undefined;
+  if (store === undefined) {
+    store = {
+      runtime,
+      current: null,
+      epoch: 0,
+      queued: false,
+    };
+    runtime.state.buildScope = store;
+  }
+  return store;
 }
 
 export function isBuilding(): boolean {
@@ -105,7 +110,7 @@ export function isEffectInvocation(): boolean {
 
 /** Disposing a runtime unregistered everything its frames could abandon: they leave with it. */
 onRuntimeDisposed((runtime) => {
-  const store = runtime.state.extensions.get('aw:build-scope') as BuildStore | undefined;
+  const store = runtime.state.buildScope as BuildStore | undefined;
   if (store === undefined) return;
   store.runtime = null;
   store.current = null;
@@ -117,20 +122,24 @@ onRuntimeDisposed((runtime) => {
  * microtask for all of them: a queued microtask keeps the async context it was queued in, which
  * holds the render's runtime, so one per render kept each server render alive until the caller's
  * job ended, and a loop of synchronous renders grew the heap by every one.
+ *
+ * An array, replaced once taken, and not a `Set`: V8 links the table a `Set` clears to the one
+ * after it, so one finished render that outlived a young collection kept every later one alive
+ * until the next full collection. Collecting then cost more than rendering.
  */
-const pendingResets = new Set<BuildStore>();
+let pendingResets: BuildStore[] = [];
 
 function queueReset(store: BuildStore): void {
   if (store.queued) return;
   store.queued = true;
-  pendingResets.add(store);
-  if (pendingResets.size === 1) globalThis.queueMicrotask(resetPending);
+  pendingResets.push(store);
+  if (pendingResets.length === 1) globalThis.queueMicrotask(resetPending);
 }
 
 function resetPending(): void {
   // A reset may enter a scope again (an abandoned setup's cleanup), which queues anew.
-  const stores = [...pendingResets];
-  pendingResets.clear();
+  const stores = pendingResets;
+  pendingResets = [];
   for (const store of stores) {
     store.queued = false;
     reset(store);
@@ -167,15 +176,21 @@ onCommitFinished((failed) => {
   }
 });
 
-/** Restore the dynamic owner at an authored catch/finally boundary. */
-export function captureBuildScope(): () => void {
+/**
+ * Restore the dynamic owner at an authored catch/finally boundary. `kept`: whether what this
+ * returns can be called after the frames it restores have ended, which then may not be used again.
+ * A runtime `try` around one synchronous call can't, and its frames stay reusable.
+ */
+export function captureBuildScope(kept = true): () => void {
   const store = buildStore();
   const current = store.current;
-  for (let frame = current as MutableBuildFrame | null; frame !== null && frame.captured !== true; frame = frame.previous as MutableBuildFrame | null) {
-    frame.captured = true;
+  if (kept) {
+    for (let frame = current as MutableBuildFrame | null; frame !== null && frame.captured !== true; frame = frame.previous as MutableBuildFrame | null) {
+      frame.captured = true;
+    }
   }
   const epoch = store.epoch;
-  const restoreComputation = recoveryHooks.captureComputations();
+  const restoreComputation = recoveryHooks.captureComputations(kept);
   const restoreMutations = recoveryHooks.captureMutations();
   return () => {
     // A disposed application has no owner to restore.
@@ -193,6 +208,43 @@ export function captureBuildScope(): () => void {
       }
     });
   };
+}
+
+/**
+ * Run `run()` inside a synchronous guarded scope without allocating recovery closures on the
+ * normal non-throwing path. Only when `run()` throws does `onCatch` receive a `restore` callback
+ * that restores the exact build, computation, and mutation scopes as `captureBuildScope(false)`.
+ */
+export function tryBuildScope<T, R>(
+  run: () => T,
+  onCatch: (error: unknown, restore: () => void) => R,
+  activeFrame?: BuildFrame | null,
+): T | R {
+  const store = activeFrame != null ? activeFrame.store : buildStore();
+  const current = store.current;
+  const epoch = store.epoch;
+  const kernelState = store.runtime?.state;
+  const compFrame = recoveryHooks.peekComputation(kernelState);
+  const compSlow = compFrame === SLOW_CAPTURE ? recoveryHooks.captureComputations(false) : null;
+  const mutSlow = recoveryHooks.hasPendingMutations(kernelState) ? recoveryHooks.captureMutations() : null;
+  try {
+    return run();
+  } catch (error) {
+    return onCatch(error, () => {
+      const runtime = store.runtime;
+      if (runtime === null) return;
+      runInApplicationRuntime(runtime, () => {
+        if (store.epoch === epoch) {
+          settleAbandoned(store, current);
+          store.current = current;
+          if (compSlow !== null) compSlow();
+          else recoveryHooks.restoreComputation(compFrame);
+          if (mutSlow !== null) mutSlow();
+          else recoveryHooks.restoreEmptyMutations();
+        }
+      });
+    });
+  }
 }
 
 /** A class, not closures: a component row creates one per instance. */

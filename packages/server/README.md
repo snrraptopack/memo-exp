@@ -279,7 +279,9 @@ output.
 
 The LinkeDOM correctness oracle lives on its own entry so production servers
 never load it: `renderWithDom()` from `@auwla/server/dom` returns live
-nodes and a caller-owned runtime for parity tests.
+nodes and a caller-owned runtime for parity tests. LinkeDOM is an optional
+peer dependency, so an app doesn't install it; add `linkedom` yourself to use
+this entry.
 
 ## Document composition
 

@@ -1231,3 +1231,70 @@ it('fast-paths immutable same-key replacements, pure removals, pure insertions, 
   list.map([], true);
   expect([...parent.querySelectorAll('li')]).toEqual([]);
 });
+
+it('fast-paths pure non-closed (reuseRow) prefix/suffix append, removal, and routed refresh', () => {
+  const { reuseRow, mutationTarget } = require('../src/mutation') as typeof import('../src/mutation');
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  let selected = -1;
+  let selectedVersion = 0;
+  const updated: number[] = [];
+  const created: number[] = [];
+  const list = createRowList(anchor, owner, (item) => (item as Item).key, (item) => {
+    const current = item as Item;
+    created.push(current.key as number);
+    const node = document.createElement('li');
+    const apply = (row: Item) => {
+      node.textContent = row.label;
+      node.className = selected === row.key ? 'editing' : '';
+    };
+    apply(current);
+    return {
+      node,
+      update(next) {
+        const r = next as Item;
+        updated.push(r.key as number);
+        apply(r);
+      },
+    };
+  }, ['key']);
+  list.route(() => selected, () => selectedVersion);
+
+  let src: Item[] = [
+    { key: 1, label: 'one' },
+    { key: 2, label: 'two' },
+    { key: 3, label: 'three' },
+  ];
+  list.map(src, reuseRow);
+  expect(created).toEqual([1, 2, 3]);
+  const nodes1 = [...parent.querySelectorAll('li')];
+
+  // Append fresh increasing key: surviving rows must not re-run update.
+  created.length = 0;
+  updated.length = 0;
+  src = [...src, { key: 4, label: 'four' }];
+  list.map(src, reuseRow);
+  expect(created).toEqual([4]);
+  expect(updated).toEqual([]);
+  expect([...parent.querySelectorAll('li')].slice(0, 3)).toEqual(nodes1);
+
+  // Routed refresh still targets newly appended row cleanly.
+  selected = 4;
+  selectedVersion++;
+  list.refresh();
+  expect([...parent.querySelectorAll('li')].map((n) => n.className)).toEqual(['', '', '', 'editing']);
+
+  // Middle removal preserves surviving rows without updating them.
+  updated.length = 0;
+  src = [src[0]!, src[2]!, src[3]!];
+  list.map(src, reuseRow);
+  expect(updated).toEqual([]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['one', 'three', 'four']);
+
+  // In-place item mutation through a barrier is still detected on prefix/suffix passes.
+  mutationTarget(src[0]!, 'label', () => {}).value = 'ONE!';
+  src = [...src, { key: 5, label: 'five' }];
+  list.map(src, reuseRow);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['ONE!', 'three', 'four', 'five']);
+});

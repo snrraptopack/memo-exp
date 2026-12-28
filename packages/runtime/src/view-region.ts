@@ -34,6 +34,7 @@ import {
   type ValueSlot,
 } from './render-value';
 import { textValue } from './setters';
+import { mountText } from './text-view';
 
 const nativeArrayFrom = Array.from;
 const nativeArrayMap = Array.prototype.map;
@@ -233,7 +234,7 @@ function flatToSparseList(flat: FlatRenderList): unknown[] {
  * site it writes holds a primitive, as a slot writes one as text. An object, such as a stored JSX
  * value, a list or a page, needs a region, so the row mounts.
  */
-function printsFromValues(captured: CapturedRender): boolean {
+export function printsFromValues(captured: CapturedRender): boolean {
   const print = captured.program.print;
   if (print === undefined) return false;
   const values = captured.values;
@@ -437,9 +438,9 @@ export class ViewRegion implements ValueSlot {
     }
     const owner = this.owner;
     // Unnumbered (no markers), the mount needs no scope and no closure for one.
-    const entry = this.scope === undefined
-      ? captured.program.mount(captured.values, owner)
-      : buildInScope(this.scope, 'v', () => captured.program.mount(captured.values, owner));
+    // A page written as text mounts what it can as text (`text-view.ts`).
+    const mount = () => mountText(captured.program, captured.values, owner) ?? captured.program.mount(captured.values, owner);
+    const entry = this.scope === undefined ? mount() : buildInScope(this.scope, 'v', mount);
     this.entry = entry;
     this.showNodes(entry.nodes);
     this.program = captured.program;

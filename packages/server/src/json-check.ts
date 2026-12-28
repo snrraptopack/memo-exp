@@ -64,8 +64,8 @@ function hostResponse(): MakeTextResponse | undefined {
 const JSON_TYPE: HeaderValues = { 'content-type': 'application/json' };
 
 /** A response made from a text whose headers the framework chose, where the host has its own way to make one. */
-export function hostText(text: string, headers: HeaderValues): Response | undefined {
-  return hostResponse()?.(text, headers);
+export function hostText(text: string, headers: HeaderValues, init?: ResponseInit): Response | undefined {
+  return hostResponse()?.(text, headers, init);
 }
 
 /** The same for JSON. A value that isn't one (a function, a symbol) is left to `Response.json`, which says why. */

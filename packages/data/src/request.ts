@@ -23,7 +23,17 @@ function schemaId(schema: StandardSchemaV1 | undefined): string {
   return String(id);
 }
 
+/** One name and value that `URLSearchParams` writes as they are, which most reads have. */
+const PLAIN_PAIR = /^[\w*.-]+=[\w*.-]*$/;
+
 function appendQuery(url: string, query: Query | undefined): string {
+  if (!url.includes('?') && !url.includes('#')) {
+    if (query === undefined) return url;
+    const names = Object.keys(query);
+    const value = names.length === 1 ? query[names[0]!] : undefined;
+    const pair = typeof value === 'string' || typeof value === 'number' ? `${names[0]}=${value}` : '';
+    if (PLAIN_PAIR.test(pair)) return `${url}?${pair}`;
+  }
   const hashIndex = url.indexOf('#');
   const withoutHash = hashIndex === -1 ? url : url.slice(0, hashIndex);
   const queryIndex = withoutHash.indexOf('?');
@@ -61,6 +71,7 @@ export function resolveRequestURL(
 }
 
 export function normalizedHeaders(headers: HeadersInit | undefined): string {
+  if (headers === undefined) return '';
   const normalized = new Headers(headers);
   return [...normalized.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
@@ -197,6 +208,7 @@ export function prepareRequestBody(
 export async function decodeResponse(
   response: Response,
   schema: StandardSchemaV1 | undefined,
+  readJson?: (response: Response) => Promise<unknown>,
 ): Promise<unknown> {
   // A call to a server function the server no longer has: this page is older than the server.
   if (!response.ok && missingFunction(response)) {
@@ -214,7 +226,8 @@ export async function decodeResponse(
       const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
       const decode = response.ok ? responseDecoder(schema) : undefined;
       data = decode ? await decode(response) : contentType.includes('json')
-        ? await response.json()
+        // A schema may change what it checks and give the same object: that is then not what came.
+        ? await (readJson === undefined || schema !== undefined ? response.json() : readJson(response))
         : await response.text();
     }
   } catch (cause) {
@@ -256,11 +269,46 @@ export async function decodeResponse(
     );
   }
 
-  return schema === undefined ? data : validateValue(schema, data);
+  if (schema !== undefined) return validateValue(schema, data);
+  return data;
 }
 
 export function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+}
+
+/**
+ * What stops one request. Its `AbortSignal` is made when something asks for it: a server function
+ * a page reads on its own server is over before anything could, and on Node a signal and its
+ * listeners cost more than the call.
+ */
+export class Cancellation {
+  #controller: AbortController | undefined;
+  #stop: ((reason: unknown) => void) | undefined;
+
+  get signal(): AbortSignal {
+    return (this.#controller ??= new AbortController()).signal;
+  }
+
+  get aborted(): boolean {
+    return this.#controller?.signal.aborted === true;
+  }
+
+  abort(reason?: unknown): void {
+    const { signal } = this;
+    this.#controller!.abort(reason);
+    this.#stop?.(abortReason(signal));
+  }
+
+  /** `operation`'s result, or a rejection as soon as this is aborted, whatever `operation` does. */
+  race<T>(operation: () => PromiseLike<T>): Promise<T> {
+    if (this.aborted) return Promise.reject(abortReason(this.signal));
+    return new Promise<T>((resolve, reject) => {
+      this.#stop = reject;
+      // One that throws at once rejects, as an executor's throw does.
+      operation().then(resolve, reject);
+    });
+  }
 }
 
 /** Reject client interest immediately even when a custom fetcher ignores signals. */

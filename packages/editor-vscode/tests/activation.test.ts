@@ -14,8 +14,36 @@ const commands: string[] = [];
 let chosenAction: string | undefined;
 let workspaceDirectories: string[] = [];
 let provider: { activate(): Promise<unknown> } | undefined;
-let completionProvider: VSCode.CompletionItemProvider | undefined;
-let hoverProvider: VSCode.HoverProvider | undefined;
+const completionProviders: VSCode.CompletionItemProvider[] = [];
+const hoverProviders: VSCode.HoverProvider[] = [];
+const completionProvider: VSCode.CompletionItemProvider = {
+  async provideCompletionItems(document, position, token, ctx) {
+    const merged: VSCode.CompletionItem[] = [];
+    let isIncomplete = false;
+    let matched = false;
+    for (const entry of completionProviders) {
+      const result = await entry.provideCompletionItems(document, position, token, ctx);
+      if (result == null) continue;
+      matched = true;
+      if (Array.isArray(result)) {
+        merged.push(...result);
+      } else {
+        merged.push(...result.items);
+        isIncomplete = isIncomplete || Boolean(result.isIncomplete);
+      }
+    }
+    return matched ? new (await import('vscode')).CompletionList(merged, isIncomplete) : undefined;
+  },
+};
+const hoverProvider: VSCode.HoverProvider = {
+  async provideHover(document, position, token) {
+    for (const entry of hoverProviders) {
+      const result = await entry.provideHover(document, position, token);
+      if (result != null) return result;
+    }
+    return undefined;
+  },
+};
 let opened: ((document: VSCode.TextDocument) => void) | undefined;
 const changeListeners: ((event: VSCode.TextDocumentChangeEvent) => void)[] = [];
 const changed = (event: VSCode.TextDocumentChangeEvent) => { for (const listener of changeListeners) listener(event); };
@@ -52,7 +80,7 @@ mock.module('vscode', () => ({
   Position: class { constructor(public line: number, public character: number) {} },
   Uri: { parse: uri },
   FileType: { File: 1, Directory: 2 },
-  CompletionItemKind: { Folder: 18 },
+  CompletionItemKind: { Method: 1, Keyword: 13, Folder: 18, Event: 22 },
   RelativePattern: class { constructor(public baseUri: VSCode.Uri, public pattern: string) {} },
   Location: class { constructor(public uri: VSCode.Uri, public range: VSCode.Range) {} },
   DiagnosticRelatedInformation: class { constructor(public location: VSCode.Location, public message: string) {} },
@@ -79,11 +107,11 @@ mock.module('vscode', () => ({
       dispose() {},
     }),
     registerCompletionItemProvider: (_selector: unknown, value: VSCode.CompletionItemProvider) => {
-      completionProvider = value;
+      completionProviders.push(value);
       return disposable();
     },
     registerHoverProvider: (_selector: unknown, value: VSCode.HoverProvider) => {
-      hoverProvider = value;
+      hoverProviders.push(value);
       return disposable();
     },
   },
@@ -170,8 +198,8 @@ beforeEach(() => {
   provider = undefined;
   workspaceDirectories = [];
   cssDiagnostics.clear();
-  completionProvider = undefined;
-  hoverProvider = undefined;
+  completionProviders.length = 0;
+  hoverProviders.length = 0;
   changeListeners.length = 0;
   closeListeners.length = 0;
   filesystem = false;
@@ -205,8 +233,56 @@ it('explains a missing TypeScript host while leaving highlighting declarative', 
   expect(messages[0]).toContain('TypeScriptTeam.native-preview');
   expect(messages[0]).toContain('Syntax highlighting is still available');
   expect(session.subscriptions.length).toBeGreaterThan(1);
-  expect(completionProvider).toBeDefined();
-  expect(hoverProvider).toBeDefined();
+  expect(completionProviders.length).toBeGreaterThanOrEqual(2);
+  expect(hoverProviders.length).toBeGreaterThanOrEqual(2);
+});
+
+it('provides @event name and modifier completions and hover independently of the TypeScript host', async () => {
+  await activate(context());
+  const source = [
+    'export function App() {',
+    '  const requireAuth = (next: (e: Event) => unknown) => (e: Event) => next(e);',
+    '  return (',
+    '    <button @cl @click.deb @click.debounce(200).requireAuth={run()}>',
+    '      "Save"',
+    '    </button>',
+    '  );',
+    '}',
+  ].join('\n');
+  const { document } = sourceDocument('file:///events.auwla', source);
+  const token = {} as VSCode.CancellationToken;
+  const ctx = {} as VSCode.CompletionContext;
+
+  const eventItems = await completionProvider.provideCompletionItems(
+    document,
+    document.positionAt(source.indexOf('@cl') + '@cl'.length),
+    token,
+    ctx,
+  ) as VSCode.CompletionList;
+  expect(eventItems.items.some((item) => item.label === 'click')).toBe(true);
+
+  const modItems = await completionProvider.provideCompletionItems(
+    document,
+    document.positionAt(source.indexOf('@click.deb') + '@click.deb'.length),
+    token,
+    ctx,
+  ) as VSCode.CompletionList;
+  expect(modItems.items.some((item) => item.label === 'debounce')).toBe(true);
+
+  const builtInHover = await hoverProvider.provideHover(
+    document,
+    document.positionAt(source.indexOf('debounce(200)') + 3),
+    token,
+  );
+  expect(builtInHover?.contents.length).toBeGreaterThan(0);
+
+  // Custom modifier hover defers to TypeScript 7.1 (returns undefined here)
+  const customHover = await hoverProvider.provideHover(
+    document,
+    document.positionAt(source.indexOf('.requireAuth') + 4),
+    token,
+  );
+  expect(customHover).toBeUndefined();
 });
 
 it('adds nothing to the code itself: no reactivity hints, settings or hint colors', () => {
@@ -420,23 +496,32 @@ it('registers the installed shared package and gives disposal to the editor', as
   expect(disposable.dispose).toHaveBeenCalledTimes(1);
 });
 
-it('supplies authored tag and fragment closers through the native auto-insert handler', async () => {
-  let middleware!: LspMiddlewareTransformer<'textDocument/_vs_onAutoInsert'>;
-  const registration = { dispose: mock(() => {}) };
+it('supplies authored tag closers and filters @event completions through LSP middleware', async () => {
+  let autoInsertMiddleware!: LspMiddlewareTransformer<'textDocument/_vs_onAutoInsert'>;
+  let completionMiddleware!: LspMiddlewareTransformer<'textDocument/completion'>;
+  const autoInsertRegistration = { dispose: mock(() => {}) };
+  const completionRegistration = { dispose: mock(() => {}) };
   provider = {
     activate: async () => ({
       registerContentMappers: disposable,
-      registerLspMiddleware(method: string, transform: typeof middleware) {
-        expect(method).toBe('textDocument/_vs_onAutoInsert');
-        middleware = transform;
-        return registration;
+      registerLspMiddleware(method: string, transform: unknown) {
+        if (method === 'textDocument/_vs_onAutoInsert') {
+          autoInsertMiddleware = transform as typeof autoInsertMiddleware;
+          return autoInsertRegistration;
+        }
+        if (method === 'textDocument/completion') {
+          completionMiddleware = transform as typeof completionMiddleware;
+          return completionRegistration;
+        }
+        throw new Error(`Unexpected middleware method: ${method}`);
       },
     }),
   };
   const session = context();
   await activate(session);
   expect(messages).toEqual([]);
-  expect(session.subscriptions).toContain(registration);
+  expect(session.subscriptions).toContain(autoInsertRegistration);
+  expect(session.subscriptions).toContain(completionRegistration);
 
   const { document, edit } = sourceDocument('file:///app/Tags.auwla', '');
   openDocuments = [document];
@@ -446,25 +531,44 @@ it('supplies authored tag and fragment closers through the native auto-insert ha
     const cursor = source.indexOf(tag) + tag.length;
     const position = document.positionAt(cursor);
     const params = { _vs_textDocument: { uri: document.uri.toString() }, _vs_position: position, _vs_ch: '>' };
-    const result = await middleware(null, { params });
+    const result = await autoInsertMiddleware(null, { params });
     expect(result).toEqual({
       _vs_textEditFormat: 2,
       _vs_textEdit: { range: { start: position, end: position }, newText: '$0' + closer.replace(/[$}\\]/g, '\\$&') },
     });
     edit(source.slice(0, cursor) + closer + source.slice(cursor));
-    expect(await middleware(null, { params })).toBeNull();
+    expect(await autoInsertMiddleware(null, { params })).toBeNull();
 
     // Keep existing native responses and leave other languages/requests alone.
-    expect(await middleware(result, { params })).toBe(result);
+    expect(await autoInsertMiddleware(result, { params })).toBe(result);
     edit(source);
-    expect(await middleware(null, { params: { ...params, _vs_ch: '=' } })).toBeNull();
-    expect(await middleware(null, { params: { ...params, _vs_textDocument: { uri: 'file:///Other.tsx' } } })).toBeNull();
-    expect(await middleware(null, { params: { ...params, _vs_position: { line: 100, character: 0 } } })).toBeNull();
+    expect(await autoInsertMiddleware(null, { params: { ...params, _vs_ch: '=' } })).toBeNull();
+    expect(await autoInsertMiddleware(null, { params: { ...params, _vs_textDocument: { uri: 'file:///Other.tsx' } } })).toBeNull();
+    expect(await autoInsertMiddleware(null, { params: { ...params, _vs_position: { line: 100, character: 0 } } })).toBeNull();
   }
+
+  // Filter TS globals and framework auto-imports inside `@submit.|=(form.submit)` while keeping local modifiers.
+  const eventSource = 'export function App() {\n  return <form @submit.=(form.submit) />;\n}';
+  edit(eventSource);
+  const dotPos = document.positionAt(eventSource.indexOf('@submit.') + '@submit.'.length);
+  const completionResult = {
+    isIncomplete: false,
+    items: [
+      { label: 'requireAuth', kind: 6, sortText: '11' },
+      { label: 'window', kind: 6, sortText: '15' },
+      { label: 'serverFormAction', kind: 3, sortText: '16', data: { autoImport: { moduleSpecifier: '@auwla/data/internal' } } },
+    ],
+  };
+  const filtered = await completionMiddleware(completionResult as never, {
+    params: { textDocument: { uri: document.uri.toString() }, position: dotPos },
+  }) as { items: Array<{ label: string; kind?: number; sortText?: string }> };
+  expect(filtered.items).toEqual([{ label: 'requireAuth', kind: 6, sortText: '03_requireAuth' }]);
+
   for (const subscription of session.subscriptions) {
     subscription.dispose();
   }
-  expect(registration.dispose).toHaveBeenCalledTimes(1);
+  expect(autoInsertRegistration.dispose).toHaveBeenCalledTimes(1);
+  expect(completionRegistration.dispose).toHaveBeenCalledTimes(1);
 });
 
 for (const version of ['7.0.2', '7.1.2']) {

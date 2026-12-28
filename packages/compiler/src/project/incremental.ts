@@ -12,8 +12,11 @@
  *    own source, resolved import targets, and route splits. Any module that changed, transitively
  *    imports a changed file, or is imported by a file whose source changed is re-compiled fresh.
  */
+import type { Node } from 'yuku';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import { closedStore } from '../features/handlers/store-methods';
+import { hasSourceFlow } from '../features/sources/flow-plan';
+import { sourceReach } from '../features/sources/reach';
 import type { ParsedModule } from '../core/parse';
 import type { ProgramPlanFacts } from '../core/plan';
 import type { SourceMap } from '../core/emit/source-map';
@@ -73,6 +76,7 @@ export function programInvariantSignature(
   return [
     options.routedEnvironment ?? '',
     options.dataDelivery ?? '',
+    options.wholePages === true ? '1' : '0',
     options.base ?? '',
     options.hot === true ? '1' : '0',
     options.sourceMaps === true ? '1' : '0',
@@ -95,6 +99,7 @@ export function programInvariantSignature(
 export function computeExportFacts(
   resolved: Resolved,
   graph: SemanticGraph,
+  components: ReadonlySet<Node>,
   facts: ProgramPlanFacts,
 ): Map<string, string> {
   const byFile = new Map<Resolved['modules'][number]['module'], BindingNode[]>();
@@ -112,6 +117,7 @@ export function computeExportFacts(
     }
   }
 
+  const reach = hasSourceFlow(graph) ? sourceReach(graph, components) : null;
   const result = new Map<string, string>();
   for (const entry of resolved.modules) {
     const bindings = byFile.get(entry.module) ?? [];
@@ -123,6 +129,7 @@ export function computeExportFacts(
     const parts: string[] = [
       facts.requestOwned.defaults.has(entry.module) ? '1' : '0',
       capturedTargets.has(entry.module) ? '1' : '0',
+      reach === null ? '' : reach.factsOf(entry.module),
     ];
     for (const node of bindings) {
       const sr = facts.sharedReads.get(node);

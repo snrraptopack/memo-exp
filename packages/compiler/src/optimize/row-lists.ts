@@ -414,9 +414,13 @@ function leafComponent(
   }
   if (found === undefined) return null;
   const [fn, plan] = found;
-  if (general.sourceFlow !== undefined) {
+  // What waits for data shows its component's pending policy, which each component it shows is given
+  // too (`features/sources/flow-dom.ts`, `policyOf`). A row has no instance to receive one.
+  const { sourceFlow } = general;
+  if (sourceFlow !== undefined) {
     if (plan.sources !== undefined || (plan.sourceSites !== undefined && plan.sourceSites.size > 0)) return null;
-    if (findAll(fn.body!, 'JSXElement').some((el) => isComponentCall(el) || general.sourceFlow!.elements.has(el))) return null;
+    if (findAll(fn.body!, 'JSXElement').some((element) => isComponentCall(element) || sourceFlow.elements.has(element))) return null;
+    if ([...sourceFlow.presented].some((shown) => shown.start >= fn.start && shown.end <= fn.end)) return null;
   }
   if ([...module.ancestors(fn)].some((ancestor) => ancestor !== fn && is.Function(ancestor))) return null;
   if (fn.async || fn.generator || fn.params.length > 1) return null;

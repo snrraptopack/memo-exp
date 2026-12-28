@@ -9,6 +9,7 @@ import { is } from 'yuku/utils';
 import { findAll, type Module } from '../syntax';
 import { isReactive, type BindingNode, type SemanticGraph } from '../graph';
 import { variableDeclaration, type InputQueries } from '../graph/inputs';
+import { planEvaluation } from './evaluation';
 import { isWrittenGlobal, runnerOf, type ResolvedModule } from '../resolve';
 import { functionValue, type FunctionNode } from '../resolve/functions';
 import { isTrackedGlobal, planGlobalAccesses } from '../resolve/globals';
@@ -122,11 +123,10 @@ function planModule(
   const refs = allRefs.filter((ref) => ref.binding.binding.file === module);
   const effects = planEffects(graph, queries, entry, components);
   const sourceQueries = new SourceQueries(new Map(graph.functions.map((summary) => [summary.fn, summary])));
-  const sourceFlow = planSourceFlow(entry, graph, queries, components, sourceQueries);
+  const sourceFlow = planSourceFlow(entry, graph, queries, components, sourceQueries, isComponentCall);
   const claimed = new Set<Node>();
   const context: TemplateContext = {
-    sourceReadiness: sourceFlow !== undefined,
-    ...(sourceFlow === undefined ? {} : { sourceElements: new Set<Node>(sourceFlow.elements.keys()) }),
+    sources: sourceFlow,
     path: entry.path,
     source: module.source,
     reactive: (expression) => readsReactive(graph, queries, entry, expression),
@@ -135,7 +135,8 @@ function planModule(
     },
   };
   const functions = findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
-  if (sourceFlow !== undefined || hasSourceFlow(graph)) {
+  // A module without readiness can still send a request while a component is set up.
+  if (sourceFlow !== undefined || (hasSourceFlow(graph) && !graph.resolved.serverOnly(module))) {
     validateSourceActions(graph, entry, components);
   }
 
@@ -272,7 +273,8 @@ function planModule(
     if (claimed.has(jsx)) {
       continue;
     }
-    if (isComponentCall(jsx) || (is.JSXElement(jsx) && sourceFlow?.elements.has(jsx))) {
+    const waitsAsMarkup = is.JSXElement(jsx) && sourceFlow?.markup.has(jsx) === true;
+    if (isComponentCall(jsx) || (is.JSXElement(jsx) && sourceFlow?.elements.has(jsx) && !waitsAsMarkup)) {
       calls.push(jsx);
       continue;
     }
@@ -361,6 +363,7 @@ function planModule(
       const fn = functionValue(module, reference.node);
       return fn !== null && components.has(fn) ? [reference.node] : [];
     })),
+    evaluation: planEvaluation(graph, queries, entry, sourceFlow !== undefined),
   };
 }
 
@@ -466,7 +469,7 @@ function planSiteInputs(
 function showsAsText(site: Site): boolean {
   if (site.kind === 'text') return site.listStrategy !== 'rows';
   if (site.kind === 'attribute') return site.name !== 'class' && site.name !== 'style' && site.name !== 'action';
-  if (site.kind === 'property') return site.name === 'value' || site.name === 'innerHTML';
+  if (site.kind === 'property') return (site.name === 'value' && site.select !== true) || site.name === 'innerHTML';
   return false;
 }
 

@@ -23,6 +23,8 @@ import { MarkupContext, type Markup } from './markup/context';
 import { separateSibling, SIBLING_SPACE } from './markup/children';
 import { MESSAGES } from './messages';
 import { readElement } from './markup/element';
+import { buildEventImportStatement } from './events/lower';
+import { findShadowedModifiers } from './events/scope';
 import { readStyleBlocks } from './styles/blocks';
 import { markStyles } from './styles/scopes/markers';
 import { stylesheetRecipe } from '#auwla-stylesheet';
@@ -120,22 +122,54 @@ function normalizeIn(
 ): NormalizedSource {
   const { source, filename } = context;
   const styles = readStyleBlocks(source, filename, !validateHost);
-  const roots = readRoots(context, styles.host);
+  let activeContext = context;
+  let roots = readRoots(activeContext, styles.host);
   const removedStyles = styles.blocks.map((block) => ({
     start: block.start,
     end: block.end,
     pieces: [generated(styles.host.slice(block.start, block.end))],
   }));
-  const replacements = [...roots, ...removedStyles].sort((left, right) => left.start - right.start);
-  const pieces = replaceRange(source, 0, source.length, replacements);
+
+  const buildPieces = (currentRoots: Markup[], imports: ReadonlySet<string>) => {
+    const replacements = [...currentRoots, ...removedStyles].sort((left, right) => left.start - right.start);
+    const body = replaceRange(source, 0, source.length, replacements);
+    const importText = buildEventImportStatement(imports);
+    return importText === '' ? body : [...body, generated(importText)];
+  };
+
+  let pieces = buildPieces(roots, activeContext.eventImports);
   let output = assemble(pieces);
+  let parsed = validateHost || activeContext.usedShadowableModifiers.size > 0
+    ? parseModule(output.code)
+    : null;
+
+  // DX-53: a binding in lexical scope with the same name as a built-in runtime
+  // modifier (`.log`, `.debounce`, ...) wins over `@auwla/events`. Check once
+  // against the normalized AST; re-lower only when something is actually shadowed.
+  if (parsed !== null && activeContext.usedShadowableModifiers.size > 0) {
+    const shadowed = findShadowedModifiers(
+      parsed.program,
+      output.mappings,
+      activeContext.eventScopeSites,
+      activeContext.usedShadowableModifiers,
+    );
+    if (shadowed.size > 0) {
+      activeContext = new MarkupContext(source, filename, activeContext.checking, shadowed);
+      roots = readRoots(activeContext, styles.host);
+      context.joinedSiblings.length = 0;
+      context.joinedSiblings.push(...activeContext.joinedSiblings);
+      pieces = buildPieces(roots, activeContext.eventImports);
+      output = assemble(pieces);
+      parsed = validateHost ? parseModule(output.code) : null;
+    }
+  }
 
   // Validate ordinary host context after normalization. No custom evaluator or
   // second set of binding rules is introduced by this adapter.
   if (validateHost) {
-    const problem = firstError(parseModule(output.code).diagnostics);
+    const problem = firstError((parsed ?? parseModule(output.code)).diagnostics);
     if (problem !== undefined) {
-      context.error(hostSyntax(problem.message, problem.help), nearestAuthoredOffset(output.mappings, problem.start));
+      activeContext.error(hostSyntax(problem.message, problem.help), nearestAuthoredOffset(output.mappings, problem.start));
     }
   }
 
@@ -145,7 +179,7 @@ function normalizeIn(
     stylesheet = styles.blocks.map((block) => source.slice(block.bodyStart, block.bodyEnd)).join('\n');
   } else if (styles.blocks.length > 0) {
     // Only a file with styles loads the CSS parser (`styles/load.ts`).
-    const report = (explanation: Parameters<typeof context.error>[0], offset: number) => context.error(explanation, offset);
+    const report = (explanation: Parameters<typeof context.error>[0], offset: number) => activeContext.error(explanation, offset);
     const marked = markStyles(pieces, styles.blocks, filename, report, markup);
     output = assemble(marked.pieces);
     const recipe = stylesheetRecipe(source, filename, styles.blocks, marked.attributes);

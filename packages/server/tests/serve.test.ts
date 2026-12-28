@@ -457,8 +457,12 @@ describe('serve', () => {
 
     const html = await (await app.fetch(new Request('https://app.test/'))).text();
     const sent = [...html.matchAll(/<template data-aw-region="[^"]*">([\s\S]*?)<\/template>/g)].map((match) => match[1]!);
-    // The group's view is the region that settled; it comes inside an `<svg>`, numbered as before.
-    expect(sent).toEqual(['<svg><!--[1r0v:0--><g><circle r="5"></circle></g></svg>']);
+    // The circle is the part that waited, so it is the region that settled; it comes inside an `<svg>`.
+    expect(sent).toEqual(['<svg><!--[1r0v:1v:0--><circle r="5"></circle></svg>']);
+    // Until then the group's own circle is in its place. The waiting one was sent before 2026-12-26,
+    // with `r="[object Object]"`.
+    expect(html.slice(0, html.indexOf('<script'))).toMatch(/<svg>(?:<!--[^>]*-->)*<g>(?:<!--[^>]*-->)*<circle r="1"><\/circle>/);
+    expect(html).not.toContain('[object');
   });
 
   it('streams a `<tbody>` the program made under the number its marker carries', async () => {

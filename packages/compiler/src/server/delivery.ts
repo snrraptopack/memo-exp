@@ -56,6 +56,8 @@ export interface DeliveryOptions {
   readonly clientRoot?: string;
   /** The stylesheets each lazily loaded route component's chunk brings, by its key (`ServerIntegration.routeStyles`). */
   readonly routeStyles?: Readonly<Record<string, readonly string[]>>;
+  /** The scripts of each such chunk: its own, then those it imports (`ServerIntegration.routeScripts`). */
+  readonly routeScripts?: Readonly<Record<string, readonly string[]>>;
 }
 
 export function deliveryModule(options: DeliveryOptions): string {
@@ -65,9 +67,10 @@ export function deliveryModule(options: DeliveryOptions): string {
     ...(options.base === undefined ? {} : { base: options.base }),
     ...(options.assetsDir === undefined ? {} : { assetsDir: options.assetsDir }),
   });
-  // The page links the styles of the lazily loaded routes it renders (`route-styles.ts`), and the
-  // server takes the base off its own endpoints.
+  // The page links the styles of the lazily loaded routes it renders and preloads their scripts
+  // (`route-styles.ts`), and the server takes the base off its own endpoints.
   const extras = (options.routeStyles === undefined ? '' : `\n  routeStyles: ${JSON.stringify(options.routeStyles)},`)
+    + (options.routeScripts === undefined ? '' : `\n  routeScripts: ${JSON.stringify(options.routeScripts)},`)
     + serverBase(options.base);
   if (options.runtime === 'cloudflare') {
     const binding = JSON.stringify(options.assetsBinding ?? 'ASSETS');
@@ -135,7 +138,9 @@ export default local === undefined ? handler : undefined;
 `;
   }
   if (runtime === 'bun') {
-    return `import backend from ${source};
+    return `// Before the application, which may keep \`fetch\` or \`Request\` as it loads.
+import '@auwla/adapters/node-globals';
+import backend from ${source};
 import * as entry from ${source};
 import { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, stopWithProcess } from '@auwla/adapters/bun';
 export * from ${source};
@@ -153,13 +158,21 @@ let server;
 const ANSWER = Symbol.for('auwla.answer');
 // Bun counts the requests it is still answering, so a short answer goes out as it is.
 const drain = createServerDrain({ pending: () => server?.pendingRequests ?? 0, liveFunctionsOnly: backend.installIntegration !== undefined });
-host.fetch = (request, platform) => {
+const handle = (request, platform, path) => {
   server ??= platform;
   // At once where the application can (\`@auwla/server\`, \`answer.ts\`); its \`fetch\` always makes a promise.
   const answer = backend.fetch[ANSWER];
-  const options = backend.installIntegration ? { platform } : platform;
-  return drain.track(request, () => answer === undefined ? backend.fetch(request, options) : answer(request, options));
+  // Bun reads no larger body than this, so the application needn't measure it again.
+  const options = backend.installIntegration ? { platform, hostBodyLimit: host.maxRequestBodySize, path } : platform;
+  return drain.track(request, () => answer === undefined ? backend.fetch(request, options) : answer(request, options), path);
 };
+host.fetch = (request, platform) => handle(request, platform, undefined);
+// The paths that stand for themselves are matched by Bun, before it makes the request's address
+// (\`hostPaths\`, \`@auwla/server\`). What answers is the same.
+const paths = backend.hostPaths?.() ?? [];
+if (paths.length > 0) {
+  host.routes = Object.fromEntries(paths.map((path) => [path, (request, platform) => handle(request, platform, path)]));
+}
 ${SHUTDOWN_DOC}
 const shutdown = async () => {
   server?.stop(false);

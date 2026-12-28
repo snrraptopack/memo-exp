@@ -233,6 +233,7 @@ export function createRowList(
    */
   scope: CreationScope | undefined = reserveCreationScope(),
 ): PrintedRowList {
+  if (anchor !== null && anchor.data !== '') anchor.data = '';
   let rows: Row[] = [];
   /** Rows created by a pass that threw before committing them. */
   let pending: Row[] | null = null;
@@ -457,6 +458,9 @@ export function createRowList(
   /** Active `ReuseRow` hooks from the most recent pure non-closed pass, for `refresh()`. */
   let activeReuse: ReuseRow | null = null;
 
+  /** One more than the largest number a row has had in this list's region (`creation-scope.ts`). */
+  let numbered = 0;
+
   /** Build a new row entry, capturing tracked reads when `reuse !== null`. */
   function makeRow(
     item: unknown, index: number, identity: Identity, rowKey: unknown,
@@ -466,15 +470,19 @@ export function createRowList(
     let entry: RowEntry;
     let time = -1;
     let comp: ReturnType<typeof createComputation> | null = null;
+    // Beside rows made before, whose numbers their nodes keep, a row takes the next one. Before
+    // 2026-12-27 it took its index, which another row could have: the browser kept one of the two.
+    const number = rows.length === 0 ? index : numbered;
+    if (number >= numbered) numbered = number + 1;
     if (reuse === null) {
-      entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
+      entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${number}`, () => create(item, index));
     } else {
       const c = spareComp ?? createComputation();
       spareComp = null;
       time = reuse.time();
       c.begin();
       try {
-        entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
+        entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${number}`, () => create(item, index));
       } finally {
         c.end();
       }
@@ -529,10 +537,10 @@ export function createRowList(
   }
 
   /** Verify `key(item, index)` still matches `row.key` and stays route-stable. `-1` = aborted, `0` = mismatch, `1` = ok. */
-  function checkSameKey(row: Row, item: unknown, index: number, stamp: number): -1 | 0 | 1 {
+  function checkSameKey(row: Row, item: unknown, index: number, stamp: number, skipStable = false): -1 | 0 | 1 {
     const rowKey = key!(item, index);
     if (pass !== stamp || disposed) return -1;
-    if (!Object.is(row.key, rowKey) || isObjectOrFn(rowKey) || (routes !== null && !stableKey(item, rowKey))) return 0;
+    if (!Object.is(row.key, rowKey) || isObjectOrFn(rowKey) || (!skipStable && routes !== null && !stableKey(item, rowKey))) return 0;
     return 1;
   }
 
@@ -669,7 +677,7 @@ export function createRowList(
         if (!canReuseKey(row, index, indexed)) return false;
         if (reuse !== null) {
           if (key !== null) {
-            const k = checkSameKey(row, item, index, stamp);
+            const k = checkSameKey(row, item, index, stamp, canRoute && row.time === reuseNow);
             if (k !== 1) return k === -1;
           }
           if (!(row.time === reuseNow && row.comp === null && writeEpoch() === startEpoch) && !reuseClean(row, item, reuse)) {
@@ -736,9 +744,35 @@ export function createRowList(
     return true;
   }
 
+  /** Check whether a prefix/suffix row keeps the same untouched item and stable key. */
+  function rowUnchanged(
+    row: Row,
+    item: unknown,
+    idx: number,
+    stamp: number,
+    reuse: ReuseRow | null,
+    reuseNow: number,
+    unedited: Unedited,
+    record: UneditedRecord | null,
+    predicate: ((item: unknown) => boolean) | null,
+    startEpoch: number,
+  ): -1 | 0 | 1 {
+    if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, idx, indexed)) return 0;
+    if (reuse !== null) {
+      const k = checkSameKey(row, item, idx, stamp, canRoute && row.time === reuseNow);
+      if (k !== 1) return k;
+      if (!(row.time === reuseNow && row.comp === null && writeEpoch() === startEpoch) && !reuseClean(row, item, reuse)) {
+        return pass !== stamp || disposed ? -1 : 0;
+      }
+    } else if (!itemKept(item, unedited, record, predicate, startEpoch)) {
+      return pass !== stamp || disposed ? -1 : 0;
+    }
+    return pass !== stamp || disposed ? -1 : 1;
+  }
+
   /**
    * Pure removal (common prefix + suffix) and pure insertion (common prefix + suffix with fresh
-   * increasing numeric keys) on dense closed lists without ListPass or placeRows.
+   * increasing numeric keys) on dense closed or pure non-closed lists without ListPass or placeRows.
    * Returns `true` if committed or superseded; `false` to fall back to general reconciliation.
    */
   function tryPrefixSuffix(
@@ -747,11 +781,13 @@ export function createRowList(
     length: number,
     stamp: number,
     dense: boolean,
+    reuse: ReuseRow | null,
     unedited: Unedited,
     record: UneditedRecord | null,
     predicate: ((item: unknown) => boolean) | null,
     startEpoch: number,
   ): boolean {
+    const reuseNow = reuse !== null ? reuse.time() : -1;
     const minLen = length < previous.length ? length : previous.length;
     let prefix = 0;
     while (prefix < minLen) {
@@ -762,13 +798,9 @@ export function createRowList(
       }
       const item = array[prefix];
       if (pass !== stamp || disposed) return true;
-      const row = previous[prefix]!;
-      if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, prefix, indexed)
-        || !itemKept(item, unedited, record, predicate, startEpoch)) {
-        if (pass !== stamp || disposed) return true;
-        break;
-      }
-      if (pass !== stamp || disposed) return true;
+      const ok = rowUnchanged(previous[prefix]!, item, prefix, stamp, reuse, reuseNow, unedited, record, predicate, startEpoch);
+      if (ok === -1) return true;
+      if (ok === 0) break;
       prefix++;
     }
     let suffix = 0;
@@ -782,13 +814,9 @@ export function createRowList(
       }
       const item = array[nextIdx];
       if (pass !== stamp || disposed) return true;
-      const row = previous[prevIdx]!;
-      if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, nextIdx, indexed)
-        || !itemKept(item, unedited, record, predicate, startEpoch)) {
-        if (pass !== stamp || disposed) return true;
-        break;
-      }
-      if (pass !== stamp || disposed) return true;
+      const ok = rowUnchanged(previous[prevIdx]!, item, nextIdx, stamp, reuse, reuseNow, unedited, record, predicate, startEpoch);
+      if (ok === -1) return true;
+      if (ok === 0) break;
       suffix++;
     }
 
@@ -855,7 +883,7 @@ export function createRowList(
       for (let i = 0; i < insertCount; i++) {
         const index = prefix + i;
         const rowKey = insertKeys[i]!;
-        const row = makeRow(insertItems[i], index, rowKey, rowKey, index, false, stamp, null);
+        const row = makeRow(insertItems[i], index, rowKey, rowKey, index, false, stamp, reuse);
         if (row === null) return true;
         inserted[i] = row;
         createdPending.push(row);
@@ -865,9 +893,12 @@ export function createRowList(
       if (suffix > 0 && writeEpoch() !== createEpoch) {
         for (let i = 0; i < suffix; i++) {
           const row = previous[prefix + i]!;
-          if (!itemKept(row.item, unedited, record, predicate, startEpoch)) {
-            if (pass !== stamp || disposed) return true;
-            row.entry.update(row.item, prefix + insertCount + i);
+          const clean = reuse !== null
+            ? reuseClean(row, row.item, reuse)
+            : itemKept(row.item, unedited, record, predicate, startEpoch);
+          if (pass !== stamp || disposed) return true;
+          if (!clean) {
+            updateRow(row, row.item, prefix + insertCount + i, reuse);
             if (pass !== stamp || disposed) return true;
           }
         }
@@ -932,11 +963,12 @@ export function createRowList(
     if (!holes && previous.length > 0) {
       if (length === previous.length && (trusted || (current && reuse !== null))) {
         if (tryInPlace(array, previous, length, stamp, dense, reuse, unedited, record, predicate, startEpoch)) return;
-      } else if (trusted && key !== null) {
-        if (tryPrefixSuffix(array, previous, length, stamp, dense, unedited, record, predicate, startEpoch)) return;
+      } else if ((trusted || (current && reuse !== null)) && key !== null) {
+        if (tryPrefixSuffix(array, previous, length, stamp, dense, reuse, unedited, record, predicate, startEpoch)) return;
       }
     }
 
+    const reuseNow = reuse !== null ? reuse.time() : -1;
     const next: Row[] = [];
     // Applied on commit: a pass that throws leaves the committed rows as they were.
     // A row's index is its position in `next` unless the array has holes.
@@ -988,6 +1020,7 @@ export function createRowList(
         old = row;
         row = undefined;
       }
+      let skipStable = false;
       if (row === undefined) {
         const built = makeRow(item, index, identity, rowKey, -1, matches.duplicate, stamp, reuse);
         if (built === null) return;
@@ -997,18 +1030,20 @@ export function createRowList(
       } else {
         matches.keep(row);
         let skip = false;
-        if (Object.is(row.item, item) && (!indexed || row.index === index)) {
+        const sameItem = Object.is(row.item, item);
+        if (sameItem && (!indexed || row.index === index)) {
           if (trusted) skip = itemKept(item, unedited, record, predicate, startEpoch);
           else if (reuse !== null && current) skip = reuseClean(row, item, reuse);
           if (pending !== created || disposed) return;
         }
+        skipStable = sameItem && canRoute && reuse !== null && row.time === reuseNow;
         if (!skip) {
           updateRow(row, item, index, reuse);
           if (pending !== created || disposed) return;
         }
       }
       if (routeable) {
-        if (!isPrimitiveKey(rowKey) || row.duplicate || !stableKey(item, rowKey)) routeable = false;
+        if (!isPrimitiveKey(rowKey) || row.duplicate || (!skipStable && !stableKey(item, rowKey))) routeable = false;
         if (pending !== created || disposed) return;
       }
       next.push(row);
@@ -1059,6 +1094,21 @@ export function createRowList(
   /** A run of new or moved rows goes in as one fragment, as the old list did. */
   function insertRows(next: readonly Row[], start: number, end: number, before: Node): void {
     const parent = anchor!.parentNode!;
+    // In-place hydration: rows already sit contiguously right after `anchor`; moving only
+    // `anchor` after the last row places all of them in one DOM operation without detaching.
+    if (before === anchor && next[start]!.entry.node === before.nextSibling) {
+      let contiguous = true;
+      for (let index = start; index < end; index++) {
+        if (next[index]!.entry.node.nextSibling !== next[index + 1]!.entry.node) {
+          contiguous = false;
+          break;
+        }
+      }
+      if (contiguous) {
+        parent.insertBefore(before, next[end]!.entry.node.nextSibling);
+        return;
+      }
+    }
     if (start === end) {
       parent.insertBefore(next[start]!.entry.node, before);
       return;

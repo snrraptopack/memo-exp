@@ -1,5 +1,6 @@
 /** A stored JSX expression captures native values for a compiled binding program. */
 import { b, type Expression, type Node, type Statement } from 'yuku';
+import type { SiteEvaluation } from '../plan/evaluation';
 import type { RenderValuePlan, Site } from '../plan/model';
 import { withoutUnusedLocals } from './locals';
 import type { Names } from './names';
@@ -8,8 +9,9 @@ import type { SiteNotes } from './site-notes';
 import { emitNodes, inheritedNodes } from './template';
 import { emitPrintedFill, type PrintedFill, type PrintedListInfo } from './printed-fill';
 import { emitSites } from './sites';
+import { emitFlatProgram, emitTextProgram } from './text';
 
-export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, notes?: SiteNotes) {
+export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, evaluation: SiteEvaluation, notes?: SiteNotes) {
   const program = names.fresh('_renderProgram');
   const values = names.fresh('_values');
   const next = names.fresh('_values');
@@ -121,6 +123,15 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
     ? emitPrintedFill(shape, plan.sites, slots.hole, slots.cuts ?? null, names, runtime)
     : null;
   if (printed !== null) addPrint(declaration, slots.template!, printed);
+  if (names.server) {
+    addProperty(declaration, 'text', emitTextProgram(shape, { sites: plan.sites }, {
+      names, runtime, values, versions: new Map(), replacements: new Map(), evaluation,
+    }, { values }));
+    const flat = emitFlatProgram(shape, { sites: plan.sites }, {
+      names, runtime, versions: new Map(), replacements: new Map(), evaluation,
+    });
+    if (flat !== null) addProperty(declaration, 'flat', flat);
+  }
 
   // Captures stay at the authored expression, outside the hoisted program.
   // Moving them into mount would change lexical access and evaluation order.
@@ -267,14 +278,18 @@ export function buildPrintSpec(template: string, printed: PrintedFill): Expressi
 }
 
 function addPrint(declaration: Statement, template: string, printed: PrintedFill): void {
+  const spec = buildPrintSpec(template, printed);
+  if (spec !== null) addProperty(declaration, 'print', spec);
+}
+
+/** `name: value` on a program's object: its printed row's (`print`) or its text program (`text`). */
+export function addProperty(declaration: Statement, name: string, value: Expression): void {
   if (declaration.type !== 'VariableDeclaration') return;
   const object = declaration.declarations[0]!.init;
   if (object?.type !== 'ObjectExpression') return;
-  const spec = buildPrintSpec(template, printed);
-  if (spec === null) return;
   object.properties.push(b.Property({
-    key: b.Identifier({ name: 'print' }),
-    value: spec,
+    key: b.Identifier({ name }),
+    value,
     kind: 'init',
     method: false,
     shorthand: false,

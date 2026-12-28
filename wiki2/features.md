@@ -17,8 +17,8 @@ index; do not leave duplicated contracts here and on the new page.
 
 | Feature / design IDs | Current position | Before a usable slice is complete |
 | --- | --- | --- |
-| Events, DX-04/05/06/21 | `@click={expression}` is proposed; ordinary `onClick` stays available | Define expressions versus function references/factories, receiver preservation, event typing, explicit parameter scope and DOM/custom-component differences |
-| Modifiers, DX-07/08/09 | Guards, listener options and timing are proposals | Define order, argument evaluation, native dispatch-time effects, leading/trailing behavior, async overlap and owner cleanup |
+| Events, DX-04/05/06/21/53 | Implemented in `packages/jsx-plus/src/events/` and `packages/events` (`@auwla/events`); ordinary `onClick` stays available | See [spec/events.md](spec/events.md) for handler forms, `$event`, inline/runtime modifiers, order, cleanup and scope shadowing |
+| Modifiers, DX-07/08/09/53 | Implemented: basic modifiers inline (zero runtime import); timing/action/guard/listener modifiers in `@auwla/events`, auto-imported unless shadowed in scope | Broader gestures/hotkeys remain separate slices below |
 | Bindings, DX-10/11/12 | Named `bind:value` and `bind:checked` are recommended | Define writable targets, composition/reset behavior, types, binding/handler order and SSR/adoption reconciliation; selected-button styling is a separate feature |
 | Classes/styles, DX-13/42 | Dot-style element classes are planned; `@.loading` selects that ordinary class on the same element | Exact conditional element spelling, merge/ownership order, spreads and removal remain open |
 | CSS, DX-20/24/41/42 | Planning only: native CSS first, then compact/grouped conditions; aliases later; Tailwind removed | Review scope, value boundaries, cascade, breakpoint configuration, compiler-owned CSS delivery and editor support before implementation |

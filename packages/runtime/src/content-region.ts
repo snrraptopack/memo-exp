@@ -6,6 +6,13 @@ import { getActiveEnvironment } from './kernel';
 import { pageBinder, pageBindingInputs, type PageBindingHandle, type PageContent } from './page-content';
 import { updatePageRegions } from './page-regions';
 
+/** The `<style>` elements a server writes after a page's HTML. */
+export function pageStyles(page: PageContent, nonce: string | undefined): string {
+  if (page.styles === undefined) return '';
+  const open = nonce === undefined ? '<style data-aw-page-style>' : `<style data-aw-page-style nonce="${escapeAttribute(nonce)}">`;
+  return page.styles.map(css => open + css.replaceAll('<', '\\3c ') + '</style>').join('');
+}
+
 /**
  * A page's nodes: its HTML, then its styles. On a server each is a node that prints `current()`'s
  * content when serialized, so a later generation is what the document gets.
@@ -24,9 +31,7 @@ function pageNodes(value: PageContent, current: () => PageContent, creations: Cr
   if (document.htmlWriter) {
     const html = document.htmlWriter.create(() => current().html);
     if (id !== undefined) creations!.note?.(html, id);
-    const open = nonce === undefined ? '<style data-aw-page-style>' : `<style data-aw-page-style nonce="${escapeAttribute(nonce)}">`;
-    const styles = document.htmlWriter.create(() => (current().styles ?? [])
-      .map(css=>open+css.replaceAll('<','\\3c ')+'</style>').join(''));
+    const styles = document.htmlWriter.create(() => pageStyles(current(), nonce));
     return [html, styles];
   }
   const taken = id === undefined ? undefined : creations!.take?.(id);

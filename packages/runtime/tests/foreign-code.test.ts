@@ -634,3 +634,63 @@ it('a stretch that throws compares everything, at the recovery', async () => {
   await Promise.resolve();
   expect(row.notices).toBeGreaterThan(before);
 });
+
+it('looks at only a few of the retained unmounted objects on unrelated boundaries', () => {
+  application(() => {
+    let treeInspections = 0;
+    const retainedTree = Array.from({ length: 200 }, (_, id) => new Proxy({ id, count: 0 }, {
+      ownKeys(target) {
+        treeInspections++;
+        return Reflect.ownKeys(target);
+      },
+    }));
+    const activeTable = { id: 1, label: 'a' };
+    let current: unknown = retainedTree;
+    const app = owner('app', () => current);
+
+    // Hand over the large tree while mounted, then switch to the small table while retaining the tree.
+    boundary(() => {
+      touchedByForeign(retainedTree);
+      touchedByForeign(activeTable);
+    });
+    current = activeTable;
+    treeInspections = 0;
+
+    // What crossed most recently is compared, 32 objects at the most, however large the tree is.
+    boundary(() => {});
+    expect(treeInspections).toBeLessThanOrEqual(32);
+    treeInspections = 0;
+
+    // Edits to active data are still detected.
+    const before = app.notices;
+    boundary(() => { activeTable.label = 'b'; });
+    expect(app.notices).toBeGreaterThan(before);
+    expect(treeInspections).toBeLessThanOrEqual(32);
+    expect(retainedTree.length).toBe(200);
+  });
+});
+
+it('detects touchable children inside local wrappers and descriptor changes when registry is large', () => {
+  application(() => {
+    const bulk = Array.from({ length: 100 }, (_, id) => ({ id }));
+    const foreignItem: { count: number } = { count: 0 };
+    const localWrapper = { nested: foreignItem };
+    const row = owner('row', () => localWrapper);
+
+    boundary(() => {
+      touchedByForeign(bulk);
+      touchedByForeign(foreignItem);
+    });
+
+    const beforeValue = row.notices;
+    boundary(() => { foreignItem.count = 1; });
+    expect(row.notices).toBeGreaterThan(beforeValue);
+
+    const beforeDesc = row.notices;
+    boundary(() => {
+      Object.defineProperty(foreignItem, 'count', { enumerable: false });
+    });
+    expect(row.notices).toBeGreaterThan(beforeDesc);
+    expect(bulk.length).toBe(100);
+  });
+});

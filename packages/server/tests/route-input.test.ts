@@ -41,6 +41,39 @@ describe('a route with schemas', () => {
     expect(await answer.json()).toEqual({ body: { text: 'hi' }, query: { page: 3 }, params: { id: 7 }, path: '/books/7/notes' });
   });
 
+  it('gives a context like any other: its address and id when read, and nothing to assign to', async () => {
+    const app = serve({ define });
+    app.post('/notes', { body: Note }, (context) => {
+      expect(() => { (context as { body: unknown }).body = 1; }).toThrow(TypeError);
+      return { path: context.url.pathname, same: context.url === context.url, id: context.requestId === context.requestId, method: context.request.method };
+    });
+    expect(await (await app.fetch(post('/notes', '{"text":"a"}'))).json()).toEqual({ path: '/notes', same: true, id: true, method: 'POST' });
+  });
+
+  it('waits for a schema that waits, and for nothing else', async () => {
+    const app = serve({ define, onError: (failure) => new Response((failure as Error).message, { status: 503 }) });
+    const later: StandardSchemaV1<unknown, { page: number }> = {
+      '~standard': { version: 1, vendor: 'test', validate: async (value) => {
+        await null;
+        return (value as { page?: string }).page === undefined ? { issues: [{ message: 'No page' }] } : { value: { page: 2 } };
+      } },
+    };
+    app.get('/later', { query: later }, ({ query }) => query);
+    app.post('/both', { query: later, body: Note }, async ({ query, body }) => ({ ...query, ...body }));
+    app.get('/now', { query: Page }, ({ query }) => query);
+    app.post('/fails', { body: Note }, () => { throw new Error('the handler\'s own'); });
+
+    expect(await (await app.fetch(new Request('http://app.test/later?page=1'))).json()).toEqual({ page: 2 });
+    expect((await app.fetch(new Request('http://app.test/later'))).status).toBe(400);
+    expect(await (await app.fetch(post('/both?page=1', '{"text":"a"}'))).json()).toEqual({ page: 2, text: 'a' });
+    // Answered at once: nothing in it waits (`answer.ts`).
+    const answer = Reflect.get(app.fetch, Symbol.for('auwla.answer')) as (request: Request) => unknown;
+    expect(answer(new Request('http://app.test/now?page=3'))).toBeInstanceOf(Response);
+    // A failure of the handler is the application's, not a body that can't be read.
+    const failed = await app.fetch(post('/fails', '{"text":"a"}'));
+    expect([failed.status, await failed.text()]).toEqual([503, 'the handler\'s own']);
+  });
+
   it('answers 400 and what is wrong, without running the handler', async () => {
     const app = serve({ define });
     let ran = false;

@@ -58,6 +58,8 @@ export interface Resolved {
   serverOnly(module: Module): boolean;
   /** The runtime import specifier for this compilation (`@auwla/runtime`, or custom e.g. `auwla-native-runtime`). */
   readonly runtimePath: string;
+  /** Whether an import from outside the graph brings in no requests of its own (`makesNoSources`). */
+  makesNoSources(module: Module, specifier: string): boolean;
 }
 
 /**
@@ -133,6 +135,9 @@ export function resolve(parsed: readonly ParsedModule[], options: CompileModules
     usedOutside: outsideUses(modules, options.entries),
     serverOnly: declaredServerOnly(modules, options.serverOnly ?? []),
     runtimePath: options.runtimePath ?? '@auwla/runtime',
+    makesNoSources: (module, specifier) => {
+      return options.makesNoSources?.(specifier, byModule.get(module)?.path ?? '') === true;
+    },
   };
 }
 

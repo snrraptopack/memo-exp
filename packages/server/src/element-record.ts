@@ -20,23 +20,49 @@ const INVALID_ELEMENT_NAME = /[\0-\x20\x7F"'`/<> =]/u;
 const TEXT_ESCAPE = /[&<>]/;
 const ATTRIBUTE_ESCAPE = /[&"<>]/;
 
-// Most text and attribute values need no escaping; test once before paying
-// for replacement passes.
+// Most text and attribute values need no escaping; exec once in C++ SIMD and jump straight
+// to the first special character instead of rescanning from index 0 or running multiple `.replace()` passes.
 export function escapeHtml(text: string): string {
-  if (!TEXT_ESCAPE.test(text)) return text;
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+  const match = TEXT_ESCAPE.exec(text);
+  if (match === null) return text;
+  const len = text.length;
+  let last = 0;
+  let out = '';
+  for (let i = match.index; i < len; i++) {
+    let escaped: string;
+    switch (text.charCodeAt(i)) {
+      case 38: escaped = '&amp;'; break;
+      case 60: escaped = '&lt;'; break;
+      case 62: escaped = '&gt;'; break;
+      default: continue;
+    }
+    if (last !== i) out += text.slice(last, i);
+    out += escaped;
+    last = i + 1;
+  }
+  return last < len ? out + text.slice(last) : out;
 }
 
 export function escapeAttribute(value: string): string {
-  if (!ATTRIBUTE_ESCAPE.test(value)) return value;
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+  const match = ATTRIBUTE_ESCAPE.exec(value);
+  if (match === null) return value;
+  const len = value.length;
+  let last = 0;
+  let out = '';
+  for (let i = match.index; i < len; i++) {
+    let escaped: string;
+    switch (value.charCodeAt(i)) {
+      case 38: escaped = '&amp;'; break;
+      case 34: escaped = '&quot;'; break;
+      case 60: escaped = '&lt;'; break;
+      case 62: escaped = '&gt;'; break;
+      default: continue;
+    }
+    if (last !== i) out += value.slice(last, i);
+    out += escaped;
+    last = i + 1;
+  }
+  return last < len ? out + value.slice(last) : out;
 }
 
 /**
@@ -160,6 +186,7 @@ export class ViewElement implements ServerNode {
   private ownStyle: Style | null = null;
   /** A `<select>` value has no attribute; it selects a descendant option (`view.ts`). */
   private selectValue: string | undefined;
+  private selectValues: ReadonlySet<string> | undefined;
 
   /** `info`: the tag's, when the caller already has it (`tagInfo`), as a written row's plan does. */
   constructor(readonly tagName: string, readonly namespaceURI: string = HTML_NAMESPACE, info?: TagInfo) {
@@ -288,16 +315,25 @@ export class ViewElement implements ServerNode {
   }
 
   set value(value: unknown) {
-    const text = value == null ? '' : String(value);
     const tag = this.info.tag;
+    if (tag === 'select') {
+      if (Array.isArray(value)) {
+        this.selectValues = new Set(value.map((entry) => (entry == null ? '' : String(entry))));
+        this.selectValue = undefined;
+      } else {
+        this.selectValues = undefined;
+        this.selectValue = value == null ? '' : String(value);
+      }
+      return;
+    }
+    const text = value == null ? '' : String(value);
     if (tag === 'textarea') this.textContent = text;
-    else if (tag === 'select') this.selectValue = text;
     else this.setAttribute('value', text);
   }
 
-  /** The value a `<select>` was given, which selects its first matching option (`view.ts`). */
-  get selectedValue(): string | undefined {
-    return this.selectValue;
+  /** The value(s) a `<select>` was given, which select matching options (`view.ts`). */
+  get selectedValue(): string | ReadonlySet<string> | undefined {
+    return this.selectValues ?? this.selectValue;
   }
 
   get tabIndex(): number {

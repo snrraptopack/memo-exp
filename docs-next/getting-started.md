@@ -1,6 +1,6 @@
 # Getting started
 
-You'll need Node 24.11 or newer. Bun 1.4.3 or newer works too.
+You'll need Node 24.11 or newer. Bun 1.5 or newer works too.
 
 The starter and these guides use `.auwla`. For type checking and editor features
 in `.auwla` files, use **TypeScript 7.1**. If you prefer to stay on your
@@ -231,8 +231,10 @@ Open the address it prints. Type in the box and the greeting changes. Edit
 
 When you save a file, only the components it defines are replaced:
 
-- Each component you edited is built again where it's shown, and its own state starts
-  over.
+- Each component you edited is built again where it's shown. It keeps the state that
+  starts from a value you wrote out, like `let count = 0` or `let items = []`. Change that
+  first value, and the state starts over from the new one.
+- State that starts from code, like `let draft = loadDraft()`, starts over.
 - Every other component keeps its state, the parents and siblings of the one you
   edited included.
 - State at the top of a file you didn't edit is kept. State at the top of the file

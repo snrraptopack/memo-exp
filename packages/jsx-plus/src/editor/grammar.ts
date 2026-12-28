@@ -138,6 +138,41 @@ export function createAuwlaGrammar(tsx: IRawGrammar): IRawGrammar {
   };
   const attributePatterns = [
     {
+      name: 'meta.auwla.event-attribute',
+      begin: '(@)([_$[:alpha:]][_$[:alnum:]-]*)',
+      beginCaptures: {
+        1: { name: 'punctuation.definition.event.auwla' },
+        2: { name: 'entity.other.attribute-name.event.auwla' },
+      },
+      end: '(?=\\s|=|/?>)',
+      patterns: [
+        {
+          begin: '(\\.)([_$[:alpha:]][_$[:alnum:]]*)(\\()',
+          beginCaptures: {
+            1: { name: 'punctuation.accessor.auwla' },
+            2: { name: 'entity.name.function.modifier.auwla' },
+            3: { name: 'meta.brace.round.tsx' },
+          },
+          end: '\\)',
+          endCaptures: { 0: { name: 'meta.brace.round.tsx' } },
+          patterns: [{ include: '#expression' }],
+        },
+        {
+          match: '(\\.)([_$[:alpha:]][_$[:alnum:]]*)',
+          captures: {
+            1: { name: 'punctuation.accessor.auwla' },
+            2: { name: 'support.type.modifier.auwla' },
+          },
+        },
+      ],
+    },
+    {
+      match: '(?<=\\s)(bind)(?=\\s*=|\\s|/?>)',
+      captures: {
+        1: { name: 'entity.other.attribute-name.bind.auwla' },
+      },
+    },
+    {
       begin: '(=)\\s*(\\()',
       beginCaptures: {
         1: { name: 'keyword.operator.assignment.tsx' },

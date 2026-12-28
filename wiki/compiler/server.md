@@ -22,6 +22,18 @@ Running it found two things, both fixed:
   (`valueComponent`, `packages/runtime/src/components.ts`; `packages/server/src/session.ts`); for
   an old compiled root it is the root itself.
 
+## Pages written as text
+
+In a server build each component has a second program, which writes its HTML while it runs
+(`wiki5/text.md` has the design and what it covers). `core/emit/text-component.ts` prints the component's
+setup with the ordinary emitters and joins the two in one function; `core/emit/text.ts` prints its markup,
+the flat programs of markup that keeps nothing, and the calls a view keeps.
+`core/emit/flat-component.ts` decides which components are printed without an instance. When the server's
+code shows that no page streams (`src/server/whole-pages.ts`), the build holds this program alone
+(`core/emit/whole-pages.ts`, `CompileModulesOptions.wholePages`). The runtime's side is
+`runtime/src/text-view.ts`, and the server's `server/src/text-plan.ts`. `tests/delivery/views.test.ts`
+renders every case both ways.
+
 ## What it does
 
 An application with a server has two programs: the client entry's and the server entry's
@@ -131,7 +143,16 @@ What to keep true when changing this path:
 - **The time limit is part of the last step** (`createAnswerLimit(…)(request, answer, finish, fail)`), and
   covers it: a bus send the answer waits for and an `onError` that stalls run out like a handler. Waiting
   requests are a linked list, and the timer never keeps a process running, so nothing is switched on
-  and off around a request.
+  and off around a request. The timer ticks sixteen times within the limit and ticks are the time, since
+  reading the clock for each request cost as much as a promise. Never the saved time of the last tick
+  instead: after a second of busy work it would give a new request a second less.
+- **What a handler returns later is made into a response in that same step** (`finishedLater`,
+  `responseOf`), inside the request's scope, as a value's `toJSON` is the author's code. Middleware is
+  given a response, so with any the response is made before it (`answerOf`).
+- **A route's schemas add no wait of their own** (`route-input.ts`, 2026-12-25). It waits for the body,
+  then checks, handles and answers in one step, and a schema that waits is waited for. As `async`
+  functions they made five promises for a short write. The checked context is a class with all its
+  fields from the start (`CheckedContext`).
 - **The context's `url` and `requestId` are its class's getters** (`RequestContext`, `http-router.ts`,
   2026-12-25). An object with getters of its own took 770 ns to make on Node, more than the rest of a
   request, and 93 on Bun; this takes 63 and 26. So `{ ...context }` has neither of the two
@@ -141,8 +162,20 @@ What to keep true when changing this path:
   upgrade or a live read is only asked for at `/_fn/…` or `/_aw/live`, so other addresses are answered
   without a look (`ws-bun.ts`, and `liveFunctionsOnly` in `graceful.ts`; a backend not made with
   `serve()` may stream live anywhere, so its headers are read).
-- **Finding a route costs next to nothing**, so a table of them made at build time wins nothing. Bun's own
-  (`routes`) was no faster, and slower with a parameter (`bench/server/README.md`).
+- **Finding a route costs next to nothing, making a request's address doesn't.** Bun makes `request.url`
+  when it is read, which costs more than all the router does with it. So the generated Bun host gives
+  Bun the paths that stand for themselves (`hostPaths`, `serve.ts`; `routes`, `delivery.ts`), and Bun says
+  which one it matched (`ServerDispatchOptions.path`). Nothing else is decided there: middleware, methods and
+  the handler are the router's, as for any request. Bun compares a path as it is written, so `//a`,
+  `/%61` and `/x/../a` still come to `fetch`. Paths with a parameter do too: their values are in the
+  address. There are none below a base or with `trustProxy`, where a request's own address isn't the one
+  the routes are for. `compiler/src/server/delivery.test.ts` asks a host with and without them the same
+  things. One answer differs: with a `Host` no address can be made of, a handler that never reads the
+  address runs, and one that does gets the 400 (`failed`, `http-router.ts`).
+- **Every context is frozen**, though it costs a fortieth of a short write: assigning to it is a mistake
+  that fails everywhere (`context.test.ts`).
+- **Tried, and not worth it:** leaving out the request's scope, reading a promise's state another way,
+  parsing less of `Origin`. In one process each looked like a gain, and through a built host none was.
 
 **The Node host** (`@auwla/adapters`, `node-host.ts`, 2026-12-25). Node's `Request` and `Response` were
 most of what its built server cost: a parsed URL, a `Headers`, an abort signal that follows another and
@@ -164,6 +197,44 @@ a stream for each body. `createNodeHost`, which the generated host calls, uses n
 - Two things differ from a real request, on purpose. `//elsewhere/admin` is that path on this host, and
   not `/admin` of another (`targetURL`, also in `toWebRequest`). An answer that fails on its way sends a 500
   without the headers it had set, its cookies among them.
+
+**A page** (2026-12-26). Rendering one was compared with six other frameworks
+(`bench/meta-frameworks/PAGES.md`), and Auwla was sixth. Beside what the compiler does for it
+(`sources.md`, "An app with server functions"), a page now costs only what it uses:
+
+- **A page that waits for its data is one text.** In `resolve` mode nothing is sent before the render is
+  done, so it isn't read through a stream of the render and another of the document
+  (`renderForDocument`). A `<title>` made from loaded data is in the head that is sent.
+- **Its reads of its own functions make no request on Node.** `InnerRequest` keeps what the page asked
+  with, and makes the headers, the signal or a real `Request` when the function reads them, as
+  `NodeRequest` does. A read without a body, and only under the host a build writes.
+  `inner-request.test.ts` does the same things with one and with a real request, and compares.
+- **Its route runtime answers reads itself** (`createRequestRouteRuntime`, `router/src/request-runtime.ts`)
+  and makes the engine, with its history and scrolling, for the first call that needs it, such as
+  `navigate`. `request-runtime.test.ts` reads the same addresses with both.
+- **A guard keeps no records when it has nothing to wait for** (`SourceEvaluation`, `data`), and
+  neither does a scope entered twice (`captureBuildScope(kept)`, `runtime`). Waiting for data that is in
+  memory takes no timer (`TURNS_WITHOUT_TIMER`, `data/src/runtime-lifetime.ts`).
+- **An answer goes to the browser as the text it came as** (`readAnswer` and `answerText`,
+  `data/src/serialization.ts`; `payloadJson`, `render.ts`; 2026-12-27). It isn't made into JSON again, and
+  it is what the browser's own request would have got. That matters where a component edits its data in
+  place (`rows.push(last)`): the browser runs the same component, so sent as the render left it, `last`
+  was there twice. An answer written with spaces, for people, is sent without them. Data that didn't come
+  as an answer (`resource.update`, a page of a list) is still checked property by property
+  (`isJsonTransferValue`): a component may have put a getter or a symbol into it.
+- **A function's value is copied for the page, not made into text and read back** (`answerToPage`,
+  `handler-results.ts`; `jsonCopy`, `json-copy.ts`; 2026-12-27). The copy is what JSON would give,
+  `toJSON`, dates and left out fields included, and shares nothing with the function's objects. The text is
+  made once, for the browser. The response is an ordinary one that also carries both under
+  `Symbol.for('auwla:answer')`: a middleware that reads it, or answers with another, is given or gives
+  JSON. `json-copy.test.ts` compares the copy with `JSON.parse(JSON.stringify(value))`.
+- **A page's id is made when something reads it**, also for its calls to its own functions.
+- **Where the rest of the request around a page goes** (Node, 2026-12-27, of 304 µs): matching the page's
+  function a second time is under 0.2%, and writing the body as Latin-1 saves under 1 µs; about 8% is the
+  system call that sends it.
+- **What is left** is the render itself: components make records of their nodes, are updated once their
+  data is there, and are then written as text. Writing the text at once needs another output from the
+  compiler for the server.
 
 Vite's development server, Vercel and `createNodeHandler` still make real requests (`toWebRequest`), and
 `sendNodeResponse` still sends a text in one write from under `Symbol.for('auwla:body-text')`.
@@ -215,7 +286,10 @@ before any middleware. One that doesn't say is counted as it is read, and the re
 whatever its reader made of the failure. The rest is left unread for the host: Node's adapter reads
 the connection only as the body's reader asks, and lets go of the rest once the answer is sent, so
 the client can read the 413 and keep the connection (`adapters/src/node.ts`). The application also
-gives Bun its `maxRequestBodySize`. A file in a form reaches a function with an `input` schema as a
+gives Bun its `maxRequestBodySize`, and Bun then answers a larger body itself, declared or not,
+whatever the application makes of it. So the generated Bun host says what it reads at most
+(`ServerDispatchOptions.hostBodyLimit`), and the application measures only what a host doesn't: asking
+for `content-length` makes all of a request's headers. A file in a form reaches a function with an `input` schema as a
 `File`. Tests: `packages/server/tests/request-body.test.ts`, `packages/adapters/tests/adapters.test.ts`.
 
 ## Time and size limits
@@ -233,7 +307,8 @@ gives Bun its `maxRequestBodySize`. A file in a form reaches a function with an 
 
 `requestTimeout` races the application's answer at its entry (`application-handler.ts`), so an
 in-memory dispatch isn't timed twice. Every waiting request shares one timer (`createAnswerLimit`),
-set for the oldest of them and not keeping the process alive; a Cloudflare Worker can't share a
+which ticks while any waits and doesn't keep the process alive, so a request is given the limit and at
+most a sixteenth more; a Cloudflare Worker can't share a
 timer between requests, so there each has its own. It bounds the status and headers, not the body: live reads,
 streamed pages and downloads answer at once. The handler isn't aborted: wrapping each request to
 abort its signal costs about 1.4 µs, four times the timer, on every request; its late answer's body
@@ -593,7 +668,7 @@ deployment target is the compiler's, not a bundler plugin's (`../decisions.md`, 
   (`@auwla/adapters/bun`).
 - `vercel-bun` and `vercel-node`: `hostEntryModule` generates a Function handler around the same
   `app.fetch`. The project writes Vercel's Build Output API layout with `writeVercelOutput` and
-  sets the function's runtime to `bun1.4.x` or `nodejs24.x`.
+  sets the function's runtime to `bun1.4.x` or `nodejs26.x`.
   The static files are matched first and the Function receives the original request for SSR and
   server functions. The client shell stays inside the server bundle.
   `@auwla/adapters/vercel` passes Vercel's `waitUntil` to the request context, including upgrades.

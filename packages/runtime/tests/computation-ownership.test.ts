@@ -7,6 +7,7 @@ import {
 import { createWriteBatch } from '../src/write-batch';
 import {
   createApplicationRuntime,
+  getActiveApplicationRuntime,
   getExtensionStore,
   registerEntity,
   runWithApplicationRuntime,
@@ -14,9 +15,9 @@ import {
 } from '../src/kernel';
 
 function currentFrame() {
-  return getExtensionStore<{ current: object | null }>('aw:computation', () => {
-    throw new Error('missing collector');
-  }).current;
+  const collector = getActiveApplicationRuntime().state.computation as { current: object | null } | undefined;
+  if (collector === undefined) throw new Error('missing collector');
+  return collector.current;
 }
 
 it('lends only finished empty frames and restores the enclosing collector', () => {

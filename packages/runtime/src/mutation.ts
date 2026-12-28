@@ -9,6 +9,7 @@ import {
   runInApplicationRuntime,
   type ApplicationRuntime,
   type Entity,
+  type KernelState,
 } from './kernel';
 import { advanceWriteEpoch } from './write-epoch';
 import { recoveryHooks } from './recovery-hooks';
@@ -18,6 +19,8 @@ import { isBuilding, isEffectInvocation } from './build-scope';
 import { tracking, unreported, untracked } from './computation';
 
 const arrayIsArray = Array.isArray;
+const objectProto = Object.prototype;
+const arrayProto = Array.prototype;
 
 interface Root {
   readonly read: () => unknown;
@@ -516,9 +519,21 @@ function stamp(object: object): void {
   if (timed) editedAt.set(object, ++clock);
 }
 
+/** The time a setup is given for its own instead of now (`mutationTimeOf`). */
+let earlier: number | null = null;
+
 export function mutationTime(): number {
   timed = true;
-  return clock;
+  return earlier ?? clock;
+}
+
+/**
+ * `mutationTime` answers `time` until this is given null: for a component whose instance is made
+ * after it was printed (`text-view.ts`, `UnmadeEntry`). It looks at what it was given as of that
+ * print, so its own rules find what an edit since then changed.
+ */
+export function mutationTimeOf(time: number | null): void {
+  earlier = time;
 }
 
 /** Whether an observed edit since `time` changed `value` or data reachable from it. */
@@ -793,9 +808,17 @@ function samePlain(object: object, prior: readonly unknown[]): boolean {
 /** A snapshot's third entry where the object's properties are all it holds. */
 const PLAIN = null;
 
+/** Most objects are one of these, and need not be asked what else they are. */
+function isPlain(object: object, proto: unknown): boolean {
+  return (proto === objectProto || proto === arrayProto) && !ArrayBuffer.isView(object);
+}
+
 function readSnapshot(object: object): unknown[] {
-  const result: unknown[] = [object, Object.getPrototypeOf(object)];
-  if (object instanceof Map) {
+  const proto = Object.getPrototypeOf(object);
+  const result: unknown[] = [object, proto];
+  if (isPlain(object, proto)) {
+    result.push(PLAIN);
+  } else if (object instanceof Map) {
     result.push('map', object.size);
     Map.prototype.forEach.call(object, (value: unknown, key: unknown) => result.push(key, value));
   } else if (object instanceof Set) {
@@ -818,7 +841,8 @@ function readSnapshot(object: object): unknown[] {
   }
   const keys = Reflect.ownKeys(object);
   result.push(keys.length);
-  for (const key of keys) {
+  for (let index = 0; index < keys.length; index++) {
+    const key = keys[index]!;
     const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
     result.push(key, descriptor.enumerable, descriptor.configurable);
     if ('value' in descriptor) result.push(descriptor.writable, descriptor.value);
@@ -837,12 +861,18 @@ interface MutationStore {
 }
 
 function mutationStore(): MutationStore {
-  return getExtensionStore('aw:mutations', () => ({
-    pending: new Set(),
-    unrecovered: new Map(),
-    compiled: [],
-    queued: false,
-  }));
+  const kernelState = getActiveApplicationRuntime().state;
+  let current = kernelState.mutations as MutationStore | undefined;
+  if (current === undefined) {
+    current = {
+      pending: new Set(),
+      unrecovered: new Map(),
+      compiled: [],
+      queued: false,
+    };
+    kernelState.mutations = current;
+  }
+  return current;
 }
 
 function recoverObservation(state: MutationStore, reference: WeakRef<Observation>): void {
@@ -901,11 +931,11 @@ export function resumeMutations(): void {
 export function captureMutationScope(): () => void {
   const state = mutationStore();
   const pending = state.pending;
-  const before = new Set(pending);
+  const before = pending.size === 0 ? undefined : new Set(pending);
   const depth = state.compiled.length;
   return () => {
     for (const reference of pending) {
-      if (!before.has(reference)) {
+      if (before?.has(reference) !== true) {
         recoverObservation(state, reference);
       }
     }
@@ -1041,6 +1071,18 @@ recoveryHooks.touchedByForeign = makeTouchable;
 recoveryHooks.noteOutsideCaller = noteOutsideCaller;
 recoveryHooks.resumeMutations = resumeMutations;
 recoveryHooks.captureMutations = captureMutationScope;
+recoveryHooks.hasPendingMutations = (kernelState?: KernelState): boolean => {
+  const state = (kernelState !== undefined
+    ? kernelState.mutations
+    : getActiveApplicationRuntime().state.mutations) as MutationStore | undefined;
+  return state !== undefined && (state.pending.size > 0 || state.compiled.length > 0);
+};
+recoveryHooks.restoreEmptyMutations = (): void => {
+  const state = getActiveApplicationRuntime().state.mutations as MutationStore | undefined;
+  if (state === undefined) return;
+  for (const reference of state.pending) recoverObservation(state, reference);
+  closeAbove(state.compiled, 0);
+};
 
 /**
  * The native promise an `async` function returns. Only that: a data value such as a
@@ -1169,14 +1211,16 @@ function noteOutsideCaller(): void {
 }
 /**
  * The live application runtimes. Each is told what changed: any of them may read touchable data,
- * a package's object included, whichever runtime first made it touchable.
+ * a package's object included, whichever runtime first made it touchable. An array, not a `Set`,
+ * which would keep finished server renders alive (`pendingResets`, `build-scope.ts`).
  */
-const liveRuntimes = new Set<ApplicationRuntime>([getActiveApplicationRuntime()]);
+const liveRuntimes: ApplicationRuntime[] = [getActiveApplicationRuntime()];
 onRuntimeCreated((runtime) => {
-  liveRuntimes.add(runtime);
+  liveRuntimes.push(runtime);
 });
 onRuntimeDisposed((runtime) => {
-  liveRuntimes.delete(runtime);
+  const at = liveRuntimes.lastIndexOf(runtime);
+  if (at >= 0) liveRuntimes.splice(at, 1);
 });
 /** A module's package imports and globals no host defines, and what they held when last read. */
 interface ForeignSource {
@@ -1419,7 +1463,8 @@ function compareAndReport(references: Iterable<WeakRef<object>>, everything: boo
   }
   if (changed.size === 0) return;
   for (const object of changed) stamp(object);
-  for (const runtime of liveRuntimes) {
+  // Copied: what an application runs when it hears of a change can start or end one.
+  for (const runtime of [...liveRuntimes]) {
     runInApplicationRuntime(runtime, () => notifyAliases({ one: null, many: changed }, { kind: 'unknown' }));
   }
 }
@@ -2284,6 +2329,15 @@ export function mergeFields(
     if (key !== false) mutationTarget(current, key, notify).value = next[key];
   }
   return current;
+}
+
+/**
+ * Whether `mergeFields` has an object to keep. One that waited for a source has not been made, so
+ * the fields that are computed once are computed with it: `{ user, at: 1 }` lost `at` before
+ * 2026-12-27 when `user` loaded.
+ */
+export function hasFields(current: unknown): boolean {
+  return isPlainObject(current);
 }
 
 function isPlainObject(value: unknown): boolean {

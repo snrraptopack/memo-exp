@@ -10,9 +10,10 @@
  * - **Loading:** each module the program compiled is loaded from its output, with its source map;
  *   modules that exist only in the build (`./.auwla/…`, companion outputs) are resolved by
  *   probing a relative import as the compiler does.
- * - **Edits:** `hotUpdate` gives the edited file to `application.update()`, once per change for
- *   both environments, and invalidates exactly the outputs that changed in each. A dev build is
- *   compiled with `hot`, so a module exporting only components replaces its live instances.
+ * - **Edits:** `hotUpdate` gives the edited file to the application, once per change for both
+ *   environments, and invalidates exactly the outputs that changed in each. The page gets the
+ *   browser's as soon as they compiled, and the server's program follows (`programs.ts`). A dev
+ *   build is compiled with `hot`, so a module exporting only components replaces its live instances.
  * - **Errors** go to Vite with their file, line and column, and the edit that fixes them sends an
  *   update even when the output is the one before the error.
  * - **Delivery:** the server's document and files come from `virtual:auwla/integration`:
@@ -30,7 +31,7 @@ import {
   BUILD_REPORT_FILE, buildReport, checkBudget, clearBuiltServer, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hasWranglerConfig, hostEntryModule, importCandidates,
   initialPage, isSourcePath, isVercelRuntime, languageExtensions, nativePackages, normalizeProjectPath, pageFiles, projectPath, requireClientEntry,
   standaloneDeliveryModule, VERCEL_HANDLER, writeBuiltServer, writeCloudflareStaticOutput, writeLinkedTypes, writeVercelOutput, writeVercelStaticOutput,
-  type Application, type ApplicationBuild, type ApplicationUpdate, type BundleFile, type CompileError, type DeliveryOptions, type ProjectBuild,
+  type ApplicationBuild, type ApplicationUpdate, type BundleFile, type ClientUpdate, type CompileError, type DeliveryOptions, type ProjectBuild,
   type SourceLanguage,
 } from '@auwla/compiler';
 import type { AuwlaViteOptions } from './options';
@@ -43,6 +44,7 @@ import { registerClientStyles } from './dev-assets';
 import { longPath } from './paths';
 import { viteHost, type ViteResolver } from './host';
 import { openEditor, openEditorEndpoint } from './open-editor';
+import { createPrograms, type Edit, type Programs } from './programs';
 import { createServerFiles, hideServerFiles, refuseServerFile, type ServerFiles } from './server-files';
 
 /** Packages whose subpaths share state: prebundling them would give the app a second copy. */
@@ -56,6 +58,13 @@ const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', '@a
  * stay bundled, as Vite intends. The host adapters are bundled on purpose (`noExternal`).
  */
 const FRAMEWORK_SERVER_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', '@auwla/server'];
+
+/**
+ * What `.auwla` files import without the author writing it (`@click.debounce(300)`). A browser gets
+ * it as it is: found only when a page first uses a modifier, prebundling it would reload that page.
+ * A server bundles it, so nothing the author never installed has to be there where it runs.
+ */
+const EVENTS_PACKAGE = '@auwla/events';
 
 type Side = 'client' | 'server';
 
@@ -80,20 +89,20 @@ export function auwla(options: AuwlaViteOptions): Plugin {
   let devServer: ViteDevServer | undefined;
   /** What the dev server keeps to itself, when the app has a server. */
   let serverFiles: ServerFiles | undefined;
-  let application: Application | undefined;
   /** How the host resolves aliases: set by the hook that starts a build or an update. */
   let resolver: ViteResolver | null = null;
-  let building: Promise<ApplicationBuild> | null = null;
-  /** Pending change results, shared by the client and SSR hooks for each watcher event. */
-  const updates = new Map<string, Promise<ApplicationUpdate>>();
+  /** What the dev server compiled last, and the edits since. */
+  let programs: Programs | undefined;
+  /** Each watcher event's edit, shared by the client and SSR hooks, and whether the page got it first. */
+  const updates = new Map<string, { readonly edit: Edit; sentFirst: boolean }>();
   /** Environments whose last update failed: their next one must send an update. */
   const failedEnvironments = new Set<string>();
   /** The built client's delivery, set between the client and server builds of `buildApp`. */
   let productionDelivery: DeliveryOptions | undefined;
   /** The client's output folder relative to the server's, which each server chunk is pointed at. */
   let clientFolder = 'client';
-  /** The stylesheets each lazily loaded route component's client chunk brings, by its key. */
-  let clientRouteStyles: Record<string, string[]> | undefined;
+  /** The stylesheets each lazily loaded route component's client chunk brings, and its scripts, by its key. */
+  let clientRouteFiles: { readonly styles: Record<string, string[]>; readonly scripts: Record<string, string[]> } | undefined;
   /** The native packages the app depends on, found when Vite reads the config. */
   let nativeNames: readonly string[] = [];
 
@@ -109,6 +118,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       return serverEntry === undefined || config === undefined ? serverEntry : resolve(config.root, serverEntry);
     },
     nativeDevelopment: false,
+    serverBehind: () => programs?.catchUp(),
     // The compiler builds on the first request; `types` asks for the build, whose declarations
     // `withDeclarations` writes.
     writeDeclarations: async () => {
@@ -132,9 +142,16 @@ export function auwla(options: AuwlaViteOptions): Plugin {
   }
 
   function built(): Promise<ApplicationBuild> {
-    if (application === undefined) throw new Error('auwla: used before Vite resolved its config');
-    building ??= application.build().then(afterBuild);
-    return building;
+    return programsOf().built();
+  }
+
+  function programsOf(): Programs {
+    if (programs === undefined) throw new Error('auwla: used before Vite resolved its config');
+    return programs;
+  }
+
+  function programOf(environment: string): Promise<ProjectBuild | undefined> {
+    return programsOf().program(sideOf(environment));
   }
 
   /** What follows each build or update: its warnings, its declarations, and the dev server's page styles. */
@@ -225,10 +242,6 @@ export function auwla(options: AuwlaViteOptions): Plugin {
     await writeFile(file, text);
   }
 
-  function programOf(build: ApplicationBuild, environment: string): ProjectBuild | undefined {
-    return sideOf(environment) === 'server' ? build.server : build.client;
-  }
-
   /** Resolution through a hook's plugin context, past this plugin. */
   function contextResolver(context: { resolve: (id: string, importer?: string, options?: { skipSelf?: boolean }) => Promise<{ id: string } | null> }): ViteResolver {
     return async (specifier, importer) => (await context.resolve(specifier, importer, { skipSelf: true }))?.id ?? null;
@@ -259,12 +272,61 @@ export function auwla(options: AuwlaViteOptions): Plugin {
   }
 
   /** Whether an edit to this project path can change the application. */
-  function concerns(path: string, build: ApplicationBuild, type: 'create' | 'update' | 'delete'): boolean {
+  async function concerns(path: string, type: 'create' | 'update' | 'delete'): Promise<boolean> {
     if (!isSourcePath(path, languages) || path.includes('/node_modules/')) return false;
     // A new or deleted file can change where any import points.
     if (type !== 'update') return true;
-    if (build.client.modules.includes(path) || build.server?.modules.includes(path) === true) return true;
-    return serverFolder !== undefined && path.startsWith(`${normalizeProjectPath(serverFolder)}/`);
+    if (serverFolder !== undefined && path.startsWith(`${normalizeProjectPath(serverFolder)}/`)) return true;
+    return programsOf().reads(path);
+  }
+
+  /**
+   * Whether the page may have this edit before the server's program is compiled (`programs.ts`):
+   * the browser's program changed and compiled, the dev server runs the server itself and can be
+   * told later, and no error is on the page that the server's half may keep there.
+   */
+  function goesFirst(update: ClientUpdate, type: 'create' | 'update' | 'delete'): boolean {
+    return api.serverChanged !== undefined && type === 'update' && failedEnvironments.size === 0
+      && update.build.ok && update.changed.length > 0;
+  }
+
+  /** The server's half of an edit the page already has. */
+  function serverCompiled(update: ApplicationUpdate, timestamp: number): void {
+    const server = update.build.server;
+    if (server === undefined || devServer === undefined) return;
+    const { client, ssr } = devServer.environments;
+    tellServerBuild(server);
+    if (!server.ok) {
+      failedEnvironments.add('ssr');
+      showServerError(client, server.error);
+      return;
+    }
+    // An error this half brought, corrected by a later edit the page also had first. An update
+    // without modules only takes Vite's overlay away.
+    if (failedEnvironments.size > 0) {
+      failedEnvironments.clear();
+      client.hot.send({ type: 'update', updates: [] });
+    }
+    const changed = [...update.server?.changed ?? [], ...update.server?.removed ?? []];
+    if (changed.length > 0 && ssr !== undefined) api.serverChanged?.(invalidate(ssr, changed, timestamp), timestamp);
+  }
+
+  function tellServerBuild(server: ProjectBuild | undefined): void {
+    api.serverBuildFailed?.(server?.ok === false ? viteError(server.error, fileOf(server.error.path)) : undefined);
+  }
+
+  /**
+   * A server-only file broke (a server function, a page it renders): the browser's own build is
+   * fine, but the overlay is where the developer looks. The open page keeps working; the fix
+   * reloads it, through the recovery in `hotUpdate`.
+   */
+  function showServerError(client: DevEnvironment, error: CompileError): void {
+    failedEnvironments.add(client.name);
+    const failure = viteError(error, fileOf(error.path));
+    client.hot.send({ type: 'error', err: {
+      message: failure.message, stack: '', id: failure.id, plugin: 'auwla',
+      ...(failure.loc === undefined ? {} : { loc: failure.loc }),
+    } });
   }
 
   /**
@@ -305,7 +367,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       // Where each server chunk lands is known only when it renders (`renderChunk`).
       clientRoot: clientRootPlaceholder,
       ...(api.cloudflareAssetsBinding === undefined ? {} : { assetsBinding: api.cloudflareAssetsBinding }),
-      ...(clientRouteStyles === undefined ? {} : { routeStyles: clientRouteStyles }),
+      ...(clientRouteFiles === undefined ? {} : { routeStyles: clientRouteFiles.styles, routeScripts: clientRouteFiles.scripts }),
     };
     await builder.build(ssr);
     if (vercel) {
@@ -370,9 +432,9 @@ export function auwla(options: AuwlaViteOptions): Plugin {
             ...(runtime === 'cloudflare' ? {} : {
               ssr: {
                 resolve: vercel && command === 'build' ? { noExternal: true } : {
-                  noExternal: ['@auwla/adapters'],
+                  noExternal: ['@auwla/adapters', EVENTS_PACKAGE],
                   // A native package is compiled as source, so it is never an import.
-                  ...(command === 'build' ? { external: FRAMEWORK_SERVER_PACKAGES.filter(name => !nativeNames.includes(name)) } : {}),
+                  external: FRAMEWORK_SERVER_PACKAGES.filter(name => !nativeNames.includes(name)),
                 },
                 build: {
                   outDir: vercel ? 'dist/vercel' : 'dist',
@@ -390,14 +452,14 @@ export function auwla(options: AuwlaViteOptions): Plugin {
             }),
           },
         }),
-        optimizeDeps: { exclude: [...STATEFUL_PACKAGES, ...nativeNames] },
+        optimizeDeps: { exclude: [...STATEFUL_PACKAGES, EVENTS_PACKAGE, ...nativeNames] },
       };
     },
 
     configEnvironment(name) {
       if (name !== 'client' && name !== 'ssr') return;
       // Scan authored JSX without a React runtime import: this plugin compiles it.
-      return { optimizeDeps: { exclude: [...STATEFUL_PACKAGES, ...nativeNames], rolldownOptions: { transform: { jsx: 'preserve' as const } } } };
+      return { optimizeDeps: { exclude: [...STATEFUL_PACKAGES, EVENTS_PACKAGE, ...nativeNames], rolldownOptions: { transform: { jsx: 'preserve' as const } } } };
     },
 
     applyToEnvironment(environment) {
@@ -406,7 +468,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
     configResolved(resolved) {
       config = resolved;
-      application = createApplication({
+      const application = createApplication({
         ...compileOptions(options),
         ...(languages === undefined ? {} : { languages }),
         // Vite's `base`, when it is a path: the router reads routes below it and links carry it.
@@ -425,6 +487,11 @@ export function auwla(options: AuwlaViteOptions): Plugin {
         }),
         host: viteHost(resolved.root, () => resolver, languages, resolved.cacheDir),
       });
+      programs = createPrograms(application, {
+        afterBuild,
+        serverCompiled,
+        failed: (error) => resolved.logger.error(`auwla: the server's program could not be compiled: ${String(error)}`),
+      });
     },
 
     configureServer(server) {
@@ -432,8 +499,8 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       api.openEditor = openEditor({
         root: server.config.root,
         async modules() {
-          const { client } = await built();
-          return new Set(client.ok ? Object.keys(client.authoredLengths) : []);
+          const client = await programOf('client');
+          return new Set(client?.ok ? Object.keys(client.authoredLengths) : []);
         },
         launcher() {
           const url = server.resolvedUrls?.local[0];
@@ -452,8 +519,8 @@ export function auwla(options: AuwlaViteOptions): Plugin {
           ],
           builtClient: resolve(root, environments.client!.build.outDir),
           async browserFiles() {
-            const { client } = await built();
-            return new Set(client.ok ? Object.keys(client.authoredLengths).map(fileOf) : []);
+            const client = await programOf('client');
+            return new Set(client?.ok ? Object.keys(client.authoredLengths).map(fileOf) : []);
           },
         });
         server.middlewares.use(hideServerFiles(server, serverFiles));
@@ -491,7 +558,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
     buildStart() {
       // Each environment's `vite build`, and each dev server, compiles anew, resolving through
       // its own context.
-      building = null;
+      programs?.restart();
       resolver = contextResolver(this);
     },
 
@@ -506,7 +573,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       if (config?.command === 'serve' && filename.endsWith('.css') && isAbsolute(filename)) {
         // Direct SSR stylesheet links can arrive before Vite has seen their JS importer.
         resolver ??= contextResolver(this);
-        const program = programOf(await built(), this.environment.name);
+        const program = await programOf(this.environment.name);
         if (!program?.ok) return null;
         const candidates = [pathOf(filename)];
         if (filename.startsWith('/')) candidates.push(pathOf(fileOf('.' + filename)));
@@ -517,7 +584,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
       // A relative import from a compiled module may name one that exists only in the build.
       resolver ??= contextResolver(this);
-      const program = programOf(await built(), this.environment.name);
+      const program = await programOf(this.environment.name);
       if (program === undefined || !program.ok) return null;
       const from = pathOf(importer);
       // A static page links its CSS directly from HTML after its script is removed.
@@ -553,7 +620,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       if (id.startsWith('\0') || (!cssAsset && (id.includes('?') || !isSourcePath(id, languages)))) return null;
 
       resolver ??= contextResolver(this);
-      const program = programOf(await built(), this.environment.name);
+      const program = await programOf(this.environment.name);
       if (program === undefined) return null;
       const path = pathOf(id);
       if (!program.ok) {
@@ -608,9 +675,9 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
     /**
      * A route component that loads with its route has a chunk of its own, which brings its
-     * stylesheets only when it runs. The server links them on a page it renders
-     * (`@auwla/server`, `route-styles.ts`): here each chunk's CSS is found, with the CSS
-     * of the chunks it imports, under the key the compiler gave the component.
+     * stylesheets only when it runs, and which the browser asks for only then. The server links
+     * both on a page it renders (`@auwla/server`, `route-styles.ts`): here each chunk's files are
+     * found, with those of the chunks it imports, under the key the compiler gave the component.
      */
     async generateBundle(_options, bundle) {
       if (this.environment.name !== 'client' || serverEntry === undefined) return;
@@ -620,14 +687,17 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
       const chunks = Object.values(bundle).filter((output) => output.type === 'chunk');
       const styles: Record<string, string[]> = {};
+      const scripts: Record<string, string[]> = {};
       for (const [key, module] of Object.entries(components)) {
         const file = fileOf(module);
         const chunk = chunks.find((candidate) => candidate.facadeModuleId !== null && normalizePath(candidate.facadeModuleId) === file);
         if (chunk === undefined) continue;
-        const hrefs = chunkStyles(chunk, chunks).map((fileName) => `${config!.base}${fileName}`);
-        if (hrefs.length > 0) styles[key] = hrefs;
+        const files = chunkFiles(chunk, chunks);
+        const hrefs = (names: readonly string[]): string[] => names.map((fileName) => `${config!.base}${fileName}`);
+        scripts[key] = hrefs(files.scripts);
+        if (files.styles.length > 0) styles[key] = hrefs(files.styles);
       }
-      clientRouteStyles = styles;
+      clientRouteFiles = { styles, scripts };
     },
 
     /**
@@ -679,48 +749,47 @@ export function auwla(options: AuwlaViteOptions): Plugin {
     },
 
     async hotUpdate(update) {
-      if (application === undefined || building === null) return;
+      if (programs === undefined || !programs.started) return;
       const environment = this.environment.name;
       const path = pathOf(update.file);
       const key = `${update.timestamp}\0${path}`;
-      let pending = updates.get(key);
-      if (pending === undefined) {
-        const before = await building.catch(() => null);
-        if (before === null || !concerns(path, before, update.type)) return;
-
+      let shared = updates.get(key);
+      if (shared === undefined) {
+        // A build that threw left nothing to update: the next request builds.
+        if (!await concerns(path, update.type).catch(() => false)) return;
         resolver = environmentResolver(this.environment);
-        pending = application.update([path]).then(async (done) => {
-          // Once, before either environment reacts: a page that reloads after a fix must not
-          // meet the error the server build just cleared.
-          const server = done.build.server;
-          api.serverBuildFailed?.(server?.ok === false ? viteError(server.error, fileOf(server.error.path)) : undefined);
-          return { ...done, build: await afterBuild(done.build) };
-        });
-        updates.set(key, pending);
-        building = pending.then((done) => done.build);
+        shared = { edit: programs.edit([path]), sentFirst: false };
+        updates.set(key, shared);
       }
 
       // Vite runs the client hook before SSR for each change, but another save can run
       // between them. The compiler only reports each output diff once.
       if (environment === 'ssr') updates.delete(key);
-      const result = await pending;
-      const program = programOf(result.build, environment);
-      if (program === undefined) return [];
+      const { edit } = shared;
+      if (sideOf(environment) === 'client') {
+        const client = await edit.client;
+        if (goesFirst(client, update.type)) {
+          shared.sentFirst = true;
+          programs.sendFirst(edit, update.timestamp);
+          return invalidate(this.environment, [...client.changed, ...client.removed], update.timestamp);
+        }
+      }
+      // The server's program tells its own changes once it is compiled (`serverCompiled`).
+      if (shared.sentFirst) return [];
+
+      const result = await programs.complete(edit);
       const serverProgram = result.build.server;
+      // Before either environment reacts: a page that reloads after a fix must not meet the
+      // error the server build just cleared.
+      tellServerBuild(serverProgram);
+      const program = sideOf(environment) === 'server' ? serverProgram : result.build.client;
+      if (program === undefined) return [];
       if (!program.ok) {
         failedEnvironments.add(environment);
         throw viteError(program.error, fileOf(program.error.path));
       }
-      // A server-only file broke (a server function, a page it renders): the browser's own build
-      // is fine, but the overlay is where the developer looks. The open page keeps working; the fix
-      // reloads it, through the recovery below.
       if (sideOf(environment) === 'client' && serverProgram?.ok === false) {
-        failedEnvironments.add(environment);
-        const failure = viteError(serverProgram.error, fileOf(serverProgram.error.path));
-        this.environment.hot.send({ type: 'error', err: {
-          message: failure.message, stack: '', id: failure.id, plugin: 'auwla',
-          ...(failure.loc === undefined ? {} : { loc: failure.loc }),
-        } });
+        showServerError(this.environment, serverProgram.error);
         return [];
       }
 
@@ -753,8 +822,8 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
 type BundleChunk = { readonly fileName: string; readonly imports: readonly string[]; readonly viteMetadata?: { readonly importedCss: ReadonlySet<string> } };
 
-/** The CSS files a chunk brings, and those of the chunks it imports statically, once each. */
-function chunkStyles(chunk: BundleChunk, chunks: readonly BundleChunk[]): string[] {
+/** A chunk's script and CSS files, and those of the chunks it imports statically, once each. */
+function chunkFiles(chunk: BundleChunk, chunks: readonly BundleChunk[]): { readonly scripts: readonly string[]; readonly styles: readonly string[] } {
   const styles: string[] = [];
   const seen = new Set<string>();
   const visit = (current: BundleChunk): void => {
@@ -769,7 +838,7 @@ function chunkStyles(chunk: BundleChunk, chunks: readonly BundleChunk[]): string
     }
   };
   visit(chunk);
-  return styles;
+  return { scripts: [...seen], styles };
 }
 
 function sideOf(environment: string): Side {

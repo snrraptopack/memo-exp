@@ -8,7 +8,7 @@
  */
 import { getEntity, getExtensionStore, registerEntity, unregisterSubtree, type Entity } from './kernel';
 import { cleanup, ownCleanup } from './cleanup';
-import { mountRef, type RefValue } from './refs';
+import { mountRef, refreshRef, type RefValue } from './refs';
 import { patchDomProps } from './dom-props';
 import { cloneTemplate, createTemplateCache } from './markup';
 import { rendersViews } from './view';
@@ -16,6 +16,7 @@ import { serverViews } from './view-bridge';
 import { createContentHolder } from './content-holder';
 import { createComputation } from './computation';
 import { mutationTime } from './mutation';
+import { setSelectValue } from './setters';
 import { createWriteBatch } from './write-batch';
 import { createBuildScope } from './build-scope';
 import { aliasRoot, registerRootFactory, rootFactoryStore } from './mount-core';
@@ -170,11 +171,22 @@ export interface ComponentHooks {
   mount(component: Function, instance: ComponentMount): unknown;
   /** Records the current authored sites of a native host value. */
   host(element: Element, anchor: Text, props: Record<PropertyKey, unknown>): void;
+  /** What a state of the instance `id` starts from (`keepState`). */
+  state(id: string, slot: string, initial: unknown, read: () => unknown): unknown;
 }
 let hooks: ComponentHooks | null = null;
 
 export function installComponentHooks(installed: ComponentHooks): void {
   hooks = installed;
+}
+
+/**
+ * In a development build, a component's `let count = 0` starts from this: `initial`, or what the
+ * state held when an edit replaced the instance (`compiler/src/features/hot/kept-state.ts`).
+ * `slot` is the component's key and the declaration as written; `read` gives the state's value.
+ */
+export function keepState<T>(id: string, slot: string, initial: T, read: () => T): T {
+  return hooks === null ? initial : hooks.state(id, slot, initial, read) as T;
 }
 
 /** Keep calling-convention metadata outside authored functions and objects. */
@@ -329,6 +341,125 @@ function fieldMode(values: readonly unknown[]): boolean | string {
   return typeof mode === 'string' ? mode : mode === true;
 }
 
+/** Shared contract with `@auwla/events`'s `pipe()` for component-owned event pipelines. */
+const EVENT_PIPE = Symbol.for('auwla.eventPipe');
+
+export interface EventPipeHandle {
+  readonly event: string;
+  readonly invoke: Function;
+  update(next: EventPipeDescriptor): void;
+  dispose(): void;
+}
+
+interface EventPipeDescriptor {
+  readonly event: string;
+  create(): EventPipeHandle;
+}
+
+/**
+ * Set by `pipe()` once it made one. Until then no prop can hold a pipeline, and looking through
+ * every prop of every component, at each mount and update, would be work for nothing.
+ */
+const EVENT_PIPES_MADE = Symbol.for('auwla.eventPipesMade');
+
+function eventPipesMade(): boolean {
+  return (globalThis as { [EVENT_PIPES_MADE]?: true })[EVENT_PIPES_MADE] === true;
+}
+
+function eventPipeOf(value: unknown): EventPipeDescriptor | undefined {
+  if (typeof value !== 'function') return undefined;
+  return (value as Function & { [EVENT_PIPE]?: EventPipeDescriptor })[EVENT_PIPE];
+}
+
+function bindSingleEventPipe(
+  pipes: Map<string, EventPipeHandle> | null,
+  key: string,
+  value: unknown,
+): { pipes: Map<string, EventPipeHandle> | null; value: unknown } {
+  const desc = eventPipeOf(value);
+  if (desc === undefined) {
+    const existing = pipes?.get(key);
+    if (existing !== undefined) {
+      existing.dispose();
+      pipes!.delete(key);
+    }
+    return { pipes, value };
+  }
+  const map = pipes ?? new Map<string, EventPipeHandle>();
+  const existing = map.get(key);
+  if (existing !== undefined && existing.event === desc.event) {
+    existing.update(desc);
+    return { pipes: map, value: existing.invoke };
+  }
+  existing?.dispose();
+  const handle = desc.create();
+  map.set(key, handle);
+  return { pipes: map, value: handle.invoke };
+}
+
+export function bindEventPipes(
+  pipes: Map<string, EventPipeHandle> | null,
+  props: unknown,
+  directCall = false,
+): { pipes: Map<string, EventPipeHandle> | null; props: unknown } {
+  if (directCall || typeof props !== 'object' || props === null) {
+    if (pipes !== null && pipes.size > 0) {
+      for (const handle of pipes.values()) handle.dispose();
+      pipes.clear();
+    }
+    return { pipes, props };
+  }
+  if (pipes === null && !eventPipesMade()) return { pipes, props };
+  const record = props as Props;
+  let map = pipes;
+  let cloned: Props | null = null;
+  let seen: Set<string> | null = null;
+
+  for (const key of Object.keys(record)) {
+    // Inspect own data descriptors without invoking getters on authored props objects.
+    const propDesc = Object.getOwnPropertyDescriptor(record, key);
+    if (propDesc === undefined || !('value' in propDesc)) continue;
+    const desc = eventPipeOf(propDesc.value);
+    if (desc === undefined) continue;
+    if (map === null) map = new Map<string, EventPipeHandle>();
+    if (cloned === null) {
+      cloned = Object.defineProperties({}, Object.getOwnPropertyDescriptors(record)) as Props;
+    }
+    if (pipes !== null && seen === null) seen = new Set<string>();
+    seen?.add(key);
+
+    const existing = map.get(key);
+    if (existing !== undefined && existing.event === desc.event) {
+      existing.update(desc);
+      cloned[key] = existing.invoke;
+    } else {
+      existing?.dispose();
+      const handle = desc.create();
+      map.set(key, handle);
+      cloned[key] = handle.invoke;
+    }
+  }
+
+  if (pipes !== null && pipes.size > 0) {
+    for (const [key, handle] of pipes) {
+      if (seen === null || !seen.has(key)) {
+        handle.dispose();
+        pipes.delete(key);
+      }
+    }
+  }
+
+  return { pipes: map, props: cloned ?? props };
+}
+
+export function disposeEventPipes(pipes: Map<string, EventPipeHandle> | null): void {
+  if (pipes === null || pipes.size === 0) return;
+  for (const handle of pipes.values()) {
+    handle.dispose();
+  }
+  pipes.clear();
+}
+
 /** A compiled mount needs its own cell and lifetime, but the render program
  * always calls update and dispose on the entry that owns them. */
 class ComponentEntry implements RenderEntry {
@@ -338,6 +469,7 @@ class ComponentEntry implements RenderEntry {
     private readonly cell: PropsCell,
     private fieldsOnly: boolean | string,
     private fieldTime: number,
+    private pipes: Map<string, EventPipeHandle> | null,
   ) {}
 
   update(next: readonly unknown[]): void {
@@ -345,20 +477,25 @@ class ComponentEntry implements RenderEntry {
     if (typeof nextFields === 'string' && this.fieldsOnly === nextFields && hooks === null) {
       // The generated receiver compares this own field with the last
       // parent value. A possible edit still needs its normal checks.
+      const bound = bindSingleEventPipe(this.pipes, nextFields, next[0]);
+      this.pipes = bound.pipes;
       const props = this.cell.value as Props;
       const time = mutationTime();
-      if (time === this.fieldTime && sameValue(props[nextFields], next[0])) return;
+      if (time === this.fieldTime && sameValue(props[nextFields], bound.value)) return;
       // A failed receiver must be retried. Work during delivery may also
       // advance the clock, so only remember the time from before the call.
       this.fieldTime = -1;
-      props[nextFields] = next[0];
+      props[nextFields] = bound.value;
       this.cell.set(props, this.cell.arguments);
       this.fieldTime = time;
       return;
     }
     this.fieldTime = -1;
-    const props = typeof nextFields === 'string' ? { [nextFields]: next[0] } : next[0];
+    const rawProps = typeof nextFields === 'string' ? { [nextFields]: next[0] } : next[0];
     const args = next[1] as readonly unknown[] | undefined;
+    const bound = bindEventPipes(this.pipes, rawProps, args !== undefined);
+    this.pipes = bound.pipes;
+    const props = bound.props;
     // A JSX call builds a new props object each time. Keep the one the
     // child holds while its fields are the same. Direct call arguments
     // are authored values, compared by identity.
@@ -372,6 +509,7 @@ class ComponentEntry implements RenderEntry {
   }
 
   dispose(): void {
+    disposeEventPipes(this.pipes);
     unregisterSubtree(this.id);
   }
 }
@@ -396,17 +534,21 @@ function componentProgram(
   }
 
   program = {
+    component,
     mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
       const id = childId(owner);
       const fieldsOnly = fieldMode(values);
-      const props = typeof fieldsOnly === 'string' ? { [fieldsOnly]: values[0] } : values[0];
-      const cell = createPropsCell(props, values[1] as readonly unknown[] | undefined, values[2]);
+      const rawProps = typeof fieldsOnly === 'string' ? { [fieldsOnly]: values[0] } : values[0];
+      const args = values[1] as readonly unknown[] | undefined;
+      const bound = bindEventPipes(null, rawProps, args !== undefined);
+      const props = bound.props;
+      const cell = createPropsCell(props, args, values[2]);
       const parent = owner.entity?.id ?? null;
       const fieldTime = typeof fieldsOnly === 'string' ? mutationTime() : -1;
       const nodes = nodesOf(hooks === null
         ? component(id, parent, cell, owner.namespace)
         : hooks.mount(component, { id, parent, cell, namespace: owner.namespace }));
-      return new ComponentEntry(nodes, id, cell, fieldsOnly, fieldTime);
+      return new ComponentEntry(nodes, id, cell, fieldsOnly, fieldTime, bound.pipes);
     },
   };
   componentPrograms.set(component, program);
@@ -420,6 +562,7 @@ function componentProgram(
  */
 function nativeComponentProgram(component: Function): RenderProgram {
   return {
+    native: component,
     mount(initial: readonly unknown[], owner: RenderOwner): RenderEntry {
       const id = childId(owner);
       let values = initial;
@@ -431,15 +574,19 @@ function nativeComponentProgram(component: Function): RenderProgram {
       // What it shows goes before a text in a fragment; on a server, into a view of that text.
       const [content, contentNodes] = createContentHolder({ ...owner, id, entity, batch });
 
+      let pipes: Map<string, EventPipeHandle> | null = null;
       function render(): void {
         const frame = scope.enter(() => {
           if (!mounted && getEntity(id) === entity) {
+            disposeEventPipes(pipes);
             unregisterSubtree(id);
           }
         });
         computation.begin();
         const args = values[1] as readonly unknown[] | undefined;
-        const output = Reflect.apply(component, undefined, args ?? [values[0]]);
+        const bound = bindEventPipes(pipes, values[0], args !== undefined);
+        pipes = bound.pipes;
+        const output = Reflect.apply(component, undefined, args ?? [bound.props]);
         computation.end();
         content.write(output);
         scope.leave(frame);
@@ -447,6 +594,7 @@ function nativeComponentProgram(component: Function): RenderProgram {
 
       registerEntity(entity);
       cleanup(id, () => {
+        disposeEventPipes(pipes);
         computation.dispose();
         content.dispose();
       });
@@ -477,8 +625,9 @@ function hostProgram(tag: string): RenderProgram {
   // clones (`viewElement`): one creation each, numbered alike, as a compiled element is.
   const template = createTemplateCache([[tag, 0, '']]);
   program = {
+    host: tag,
     mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
-      const svg = owner.namespace === 'svg' || tag === 'svg';
+      const svg =owner.namespace === 'svg' || tag === 'svg';
       const namespace = svg ? 'svg' : 'html';
       let element: Element;
       // The child's anchor in a browser; a server's view holds the child as a region in hole 1.
@@ -519,13 +668,19 @@ function hostProgram(tag: string): RenderProgram {
         // Hot replacement's (`hot.ts`), which a server build never has.
         if (anchor !== null) hooks?.host(element, anchor, attributes);
         content.write(children);
+        // The value was written before the options it selects were there.
+        if (tag === 'select' && Object.hasOwn(attributes, 'value')) {
+          setSelectValue(element as HTMLSelectElement, attributes.value);
+        }
       };
       apply(values[0]);
-      const releaseRef = ownCleanup(owner.entity?.id ?? owner.id, mountRef(element, asProps(values[0]).ref as RefValue<Element>));
+      const { ref } = asProps(values[0]);
+      const releaseRef = ownCleanup(owner.entity?.id ?? owner.id, mountRef(element, ref as RefValue<Element>));
       return {
         nodes: [node],
         update(next) {
           apply(next[0]);
+          refreshRef(ref, asProps(next[0]).ref);
         },
         dispose() {
           releaseRef();

@@ -1,6 +1,6 @@
 # JSX+ language extension specification
 
-Version: **0.1-draft**, revision **12**. Initial core profile. Created: 2026-11-11.
+Version: **0.1-draft**, revision **15**. Initial core profile. Created: 2026-11-11.
 Implementation: **first slice built** in the separate `packages/jsx-plus` package.
 It normalizes the tested subset to standard TSX and calls the compiler's public
 API. The compiler continues to receive ordinary TSX; its grammar stays unchanged.
@@ -35,6 +35,8 @@ reconciliation, state, readiness and ownership already exist and are reused.
 | [style-scopes.cases.json](style-scopes.cases.json) | Local declarations, file sharing, named definitions, explicit uses and early errors | Scope conformance fixtures |
 | [style-reuse.md](style-reuse.md) | CSS-3b: cross-file source dependencies, resource rebasing and implicit native nesting | Cross-file/nesting profile |
 | [style-editor-sources.md](style-editor-sources.md) | CSS-4: injected editor source host, relative path/style-ID completion and dependency diagnostics | Source-aware editor contract |
+| [events.md](events.md) | `@event` attributes, lazy handlers, inline modifiers, `@auwla/events` runtime modifiers and scope shadowing (DX-53) | Implemented profile |
+| [bind.md](bind.md) | Two-way HTML form control bindings (`bind=target` / `bind={target}` / `bind=(target)`) with auto-selection and `bind`-first event ordering | Implemented profile |
 
 The user's latest instructions and [existing ground rules](../../wiki/rules.md)
 take precedence. [Decisions](../decisions.md) distinguish accepted direction from

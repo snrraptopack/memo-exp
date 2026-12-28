@@ -1,6 +1,8 @@
 /** Stored JSX carries captured inputs for one compiled DOM binding program. */
-import type { Entity } from './kernel';
+import { getActiveEnvironment, type Entity } from './kernel';
 import type { ServerView, ViewTemplate } from './view';
+import type { BuildFrame } from './build-scope';
+import type { FlatProgram, TextProgram } from './text-view';
 import type { CondBranchFactory } from './cond';
 import { joinText, setTextData } from './setters';
 import type { createWriteBatch } from './write-batch';
@@ -34,6 +36,34 @@ export interface RenderProgram {
   mount(values: readonly unknown[], owner: RenderOwner): RenderEntry;
   /** A server program's row as its values, when its sites allow (`PrintedProgram`). */
   readonly print?: PrintedProgram;
+  /** A server program's printer for a page written as text (`text-view.ts`). */
+  readonly text?: TextProgram;
+  /** The same for markup that keeps nothing, printed from its values (`FlatProgram`). */
+  readonly flat?: FlatProgram;
+  /** The component a component call mounts, and the tag a host element's does (`components.ts`). */
+  readonly component?: Function;
+  readonly host?: string;
+  /** The attributes and children of `host`, where its values are not a props object. */
+  readonly attributes?: (values: readonly unknown[]) => Record<string, unknown>;
+  /** An ordinary function a tag turned out to name, which returns what it shows. */
+  readonly native?: Function;
+  /** A `<head>` block: adds what holds its tags to the page's blocks, and gives what takes it away (`head.ts`). */
+  readonly head?: (holder: { elements(): Element[] }, owner: RenderOwner) => () => void;
+  /** Content shown once it is whole (`Group`, `suspend`; `data/src/source-presentation.ts`). */
+  readonly suspends?: SuspendedContent;
+}
+
+/**
+ * What a page written as text needs to show suspended content (`SuspendEntry`, `text-view.ts`). Its
+ * value is the content's reader, its policy, and the inputs a crashed content is made again for.
+ */
+export interface SuspendedContent {
+  readonly site: string;
+  /** Numbers the regions and what they show, for their ids. */
+  readonly next: () => number;
+  readonly pending: (pending: unknown) => unknown;
+  /** Makes `id` own the sources the content's own markup makes. */
+  readonly own: (frame: BuildFrame, id: string) => void;
 }
 
 /**
@@ -502,6 +532,25 @@ export function childSlot(
   // The site's number is taken at its first write, which every render makes at mount, so the
   // slot an object makes later still numbers its content where the browser does (`adoption.ts`).
   if (slot !== null) return slot;
+  if (value === null || typeof value !== 'object') {
+    const creations = getActiveEnvironment().creations;
+    if (creations !== undefined) {
+      if (creations.take !== undefined) {
+        // Browser adoption: a primitive slot has no server children to adopt, so advance the
+        // counter without allocating a ReservedScope or inserting into siteScopes.
+        if (creations.skip !== undefined) creations.skip(1);
+        else creations.next();
+      } else if (!anySiteScope || !siteScopes.has(text)) {
+        const scope = reserveCreationScope();
+        if (scope !== undefined) {
+          anySiteScope = true;
+          siteScopes.set(text, scope);
+        }
+      }
+    }
+    setTextData(text, value);
+    return null;
+  }
   let scope = anySiteScope ? siteScopes.get(text) : undefined;
   if (scope === undefined) {
     scope = reserveCreationScope();
@@ -509,10 +558,6 @@ export function childSlot(
       anySiteScope = true;
       siteScopes.set(text, scope);
     }
-  }
-  if (value === null || typeof value !== 'object') {
-    setTextData(text, value);
-    return null;
   }
   return createSlot(text, owner, indexed, scope);
 }

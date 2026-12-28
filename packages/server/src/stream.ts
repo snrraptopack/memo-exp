@@ -1,5 +1,5 @@
 import { stringTier } from './view';
-import { createPayloadScriptTag } from './render';
+import { asText, createPayloadScriptTag } from './render';
 import type { RenderOptions } from './index';
 import type { ServerComponent } from './root-id';
 import { isPageContent, type PageContent } from '@auwla/runtime';
@@ -137,7 +137,8 @@ export function prepareRenderToReadableStream(
   };
   const work = RenderSession.execute(
     component,
-    options,
+    // Only a page that streams regions reads its views again after it was written.
+    options.mode === 'stream' ? options : asText(options),
     stringTier(),
     async current => {
       session = current;

@@ -35,7 +35,7 @@ export {
 } from './kernel';
 export { createStorage } from './async-storage';
 export type { ApplicationRuntime, Entity } from './kernel';
-export { markHandle } from './handles';
+export { HANDLE, markHandle } from './handles';
 export type {
   Capability,
   DocumentLike,
@@ -66,7 +66,7 @@ export type { CapturedRender } from './render-capture';
 export { installRouteTransition, readRouteTransition } from './route-transition';
 export { toPresentationError, type PresentationError, type PresentationErrorKind } from './presentation-error';
 export type { CleanupDisposer } from './cleanup';
-export { mountRef, assignRef, isRefNode } from './refs';
+export { mountRef, assignRef, refreshRef, isRefNode } from './refs';
 export type { RefCallback, RefValue } from './refs';
 export { createEffectScope, ownedEffect, ownedCleanup, ownCleanups } from './effect-scope';
 export type { EffectCallback } from './effect';
@@ -78,15 +78,17 @@ export {
   ViewFused, ViewLeaf, ViewRows,
 } from './view';
 export { createPrintedList, FlatRenderList, ViewRegion } from './view-region';
+export { createTextTemplate, defineFlat, defineText, endTextPage, mountTextRoot, needsView, openTextPage, textBranch, TextView } from './text-view';
+export type { FlatComponent, FlatProgram, TextElement, TextPage, TextPlan, TextPrinter, TextTemplate } from './text-view';
 export { ViewCond } from './view-cond';
 export type { PrintedRowBuffer, ServerView, ViewDocument, ViewTemplate } from './view';
 export {
   createWriteBatch, rejectConstAssignment, unchangedWrite, flushWritesBeforeAwait, resumeWritesAfterAwait,
   enterCallback, leaveCallback,
 } from './write-batch';
-export { createBuildScope, captureBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
+export { createBuildScope, captureBuildScope, tryBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
 export {
-  mutationTarget, ownedTarget, mergeFields, deleteMutation, receiverMutationTarget, observeMutation, observeAliases, observeCompiled, watchForeign, touchedByForeign, fromForeign, touchedValues, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, observeOptional, globalData, watchShown, noteShownChange, editArray,
+  mutationTarget, ownedTarget, mergeFields, hasFields, deleteMutation, receiverMutationTarget, observeMutation, observeAliases, observeCompiled, watchForeign, touchedByForeign, fromForeign, touchedValues, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, observeOptional, globalData, watchShown, noteShownChange, editArray,
   watchMutationRoots, checkMutationRoots, watchSharedRoots,
   mutatedSince, mutationTime, reuseRow,
 } from './mutation';
@@ -119,6 +121,8 @@ export {
   setRowListener,
   setAttributeValue,
   setClassAttribute,
+  setSelectValue,
+  setNumberValue,
   textValue,
   convertToText,
 } from './setters';
@@ -145,7 +149,7 @@ export {
 export { mountSlot, staticProgram, staticBranch, slotBranch } from './mount-slot';
 export {
   componentValue, componentSetup, createCompiledValue, createKeyedComponent, createKeyedField, createComponentValue, createPropsCell,
-  defineComponent, sameProps, sameValue, valueComponent,
+  defineComponent, keepState, sameProps, sameValue, valueComponent,
 } from './components';
 export { publishVersions } from './computation';
 export { hostSiteNotes, noteSite, noteWrite } from './site-notes';

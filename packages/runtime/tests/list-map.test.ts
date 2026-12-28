@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { createRowCache, takeVerified } from '../src/list-map';
 import { createComputation, publishVersions, trackRead } from '../src/computation';
 import { mutationTarget } from '../src/mutation';
-import { getExtensionStore } from '../src/kernel';
+import { getActiveApplicationRuntime } from '../src/kernel';
 import { createRenderValue } from '../src/render-value';
 
 const NativeMap = globalThis.Map;
@@ -31,7 +31,7 @@ it('uses one empty collector per pass and retains tracked reads only on their ow
   const read = () => version;
   function render(item: { id: number }) {
     calls.push(item.id);
-    const state = getExtensionStore<{ current: object }>('aw:computation', () => { throw new Error('no frame'); });
+    const state = getActiveApplicationRuntime().state.computation as { current: object };
     frames.add(state.current);
     if (item.id === 50) trackRead(read, version);
     return { id: item.id };

@@ -168,7 +168,7 @@ const deliveredCompiler: Compiler = {
     try {
       // Requests a server makes are its own, and never answered here.
       const request = url === undefined ? {} : { url: new URL(url, window.location.origin).href };
-      html = asServer(() => renderToString(served!.App as never, { markers: true, fetch: neverAnswers, ...request }));
+      html = asServer(() => renderToString(served!.App as never, { markers: true, text: process.env.DELIVERED !== 'views', fetch: neverAnswers, ...request }));
     } catch {
       html = null;
     }
@@ -200,7 +200,7 @@ const deliveredCompiler: Compiler = {
 
 /**
  * Every next comparison also exercises the independently emitted general path, and the page as
- * delivered (`DELIVERED=0` leaves that out).
+ * delivered (`DELIVERED=0` leaves that out, `DELIVERED=views` adopts the HTML of a page that streams).
  */
 export function comparisonCompilers(): readonly Compiler[] {
   return process.env.DELIVERED === '0' ? [nextCompiler, generalCompiler] : [nextCompiler, generalCompiler, deliveredCompiler];

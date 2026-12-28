@@ -52,11 +52,11 @@ jobs:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: canary
+          bun-version: 1.5.0
       # Octane's upstream harness needs Node >= 24.11.
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version: 26
       - run: bun install --frozen-lockfile
       - name: bun run bench:vm
         env:

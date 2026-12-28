@@ -327,7 +327,7 @@ describe('readiness reach', () => {
     const files = (form: string) => ({
       './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './App.tsx': `
-        function save(name) { return $fetch('/save', { method: 'POST', body: { name } }); }
+        function save(name) { return $fetch('/save', { query: { name } }); }
         export function App() {
           const items = $fetch('/items');
           const shout = 'hi'.toUpperCase();
@@ -390,15 +390,14 @@ describe('readiness reach', () => {
   });
 
   it('keeps a module of plain markup free of readiness once unknown values may hold a source', () => {
-    // A source inside an object literal counts as reaching unknown code. Before, that made every
+    // A source made inside an object literal counts as reaching unknown code. Before, that made every
     // module in the app need readiness, even a footer that evaluates nothing.
     const files = (footer: string) => ({
       './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './Footer.tsx': `export function Footer() { return <footer>${footer}</footer>; }`,
       './App.tsx': `import { Footer } from './Footer';
         export function App() {
-          const items = $fetch('/items');
-          const rows = [{ count: items }];
+          const rows = [{ count: $fetch('/items') }];
           return <main><p>{rows.length}</p><Footer /></main>;
         }`,
     });
@@ -423,18 +422,21 @@ describe('readiness reach', () => {
         export function App() {
           const items = $fetch('/items');
           function add(event) { event.preventDefault(); }
+          const made = make();
           ${extra}
-          return <main><form onSubmit={add}><p>{items.length}</p></form><Page route="/page" /></main>;
+          return <main><form onSubmit={add}><p>{items.length}{made.name}</p></form><Page route="/page" /></main>;
         }`,
     });
     const options = { entries: ['./main.ts'], routedEnvironment: 'client' as const };
 
     const lazy = compileModules(files(''), options)['./App.tsx']!;
     expect(lazy).toContain('import("./Page.tsx")');
-    expect(lazy).not.toMatch(/readSourceValue\(event\)/);
+    expect(lazy).not.toMatch(/readSourceValue\((event|made)\)/);
 
     const authored = compileModules(files("import('./Page').then((module) => record(module));"), options)['./App.tsx']!;
-    expect(authored).toMatch(/readSourceValue\(event\)/);
+    expect(authored).toMatch(/readSourceValue\(made\)/);
+    // Nothing waits in a handler, whatever unknown code may hold.
+    expect(authored).not.toMatch(/readSourceValue\(event\)/);
     // Where unknown code may hold a source, the route's loader still carries no readiness: it
     // resolves to a component only the router reads (review 2026-12-03: every route's loader in
     // every first page was wrapped in readiness guards).
@@ -449,8 +451,8 @@ describe('readiness reach', () => {
         ${call}
         export function App() {
           const items = $fetch('/items');
-          function add(event) { event.preventDefault(); }
-          return <main><form onSubmit={add}><p>{items.length}</p></form></main>;
+          const made = make();
+          return <main><p>{items.length}{made.name}</p></main>;
         }`,
     });
     const options = { entries: ['./main.ts'], routedEnvironment: 'client' as const };
@@ -458,7 +460,7 @@ describe('readiness reach', () => {
     // runs its loader as written, and the namespace may reach the app (review 2026-12-03: the rule
     // took any framework call's table, and a fetched message stayed blank).
     const own = compileModules(files("export const manifest = createRouteManifest([{ id: 'page', pattern: '/page', metadata: { moduleLoader: () => import('./Page').then((m) => [m['Page']]) } }]);"), options)['./App.tsx']!;
-    expect(own).toMatch(/readSourceValue\(event\)/);
+    expect(own).toMatch(/readSourceValue\(made\)/);
   });
 
   it("sees the source a server function's facade returns", () => {
@@ -476,6 +478,213 @@ describe('readiness reach', () => {
 
       expect(output).toMatch(/readSourceValue\(board\)/);
     }
+  });
+
+  describe('in an app with server functions', () => {
+    /** What `server/generate.ts` writes for a read, a write with a schema and one without. */
+    const FUNCTIONS = `
+      import { $fetch as __aw_fetch } from '@auwla/data';
+      import { serverFunctionRequest as __aw_request, serverFormAction as __aw_form } from '@auwla/data/internal';
+      export function getRows() { return __aw_fetch('/_fn/rows'); }
+      export const addRow = /* @__PURE__ */ __aw_form((input) => __aw_fetch('/_fn/add', __aw_request("POST", input, true)), '/_fn/add', __aw_fetch);
+      export function removeRow(id) { return __aw_fetch('/_fn/remove', __aw_request("DELETE", { id })); }`;
+    const program = (app: string, modules: Record<string, string> = {}) => compileModules({
+      './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './functions.ts': FUNCTIONS,
+      './App.tsx': `import { getRows, addRow, removeRow } from './functions';\n${app}`,
+      ...modules,
+    }, { entries: ['./main.ts'] });
+
+    it('takes a write for a promise, so nothing else becomes a possible source', () => {
+      // Its generated facade is a function given to `serverFormAction`, and its answer is awaited.
+      const output = program(`
+        import { Rows } from './Rows';
+        export function App() {
+          const rows = getRows();
+          let last = '';
+          const add = async () => { last = JSON.stringify(await addRow({ title: 'a' })); };
+          const remove = async () => { last = String(await removeRow(1)); };
+          return <main><p>{rows.length}</p><Rows /><button onClick={add} onBlur={remove}>{last}</button></main>;
+        }`, {
+        './Rows.tsx': `
+          const ROWS = [{ id: 1, title: 'One' }];
+          export function Rows() {
+            const shout = 'hi'.toUpperCase();
+            return <ul title={shout}>{ROWS.map((row) => <li key={row.id}>{row.title.trim()}</li>)}</ul>;
+          }`,
+      });
+
+      expect(output['./App.tsx']!).toMatch(/readSourceValue\(rows\)/);
+      expect(output['./Rows.tsx']!).not.toContain('_data');
+    });
+
+    it('keeps a search over loaded rows out of what waits', () => {
+      const output = program(`
+        export function App() {
+          const rows = getRows();
+          let query = '';
+          let pressed = 0;
+          const shown = rows.filter((row) => row.title.toLowerCase().includes(query.toLowerCase()));
+          return <main>
+            <input value={query} onInput={(event) => { query = event.currentTarget.value; }} />
+            <button onClick={() => { pressed++; }}>{pressed}</button>
+            <p>{shown.length}</p>
+          </main>;
+        }`)['./App.tsx']!;
+
+      expect(output).toMatch(/readSourceValue\(rows\)/);
+      expect(output).toMatch(/readSourceValue\(shown\)/);
+      expect(output).not.toMatch(/readSourceValue\((query|pressed|row|event)\b/);
+    });
+
+    it('compiles what never waits beside a loaded value as in any other component', () => {
+      const output = program(`
+        export function App() {
+          const rows = getRows();
+          let query = '';
+          return <main>
+            <input value={query} onInput={(event) => { query = event.currentTarget.value; }} />
+            <b>{\`Search: \${query}\`}</b>
+            <ol>{rows.map((row) => <li key={row.id}>{\`\${row.title}!\`}</li>)}</ol>
+            <a title={rows[0].title}>First</a>
+            <p>{rows.length}</p>
+          </main>;
+        }`)['./App.tsx']!;
+
+      // The input is a part of the template, with its own setters.
+      expect(output).toMatch(/_input\["value"\] = /);
+      expect(output).toMatch(/setFixedListener\([^,]+, "input"/);
+      // A row's text is written into its node. Three children keep a slot: the list, the link
+      // whose attribute waits, and the count. Each is written once, for the first value and later ones.
+      expect(output.match(/createValueSlot\(|createIndexedValueSlot\(/g)).toHaveLength(3);
+      expect(output.match(/createSiteComputation\(/g)).toHaveLength(3);
+    });
+
+    it('prints a list of loaded rows on the server from its values, inside the guard that waits for them', () => {
+      const compiled = (list: string) => compileModules({
+        './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+        './functions.ts': FUNCTIONS,
+        './App.tsx': `import { getRows } from './functions';
+          export function App() { const rows = getRows(); let mark = '!'; return <ol onClick={() => { mark += '!'; }}>{${list}}</ol>; }`,
+      }, { entries: ['./main.ts'], routedEnvironment: 'server' })['./App.tsx']!;
+
+      const mapped = compiled('rows.map((row) => <li key={row.id}>{row.title + mark}</li>)');
+      expect(mapped).toMatch(/whenSourceInputs\(\(\) => \[rows\], \(\) => _MD\.createPrintedList\(_data\.readSourceValue\(rows\), false, /);
+      expect(mapped).not.toContain('createKeyedRenderValue');
+      expect(compiled('Array.from(rows, (row) => <li key={row.id}>{row.title}</li>)'))
+        .toMatch(/createPrintedList\(_data\.readSourceValue\(rows\), true, /);
+      // A row that needs more than its values is mounted, as before.
+      expect(compiled('rows.map((row) => <li key={row.id} onClick={() => row.id}>{row.title}</li>)')).not.toContain('createPrintedList');
+    });
+
+    it('still takes a request that may be paused, or whose method is not known, for a source', () => {
+      for (const request of [`$fetch(url, { method: 'POST' })`, `$fetch('/save', url)`]) {
+        const output = compileModules({
+          './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+          './App.tsx': `
+            export function App() {
+              let saved = null;
+              const save = (url) => ${request};
+              return <button onClick={() => { saved = save(null); }}>{saved}</button>;
+            }`,
+        }, { entries: ['./main.ts'] })['./App.tsx']!;
+        expect(output).toMatch(/readSourceValue\(saved\)/);
+      }
+    });
+  });
+
+  describe('what loaded rows are made into', () => {
+    /** The rows of one request changed by another's answer, as a list being edited is. */
+    const edited = (rows: string, shown = 'rows.map((row) => <li key={row.id}>{row.name}<b>{row.score}</b></li>)', more = '') => compile(`
+      import { $fetch } from '@auwla/data';
+      ${more}
+      export function App() {
+        const list = $fetch('/list');
+        const edit = $fetch('/edit');
+        const rows = ${rows};
+        return <ol>{${shown}}</ol>;
+      }`);
+    const CHANGED = 'list.rows.map((row) => row.id === edit.id ? { ...row, name: edit.name } : row)';
+
+    it('checks the list they are in, not each value of each row', () => {
+      const output = edited(CHANGED);
+      // The guard around `map` waits while a row does, so no row is ever a marker.
+      expect(output).toMatch(/whenSourceInputs\(\(\) => \[rows\]/);
+      expect(output).toMatch(/readSourceValue\(edit\)/);
+      expect(output).not.toMatch(/readSourceValue\(row\)|sourcePathInput/);
+    });
+
+    it('takes the function by name, and through the methods that hand rows on', () => {
+      const named = compile(`
+        import { $fetch } from '@auwla/data';
+        export function App() {
+          const list = $fetch('/list');
+          const edit = $fetch('/edit');
+          function change(row) { return row.id === edit.id ? { ...row, name: edit.name } : row; }
+          const rows = list.rows.map(change);
+          return <ol>{rows.map((row) => <li key={row.id}>{row.name}</li>)}</ol>;
+        }`);
+      expect(named).toMatch(/readSourceValue\(edit\)/);
+      expect(named).not.toMatch(/readSourceValue\(row\)|sourcePathInput/);
+      const chained = edited(`${CHANGED}.slice(1)`);
+      expect(chained).not.toMatch(/readSourceValue\(row\)|sourcePathInput/);
+    });
+
+    it("still checks a row that map's callback may have left waiting, in the same expression", () => {
+      const output = edited(`${CHANGED}.filter((kept) => kept.name.length > 2)`);
+      expect(output).toMatch(/readSourceValue\(kept\)/);
+    });
+
+    it('still checks rows once the array may have been kept elsewhere, or holds sources', () => {
+      expect(edited(`keep(${CHANGED})`)).toMatch(/readSourceValue\(row\)/);
+      expect(edited("list.rows.map((row) => $fetch('/rows/' + row.id))")).toMatch(/readSourceValue\(row\)/);
+      expect(edited('list.rows.reduce((all, row) => row.id === edit.id ? [...all, edit.name] : all, [])')).toMatch(/readSourceValue\(row\)/);
+    });
+
+    it("reads a library's map, or a class's own, as unknown code", () => {
+      expect(edited('stream.map((row) => edit.name + row.id)')).toMatch(/readSourceValue\(row\)/);
+      expect(edited(CHANGED, undefined, 'export class Rows { map(run) { this.run = run; return this; } }')).toMatch(/readSourceValue\(row\)/);
+    });
+
+    it('holds what a request gave, not the request, in an object made from it', () => {
+      const output = compile(`
+        import { $fetch } from '@auwla/data';
+        export function App() {
+          const user = $fetch('/user');
+          const box = { user, at: 1 };
+          return <p title={'x'.toUpperCase()}>{box.user.name}{box.at}</p>;
+        }`);
+      expect(output).toMatch(/let box = _data\.whenSourceInputs\(\(\) => \[user\]/);
+      expect(output).not.toMatch(/sourcePathInput|readSourceValue\(readSourceValue\(box\)/);
+    });
+  });
+
+  describe('packages', () => {
+    const files = (use = 'clsx("a", user.name)') => ({
+      './App.tsx': `
+        import { $fetch } from '@auwla/data';
+        import { clsx } from 'clsx';
+        export function App() {
+          const user = $fetch('/user');
+          const label = clsx('app');
+          return <p class={label.name}>{user.name}{${use}}{'x'.toUpperCase()}</p>;
+        }`,
+    });
+    const app = (makesNoSources: boolean, use?: string) => {
+      return compileModules(files(use), { entries: ['./App.tsx'], makesNoSources: (specifier) => makesNoSources && specifier === 'clsx' })['./App.tsx']!;
+    };
+
+    it('brings no sources in from a package that has none to bring', () => {
+      expect(app(false)).toMatch(/readSourceValue\(label\)/);
+      expect(app(true)).not.toMatch(/readSourceValue\((label|clsx)\)/);
+      expect(app(true)).toMatch(/readSourceValue\(user\)/);
+    });
+
+    it('still follows a source the app hands it, or the means to make one', () => {
+      expect(app(true, "clsx($fetch('/x'))")).toMatch(/readSourceValue\(label\)/);
+      expect(app(true, 'clsx(() => $fetch("/x"))')).toMatch(/readSourceValue\(label\)/);
+      expect(app(true, 'clsx("/x", $fetch)')).toMatch(/readSourceValue\(label\)/);
+    });
   });
 
   it('keeps every guard when eval is present', () => {

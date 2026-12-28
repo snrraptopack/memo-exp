@@ -37,6 +37,71 @@ it('keeps the idle timeout and the other options a backend sets', async () => {
   expect(host.port).toBe(4000);
 });
 
+// Bun matches the paths that stand for themselves (`hostPaths`), before a request's address is made. The
+// same host without them is what every answer must be the same as, however a client writes the path.
+it('answers the same whether Bun matches a path or the router does', async () => {
+  const server = join(import.meta.dir, '../../../server/src');
+  writeFileSync(join(folder, 'paths.ts'), `
+    import { createDefine, integrateApplication, serve } from ${JSON.stringify(join(server, 'index.ts'))};
+    import { createServerFunctionRoutes } from ${JSON.stringify(join(server, 'http-router.ts'))};
+    import { attachBunSockets } from ${JSON.stringify(join(server, 'websocket/ws-bun.ts'))};
+    const app = serve({ define: createDefine(), maxBodySize: '1kb' });
+    app.use('/admin/*', ({ request }, next) => request.headers.has('x-admin') ? next() : new Response('closed', { status: 403 }));
+    app.get('/', () => 'home');
+    app.get('/a.b/c-d_e', (context) => context.url.search + '|' + context.request.method);
+    app.get('/items/new', () => 'new');
+    app.get('/items/:id', ({ params }) => 'item ' + params.id);
+    app.get('/admin/users', () => 'secret');
+    app.post('/admin/users', async ({ request }) => (await request.text()).length + '');
+    app.get('/quiet', ({ request }) => request.headers.get('x-none') ?? 'needs no address');
+    export default attachBunSockets(integrateApplication(app, {
+      routes: createServerFunctionRoutes([{ id: 'add', path: '/_fn/notes/add', method: 'POST', parameters: [{ name: 'text', optional: false }], handler: (_context, text) => ({ text }) }]),
+      document: () => undefined, assets: () => undefined,
+    }), []);
+  `);
+  writeFileSync(join(folder, 'paths-host.ts'), hostEntryModule('bun', './paths.ts'));
+  const { default: host } = await import(pathToFileURL(join(folder, 'paths-host.ts')).href) as { default: Bun.Serve.Options<undefined> & { routes?: object } };
+  // Not one with a parameter, which the router reads.
+  expect(Object.keys(host.routes!).sort()).toEqual(['/', '/_fn/notes/add', '/a.b/c-d_e', '/admin/users', '/items/new', '/quiet']);
+
+  const matching = Bun.serve({ ...host, port: 0 } as never);
+  const routing = Bun.serve({ ...host, routes: undefined, port: 0 } as never);
+  const ask = (port: number, line: string, headers: string, body = '') => new Promise<string>((resolve) => {
+    let answer = '';
+    const socket = connect(port, '127.0.0.1', () => socket.write(`${line} HTTP/1.1\r\n${headers}connection: close\r\n\r\n${body}`));
+    socket.on('data', (chunk) => { answer += String(chunk); });
+    socket.on('error', () => {});
+    socket.on('close', () => resolve(answer.replace(/date: .*\r\n/i, '')));
+  });
+  try {
+    const own = 'host: app.test\r\n';
+    const json = `${own}content-type: application/json\r\n`;
+    const requests: [string, string, string?][] = [
+      ...['/', '/?a', '/a.b/c-d_e?x=1&y', '/a.b/c-d_e/', '//a.b/c-d_e', '/a.b//c-d_e', '/a.b/./c-d_e', '/x/../a.b/c-d_e', '/A.b/c-d_e', '/a%2Eb/c-d_e', '/a.b%2Fc-d_e',
+        '/a.b/c-d_e%3Fx', '/items/new', '/items/n%65w', '/items/7', '/items/', '/admin/users', '/admin/../admin/users', '/admin//users', '/open/%2e%2e/admin/users',
+        '/admin/users/', '/none', 'http://other.test/admin/users'].map((path): [string, string] => [`GET ${path}`, own]),
+      ['GET /admin/users', `${own}x-admin: 1\r\n`], ['HEAD /items/new', own], ['PUT /items/new', own], ['OPTIONS /items/new', own], ['HEAD /a.b/c-d_e', own],
+      ['POST /admin/users', `${own}x-admin: 1\r\ncontent-length: 5\r\n`, 'hello'], ['POST /admin/users', `${own}x-admin: 1\r\ncontent-length: 5000\r\n`],
+      ['POST /_fn/notes/add', `${json}sec-fetch-site: same-origin\r\ncontent-length: 13\r\n`, '{"text":"hi"}'],
+      ['POST /_fn/notes/add', `${json}sec-fetch-site: cross-site\r\ncontent-length: 13\r\n`, '{"text":"hi"}'],
+      ['POST /_fn/notes/add', `${json}origin: http://evil.test\r\ncontent-length: 13\r\n`, '{"text":"hi"}'],
+      ['POST /_fn/notes/gone', `${json}sec-fetch-site: same-origin\r\ncontent-length: 2\r\n`, '{}'],
+      // A `Host` no URL can be made of: 400 for whoever needs the address.
+      ['GET /a.b/c-d_e', 'host: not a host\r\n'],
+    ];
+    for (const [line, headers, body] of requests) {
+      const [matched, routed] = await Promise.all([ask(matching.port!, line, headers, body), ask(routing.port!, line, headers, body)]);
+      expect([line, matched]).toEqual([line, routed]);
+      expect(matched).toStartWith('HTTP/1.1 ');
+    }
+    expect(await ask(matching.port!, 'GET /a.b/c-d_e', 'host: not a host\r\n')).toStartWith('HTTP/1.1 400 ');
+    // The one difference: a handler that never reads the address answers, where the router refuses.
+    expect(await ask(matching.port!, 'GET /quiet', 'host: not a host\r\n')).toStartWith('HTTP/1.1 200 ');
+  } finally {
+    await Promise.all([matching.stop(true), routing.stop(true)]);
+  }
+});
+
 it('has a Node server listen on every address unless the backend names one', async () => {
   writeFileSync(join(folder, 'node-backend.ts'), `export default { fetch: () => new Response('node'), port: 0 };`);
   writeFileSync(join(folder, 'node-host.ts'), hostEntryModule('node', './node-backend.ts'));

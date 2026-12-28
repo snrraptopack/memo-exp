@@ -181,6 +181,22 @@ export function routeTableAt(basePath: string): RouteResolver {
 }
 
 /**
+ * What a server request's runtime matches with (`request-runtime.ts`): the table of the application
+ * at `basePath`, or with none given the process's own, at the base it was installed with.
+ */
+export function requestRouteTable(basePath: string | undefined): { readonly resolver: RouteResolver | null; readonly basePath: string } {
+  return basePath === undefined
+    ? { resolver: manifestResolver, basePath: tableKey(applicationBasePath ?? '/') }
+    : { resolver: routeTableAt(basePath), basePath: tableKey(basePath) };
+}
+
+/** Whether any compiled route table is registered for `basePath` (or the default app when omitted). */
+export function hasRequestRoutes(basePath?: string): boolean {
+  if (basePath === undefined) return manifestResolver !== null || applicationBasePath !== null;
+  return tablesAt.has(tableKey(basePath));
+}
+
+/**
  * One field of the active runtime's route, reported as read when compiled code is following it
  * (`route-reads.ts`), so `route.pathname` in a component updates on navigation.
  */

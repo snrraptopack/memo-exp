@@ -5,6 +5,7 @@
  */
 import { isServerPage } from './page-definition';
 import { assertNothingLost, hostJson, hostText, inDevelopment, jsonResponse, textResponse, type HeaderValues } from './json-check';
+import { jsonCopy } from './json-copy';
 import type { ServerContext, ServerRoute } from './http-router';
 
 /**
@@ -137,6 +138,131 @@ export function normalizeHandlerResult(value: unknown, cacheControl?: string): R
   if (typeof value === 'string') return hostText(value, known.textValues) ?? textResponse(value, { headers: known.text });
   if (value instanceof ReadableStream) return new Response(value, { headers: known.own });
   return hostJson(value, known.jsonValues) ?? jsonResponse(value, known.own === undefined ? undefined : { headers: known.own });
+}
+
+/** Where the page's own request finds what it was answered, without reading it (`data/src/serialization.ts`). */
+const ANSWER = Symbol.for('auwla:answer');
+
+/**
+ * Lightweight Headers for `PageResponse`: avoids allocating a native `Headers` object on
+ * in-memory SSR answers unless middleware mutates or iterates headers.
+ */
+class PageHeaders {
+  readonly #cacheControl: string;
+  #real: Headers | undefined;
+
+  constructor(cacheControl: string) {
+    this.#cacheControl = cacheControl;
+  }
+
+  materialize(): Headers {
+    return this.#real ??= new Headers({
+      'cache-control': this.#cacheControl,
+      'content-type': 'application/json',
+    });
+  }
+
+  get(name: string): string | null {
+    if (this.#real !== undefined) return this.#real.get(name);
+    if (name === 'content-type') return 'application/json';
+    if (name === 'cache-control') return this.#cacheControl;
+    if (name === 'x-aw-updates') return null;
+    const lower = name.toLowerCase();
+    if (lower === 'content-type') return 'application/json';
+    if (lower === 'cache-control') return this.#cacheControl;
+    return null;
+  }
+
+  has(name: string): boolean {
+    if (this.#real !== undefined) return this.#real.has(name);
+    if (name === 'cache-control' || name === 'content-type') return true;
+    const lower = name.toLowerCase();
+    return lower === 'cache-control' || lower === 'content-type';
+  }
+
+  set(name: string, value: string): void { this.materialize().set(name, value); }
+  append(name: string, value: string): void { this.materialize().append(name, value); }
+  delete(name: string): void { this.materialize().delete(name); }
+  getSetCookie(): string[] { return this.#real === undefined ? [] : this.#real.getSetCookie(); }
+  forEach(callback: (value: string, key: string, parent: Headers) => void, thisArg?: unknown): void {
+    this.materialize().forEach(callback, thisArg);
+  }
+  entries(): HeadersIterator<[string, string]> { return this.materialize().entries(); }
+  keys(): HeadersIterator<string> { return this.materialize().keys(); }
+  values(): HeadersIterator<string> { return this.materialize().values(); }
+  [Symbol.iterator](): HeadersIterator<[string, string]> { return this.materialize()[Symbol.iterator](); }
+  get [Symbol.toStringTag](): string { return 'Headers'; }
+}
+if (typeof Headers !== 'undefined') Object.setPrototypeOf(PageHeaders.prototype, Headers.prototype);
+
+/**
+ * Lightweight Response for in-process `answerToPage()` calls: never leaves the process, so it
+ * skips native `Response`/`Headers`/UTF-8 body allocation while staying indistinguishable from a
+ * real `Response` if middleware reads, mutates, or clones it.
+ */
+class PageResponse {
+  readonly #text: string;
+  readonly #headers: PageHeaders;
+  #used = false;
+  #real: Response | undefined;
+  [ANSWER]?: { readonly data: object; readonly text: string };
+
+  constructor(text: string, cacheControl: string, answer: { readonly data: object; readonly text: string } | undefined) {
+    this.#text = text;
+    this.#headers = new PageHeaders(cacheControl);
+    if (answer !== undefined) this[ANSWER] = answer;
+  }
+
+  get status(): number { return 200; }
+  get statusText(): string { return ''; }
+  get ok(): boolean { return true; }
+  get headers(): Headers { return this.#headers as unknown as Headers; }
+  get type(): ResponseType { return 'default'; }
+  get url(): string { return ''; }
+  get redirected(): boolean { return false; }
+  get bodyUsed(): boolean { return this.#real?.bodyUsed ?? this.#used; }
+  get body(): Response['body'] { return this.#asReal().body; }
+
+  text(): Promise<string> {
+    if (this.#real !== undefined || this.#used) return this.#asReal().text();
+    this.#used = true;
+    return Promise.resolve(this.#text);
+  }
+
+  async json(): Promise<unknown> {
+    return JSON.parse(await this.text());
+  }
+
+  arrayBuffer(): Promise<ArrayBuffer> { return this.#asReal().arrayBuffer(); }
+  blob(): Promise<Blob> { return this.#asReal().blob(); }
+  bytes(): Promise<Uint8Array> { return this.#asReal().bytes(); }
+  formData(): Promise<FormData> { return this.#asReal().formData(); }
+  clone(): Response { return this.#asReal().clone(); }
+
+  #asReal(): Response {
+    if (this.#real === undefined) {
+      const real = new Response(this.#text, { status: 200, headers: this.#headers.materialize() });
+      if (this.#used) void real.text();
+      this.#real = real;
+    }
+    return this.#real;
+  }
+
+  get [Symbol.toStringTag](): string { return 'Response'; }
+}
+if (typeof Response !== 'undefined') Object.setPrototypeOf(PageResponse.prototype, Response.prototype);
+
+/** The same for a page's own call, whose answer stays in the process: with the value it reads and its text. */
+export function answerToPage(value: unknown, cacheControl: string): Response {
+  if (value === null || typeof value !== 'object' || value instanceof Response || value instanceof ReadableStream) {
+    return normalizeHandlerResult(value, cacheControl);
+  }
+  const data = jsonCopy(value);
+  // Its `toJSON` gave nothing: `Response.json` says so.
+  if (data === undefined) return normalizeHandlerResult(value, cacheControl);
+  const text = JSON.stringify(data);
+  const answer = data !== null && typeof data === 'object' ? { data, text } : undefined;
+  return new PageResponse(text, cacheControl, answer) as unknown as Response;
 }
 
 interface KnownHeaders {

@@ -26,6 +26,7 @@ import {
   withCacheControl,
   type InternalServerFunctionRoute,
 } from './handler-results';
+import { InnerRequest } from './inner-request';
 import { isPending, promised, settled, type Answer } from './answer';
 import { BodyTooLargeError } from './request-body';
 import type { AnswerLimit } from './request-timeout';
@@ -108,7 +109,14 @@ const LATER = Symbol('auwla:read-later');
 interface ReadLater {
   readonly request: Request;
   url: URL | undefined;
-  requestId: string | undefined;
+  /** The id, once it was read, or what gives it. Making one is a random number from the system. */
+  requestId: string | (() => string) | undefined;
+}
+
+function idFor(later: ReadLater): string {
+  const { requestId } = later;
+  if (typeof requestId === 'string') return requestId;
+  return later.requestId = requestId === undefined ? requestIdOf(later.request) : requestId();
 }
 
 /**
@@ -143,8 +151,7 @@ implements ServerContext<TLocals, TPlatform, TServices> {
   }
 
   get requestId(): string {
-    const later = this[LATER];
-    return later.requestId ??= requestIdOf(later.request);
+    return idFor(this[LATER]);
   }
 }
 
@@ -281,8 +288,12 @@ export interface ServerDispatchOptions<
   readonly state?: TLocals;
   readonly platform?: TPlatform;
   readonly services?: TServices;
-  /** The request id of the request an in-memory dispatch is made for. */
-  readonly requestId?: string;
+  /** The request id of the request an in-memory dispatch is made for, or what gives it when it is read. */
+  readonly requestId?: string | (() => string);
+  /** The largest body, in bytes, the host itself reads for this request (`application-handler.ts`). */
+  readonly hostBodyLimit?: number;
+  /** The request's path, where the host matched it to one of the application's own (`fixedPath`). */
+  readonly path?: string;
 }
 
 export interface ServerRouterOptions<
@@ -380,7 +391,9 @@ function withinLimit(request: Request, answer: Answer, limit: AnswerLimit | unde
 /** What the application keeps around one request, from its middleware to its answer. */
 export interface RequestScope {
   /** Runs the middleware and what follows inside it. */
-  run(next: () => Answer): Answer;
+  run<TValue>(next: () => TValue): TValue | Promise<Awaited<TValue>>;
+  /** Runs one more step of the request inside it, at once. */
+  within<TValue>(step: () => TValue): TValue;
   /** Whether the answer, once it is known, has something to wait for, and the wait. */
   holds(): boolean;
   released(): Promise<void>;
@@ -510,11 +523,31 @@ function runMiddleware<
  */
 function answerOf<TContext>(handler: (context: TContext) => unknown): (context: TContext) => Answer {
   return (context) => {
-    const value = settled(handler(context));
-    return typeof (value as { then?: unknown } | null | undefined)?.then === 'function'
-      ? Promise.resolve(value).then((result) => normalizeHandlerResult(result))
-      : normalizeHandlerResult(value);
+    const value = handled(handler, context);
+    return waits(value) ? Promise.resolve(value).then((result) => normalizeHandlerResult(result)) : value;
   };
+}
+
+/** Whether what a handler gave is still to come. */
+function waits(value: unknown): value is PromiseLike<unknown> {
+  return typeof (value as { then?: unknown } | null | undefined)?.then === 'function';
+}
+
+/** An author's handler: the response its value makes, or what it waits for, whose value isn't a response yet. */
+function handled<TContext>(handler: (context: TContext) => unknown, context: TContext): Response | PromiseLike<unknown> {
+  const value = settled(handler(context));
+  return waits(value) ? value : normalizeHandlerResult(value);
+}
+
+/**
+ * The response made of a value that was waited for. A value may have a `toJSON`, which is the author's
+ * code, so making it runs inside the request, as its handler did.
+ */
+function responseOf(value: unknown, scope: RequestScope | undefined): Response {
+  if (value instanceof Response) return value;
+  return scope === undefined || typeof value !== 'object' || value === null
+    ? normalizeHandlerResult(value)
+    : scope.within(() => normalizeHandlerResult(value));
 }
 
 function methodRank(method: string): number {
@@ -795,7 +828,7 @@ export function createServerRouter<
     readonly services: TServices;
     /** Both made when first read: most handlers read neither. */
     url: URL | undefined;
-    requestId: string | undefined;
+    requestId: string | (() => string) | undefined;
     tracer: ReturnType<typeof createTracer> | undefined;
     /** Whether its trace is a part of its page request's: an in-memory dispatch. */
     readonly inMemory: boolean;
@@ -808,10 +841,12 @@ export function createServerRouter<
     limit: AnswerLimit | undefined,
   ): Answer {
     // Not from a browser: no URL can be made of what it asked for.
-    if (!hasAddress(request)) return new Response('Bad Request', { status: 400 });
+    // Where the host matched the path, that is found out by whoever reads the address (`failed`).
+    const { path: matched } = dispatchOptions;
+    if (matched === undefined && !hasAddress(request)) return new Response('Bad Request', { status: 400 });
     const method = normalizeMethod(request.method);
     // A static route's own path needs no checking or normalizing, which cost more than finding it.
-    const written = writtenPath(request);
+    const written = matched ?? writtenPath(request);
     const exact = written === undefined ? undefined : staticRoutes.get(method)?.get(written);
     const requestedPath = exact === undefined ? requestPath(request, written) : written!;
     if (requestedPath === LIVE_SESSION_PATH) return withinLimit(request, liveSessions.handle(request, dispatchOptions.platform), limit);
@@ -849,46 +884,72 @@ export function createServerRouter<
 
     const scope = options.scope?.(context, call.route?.kind ?? 'other');
     try {
+      // With no middleware waiting for a response, what the author's handler waits for is waited for
+      // once, by `finishedLater`, which makes the response.
+      const authored = middleware.length === 0 && call.route?.kind === 'other' ? call.route.handler : undefined;
       // A Cloudflare Worker room-probe only resolves `live()` to pick the target Durable Object;
       // route middleware runs once inside that Durable Object so one-use tickets are never spent twice.
-      const reached = socketRoomProbe(request) !== undefined ? terminal(context) : enter(call, terminal, context, scope);
-      if (isPending(reached) || scope?.holds() === true) return finishedLater(call, context, scope, reached, limit);
+      const reached: unknown = socketRoomProbe(request) !== undefined
+        ? terminal(context)
+        : authored === undefined
+          ? enter(call, terminal, context, scope)
+          : scope === undefined ? handled(authored, context) : scope.run(() => handled(authored, context));
+      if (waits(reached) || scope?.holds() === true) return finishedLater(call, context, scope, reached, limit);
       scope?.answered();
-      return finished(call, reached);
+      return finished(call, reached as Response);
     } catch (error) {
       scope?.answered();
       return withinLimit(request, failed(call, context, error), limit);
     }
   }
 
-  /** The rest of a request that waited, in one step after what it waited for. */
+  /**
+   * The rest of a request that waited, in one step after what it waited for: a response, or what an
+   * author's handler returned, which is made into one here rather than in a promise of its own.
+   */
   function finishedLater(
     call: Call,
     context: ServerContext<TLocals, TPlatform, TServices>,
     scope: RequestScope | undefined,
-    reached: Answer,
+    reached: unknown,
     limit: AnswerLimit | undefined,
   ): Promise<Response> {
     const fail = (error: unknown): Answer => {
       scope?.answered();
       return failed(call, context, error);
     };
-    const end = (response: Response): Answer => {
-      scope?.answered();
+    const finish = (value: unknown): Answer => {
+      let response: Response;
       try {
-        return finished(call, response);
+        response = responseOf(value, scope);
       } catch (error) {
-        return failed(call, context, error);
+        return fail(error);
       }
+      return scope?.holds() === true
+        ? scope.released().then(() => end(call, context, scope, response))
+        : end(call, context, scope, response);
     };
-    const finish = (response: Response): Answer =>
-      scope?.holds() === true ? scope.released().then(() => end(response)) : end(response);
     const answer = Promise.resolve(reached);
     return limit === undefined ? answer.then(finish, fail) : limit(call.request, answer, finish, fail);
   }
 
+  /** The last step of a request that waited, once nothing holds its answer back. */
+  function end(
+    call: Call,
+    context: ServerContext<TLocals, TPlatform, TServices>,
+    scope: RequestScope | undefined,
+    response: Response,
+  ): Answer {
+    scope?.answered();
+    try {
+      return finished(call, response);
+    } catch (error) {
+      return failed(call, context, error);
+    }
+  }
+
   function idOf(call: Call): string {
-    return call.requestId ??= requestIdOf(call.request);
+    return idFor(call);
   }
 
   function contextOf(call: Call, request: Request, state: TLocals): ServerContext<TLocals, TPlatform, TServices> {
@@ -900,7 +961,7 @@ export function createServerRouter<
     if (call.tracer !== undefined) Object.defineProperty(created, TRACE, { value: call.tracer });
     // A live read checks its access again before each later read (`live-access.ts`): the same
     // middleware, as a new request with these headers and fresh state. Nothing else pays for it.
-    if (route?.checksAccess === 'always' || (route?.checksAccess === 'live' && request.headers.get('x-aw-stream') === 'live')) {
+    if (route?.checksAccess === 'always' || (route?.checksAccess === 'live' && InnerRequest.streamMode(request) === 'live')) {
       const checkAccess: LiveAccessCheck = (signal) => checkAccessAgain(call, signal);
       Object.defineProperty(created, LIVE_HEARTBEAT_INTERVAL, { value: liveHeartbeatInterval });
       Object.defineProperty(created, LIVE_ACCESS, { value: checkAccess });
@@ -978,6 +1039,8 @@ export function createServerRouter<
   function failed(call: Call, context: ServerContext<TLocals, TPlatform, TServices>, error: unknown): Answer {
     // Not the application's failure: `limitBody`'s caller answers it.
     if (error instanceof BodyTooLargeError) return traced(call, new Response(null, { status: 413 }));
+    // Nor is this: something read the URL of a request whose `Host` makes none.
+    if (!hasAddress(call.request)) return traced(call, new Response('Bad Request', { status: 400 }));
     const answerTo = (response: Response): Response =>
       traced(call, call.method === 'HEAD' ? withoutBody(response) : response, error);
     if (options.onError === undefined) {

@@ -2,6 +2,12 @@ import { createContentHolder, createIndexedValueSlot, createRenderValue, getActi
 import { scrollScopes, type ScrollPolicy } from './scroll-policy';
 
 const range: Parameters<typeof createRenderValue>[0] = {
+  // A page a server writes as text: the browser's opening comment takes a number, as below.
+  text(view) {
+    view.none();
+    view.textRoot(true);
+    return (values) => view.root(0, values[1], false, 0);
+  },
   mount(values, owner) {
     const environment = getActiveEnvironment();
     if (environment.mode.startsWith('server-')) {

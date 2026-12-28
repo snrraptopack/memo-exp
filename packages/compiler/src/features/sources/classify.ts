@@ -96,8 +96,22 @@ function takesRequestsWhole(module: Module, callee: Node): boolean {
     && importedValue(binding.file, init.callee)?.specifier === '@auwla/data/internal';
 }
 
+/**
+ * Whether a `$fetch` call certainly sends something: it returns a promise of the answer, never a
+ * source (`transparentFetchResult`, `data/src/transparent-actions.ts`). A target that may be `null`
+ * at run time gives a paused request, whatever its method.
+ */
+export function sendsAction(module: Module, call: Extract<Node, { type: 'CallExpression' }>): boolean {
+  const target = call.arguments[0];
+  const value = target === undefined ? null : unwrap(target as Expression);
+  if (!is.StringLiteral(value) && !is.TemplateLiteral(value)) return false;
+
+  const method = fetchMethod(module, call);
+  return method !== null && method !== 'GET';
+}
+
 /** Unknown request methods may be actions. Do not label their promises sources. */
-export function fetchMethod(call: Extract<Node, { type: 'CallExpression' }>, module?: Module): string | null {
+export function fetchMethod(module: Module, call: Extract<Node, { type: 'CallExpression' }>): string | null {
   const options = call.arguments[1];
 
   if (options === undefined) {
@@ -106,16 +120,13 @@ export function fetchMethod(call: Extract<Node, { type: 'CallExpression' }>, mod
 
   const value = unwrap(options as Expression);
 
-  if (is.CallExpression(value) && module !== undefined) {
+  // A server function's own request with arguments: `serverFunctionRequest("POST", …)`.
+  if (is.CallExpression(value)) {
     const callee = importedValue(module, value.callee);
-    const first = value.arguments[0];
-    if (callee?.specifier === '@auwla/data/internal' && callee.name === 'serverFunctionRequest'
-      && first !== undefined && !is.SpreadElement(first)) {
-      const literal = unwrap(first as Expression);
-      if (is.StringLiteral(literal)) {
-        return literal.value.toUpperCase();
-      }
-    }
+    const method = value.arguments[0];
+    return callee?.specifier === '@auwla/data/internal' && callee.name === 'serverFunctionRequest' && is.StringLiteral(method)
+      ? method.value.toUpperCase()
+      : null;
   }
 
   if (!is.ObjectExpression(value)) {
@@ -273,7 +284,7 @@ export class SourceQueries {
     }
 
     if (api === '$fetch') {
-      return fetchMethod(call) === 'GET' ? 'fetch' : null;
+      return fetchMethod(module, call) === 'GET' ? 'fetch' : null;
     }
 
     // A live or generator server function's facade, or a server page's.

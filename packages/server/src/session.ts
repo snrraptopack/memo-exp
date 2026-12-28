@@ -21,23 +21,25 @@ import {
   type ApplicationRuntime,
   type DocumentLike,
   type Creations,
+  endTextPage,
+  mountTextRoot,
+  openTextPage,
   numberedDocument,
   prepareRequestModuleStates,
   serverCreations,
+  TextNumbers,
   serverPageHead,
   valueComponent,
   type ServerHeadTag,
+  type TextView,
 } from '@auwla/runtime/server';
+import type { RouteRuntime } from '@auwla/router';
 import {
-  createMemoryRouteHistory,
-  createRouteRuntime,
-  type RouteRuntime,
-} from '@auwla/router';
-import {
-  activateRouteRuntime,
+  createRequestRouteRuntime,
+  hasRequestRoutes,
+  hasRoutedPreparations,
   prepareInitialRoutedRuntime,
   RoutedPreparationRedirectError,
-  routeTableAt,
   runWithLazyRouteRuntime,
   serializeRoutedPreparationState,
   type LazyRouteRuntime,
@@ -45,8 +47,13 @@ import {
 import {
   createDataRuntime,
   type DataRuntime,
+  type SerializedDataState,
 } from '@auwla/data';
 import {
+  Cancellation,
+  dataRuntimeWaits,
+  followDataRuntimeSources,
+  markRequestDataRuntime,
   nextDataRuntimeSettlement,
   restoreServerForm,
   runWithLazyDataRuntime,
@@ -56,6 +63,7 @@ import type { ViewDocument } from '@auwla/runtime';
 import type { RenderOptions, RenderPayload } from './index';
 import { serverRootId, type ServerComponent } from './root-id';
 import { writeCreations } from './creation-numbers';
+import { TEXT_PRINTER } from './text-plan';
 
 /**
  * How data settlement concluded:
@@ -77,8 +85,12 @@ export interface SessionTier {
 }
 
 const DEFAULT_SETTLE_TIMEOUT = 5000;
+const NO_DATA: SerializedDataState = Object.freeze({ formatVersion: 1, sources: [] });
 const SHELL: RenderSettlement = Object.freeze({ status: 'shell' });
 const NOOP_SCHEDULER = (): void => {};
+/** Rendering that keeps writing what it reads ends after this many (`MAX_ENTITY_RENDERS_PER_COMMIT`). */
+const MAX_TEXT_PASSES = 13;
+const CREATION_NUMBERS = /<!--[[.][^>]*-->/g;
 let sessionSequence = 0;
 
 /**
@@ -108,8 +120,8 @@ export class RenderSession {
   private _dataRuntime: DataRuntime | null = null;
   /** Set only when rendering with markers. */
   readonly creations: Creations | undefined;
-  /** Created lazily so synchronous renders allocate no AbortController. */
-  private _controller: AbortController | null = null;
+  /** Makes its signal when something asks for one: most renders are over before anything could stop them. */
+  private readonly cancellation = new Cancellation();
   private readonly unlinkSignals: Array<() => void> = [];
   private retained = false;
   private disposed = false;
@@ -120,24 +132,15 @@ export class RenderSession {
 
   private readonly routeLazy: LazyRouteRuntime = {
     get: () => {
-      if (this._routeRuntime === null) {
-        const runtime = createRouteRuntime({
-          routeHistory: createMemoryRouteHistory({
-            initialEntries: [this.options.url ?? '/'],
-          }),
-          // An application's base names its table too (`RenderOptions.basePath`).
-          ...(this.options.basePath === undefined ? {} : { basePath: this.options.basePath, resolver: routeTableAt(this.options.basePath) }),
-        });
-        this._routeRuntime = runtime;
-        activateRouteRuntime(runtime);
-      }
-      return this._routeRuntime;
+      // An application's base names its table too (`RenderOptions.basePath`).
+      return this._routeRuntime ??= createRequestRouteRuntime(this.options.url ?? '/', this.options.basePath);
     },
   };
 
   private readonly dataLazy: LazyDataRuntime = {
     get: () => {
       if (this._dataRuntime === null) {
+        this.applicationRuntime.state.hasRequestData = true;
         // Relative targets stay relative: the request's own fetch (serve()'s
         // in-memory dispatch, or the caller's) resolves them against the request.
         // Without `baseURL: null` a process-wide `location`, from a DOM shim or
@@ -146,6 +149,7 @@ export class RenderSession {
           baseURL: null,
           ...(this.options.fetch === undefined ? {} : { fetch: this.options.fetch }),
         });
+        markRequestDataRuntime(this._dataRuntime);
       }
       return this._dataRuntime;
     },
@@ -161,17 +165,6 @@ export class RenderSession {
     return this._dataRuntime!;
   }
 
-  private get controller(): AbortController {
-    if (this._controller === null) {
-      const controller = new AbortController();
-      // Abort releases in-flight request data immediately rather than at the
-      // asynchronous disposal that follows the rejected render.
-      controller.signal.addEventListener('abort', () => this._dataRuntime?.clear(), { once: true });
-      this._controller = controller;
-    }
-    return this._controller;
-  }
-
   constructor(
     private readonly component: ServerComponent,
     readonly options: RenderOptions,
@@ -179,9 +172,9 @@ export class RenderSession {
   ) {
     this.rootId = serverRootId(component);
     // HTML a browser adopts numbers what the program creates (`runtime/src/adoption.ts`).
-    const creations = options.markers === true && options.initialKey === undefined
-      ? serverCreations(this.creationIds)
-      : undefined;
+    const numbered = options.markers === true && options.initialKey === undefined ? serverCreations(this.creationIds) : undefined;
+    // A page written as text writes them shorter, and those of a view inside it as ever.
+    const creations = numbered !== undefined && this.asksForText ? new TextNumbers(numbered.note) : numbered;
     this.creations = creations;
     this.applicationRuntime = createApplicationRuntime(`ssr-${++sessionSequence}`, {
       mode: tier.mode,
@@ -208,12 +201,13 @@ export class RenderSession {
       ? NOOP_SCHEDULER
       : flush => {
           queueMicrotask(() => {
-            if (this.disposed || this._controller?.signal.aborted) return;
+            if (this.disposed || this.cancellation.aborted) return;
             try { flush(); } catch (error) { this.abort(error); }
           });
         };
-    this.link(options.signal);
-    this.link(options.routedContext?.request.signal);
+    const requestSignal = options.routedContext?.request.signal;
+    this.link(requestSignal);
+    if (options.signal !== requestSignal) this.link(options.signal);
     if (options.deadline !== undefined) {
       const timer = setTimeout(() => this.abort(new DOMException(
         `Server render exceeded its ${options.deadline}ms deadline`,
@@ -225,13 +219,21 @@ export class RenderSession {
 
   /** The render-owned signal: aborted by any linked source or `abort()`. */
   get signal(): AbortSignal {
-    return this.controller.signal;
+    return this.cancellation.signal;
   }
 
   abort(reason?: unknown): void {
-    this.controller.abort(
+    if (this.cancellation.aborted) return;
+    this.cancellation.abort(
       reason ?? new DOMException('Server render aborted', 'AbortError'),
     );
+    // Releases in-flight request data at once rather than at the asynchronous
+    // disposal that follows the rejected render.
+    this._dataRuntime?.clear();
+  }
+
+  private throwIfAborted(): void {
+    if (this.cancellation.aborted) this.signal.throwIfAborted();
   }
 
   /** Run `fn` with this session's runtimes active, sync or async. */
@@ -251,28 +253,34 @@ export class RenderSession {
 
   /** Run matched route preparations; redirects surface as a typed error. */
   async prepare(): Promise<void> {
-    this.signal.throwIfAborted();
+    this.throwIfAborted();
     // Module state whose setup waits is built for this render before anything reads it
     // (`runtime/src/module-state.ts`): a component cannot stop to wait for it.
     await prepareRequestModuleStates();
-    this.signal.throwIfAborted();
-    const outcome = await prepareInitialRoutedRuntime(this.routeRuntime, {
-      ...(this.options.routedContext === undefined
-        ? {}
-        : { serverContext: this.options.routedContext }),
-      signal: this.signal,
-    });
-    if (outcome.kind === 'redirect') {
-      throw new RoutedPreparationRedirectError(outcome.redirect);
-    }
-    if (outcome.kind === 'error') {
-      this.status = outcome.status;
+    this.throwIfAborted();
+    if (this._routeRuntime === null && this.options.basePath === undefined && !hasRequestRoutes()) {
       return;
+    }
+    if (hasRoutedPreparations(this.routeRuntime.route.matches)) {
+      const outcome = await prepareInitialRoutedRuntime(this.routeRuntime, {
+        ...(this.options.routedContext === undefined
+          ? {}
+          : { serverContext: this.options.routedContext }),
+        signal: this.signal,
+      });
+      if (outcome.kind === 'redirect') {
+        throw new RoutedPreparationRedirectError(outcome.redirect);
+      }
+      if (outcome.kind === 'error') {
+        this.status = outcome.status;
+        return;
+      }
     }
     // `route-status={404}` on the deepest matched route that has one, such as a not-found page.
     // A `$routed` error's own status, above, is more precise and wins.
-    for (const match of [...this.routeRuntime.route.matches].reverse()) {
-      const status = (match.metadata as { readonly status?: unknown } | undefined)?.status;
+    const { matches } = this.routeRuntime.route;
+    for (let index = matches.length - 1; index >= 0; index--) {
+      const status = (matches[index]!.metadata as { readonly status?: unknown } | undefined)?.status;
       if (typeof status === 'number') {
         this.status = status;
         return;
@@ -287,6 +295,9 @@ export class RenderSession {
    * (`route-styles.ts`).
    */
   routeComponents(): readonly string[] {
+    if (this._routeRuntime === null && this.options.basePath === undefined && !hasRequestRoutes()) {
+      return [];
+    }
     const keys: string[] = [];
     for (const match of this.routeRuntime.route.matches) {
       const key = (match.metadata as { readonly componentKey?: unknown } | undefined)?.componentKey;
@@ -305,7 +316,7 @@ export class RenderSession {
   }
 
   mount(): Node {
-    if (this._controller?.signal.aborted) this._controller.signal.throwIfAborted();
+    this.throwIfAborted();
     if (this.initialDelivery?.html !== undefined) {
       const writer = this.tier.document.htmlWriter;
       if (writer === undefined) throw new Error('auwla: initial delivery requires the string renderer');
@@ -315,7 +326,82 @@ export class RenderSession {
     // A component handed to the server as a value (`app.ssr(App)` compiled by the compiler) is a
     // callable adapter returning a render value; the root is the component behind it.
     const component = valueComponent(this.component) as ServerComponent;
-    return component(this.rootId, null);
+    return this.mountText(component) ?? component(this.rootId, null);
+  }
+
+  /** The root while the page is written as text (`runtime/src/text-view.ts`). */
+  private textRoot: TextView | null = null;
+
+  /**
+   * Mounts a page that is sent once it is complete as text, when the program has it: nothing can
+   * change such a page after it is written, so nothing is kept to change it (`wiki5/text.md`).
+   */
+  private mountText(component: ServerComponent): Node | null {
+    const { text } = this.options;
+    if (text === undefined || text === false || !this.asksForText) return null;
+    // Initial bindings name the page's empty texts, which only a view prints.
+    if (this.initialDelivery !== undefined && this.initialDelivery.browser !== 'none') return null;
+    const root = text === true ? { component, props: undefined } : { component: text.component, props: text.props() };
+    const page = openTextPage(this.applicationRuntime, TEXT_PRINTER, this.markers, this.creations as TextNumbers | undefined);
+    this.textRoot = this.numbering(() => mountTextRoot(page, root.component, this.rootId, root.props));
+    if (this.textRoot !== null) this.writeText();
+    // A text view answers what the session and a region ask of a server's node.
+    return this.textRoot as unknown as Node | null;
+  }
+
+  /** Whether the page is to be written as text, when its program can be. */
+  private get asksForText(): boolean {
+    const { text } = this.options;
+    return text !== undefined && text !== false && !rendersNodes(this.tier.document);
+  }
+
+  private numbering<T>(write: () => T): T {
+    return this._creationIds === null ? write() : writeCreations(this._creationIds, write);
+  }
+
+  /** Writes the page again until no part of it is older than what it read. False when that never ends. */
+  private writeText(): boolean {
+    return this.numbering(() => {
+      for (let pass = 0; pass < MAX_TEXT_PASSES; pass++) {
+        this.textRoot!.advance();
+        if (this.textRoot!.settled) return true;
+      }
+      return false;
+    });
+  }
+
+  /**
+   * Each time data came, writes again what waited for it. What is written then can ask for more, at
+   * once rather than after the other requests, and is waited for within the same budget. What is
+   * written when the budget ends shows all that came.
+   */
+  private async settleText(): Promise<boolean> {
+    const again = (): void => {
+      const page = this.applicationRuntime.state.text!;
+      page.round++;
+      if (this.writeText()) return;
+      throw new Error(
+        `[auwla] the page rendered ${MAX_TEXT_PASSES} times without settling — a render cycle involves '${page.writer ?? this.rootId}', `
+          + 'which was written last. Something it renders writes state that its own rendering reads again.',
+      );
+    };
+    if (this._dataRuntime === null) {
+      again();
+      // Few pages get here with a request: one only an update asked for.
+      if (this._dataRuntime === null) return true;
+    }
+    const progress = followDataRuntimeSources(this._dataRuntime, this.settleTimeout);
+    try {
+      for (;;) {
+        const step = await this.cancellation.race(() => progress.next());
+        this.throwIfAborted();
+        if (step === 'timeout') return false;
+        again();
+        if (!dataRuntimeWaits(this._dataRuntime)) return true;
+      }
+    } finally {
+      progress.end();
+    }
   }
 
   /**
@@ -326,10 +412,12 @@ export class RenderSession {
     if (this.options.mode !== 'resolve' && this.options.mode !== 'stream' &&
       !(this.initialDelivery && this.initialDelivery.html===undefined)) return (this.settlement = SHELL);
     const started = performance.now();
-    const settled = await this.untilAborted(
-      this.dataRuntime.settle(this.settleTimeout),
-    );
-    this.signal.throwIfAborted();
+    // What the first render scheduled runs before this looks, as `settle` lets it itself.
+    if (this._dataRuntime === null) await Promise.resolve().then(() => {});
+    // A page that asked for no data has nothing to wait for.
+    const settled = this.textRoot !== null ? await this.settleText()
+      : this._dataRuntime === null || await this.cancellation.race(() => this._dataRuntime!.settle(this.settleTimeout));
+    this.throwIfAborted();
     if (!settled && this.initialDelivery && this.initialDelivery.html===undefined) {
       throw new DOMException('auwla: request-only HTML did not settle before its timeout','TimeoutError');
     }
@@ -344,11 +432,12 @@ export class RenderSession {
    * updates and region activations it scheduled publish into the tree.
    */
   async nextSettlement(budgetEnd: number): Promise<'idle' | 'progress' | 'timeout'> {
-    const step = await this.untilAborted(
-      nextDataRuntimeSettlement(this.dataRuntime, budgetEnd - performance.now()),
+    this.throwIfAborted();
+    const step = await this.cancellation.race(
+      () => nextDataRuntimeSettlement(this.dataRuntime, budgetEnd - performance.now()),
     );
-    await this.untilAborted(new Promise<void>(resolve => setTimeout(resolve, 0)));
-    this.signal.throwIfAborted();
+    await this.cancellation.race(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
+    this.throwIfAborted();
     return step;
   }
 
@@ -364,8 +453,8 @@ export class RenderSession {
   /** The hydration payload: data state plus routed preparation state. */
   payload(): RenderPayload {
     if (this.initialDelivery?.browser==='none') return {version:1};
-    const state = this.dataRuntime.serializeState();
-    const routed = serializeRoutedPreparationState(this.routeRuntime);
+    const state = this._dataRuntime?.serializeState() ?? NO_DATA;
+    const routed = this._routeRuntime === null ? undefined : serializeRoutedPreparationState(this._routeRuntime);
     return {
       version: 1,
       ...(state.sources.length > 0 || state.form !== undefined ? { state } : {}),
@@ -379,6 +468,11 @@ export class RenderSession {
    */
   serialize(node: { toString(markers: boolean, initialTexts?: boolean): string }, markers = this.markers, initialBindings = this.initialBindings): string {
     const write = () => node.toString(markers, initialBindings);
+    if (this.textRoot !== null) {
+      const html = this.numbering(write);
+      // Numbers are read only where a template was cloned, as below.
+      return this.creations === undefined || this.creations.cloned === true ? html : html.replace(CREATION_NUMBERS, '');
+    }
     return this.creations?.cloned === true && this._creationIds !== null
       ? writeCreations(this._creationIds, write)
       : write();
@@ -428,9 +522,13 @@ export class RenderSession {
       attempt(() => runWithApplicationRuntime(this.applicationRuntime, () =>
         unregisterSubtree(this.rootId)));
     }
+    if (this.applicationRuntime.state.text !== undefined) {
+      attempt(() => runWithApplicationRuntime(this.applicationRuntime, () => endTextPage(this.textRoot)));
+    }
     attempt(() => this._routeRuntime?.dispose());
-    attempt(() => this._dataRuntime?.clear());
+    // Before its data, whose readers would otherwise hear that it is gone.
     if (failed || !this.retained) attempt(() => this.applicationRuntime.dispose());
+    attempt(() => this._dataRuntime?.clear());
     if (errors.length > 0) throw errors[0];
   }
 
@@ -481,24 +579,12 @@ export class RenderSession {
   private link(signal: AbortSignal | undefined): void {
     if (signal === undefined) return;
     if (signal.aborted) {
-      this.controller.abort(abortReason(signal));
+      this.abort(abortReason(signal));
       return;
     }
-    const forward = () => this.controller.abort(abortReason(signal));
+    const forward = () => this.abort(abortReason(signal));
     signal.addEventListener('abort', forward, { once: true });
     this.unlinkSignals.push(() => signal.removeEventListener('abort', forward));
-  }
-
-  private untilAborted<T>(operation: PromiseLike<T>): Promise<T> {
-    const signal = this.signal;
-    if (signal.aborted) return Promise.reject(abortReason(signal));
-    return new Promise<T>((resolve, reject) => {
-      const onAbort = () => reject(abortReason(signal));
-      signal.addEventListener('abort', onAbort, { once: true });
-      Promise.resolve(operation).then(resolve, reject).finally(() => {
-        signal.removeEventListener('abort', onAbort);
-      });
-    });
   }
 }
 
