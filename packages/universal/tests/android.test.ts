@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createKey, findKey, keyEnvironment } from '../src/android/android-key.ts';
 import { neededPermissions } from '../src/build/native-apis.ts';
-import { applicationId, checkRelease, connectedPhones, toolsURL, writeProject } from '../src/android/android.ts';
+import { applicationId, checkRelease, connectedPhones, openCommands, toolsURL, writeProject } from '../src/android/android.ts';
 import type { NativeConfig } from '../src/config.ts';
 import { findJava, javaVersion } from '../src/android/java.ts';
 import { NATIVE_APIS } from '../apis/index.ts';
@@ -308,6 +308,16 @@ it('reads the connected phones and their state', () => {
     { serial: 'emulator-5554', state: 'unauthorized' },
   ]);
   expect(connectedPhones('List of devices attached\n\n')).toEqual([]);
+});
+
+it('has an emulator draw with Vulkan before the app opens, and leaves a phone as it is', () => {
+  const open = ['shell', 'am', 'start', '-n', 'com.ama.notes/dev.auwla.host.MainActivity'];
+  expect(openCommands('R58M123', 'com.ama.notes')).toEqual([open]);
+
+  // With OpenGL, the emulator itself ends when an app draws a soft shadow.
+  const [first, second] = openCommands('emulator-5554', 'com.ama.notes');
+  expect(first!.join(' ')).toContain('setprop debug.hwui.renderer skiavk');
+  expect(second).toEqual(open);
 });
 
 it("names Google's download for each system", () => {

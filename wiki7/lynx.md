@@ -1787,6 +1787,11 @@ draws it there with AndroidSVG ([EmulatorSvg.java](../packages/universal/element
 always has Lynx's own, and a release has no trace of the other. It draws in CSS pixels as Lynx's does, and not in the screen's, which made
 every icon tiny on the emulator.
 
+Google's emulator (37.3.10) draws an app with OpenGL unless told otherwise, and with that it ends by itself, or stands still, at a soft
+shadow: one `<div>` with `box-shadow: 0px 3px 12px …` is enough. With Vulkan it draws them. So before `auwla android` opens an app on an
+emulator that has Vulkan, it sets `debug.hwui.renderer` to `skiavk` there (`openCommands` in
+[android.ts](../packages/universal/src/android/android.ts)). It never does so on a phone, whose settings are its owner's.
+
 A release holds the libraries for phones only. The emulator's (`x86_64`) are in debug builds:
 Fresco 2.3.0's do not load with the 16 KB memory pages Google Play asks 64-bit libraries to
 support, while its phone libraries (`arm64-v8a`) and all of Lynx's do.

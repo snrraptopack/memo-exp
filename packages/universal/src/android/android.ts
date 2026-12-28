@@ -279,13 +279,32 @@ async function offerRelease({ adb, apk, id, cwd }: {
       throw new Error('auwla: the app was built, but not installed; adb says why above.');
     }
   }
-  return await onPhone('shell', 'am', 'start', '-n', `${id}/${MAIN_ACTIVITY}`);
+  let code = 0;
+  for (const command of openCommands(phone.serial, id)) {
+    code = await onPhone(...command);
+  }
+  return code;
 }
 
 /** The phones connected to this PC. */
 function phonesAt(adb: string): { serial: string; state: string }[] {
   const listed = spawnSync(adb, ['devices'], { encoding: 'utf8', windowsHide: true });
   return connectedPhones(listed.stdout ?? '');
+}
+
+/**
+ * What an emulator is told before an app opens there: draw with Vulkan, where it has that.
+ *
+ * It draws with OpenGL otherwise, and Google's emulator (37.3) ends at once when an app draws a soft
+ * shadow with it, or a page that has several. It forgets this when it starts again.
+ */
+const DRAW_WITH_VULKAN = 'if pm list features | grep -q android.hardware.vulkan.version; then setprop debug.hwui.renderer skiavk; fi';
+
+/** The `adb` commands that open the app called `id` on the phone or emulator `serial`, in order. */
+export function openCommands(serial: string, id: string): string[][] {
+  const open = ['shell', 'am', 'start', '-n', `${id}/${MAIN_ACTIVITY}`];
+  // A real phone keeps the settings its owner has.
+  return serial.startsWith('emulator-') ? [['shell', DRAW_WITH_VULKAN], open] : [open];
 }
 
 /** Why none of `phones` can take the app, and what to do about it. */
@@ -334,7 +353,9 @@ async function openOnPhone({ adb, apk, id, options, port, servedHere }: {
     }
     // `-r` replaces an earlier build and keeps what the app saved.
     await onPhone('install', '-r', apk);
-    await onPhone('shell', 'am', 'start', '-n', `${id}/${MAIN_ACTIVITY}`);
+    for (const command of openCommands(phone.serial, id)) {
+      await onPhone(...command);
+    }
   } catch (error) {
     server?.stop();
     throw error;
@@ -432,7 +453,7 @@ async function watchOnPhone({ options, settings: firstSettings, java, sdk }: {
       updates.publish(id, bundle);
       connectPhone();
       console.log('Installing on the phone…');
-      for (const command of [['install', '-r', apk], ['shell', 'am', 'start', '-n', `${id}/${MAIN_ACTIVITY}`]]) {
+      for (const command of [['install', '-r', apk], ...openCommands(phone.serial, id)]) {
         const { worked, says } = onPhone(...command);
         if (!worked) {
           throw new Error(`auwla: the app was not ${command[0] === 'install' ? 'installed' : 'opened'} on the phone: ${says}`);
