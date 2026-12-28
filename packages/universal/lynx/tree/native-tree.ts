@@ -73,6 +73,7 @@ import { ratioStyle, type FilledGrid, type RatioBox } from '../layout/measured';
 import { addPageScroller, HOLDS_LAYERS } from '../layout/page-scroll';
 import { levelMayDiffer, levelsArrived, mayBeLayer } from '../layout/piles';
 import type { Room } from '../layout/rooms';
+import { cornerStyle, keepCorners, type RoundBox } from '../layout/round-corners';
 import { showPageStyle, withSafeAreaVariables } from '../layout/safe-area';
 import type { Snapping } from '../layout/snapping';
 import { hasSticky } from '../layout/sticky';
@@ -82,7 +83,7 @@ import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { liveStyles, type LiveStyle } from '../styles/live-hook';
 import { movesIn, withOwnMoves } from '../styles/own-moves';
-import { askedContainers, attributeFits, colorOf, generatedIn, generatesByPlace, hasClips, hasPiles, hintsAt, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withGrowingField, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
+import { askedContainers, attributeFits, colorOf, generatedIn, generatesByPlace, hasClips, hasFullCorners, hasPiles, hintsAt, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withGrowingField, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
 import { ownHintsIn } from '../styles/own-hints';
 import { tellPage, withinChanged } from '../styles/has';
 import { setActiveElement } from '../window/document';
@@ -292,6 +293,8 @@ export class NativeNode extends TagMembers {
   declare apart: ApartBox | undefined;
   /** For one with a `clip-path` that goes by its size (`clips.ts`). */
   declare clip: Clip | undefined;
+  /** For one with an edge and corners rounder than it has room for, on the desktop (`round-corners.ts`). */
+  declare roundBox: RoundBox | undefined;
   /** Ends hearing of its size, for one that some `@container` goes by (`containers.ts`). */
   declare sizes: (() => void) | undefined;
   /** The classes for that size, and whether the mouse is over it (`hover.ts`). */
@@ -1399,6 +1402,13 @@ export class NativeNode extends TagMembers {
           }
         });
       }
+      if ((own.includes('border') || this.shownStyle.includes('border')) && !isPhone()) {
+        beforeFlush(() => {
+          if (this.element !== undefined) {
+            keepCorners(this);
+          }
+        });
+      }
       this.shownStyle = own;
       const display = saidIn(own, 'display');
       if (display !== this.ownDisplay) {
@@ -1447,6 +1457,9 @@ export class NativeNode extends TagMembers {
     style += sticky?.styleAfter ?? this.apart?.style ?? '';
     if (this.clip !== undefined) {
       style += clipStyle(this.clip);
+    }
+    if (this.roundBox !== undefined) {
+      style += cornerStyle(this.roundBox);
     }
     if (this.isLevelOff) {
       style += '; z-index: 0;';
@@ -1778,7 +1791,7 @@ export class NativeNode extends TagMembers {
 
   /** Its styles may go by its size now: a `clip-path`, or those of the elements in it (`@container`). Once it is in its place. */
   private sizeMayCount(): void {
-    if (hasClips() || askedContainers().length > 0) {
+    if (hasClips() || hasFullCorners() || askedContainers().length > 0) {
       beforeFlush(() => {
         if (this.element === undefined) {
           return;
@@ -1789,6 +1802,9 @@ export class NativeNode extends TagMembers {
           return;
         }
         keepClip(this);
+        if (hasFullCorners()) {
+          keepCorners(this);
+        }
         keepContainer(this);
       });
     }

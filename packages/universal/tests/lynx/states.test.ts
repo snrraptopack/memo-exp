@@ -1,5 +1,5 @@
 /** The classes that the page gives for selectors that Lynx has nothing for: `:not()`, `:has()`, and places of any sort. */
-import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { cssContext, toLynxCss } from '../../src/css/lynx-css.ts';
 
@@ -270,6 +270,50 @@ it('writes a shape, and the classes of a container, for the size that Lynx tells
   tri.className = '';
   flushPage();
   expect(lynxOf(tri).styles).not.toContain('clip-path');
+});
+
+describe('corners rounder than their box has room for', () => {
+  const CSS = '.chip{border-radius:999px;border:1px solid red}.ring{border-radius:50%;border:2px solid red}.bare{border-radius:999px}.card{border-radius:14px;border:1px solid red}.small{border-radius:4px}';
+  const laid = async (node: Parameters<typeof lynxOf>[0], width: number, height: number) => {
+    lynxOf(node).heard!.get('layoutchange')?.({ detail: { width, height } });
+    await nextTimers();
+    // The last one counts.
+    return [...(lynxOf(node).styles ?? '').matchAll(/border-radius: ([\d.]+px)/g)].at(-1)?.[1];
+  };
+
+  it('are as round as fits on the desktop, where there is an edge around them', async () => {
+    hearing();
+    stubGlobal('SystemInfo', { platform: 'Windows' });
+    const box = styled(CSS);
+    const [chip, ring, bare, card] = ['chip', 'ring', 'bare', 'card'].map((name) => html('div', name, box));
+    flushPage();
+    expect(await laid(chip!, 120, 36)).toBe('17.95px');
+    expect(await laid(chip!, 20, 36)).toBe('9.95px');
+    expect(await laid(ring!, 48, 48)).toBe('23.95px');
+    // An oval has no one radius.
+    expect(await laid(ring!, 80, 48)).toBeUndefined();
+    expect(lynxOf(bare!).heard?.has('layoutchange') ?? false).toBe(false);
+    expect(await laid(card!, 300, 90)).toBeUndefined();
+    expect(await laid(card!, 60, 22)).toBe('10.95px');
+
+    chip!.className = 'chip small';
+    flushPage();
+    expect(lynxOf(chip!).styles).not.toContain('border-radius');
+    chip!.setAttribute('style', 'border-radius: 40px');
+    flushPage();
+    expect(await laid(chip!, 120, 36)).toBe('17.95px');
+    chip!.setAttribute('style', 'border-radius: 40px; border: 0');
+    flushPage();
+    expect(lynxOf(chip!).styles).not.toContain('17.95px');
+  });
+
+  it('are left to Lynx on a phone', () => {
+    hearing();
+    stubGlobal('SystemInfo', { platform: 'Android' });
+    const chip = html('div', 'chip', styled(CSS));
+    flushPage();
+    expect(lynxOf(chip).heard?.has('layoutchange') ?? false).toBe(false);
+  });
 });
 
 it('shows a drawing that an <img> names as one, as large as it says', async () => {

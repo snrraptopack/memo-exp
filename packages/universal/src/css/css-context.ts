@@ -14,6 +14,7 @@ import { askedBySums, sumsOfSteps, variablesWithSums } from './css-sums.ts';
 import { COLOR_MIX, paintsOf, sameMix, valueOf, type Paint } from './css-values.ts';
 import { notedScale, scaleOf, type CssScale } from './css-weights.ts';
 import { isForDrawing, isForShapesToo } from '../shared/drawings.ts';
+import { mayBeFull } from '../shared/round-corners.ts';
 import { sizeIn } from '../shared/scrolled-styles.ts';
 import { SUMS } from '../shared/sums.ts';
 
@@ -82,6 +83,8 @@ export interface CssContext {
   readonly hasRooms: boolean;
   /** Whether some do come to rest so. */
   readonly snaps: boolean;
+  /** Whether some box may ask for rounder corners than it has room for, `border-radius: 999px` (`shared/round-corners.ts`). */
+  readonly hasFullCorners: boolean;
   /** Whether there may be things with a different `z-index`, or with one below 0. What the app's code says of one is not known. */
   readonly piles: boolean;
   /** Whether there may be one below 0. */
@@ -139,7 +142,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
         }
         if (node.property === 'font-weight') {
           weights.push(valueOf(node));
-        } else if (/^(?:color|text-transform)$/.test(node.property) || (hasRooms && (node.property.startsWith('scroll-') || sizeIn(node.property, '') !== undefined))) {
+        } else if (/^(?:color|text-transform|border-radius)$/.test(node.property) || (hasRooms && (node.property.startsWith('scroll-') || sizeIn(node.property, '') !== undefined))) {
           asked.push(valueOf(node));
         } else if (notes.followsColor === undefined && takesColorHere(node.property, valueOf(node).trim())) {
           notes.followsColor = true;
@@ -213,6 +216,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     stays: files.some((css) => /\bposition\s*:\s*(?:fixed|(?:-webkit-)?sticky)\b/.test(css)),
     takesOut: /\babsolute\b/.test(code) || files.some((css) => /\bposition\s*:\s*absolute\b/.test(css)),
     hasRooms,
+    hasFullCorners: /\bborder-radius\b|\bborderRadius\b/.test(code) || said.some(([property, value]) => property === 'border-radius' && mayBeFull(value)),
     snaps,
     piles: below || levels.size > 1,
     below,

@@ -15,6 +15,7 @@ import { isClipBySize } from '../shared/clips.ts';
 import { isEasing } from '../shared/easings.ts';
 import { movesInRule, PLAYS_IN } from '../shared/moves.ts';
 import { placesIn, type PlacedBy } from '../shared/places.ts';
+import { cornersIn, edgeIn, mayBeFull } from '../shared/round-corners.ts';
 import { restRoomIn, sizeIn } from '../shared/scrolled-styles.ts';
 import { commaParts, words } from '../shared/value-parts.ts';
 
@@ -22,11 +23,11 @@ import { commaParts, words } from '../shared/value-parts.ts';
 export const AS_MANY_AS_FIT = /^repeat\(\s*auto-(fill|fit)\s*,\s*minmax\(\s*(?:min\(\s*100%\s*,\s*)?([\d.]+)(px|rem)\s*\)?\s*,\s*1fr\s*\)\s*\)$/;
 
 /** Note what a rule says of how its elements are built. */
-export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, takesOut, hasRooms, snaps }: CssContext): void {
+export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, takesOut, hasRooms, hasFullCorners, snaps }: CssContext): void {
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
   let color: { readonly value: string; readonly important: boolean } | undefined;
   /** Say that something is so. That it is not is said only where it takes back what another rule may have said. */
-  const say = (name: 'layer' | 'full' | 'sticky' | 'column' | 'reverse' | 'wraps' | 'layered' | 'apart' | 'fixed' | 'moved' | 'glides', isSo: boolean) => {
+  const say = (name: 'layer' | 'full' | 'sticky' | 'column' | 'reverse' | 'wraps' | 'layered' | 'apart' | 'fixed' | 'moved' | 'glides' | 'edge', isSo: boolean) => {
     if (isSo || notes.hints.some((other) => other[name] === true)) {
       hint[name] = isSo;
     } else {
@@ -213,6 +214,16 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
       }
     } else if (isBoxBy(node.property, value)) {
       hint.boxed = true;
+    }
+    if (hasFullCorners) {
+      const corners = cornersIn(node.property, value);
+      if (corners !== undefined && (mayBeFull(corners) || notes.hints.some((other) => other.corners !== undefined))) {
+        hint.corners = mayBeFull(corners) ? corners : '';
+      }
+      const edge = edgeIn(node.property, value);
+      if (edge !== undefined) {
+        say('edge', edge);
+      }
     }
   });
   // Where one is that stays in the line, or in the window, Lynx knows by itself.

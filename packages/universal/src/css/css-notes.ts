@@ -167,6 +167,10 @@ export interface StyleHint extends SideHints {
   readonly marker?: boolean;
   /** Its `clip-path`, where that has to be said anew for its size (`shared/clips.ts`). Empty where a rule takes that back. */
   readonly clip?: string;
+  /** Its `border-radius`, where that may be more than its box has room for (`shared/round-corners.ts`). Another where a rule takes that back. */
+  readonly corners?: string;
+  /** Whether it has an edge all around, in an app with such corners. */
+  readonly edge?: boolean;
   /** Its `object-position`, for a picture. */
   readonly position?: string;
   /** Whether some `@container` goes by its size, and its name. */

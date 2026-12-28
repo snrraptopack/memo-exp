@@ -116,6 +116,8 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   knownStates = new Map();
   knownHovers = new Map();
   clipsBySize = notes.hints.some(({ clip }) => clip !== undefined);
+  // Only the desktop draws them badly.
+  fullCorners = notes.hints.some(({ corners }) => corners !== undefined) && !isPhone();
   knownStatesOfPage = new Map();
   tellingCache = new Map();
   around = new Set(notes.around);
@@ -813,6 +815,13 @@ export function asksForHover(classes: string): boolean {
 }
 
 let knownHovers = new Map<string, boolean>();
+
+/** Whether some rule may ask for rounder corners than its box has room for (`round-corners.ts`). */
+export function hasFullCorners(): boolean {
+  return fullCorners;
+}
+
+let fullCorners = false;
 
 /** Whether some rule clips a box by its size. */
 export function hasClips(): boolean {

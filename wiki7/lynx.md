@@ -926,10 +926,19 @@ size ([text-frame.ts](../packages/universal/elements/form/text-frame.ts)). Behin
 gives the box its height where it has none: so a field with `rows="1"` or `height: auto` grows as a person types, up to its `max-height`.
 The desktop also passes over `outline: none`, which becomes an outline of no width.
 
-**Its round edges are smooth only where it draws the shape itself, with four equal corners.** What is cut to a shape has hard edges:
-`overflow: hidden` with a `border-radius`, and `clip-path`. So has a box, an edge or a picture whose corners differ, such as a chat bubble
-with one small corner. A picture with its own equal `border-radius` is smooth. Lynxtron 0.0.35 is the same, and no option of the window
-changes it (`msaa-samples` was tried). It was not seen on Android.
+**Its round edges are smooth only where it draws the shape itself, with four equal corners.** It draws with Skity, which smooths a
+rounded box by its shape only if the four radii are the same to the last bit. Any other shape it draws as a path, and paths have hard
+edges: `msaa-samples` does nothing on Windows, and the engine never turns on Skity's smoothing of paths. So what is cut to a shape has
+steps (`overflow: hidden` with a `border-radius`, and `clip-path`), and so has a box, an edge or a picture whose corners differ, such as a
+chat bubble with one small corner. A picture with its own equal `border-radius` is smooth. Lynxtron 0.0.35 is the same. It was not seen on
+Android.
+
+A pill with an edge had steps too: `border-radius: 999px; border: 1px solid`. A radius that the box has no room for is made to fit by
+the engine, and with an edge around it the four came out some millionths apart, at some heights and not at others. No large number is
+safe. A radius that fits is left as it is, so on the desktop the page gives such a box the radius that fits its size, a little under
+half of its shorter side (`lynx/layout/round-corners.ts`). The build notes which rules ask for that (`corners` and `edge`,
+`shared/round-corners.ts`), so an app without them does no work for it. A mask in the shape of the corners was tried for the other shapes: it is
+drawn in low resolution, and cuts shadows off.
 
 It breaks a line after an "@", where a browser keeps `@name` whole. A word joiner (U+2060) does not stop it.
 
