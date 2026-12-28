@@ -55,11 +55,10 @@ import type { Modal } from '../../elements/dialog/modal';
 import { choiceChanged, Field } from '../../elements/form/fields';
 import { fitWithin, type Picture } from '../../elements/image/picture';
 import { forgetRefresh, hearRefresh, type PullToRefresh } from '../../elements/refresh/refresh';
-import { DRAWING_TAG } from '../../elements/svg/drawing';
 import { drawText, recolorWithin, redraw, redrawWithin } from '../../elements/svg/redraw';
 import type { Player } from '../../elements/video/player';
 import { withEaseInStyle } from '../../src/shared/easings';
-import { HTML_TAGS, SILENT_TAGS, tagClass } from '../../src/shared/html-tags';
+import { DRAWING_TAG, HTML_TAGS, SILENT_TAGS, tagClass } from '../../src/shared/html-tags';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HOVER_CLASS, HTML_CLASS, type GeneratedPlace } from '../../src/shared/lynx-names';
 import { withSidesNamed } from '../../src/shared/places';
 import { plainWideColors } from '../../src/shared/wide-colors';
@@ -139,6 +138,11 @@ const TEXT_FIRST_TAGS: ReadonlySet<string> = new Set([
 const TAG_ROLES: Readonly<Record<string, string>> = {
   button: 'button', select: 'button', summary: 'button', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading',
 };
+
+/** Whether an element has a class for its tag, which the notes of the styles know it by (`tagClass`). */
+function hasTagClass(tag: string): boolean {
+  return tag === DRAWING_TAG || (__AUWLA_HTML__ && HTML_TAGS.has(tag));
+}
 
 /** What an attribute may ask to have worked out again, each a bit: the element's classes, its style, what a screen reader says. */
 const CLASSES = 1;
@@ -435,10 +439,10 @@ export class NativeNode extends TagMembers {
       node.flow = new Flow(node, initialWords);
     }
     kind.made?.(node);
+    if (hasTagClass(tag) && !deferClasses) {
+      node.applyClasses();
+    }
     if (__AUWLA_HTML__ && HTML_TAGS.has(tag)) {
-      if (!deferClasses) {
-        node.applyClasses();
-      }
       if (tag in TAG_ROLES) {
         node.describe();
       }
@@ -610,7 +614,7 @@ export class NativeNode extends TagMembers {
     if (this.localName === 'scrollview' || this.list !== undefined) {
       scrollingOf(this).follow();
     }
-    const hasClasses = this.attributes.size > 0 || (__AUWLA_HTML__ && HTML_TAGS.has(this.localName));
+    const hasClasses = this.attributes.size > 0 || hasTagClass(this.localName);
     this.applyAttributes(hasClasses ? CLASSES : 0, because);
   }
 
@@ -1374,7 +1378,7 @@ export class NativeNode extends TagMembers {
     } else if (this.attributes.has('pages')) {
       this.becomePager();
     } else {
-      const classes = __AUWLA_HTML__ && HTML_TAGS.has(this.localName) ? CLASSES : 0;
+      const classes = hasTagClass(this.localName) ? CLASSES : 0;
       if (__AUWLA_HTML__ && this.localName === 'input' && this.attributes.has('type')) {
         this.applyAttributes(classes | this.meaningOf('type'), 'type');
       } else {
@@ -1416,11 +1420,11 @@ export class NativeNode extends TagMembers {
       touchActionChanged(this);
       liveStyles?.changed(this);
       if (this.childNodes.length > 0) {
-        recolorWithin(this);
+        recolorWithin(this, this.shownStyle);
       }
       return classes | STYLE;
     }
-    if (kind.attributeStyle !== undefined && (name === 'width' || name === 'height')) {
+    if (kind.attributeStyle !== undefined && (name === 'width' || name === 'height' || name === 'viewBox')) {
       return classes | STYLE;
     }
     if (isAccessibilityAttribute(name)) {
@@ -1570,7 +1574,7 @@ export class NativeNode extends TagMembers {
       style += `grid-template-columns: repeat(${this.filledGrid.count}, 1fr); `;
     }
     style += this.field?.style ?? '';
-    style += this.kind?.attributeStyle?.((name) => this.getAttribute(name)) ?? '';
+    style += this.kind?.attributeStyle?.((name) => this.getAttribute(name), this) ?? '';
     style += liveStyles === undefined ? withOwnMoves(this.ownStyle()) : liveStyles.style(this, this.ownStyle());
     style += sticky?.styleAfter ?? this.apart?.style ?? '';
     if (this.clip !== undefined) {
@@ -1706,6 +1710,8 @@ export class NativeNode extends TagMembers {
         // Before the app's own classes: one that gives it a `display` shows it all the same, as in a browser.
         classes.push('aw-hidden');
       }
+    } else if (localName === DRAWING_TAG) {
+      classes.push(tagClass(localName));
     }
 
     for (const name of this.attributes.keys()) {
@@ -1795,7 +1801,7 @@ export class NativeNode extends TagMembers {
       watcher.changingClasses(this);
     }
     // Only for the drawings in it, which are painted with the color of the text around them.
-    const mayHoldDrawings = this.localName === DRAWING_TAG || this.childNodes.length > 0;
+    const mayHoldDrawings = this.localName !== DRAWING_TAG && this.childNodes.length > 0;
     const previousColor = mayHoldDrawings && before !== '' && this.allClasses !== '' ? colorOf(this) : undefined;
     this.shownClasses = all;
     __SetClasses(this.element!, all);
@@ -1826,7 +1832,9 @@ export class NativeNode extends TagMembers {
       this.allClasses = all;
       this.stylesChanged();
     }
-    if (mayHoldDrawings && before !== '' && this.allClasses !== '' && colorOf(this) !== previousColor) {
+    if (this.localName === DRAWING_TAG) {
+      redraw(this);
+    } else if (mayHoldDrawings && before !== '' && this.allClasses !== '' && colorOf(this) !== previousColor) {
       redrawWithin(this);
     }
     if (this.localName === 'view' || this.flow !== undefined) {

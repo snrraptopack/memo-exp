@@ -62,6 +62,11 @@ svg,
   height: var(--auwla-own-height, auto);
 }
 
+/* The one that is not said goes by the shape of the drawing, its `viewBox` (`elements/svg/drawing.ts`). */
+svg {
+  aspect-ratio: var(--auwla-own-ratio, auto);
+}
+
 /* What `maxLines` cuts ends in an ellipsis, as on the web. */
 text {
   text-overflow: ellipsis;

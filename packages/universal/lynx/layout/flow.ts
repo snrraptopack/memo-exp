@@ -693,15 +693,7 @@ export class Flow implements GrowingBox {
       return;
     }
     for (let index = 0; index < count; index++) {
-      let classes = '';
-      for (let i = 0; i < places.length; i++) {
-        const place = places[i]!;
-        if (place.endsWith('empty') ? isEmpty(shown[index]!) : place.includes('of-type') ? isAtOfType(place, index, shown) : isAt(place, index, count)) {
-          const name = placeClass(place);
-          classes = classes === '' ? name : `${classes} ${name}`;
-        }
-      }
-      give(shown[index]!, classes);
+      give(shown[index]!, placeClassesOf(index, shown));
     }
   }
 }
@@ -951,6 +943,18 @@ function formulaOf(place: string): Formula {
     formulas.set(place, formula);
   }
   return formula;
+}
+
+/** The classes for where the one at `index` of `all` stands among them, as far as some style asks for it. */
+export function placeClassesOf(index: number, all: readonly NativeNode[]): string {
+  let classes = '';
+  for (const place of selectedPlaces()) {
+    if (place.endsWith('empty') ? isEmpty(all[index]!) : place.includes('of-type') ? isAtOfType(place, index, all) : isAt(place, index, all.length)) {
+      const name = placeClass(place);
+      classes = classes === '' ? name : `${classes} ${name}`;
+    }
+  }
+  return classes;
 }
 
 /** The same among those of its tag: `nth-of-type(2)`. */

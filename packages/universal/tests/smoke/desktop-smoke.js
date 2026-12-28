@@ -473,7 +473,7 @@ const APPS = {
         // Given to Lynx whole, with the shapes of other components, conditions and lists in it.
         drawings: [
           drawing('none', '<path d="M5 12l4 4" stroke-width="2"/><circle cy="4" r="1" cx="4"/><circle cy="4" r="1" cx="8"/><text x="2">off</text>'),
-          drawing('red', '<path d="M5 12l4 4" stroke-width="3"/><g><rect width="4" height="4"/></g><circle cy="4" r="1" cx="4"/><circle cy="4" r="1" cx="8"/><circle cy="4" r="1" cx="12"/><text x="2">a &lt; b</text>'),
+          drawing('#ff0000', '<path d="M5 12l4 4" stroke-width="3"/><g><rect width="4" height="4"/></g><circle cy="4" r="1" cx="4"/><circle cy="4" r="1" cx="8"/><circle cy="4" r="1" cx="12"/><text x="2">a &lt; b</text>'),
           '24 x 30',
           // A rule's width, and the attribute's height.
           '50 x 30',
@@ -600,9 +600,9 @@ clipboard.writeText = (text) => {
 };
 clipboard.readText = () => copied;
 
-/** What Lynx is given for the core fixture's drawing, with this fill and these shapes. */
+/** What Lynx is given for the core fixture's drawing, with this fill and these shapes. Its colors are said in the words that Lynx knows. */
 function drawing(fill, shapes) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor" fill="${fill}">${shapes}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="#000000" fill="${fill}">${shapes}</svg>`;
 }
 
 function argumentAfter(flag) {

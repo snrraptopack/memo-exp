@@ -37,6 +37,9 @@ export const BREAK_TAG = 'br';
 /** Every tag, for a type selector: `h1 { … }`. */
 export const HTML_TAGS: ReadonlySet<string> = new Set([...BLOCK_TAGS, ...INLINE_TAGS, ...CONTROL_TAGS]);
 
+/** The tag of a drawing. Lynx has an element of that name, so in its CSS it stays a tag, and it is a class as well for what the page is told of a rule. */
+export const DRAWING_TAG = 'svg';
+
 /** The class an element of this tag has on a native page, as Lynx knows none of these tags by name. */
 export function tagClass(tag: string): string {
   return `aw-${tag}`;

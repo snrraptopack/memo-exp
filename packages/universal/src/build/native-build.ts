@@ -330,6 +330,9 @@ export function usedBrowserParts(code: string, isBundle = false): string[] {
   return BROWSER_PARTS.filter(({ usedAs, inBundle = usedAs }) => (isBundle ? inBundle : usedAs).test(code)).map(({ file }) => file);
 }
 
+/** The one for the styles of a drawing, in a template, made by a call, or as a text (`drawsSvgText`). */
+const DRAWING_STYLES_PART = 'elements/svg/drawing-styles.ts';
+
 /** The one for what the page works out of an element's styles. */
 const LIVE_STYLES_PART = 'lynx/styles/live-styles.ts';
 
@@ -577,6 +580,7 @@ export function compiledApp(
   const code = `${modules}\n${madeByCall}`;
   const browserParts = [
     ...usedBrowserParts(code),
+    ...(usedNativeElements(code, undefined, drawsSvgText(modules)).some(({ name }) => name === 'svg') ? [DRAWING_STYLES_PART] : []),
     ...(leavesStyles(context, modules) ? [LIVE_STYLES_PART] : []),
     // Some only the page can write: those a rule leaves to it, and those in an element's own `style`.
     ...((context.notes.images?.length ?? 0) > 0 || /-gradient\(/.test(modules) ? [GRADIENTS_PART] : []),

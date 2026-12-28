@@ -93,6 +93,8 @@ const { flushPage, pageMounted } = await import('../../lynx/tree/flush');
 const { NativeNode, nativeComment, nativeRuntimeDocument, nativeText } = await import('../../lynx/tree/native-tree');
 const { inputText } = await import('../../elements/form/text-field');
 const { redrawWithin } = await import('../../elements/svg/redraw');
+// As in every app with a drawing.
+await import('../../elements/svg/drawing-styles');
 const { installWindow } = await import('../../lynx/window/window');
 
 beforeEach(() => {
@@ -512,7 +514,7 @@ it('gives Lynx a drawing as one text, once for all that changes at a time', () =
   expect(fake(svg).attributes.has('content')).toBe(false);
   flushPage();
   expect(fake(svg).attributes.get('content')).toBe('<svg fill="black" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h4"/></svg>');
-  expect(fake(svg).attributes.get('inline-styles')).toBe('--auwla-own-width: 24px; ');
+  expect(fake(svg).attributes.get('inline-styles')).toBe('--auwla-own-width: 24px; --auwla-own-ratio: 1; ');
   expect(fake(svg).children).toEqual([]);
 
   // Words in a drawing are its own, though its tag is that of a `<Text>`.
@@ -556,12 +558,12 @@ it('limits a part of a drawing once, where Lynx gives a clip and a mask to all t
     + '</g></g></g></g>'
     + '<clipPath id="both"><path d="M0 0h9" clip-path="url(#round)"/></clipPath><path id="plain" d="M0 0h8" mask="none"/>'
     // Over a shape that has no other: once by how bright the mask's shapes are, and once by how opaque.
-    + '<g id="one" transform="scale(3)"><g mask="url(#soft)"><g><g mask="none"><path d="M0 0h5" fill="red"/></g></g></g></g>'
+    + '<g id="one" transform="scale(3)"><g mask="url(#soft)"><g><g mask="none"><path d="M0 0h5" fill="#ff0000"/></g></g></g></g>'
     // One that goes by how opaque they are only, which Android's Lynx does not know.
     + `<g>${innermost}<g mask="url(#solid-over)"><g mask="url(#aw-innermost)"/><g mask="none"><path d="M0 0h3"/></g></g></g>`
-    + '<mask id="soft"><path d="M0 0h7" fill="white"/></mask><mask id="solid" mask-type="alpha"><path d="M0 0h6"/></mask>'
+    + '<mask id="soft"><path d="M0 0h7" fill="#ffffff"/></mask><mask id="solid" mask-type="alpha"><path d="M0 0h6"/></mask>'
     // What a <use> shows may have a mask, over which Lynx looks at how opaque a mask's shapes are, and not at how bright.
-    + `<mask id="soft-over">${maskOverMasks('soft-over', '<path d="M0 0h7" fill="white"/>', [-300, -150, 900, 450])}</mask>`
+    + `<mask id="soft-over">${maskOverMasks('soft-over', '<path d="M0 0h7" fill="#ffffff"/>', [-300, -150, 900, 450])}</mask>`
     + `<mask id="solid-over">${maskByOpacity('solid-over', '<path d="M0 0h6"/>', [-300, -150, 900, 450])}</mask></svg>`);
   // Written in white, as Android's Lynx has no filter to make them so.
   expect(maskByOpacity('m', '<path fill="#123" stroke="none"/><path fill="url(#g)"/>', [0, 0, 9, 9])).toContain('<g fill="#fff"><path fill="#fff" stroke="none"/><path fill="url(#g)"/></g>');
@@ -666,7 +668,7 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     page.appendChild(brand);
     flushPage();
     const svg = icon.childNodes[0]!;
-    expect(fake(svg).attributes.get('content')).toBe('<svg fill="black" viewBox="0 0 24 24" stroke="white"><path d="M1 1"/></svg>');
+    expect(fake(svg).attributes.get('content')).toBe('<svg fill="black" viewBox="0 0 24 24" stroke="#ffffff"><path d="M1 1"/></svg>');
 
     // 2. Leaving ancestor hides deep `z-index` descendant and defers removal to the second flush.
     const chat = NativeNode.element('div', 0);
@@ -787,7 +789,7 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     plusBtn.appendChild(plusIcon);
     page.appendChild(plusBtn);
     flushPage();
-    expect(fake(plusIcon.childNodes[0]!).attributes.get('content')).toContain('stroke="white"');
+    expect(fake(plusIcon.childNodes[0]!).attributes.get('content')).toContain('stroke="#ffffff"');
 
     // 8. Desktop HTML `<img>` without explicit height applies intrinsic width, aspect-ratio, and non-stretching mode on load.
     const img = NativeNode.element('img', 0);

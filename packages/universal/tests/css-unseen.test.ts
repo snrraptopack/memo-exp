@@ -69,6 +69,13 @@ it('names the values that Lynx takes and shows as something else, and where it d
   expect(said('.a { outline-offset: 2px }')).toEqual(['1: outline-offset: 2px']);
 });
 
+it('knows the styles of a drawing, and that they change at once', () => {
+  expect(said('.a { fill: none; stroke: currentColor; stroke-width: 2px } .a path { opacity: .5; stop-color: red } circle { r: 4px; transform: rotate(4deg) }')).toEqual([]);
+  expect(said('.a { transition: fill .2s; vector-effect: non-scaling-stroke }\n@keyframes draw { to { stroke-dashoffset: 0; opacity: 1 } }')).toEqual([
+    '1: transition: fill .2s', '1: vector-effect: non-scaling-stroke', '2: stroke-dashoffset: 0',
+  ]);
+});
+
 it('names the selectors and rules that never count', () => {
   expect(said('.a::first-letter, .a { color: red }\n@starting-style { .a { opacity: 0 } }')).toEqual(['1: .a::first-letter', '2: @starting-style']);
 });

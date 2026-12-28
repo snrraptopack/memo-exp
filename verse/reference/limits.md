@@ -36,7 +36,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | Motion within a page by `<Transition>` or `createTransition()` | both | the change is made at once; use CSS `transition` or [`leave`](../writing/motion.md) |
 | A [Google font](../writing/html.md#google-fonts) whose cut follows the size of the text, `opsz,wght@12..96,400..800` | both | name one cut in its address: `opsz,wght@48,400;48,800` |
 | `@starting-style` | both | a `@keyframes` animation |
-| `animate()` on a part of an `<svg>`, such as a `<circle>` | both | it throws an error; put a `<div>` over the drawing and move that, or use a CSS `transition` |
+| A `transition` or an `animation` of a part of an `<svg>`, such as a `<circle>`, and of its `fill` and `stroke` | both | it changes at once, and `animate()` throws an error; move the whole `<svg>`, or change a value of the shape by `requestAnimationFrame` |
 | `mix-blend-mode` | both | the colors are not mixed; choose the mixed color yourself |
 | `filter` with `brightness()`, `contrast()` or `saturate()` | desktop | nothing changes; they work on Android. `blur()` and `grayscale()` work on both |
 | `filter` with `invert()`, `sepia()` or `hue-rotate()`, or a second function beside the first | both | nothing changes, and of two only the first counts; `opacity()` always does |
@@ -45,7 +45,6 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | A dotted or a wavy underline | desktop | it is dashed |
 | `text-underline-offset`, how thick a line is, `word-spacing`, `font-variant` with `small-caps` or `tabular-nums`, `font-stretch`, `text-wrap: balance`, `writing-mode` | both | nothing changes |
 | An `outline` that stands apart from the edge on its inside: `outline: 2px solid; outline-offset: -6px` | both | it is drawn around the box; `-2px` works, and so does any `outline-offset` above 0 |
-| `fill`, `stroke` and the like in a rule, for an `<svg>` | both | the drawing has the colors of its attributes: `<path fill="red">`, or `fill="currentColor"` and a `color` |
 | `::first-letter` and `::first-line` | both | nothing changes; put a `<span>` around the letter |
 | `counter()` | both | it shows no number; an `<ol>` counts, or write the number |
 | `float` and `columns` | both | what is in them stands as without; use flexbox or a grid |
@@ -81,6 +80,9 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | `.otf` fonts on a canvas | desktop | another font is used; take the `.ttf` |
 | `toDataURL('image/jpeg')` | desktop | it gives a PNG; `toBlob()` gives the JPEG |
 | An `<image>` in an `<svg>`, in another size than its file | desktop | it has the wrong size and place; use an `<img>`, or a canvas |
+| `<text>` in an `<svg>` | desktop | it is not shown; put the words in the page, over the drawing, or draw on a canvas |
+| `pathLength`, and a `transform-origin` with `transform-box: fill-box` on a `<path>` | both | dashes count in the length that the shape has, and the origin is that of the whole drawing |
+| `:hover` on a shape in an `<svg>` | both | it does not count; one on the `<svg>`, or on what it stands in, does |
 | A `<mask>` whose own shapes have a mask | desktop | the mask does nothing; draw it on a canvas |
 
 ---
@@ -129,9 +131,9 @@ The small ones first.
   (`lynx/styles/style-notes.ts`). Note `display`, `position` and `overflow` there, as is done for a few already, and answer from it in
   `lynx/window/computed-style.ts`. `IntersectionObserver` then knows what `overflow: hidden` cuts away.
 - **A pattern from a text.** Give the page a `RegExp` that spells out `\p{…}`, only when the app makes one with `u`. The lists are large.
-- **A part of an `<svg>` that is animated.** Draw the picture again for each frame, as a CSS `transition` on it does.
-- **`fill` and `stroke` in a rule.** Note them for the page, as `color` is (`css-notes.ts`), write them into the drawing's text
-  (`elements/svg/drawing.ts`), and draw again when a class changes.
+- **A part of an `<svg>` that is animated.** Draw the picture again for each frame. The page knows what the styles say of a
+  shape (`elements/svg/drawing-styles.ts`), so it can go from the last value to the next.
+- **`<text>` in an `<svg>`.** A canvas draws letters as shapes there (`apis/letters/`). A `<text>` can become the same.
 
 ## To find out first
 

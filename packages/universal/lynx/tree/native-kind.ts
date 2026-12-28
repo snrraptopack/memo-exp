@@ -49,8 +49,8 @@ export interface NativeKind {
   applyAttribute?(element: ElementRef, name: string, value: string | null): void;
   /** An attribute of the node is another, or gone: for what it means beyond the Lynx element's own attributes. */
   attributeChanged?(node: NativeNode, name: string): void;
-  /** The CSS some attributes of this element stand for, which goes before its own `style`. */
-  attributeStyle?(attribute: (name: string) => string | null): string;
+  /** The CSS some attributes of this element stand for, which goes before its own `style`. `node` is the element's own. */
+  attributeStyle?(attribute: (name: string) => string | null, node: object): string;
   /** Show `value`, written by the compiled code as the element's `value` property. */
   applyValue?(owner: ElementOwner, value: string): void;
 }

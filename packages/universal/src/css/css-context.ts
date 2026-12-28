@@ -5,6 +5,7 @@
 import { generate, parse, walk, type Atrule, type Rule } from 'css-tree';
 import { gridByPart, namedGrids, type NamedGrid } from './css-areas.ts';
 import { takesColorHere, variablesWithin } from './css-companions.ts';
+import { classesOfShapes, type ShapeClasses } from './css-drawings.ts';
 import { cssNotes, type CssNotes } from './css-notes.ts';
 import { asksPage, gradientVariables, type GradientVariables } from './css-gradients.ts';
 import { needsSides } from './css-sides.ts';
@@ -12,6 +13,7 @@ import { animationsIn, isAnimation } from './css-steps.ts';
 import { askedBySums, sumsOfSteps, variablesWithSums } from './css-sums.ts';
 import { COLOR_MIX, paintsOf, sameMix, valueOf, type Paint } from './css-values.ts';
 import { notedScale, scaleOf, type CssScale } from './css-weights.ts';
+import { isForDrawing, isForShapesToo } from '../shared/drawings.ts';
 import { SUMS } from '../shared/sums.ts';
 
 /** A sum or a move in an element's own `style`, up to where the text ends. */
@@ -53,7 +55,9 @@ export interface CssContext {
   readonly measures: boolean;
   /** How many pictures the page has to write so far, for a name for each. */
   readonly images: { count: number };
-  /** The variables that some `color`, `text-transform` or sum of the page's takes its value from. */
+  /** The classes that the app's code gives to shapes in a drawing (`css-drawings.ts`). */
+  readonly shapes: ShapeClasses;
+  /** The variables that some `color`, `text-transform`, drawing or sum of the page's takes its value from. */
   readonly asked: ReadonlySet<string>;
   /** The grids that name their places, for an element whose grid is in another file (`css-areas.ts`). */
   readonly grids: readonly NamedGrid[];
@@ -86,6 +90,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   const weights: string[] = [];
   const asked: string[] = [];
   const notes = Object.assign(cssNotes(), notedScale(scale));
+  const shapes = classesOfShapes(code);
   const rules: Rule[] = [];
   const animations: Atrule[] = [];
   const said: (readonly [property: string, value: string])[] = [];
@@ -114,6 +119,9 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
       }
       if (node.type === 'Declaration') {
         said.push([node.property, valueOf(node)]);
+        if (isForDrawing(node.property) || (shapes.hasShapes && isForShapesToo(node.property))) {
+          asked.push(valueOf(node));
+        }
         if (node.property === 'font-weight') {
           weights.push(valueOf(node));
         } else if (/^(?:color|text-transform)$/.test(node.property)) {
@@ -139,6 +147,10 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   const summed = variablesWithSums(definitions, code);
   // One in an element's own `style`, for a time or a number: `animation-delay: var(--delay)`.
   bySums.push(...[...code.matchAll(/\bvar\(\s*(--[\w-]+)/g)].filter(([, name]) => summed.has(name!)).map(([text]) => text));
+  if (shapes.hasShapes) {
+    // One in an attribute, `<path fill="var(--accent)" />`, or in a shape's own `style`.
+    asked.push(...[...code.matchAll(/\bvar\(\s*--[\w-]+/g)].map(([text]) => text));
+  }
   if (animatesByVariable(code)) {
     // The frames may stand anywhere in it.
     bySums.push(...[...code.matchAll(/\bvar\(\s*--[\w-]+/g)].map(([text]) => text));
@@ -175,6 +187,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     gradients,
     measures,
     images: { count: 0 },
+    shapes,
     asked: variablesWithin([...asked, ...bySums], definitions),
     grids,
     placesOwn,

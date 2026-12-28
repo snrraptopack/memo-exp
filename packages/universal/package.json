@@ -8,6 +8,7 @@
     "./lynx/web-platform/builtins.ts",
     "./elements/dialog/ask.ts",
     "./elements/canvas/canvas.ts",
+    "./elements/svg/drawing-styles.ts",
     "./lynx/window/document-elements.ts",
     "./lynx/window/observers/intersection-observer.ts",
     "./lynx/window/observers/mutation-observer.ts",

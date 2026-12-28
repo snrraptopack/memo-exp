@@ -170,7 +170,10 @@ it('notices each thing the app comes to use', async () => {
 it('gives a page what its packages use of a browser, though no code of the app names it', async () => {
   save('src/App.auwla', APP);
   save('src/Card.auwla', CARD);
-  expect((await watch.build(['src/App.auwla', 'src/Card.auwla'])).browserParts).toEqual([]);
+  // In a new watch: one keeps what it has found, such as the part for an `<svg>`, until it ends.
+  await watch.close();
+  watch = watchNative({ root, clientEntry: 'src/main.ts', quiet: true });
+  expect((await watch.build()).browserParts).toEqual([]);
 
   save('node_modules/confetti/package.json', JSON.stringify({ name: 'confetti', version: '1.0.0', main: 'index.js' }));
   save('node_modules/confetti/index.js', `module.exports = function throwIt() {

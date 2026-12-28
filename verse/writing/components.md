@@ -123,25 +123,27 @@ import kyoto from './kyoto.jpg';
 Write `<svg>` as on the web. Most icon sets give you one to copy, such as [Lucide](https://lucide.dev):
 
 ```auwla
-<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+<svg class="icon" viewBox="0 0 24 24">
   <path d="M5 12h14" />
-  <path d="M12 5v14" />
+  <path class="down" d="M12 5v14" />
 </svg>
 
 <style>
-  .icon { width: 24px; height: 24px; color: var(--accent); }
+  .icon { width: 24px; fill: none; stroke: currentColor; stroke-width: 2; }
+  .down { stroke: var(--accent); }
 </style>
 ```
 
-It stays sharp at any size. `currentColor` is the `color` of the `<svg>`, so an icon can follow your light and
+It stays sharp at any size. `fill`, `stroke` and the like work in rules, in `style={…}` and as attributes, for the
+`<svg>` and for each shape. `currentColor` is the `color` of the `<svg>`, so an icon can follow your light and
 dark looks. Shapes can come from components, conditions and lists, and their values can change.
 
 In a native app Lynx draws the whole `<svg>` as one picture, so:
 
-- **Color shapes with attributes** (`fill="red"`, or `currentColor`). A `<style>` reaches the `<svg>`, but not
-  the shapes in it, and neither does `var(--accent)`.
+- A shape changes at once. A `transition` and an `animation` work on the `<svg>`, and not on a shape in it.
 - Put `onClick` on the `<svg>`, or on a `View` around it. A shape takes no events.
-- Give it a size, in its class or with `width` and `height`.
+- Give it a `width`, in its class or as an attribute. The height follows from the `viewBox`. With neither, it is as wide as
+  what it stands in.
 - An `Image` can't show an `.svg` file on a phone. Copy the drawing into a component instead.
 
 ## Reach an element

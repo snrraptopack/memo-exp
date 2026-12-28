@@ -5,7 +5,7 @@
  * The runtime clones templates itself too, in helpers such as `staticBranch`, and those have to make the same nodes.
  */
 import type { TemplateNode } from '@auwla/runtime/client';
-import { DRAWING_TAG } from '../../elements/svg/drawing';
+import { DRAWING_TAG } from '../../src/shared/html-tags';
 import { isFlowTag } from '../layout/flow';
 import { activePageId, NativeNode, nativeComment, nativeFragment, nativeText } from './native-tree';
 

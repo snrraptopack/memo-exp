@@ -1,15 +1,33 @@
 /**
  * Gives an `<svg>` its drawing again, with the next flush: once its shapes are all there, and whenever one of them
- * changes, or the CSS `color` that `currentColor` stands for.
+ * changes, or what the styles say of it, such as the CSS `color` that `currentColor` stands for.
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { ancestorsOf } from '../../lynx/tree/ancestors';
 import { beforeFlush } from '../../lynx/tree/flush';
 import type { NativeNode } from '../../lynx/tree/native-tree';
-import { colorOf, pageColor } from '../../lynx/styles/style-notes';
-import { DRAWING_TAG, drawingOf } from './drawing';
+import { colorOf, hintsAt, pageColor } from '../../lynx/styles/style-notes';
+import { DRAWING_TAG } from '../../src/shared/html-tags';
+import { drawingOf, withoutSize, type DrawnNode } from './drawing';
 import { ShownDrawing } from './shown-drawing';
+
+/** What the styles of a page make of its drawings. */
+interface DrawingStyles {
+  /** A drawing with what they say of each part of it as attributes. */
+  drawing(svg: NativeNode): DrawnNode;
+  /** The same for one that is given as a text. */
+  text(text: string, svg: NativeNode): string;
+  /** The `color` that they give an `<svg>` itself. */
+  color(svg: NativeNode): string | undefined;
+}
+
+let styles: DrawingStyles | undefined;
+
+/** The page has drawings: `drawing-styles.ts` says so as it loads. */
+export function styleDrawingsBy(given: DrawingStyles): void {
+  styles = given;
+}
 
 /** The drawings whose text Lynx gets with the next flush. */
 const changed = new Set<NativeNode>();
@@ -45,9 +63,29 @@ export function redraw(node: NativeNode): void {
   beforeFlush(() => {
     changed.delete(drawing);
     if (!isDestroyed()) {
-      shownIn(drawing.element!).show(withFirstFill(withCurrentColor(texts.get(drawing) ?? drawingOf(drawing), drawing)));
+      sizeDrawing(drawing);
+      shownIn(drawing.element!).show(withFirstFill(withCurrentColor(textOf(drawing), drawing)));
     }
   });
+}
+
+/** See whether anything says how wide or how high a drawing is, now that it is in its place. */
+function sizeDrawing(drawing: NativeNode): void {
+  const { wide, tall } = hintsAt(drawing);
+  const hasSize = wide === true || tall === true || ['width', 'height'].some((side) => drawing.hasAttribute(side))
+    || /(?:^|;)\s*(?:width|height)\s*:/.test(drawing.getAttribute('style') ?? '');
+  if (withoutSize.has(drawing) === hasSize) {
+    withoutSize[hasSize ? 'delete' : 'add'](drawing);
+    drawing.showStyle();
+  }
+}
+
+function textOf(drawing: NativeNode): string {
+  const text = texts.get(drawing);
+  if (text !== undefined) {
+    return styles?.text(text, drawing) ?? text;
+  }
+  return drawingOf(styles?.drawing(drawing) ?? drawing);
 }
 
 /** The text of a drawing, which is black where it names no `fill`. Lynx's desktop paints nothing there. */
@@ -68,12 +106,12 @@ export function redrawWithin(node: NativeNode): void {
   }
 }
 
-/** The elements whose `style` changed the color of the drawings in them, until the next flush. */
+/** The elements whose `style` changed the look of the drawings in them, until the next flush. */
 const recolored = new Set<NativeNode>();
 
-/** The `style` of `node` is another. It may set a color, or a variable that one is made of. */
-export function recolorWithin(node: NativeNode): void {
-  if (!recolored.has(node) && /--|(?:^|;)\s*color\s*:/.test(node.getAttribute('style') ?? '')) {
+/** The `style` of `node` is another than it was `before`. It may set a color, or a variable that one is made of, or may have done so. */
+export function recolorWithin(node: NativeNode, before: string): void {
+  if (!recolored.has(node) && COLORS_DRAWINGS.test(`${before};${node.getAttribute('style') ?? ''}`)) {
     recolored.add(node);
     beforeFlush(() => {
       recolored.delete(node);
@@ -81,6 +119,8 @@ export function recolorWithin(node: NativeNode): void {
     });
   }
 }
+
+const COLORS_DRAWINGS = /--|(?:^|;)\s*(?:color|fill|stroke)\b/;
 
 /** The text of a drawing with the color that `currentColor` is in it, when one is known. */
 function withCurrentColor(text: string, drawing: NativeNode): string {
@@ -92,13 +132,13 @@ function withCurrentColor(text: string, drawing: NativeNode): string {
 }
 
 /** The CSS `color` of `node`, or of the nearest element around it that has one. */
-function inheritedColor(node: NativeNode): string | undefined {
+export function inheritedColor(node: NativeNode): string | undefined {
   for (const current of ancestorsOf(node)) {
     const own = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(current.getAttribute('style') ?? '')?.[1]!.trim();
     if (own !== undefined && own !== '' && !/^inherit$|^currentcolor$/i.test(own) && !own.includes('var(')) {
       return own;
     }
-    const color = current.allClasses === '' ? undefined : colorOf(current);
+    const color = (current.localName === DRAWING_TAG ? styles?.color(current) : undefined) ?? (current.allClasses === '' ? undefined : colorOf(current));
     if (color !== undefined) {
       return color;
     }

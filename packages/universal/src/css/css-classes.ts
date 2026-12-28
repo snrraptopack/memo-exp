@@ -5,6 +5,7 @@ import { generate, List, walk, type CssNode, type Rule } from 'css-tree';
 import type { CssNotes } from './css-notes.ts';
 import { SCOPE_ATTRIBUTE_PREFIX, scopeAttribute } from './css-selectors.ts';
 import { classFor, lightened, weightOfClass, type CssScale } from './css-weights.ts';
+import { SHAPE_TAGS } from '../shared/drawings.ts';
 import { HTML_TAGS, placeClass, tagClass } from '../shared/html-tags.ts';
 import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, HOVER_CLASS, HTML_CLASS, SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
 
@@ -53,7 +54,7 @@ export function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
     return { type: 'TypeSelector', name: 'page' };
   }
 
-  if (node.type === 'TypeSelector' && HTML_TAGS.has(node.name)) {
+  if (node.type === 'TypeSelector' && (HTML_TAGS.has(node.name) || SHAPE_TAGS.has(node.name))) {
     return { type: 'ClassSelector', name: tagClass(node.name) };
   }
 

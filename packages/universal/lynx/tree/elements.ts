@@ -16,10 +16,10 @@ import { htmlDialog } from '../../elements/dialog/modal';
 import { button, fieldset, input, select, textarea } from '../../elements/form/controls';
 import { textFields } from '../../elements/form/text-field';
 import { htmlImage, image } from '../../elements/image/image';
-import { drawing, DRAWING_TAG } from '../../elements/svg/drawing';
+import { drawing } from '../../elements/svg/drawing';
 import { audio, video } from '../../elements/video/video';
 import { webView } from '../../elements/webview/webview';
-import { BREAK_TAG, HTML_TAGS } from '../../src/shared/html-tags';
+import { BREAK_TAG, DRAWING_TAG, HTML_TAGS } from '../../src/shared/html-tags';
 import { DIALOG_TAG, htmlBox, SHOWN_EVENTS, type NativeKind } from './native-kind';
 import { scrollingOf } from './scrolling';
 

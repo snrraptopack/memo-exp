@@ -192,7 +192,7 @@ tuned for each phone, and a copy written here is slower and feels wrong: a list 
 | Pull to refresh | XElement `refresh`, on Android | `<ScrollView onRefresh>`, [refresh.ts](../packages/universal/elements/refresh/refresh.ts) |
 | Pages to swipe between | `scroll-view` with `item-snap` | `<ScrollView pages>`, [pages.ts](../packages/universal/lynx/layout/paged-view.ts) |
 | Something over the whole page | `position: fixed` | `<Dialog>`, [dialog.ts](../packages/universal/elements/dialog/dialog.ts) |
-| Drawings | XElement `svg` | `<svg>`, [drawing.ts](../packages/universal/elements/svg/drawing.ts) |
+| Drawings | XElement `svg` | `<svg>`, [drawing.ts](../packages/universal/elements/svg/drawing.ts), and its styles, [drawing-styles.ts](../packages/universal/elements/svg/drawing-styles.ts) |
 | Films | XElement `video`, on Android | `<Video>`, [playback.ts](../packages/universal/elements/video/playback.ts) |
 | A web page | XElement `webview` | `<WebView>` |
 | What an app draws itself | nothing | `<canvas>`, [canvas.ts](../packages/universal/elements/canvas/canvas.ts) ([below](html-elements.md#canvas)) |

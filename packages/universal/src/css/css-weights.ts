@@ -6,7 +6,8 @@
  * often that is goes by the app's own selectors: `nav ul li a` has four tags, so a class has to count for five.
  */
 import { generate, parse, walk, type CssNode, type Rule, type Selector } from 'css-tree';
-import { HTML_TAGS, tagClass } from '../shared/html-tags.ts';
+import { SHAPE_TAGS } from '../shared/drawings.ts';
+import { DRAWING_TAG, HTML_TAGS, tagClass } from '../shared/html-tags.ts';
 import { HTML_CLASS, SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
 import { scopeAttribute } from './css-selectors.ts';
 
@@ -154,7 +155,7 @@ function isMore(one: Named, other: Named): boolean {
 }
 
 /** The class of each tag. An element never changes its tag, so these say nothing of what may change around another. */
-export const TAG_CLASSES: ReadonlySet<string> = new Set([...HTML_TAGS].map(tagClass));
+export const TAG_CLASSES: ReadonlySet<string> = new Set([...HTML_TAGS, DRAWING_TAG, ...SHAPE_TAGS].map(tagClass));
 
 /** Those that are written as often as what they stand for weighs. */
 const IS_WEIGHED = /^aw-(?:next|not|id)-/;
@@ -182,6 +183,27 @@ export function classFor(part: CssNode, name: string, times: number): CssNode[] 
 /** How much the parts of a selector weigh, once what they stand for is classes. */
 export function weightOfParts(parts: readonly CssNode[], scale: CssScale): number {
   return parts.reduce((sum, part) => sum + weightOfClass(part, scale), 0);
+}
+
+/** How much of a class a tag is, for `cssWeight`: a selector never names so many of them that they make one. */
+const TAG_IN_CSS = 0.01;
+
+/** How much a selector that is classes by now weighs as CSS has it, in classes. For rules that are only weighed against each other (`css-drawings.ts`). */
+export function cssWeight(selector: Selector, scale: CssScale): number {
+  const weight = selector.children.toArray().reduce((sum, part) => {
+    if (isLight(part)) {
+      return sum;
+    }
+    if (part.type !== 'ClassSelector') {
+      return sum + (part.type === 'TypeSelector' && part.name !== '*' ? TAG_IN_CSS : part.type === 'PseudoClassSelector' ? 1 : 0);
+    }
+    if (part.name.startsWith(SCOPE_CLASS_PREFIX)) {
+      return sum;
+    }
+    // Some are written as often as they weigh.
+    return sum + (IS_WEIGHED.test(part.name) ? 1 / scale.class : TAG_CLASSES.has(part.name) ? TAG_IN_CSS : 1);
+  }, 0);
+  return Math.round(weight * 1000) / 1000;
 }
 
 /** The scale that the page weighs rules by. Where an app needs no more than one of each class, a scope still weighs less. */
@@ -213,7 +235,8 @@ function noteWeight(selector: Selector, scale: CssScale): void {
   const names = new Set<string>();
   let [weight, assumed] = [0, 0];
   let isSubject = true;
-  for (const part of selector.children.toArray().reverse()) {
+  for (const written of selector.children.toArray().reverse()) {
+    const part: CssNode = written.type === 'TypeSelector' && written.name === DRAWING_TAG ? { type: 'ClassSelector', name: tagClass(DRAWING_TAG) } : written;
     if (part.type === 'Combinator') {
       names.clear();
       isSubject = false;

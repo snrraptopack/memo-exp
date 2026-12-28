@@ -2,6 +2,7 @@
  * What a selector is about, by the classes in it: the element itself, and what that has to stand in.
  */
 import type { CssNode } from 'css-tree';
+import { DRAWING_TAG, tagClass } from '../shared/html-tags.ts';
 import { SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
 
 /**
@@ -40,11 +41,14 @@ export function classesAround(selector: CssNode): string[][] {
   return around;
 }
 
-/** The classes that a part of a selector asks of one element. Each once, though one may stand there more often for its weight. */
+/** The classes that a part of a selector asks of one element, and that of an `<svg>`, which stays a tag. Each once, though one may stand there more often for its weight. */
 export function classesIn(parts: readonly CssNode[]): string[] {
   return [...new Set(parts.flatMap((part) => {
     if (part.type === 'ClassSelector') {
       return [part.name];
+    }
+    if (part.type === 'TypeSelector' && part.name === DRAWING_TAG) {
+      return [tagClass(DRAWING_TAG)];
     }
     const scope = part.type === 'PseudoClassSelector' && part.name === 'where' ? scopeAttribute(part) : null;
     return scope === null ? [] : [SCOPE_CLASS_PREFIX + scope];

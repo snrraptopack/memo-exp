@@ -14,18 +14,25 @@
  */
 import { attributeSize } from '../../lynx/styles/attribute-size';
 import { SHOWN_EVENTS, type NativeKind } from '../../lynx/tree/native-kind';
+import { DRAWING_TAG } from '../../src/shared/html-tags';
 import { clippedBy, hasMask, maskByOpacity, maskedBy, maskOverMasks, type Area } from './limits';
 
-/** The tag of the drawing itself. */
-export const DRAWING_TAG = 'svg';
+/** The drawings that nothing gives a size. They are as wide as what they stand in, and as high as their `viewBox` makes that. */
+export const withoutSize = new WeakSet<object>();
 
 export const drawing: NativeKind = {
   create(pageId) {
-    return __CreateElement('svg', pageId);
+    return __CreateElement(DRAWING_TAG, pageId);
   },
   events: SHOWN_EVENTS,
-  attributeStyle: attributeSize,
+  attributeStyle: (attribute, node) => (withoutSize.has(node) ? '--auwla-own-width: 100%; ' : attributeSize(attribute)) + shapeStyle(attribute('viewBox')),
 };
+
+/** The shape that a `viewBox` gives a drawing of which only the width or only the height is said, as the variable of a first rule too. */
+function shapeStyle(viewBox: string | null): string {
+  const [, , width = 0, height = 0] = viewBox?.trim().split(/[\s,]+/).map(Number) ?? [];
+  return width > 0 && height > 0 ? `--auwla-own-ratio: ${Math.round(width / height * 1e4) / 1e4}; ` : '';
+}
 
 /** The part of a `NativeNode` a drawing is written from. */
 export interface DrawnNode {

@@ -12,6 +12,7 @@
  * have to be written down: the styles that say nothing of how a page looks (`SAYS_NOTHING`), and the values that Lynx takes
  * and does not show (`NOT_AS_WRITTEN`). The second are also in `verse/reference/limits.md`.
  */
+import { isForDrawing } from '../shared/drawings.ts';
 import { isDrawnStyle } from '../shared/style-names.ts';
 import { commaParts, words } from '../shared/value-parts.ts';
 import { cssContext } from './css-context.ts';
@@ -66,7 +67,8 @@ const NOT_AS_WRITTEN: readonly { readonly of: RegExp; readonly value: RegExp; re
   { of: /^content$/, value: /\bcounters?\(/ },
   { of: /^perspective$/, value: /^(?!none$)/ },
   { of: /^transform$/, value: /\bperspective\(/ },
-  { of: /^transition(?:-property)?$/, value: /\bclip-path\b/ },
+  { of: /^transition(?:-property)?$/, value: /\b(?:clip-path|fill|stroke)\b/ },
+  { of: /^vector-effect$/, value: /^(?!none$)/ },
   { of: /^text-decoration(?:-style)?$/, value: /\b(?:dotted|wavy)\b/, on: 'desktop' },
   { of: /^text-decoration-thickness$/, value: /^(?!auto$|from-font$)/, on: 'desktop' },
   { of: /^offset-(?:path|distance)$/, value: /^(?!none$|0$)/, on: 'desktop' },
@@ -126,7 +128,7 @@ function lostValue(name: string, written: string, beside: readonly Said[], inSte
   if (name.startsWith('--') || SAYS_NOTHING.test(name) || value === '') {
     return undefined;
   }
-  if (inSteps && name === 'clip-path') {
+  if (inSteps && (name === 'clip-path' || isForDrawing(name))) {
     return {};
   }
   if (name === 'filter') {

@@ -83,6 +83,14 @@ rule asks for classes further out, such as `.hero h1`, those of the elements aro
 - **The `width` and `height` of an `<img>` and an `<svg>`** weigh less than any rule, as in a browser. They are variables on the element
   ([attribute-size.ts](../packages/universal/lynx/styles/attribute-size.ts)), which a first rule in `initial-values.css` reads. For a picture they also
   give its shape until it has loaded, so `width: 100%; height: auto` keeps the room it will need.
+- **`fill`, `stroke` and all that styles a shape.** Lynx draws an `<svg>` from one text, and no rule reaches what is in it. The build notes the
+  rules for a drawing or a shape and takes them out of Lynx's CSS ([css-drawings.ts](../packages/universal/src/css/css-drawings.ts)). The page
+  finds those for each shape, by its tag, classes, attributes and place, and writes what they say into the text as attributes
+  ([drawing-styles.ts](../packages/universal/elements/svg/drawing-styles.ts)). A rule for `.high` alone may be for a shape or a box. Its `fill` is noted
+  in any case, and its `opacity` only if the app's code has such a shape. Only apps with an `<svg>` have that file in their bundle. An `<svg>` has the
+  class `aw-svg` for the notes, and stays a tag in Lynx's CSS.
+- **The size of an `<svg>`** follows from its `viewBox` where one side is said, by `aspect-ratio`. With no side said, it is as wide as what it
+  stands in (`sizeDrawing` in [redraw.ts](../packages/universal/elements/svg/redraw.ts)).
 - **The first styles** a browser gives the tags are in [html.css](../packages/universal/lynx/styles/html.css).
 - **Nested rules** are taken apart by Lightning CSS, before the rest.
 - **A marker of a list** is a box of our own beside the item ([markers.ts](../packages/universal/elements/lists/markers.ts)).
@@ -185,7 +193,11 @@ the answer over as it should. The answers of `boundingClientRect` and the like c
   both before the element's own transform. And it goes by how bright a mask's shapes are or by how opaque, but by only one of them, depending on whether
   something under the mask has a mask too. A mask whose own shapes have a mask still does nothing, in an app's own `<svg>` as well.
 - A `<filter>` with an area much larger than the screen is left out without a word, and what is in it is not shown. Android's Lynx has no filter at all.
-- A colour that is not written in whole numbers is grey. `hexOf` rounds.
+- A colour is grey unless it is `#0af`, `rgba(0, 170, 255, 0.5)` or one of the common names: `hsl(…)`, `rgb(0 170 255)`, a name in capitals and
+  `inherit` are not known, nor is one that is not in whole numbers. `hexOf` rounds. In an app's own `<svg>`, `paintFor`
+  ([drawing-styles.ts](../packages/universal/elements/svg/drawing-styles.ts)) writes each in words that it knows.
+- `opacity: 30%`, dashes in `px`, dashes without a pair (`stroke-dasharray: 251`), `display` and `visibility` count for nothing. That file says these in
+  other words too, and a `transform` with its origin as one matrix. `paint-order`, `pathLength` and `vector-effect` still do nothing.
 - An `<image>` whose size is not that of its file is made larger or smaller twice, and its `x` and `y` count for nothing. A canvas gives it its own size and a
   transform. **In an app's own `<svg>` this is still so**, as nothing there knows the size of the file.
 - A picture in a `<pattern>`, the even-odd rule in a `<clipPath>`, `<text>`, and `mix-blend-mode` do nothing.

@@ -7,9 +7,10 @@
  * For how an element is built, the app's classes around it are compared too: `.system span { text-align: center }`
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
  */
-import type { ColorNote, CssNotes, GeneratedBox, HasNote, ScopedVars, StyleHint } from '../../src/css/css-notes';
+import type { ColorNote, CssNotes, DrawnNote, GeneratedBox, HasNote, ScopedVars, StyleHint } from '../../src/css/css-notes';
+import { PASSED_ON } from '../../src/shared/drawings';
 import { endOf } from '../../src/shared/sums';
-import { HTML_TAGS } from '../../src/shared/html-tags';
+import { DRAWING_TAG, HTML_TAGS } from '../../src/shared/html-tags';
 import { COLOR_VARIABLE, HTML_CLASS, NO_LIMIT, SCOPE_CLASS_PREFIX, type GeneratedPlace, type LeastInset } from '../../src/shared/lynx-names';
 import { isPhone } from '../platform';
 import type { Reach } from './inherited';
@@ -135,9 +136,11 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   knownColors = new Map();
   attributeNames = new Set(notes.attributes.map(({ name }) => name));
   telling = new Set([
-    ...[...notes.hints, ...(notes.colors ?? []), ...(notes.scopedVars ?? []), ...notes.generated].flatMap(({ under = [] }) => under.flat()),
+    ...[...notes.hints, ...(notes.colors ?? []), ...(notes.drawn ?? []), ...(notes.scopedVars ?? []), ...notes.generated].flatMap(({ under = [] }) => under.flat()),
     // What sets a variable tells all that is in it.
     ...(notes.scopedVars ?? []).flatMap(({ classes }) => classes),
+    // As does what gives a drawing further in its `fill`.
+    ...(notes.drawn ?? []).flatMap(({ classes, said }) => (Object.keys(said).some((name) => PASSED_ON.has(name)) ? classes : [])),
     // And so does what changes the letters of a text.
     ...notes.hints.flatMap(({ classes, letters }) => (letters === undefined ? [] : classes)),
   ]);
@@ -188,7 +191,7 @@ interface Placed<Rule> {
 }
 
 /** The rules by one of the classes each needs. An app has hundreds, and an element's few classes name a handful. */
-class RulesByClass<Rule extends { readonly classes: readonly string[] }> {
+export class RulesByClass<Rule extends { readonly classes: readonly string[] }> {
   private readonly byClass = new Map<string, Placed<Rule>[]>();
 
   readonly isEmpty: boolean;
@@ -292,7 +295,8 @@ function weightOf({ classes, weight, under = [] }: { readonly classes: readonly 
 }
 
 function isTag(name: string): boolean {
-  return name.startsWith('aw-') && HTML_TAGS.has(name.slice('aw-'.length));
+  const tag = name.startsWith('aw-') ? name.slice('aw-'.length) : '';
+  return HTML_TAGS.has(tag) || tag === DRAWING_TAG;
 }
 
 /** The scope of a component, and the class for `*`. */
@@ -347,6 +351,18 @@ export function backdropBlurOf(classes: string): string | undefined {
   return notes.blurs.length === 0 ? undefined : saidOf(classes).blur;
 }
 
+/** What the rules say of the drawings (`elements/svg/drawing-styles.ts`). */
+export function drawnRules(): readonly DrawnNote[] {
+  return notes.drawn ?? NO_DRAWN;
+}
+
+const NO_DRAWN: readonly DrawnNote[] = [];
+
+/** Whether a rule that is for an element with the classes of `node` counts where that stands, and as the window is now. */
+export function countsAt({ media, under }: Pick<StyleHint, 'under' | 'media'>, node: PlacedNode): boolean {
+  return (media === undefined || matchesMedia(media)) && (under === undefined || standsIn(node, under));
+}
+
 /** The CSS `color` declared for `node` by the highest-priority matching rule (`!important`, specificity, order). */
 export function colorOf(node: PlacedNode): string | undefined {
   if ((notes.colors?.length ?? 0) === 0 || node.allClasses === '') {
@@ -361,7 +377,7 @@ export function colorOf(node: PlacedNode): string | undefined {
   let bestScore = -1;
   for (let i = 0; i < rules.length; i++) {
     const rule = rules[i]!;
-    if ((rule.media === undefined || matchesMedia(rule.media)) && (rule.under === undefined || standsIn(node, rule.under))) {
+    if (countsAt(rule, node)) {
       const score = (rule.important ? 1_000_000 : 0) + weightOf(rule);
       if (score >= bestScore) {
         bestScore = score;
@@ -482,9 +498,7 @@ function scopedRule(name: string, node: PlacedNode): ScopedVars | undefined {
     rules = scopeRules.for(new Set(node.shownClasses.split(/\s+/))).sort((one, other) => weightOf(one) - weightOf(other));
     knownScopes.set(node.shownClasses, rules);
   }
-  return rules.findLast(({ vars, media, under }) => (
-    name in vars && (media === undefined || matchesMedia(media)) && (under === undefined || standsIn(node, under))
-  ));
+  return rules.findLast((rule) => name in rule.vars && countsAt(rule, node));
 }
 
 /** What the CSS says of how an element with these classes is built: the same object each time. */

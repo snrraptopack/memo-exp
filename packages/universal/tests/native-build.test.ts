@@ -229,3 +229,13 @@ it('puts in the fonts and the pictures that an app brings itself', async () => {
     rmSync(root, { recursive: true, force: true });
   }
 }, 60_000);
+
+it('keeps each file that only does something as it loads: the bundler drops one that package.json does not name', () => {
+  const folder = join(import.meta.dir, '..');
+  const { sideEffects } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as { sideEffects: string[] };
+  const parts = readFileSync(join(folder, 'src/build/native-build.ts'), 'utf8').matchAll(/(?:_PART = |file: )'((?:lynx|elements)\/[^']+\.ts)'/g);
+  const files = [...parts].map(([, file]) => `./${file}`);
+  expect(files).toContain('./elements/svg/drawing-styles.ts');
+  // This one also gives what its half in the other thread asks for, and is named there.
+  expect(files.filter((file) => !sideEffects.includes(file) && file !== './lynx/saved/document-cookie.ts')).toEqual([]);
+});

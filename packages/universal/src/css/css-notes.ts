@@ -16,6 +16,8 @@ export interface CssNotes {
   /** How much a tag and a class weigh, where that is not 1 and 3 (`css-weights.ts`). */
   readonly scale?: { readonly tag: number; readonly class: number };
   readonly colors?: ColorNote[];
+  /** What the rules say of the drawings (`css-drawings.ts`). */
+  drawn?: DrawnNote[];
   readonly vars?: CssVarNote[];
   readonly scopedVars?: ScopedVars[];
   /** Whether the app draws something in the color of the words, which is a variable then (`css-companions.ts`). */
@@ -189,6 +191,17 @@ export interface ColorNote {
   readonly under?: readonly (readonly string[])[];
   readonly media?: string;
   readonly color: string;
+  readonly important?: true;
+}
+
+/**
+ * What a rule says of a drawing or of a shape in one: `.chart rect { fill: tomato }`. A tag is a class here too, `aw-rect`,
+ * and so is that of the drawing, `aw-svg`.
+ */
+export interface DrawnNote extends Pick<StyleHint, 'classes' | 'under' | 'media'> {
+  /** As CSS has it, in classes: a tag is a hundredth. */
+  readonly weight: number;
+  readonly said: Readonly<Record<string, string>>;
   readonly important?: true;
 }
 
