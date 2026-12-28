@@ -14,6 +14,7 @@ import {
   registerEntity,
   unregisterSubtree,
   getActiveApplicationRuntime,
+  runInApplicationRuntime,
   runWithApplicationRuntime,
   type EntityId,
 } from './kernel';
@@ -66,8 +67,12 @@ export function registerEffect(
       return !Object.is(value, values[index]) || mutatedSince(value, stamp);
     });
   };
+  const check = (): void => {
+    if (!ran || computation.changed() || changedInputs()) invalidateEntity(id);
+  };
+  // Who writes may run in no app, or in another one: a timer or a socket's message on a native page.
   const notify = (): void => {
-    if (active && !running && (!ran || computation.changed() || changedInputs())) invalidateEntity(id);
+    if (active && !running) runInApplicationRuntime(runtime, check);
   };
   const retry = (): void => {
     if (queued || !active) return;

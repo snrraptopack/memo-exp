@@ -211,6 +211,33 @@ it('does not make an effect depend on state it only edits', async () => {
   root.remove();
 });
 
+it('does not make an effect depend on state it only edits with Object.assign', async () => {
+  // A page that starts a ride over as it opens, and a timer that moves it on: each step started it over.
+  const code = compileModules({ './App.tsx': `export const ride = { metres: 198, turn: 0 };
+    function begin() { Object.assign(ride, { metres: 198, turn: 0 }); }
+    function Page() {
+      $effect(() => { begin(); });
+      return <p>{ride.metres}</p>;
+    }
+    export function App() { return <main><Page /><button onClick={() => { ride.metres -= 8; }}>go</button></main>; }` },
+  { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
+  const directory = join(import.meta.dirname, '../../../tests/out/mutation-unit');
+  mkdirSync(directory, { recursive: true });
+  const path = join(directory, `case-${sequence++}.js`);
+  writeFileSync(path, code);
+  const module = await import(pathToFileURL(path).href);
+  setScheduler((run) => run());
+  const root = module.App('assign-not-read', null) as HTMLElement;
+  document.body.append(root);
+  await Bun.sleep(20);
+  for (const metres of ['190', '182']) {
+    root.querySelector('button')!.click();
+    await Bun.sleep(20);
+    expect(root.querySelector('p')!.textContent).toBe(metres);
+  }
+  root.remove();
+});
+
 it('keeps an effect following state it reads after it also writes it', async () => {
   // Its own push must not run it again, but a later push by anything else must.
   const code = compileModules({ './App.tsx': `export const log = [];

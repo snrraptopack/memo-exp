@@ -335,3 +335,17 @@ behaves('lifecycle calls preserve extra argument evaluation and native spread', 
     }`,
   check(container) { expect(container.querySelector('p')?.textContent).toBe('callback,extra:2'); },
 });
+
+behaves('a setup that edits state with Object.assign runs once', {
+  source: `
+    const ride = { km: 5 };
+    function begin() { Object.assign(ride, { km: 0 }); }
+    function Screen() { begin(); return <b>{ride.km}</b>; }
+    export function App() {
+      return <main><Screen /><button onClick={() => { ride.km += 1; }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }, { click: 'button' }],
+  check(container, observation) {
+    expect(container.querySelector('b')?.textContent).toBe(String(observation));
+  },
+});

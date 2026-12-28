@@ -12,6 +12,7 @@ import { is } from 'yuku/utils';
 import { memberKey, type Module } from '../syntax';
 import { callOnlyReads } from '../../optimize/effects';
 import { snapshotCalls } from './ambient';
+import { editsFirstArgument } from './editing-functions';
 
 export type WriteKind =
   /** `x = 1`, `x += 1`, `[x] = pair`, `for (x of xs)` */
@@ -189,20 +190,6 @@ function editOfChosen(module: Module, node: Node, held: boolean): Node | null {
   if (is.UpdateExpression(parent) || (is.UnaryExpression(parent) && parent.operator === 'delete')) return parent;
   const operation = assignmentOperation(module, value);
   return is.AssignmentExpression(operation) ? operation : null;
-}
-
-/** The language's functions that edit the object they are given first. */
-const EDITING_FUNCTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
-  Object: new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf']),
-  Reflect: new Set(['set', 'defineProperty', 'deleteProperty', 'setPrototypeOf']),
-};
-
-function editsFirstArgument(module: Module, call: Extract<Node, { type: 'CallExpression' }>): boolean {
-  const callee = unwrapped(call.callee);
-  if (!is.MemberExpression(callee) || !is.Identifier(callee.object) || call.arguments.length === 0) return false;
-  const key = memberKey(callee);
-  return key !== null && module.referenceOf(callee.object)?.binding === null
-    && Object.hasOwn(EDITING_FUNCTIONS, callee.object.name) && EDITING_FUNCTIONS[callee.object.name]!.has(key);
 }
 
 /** Whether `parent` gives the value of its operand `value`, or of another: a branch, `a ?? b`, `(0, a)`, `(t = a)`. */

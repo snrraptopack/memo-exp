@@ -2,7 +2,17 @@
 import { cleanup } from './cleanup';
 import { createComputation } from './computation';
 import { createBuildScope, currentBuildFrame, type BuildFrame, type BuildScope } from './build-scope';
-import { getEntity, has, invalidateEntity, registerEntity, undirty, unregisterSubtree, type Entity } from './kernel';
+import {
+  getActiveApplicationRuntime,
+  getEntity,
+  has,
+  invalidateEntity,
+  registerEntity,
+  runInApplicationRuntime,
+  undirty,
+  unregisterSubtree,
+  type Entity,
+} from './kernel';
 import { registerEffect, type EffectCallback, type EffectTracking } from './effect';
 
 type Inputs = EffectTracking['inputs'];
@@ -26,7 +36,9 @@ class Activation {
 
   constructor(readonly id: string, readonly parent: string) {
     this.entity = { id, parent, render: () => { if (this.computation.changed()) this.run(); } };
-    this.computation = createComputation(() => invalidateEntity(id), this.entity);
+    const runtime = getActiveApplicationRuntime();
+    // In its own app, whoever wrote what the condition reads (`notify` in `effect.ts`).
+    this.computation = createComputation(() => runInApplicationRuntime(runtime, () => invalidateEntity(id)), this.entity);
     registerEntity(this.entity);
     cleanup(id, () => this.computation.dispose());
   }

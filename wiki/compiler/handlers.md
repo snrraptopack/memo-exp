@@ -628,6 +628,13 @@ call with no callback, and `set`/`add`/`delete`/`clear` on a binding declared `c
 inputs here; a field read, a lookup, a method on what may not be a collection and a call with a
 callback stay reads. `edit-roots.test.ts` checks both lists and the store in a page.
 
+**The language's functions that edit what they are given first follow it as well**
+(`core/resolve/editing-functions.ts`): `Object.assign(state, patch)`, `Object.defineProperty`, `Reflect.set` and
+their like. Both the static inputs and the emitted code ask `onlyEdited`, which gives the first argument where the call is
+a statement of its own. `Object.assign` gives the object back, so a call whose result something takes is a read, and what
+the patch reads is always one. Without it, a page that ran `begin()` as it opened, with `Object.assign(ride, { km: 0 })`
+in `begin`, began again at each step of the ride. `edit-roots.test.ts` and `mutations.test.ts` check it.
+
 **A derivation follows state it edited behind a guard** (2026-11-16, `runtime/src/computation.ts`,
 `settleEdits`; `features/state/edits.dom.test.ts`). An edit published while a computation runs
 (`publishVersions`) used to count as its own output and leave its dependencies, so

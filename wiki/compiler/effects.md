@@ -54,7 +54,8 @@ and runs their cleanup.
 - The component body is setup code: it runs once. `fetch(...).then(...)` or
   `defer(...)` in the body starts once, and its writes update the UI later.
 - It runs after its owner commits and its refs have mounted, then again whenever a
-  node it reads changes. Its cleanup runs before each re-run and at teardown.
+  node it reads changes. Its cleanup runs before each re-run and at teardown. An
+  element with a ref that has not entered the page after one frame holds no effect up.
 - A write that leaves the same primitive or field value is not a change (`n = 1` when
   it is 1, `o.a = 1`). A new object is, even with equal contents (`rows =
   rows.slice()`). See `tests/cases/handlers.unchanged.test.ts` and `../decisions.md`,
@@ -82,6 +83,11 @@ and runs their cleanup.
   what it assigns (`s = s || {}` never replays when `s` changes), and what it edits of other
   state unless the edit was guarded and read again (`handlers.md`, "Edits are not reads"). `mutations.test.ts` checks
   `[0, 1, 3]`.
+- An effect belongs to the app it was made in, and so does the condition around it. What they read may be written while
+  no app is active, or another one: on a native page a timer, an answer or a socket's message runs in none. So both are
+  put on their own app's list (`notify` in `runtime/src/effect.ts`, `Activation` in `effect-scope.ts`), as a write batch
+  does for its component. A browser page has one app, always active, and never shows a mistake here;
+  `effect-scope.test.ts` writes from outside the app.
 - An effect with a non-empty `pending(n)` first runs when its sources commit
   (`sources.md`).
 

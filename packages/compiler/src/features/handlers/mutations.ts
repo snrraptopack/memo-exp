@@ -10,6 +10,7 @@ import { copy } from '../../core/emit/copy';
 import { expression, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
 import { foreignNamesIn, handedNames, handsToForeign, holdsForeignValue, onlyCalled } from './foreign-values';
 import { observedCrossing } from './foreign-crossings';
+import { onlyEdited } from '../../core/resolve/editing-functions';
 
 interface MutationEmitOptions {
   readonly keys?: ReadonlyMap<BindingNode, string>;
@@ -211,6 +212,13 @@ export function emitMutations(
   for (const plan of [...plans].sort((a, b) => (a.operation.end - a.operation.start) - (b.operation.end - b.operation.start))) {
     if (editsTargets(plan)) {
       for (const target of plan.targets) untrackRoot(target.member, target.binding, replacements, runtime);
+    }
+    // `Object.assign(state, patch)`: what it is given first. What the patch reads stays a read.
+    const edited = plan.kind === 'call' && is.CallExpression(plan.operation) && plan.targets.length > 0
+      ? onlyEdited(plan.targets[0]!.binding.binding.file, plan.operation)
+      : null;
+    if (edited !== null) {
+      for (const target of plan.targets) untrackRoot(edited, target.binding, replacements, runtime);
     }
     if (plan.closed !== undefined && plan.kind !== 'call') {
       const notify = closedNotifierOf(plan.closed);
