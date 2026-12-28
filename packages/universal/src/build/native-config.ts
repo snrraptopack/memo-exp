@@ -13,7 +13,7 @@ import { appName } from '../commands/run-app.ts';
 const CONFIG_FILES = ['native.config.ts', 'native.config.js', 'native.config.mjs'];
 
 /** Every setting `native.config.ts` may have, to catch a misspelled one. */
-const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'android']);
+const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'reasons', 'android']);
 const ANDROID_SETTINGS = new Set(['versionCode']);
 const SERVER_SETTINGS = new Set(['development', 'release']);
 
@@ -47,6 +47,8 @@ export interface NativeSettings {
   readonly keepData: boolean;
   /** The native APIs the app does not want. */
   readonly leaveOut: readonly string[];
+  /** Why the app wants what the person has to allow, by the API's name. */
+  readonly reasons: Readonly<Record<string, string>>;
 }
 
 /**
@@ -94,7 +96,7 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     }
   }
 
-  const { name, id, version = '1.0.0', background = '#ffffff', edgeToEdge = false, keepData = true, leaveOut = [] } = config;
+  const { name, id, version = '1.0.0', background = '#ffffff', edgeToEdge = false, keepData = true, leaveOut = [], reasons = {} } = config;
   if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
     refuse('`name` must be the name people see, such as "My App".');
   }
@@ -128,6 +130,16 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     }
   }
 
+  const asking = NATIVE_APIS.filter((api) => api.asks === true).map((api) => api.name);
+  for (const [name, reason] of Object.entries(reasons)) {
+    if (!asking.includes(name)) {
+      refuse(`\`reasons\` names "${name}", which asks the person for nothing. There are: ${asking.join(', ')}.`);
+    }
+    if (typeof reason !== 'string' || reason.trim() === '') {
+      refuse(`\`reasons.${name}\` must be a sentence for the person, such as "To show what is near you."`);
+    }
+  }
+
   const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number);
   if (parts === undefined || parts.some((part) => part > LARGEST_VERSION_PART)) {
     refuse(`\`version\` must be three numbers, each ${LARGEST_VERSION_PART} at most, such as "1.4.0".`);
@@ -152,6 +164,7 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     edgeToEdge,
     keepData,
     leaveOut,
+    reasons,
   };
 }
 

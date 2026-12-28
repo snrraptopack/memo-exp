@@ -8,12 +8,17 @@ import { installFiles } from '../../apis/files/page';
 import { connectHostCalls } from '../../lynx/host/host-calls';
 import { installGeolocation } from '../../apis/location/page';
 import { installNotification } from '../../apis/notification/page';
+import { installPermissions } from '../../apis/permissions/page';
 import { installShare } from '../../apis/share/page';
 import { installVibrate } from '../../apis/vibrate/page';
+import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
+import { pageDocument } from '../../lynx/window/document';
+import { Event as PageEvent } from '../../lynx/web-platform/events';
 import { File as PageFile } from '../../lynx/web-platform/blob';
 import { createFetch } from '../../lynx/web-platform/fetch';
 import { FormData as PageFormData } from '../../lynx/web-platform/form-data';
 import type { NetworkRequest } from '../../lynx/network/messages';
+import { canOpenSettings, openSettings, setSettingsBackend } from '../../apis/permissions/app';
 import { pickFiles, setFilesBackend, takePhoto } from '../../apis/files/app';
 
 interface Call {
@@ -108,7 +113,10 @@ const place = (options?: PositionOptions) => new Promise<GeolocationPosition>((r
 it('gives the place, with null for what the phone does not know', async () => {
   answerTo = () => ({ value: ACCRA });
   const { coords, timestamp } = await place({ enableHighAccuracy: true });
-  expect(calls).toEqual([{ api: 'location', method: 'now', value: { precise: true, maximumAge: 0 } }]);
+  expect(calls).toEqual([
+    { api: 'location', method: 'allow', value: { precise: true } },
+    { api: 'location', method: 'now', value: { precise: true, maximumAge: 0 } },
+  ]);
   expect([coords.latitude, coords.longitude, coords.altitude, coords.speed, timestamp]).toEqual([5.6, -0.19, null, null, ACCRA.timestamp]);
 });
 
@@ -119,9 +127,24 @@ it("fails with the web's numbers: not allowed, not known, too late", async () =>
   expect(await place().catch((error: GeolocationPositionError) => error.code)).toBe(2);
 
   // An answer that comes after the time is up changes nothing.
-  const slow = connectSlowly();
+  let slow = () => {};
+  answerTo = ({ method }) => {
+    if (method === 'allow') {
+      queueMicrotask(() => { slow = connectSlowly(); });
+    }
+    return { value: ACCRA };
+  };
   expect(await place({ timeout: 5 }).catch((error: GeolocationPositionError) => error.code)).toBe(3);
   slow();
+});
+
+it('counts no time while the person is being asked', async () => {
+  answerTo = () => ({ value: ACCRA });
+  const answered = connectSlowly();
+  const found = place({ timeout: 5 }).then(({ coords }) => coords.latitude, (error: GeolocationPositionError) => error.message);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  answered();
+  expect(await found).toBe(ACCRA.latitude);
 });
 
 /** Hold the host's answers back until the function this gives is called. */
@@ -187,6 +210,52 @@ it('gives each notification without a tag a name of its own, and closes it by th
   one.close();
   expect(calls.slice(2)).toEqual([{ api: 'notification', method: 'close', value: keys[0] }]);
   two.close();
+});
+
+// ---- What the person allows ---------------------------------------------------------------------
+
+it('says what the person allows, and tells when they change it', async () => {
+  stubGlobal('SystemInfo', { platform: 'windows' });
+  let state = 'prompt';
+  answerTo = () => ({ value: state });
+  installPermissions(native as unknown as Record<string, unknown>);
+  const status = await native.permissions.query({ name: 'geolocation' });
+  expect(calls).toEqual([{ api: 'permissions', method: 'state', value: 'geolocation' }]);
+  expect([status.name, status.state]).toEqual(['geolocation', 'prompt']);
+
+  const heard: string[] = [];
+  status.onchange = (event) => heard.push(`handler ${(event.target as PermissionStatus).state}`);
+  status.addEventListener('change', () => heard.push('listener'));
+  // They answered a question: once with what it was, and then with another.
+  tell({ api: 'permissions', value: null });
+  await settle();
+  state = 'denied';
+  tell({ api: 'permissions', value: null });
+  await settle();
+  expect(heard).toEqual(['handler denied', 'listener']);
+
+  // Back from the phone's settings.
+  state = 'granted';
+  pageDocument.dispatchEvent(new PageEvent('visibilitychange'));
+  await settle();
+  expect(heard.slice(2)).toEqual(['handler granted', 'listener']);
+
+  await expect(native.permissions.query({ name: 'midi' as PermissionName })).rejects.toThrow(TypeError);
+  unstubAllGlobals();
+});
+
+it("opens the app's page in the phone's settings, where there is one", async () => {
+  setSettingsBackend(null);
+  expect(canOpenSettings()).toBe(false);
+  await expect(openSettings()).rejects.toThrow('canOpenSettings()');
+
+  stubGlobal('SystemInfo', { platform: 'Android' });
+  installPermissions({});
+  expect(canOpenSettings()).toBe(true);
+  await openSettings();
+  expect(calls.at(-1)).toMatchObject({ api: 'permissions', method: 'settings' });
+  unstubAllGlobals();
+  setSettingsBackend(null);
 });
 
 // ---- Files ----------------------------------------------------------------------------------------

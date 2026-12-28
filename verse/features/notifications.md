@@ -11,7 +11,7 @@ async function remind() {
 ```
 
 - Ask when the person has just done something that explains why, not as the app opens. After two refusals,
-  Android stops showing the question.
+  Android stops showing the question. [What the person allows](./permissions.md) has what you can do then.
 - One with the same `tag` takes the place of the last, so ten messages from one room don't fill the screen.
 - Pressing one brings the app back, and runs `onclick` if the app was still running.
 - **Your app must be running to show one.** After someone leaves it, Android lets it go on for a while and

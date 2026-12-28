@@ -11,6 +11,7 @@
  * https://developer.mozilla.org/en-US/docs/Web/API/Notification
  */
 import { callHost, onHostEvent } from '../../lynx/host/host-calls';
+import { pageDocument } from '../../lynx/window/document';
 
 /** What the person said about them. `default`: nothing yet. */
 type Permission = 'default' | 'granted' | 'denied';
@@ -31,6 +32,13 @@ let lastKey = Date.now();
 /** Add `Notification`. `permission` is what the person has said before, as the host knows it. */
 export function installNotification(_navigator: Record<string, unknown>, permission: unknown): void {
   let current = (permission ?? 'default') as Permission;
+
+  // The person may come back from the phone's settings, where they turned them on or off.
+  pageDocument.addEventListener('visibilitychange', () => {
+    if (pageDocument.visibilityState === 'visible') {
+      void callHost('notification', 'permission').then((now) => { current = now as Permission; }, () => undefined);
+    }
+  });
 
   /** The ones shown, by the host's name for each. */
   const shown = new Map<string, NativeNotification>();

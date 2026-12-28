@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createKey, findKey, keyEnvironment } from '../src/android/android-key.ts';
+import { neededPermissions } from '../src/build/native-apis.ts';
 import { applicationId, checkRelease, connectedPhones, toolsURL, writeProject } from '../src/android/android.ts';
 import type { NativeConfig } from '../src/config.ts';
 import { findJava, javaVersion } from '../src/android/java.ts';
@@ -177,7 +178,8 @@ it('puts in only the native APIs the app uses, with their permissions', () => {
   writeFileSync(join(root, 'app.bundle'), '');
   const write = (names: readonly string[]) => {
     const apis = NATIVE_APIS.filter(({ name }) => names.includes(name));
-    const project = writeProject({ root, settings: settingsOf({}, root), bundle: join(root, 'app.bundle'), sdk: '/sdk', apis });
+    const permissions = neededPermissions(apis, '');
+    const project = writeProject({ root, settings: settingsOf({}, root), bundle: join(root, 'app.bundle'), sdk: '/sdk', apis, permissions });
     const main = join(project, 'app/src/main');
     return {
       java: readdirSync(join(main, 'java/dev/auwla/host')).filter((file) => file.endsWith('Api.java') && file !== 'NativeApi.java').sort(),
@@ -206,6 +208,15 @@ it('puts in only the native APIs the app uses, with their permissions', () => {
   expect(none.resources).toEqual([]);
   expect(none.manifest).not.toContain('<provider');
   expect(none.permissions).toEqual(['INTERNET', 'ACCESS_NETWORK_STATE']);
+});
+
+it('has the reasons an app gives for what it asks the person, in any language', () => {
+  const root = projectFolder();
+  writeFileSync(join(root, 'app.bundle'), '');
+  const settings = settingsOf({ reasons: { location: 'Pour voir les vélos "près" de toi.' } }, root);
+  const project = writeProject({ root, settings, bundle: join(root, 'app.bundle'), sdk: '/sdk' });
+  const java = readFileSync(join(project, 'app/src/main/java/dev/auwla/host/NativeApis.java'), 'utf8');
+  expect(java).toContain('            case "location":\n                return "Pour voir les v\\u00e9los \\"pr\\u00e8s\\" de toi.";');
 });
 
 // ---- A release -------------------------------------------------------------------------------

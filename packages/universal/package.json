@@ -46,6 +46,12 @@
       "import": "./dist/files.js",
       "default": "./dist/files.js"
     },
+    "./permissions": {
+      "bun": "./apis/permissions/app.ts",
+      "types": "./apis/permissions/app.ts",
+      "import": "./dist/permissions.js",
+      "default": "./dist/permissions.js"
+    },
     "./unlock": {
       "bun": "./apis/unlock/app.ts",
       "types": "./apis/unlock/app.ts",

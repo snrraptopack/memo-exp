@@ -23,6 +23,7 @@ export default defineNative({
 | `edgeToEdge` | Whether the page goes under the phone's bars. See [Screen edges](../writing/screen-edges.md). | `false` |
 | `keepData` | Whether the app keeps the last data it showed, on the phone too. See [Data from your server](../writing/data-and-server.md#pages-open-with-what-they-showed-last). | `true` |
 | `leaveOut` | [Features](../features/README.md) you don't want in the app, such as `['vibrate']`. | the app has the ones it uses |
+| `reasons` | Why the app wants what the person has to allow: `{ location: 'To show the bikes near you.' }`. See [What the person allows](../features/permissions.md#say-why). | the phone asks without one |
 | `android.versionCode` | The whole number Google Play orders updates by. | made from `version` |
 
 **Never put a password or an API key here.** The settings end up inside the app, where anyone can

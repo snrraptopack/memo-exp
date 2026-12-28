@@ -1,7 +1,7 @@
 # What the device can do
 
-**You use the web's own APIs.** There is nothing to install, and the same line works in the browser and in the native app. Only [photos and files](./photos-and-files.md) and
-[the lock](./unlock.md) need an import, as the web has no good way to ask for them.
+**You use the web's own APIs.** There is nothing to install, and the same line works in the browser and in the native app. Only [photos and files](./photos-and-files.md),
+[the lock](./unlock.md) and [the phone's settings](./permissions.md#when-the-answer-was-no) need an import, as the web has no good way to ask for them.
 
 | I want to | Page | Browser | Desktop | Android |
 | --- | --- | --- | --- | --- |
@@ -12,6 +12,7 @@
 | know where the phone is | [Where the phone is](./location.md) | yes | no | yes |
 | share a text or a link | [Share](./share.md) | on phones | no | yes |
 | lock the app with a fingerprint | [Lock the app](./unlock.md) | no | no | yes |
+| know what the person allows | [What the person allows](./permissions.md) | yes | yes | yes |
 | buzz | [Buzz](./vibration.md) | some | no | yes |
 | open a website, a mail or a call | [Links out of the app](./links-out.md) | yes | yes | yes |
 | keep people signed in | [Signing in](./sign-in.md) | yes | yes | yes |
@@ -34,8 +35,13 @@ their code, and the permissions they need. An app that never shares has no shari
 `auwla android` tells you what it found:
 
 ```text
-Native APIs the app uses: navigator.clipboard, navigator.share
+Native APIs the app uses: navigator.clipboard, navigator.geolocation
+
+Permissions the app has for them:
+  ACCESS_COARSE_LOCATION  navigator.geolocation, in src/pages/Map.auwla
 ```
+
+The person is asked the first time you use one: [What the person allows](./permissions.md).
 
 It finds an API by [its name after `navigator`](../web/navigator.md#ask-before-you-use-one), so write it that way.
 

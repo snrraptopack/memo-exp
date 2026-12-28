@@ -47,7 +47,7 @@ import { cssContext, plainCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
 import type { UsedByStyles } from '../../elements/element.ts';
 import type { NativeElement } from '../../elements/index.ts';
-import { namedLocales, usedNativeApis, usesNetwork } from './native-apis.ts';
+import { namedLocales, neededPermissions, usedNativeApis, usesNetwork, type NeededPermission } from './native-apis.ts';
 import { axesOf, fontBytes, fontFilePath, FONTS_FOLDER, fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
 import { drawsSvgText, usedNativeElements } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
@@ -125,6 +125,8 @@ export interface NativeBuild {
   readonly network: boolean;
   /** The native APIs the app uses, which the page has and no others. */
   readonly apis: readonly NativeApi[];
+  /** The Android permissions those need for what the app does with them. */
+  readonly permissions: readonly NeededPermission[];
   /** The files that bring what it uses of the browser, itself or in a package (`BROWSER_PARTS`). */
   readonly browserParts: readonly string[];
   /** The elements the app uses that Android has as libraries of their own (`native-elements.ts`). */
@@ -244,6 +246,7 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     router,
     network,
     apis,
+    permissions: neededPermissions(apis, bundled, compiled.files),
     browserParts,
     elements: usedNativeElements(bundled + compiled.madeByCall, compiled.usedByStyles, compiled.drawsText),
     leavesRoom: compiled.leavesRoom,

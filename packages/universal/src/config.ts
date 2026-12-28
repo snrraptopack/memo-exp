@@ -80,6 +80,17 @@ export interface NativeConfig {
    * `clipboard`, `share`, `vibrate`. `auwla android` says which an app has.
    */
   readonly leaveOut?: readonly string[];
+  /**
+   * Why the app wants what the person has to allow, in a sentence they read:
+   *
+   *     reasons: { location: 'To show the bikes near you.' }
+   *
+   * Android shows it to someone who said no and is asked again. An iPhone shows it with every question.
+   */
+  readonly reasons?: {
+    readonly location?: string;
+    readonly notification?: string;
+  };
   /** What only Android asks for. */
   readonly android?: {
     /**

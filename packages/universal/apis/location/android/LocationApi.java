@@ -43,6 +43,9 @@ final class LocationApi implements NativeApi {
     public void call(String method, ReadableMap call, Answer answer) {
         ReadableMap value = call.getMap("value");
         switch (method) {
+            case "allow":
+                whenAllowed(value, answer, (provider) -> answer.give(null));
+                break;
             case "now":
                 whenAllowed(value, answer, (provider) -> now(value, provider, answer));
                 break;
@@ -92,7 +95,7 @@ final class LocationApi implements NativeApi {
         } else {
             // Android wants both asked for together when the exact place is wanted. The person may
             // still give only the rough one, which does.
-            screen.ask(precise
+            screen.ask("location", precise
                     ? new String[] {Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION}
                     : new String[] {Manifest.permission.ACCESS_COARSE_LOCATION}, go);
         }

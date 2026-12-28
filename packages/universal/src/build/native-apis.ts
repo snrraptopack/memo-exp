@@ -30,6 +30,42 @@ export function usedNativeApis(code: string, leaveOut: readonly string[] = []): 
   ));
 }
 
+/** An Android permission the app has, and why. */
+export interface NeededPermission {
+  /** Its name, without `android.permission.`. */
+  readonly name: string;
+  /** What the app uses that needs it: `navigator.geolocation`. */
+  readonly usedBy: string;
+  /** Whether the person is asked for it. */
+  readonly asks: boolean;
+  /** The app's files that use it. None where only a library does. */
+  readonly files: readonly string[];
+}
+
+/** The permissions that `apis` need in an app with this finished code. `files` has the app's own modules, by their paths. */
+export function neededPermissions(apis: readonly NativeApi[], code: string, files: ReadonlyMap<string, string> = new Map()): NeededPermission[] {
+  return apis.flatMap((api) => {
+    const uses = (text: string) => usedNativeApis(text).includes(api) || text.includes(`@auwla/universal/${api.name}`);
+    const filesWith = (test: (text: string) => boolean) => [...files].filter(([, text]) => test(text)).map(([path]) => path.replace(/^\.\//, ''));
+    const said = { usedBy: api.title, asks: api.asks === true };
+    return [
+      ...api.permissions.map((name) => ({ name, ...said, files: filesWith(uses) })),
+      ...(api.permissionsWhen ?? [])
+        .filter(({ pattern }) => pattern.test(code))
+        .map(({ name, pattern }) => ({ name, ...said, files: filesWith((text) => pattern.test(text)) })),
+    ];
+  });
+}
+
+/** What to say of them as the app is built, for a developer to see where each comes from. */
+export function permissionLines(permissions: readonly NeededPermission[]): string[] {
+  const width = Math.max(...permissions.map(({ name }) => name.length));
+  return permissions.map(({ name, usedBy, asks, files }) => {
+    const where = files.length === 0 ? 'in a library' : `in ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+    return `  ${name.padEnd(width)}  ${usedBy}, ${where}${asks ? '' : ' (given without asking)'}`;
+  });
+}
+
 /*
  * Where a component shows what a call gives, Auwla follows the call's reads, and its compiled code hands
  * the receiver and the method's name to the runtime instead of calling it there. So each search below

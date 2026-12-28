@@ -19,6 +19,8 @@ export default defineConfig({
     files: './apis/files/app.ts',
     // `unlock` and `canUnlock`, which apps import.
     unlock: './apis/unlock/app.ts',
+    // `openSettings`, which apps import.
+    permissions: './apis/permissions/app.ts',
     // `defineNative`, which an app's `native.config.ts` imports.
     config: './src/config.ts',
     // What `@auwla/vite` loads for `universal: true`, and for its native commands.

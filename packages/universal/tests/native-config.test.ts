@@ -48,6 +48,7 @@ it('gives an app without the file its defaults', async () => {
     edgeToEdge: false,
     keepData: true,
     leaveOut: [],
+    reasons: {},
   });
 });
 
@@ -75,6 +76,7 @@ it('reads the settings from the file', async () => {
     edgeToEdge: true,
     keepData: true,
     leaveOut: [],
+    reasons: {},
   });
 });
 
@@ -125,6 +127,8 @@ it.each([
   [{ background: { light: '#ffffff' } }, '`background` must be a color'],
   [{ edgeToEdge: 'yes' }, '`edgeToEdge` must be true or false'],
   [{ leaveOut: ['camera'] }, '`leaveOut` names "camera", which is no native API'],
+  [{ reasons: { vibrate: 'To buzz.' } }, '`reasons` names "vibrate", which asks the person for nothing. There are: location, notification.'],
+  [{ reasons: { location: ' ' } }, '`reasons.location` must be a sentence'],
   [{ icon: './none.png' }, 'there is no icon at ./none.png'],
 ])('refuses %j', (config, message) => {
   expect(() => check(config as NativeConfig)).toThrow(`auwla: native.config.ts: ${message}`);

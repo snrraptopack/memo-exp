@@ -1,4 +1,5 @@
 import { pickFiles, takePhoto } from '@auwla/universal/files';
+import { canOpenSettings, openSettings } from '@auwla/universal/permissions';
 
 /** One feature: what it does, and what came of it. */
 function Feature({ title, result, onPress }: { title: string; result: string; onPress: () => void }) {
@@ -95,6 +96,21 @@ export function App() {
     return 'Sent. Pull down the top of the screen.';
   }
 
+  /** What the person allows, or the phone's settings, where they can change a no. */
+  async function allowed() {
+    if (!('permissions' in navigator)) {
+      return 'This device does not say';
+    }
+    const [place, notes] = await Promise.all([
+      navigator.permissions.query({ name: 'geolocation' }),
+      navigator.permissions.query({ name: 'notifications' }),
+    ]);
+    if ((place.state === 'denied' || notes.state === 'denied') && canOpenSettings()) {
+      await openSettings();
+    }
+    return `Where you are: ${place.state}. Notifications: ${notes.state}.`;
+  }
+
   async function pick() {
     const files = await pickFiles({ accept: 'image/*,.pdf,.txt', multiple: true, maxSize: 1200 });
     showPictures(files);
@@ -137,6 +153,7 @@ export function App() {
         <Feature title="Send a notification" result={results.notify ?? ''} onPress={() => use('notify', notify)} />
         <Feature title="Where am I?" result={results.locate ?? ''} onPress={() => use('locate', locate)} />
         <Feature title="Follow me" result={results.follow ?? ''} onPress={() => use('follow', follow)} />
+        <Feature title="What may it do?" result={results.allowed ?? ''} onPress={() => use('allowed', allowed)} />
         <Feature title="Copy and paste" result={results.copy ?? ''} onPress={() => use('copy', copyAndPaste)} />
         <Feature title="Share" result={results.share ?? ''} onPress={() => use('share', share)} />
         <Feature title="Buzz" result={results.buzz ?? ''} onPress={() => use('buzz', buzz)} />

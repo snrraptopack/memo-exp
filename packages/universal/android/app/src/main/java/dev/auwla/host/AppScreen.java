@@ -1,9 +1,15 @@
 package dev.auwla.host;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.os.Build;
 
 import com.lynx.react.bridge.JavaOnlyArray;
 import com.lynx.react.bridge.JavaOnlyMap;
@@ -34,6 +40,9 @@ final class AppScreen {
     private final Activity activity;
     private final HostCalls.Events events;
 
+    /** What the person said no to at least once, by the permission's name. Android does not say. */
+    private final SharedPreferences refused;
+
     /** Who waits for an answer, by the number Android gives back with it. */
     private final Map<Integer, Runnable> permissionsAsked = new HashMap<>();
     private final Map<Integer, Result> appsOpened = new HashMap<>();
@@ -42,9 +51,13 @@ final class AppScreen {
     /** Who wants to know when the app is opened again from outside, as by a notification. */
     private final List<Consumer<Intent>> openings = new ArrayList<>();
 
+    /** Who wants to know each time the person has answered a question for permission. */
+    private final List<Runnable> answers = new ArrayList<>();
+
     AppScreen(Activity activity, HostCalls.Events events) {
         this.activity = activity;
         this.events = events;
+        this.refused = activity.getSharedPreferences("auwla-permissions", Context.MODE_PRIVATE);
     }
 
     Activity activity() {
@@ -53,17 +66,76 @@ final class AppScreen {
 
     /** Whether the person allows `permission`, such as `Manifest.permission.CAMERA`. */
     boolean allows(String permission) {
+        if (permission.equals(Manifest.permission.POST_NOTIFICATIONS)) {
+            // They can turn these off without the permission, and before Android 13 there was none.
+            return ((NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE)).areNotificationsEnabled();
+        }
         return activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
 
     /**
-     * Ask the person for `permissions`, then run `then`, which looks at what they allowed
-     * (`allows`). Android shows nothing when it has been told not to ask again.
+     * As the web says it: `granted`, `prompt` while asking shows the person a question, or `denied`
+     * when it would show nothing, and only the phone's settings can change it.
      */
-    void ask(String[] permissions, Runnable then) {
+    String stateOf(String permission) {
+        if (allows(permission)) {
+            return "granted";
+        }
+        if (permission.equals(Manifest.permission.POST_NOTIFICATIONS) && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return "denied";
+        }
+        // Android wants a second question explained, and says so (`shouldShow…`) after the first no. It says no such thing
+        // before that, nor after the second no, when it asks no more. A question put away unanswered is no answer.
+        boolean asksNoMore = refused.getBoolean(permission, false) && !activity.shouldShowRequestPermissionRationale(permission);
+        return asksNoMore ? "denied" : "prompt";
+    }
+
+    /**
+     * Ask the person for `permissions`, which `api` needs, then run `then`, which looks at what they
+     * allowed (`allows`). Someone who said no before is first told what the app wants it for, if its
+     * `native.config.ts` says that (`reasons`). Android shows nothing when it asks no more.
+     */
+    void ask(String api, String[] permissions, Runnable then) {
+        String reason = NativeApis.reasonFor(api);
+        boolean saidNo = false;
+        for (String permission : permissions) {
+            saidNo |= activity.shouldShowRequestPermissionRationale(permission);
+        }
+        if (reason == null || !saidNo) {
+            request(permissions, then);
+            return;
+        }
+        new AlertDialog.Builder(activity)
+                .setMessage(reason)
+                .setPositiveButton(android.R.string.ok, (dialog, button) -> request(permissions, then))
+                .setNegativeButton(android.R.string.cancel, (dialog, button) -> then.run())
+                .setOnCancelListener((dialog) -> then.run())
+                .show();
+    }
+
+    private void request(String[] permissions, Runnable then) {
         int request = ++lastRequest;
-        permissionsAsked.put(request, then);
+        permissionsAsked.put(request, () -> {
+            SharedPreferences.Editor kept = refused.edit();
+            for (String permission : permissions) {
+                if (allows(permission)) {
+                    kept.remove(permission);
+                } else if (activity.shouldShowRequestPermissionRationale(permission)) {
+                    kept.putBoolean(permission, true);
+                }
+            }
+            kept.apply();
+            then.run();
+            for (Runnable listener : answers) {
+                listener.run();
+            }
+        });
         activity.requestPermissions(permissions, request);
+    }
+
+    /** Hear of each time the person has answered a question for permission. */
+    void onAnswered(Runnable listener) {
+        answers.add(listener);
     }
 
     /** Open another app with `intent`, and get what it gives back. False when the phone has none. */

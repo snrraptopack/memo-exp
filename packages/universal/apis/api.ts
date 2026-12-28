@@ -21,4 +21,8 @@ export interface NativeApi {
   readonly javaClass?: string;
   /** The Android permissions it needs, without `android.permission.`. */
   readonly permissions: readonly string[];
+  /** Those that only some uses of it need, each with how such a use shows in the app's finished code. */
+  readonly permissionsWhen?: readonly { readonly name: string; readonly pattern: RegExp }[];
+  /** Whether the person is asked for them. Android gives the others by itself. */
+  readonly asks?: true;
 }

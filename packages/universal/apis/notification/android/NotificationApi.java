@@ -8,8 +8,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
-import android.os.Build;
 
 import com.lynx.react.bridge.JavaOnlyMap;
 import com.lynx.react.bridge.ReadableMap;
@@ -27,19 +25,14 @@ final class NotificationApi implements NativeApi {
     /** What the press of a notification brings with it: the page's name for that notification. */
     private static final String PRESSED = "dev.auwla.notification";
 
-    /** Whether the person was asked before, which Android does not say. */
-    private static final String ASKED = "notifications-asked";
-
     private final AppScreen screen;
     private final Activity activity;
     private final NotificationManager phone;
-    private final SharedPreferences asked;
 
     NotificationApi(AppScreen screen) {
         this.screen = screen;
         this.activity = screen.activity();
         this.phone = (NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
-        this.asked = activity.getSharedPreferences("auwla", Context.MODE_PRIVATE);
 
         screen.onOpenedAgain((intent) -> {
             String key = intent.getStringExtra(PRESSED);
@@ -63,6 +56,9 @@ final class NotificationApi implements NativeApi {
             case "ask":
                 ask(answer);
                 break;
+            case "permission":
+                answer.give(permission());
+                break;
             case "show":
                 show(call.getMap("value"));
                 answer.give(null);
@@ -78,13 +74,8 @@ final class NotificationApi implements NativeApi {
 
     /** As the web says it: `granted`, `denied`, or `default` when the person can still be asked. */
     private String permission() {
-        if (phone.areNotificationsEnabled()) {
-            return "granted";
-        }
-        boolean canAsk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && (!asked.getBoolean(ASKED, false)
-                || activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS));
-        return canAsk ? "default" : "denied";
+        String state = screen.stateOf(Manifest.permission.POST_NOTIFICATIONS);
+        return state.equals("prompt") ? "default" : state;
     }
 
     /** Before Android 13 an app may show them until the person says no, so there is nothing to ask. */
@@ -93,10 +84,7 @@ final class NotificationApi implements NativeApi {
             answer.give(permission());
             return;
         }
-        screen.ask(new String[] {Manifest.permission.POST_NOTIFICATIONS}, () -> {
-            asked.edit().putBoolean(ASKED, true).apply();
-            answer.give(permission());
-        });
+        screen.ask("notification", new String[] {Manifest.permission.POST_NOTIFICATIONS}, () -> answer.give(permission()));
     }
 
     private void show(ReadableMap value) {

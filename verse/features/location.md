@@ -13,5 +13,6 @@ navigator.geolocation.getCurrentPosition(
 - The phone asks the person the first time. They can say no, or give only a rough place, so always give the
   second function.
 - Without `enableHighAccuracy` the app asks for the rough place only, which is quicker and enough for a town
-  or a neighborhood.
+  or a neighborhood. An app that uses it nowhere has no permission for the exact place at all.
+- What to do after a no is in [What the person allows](./permissions.md).
 - `watchPosition` follows the phone as it moves, while the app is on the screen. Stop it with `clearWatch`.

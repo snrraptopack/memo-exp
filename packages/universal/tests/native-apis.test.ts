@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NATIVE_APIS } from '../apis/index.ts';
 import { NATIVE_ELEMENTS } from '../elements/index.ts';
-import { namedLocales, usedNativeApis, usesNetwork } from '../src/build/native-apis.ts';
+import { namedLocales, neededPermissions, permissionLines, usedNativeApis, usesNetwork } from '../src/build/native-apis.ts';
 
 const used = (code: string, leaveOut?: readonly string[]) => usedNativeApis(code, leaveOut).map(({ name }) => name);
 
@@ -27,6 +27,8 @@ it.each([
   ['day.toLocaleDateString("fr")', ['locales']],
   ['const id=crypto.randomUUID()', ['random']],
   ['Promise.reject(Error("auwla: [auwla-unlock] this device…"))', ['unlock']],
+  ['navigator.permissions.query({name:"geolocation"})', ['permissions']],
+  ['Promise.reject(Error("auwla: [auwla-permissions] this device…"))', ['permissions']],
   // Calls whose reads Auwla follows.
   ['a(b(e(day),"toLocaleDateString"),[void 0,{month:"long"}],[1],!0)', ['locales']],
   ['a(b(crypto,"randomUUID"),[],[],!0)', ['random']],
@@ -66,6 +68,43 @@ it.each([
 
 it('leaves out what the app says it does not want', () => {
   expect(used('navigator.share(); navigator.vibrate(1)', ['vibrate'])).toEqual(['share']);
+});
+
+it('asks for the exact place only for an app that wants it', () => {
+  const names = (code: string) => neededPermissions(usedNativeApis(code), code).map(({ name }) => name);
+  const rough = ['ACCESS_COARSE_LOCATION'];
+  const exact = ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'];
+  const ask = (options: string) => `navigator.geolocation.getCurrentPosition(a,b,${options})`;
+  for (const code of [ask('{}'), ask('{enableHighAccuracy:false,timeout:1}'), ask('{timeout:1,enableHighAccuracy:!1}'),
+    ask('{ enableHighAccuracy: false }'), `${ask('o')};o.enableHighAccuracy = false`, `${ask('o')};if (o.enableHighAccuracy === true) {}`,
+    // Only read, as this package's own page does.
+    `${ask('t')};send({precise:!0===t.enableHighAccuracy,age:1});send({precise:t.enableHighAccuracy})`]) {
+    expect([code, names(code)]).toEqual([code, rough]);
+  }
+  for (const code of [ask('{enableHighAccuracy:!0}'), ask('{ enableHighAccuracy: true }'), ask('{"enableHighAccuracy":exact}'), ask('{enableHighAccuracy}'),
+    `${ask('o')};o.enableHighAccuracy=!0`]) {
+    expect([code, names(code)]).toEqual([code, exact]);
+  }
+  // Nothing about the place at all.
+  expect(names('navigator.vibrate(1);const o={enableHighAccuracy:!0}')).toEqual(['VIBRATE']);
+
+  const own = readFileSync(join(import.meta.dir, '../apis/location/page.ts'), 'utf8');
+  expect(names(`navigator.geolocation;${own.slice(own.indexOf('export function'))}`)).toEqual(rough);
+});
+
+it('says which file each permission comes from', () => {
+  const files = new Map([
+    ['src/Map.auwla', 'navigator.geolocation.watchPosition(show, fail, { enableHighAccuracy: true })'],
+    ['src/Near.auwla', 'navigator.geolocation.getCurrentPosition(show)'],
+    ['src/Lock.auwla', "import { unlock } from '@auwla/universal/unlock';"],
+  ]);
+  const code = `${[...files.values()].join(';')};"[auwla-unlock]";navigator.vibrate(1)`;
+  expect(permissionLines(neededPermissions(usedNativeApis(code), code, files))).toEqual([
+    '  VIBRATE                 navigator.vibrate, in a library (given without asking)',
+    '  ACCESS_COARSE_LOCATION  navigator.geolocation, in src/Map.auwla, src/Near.auwla',
+    '  ACCESS_FINE_LOCATION    navigator.geolocation, in src/Map.auwla',
+    '  USE_BIOMETRIC           unlock, in src/Lock.auwla (given without asking)',
+  ]);
 });
 
 it('has the page side and the Java of each', () => {

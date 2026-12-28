@@ -11,6 +11,7 @@ export const state = permission;
 
 export const methods = {
   ask: permission,
+  permission,
   show({ key, title, body, silent }, window, tell) {
     shown.get(key)?.close();
     const notification = new Notification({ title, body, silent });

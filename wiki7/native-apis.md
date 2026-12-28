@@ -35,6 +35,7 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | Take a photo, on a phone | `takePhoto()`, from the same |
 | Notifications from the app | `new Notification()`, `Notification.requestPermission()` |
 | Where the phone is | `navigator.geolocation` |
+| What the person allows | `navigator.permissions.query()`, and `openSettings()` from `@auwla/universal/permissions` |
 | Sign-in cookies | nothing: `Set-Cookie` works |
 | Online or not | `navigator.onLine`, `online`, `offline` |
 | The app in front or behind | `document.visibilityState`, `visibilitychange` |
@@ -58,7 +59,7 @@ navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCall
   | `page.ts` | The web's API, made of numbered calls ([host-calls.ts](../packages/universal/lynx/host/host-calls.ts)) |
   | `android/` | The class that answers them on a phone, with its resources and its part of the manifest |
   | `desktop.js` | The desktop's answers, where a PC can do it |
-  | `app.ts` | The module an app imports, where the web has no name for it: `pickFiles`, `unlock` |
+  | `app.ts` | The module an app imports, where the web has no name for it: `pickFiles`, `unlock`, `openSettings` |
 
   To add one, make its folder and name it in [index.ts](../packages/universal/apis/index.ts), and in
   [host-calls.js](../packages/universal/desktop/host-calls.js) if it has a `desktop.js`. A test tells of one left out.
@@ -76,6 +77,25 @@ holds ([native-apis.ts](../packages/universal/src/build/native-apis.ts)). If it
 finds any, it bundles once more with those. `auwla android` then copies only their Java into the app's
 project, with their resources and permissions. `leaveOut` in `native.config.ts` drops
 one that a library mentions and the app does not want.
+
+## Permissions
+
+**An app writes none down.** Each API's `about.ts` names the Android permissions it needs, and the build puts in those of the APIs it
+found. A person is asked at the first use, by the API itself.
+
+- **Some uses need more.** `permissionsWhen` names a permission with the pattern of the code that needs it: `ACCESS_FINE_LOCATION`
+  only goes in with an `enableHighAccuracy` that is not a plain `false`. It errs towards having it.
+- **The build says where each comes from** (`neededPermissions`, `permissionLines`): the app's files whose code uses the API, or a
+  library. A save under `--watch` that needs one more installs the app again, as Android reads them from the app's manifest.
+- **`asks: true`** marks an API whose permission the person is asked for. `reasons` in `native.config.ts` may have a sentence for each.
+  It is in the app as Java (`NativeApis.reasonFor`), and shown before a second question.
+- **What the person said** is `AppScreen.stateOf`. Android tells only whether it is allowed, and whether a second question should be
+  explained, which is true after the first no and false again after the second. So the app keeps that there was a first no. A question
+  put away without an answer is none, and stays `prompt`.
+- **It can change while the app is open.** `navigator.permissions` and `Notification.permission` ask the host again as the app comes
+  back to the front, which is when the person may come from the phone's settings.
+- **A permission that shows people something they would not expect**, such as contacts, the microphone or the place in the background, is not to go in
+  by itself, since a library could bring it. No API here needs one. A plugin's will take a line in `native.config.ts`.
 
 Links out of the app are not looked for: an address often comes from data, and opening one takes a few
 lines and no permission.

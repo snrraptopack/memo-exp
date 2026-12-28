@@ -64,7 +64,7 @@ export function installGeolocation(navigator: Record<string, unknown>): void {
 
   navigator.geolocation = {
     getCurrentPosition(success: Success, failure: Failure = null, options: Options = {}): void {
-      const { enableHighAccuracy = false, maximumAge = 0, timeout = Infinity } = options;
+      const { maximumAge = 0, timeout = Infinity } = options;
       let settled = false;
       const once = <T>(tell: ((value: T) => void) | null) => (value: T) => {
         if (!settled) {
@@ -75,10 +75,16 @@ export function installGeolocation(navigator: Record<string, unknown>): void {
       };
 
       const fail = once(failure);
-      const timer = Number.isFinite(timeout)
-        ? setTimeout(() => fail(positionError(TIMEOUT, 'It took too long.')), timeout)
-        : undefined;
-      callHost('location', 'now', { precise: enableHighAccuracy, maximumAge: Math.min(maximumAge, Number.MAX_SAFE_INTEGER) })
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const startTimer = () => {
+        if (Number.isFinite(timeout)) {
+          timer = setTimeout(() => fail(positionError(TIMEOUT, 'It took too long.')), timeout);
+        }
+      };
+      // How long the person takes to answer the phone's question does not count.
+      callHost('location', 'allow', { precise: isExact(options) })
+        .then(startTimer)
+        .then(() => callHost('location', 'now', { precise: isExact(options), maximumAge: Math.min(maximumAge, Number.MAX_SAFE_INTEGER) }))
         .then((position) => webPosition(position as HostPosition))
         .then(once(success), (error: unknown) => fail(errorFrom(error)));
     },
@@ -86,7 +92,7 @@ export function installGeolocation(navigator: Record<string, unknown>): void {
     watchPosition(success: Success, failure: Failure = null, options: Options = {}): number {
       const watch = ++lastWatch;
       watches.set(watch, success);
-      callHost('location', 'watch', { watch, precise: options.enableHighAccuracy === true }).then(
+      callHost('location', 'watch', { watch, precise: isExact(options) }).then(
         // Stopped while the person was still being asked.
         () => { if (!watches.has(watch)) stop(watch); },
         (error: unknown) => { if (watches.delete(watch)) failure?.(errorFrom(error)); },
@@ -100,6 +106,11 @@ export function installGeolocation(navigator: Record<string, unknown>): void {
       }
     },
   };
+}
+
+/** Whether the app asks for the exact place. Read like this, it does not look like an app that sets it (`about.ts`). */
+function isExact(options: Options): boolean {
+  return options.enableHighAccuracy === true;
 }
 
 function stop(watch: number): void {

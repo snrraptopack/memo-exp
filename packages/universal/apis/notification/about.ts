@@ -7,4 +7,5 @@ export const notification: NativeApi = {
   install: 'installNotification',
   javaClass: 'NotificationApi',
   permissions: ['POST_NOTIFICATIONS'],
+  asks: true,
 };

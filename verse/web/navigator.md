@@ -7,6 +7,7 @@
 | [`clipboard`](../features/clipboard.md) | copies and pastes text | yes | yes | yes |
 | [`share()`, `canShare()`](../features/share.md) | sends something with another app | on phones | no | yes |
 | [`geolocation`](../features/location.md) | where the phone is | yes | no | yes |
+| [`permissions`](../features/permissions.md) | what the person allows the app | yes | yes | yes |
 | [`vibrate()`](../features/vibration.md) | a buzz | some | no | yes |
 | `userAgent` | `'Auwla'` in a native app | yes | yes | yes |
 
@@ -51,5 +52,5 @@ const greeting = navigator.language.startsWith('fr') ? 'Bonjour' : 'Hello';
 
 ## What is not there
 
-`serviceWorker`, `mediaDevices`, `permissions`, `storage`, `wakeLock`, `bluetooth`, `credentials`, `getBattery()` and `sendBeacon()`.
+`serviceWorker`, `mediaDevices`, `storage`, `wakeLock`, `bluetooth`, `credentials`, `getBattery()` and `sendBeacon()`.
 An app needs no service worker to [work offline](../features/offline.md).
