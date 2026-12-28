@@ -146,6 +146,13 @@ function equalDescriptor(
     left.signal === right.signal && left.stream === right.stream;
 }
 
+const FETCH_INIT = Symbol.for('auwla:fetch-init');
+
+interface FetchInitMeta {
+  readonly headers: HeadersInit | undefined;
+  readonly cancellation: Cancellation;
+}
+
 class FetchEntry {
   private readonly diagnosticId = liveDiagnosticId('source');
   updates: LiveStamp[] = [];
@@ -290,12 +297,14 @@ class FetchEntry {
   private transport(cancellation: Cancellation): Promise<Response> {
     const { url, method, headers, body } = this.descriptor;
     let given = headers;
-    return this.store.environment.fetch()(url, {
+    const init: RequestInit & { readonly [FETCH_INIT]: FetchInitMeta } = {
       method,
       get headers() { return given ??= new Headers(); },
       body,
       get signal() { return cancellation.signal; },
-    });
+      [FETCH_INIT]: { headers, cancellation },
+    };
+    return this.store.environment.fetch()(url, init);
   }
 
   start(force = false): Promise<unknown> {

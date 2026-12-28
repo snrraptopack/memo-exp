@@ -1,7 +1,7 @@
 /** Dependencies reached through compiled callbacks during an opaque computation. */
-import { getExtensionStore, onCommitFinished, onEntityDispose, peekExtensionStore, type ApplicationRuntime, type Entity } from './kernel';
+import { getActiveApplicationRuntime, getExtensionStore, onCommitFinished, onEntityDispose, peekExtensionStore, type ApplicationRuntime, type Entity, type KernelState } from './kernel';
 import { advanceWriteEpoch } from './write-epoch';
-import { recoveryHooks } from './recovery-hooks';
+import { recoveryHooks, SLOW_CAPTURE } from './recovery-hooks';
 import type { WriteBatch } from './write-batch';
 
 type Version = () => number;
@@ -55,12 +55,18 @@ interface ComputationStore {
 }
 
 function store(): ComputationStore {
-  return getExtensionStore('aw:computation', () => ({
-    current: null,
-    notifying: null,
-    singleNotifying: null,
-    queuedRecovery: false,
-  }));
+  const kernelState = getActiveApplicationRuntime().state;
+  let current = kernelState.computation as ComputationStore | undefined;
+  if (current === undefined) {
+    current = {
+      current: null,
+      notifying: null,
+      singleNotifying: null,
+      queuedRecovery: false,
+    };
+    kernelState.computation = current;
+  }
+  return current;
 }
 
 const subscribers = new WeakMap<object, Set<Computation>>();
@@ -367,6 +373,21 @@ onCommitFinished((failed) => {
 
 recoveryHooks.resetComputations = resetComputationScope;
 recoveryHooks.captureComputations = captureComputationScope;
+recoveryHooks.peekComputation = (kernelState?: KernelState): unknown => {
+  const state = (kernelState !== undefined
+    ? kernelState.computation
+    : getActiveApplicationRuntime().state.computation) as ComputationStore | undefined;
+  if (state === undefined) return null;
+  if (state.notifying !== null || state.singleNotifying !== null) return SLOW_CAPTURE;
+  return state.current;
+};
+recoveryHooks.restoreComputation = (saved: unknown): void => {
+  const state = getActiveApplicationRuntime().state.computation as ComputationStore | undefined;
+  if (state === undefined) return;
+  state.current = saved as Frame | null;
+  state.notifying = null;
+  state.singleNotifying = null;
+};
 
 /**
  * One site's or memo's tracked reads. A class, not closures, and maps created

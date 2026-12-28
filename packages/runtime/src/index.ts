@@ -35,6 +35,7 @@ export {
 } from './kernel';
 export { createStorage } from './async-storage';
 export type { ApplicationRuntime, Entity } from './kernel';
+export { HANDLE, markHandle } from './handles';
 export type {
   Capability,
   DocumentLike,
@@ -82,7 +83,7 @@ export {
   createWriteBatch, rejectConstAssignment, unchangedWrite, flushWritesBeforeAwait, resumeWritesAfterAwait,
   enterCallback, leaveCallback,
 } from './write-batch';
-export { createBuildScope, captureBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
+export { createBuildScope, captureBuildScope, tryBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
 export {
   mutationTarget, ownedTarget, mergeFields, hasFields, deleteMutation, receiverMutationTarget, observeMutation, observeCompiled, watchForeign, touchedByForeign, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, observeOptional, globalData, watchShown, noteShownChange, editArray,
   watchMutationRoots, checkMutationRoots, watchSharedRoots,

@@ -6,8 +6,8 @@ import type { ResolvedValue } from './types';
 
 interface SourceOwner {
   readonly id: string | null;
-  readonly sources: WeakSet<object>;
-  readonly bindings: Map<string, RetainedSource>;
+  sources: WeakSet<object> | null;
+  bindings: Map<string, RetainedSource> | null;
 }
 
 interface RetainedSource {
@@ -25,11 +25,14 @@ function entityOwners(): Map<string, SourceOwner> {
 /** Helpers and factories inherit the component that actually invoked them. */
 export function ownSourceFrame(frame: BuildFrame, owner: string | null): void {
   if (!owners.has(frame.owner)) {
-    const created: SourceOwner = { id: owner, sources: new WeakSet(), bindings: new Map() };
+    const created: SourceOwner = { id: owner, sources: null, bindings: null };
 
     owners.set(frame.owner, created);
 
-    if (owner !== null) {
+    // Request-scoped text renders discard the whole runtime at dispose and never run imperative
+    // handlers outside build frames, so registering a per-component cleanup just to clear
+    // `entityOwners` would force `endTextPage` off its zero-cleanup fast path.
+    if (owner !== null && frame.store.runtime?.state.text === undefined) {
       const entities = entityOwners();
 
       entities.set(owner, created);
@@ -38,7 +41,7 @@ export function ownSourceFrame(frame: BuildFrame, owner: string | null): void {
           entities.delete(owner);
         }
 
-        created.bindings.clear();
+        created.bindings?.clear();
       });
     }
   }
@@ -46,13 +49,18 @@ export function ownSourceFrame(frame: BuildFrame, owner: string | null): void {
 
 /** Imperative callbacks keep native values while setup/replay may defer work. */
 export function isSourceComputation(): boolean {
-  for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
+  return currentSourceFrame() !== null;
+}
+
+/** Topmost build frame when inside a source-owned computation, or null (single ALS lookup). */
+export function currentSourceFrame(): BuildFrame | null {
+  const top = currentBuildFrame();
+  for (let frame = top; frame !== null; frame = frame.previous) {
     if (owners.has(frame.owner)) {
-      return true;
+      return top;
     }
   }
-
-  return false;
+  return null;
 }
 
 /** A declaration retains its holder while its request inputs change. */
@@ -71,18 +79,29 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
     return create();
   }
 
-  const inputs = readInputs().map((value) => {
-    return isResolvedSource(value) ? resolvedValueSnapshot(value as ResolvedValue<unknown>).data : value;
-  });
+  const rawInputs = readInputs();
+  const len = rawInputs.length;
+  const inputs = new Array<unknown>(len);
+  for (let i = 0; i < len; i++) {
+    const input = rawInputs[i];
+    inputs[i] = isResolvedSource(input) ? resolvedValueSnapshot(input as ResolvedValue<unknown>).data : input;
+  }
 
-  const previous = owner.bindings.get(site);
-  const same = previous !== undefined && inputs.length === previous.inputs.length
-    && inputs.every((value, index) => Object.is(value, previous.inputs[index]));
+  const previous = owner.bindings?.get(site);
+  let same = previous !== undefined && len === previous.inputs.length;
+  if (same) {
+    for (let i = 0; i < len; i++) {
+      if (!Object.is(inputs[i], previous!.inputs[i])) {
+        same = false;
+        break;
+      }
+    }
+  }
 
-  if (same && !previous.computation.changed()) {
-    previous.computation.share();
+  if (same && !previous!.computation.changed()) {
+    previous!.computation.share();
 
-    return previous.value;
+    return previous!.value;
   }
 
   const retained = previous ?? { value: undefined, inputs: [], computation: createComputation() };
@@ -102,7 +121,7 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
   }
 
   retained.inputs = inputs;
-  owner.bindings.set(site, retained);
+  (owner.bindings ??= new Map()).set(site, retained);
 
   if (previous === undefined && owner.id !== null) {
     ownCleanup(owner.id, () => retained.computation.dispose());
@@ -131,9 +150,12 @@ export function claimCreatedSource(value: unknown, fallback?: string): void {
       continue;
     }
 
-    if (owner.id !== null && !owner.sources.has(value as object)) {
-      owner.sources.add(value as object);
-      ownCleanup(owner.id, ownResolvedValue(value as ResolvedValue<unknown>));
+    if (owner.id !== null) {
+      const sources = owner.sources ??= new WeakSet();
+      if (!sources.has(value as object)) {
+        sources.add(value as object);
+        ownCleanup(owner.id, ownResolvedValue(value as ResolvedValue<unknown>));
+      }
     }
 
     return;
@@ -141,9 +163,12 @@ export function claimCreatedSource(value: unknown, fallback?: string): void {
 
   const owner = fallback === undefined ? undefined : entityOwners().get(fallback);
 
-  if (owner !== undefined && !owner.sources.has(value as object)) {
-    owner.sources.add(value as object);
-    ownCleanup(owner.id!, ownResolvedValue(value as ResolvedValue<unknown>));
+  if (owner !== undefined) {
+    const sources = owner.sources ??= new WeakSet();
+    if (!sources.has(value as object)) {
+      sources.add(value as object);
+      ownCleanup(owner.id!, ownResolvedValue(value as ResolvedValue<unknown>));
+    }
   }
 }
 
@@ -153,7 +178,7 @@ export function describeSourceValue(key: string, create: () => unknown): ModuleS
     const scope = createBuildScope();
     const frame = scope.enter();
 
-    owners.set(frame.owner, { id: null, sources: new WeakSet(), bindings: new Map() });
+    owners.set(frame.owner, { id: null, sources: null, bindings: null });
 
     return scope.finish(frame, create()) as ResolvedValue<unknown>;
   });

@@ -21,6 +21,29 @@ const asyncLocalStorage = createStorage<CoreDataRuntime | LazyDataRuntime>('data
 let activeOverride: CoreDataRuntime | null = null;
 let defaultDataRuntime: CoreDataRuntime | undefined;
 let initializeRuntime: ((runtime: CoreDataRuntime) => void) | undefined;
+/** True once any source provider was registered outside a server-request data runtime. */
+let externalSourceRegistered = false;
+const REQUEST_DATA = Symbol('auwla:request-data');
+
+/** Mark a per-request data runtime whose existence is tracked on `KernelState.hasRequestData`. */
+export function markRequestDataRuntime(runtime: object): void {
+  (runtime as { [REQUEST_DATA]?: boolean })[REQUEST_DATA] = true;
+}
+
+/** Record a provider registered on `runtime`; non-request runtimes disable the zero-source fast path. */
+export function noteProviderRegistration(runtime: object): void {
+  if ((runtime as { [REQUEST_DATA]?: boolean })[REQUEST_DATA] !== true) {
+    externalSourceRegistered = true;
+  }
+}
+
+/**
+ * O(1) zero-ALS check: whether any data source may exist outside the current request's
+ * `KernelState.hasRequestData` flag (e.g. default browser runtime, override, or standalone runtime).
+ */
+export function hasExternalDataSources(): boolean {
+  return externalSourceRegistered || defaultDataRuntime !== undefined || activeOverride !== null;
+}
 
 /** Optional delivery capability; does not eagerly construct the singleton. */
 export function installActiveRuntimeInitializer(initialize: (runtime: CoreDataRuntime) => void): void {

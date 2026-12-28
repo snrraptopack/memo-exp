@@ -17,37 +17,51 @@ export function jsonCopy(value: unknown): unknown {
 }
 
 function copyOf(value: unknown, key: string | number, depth: number): unknown {
-  switch (typeof value) {
-    case 'string': case 'boolean': return value;
-    // Neither `-0` nor a number that isn't finite is JSON.
-    case 'number': return Number.isFinite(value) ? value + 0 : null;
-    case 'object': return value === null ? null : copyOfObject(value, key, depth);
-    case 'bigint': return throughText(value, key);
-    default: return ABSENT;
-  }
+  if (typeof value === 'string' || typeof value === 'boolean') return value;
+  // Neither `-0` nor a number that isn't finite is JSON.
+  if (typeof value === 'number') return Number.isFinite(value) ? value + 0 : null;
+  if (value === null) return null;
+  if (typeof value === 'object') return copyOfObject(value, key, depth);
+  if (typeof value === 'bigint') return throughText(value, key);
+  return ABSENT;
 }
 
 function copyOfObject(value: object, key: string | number, depth: number): unknown {
-  const prototype: unknown = Object.getPrototypeOf(value);
-  const list = Array.isArray(value);
-  // A date, a class of the app's, a `Map`: JSON knows what it is written as.
-  if (prototype !== (list ? Array.prototype : Object.prototype) || depth === DEEPEST
-    || (value as { toJSON?: unknown }).toJSON !== undefined) return throughText(value, key);
-
-  if (list) {
-    const items = value as readonly unknown[];
-    const copy: unknown[] = [];
-    for (let index = 0; index < items.length; index++) {
-      const item = copyOf(items[index], index, depth + 1);
-      copy.push(item === ABSENT ? null : item);
+  if (Array.isArray(value)) {
+    // A subclass of Array, too deep, or custom toJSON: let JSON handle it.
+    if (Object.getPrototypeOf(value) !== Array.prototype || depth === DEEPEST
+      || (value as { toJSON?: unknown }).toJSON !== undefined) return throughText(value, key);
+    const len = value.length;
+    const copy = new Array<unknown>(len);
+    for (let index = 0; index < len; index++) {
+      const raw = value[index];
+      if (typeof raw === 'string' || typeof raw === 'boolean') copy[index] = raw;
+      else if (typeof raw === 'number') copy[index] = Number.isFinite(raw) ? raw + 0 : null;
+      else if (raw === null) copy[index] = null;
+      else {
+        const item = copyOf(raw, index, depth + 1);
+        copy[index] = item === ABSENT ? null : item;
+      }
     }
     return copy;
   }
 
+  // A date, a class of the app's, a `Map`, null-prototype, or custom `toJSON`: JSON knows what it is written as.
+  if (value.constructor !== Object || Object.getPrototypeOf(value) !== Object.prototype || depth === DEEPEST
+    || (value as { toJSON?: unknown }).toJSON !== undefined) return throughText(value, key);
+
   const copy: Record<string, unknown> = {};
-  for (const name of Object.keys(value)) {
-    const field = copyOf((value as Record<string, unknown>)[name], name, depth + 1);
-    if (field === ABSENT) continue;
+  for (const name in value) {
+    if (!Object.hasOwn(value, name)) continue;
+    const raw = (value as Record<string, unknown>)[name];
+    let field: unknown;
+    if (typeof raw === 'string' || typeof raw === 'boolean') field = raw;
+    else if (typeof raw === 'number') field = Number.isFinite(raw) ? raw + 0 : null;
+    else if (raw === null) field = null;
+    else {
+      field = copyOf(raw, name, depth + 1);
+      if (field === ABSENT) continue;
+    }
     // Assigned, it would set what the copy inherits from.
     if (name === '__proto__') Object.defineProperty(copy, name, { value: field, enumerable: true, configurable: true, writable: true });
     else copy[name] = field;

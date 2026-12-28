@@ -172,6 +172,8 @@ export interface TextPage {
   again: boolean;
   /** The components made for suspended content that is not shown yet, to end when it crashes. */
   made: ComponentView[] | null;
+  /** Active component setup/derivation wait collector (`ComponentView.build`). */
+  onWait: ((check: () => boolean) => void) | null;
 }
 
 /** Writes the page of `runtime` as text from here on. */
@@ -179,7 +181,7 @@ export function openTextPage(
   runtime: ApplicationRuntime, printer: TextPrinter, markers: boolean, numbers: TextNumbers | undefined,
 ): TextPage {
   const { state } = runtime;
-  return state.text = { printer, markers, state, tracking: textReads(), numbers, round: 0, opened: 0, nested: 0, clock: 0, writer: null, reads: null, again: false, made: null };
+  return state.text = { printer, markers, state, tracking: textReads(), numbers, round: 0, opened: 0, nested: 0, clock: 0, writer: null, reads: null, again: false, made: null, onWait: null };
 }
 
 /** The root component as a text view, or null when the component has no text program. */
@@ -261,6 +263,12 @@ abstract class TextNode {
 
   /** Its HTML, evaluated again when it could be out of date. */
   abstract toString(): string;
+  /** Advances open descendants during settlement without reassembling settled ancestors. Returns true if HTML may have changed. */
+  advance(): boolean {
+    const before = this.html;
+    this.toString();
+    return this.html !== before;
+  }
   /** Whether it shows one node of its own, whose number a row after it can continue (`NEXT_ROW`). */
   abstract readonly oneNode: boolean;
   /** Whether the row it is now comes straight after one that is one node. */
@@ -760,6 +768,13 @@ class UnmadeEntry extends TextNode implements TextEntry, Entity, RenderOwner {
     return false;
   }
 
+  override advance(): boolean {
+    if (this.made !== null) return this.made.view.advance();
+    const before = this.html;
+    this.toString();
+    return this.html !== before;
+  }
+
   override toString(): string {
     if (this.made !== null) return this.html = this.made.view.toString();
     const { page, open, kids } = this;
@@ -1050,6 +1065,7 @@ class SuspendEntry implements TextEntry {
   private attempt(): string | null {
     const { page } = this;
     const around = page.made;
+    const prevOnWait = page.onWait;
     const made: ComponentView[] = page.made = [];
     // No frame of the content's is used again.
     const restore = captureBuildScope(false);
@@ -1063,6 +1079,7 @@ class SuspendEntry implements TextEntry {
       return null;
     } finally {
       page.made = around;
+      page.onWait = prevOnWait;
     }
   }
 
@@ -1330,12 +1347,17 @@ export class TextView extends TextNode {
 
   /** Something in it waited for data, or can change by itself: evaluated again each round. */
   protected open = false;
+  /** This view's own setup, derivations, or non-child sites waited for data. */
+  protected ownOpen = false;
   /** Its own state or props changed since it was written. */
   protected stale = false;
   /** Whether a write came between this evaluation and the last, so what it holds may be edited. */
   protected edited = false;
   protected clock = 0;
   private round = 0;
+  private childOpened = 0;
+  private openKids: TextNode[] | null = null;
+  private htmlDirty = false;
   private number: string | undefined = undefined;
   private owned: TextPlan | null = null;
   private slots: (TextSlot | PlainSlot | undefined)[] | null = null;
@@ -1368,10 +1390,15 @@ export class TextView extends TextNode {
     this.edited = this.clock !== clock;
     this.stale = false;
     this.open = false;
+    this.ownOpen = false;
+    this.htmlDirty = false;
+    this.childOpened = 0;
+    this.openKids = null;
     this.round = page.round;
     this.clock = clock;
     write();
-    if (page.opened !== opened) this.open = true;
+    if (page.opened - opened > this.childOpened) this.ownOpen = true;
+    if (this.ownOpen || this.openKids !== null) this.open = true;
     if (this.open) page.opened++;
   }
 
@@ -1379,9 +1406,43 @@ export class TextView extends TextNode {
     this.evaluate(this.again);
   }
 
+  override advance(): boolean {
+    const { page } = this;
+    if (this.stale || page.again || page.reads !== null || this.clock !== page.clock || (this.ownOpen && this.round !== page.round)) {
+      this.refresh();
+      return true;
+    }
+    if (this.open && this.round !== page.round) {
+      const kids = this.openKids;
+      if (kids === null) {
+        this.refresh();
+        return true;
+      }
+      this.round = page.round;
+      let anyChanged = false;
+      let stillOpen = false;
+      for (let i = 0; i < kids.length; i++) {
+        const kid = kids[i]!;
+        if (kid.advance()) anyChanged = true;
+        if (kid.waits) stillOpen = true;
+        if (this.stale || this.clock !== page.clock) {
+          this.refresh();
+          return true;
+        }
+      }
+      if (anyChanged) this.htmlDirty = true;
+      this.open = stillOpen;
+      if (!stillOpen) this.openKids = null;
+      if (this.open) page.opened++;
+      return anyChanged;
+    }
+    if (this.open) page.opened++;
+    return false;
+  }
+
   override toString(): string {
     const { page } = this;
-    if (this.stale || page.again || (this.open && this.round !== page.round) || this.clock !== page.clock) this.refresh();
+    if (this.htmlDirty || this.stale || page.again || (this.open && this.round !== page.round) || this.clock !== page.clock) this.refresh();
     else if (this.open) page.opened++;
     return this.html;
   }
@@ -1434,18 +1495,29 @@ export class TextView extends TextNode {
   private handed: readonly TextSite[] | null = null;
   /** What the branch each conditional shows first already evaluated, by its hole. */
   private inBranches: (TextSite[] | undefined)[] | null = null;
+  /** Reusable scratch sites for flat rows/leaves: avoids allocating TextSite + Left when printing succeeds. */
+  private scratchSites: TextSite[] | null = null;
+  private scratchCount = 0;
+  private flatActive = false;
 
   /**
    * A row and a leaf component are evaluated in the guard of the site that shows them, which collects
    * what their calls read.
    */
   calls(): TextSite {
+    if (this.flatActive) {
+      const pool = this.scratchSites ??= [];
+      const index = this.scratchCount++;
+      return pool[index] ??= new TextSite();
+    }
     return new TextSite();
   }
 
   override gave<T>(site: TextSite, value: T): T {
     site.gave(value);
-    (this.left ??= new Left()).sites.push(site);
+    if (!this.flatActive) {
+      (this.left ??= new Left()).sites.push(site);
+    }
     return value;
   }
 
@@ -1464,7 +1536,25 @@ export class TextView extends TextNode {
   private flatly(flat: FlatRow | FlatProgram, plan: TextPlan, captured: readonly unknown[] | null, item: unknown, index: number, from: number): string | null {
     this.left = null;
     this.from = from;
-    return captured === null ? (flat as FlatRow).print(plan, item, index) : (flat as FlatProgram).print(plan, this, captured, 0);
+    this.scratchCount = 0;
+    this.flatActive = true;
+    let html: string | null;
+    try {
+      html = captured === null ? (flat as FlatRow).print(plan, item, index) : (flat as FlatProgram).print(plan, this, captured, 0);
+    } finally {
+      this.flatActive = false;
+    }
+    // Only materialize `Left` from scratch sites when the flat program bails out (`html === null`).
+    if (html === null && this.scratchCount > 0) {
+      const left = this.left ??= new Left();
+      const pool = this.scratchSites!;
+      for (let i = 0; i < this.scratchCount; i++) {
+        left.sites.push(pool[i]!);
+        // Detach handed-over site so a later row cannot overwrite its stored value.
+        pool[i] = new TextSite();
+      }
+    }
+    return html;
   }
 
   /** Whether call `n` of its setup was run before it was made, and gave `was`. */
@@ -1628,6 +1718,7 @@ export class TextView extends TextNode {
       const presentation = presentationOf(given);
       if (presentation !== undefined) {
         this.open = true;
+        this.ownOpen = true;
         value = presentation.retain && slot.hasReady ? slot.ready : presentation.shown;
         captured = value === null || typeof value !== 'object' ? undefined : capturedRender(value);
       }
@@ -1703,10 +1794,18 @@ export class TextView extends TextNode {
   /** A stored JSX value or a component call, or null when only an ordinary mount shows it. */
   private placeValue(k: number, slot: TextSlot, captured: CapturedRender): string | null {
     const { program, key, values } = captured;
+    const { page } = this;
     if (slot.child !== null) {
       if (slot.program === program && Object.is(slot.key, key)) {
+        const before = page.opened;
         slot.child.update(values);
-        return slot.child.view.toString();
+        const html = slot.child.view.toString();
+        const delta = page.opened - before;
+        if (delta > 0) {
+          this.childOpened += delta;
+          (this.openKids ??= []).push(slot.child.view);
+        }
+        return html;
       }
       this.dropChild(slot);
     }
@@ -1716,11 +1815,16 @@ export class TextView extends TextNode {
     if (written !== null) return written;
     const { left } = this;
 
-    const { page } = this;
     const owner = ownerIn(this.owner, namespace);
+    const before = page.opened;
     const entry = scope === undefined ? mountIn(page, program, values, owner, left)
       : scope.build('v', () => mountIn(page, program, values, owner, left));
     if (entry === null) return null;
+    const delta = page.opened - before;
+    if (delta > 0) {
+      this.childOpened += delta;
+      (this.openKids ??= []).push(entry.view);
+    }
     slot.child = entry;
     slot.program = program;
     slot.key = key;
@@ -1814,7 +1918,7 @@ export class TextView extends TextNode {
     const kept = slot.rows === null ? null : new KeptRows(slot.rows);
     const numbers = slot.rows === null || scope === undefined ? null : new RowNumbers(slot.rows, scope, 'v', items.length);
     const owner = ownerIn(this.owner, namespace);
-    const rows: TextRow[] = [];
+    let rows: TextRow[] | null = null;
     let instances = false;
     let html = '';
     let flat: FlatProgram | null = null;
@@ -1822,6 +1926,21 @@ export class TextView extends TextNode {
     let mark = '';
     // The number of the row just written, when it is one node of the same program (`NEXT_ROW`).
     let last = -1;
+    const ensureRows = (upTo: number): TextRow[] => {
+      if (rows !== null) return rows;
+      const built: TextRow[] = [];
+      for (let prev = 0; prev < upTo; prev++) {
+        const prevCap = captures[prev];
+        const prevIdx = places === null ? prev : places[prev]!;
+        if (prevCap === null) {
+          built.push({ identity: identityOf(undefined, prevIdx), number: prev, program: null, entry: null });
+        } else {
+          built.push({ identity: identityOf(prevCap!.key, prevIdx), number: numbers?.at(prev) ?? prev, program: prevCap!.program, entry: null });
+        }
+      }
+      if (html !== '') parts.push(html);
+      return built;
+    };
     for (let at = 0; at < items.length; at++) {
       const captured = captures[at];
       const index = places === null ? at : places[at]!;
@@ -1834,6 +1953,7 @@ export class TextView extends TextNode {
           ?? new TextSlot(scope?.row(number));
         last = -1;
         const content = this.placeIn(k, place, items[at], indexed);
+        rows = ensureRows(at);
         html += content + this.tail;
         rows.push({ identity, number, program: null, entry: null, slot: place });
         instances = true;
@@ -1843,19 +1963,21 @@ export class TextView extends TextNode {
         last = -1;
         const text = printer.text(items[at]);
         html += text;
-        parts.push(text);
-        rows.push({ identity: identityOf(undefined, index), number: at, program: null, entry: null });
+        if (rows !== null) {
+          parts.push(text);
+          rows.push({ identity: identityOf(undefined, index), number: at, program: null, entry: null });
+        }
         continue;
       }
       const { program, values, key } = captured;
-      const identity = identityOf(key, index);
-      const before = kept?.take(identity);
+      const before = kept === null ? undefined : kept.take(identityOf(key, index));
       if (before !== undefined && before.entry !== null && before.program === program) {
         const { view } = before.entry;
         numbers?.move(before, at);
         view.after(last !== -1 && last === before.number - 1);
         last = view.oneNode ? before.number : -1;
         before.entry.update(values);
+        rows = ensureRows(at);
         html += view.toString();
         parts.push(view);
         rows.push(before);
@@ -1891,11 +2013,18 @@ export class TextView extends TextNode {
           : scope.build(`r${number}v`, () => mountIn(page, program, values, owner, left)!, follows);
         last = entry.view.oneNode ? number : -1;
         written = entry.view.html;
+        rows = ensureRows(at);
+        html += written;
+        parts.push(entry.view);
+        rows.push({ identity: identityOf(key, index), number, program, entry });
         instances = true;
+        continue;
       }
       html += written;
-      parts.push(entry?.view ?? written);
-      rows.push({ identity, number, program, entry });
+      if (rows !== null) {
+        parts.push(written);
+        rows.push({ identity: identityOf(key, index), number, program, entry: null });
+      }
     }
     slot.rows = instances ? rows : null;
     kept?.drop();
@@ -1912,7 +2041,10 @@ export class TextView extends TextNode {
   }
 
   private regionHtml(region: ViewRegion): string {
-    if (changesByItself(region)) this.open = true;
+    if (changesByItself(region)) {
+      this.open = true;
+      this.ownOpen = true;
+    }
     const html = this.page.printer.region(region, this.page.markers);
     this.tail = this.text(region.text);
     return html;
@@ -1933,7 +2065,10 @@ export class TextView extends TextNode {
       (this.fused ??= [])[k] = regions;
     }
     for (let at = 0; at < regions.length; at++) {
-      if (presentationOf(parts[at]) !== undefined) this.open = true;
+      if (presentationOf(parts[at]) !== undefined) {
+        this.open = true;
+        this.ownOpen = true;
+      }
       regions[at]!.write(parts[at]);
     }
     let html = '';
@@ -1947,6 +2082,7 @@ export class TextView extends TextNode {
   /** A conditional at hole `k` showing branch `index` (`viewCond`). */
   cond(k: number, index: number, branches: readonly (TextProgram | null)[]): string {
     const cond = (this.conds ??= [])[k] ??= new TextCond(this.page.numbers, this.inside(k));
+    const before = this.page.opened;
     if (index === cond.current) {
       cond.branch?.refresh();
     } else {
@@ -1956,6 +2092,13 @@ export class TextView extends TextNode {
       const program = branches[index] ?? null;
       if (program !== null) {
         cond.branch = cond.scope === undefined ? this.branch(program, k) : cond.scope.build(`b${index}`, () => this.branch(program, k));
+      }
+    }
+    if (cond.branch !== null) {
+      const delta = this.page.opened - before;
+      if (delta > 0) {
+        this.childOpened += delta;
+        (this.openKids ??= []).push(cond.branch);
       }
     }
     return cond.branch?.html ?? '';
@@ -1979,7 +2122,10 @@ export class TextView extends TextNode {
 
   /** A selector whose value waited for data shows its pending UI, and is asked again. */
   choice<T extends { readonly index: number; readonly value?: unknown }>(chosen: T): T {
-    if (presentationOf(chosen.value) !== undefined) this.open = true;
+    if (presentationOf(chosen.value) !== undefined) {
+      this.open = true;
+      this.ownOpen = true;
+    }
     return chosen;
   }
 
@@ -2020,15 +2166,84 @@ export class TextView extends TextNode {
       let html = '';
       const length = readListLength(items);
       const numbers = slot.rows === null || scope === undefined ? null : new RowNumbers(slot.rows, scope, '', length);
-      for (let index = 0; index < length; index++) {
+      let startIndex = 0;
+      // Fast path for fresh flat-printed row lists (the common SSR initial render): hoists
+      // `flatActive` + try/finally outside the loop instead of calling `flatly()` per row.
+      if (flat !== null && kept === null && capture === null && length > 0) {
+        const flatRow = flat as FlatRow;
+        const flatPlan = plan!;
+        const oneNode = flatPlan.oneNode;
+        let wroteFlat = false;
+        let bailedItemKey: unknown = undefined;
+        let bailed = false;
+        this.left = null;
+        this.from = 0;
+        this.scratchCount = 0;
+        this.flatActive = true;
+        try {
+          for (let index = 0; index < length; index++) {
+            if (!from && !(index in items)) continue;
+            const item = items[index];
+            const itemKey = key === null ? undefined : key(item, index);
+            if (this.scratchCount !== 0) this.scratchCount = 0;
+            const written = flatRow.print(flatPlan, item, index);
+            if (written === null) {
+              startIndex = index;
+              bailedItemKey = itemKey;
+              bailed = true;
+              break;
+            }
+            if (head === undefined) {
+              html += written;
+            } else {
+              html += (last === index - 1 && last !== -1 && oneNode ? NEXT_ROW : `${head}${index}${suffix}`) + written;
+              last = oneNode ? index : -1;
+              wroteFlat = true;
+            }
+          }
+        } finally {
+          this.flatActive = false;
+        }
+        if (wroteFlat) page.numbers!.cloned = true;
+        if (!bailed) {
+          parts.push(html);
+          slot.rows = null;
+          return;
+        }
+        // Materialize `Left` from scratch sites for the bailed row and continue with general loop.
+        if (this.scratchCount > 0) {
+          const left = this.left ??= new Left();
+          const pool = this.scratchSites!;
+          for (let i = 0; i < this.scratchCount; i++) {
+            left.sites.push(pool[i]!);
+            pool[i] = new TextSite();
+          }
+        }
+        const item = items[startIndex];
+        const values = [item, startIndex];
+        const reads = pauseReads(page.tracking);
+        const { opened, nested } = page;
+        const left = this.left;
+        const make = () => new ProgramEntry(program!, values, owner, page, left);
+        const entry = scope === undefined ? make() : scope.build(`r${startIndex}`, make, last !== -1 && last === startIndex - 1);
+        const row: TextRow = { identity: identityOf(bailedItemKey, startIndex), number: startIndex, program: null, entry };
+        page.nested = nested + page.opened - opened;
+        resumeReads(page.tracking, reads);
+        parts.push(html, entry.view);
+        html = '';
+        last = entry.view.oneNode ? row.number : -1;
+        rows.push(row);
+        startIndex++;
+      }
+      for (let index = startIndex; index < length; index++) {
         if (!from && !(index in items)) continue;
         const item = items[index];
         // The authored key runs once for each item, before its row.
         const itemKey = key === null ? undefined : key(item, index);
         const captured = capture === null ? null : capture(item, index);
-        const identity = identityOf(itemKey, index);
-        // A row that has an instance keeps it.
-        let row = kept?.take(identity);
+        // A row that has an instance keeps it; skip `identityOf` when no kept rows exist and the row prints flat.
+        let identity: Identity | undefined;
+        let row = kept === null ? undefined : kept.take(identity = identityOf(itemKey, index));
         if (flat !== null && row === undefined) {
           const written = this.flatly(flat, plan!, captured, item, index, 0);
           if (written !== null) {
@@ -2052,7 +2267,7 @@ export class TextView extends TextNode {
           const make = () => new ProgramEntry(program!, values, owner, page, left);
           const number = numbers?.at(index) ?? index;
           const entry = scope === undefined ? make() : scope.build(`r${number}`, make, last !== -1 && last === number - 1);
-          row = { identity, number, program: null, entry };
+          row = { identity: identity ?? identityOf(itemKey, index), number, program: null, entry };
         } else {
           numbers?.move(row, index);
           row.entry!.view.after(last !== -1 && last === row.number - 1);
@@ -2154,6 +2369,8 @@ export class TextView extends TextNode {
     this.fused = null;
     this.held = null;
     this.sites = null;
+    this.scratchSites = null;
+    this.openKids = null;
   }
 
 }
@@ -2194,6 +2411,9 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
    */
   private waited = false;
   private openedAt = 0;
+  private waiting: (() => boolean)[] | null = null;
+  private waitAdded = 0;
+  private prevOnWait: ((check: () => boolean) => void) | null = null;
 
   constructor(
     readonly id: string, readonly parent: string | null, page: TextPage, readonly namespace: 'html' | 'svg' | undefined,
@@ -2273,13 +2493,33 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   private build(): void {
     this.building = true;
     this.openedAt = this.page.opened;
+    this.waitAdded = 0;
+    this.prevOnWait = this.page.onWait;
+    this.page.onWait = (check) => {
+      this.waitAdded++;
+      (this.waiting ??= []).push(check);
+    };
   }
 
   /** Prints: from here on a write of its state, from a child or a site, makes it out of date. */
   write(print: () => string): void {
     this.building = false;
-    if (this.page.opened !== this.openedAt) this.waited = true;
-    if (this.waited) this.open = true;
+    this.page.onWait = this.prevOnWait;
+    this.prevOnWait = null;
+    if (this.page.opened - this.openedAt > this.waitAdded) this.waited = true;
+    if (this.waiting !== null) {
+      let keep = 0;
+      for (let i = 0; i < this.waiting.length; i++) {
+        const check = this.waiting[i]!;
+        if (check()) this.waiting[keep++] = check;
+      }
+      if (keep === 0) this.waiting = null;
+      else this.waiting.length = keep;
+    }
+    if (this.waited || this.waiting !== null) {
+      this.ownOpen = true;
+      this.open = true;
+    }
     // What its own setup or derivations wrote, it is about to print. What it shows was not printed before it.
     mutationTimeOf(null);
     this.clock = this.page.clock;
@@ -2289,6 +2529,8 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   /** A component with nothing to evaluate. */
   fixed(html: string): void {
     this.building = false;
+    this.page.onWait = this.prevOnWait;
+    this.prevOnWait = null;
     this.html = html;
   }
 
@@ -2300,6 +2542,12 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
     } finally {
       this.receiving = false;
     }
+  }
+
+  override release(): void {
+    super.release();
+    this.waiting = null;
+    this.prevOnWait = null;
   }
 
   override finish(errors: unknown[]): void {

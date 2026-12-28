@@ -1,3 +1,5 @@
+import { noteProviderRegistration } from './active-runtime';
+
 /** One lifetime and settlement coordinator for the providers used by a runtime. */
 export interface DataRuntimeProvider {
   readonly settleTimeoutMs: number;
@@ -40,6 +42,7 @@ export function notifyDataRuntimeProgress(runtime: object): void {
 }
 
 export function registerDataRuntimeProvider(runtime: object, provider: DataRuntimeProvider): void {
+  noteProviderRegistration(runtime);
   const { providers, followers } = lifetime(runtime);
   providers.add(provider);
   provider.started = (work) => {
@@ -52,7 +55,8 @@ export function registerDataRuntimeDisposer(runtime: object, dispose: () => void
 }
 
 export function clearDataRuntimeSources(runtime: object): void {
-  const current = lifetime(runtime);
+  const current = lifetimes.get(runtime);
+  if (current === undefined) return;
   // Include a provider installed by a cancellation callback during clearing.
   for (const provider of current.providers) provider.clear();
   for (const dispose of current.disposers) dispose();

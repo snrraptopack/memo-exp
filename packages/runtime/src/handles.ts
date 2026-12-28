@@ -9,6 +9,9 @@
  */
 const marked = new WeakSet<object>();
 
+/** Prototype marker for framework handles so hot constructors avoid per-instance WeakSet writes. */
+export const HANDLE: unique symbol = Symbol.for('auwla.handle') as never;
+
 /** Mark one of the framework's own objects as a handle. */
 export function markHandle<T extends object>(value: T): T {
   marked.add(value);
@@ -21,7 +24,8 @@ export function isHandle(value: object): boolean {
   if (typeof target === 'function' && value instanceof target) return true;
   // A DOM from another realm or a shim (happy-dom's own window in tests): a node or a window.
   try {
-    const candidate = value as { nodeType?: unknown; nodeName?: unknown; window?: unknown; addEventListener?: unknown };
+    const candidate = value as { [HANDLE]?: boolean; nodeType?: unknown; nodeName?: unknown; window?: unknown; addEventListener?: unknown };
+    if (candidate[HANDLE] === true) return true;
     if (typeof candidate.addEventListener !== 'function') return false;
     return (typeof candidate.nodeType === 'number' && typeof candidate.nodeName === 'string') || candidate.window === value;
   } catch {

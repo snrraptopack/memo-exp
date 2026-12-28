@@ -138,7 +138,9 @@ export default local === undefined ? handler : undefined;
 `;
   }
   if (runtime === 'bun') {
-    return `import backend from ${source};
+    return `// Before the application, which may keep \`fetch\` or \`Request\` as it loads.
+import '@auwla/adapters/node-globals';
+import backend from ${source};
 import * as entry from ${source};
 import { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, stopWithProcess } from '@auwla/adapters/bun';
 export * from ${source};

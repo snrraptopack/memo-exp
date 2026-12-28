@@ -36,6 +36,7 @@ import {
 import type { RouteRuntime } from '@auwla/router';
 import {
   createRequestRouteRuntime,
+  hasRequestRoutes,
   hasRoutedPreparations,
   prepareInitialRoutedRuntime,
   RoutedPreparationRedirectError,
@@ -52,6 +53,7 @@ import {
   Cancellation,
   dataRuntimeWaits,
   followDataRuntimeSources,
+  markRequestDataRuntime,
   nextDataRuntimeSettlement,
   restoreServerForm,
   runWithLazyDataRuntime,
@@ -138,6 +140,7 @@ export class RenderSession {
   private readonly dataLazy: LazyDataRuntime = {
     get: () => {
       if (this._dataRuntime === null) {
+        this.applicationRuntime.state.hasRequestData = true;
         // Relative targets stay relative: the request's own fetch (serve()'s
         // in-memory dispatch, or the caller's) resolves them against the request.
         // Without `baseURL: null` a process-wide `location`, from a DOM shim or
@@ -146,6 +149,7 @@ export class RenderSession {
           baseURL: null,
           ...(this.options.fetch === undefined ? {} : { fetch: this.options.fetch }),
         });
+        markRequestDataRuntime(this._dataRuntime);
       }
       return this._dataRuntime;
     },
@@ -254,6 +258,9 @@ export class RenderSession {
     // (`runtime/src/module-state.ts`): a component cannot stop to wait for it.
     await prepareRequestModuleStates();
     this.throwIfAborted();
+    if (this._routeRuntime === null && this.options.basePath === undefined && !hasRequestRoutes()) {
+      return;
+    }
     if (hasRoutedPreparations(this.routeRuntime.route.matches)) {
       const outcome = await prepareInitialRoutedRuntime(this.routeRuntime, {
         ...(this.options.routedContext === undefined
@@ -288,6 +295,9 @@ export class RenderSession {
    * (`route-styles.ts`).
    */
   routeComponents(): readonly string[] {
+    if (this._routeRuntime === null && this.options.basePath === undefined && !hasRequestRoutes()) {
+      return [];
+    }
     const keys: string[] = [];
     for (const match of this.routeRuntime.route.matches) {
       const key = (match.metadata as { readonly componentKey?: unknown } | undefined)?.componentKey;
@@ -353,7 +363,7 @@ export class RenderSession {
   private writeText(): boolean {
     return this.numbering(() => {
       for (let pass = 0; pass < MAX_TEXT_PASSES; pass++) {
-        this.textRoot!.toString();
+        this.textRoot!.advance();
         if (this.textRoot!.settled) return true;
       }
       return false;
@@ -444,7 +454,7 @@ export class RenderSession {
   payload(): RenderPayload {
     if (this.initialDelivery?.browser==='none') return {version:1};
     const state = this._dataRuntime?.serializeState() ?? NO_DATA;
-    const routed = serializeRoutedPreparationState(this.routeRuntime);
+    const routed = this._routeRuntime === null ? undefined : serializeRoutedPreparationState(this._routeRuntime);
     return {
       version: 1,
       ...(state.sources.length > 0 || state.form !== undefined ? { state } : {}),

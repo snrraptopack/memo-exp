@@ -1,5 +1,5 @@
 /** Stored JSX carries captured inputs for one compiled DOM binding program. */
-import type { Entity } from './kernel';
+import { getActiveEnvironment, type Entity } from './kernel';
 import type { ServerView, ViewTemplate } from './view';
 import type { BuildFrame } from './build-scope';
 import type { FlatProgram, TextProgram } from './text-view';
@@ -513,6 +513,25 @@ export function childSlot(
   // The site's number is taken at its first write, which every render makes at mount, so the
   // slot an object makes later still numbers its content where the browser does (`adoption.ts`).
   if (slot !== null) return slot;
+  if (value === null || typeof value !== 'object') {
+    const creations = getActiveEnvironment().creations;
+    if (creations !== undefined) {
+      if (creations.take !== undefined) {
+        // Browser adoption: a primitive slot has no server children to adopt, so advance the
+        // counter without allocating a ReservedScope or inserting into siteScopes.
+        if (creations.skip !== undefined) creations.skip(1);
+        else creations.next();
+      } else if (!anySiteScope || !siteScopes.has(text)) {
+        const scope = reserveCreationScope();
+        if (scope !== undefined) {
+          anySiteScope = true;
+          siteScopes.set(text, scope);
+        }
+      }
+    }
+    setTextData(text, value);
+    return null;
+  }
   let scope = anySiteScope ? siteScopes.get(text) : undefined;
   if (scope === undefined) {
     scope = reserveCreationScope();
@@ -520,10 +539,6 @@ export function childSlot(
       anySiteScope = true;
       siteScopes.set(text, scope);
     }
-  }
-  if (value === null || typeof value !== 'object') {
-    setTextData(text, value);
-    return null;
   }
   return createSlot(text, owner, indexed, scope);
 }

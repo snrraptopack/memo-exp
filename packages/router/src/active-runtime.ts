@@ -190,6 +190,12 @@ export function requestRouteTable(basePath: string | undefined): { readonly reso
     : { resolver: routeTableAt(basePath), basePath: tableKey(basePath) };
 }
 
+/** Whether any compiled route table is registered for `basePath` (or the default app when omitted). */
+export function hasRequestRoutes(basePath?: string): boolean {
+  if (basePath === undefined) return manifestResolver !== null || applicationBasePath !== null;
+  return tablesAt.has(tableKey(basePath));
+}
+
 /**
  * One field of the active runtime's route, reported as read when compiled code is following it
  * (`route-reads.ts`), so `route.pathname` in a component updates on navigation.

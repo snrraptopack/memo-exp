@@ -1,3 +1,4 @@
+import { HANDLE } from '@auwla/runtime';
 import { RequestError } from './errors';
 import { SnapshotNotifier } from './notifications';
 import { registerDataRuntimeProvider } from './runtime-lifetime';
@@ -48,6 +49,7 @@ class ReadController<T> {
   generation = 0;
   promise: PromiseLike<T>;
   replay: (() => PromiseLike<T>) | undefined;
+  private cachedSnapshot: ResourceSnapshot<T> | null = null;
 
   constructor(store: ReadStore, promise: PromiseLike<T>, replay?: () => PromiseLike<T>) {
     this.store = store;
@@ -58,7 +60,7 @@ class ReadController<T> {
   }
 
   snapshot(): ResourceSnapshot<T> {
-    return Object.freeze({
+    return this.cachedSnapshot ??= Object.freeze({
       data: this.data,
       error: this.error,
       status: this.status,
@@ -70,23 +72,27 @@ class ReadController<T> {
   private observe(promise: PromiseLike<T>, generation: number): Promise<T> {
     const work = Promise.resolve(promise).then(
       result => {
+        this.store.active.delete(work);
         if (!this.disposed && generation === this.generation) {
           this.data = result;
           this.status = 'success';
           this.pending = false;
           this.refreshing = false;
           this.error = null;
+          this.cachedSnapshot = null;
           this.notifier.notify();
         }
         return result;
       },
       cause => {
+        this.store.active.delete(work);
         const error = readError(cause);
         if (!this.disposed && generation === this.generation) {
           this.status = 'error';
           this.pending = false;
           this.refreshing = false;
           this.error = error;
+          this.cachedSnapshot = null;
           this.notifier.notify();
         }
         throw error;
@@ -94,7 +100,6 @@ class ReadController<T> {
     );
     this.store.active.add(work);
     this.store.started?.(work);
-    void work.finally(() => this.store.active.delete(work)).catch(() => {});
     void work.catch(() => {});
     return work;
   }
@@ -109,6 +114,7 @@ class ReadController<T> {
     this.pending = !this.refreshing;
     if (!this.refreshing) this.status = 'pending';
     this.error = null;
+    this.cachedSnapshot = null;
     this.notifier.notify();
     return this.observe(promise, this.generation);
   }
@@ -132,6 +138,7 @@ class ReadController<T> {
     if (this.disposed || this.replay === undefined) return;
     this.status = 'pending';
     this.data = undefined;
+    this.cachedSnapshot = null;
     void this.refresh().catch(() => {});
   }
 
@@ -145,6 +152,7 @@ class ReadController<T> {
     this.status = 'success';
     this.error = null;
     this.pending = false;
+    this.cachedSnapshot = null;
     this.notifier.notify();
   }
 
@@ -154,6 +162,7 @@ class ReadController<T> {
     this.status = 'success';
     this.error = null;
     this.pending = false;
+    this.cachedSnapshot = null;
     this.notifier.notify();
   }
 
@@ -185,6 +194,7 @@ export function createReadResource<T>(
 ): FetchResource<T> {
   const state = new ReadController(store, promise, replay);
   const resource = Object.freeze({
+    [HANDLE]: true,
     get data() { return state.data; },
     get error() { return state.error; },
     get status() { return state.status; },
