@@ -7,7 +7,7 @@ import type { ResolvedValue } from './types';
 interface SourceOwner {
   readonly id: string | null;
   sources: WeakSet<object> | null;
-  readonly bindings: Map<string, RetainedSource>;
+  bindings: Map<string, RetainedSource> | null;
 }
 
 interface RetainedSource {
@@ -25,7 +25,7 @@ function entityOwners(): Map<string, SourceOwner> {
 /** Helpers and factories inherit the component that actually invoked them. */
 export function ownSourceFrame(frame: BuildFrame, owner: string | null): void {
   if (!owners.has(frame.owner)) {
-    const created: SourceOwner = { id: owner, sources: null, bindings: new Map() };
+    const created: SourceOwner = { id: owner, sources: null, bindings: null };
 
     owners.set(frame.owner, created);
 
@@ -38,7 +38,7 @@ export function ownSourceFrame(frame: BuildFrame, owner: string | null): void {
           entities.delete(owner);
         }
 
-        created.bindings.clear();
+        created.bindings?.clear();
       });
     }
   }
@@ -76,18 +76,29 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
     return create();
   }
 
-  const inputs = readInputs().map((value) => {
-    return isResolvedSource(value) ? resolvedValueSnapshot(value as ResolvedValue<unknown>).data : value;
-  });
+  const rawInputs = readInputs();
+  const len = rawInputs.length;
+  const inputs = new Array<unknown>(len);
+  for (let i = 0; i < len; i++) {
+    const input = rawInputs[i];
+    inputs[i] = isResolvedSource(input) ? resolvedValueSnapshot(input as ResolvedValue<unknown>).data : input;
+  }
 
-  const previous = owner.bindings.get(site);
-  const same = previous !== undefined && inputs.length === previous.inputs.length
-    && inputs.every((value, index) => Object.is(value, previous.inputs[index]));
+  const previous = owner.bindings?.get(site);
+  let same = previous !== undefined && len === previous.inputs.length;
+  if (same) {
+    for (let i = 0; i < len; i++) {
+      if (!Object.is(inputs[i], previous!.inputs[i])) {
+        same = false;
+        break;
+      }
+    }
+  }
 
-  if (same && !previous.computation.changed()) {
-    previous.computation.share();
+  if (same && !previous!.computation.changed()) {
+    previous!.computation.share();
 
-    return previous.value;
+    return previous!.value;
   }
 
   const retained = previous ?? { value: undefined, inputs: [], computation: createComputation() };
@@ -107,7 +118,7 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
   }
 
   retained.inputs = inputs;
-  owner.bindings.set(site, retained);
+  (owner.bindings ??= new Map()).set(site, retained);
 
   if (previous === undefined && owner.id !== null) {
     ownCleanup(owner.id, () => retained.computation.dispose());
@@ -164,7 +175,7 @@ export function describeSourceValue(key: string, create: () => unknown): ModuleS
     const scope = createBuildScope();
     const frame = scope.enter();
 
-    owners.set(frame.owner, { id: null, sources: null, bindings: new Map() });
+    owners.set(frame.owner, { id: null, sources: null, bindings: null });
 
     return scope.finish(frame, create()) as ResolvedValue<unknown>;
   });

@@ -157,9 +157,14 @@ function waits(view: SourceView): boolean {
   return view.pending || view.refreshing || view.streaming || view.status === 'idle';
 }
 
+/** Same check directly on a payload snapshot without allocating a `SourceView` copy. */
+function snapshotWaits(snapshot: ResourceSnapshot<unknown>): boolean {
+  return snapshot.pending || snapshot.refreshing || snapshot.streaming === true || snapshot.status === 'idle';
+}
+
 /** Whether a request still moves, asked without following it. */
 export function sourceWaits(value: ResolvedValue<unknown>): boolean {
-  return waits(sourceView(source(value)));
+  return snapshotWaits(fetchResourcePayloadSnapshot(source(value)));
 }
 
 /** Source transitions participate in the existing computation collector. */
@@ -188,10 +193,10 @@ function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): 
   // once data came (`runtime/src/text-view.ts`). Only a derivation or a guarded site in it, which is
   // not evaluated again otherwise, has to follow the request itself.
   const { text } = getActiveApplicationRuntime().state;
-  if (text !== undefined && waits(sourceView(resource as FetchResource<unknown>))) {
+  if (text !== undefined && snapshotWaits(fetchResourcePayloadSnapshot(resource))) {
     text.opened++;
-    if (!tracking()) return;
   }
+  if (!tracking()) return;
 
   const reads = getExtensionStore('aw:source-read-dependencies', () => new WeakMap<object, SourceReadDependency>());
   let dependency = reads.get(resource);

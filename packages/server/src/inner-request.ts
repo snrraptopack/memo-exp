@@ -13,6 +13,17 @@
 /** Where `node-globals.ts` finds the real request. */
 const REAL_REQUEST = Symbol.for('auwla:real-request');
 const ACCEPTED = Symbol.for('auwla:accepts-node-requests');
+/** Attached by `@auwla/data` `FetchEntry.transport` so we can read raw headers/cancellation without invoking lazy getters. */
+const FETCH_INIT = Symbol.for('auwla:fetch-init');
+
+export interface FetchInitMeta {
+  readonly headers: HeadersInit | undefined;
+  readonly cancellation: { readonly aborted: boolean; readonly signal: AbortSignal };
+}
+
+export function fetchInitMeta(init: RequestInit | undefined): FetchInitMeta | undefined {
+  return init === undefined ? undefined : Reflect.get(init, FETCH_INIT) as FetchInitMeta | undefined;
+}
 
 /** The requests pages make of their own server, whichever kind they are: their answers stay in the process. */
 export const pageRequests = new WeakSet<Request>();
@@ -20,10 +31,20 @@ export const pageRequests = new WeakSet<Request>();
 /** What a page's own request carries of the browser's: who asks, and in which language. */
 const FORWARDED_REQUEST_HEADERS = ['cookie', 'authorization', 'accept-language', 'user-agent'];
 
+/** Whether the parent request has any header that an in-memory request must forward. */
+export function hasForwardedHeaders(parent: Request): boolean {
+  const { headers } = parent;
+  for (let i = 0; i < FORWARDED_REQUEST_HEADERS.length; i++) {
+    if (headers.get(FORWARDED_REQUEST_HEADERS[i]!) !== null) return true;
+  }
+  return false;
+}
+
 /** The page's headers, with what the browser sent and the page didn't name. */
 export function forwardedHeaders(own: HeadersInit | undefined, parent: Request): Headers {
   const headers = new Headers(own);
-  for (const name of FORWARDED_REQUEST_HEADERS) {
+  for (let i = 0; i < FORWARDED_REQUEST_HEADERS.length; i++) {
+    const name = FORWARDED_REQUEST_HEADERS[i]!;
     const value = parent.headers.get(name);
     if (value !== null && !headers.has(name)) headers.set(name, value);
   }
@@ -37,19 +58,21 @@ export function signalOf(signals: readonly (AbortSignal | null | undefined)[]): 
 }
 
 export class InnerRequest {
-  readonly url: string;
-  readonly method: 'GET' | 'HEAD';
+  readonly #url: string;
+  readonly #method: 'GET' | 'HEAD';
   readonly #parent: Request;
   readonly #init: RequestInit;
+  readonly #meta: FetchInitMeta | undefined;
   #headers: Headers | undefined;
   #signal: AbortSignal | undefined;
   #real: Request | undefined;
 
   private constructor(url: string, method: 'GET' | 'HEAD', parent: Request, init: RequestInit) {
-    this.url = url;
-    this.method = method;
+    this.#url = url;
+    this.#method = method;
     this.#parent = parent;
     this.#init = init;
+    this.#meta = fetchInitMeta(init);
   }
 
   /** `url` is one the URL standard keeps as it is. */
@@ -63,7 +86,7 @@ export class InnerRequest {
   static streamMode(request: Request): string | null {
     if (!(#parent in request)) return request.headers.get('x-aw-stream');
     const own = request as unknown as InnerRequest;
-    const headers = own.#headers ?? own.#init.headers;
+    const headers = own.#headers ?? (own.#meta !== undefined ? own.#meta.headers : own.#init.headers);
     if (headers === undefined) return null;
     return (headers instanceof Headers ? headers : new Headers(headers)).get('x-aw-stream');
   }
@@ -73,7 +96,11 @@ export class InnerRequest {
     if (#parent in request) {
       const own = request as unknown as InnerRequest;
       own.#parent.signal.throwIfAborted();
-      own.#init.signal?.throwIfAborted();
+      if (own.#meta !== undefined) {
+        if (own.#meta.cancellation.aborted) own.#meta.cancellation.signal.throwIfAborted();
+      } else {
+        own.#init.signal?.throwIfAborted();
+      }
     } else {
       request.signal.throwIfAborted();
     }
@@ -84,8 +111,12 @@ export class InnerRequest {
     return this.#asReal();
   }
 
+  // Getters rather than own fields: Bun defines `url` and `method` as readonly getters on Request.prototype.
+  get url(): string { return this.#url; }
+  get method(): 'GET' | 'HEAD' { return this.#method; }
+
   get headers(): Headers {
-    return this.#headers ??= forwardedHeaders(this.#init.headers, this.#parent);
+    return this.#headers ??= forwardedHeaders(this.#meta !== undefined ? this.#meta.headers : this.#init.headers, this.#parent);
   }
 
   get signal(): AbortSignal {

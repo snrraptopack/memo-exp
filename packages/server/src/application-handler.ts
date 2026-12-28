@@ -23,7 +23,7 @@ import {
   type RequestScope,
 } from './http-router';
 import { makeServerPageFetch } from './handler-results';
-import { forwardedHeaders, InnerRequest, pageRequests, signalOf } from './inner-request';
+import { fetchInitMeta, forwardedHeaders, hasForwardedHeaders, InnerRequest, pageRequests, signalOf } from './inner-request';
 import { hostText, textResponse } from './json-check';
 import { renderForDocument } from './render';
 import {
@@ -366,24 +366,51 @@ function createServerFetch<
   return ((input, init) => {
     let request = ownRequest(input, init);
     if (request === undefined) {
-      const url = new URL(
-        input instanceof Request ? input.url : String(input),
-        parent.url,
-      );
-      const signal = signalOf([
-        parent.request.signal,
-        input instanceof Request ? input.signal : undefined,
-        init?.signal,
-      ]);
-      const asked = new Request(input instanceof Request ? input : url, {
-        ...init,
-        ...(signal === undefined ? {} : { signal }),
-      });
-      if (url.origin !== parent.url.origin || !routes(url.pathname, asked.method)) return hostFetch(asked);
-      // A browser attaches these to its own same-origin `fetch`. In-memory dispatch
-      // stands in for that request, so it carries them from the page request unless
-      // the call sets them explicitly.
-      request = new Request(asked, { headers: forwardedHeaders(asked.headers, parent.request) });
+      if (typeof input === 'string' && PLAIN_PATH.test(input)) {
+        const query = input.indexOf('?');
+        const pathname = query === -1 ? input : input.slice(0, query);
+        const method = (init?.method ?? 'GET').toUpperCase();
+        const fullUrl = parent.url.origin + input;
+        const meta = fetchInitMeta(init);
+        const ownHeaders = meta !== undefined ? meta.headers : init?.headers;
+        const signal = signalOf([parent.request.signal, init?.signal]);
+        if (!routes(pathname, method)) {
+          return hostFetch(new Request(fullUrl, {
+            ...init,
+            ...(ownHeaders === undefined ? {} : { headers: ownHeaders }),
+            ...(signal === undefined ? {} : { signal }),
+          }));
+        }
+        // Single Request allocation with forwarded headers when needed (skip Headers allocation if both are empty).
+        const headers = ownHeaders !== undefined || hasForwardedHeaders(parent.request)
+          ? forwardedHeaders(ownHeaders, parent.request)
+          : undefined;
+        request = new Request(fullUrl, {
+          method,
+          ...(init?.body === undefined ? {} : { body: init.body }),
+          ...(headers === undefined ? {} : { headers }),
+          ...(signal === undefined ? {} : { signal }),
+        });
+      } else {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+          parent.url,
+        );
+        const signal = signalOf([
+          parent.request.signal,
+          input instanceof Request ? input.signal : undefined,
+          init?.signal,
+        ]);
+        const asked = new Request(input instanceof Request ? input : url, {
+          ...init,
+          ...(signal === undefined ? {} : { signal }),
+        });
+        if (url.origin !== parent.url.origin || !routes(url.pathname, asked.method)) return hostFetch(asked);
+        // A browser attaches these to its own same-origin `fetch`. In-memory dispatch
+        // stands in for that request, so it carries them from the page request unless
+        // the call sets them explicitly.
+        request = new Request(asked, { headers: forwardedHeaders(asked.headers, parent.request) });
+      }
     }
     pageRequests.add(request);
     const current = activeServerContext.getStore();
@@ -420,14 +447,21 @@ function createServerFetch<
  * nowhere else; `no-store` would take Back away.
  */
 const PAGE_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-cache' };
+const PAGE_RESPONSE_INIT: ResponseInit = { headers: PAGE_HEADERS };
 
-function htmlResponse(body: string | ReadableStream<Uint8Array>, init: ResponseInit = {}): Response {
+function htmlResponse(body: string | ReadableStream<Uint8Array>, init?: ResponseInit): Response {
   const made = typeof body === 'string' ? hostText(body, PAGE_HEADERS, init) : undefined;
   if (made !== undefined) return made;
-  const headers = new Headers(init.headers);
-  for (const [name, value] of Object.entries(PAGE_HEADERS)) {
-    if (!headers.has(name)) headers.set(name, value);
+  if (init === undefined || (init.headers === undefined && init.status === undefined && init.statusText === undefined)) {
+    return typeof body === 'string' ? textResponse(body, PAGE_RESPONSE_INIT) : new Response(body, PAGE_RESPONSE_INIT);
   }
+  if (init.headers === undefined) {
+    const resolved = { ...init, headers: PAGE_HEADERS };
+    return typeof body === 'string' ? textResponse(body, resolved) : new Response(body, resolved);
+  }
+  const headers = new Headers(init.headers);
+  if (!headers.has('content-type')) headers.set('content-type', PAGE_HEADERS['content-type']);
+  if (!headers.has('cache-control')) headers.set('cache-control', PAGE_HEADERS['cache-control']);
   return typeof body === 'string' ? textResponse(body, { ...init, headers }) : new Response(body, { ...init, headers });
 }
 
