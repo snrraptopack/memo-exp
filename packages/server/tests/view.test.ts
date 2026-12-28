@@ -1251,4 +1251,75 @@ describe('server views', () => {
     expect(escapeAttribute('"a&<b>"')).toBe('&quot;a&amp;&lt;b&gt;&quot;');
     expect(escapeAttribute('""&&')).toBe('&quot;&quot;&amp;&amp;');
   });
+
+  it('escapes JSON for script tags identically across clean and special payloads', async () => {
+    const { escapeJsonForScriptTag } = await import('../src/json-script');
+    expect(escapeJsonForScriptTag('')).toBe('');
+    expect(escapeJsonForScriptTag('{"id":1,"title":"clean"}')).toBe('{"id":1,"title":"clean"}');
+    expect(escapeJsonForScriptTag('{"html":"</script>&<>"}')).toBe('{"html":"\\u003c/script\\u003e\\u0026\\u003c\\u003e"}');
+    expect(escapeJsonForScriptTag('<>&')).toBe('\\u003c\\u003e\\u0026');
+  });
+
+  it('settles dependent async chains and staggered derivations without re-evaluating settled ancestors', async () => {
+    const { compileFixture } = await import('./parity-harness');
+    const { render: renderApp } = await import('../src/render');
+    const { serverModule } = await compileFixture('text-advance-waterfall', `
+      import { $read } from '@auwla/data';
+      function microStep(level: number, prev: number) {
+        return Promise.resolve(prev * 3 + level);
+      }
+      function timedStep(level: number, prev: number) {
+        return new Promise<number>((resolve) => setTimeout(() => resolve(prev * 3 + level), 1));
+      }
+      function MicroChain({ level, depth, prev }: { level: number; depth: number; prev: number }) {
+        const value = $read(microStep(level, prev));
+        return (
+          <section data-level={level}>
+            <span>{'L' + level + '=' + value}</span>
+            {level < depth && <MicroChain level={level + 1} depth={depth} prev={value} />}
+          </section>
+        );
+      }
+      function TimedChain({ level, depth, prev }: { level: number; depth: number; prev: number }) {
+        const value = $read(timedStep(level, prev));
+        return (
+          <section data-level={level}>
+            <span>{'L' + level + '=' + value}</span>
+            {level < depth && <TimedChain level={level + 1} depth={depth} prev={value} />}
+          </section>
+        );
+      }
+      export function MicroWaterfallApp() {
+        return <main><MicroChain level={1} depth={4} prev={1} /></main>;
+      }
+      export function TimedWaterfallApp() {
+        return <main><TimedChain level={1} depth={4} prev={1} /></main>;
+      }
+      function delayed(val: string, ms: number) {
+        return new Promise<string>((resolve) => setTimeout(() => resolve(val), ms));
+      }
+      export function StaggeredApp() {
+        const fast = $read(delayed('fast', 1));
+        const slow = $read(delayed('slow', 15));
+        const a = 'A:' + fast;
+        const b = 'B:' + slow;
+        return <div><p>{a}</p><p>{b}</p></div>;
+      }
+    `);
+
+    const microRes = await renderApp(serverModule.MicroWaterfallApp, { mode: 'resolve', markers: true, text: true });
+    expect(microRes.html.replace(/<!--.*?-->/g, '')).toBe(
+      '<main><section data-level="1"><span>L1=4</span><section data-level="2"><span>L2=14</span>'
+      + '<section data-level="3"><span>L3=45</span><section data-level="4"><span>L4=139</span></section></section></section></section></main>',
+    );
+
+    const textRes = await renderApp(serverModule.TimedWaterfallApp, { mode: 'resolve', markers: true, text: true });
+    const viewRes = await renderApp(serverModule.TimedWaterfallApp, { mode: 'resolve', markers: true, text: false });
+    expect(textRes.html.replace(/<!--.*?-->/g, '')).toBe(viewRes.html.replace(/<!--.*?-->/g, ''));
+
+    const stagText = await renderApp(serverModule.StaggeredApp, { mode: 'resolve', markers: true, text: true });
+    const stagView = await renderApp(serverModule.StaggeredApp, { mode: 'resolve', markers: true, text: false });
+    expect(stagText.html).toContain('<p>A:fast</p><p>B:slow</p>');
+    expect(stagText.html.replace(/<!--.*?-->/g, '')).toBe(stagView.html.replace(/<!--.*?-->/g, ''));
+  });
 });

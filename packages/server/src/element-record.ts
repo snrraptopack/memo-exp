@@ -29,12 +29,13 @@ export function escapeHtml(text: string): string {
   let last = 0;
   let out = '';
   for (let i = match.index; i < len; i++) {
-    const code = text.charCodeAt(i);
     let escaped: string;
-    if (code === 38) escaped = '&amp;';
-    else if (code === 60) escaped = '&lt;';
-    else if (code === 62) escaped = '&gt;';
-    else continue;
+    switch (text.charCodeAt(i)) {
+      case 38: escaped = '&amp;'; break;
+      case 60: escaped = '&lt;'; break;
+      case 62: escaped = '&gt;'; break;
+      default: continue;
+    }
     if (last !== i) out += text.slice(last, i);
     out += escaped;
     last = i + 1;
@@ -49,13 +50,14 @@ export function escapeAttribute(value: string): string {
   let last = 0;
   let out = '';
   for (let i = match.index; i < len; i++) {
-    const code = value.charCodeAt(i);
     let escaped: string;
-    if (code === 38) escaped = '&amp;';
-    else if (code === 34) escaped = '&quot;';
-    else if (code === 60) escaped = '&lt;';
-    else if (code === 62) escaped = '&gt;';
-    else continue;
+    switch (value.charCodeAt(i)) {
+      case 38: escaped = '&amp;'; break;
+      case 34: escaped = '&quot;'; break;
+      case 60: escaped = '&lt;'; break;
+      case 62: escaped = '&gt;'; break;
+      default: continue;
+    }
     if (last !== i) out += value.slice(last, i);
     out += escaped;
     last = i + 1;

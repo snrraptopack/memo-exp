@@ -29,7 +29,10 @@ export function ownSourceFrame(frame: BuildFrame, owner: string | null): void {
 
     owners.set(frame.owner, created);
 
-    if (owner !== null) {
+    // Request-scoped text renders discard the whole runtime at dispose and never run imperative
+    // handlers outside build frames, so registering a per-component cleanup just to clear
+    // `entityOwners` would force `endTextPage` off its zero-cleanup fast path.
+    if (owner !== null && frame.store.runtime?.state.text === undefined) {
       const entities = entityOwners();
 
       entities.set(owner, created);

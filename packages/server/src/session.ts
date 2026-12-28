@@ -363,7 +363,7 @@ export class RenderSession {
   private writeText(): boolean {
     return this.numbering(() => {
       for (let pass = 0; pass < MAX_TEXT_PASSES; pass++) {
-        this.textRoot!.toString();
+        this.textRoot!.advance();
         if (this.textRoot!.settled) return true;
       }
       return false;
