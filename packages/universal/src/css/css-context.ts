@@ -7,7 +7,7 @@ import { gridByPart, namedGrids, type NamedGrid } from './css-areas.ts';
 import { takesColorHere, variablesWithin } from './css-companions.ts';
 import { classesOfShapes, type ShapeClasses } from './css-drawings.ts';
 import { cssNotes, type CssNotes } from './css-notes.ts';
-import { asksPage, gradientVariables, type GradientVariables } from './css-gradients.ts';
+import { asksPage, gradientVariables, HAS_PICTURE, type GradientVariables } from './css-gradients.ts';
 import { needsSides } from './css-sides.ts';
 import { animationsIn, isAnimation, stepsOf } from './css-steps.ts';
 import { askedBySums, sumsOfSteps, variablesWithSums } from './css-sums.ts';
@@ -176,10 +176,10 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   bySums.push(...said.flatMap(([property, value]) => askedBySums(property, value, summed)));
   const gradients = gradientVariables(definitions, code);
   // What the page writes a gradient with.
-  const written = said.filter(([property, value]) => /^background(?:-image)?$/.test(property) && asksPage(value, gradients));
-  const measures = written.length > 0;
-  if (measures) {
-    bySums.push(...written.map(([, value]) => value), ...said.filter(([property]) => /^background-(?:size|position)$/.test(property)).map(([, value]) => value));
+  const written = said.filter(([property, value]) => HAS_PICTURE.test(property) && asksPage(value, gradients));
+  const measures = written.some(([property]) => property.startsWith('background'));
+  if (written.length > 0) {
+    bySums.push(...written.map(([, value]) => value), ...said.filter(([property]) => /^(?:background|mask)-(?:size|position)$/.test(property)).map(([, value]) => value));
   }
   const names = new Set(animations.map(({ prelude }) => generate(prelude!)));
   const used = new Set(said.filter(([property]) => /^animation(?:-name)?$/.test(property)).flatMap(([, value]) => animationsIn(value, names)));

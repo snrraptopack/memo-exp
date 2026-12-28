@@ -89,6 +89,63 @@ export abstract class TagMembers extends ElementMembers {
     }
   }
 
+  /** The options of a `<select>`. Undefined for any other element, as are those below. */
+  get options(): NativeNode[] | undefined {
+    return this.field?.sort === 'select' ? this.field.options : undefined;
+  }
+
+  get selectedOptions(): NativeNode[] | undefined {
+    return this.field?.sort === 'select' ? this.field.chosenOptions : undefined;
+  }
+
+  /** Which option a `<select>` stands on, or -1 for none. */
+  get selectedIndex(): number | undefined {
+    return this.field?.sort === 'select' ? this.field.chosenIndex : undefined;
+  }
+
+  set selectedIndex(index: number) {
+    if (this.field?.sort === 'select') {
+      this.field.chosenIndex = index;
+    }
+  }
+
+  /** Whether an `<option>` is chosen. */
+  get selected(): boolean | undefined {
+    return this.field?.sort === 'option' ? this.field.selected : undefined;
+  }
+
+  set selected(is: unknown) {
+    if (this.field?.sort === 'option') {
+      this.field.selected = Boolean(is);
+    }
+  }
+
+  // Compiled code writes these as properties where their value may change: `required={isNew}`.
+
+  get multiple(): boolean {
+    return this.hasAttribute('multiple');
+  }
+
+  set multiple(is: unknown) {
+    this.toggleAttribute('multiple', Boolean(is));
+  }
+
+  get required(): boolean {
+    return this.hasAttribute('required');
+  }
+
+  set required(is: unknown) {
+    this.toggleAttribute('required', Boolean(is));
+  }
+
+  get readOnly(): boolean {
+    return this.hasAttribute('readonly');
+  }
+
+  set readOnly(is: unknown) {
+    this.toggleAttribute('readonly', Boolean(is));
+  }
+
   /** The files picked in an `<input type="file">`. */
   get files(): readonly File[] | null {
     return this.field?.sort === 'file' ? this.field.files : null;
@@ -103,6 +160,9 @@ export abstract class TagMembers extends ElementMembers {
   }
 
   get type(): string {
+    if (this.localName === 'select' && this.multiple) {
+      return 'select-multiple';
+    }
     return this.getAttribute('type') ?? TYPE_OF_TAG[this.localName] ?? '';
   }
 
@@ -420,6 +480,14 @@ export abstract class TagMembers extends ElementMembers {
 
   set muted(is: boolean) {
     this.node.toggleAttribute('muted', Boolean(is));
+  }
+
+  get controls(): boolean {
+    return this.node.hasAttribute('controls');
+  }
+
+  set controls(is: unknown) {
+    this.node.toggleAttribute('controls', Boolean(is));
   }
 
   get loop(): boolean {

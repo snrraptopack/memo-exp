@@ -81,6 +81,29 @@ it('leaves to the page one with a variable that the app\'s code sets', () => {
   expect(told(css).images).toEqual([]);
 });
 
+it('writes those of a mask as it does those of a background', () => {
+  // A list that fades out at its end, as large as the layout makes it.
+  const fade = told('.a{mask-image:linear-gradient(#000 calc(100% - 40px), transparent)}');
+  expect(fade.css).toBe('.a{mask-image:var(--aw-image-0, none)}');
+  expect(fade.images).toEqual([{ classes: ['a'], name: '--aw-image-0', images: 'linear-gradient(#000 calc(100% - 40px),#0000)', sizes: 'auto', places: '0% 0%', isMask: true }]);
+  // One of a known size needs no page, and one that Lynx draws stays as it is.
+  expect(native('mask: linear-gradient(#000 10px, transparent) 0 0 / 60px 40px no-repeat'))
+    .toContain('mask-image:linear-gradient(#000 25%,#0000 100%);mask-size:60px 40px;mask-position:0 0;mask-repeat:no-repeat');
+  expect(native('mask-image: linear-gradient(#000 40%, transparent)')).toContain('mask-image:linear-gradient(#000 40%,#0000)');
+});
+
+it('keeps what only a mask says, and a background beside it', () => {
+  const edge = native('mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0)');
+  expect(edge).toContain('mask-image:linear-gradient(#000 0%,#000 0%),linear-gradient(#000 0%,#000 0%)');
+  expect(edge).toContain('mask-origin:content-box,border-box;mask-clip:content-box,border-box;mask-composite:exclude,add');
+  expect(edge).not.toContain('background');
+  const both = told('.a{background:radial-gradient(red 1px, transparent 2px) #eee;mask-image:linear-gradient(#000 1px, transparent)}');
+  expect(both.images.map(({ name, isMask }) => [name, isMask])).toEqual([['--aw-image-0', undefined], ['--aw-image-1', true]]);
+  expect(both.css).toContain('background-image:var(--aw-image-0, none)');
+  expect(both.css).toContain('mask-image:var(--aw-image-1, none)');
+  expect(both.css).toContain('background-color:#eee');
+});
+
 it('leaves one in the steps of an animation, which no element is known for', () => {
   expect(told('@keyframes k{to{background-image:radial-gradient(red 1px, blue 2px)}}').css).not.toContain('--aw-image');
 });

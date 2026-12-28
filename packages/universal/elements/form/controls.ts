@@ -53,6 +53,11 @@ export const select: NativeKind = {
     node.field = new Field(node, 'select');
     node.field.dress();
   },
+  attributeChanged(node, name) {
+    if (name === 'multiple') {
+      node.field!.showChoice();
+    }
+  },
 };
 
 export const fieldset: NativeKind = {

@@ -22,18 +22,17 @@ const PLACES: readonly Place[] = [
 /** Where the bike is, a way to somewhere, and a sound to find it by. */
 export function MapPage() {
   let query = '';
-  /** What is looked for: the field's text once the typing rests. */
-  let asked = '';
   let looking = false;
   let to: Place | undefined;
   let rings = 0;
 
-  const found = PLACES.filter(({ name, street }) => `${name} ${street}`.toLowerCase().includes(asked.trim().toLowerCase()));
+  /** What is looked for. The name of the place that was picked stands in the field, and all are there to pick from again. */
+  const asked = query === to?.name ? '' : query.trim().toLowerCase();
+  const found = PLACES.filter(({ name, street }) => `${name} ${street}`.toLowerCase().includes(asked));
 
   function go(place: Place | undefined) {
     to = place;
     query = place?.name ?? '';
-    asked = '';
     looking = false;
   }
 
@@ -72,7 +71,7 @@ export function MapPage() {
             autocomplete="off"
             bind=query
             @focus={looking = true}
-            @input.debounce(200)={asked = query}
+            @input={looking = true}
             @keydown.enter.if(found.length > 0)={go(found[0])}
           />
           if (query !== '') {

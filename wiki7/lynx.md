@@ -866,6 +866,10 @@ picture that is set side by side. The build does it where it knows the size
 ([styles/gradients.ts](../packages/universal/lynx/styles/gradients.ts)). So it does for a gradient in an element's own `style`, for one in a
 variable, and for `<body>`.
 
+A `mask` has the same limits: Lynx leaves it out, and shows the whole element. So both go through the same steps. A mask is read as a
+background without a color (`picturesOf`), and what only a mask says, `content-box` and `exclude`, stands beside it as
+`mask-clip`, `mask-origin` and `mask-composite`.
+
 **Moves.** `translate`, `rotate` and `scale` are unknown to it, and all go into the one `transform`, in the order of a browser. A `transform`
 takes the place of the whole one before, where a browser keeps the four apart. So each rule says all that its element has: from the other
 rules for it, in a rule for the elements that two may meet on (`.tilted.big`), and in the steps of an animation

@@ -42,6 +42,8 @@ export function App() {
   let held = 0;
   let pressed = 0;
   let locked = false;
+  // One for each kind of `bind`.
+  let ride = { note: 'x', lights: false, mode: 'eco', weight: 70, help: 2, bike: 'b', days: ['tu'] };
 
   return (
     <div class="app">
@@ -79,6 +81,31 @@ export function App() {
         <span class="state">"{password.length} letters, {about.split('\n').length} lines, focus {focused}, held {held}, pressed {pressed}"</span>
       </div>
       <div class="lock" onClick={() => { locked = !locked; }} />
+      <textarea class="note" bind={ride.note} />
+      <input class="lights" type="checkbox" bind={ride.lights} />
+      <input class="eco" type="radio" name="mode" value="eco" bind={ride.mode} />
+      <input class="sport" type="radio" name="mode" value="sport" bind={ride.mode} />
+      <input class="weight" type="number" bind={ride.weight} />
+      <input class="help" type="range" min="0" max="5" bind={ride.help} />
+      <select class="bike" bind={ride.bike}>
+        for (const name of ['a', 'b', 'c']) { <option key=name value=name>"{name}"</option> }
+      </select>
+      <select class="days" multiple bind={ride.days}>
+        for (const name of ['mo', 'tu', 'we']) { <option key=name value=name>"{name}"</option> }
+      </select>
+      <p class="ride">"{ride.note} {ride.lights} {ride.mode} {ride.weight} {ride.help} {ride.bike} {ride.days.join('+')}"</p>
+      <button
+        class="other"
+        onClick={() => {
+          ride.note = 'z';
+          ride.lights = false;
+          ride.mode = 'eco';
+          ride.weight = 60;
+          ride.help = 1;
+          ride.bike = 'a';
+          ride.days = ['mo', 'tu'];
+        }}
+      >"Another"</button>
     </div>
   );
 }

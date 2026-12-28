@@ -1227,6 +1227,8 @@ export class NativeNode extends TagMembers {
       redraw(this);
     } else if (this.localName === 'source' && name === 'src') {
       this.parentNode?.player?.sourceChanged();
+    } else if (this.localName === 'option') {
+      choiceChanged(this);
     }
     this.applyAttribute(name);
   }

@@ -16,6 +16,7 @@ normal DOM attribute or property.
 | `route-to` | `<a>` | A link to a route | [Routing](../routing.md) |
 | `on…` | Elements | An event listener: `onClick`, `onInput`, `onKeyDown`… | [Events](../events.md) |
 | `@event.…` | Elements and components (`.auwla`) | Composable event listener and modifiers: `@submit.prevent`, `@input.debounce(300)`, `@click.outside`… | [Event modifiers](../event-modifiers.md) |
+| `bind=name` | `<input>`, `<textarea>`, `<select>` (`.auwla`) | Ties the control to a variable, both ways | [Two-way bindings](../bind.md) |
 
 ## `<slot>`
 

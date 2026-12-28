@@ -15,7 +15,7 @@ import { drawsBox } from '../shared/paints.ts';
 import { colorOfMix, declarationOf, nativeDeclarations, nativeVariable, valueOf, type Pair } from './css-values.ts';
 
 /** Say what the rule's declarations say in Lynx's words. Gives the pictures of it that the page has to write. */
-export function rewriteDeclarations(rule: Rule, context: CssContext, paddedInsetRings: ReadonlySet<string>, inSteps = false): MeasuredImages | undefined {
+export function rewriteDeclarations(rule: Rule, context: CssContext, paddedInsetRings: ReadonlySet<string>, inSteps = false): MeasuredImages[] {
   const { notes, variables, mixes, paints, rings, fonts, axes, weights } = context;
   const { children } = rule.block;
   shadowOfBox(children);

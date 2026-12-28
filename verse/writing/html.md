@@ -59,6 +59,10 @@ const form = $forms(async (fields: FormData) => {
   opens a sheet with three sliders, as Lynx has no color picker.
 - **`type="file"`** opens the phone's own picker, as [`pickFiles`](../features/photos-and-files.md) does.
 - **`<select>`** opens a list from the bottom of the screen on a phone, and right below itself in a desktop window.
+  With `multiple`, the list stays open while the person ticks several, and closes with a press beside it. The `<select>` shows the
+  words of all that are chosen.
+- **`bind`** works on each of them but `type="file"`: `<input type="range" bind={bike.help} />` gives a number, `<select multiple bind=days>`
+  a list.
 - **`<fieldset disabled>`** turns off all that is in it.
 - **`onKeyDown`** runs only for Enter in an `<input>`. A phone's keyboard does not report its other keys.
 
@@ -176,6 +180,8 @@ Write CSS as you would for a browser. [Styling](./styling.md) has the first thin
 - variables that a part of the page sets for itself, `[data-theme="kiosk"] { --title-weight: 700 }`, in any property
 - `:focus`, `:focus-visible` and `:focus-within`, for the field a person types in. Nothing else gets the focus on a phone.
 - gradients of any kind, repeating ones and those with stops in pixels too, also in a variable or in an element's own `style`
+- `mask` and `mask-image` with any of those gradients: `mask-image: linear-gradient(black calc(100% - 40px), transparent)` has a
+  list fade out at its end
 - `calc()` with a variable in any property: `animation-delay: calc(var(--i) * 80ms)`
 - `line-clamp`, `clip-path` of any shape that stays as it is, and `object-fit` with `object-position`
 - an SVG file as a picture: `<img src={logo}>`

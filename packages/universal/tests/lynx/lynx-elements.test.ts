@@ -85,6 +85,7 @@ const { flushPage } = await import('../../lynx/tree/flush');
 const { setStyleNotes } = await import('../../lynx/styles/style-notes');
 const { NativeNode, nativeRuntimeDocument } = await import('../../lynx/tree/native-tree');
 await import('../../lynx/styles/gradients');
+const { closeLayer } = await import('../../elements/dialog/layer');
 const { liveStyles } = await import('../../lynx/styles/live-hook');
 const { setPageSize } = await import('../../lynx/window/host-news');
 
@@ -1264,6 +1265,132 @@ it('gives the number of a slider and of a number field, as bind asks for it', ()
   expect([view.querySelectorAll('input:checked'), view.querySelectorAll('input:disabled')]).toEqual([[box], [field]]);
 });
 
+/** The words a `<select>` shows. */
+const wordsOf = (select: { element?: unknown }) => fake(select).children[0]!.children[0]!.attributes['text'];
+
+/** A `<select>` with these options, each named by its value. */
+function selectOf(attributes: Record<string, string>, values: readonly string[], marked: readonly string[] = []) {
+  return made('select', attributes, ...values.map((value) => made('option', { value, ...(marked.includes(value) ? { selected: '' } : {}) }, value.toUpperCase())));
+}
+
+it('takes several options of a <select multiple>, in a list that stays open', () => {
+  const { page, view } = pageWithView();
+  const select = selectOf({ name: 'days', multiple: '' }, ['mo', 'tu', 'we'], ['tu']);
+  const form = made('form', {}, select);
+  view.appendChild(form);
+  flushPage();
+  expect([select.type, select.value, wordsOf(select)]).toEqual(['select-multiple', 'tu', 'TU']);
+
+  const heard: string[] = [];
+  for (const type of ['input', 'change']) {
+    select.addEventListener(type, () => { heard.push(`${type} ${select.selectedOptions!.map(({ value }) => value).join('+')}`); });
+  }
+  select.field!.press();
+  const layer = fake(page).children.at(-1)!;
+  const rows = layer.children[0]!.children;
+  const marks = () => rows.map(({ children }) => children[1]!.classes.includes('aw-sheet-marked'));
+  expect(marks()).toEqual([false, true, false]);
+  happen(rows[2]!, 'tap');
+  happen(rows[1]!, 'tap');
+  happen(rows[0]!, 'tap');
+  expect(heard).toEqual(['input tu+we', 'change tu+we', 'input we', 'change we', 'input mo+we', 'change mo+we']);
+  expect([marks(), wordsOf(select)]).toEqual([[true, false, true], 'MO, WE']);
+  expect(fake(page).children).toContain(layer);
+  expect(form.formEntries()).toEqual([['days', 'mo'], ['days', 'we']]);
+  expect(closeLayer()).toBe(true);
+
+  // As the runtime writes an array, and as the app may write one value.
+  select.options!.forEach((option) => { option.selected = option.value === 'tu'; });
+  expect([select.value, select.selectedIndex, wordsOf(select)]).toEqual(['tu', 1, 'TU']);
+  select.value = 'we';
+  expect(form.formEntries()).toEqual([['days', 'we']]);
+  select.selectedIndex = -1;
+  expect([select.value, wordsOf(select), form.formEntries()]).toEqual(['', '', []]);
+  form.reset();
+  expect(wordsOf(select)).toBe('TU');
+});
+
+it('has a <select> stand on the option a browser would', () => {
+  const { page, view } = pageWithView();
+  const select = selectOf({}, ['a', 'b', 'c']);
+  view.appendChild(select);
+  const stands = () => [select.value, select.selectedIndex, wordsOf(select)];
+  expect(stands()).toEqual(['a', 0, 'A']);
+
+  // A value of none of them, which one that comes later may have.
+  select.value = 'd';
+  expect(stands()).toEqual(['', -1, '']);
+  const late = made('option', { value: 'd' }, 'D');
+  select.appendChild(late);
+  expect(stands()).toEqual(['d', 3, 'D']);
+
+  // Picked by the person: from none, too, which is a change.
+  let changes = 0;
+  select.addEventListener('change', () => { changes++; });
+  select.selectedIndex = -1;
+  select.field!.press();
+  happen(fake(page).children.at(-1)!.children[0]!.children[0]!, 'tap');
+  expect([changes, ...stands()]).toEqual([1, 'a', 0, 'A']);
+
+  // The one chosen leaves, and it goes back to the first.
+  select.value = 'b';
+  select.options![1]!.remove();
+  expect(stands()).toEqual(['a', 0, 'A']);
+
+  // One that cannot be chosen is passed over, and is sent by no form.
+  select.options![0]!.setAttribute('disabled', '');
+  expect(stands()).toEqual(['c', 1, 'C']);
+  select.options![0]!.removeAttribute('disabled');
+
+  // Marked before it came, or afterwards.
+  const marked = made('option', { value: 'e' }, 'E');
+  marked.selected = true;
+  select.appendChild(marked);
+  expect(stands()).toEqual(['e', 3, 'E']);
+  marked.selected = false;
+  expect(stands()).toEqual(['a', 0, 'A']);
+  // The attribute is only where it starts: it counts for one that nobody has touched.
+  select.options![1]!.setAttribute('selected', '');
+  expect(stands()).toEqual(['a', 0, 'A']);
+  const fresh = made('option', { value: 'f' }, 'F');
+  select.appendChild(fresh);
+  select.options![0]!.selected = false;
+  fresh.setAttribute('selected', '');
+  expect(stands()).toEqual(['f', 4, 'F']);
+  expect(select.options!.filter(({ selected }) => selected)).toEqual([fresh]);
+});
+
+it('has a setter for each property that the runtime writes', async () => {
+  // Without one it is a field that nobody reads, and nothing says so.
+  const source = await Bun.file(new URL('../../../runtime/src/dom-props.ts', import.meta.url)).text();
+  const names = [.../HTML_PROPERTIES = new Set\(\[([^\]]+)\]/.exec(source)![1]!.matchAll(/'(\w+)'/g)].map(([, name]) => name!);
+  expect(names).toContain('required');
+  const hasSetter = (name: string) => {
+    for (let one: object | null = NativeNode.prototype; one !== null; one = Object.getPrototypeOf(one) as object | null) {
+      if (Object.getOwnPropertyDescriptor(one, name)?.set !== undefined) {
+        return true;
+      }
+    }
+    return false;
+  };
+  expect(names.filter((name) => !hasSetter(name))).toEqual([]);
+});
+
+it('takes what compiled code writes as a property', () => {
+  const { view } = pageWithView();
+  const [field, words] = [html('input', '', view), html('p', '', view)];
+  flushPage();
+  for (const [name, attribute] of [['required', 'required'], ['readOnly', 'readonly'], ['multiple', 'multiple'], ['controls', 'controls']] as const) {
+    Object.assign(field, { [name]: true });
+    expect([field.hasAttribute(attribute), field[name]]).toEqual([true, true]);
+    Object.assign(field, { [name]: undefined });
+    expect([field.hasAttribute(attribute), field[name]]).toEqual([false, false]);
+  }
+  field.readOnly = true;
+  expect(fake(field).attributes['readonly']).toBe(true);
+  expect([words.options, words.selected, words.selectedIndex]).toEqual([undefined, undefined, undefined]);
+});
+
 it('writes the gradients of the page itself for the size of the window', async () => {
   const css = 'body{background-image:linear-gradient(90deg,red 40px,blue 40px)}';
   const context = cssContext([css]);
@@ -1449,6 +1576,30 @@ it('writes the gradients that depend on the size of the box, once that is laid o
   await nextTimers();
   await laidOut(30, 40);
   expect(fake(lines).styles).toContain('color: red; --at: 3; background-color: transparent; background-image: radial-gradient(circle 50px at 0% 0%, red 20%, blue 20%)');
+});
+
+it('writes the gradients of a mask, by itself and beside those of the background', async () => {
+  // The size that another rule gives the background is not the mask's.
+  const css = '.fade{mask-image:linear-gradient(to bottom,black calc(100% - 20px),transparent)}.lines{background-image:linear-gradient(red 1px,blue 1px)}.small{background-size:10px 10px}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const list = html('div', 'fade lines small', view);
+  const own = html('div', '', view);
+  own.setAttribute('style', 'color: red; -webkit-mask-image: linear-gradient(to right, black 50px, transparent); background: linear-gradient(red 10px, blue)');
+  flushPage();
+  await nextTimers();
+  for (const node of [list, own]) {
+    happen(fake(node), 'layoutchange', { width: 100, height: 200 });
+  }
+  await nextTimers();
+  flushPage();
+  expect(fake(list).styles).toContain('linear-gradient(to bottom, black 90%, transparent 100%)');
+  expect(fake(list).styles).toContain('linear-gradient(red 10%, blue 10%)');
+  expect(fake(own).styles).toContain('color: red; background-color: transparent; background-image: linear-gradient(red 5%, blue 100%);');
+  expect(fake(own).styles).toContain('; mask-image: linear-gradient(to right, black 50%, transparent 100%)');
+  expect(fake(own).styles).not.toContain('-webkit-');
 });
 
 it('has an HTML box blur what is behind it, wherever the page is scrolled to', () => {

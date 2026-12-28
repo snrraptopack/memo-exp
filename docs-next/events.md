@@ -100,6 +100,9 @@ export function Signup() {
 
 Setting the variable from code updates the input too. `email = ''` clears the box.
 
+In `.auwla` files, `bind` writes the value and the handler for you:
+`<input type="email" bind=email />`. See [Two-way bindings](./bind.md).
+
 ## Submitting a form
 
 Call `event.preventDefault()` to stop the browser from reloading the page, then

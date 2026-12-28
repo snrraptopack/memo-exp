@@ -6,7 +6,7 @@
  * It is done with the other styles that depend on where an element is (`live-styles.ts`), and again each time Lynx lays the
  * box out with another size, before that is drawn. The build puts this file into the pages of apps that have any.
  */
-import { backgroundOf, declarationsOf, drawnLayers, isDrawn, layerOf, type Layer, type Size } from '../../src/shared/gradients';
+import { declarationsOf, drawnLayers, isDrawn, layerOf, picturesOf, type Layer, type Size } from '../../src/shared/gradients';
 import { withSumsWorkedOut } from '../../src/shared/sums';
 import { commaParts, partsBy } from '../../src/shared/value-parts';
 import type { MeasuredImages } from '../../src/css/css-gradients';
@@ -22,7 +22,7 @@ import { drawGradientsBy } from './live-styles';
 import { hintsAt, imagesFor, valueAt, type PlacedNode } from './style-notes';
 
 const PAGE: PlacedNode = { allClasses: '', shownClasses: '', parentNode: null };
-const BACKGROUND = /^\s*(background(?:-image|-color|-size|-position|-repeat)?)\s*:(.*)$/s;
+const OF_PICTURES = /^\s*(?:-webkit-)?((?:background|mask)(?:-image|-color|-size|-position|-repeat)?)\s*:(.*)$/s;
 
 /** `text` with what its variables and sums come to at `node`, and the window's units in pixels. */
 function plain(text: string, node: PlacedNode): string | undefined {
@@ -46,9 +46,10 @@ function asksForSize(layers: readonly Layer[]): boolean {
 }
 
 /** The variables that a rule takes its pictures from. */
-function variablesOf({ name, images, sizes, places }: MeasuredImages, node: PlacedNode, own: ReadonlyMap<string, string>, tile: string | undefined, box: Size | undefined): { readonly text: string; readonly asks: boolean } {
+function variablesOf({ name, images, sizes, places, isMask }: MeasuredImages, node: PlacedNode, own: ReadonlyMap<string, string>, tile: string | undefined, box: Size | undefined): { readonly text: string; readonly asks: boolean } {
   const said = plain(images, node);
-  const size = commaParts(plain(own.get('background-size') ?? tile ?? sizes, node) ?? 'auto');
+  const elsewhere = isMask === true ? own.get('mask-size') : own.get('background-size') ?? tile;
+  const size = commaParts(plain(elsewhere ?? sizes, node) ?? 'auto');
   const place = commaParts(plain(places, node) ?? '0% 0%');
   let color: string | undefined;
   const layers = commaParts(said ?? 'none').map((text, index): Layer => {
@@ -66,29 +67,35 @@ function variablesOf({ name, images, sizes, places }: MeasuredImages, node: Plac
   };
 }
 
-/** What an element's own `style` says of its background. */
-function ownBackground(style: string): Map<string, string> {
+/** What an element's own `style` says of its background and of its mask. */
+function ownPictures(style: string): Map<string, string> {
   return new Map(partsBy(/;/, style).flatMap((text) => {
-    const [, name, value] = BACKGROUND.exec(text) ?? [];
+    const [, name, value] = OF_PICTURES.exec(text) ?? [];
     return name === undefined ? [] : [[name, value!.replace(/!important\s*$/, '').trim()] as const];
   }));
 }
 
 /** An element's own `style`, with the gradients in it as Lynx draws them. */
 function writtenOwn(style: string, said: ReadonlyMap<string, string>, node: PlacedNode, box: Size | undefined): { readonly style: string; readonly asks: boolean } {
-  const pairs = [...said].map(([name, value]) => [name, plain(value, node) ?? 'none'] as const);
-  const background = pairs.some(([, value]) => value.includes('gradient(')) ? backgroundOf(pairs) : undefined;
-  if (background === undefined || background.layers.every(({ image }) => isDrawn(image))) {
-    return { style, asks: false };
+  let written = style;
+  let asks = false;
+  for (const painted of ['background', 'mask'] as const) {
+    const pairs = [...said].filter(([name]) => name.startsWith(painted)).map(([name, value]) => [name, plain(value, node) ?? 'none'] as const);
+    const pictures = pairs.some(([, value]) => value.includes('gradient(')) ? picturesOf(painted, pairs) : undefined;
+    if (pictures === undefined || pictures.layers.every(({ image }) => isDrawn(image))) {
+      continue;
+    }
+    const others = partsBy(/;/, written).filter((text) => OF_PICTURES.exec(text)?.[1]!.startsWith(painted) !== true);
+    const own = declarationsOf(pictures, drawnIn(pictures.layers, box), painted).map(([name, value]) => `${name}: ${value}`);
+    written = [...others, ...own].join('; ');
+    asks ||= asksForSize(pictures.layers);
   }
-  const others = partsBy(/;/, style).filter((text) => !BACKGROUND.test(text));
-  const written = declarationsOf(background, drawnIn(background.layers, box)).map(([name, value]) => `${name}: ${value}`);
-  return { style: [...others, ...written].join('; '), asks: asksForSize(background.layers) };
+  return { style: written, asks };
 }
 
 /** Whether an element's own `style` may have one that Lynx does not draw. `writtenOwn` leaves those that it does. */
 function hasOwn(style: string): boolean {
-  return style.includes('background') && /gradient\(|background(?:-image)?\s*:[^;]*var\(/.test(style);
+  return /background|mask/.test(style) && /gradient\(|(?:background|mask)(?:-image)?\s*:[^;]*var\(/.test(style);
 }
 
 /** Have `live` know how large its box is, or no more. */
@@ -120,7 +127,7 @@ function keepSize(node: NativeNode, live: LiveStyle, asks: boolean): void {
 drawGradientsBy({
   isIn: (node, style) => imagesFor(node.shownClasses) !== undefined || hasOwn(style),
   write(node, style, live) {
-    const said = ownBackground(style);
+    const said = ownPictures(style);
     const images = imagesFor(node.shownClasses) ?? [];
     const { tile } = images.length === 0 ? {} as { readonly tile?: string } : hintsAt(node);
     const box = live?.box?.size;

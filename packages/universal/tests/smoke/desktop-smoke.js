@@ -441,6 +441,12 @@ const APPS = {
         tag: 'textarea',
         sideBySide: 120,
         card: 50,
+        // What the app has, and what the controls show.
+        binds: {
+          start: ['x false eco 70 2 b tu', 'x false true false 70 2 b tu'],
+          changed: ['y true sport 82.5 4 c tu+we', 'y true false true 82.5 4 c tu+we'],
+          written: ['z false eco 60 1 a mo+tu', 'z false true false 60 1 a mo+tu'],
+        },
       },
       titles: [],
       layouts: [{ width: 640, boxes: { card: 80 } }],

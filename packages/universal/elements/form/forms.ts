@@ -39,6 +39,8 @@ export function formEntries(form: NativeNode, submitter?: NativeNode | null): [s
     }
     if (field.sort === 'file') {
       entries.push(...field.files.map((file): [string, File] => [name, file]));
+    } else if (field.sort === 'select') {
+      entries.push(...field.chosenOptions.filter((option) => !option.hasAttribute('disabled')).map((option): [string, string] => [name, option.field!.value]));
     } else if (!field.isToggle || field.checked) {
       entries.push([name, field.value]);
     }

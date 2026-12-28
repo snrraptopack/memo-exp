@@ -369,6 +369,8 @@ Each needs a real screen before it is built (DRAFT). Ticking one means "write it
 - [ ] **I22** Accessible unstyled parts (dialog, menu, combobox). After I15.
 - [ ] **I23** From `dx.md`: hotkeys, gestures, observers, custom events, conditional classes; from
   `dxcss.md`: property shorthands; from DX-30: backend `.auwla` files.
+- [ ] **I24** `bind` on your own components, `<Switch bind={bike.lights} />`. On hold: what it is for, with
+  examples, is in [wiki2/bind-on-components.md](wiki2/bind-on-components.md).
 
 **Not for us:** `$signal`/`$memo`/`#if`/`<script>` sections (rule 1, plain JavaScript); resuming instead
 of taking over HTML; `'use server'` inside components (`server/` keeps the boundary visible); portals

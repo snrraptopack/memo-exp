@@ -12,7 +12,7 @@ import { pushHint } from './css-hints.ts';
 import { takeDeclaration } from './css-read.ts';
 import { classesOfSubject, isForPage, isForPart } from './css-selectors.ts';
 import { declarationOf, valueOf, type Pair } from './css-values.ts';
-import { backgroundOf, declarationsOf, drawnLayers, isDrawn, type Layer } from '../shared/gradients.ts';
+import { backgroundOf, declarationsOf, drawnLayers, isDrawn, picturesOf, type Layer, type Painted } from '../shared/gradients.ts';
 import { commaParts, words } from '../shared/value-parts.ts';
 
 /** The pictures of a rule that the page has to write: `name` is the variable for them, and `…-size` and `…-at` those beside it. */
@@ -21,6 +21,8 @@ export interface MeasuredImages {
   readonly images: string;
   readonly sizes: string;
   readonly places: string;
+  /** Whether they are the mask over the element, and not what it is painted with. */
+  readonly isMask?: boolean;
 }
 
 /** The variables of an app that a gradient depends on. */
@@ -43,7 +45,13 @@ export function gradientVariables(definitions: ReadonlyMap<string, readonly stri
   };
 }
 
-const BACKGROUND = /^background(?:-image|-color|-size|-position|-repeat)?$/;
+const OF_PICTURES: Readonly<Record<Painted, RegExp>> = {
+  background: /^background(?:-image|-color|-size|-position|-repeat)?$/,
+  mask: /^mask(?:-image|-size|-position|-repeat)?$/,
+};
+
+/** The properties that a picture stands in. */
+export const HAS_PICTURE = /^(?:background|mask)(?:-image)?$/;
 const VARIABLE = /^var\(\s*(--[\w-]+)/;
 
 /** Whether `value`, that of a variable, is a gradient that Lynx does not draw as it is. */
@@ -66,16 +74,20 @@ function takesPlace(image: string, { places }: GradientVariables): boolean {
   )));
 }
 
-/** Say the gradients of a rule as Lynx draws them. Gives what the page has to write, if there is any. */
-export function writeGradients(declarations: List<CssNode>, { gradients, sums, images }: Pick<CssContext, 'gradients' | 'sums' | 'images'>, inSteps: boolean): MeasuredImages | undefined {
-  const nodes = declarations.toArray().flatMap((node) => (node.type === 'Declaration' && BACKGROUND.test(node.property) ? [node] : []));
-  if (!nodes.some((node) => /^background(?:-image)?$/.test(node.property) && asksPage(valueOf(node), gradients))) {
+/** Say the gradients of a rule as Lynx draws them, those it is painted with and those of its mask. Gives what the page has to write. */
+export function writeGradients(declarations: List<CssNode>, context: Pick<CssContext, 'gradients' | 'sums' | 'images'>, inSteps: boolean): MeasuredImages[] {
+  return (['background', 'mask'] as const).flatMap((painted) => writePictures(painted, declarations, context, inSteps) ?? []);
+}
+
+function writePictures(painted: Painted, declarations: List<CssNode>, { gradients, sums, images }: Pick<CssContext, 'gradients' | 'sums' | 'images'>, inSteps: boolean): MeasuredImages | undefined {
+  const nodes = declarations.toArray().flatMap((node) => (node.type === 'Declaration' && OF_PICTURES[painted].test(node.property) ? [node] : []));
+  if (!nodes.some((node) => HAS_PICTURE.test(node.property) && asksPage(valueOf(node), gradients))) {
     return undefined;
   }
 
   // A variable with a whole picture looks like a color.
   const names = new Map<string, string>();
-  const background = backgroundOf(nodes.map((node): Pair => [node.property, node.property === 'background' || node.property === 'background-image'
+  const background = picturesOf(painted, nodes.map((node): Pair => [node.property, HAS_PICTURE.test(node.property)
     ? commaParts(valueOf(node)).map((layer) => words(layer).map((word) => {
       if (!gradients.whole.has(VARIABLE.exec(word)?.[1] ?? '')) {
         return word;
@@ -107,7 +119,7 @@ export function writeGradients(declarations: List<CssNode>, { gradients, sums, i
     declarations.appendData(written);
   };
   if (!isLeft) {
-    declarationsOf(background, layers).forEach(say);
+    declarationsOf(background, layers, painted).forEach(say);
     return undefined;
   }
 
@@ -117,25 +129,26 @@ export function writeGradients(declarations: List<CssNode>, { gradients, sums, i
     // A variable may bring one with it: `--paper: repeating-linear-gradient(…), white`.
     say(['background-color', names.size > 0 && color === 'transparent' ? `var(${name}-color, transparent)` : color]);
   }
-  say(['background-image', `var(${name}, none)`]);
+  say([`${painted}-image`, `var(${name}, none)`]);
   // Those that repeat may become a small picture, which is laid side by side.
   const mayBeTiled = background.layers.some(({ image, size }) => size === 'auto' && (names.has(image) || image.startsWith('repeating-')));
   if (mayBeTiled || says.has('size')) {
-    say(['background-size', `var(${name}-size, auto)`]);
+    say([`${painted}-size`, `var(${name}-size, auto)`]);
   }
   if (mayBeTiled || says.has('position')) {
-    say(['background-position', `var(${name}-at, 0% 0%)`]);
+    say([`${painted}-position`, `var(${name}-at, 0% 0%)`]);
   }
   if (mayBeTiled || says.has('repeat')) {
     // One picture as large as the box is the same however it repeats.
-    say(['background-repeat', background.layers.map(({ size, repeat }) => (size === 'auto' ? 'repeat' : repeat)).join(', ')]);
+    say([`${painted}-repeat`, background.layers.map(({ size, repeat }) => (size === 'auto' ? 'repeat' : repeat)).join(', ')]);
   }
+  background.rest?.forEach(say);
 
   const bySum = new Map([...sums].map(([sum, given]) => [given, sum]));
   // `generate()` leaves out the space behind a percentage: `at 100%0`.
   const asWritten = (text: string) => (names.get(text) ?? text).replace(/%(?=[\d.])/g, '% ').replace(/var\((--aw-sum-\d+)[^()]*\)/g, (whole, given: string) => bySum.get(given) ?? whole);
   const list = (part: keyof Layer) => background.layers.map((layer) => asWritten(layer[part])).join(', ');
-  return { name, images: list('image'), sizes: list('size'), places: list('position') };
+  return { name, images: list('image'), sizes: list('size'), places: list('position'), ...(painted === 'mask' ? { isMask: true } : {}) };
 }
 
 /** The size that a rule says for its pictures, where that counts for some picture of the app. */
@@ -148,15 +161,15 @@ export function tileOfRule(rule: Rule, { measures }: Pick<CssContext, 'measures'
   return size ?? backgroundOf(said)?.layers.map((layer) => layer.size).join(', ');
 }
 
-/** Tell the page of `images`, and of the size that each rule gives such pictures. */
-export function noteImages(rule: Rule, media: string, tile: string | undefined, images: MeasuredImages | undefined, { notes }: Pick<CssContext, 'notes'>): void {
+/** Tell the page of `pictures`, and of the size that each rule gives such pictures. */
+export function noteImages(rule: Rule, media: string, tile: string | undefined, pictures: readonly MeasuredImages[], { notes }: Pick<CssContext, 'notes'>): void {
   if (rule.prelude.type !== 'SelectorList') {
     return;
   }
   if (tile !== undefined) {
     pushHint(rule, media, { tile }, notes);
   }
-  if (images !== undefined) {
+  for (const images of pictures) {
     rule.prelude.children.forEach((selector) => {
       // Whatever state or place the rule is for: the element has the pictures ready.
       if (isForPage(selector)) {

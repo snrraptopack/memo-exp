@@ -31,6 +31,9 @@ export function setFilePicker(picker: FilePicker): void {
 /** A `style` that says how tall the field is. */
 const OWN_HEIGHT = /(?:^|;)\s*(?:min-)?height\s*:/i;
 
+/** What a `<select>` that stands on none of its options has for their value. No text of an app is this. */
+const NO_OPTION = '\0';
+
 /** The state of one control. */
 export class Field {
   /** The last `type` that a text field was given, to tell when it becomes one for a password, or is one no more. */
@@ -39,8 +42,8 @@ export class Field {
   private on: boolean | null = null;
   /** What the app or the person gave a slider or a color field. */
   private given: string | null = null;
-  /** The option the person or the app chose, by its value. */
-  private chosen: string | null = null;
+  /** The value the app gave a `<select>` that none of its options had. */
+  private awaited: string | null = null;
   /** The text the field had as it got the focus, to tell whether it changed. */
   private textBefore = '';
   files: readonly File[] = [];
@@ -91,8 +94,12 @@ export class Field {
     if (this.sort === 'text') {
       setInputText(this.node, value);
     } else if (this.sort === 'select') {
-      this.chosen = value;
-      this.showChoice();
+      const option = this.options.find((one) => one.field!.value === String(value));
+      this.chooseOnly(option);
+      if (option === undefined) {
+        // Its options may come later.
+        this.awaited = String(value);
+      }
     } else if (this.sort === 'file') {
       // A page can only empty it, as `input.value = ''` does.
       this.files = [];
@@ -140,9 +147,12 @@ export class Field {
       this.checked = this.sort === 'radio' || !this.checked;
       this.changed();
     } else if (this.sort === 'select') {
-      void openOptions(this.node, this.options, this.option, (option) => {
-        if (option !== this.option) {
-          this.value = option.field!.value;
+      void openOptions(this.node, this.options, this.takesMore, (option) => {
+        if (this.takesMore) {
+          option.field!.selected = !option.field!.selected;
+          this.changed();
+        } else if (option !== this.option) {
+          this.chooseOnly(option);
           this.changed();
         }
       });
@@ -193,7 +203,7 @@ export class Field {
   /** As it was before the person touched it. */
   reset(): void {
     this.on = null;
-    this.chosen = null;
+    this.awaited = null;
     if (this.sort === 'range' || this.sort === 'color') {
       this.given = null;
       this.showRange();
@@ -203,6 +213,7 @@ export class Field {
     if (this.sort === 'text') {
       this.value = this.node.getAttribute('value') ?? '';
     } else if (this.sort === 'select') {
+      this.options.forEach((option) => { option.field!.on = null; });
       this.showChoice();
     }
     this.node.showState();
@@ -398,16 +409,74 @@ export class Field {
 
   // ---- A <select> ----------------------------------------------------------------------------
 
-  private get options(): NativeNode[] {
+  /** Whether a `<select>` takes more than one: `<select multiple>`. */
+  private get takesMore(): boolean {
+    return this.node.hasAttribute('multiple');
+  }
+
+  get options(): NativeNode[] {
     return this.node.childNodes.filter((child) => child.localName === 'option');
   }
 
-  /** The option it stands on: the one chosen, or the one marked, or the first. */
-  private get option(): NativeNode | undefined {
+  /** The options that are chosen, in the order they are written. */
+  get chosenOptions(): NativeNode[] {
     const { options } = this;
-    return options.find((option) => this.chosen !== null && option.field!.value === this.chosen)
-      ?? options.find((option) => option.hasAttribute('selected'))
-      ?? options[0];
+    if (!this.takesMore && this.awaited !== null) {
+      // A value that no option has leaves it on none, as in a browser.
+      return options.filter((option) => option.field!.value === this.awaited).slice(0, 1);
+    }
+    const marked = options.filter((option) => option.field!.on ?? option.hasAttribute('selected'));
+    if (this.takesMore) {
+      return marked;
+    }
+    // The last one marked, as in a browser, or the first that can be chosen.
+    return marked.length > 0 ? marked.slice(-1) : options.filter((option) => !option.hasAttribute('disabled')).slice(0, 1);
+  }
+
+  /** The option it stands on, the first of several. */
+  private get option(): NativeNode | undefined {
+    return this.chosenOptions[0];
+  }
+
+  /** Which option it stands on, or -1 for none. */
+  get chosenIndex(): number {
+    const { option } = this;
+    return option === undefined ? -1 : this.options.indexOf(option);
+  }
+
+  set chosenIndex(index: number) {
+    this.chooseOnly(this.options[index]);
+  }
+
+  /** Whether an option is chosen, by the `<select>` it is in. */
+  get selected(): boolean {
+    return this.select?.chosenOptions.includes(this.node) ?? this.on ?? this.node.hasAttribute('selected');
+  }
+
+  set selected(is: boolean) {
+    const { select } = this;
+    if (select === undefined || select.takesMore) {
+      this.on = is;
+      select?.showChoice();
+    } else if (is) {
+      select.chooseOnly(this.node);
+    } else if (this.selected) {
+      this.on = false;
+      select.awaited = null;
+      select.showChoice();
+    }
+  }
+
+  /** The `<select>` that an option is in. */
+  private get select(): Field | undefined {
+    return ancestorsOf(this.node).find(({ localName }) => localName === 'select')?.field;
+  }
+
+  /** Stand on this option and no other, or on none. */
+  private chooseOnly(option: NativeNode | undefined): void {
+    this.awaited = option === undefined ? NO_OPTION : null;
+    this.options.forEach((other) => { other.field!.on = other === option; });
+    this.showChoice();
   }
 
   /** Give a `<select>` its words and its arrow. */
@@ -427,7 +496,8 @@ export class Field {
   /** Show the option it stands on, as its options or its value have changed. */
   showChoice(): void {
     if (this.label !== undefined) {
-      __SetAttribute(this.label, 'text', lettersAsShown(this.option?.textContent ?? '', this.node));
+      const words = this.chosenOptions.map((option) => option.textContent.trim()).join(', ');
+      __SetAttribute(this.label, 'text', lettersAsShown(words, this.node));
     }
   }
 }

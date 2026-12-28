@@ -121,6 +121,14 @@ the window gets wider.
 [forms.ts](../packages/universal/elements/form/forms.ts) reads, checks and sends a whole form. Text fields are Lynx's
 own. A checkbox, a radio button and a `<select>` are made of boxes and words, since Lynx has none.
 
+Which options of a `<select>` are chosen is worked out in one place, `chosenOptions`, for its words, its `value`, its list and its
+form. Each option says whether it is on. A value that no option has yet is kept (`awaited`), as the options may come after it.
+
+Compiled code writes some attributes as properties where their value may change: `required={isNew}`. An element without a setter for one
+keeps it as a field of its own that nobody reads, and nothing says so. So each name in `HTML_PROPERTIES` of core's
+[dom-props.ts](../packages/runtime/src/dom-props.ts) needs a setter in
+[tag-members.ts](../packages/universal/lynx/tree/tag-members.ts) or on the node itself.
+
 The list of a `<select>`, and a `<dialog>`, have Lynx's `native-interaction-enabled`. Android gives a finger to the view under one
 that has no use for it, so without this the page scrolled behind them.
 

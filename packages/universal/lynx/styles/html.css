@@ -466,7 +466,23 @@
 }
 
 .aw-sheet-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
   padding: 14px 22px;
+}
+
+/* Behind an option of a `<select multiple>`. It keeps its room, so that the list stays as wide. */
+.aw-sheet-mark {
+  margin-left: 12px;
+  font-size: 15px;
+  color: #1a73e8;
+  opacity: 0;
+}
+
+.aw-sheet-marked {
+  opacity: 1;
 }
 
 .aw-sheet-words {
@@ -507,6 +523,7 @@
 @media (prefers-color-scheme: dark) {
   .aw-sheet { background-color: #26272b; }
   .aw-sheet-words { color: #f2f2f4; }
+  .aw-sheet-mark { color: #8ab4f8; }
 }
 
 /* Last, to count over the `display` of a class above. One of the app's own counts over this, as in a browser. */

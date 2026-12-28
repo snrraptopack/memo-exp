@@ -48,10 +48,14 @@ export interface Background {
   readonly layers: readonly Layer[];
   /** What is said of how they are laid. The rest may be said by another rule. */
   readonly says: ReadonlySet<'size' | 'position' | 'repeat'>;
+  /** What a mask says besides, as declarations of its own. */
+  readonly rest?: readonly Pair[];
 }
 
+type Pair = readonly [property: string, value: string];
+
 /** The background that declarations say together, the later ones over the earlier. Undefined where a part is not known here. */
-export function backgroundOf(said: readonly (readonly [property: string, value: string])[]): Background | undefined {
+export function backgroundOf(said: readonly Pair[]): Background | undefined {
   const at = said.findLastIndex(([property]) => /^background(?:-image)?$/.test(property));
   if (at === -1) {
     return undefined;
@@ -85,6 +89,48 @@ export function backgroundOf(said: readonly (readonly [property: string, value: 
   return { color: listOf('background-color')?.[0] ?? color, layers, says: new Set(names.filter((name) => isWhole || lists[name] !== undefined)) };
 }
 
+/** What takes pictures: what an element is painted with, and the mask over it. Both have a size, a place and a repeat for each. */
+export type Painted = 'background' | 'mask';
+
+/** What a `mask` alone may say of a layer: how it goes with those below it, and the box it is for. */
+const COMPOSITE = /^(?:add|subtract|intersect|exclude)$/;
+const BOX = /^(?:(?:border|padding|content|fill|stroke|view)-box|no-clip)$/;
+
+/** The declarations for a mask, `mask-size` and its like, as those for a background, and what a background has none of. */
+function maskAsBackground(said: readonly Pair[]): { readonly said: readonly Pair[]; readonly rest: readonly Pair[] } {
+  const rest: Pair[] = [];
+  const list = (property: string, layers: readonly (string | undefined)[], first: string) => {
+    if (layers.some((value) => value !== undefined)) {
+      rest.push([property, layers.map((value) => value ?? first).join(', ')]);
+    }
+  };
+  return {
+    said: said.map(([property, value]): Pair => {
+      if (property !== 'mask') {
+        return [property.replace('mask', 'background'), value];
+      }
+      const layers = commaParts(value).map(words);
+      const boxes = layers.map((layer) => layer.filter((word) => BOX.test(word)));
+      list('mask-origin', boxes.map(([origin]) => origin), 'border-box');
+      // One box is for both.
+      list('mask-clip', boxes.map((both) => both.at(-1)), 'border-box');
+      list('mask-composite', layers.map((layer) => layer.find((word) => COMPOSITE.test(word))), 'add');
+      return ['background', layers.map((layer) => layer.filter((word) => !BOX.test(word) && !COMPOSITE.test(word) && !/^(?:alpha|match-source)$/.test(word)).join(' ')).join(', ')];
+    }),
+    rest,
+  };
+}
+
+/** What `said` has for the pictures of a background or of a mask. The names in it are the background's for both. */
+export function picturesOf(painted: Painted, said: readonly Pair[]): Background | undefined {
+  if (painted === 'background') {
+    return backgroundOf(said);
+  }
+  const mask = maskAsBackground(said);
+  const background = backgroundOf(mask.said);
+  return background === undefined ? undefined : { ...background, color: undefined, rest: mask.rest };
+}
+
 /** One layer of a `background`, by what it says. Undefined with a part that is not known. */
 export function layerOf(text: string): (Layer & { readonly color: string | undefined }) | undefined {
   const [placed = '', sized = ''] = partsBy(/\//, text);
@@ -111,13 +157,14 @@ export function layerOf(text: string): (Layer & { readonly color: string | undef
 }
 
 /** `layers` as declarations, with what `background` says of them and what they have come to need themselves. */
-export function declarationsOf({ color, says }: Background, layers: readonly Layer[]): (readonly [property: string, value: string])[] {
+export function declarationsOf({ color, says, rest = [] }: Background, layers: readonly Layer[], painted: Painted = 'background'): Pair[] {
   const list = (name: keyof Layer) => layers.map((layer) => layer[name]).join(', ');
   const isTiled = layers.some(({ size }) => size !== 'auto');
   return [
     ...(color === undefined ? [] : [['background-color', color] as const]),
-    ['background-image', list('image')],
-    ...(['size', 'position', 'repeat'] as const).flatMap((name) => (isTiled || says.has(name) ? [[`background-${name}`, list(name)] as const] : [])),
+    [`${painted}-image`, list('image')],
+    ...(['size', 'position', 'repeat'] as const).flatMap((name) => (isTiled || says.has(name) ? [[`${painted}-${name}`, list(name)] as const] : [])),
+    ...rest,
   ];
 }
 

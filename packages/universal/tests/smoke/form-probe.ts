@@ -9,6 +9,33 @@ import { boxOf, labelOf, oneWithClass, waitFor, withClass } from './probe-tree';
 /** An attribute as Lynx has it. */
 const attribute = (node: NativeNode, name: string): unknown => __GetAttributeByName(node.element!, name);
 
+/** Every kind of `bind`: what each control stands on, what the app has as each is changed, and what they show as the app changes it. */
+function exerciseBinds(root: NativeNode) {
+  const one = (name: string) => oneWithClass(root, name);
+  const controls = () => [
+    one('note').value, one('lights').checked, one('eco').checked, one('sport').checked, one('weight').value, one('help').value, one('bike').value,
+    one('days').selectedOptions!.map(({ value }) => value).join('+'),
+  ].join(' ');
+  const app = () => labelOf(one('ride'));
+
+  const start = [app(), controls()];
+  one('note').dispatchNative('input', { detail: { value: 'y' } });
+  one('lights').dispatchNative('click');
+  one('sport').dispatchNative('click');
+  one('weight').dispatchNative('input', { detail: { value: '82.5' } });
+  // As a finger on them does it.
+  const change = (name: string, event: string, set: (control: NativeNode) => void) => one(name).runFromPage(() => {
+    set(one(name));
+    one(name).fire(event, true);
+  });
+  change('help', 'input', (slider) => { slider.value = '4'; });
+  change('bike', 'change', (select) => { select.value = 'c'; });
+  change('days', 'change', (select) => { select.options![2]!.selected = true; });
+  const changed = [app(), controls()];
+  one('other').dispatchNative('click');
+  return { start, changed, written: [app(), controls()] };
+}
+
 async function exerciseForm(root: NativeNode) {
   const password = oneWithClass(root, 'password');
   const about = oneWithClass(root, 'about');
@@ -41,6 +68,7 @@ async function exerciseForm(root: NativeNode) {
     tag: __GetTag(about.element!),
     sideBySide: second!.left,
     card: (await boxOf(card)).height,
+    binds: exerciseBinds(root),
   };
 }
 
