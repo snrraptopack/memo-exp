@@ -1,0 +1,199 @@
+import { EVERY, farFromHome, nextTurn, ride } from '../ride';
+import { Icon } from './Icon.auwla';
+
+/** The turn is drawn at this height of the map, and the bike stands at that height of the card, in pixels. */
+const TURN_AT = 100;
+const BIKE_AT = 88;
+
+/** From how far the turn is seen coming, in metres, and how many pixels a metre is. */
+const SEEN_FROM = 170;
+const SCALE = 0.38;
+
+/** A distance as one says it: `198 m`, `1.1 km`. */
+function said(metres: number): string {
+  return metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(1)} km`;
+}
+
+/** The way home: how far the next turn is, and the map moving under the bike. */
+export function Way() {
+  const turn = nextTurn(ride.turn);
+  const moved = BIKE_AT - TURN_AT - Math.min(ride.metres, SEEN_FROM) * SCALE;
+
+  return (
+    <section class="card" aria-label="The way home">
+      <div class="map">
+        if (turn !== undefined) {
+          <div key={ride.turn} class="ground" style="transform: translateY({moved}px); transition: transform {EVERY}ms linear;">
+            <svg class="streets {turn.side}" viewBox="0 0 220 230" fill="none">
+              <path class="water" d="M-10 -10H28C52 40 20 96 44 140S36 210 54 240H-10z" />
+              <path class="park" d="M164 128h70v60h-70zM128 20h40v52h-40z" />
+              <path class="street" d="M-10 100H230M110 -10V240M178 -10V240M58 160H230M110 44H230" />
+              <path class="way" d="M110 240V108Q110 100 102 100H-10" />
+            </svg>
+          </div>
+        }
+        <span class="bike">
+          <span class="halo" />
+          <svg class="arrow" viewBox="0 0 24 24"><path d="M12 3L20 20L12 16L4 20z" fill="#ffffff" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" /></svg>
+        </span>
+      </div>
+
+      <p class="goal">
+        <Icon name="home" size={15} />
+        <span class="home">"Home"</span>
+        <span class="away">said(farFromHome(ride)) + ' away'</span>
+      </p>
+      <div class="next">
+        <span class="sign"><span class="side {turn?.side ?? ''}"><Icon name={turn === undefined ? 'home' : 'turn'} size={24} /></span></span>
+        <div class="words">
+          <span class="far">turn === undefined ? 'Home' : said(ride.metres)</span>
+          <span class="do">turn === undefined ? 'You are there' : `Turn ${turn.side}`</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+<style>
+  .card {
+    position: relative;
+    flex-shrink: 0;
+    height: 136px;
+    margin-top: 10px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 32px;
+    background-color: var(--glass);
+  }
+
+  /* The card's own ground comes out from under it on the left, where the words are. */
+  .map {
+    position: absolute;
+    right: 0px;
+    top: 0px;
+    bottom: 0px;
+    width: 220px;
+    overflow: hidden;
+    background-color: var(--land);
+    -webkit-mask-image: linear-gradient(90deg, transparent 34%, #000000 64%);
+    mask-image: linear-gradient(90deg, transparent 34%, #000000 64%);
+  }
+
+  .ground {
+    position: absolute;
+    left: 25px;
+    top: 0px;
+    width: 220px;
+    animation: seen 300ms ease;
+  }
+
+  .streets {
+    display: block;
+    width: 220px;
+  }
+
+  .streets.right { transform: scaleX(-1); }
+
+  .water { fill: var(--water); }
+  .park { fill: var(--park); }
+  .street { stroke: var(--street); stroke-width: 11; }
+  .way { stroke: var(--accent); stroke-width: 6; }
+
+  .bike {
+    position: absolute;
+    left: 118px;
+    top: 71px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+  }
+
+  .halo {
+    position: absolute;
+    left: 0px;
+    top: 0px;
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    background-color: var(--accent);
+    opacity: 0.85;
+  }
+
+  .arrow {
+    position: relative;
+    display: block;
+    width: 17px;
+    height: 17px;
+  }
+
+  .goal {
+    position: absolute;
+    left: 18px;
+    top: 16px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin: 0px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--ink);
+  }
+
+  .home { margin-left: 6px; }
+
+  .away {
+    margin-left: 12px;
+    color: var(--soft);
+  }
+
+  .next {
+    position: absolute;
+    left: 16px;
+    bottom: 16px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .sign {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 28px;
+    color: #ffffff;
+    background-color: #0c0d0f;
+  }
+
+  .side { display: flex; }
+  .side.right { transform: scaleX(-1); }
+
+  .words {
+    display: flex;
+    flex-direction: column;
+    margin-left: 14px;
+  }
+
+  .far {
+    font-size: 34px;
+    line-height: 38px;
+    letter-spacing: -1px;
+    color: var(--ink);
+  }
+
+  .do {
+    font-size: 16px;
+    line-height: 21px;
+    color: var(--soft);
+  }
+</style>
+
+<style global>
+  @keyframes seen {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+</style>

@@ -1,0 +1,237 @@
+import { navigate } from '@auwla/router';
+import { bike, reach, type Mode } from '../bike';
+import { felt } from '../felt';
+import { Icon, type IconName } from '../parts/Icon.auwla';
+import { Speed } from '../parts/Speed.auwla';
+import { Top } from '../parts/Top.auwla';
+import { Way } from '../parts/Way.auwla';
+import { begin, EVERY, goOn, ride } from '../ride';
+
+const MODES: readonly { readonly mode: Mode; readonly name: string; readonly icon: IconName }[] = [
+  { mode: 'pedals', name: 'Pedals', icon: 'pedals' },
+  { mode: 'eco', name: 'Eco', icon: 'leaf' },
+  { mode: 'performance', name: 'Performance', icon: 'bolt' },
+];
+
+/** The bike as its rider sees it: the bars, the speed, and the way. It begins as this opens, and ends as it closes. */
+export function RidePage() {
+  const at = MODES.findIndex(({ mode }) => mode === bike.mode);
+  const { name, icon } = MODES[at]!;
+
+  begin();
+  ride.shown = true;
+  const going = setInterval(goOn, EVERY);
+
+  $cleanup(() => {
+    clearInterval(going);
+    ride.shown = false;
+  });
+
+  function end() {
+    bike.unlocked = false;
+    navigate('/', { replace: true });
+  }
+
+  return (
+    <div class="page ride">
+      <Top>
+        <span class="title">"Ride Mode"</span>
+        <button type="button" class="state" aria-label="{bike.battery}% battery, {name}. Change how to ride" @click.felt={bike.mode = MODES[(at + 1) % MODES.length]!.mode}>
+          <span class="battery"><Icon name="plug" size={17} /></span>
+          <span class="said">"{bike.battery}%"</span>
+          <span class="between" />
+          <span class="mode"><Icon name={icon} size={14} filled /></span>
+          <span class="said">name</span>
+        </button>
+      </Top>
+      // The bars show through here (Handlebars). They stand there already.
+      <div class="bars-place" />
+
+      <div class="comes first"><Speed /></div>
+
+      <div class="comes second pair">
+        <div class="told">
+          <span class="what">"This trip"</span>
+          <span class="much"><Icon name="pin" size={17} /><span class="km">"{ride.km.toFixed(1)} km"</span></span>
+        </div>
+        <div class="told">
+          <span class="what">"Range left"</span>
+          <span class="much"><Icon name="road" size={17} /><span class="km">"{reach(bike)} km"</span></span>
+        </div>
+      </div>
+
+      <div class="comes third"><Way /></div>
+
+      <div class="comes fourth foot">
+        <button type="button" class="round" aria-label="End the ride and lock the bike" @click.felt={end()}>
+          <Icon name="lock" size={22} />
+        </button>
+        <button type="button" class="pause {ride.paused ? 'paused' : ''}" @click.felt={ride.paused = !ride.paused}>
+          <Icon name={ride.paused ? 'play' : 'pause'} size={22} filled />
+          <span class="pause-word">ride.paused ? 'Go on' : 'Pause ride'</span>
+        </button>
+        <button type="button" class="round {bike.lights ? 'lit' : ''}" aria-label="Lights" aria-pressed={bike.lights} @click.felt={bike.lights = !bike.lights}>
+          <Icon name="lamp" size={22} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+<style>
+  .ride {
+    justify-content: space-between;
+    padding-bottom: calc(env(safe-area-inset-bottom) + 18px);
+  }
+
+  .title {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .state {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 30px;
+    margin-top: 3px;
+    padding: 0px 13px 0px 11px;
+    border-radius: 15px;
+    background-color: var(--glass);
+  }
+
+  .battery { display: flex; color: var(--accent); }
+  .mode { display: flex; color: #2fa84f; }
+
+  .said {
+    margin-left: 6px;
+    font-size: 15px;
+    line-height: 20px;
+    color: var(--ink);
+  }
+
+  .between {
+    width: 4px;
+    height: 4px;
+    margin: 0px 10px;
+    border-radius: 2px;
+    background-color: var(--off);
+  }
+
+  /* As large as the bars. */
+  .bars-place {
+    flex-shrink: 0;
+    margin: 0px -16px;
+    aspect-ratio: 400 / 236;
+  }
+
+  /* Over the bars, the cards come up slowly out of the lower edge, one after the other. */
+  .comes { flex-shrink: 0; }
+  .title, .state { animation: come-in 700ms ease 80ms backwards; }
+  .first { animation: come-up 1000ms cubic-bezier(0.22, 0.8, 0.3, 1) 120ms backwards; }
+  .second { animation: come-up 1000ms cubic-bezier(0.22, 0.8, 0.3, 1) 280ms backwards; }
+  .third { animation: come-up 1000ms cubic-bezier(0.22, 0.8, 0.3, 1) 440ms backwards; }
+  .fourth { animation: come-up 1000ms cubic-bezier(0.22, 0.8, 0.3, 1) 600ms backwards; }
+
+  .pair {
+    display: flex;
+    flex-direction: row;
+    gap: 10px;
+    margin-top: 10px;
+  }
+
+  .told {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    flex: 1;
+    height: 74px;
+    padding: 0px 16px;
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    background-color: var(--glass);
+  }
+
+  .what {
+    font-size: 14px;
+    line-height: 19px;
+    color: var(--soft);
+  }
+
+  .much {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 4px;
+    color: var(--soft);
+  }
+
+  .km {
+    margin-left: 7px;
+    font-size: 20px;
+    line-height: 25px;
+    color: var(--ink);
+  }
+
+  .foot {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .round {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 64px;
+    height: 64px;
+    border-radius: 32px;
+    color: var(--ink);
+    background-color: var(--raised);
+    transition: background-color 200ms ease, color 200ms ease;
+  }
+
+  .round.lit {
+    color: #ffffff;
+    background-color: #0c0d0f;
+  }
+
+  .pause {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    height: 64px;
+    border-radius: 32px;
+    color: #ffffff;
+    background-color: var(--accent);
+    transition: background-color 200ms ease;
+  }
+
+  .pause.paused { background-color: #2fa84f; }
+
+  .pause-word {
+    margin-left: 10px;
+    font-size: 17px;
+    line-height: 22px;
+    font-weight: 500;
+  }
+</style>
+
+<style global>
+  @keyframes come-up {
+    from { opacity: 0; transform: translateY(140px); }
+    to { opacity: 1; transform: translateY(0px); }
+  }
+
+  @keyframes come-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+</style>

@@ -1,87 +1,17 @@
 import { bike } from '../bike';
-import { felt } from '../felt';
-import { Icon } from './Icon.auwla';
+import { Top } from './Top.auwla';
 
-/** The rider, and what the bike has to tell them. */
+/** The top of the first page. */
 export function Welcome() {
-  let news = [
-    { id: 1, title: 'Battery is low', text: 'Charge it before the ride home.' },
-    { id: 2, title: 'Tyres checked', text: 'Both are as they should be.' },
-  ];
-  let open = false;
-
-  function fold(element: Element) {
-    return element.animate({ opacity: [1, 0], transform: ['translateX(0px)', 'translateX(40px)'] }, { duration: 160, easing: 'ease-in' }).finished;
-  }
-
   return (
-    <header class="top" @keydown.esc={open = false}>
-      <svg class="face" viewBox="0 0 48 48" role="img" aria-label="Your picture">
-        <circle cx="24" cy="24" r="24" fill="#3a3d45" />
-        <path d="M7 40.940a18 15 0 0 1 34 0a24 24 0 0 1-34 0z" fill="#1b1c20" />
-        <path d="M19 28h10v7a5 5 0 0 1-10 0z" fill="#6d4a37" />
-        <ellipse cx="24" cy="21" rx="8.500" ry="10" fill="#8a5f47" />
-        <path d="M15 20c-1-9 4-12 9-12s10 3 9 12c-1-5-3-7-9-7s-8 2-9 7z" fill="#17181b" />
-      </svg>
-
-      <div class="words">
-        <span class="hello">bike.unlocked ? 'Ready to go' : 'Welcome back'</span>
-        <span class="who">"Marques!"</span>
-      </div>
-
-      <div class="bell-place" @click.outside={open = false}>
-        <button type="button" class="bell" aria-label="News" aria-expanded={open} @click.felt={open = !open}>
-          <Icon name="bell" size={20} />
-          if (news.length > 0) {
-            <span class="mark" />
-          }
-        </button>
-        if (open) {
-          <div class="news">
-            for (const item of news) {
-              <div key={item.id} class="item" leave=fold>
-                <div class="item-words">
-                  <span class="item-title">item.title</span>
-                  <span class="item-text">item.text</span>
-                </div>
-                <button type="button" class="away" aria-label="Take away" @click.stop={news = news.filter(({ id }) => id !== item.id)}>
-                  <Icon name="close" size={16} />
-                </button>
-              </div>
-            }
-            if (news.length === 0) {
-              <span class="item-text none">"Nothing new."</span>
-            }
-          </div>
-        }
-      </div>
-    </header>
+    <Top>
+      <span class="hello">bike.unlocked ? 'Ready to go' : 'Welcome back'</span>
+      <span class="who">"Marques!"</span>
+    </Top>
   );
 }
 
 <style>
-  .top {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    flex-shrink: 0;
-    height: 52px;
-  }
-
-  .face {
-    display: block;
-    width: 48px;
-  }
-
-  .words {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-  }
-
   .hello {
     font-size: 13px;
     line-height: 18px;
@@ -93,91 +23,5 @@ export function Welcome() {
     line-height: 24px;
     font-weight: 600;
     color: var(--ink);
-  }
-
-  .bell-place { position: relative; }
-
-  .bell {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 48px;
-    height: 48px;
-    border-radius: 24px;
-    color: var(--ink);
-    background-color: var(--glass);
-  }
-
-  .mark {
-    position: absolute;
-    top: 13px;
-    right: 14px;
-    width: 8px;
-    height: 8px;
-    border-radius: 4px;
-    background-color: var(--accent);
-  }
-
-  .news {
-    position: absolute;
-    top: 56px;
-    right: 0px;
-    width: 270px;
-    padding: 8px;
-    border-radius: 26px;
-    background-color: var(--sheet);
-    box-shadow: 0px 14px 40px rgba(20, 24, 40, 0.2);
-    animation: drop 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
-  }
-
-  .item {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    padding: 9px 6px 9px 12px;
-  }
-
-  .item-words {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0px;
-  }
-
-  .item-title {
-    font-size: 15px;
-    line-height: 20px;
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  .item-text {
-    font-size: 13px;
-    line-height: 18px;
-    color: var(--soft);
-  }
-
-  .none {
-    display: block;
-    padding: 14px 12px;
-  }
-
-  .away {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    width: 34px;
-    height: 34px;
-    border-radius: 17px;
-    color: var(--soft);
-  }
-</style>
-
-<style global>
-  @keyframes drop {
-    from { opacity: 0; transform: translateY(-10px); }
-    to { opacity: 1; transform: translateY(0px); }
   }
 </style>

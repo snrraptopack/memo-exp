@@ -2,6 +2,8 @@ import { bike, keep } from './bike';
 import { BikePage } from './pages/BikePage.auwla';
 import { HomePage } from './pages/HomePage.auwla';
 import { MapPage } from './pages/MapPage.auwla';
+import { RidePage } from './pages/RidePage.auwla';
+import { Handlebars } from './parts/Handlebars.auwla';
 import { TabBar } from './parts/TabBar.auwla';
 
 /** An electric bike, in the hand of its rider. */
@@ -30,9 +32,12 @@ export function App() {
       <head>
         <title>"Ride"</title>
       </head>
+      // Under the pages, and in none of them: the bars that turn on the first page are the ones the ride goes on with.
+      <Handlebars />
       <HomePage route="/" />
       <BikePage route="/bike" />
       <MapPage route="/map" />
+      <RidePage route="/ride" />
       <TabBar />
     </div>
   );
@@ -114,8 +119,9 @@ export function App() {
     cursor: pointer;
   }
 
-  /* A page that scrolls where the screen is short, and ends above the floating pill. */
+  /* A page that scrolls where the screen is short, and ends above the floating pill. It lies over the bars. */
   .page {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -123,5 +129,7 @@ export function App() {
     padding-top: calc(env(safe-area-inset-top) + 16px);
     padding-bottom: calc(env(safe-area-inset-bottom) + 96px);
     overflow-y: auto;
+    /* No bar that comes and goes as the bike grows. */
+    scrollbar-width: none;
   }
 </style>

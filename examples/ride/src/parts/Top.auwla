@@ -1,0 +1,44 @@
+import { News } from './News.auwla';
+
+/** The top of a page: the rider, what the page puts in the middle, and the bell. */
+export function Top() {
+  return (
+    <header class="top">
+      <svg class="face" viewBox="0 0 48 48" role="img" aria-label="Your picture">
+        <circle cx="24" cy="24" r="24" fill="#3a3d45" />
+        <path d="M7 40.940a18 15 0 0 1 34 0a24 24 0 0 1-34 0z" fill="#1b1c20" />
+        <path d="M19 28h10v7a5 5 0 0 1-10 0z" fill="#6d4a37" />
+        <ellipse cx="24" cy="21" rx="8.500" ry="10" fill="#8a5f47" />
+        <path d="M15 20c-1-9 4-12 9-12s10 3 9 12c-1-5-3-7-9-7s-8 2-9 7z" fill="#17181b" />
+      </svg>
+
+      <div class="words"><slot /></div>
+
+      <News />
+    </header>
+  );
+}
+
+<style>
+  .top {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    height: 52px;
+  }
+
+  .face {
+    display: block;
+    width: 48px;
+  }
+
+  .words {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+</style>

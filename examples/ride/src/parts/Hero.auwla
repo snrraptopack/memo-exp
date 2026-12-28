@@ -1,4 +1,7 @@
+import { navigate } from '@auwla/router';
 import { bike } from '../bike';
+import { felt } from '../felt';
+import { begin, ride } from '../ride';
 import { BikePicture } from './BikePicture.auwla';
 import { Icon } from './Icon.auwla';
 import { Unlock } from './Unlock.auwla';
@@ -6,26 +9,53 @@ import { Unlock } from './Unlock.auwla';
 /** Once around the gauge, in the units of its drawing. */
 const AROUND = 2 * Math.PI * 50;
 
-/** The bike in front of its battery gauge, and the lock below it. */
+/** How long the bike turns, in milliseconds: `turn-away`, then the bars' own `turn-to` (Handlebars). */
+const TURN = 1320;
+
+/**
+ * The bike in front of its battery gauge, and the lock below it. For a ride all but the bike goes. The bike comes near and
+ * turns, until its rider sees the bars.
+ */
 export function Hero() {
+  let turning: ReturnType<typeof setTimeout> | undefined;
+
+  function start() {
+    begin();
+    ride.leaving = true;
+    turning = setTimeout(() => navigate('/ride'), TURN);
+  }
+
+  $cleanup(() => {
+    clearTimeout(turning);
+    ride.leaving = false;
+  });
+
   return (
     <div class="hero">
-      <div class="scene">
-        <div class="gauge" role="meter" aria-label="Battery" aria-valuemin="0" aria-valuemax="100" aria-valuenow={bike.battery}>
+      <div class="scene {ride.leaving ? 'comes' : ''}">
+        <div class="gauge goes {ride.leaving ? 'gone' : ''}" role="meter" aria-label="Battery" aria-valuemin="0" aria-valuemax="100" aria-valuenow={bike.battery}>
           <svg class="ring" viewBox="0 0 120 120" fill="none" stroke-width="17">
             <circle class="rest" cx="60" cy="60" r="50" />
             <circle class="full" cx="60" cy="60" r="50" transform="rotate(-90 60 60)" stroke-dasharray={AROUND} stroke-dashoffset={AROUND * (1 - bike.battery / 100)} />
           </svg>
         </div>
-        <BikePicture lit={bike.lights} />
+        <div class="bike {ride.leaving ? 'fades' : ''}"><BikePicture lit={bike.lights} /></div>
         <div class="light {bike.lights ? 'on' : ''}" />
         // Last, so the lamp does not outshine it.
-        <div class="charge">
+        <div class="charge goes {ride.leaving ? 'gone' : ''}">
           <span class="plug {bike.charging ? 'charging' : ''}"><Icon name="plug" size={19} /></span>
           <span class="percent">"{bike.battery}%"</span>
         </div>
       </div>
-      <div class="lock"><Unlock /></div>
+      <div class="foot goes {ride.leaving ? 'gone' : ''}">
+        <Unlock />
+        if (bike.unlocked) {
+          <button type="button" class="go" @click.felt={start()}>
+            <Icon name="play" size={20} filled />
+            <span class="go-word">"Ride"</span>
+          </button>
+        }
+      </div>
     </div>
   );
 }
@@ -122,10 +152,50 @@ export function Hero() {
     transform: scale(1);
   }
 
-  .lock {
+  .foot {
     position: relative;
-    align-self: flex-start;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
     margin-top: -24px;
+  }
+
+  .go {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 56px;
+    padding: 0px 24px 0px 18px;
+    border-radius: 28px;
+    color: #ffffff;
+    background-color: var(--accent);
+    box-shadow: 0px 8px 22px rgba(240, 81, 45, 0.35);
+    animation: ready 320ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  }
+
+  .go-word {
+    margin-left: 8px;
+    font-size: 17px;
+    line-height: 22px;
+    font-weight: 600;
+  }
+
+  .goes { transition: opacity 220ms ease; }
+  .goes.gone { opacity: 0; }
+
+  /* It turns on the post of its bars, faster and faster, until only its edge is seen. */
+  .scene.comes {
+    transform-origin: 62% 14%;
+    animation: turn-away 700ms cubic-bezier(0.5, 0, 0.9, 0.6) forwards;
+  }
+
+  /* Its wheels are out of sight by then. */
+  .bike { position: relative; }
+
+  .bike.fades {
+    -webkit-mask-image: linear-gradient(180deg, #000000 58%, transparent 94%);
+    mask-image: linear-gradient(180deg, #000000 58%, transparent 94%);
   }
 </style>
 
@@ -133,5 +203,16 @@ export function Hero() {
   @keyframes beat {
     0%, 100% { opacity: 1; }
     50% { opacity: 0.35; }
+  }
+
+  @keyframes ready {
+    from { opacity: 0; transform: translateX(24px) scale(0.8); }
+    to { opacity: 1; transform: translateX(0px) scale(1); }
+  }
+
+  @keyframes turn-away {
+    0% { opacity: 1; transform: translate(0px, 0px) scale(1) rotateY(0deg); }
+    99% { opacity: 1; transform: translate(-44px, 0px) scale(1.7) rotateY(89deg); }
+    100% { opacity: 0; transform: translate(-44px, 0px) scale(1.7) rotateY(90deg); }
   }
 </style>

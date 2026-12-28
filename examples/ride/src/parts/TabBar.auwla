@@ -1,9 +1,11 @@
+import { ride } from '../ride';
 import { Icon } from './Icon.auwla';
 
-/** The three pages, in a pill that floats over them. The one shown has a light around it (`aria-current`). */
+/** The three pages, in a pill that floats over them. The one shown has a light around it (`aria-current`).
+ * On a ride it is out of the way. */
 export function TabBar() {
   return (
-    <nav class="place" aria-label="Pages">
+    <nav class="place {ride.leaving || ride.shown ? 'gone' : ''}" aria-label="Pages">
       <div class="bar">
         <a class="tab" route-to="/" aria-label="Home"><Icon name="home" size={23} filled /></a>
         <a class="tab" route-to="/bike" aria-label="The bike"><Icon name="bike" size={25} /></a>
@@ -23,6 +25,12 @@ export function TabBar() {
     flex-direction: row;
     justify-content: center;
     pointer-events: none;
+    transition: transform 320ms cubic-bezier(0.4, 0, 0.6, 1), opacity 240ms ease;
+  }
+
+  .place.gone {
+    opacity: 0;
+    transform: translateY(120px);
   }
 
   .bar {
