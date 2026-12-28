@@ -12,7 +12,8 @@ import { pushHint } from './css-hints.ts';
 import { takeDeclaration } from './css-read.ts';
 import { classesOfSubject, isForPage, isForPart } from './css-selectors.ts';
 import { declarationOf, valueOf, type Pair } from './css-values.ts';
-import { backgroundOf, declarationsOf, drawnLayers, isDrawn, picturesOf, type Layer, type Painted } from '../shared/gradients.ts';
+import { backgroundOf, declarationsOf, drawnLayers, isDrawn, picturesOf, saysJoins, type Layer, type Painted } from '../shared/gradients.ts';
+import { clipWithJoins } from '../shared/mask-joins.ts';
 import { commaParts, words } from '../shared/value-parts.ts';
 
 /** The pictures of a rule that the page has to write: `name` is the variable for them, and `…-size` and `…-at` those beside it. */
@@ -75,13 +76,45 @@ function takesPlace(image: string, { places }: GradientVariables): boolean {
 }
 
 /** Say the gradients of a rule as Lynx draws them, those it is painted with and those of its mask. Gives what the page has to write. */
-export function writeGradients(declarations: List<CssNode>, context: Pick<CssContext, 'gradients' | 'sums' | 'images'>, inSteps: boolean): MeasuredImages[] {
-  return (['background', 'mask'] as const).flatMap((painted) => writePictures(painted, declarations, context, inSteps) ?? []);
+export function writeGradients(declarations: List<CssNode>, context: Pick<CssContext, 'gradients' | 'sums' | 'images' | 'placesMasksApart'>, inSteps: boolean): MeasuredImages[] {
+  if (!context.placesMasksApart) {
+    placeMask(declarations);
+  }
+  const images = (['background', 'mask'] as const).flatMap((painted) => writePictures(painted, declarations, context, inSteps) ?? []);
+  joinForAndroid(declarations);
+  return images;
+}
+
+/**
+ * A mask smaller than its box starts at the top left of it, where the rule says no other place. Lynx puts it in the middle.
+ * A `mask` says its place itself.
+ */
+function placeMask(declarations: List<CssNode>): void {
+  const said = new Set(declarations.toArray().flatMap((node) => (node.type === 'Declaration' ? [node.property] : [])));
+  if (said.has('mask-size') && !said.has('mask-position') && !said.has('mask')) {
+    declarations.appendData(declarationOf(['mask-position', '0% 0%']));
+  }
+}
+
+/** Say a rule's `mask-composite` for Android too (`shared/mask-joins.ts`). */
+function joinForAndroid(declarations: List<CssNode>): void {
+  const said = new Map(declarations.toArray().flatMap((node) => (node.type === 'Declaration' ? [[node.property, node] as const] : [])));
+  const [clip, composite] = [said.get('mask-clip'), said.get('mask-composite')];
+  const joined = composite && clipWithJoins(clip && valueOf(clip), valueOf(composite));
+  if (joined === undefined) {
+    return;
+  }
+  takeDeclaration(declarations, 'mask-clip');
+  const written = declarationOf(['mask-clip', joined]);
+  if (written.type === 'Declaration') {
+    written.important = composite!.important;
+  }
+  declarations.appendData(written);
 }
 
 function writePictures(painted: Painted, declarations: List<CssNode>, { gradients, sums, images }: Pick<CssContext, 'gradients' | 'sums' | 'images'>, inSteps: boolean): MeasuredImages | undefined {
   const nodes = declarations.toArray().flatMap((node) => (node.type === 'Declaration' && OF_PICTURES[painted].test(node.property) ? [node] : []));
-  if (!nodes.some((node) => HAS_PICTURE.test(node.property) && asksPage(valueOf(node), gradients))) {
+  if (!nodes.some((node) => HAS_PICTURE.test(node.property) && (asksPage(valueOf(node), gradients) || saysJoins(node.property, valueOf(node))))) {
     return undefined;
   }
 

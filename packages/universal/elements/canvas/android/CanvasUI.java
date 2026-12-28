@@ -47,6 +47,7 @@ public final class CanvasUI extends LynxUI<CanvasUI.Board> {
 
     CanvasUI(LynxContext context) {
         super(context);
+        setLynxMask(Mask.over(this, mDrawableCallback));
     }
 
     @Override

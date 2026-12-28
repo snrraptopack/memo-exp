@@ -11,6 +11,8 @@ import com.lynx.tasm.behavior.ui.LynxFlattenUI;
 import com.lynx.tasm.behavior.ui.LynxUI;
 import com.lynx.tasm.behavior.ui.image.FlattenUIImage;
 import com.lynx.tasm.behavior.ui.image.UIImage;
+import com.lynx.tasm.behavior.ui.image.UIImage$$MethodInvoker;
+import com.lynx.tasm.behavior.ui.image.UIImage$$PropsSetter;
 import com.lynx.tasm.group.BitmapSize;
 import com.lynx.tasm.group.ILynxViewRuntimeCacheManager;
 import com.lynx.tasm.image.AutoSizeImage;
@@ -30,7 +32,7 @@ final class PictureBehavior extends Behavior {
 
     @Override
     public LynxUI createUIWithParams(LynxContext context, Object params) {
-        return new UIImage(context, params);
+        return new MaskedPicture(context, params);
     }
 
     @Override
@@ -41,6 +43,23 @@ final class PictureBehavior extends Behavior {
     @Override
     public ShadowNode createShadowNode() {
         return new KnownSize();
+    }
+
+    static final class MaskedPicture extends UIImage {
+
+        MaskedPicture(LynxContext context, Object params) {
+            super(context, params);
+            // To Lynx a picture is a view too.
+            setLynxMask(Mask.inView(this, mDrawableCallback));
+        }
+
+        // Found by the name of the class: `PropsSetter` for its styles, `MethodInvoker` for its methods.
+
+        public static final class $PropsSetter extends UIImage$$PropsSetter {
+        }
+
+        public static final class $MethodInvoker extends UIImage$$MethodInvoker {
+        }
     }
 
     private static final class KnownSize extends AutoSizeImage {

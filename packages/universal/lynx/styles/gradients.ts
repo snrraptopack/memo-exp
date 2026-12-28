@@ -6,7 +6,8 @@
  * It is done with the other styles that depend on where an element is (`live-styles.ts`), and again each time Lynx lays the
  * box out with another size, before that is drawn. The build puts this file into the pages of apps that have any.
  */
-import { declarationsOf, drawnLayers, isDrawn, layerOf, picturesOf, type Layer, type Size } from '../../src/shared/gradients';
+import { declarationsOf, drawnLayers, isDrawn, layerOf, picturesOf, saysJoins, type Layer, type Size } from '../../src/shared/gradients';
+import { clipWithJoins } from '../../src/shared/mask-joins';
 import { withSumsWorkedOut } from '../../src/shared/sums';
 import { commaParts, partsBy } from '../../src/shared/value-parts';
 import type { MeasuredImages } from '../../src/css/css-gradients';
@@ -82,7 +83,7 @@ function writtenOwn(style: string, said: ReadonlyMap<string, string>, node: Plac
   for (const painted of ['background', 'mask'] as const) {
     const pairs = [...said].filter(([name]) => name.startsWith(painted)).map(([name, value]) => [name, plain(value, node) ?? 'none'] as const);
     const pictures = pairs.some(([, value]) => value.includes('gradient(')) ? picturesOf(painted, pairs) : undefined;
-    if (pictures === undefined || pictures.layers.every(({ image }) => isDrawn(image))) {
+    if (pictures === undefined || (pictures.layers.every(({ image }) => isDrawn(image)) && !pairs.some(([name, value]) => saysJoins(name, value)))) {
       continue;
     }
     const others = partsBy(/;/, written).filter((text) => OF_PICTURES.exec(text)?.[1]!.startsWith(painted) !== true);
@@ -90,7 +91,15 @@ function writtenOwn(style: string, said: ReadonlyMap<string, string>, node: Plac
     written = [...others, ...own].join('; ');
     asks ||= asksForSize(pictures.layers);
   }
-  return { style: written, asks };
+  return { style: joinedForAndroid(written), asks };
+}
+
+/** `style` with its `mask-composite` said for Android too (`src/shared/mask-joins.ts`). */
+function joinedForAndroid(style: string): string {
+  const said = (property: string) => new RegExp(`.*(?:^|;)\\s*${property}\\s*:([^;]*)`, 's').exec(style)?.[1];
+  const composite = said('mask-composite');
+  const joined = composite === undefined ? undefined : clipWithJoins(said('mask-clip'), composite);
+  return joined === undefined ? style : `${style}; mask-clip: ${joined}`;
 }
 
 /** Whether an element's own `style` may have one that Lynx does not draw. `writtenOwn` leaves those that it does. */

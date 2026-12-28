@@ -28,6 +28,7 @@ final class EmulatorSvg extends LynxUI<EmulatorSvg.Drawing> {
 
     private EmulatorSvg(LynxContext context) {
         super(context);
+        setLynxMask(Mask.over(this, mDrawableCallback));
     }
 
     /** Whether this is a processor Lynx has no library for. */

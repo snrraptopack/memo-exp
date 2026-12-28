@@ -18,6 +18,7 @@
  * element's own `style` (`lynx/styles/gradients.ts`).
  */
 import { colorFrom, hexWithAlpha, mixed } from './colors.ts';
+import { COMPOSITE } from './mask-joins.ts';
 import { withSumsWorkedOut, workOut } from './sums.ts';
 import { commaParts, partsBy, words } from './value-parts.ts';
 
@@ -92,9 +93,13 @@ export function backgroundOf(said: readonly Pair[]): Background | undefined {
 /** What takes pictures: what an element is painted with, and the mask over it. Both have a size, a place and a repeat for each. */
 export type Painted = 'background' | 'mask';
 
-/** What a `mask` alone may say of a layer: how it goes with those below it, and the box it is for. */
-const COMPOSITE = /^(?:add|subtract|intersect|exclude)$/;
+/** What a `mask` alone may say of a layer, besides how it goes with those below it: the box it is for. */
 const BOX = /^(?:(?:border|padding|content|fill|stroke|view)-box|no-clip)$/;
+
+/** Whether a `mask` says how its pictures go together, which Lynx knows only as a property of its own. */
+export function saysJoins(property: string, value: string): boolean {
+  return property === 'mask' && commaParts(value).some((layer) => words(layer).some((word) => COMPOSITE.test(word)));
+}
 
 /** The declarations for a mask, `mask-size` and its like, as those for a background, and what a background has none of. */
 function maskAsBackground(said: readonly Pair[]): { readonly said: readonly Pair[]; readonly rest: readonly Pair[] } {

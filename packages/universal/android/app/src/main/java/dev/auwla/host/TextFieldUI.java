@@ -22,6 +22,7 @@ public final class TextFieldUI extends LynxUIInput {
 
     TextFieldUI(LynxContext context) {
         super(context);
+        setLynxMask(Mask.over(this, mDrawableCallback));
         mView.setImeOptions(EditorInfo.IME_ACTION_DONE);
         mView.setOnEditorActionListener((field, action, key) -> onEnter(action, key));
     }

@@ -26,10 +26,10 @@ import type { Frame } from '../../lynx/tree/frame';
 import { listen } from '../../lynx/tree/listeners';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 
-/** The styles the scroll view leaves to the outer element: its place on the page, and its look. */
+/** The styles the scroll view leaves to the outer element: its place on the page, and its look. Only the scroll view has a mask (`Mask.java`). */
 const INSIDE = 'margin: 0px; width: 100%; height: 100%; min-height: 0px; max-height: 100%; position: relative; '
-  + 'top: 0px; left: 0px; border-width: 0px; border-radius: 0px; box-shadow: none; background: transparent; '
-  + 'opacity: 1; transform: none; animation: none; transition: none;';
+  + 'top: 0px; left: 0px; border-width: 0px; border-radius: 0px; box-shadow: none; outline: none; background: transparent; '
+  + 'opacity: 1; filter: none; transform: none; animation: none; transition: none;';
 
 /** The `onRefresh` of each element that has one. */
 const listeners = new WeakMap<NativeNode, Set<Listener>>();

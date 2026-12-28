@@ -277,6 +277,8 @@ public final class MainActivity extends Activity implements PageHost {
         builder.addBehaviors(Arrays.asList(new TextFieldBehavior(updates::fieldFocus), new TextAreaBehavior(updates::fieldFocus)));
         builder.addBehavior(new PictureBehavior());
         builder.addBehaviors(TextBehaviors.all());
+        builder.addBehaviors(BoxBehaviors.all());
+        // Behind the others: an element of the app's may take the place of one of them (`TilesBehavior`).
         builder.addBehaviors(NativeElements.all());
         builder.registerModule(HostBridgeModule.NAME, HostBridgeModule.class, this);
         builder.registerModule(WebSocketModule.NAME, WebSocketModule.class, cookies);

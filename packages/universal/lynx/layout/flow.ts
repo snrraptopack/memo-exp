@@ -100,9 +100,9 @@ const MANY = 12;
 
 const ROW = 'display: flex; flex-direction: row; flex-wrap: wrap; align-items: center;';
 
-/** The box in a `<scroll-view>`: it has the element's own classes, for how it lays out what is in it. */
-const SCROLLED = 'margin: 0px; position: relative; top: 0px; left: 0px; border-width: 0px; border-radius: 0px; box-shadow: none; '
-  + `background: transparent; opacity: 1; transform: none; animation: none; transition: none; flex: none; max-height: ${NO_LIMIT}; max-width: ${NO_LIMIT};`;
+/** The box in a `<scroll-view>`: it has the element's own classes, for how it lays out what is in it. How that looks is the scroll view's alone. */
+const SCROLLED = 'margin: 0px; position: relative; top: 0px; left: 0px; border-width: 0px; border-radius: 0px; box-shadow: none; outline: none; '
+  + `background: transparent; opacity: 1; filter: none; mask-image: none; clip-path: none; transform: none; animation: none; transition: none; flex: none; max-height: ${NO_LIMIT}; max-width: ${NO_LIMIT};`;
 const SCROLLED_DOWN = `${SCROLLED} width: 100%; min-width: 0px; height: auto; min-height: 100%;`;
 const SCROLLED_ACROSS = `${SCROLLED} height: 100%; min-height: 0px; width: max-content; min-width: 100%;`;
 /** And the `<scroll-view>` itself, whose space inside is the box's. */

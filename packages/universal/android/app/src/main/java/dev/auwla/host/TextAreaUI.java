@@ -13,6 +13,7 @@ public final class TextAreaUI extends LynxUITextArea {
 
     TextAreaUI(LynxContext context) {
         super(context);
+        setLynxMask(Mask.over(this, mDrawableCallback));
     }
 
     @Override

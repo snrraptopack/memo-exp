@@ -11,7 +11,6 @@ import com.lynx.tasm.behavior.ui.LynxUI;
 import com.lynx.tasm.behavior.ui.utils.BackgroundDrawable;
 import com.lynx.tasm.behavior.ui.utils.BackgroundManager;
 import com.lynx.tasm.behavior.ui.utils.LynxBackground;
-import com.lynx.tasm.behavior.ui.view.UIView;
 
 /**
  * Lynx's `<view>`, with the tiles of its background where they belong (`TiledDrawable`). It takes the place of Lynx's own
@@ -36,7 +35,7 @@ final class TilesBehavior extends Behavior {
         return new FlatTiledView(context, params);
     }
 
-    private static final class TiledView extends UIView {
+    static final class TiledView extends BoxBehaviors.Box {
 
         TiledView(LynxContext context, Object params) {
             super(context, params);
@@ -54,6 +53,14 @@ final class TilesBehavior extends Behavior {
         @Override
         public int getBackgroundColor() {
             return mLynxBackground.getBackgroundColor();
+        }
+
+        // Found by the name of the class, as in `BoxBehaviors`.
+
+        public static final class $PropsSetter extends BoxBehaviors.Box.$PropsSetter {
+        }
+
+        public static final class $MethodInvoker extends BoxBehaviors.Box.$MethodInvoker {
         }
     }
 

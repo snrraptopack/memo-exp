@@ -94,8 +94,10 @@ it('asks for the exact place only for an app that wants it', () => {
 
 it('says which file each permission comes from', () => {
   const files = new Map([
-    ['src/Map.auwla', 'navigator.geolocation.watchPosition(show, fail, { enableHighAccuracy: true })'],
-    ['src/Near.auwla', 'navigator.geolocation.getCurrentPosition(show)'],
+    // As the compiler names what it wrote for a file, and once more for a route of it.
+    ['./src/Map.aw.auwla', 'navigator.geolocation.watchPosition(show, fail, { enableHighAccuracy: true })'],
+    ['./src/Map.aw-Board.auwla', 'navigator.geolocation.watchPosition(show, fail, { enableHighAccuracy: true })'],
+    ['src/Near.auwla','navigator.geolocation.getCurrentPosition(show)'],
     ['src/Lock.auwla', "import { unlock } from '@auwla/universal/unlock';"],
   ]);
   const code = `${[...files.values()].join(';')};"[auwla-unlock]";navigator.vibrate(1)`;

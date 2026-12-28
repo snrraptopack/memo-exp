@@ -66,6 +66,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | --- | --- | --- |
 | `<video>`, `<audio>` and `<iframe>` | desktop | nothing is shown or heard; they work on Android |
 | The buttons that `controls` gives | both | [make your own](../writing/video-and-web-pages.md#a-film) |
+| A `mask-image` on a film, or on a box around one | Android | the film stays whole; lay a gradient in the page's color over it |
 | A film from the app's own files | Android | put it on the internet |
 | Recording sound, and calls | both | [playing sound](../writing/video-and-web-pages.md#sound) works on Android |
 
@@ -106,6 +107,8 @@ The small ones first.
   It could write the `font-size` of the same rule there. A size that comes from another rule needs a variable, as weights have.
 - **Time zones.** Ask the host, as is done for the languages (`apis/locales/`): Node and Android both know all of them.
 - **Sharing files.** Android needs the file where another app may read it, and then the same call that shares a text.
+- **A mask on a film.** Android's player draws on a surface behind the page (`SurfaceView`), which nothing in the page can cut. It can
+  draw into the page too (`TextureView`), which takes more battery. So have it do that only for a film with a mask.
 - **A film from the app's own files.** Put the file in the Android app, and hand the player its address there.
 - **`<table>`.** Lay it out as a grid, with a column's width taken from all of its rows.
 - **Emoji in colour.** The emoji font of Windows keeps each one as layers, with a colour for each (`COLR`, `CPAL`). Read them in

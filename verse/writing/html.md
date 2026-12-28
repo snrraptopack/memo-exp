@@ -181,7 +181,8 @@ Write CSS as you would for a browser. [Styling](./styling.md) has the first thin
 - `:focus`, `:focus-visible` and `:focus-within`, for the field a person types in. Nothing else gets the focus on a phone.
 - gradients of any kind, repeating ones and those with stops in pixels too, also in a variable or in an element's own `style`
 - `mask` and `mask-image` with any of those gradients: `mask-image: linear-gradient(black calc(100% - 40px), transparent)` has a
-  list fade out at its end
+  list fade out at its end. Several go together as `mask-composite` says, such as `exclude` for an edge with a gradient. Only
+  [a film](../reference/limits.md#films-and-sound) can have none.
 - `calc()` with a variable in any property: `animation-delay: calc(var(--i) * 80ms)`
 - `line-clamp`, `clip-path` of any shape that stays as it is, and `object-fit` with `object-position`
 - an SVG file as a picture: `<img src={logo}>`

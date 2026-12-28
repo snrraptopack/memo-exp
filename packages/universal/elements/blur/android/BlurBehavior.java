@@ -26,6 +26,8 @@ final class BlurBehavior extends Behavior {
 
         RestingBlur(LynxContext context) {
             super(context);
+            // To Lynx it is a view too.
+            setLynxMask(Mask.inView(this, mDrawableCallback));
         }
 
         @Override

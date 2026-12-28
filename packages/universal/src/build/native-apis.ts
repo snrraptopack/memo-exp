@@ -46,7 +46,7 @@ export interface NeededPermission {
 export function neededPermissions(apis: readonly NativeApi[], code: string, files: ReadonlyMap<string, string> = new Map()): NeededPermission[] {
   return apis.flatMap((api) => {
     const uses = (text: string) => usedNativeApis(text).includes(api) || text.includes(`@auwla/universal/${api.name}`);
-    const filesWith = (test: (text: string) => boolean) => [...files].filter(([, text]) => test(text)).map(([path]) => path.replace(/^\.\//, ''));
+    const filesWith = (test: (text: string) => boolean) => [...new Set([...files].filter(([, text]) => test(text)).map(([path]) => authored(path)))];
     const said = { usedBy: api.title, asks: api.asks === true };
     return [
       ...api.permissions.map((name) => ({ name, ...said, files: filesWith(uses) })),
@@ -55,6 +55,11 @@ export function neededPermissions(apis: readonly NativeApi[], code: string, file
         .map(({ name, pattern }) => ({ name, ...said, files: filesWith((text) => pattern.test(text)) })),
     ];
   });
+}
+
+/** The file a developer wrote, for one that the compiler wrote: `src/Map.auwla` for `./src/Map.aw.auwla`, and for `./src/Map.aw-Board.auwla`. */
+function authored(path: string): string {
+  return path.replace(/^\.\//, '').replace(/\.aw(?:-[\w$]+)?(\.[^./]+)$/, '$1');
 }
 
 /** What to say of them as the app is built, for a developer to see where each comes from. */

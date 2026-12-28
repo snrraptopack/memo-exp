@@ -16,6 +16,8 @@ import com.lynx.tasm.behavior.ui.LynxFlattenUI;
 import com.lynx.tasm.behavior.ui.LynxUI;
 import com.lynx.tasm.behavior.ui.text.FlattenUIText;
 import com.lynx.tasm.behavior.ui.text.UIText;
+import com.lynx.tasm.behavior.ui.text.UIText$$MethodInvoker;
+import com.lynx.tasm.behavior.ui.text.UIText$$PropsSetter;
 
 import java.util.Arrays;
 import java.util.List;
@@ -39,7 +41,7 @@ final class TextBehaviors {
         return Arrays.asList(new Behavior("text", true, true) {
             @Override
             public LynxUI createUIWithParams(LynxContext context, Object params) {
-                return new UIText(context, params);
+                return new MaskedText(context, params);
             }
 
             @Override
@@ -75,6 +77,22 @@ final class TextBehaviors {
         all.pushString(ITALIC);
         all.pushDouble(1);
         return all;
+    }
+
+    static final class MaskedText extends UIText {
+
+        MaskedText(LynxContext context, Object params) {
+            super(context, params);
+            setLynxMask(Mask.over(this, mDrawableCallback));
+        }
+
+        // Found by the name of the class, as those below: `PropsSetter` for its styles, `MethodInvoker` for its methods.
+
+        public static final class $PropsSetter extends UIText$$PropsSetter {
+        }
+
+        public static final class $MethodInvoker extends UIText$$MethodInvoker {
+        }
     }
 
     private static final class Text extends TextShadowNode {

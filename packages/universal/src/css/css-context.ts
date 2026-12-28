@@ -72,6 +72,8 @@ export interface CssContext {
   readonly placesOwn: boolean;
   /** Whether a rule may give an easing to the transition of another one: `.slow { transition-timing-function: ease-in }`. */
   readonly easesApart: boolean;
+  /** Whether a rule may give a place to the mask of another one: `.middle { mask-position: center }`. */
+  readonly placesMasksApart: boolean;
   /** Whether a style has something stay as the page scrolls: `position: sticky` or `fixed`. */
   readonly stays: boolean;
   /** Whether something is taken out of the line: `position: absolute`. */
@@ -213,6 +215,10 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     grids,
     placesOwn,
     easesApart: files.some((css) => /\b(?:transition|animation)-timing-function\b/.test(css.replace(/@[\w-]*keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, ''))),
+    placesMasksApart: rules.some(({ block }) => {
+      const names = new Set(block.children.toArray().flatMap((node) => (node.type === 'Declaration' ? [node.property] : [])));
+      return names.has('mask-position') && !names.has('mask-size');
+    }),
     stays: files.some((css) => /\bposition\s*:\s*(?:fixed|(?:-webkit-)?sticky)\b/.test(css)),
     takesOut: /\babsolute\b/.test(code) || files.some((css) => /\bposition\s*:\s*absolute\b/.test(css)),
     hasRooms,

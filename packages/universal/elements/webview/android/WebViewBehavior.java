@@ -40,6 +40,7 @@ final class WebViewBehavior extends Behavior {
 
         WebPage(LynxContext context) {
             super(context);
+            setLynxMask(Mask.over(this, mDrawableCallback));
         }
 
         /** Lynx calls this after each change of the element. The first time, it makes the web view in here. */

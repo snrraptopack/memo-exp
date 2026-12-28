@@ -345,6 +345,8 @@ it('builds an element as its own style says, as it does by a class', () => {
   const [scrolls, lies, beside] = shown();
   expect(list.isScrollable).toBe(true);
   expect(scrolls).toBe('scroll-view(view(text(raw-text)))');
+  // The box that scrolls has the classes too, and would fade out, or blur, a second time by its own size.
+  expect(fake(list).children[0]!.styles).toContain('filter: none; mask-image: none; clip-path: none;');
   expect(lies).toBe('view(text(raw-text), text(raw-text))');
   expect(beside).not.toContain('inline-text');
 
@@ -1600,6 +1602,12 @@ it('writes the gradients of a mask, by itself and beside those of the background
   expect(fake(own).styles).toContain('color: red; background-color: transparent; background-image: linear-gradient(red 5%, blue 100%);');
   expect(fake(own).styles).toContain('; mask-image: linear-gradient(to right, black 50%, transparent 100%)');
   expect(fake(own).styles).not.toContain('-webkit-');
+
+  // How two go together is said for Android too, also where Lynx draws both as they are.
+  own.setAttribute('style', 'mask: linear-gradient(black, black) content-box exclude, linear-gradient(black, black)');
+  flushPage();
+  expect(fake(own).styles).toContain('mask-composite: exclude, add');
+  expect(fake(own).styles).toMatch(/mask-clip: (?:content-box, border-box, ){5}border-box, border-box;?$/);
 });
 
 it('has an HTML box blur what is behind it, wherever the page is scrolled to', () => {

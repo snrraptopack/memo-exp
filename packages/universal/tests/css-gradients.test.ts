@@ -95,13 +95,35 @@ it('writes those of a mask as it does those of a background', () => {
 it('keeps what only a mask says, and a background beside it', () => {
   const edge = native('mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0)');
   expect(edge).toContain('mask-image:linear-gradient(#000 0%,#000 0%),linear-gradient(#000 0%,#000 0%)');
-  expect(edge).toContain('mask-origin:content-box,border-box;mask-clip:content-box,border-box;mask-composite:exclude,add');
+  expect(edge).toContain('mask-origin:content-box,border-box;mask-composite:exclude,add');
   expect(edge).not.toContain('background');
   const both = told('.a{background:radial-gradient(red 1px, transparent 2px) #eee;mask-image:linear-gradient(#000 1px, transparent)}');
   expect(both.images.map(({ name, isMask }) => [name, isMask])).toEqual([['--aw-image-0', undefined], ['--aw-image-1', true]]);
   expect(both.css).toContain('background-image:var(--aw-image-0, none)');
   expect(both.css).toContain('mask-image:var(--aw-image-1, none)');
   expect(both.css).toContain('background-color:#eee');
+});
+
+it('says how the pictures of a mask go together for Android too, behind eight boxes of its clip', () => {
+  const clipOf = (css: string) => /mask-clip:([^;}]*)/.exec(native(css))?.[1]?.split(',').map((box) => box.trim().replace('-box', ''));
+  const border = (count: number) => Array.from({ length: count }, () => 'border');
+  // Two boxes for each picture, as `Mask.java` reads them.
+  expect(clipOf('mask-image: linear-gradient(#000, #0000), linear-gradient(90deg, #000, #0000); mask-composite: intersect')).toEqual([...border(9), 'content']);
+  expect(clipOf('mask-composite: subtract')).toEqual([...border(9), 'padding']);
+  // The boxes that the rule has itself come first, over and over.
+  const edge = clipOf('mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0)')!;
+  expect(edge.slice(0, 8)).toEqual(['content', 'border', 'content', 'border', 'content', 'border', 'content', 'border']);
+  expect(edge.slice(8)).toEqual(['content', 'border', 'border', 'border']);
+  // With gradients that Lynx draws as they are, a `mask` is taken apart for this alone.
+  expect(native('mask: linear-gradient(#000, #000) exclude, linear-gradient(#000, #000)')).toContain('mask-composite:exclude,add');
+  expect(clipOf('mask-image: linear-gradient(#000, #0000)')).toBeUndefined();
+});
+
+it('has a small mask begin at the top left, where Lynx puts it in the middle', () => {
+  expect(native('mask-image: linear-gradient(#000, #000); mask-size: 5px 5px')).toContain('mask-position:0% 0%');
+  expect(native('mask-image: linear-gradient(#000, #000); mask-size: 5px 5px; mask-position: 100% 0%')).not.toContain('0% 0%');
+  // Not where a rule may be meant to give the place to another.
+  expect(told('.a{mask-size:5px 5px}.middle{mask-position:50% 50%}').css).not.toContain('0% 0%');
 });
 
 it('leaves one in the steps of an animation, which no element is known for', () => {
