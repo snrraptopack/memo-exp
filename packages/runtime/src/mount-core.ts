@@ -167,7 +167,9 @@ export function createApplication(host: Element, definition: RootFactoryDefiniti
   try { root = definition.create({ mode: 'create', host }); }
   catch (error) { unregisterSubtree(definition.id); throw error; }
   const nodes = rootNodes(root);
-  try { host.appendChild(root); }
-  catch (error) { unregisterSubtree(definition.id); removeNodes(nodes); throw error; }
+  if (root.parentNode !== host) {
+    try { host.appendChild(root); }
+    catch (error) { unregisterSubtree(definition.id); removeNodes(nodes); throw error; }
+  }
   return createMountedApplication(host, definition, nodes);
 }

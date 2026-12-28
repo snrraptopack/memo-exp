@@ -26,6 +26,7 @@ export function installProgramHydration(): void {
       return initializePayload(host, definition, () => adoptRoot(
         range.open, range.end, () => createApplication(host, definition),
         (error) => options.onHydrateError?.(error, 'region'),
+        true,
       ));
     } catch (caught) {
       if (!(caught instanceof HydrationMismatchError)) throw caught;

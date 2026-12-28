@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
-import { createApplicationRuntime, runWithApplicationRuntime, runWithRenderEnvironment } from '../src/kernel';
+import { createApplicationRuntime, getActiveEnvironment, runWithApplicationRuntime, runWithRenderEnvironment } from '../src/kernel';
 import { cloneTemplate, createTemplateCache, type TemplateNode } from '../src/markup';
 import type { DocumentLike } from '../src/environment';
 import { adoptRoot, numberedDocument, serverCreations } from '../src/adoption';
@@ -230,6 +230,61 @@ it('preserves matching img src during SSR adoption without removing or re-settin
     expect(calls.filter((entry) => entry.startsWith('changed:'))).toEqual(['changed:set:src=https://example.com/new.jpg']);
     // Unwritten stale SSR src is still cleaned up at the end of adoption.
     expect(calls.filter((entry) => entry.startsWith('stale:'))).toEqual(['stale:remove:src']);
+    host.remove();
+  });
+});
+
+it('in-place adoption keeps matching root and trailing list rows connected without wiping matching text', () => {
+  runWithApplicationRuntime(createApplicationRuntime(), () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    host.innerHTML = '<!--aw:r:App--><!--.0--><div class="site"><main><!--.1r0--><article><span>One</span></article><!--.--><article><span>Two</span></article></main></div><!--/aw-->';
+    const site = host.querySelector('.site')!;
+    const main = host.querySelector('main')!;
+    const articles = [...host.querySelectorAll('article')];
+    const spans = [...host.querySelectorAll('span')];
+
+    let siteDetached = false;
+    const origHostRemove = host.removeChild.bind(host);
+    host.removeChild = (<T extends Node>(child: T): T => {
+      if (child === site) siteDetached = true;
+      return origHostRemove(child);
+    }) as typeof host.removeChild;
+
+    let articleDetached = false;
+    const origMainRemove = main.removeChild.bind(main);
+    main.removeChild = (<T extends Node>(child: T): T => {
+      if (articles.includes(child as Element)) articleDetached = true;
+      return origMainRemove(child);
+    }) as typeof main.removeChild;
+
+    const siteTemplate = createTemplateCache([['div', ['class', 'site'], ['main', 0, '']]]);
+    const rowTemplate = createTemplateCache([['article', 0, ['span', 0, '']]]);
+
+    runWithRenderEnvironment({ document: document as unknown as DocumentLike }, () => {
+      adoptRoot(host.firstChild!, host.lastChild!, () => {
+        const adoptedSite = cloneTemplate(siteTemplate) as Element;
+        const adoptedMain = adoptedSite.firstChild as Element;
+        const anchor = adoptedMain.firstChild as Text;
+        expect(adoptedSite).toBe(site);
+        expect(anchor.nodeType).toBe(3);
+        const creations = getActiveEnvironment().creations!;
+        const row0 = creations.within('1r0', () => cloneTemplate(rowTemplate) as Element);
+        const row1 = creations.within('1r1', () => cloneTemplate(rowTemplate) as Element);
+        expect(row0).toBe(articles[0]!);
+        expect(row1).toBe(articles[1]!);
+        // Dynamic text slots kept their server text untouched (not wiped to "").
+        expect((row0.firstChild!.firstChild as Text).data).toBe('One');
+        expect((row1.firstChild!.firstChild as Text).data).toBe('Two');
+        // Moving only the anchor places both rows before it without detaching them.
+        adoptedMain.insertBefore(anchor, row1.nextSibling);
+      }, undefined, true);
+    });
+
+    expect(siteDetached).toBe(false);
+    expect(articleDetached).toBe(false);
+    expect([...host.querySelectorAll('article')]).toEqual(articles);
+    expect(spans.map((s) => s.textContent)).toEqual(['One', 'Two']);
     host.remove();
   });
 });

@@ -233,6 +233,7 @@ export function createRowList(
    */
   scope: CreationScope | undefined = reserveCreationScope(),
 ): PrintedRowList {
+  if (anchor !== null && anchor.data !== '') anchor.data = '';
   let rows: Row[] = [];
   /** Rows created by a pass that threw before committing them. */
   let pending: Row[] | null = null;
@@ -1066,6 +1067,21 @@ export function createRowList(
   /** A run of new or moved rows goes in as one fragment, as the old list did. */
   function insertRows(next: readonly Row[], start: number, end: number, before: Node): void {
     const parent = anchor!.parentNode!;
+    // In-place hydration: rows already sit contiguously right after `anchor`; moving only
+    // `anchor` after the last row places all of them in one DOM operation without detaching.
+    if (before === anchor && next[start]!.entry.node === before.nextSibling) {
+      let contiguous = true;
+      for (let index = start; index < end; index++) {
+        if (next[index]!.entry.node.nextSibling !== next[index + 1]!.entry.node) {
+          contiguous = false;
+          break;
+        }
+      }
+      if (contiguous) {
+        parent.insertBefore(before, next[end]!.entry.node.nextSibling);
+        return;
+      }
+    }
     if (start === end) {
       parent.insertBefore(next[start]!.entry.node, before);
       return;
