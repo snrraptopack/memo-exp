@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { resolve } from 'node:path';
-import { eventCompletionsAt, eventHoverAt } from '../src/editor/events';
+import { eventCompletionsAt, eventHoverAt, filterEventLspCompletions } from '../src/editor/events';
 import {
   applyRename,
   documentUri,
@@ -94,6 +94,21 @@ describe('real TypeScript 7.1 LSP checking, hover, rename, and completion for @e
         const dotLabels = dotCompletion.items.map((item) => item.label);
         expect(dotLabels).toContain('requireAuth');
         expect(dotLabels).toContain('confirmAction');
+
+        // Filtering TS 7.1's raw completion list keeps local custom modifiers and strips globals/keywords.
+        const filteredDot = filterEventLspCompletions(trailingDot, dotCursor, dotCompletion.items)!;
+        const filteredLabels = filteredDot.map((item) => item.label);
+        expect(filteredLabels).toContain('requireAuth');
+        expect(filteredLabels).toContain('confirmAction');
+        expect(filteredLabels).not.toContain('window');
+        expect(filteredLabels).not.toContain('Array');
+        expect(filteredLabels).not.toContain('function');
+        const builtIns = eventCompletionsAt(trailingDot, dotCursor)!.items;
+        const preventSort = builtIns.find((item) => item.label === 'prevent')!.sortText;
+        const debounceSort = builtIns.find((item) => item.label === 'debounce')!.sortText;
+        const customSort = filteredDot.find((item) => item.label === 'requireAuth')!.sortText!;
+        expect(preventSort < customSort).toBe(true);
+        expect(debounceSort < customSort).toBe(true);
 
         // Completion after a chained trailing dot (`@click.prevent.|={clicks++}`) also works!
         const chainedDot = validSource.replace(
@@ -233,5 +248,41 @@ describe('shared editor @event completions and hover (@auwla/jsx-plus/editor/eve
     const nestedComp = eventCompletionsAt(nestedInAttr, nestedInAttr.indexOf('.deb') + 4);
     expect(nestedComp?.kind).toBe('modifier');
     expect(nestedComp!.items.some((item) => item.label === 'debounce')).toBe(true);
+  });
+
+  it('filters TS LSP globals and external auto-imports inside @event positions while preserving custom modifiers', () => {
+    const form = '<form class="add" @submit.=(form.submit)><input bind=text /></form>';
+    const afterDot = form.indexOf('@submit.') + '@submit.'.length;
+    const builtIns = eventCompletionsAt(form, afterDot)!;
+    expect(builtIns.kind).toBe('modifier');
+    expect(builtIns.items.every((item) => item.sortText < '11')).toBe(true);
+
+    const tsItems = [
+      { label: 'requireAuth', kind: 6, sortText: '11' },
+      { label: 'confirmAction', kind: 3, sortText: '11' },
+      { label: '_$aw_ev_on', kind: 3, sortText: '11' },
+      { label: 'const', kind: 14, sortText: '15' },
+      { label: 'window', kind: 6, sortText: '15' },
+      { label: 'runWithDataRuntime', kind: 3, sortText: '16', labelDetails: { description: '@auwla/data' }, data: { autoImport: { moduleSpecifier: '@auwla/data' } } },
+      { label: 'serverFormAction', kind: 3, sortText: '16', labelDetails: { description: '@auwla/data/internal' }, data: { autoImport: { moduleSpecifier: '@auwla/data/internal' } } },
+      { label: 'debounce', kind: 3, sortText: '16', labelDetails: { description: './modifiers' }, data: { autoImport: { moduleSpecifier: './modifiers' } } },
+      { label: 'auditLog', kind: 3, sortText: '16', labelDetails: { description: './modifiers' }, data: { autoImport: { moduleSpecifier: './modifiers' } } },
+    ];
+
+    const filtered = filterEventLspCompletions(form, afterDot, tsItems)!;
+    expect(filtered.map((item) => item.label)).toEqual(['requireAuth', 'confirmAction', 'auditLog']);
+    expect(filtered[0]!.sortText).toBe('03_requireAuth');
+    expect(filtered[2]!.sortText).toBe('04_auditLog');
+    const debounceSort = builtIns.items.find((item) => item.label === 'debounce')!.sortText;
+    expect(debounceSort < filtered[0]!.sortText!).toBe(true);
+
+    // Event-name position (`@|`) suppresses all TS items so only DOM event names appear.
+    const atEvent = '<form @ />';
+    expect(filterEventLspCompletions(atEvent, atEvent.indexOf('@') + 1, tsItems)).toEqual([]);
+
+    // Non-@event positions (bind attribute, modifier argument parens, regular JSX) are untouched.
+    expect(filterEventLspCompletions(form, form.indexOf('bind') + 2, tsItems)).toBeNull();
+    const insideArgs = '<button @click.debounce()={go()}>"Go"</button>';
+    expect(filterEventLspCompletions(insideArgs, insideArgs.indexOf('debounce(') + 'debounce('.length, tsItems)).toBeNull();
   });
 });

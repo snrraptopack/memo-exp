@@ -1,0 +1,509 @@
+import type { EventModifier } from '@auwla/events';
+import { holdPress, multiClick, safeDeploy, whenUnlocked } from '../modifiers/custom';
+
+type Swatch = {
+  readonly name: string;
+  readonly hex: string;
+};
+
+const SWATCHES: readonly Swatch[] = [
+  { name: 'Indigo', hex: '#4f46e5' },
+  { name: 'Emerald', hex: '#059669' },
+  { name: 'Amber', hex: '#d97706' },
+  { name: 'Rose', hex: '#e11d48' },
+  { name: 'Sky', hex: '#0284c7' },
+  { name: 'Violet', hex: '#7c3aed' },
+];
+
+type AuditEntry = {
+  readonly id: number;
+  readonly action: string;
+  readonly at: string;
+};
+
+export function GesturesArena() {
+  // 1. Hold-to-launch state
+  let holdProgress = 0;
+  let launches = 0;
+
+  // 2. Triple-click vault + guard state
+  let streak = 0;
+  let vaultUnlocked = false;
+  let vaultNotice = 'Click 3 times quickly to unlock the vault.';
+
+  // 3. Composed async deploy state
+  let failNext = false;
+  let deployCount = 0;
+  let deployStatus = 'Idle — click to run an async deploy with cooldown + auto flag.';
+
+  // 4. Delegated swatch picker + `.emit(...)` state
+  let selectedSwatch: Swatch = SWATCHES[0]!;
+  let broadcastMessage = 'Pick any swatch below, then broadcast it.';
+
+  // 5. Scoped `log` shadow audit trail
+  let nextAuditId = 1;
+  let auditTrail: AuditEntry[] = [];
+
+  // Shadows `@auwla/events`'s built-in `log` ONLY inside `GesturesArena`!
+  function log(action: string): EventModifier {
+    return (next) => (event) => {
+      const now = new Date();
+      const at = now.toTimeString().slice(0, 8);
+      auditTrail = [{ id: nextAuditId++, action, at }, ...auditTrail].slice(0, 8);
+      return next(event);
+    };
+  }
+
+  function setHoldProgress(ratio: number) {
+    holdProgress = ratio;
+  }
+
+  function setStreak(count: number) {
+    streak = count;
+  }
+
+  function launchRocket() {
+    launches += 1;
+  }
+
+  function unlockVault() {
+    vaultUnlocked = true;
+    vaultNotice = 'Vault unlocked! Protected action is now enabled.';
+  }
+
+  function lockVault() {
+    vaultUnlocked = false;
+    vaultNotice = 'Vault locked again. Triple-click to reopen.';
+  }
+
+  function onBlockedAction() {
+    vaultNotice = 'Blocked by .whenUnlocked(...) — unlock the vault first!';
+  }
+
+  function runProtectedAction() {
+    vaultNotice = 'Protected vault action executed cleanly.';
+  }
+
+  async function runDeploy() {
+    deployStatus = 'Deploying build… (.is-busy class is active)';
+    try {
+      await new Promise<void>((resolve, reject) => {
+        setTimeout(() => {
+          if (failNext) reject(new Error('Simulated deploy failure'));
+          else resolve();
+        }, 900);
+      });
+      deployCount += 1;
+      deployStatus = `Deployment #${deployCount} succeeded!`;
+    } catch {
+      deployStatus = 'Deploy failed — notice .is-busy still cleaned up cleanly!';
+    }
+  }
+
+  function pickSwatchFromTarget(event: MouseEvent) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const btn = target.closest<HTMLButtonElement>('button[data-hex]');
+    if (!btn?.dataset.hex) return;
+    selectedSwatch = {
+      hex: btn.dataset.hex,
+      name: btn.dataset.name ?? btn.dataset.hex,
+    };
+  }
+
+  function handleSwatchEvent(event: CustomEvent<Swatch>) {
+    const detail = event.detail;
+    broadcastMessage = `Parent caught @swatch-picked: ${detail.name} (${detail.hex})`;
+  }
+
+  return (
+    <div class="arena-grid">
+      <section class="card">
+        <div class="tag-row">
+          <span class="tag">"Custom modifier + onCleanup"</span>
+          <code>"@pointerdown.holdPress(1100)"</code>
+        </div>
+        <h3>"Hold-to-Launch"</h3>
+        <p class="desc">
+          "Press and hold for 1.1 s. Releasing early cancels the animation frame and timer cleanly. On completion, "
+          <code>".flag(\"is-launched\", 900)"</code>
+          " pulses confirmation."
+        </p>
+
+        <button
+          type="button"
+          class="hold-btn"
+          @pointerdown.holdPress(1100, setHoldProgress).flag("is-launched", 900).log("rocket launched")={launchRocket()}
+        >
+          <span class="hold-fill" style="width: {Math.round(holdProgress * 100)}%" />
+          <span class="hold-label">
+            holdProgress > 0 && holdProgress < 1
+              ? `Charging… ${Math.round(holdProgress * 100)}%`
+              : `Hold to launch (${launches})`
+          </span>
+        </button>
+      </section>
+
+      <section class="card">
+        <div class="tag-row">
+          <span class="tag">"Combo + Runtime guard"</span>
+          <code>".multiClick(3) & .whenUnlocked(...)"</code>
+        </div>
+        <h3>"Triple-Click Vault"</h3>
+        <p class="desc">vaultNotice</p>
+
+        <div class="streak-dots" aria-label="Click streak">
+          <span class="dot {streak >= 1 || vaultUnlocked ? 'lit' : ''}" />
+          <span class="dot {streak >= 2 || vaultUnlocked ? 'lit' : ''}" />
+          <span class="dot {streak >= 3 || vaultUnlocked ? 'lit' : ''}" />
+          <span class="streak-text">vaultUnlocked ? 'Unlocked' : `${streak}/3 clicks`</span>
+        </div>
+
+        <div class="btn-row">
+          <button
+            type="button"
+            class="primary"
+            @click.multiClick(3, 750, setStreak).flag("is-unlocked", 700).log("vault unlocked")={unlockVault()}
+          >
+            "Triple-click to unlock"
+          </button>
+
+          <button
+            type="button"
+            @click.whenUnlocked(() => vaultUnlocked, onBlockedAction).log("protected action")={runProtectedAction()}
+          >
+            "Run secret op"
+          </button>
+
+          if (vaultUnlocked) {
+            <button type="button" class="ghost" @click.log("vault locked")={lockVault()}>"Lock"</button>
+          }
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="tag-row">
+          <span class="tag">"compose(cooldown, flag)"</span>
+          <code>"@click.safeDeploy"</code>
+        </div>
+        <h3>"Composed Async Deploy"</h3>
+        <p class="desc">deployStatus</p>
+
+        <label class="toggle-row">
+          <input type="checkbox" bind=failNext />
+          <span>"Simulate async rejection (proves .flag cleanup on throw)"</span>
+        </label>
+
+        <div class="btn-row">
+          <button
+            type="button"
+            class="deploy-btn"
+            @click.safeDeploy.log("deploy triggered")={await runDeploy()}
+          >
+            "Deploy release"
+          </button>
+          <span class="meta">"Deploys: {deployCount}"</span>
+        </div>
+      </section>
+
+      <section class="card" @swatch-picked={handleSwatchEvent($event as CustomEvent<Swatch>)}>
+        <div class="tag-row">
+          <span class="tag">"Delegation + Custom .emit"</span>
+          <code>".closest(...) & .emit(...)"</code>
+        </div>
+        <h3>"Delegated Swatch Broadcaster"</h3>
+        <p class="desc">broadcastMessage</p>
+
+        <div class="swatch-grid" @click.closest("button[data-hex]")=pickSwatchFromTarget>
+          for (const swatch of SWATCHES) {
+            <button
+              type="button"
+              class="swatch {selectedSwatch.hex === swatch.hex ? 'selected' : ''}"
+              data-hex={swatch.hex}
+              data-name={swatch.name}
+              style="--swatch: {swatch.hex}"
+            >
+              <span class="swatch-dot" />
+              <span>swatch.name</span>
+            </button>
+          }
+        </div>
+
+        <div class="btn-row">
+          <button
+            type="button"
+            class="primary"
+            style="background: {selectedSwatch.hex}; border-color: {selectedSwatch.hex}"
+            @click.emit("swatch-picked", selectedSwatch).log("emitted " + selectedSwatch.name)
+          >
+            "Emit \"{selectedSwatch.name}\" event"
+          </button>
+        </div>
+      </section>
+
+      <section class="card audit-card">
+        <div class="card-head">
+          <div>
+            <div class="tag-row">
+              <span class="tag">"Lexical scope shadowing"</span>
+              <code>"local function log(...) overrides built-in"</code>
+            </div>
+            <h3>"Live Audit Trail"</h3>
+          </div>
+          if (auditTrail.length > 0) {
+            <button type="button" class="ghost" @click={auditTrail = []}>"Clear"</button>
+          }
+        </div>
+        <p class="desc">
+          "Every "
+          <code>".log(\"...\")"</code>
+          " in this panel resolves to the component-scoped "
+          <code>"log"</code>
+          " modifier instead of "
+          <code>"console.log"</code>
+          "."
+        </p>
+
+        if (auditTrail.length === 0) {
+          <p class="empty-inline">"Interact with any card above to stream events into this audit trail."</p>
+        } else {
+          <ol class="audit-list">
+            for (const entry of auditTrail) {
+              <li key={entry.id}>
+                <span class="time">entry.at</span>
+                <span class="action">entry.action</span>
+              </li>
+            }
+          </ol>
+        }
+      </section>
+    </div>
+  );
+}
+
+<style>
+  .arena-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    h3 {
+      margin: 0;
+      font-size: 1.08rem;
+    }
+  }
+
+  .audit-card {
+    grid-column: 1 / -1;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .tag-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.78rem;
+  }
+
+  .tag {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .desc {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  .hold-btn {
+    position: relative;
+    overflow: hidden;
+    padding: 13px 16px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    user-select: none;
+    touch-action: none;
+  }
+
+  .hold-btn.is-launched {
+    border-color: var(--ok);
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+
+  .hold-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--accent-soft);
+    pointer-events: none;
+    transition: width 32ms linear;
+  }
+
+  .hold-label {
+    position: relative;
+    z-index: 1;
+    font-weight: 600;
+  }
+
+  .streak-dots {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    transition: background 140ms ease, transform 140ms ease;
+  }
+
+  .dot.lit {
+    background: var(--ok);
+    transform: scale(1.15);
+  }
+
+  .streak-text {
+    font-size: 0.85rem;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  .primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+
+  .primary.is-unlocked {
+    background: var(--ok);
+    border-color: var(--ok);
+  }
+
+  .ghost {
+    color: var(--muted);
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.88rem;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .deploy-btn {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+  }
+
+  .deploy-btn.is-busy {
+    background: var(--warn-soft);
+    border-color: var(--warn);
+    color: var(--warn);
+  }
+
+  .meta {
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  .swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .swatch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    font-size: 0.85rem;
+    justify-content: flex-start;
+  }
+
+  .swatch.selected {
+    border-color: var(--swatch);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--swatch) 24%, transparent);
+  }
+
+  .swatch-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: var(--swatch);
+    flex-shrink: 0;
+  }
+
+  .empty-inline {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.88rem;
+  }
+
+  .audit-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      font-size: 0.86rem;
+    }
+  }
+
+  .time {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  .action {
+    font-weight: 500;
+  }
+</style>

@@ -1,0 +1,257 @@
+import { addNote, getNotes, removeNote } from '#server-functions';
+
+export function NotesPanel() {
+  const notes = getNotes();
+  let text = '';
+  let filter = '';
+  let activeFilter = '';
+
+  const form = $forms(async () => {
+    const trimmed = text.trim();
+    if (trimmed === '') return;
+    const note = await addNote(trimmed);
+    text = '';
+    return note;
+  });
+
+  const visibleNotes = activeFilter === ''
+    ? notes
+    : notes.filter((n) => n.text.toLowerCase().includes(activeFilter.toLowerCase()));
+
+  function clearFilter() {
+    filter = '';
+    activeFilter = '';
+  }
+
+  async function handleDelegatedDelete(event: MouseEvent) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const button = target.closest<HTMLButtonElement>('button[data-remove]');
+    if (!button?.dataset.remove) return;
+    const id = Number(button.dataset.remove);
+    if (!Number.isNaN(id)) {
+      await removeNote(id);
+    }
+  }
+
+  return (
+    <section class="card">
+      <header class="card-head">
+        <div>
+          <h2>"Live SSR Notes"</h2>
+          <p class="subtitle">
+            "Server-rendered and synced live across tabs. Combines "
+            <code>"bind"</code>
+            ", "
+            <code>"@submit"</code>
+            ", "
+            <code>"@input.debounce"</code>
+            ", and "
+            <code>"@click.closest"</code>
+            " delegation."
+          </p>
+        </div>
+        <span class="pill">"{notes.length} live"</span>
+      </header>
+
+      <form class="add-row" @submit=(form.submit)>
+        <input
+          name="text"
+          aria-label="New note"
+          placeholder="Write a note… (Esc clears)"
+          maxlength={200}
+          bind=text
+          @keydown.esc={text = ''}
+        />
+        <button
+          type="submit"
+          class="primary"
+          disabled={form.pending || text.trim() === ''}
+        >
+          form.pending ? "Adding…" : "Add note"
+        </button>
+      </form>
+
+      for (const error of form.errors) {
+        <p class="error" role="alert">error.message</p>
+      }
+
+      if (notes.length > 0) {
+        <div class="filter-row">
+          <input
+            type="search"
+            placeholder="Filter notes (debounced 200ms)…"
+            bind=filter
+            @input.debounce(200)={activeFilter = filter}
+            @keydown.esc={clearFilter()}
+          />
+          if (filter !== '') {
+            <button type="button" class="ghost" @click={clearFilter()}>"Reset"</button>
+          }
+        </div>
+      }
+
+      if (notes.length === 0) {
+        <div class="empty">
+          <p>"No notes yet — add one above or open a second tab to watch live sync."</p>
+        </div>
+      } else if (visibleNotes.length === 0) {
+        <div class="empty">
+          <p>"No notes match \"{activeFilter}\"." </p>
+        </div>
+      } else {
+        <ul class="note-list" @click.closest("button[data-remove]")=handleDelegatedDelete>
+          for (const note of visibleNotes) {
+            <li
+              key={note.id}
+              class="note-item"
+              @dblclick.flag("is-removing")={await removeNote(note.id)}
+              title="Double-click to delete"
+            >
+              <span class="note-text">note.text</span>
+              <button
+                type="button"
+                class="remove-btn"
+                data-remove={String(note.id)}
+                aria-label="Delete note"
+              >
+                "Delete"
+              </button>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  );
+}
+
+<style>
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+
+    h2 {
+      margin: 0 0 4px;
+      font-size: 1.2rem;
+    }
+  }
+
+  .subtitle {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+
+  .pill {
+    flex-shrink: 0;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+
+  .add-row, .filter-row {
+    display: flex;
+    gap: 8px;
+
+    input {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  .primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  .primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+
+  .ghost {
+    color: var(--muted);
+  }
+
+  .error {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--danger-soft);
+    color: var(--danger);
+    font-size: 0.9rem;
+  }
+
+  .empty {
+    padding: 28px 16px;
+    text-align: center;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+
+    p { margin: 0; }
+  }
+
+  .note-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .note-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    transition: opacity 160ms ease, border-color 160ms ease;
+  }
+
+  .note-item:hover {
+    border-color: var(--border-strong);
+  }
+
+  .note-item.is-removing {
+    opacity: 0.45;
+  }
+
+  .note-text {
+    word-break: break-word;
+  }
+
+  .remove-btn {
+    font-size: 0.82rem;
+    padding: 4px 10px;
+    color: var(--danger);
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .remove-btn:hover {
+    background: var(--danger-soft);
+    border-color: transparent;
+  }
+</style>

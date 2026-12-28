@@ -1,5 +1,11 @@
 import * as vscode from 'vscode';
-import { eventCompletionsAt, eventHoverAt } from '@auwla/jsx-plus/editor/events';
+import type { ExtensionAPI } from 'typescript/vscode';
+import {
+  eventCompletionsAt,
+  eventHoverAt,
+  filterEventLspCompletions,
+  type LspCompletionLike,
+} from '@auwla/jsx-plus/editor/events';
 
 function rangeFromOffsets(
   document: vscode.TextDocument,
@@ -8,6 +14,40 @@ function rangeFromOffsets(
   const start = document.positionAt(startOffset);
   const end = document.positionAt(endOffset);
   return new vscode.Range(start.line, start.character, end.line, end.character);
+}
+
+/**
+ * Suppress TypeScript's global/auto-import flood inside `@event` and `@event.|`
+ * positions so built-in modifiers and in-scope custom modifiers stay clean and
+ * ranked at the top.
+ */
+export function registerEventCompletionMiddleware(
+  context: vscode.ExtensionContext,
+  api: Pick<ExtensionAPI, 'registerLspMiddleware'>,
+): void {
+  const registration = api.registerLspMiddleware('textDocument/completion', (result, { params }) => {
+    if (result === null) return result;
+    const document = vscode.workspace.textDocuments.find((candidate) =>
+      candidate.languageId === 'auwla' && candidate.uri.toString() === params.textDocument.uri);
+    if (document === undefined) return result;
+
+    const source = document.getText();
+    const position = new vscode.Position(params.position.line, params.position.character);
+    const offset = document.offsetAt(position);
+    const actual = document.positionAt(offset);
+    if (actual.line !== position.line || actual.character !== position.character) {
+      return result;
+    }
+
+    const items = Array.isArray(result) ? result : result.items;
+    const filtered = filterEventLspCompletions(source, offset, items as readonly LspCompletionLike[]);
+    if (filtered === null) return result;
+
+    return Array.isArray(result)
+      ? (filtered as unknown as typeof result)
+      : { ...result, isIncomplete: filtered.length === 0 ? false : result.isIncomplete, items: filtered as unknown as typeof result.items };
+  });
+  context.subscriptions.push(registration);
 }
 
 /**

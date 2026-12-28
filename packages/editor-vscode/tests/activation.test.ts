@@ -496,23 +496,32 @@ it('registers the installed shared package and gives disposal to the editor', as
   expect(disposable.dispose).toHaveBeenCalledTimes(1);
 });
 
-it('supplies authored tag and fragment closers through the native auto-insert handler', async () => {
-  let middleware!: LspMiddlewareTransformer<'textDocument/_vs_onAutoInsert'>;
-  const registration = { dispose: mock(() => {}) };
+it('supplies authored tag closers and filters @event completions through LSP middleware', async () => {
+  let autoInsertMiddleware!: LspMiddlewareTransformer<'textDocument/_vs_onAutoInsert'>;
+  let completionMiddleware!: LspMiddlewareTransformer<'textDocument/completion'>;
+  const autoInsertRegistration = { dispose: mock(() => {}) };
+  const completionRegistration = { dispose: mock(() => {}) };
   provider = {
     activate: async () => ({
       registerContentMappers: disposable,
-      registerLspMiddleware(method: string, transform: typeof middleware) {
-        expect(method).toBe('textDocument/_vs_onAutoInsert');
-        middleware = transform;
-        return registration;
+      registerLspMiddleware(method: string, transform: unknown) {
+        if (method === 'textDocument/_vs_onAutoInsert') {
+          autoInsertMiddleware = transform as typeof autoInsertMiddleware;
+          return autoInsertRegistration;
+        }
+        if (method === 'textDocument/completion') {
+          completionMiddleware = transform as typeof completionMiddleware;
+          return completionRegistration;
+        }
+        throw new Error(`Unexpected middleware method: ${method}`);
       },
     }),
   };
   const session = context();
   await activate(session);
   expect(messages).toEqual([]);
-  expect(session.subscriptions).toContain(registration);
+  expect(session.subscriptions).toContain(autoInsertRegistration);
+  expect(session.subscriptions).toContain(completionRegistration);
 
   const { document, edit } = sourceDocument('file:///app/Tags.auwla', '');
   openDocuments = [document];
@@ -522,25 +531,44 @@ it('supplies authored tag and fragment closers through the native auto-insert ha
     const cursor = source.indexOf(tag) + tag.length;
     const position = document.positionAt(cursor);
     const params = { _vs_textDocument: { uri: document.uri.toString() }, _vs_position: position, _vs_ch: '>' };
-    const result = await middleware(null, { params });
+    const result = await autoInsertMiddleware(null, { params });
     expect(result).toEqual({
       _vs_textEditFormat: 2,
       _vs_textEdit: { range: { start: position, end: position }, newText: '$0' + closer.replace(/[$}\\]/g, '\\$&') },
     });
     edit(source.slice(0, cursor) + closer + source.slice(cursor));
-    expect(await middleware(null, { params })).toBeNull();
+    expect(await autoInsertMiddleware(null, { params })).toBeNull();
 
     // Keep existing native responses and leave other languages/requests alone.
-    expect(await middleware(result, { params })).toBe(result);
+    expect(await autoInsertMiddleware(result, { params })).toBe(result);
     edit(source);
-    expect(await middleware(null, { params: { ...params, _vs_ch: '=' } })).toBeNull();
-    expect(await middleware(null, { params: { ...params, _vs_textDocument: { uri: 'file:///Other.tsx' } } })).toBeNull();
-    expect(await middleware(null, { params: { ...params, _vs_position: { line: 100, character: 0 } } })).toBeNull();
+    expect(await autoInsertMiddleware(null, { params: { ...params, _vs_ch: '=' } })).toBeNull();
+    expect(await autoInsertMiddleware(null, { params: { ...params, _vs_textDocument: { uri: 'file:///Other.tsx' } } })).toBeNull();
+    expect(await autoInsertMiddleware(null, { params: { ...params, _vs_position: { line: 100, character: 0 } } })).toBeNull();
   }
+
+  // Filter TS globals and framework auto-imports inside `@submit.|=(form.submit)` while keeping local modifiers.
+  const eventSource = 'export function App() {\n  return <form @submit.=(form.submit) />;\n}';
+  edit(eventSource);
+  const dotPos = document.positionAt(eventSource.indexOf('@submit.') + '@submit.'.length);
+  const completionResult = {
+    isIncomplete: false,
+    items: [
+      { label: 'requireAuth', kind: 6, sortText: '11' },
+      { label: 'window', kind: 6, sortText: '15' },
+      { label: 'serverFormAction', kind: 3, sortText: '16', data: { autoImport: { moduleSpecifier: '@auwla/data/internal' } } },
+    ],
+  };
+  const filtered = await completionMiddleware(completionResult as never, {
+    params: { textDocument: { uri: document.uri.toString() }, position: dotPos },
+  }) as { items: Array<{ label: string; kind?: number; sortText?: string }> };
+  expect(filtered.items).toEqual([{ label: 'requireAuth', kind: 6, sortText: '03_requireAuth' }]);
+
   for (const subscription of session.subscriptions) {
     subscription.dispose();
   }
-  expect(registration.dispose).toHaveBeenCalledTimes(1);
+  expect(autoInsertRegistration.dispose).toHaveBeenCalledTimes(1);
+  expect(completionRegistration.dispose).toHaveBeenCalledTimes(1);
 });
 
 for (const version of ['7.0.2', '7.1.2']) {

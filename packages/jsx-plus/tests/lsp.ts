@@ -23,11 +23,14 @@ export interface WorkspaceEdit {
 
 export interface CompletionItem {
   label: string;
+  kind?: number;
   detail?: string;
+  sortText?: string;
   insertText?: string;
   labelDetails?: { description?: string };
   textEdit?: { newText: string; insert: LspRange; replace: LspRange };
   additionalTextEdits?: TextEdit[];
+  data?: { source?: string; autoImport?: { moduleSpecifier?: string } };
 }
 
 /** Apply LSP text edits to `source`, later edits first so earlier offsets stay valid. */
