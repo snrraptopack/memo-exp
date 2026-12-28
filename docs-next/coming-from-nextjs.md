@@ -11,8 +11,10 @@ reloading data after every change. Use this page as a map while you port.
 | --- | --- | --- |
 | `useState` | `let count = 0`, changed directly | [State](./state-and-derived.md) |
 | `useMemo`, computed values | `const total = price * quantity` | [State](./state-and-derived.md) |
-| `useEffect` that sets state from other state | nothing: compute it | [Effects](./effects.md) |
-| `useEffect` for a timer or listener | `$effect(() => { …; return cleanup; })` | [Effects](./effects.md) |
+| `useEffect` that sets state from other state | nothing: compute it | [You might not need an effect](./you-might-not-need-an-effect.md#work-out-a-value-from-others) |
+| `useEffect` for a timer that starts once | start it in the component body, stop it in `$cleanup` | [You might not need an effect](./you-might-not-need-an-effect.md#start-something-with-the-component) |
+| `useEffect` for a listener on `window`, or a timer that follows a value | `$effect(() => { …; return cleanup; })` | [Effects](./effects.md#cleaning-up) |
+| `useEffect` that waits for a flag a click sets | do it in the click's handler | [You might not need an effect](./you-might-not-need-an-effect.md#answer-something-a-person-did) |
 | `useRef` | `ref=element` | [Refs](./refs.md) |
 | `app/` folders and layouts | `route="/path"` on a component; a route inside a route is nested | [Routing](./routing.md) |
 | `<Link href>` | `<a route-to="/path">`, checked when you build | [Routing](./routing.md) |
