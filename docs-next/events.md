@@ -221,3 +221,11 @@ async function upload() {
 
 Each of the three messages shows in turn. All the changes made between two
 `await`s show together, in one update.
+
+## Event modifiers
+
+In `.auwla` files, you can write `@event` attributes with chained modifiers —
+such as `@submit.prevent`, `@keydown.esc`, `@input.debounce(300)`,
+`@click.outside`, `.flag(...)`, and your own reusable modifiers — to avoid
+repeating `preventDefault()`, timers, and cleanup boilerplate. See
+[Event modifiers](./event-modifiers.md).

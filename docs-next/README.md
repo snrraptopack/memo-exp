@@ -67,6 +67,7 @@ markup as it changes, then split the interface into components.
 
 - [State and derived values](./state-and-derived.md)
 - [Events](./events.md)
+- [Event modifiers](./event-modifiers.md)
 - [Conditionals and lists](./conditionals-and-lists.md)
 - [Components](./components.md)
 - [Head management](./head-management.md)

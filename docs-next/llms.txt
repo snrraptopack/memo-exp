@@ -17,6 +17,7 @@ Important for code generation:
 - [Writing `.auwla` files](auwla-files.md): the markup syntax, `if` and `for` blocks, text and attributes.
 - [State and derived values](state-and-derived.md): what is state, what is derived, module state and classes.
 - [Events](events.md): listening to events and handlers.
+- [Event modifiers](event-modifiers.md): `@event` pipelines in `.auwla` files, inline and `@auwla/events` modifiers, component event props, and custom modifiers.
 - [Conditionals and lists](conditionals-and-lists.md): showing markup conditionally, rendering lists with keys, and `leave` exit animations.
 - [Components](components.md): props, children, slots and component state.
 - [Head management](head-management.md): `<head>`, titles, meta tags, canonical links, and route-scoped head overrides.

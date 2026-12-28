@@ -703,7 +703,7 @@ export function eventCompletionsAt(source: string, offset: number): EventComplet
         insertText: hasEquals ? 'bind' : 'bind=${1:value}',
         snippet: !hasEquals,
         replaceRange: [bindCtx.start, bindCtx.end],
-        sortText: '0_00_bind',
+        sortText: '00_00_bind',
       }],
     };
   }
@@ -718,7 +718,7 @@ export function eventCompletionsAt(source: string, offset: number): EventComplet
       insertText: ev.name,
       snippet: false,
       replaceRange,
-      sortText: `0_${String(index).padStart(2, '0')}_${ev.name}`,
+      sortText: `00_${String(index).padStart(2, '0')}_${ev.name}`,
     }));
     return { kind: 'event', items };
   }
@@ -753,7 +753,8 @@ export function eventCompletionsAt(source: string, offset: number): EventComplet
 
     const useSnippet = mod.snippet !== undefined && !hasFollowingParen;
     // Prioritize keyboard keys on keyboard events and common dispatch/timing modifiers first.
-    const tier = isKeyboard && mod.keyboardOnly ? '0' : mod.group === 'inline' ? '1' : '2';
+    // Prefix with `00_`/`01_`/`02_` so built-ins strictly sort before TypeScript's `11`/`15`/`16`.
+    const tier = isKeyboard && mod.keyboardOnly ? '00' : mod.group === 'inline' ? '01' : '02';
     items.push({
       label: mod.name,
       kind: 'modifier',
@@ -767,6 +768,68 @@ export function eventCompletionsAt(source: string, offset: number): EventComplet
   }
 
   return { kind: 'modifier', items };
+}
+
+export interface LspCompletionLike {
+  readonly label: string;
+  readonly kind?: number;
+  sortText?: string;
+  readonly labelDetails?: { readonly description?: string };
+  readonly data?: {
+    readonly source?: string;
+    readonly autoImport?: { readonly moduleSpecifier?: string };
+  };
+}
+
+/**
+ * Filter TypeScript 7.1 LSP completions when the cursor is inside an `@event`
+ * name or `.modifier` chain so the popup shows built-in modifiers and real
+ * user-defined custom modifiers instead of 1,000+ DOM globals and internal
+ * workspace auto-imports.
+ *
+ * Returns `null` when `offset` is not in an `@event` position (leaving TS
+ * completions untouched).
+ */
+export function filterEventLspCompletions<T extends LspCompletionLike>(
+  source: string,
+  offset: number,
+  items: readonly T[],
+): T[] | null {
+  const ctx = eventCompletionsAt(source, offset);
+  if (ctx === null || ctx.kind === 'attribute') {
+    return null;
+  }
+  if (ctx.kind === 'event') {
+    return [];
+  }
+
+  const builtinNames = new Set(ctx.items.map((item) => item.label));
+  const kept: T[] = [];
+  for (const item of items) {
+    // Drop compiler-internal names and TS keywords (`CompletionItemKind.Keyword = 14`).
+    if (item.label.startsWith('_$aw_') || item.kind === 14) continue;
+
+    const moduleSpecifier = item.data?.autoImport?.moduleSpecifier
+      ?? item.data?.source
+      ?? item.labelDetails?.description;
+    const isAutoImport = item.data?.autoImport !== undefined || item.sortText === '16';
+
+    if (isAutoImport) {
+      // Only allow auto-imports from relative/app-local modules (never framework internals
+      // like `@auwla/data/internal` or `@auwla/compiler`), and avoid duplicating built-ins.
+      if (builtinNames.has(item.label)) continue;
+      if (moduleSpecifier === undefined || !/^(?:\.\.?\/|#|~\/)/.test(moduleSpecifier)) continue;
+      kept.push({ ...item, sortText: `04_${item.label}` });
+      continue;
+    }
+
+    // Keep local in-scope bindings (`sortText === '11'` in TS 7.1), dropping the 1,000+
+    // global lib entries (`15` / `z15`: `Array`, `window`, `HTMLDivElement`, ...).
+    if (item.sortText === '11') {
+      kept.push({ ...item, sortText: `03_${item.label}` });
+    }
+  }
+  return kept;
 }
 
 /**

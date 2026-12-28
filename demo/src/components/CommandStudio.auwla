@@ -1,0 +1,449 @@
+import { keySequence } from '../modifiers/custom';
+
+type PaletteCommand = {
+  readonly id: string;
+  readonly label: string;
+  readonly group: string;
+  readonly shortcut: string;
+};
+
+const COMMANDS: readonly PaletteCommand[] = [
+  { id: 'deploy', label: 'Deploy production build', group: 'Release', shortcut: 'D' },
+  { id: 'inspect', label: 'Open reactive graph inspector', group: 'Devtools', shortcut: 'G' },
+  { id: 'cache', label: 'Purge edge cache', group: 'Infra', shortcut: 'C' },
+  { id: 'theme', label: 'Sync workspace tokens', group: 'Design', shortcut: 'T' },
+  { id: 'audit', label: 'Export event audit log', group: 'Security', shortcut: 'E' },
+];
+
+const SECRET_KEYS = ['a', 'u', 'w', 'l', 'a'] as const;
+const SECRET_STEPS = SECRET_KEYS.map((key, index) => ({ key, label: key.toUpperCase(), index }));
+
+export function CommandStudio() {
+  // 1. Command palette state
+  let paletteOpen = false;
+  let search = '';
+  let activeIndex = 0;
+  let lastCommand = 'Press Ctrl/Cmd + K (or click below) to launch the command palette.';
+
+  // 2. Click-outside dropdown state
+  let menuOpen = false;
+  let lastMenuAction = 'No menu action chosen yet.';
+
+  // 3. Key-sequence arcade state
+  let matchedSteps = 0;
+  let secretUnlocks = 0;
+
+  const filteredCommands = (search.trim() === ''
+    ? COMMANDS
+    : COMMANDS.filter((cmd) =>
+      cmd.label.toLowerCase().includes(search.trim().toLowerCase())
+      || cmd.group.toLowerCase().includes(search.trim().toLowerCase())))
+    .map((cmd, index) => ({ cmd, index }));
+
+  function openPalette() {
+    paletteOpen = true;
+    search = '';
+    activeIndex = 0;
+  }
+
+  function closePalette() {
+    paletteOpen = false;
+  }
+
+  function moveSelection(delta: number) {
+    const len = filteredCommands.length;
+    if (len === 0) return;
+    activeIndex = (activeIndex + delta + len) % len;
+  }
+
+  function runCommand(cmd: PaletteCommand | undefined) {
+    if (cmd === undefined) return;
+    lastCommand = `Ran "${cmd.label}" (${cmd.group})`;
+    paletteOpen = false;
+  }
+
+  function pickMenuAction(action: string) {
+    lastMenuAction = `Menu executed: ${action}`;
+    menuOpen = false;
+  }
+
+  function setMatchedSteps(count: number) {
+    matchedSteps = count;
+  }
+
+  return (
+    <div
+      class="studio-grid"
+      tabindex={0}
+      @keydown.mod.key("k", "K").prevent={openPalette()}
+    >
+      <section class="card">
+        <div class="tag-row">
+          <span class="tag">"Cross-platform shortcut"</span>
+          <code>"@keydown.mod.key(\"k\", \"K\").prevent"</code>
+        </div>
+        <h3>"Command Palette"</h3>
+        <p class="desc">lastCommand</p>
+
+        <div class="btn-row">
+          <button type="button" class="primary" @click={openPalette()}>
+            "Open palette "
+            <kbd>"⌘/Ctrl"</kbd>
+            " "
+            <kbd>"K"</kbd>
+          </button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="tag-row">
+          <span class="tag">"Zero-$effect outside click"</span>
+          <code>"@click.outside"</code>
+        </div>
+        <h3>"Click-Outside Menu"</h3>
+        <p class="desc">lastMenuAction</p>
+
+        <div class="menu-anchor">
+          <button type="button" @click={menuOpen = !menuOpen}>
+            menuOpen ? "Close actions ▴" : "Workspace actions ▾"
+          </button>
+
+          if (menuOpen) {
+            <div class="dropdown" role="menu" @click.outside={menuOpen = false}>
+              <button type="button" role="menuitem" @click={pickMenuAction('Duplicate project')}>
+                "Duplicate project"
+              </button>
+              <button type="button" role="menuitem" @click={pickMenuAction('Copy share link')}>
+                "Copy share link"
+              </button>
+              <button type="button" role="menuitem" class="danger" @click={pickMenuAction('Archive workspace')}>
+                "Archive workspace"
+              </button>
+            </div>
+          }
+        </div>
+      </section>
+
+      <section
+        class="card arcade-card"
+        tabindex={0}
+        @keydown.keySequence(SECRET_KEYS, setMatchedSteps)={secretUnlocks++}
+      >
+        <div class="card-head">
+          <div>
+            <div class="tag-row">
+              <span class="tag">"Custom sequence modifier"</span>
+              <code>"@keydown.keySequence([\"a\",\"u\",\"w\",\"l\",\"a\"])"</code>
+            </div>
+            <h3>"Secret Key-Combo Arcade"</h3>
+          </div>
+          if (secretUnlocks > 0) {
+            <span class="unlock-pill">"Unlocked ×{secretUnlocks}"</span>
+          }
+        </div>
+
+        <p class="desc">
+          "Click this card to focus it, then type "
+          <strong>"a u w l a"</strong>
+          " on your keyboard. Wrong keys or pauses reset cleanly."
+        </p>
+
+        <div class="keycap-row">
+          for (const step of SECRET_STEPS) {
+            <kbd key={step.index} class="combo-key {step.index < matchedSteps ? 'matched' : ''}">
+              step.label
+            </kbd>
+          }
+        </div>
+      </section>
+
+      if (paletteOpen) {
+        <div class="backdrop" @click.self={closePalette()}>
+          <div class="palette" role="dialog" aria-modal="true" @keydown.esc.stop={closePalette()}>
+            <div class="palette-top">
+              <input
+                type="search"
+                placeholder="Type a command… (↑ ↓ Enter Esc)"
+                autofocus
+                bind=search
+                @input={activeIndex = 0}
+                @keydown.down.prevent={moveSelection(1)}
+                @keydown.up.prevent={moveSelection(-1)}
+                @keydown.enter.prevent={runCommand(filteredCommands[activeIndex]?.cmd)}
+              />
+              <kbd>"Esc"</kbd>
+            </div>
+
+            if (filteredCommands.length === 0) {
+              <p class="palette-empty">"No commands match \"{search}\"." </p>
+            } else {
+              <ul class="palette-list">
+                for (const item of filteredCommands) {
+                  <li key={item.cmd.id}>
+                    <button
+                      type="button"
+                      class="palette-item {item.index === activeIndex ? 'active' : ''}"
+                      @mouseenter={activeIndex = item.index}
+                      @click={runCommand(item.cmd)}
+                    >
+                      <span class="cmd-main">
+                        <strong>item.cmd.label</strong>
+                        <span class="cmd-group">item.cmd.group</span>
+                      </span>
+                      <kbd>item.cmd.shortcut</kbd>
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  );
+}
+
+<style>
+  .studio-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+    outline: none;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    h3 {
+      margin: 0;
+      font-size: 1.08rem;
+    }
+  }
+
+  .arcade-card {
+    grid-column: 1 / -1;
+    cursor: pointer;
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+  }
+
+  .arcade-card:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow);
+  }
+
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .tag-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.78rem;
+  }
+
+  .tag {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .unlock-pill {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--ok-soft);
+    color: var(--ok);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .desc {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  .btn-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+
+    kbd {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.35);
+      color: #fff;
+    }
+  }
+
+  .primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+
+  .menu-anchor {
+    position: relative;
+    align-self: flex-start;
+  }
+
+  .dropdown {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    min-width: 220px;
+    padding: 6px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 20;
+
+    button {
+      text-align: left;
+      border: none;
+      background: transparent;
+      padding: 8px 10px;
+      font-size: 0.9rem;
+    }
+
+    button:hover {
+      background: var(--surface-2);
+    }
+
+    button.danger {
+      color: var(--danger);
+    }
+
+    button.danger:hover {
+      background: var(--danger-soft);
+    }
+  }
+
+  .keycap-row {
+    display: flex;
+    gap: 10px;
+    padding-top: 4px;
+  }
+
+  .combo-key {
+    width: 44px;
+    height: 44px;
+    font-size: 1rem;
+    transition: background 140ms ease, border-color 140ms ease, transform 140ms ease, color 140ms ease;
+  }
+
+  .combo-key.matched {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: #fff;
+    transform: translateY(-2px);
+  }
+
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 14, 24, 0.52);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 12vh 16px 24px;
+    z-index: 50;
+  }
+
+  .palette {
+    width: min(540px, 100%);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    overflow: hidden;
+  }
+
+  .palette-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+
+    input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      padding: 4px;
+      box-shadow: none;
+    }
+
+    input:focus {
+      box-shadow: none;
+    }
+  }
+
+  .palette-empty {
+    margin: 0;
+    padding: 24px;
+    text-align: center;
+    color: var(--muted);
+  }
+
+  .palette-list {
+    list-style: none;
+    margin: 0;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .palette-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border: none;
+    background: transparent;
+    text-align: left;
+  }
+
+  .palette-item.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .cmd-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .cmd-group {
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+</style>

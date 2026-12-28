@@ -48,9 +48,10 @@ export type EventModifier<E = Event> = (
  * modifiers (`EventModifier<E>`) and general `Event` modifiers written by users
  * without generics, while keeping contextual typing on `$event`.
  */
-export type ModifierInput<E = Event> =
-  | EventModifier<E>
-  | ((next: EventHandler<any>, context: ModifierContext) => EventHandler<E>);
+export type ModifierInput<E = Event> = (
+  next: EventHandler<any>,
+  context: ModifierContext,
+) => EventHandler<E>;
 
 /** A modifier that preserves whatever concrete event or payload flows through it. */
 export type GenericEventModifier = <E = Event>(

@@ -3,7 +3,7 @@ import type { ExtensionAPI } from 'typescript/vscode';
 import { createMapperContribution } from '@auwla/jsx-plus/editor';
 import { findMapperPackage } from './mapper-package';
 import { registerCss } from './css';
-import { registerEvents } from './events';
+import { registerEvents, registerEventCompletionMiddleware } from './events';
 import { registerTags } from './tags';
 
 /** The VS Code provider that exposes TypeScript's content-mapper API. */
@@ -53,7 +53,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     output.appendLine('Registered the .auwla content-mapper contribution.');
 
     if (typeof api.registerLspMiddleware === 'function') {
-      registerTags(context, { registerLspMiddleware: api.registerLspMiddleware.bind(api) });
+      const middlewareApi = { registerLspMiddleware: api.registerLspMiddleware.bind(api) };
+      registerTags(context, middlewareApi);
+      registerEventCompletionMiddleware(context, middlewareApi);
     }
 
     // The extension can expose the registration API while running an older
