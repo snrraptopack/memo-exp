@@ -13,6 +13,8 @@ Finds every place that changes state and makes the UI update after it.
 | `plan.ts` | Groups graph write sites by native assignment/update/loop operation and binding identity; identifies readonly targets |
 | `dom.ts` | Preserves native operations and their results, bumps local versions, marks pending commits and preserves const errors |
 | `dom.test.ts` | Executes compiled modules to verify write semantics, scope, per-instance state and site replay |
+| `handler-values.ts` | Refuses an event attribute given a change instead of a function (below, "A handler is a function") |
+| `handler-values.test.ts` | The error and its place, every form a change is written in, a component's `on…` prop, and the functions left alone |
 | `mutations.ts` | Emits direct member-store targets and delete notifications; replay uses silent versions |
 | `mutations.test.ts` | Native computed-key order, receiver/logical semantics, partial patterns and member loop targets |
 | `receivers.ts` | Plans and emits this/private/super store targets with lexical class access |
@@ -556,9 +558,15 @@ without `await`, an async expression body, `for await`, and a callback that thro
   an effect body, a callback ref, a helper called from them, a `setTimeout`
   callback. `capturesOf(fn)` lists the outer bindings it reassigns. Mutation sites
   come from `core/resolve/`.
-- **Any expression is a valid handler**: an arrow, a function name, a member
+- **Any expression that gives a function is a valid handler**: an arrow, a function name, a member
   (`onClick={actions.go}`) or a call result (`onClick={make()}`, evaluated at
   render). The old compiler rejected the last two.
+- **A handler is a function.** `onClick={open = !open}` is evaluated as the component renders, like any
+  attribute's value: it changes `open`, so the component renders again and changes it again, and the page
+  stands still with no error. `handler-values.ts` refuses it (`AW-C004`) for every `on…` attribute of an
+  element or a component, also as `count++`, `ready && (open = true)` or in a conditional. An assignment
+  whose right side is a function, or a call that may give one (`save ??= makeSave()`), stays. In `.auwla`,
+  `@click={open = !open}` is right, as JSX+ makes the function.
 - **Every method call on state is a possible mutation**, so the state's readers
   update after it. `optimize/methods.ts` _(planned)_ may say a call does not
   mutate (`items.map`, `items.slice`), which skips that update. A method not on

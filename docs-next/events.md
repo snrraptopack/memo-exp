@@ -45,6 +45,19 @@ when the button is clicked.
 The `.auwla` shorthand for an expression uses parentheses, as in
 `onClick=(() => remove(task.id))`.
 
+`onClick` takes a function. A change written there by itself would be made while
+the component renders, so the build refuses it. In `.auwla`,
+[`@click`](./event-modifiers.md) takes the change itself:
+
+```auwla
+// Not like this
+<button onClick={open = !open}>"Menu"</button>
+
+// Like this
+<button @click={open = !open}>"Menu"</button>
+<button onClick={() => { open = !open; }}>"Menu"</button>
+```
+
 ## Form inputs
 
 Show a value with `value` (or `checked` for checkboxes), and update your variable

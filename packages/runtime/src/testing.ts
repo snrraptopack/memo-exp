@@ -13,3 +13,4 @@ export { noteRenderReadiness } from './render-readiness';
 // Internal helpers runtime tests drive directly, no longer on the public entry (2026-11-18).
 export { refAssign } from './refs';
 export { registerEffect } from './effect';
+export { installComponentHooks } from './components';

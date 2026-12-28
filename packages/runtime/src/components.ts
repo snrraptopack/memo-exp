@@ -176,8 +176,11 @@ export interface ComponentHooks {
 }
 let hooks: ComponentHooks | null = null;
 
-export function installComponentHooks(installed: ComponentHooks): void {
+/** Takes the hooks of a development build, or none, and gives those there were, so a test can put them back. */
+export function installComponentHooks(installed: ComponentHooks | null): ComponentHooks | null {
+  const before = hooks;
   hooks = installed;
+  return before;
 }
 
 /**
