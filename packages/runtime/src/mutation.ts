@@ -18,6 +18,8 @@ import { isBuilding, isEffectInvocation } from './build-scope';
 import { tracking, untracked } from './computation';
 
 const arrayIsArray = Array.isArray;
+const objectProto = Object.prototype;
+const arrayProto = Array.prototype;
 
 interface Root {
   readonly read: () => unknown;
@@ -699,36 +701,127 @@ function snapshot(object: object): unknown[] {
   }
 }
 
+function isPlainSnapshotObject(object: object, proto: unknown): boolean {
+  return (proto === objectProto || proto === arrayProto) && !ArrayBuffer.isView(object);
+}
+
 function readSnapshot(object: object): unknown[] {
-  const result: unknown[] = [object, Object.getPrototypeOf(object)];
-  if (object instanceof Map) {
-    result.push('map', object.size);
-    Map.prototype.forEach.call(object, (value: unknown, key: unknown) => result.push(key, value));
-  } else if (object instanceof Set) {
-    result.push('set', object.size);
-    Set.prototype.forEach.call(object, (item: unknown) => result.push(item));
-  } else if (object instanceof Date) {
-    result.push(Date.prototype.getTime.call(object));
-  } else if (ArrayBuffer.isView(object)) {
-    const bytes = new Uint8Array(object.buffer, object.byteOffset, object.byteLength);
-    result.push(bytes.length, ...bytes);
-  } else if (object instanceof ArrayBuffer) {
-    result.push(object.byteLength, ...new Uint8Array(object));
-  } else if (object instanceof WeakMap || object instanceof WeakSet) {
-    // Its entries cannot be listed, so an edit cannot be seen: a call that reaches one
-    // may have made one, and a new object here never compares equal. Not during a
-    // render, where `cache.set(key, compute())` fills a cache and reporting would loop.
-    result.push(isBuilding() && !isEffectInvocation() ? null : {});
+  const proto = Object.getPrototypeOf(object);
+  const result: unknown[] = [object, proto];
+  if (!isPlainSnapshotObject(object, proto)) {
+    if (object instanceof Map) {
+      result.push('map', object.size);
+      Map.prototype.forEach.call(object, (value: unknown, key: unknown) => result.push(key, value));
+    } else if (object instanceof Set) {
+      result.push('set', object.size);
+      Set.prototype.forEach.call(object, (item: unknown) => result.push(item));
+    } else if (object instanceof Date) {
+      result.push(Date.prototype.getTime.call(object));
+    } else if (ArrayBuffer.isView(object)) {
+      const bytes = new Uint8Array(object.buffer, object.byteOffset, object.byteLength);
+      result.push(bytes.length, ...bytes);
+    } else if (object instanceof ArrayBuffer) {
+      result.push(object.byteLength, ...new Uint8Array(object));
+    } else if (object instanceof WeakMap || object instanceof WeakSet) {
+      // Its entries cannot be listed, so an edit cannot be seen: a call that reaches one
+      // may have made one, and a new object here never compares equal. Not during a
+      // render, where `cache.set(key, compute())` fills a cache and reporting would loop.
+      result.push(isBuilding() && !isEffectInvocation() ? null : {});
+    }
   }
   const keys = Reflect.ownKeys(object);
   result.push(keys.length);
-  for (const key of keys) {
+  for (let index = 0; index < keys.length; index++) {
+    const key = keys[index]!;
     const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
     result.push(key, descriptor.enumerable, descriptor.configurable);
     if ('value' in descriptor) result.push(descriptor.writable, descriptor.value);
     else result.push(descriptor.get, descriptor.set);
   }
   return result;
+}
+
+/**
+ * Compare `object` against its `prior` snapshot without allocating a replacement
+ * snapshot when a plain object or array is unchanged. When `descend` is provided,
+ * also visits child object references in the same single descriptor pass.
+ */
+function checkBaseline(
+  object: object,
+  prior: readonly unknown[],
+  changed: Set<object>,
+  descend: ((child: unknown) => void) | null,
+): void {
+  try {
+    const proto = Object.getPrototypeOf(object);
+    if (prior[0] === object && prior[1] === proto && isPlainSnapshotObject(object, proto)) {
+      const keys = Reflect.ownKeys(object);
+      const expectedLength = 3 + keys.length * 5;
+      let same = prior.length === expectedLength && prior[2] === keys.length;
+      for (let index = 0, pos = 3; index < keys.length; index++, pos += 5) {
+        const key = keys[index]!;
+        const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
+        if (same) {
+          if (key !== prior[pos] || descriptor.enumerable !== prior[pos + 1] || descriptor.configurable !== prior[pos + 2]) {
+            same = false;
+          } else if ('value' in descriptor) {
+            if (descriptor.writable !== prior[pos + 3] || !Object.is(descriptor.value, prior[pos + 4])) {
+              same = false;
+            }
+          } else if (typeof prior[pos + 3] === 'boolean' || descriptor.get !== prior[pos + 3] || descriptor.set !== prior[pos + 4]) {
+            same = false;
+          }
+        }
+        if (descend !== null && 'value' in descriptor) {
+          descend(descriptor.value);
+        }
+      }
+      if (!same) {
+        changed.add(object);
+        baselines.set(object, snapshot(object));
+      }
+      return;
+    }
+  } catch {
+    // Reflection threw (e.g. a revoked or hostile proxy): match `snapshot()`'s `[object]` fallback.
+    if (prior.length !== 1 || prior[0] !== object) {
+      changed.add(object);
+      baselines.set(object, [object]);
+    }
+    return;
+  }
+
+  const after = snapshot(object);
+  if (differs(prior, after)) {
+    changed.add(object);
+    baselines.set(object, after);
+  }
+  if (descend !== null) {
+    descendInto(object, descend);
+  }
+}
+
+/** Visit child values of `object` via descriptors (and Map/Set entries) without invoking getters. */
+function descendInto(object: object, descend: (child: unknown) => void): void {
+  try {
+    if (object instanceof Map) {
+      Map.prototype.forEach.call(object, (item: unknown, entry: unknown) => {
+        descend(entry);
+        descend(item);
+      });
+    } else if (object instanceof Set) {
+      Set.prototype.forEach.call(object, (item: unknown) => {
+        descend(item);
+      });
+    }
+    const keys = Reflect.ownKeys(object);
+    for (let index = 0; index < keys.length; index++) {
+      const descriptor = Object.getOwnPropertyDescriptor(object, keys[index]!)!;
+      if ('value' in descriptor) descend(descriptor.value);
+    }
+  } catch {
+    // Unreadable object: leave as a leaf.
+  }
 }
 
 interface Observation { finish<T>(result: T): T; recover(): void }
@@ -838,7 +931,7 @@ class CompiledCall {
   private since: number;
 
   constructor(
-    private readonly reads: readonly (() => unknown)[],
+    readonly reads: readonly (() => unknown)[],
     private readonly notify: readonly (() => void)[],
     private readonly state: MutationStore,
   ) {
@@ -1131,17 +1224,112 @@ function checkTouchable(): void {
   }
 }
 
+/**
+ * When the touchable registry is small, checking it directly is O(touchable) and avoids
+ * touching large non-touchable component graphs (such as 10k local rows alongside one SDK).
+ * Once the registry grows past this threshold in a mounted app, checking only touchable
+ * objects reachable from live roots avoids scanning unmounted/cached datasets.
+ */
+const SMALL_TOUCHABLE_LIMIT = 64;
+
+function hasLiveRoots(): boolean {
+  if (sharedRoots.size > 0) return true;
+  for (let index = 0; index < liveRuntimes.length; index++) {
+    const store = liveRuntimes[index]!.state.extensions.get('aw:mutation-roots') as RootStore | undefined;
+    if (store !== undefined && store.entities.size > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Walk `rootValue` once with `seen`, comparing every reachable touchable object against its
+ * baseline in a single descriptor pass. Non-touchable containers are still traversed so a
+ * touchable child held inside a local wrapper is checked.
+ */
+function checkReachableTouchables(rootValue: unknown, seen: Set<object>, changed: Set<object>): void {
+  const visit = (value: unknown): void => {
+    if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return;
+    const target = proxyTargets.get(value);
+    if (target !== undefined) {
+      visit(target);
+      return;
+    }
+    if (seen.has(value)) return;
+    if (isRefNode(value) || isHandle(value) || hostObject(value)) return;
+    seen.add(value);
+    const prior = baselines.get(value);
+    if (prior !== undefined) {
+      checkBaseline(value, prior, changed, visit);
+      return;
+    }
+    if (value instanceof WeakMap || value instanceof WeakSet) return;
+    descendInto(value, visit);
+  };
+  visit(rootValue);
+}
+
 /** The touchable objects whose contents differ from their snapshots, which now follow them. */
 function changedTouchable(): Set<object> {
-  for (const read of foreignSources) for (const value of read()) makeTouchable(value);
+  const sourceValues: unknown[] = [];
+  for (let index = 0; index < foreignSources.length; index++) {
+    const values = foreignSources[index]!();
+    for (let item = 0; item < values.length; item++) {
+      const value = values[item];
+      makeTouchable(value);
+      sourceValues.push(value);
+    }
+  }
   const changed = new Set<object>();
-  for (const reference of touchable) {
-    const object = reference.deref();
-    if (object === undefined) continue;
-    const after = snapshot(object);
-    if (differs(baselines.get(object)!, after)) {
-      changed.add(object);
-      baselines.set(object, after);
+  if (touchable.size <= SMALL_TOUCHABLE_LIMIT || !hasLiveRoots()) {
+    for (const reference of touchable) {
+      const object = reference.deref();
+      if (object === undefined) {
+        touchable.delete(reference);
+        continue;
+      }
+      checkBaseline(object, baselines.get(object)!, changed, null);
+    }
+  } else {
+    const seen = new Set<object>();
+    for (let index = 0; index < liveRuntimes.length; index++) {
+      const runtime = liveRuntimes[index]!;
+      const store = runtime.state.extensions.get('aw:mutation-roots') as RootStore | undefined;
+      if (store !== undefined) {
+        for (const slots of store.entities.values()) {
+          for (let s = 0; s < slots.length; s++) {
+            const root = slots[s]!.root;
+            if (root !== null) checkReachableTouchables(readRoot(root), seen, changed);
+          }
+        }
+      }
+      const mutations = runtime.state.extensions.get('aw:mutations') as MutationStore | undefined;
+      if (mutations !== undefined) {
+        const calls = mutations.compiled;
+        for (let c = 0; c < calls.length; c++) {
+          const reads = calls[c]!.reads;
+          for (let r = 0; r < reads.length; r++) {
+            checkReachableTouchables(untracked(reads[r]!), seen, changed);
+          }
+        }
+      }
+    }
+    for (const reference of sharedRoots) {
+      const owner = reference.deref();
+      if (owner === undefined) {
+        sharedRoots.delete(reference);
+        continue;
+      }
+      const shared = rootsOfShared.get(owner);
+      if (shared !== undefined) {
+        for (let r = 0; r < shared.length; r++) {
+          checkReachableTouchables(readRoot(shared[r]!), seen, changed);
+        }
+      }
+    }
+    if (shownOwners.size > 0) {
+      for (let index = 0; index < sourceValues.length; index++) {
+        checkReachableTouchables(sourceValues[index], seen, changed);
+      }
     }
   }
   for (const object of changed) makeTouchable(object);
