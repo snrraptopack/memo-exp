@@ -774,7 +774,8 @@ function checkBaseline(
           }
         }
         if (descend !== null && 'value' in descriptor) {
-          descend(descriptor.value);
+          const val = descriptor.value;
+          if (val !== null && (typeof val === 'object' || typeof val === 'function')) descend(val);
         }
       }
       if (!same) {
@@ -1129,25 +1130,45 @@ function walkTouchable(value: object): void {
   // its proxy again is not walked again. What is handed is followed every time, and so is the
   // target of a proxy that is handed.
   const seen = new Set<object>();
-  const handed = new Set<object>([value]);
-  const visit: Visit = (object) => {
-    // Before anything else reads it: even `instanceof` runs a proxy's `getPrototypeOf` trap.
-    const target = proxyTargets.get(object);
+  const walkOne = (object: unknown, forceFollow: boolean): void => {
+    if (!isObject(object) || seen.has(object)) return;
+    const target = hasProxyTargets ? proxyTargets.get(object) : undefined;
     if (target !== undefined) {
-      if (handed.has(object)) handed.add(target);
-      reachable(target, visit, seen);
-      return false;
+      seen.add(object);
+      walkOne(target, forceFollow);
+      return;
     }
-    if (object instanceof WeakMap || object instanceof WeakSet || hostObject(object)) return false;
-    if (handed.has(object)) {
-      if (typeof object !== 'function' && !baselines.has(object)) register(object);
-      return true;
+    if (isRefNode(object) || isHandle(object)) return;
+    seen.add(object);
+    if (object instanceof WeakMap || object instanceof WeakSet || hostObject(object)) return;
+    const isFn = typeof object === 'function';
+    const alreadyKnown = !isFn && baselines.has(object);
+    if (!forceFollow && (isFn || alreadyKnown)) return;
+    if (!isFn && !alreadyKnown) {
+      // Register snapshot and descend into its children in a single descriptor pass.
+      const snap = snapshot(object);
+      baselines.set(object, snap);
+      const reference = new WeakRef(object);
+      touchable.add(reference);
+      forgetTouchable.register(object, reference);
+      try {
+        const proto = snap[1];
+        if (snap.length >= 3 && isPlainSnapshotObject(object, proto)) {
+          for (let pos = 3; pos < snap.length; pos += 5) {
+            if (typeof snap[pos + 3] === 'boolean') {
+              const child = snap[pos + 4];
+              if (child !== null && (typeof child === 'object' || typeof child === 'function')) walkOne(child, false);
+            }
+          }
+          return;
+        }
+      } catch {
+        return;
+      }
     }
-    if (typeof object === 'function' || baselines.has(object)) return false;
-    register(object);
-    return true;
+    descendInto(object, (child) => walkOne(child, false));
   };
-  reachable(value, visit, seen);
+  walkOne(value, true);
 }
 
 /**
@@ -1159,13 +1180,6 @@ function hostObject(object: object): boolean {
   if (object === globalThis) return true;
   const node = (globalThis as { Node?: abstract new () => object }).Node;
   return typeof node === 'function' && object instanceof node;
-}
-
-function register(object: object): void {
-  baselines.set(object, snapshot(object));
-  const reference = new WeakRef(object);
-  touchable.add(reference);
-  forgetTouchable.register(object, reference);
 }
 
 /**
@@ -1253,9 +1267,12 @@ function hasLiveRoots(): boolean {
 /** The touchable objects whose contents differ from their snapshots, which now follow them. */
 function changedTouchable(): Set<object> {
   const sourceValues: unknown[] = [];
+  const checkSourcesViaVisit = shownOwners.size > 0 && touchable.size > SMALL_TOUCHABLE_LIMIT && hasLiveRoots();
   for (const read of foreignSources) {
     for (const value of read()) {
-      makeTouchable(value);
+      if (!checkSourcesViaVisit || !isObject(value) || !baselines.has(value)) {
+        makeTouchable(value);
+      }
       sourceValues.push(value);
     }
   }
@@ -1270,13 +1287,19 @@ function changedTouchable(): Set<object> {
     const seen = new Set<object>();
     const visit = (value: unknown): void => {
       if (!isObject(value)) return;
-      const target = proxyTargets.get(value);
-      if (target !== undefined) return visit(target);
-      if (seen.has(value) || isRefNode(value) || isHandle(value) || hostObject(value)) return;
+      if (hasProxyTargets) {
+        const target = proxyTargets.get(value);
+        if (target !== undefined) return visit(target);
+      }
+      if (seen.has(value)) return;
       seen.add(value);
       const prior = baselines.get(value);
-      if (prior !== undefined) checkBaseline(value, prior, changed, visit);
-      else if (!(value instanceof WeakMap || value instanceof WeakSet)) descendInto(value, visit);
+      if (prior !== undefined) {
+        checkBaseline(value, prior, changed, visit);
+        return;
+      }
+      if (isRefNode(value) || isHandle(value) || hostObject(value)) return;
+      if (!(value instanceof WeakMap || value instanceof WeakSet)) descendInto(value, visit);
     };
     for (const runtime of liveRuntimes) {
       const store = runtime.state.extensions.get('aw:mutation-roots') as RootStore | undefined;
@@ -1559,6 +1582,7 @@ function registerArguments(args: readonly unknown[], handed: readonly number[] |
  * finds it, or runs a trap the program wrote, which reports its own edits as compiled code does.
  * A proxy foreign code made is inspected like any object, so its traps run, as reading it must.
  */
+let hasProxyTargets = false;
 const proxyTargets = new WeakMap<object, object>();
 
 const NativeProxy = Proxy;
@@ -1571,7 +1595,10 @@ const nativeRevocable = Proxy.revocable;
  */
 export function constructedProxy(constructor: unknown, ...args: unknown[]): unknown {
   const made = intrinsicConstruct(constructor as new (...args: unknown[]) => unknown, args) as object;
-  if (constructor === NativeProxy) proxyTargets.set(made, args[0] as object);
+  if (constructor === NativeProxy) {
+    hasProxyTargets = true;
+    proxyTargets.set(made, args[0] as object);
+  }
   return made;
 }
 
@@ -1589,7 +1616,10 @@ export function methodOf(receiver: unknown, key: PropertyKey): FoundCallee {
  */
 export function calledRevocable(found: FoundCallee, ...args: unknown[]): unknown {
   const made = intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args);
-  if (found.method === nativeRevocable) proxyTargets.set((made as { proxy: object }).proxy, args[0] as object);
+  if (found.method === nativeRevocable) {
+    hasProxyTargets = true;
+    proxyTargets.set((made as { proxy: object }).proxy, args[0] as object);
+  }
   return made;
 }
 

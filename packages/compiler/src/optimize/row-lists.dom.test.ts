@@ -1475,3 +1475,56 @@ it('keeps a compiled row for a component that waits for nothing, where the page 
     }` }, { resolveImport: () => false });
   expect(code).toContain('_Row_row');
 });
+
+it.each([true, false])('lowers nested element row lists and preserves cell identity and updates (optimize: %s)', async (optimize) => {
+  const source = `
+    export function App() {
+      let rows = [
+        { id: 1, active: false, cells: [{ id: 'a', text: '1a' }, { id: 'b', text: '1b' }] },
+        { id: 2, active: false, cells: [{ id: 'a', text: '2a' }, { id: 'b', text: '2b' }] },
+      ];
+      return (
+        <div
+          onClick={() => {
+            rows = [
+              { id: 1, active: true, cells: [{ id: 'a', text: '1a*' }, { id: 'b', text: '1b' }] },
+              { id: 2, active: false, cells: [{ id: 'b', text: '2b' }, { id: 'c', text: '2c' }] },
+            ];
+          }}
+        >
+          <table><tbody>
+            {rows.map((r) => (
+              <tr key={r.id} class={r.active ? 'on' : 'off'}>
+                {r.cells.map((c) => <td key={c.id}>{c.text}</td>)}
+              </tr>
+            ))}
+          </tbody></table>
+        </div>
+      );
+    }
+  `;
+  if (optimize) {
+    const code = compileModules({ './App.tsx': source }, { resolveImport: () => false })['./App.tsx']!;
+    expect((code.match(/createRowList\(/g) ?? []).length).toBe(2);
+    expect(code).not.toContain('createRowCache');
+    const serverCode = compileModules({ './App.tsx': source }, { routedEnvironment: 'server', resolveImport: () => false })['./App.tsx']!;
+    expect(serverCode).toContain('viewRowList');
+  }
+  const { host } = await mount(source, optimize);
+  const firstRow = host.querySelector('tr')!;
+  const firstCell = firstRow.querySelector('td')!;
+  const secondRowCellB = host.querySelectorAll('tr')[1]!.querySelectorAll('td')[1]!;
+  expect(host.querySelectorAll('td').length).toBe(4);
+  expect(firstCell.textContent).toBe('1a');
+
+  host.querySelector('div')!.dispatchEvent(new Event('click'));
+  const trs = host.querySelectorAll('tr');
+  expect(trs[0]).toBe(firstRow);
+  expect(trs[0]!.className).toBe('on');
+  expect(trs[0]!.querySelector('td')).toBe(firstCell);
+  expect(firstCell.textContent).toBe('1a*');
+  const row2Cells = trs[1]!.querySelectorAll('td');
+  expect(row2Cells[0]).toBe(secondRowCellB);
+  expect(row2Cells[0]!.textContent).toBe('2b');
+  expect(row2Cells[1]!.textContent).toBe('2c');
+});

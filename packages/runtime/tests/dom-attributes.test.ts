@@ -1,5 +1,6 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
+import { setStyleValue } from '../src/dom-values';
 import { setAttributeValue } from '../src/setters';
 
 const document = new Window().document as unknown as Document;
@@ -26,4 +27,30 @@ it('retains HTML presence booleans and textual true for other attributes', () =>
   expect(element.getAttribute('data-ready')).toBe('true');
   setAttributeValue(element, 'data-ready', false);
   expect(element.hasAttribute('data-ready')).toBe(false);
+});
+
+it('diffs single-key, multi-key, cssText and cleared style values accurately', () => {
+  const element = document.createElement('div');
+  setStyleValue(element, { transform: 'translateX(10px)' });
+  expect(element.style.getPropertyValue('transform')).toBe('translateX(10px)');
+  setStyleValue(element, { transform: 'translateX(20px)' });
+  expect(element.style.getPropertyValue('transform')).toBe('translateX(20px)');
+  setStyleValue(element, { opacity: 0.5 });
+  expect(element.style.getPropertyValue('transform')).toBe('');
+  expect(element.style.getPropertyValue('opacity')).toBe('0.5');
+  setStyleValue(element, { marginTop: 12, '--accent': 'red', zIndex: 3 });
+  expect(element.style.getPropertyValue('opacity')).toBe('');
+  expect(element.style.getPropertyValue('margin-top')).toBe('12px');
+  expect(element.style.getPropertyValue('--accent')).toBe('red');
+  expect(element.style.getPropertyValue('z-index')).toBe('3');
+  setStyleValue(element, { marginTop: 12 });
+  expect(element.style.getPropertyValue('margin-top')).toBe('12px');
+  expect(element.style.getPropertyValue('--accent')).toBe('');
+  setStyleValue(element, 'color: blue;');
+  expect(element.style.cssText).toContain('blue');
+  setStyleValue(element, { transform: 'scale(2)' });
+  expect(element.style.getPropertyValue('color')).toBe('');
+  expect(element.style.getPropertyValue('transform')).toBe('scale(2)');
+  setStyleValue(element, null);
+  expect(element.style.getPropertyValue('transform')).toBe('');
 });
