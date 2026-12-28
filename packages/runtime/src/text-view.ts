@@ -172,8 +172,8 @@ export interface TextPage {
   again: boolean;
   /** The components made for suspended content that is not shown yet, to end when it crashes. */
   made: ComponentView[] | null;
-  /** Active component setup/derivation wait collector (`ComponentView.build`). */
-  onWait: ((check: () => boolean) => void) | null;
+  /** Active component setup/derivation wait receiver (`ComponentView.build`). */
+  waitReceiver: { addWait(check: () => boolean): void } | null;
 }
 
 /** Writes the page of `runtime` as text from here on. */
@@ -181,7 +181,7 @@ export function openTextPage(
   runtime: ApplicationRuntime, printer: TextPrinter, markers: boolean, numbers: TextNumbers | undefined,
 ): TextPage {
   const { state } = runtime;
-  return state.text = { printer, markers, state, tracking: textReads(), numbers, round: 0, opened: 0, nested: 0, clock: 0, writer: null, reads: null, again: false, made: null, onWait: null };
+  return state.text = { printer, markers, state, tracking: textReads(), numbers, round: 0, opened: 0, nested: 0, clock: 0, writer: null, reads: null, again: false, made: null, waitReceiver: null };
 }
 
 /** The root component as a text view, or null when the component has no text program. */
@@ -1065,7 +1065,7 @@ class SuspendEntry implements TextEntry {
   private attempt(): string | null {
     const { page } = this;
     const around = page.made;
-    const prevOnWait = page.onWait;
+    const prevWaitReceiver = page.waitReceiver;
     const made: ComponentView[] = page.made = [];
     // No frame of the content's is used again.
     const restore = captureBuildScope(false);
@@ -1079,7 +1079,7 @@ class SuspendEntry implements TextEntry {
       return null;
     } finally {
       page.made = around;
-      page.onWait = prevOnWait;
+      page.waitReceiver = prevWaitReceiver;
     }
   }
 
@@ -1506,7 +1506,7 @@ export class TextView extends TextNode {
    */
   calls(): TextSite {
     if (this.flatActive) {
-      const pool = this.scratchSites ??= [];
+      const pool = this.scratchSites!;
       const index = this.scratchCount++;
       return pool[index] ??= new TextSite();
     }
@@ -1514,7 +1514,8 @@ export class TextView extends TextNode {
   }
 
   override gave<T>(site: TextSite, value: T): T {
-    site.gave(value);
+    site.value = value;
+    site.known = true;
     if (!this.flatActive) {
       (this.left ??= new Left()).sites.push(site);
     }
@@ -1537,6 +1538,7 @@ export class TextView extends TextNode {
     this.left = null;
     this.from = from;
     this.scratchCount = 0;
+    this.scratchSites ??= [];
     this.flatActive = true;
     let html: string | null;
     try {
@@ -2152,23 +2154,19 @@ export class TextView extends TextNode {
       const { scope } = slot;
       const items = listOf(given, from);
       const namespace = this.within(k);
-      const owner = ownerIn(this.owner, namespace);
       if (flat !== null && plan === null) {
         plan = page.printer.plan(flat.template, flat.svg ? 'svg' : namespace);
         suffix = `${plan.roots[0]!}-->`;
       }
 
       const kept = slot.rows === null ? null : new KeptRows(slot.rows);
-      const rows: TextRow[] = [];
       const head = scope?.first('r');
-      // The index of the row just written, when it holds no instance (`NEXT_ROW`).
+      const length = readListLength(items);
+      let startIndex = 0;
       let last = -1;
       let html = '';
-      const length = readListLength(items);
-      const numbers = slot.rows === null || scope === undefined ? null : new RowNumbers(slot.rows, scope, '', length);
-      let startIndex = 0;
-      // Fast path for fresh flat-printed row lists (the common SSR initial render): hoists
-      // `flatActive` + try/finally outside the loop instead of calling `flatly()` per row.
+      let rows: TextRow[] | null = null;
+      let owner: RenderOwner | null = null;
       if (flat !== null && kept === null && capture === null && length > 0) {
         const flatRow = flat as FlatRow;
         const flatPlan = plan!;
@@ -2179,23 +2177,37 @@ export class TextView extends TextNode {
         this.left = null;
         this.from = 0;
         this.scratchCount = 0;
+        this.scratchSites ??= [];
         this.flatActive = true;
         try {
-          for (let index = 0; index < length; index++) {
-            if (!from && !(index in items)) continue;
-            const item = items[index];
-            const itemKey = key === null ? undefined : key(item, index);
-            if (this.scratchCount !== 0) this.scratchCount = 0;
-            const written = flatRow.print(flatPlan, item, index);
-            if (written === null) {
-              startIndex = index;
-              bailedItemKey = itemKey;
-              bailed = true;
-              break;
-            }
-            if (head === undefined) {
+          if (head === undefined) {
+            for (let index = 0; index < length; index++) {
+              if (!from && !(index in items)) continue;
+              const item = items[index];
+              const itemKey = key === null ? undefined : key(item, index);
+              this.scratchCount = 0;
+              const written = flatRow.print(flatPlan, item, index);
+              if (written === null) {
+                startIndex = index;
+                bailedItemKey = itemKey;
+                bailed = true;
+                break;
+              }
               html += written;
-            } else {
+            }
+          } else {
+            for (let index = 0; index < length; index++) {
+              if (!from && !(index in items)) continue;
+              const item = items[index];
+              const itemKey = key === null ? undefined : key(item, index);
+              this.scratchCount = 0;
+              const written = flatRow.print(flatPlan, item, index);
+              if (written === null) {
+                startIndex = index;
+                bailedItemKey = itemKey;
+                bailed = true;
+                break;
+              }
               html += (last === index - 1 && last !== -1 && oneNode ? NEXT_ROW : `${head}${index}${suffix}`) + written;
               last = oneNode ? index : -1;
               wroteFlat = true;
@@ -2219,12 +2231,14 @@ export class TextView extends TextNode {
             pool[i] = new TextSite();
           }
         }
+        owner = ownerIn(this.owner, namespace);
+        rows = [];
         const item = items[startIndex];
         const values = [item, startIndex];
         const reads = pauseReads(page.tracking);
         const { opened, nested } = page;
         const left = this.left;
-        const make = () => new ProgramEntry(program!, values, owner, page, left);
+        const make = () => new ProgramEntry(program!, values, owner!, page, left);
         const entry = scope === undefined ? make() : scope.build(`r${startIndex}`, make, last !== -1 && last === startIndex - 1);
         const row: TextRow = { identity: identityOf(bailedItemKey, startIndex), number: startIndex, program: null, entry };
         page.nested = nested + page.opened - opened;
@@ -2235,6 +2249,9 @@ export class TextView extends TextNode {
         rows.push(row);
         startIndex++;
       }
+      if (rows === null) rows = [];
+      if (owner === null) owner = ownerIn(this.owner, namespace);
+      const numbers = slot.rows === null || scope === undefined ? null : new RowNumbers(slot.rows, scope, '', length);
       for (let index = startIndex; index < length; index++) {
         if (!from && !(index in items)) continue;
         const item = items[index];
@@ -2413,7 +2430,7 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   private openedAt = 0;
   private waiting: (() => boolean)[] | null = null;
   private waitAdded = 0;
-  private prevOnWait: ((check: () => boolean) => void) | null = null;
+  private prevWaitReceiver: { addWait(check: () => boolean): void } | null = null;
 
   constructor(
     readonly id: string, readonly parent: string | null, page: TextPage, readonly namespace: 'html' | 'svg' | undefined,
@@ -2490,22 +2507,24 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
     return this.edited;
   }
 
+  addWait(check: () => boolean): void {
+    this.waitAdded++;
+    (this.waiting ??= []).push(check);
+  }
+
   private build(): void {
     this.building = true;
     this.openedAt = this.page.opened;
     this.waitAdded = 0;
-    this.prevOnWait = this.page.onWait;
-    this.page.onWait = (check) => {
-      this.waitAdded++;
-      (this.waiting ??= []).push(check);
-    };
+    this.prevWaitReceiver = this.page.waitReceiver;
+    this.page.waitReceiver = this;
   }
 
   /** Prints: from here on a write of its state, from a child or a site, makes it out of date. */
   write(print: () => string): void {
     this.building = false;
-    this.page.onWait = this.prevOnWait;
-    this.prevOnWait = null;
+    this.page.waitReceiver = this.prevWaitReceiver;
+    this.prevWaitReceiver = null;
     if (this.page.opened - this.openedAt > this.waitAdded) this.waited = true;
     if (this.waiting !== null) {
       let keep = 0;
@@ -2529,8 +2548,8 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   /** A component with nothing to evaluate. */
   fixed(html: string): void {
     this.building = false;
-    this.page.onWait = this.prevOnWait;
-    this.prevOnWait = null;
+    this.page.waitReceiver = this.prevWaitReceiver;
+    this.prevWaitReceiver = null;
     this.html = html;
   }
 
@@ -2547,7 +2566,7 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   override release(): void {
     super.release();
     this.waiting = null;
-    this.prevOnWait = null;
+    this.prevWaitReceiver = null;
   }
 
   override finish(errors: unknown[]): void {
