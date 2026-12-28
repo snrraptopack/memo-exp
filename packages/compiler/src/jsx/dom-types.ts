@@ -139,10 +139,11 @@ type Common<T> = JSX.IntrinsicAttributes &
      */
     leave?: string | ((element: T) => unknown) | null | false;
     /**
-     * Render only the rows near the viewport on native hosts (Lynx `<list>`). Ignored in browsers,
-     * which lay out the container normally.
+     * In a phone's app: run as the person pulls this box down at its top, for what is new. The sign
+     * for it stays until the promise that this gives is done. The box scrolls (`overflow-y: auto`).
+     * A browser never runs it.
      */
-    virtualize?: boolean;
+    onRefresh?: () => unknown;
     role?: string;
     [attribute: `data-${string}`]: Scalar;
     [attribute: `aria-${string}`]: Scalar;
@@ -171,7 +172,18 @@ type HTMLAttributes<T> = Common<T> &
     property?: T extends HTMLMetaElement ? string : never;
     'accept-charset'?: T extends HTMLFormElement ? string : never;
     popovertarget?: T extends HTMLButtonElement | HTMLInputElement ? string : never;
-  };
+  } & (T extends HTMLMenuElement ? {
+    /** The name of a window's menu, for a `<menu>` in `<head>`. */
+    label?: string;
+  } : {});
+
+/** An item of a window's menu: `<menuitem label="New" shortcut="CmdOrCtrl+N" onSelect={…} />` in a `<menu label="File">` in `<head>`. */
+interface MenuItemAttributes extends JSX.IntrinsicAttributes {
+  label: string;
+  shortcut?: string;
+  disabled?: boolean;
+  onSelect?: () => unknown;
+}
 
 type SVGPresentationAttributes = {
   [P in keyof CSSProperties as P extends string ? P | Hyphenated<P> : never]?: CSSProperties[P];
@@ -225,6 +237,8 @@ export type DOMIntrinsicElements = {
   [
     K in Exclude<keyof HTMLElementDeprecatedTagNameMap, keyof HTMLElementTagNameMap>
   ]: HTMLAttributes<HTMLElementDeprecatedTagNameMap[K]>;
+} & {
+  menuitem: MenuItemAttributes;
 } & {
   [K in Exclude<keyof SVGElementTagNameMap, keyof HTMLElementTagNameMap>]: SVGAttributes<
     SVGElementTagNameMap[K]

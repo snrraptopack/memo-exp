@@ -8,13 +8,13 @@ function Counter({ onIncrement }: { onIncrement: () => void }) {
   }
 
   return (
-    <View>
-      <Text>"Count {count}"</Text>
-      <Text>"Double {double}"</Text>
-      <View class="increment" onClick={increment} disabled={count >= 3}>
-        <Text>"Increment"</Text>
-      </View>
-    </View>
+    <div>
+      <span>"Count {count}"</span>
+      <span>"Double {double}"</span>
+      <button type="button" class="increment" onClick={increment} disabled={count >= 3}>
+        <span>"Increment"</span>
+      </button>
+    </div>
   );
 }
 
@@ -32,9 +32,9 @@ export function App() {
 
   return (
     <>
-      <View class="toggle" onClick={toggleFirst}>
-        <Text>"Toggle first counter"</Text>
-      </View>
+      <div class="toggle" onClick={toggleFirst}>
+        <span>"Toggle first counter"</span>
+      </div>
 
       <p id="press-count">"Total presses {presses}"</p>
 

@@ -4,7 +4,7 @@ import { weatherOf, type Mood } from '../weather';
 export function Orb({ mood, size }: { mood: Mood | null; size: number }) {
   const look = mood === null ? 'none' : weatherOf(mood).look;
   return (
-    <View class="orb {look}" style="width: {size}px; height: {size}px; border-radius: {size / 2}px;" />
+    <div class="orb {look}" style="width: {size}px; height: {size}px; border-radius: {size / 2}px;" />
   );
 }
 

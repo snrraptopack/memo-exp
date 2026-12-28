@@ -266,8 +266,10 @@ export class Field {
       return '';
     }
     const hasPadding = padTop !== undefined || padBottom !== undefined;
-    // A line, and an edge of a pixel above and below.
-    const height = hasPadding ? `calc(${isArea ? rows * 1.5 : 1.3}em + ${padTop ?? '2px'} + ${padBottom ?? '2px'} + 2px)` : '1.8em';
+    // A line, and an edge of a pixel above and below. Segoe UI's letters need 1.33. The desktop draws the box a pixel lower on
+    // some places of the page than on others, and the hint in it a pixel further down than what is typed, and cuts off
+    // what stands out: with less than this a "g" lost its tail.
+    const height = hasPadding ? `calc(${isArea ? rows * 1.5 : 1.4}em + ${padTop ?? '2px'} + ${padBottom ?? '2px'} + 2px)` : '1.8em';
     if (isAndroid() && !isArea && heightAtLeast !== true && !OWN_HEIGHT.test(this.node.getAttribute('style') ?? '')) {
       return `height: auto; min-height: ${height}; `;
     }

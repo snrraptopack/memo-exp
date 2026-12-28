@@ -110,7 +110,7 @@ afterEach(unstubAllGlobals);
 /** A page with a view on it, as a mounted app has. */
 function pageWithView() {
   const page = NativeNode.page(fakeElement('page') as never);
-  const view = NativeNode.element('view', 0);
+  const view = NativeNode.element('div', 0);
   page.appendChild(view);
   return { page, view };
 }
@@ -120,61 +120,67 @@ function fake(node: { element?: unknown }): FakeElement {
 }
 
 it('gives an element its scope classes, its authored class and the disabled class', () => {
-  const button = NativeNode.element('view', 0);
+  const button = NativeNode.element('div', 0);
   button.setAttribute('data-aw-s-ab-cd', '');
   button.className = 'add primary';
-  expect(fake(button).classes).toBe('aw-s-ab-cd add primary');
+  expect(fake(button).classes).toBe('aw-html aw-div aw-s-ab-cd add primary');
 
   // The runtime writes `disabled` as a present or absent attribute.
   button.setAttribute('disabled', '');
-  expect(fake(button).classes).toBe('aw-s-ab-cd add primary aw-disabled');
+  expect(fake(button).classes).toBe('aw-html aw-div aw-s-ab-cd add primary aw-disabled');
   button.removeAttribute('disabled');
-  expect(fake(button).classes).toBe('aw-s-ab-cd add primary');
+  expect(fake(button).classes).toBe('aw-html aw-div aw-s-ab-cd add primary');
 });
 
 it('moves a view with its Lynx element, past logical anchors, without making a new one', () => {
   const { view } = pageWithView();
-  const [first, anchor, second] = [NativeNode.element('view', 0), nativeComment(), NativeNode.element('view', 0)];
+  const [first, anchor, second] = [NativeNode.element('div', 0), nativeComment(), NativeNode.element('div', 0)];
   view.appendChild(first);
   view.appendChild(anchor);
   view.appendChild(second);
-  expect(fake(view).children).toEqual([fake(first), fake(second)]);
+  flushPage();
+  const [one, two] = [fake(first), fake(second)];
+  expect(fake(view).children).toEqual([one, two]);
 
   // Moving `first` last: Lynx keeps the same element and only reorders it.
   view.appendChild(first);
+  flushPage();
   expect(view.childNodes).toEqual([anchor, second, first]);
-  expect(fake(view).children).toEqual([fake(second), fake(first)]);
+  expect(fake(view).children).toEqual([two, one]);
 
   // Inserting before the anchor puts the element before the next native sibling.
   view.insertBefore(first, anchor);
-  expect(fake(view).children).toEqual([fake(first), fake(second)]);
+  flushPage();
+  expect(fake(view).children).toEqual([one, two]);
 });
 
 it('puts nodes in the place of another, as compiled code does with a small component', () => {
   const { view } = pageWithView();
-  const [place, after] = [nativeText('', false), NativeNode.element('view', 0)];
+  const [place, after] = [nativeText(''), NativeNode.element('div', 0)];
   view.appendChild(place);
   view.appendChild(after);
 
-  const component = NativeNode.element('view', 0);
+  const component = NativeNode.element('div', 0);
   place.replaceWith(component);
   expect(view.childNodes).toEqual([component, after]);
+  flushPage();
   expect(fake(view).children).toEqual([fake(component), fake(after)]);
   expect(place.parentNode).toBeNull();
 
   // Several in place of one, that one among them; and nothing for a node that is nowhere.
-  const more = NativeNode.element('view', 0);
+  const more = NativeNode.element('div', 0);
   component.replaceWith(more, component);
   expect(view.childNodes).toEqual([more, component, after]);
   place.replaceWith(more);
   expect(view.childNodes).toEqual([more, component, after]);
 });
 
-it('shows a text made on its own once it is put inside a <Text>', () => {
+it('shows a text made on its own once it is put inside an element', () => {
   const { view } = pageWithView();
-  const [label, words] = [NativeNode.element('text', 0), nativeRuntimeDocument.createTextNode('Hello') as unknown as InstanceType<typeof NativeNode>];
+  const [label, words] = [NativeNode.element('span', 0), nativeRuntimeDocument.createTextNode('Hello') as unknown as InstanceType<typeof NativeNode>];
   view.appendChild(label);
   label.appendChild(words);
+  flushPage();
   expect(fake(label).children.map((child) => child.attributes.get('text'))).toEqual(['Hello']);
 
   words.data = 'Goodbye';
@@ -183,11 +189,12 @@ it('shows a text made on its own once it is put inside a <Text>', () => {
 
 it('takes a removed subtree out as a whole, and puts it back when inserted again', () => {
   const { view } = pageWithView();
-  const row = NativeNode.element('view', 0);
-  const label = NativeNode.element('text', 0);
-  label.appendChild(nativeText('Buy milk', true));
+  const row = NativeNode.element('div', 0);
+  const label = NativeNode.element('p', 0);
+  label.appendChild(nativeText('Buy milk'));
   row.appendChild(label);
   view.appendChild(row);
+  flushPage();
 
   calls = [];
   view.removeChild(row);
@@ -197,6 +204,7 @@ it('takes a removed subtree out as a whole, and puts it back when inserted again
   expect(row.firstChild).toBe(label);
 
   view.appendChild(row);
+  flushPage();
   expect(fake(row).children).toEqual([fake(label)]);
   expect(fake(label).children).toEqual([fake(label.firstChild!)]);
   expect(fake(view).children).toEqual([fake(row)]);
@@ -247,25 +255,25 @@ it('takes what holds a z-index or a fixed element off a phone after the update t
 
 it('puts a view back when it is inserted again before the flush', () => {
   const { view } = pageWithView();
-  const row = NativeNode.element('view', 0);
-  row.appendChild(NativeNode.element('view', 0));
+  const row = NativeNode.element('div', 0);
+  row.appendChild(NativeNode.element('div', 0));
   view.appendChild(row);
-  view.appendChild(NativeNode.element('view', 0));
+  view.appendChild(NativeNode.element('div', 0));
+  flushPage();
 
   view.removeChild(row);
   view.appendChild(row);
+  flushPage();
   expect(fake(view).children.at(-1)).toBe(fake(row));
   expect(fake(view).children).toHaveLength(2);
   expect(fake(row).children).toHaveLength(1);
-  flushPage();
-  expect(fake(view).children.at(-1)).toBe(fake(row));
 });
 
 it('passes a press on to document, also one that nothing on the page wants', () => {
   const { page, view } = pageWithView();
   const heard: string[] = [];
-  const beside = NativeNode.element('view', 0);
-  const button = NativeNode.element('view', 0);
+  const beside = NativeNode.element('div', 0);
+  const button = NativeNode.element('div', 0);
   page.appendChild(beside);
   view.appendChild(button);
   let stops = false;
@@ -302,7 +310,7 @@ it('passes a press on to document, also one that nothing on the page wants', () 
 
 it('runs click listeners only while the view is on the page and enabled', () => {
   const { view } = pageWithView();
-  const button = NativeNode.element('view', 0);
+  const button = NativeNode.element('div', 0);
   view.appendChild(button);
 
   const clicked: unknown[] = [];
@@ -333,10 +341,11 @@ it('runs click listeners only while the view is on the page and enabled', () => 
 
 it('gives handlers a web-shaped event that bubbles up from the element Lynx names', () => {
   const { view } = pageWithView();
-  const card = NativeNode.element('view', 0);
-  const label = NativeNode.element('text', 0);
+  const card = NativeNode.element('div', 0);
+  const label = NativeNode.element('p', 0);
   card.appendChild(label);
   view.appendChild(card);
+  flushPage();
 
   const seen: string[] = [];
   let event: Record<string, unknown> | undefined;
@@ -374,7 +383,7 @@ it('gives handlers a web-shaped event that bubbles up from the element Lynx name
 
 it('stops bubbling at stopPropagation, and at a disabled element', () => {
   const { view } = pageWithView();
-  const inner = NativeNode.element('view', 0);
+  const inner = NativeNode.element('div', 0);
   view.appendChild(inner);
 
   const seen: string[] = [];
@@ -389,7 +398,7 @@ it('stops bubbling at stopPropagation, and at a disabled element', () => {
   expect(seen).toEqual(['inner']);
 
   // A press on a disabled control reaches nothing above it either.
-  const disabled = NativeNode.element('view', 0);
+  const disabled = NativeNode.element('div', 0);
   view.appendChild(disabled);
   disabled.setAttribute('disabled', '');
   seen.length = 0;
@@ -397,55 +406,64 @@ it('stops bubbling at stopPropagation, and at a disabled element', () => {
   expect(seen).toEqual([]);
 });
 
-it('keeps a scroll view\'s position for its handlers to read', async () => {
-  const { view } = pageWithView();
-  const list = NativeNode.element('scrollview', 0);
-  view.appendChild(list);
+it('keeps the position of what scrolls for its handlers to read', async () => {
+  await withStyles('.list{overflow-y:auto}', async () => {
+    const { view } = pageWithView();
+    const list = NativeNode.element('div', 0);
+    list.className = 'list';
+    view.appendChild(list);
+    flushPage();
 
-  const positions: number[] = [];
-  list.addEventListener('scroll', (event) => {
-    positions.push((event as { currentTarget: { scrollTop: number } }).currentTarget.scrollTop);
+    const positions: number[] = [];
+    list.addEventListener('scroll', (event) => {
+      positions.push((event as { currentTarget: { scrollTop: number } }).currentTarget.scrollTop);
+    });
+    fake(list).listeners.get('scroll')!({ detail: { scrollTop: 120, scrollHeight: 900 } });
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(positions).toEqual([120]);
+    expect([list.scrollTop, list.scrollHeight]).toEqual([120, 900]);
   });
-  fake(list).listeners.get('scroll')!({ detail: { scrollTop: 120, scrollHeight: 900 } });
-  await new Promise((resolve) => { setTimeout(resolve, 0); });
-  expect(positions).toEqual([120]);
-  expect([list.scrollTop, list.scrollHeight]).toEqual([120, 900]);
 });
 
 it('scrolls a list, and gives a field the focus, once the page shows the current changes', async () => {
-  const { view } = pageWithView();
-  const list = NativeNode.element('scrollview', 0);
-  const field = NativeNode.element('textinput', 0);
-  view.appendChild(list);
-  view.appendChild(field);
+  await withStyles('.list{overflow-y:auto}', async () => {
+    const { view } = pageWithView();
+    const list = NativeNode.element('div', 0);
+    list.className = 'list';
+    const field = NativeNode.element('input', 0);
+    view.appendChild(list);
+    view.appendChild(field);
+    flushPage();
 
-  // Its own height comes with its layout, as `clientHeight` does on the web.
-  fake(list).listeners.get('layoutchange')!({ detail: { height: 480 } });
-  expect(list.clientHeight).toBe(480);
+    // Its own height comes with its layout, as `clientHeight` does on the web.
+    fake(list).listeners.get('layoutchange')!({ detail: { height: 480 } });
+    expect(list.clientHeight).toBe(480);
 
-  list.scrollTop = 200;
-  list.scrollTo({ top: 5000, behavior: 'smooth' });
-  field.focus();
-  field.blur();
-  expect(invoked).toEqual([]);
+    invoked = [];
+    list.scrollTop = 200;
+    list.scrollTo({ top: 5000, behavior: 'smooth' });
+    field.focus();
+    field.blur();
+    expect(invoked).toEqual([]);
 
-  await Bun.sleep(1);
-  expect(invoked).toEqual([
-    ['scroll-view', 'scrollTo', { offset: 200, smooth: false }],
-    ['scroll-view', 'scrollTo', { offset: 5000, smooth: true }],
-    ['input', 'focus', {}],
-    ['input', 'blur', {}],
-  ]);
+    await Bun.sleep(1);
+    expect(invoked).toEqual([
+      ['scroll-view', 'scrollTo', { offset: 200, smooth: false }],
+      ['scroll-view', 'scrollTo', { offset: 5000, smooth: true }],
+      ['input', 'focus', {}],
+      ['input', 'blur', {}],
+    ]);
+  });
 });
 
-it('passes typed text to changetext and calls setValue only for a different value', () => {
+it('passes typed text to `input` and calls setValue only for a different value', () => {
   const { view } = pageWithView();
-  const input = NativeNode.element('textinput', 0);
+  const input = NativeNode.element('input', 0);
   view.appendChild(input);
 
   const texts: unknown[] = [];
-  input.addEventListener('changetext', (text) => {
-    texts.push(text);
+  input.addEventListener('input', () => {
+    texts.push(input.value);
   });
   fake(input).listeners.get('input')!({ detail: { value: 'Buy' } });
   expect(texts).toEqual(['Buy']);
@@ -467,32 +485,35 @@ it('passes typed text to changetext and calls setValue only for a different valu
   expect(texts).toEqual(['Buy', 'E']);
 });
 
-it('keeps the focus in a text input after Enter, once the handler has cleared it', () => {
+/** A field in a form that empties it as it is sent, as a list of things to do does, with the focus in it. */
+function fieldInForm() {
   const { view } = pageWithView();
-  const input = NativeNode.element('textinput', 0);
-  view.appendChild(input);
+  const [form, input] = [NativeNode.element('form', 0), NativeNode.element('input', 0)];
+  form.appendChild(input);
+  view.appendChild(form);
   input.value = 'Buy milk';
   flushPage();
-
-  input.addEventListener('submit', () => {
-    // The handler clears the draft, as the todo app's `add` does.
+  form.addEventListener('submit', (event) => {
+    (event as Event).preventDefault();
     calls.push('handler');
     input.value = '';
   });
+  fake(input).listeners.get('focus')!({});
+  return input;
+}
 
+it('keeps the focus in a field after Enter, once the handler has cleared it', () => {
+  const input = fieldInForm();
   calls = [];
   // Lynx reports Enter as `confirm`.
   fake(input).listeners.get('confirm')!({});
-  expect(calls).toEqual(['handler', 'flush', 'ui setValue', 'ui focus']);
+  flushPage();
+  expect(calls.filter((call) => call !== 'flush')).toEqual(['handler', 'ui setValue', 'ui focus']);
 });
 
 it("leaves the focus to the host's own input on Android, which keeps it after Enter", () => {
   stubGlobal('SystemInfo', { platform: 'Android' });
-  const { view } = pageWithView();
-  const input = NativeNode.element('textinput', 0);
-  view.appendChild(input);
-  input.addEventListener('submit', () => {});
-
+  const input = fieldInForm();
   calls = [];
   fake(input).listeners.get('confirm')!({});
   expect(calls).not.toContain('ui focus');
@@ -517,9 +538,9 @@ it('gives Lynx a drawing as one text, once for all that changes at a time', () =
   expect(fake(svg).attributes.get('inline-styles')).toBe('--auwla-own-width: 24px; --auwla-own-ratio: 1; ');
   expect(fake(svg).children).toEqual([]);
 
-  // Words in a drawing are its own, though its tag is that of a `<Text>`.
+  // Words in a drawing are its own.
   const words = NativeNode.shape('text');
-  words.appendChild(nativeText('Tom & Jerry', false));
+  words.appendChild(nativeText('Tom & Jerry'));
   svg.appendChild(words);
   path.remove();
   flushPage();
@@ -571,29 +592,39 @@ it('limits a part of a drawing once, where Lynx gives a clip and a mask to all t
 
 it('reads an element\'s text as the DOM does, without the comments the runtime marks places with', () => {
   const { view } = pageWithView();
-  const label = NativeNode.element('text', 0);
+  const label = NativeNode.element('p', 0);
   view.appendChild(label);
   // A value slot: its opening comment, then the text its value wrote.
   label.appendChild(nativeRuntimeDocument.createComment('aw:value') as never);
-  label.appendChild(nativeText('2 open', true));
+  label.appendChild(nativeText('2 open'));
 
   expect(label.textContent).toBe('2 open');
   expect(view.textContent).toBe('2 open');
 });
 
-it('stops text that is not inside a <Text>, which a native host would not show', () => {
-  const { view } = pageWithView();
-  const anchor = nativeText('', false);
-  view.appendChild(anchor);
+it('stops words that are in no element, which a native page would not show', () => {
+  const { page, view } = pageWithView();
+  const anchor = nativeText('');
+  page.appendChild(anchor);
 
+  const message = 'the text "Hello" is in no element';
   expect(() => {
     anchor.data = 'Hello';
-  }).toThrow('the text "Hello" is not inside a <Text>');
+  }).toThrow(message);
+  expect(() => page.appendChild(nativeText('Hello'))).toThrow(message);
+
+  // Those in an element that shows none of what is in it are for a browser that has no such element.
+  const film = NativeNode.element('video', 0);
+  film.appendChild(nativeText('Your browser shows no films.'));
+  view.appendChild(film);
+  flushPage();
+  expect(fake(film).children).toEqual([]);
+
   expect(() => NativeNode.element('marquee', 0)).toThrow('<marquee> has no native element');
 });
 
 it('gives an element the inline styles its style attribute or style object sets', () => {
-  const bar = NativeNode.element('view', 0);
+  const bar = NativeNode.element('div', 0);
 
   // A template's static style, then the runtime's writes: the whole text, or one property.
   bar.setAttribute('style', 'width: 10%; height: 6px');
@@ -610,19 +641,19 @@ it('gives an element the inline styles its style attribute or style object sets'
   expect(fake(bar).attributes.get('inline-styles')).toBe('');
 });
 
-it('makes an Image a Lynx image, with its fit as the mode and its alt as the accessible label', () => {
-  const picture = NativeNode.element('image', 0);
+it('makes an <img> a Lynx image, with its fit as the mode and its alt as the accessible label', () => {
+  const picture = NativeNode.element('img', 0);
   expect(fake(picture).tag).toBe('image');
 
   picture.setAttribute('src', 'data:image/jpeg;base64,AAAA');
-  picture.setAttribute('fit', 'cover');
+  picture.setAttribute('style', 'object-fit: cover');
   picture.setAttribute('alt', 'Kyoto at dusk');
   expect(fake(picture).attributes.get('src')).toBe('data:image/jpeg;base64,AAAA');
   expect(fake(picture).attributes.get('mode')).toBe('aspectFill');
   expect(fake(picture).attributes.get('accessibility-element')).toBe(true);
   expect(fake(picture).attributes.get('accessibility-label')).toBe('Kyoto at dusk');
 
-  picture.setAttribute('fit', 'contain');
+  picture.setAttribute('style', 'object-fit: contain');
   expect(fake(picture).attributes.get('mode')).toBe('aspectFit');
 
   // An empty alt marks a decoration, which a screen reader skips.
@@ -831,14 +862,14 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
 });
 
 /** Run `check` with the notes of this CSS, and without them again after it. */
-async function withStyles(css: string, check: () => void): Promise<void> {
+async function withStyles(css: string, check: () => void | Promise<void>): Promise<void> {
   const { setStyleNotes } = await import('../../lynx/styles/style-notes');
   const { cssContext, toLynxCss } = await import('../../src/css/lynx-css');
   const context = cssContext([css]);
   toLynxCss(css, context);
   setStyleNotes(context.notes);
   try {
-    check();
+    await check();
   } finally {
     setStyleNotes(undefined);
   }
@@ -880,11 +911,11 @@ it('shows words with the letters their style asks for, and keeps them as they we
   await withStyles('.loud{text-transform:uppercase}.plain{text-transform:none}', () => {
     const box = NativeNode.element('p', 0);
     box.className = 'loud';
-    const words = nativeText('Open a store', false);
+    const words = nativeText('Open a store');
     box.appendChild(words);
     const inner = NativeNode.element('b', 0);
     inner.className = 'plain';
-    const own = nativeText('@kanso', false);
+    const own = nativeText('@kanso');
     inner.appendChild(own);
     box.appendChild(inner);
     NativeNode.page(fakeElement('page') as never).appendChild(box);
@@ -937,7 +968,7 @@ it('takes letters and the color of an icon from the look around them, also once 
     store.setAttribute('data-look', 'a');
     const title = NativeNode.element('h1', 0);
     title.className = 'title';
-    const words = nativeText('Volt Kiosk', false);
+    const words = nativeText('Volt Kiosk');
     title.appendChild(words);
     const icon = NativeNode.element('span', 0);
     icon.className = 'title';
@@ -983,12 +1014,12 @@ it('gives a variable the value that a browser does', async () => {
   });
 });
 
-it('changes the letters of a text by the look of a <View> around it', async () => {
+it('changes the letters of a text by a variable of the box around it', async () => {
   await withStyles('.loud{--t:uppercase;text-transform:var(--t)}', () => {
-    const view = NativeNode.element('view', 0);
+    const view = NativeNode.element('div', 0);
     view.className = 'loud';
     const line = NativeNode.element('p', 0);
-    const words = nativeText('quiet', false);
+    const words = nativeText('quiet');
     line.appendChild(words);
     view.appendChild(line);
     NativeNode.page(fakeElement('page') as never).appendChild(view);
@@ -1063,7 +1094,7 @@ it('shows what a timer or a promise changes with the next frame, once, and nothi
   calls = [];
   const { page } = pageWithView();
   const title = NativeNode.element('p', 0);
-  const words = nativeText('One', false);
+  const words = nativeText('One');
   title.appendChild(words);
   page.appendChild(title);
   await frame();
@@ -1114,7 +1145,7 @@ describe('has Lynx make its copy of what an element inherits anew', () => {
   };
   function shown(classes: string) {
     const { page, view } = pageWithView();
-    const node = NativeNode.element('view', 0);
+    const node = NativeNode.element('div', 0);
     node.className = classes;
     view.appendChild(node);
     flushPage();
@@ -1126,7 +1157,12 @@ describe('has Lynx make its copy of what an element inherits anew', () => {
       const { node } = shown('tool');
       node.className = 'tool active';
       // With the page's own value, so that those in it hear nothing.
-      expect(flushed()).toEqual(['tool active implicit-animation: false', 'flush', 'tool active implicit-animation: null', 'flush']);
+      expect(flushed()).toEqual([
+        'aw-html aw-div tool active implicit-animation: false',
+        'flush',
+        'aw-html aw-div tool active implicit-animation: null',
+        'flush',
+      ]);
       node.className = 'tool active wide';
       expect(flushed()).toEqual(['flush']);
     });
@@ -1136,7 +1172,12 @@ describe('has Lynx make its copy of what an element inherits anew', () => {
     await withStyles(css, () => {
       const { node } = shown('off dim');
       node.className = 'off';
-      expect(flushed()).toEqual(['off aw-not-0 implicit-animation: false', 'flush', 'off aw-not-0 implicit-animation: null', 'flush']);
+      expect(flushed()).toEqual([
+        'aw-html aw-div off aw-not-0 implicit-animation: false',
+        'flush',
+        'aw-html aw-div off aw-not-0 implicit-animation: null',
+        'flush',
+      ]);
     });
   });
 
@@ -1144,7 +1185,12 @@ describe('has Lynx make its copy of what an element inherits anew', () => {
     await withStyles(css, () => {
       const { node } = shown('card');
       node.className = 'card on';
-      expect(flushed()).toEqual(['card on implicit-animation: true', 'flush', 'card on implicit-animation: null', 'flush']);
+      expect(flushed()).toEqual([
+        'aw-html aw-div card on implicit-animation: true',
+        'flush',
+        'aw-html aw-div card on implicit-animation: null',
+        'flush',
+      ]);
     });
   });
 
@@ -1154,7 +1200,12 @@ describe('has Lynx make its copy of what an element inherits anew', () => {
       node.setAttribute('style', 'width: 4px');
       expect(flushed()).toEqual(['flush']);
       node.setAttribute('style', 'width: 4px; background-color: red; color: teal');
-      expect(flushed()).toEqual(['box implicit-animation: false', 'flush', 'box implicit-animation: null', 'flush']);
+      expect(flushed()).toEqual([
+        'aw-html aw-div box implicit-animation: false',
+        'flush',
+        'aw-html aw-div box implicit-animation: null',
+        'flush',
+      ]);
       // It has one now, so Lynx's copy has none.
       node.setAttribute('style', 'color: red');
       expect(flushed()).toEqual(['flush']);
@@ -1168,8 +1219,13 @@ describe('has Lynx make its copy of what an element inherits anew', () => {
       expect(flushed()).toEqual(['flush']);
       view.restyle();
       // Once, for all in it.
-      expect(flushed()).toEqual(['view implicit-animation: true', 'flush', 'view implicit-animation: null', 'flush']);
-      expect(fake(node).classes).toBe('tool active');
+      expect(flushed()).toEqual([
+        'aw-html aw-div implicit-animation: true',
+        'flush',
+        'aw-html aw-div implicit-animation: null',
+        'flush',
+      ]);
+      expect(fake(node).classes).toBe('aw-html aw-div tool active');
     });
   });
 
@@ -1178,7 +1234,7 @@ describe('has Lynx make its copy of what an element inherits anew', () => {
       const { view } = pageWithView();
       flushPage();
       const holder = nativeRuntimeDocument.createDocumentFragment() as unknown as InstanceType<typeof NativeNode>;
-      const node = NativeNode.element('view', 0);
+      const node = NativeNode.element('div', 0);
       node.className = 'tool';
       node.className = 'tool active';
       expect(holder.isInheritedStale).toBe(false);

@@ -15,7 +15,7 @@
     }
   },
   "contentMappers": [
-    { "package": "@auwla/universal", "extensions": [".auwla"] }
+    { "package": "@auwla/jsx-plus", "extensions": [".auwla"] }
   ],
   // worker-configuration.d.ts: the Worker's runtime and `Env`, written by `bun run cf-typegen`.
   "include": ["src", "shared", "server", "server.ts", "vite.config.ts", "native.config.ts", ".auwla/**/*.d.ts", "worker-configuration.d.ts"]

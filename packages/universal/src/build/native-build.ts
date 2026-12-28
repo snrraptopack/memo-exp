@@ -9,13 +9,13 @@
  *    app's `main.ts` does). A native page has no element to mount into; it shows the component
  *    itself, so the build starts from the module the entry imports it from (`findRootComponent`).
  * 2. **Compile.** Auwla's own application build (`createApplication`, as the Vite plugin uses),
- *    with the universal built-ins as native elements (`universalNativeLanguage`) and the native
- *    runtime module (`lynx/native-runtime.ts`). An app with a server gets its server functions'
- *    client modules, as on the web. A file written for native hosts, `share.native.ts`, is read in
- *    place of the one beside it, `share.ts` (`native-files.ts`). The output goes to `.auwla/native/` in the project, with
- *    three changes a Lynx bundle needs (`forLynx`): no hydration, every page loaded with the app,
- *    and imports of files the compiler does not write (pictures) pointed at the project's own.
- *    Each module's scoped CSS is rewritten for Lynx beside it (`lynx-css.ts`).
+ *    with the native runtime module (`lynx/native-runtime.ts`). An app with a server gets its server
+ *    functions' client modules, as on the web. A file written for native hosts, `share.native.ts`, is
+ *    read in place of the one beside it, `share.ts` (`native-files.ts`). The output goes to
+ *    `.auwla/native/` in the project, with three changes a Lynx bundle needs (`forLynx`): no hydration,
+ *    every page loaded with the app, and imports of files the compiler does not write (pictures)
+ *    pointed at the project's own. Each module's scoped CSS is rewritten for Lynx beside it
+ *    (`lynx-css.ts`).
  * 3. **The page.** A generated entry hands the root component to the page code (`lynx/page.ts`),
  *    with the router when the app has routes, the network when it has a server or routes or
  *    calls `fetch` itself, and the native APIs it uses (`native-apis.ts`).
@@ -28,7 +28,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates, type Application, type ApplicationBuild } from '@auwla/compiler';
 import { asOnDisk } from './disk-path.ts';
-import { HTML_TAGS, PLAIN_TAGS } from '../shared/html-tags.ts';
+import { PLAIN_TAGS } from '../shared/html-tags.ts';
 import { INHERITED, RENEWAL_PROPERTY } from '../shared/lynx-names.ts';
 import { SUMS } from '../shared/sums.ts';
 import type { CssNotes } from '../css/css-notes.ts';
@@ -50,7 +50,6 @@ import { namedLocales, usedNativeApis, usesNetwork } from './native-apis.ts';
 import { axesOf, fontBytes, fontFilePath, FONTS_FOLDER, fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
 import { drawsSvgText, usedNativeElements } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
-import { universalNativeLanguage } from '../native.ts';
 import { APIS_FOLDER, ELEMENTS_FOLDER, LYNX_FOLDER, packageFile } from '../package-folders.ts';
 import { usesDocument } from './script-names.ts';
 import { warnOfUnseen } from './unseen-styles.ts';
@@ -206,7 +205,6 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     outDir,
     serverURL: options.serverURL ?? '',
     networkLog: options.networkLog === true,
-    html: compiled.html,
     fingerprint: compiled.fingerprint,
     fontsInside: options.fontsGo === 'inside',
     quiet: options.quiet === true,
@@ -265,13 +263,6 @@ export function writeFonts(fonts: readonly FontFile[], work: string, fontsGo: Fo
 /** The page's entry and the languages it carries, in the folder a build works in. */
 export const PAGE_ENTRY = 'page.js';
 export const LOCALES_MODULE = 'locales.js';
-
-/**
- * An HTML tag in a compiled template, `["button", …`. `<a>` and `<textarea>` are also what the universal
- * components have, so they alone tell nothing. Nor do words that any list in an app's own code may begin with.
- */
-const TELLS_NOTHING: ReadonlySet<string> = new Set(['a', 'textarea', 'data', 'search', ...PLAIN_TAGS]);
-const HTML_IN_TEMPLATE = new RegExp(`\\[["'](?:${[...HTML_TAGS].filter((tag) => !TELLS_NOTHING.has(tag)).join('|')})["'][,\\]]`);
 
 /** A tag that is no more than a box here, in a compiled template: `["table",0,…`. */
 const PLAIN_IN_TEMPLATE = new RegExp(`\\[["'](${PLAIN_TAGS.join('|')})["'],\\s*(?:\\d|null)`, 'g');
@@ -373,7 +364,6 @@ function nativeApplication(options: Pick<NativeBuildOptions, 'root' | 'server'>,
       },
     }),
     host: withNativeFiles(fileSystemHost(resolve(options.root)), options.server),
-    languages: [universalNativeLanguage()],
     runtimePath: RUNTIME_PATH,
   });
 }
@@ -387,8 +377,6 @@ export interface CompiledApp {
   readonly preparesPages: boolean;
   /** What the page has to know of the app's CSS. */
   readonly styles: CssNotes;
-  /** Whether the app writes HTML tags, which bring the first styles a browser gives them. */
-  readonly html: boolean;
   /** Whether it has an `<input type="file">`, which the phone's picker is behind. */
   readonly picksFiles: boolean;
   /** Whether it has a drawing written as text (`innerHTML`). */
@@ -601,15 +589,15 @@ export function compiledApp(
   const readsData = /@auwla\/data\b/.test(code);
   const fingerprint = createHash('sha256').update(modules).digest('hex').slice(0, 16);
   const usedByStyles: UsedByStyles = {
-    blurs: context.notes.blurs.length > 0,
+    blurs: context.notes.hints.some(({ blur }) => blur !== undefined) || /\bbackdrop-?filter\b/i.test(modules),
     // An element's own `style` may say it too.
     tiles: native.some(([, css]) => laysTiles(css)) || /\bbackground-?size\b|\brepeating-\w+-gradient\(/i.test(modules),
   };
-  return { usedByStyles, browserParts, readsData, fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, html: HTML_IN_TEMPLATE.test(code), picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), leavesRoom: ROOM_AT_TOP.test([...sheets.map(([, css]) => css), withoutComments(code)].join('\n')), madeByCall };
+  return { usedByStyles, browserParts, readsData, fingerprint, files, router: code.includes('@auwla/router'), preparesPages: WAIT_FOR_FIRST_DATA.test(code), styles: context.notes, picksFiles: /["']type["']\s*[,:]\s*["']file["']/.test(code), drawsText: drawsSvgText(code), leavesRoom: ROOM_AT_TOP.test([...sheets.map(([, css]) => css), withoutComments(code)].join('\n')), madeByCall };
 }
 
 /** The text of the page's entry, for a compiled app in the folder `work`. */
-export function pageOf({ files, router, preparesPages, styles, html, picksFiles, readsData }: CompiledApp, { options, component, work, network, apis, browserParts }: {
+export function pageOf({ files, router, preparesPages, styles, picksFiles, readsData }: CompiledApp, { options, component, work, network, apis, browserParts }: {
   readonly options: Pick<NativeBuildOptions, 'root' | 'name' | 'checks' | 'keepData'>;
   readonly component: RootComponent;
   readonly work: string;
@@ -627,7 +615,6 @@ export function pageOf({ files, router, preparesPages, styles, html, picksFiles,
     apis,
     locales: join(work, LOCALES_MODULE),
     styles,
-    html,
     picksFiles,
     ...(files.has(FONTS_MODULE) ? { fonts: join(work, FONTS_MODULE) } : {}),
     ...(files.has(PUBLIC_MODULE) ? { publicFiles: join(work, PUBLIC_MODULE) } : {}),
@@ -740,8 +727,6 @@ interface PageEntry {
   readonly apis: readonly NativeApi[];
   /** What the page has to know of the app's CSS (`css-notes.ts`). */
   readonly styles: CssNotes;
-  /** Whether the app writes HTML tags. */
-  readonly html: boolean;
   /** Whether it has an `<input type="file">`. */
   readonly picksFiles: boolean;
   /** The module with its web fonts, as a file, if it has any. */
@@ -771,11 +756,9 @@ function pageEntry(entry: PageEntry): string {
     '// The Lynx page of the app, generated by @auwla/universal (`native-build.ts`).',
     '// The page code first: it brings the web platform the app\'s modules expect.',
     `import { renderPage, runBackground } from ${ours('lynx/page.ts')};`,
+    // What a browser has for each tag, before the app's own styles, which win over these.
+    `import ${ours('lynx/styles/html.css')};`,
   ];
-  if (entry.html) {
-    // Before the app's own styles, which win over these.
-    lines.push(`import ${ours('lynx/styles/html.css')};`);
-  }
   if (entry.fonts !== undefined) {
     lines.push(`import ${JSON.stringify(entry.fonts.replaceAll('\\', '/'))};`);
   }
@@ -897,8 +880,6 @@ export interface LynxPageOptions {
   readonly outDir: string;
   readonly serverURL?: string;
   readonly networkLog?: boolean;
-  /** Whether the app writes HTML tags. True when left out. */
-  readonly html?: boolean;
   /** Another for each app whose code is another, for the data it saves. */
   readonly fingerprint?: string;
   /** Whether the fonts go into the bundle, and not beside it (`FontPlace`). */
@@ -1157,8 +1138,6 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
           __AUWLA_SERVER__: JSON.stringify(options.serverURL ?? ''),
           // Whose saved data this is (`lynx/saved/saved-data.ts`).
           __AUWLA_BUILD__: JSON.stringify(options.fingerprint ?? ''),
-          // Whether the page needs what HTML tags bring (`lynx/lynx-globals.d.ts`).
-          __AUWLA_HTML__: JSON.stringify(options.html !== false),
           // Log each request and socket of Lynx's own network (`lynx/network/background.ts`).
           __AUWLA_NETWORK_LOG__: JSON.stringify(options.networkLog === true),
         },

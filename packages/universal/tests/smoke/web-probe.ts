@@ -3,7 +3,7 @@
  * `local-storage.ts`), and the boxes of `::before` and `::after`.
  */
 import type { NativeNode } from '../../lynx/tree/native-tree';
-import { closeLastDialog } from '../../elements/dialog/dialog';
+import { closeLastDialog } from '../../elements/dialog/modal';
 import { closeLayer } from '../../elements/dialog/layer';
 import { boxOf } from './probe-tree';
 

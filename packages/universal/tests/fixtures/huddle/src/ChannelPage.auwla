@@ -5,18 +5,18 @@ import { badgeColor, initials, NAME_KEY, timeLabel } from './people';
 /** One message: the sender's badge, their name and when, then the text. */
 function MessageRow({ author, text, sentAt, mine }: { author: string; text: string; sentAt: number; mine: boolean }) {
   return (
-    <View class={mine ? "message mine" : "message"}>
-      <View class="avatar" style="background-color: {badgeColor(author)}">
-        <Text class="avatar-letters">initials(author)</Text>
-      </View>
-      <View class="bubble">
-        <View class="bubble-top">
-          <Text class="author">author</Text>
-          <Text class="sent">timeLabel(sentAt)</Text>
-        </View>
-        <Text class="text">text</Text>
-      </View>
-    </View>
+    <div class={mine ? "message mine" : "message"}>
+      <div class="avatar" style="background-color: {badgeColor(author)}">
+        <span class="avatar-letters">initials(author)</span>
+      </div>
+      <div class="bubble">
+        <div class="bubble-top">
+          <span class="author">author</span>
+          <span class="sent">timeLabel(sentAt)</span>
+        </div>
+        <span class="text">text</span>
+      </div>
+    </div>
   );
 }
 
@@ -38,7 +38,8 @@ export function ChannelPage() {
   let sending = false;
   let failure = '';
 
-  async function send() {
+  async function send(event: SubmitEvent) {
+    event.preventDefault();
     if (draft.trim() === '' || sending) {
       return;
     }
@@ -57,20 +58,20 @@ export function ChannelPage() {
   }
 
   return (
-    <View class="screen">
+    <div class="screen">
       <head>
         <title>"#{id} · Huddle"</title>
       </head>
 
-      <View class="bar">
+      <div class="bar">
         <a class="back" route-to="/">
-          <Text class="back-label">"‹ Channels"</Text>
+          <span class="back-label">"‹ Channels"</span>
         </a>
-        <Text class="room">"#{room.channel.name}"</Text>
-        <Text class="topic">room.channel.topic</Text>
-      </View>
+        <span class="room">"#{room.channel.name}"</span>
+        <span class="topic">room.channel.topic</span>
+      </div>
 
-      <ScrollView class="messages">
+      <div class="messages">
         for (const message of room.messages) {
           <MessageRow
             key={message.id}
@@ -81,32 +82,24 @@ export function ChannelPage() {
           />
         }
         if (room.messages.length === 0) {
-          <Text class="quiet">"No messages yet. Say hello."</Text>
+          <span class="quiet">"No messages yet. Say hello."</span>
         }
-      </ScrollView>
+      </div>
 
       if (failure !== '') {
-        <Text class="failure">failure</Text>
+        <span class="failure">failure</span>
       }
       if (author === '') {
-        <Text class="hint">"Go back and pick a name to post as."</Text>
+        <span class="hint">"Go back and pick a name to post as."</span>
       }
 
-      <View class="composer">
-        <TextInput
-          class="input"
-          value=draft
-          placeholder="Message #{id}"
-          onChangeText={(text) => {
-            draft = text;
-          }}
-          onSubmit=send
-        />
-        <View class="send" onClick=send disabled={draft.trim() === '' || sending || author === ''}>
-          <Text class="send-label">sending ? "…" : "Send"</Text>
-        </View>
-      </View>
-    </View>
+      <form class="composer" onSubmit=send>
+        <input class="input" bind=draft placeholder="Message #{id}" />
+        <button class="send" disabled={draft.trim() === '' || sending || author === ''}>
+          <span class="send-label">sending ? "…" : "Send"</span>
+        </button>
+      </form>
+    </div>
   );
 }
 
@@ -155,6 +148,7 @@ export function ChannelPage() {
   .messages {
     flex: 1;
     padding: 8px 18px 16px 18px;
+    overflow-y: auto;
   }
 
   /* A message: a badge, then a bubble. Your own are tinted. */
@@ -259,11 +253,12 @@ export function ChannelPage() {
     justify-content: center;
     height: 36px;
     padding: 0px 18px;
+    border-width: 0px;
     border-radius: 18px;
     background-image: linear-gradient(135deg, #5a6cf0, #8a5af0);
   }
 
-  .send[aria-disabled="true"] {
+  .send:disabled {
     background-image: linear-gradient(135deg, #c9cdf5, #c9cdf5);
   }
 

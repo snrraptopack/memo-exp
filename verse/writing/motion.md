@@ -38,14 +38,14 @@ page motion and kept pages automatically (since native hosts have no `document.s
 `animate()` works on any element, as on the web. An event's `currentTarget` is the element:
 
 ```auwla
-<View
+<button
   class="heart"
   onClick={(event) => {
     event.currentTarget.animate({ transform: ['scale(1)', 'scale(1.3)', 'scale(1)'] }, 250);
   }}
 >
-  <Text>"❤️"</Text>
-</View>
+  "❤️"
+</button>
 ```
 
 It gives back an animation with `finished`, `cancel()`, `pause()`, `play()` and `onfinish`. An element
@@ -62,9 +62,7 @@ function fadeOut(element: Element) {
 }
 
 for (const note of notes) {
-  <View key={note.id} leave=fadeOut>
-    <Text>note.text</Text>
-  </View>
+  <p key={note.id} leave=fadeOut>note.text</p>
 }
 ```
 

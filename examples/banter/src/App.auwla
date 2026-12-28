@@ -7,27 +7,27 @@ import { WelcomePage } from './pages/WelcomePage.auwla';
 /** What shows while a page's data is on its way. */
 function Loading() {
   return (
-    <View class="center">
-      <Text class="loading">"💬"</Text>
-    </View>
+    <div class="center">
+      <span class="loading">"💬"</span>
+    </div>
   );
 }
 
 /** What shows when a page's data could not be loaded, with a way on. */
 function Failed({ error, retry }: ErrorPolicyComponentProps) {
   return (
-    <View class="center">
-      <Text class="failed-face">"🙈"</Text>
-      <Text class="failed-message">error.message</Text>
-      <View class="failed-actions">
-        <View class="again" onClick=retry>
-          <Text class="again-label">"Try again"</Text>
-        </View>
+    <div class="center">
+      <span class="failed-face">"🙈"</span>
+      <span class="failed-message">error.message</span>
+      <div class="failed-actions">
+        <button type="button" class="again" onClick=retry>
+          <span class="again-label">"Try again"</span>
+        </button>
         <a class="home" route-to="/">
-          <Text class="home-label">"My rooms"</Text>
+          <span class="home-label">"My rooms"</span>
         </a>
-      </View>
-    </View>
+      </div>
+    </div>
   );
 }
 
@@ -80,7 +80,7 @@ export function App() {
   }
 
   return (
-    <View class="app">
+    <div class="app">
       <head>
         <title>"Banter"</title>
       </head>
@@ -94,15 +94,28 @@ export function App() {
           <RoomPage route="/r/:code" me={me} onEnter=enter onRead=markRead />
         </Group>
       }
-    </View>
+    </div>
   );
 }
 
 <style global>
-  /*
-    The page behind the app: <body> in a browser, the page element on a native host. A native host
-    knows fonts by name, so the systems' own come before the names a browser understands.
-  */
+  * {
+    box-sizing: border-box;
+  }
+
+  /* A button has the look its own class gives it, and nothing else. */
+  button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font: inherit;
+    text-align: inherit;
+    color: inherit;
+    background: none;
+    cursor: pointer;
+  }
+
+  /* The page behind the app. */
   html, body {
     height: 100%;
     margin: 0px;

@@ -1,7 +1,6 @@
 # HTML tags
 
-You can write a native app with the tags you know from the web. They work beside `View`, `Text` and the other
-[components](./components.md), in the same file if you like.
+You write a native app with the tags you know from the web. There is nothing to import, and nothing else to learn first.
 
 ```auwla
 export function Rooms() {
@@ -26,14 +25,17 @@ text, laid out as a browser would.
 | Words | `p`, `h1` to `h6`, `span`, `strong`, `b`, `em`, `i`, `small`, `u`, `s`, `mark`, `code`, `pre`, `sub`, `sup`, `time`, `br` and the like |
 | Lists | `ul`, `ol`, `li`, `dl`, `dt`, `dd` |
 | Pressing | `button`, `a` |
-| Pictures | `img`, `svg` |
-| Forms | `form`, `fieldset`, `legend`, `label`, `input`, `textarea`, `select`, `option` |
+| Pictures | [`img`, `svg`](./pictures.md), [`canvas`](#draw-on-a-canvas) |
+| Forms | [`form`, `fieldset`, `legend`, `label`, `select`, `option`](#forms), [`input`, `textarea`](./text-fields.md) |
 | Opening and closing | `details`, `summary`. With the same `name`, one of them is open at a time |
-| Over the page | `dialog` |
-| Sound | `audio` |
+| Over the page | [`dialog`](./dialogs.md) |
+| Films, sound and web pages | [`video`, `audio`, `iframe`](./video-and-web-pages.md) |
+| The desktop window | [`menu` and `menuitem`](../running/desktop.md#the-windows-title-and-menus) in a `<head>` |
 
-Any other tag, such as `<table>` or `<iframe>`, is a plain box that shows what is in it: a table's cells stand one below the other. The
+Any other tag, such as `<table>`, is a plain box that shows what is in it: a table's cells stand one below the other. The
 build names each place where your app has one.
+
+One attribute is Auwla's own: `onRefresh`, for [pulling a list down](./scrolling.md#pull-to-refresh).
 
 ## Forms
 
@@ -59,47 +61,6 @@ const form = $forms(async (fields: FormData) => {
 - **`<select>`** opens a list from the bottom of the screen on a phone, and right below itself in a desktop window.
 - **`<fieldset disabled>`** turns off all that is in it.
 - **`onKeyDown`** runs only for Enter in an `<input>`. A phone's keyboard does not report its other keys.
-
-## Dialogs and questions
-
-A `<dialog>` opens over everything, in the middle, with its `::backdrop` behind it:
-
-```auwla
-let dialog: HTMLDialogElement | undefined;
-
-<button onClick={() => dialog?.showModal()}>"New group"</button>
-<dialog ref=dialog onClose={() => { creating = false; }}>
-  <form method="dialog">
-    <p>"Leave without saving?"</p>
-    <button value="leave">"Leave"</button>
-  </form>
-</dialog>
-```
-
-The phone's back button closes it, after `onCancel`, as Escape does in a browser. `returnValue`, `closedby="any"` and
-`<form method="dialog">` work too. `show()` does the same as `showModal()`.
-
-`confirm()` and `alert()` show a question over the page. The code after one runs once the person has answered, as in a
-browser:
-
-```ts
-function remove() {
-  if (!confirm('Delete this message?')) return;
-  deleteMessage(id);
-}
-```
-
-To wait, the build makes the function `async`, and each function of the same module that calls it. So a helper may give the answer:
-
-```ts
-const sure = () => confirm('Delete this message?');
-
-function remove() {
-  if (sure()) deleteMessage(id);
-}
-```
-
-A function that gives something and is called from elsewhere, as an exported one is, has to be `async` already. The build says so.
 
 ## Draw on a canvas
 
@@ -188,35 +149,9 @@ function showBoard(element: HTMLCanvasElement) {
 A phone puts it among its downloads, and a PC asks where to. This works for files of your own server and for what your code made, such as
 `canvas.toDataURL()`. The usual way in code does too: `document.createElement('a')`, then its `href`, its `download` and `click()`.
 
-## Sound
-
-`<audio>` plays, without buttons of its own: use `play()`, `pause()`, `currentTime` and `playbackRate` through a `ref`, and `onPlay`,
-`onPause`, `onEnded` and `onTimeUpdate`. On the desktop nothing is heard yet.
-
-## Pictures
-
-Import one, or put it in `public/` and name it from there. Both work in markup and in CSS:
-
-```tsx
-import logo from './logo.png';
-
-<img src={logo} alt="Stall" />
-<img src="/paper.png" alt="" />
-<img src={`/flags/${code}.svg`} alt={country} />
-```
-
-- **In an app without a server**, the pictures of `public/` that your code names are in the app. Of a folder that you add the rest of the address
-  to, as with the flags above, all are.
-- **In an app with a server**, a phone and a desktop get them from the server, as a browser does. Import a picture to have it in the app.
-
-## Pictures and sounds behind a sign-in
-
-`<img src="/media/12">` is on your app's server, as in a browser, and gets the person's sign-in cookie. This is so for `<audio>` and
-`<Video>` as well.
-
 ## Styles
 
-Write CSS as you would for a browser. These work on HTML tags beside what [Styling](./styling.md) lists:
+Write CSS as you would for a browser. [Styling](./styling.md) has the first things to know. These work:
 
 - tags: `h2 { … }`, `.card p { … }`
 - what comes after something else: `input:checked + .chip { … }` for the next element, `h2 ~ p { … }` for all that follow
@@ -230,7 +165,8 @@ Write CSS as you would for a browser. These work on HTML tags beside what [Styli
 - `@media` of any kind, `(hover: hover)` and `(orientation: landscape)` too, and `@container`
 - `:root[data-theme='dark']`, for [a theme on `<html>`](#a-theme-on-html)
 - `display: grid`, with `grid-template-areas`, named lines, `justify-items` and `justify-self`
-- `overflow: auto` and `overflow-y: auto`, which scroll
+- `overflow: auto`, `overflow-y: auto` and `overflow-x: auto`, which [scroll](./scrolling.md), with `scroll-snap-type` and what goes with it
+- sizes in percent, also of what is in a box that scrolls: they are a part of what is seen of it
 - a page taller than the window, which scrolls as a whole, with `position: sticky`, `window.scrollTo`, `window.scrollY`, the window's
   `scroll` event and links to `#a-part-of-it`. A new page starts at its top, and going back finds a page where it was left
 - `position: absolute`, from the nearest box around with a `position`. Without a `top`, such as a menu under its button, it stands
@@ -253,12 +189,11 @@ What is different:
 - **A `color` changes at once.** `transition: color` is left out: while Lynx fades the color of a box, the words in it keep the old one.
 - **Italic letters are the upright ones, slanted**, also of a [Google font](#google-fonts) that has its own.
 - **`ch`** is taken as 0.6 of the letters' size, which is near to most fonts.
-- **`position: sticky` keeps to its `top`** and to nothing else: `bottom` is not followed on the desktop. There it also needs an HTML
-  tag, not a `View`.
+- **`position: sticky` keeps to its `top`** and to nothing else: `bottom` is not followed on the desktop.
 - **How tall the text in a `<textarea>` is** cannot be read: its `scrollHeight` is no number (`NaN`). The usual script that has a field
   grow, `height = 'auto'` and then `scrollHeight` in pixels, leaves it at `auto`. The field then grows with what is typed by itself,
   up to its `max-height`, and so does one with `rows="1"`. Give it a `max-height` in your CSS: one that only the script knows is not
-  seen. This works on the desktop, and is not tried on a phone yet.
+  seen. `field-sizing: content` needs [no script at all](./text-fields.md#a-field-that-grows).
 - **`text-transform` in a field** changes what the person sees on a phone, and only the placeholder on the desktop. The value is what was typed, as in a browser.
 - **`translate`, `rotate`, `scale` and `transform` move together.** A `transition` of one of them moves all four in the same time.
 - **On the way from one color to another** the shades in between are a little lighter. The first and the last are the same.

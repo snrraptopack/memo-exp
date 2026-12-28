@@ -3,21 +3,34 @@
 Write `<style>` blocks and `class`, as in any Auwla app. [Styling in the Auwla docs](../../docs-next/styling.md)
 applies; this page has what is different in a native app.
 
-## Sizes
+## The browser's own look
 
-A native view counts its padding and border inside its `width` and `height`. For the same size in a
-browser, give the class `box-sizing: border-box`.
+Each tag looks as it does in a browser before you style it: a paragraph has its margins, a button its edge, and padding adds to a
+`width`. Most apps begin by taking that away:
+
+```auwla
+<style global>
+  * { box-sizing: border-box; }
+
+  button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font: inherit;
+    color: inherit;
+    background: none;
+  }
+</style>
+```
 
 ## Layout
 
-Use flexbox or grid. Things that must scroll go in a `ScrollView`: `overflow: auto` scrolls on [HTML tags](./html.md) alone, not on
-a `View`.
-
-A `ScrollView` needs a height to scroll in. In a column, `flex: 1` gives it what is left:
+Use flexbox or grid. A box that [scrolls](./scrolling.md) by itself needs a height to scroll in. In a column, `flex: 1` gives it what
+is left:
 
 ```css
 .page { display: flex; flex-direction: column; height: 100%; }
-.list { flex: 1; min-height: 0; }
+.list { flex: 1; min-height: 0; overflow-y: auto; }
 ```
 
 ## Media queries
@@ -41,18 +54,20 @@ In code, ask [`window.matchMedia()`](../web/window.md#the-size-of-the-app).
 }
 ```
 
-Leave the color see-through, or there is nothing to see. In a native app this works on a `View` and on [HTML tags](./html.md), and only with a
-class it has from the start: a class added later does not begin to blur, and one taken away does not stop. Of
-`backdrop-filter`, only `blur()` works there. A web page in a `WebView` does not show through the blur. Add `-webkit-backdrop-filter` too, for older iPhones.
-
-## Selectors
-
-Classes, `:disabled`, `::placeholder`, `[aria-disabled="true"]` and `[aria-current="page"]` work. So do other attributes, tags and places such as `:first-child` on [HTML tags](./html.md).
+Leave the color see-through, or there is nothing to see. Of `backdrop-filter`, only `blur()` works in a native app, and not on a box
+that scrolls itself: put it on the one around that. A web page in an `<iframe>` does not show through the blur. Add
+`-webkit-backdrop-filter` too, for older iPhones.
 
 ## One style that changes often
 
 `style` takes inline styles, for something like the width of a progress bar:
 
 ```auwla
-<View class="bar" style="width: {percent}%;" />
+<div class="bar" style="width: {percent}%;" />
 ```
+
+It may say anything a rule may, `display` and `overflow` too.
+
+## What works, and what differs
+
+[HTML tags](./html.md#styles) lists the selectors and the styles that work, and what looks different.

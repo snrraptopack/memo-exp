@@ -7,8 +7,8 @@ import com.lynx.tasm.behavior.ui.LynxUI;
 import com.lynx.xelement.input.LynxUITextAreaShadowNode;
 
 /**
- * Lynx's `<textarea>` element, which `TextArea` is on a native page (`elements/form/text-field.ts`): several
- * lines of text. It comes from the same library as the one-line field (`TextFieldBehavior`).
+ * Lynx's `<textarea>` element, which an app's `<textarea>` is on a native page (`elements/form/text-field.ts`):
+ * several lines of text. It comes from the same library as the one-line field (`TextFieldBehavior`).
  */
 final class TextAreaBehavior extends Behavior {
 

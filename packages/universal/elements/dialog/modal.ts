@@ -4,6 +4,9 @@
  * A browser puts an open modal dialog above everything, in the middle, with its `::backdrop` behind it. Here the
  * dialog's own element stands in a layer as big as the page, which is both: it holds the dialog, and has the classes
  * of the backdrop. It stands on the page itself (`position: fixed`), wherever the dialog is written.
+ *
+ * It is not in Lynx's `<overlay>`. That is a window of its own on Android, as big as the phone's screen, which knows
+ * nothing of the space the app's window keeps clear of the keyboard and the bars; and the desktop's Lynx has none.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
 import type { Frame } from '../../lynx/tree/frame';
@@ -24,6 +27,23 @@ export const htmlDialog: NativeKind = {
     }
   },
 };
+
+/**
+ * Close the dialog in this part of the page that lies over the others, the last one, as the phone's back button does. Gives
+ * whether there is one. The app may keep it open.
+ */
+export function closeLastDialog(node: NativeNode): boolean {
+  for (const child of [...node.childNodes].reverse()) {
+    if (closeLastDialog(child)) {
+      return true;
+    }
+  }
+  if (node.modal === undefined || !node.open) {
+    return false;
+  }
+  node.runFromPage(() => node.modal!.cancel());
+  return true;
+}
 
 export class Modal implements Frame {
   /** The layer. */
@@ -53,12 +73,6 @@ export class Modal implements Frame {
     this.classes = classes;
     const backdrop = classes.split(/\s+/).filter((name) => name !== '').map((name) => generatedClass(name, 'backdrop'));
     __SetClasses(this.element, ['aw-dialog-layer', ...(this.dialog.open ? [] : ['aw-hidden']), ...backdrop].join(' '));
-  }
-
-  /** The dialog has another Lynx element (`NativeNode.swapElement`). */
-  replace(previous: ElementRef, next: ElementRef): void {
-    __InsertElementBefore(this.element, next, previous);
-    __RemoveElement(this.element, previous);
   }
 
   /**

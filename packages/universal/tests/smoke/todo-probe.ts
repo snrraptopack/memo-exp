@@ -42,9 +42,9 @@ export function exerciseTodos(root: NativeNode) {
   };
 
   // Type a task, then press Enter.
-  input.dispatchNative('changetext', { detail: { value: 'Buy milk' } });
+  input.dispatchNative('input', { detail: { value: 'Buy milk' } });
   const typed = { addDisabled: add.disabled };
-  input.dispatchNative('submit');
+  input.dispatchNative('keydown');
   const added = {
     titles: titles(),
     count: labelOf(count),
@@ -63,7 +63,7 @@ export function exerciseTodos(root: NativeNode) {
     count: labelOf(count),
     clear: labelOf(clear),
     sameView: elementId(finishedRow) === styleId,
-    classes: nativeClasses(finishedRow).filter((name) => !name.startsWith('aw-s-')),
+    classes: nativeClasses(finishedRow).filter((name) => !name.startsWith('aw-')),
     scoped: nativeClasses(finishedRow).some((name) => name.startsWith('aw-s-')),
     nativeOrder: nativeOrder(),
   };
@@ -107,8 +107,8 @@ export function reopenedTodos(root: NativeNode) {
 
   const shown = { titles: titles(), count: labelOf(count) };
 
-  input.dispatchNative('changetext', { detail: { value: 'Walk the dog' } });
-  input.dispatchNative('submit');
+  input.dispatchNative('input', { detail: { value: 'Walk the dog' } });
+  input.dispatchNative('keydown');
   const added = { titles: titles(), count: labelOf(count) };
 
   return { shown, added };

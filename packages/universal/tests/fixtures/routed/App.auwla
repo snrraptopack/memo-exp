@@ -9,24 +9,24 @@ function later<T>(value: T): Promise<T> {
 /** Leads elsewhere before it shows, as a page for signed-in people does. */
 function Old() {
   const nothing = $routed(() => redirectRoute('/things/one'));
-  return <Text class="page">"Old {nothing}"</Text>;
+  return <span class="page">"Old {nothing}"</span>;
 }
 
 function Thing() {
   const thing = $routed(async ({ params, query }) => {
     return await later({ name: params.name, color: query.get('color') ?? 'none' });
   });
-  return <Text class="page">"{thing.name}, {thing.color}"</Text>;
+  return <span class="page">"{thing.name}, {thing.color}"</span>;
 }
 
 export function App() {
   return (
-    <View class="app">
+    <div class="app">
       <a class="next" route-to={{ path: '/things/:name', params: { name: 'two' }, query: { color: 'red' } }}>
-        <Text>"Next"</Text>
+        <span>"Next"</span>
       </a>
       <Old route="/old" />
       <Thing route="/things/:name" />
-    </View>
+    </div>
   );
 }

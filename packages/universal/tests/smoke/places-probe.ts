@@ -43,7 +43,7 @@ function parts(root: NativeNode) {
     pictures: () => cards().every((each) => {
       const picture = oneWithClass(each, 'picture');
       return picture.getAttribute('src')?.startsWith('data:image/jpeg;base64,') === true
-        && picture.getAttribute('fit') === 'cover';
+        && __GetAttributeByName(picture.element!, 'mode') === 'aspectFill';
     }),
   };
 }
@@ -62,8 +62,8 @@ export function exercisePlaces(root: NativeNode) {
   };
 
   // Type a place with its country, then press Enter: it joins the top of the list.
-  app.input.dispatchNative('changetext', { detail: { value: 'Lisbon, Portugal' } });
-  app.input.dispatchNative('submit');
+  app.input.dispatchNative('input', { detail: { value: 'Lisbon, Portugal' } });
+  app.input.dispatchNative('keydown');
   const lisbon = app.card('Lisbon');
   const added = {
     names: app.names(),
@@ -78,7 +78,7 @@ export function exercisePlaces(root: NativeNode) {
   oneWithClass(app.card('Kyoto'), 'visit').dispatchNative('click');
   const kyoto = app.card('Kyoto');
   const visited = {
-    classes: nativeClasses(kyoto).filter((name) => !name.startsWith('aw-s-')),
+    classes: nativeClasses(kyoto).filter((name) => !name.startsWith('aw-')),
     badge: withClass(kyoto, 'badge-label').map(labelOf),
     button: labelOf(oneWithClass(kyoto, 'visit-label')),
     summary: app.summary(),
@@ -124,8 +124,8 @@ export function reopenedPlaces(root: NativeNode) {
   const app = parts(root);
   const shown = { names: app.names(), summary: app.summary(), counts: app.counts() };
 
-  app.input.dispatchNative('changetext', { detail: { value: 'Oslo' } });
-  app.input.dispatchNative('submit');
+  app.input.dispatchNative('input', { detail: { value: 'Oslo' } });
+  app.input.dispatchNative('keydown');
   const added = {
     names: app.names(),
     country: labelOf(oneWithClass(app.card('Oslo'), 'country')),

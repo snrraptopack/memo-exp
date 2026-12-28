@@ -14,16 +14,17 @@ They go in a `<head>`, beside each other:
 ```auwla
 <head>
   <title>"{left} left · Tasks"</title>
-  <Menu label="File">
-    <MenuItem label="New task" shortcut="CmdOrCtrl+N" onSelect={addTask} />
-    <MenuItem label="Clear finished" disabled={finished === 0} onSelect={clearFinished} />
-  </Menu>
+  <menu label="File">
+    <menuitem label="New task" shortcut="CmdOrCtrl+N" onSelect={addTask} />
+    <menuitem label="Clear finished" disabled={finished === 0} onSelect={clearFinished} />
+  </menu>
 </head>
 ```
 
 - They follow your state, and go when the component goes.
 - Menus with the same `label` join into one, so a page can add to the menu of the whole app.
-- A `Menu` inside a `Menu` is a submenu.
+- Each needs a `label`: what it says.
+- A `<menu>` inside a `<menu>` is a submenu.
 - `CmdOrCtrl` is Ctrl on Windows and Linux.
 - A browser and a phone show no menus, so give people another way to do the same.
 

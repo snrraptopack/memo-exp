@@ -1,16 +1,16 @@
 /** What stands in front of the journal until its owner is here. */
 export function LockScreen({ asking, onUnlock }: { asking: boolean; onUnlock: () => void }) {
   return (
-    <View class="lock">
-      <View class="disc">
-        <View class="shade" />
-      </View>
-      <Text class="title">"Dusk is closed"</Text>
-      <Text class="text">"Only you can open it."</Text>
-      <View class="open" role="button" disabled={asking} onClick=onUnlock>
-        <Text class="open-name">"Unlock"</Text>
-      </View>
-    </View>
+    <div class="lock">
+      <div class="disc">
+        <div class="shade" />
+      </div>
+      <span class="title">"Dusk is closed"</span>
+      <span class="text">"Only you can open it."</span>
+      <button type="button" class="open" disabled={asking} onClick=onUnlock>
+        <span class="open-name">"Unlock"</span>
+      </button>
+    </div>
   );
 }
 
@@ -65,10 +65,9 @@ export function LockScreen({ asking, onUnlock }: { asking: boolean; onUnlock: ()
     padding: 14px 34px;
     border-radius: 26px;
     background-color: #ffd37a;
-    cursor: pointer;
   }
 
-  .open[aria-disabled="true"] {
+  .open:disabled {
     opacity: 0.5;
   }
 

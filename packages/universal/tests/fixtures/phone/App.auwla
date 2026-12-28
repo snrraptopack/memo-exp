@@ -14,12 +14,14 @@ import { host } from './host';
 
   /* As tall as its own 50 pixels and the status bar above them. */
   .header {
+    box-sizing: border-box;
     height: calc(env(safe-area-inset-top) + 50px);
     padding-top: env(safe-area-inset-top);
     background-color: #27272a;
   }
 
   .title {
+    display: block;
     height: 20px;
     font-size: 16px;
     color: #ffffff;
@@ -55,7 +57,7 @@ import { host } from './host';
 
 /** A component of a single element, which compiled code puts straight in its place. */
 function Line({ name, text }: { name: string; text: string }) {
-  return <Text class={name}>text</Text>;
+  return <span class={name}>text</span>;
 }
 
 export function App() {
@@ -115,29 +117,29 @@ export function App() {
   }
 
   return (
-    <View class="app">
-      <View class="header">
-        <Text class="title">"Running in {host}"</Text>
-      </View>
-      <View class="content">
-        <View class="card" style="height: 40px;" onClick=copyAndPaste>
-          <Text class="pasted">pasted</Text>
-          <Text class="device">"{network}, {look}, back {comings} times, reads {navigator.language}"</Text>
-          <View class="look" />
+    <div class="app">
+      <div class="header">
+        <span class="title">"Running in {host}"</span>
+      </div>
+      <div class="content">
+        <div class="card" style="height: 40px;" onClick=copyAndPaste>
+          <span class="pasted">pasted</span>
+          <span class="device">"{network}, {look}, back {comings} times, reads {navigator.language}"</span>
+          <div class="look" />
           <Line name="features" text={features()} />
-          <View class="pick" onClick=pick>
-            <Text class="picked">picked</Text>
-          </View>
+          <div class="pick" onClick=pick>
+            <span class="picked">picked</span>
+          </div>
           if (picture !== '') {
-            <Image class="picture" src={picture} alt="" onLoad={() => { shown = 'shown'; }} onError={() => { shown = 'broken'; }} />
+            <img class="picture" src={picture} alt="" onLoad={() => { shown = 'shown'; }} onError={() => { shown = 'broken'; }} />
           }
-          <Text class="picture-state">shown</Text>
+          <span class="picture-state">shown</span>
           if ('share' in navigator) {
-            <Text class="share">"Share"</Text>
+            <span class="share">"Share"</span>
           }
-        </View>
-      </View>
-      <View class="footer" style="height: 30px; margin-top: env(safe-area-inset-bottom);" />
-    </View>
+        </div>
+      </div>
+      <div class="footer" style="height: 30px; margin-top: env(safe-area-inset-bottom);" />
+    </div>
   );
 }

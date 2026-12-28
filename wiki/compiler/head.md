@@ -81,8 +81,7 @@ shortcut, disabled) at the same times as the tags, and an empty list once none i
   `selectHeadMenuItem(id)`, inside the application's runtime: it fires `select` on the item's
   element, which runs the compiled `onSelect`. A disabled item, or an id no menu shows any
   longer, runs nothing and returns false.
-- The universal built-ins `Menu` and `MenuItem` compile to these elements (`wiki7/elements.md`).
-  The Lynx desktop host shows them in the window's menu bar (`wiki7/lynx.md`).
+- The Lynx desktop host shows them in the window's menu bar (`wiki7/lynx.md`).
 
 ## Limits
 

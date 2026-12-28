@@ -8,7 +8,7 @@
  *
  * - `window-title`: the title the app's `<head>` sets. The window shows it, or its default title
  *   when no `<head>` sets one.
- * - `window-menu`: the window menus the app's `<head>` blocks declare (`<Menu>`, `<MenuItem>`).
+ * - `window-menu`: the window menus the app's `<head>` blocks declare (`<menu>`, `<menuitem>`).
  *   The host builds the menu bar from them; a click goes back to the page, which runs the item's
  *   `onSelect`. With no menus, the menu bar is the host's default again.
  * - `storage-change`: a value the app saved in `localStorage` or removed. The host writes it to the

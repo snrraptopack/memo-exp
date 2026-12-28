@@ -1,5 +1,5 @@
 /** Lexical markup ownership using the production frontend's component identities. */
-import { parse, type Node } from 'yuku';
+import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../core/syntax';
 import { parseModule } from '../core/parse';
@@ -15,7 +15,7 @@ export interface MarkupFunction {
 
 export interface NativeMarkup {
   readonly range: AnalysisRange;
-  /** The element's tag, `div`, or a host component's name, `View` (`MarkupOptions`). */
+  /** The element's tag, `div`. */
   readonly tag: string;
   /** Insert attributes here, before the opening tag's closing `>` or `/>`. */
   readonly attributesAt: number;
@@ -28,71 +28,15 @@ export interface MarkupOwnership {
   readonly elements: readonly NativeMarkup[];
 }
 
-export interface MarkupOptions {
-  /**
-   * Component names a renderer turns into its own elements, such as the universal `View` and
-   * `Text` (`packages/universal`). A bare tag with one of these names and no binding in scope is
-   * reported with the elements. A tag whose name is imported, declared or a parameter is the
-   * author's own component, and a member tag (`<UI.View>`) never matches.
-   */
-  readonly hostComponents?: readonly string[];
-  /**
-   * Component names every build of the renderer lowercases into the element of that name before
-   * compiling, such as the universal `Menu` and `MenuItem`, which a `<head>` holds as its window
-   * menu's `<menu>` and `<menuitem>` (`packages/universal`). A bare tag with one of these names and
-   * no binding in scope is read as that element, so the compiler's checks (such as `<head>`'s)
-   * see what the build compiles. As with `hostComponents`, the author's own component of the same
-   * name is left alone.
-   */
-  readonly elementComponents?: readonly string[];
-}
-
-/**
- * `source` with each bare, unbound tag of one of `names` lowercased: `<Menu>` becomes `<menu>`
- * (`MarkupOptions.elementComponents`). Every name keeps its width.
- */
-function lowercaseElementComponents(source: string, names: ReadonlySet<string>): string {
-  if (names.size === 0) {
-    return source;
-  }
-
-  const module = parse(source, { lang: 'tsx', sourceType: 'module', analyze: true });
-  const ranges: { readonly start: number; readonly end: number }[] = [];
-
-  for (const element of findAll(module.program as Node, 'JSXElement')) {
-    const name = element.openingElement.name;
-    if (!is.JSXIdentifier(name) || !names.has(name.name)) continue;
-    // Imported, declared or a parameter: the author's own component.
-    if (module.referenceOf(name)?.binding != null) continue;
-
-    ranges.push(name);
-    const closing = element.closingElement?.name;
-    if (closing !== undefined) ranges.push(closing);
-  }
-
-  if (ranges.length === 0) {
-    return source;
-  }
-
-  let lowered = source;
-  for (const { start, end } of ranges) {
-    lowered = lowered.slice(0, start) + lowered.slice(start, end).toLowerCase() + lowered.slice(end);
-  }
-  return lowered;
-}
-
 /**
  * Inspect already-normalized TSX. Detached input coordinates survive TypeScript
  * and slot lowering. No source language is called recursively, no graph of
  * reactive computations is built, and nothing is emitted.
  */
-export function inspectMarkup(source: string, options: MarkupOptions = {}): MarkupOwnership {
-  const hostComponents = new Set(options.hostComponents);
+export function inspectMarkup(source: string): MarkupOwnership {
   // Input is TSX, regardless of the caller's authoring extension. Errors and
   // ranges name this input; the authoring frontend maps them back to its file.
-  // Lowercasing keeps every offset, so the ranges reported still fit `source`.
-  const lowered = lowercaseElementComponents(source, new Set(options.elementComponents));
-  const parsed = parseModule('./Markup.tsx', lowered);
+  const parsed = parseModule('./Markup.tsx', source);
   const resolved = resolve([parsed], {});
   const components = programComponents(resolved);
   const entry = resolved.modules[0]!;
@@ -108,18 +52,8 @@ export function inspectMarkup(source: string, options: MarkupOptions = {}): Mark
   }));
   const elements: NativeMarkup[] = [];
 
-  /** A bare host component tag with nothing in scope by its name (`MarkupOptions`). */
-  const hostComponentTag = (element: Extract<Node, { type: 'JSXElement' }>): string | null => {
-    const name = element.openingElement.name;
-    if (!is.JSXIdentifier(name) || !hostComponents.has(name.name)) {
-      return null;
-    }
-
-    return module.referenceOf(name)?.binding == null ? name.name : null;
-  };
-
   for (const element of findAll(module.program, 'JSXElement')) {
-    const tag = intrinsicTag(element) ?? hostComponentTag(element);
+    const tag = intrinsicTag(element);
     if (tag === null) {
       continue;
     }

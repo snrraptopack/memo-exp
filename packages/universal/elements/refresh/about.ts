@@ -2,7 +2,7 @@ import type { NativeElement } from '../element.ts';
 
 export const refresh: NativeElement = {
   name: 'refresh',
-  title: '<ScrollView onRefresh>',
+  title: 'onRefresh',
   // Where the listener is set: `setListener(node, "refresh", handler, writes)`, or what is left of that
   // once the bundler has put it in place of its one call: `node.addEventListener("refresh", …)`.
   usedAs: /(?:,|\baddEventListener\()\s*["'`]refresh["'`]\s*,/,

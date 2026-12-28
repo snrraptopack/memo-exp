@@ -1,4 +1,0 @@
-{
-  "extends": "../counter/tsconfig.json",
-  "files": ["./App.auwla", "./labels.ts"]
-}

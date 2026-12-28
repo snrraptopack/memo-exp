@@ -84,13 +84,8 @@ describe('touch-action', () => {
     expect(told(card)).toBe(null);
   });
 
-  it('is told to a canvas, and to a <View>', () => {
-    const page = NativeNode.element('div', 0);
-    expect(told(put(page, 'board', 'canvas'))).toBe('none');
-    const view = NativeNode.element('view', 0);
-    view.className = 'board';
-    page.appendChild(view);
-    expect(told(view)).toBe('none');
+  it('is told to a canvas', () => {
+    expect(told(put(NativeNode.element('div', 0), 'board', 'canvas'))).toBe('none');
   });
 
   it('counts in the element’s own style before any rule', () => {

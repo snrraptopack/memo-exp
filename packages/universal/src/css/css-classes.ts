@@ -42,10 +42,6 @@ export function nativeSelector(node: CssNode, notes: CssNotes): CssNode | null {
     return notOfClass(attributeClass(notes, ATTRIBUTE_CLASS_PREFIX, 'required', null));
   }
 
-  if (isAriaDisabled(node)) {
-    return { type: 'ClassSelector', name: DISABLED_CLASS };
-  }
-
   if (isAttributeEqualTo(node, 'aria-current', 'page')) {
     return { type: 'ClassSelector', name: CURRENT_CLASS };
   }
@@ -101,14 +97,6 @@ function notOfClass(name: string): CssNode {
 
 /** What says no more than that an element has an attribute. */
 const ATTRIBUTE_STATES: Readonly<Record<string, string>> = { required: 'required', 'read-only': 'readonly', link: 'href', 'any-link': 'href', open: 'open' };
-
-/**
- * Whether `node` is `[aria-disabled="true"]` (or `[aria-disabled=true]`): how a style selects a
- * disabled `View` or `Text`, which a browser shows as a `<div>` or `<span>` with that attribute.
- */
-function isAriaDisabled(node: CssNode): boolean {
-  return isAttributeEqualTo(node, 'aria-disabled', 'true');
-}
 
 /** Whether `node` is the attribute selector `[name="value"]`, the value quoted or not. */
 function isAttributeEqualTo(node: CssNode, name: string, expected: string): boolean {

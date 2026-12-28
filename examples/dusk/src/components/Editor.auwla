@@ -26,11 +26,12 @@ export function Editor({ day, prompt }: { day: string; prompt: string }) {
   }
 
   return (
-    <View class="editor">
-      <View class="card">
-        <View class="weathers">
+    <div class="editor">
+      <div class="card">
+        <div class="weathers">
           for (const weather of WEATHERS) {
-            <View
+            <button
+              type="button"
               key={weather.mood}
               class="weather {mood === weather.mood ? 'picked' : ''}"
               role="radio"
@@ -38,33 +39,34 @@ export function Editor({ day, prompt }: { day: string; prompt: string }) {
               aria-checked={mood === weather.mood}
               onClick={() => pick(weather.mood)}
             >
-              <View class="ball">
+              <div class="ball">
                 <Orb mood={weather.mood} size={38} />
-              </View>
-              <Text class="weather-name">weather.name</Text>
-            </View>
+              </div>
+              <span class="weather-name">weather.name</span>
+            </button>
           }
-        </View>
+        </div>
         if (mood !== null) {
-          <Text class="answer">weatherOf(mood).answer</Text>
+          <span class="answer">weatherOf(mood).answer</span>
         }
-      </View>
+      </div>
 
-      <View ref=words class="card">
-        <Text class="prompt">prompt</Text>
-        <TextArea
+      <div ref=words class="card">
+        <span class="prompt">prompt</span>
+        <textarea
           class="words"
           aria-label="What happened"
           placeholder="Write as much or as little as you like"
           value={page?.text ?? ''}
-          onChangeText={(text) => writePage(day, { text })}
+          onInput={(event) => writePage(day, { text: event.currentTarget.value })}
           onFocus=makeRoom
         />
-      </View>
+      </div>
 
-      <View class="tags">
+      <div class="tags">
         for (const tag of TAGS) {
-          <View
+          <button
+            type="button"
             key={tag}
             class="tag {tags.includes(tag) ? 'on' : ''}"
             role="checkbox"
@@ -72,11 +74,11 @@ export function Editor({ day, prompt }: { day: string; prompt: string }) {
             aria-checked={tags.includes(tag)}
             onClick={() => toggle(tag)}
           >
-            <Text class="tag-name">tag</Text>
-          </View>
+            <span class="tag-name">tag</span>
+          </button>
         }
-      </View>
-    </View>
+      </div>
+    </div>
   );
 }
 
@@ -154,15 +156,18 @@ export function Editor({ day, prompt }: { day: string; prompt: string }) {
     color: var(--ink);
   }
 
+  /* As tall as what is written in it. */
   .words {
+    field-sizing: content;
     width: 100%;
     min-height: 120px;
     margin-top: 10px;
     padding: 0px;
-    border: 0px solid rgba(0, 0, 0, 0);
+    border: 0px;
     outline: none;
-    background-color: rgba(0, 0, 0, 0);
-    font-family: "Segoe UI", "Helvetica Neue", Roboto, system-ui, sans-serif;
+    resize: none;
+    background-color: transparent;
+    font-family: inherit;
     font-size: 16px;
     line-height: 25px;
     color: var(--ink);

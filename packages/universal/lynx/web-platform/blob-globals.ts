@@ -1,7 +1,7 @@
 /**
- * `Blob` and `File` as globals, and an address for one, to show it in an `<Image>`:
+ * `Blob` and `File` as globals, and an address for one, to show it in an `<img>`:
  *
- *     <Image src={URL.createObjectURL(photo)} alt="" />
+ *     <img src={URL.createObjectURL(photo)} alt="" />
  *
  * In a browser that address is a short name for bytes the page holds. Lynx shows pictures outside the
  * page, where such a name says nothing, so here it is a `data:` URL with the bytes in it. A file the person picked has

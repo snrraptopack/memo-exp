@@ -44,9 +44,7 @@ and run `npm run start`. It serves the pages, the server functions and the brows
 
 ## Files
 
-- `src/App.auwla`: the app, written with the universal components (`View`, `Text`, `TextInput`,
-  `ScrollView`, `Image`), which each target draws with its own elements. In a browser the server
-  renders it first; the desktop and phone apps draw it themselves and ask the server for the notes.
+- `src/App.auwla`: the app, in HTML and CSS. In a browser the server renders it first; the desktop and phone apps draw it themselves and ask the server for the notes.
 - `src/main.ts`: the browser's entry.
 - `server.ts`: the server. It renders the app and answers its server functions.
 - `server/functions/notes.ts`: server functions. The app imports them from `#server-functions/notes`.

@@ -19,6 +19,7 @@ export function rewriteDeclarations(rule: Rule, context: CssContext, paddedInset
   const { notes, variables, mixes, paints, rings, fonts, axes, weights } = context;
   const { children } = rule.block;
   shadowOfBox(children);
+  growWithText(children);
   joinParts(children, 'text-decoration', ['text-decoration-line', 'text-decoration-style', 'text-decoration-color']);
   joinParts(children, 'background-position', ['background-position-x', 'background-position-y'], '0%');
   const isTable = children.toArray().some((node) => node.type === 'Declaration' && node.property === 'display' && valueOf(node) === 'table');
@@ -73,6 +74,19 @@ export function rewriteDeclarations(rule: Rule, context: CssContext, paddedInset
   }
   marginsBySide(children);
   return writeGradients(children, context, inSteps);
+}
+
+/**
+ * `field-sizing: content`: a `<textarea>` grows with what is typed in it. Lynx's does so where its height is `auto`. That
+ * goes first in the rule, so that a height of the rule's own counts, as in a browser.
+ */
+function growWithText(declarations: List<CssNode>): void {
+  declarations.forEach((node, item) => {
+    if (node.type === 'Declaration' && node.property === 'field-sizing' && valueOf(node) === 'content') {
+      declarations.remove(item);
+      declarations.prependData(declarationOf(['height', 'auto']));
+    }
+  });
 }
 
 /**

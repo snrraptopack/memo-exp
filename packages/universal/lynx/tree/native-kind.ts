@@ -22,12 +22,6 @@ export interface NativeEventSource {
    * pointer events do. A handler can stop it with `stopPropagation()`.
    */
   readonly bubbles?: boolean;
-  /**
-   * What the author's handler receives in place of an event, read from the Lynx event: the text
-   * a `TextInput` reports. Without it, the handler receives a web-shaped event
-   * (`native-events.ts`).
-   */
-  argument?(element: ElementRef, event: ElementEvent): unknown;
   /** What the event does to the element, before the handlers hear of it. */
   before?(element: ElementRef, event: ElementEvent): void;
   /** What the handlers' event has beside what every event has: a key's name. */
@@ -35,7 +29,7 @@ export interface NativeEventSource {
   /** Whether `event` is only Lynx's echo of something the app did, which no handler should hear of. */
   isEcho?(element: ElementRef, event: ElementEvent, node: NativeNode): boolean;
   /** What the element does once the handlers have run and the page has been flushed. */
-  after?(element: ElementRef): void;
+  after?(node: NativeNode): void;
 }
 
 export interface NativeKind {
@@ -49,6 +43,8 @@ export interface NativeKind {
   applyAttribute?(element: ElementRef, name: string, value: string | null): void;
   /** An attribute of the node is another, or gone: for what it means beyond the Lynx element's own attributes. */
   attributeChanged?(node: NativeNode, name: string): void;
+  /** Other styles may count for the node now, for a kind that reads some of them itself: the `object-fit` of a film. */
+  stylesChanged?(node: NativeNode): void;
   /** The CSS some attributes of this element stand for, which goes before its own `style`. `node` is the element's own. */
   attributeStyle?(attribute: (name: string) => string | null, node: object): string;
   /** Show `value`, written by the compiled code as the element's `value` property. */
@@ -105,9 +101,6 @@ export const HTML_EVENTS: Readonly<Record<string, NativeEventSource>> = {
   scroll: { native: 'scroll' },
   scrollend: { native: 'scrollend' },
 };
-
-/** The tag of `<Dialog>`, which is told from an HTML `<dialog>` by its case (`elements/dialog/`). */
-export const DIALOG_TAG = 'diaLog';
 
 /** An HTML element that holds others, or words: a box to begin with (`flow.ts`). */
 export const htmlBox: NativeKind = {

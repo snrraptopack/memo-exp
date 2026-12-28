@@ -1,19 +1,21 @@
 # For people who use a screen reader
 
-A `View` you can press is only a box to a screen reader. Say what it is with `role`, and give it a name
-with `aria-label` when it shows no words:
+Use the tag that says what a thing is, and most is done: a `<button>`, an `<h1>`, a checkbox and a `<summary>` tell the phone's screen
+reader (TalkBack, on Android) what they are, whether they are on, and that they can be pressed.
+
+Give it a name with `aria-label` when it shows no words:
 
 ```auwla
-<View role="button" aria-label="Send" onClick={send}><Image src={arrow} alt="" /></View>
-<View role="switch" aria-label="Sounds" aria-checked={on} onClick={() => { on = !on; }} />
+<button aria-label="Send" onClick=send><Icon name="arrow" /></button>
 ```
 
-These work on every component, by the web's own names: `role`, `aria-label`, `aria-hidden`,
-`aria-checked`, `aria-selected`, `aria-expanded`. The text fields take `aria-label`.
+For what no tag says, such as a switch or a row of tabs, use the web's own attributes:
 
-- **In a browser**, something with a role to press (`button`, `link`, `switch`, `checkbox`, `radio`,
-  `tab`, `option`, `menuitem`) is also reached with the Tab key and pressed with Enter or Space.
-- **On Android**, they are passed to TalkBack, the phone's screen reader. The state words ("checked",
-  "expanded") are said in English for now.
+```auwla
+<button role="switch" aria-label="Sounds" aria-checked={on} onClick={() => { on = !on; }} />
+```
 
-Each picture needs an `alt`: what it shows, or `""` when it is only decoration.
+- `role`, `aria-label`, `aria-hidden`, `aria-checked`, `aria-selected` and `aria-expanded` reach the phone. The others do nothing there.
+- The state words ("checked", "expanded") are said in English for now.
+- Prefer a `<button>` to a `<div>` with `onClick`, also with a `role`: in a browser only the button is reached with the Tab key.
+- Each picture needs an `alt`: what it shows, or `""` when it is only decoration.

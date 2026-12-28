@@ -11,7 +11,7 @@
     "types": ["@auwla/jsx-plus/types", "vite/client"]
   },
   "contentMappers": [
-    { "package": "@auwla/universal", "extensions": [".auwla"] }
+    { "package": "@auwla/jsx-plus", "extensions": [".auwla"] }
   ],
   "include": ["src", "vite.config.ts", "native.config.ts", ".auwla/**/*.d.ts"]
 }

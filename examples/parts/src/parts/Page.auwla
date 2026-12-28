@@ -2,10 +2,10 @@
 export function Page() {
   let there = false;
   return (
-    <View class="card">
-      <Text class="title">there ? 'A web page, inside the app' : 'Fetching a web page…'</Text>
-      <WebView class="page" src="https://example.com" aria-label="example.com" onLoad={() => { there = true; }} />
-    </View>
+    <div class="card">
+      <span class="title">there ? 'A web page, inside the app' : 'Fetching a web page…'</span>
+      <iframe class="page" src="https://example.com" title="example.com" onLoad={() => { there = true; }} />
+    </div>
   );
 }
 

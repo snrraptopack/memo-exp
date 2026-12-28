@@ -5,7 +5,7 @@
  * has a player of its own, and a chat may show fifty voice messages, so one is made only when it is first played. It
  * stands on the page, too small to see. The desktop's Lynx has no player, so there nothing is heard.
  *
- * Its state is what a `<Video>` has (`playback.ts`), and its events are sent to the `<audio>`'s handlers.
+ * Its state is what a `<video>` has (`playback.ts`), and its events are sent to the `<audio>`'s handlers.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { nativePage } from '../../lynx/tree/attached-page';
@@ -25,6 +25,7 @@ export class Sound implements Player {
   /** Where it was sent before there was a player. */
   private startsAt = 0;
   private speed = 1;
+  private readonly states = new Map<'loop' | 'muted', boolean>();
 
   /** `address` gives where the sound is, and `send` an event to the handlers of the `<audio>`. */
   constructor(private readonly address: () => string, private readonly send: (event: string) => void) {}
@@ -78,6 +79,11 @@ export class Sound implements Player {
     this.film?.playback.pause();
   }
 
+  set(name: 'loop' | 'muted', is: boolean): void {
+    this.states.set(name, is);
+    this.film?.playback.set(name, is);
+  }
+
   /** The player is made anew when it is played. */
   sourceChanged(): void {
     this.leavePage();
@@ -98,10 +104,11 @@ export class Sound implements Player {
     const { element: page, pageId } = nativePage();
     const element = __CreateElement('video', pageId);
     __SetInlineStyles(element, UNSEEN);
-    __SetAttribute(element, 'src', this.address());
     // Its own listeners first, so that a handler reads the state the event tells of.
-    const playback = new Playback(element, (method, parameters) => this.call(method, parameters));
+    const playback = new Playback(element, this.address, (method, parameters) => this.call(method, parameters));
+    playback.sourceChanged();
     playback.playbackRate = this.speed;
+    this.states.forEach((is, name) => playback.set(name, is));
     for (const [event, name] of Object.entries(EVENTS)) {
       listen(element, event, () => {
         // One more may come from a player that has been closed.

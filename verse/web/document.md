@@ -39,7 +39,7 @@ link.click();
 link.remove();
 ```
 
-`innerHTML` takes one `<svg>` and no other HTML. Show a page of HTML in a [`WebView`](../writing/video-and-web-pages.md#a-web-page).
+`innerHTML` takes one `<svg>` and no other HTML. Show a page of HTML in an [`<iframe>`](../writing/video-and-web-pages.md#a-web-page).
 
 ## The title
 

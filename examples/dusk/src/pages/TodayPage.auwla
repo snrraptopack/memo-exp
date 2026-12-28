@@ -14,28 +14,29 @@ export function TodayPage({ today, dark }: { today: string; dark: boolean }) {
   const prompt = PROMPTS[(numberOf(today) + shuffled) % PROMPTS.length]!;
 
   return (
-    <ScrollView class="page">
+    <div class="page">
       <Sky mood={journal.pages[today]?.mood ?? null} dark={dark} hour={hour}>
-        <Text class="greeting">greeting(hour)</Text>
-        <Text class="date">fullDate(today, { weekday: 'long', day: 'numeric', month: 'long' })</Text>
+        <span class="greeting">greeting(hour)</span>
+        <span class="date">fullDate(today, { weekday: 'long', day: 'numeric', month: 'long' })</span>
       </Sky>
 
-      <View class="row">
-        <Text class="streak">
+      <div class="row">
+        <span class="streak">
           streak === 0 ? 'Your first page starts here' : streak === 1 ? '1 day kept' : "{streak} days in a row"
-        </Text>
-        <View class="other" role="button" onClick={() => { tap(); shuffled++; }}>
-          <Text class="other-name">"Ask me something else"</Text>
-        </View>
-      </View>
+        </span>
+        <button type="button" onClick={() => { tap(); shuffled++; }}>
+          <span class="other-name">"Ask me something else"</span>
+        </button>
+      </div>
       <Editor day={today} prompt={prompt} />
-    </ScrollView>
+    </div>
   );
 }
 
 <style>
   .page {
     height: 100%;
+    overflow-y: auto;
   }
 
   .greeting {
@@ -65,10 +66,6 @@ export function TodayPage({ today, dark }: { today: string; dark: boolean }) {
     font-size: 14px;
     line-height: 20px;
     color: var(--soft);
-  }
-
-  .other {
-    cursor: pointer;
   }
 
   .other-name {

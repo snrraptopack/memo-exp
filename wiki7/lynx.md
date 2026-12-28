@@ -15,8 +15,8 @@ The todo app adds, finishes, filters, deletes and clears tasks, and saves them i
 ([saved values](#saved-values)). It uses a keyed list that reorders, a condition, component
 `<style>` blocks and a `<head>` whose title follows the number of open tasks.
 
-The travel list, Wanderlist, is the designed one: illustrated place cards (`Image`), a progress
-bar (`View`'s `style`), a segmented filter, a field pinned to the bottom, and the window's
+The travel list, Wanderlist, is the designed one: illustrated place cards (`<img>`), a progress
+bar (an element's own `style`), a segmented filter, a field pinned to the bottom, and the window's
 **View** and **Places** menus ([window menus](#window-menus)). It fills a narrow window, and in a
 wide one, such as a maximized window, it stays a 560-pixel column in the middle (`max-width` and
 auto margins on `.app`), the same on the web. It saves its places in
@@ -40,9 +40,9 @@ The browser build uses none of it: there the app runs on Auwla's own runtime, as
 
 | Folder | What is in it |
 | --- | --- |
-| [src/](../packages/universal/src) | What runs on the PC: the universal languages ([web.ts](../packages/universal/src/web.ts), [native.ts](../packages/universal/src/native.ts)), the native build ([native-build.ts](../packages/universal/src/build/native-build.ts)) and its CSS translation ([lynx-css.ts](../packages/universal/src/css/lynx-css.ts)), `auwla desktop` and `auwla phone` ([cli.ts](../packages/universal/src/cli.ts)), `auwla android` ([android.ts](../packages/universal/src/android/android.ts)), and an app's settings ([config.ts](../packages/universal/src/config.ts)). |
+| [src/](../packages/universal/src) | What runs on the PC: the native build ([native-build.ts](../packages/universal/src/build/native-build.ts)) and its CSS translation ([lynx-css.ts](../packages/universal/src/css/lynx-css.ts)), `auwla desktop` and `auwla phone` ([cli.ts](../packages/universal/src/cli.ts)), `auwla android` ([android.ts](../packages/universal/src/android/android.ts)), and an app's settings ([config.ts](../packages/universal/src/config.ts)). |
 | [lynx/](../packages/universal/lynx) | What every page has, inside the Lynx bundle ([its folders](#where-things-are)). |
-| [elements/](../packages/universal/elements) | The elements that are more than a box or some words, each in a folder with [all it does](#adding-an-element): a form's fields, `<dialog>`, `<Video>`, `<svg>`. Those that Android has as a library have their Java in `android/` there. |
+| [elements/](../packages/universal/elements) | The elements that are more than a box or some words, each in a folder with [all it does](#adding-an-element): a form's fields, `<dialog>`, `<video>`, `<svg>`. Those that Android has as a library have their Java in `android/` there. |
 | [apis/](../packages/universal/apis) | What a page asks of the device, each API in a folder: its page's side, its Java in `android/`, and what the desktop needs for it ([native APIs](native-apis.md#how-it-works)). |
 | [desktop/](../packages/universal/desktop) | The Lynxtron side of the desktop window: [desktop.js](../packages/universal/desktop/desktop.js) opens it, [app-host.js](../packages/universal/desktop/app-host.js) loads the page, keeps its saved values and builds its menu bar, and [host-network.js](../packages/universal/desktop/host-network.js) makes its requests and sockets. |
 | [android/](../packages/universal/android) | The Android app that runs the bundle on a phone: a Gradle project `auwla android` copies and builds ([Android app](#the-android-app)). |
@@ -72,8 +72,7 @@ alone knows where they are.
 
 | In `src/` | |
 | --- | --- |
-| at its top | What apps and `@auwla/vite` import: `web.ts`, `native.ts`, `storage.ts`, `config.ts`, `cli.ts` and the like |
-| `language/` | The universal languages, and the checks an editor shows |
+| at its top | What apps, `@auwla/vite` and Auwla's command line import: `config.ts`, `vite.ts` and `cli.ts` |
 | `build/` | An app as a Lynx bundle |
 | `css/` | Its CSS as Lynx takes it: `lynx-css.ts` is the way through, and each topic has a file (`css-grids.ts`, `css-layers.ts`) |
 | `android/`, `desktop/`, `commands/` | `auwla android`, `auwla desktop`, and what the commands share |
@@ -93,8 +92,6 @@ its Lynx element is made, which events it sends, and what its attributes mean. T
   [element-members.ts](../packages/universal/lynx/tree/element-members.ts).
 - **One that stands in another Lynx element** (a dialog in its layer, a list in what is pulled to refresh) gives the node a `Frame`
   ([frame.ts](../packages/universal/lynx/tree/frame.ts)): which of the two gets the classes and the style.
-- **One that only HTML has** is asked for behind `__AUWLA_HTML__`, by that name and where it is used. An app without HTML tags has
-  none of it then. Behind a constant made of that name, or after an early `return`, the bundler leaves it all in.
 - **One that Android has as a library** has an `about.ts` and an `android/` too, and is named in
   [elements/index.ts](../packages/universal/elements/index.ts).
 
@@ -102,7 +99,7 @@ its Lynx element is made, which events it sends, and what its attributes mean. T
 
 `auwla-create` starts one: `--template universal` for an app without a server, and
 `--template universal-fullstack` for one whose server runs on Bun or Node. Each is the browser or
-full-stack starter written with the universal components, with `desktop`, `phone` and `android` scripts.
+full-stack starter, with `desktop`, `phone` and `android` scripts.
 
 In an existing app, turn the target on in the Vite config, and install `@auwla/universal` beside
 `@auwla/vite`:
@@ -116,10 +113,10 @@ export default defineConfig({
 });
 ```
 
-`universal: true` gives the app the universal built-ins (`View`, `Text`, `TextInput`, `TextArea`,
-`ScrollView`, `Image`) in the browser, and adds the Lynx bundle to `auwla build`: after the web build (and the
-server's, for a full-stack app) it writes `dist/native/app.bundle`. An app without it needs none of
-this, and `@auwla/vite` does not depend on the package.
+`universal: true` adds the Lynx bundle to `auwla build`: after the web build (and the server's, for a
+full-stack app) it writes `dist/native/app.bundle`. The app keeps its HTML tags
+([how they become native](html-elements.md)), and its web build stays as it was. An app without the
+setting needs none of this, and `@auwla/vite` does not depend on the package.
 
 Three commands of Auwla's command line run the app natively. Each runs `auwla build` first, and
 starts the built server the way `auwla start` does when the app has one:
@@ -178,23 +175,20 @@ page has: `fetch`, `localStorage`, timers, and the phone's own APIs ([native-api
 ## Use what Lynx has
 
 **Before writing something for the native target, look whether Lynx has it, and use that.** Its own parts are
-tuned for each phone, and a copy written here is slower and feels wrong: a list that added its rows from
-`onScroll` showed them empty first, where Lynx's `<list>` does not.
+tuned for each phone, and a copy written here is slower and feels wrong.
 
 | What | Lynx's own | Here |
 | --- | --- | --- |
-| Long lists | [`<list>`](https://lynxjs.org/api/elements/built-in/list) | `<ScrollView virtualize>`, [list.ts](../packages/universal/lynx/layout/list.ts) |
 | Animations | `__ElementAnimate`, CSS | `animate()`, [animate.ts](../packages/universal/lynx/tree/animate.ts) |
-| Text fields | XElement's input and textarea | `TextInput`, `TextArea` |
+| Text fields | XElement's input and textarea | `<input>`, `<textarea>`, [text-field.ts](../packages/universal/elements/form/text-field.ts) |
 | Enter in a field | a listener of our own, on Android ([text fields](#text-fields)) | [TextFieldUI.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextFieldUI.java) |
 | Opening a list where it was left | `initial-scroll-offset`, `initial-scroll-index` | [scroll-memory.ts](../packages/universal/lynx/pages/scroll-memory.ts) |
 | What a screen reader says | the `accessibility-…` attributes | `role`, `aria-…` |
-| Pull to refresh | XElement `refresh`, on Android | `<ScrollView onRefresh>`, [refresh.ts](../packages/universal/elements/refresh/refresh.ts) |
-| Pages to swipe between | `scroll-view` with `item-snap` | `<ScrollView pages>`, [pages.ts](../packages/universal/lynx/layout/paged-view.ts) |
-| Something over the whole page | `position: fixed` | `<Dialog>`, [dialog.ts](../packages/universal/elements/dialog/dialog.ts) |
+| Pull to refresh | XElement `refresh`, on Android | `onRefresh` on a box that scrolls, [refresh.ts](../packages/universal/elements/refresh/refresh.ts) |
+| Something over the whole page | `position: fixed` | `<dialog>`, [modal.ts](../packages/universal/elements/dialog/modal.ts) |
 | Drawings | XElement `svg` | `<svg>`, [drawing.ts](../packages/universal/elements/svg/drawing.ts), and its styles, [drawing-styles.ts](../packages/universal/elements/svg/drawing-styles.ts) |
-| Films | XElement `video`, on Android | `<Video>`, [playback.ts](../packages/universal/elements/video/playback.ts) |
-| A web page | XElement `webview` | `<WebView>` |
+| Films | XElement `video`, on Android | `<video>`, [playback.ts](../packages/universal/elements/video/playback.ts) |
+| A web page | XElement `webview` | `<iframe>`, [webview.ts](../packages/universal/elements/webview/webview.ts) |
 | What an app draws itself | nothing | `<canvas>`, [canvas.ts](../packages/universal/elements/canvas/canvas.ts) ([below](html-elements.md#canvas)) |
 | Blurring what is behind | XElement `blur-view` | `backdrop-filter`, [blur.ts](../packages/universal/elements/blur/blur.ts) |
 | A background in tiles | `view`, which rounds their size | the same `view` with a background of ours, on Android, [tiles](../packages/universal/elements/tiles/about.ts) |
@@ -220,8 +214,9 @@ What is written here, because Lynx's own does not do the job:
 | Sign-in cookies, `WebSocket` | none | |
 | `URL`, `AbortController`, `TextEncoder`, `Event` | some, on the background thread | The main thread has none of them. |
 | `Intl`, `crypto` | none | Lynx's guide names polyfills for `Intl`; ours reads the phone's own language data. |
-| `<ScrollView pages>` | XElement `viewpager`, on Android | On a phone it stayed empty inside a view that is pulled to refresh, and reading its source did not show why. Lynx's own snapping on a sideways `scroll-view` does the same, on the desktop too. |
-| `<Dialog>` | XElement `overlay` | On Android it is a window of its own, as big as the phone's screen. It knows nothing of the space our window keeps clear of the keyboard and the bars, so a sheet would end under them. The desktop's Lynx has none. |
+| Long lists | [`<list>`](https://lynxjs.org/api/elements/built-in/list) | Each row has to be an item of the list, which an app's markup does not say, and it kept pointing at rows that had left. Ours makes the rows near the reader in an ordinary scroll view ([long lists](long-lists.md)). |
+| `scroll-snap-type` | `item-snap` on `scroll-view`, and XElement `viewpager` on Android | `item-snap` knows only what stands straight in the scroll view, where all of a box's content stands in one more box ([how ours works](#how-a-box-comes-to-rest-at-a-place)). `viewpager` stayed empty on a phone inside a view that is pulled to refresh. |
+| `<dialog>` | XElement `overlay` | On Android it is a window of its own, as big as the phone's screen. It knows nothing of the space our window keeps clear of the keyboard and the bars, so a sheet would end under them. The desktop's Lynx has none. |
 | `env(safe-area-inset-top)` | no value on Android | |
 
 ### Adding one of Lynx's Android libraries
@@ -241,32 +236,19 @@ What is written here, because Lynx's own does not do the job:
 - `refresh` asks the innermost thing under the finger whether it can scroll up. A web page in a list answers for
   itself, so the list lets itself be pulled only at its top (`PullToRefresh.allow`).
 
-### A list keeps the rows that have left
+### How a box comes to rest at a place
 
-`RowList` ([list.ts](../packages/universal/lynx/layout/list.ts)) holds the item of each removed row as long as the list is
-there. Lynx's list goes on pointing at an item it has shown. Without that, the engine freed the item and the app
-ended with a SIGSEGV, now and then: 7 of 25 runs of the `core` check, and none of 30 since.
+`scroll-snap-type`, as for pages to swipe between, is ours ([snapping.ts](../packages/universal/lynx/layout/snapping.ts)):
 
-### How swiped pages work
+1. The build notes `scroll-snap-type`, `-align`, `-stop`, `scroll-padding` and `scroll-margin` as hints
+   ([scrolled-styles.ts](../packages/universal/src/shared/scrolled-styles.ts)).
+2. As the finger lets go, the page takes its speed over the last 100 ms, works out where the box would glide to, and has it glide
+   to the nearest place instead.
+3. Whatever else moves the box, a wheel or `scrollTo`, it goes to the nearest place once it has stood still for 120 ms.
 
-`<ScrollView pages>` is a sideways `scroll-view` ([pages.ts](../packages/universal/lynx/layout/paged-view.ts)):
-
-```text
-|  item 0  |  item 1  |  item 2  |     each as wide as the view, 358 here
-0         358        716
-```
-
-1. Each child stands in an item as big as the view, which stretches it over the whole.
-2. `item-snap: { factor: 0, offset: 0 }` has Lynx end every swipe with an item's start at the view's start. A quick
-   one goes to the next in its direction, a slow one to the nearest.
-3. `scroll` events say how far it is. After 100 ms without one, the page is `round(scrollLeft / width)`, and if it is
-   another, `onPageChange` hears of it.
-4. A new `page` scrolls to `page × width`. Before the first layout says how wide the view is, it waits, and then
-   goes there without moving.
-
-In a browser it is a grid with a column for each page and `scroll-snap-type: x mandatory`
-([web.ts](../packages/universal/src/web.ts), `pagedScrollView`). There the page that shows is kept on the element, in
-`data-page`.
+**A percent in a sideways scroller counts from what is seen.** Lynx counts it from the box with all the content, which is as wide as all of it.
+So `width: 100%` for each of three pages gets its pixels from the page ([rooms.ts](../packages/universal/lynx/layout/rooms.ts)), before
+the frame in which the scroller has a new size.
 
 ## Run on Windows
 
@@ -317,13 +299,12 @@ five steps, in a work folder of its own (`.auwla/native/` in the project):
 | Step | What it does |
 | --- | --- |
 | Find the app | Reads the browser's entry (`client.entry`) for its `mount('root', App)` call and the import `App` comes from. That component is the native page's root. |
-| Compile | Compiles the app as Auwla's Vite plugin does (`createApplication` from `@auwla/compiler`, with the app's server when it has one), with [`universalNativeLanguage`](../packages/universal/src/native.ts) and the native runtime module. Files the compiler does not compile, such as `places.ts` and the pictures, are imported from where they are in the project. |
+| Compile | Compiles the app as Auwla's Vite plugin does (`createApplication` from `@auwla/compiler`, with the app's server when it has one), with the native runtime module in place of the browser's. Files the compiler does not compile, such as `places.ts` and the pictures, are imported from where they are in the project. |
 | Translate CSS | Rewrites each module's scoped CSS for Lynx ([lynx-css.ts](../packages/universal/src/css/lynx-css.ts)) and writes it beside the module, which imports it ([styles](#styles)). |
 | Write the page | Generates the page's entry, which calls [page.ts](../packages/universal/lynx/page.ts) in each thread's branch ([one copy of the app](#one-copy-of-the-app-per-bundle)). An app with routes gets the router, and an app with a server or routes, or that calls `fetch`, gets the network. |
 | Bundle | Bundles the page with Rsbuild and the Lynx plugin into `app.bundle`. Pictures go inside the bundle as data URLs: a bundle is one file the host loads or a phone downloads, with no server beside it for pictures. |
 
-The native language lowercases each bare built-in tag: `<View>` reaches the compiler as `view`,
-`<TextInput>` as `textinput`, and a `<head>`'s `<Menu>` as `menu`. The compiler treats it as an element, so the output is Auwla's
+The compiler knows nothing of the native target. Its output is Auwla's
 ordinary client output: templates, text writes, `className` and `value` writes, attribute writes,
 event sites (`onClick` becomes `click`), keyed lists, conditions and the head.
 
@@ -379,17 +360,15 @@ desktop: state, listeners and their batches, attribute writes, lists, conditions
 the head.
 
 - **Native elements** own a Lynx element. [elements.ts](../packages/universal/lynx/tree/elements.ts)
-  gives each built-in its element and events:
+  gives each tag its element and events. All take the pointer events ([events](#events)):
 
-  | Built-in | Lynx element | Events |
+  | Tag | Lynx element | Events of its own |
   | --- | --- | --- |
-  | `View` | `view` | the pointer events ([events](#events)) |
-  | `Text` | `text`, with a raw text child the label updates in place | the pointer events |
-  | `TextInput` | `input`, its text set with `setValue` | `changetext` from `input` (`detail.value`), `submit` from `confirm`, after which the input takes the focus back, as a browser's does; `focus` and `blur` |
-  | `TextArea` | `textarea`, its text set the same way | `changetext`, `focus` and `blur` |
-  | `ScrollView` | `scroll-view`, vertical, or sideways when `horizontal` | the pointer events, `scroll` and `scrollend` |
-  | `Image` | `image`: `src`, `fit` as its `mode` (`fill` is `scaleToFill`, `contain` is `aspectFit`, `cover` is `aspectFill`), `alt` as its accessibility label | the pointer events, and `load` and `error` |
-  | `<a>` (Auwla's link) | `view`, which follows its `href` when pressed ([routing](#routing)) | the pointer events |
+  | Most, such as `<div>`, `<p>` and `<li>` | `text` for words, `scroll-view` with `overflow: auto`, `blur-view` with a `backdrop-filter`, and else `view` ([how it is decided](html-elements.md#words-or-a-box)) | `scroll` and `scrollend` |
+  | `<input>` for a line of text | `input`, its text set with `setValue` | `input`, `keydown` for Enter (Lynx's `confirm`), after which it takes the focus back, as a browser's does; `focus` and `blur` |
+  | `<textarea>` | `textarea`, its text set the same way | the same |
+  | `<img>` | `image`: `src`, `object-fit` as its `mode` (`fill` is `scaleToFill`, `contain` is `aspectFit`, `cover` is `aspectFill`), `alt` as its accessibility label | `load` and `error` |
+  | `<a>` | as most, and it follows its `href` when pressed ([routing](#routing)) | |
 
 - **Logical nodes** exist only in the tree: comments, fragments and the anchors regions and slots
   mark their places with. Lynx's layout never sees them. A native element inserted among them goes
@@ -405,15 +384,20 @@ the head.
   element with a `z-index` is drawn from further out, and Lynx looks for those only in what leaves. One that was
   taken out before, such as the bar over a chat, stayed on an Android phone's screen after its page had gone. A list that empties at once reads
   its anchor's `parentElement` and replaces the parent's children in one call.
+- **From one box into another.** To Lynx, what was taken out of a box is still that box's until a flush comes to the box, and a flush goes
+  from the top of the page to its end. So a card put into an empty column from a place further down was in the tree and not on the screen.
+  [moved-elements.ts](../packages/universal/lynx/tree/moved-elements.ts) knows which these are, and puts them in once more, with a second
+  flush right after the first. Nothing is drawn between the two.
 - **Events.** The runtime adds its batched listener with `addEventListener`, as on a DOM element.
   The tree registers the Lynx listener behind it, runs the listeners inside the app's runtime and
   flushes the element tree ([events](#events)). An event that reaches a view off the page, or a
   disabled one, does nothing.
-- **Text** shows only inside `<Text>`. Text written anywhere else stops with a message saying so.
+- **Text** may stand anywhere, as in a browser. Lynx shows it only in a `<text>`, so words beside boxes get one of their own
+  ([words or a box](html-elements.md#words-or-a-box)).
 - **Templates the runtime makes itself.** A list whose rows come from data
   (`createSourceComponentValue`) builds its row template with `document.createElement` and copies
-  it with `cloneNode`, and sets `disabled` as a property. The tree's document creates native nodes
-  for the built-ins, and a node copies itself, its attributes and, when asked, its children.
+  it with `cloneNode`, and sets `disabled` as a property. The tree's document creates native nodes,
+  and a node copies itself, its attributes and, when asked, its children.
 
 The Lynx page uses one Auwla runtime per app. Writes settle together, as in a browser: a handler's
 as it ends, just before the flush that shows them, and any other, such as a response arriving or a
@@ -438,7 +422,7 @@ flush has shown by the next frame is shown then, all of it at once. A handler's 
 
 ## Events
 
-The universal built-ins take the web's pointer events (`elements.md`, Events). Lynx has its own
+Every element takes the web's pointer events. Lynx has its own
 ([view events](https://lynxjs.org/api/elements/built-in/view)): a finger arrives as touches, the desktop's
 mouse as [mouse events](https://lynxjs.org/api/lynx-api/event/mouse-event), and a press of either as a `tap`. The tree sends each as the web's event:
 
@@ -459,8 +443,8 @@ The rest is the same for both:
 | --- | --- |
 | `onAnimationEnd`, `onTransitionEnd` | `animationend`, `transitionend` |
 | `onFocus`, `onBlur` (the text fields) | `focus`, `blur` |
-| `onScroll`, `onScrollEnd` (ScrollView) | `scroll`, `scrollend` |
-| `onLoad`, `onError` (Image) | `load`, `error` |
+| `onScroll`, `onScrollEnd` (a box that scrolls) | `scroll`, `scrollend` |
+| `onLoad`, `onError` (`<img>`) | `load`, `error` |
 
 The handler receives a web-shaped event ([native-events.ts](../packages/universal/lynx/tree/native-events.ts)):
 `type`, `target`, `currentTarget`, `eventPhase`, `timeStamp`, the pointer's `clientX`,
@@ -632,9 +616,12 @@ On Android a flush at that moment closes an app too, for a reason of its own tha
 An app's own `<Transition>` installs itself as the router's way between pages, which took it away from `page-motion.ts`, and the
 scrolling with it. So the native page keeps the hook (`installForGood`).
 
-A `ref` on a `ScrollView` or a `TextInput` gives its element, as on the web. A scroll view has
+A `ref` gives the element, as on the web. A box that scrolls has
 `scrollTop`, to read and to set, and `scrollTo({ top, behavior })`; a distance past the end stops at
-the end. A text input has `focus()` and `blur()`, which open and close the phone's keyboard.
+the end. A text field has `focus()` and `blur()`, which open and close the phone's keyboard.
+
+`autofocus` waits until its field is on the page (`focusOnceShown` in [controls.ts](../packages/universal/elements/form/controls.ts)). It takes
+nothing from a field someone is typing in, and in a `<dialog>` it is `showModal()` that looks for it.
 
 ### What an app corrects before anyone sees it
 
@@ -790,14 +777,13 @@ app's classes made no difference. This may well be the test machine's fonts.
 
 ## Styles
 
-Components style the built-ins with ordinary `<style>` blocks (`elements.md`, "Styling"). Lynx
+Components have ordinary `<style>` blocks. Lynx
 CSS has class, id, type and combinator selectors, but no attribute selectors and no `:where`
 ([Lynx selectors](https://lynxjs.org/api/css/selectors)). So on Lynx:
 
 - each scope attribute `data-aw-s-<hash>` becomes the class `aw-s-<hash>`, and the build rewrites
   each scoped selector `:where([data-aw-s-<hash>])` to `.aw-s-<hash>`;
-- `[aria-disabled="true"]` (a disabled `View` or `Text` on the web) and `:disabled` (a disabled
-  `TextInput`) become `.aw-disabled`, the class a disabled element gets;
+- `:disabled` and `[aria-disabled="true"]` become `.aw-disabled`, the class a disabled element gets;
 - `[aria-current="page"]` (the router's mark on the current page's link) becomes `.aw-current`,
   the class such a link gets;
 - `:focus` and `:focus-visible` become `.aw-focus`, and `:focus-within` becomes `.aw-focus-within`. The native tree gives them as Lynx
@@ -989,8 +975,8 @@ start of a field may come before it. `inDrawingOrder` in `flow.ts` puts it after
 When a rule stops matching, a browser falls back to the property's initial value; Lynx keeps the
 value the rule gave until another rule sets it. A reopened task kept its strike, since nothing but
 `.row.done .title` sets `text-decoration`. The page loads
-[initial-values.css](../packages/universal/lynx/styles/initial-values.css) first: it gives the
-elements the built-ins make the initial `text-decoration`, `opacity` and `background-color`.
+[initial-values.css](../packages/universal/lynx/styles/initial-values.css) first: it gives
+every element the initial `text-decoration`, `opacity` and `background-color`.
 A type selector weighs less than any class, so authored rules always win over it.
 
 Lynx knows fonts by name, so a font list names the system fonts before the generic names a
@@ -1170,8 +1156,8 @@ The values stay until the app is uninstalled or its data is cleared.
 
 ## Window menus
 
-A `<head>`'s `<Menu>` and `<MenuItem>` become the window's menu bar
-([elements](elements.md#window-menus)). Lynx has no document head, so the runtime gives the
+A `<head>`'s `<menu>` and `<menuitem>` become the window's menu bar
+([how to write them](../verse/running/desktop.md)). Lynx has no document head, so the runtime gives the
 page's head target the menus as data (`showMenus`, `HeadMenu` in `wiki/compiler/head.md`), with
 menus of the same label combined and each item's label, shortcut, disabled state and id:
 
@@ -1607,7 +1593,7 @@ base64 into bytes, copied into a form and turned into base64 again, and the phon
 So the page has only a picked file's number, name, type and size (`HostPiece` in
 [blob.ts](../packages/universal/lynx/web-platform/blob.ts)). A request body with one goes to the host in `parts`, and the host puts the
 file's bytes in ([PartsBody.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PartsBody.java),
-[picked-files.js](../packages/universal/apis/files/picked-files.js)). An `<Image>` gets its `file:` address. The bytes come to the
+[picked-files.js](../packages/universal/apis/files/picked-files.js)). An `<img>` gets its `file:` address. The bytes come to the
 page only when the app reads them, 48 KB at a time.
 
 Nothing of this is on the screen's thread: a picked file is copied on a thread of its own, and OkHttp reads and sends it on its own. No
@@ -1678,7 +1664,7 @@ How to read a stop, by the first lines of its place:
 | --- | --- |
 | `HardwareRenderer.nSyncAndDrawFrame` | It waits for the graphics to finish a frame. On the emulator, that is mostly the emulator. |
 | `nativeLoadTemplate…`, `createUI`, `createView` | Lynx builds the page |
-| `WebViewChromium`, `AwBrowserProcess`, `J.N…` | Android's browser engine, for a `<WebView>` |
+| `WebViewChromium`, `AwBrowserProcess`, `J.N…` | Android's browser engine, for an `<iframe>` |
 | `dev.auwla.host…` | Our own Java |
 | `MessageQueue.nativePollOnce` | For a short stop, nothing: it had just become free. For a long one, **our own code**: Lynx runs the page's script and its layout inside this call, and the report cannot look into it |
 
@@ -1707,7 +1693,7 @@ Measured on the emulator, 24 December 2026, with a chat app, the two builds in t
 So measure an app in a build without the mark: with it, reading the cookies looked like half a second, and takes 10 ms. Translating the whole
 app to machine code beforehand (`cmd package compile -m speed`) gained nothing more.
 
-A `<WebView>` is made after the page's first frame ([WebViewBehavior.java](../packages/universal/elements/webview/android/WebViewBehavior.java)).
+An `<iframe>` is made after the page's first frame ([WebViewBehavior.java](../packages/universal/elements/webview/android/WebViewBehavior.java)).
 Android starts a browser engine for the first one, on the main thread, and Lynx did so while it built the page.
 
 ### The phone's bars and keyboard

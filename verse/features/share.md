@@ -22,13 +22,11 @@ export function ShareButton({ url }: { url: string }) {
   });
 
   return (
-    <View>
+    <div>
       if (canShare) {
-        <View class="button" onClick={() => void navigator.share({ url })}>
-          <Text>"Share"</Text>
-        </View>
+        <button onClick={() => void navigator.share({ url })}>"Share"</button>
       }
-    </View>
+    </div>
   );
 }
 ```

@@ -161,7 +161,7 @@ beforeEach(() => {
     }
   });
   setStyleNotes({
-    blurs: [], attributes: [], generated: [], breakpoints: [], schemes: [],
+    attributes: [], generated: [], breakpoints: [], schemes: [],
     places: ['nth-child(even)', 'last-child'],
     hints: [
       { classes: ['box'], scroll: 'y', boxed: true },
@@ -181,7 +181,7 @@ afterEach(async () => {
   app?.replaceChildren();
   flushPage();
   pageMounted(false);
-  setStyleNotes({ blurs: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [], hints: [] });
+  setStyleNotes({ attributes: [], places: [], generated: [], breakpoints: [], schemes: [], hints: [] });
   setWindowSize({ width: 0, height: 0 });
   // What still waits for a frame has it: the next page asks for its own.
   while (frames.length > 0) {
@@ -220,7 +220,7 @@ function rowNode(item: Item, content = 'p'): Node {
   if (content === 'input') {
     element('input', '', node);
   }
-  element('p', '', node).appendChild(nativeText(item.words, true));
+  element('p', '', node).appendChild(nativeText(item.words));
   return node;
 }
 

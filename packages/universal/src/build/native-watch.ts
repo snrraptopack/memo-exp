@@ -45,8 +45,6 @@ interface Warm {
   close(): Promise<void>;
   readonly application: Application;
   readonly component: RootComponent;
-  /** Whether the app writes HTML tags. */
-  readonly html: boolean;
   /** What its own code uses of the browser (`BROWSER_PARTS`), as text to compare. What its packages use is in `found`. */
   readonly browserParts: string;
   /** What the app was found to use, which a rebuild gives again. */
@@ -87,17 +85,17 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
       writeFile(join(work, LOCALES_MODULE), localesCode);
     }
 
-    const bundler = await startBundler(app.html);
+    const bundler = await startBundler();
     await bundler.first;
     const found = { ...built, bundle: bundler.bundle };
     const code = [...files.values()].map(withoutComments);
     const known = { imports: new Set(code.flatMap(packageImports)), locales: new Set(code.flatMap(namedLocales)) };
-    warm = { ...bundler, html: app.html, browserParts: app.browserParts.join(), application, component, found, files, known };
+    warm = { ...bundler, browserParts: app.browserParts.join(), application, component, found, files, known };
     return found;
   }
 
   /** Bundle the folder `work`, and stay to do it again. */
-  async function startBundler(html: boolean) {
+  async function startBundler() {
     const name = options.name ?? 'app';
     const { rsbuild } = await lynxBundler({
       work,
@@ -106,7 +104,6 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
       outDir,
       serverURL: options.serverURL ?? '',
       networkLog: options.networkLog === true,
-      html,
       fontsInside: options.fontsGo === 'inside',
       quiet: true,
       stays: true,
@@ -167,7 +164,7 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
     if (fonts.some(({ path, styles = {} }) => [path, ...Object.values(styles)].some((file) => saved.has(file)))) {
       return undefined;
     }
-    if (JSON.stringify(fonts) !== JSON.stringify(state.found.fonts) || app.leavesRoom !== state.found.leavesRoom || app.html !== state.html || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
+    if (JSON.stringify(fonts) !== JSON.stringify(state.found.fonts) || app.leavesRoom !== state.found.leavesRoom || app.browserParts.join() !== state.browserParts || (app.router && !state.found.router) || (app.picksFiles && !state.found.apis.some((api) => api.name === 'files'))) {
       return undefined;
     }
 

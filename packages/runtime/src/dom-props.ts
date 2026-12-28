@@ -33,8 +33,6 @@ const HTML_PROPERTIES = new Set([
   'open',
   'controls',
   'loop',
-  'autoFocus',
-  'autoPlay',
   'tabIndex',
 ]);
 const ATTRIBUTE_NAMES: Record<string, string> = {

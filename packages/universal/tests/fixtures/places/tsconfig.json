@@ -19,7 +19,7 @@
   },
   "contentMappers": [
     {
-      "package": "@auwla/universal",
+      "package": "@auwla/jsx-plus",
       "extensions": [
         ".auwla"
       ]

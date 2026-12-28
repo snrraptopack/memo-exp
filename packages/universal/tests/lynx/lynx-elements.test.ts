@@ -1,6 +1,6 @@
 /**
- * The built-ins that are elements of Lynx's own on Android: pull to refresh, swiped pages, films and
- * blurred backdrops (`elements/refresh/refresh.ts`, `pages.ts`, `playback.ts`, `style-notes.ts`). The desktop's Lynx
+ * What are elements of Lynx's own on Android: pull to refresh, films and
+ * blurred backdrops (`elements/refresh/refresh.ts`, `elements/video/playback.ts`, `lynx/styles/style-notes.ts`). The desktop's Lynx
  * lacks most of them, so this gives the native tree a stand-in for Android's.
  */
 import { afterEach, beforeEach, expect, it, jest, mock } from 'bun:test';
@@ -51,6 +51,7 @@ function stubAndroid(): void {
     parents.set(child, parent);
   });
   stubGlobal('__GetParent', (child: FakeElement) => parents.get(child));
+  stubGlobal('__NextElement', (child: FakeElement) => { const all = parents.get(child)!.children; return all[all.indexOf(child) + 1]; });
   stubGlobal('__InsertElementBefore', (parent: FakeElement, child: FakeElement, before: FakeElement) => {
     // Lynx refuses a place that is not there.
     expect(parent.children).toContain(before);
@@ -107,7 +108,7 @@ const views: { remove(): void }[] = [];
 /** A page with a view on it, as a mounted app has. */
 function pageWithView() {
   const page = NativeNode.page(fakeElement('page') as never);
-  const view = NativeNode.element('view', 0);
+  const view = NativeNode.element('div', 0);
   page.appendChild(view);
   views.push(view);
   return { page, view };
@@ -122,26 +123,28 @@ function happen(element: FakeElement, event: string, detail: object = {}): void 
   }
 }
 
-it('puts pull to refresh around a scroll view, in its place', async () => {
-  const { view } = pageWithView();
-  const [above, list, below] = [NativeNode.element('text', 0), NativeNode.element('scrollview', 0), NativeNode.element('view', 0)];
-  list.className = 'list';
+it('puts pull to refresh around a box that scrolls, in its place', async () => {
+  const view = styled('.list{overflow-y:auto}');
+  const [above, list, below] = [html('section', '', view), html('div', 'list', view), html('section', '', view)];
   list.setAttribute('style', 'height: 300px');
-  list.appendChild(NativeNode.element('text', 0));
-  for (const node of [above, list, below]) {
-    view.appendChild(node);
-  }
+  html('section', '', list);
 
   let finish = () => {};
-  list.addEventListener('refresh', (() => new Promise<void>((resolve) => { finish = resolve; })) as never);
-  expect(drawn(fake(view))).toBe('view(text, refresh(refresh-header(view), scroll-view(text)), view)');
+  const refresh = (() => new Promise<void>((resolve) => { finish = resolve; })) as never;
+  list.addEventListener('refresh', refresh);
+  flushPage();
+  // What scrolls has one box for all its content.
+  const pulled = 'view(view, refresh(refresh-header(view), scroll-view(view(view))), view)';
+  const still = 'view(view, scroll-view(view(view)), view)';
+  expect(drawn(fake(view))).toBe(pulled);
+  expect(fake(view).children.map(({ id }) => id)).toEqual([fake(above).id, expect.any(Number), fake(below).id]);
 
   // Both have the class. The outer one has the place on the page, the inner one the content's.
   const outer = fake(view).children[1]!;
-  // On a phone it also keeps the elements with a `z-index` in it.
-  expect([outer.classes, fake(list).classes]).toEqual(['list aw-holds-layers', 'list aw-holds-layers']);
+  expect(outer.classes).toBe(fake(list).classes);
+  expect(outer.classes).toContain('list');
   expect(outer.styles).toBe('height: 300px; padding: 0px;');
-  expect(fake(list).styles).toStartWith('height: 300px; margin: 0px; width: 100%; height: 100%;');
+  expect(fake(list).styles).toStartWith('height: 300px; padding: 0px; margin: 0px; width: 100%; height: 100%;');
 
   // The ring turns until what the app went for is there.
   happen(outer, 'startrefresh');
@@ -166,24 +169,42 @@ it('puts pull to refresh around a scroll view, in its place', async () => {
   // It leaves and comes back whole.
   list.remove();
   flushPage();
-  expect(drawn(fake(view))).toBe('view(text, view)');
+  expect(drawn(fake(view))).toBe('view(view, view)');
   view.insertBefore(list, below);
-  expect(drawn(fake(view))).toBe('view(text, refresh(refresh-header(view), scroll-view(text)), view)');
+  flushPage();
+  expect(drawn(fake(view))).toBe(pulled);
+
+  // It is there for as long as somebody listens and the box scrolls, whichever of the two comes first.
+  list.removeEventListener('refresh', refresh);
+  flushPage();
+  expect(drawn(fake(view))).toBe(still);
+  list.addEventListener('refresh', refresh);
+  flushPage();
+  expect(drawn(fake(view))).toBe(pulled);
+  list.className = '';
+  flushPage();
+  expect(drawn(fake(view))).toBe('view(view, view(view), view)');
+  list.className = 'list';
+  flushPage();
+  expect(drawn(fake(view))).toBe(pulled);
 });
 
 /**
  * As Lynx does it: what goes in a line of words is part of a line from then on, wherever it goes next. Gives the faults
- * that leaves on the screen: such an element outside of a line, or a text that went straight from one element to another.
+ * that leaves on the screen: such an element outside of a line, or a text that went straight from or to a line.
  */
 function makeLinesOfWords(): (root: FakeElement) => string[] {
   const isPart = (tag: string) => tag.startsWith('inline-');
   const moved = new Set<FakeElement>();
-  const placed = new Set<FakeElement>();
+  /** What each was in. */
+  const placed = new Map<FakeElement, FakeElement>();
+  const isLine = (element: FakeElement | undefined) => element !== undefined && /text$/.test(element.tag);
   const enter = (parent: FakeElement, child: FakeElement) => {
-    if (/^(?:inline-)?(?:text|raw-text)$/.test(child.tag) && placed.has(child)) {
+    // A text that is a box of its own may go to another box.
+    if (/^(?:inline-)?(?:text|raw-text)$/.test(child.tag) && placed.has(child) && (isLine(parent) || isLine(placed.get(child)))) {
       moved.add(child);
     }
-    placed.add(child);
+    placed.set(child, parent);
     if (/^(?:inline-)?text$/.test(parent.tag) && /^(?:text|image)$/.test(child.tag)) {
       (child as { tag: string }).tag = `inline-${child.tag}`;
     }
@@ -301,72 +322,73 @@ it('gives an <img> the size and the shape its attributes say, and leaves both to
   expect(stylesOf({})).toBe('');
 });
 
-it('makes pages of a scroll view\'s children, and turns them', async () => {
+it('builds an element as its own style says, as it does by a class', () => {
+  const faultsIn = makeLinesOfWords();
+  const { page, view } = pageWithView();
+  const list = made('div', {}, made('p', {}, 'one'));
+  const row = made('div', {}, 'a ', made('span', {}, 'b'));
+  const badge = made('span', {}, 'new');
+  view.append(list, row, made('p', {}, 'It is ', badge));
+  const shown = () => {
+    flushPage();
+    expect(faultsIn(fake(page))).toEqual([]);
+    return fake(view).children.map(drawn);
+  };
+  const plain = shown();
+  expect(plain).toEqual(['view(text(raw-text))', 'text(raw-text, inline-text(raw-text))', 'text(raw-text, inline-text(raw-text))']);
+
+  // One that scrolls, one that lays out what is in it, and a box among words.
+  list.setAttribute('style', 'height: 100px; overflow-y: auto');
+  row.style.setProperty('display', 'flex');
+  badge.setAttribute('style', 'padding: 2px 6px');
+  const [scrolls, lies, beside] = shown();
+  expect(list.isScrollable).toBe(true);
+  expect(scrolls).toBe('scroll-view(view(text(raw-text)))');
+  expect(lies).toBe('view(text(raw-text), text(raw-text))');
+  expect(beside).not.toContain('inline-text');
+
+  // What follows a finger is no news of that, and neither is a color.
+  const [scroller] = fake(view).children;
+  list.setAttribute('style', 'height: 100px; overflow-y: auto; transform: translateY(4px); color: red');
+  shown();
+  expect(fake(view).children[0]).toBe(scroller!);
+
+  for (const node of [list, row, badge]) {
+    node.removeAttribute('style');
+  }
+  expect(shown()).toEqual(plain);
+});
+
+it('shows a web page in an <iframe>, by its address or written out', async () => {
   const { view } = pageWithView();
-  const pager = NativeNode.element('scrollview', 0);
-  pager.setAttribute('pages', 'true');
-  pager.setAttribute('page', '1');
-  const [one, two, three] = ['one', 'two', 'three'].map((name) => {
-    const page = NativeNode.element('view', 0);
-    page.className = name;
-    return page;
-  }) as [InstanceType<typeof NativeNode>, InstanceType<typeof NativeNode>, InstanceType<typeof NativeNode>];
-  const names = () => fake(pager).children.map((item) => item.children[0]!.classes);
-  pager.appendChild(one);
-  pager.appendChild(two);
-  view.appendChild(pager);
-  const turned: unknown[] = [];
-  pager.addEventListener('pagechange', (page) => turned.push(page));
-
+  const frame = made('iframe', { src: 'https://example.com/', width: '300' }, 'Your browser shows no pages in a page.');
+  view.appendChild(frame);
   flushPage();
-  expect(drawn(fake(pager))).toBe('scroll-view(view(view), view(view))');
-  expect(fake(pager).attributes).toMatchObject({ 'scroll-orientation': 'horizontal', 'item-snap': { factor: 0, offset: 0 } });
-  // It opens at its page once it knows how wide it is, and moves to any after that.
-  const pause = (time: number) => new Promise((resolve) => { setTimeout(resolve, time); });
-  happen(fake(pager), 'layoutchange', { width: 300, height: 100 });
-  await pause(5);
-  expect(called).toEqual(['scrollTo {"offset":300,"smooth":false}']);
-
-  // The person swipes. The app hears of it once it rests, and its own state asks for no other move.
-  called = [];
-  happen(fake(pager), 'scroll', { scrollLeft: 120 });
-  happen(fake(pager), 'scroll', { scrollLeft: 0 });
-  await pause(130);
-  pager.setAttribute('page', '0');
-  flushPage();
-  expect(turned).toEqual([0]);
-  expect(called).toEqual([]);
-
-  pager.setAttribute('page', '1');
-  flushPage();
-  expect(called).toEqual(['scrollTo {"offset":300,"smooth":true}']);
-
-  pager.insertBefore(three, one);
-  flushPage();
-  expect(names()).toEqual(['three', 'one', 'two']);
-  one.remove();
-  pager.appendChild(three);
-  flushPage();
-  expect(names()).toEqual(['two', 'three']);
-
-  // It leaves the page, and is shown again where it was.
-  pager.remove();
-  flushPage();
-  view.appendChild(pager);
-  flushPage();
-  expect(names()).toEqual(['two', 'three']);
-  expect(() => pager.setAttribute('virtualize', '')).toThrow('part of how a <ScrollView> is made');
+  expect(drawn(fake(view))).toBe('view(webview)');
+  expect(fake(frame).attributes.src).toBe('https://example.com/');
+  expect(fake(frame).styles).toContain('300px');
+  frame.setAttribute('srcdoc', '<p>Hello</p>');
+  expect(fake(frame).attributes.html).toBe('<p>Hello</p>');
+  let loaded = 0;
+  frame.addEventListener('load', () => { loaded += 1; });
+  happen(fake(frame), 'load');
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  expect(loaded).toBe(1);
 });
 
 it('drives a film as the web does', async () => {
   const { view } = pageWithView();
   const film = NativeNode.element('video', 0);
-  film.setAttribute('src', 'https://example.com/a.mp4');
-  film.setAttribute('muted', 'true');
-  film.setAttribute('fit', 'cover');
+  // Where it is, as a page mostly says it.
+  film.appendChild(made('source', { src: 'https://example.com/a.mp4', type: 'video/mp4' }));
+  film.setAttribute('muted', '');
+  film.setAttribute('loop', '');
+  film.setAttribute('style', 'object-fit: cover');
   film.setAttribute('autoplay', '');
   view.appendChild(film);
-  expect(fake(film).attributes).toMatchObject({ src: 'https://example.com/a.mp4', muted: true, 'object-fit': 'cover' });
+  flushPage();
+  expect(fake(film).attributes).toMatchObject({ src: 'https://example.com/a.mp4', muted: true, loop: true, 'object-fit': 'cover' });
+  expect(fake(film).children).toEqual([]);
   await new Promise((resolve) => { setTimeout(resolve, 5); });
   expect(called).toEqual(['play {}']);
   expect([film.paused, film.duration]).toEqual([true, Number.NaN]);
@@ -387,17 +409,56 @@ it('drives a film as the web does', async () => {
   expect([film.paused, film.ended]).toEqual([true, true]);
 });
 
-it('makes a view that blurs its backdrop of Lynx\'s element for it', () => {
-  setStyleNotes({ blurs: [{ classes: ['bar', 'aw-s-ab'], radius: '12px' }], hints: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
-  const bar = NativeNode.element('view', 0);
-  bar.setAttribute('class', 'bar');
-  expect(fake(bar).tag).toBe('view');
-  bar.setAttribute('data-aw-s-ab', '');
-  expect(fake(bar)).toMatchObject({ tag: 'blur-view', classes: 'aw-s-ab bar', attributes: { 'blur-radius': '12px' } });
+it('plays a sound over and over, and without sound, as its attributes say from before it was played', () => {
+  const { page, view } = pageWithView();
+  const sound = NativeNode.element('audio', 0);
+  sound.setAttribute('src', 'https://example.com/a.mp3');
+  sound.setAttribute('loop', '');
+  sound.setAttribute('muted', '');
+  view.appendChild(sound);
+  flushPage();
+  const players = () => fake(page).children.filter(({ tag }) => tag === 'video');
+  expect(players()).toEqual([]);
 
-  const other = NativeNode.element('view', 0);
-  other.setAttribute('class', 'bar');
-  expect(fake(other).tag).toBe('view');
+  void sound.play();
+  flushPage();
+  expect(players()[0]!.attributes).toMatchObject({ src: 'https://example.com/a.mp3', loop: true, muted: true });
+  sound.removeAttribute('loop');
+  expect(players()[0]!.attributes).toMatchObject({ loop: false, muted: true });
+});
+
+it('has a field grow with its text by its own style', () => {
+  const { view } = pageWithView();
+  const field = html('textarea', '', view);
+  field.setAttribute('style', 'max-height: 90px; field-sizing: content');
+  flushPage();
+  expect(fake(field).styles).toContain('height: auto');
+  expect(fake(field).styles).toContain('max-height: 90px');
+  expect(fake(field).styles).not.toContain('field-sizing');
+});
+
+it('has a box blur what is behind it for as long as its styles say so, with whatever is in it', () => {
+  setStyleNotes({ hints: [{ classes: ['glass'], blur: '12px' }, { classes: ['glass', 'clear'], blur: '' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
+  const { view } = pageWithView();
+  // Words alone would be a `<text>`, which blurs nothing.
+  const words = html('p', 'glass', view);
+  words.textContent = 'hello';
+  const boxes = html('div', 'glass', view);
+  html('div', 'inner', boxes);
+  const plain = html('div', '', view);
+  flushPage();
+  for (const box of [words, boxes]) {
+    expect(fake(box)).toMatchObject({ tag: 'blur-view', attributes: { 'blur-radius': '12px' } });
+    expect(fake(box).children).toHaveLength(1);
+  }
+  expect(fake(plain).tag).not.toBe('blur-view');
+
+  words.className = 'glass clear';
+  boxes.className = '';
+  plain.setAttribute('style', 'backdrop-filter: blur(4px)');
+  flushPage();
+  expect([fake(words).tag, fake(boxes).tag]).toEqual(['text', 'view']);
+  expect(fake(plain)).toMatchObject({ tag: 'blur-view', attributes: { 'blur-radius': '4px' } });
 });
 
 it('asks a question over the page, and gives the answer that is pressed', async () => {
@@ -544,7 +605,7 @@ it('shows what is in a tag it has no counterpart for, and nothing for one that s
 });
 
 it('counts a style for an element within another only there', () => {
-  setStyleNotes({ blurs: [], hints: [{ classes: ['aw-span'], under: [['notice']], boxed: true, display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
+  setStyleNotes({ hints: [{ classes: ['aw-span'], under: [['notice']], boxed: true, display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
   const { view } = pageWithView();
   const box = html('div', 'notice', view);
   const spans = [html('span', '', box), html('span', '', html('div', 'line', view))];
@@ -559,7 +620,7 @@ it('counts a style for an element within another only there', () => {
 });
 
 it('draws what is laid over the others after them, up to the next one with a position', () => {
-  setStyleNotes({ blurs: [], hints: [{ classes: ['over'], layered: true, apart: true, placed: { top: '0', left: '0' } }, { classes: ['above'], layered: true }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
+  setStyleNotes({ hints: [{ classes: ['over'], layered: true, apart: true, placed: { top: '0', left: '0' } }, { classes: ['above'], layered: true }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
   const { view } = pageWithView();
   const box = html('div', 'above', view);
   const [over, plain, above] = ['over', 'plain', 'above'].map((name) => html('div', name, box));
@@ -568,7 +629,7 @@ it('draws what is laid over the others after them, up to the next one with a pos
 });
 
 it('puts a box with auto margins across its parent, unless that is a flexbox', () => {
-  setStyleNotes({ blurs: [], hints: [{ classes: ['middle'], across: 'center' }, { classes: ['row'], display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
+  setStyleNotes({ hints: [{ classes: ['middle'], across: 'center' }, { classes: ['row'], display: 'flex' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
   const { view } = pageWithView();
   const inBox = html('div', 'middle', html('div', 'box', view));
   const inRow = html('div', 'middle', html('div', 'row', view));
@@ -738,7 +799,7 @@ it('gives a list whose scrolling the app follows all its rows at once', () => {
 
 it('works the styles out again only where the page passes a size of a `@media`', async () => {
   const { stylesDiffer } = await import('../../lynx/styles/style-notes');
-  setStyleNotes({ blurs: [], hints: [], attributes: [], places: [], generated: [], breakpoints: [{ of: 'width', at: 760 }], schemes: [] });
+  setStyleNotes({ hints: [], attributes: [], places: [], generated: [], breakpoints: [{ of: 'width', at: 760 }], schemes: [] });
   expect(stylesDiffer({ width: 390, height: 900 }, { width: 500, height: 900 })).toBe(false);
   expect(stylesDiffer({ width: 390, height: 900 }, { width: 800, height: 900 })).toBe(true);
   // A phone that is turned.
@@ -781,7 +842,7 @@ it('cancels deferred first-look placement when a list leaves the page', async ()
 
 it('clones text-only flow templates directly as text and still swaps if a descendant rule makes them flex', () => {
   setStyleNotes({
-    blurs: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [],
+    attributes: [], places: [], generated: [], breakpoints: [], schemes: [],
     hints: [{ classes: ['aw-span'], under: [['flex-parent']], display: 'flex' }],
   });
   const { view } = pageWithView();
@@ -840,7 +901,7 @@ it('does so too when the first handler takes its button off the page', () => {
 });
 
 it('keeps the list around a swiped row still until the finger is lifted', () => {
-  setStyleNotes({ blurs: [], hints: [{ classes: ['scroll'], scroll: 'y' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
+  setStyleNotes({ hints: [{ classes: ['scroll'], scroll: 'y' }], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] });
   const { view } = pageWithView();
   const list = html('div', 'scroll', view);
   const row = html('div', 'row', list);
@@ -854,9 +915,7 @@ it('keeps the list around a swiped row still until the finger is lifted', () => 
 });
 
 it('tells of scrolling as a browser does: outside the drawing, once a frame, and only when something moved', async () => {
-  const { view } = pageWithView();
-  const list = NativeNode.element('scrollview', 0);
-  view.appendChild(list);
+  const list = html('div', 'list', styled('.list{overflow-y:auto}'));
   let count = 0;
   list.addEventListener('scroll', () => { count += 1; });
   flushPage();
@@ -944,7 +1003,7 @@ it('says where the cursor of an HTML field stands, and puts it elsewhere', async
 /** A chat of HTML tags in a box that scrolls, and what tells it how large it and its messages are laid out. */
 function scroller(className = 'scroll') {
   setStyleNotes({
-    blurs: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [],
+    attributes: [], places: [], generated: [], breakpoints: [], schemes: [],
     hints: [{ classes: ['scroll'], scroll: 'y' }, { classes: ['across'], scroll: 'x' }],
   });
   const { view } = pageWithView();
@@ -1321,8 +1380,37 @@ it('has an HTML box blur what is behind it, wherever the page is scrolled to', (
   const { view } = pageWithView();
   const header = html('header', '', view);
   const main = html('main', '', view);
+  flushPage();
   expect(fake(header)).toMatchObject({ tag: 'blur-view', attributes: { 'blur-radius': '10px', 'android-capture-target': named[0] } });
   expect(fake(main).tag).toBe('view');
+});
+
+it('gives a field with `autofocus` the focus as it comes, once, and not while the person is in another', async () => {
+  const wait = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+  const { view } = pageWithView();
+  const search = NativeNode.element('input', 0);
+  search.setAttribute('autofocus', '');
+  // Copied from a template, it is on no page yet.
+  await wait();
+  expect(called).toEqual([]);
+
+  const first = NativeNode.element('input', 0);
+  first.setAttribute('autofocus', '');
+  view.appendChild(first);
+  await wait();
+  expect(called).toEqual(['focus {}']);
+  // Another Lynx element for the same field.
+  first.setAttribute('type', 'password');
+  await wait();
+  expect(called).toHaveLength(1);
+
+  happen(fake(first), 'focus');
+  const second = NativeNode.element('textarea', 0);
+  second.setAttribute('autofocus', '');
+  view.appendChild(second);
+  await wait();
+  expect(called).toHaveLength(1);
+  happen(fake(first), 'blur');
 });
 
 it('sends a form on Enter, as its button does', () => {
@@ -1351,8 +1439,8 @@ it('gives a field at least the height of its text, so that it can be as tall as 
     return fake(field).styles;
   };
   expect(styles('input', '')).toBe('height: auto; min-height: 1.8em; ');
-  expect(styles('input', 'own')).toBe('height: auto; min-height: calc(1.3em + 10px + 10px + 2px); ');
-  expect(styles('input', 'least')).toBe('height: calc(1.3em + 10px + 10px + 2px); ');
+  expect(styles('input', 'own')).toBe('height: auto; min-height: calc(1.4em + 10px + 10px + 2px); ');
+  expect(styles('input', 'least')).toBe('height: calc(1.4em + 10px + 10px + 2px); ');
   expect(styles('input', 'fixed')).toBe('');
   expect(styles('input', '', 'height: 20px')).toBe('height: 20px');
   // This one would grow with what is typed.
@@ -1360,7 +1448,7 @@ it('gives a field at least the height of its text, so that it can be as tall as 
 
   // The desktop's would have no end without a height.
   stubGlobal('SystemInfo', { platform: 'windows' });
-  expect(styles('input', 'own')).toBe('height: calc(1.3em + 10px + 10px + 2px); ');
+  expect(styles('input', 'own')).toBe('height: calc(1.4em + 10px + 10px + 2px); ');
 });
 
 it('shows a field in the letters that text-transform asks for, and keeps what was typed', () => {
@@ -1431,21 +1519,9 @@ it('keeps a box a layer once it was one, where what is in it has different level
   expect(layerFor(pile!)).toBe(true);
 });
 
-it('does so for a <View> too, and as something with a level is put into the box', () => {
+it('does so as something with a level is put into the box', () => {
   const view = styled('.faded{opacity:.5}.one{z-index:2}.two{z-index:1}');
   const layerFor = (node: InstanceType<typeof NativeNode>) => fake(node).styles.includes('z-index: 0');
-  const make = (tag: string, name: string, parent: InstanceType<typeof NativeNode>) => {
-    const node = NativeNode.element(tag, 0);
-    node.setAttribute('class', name);
-    parent.appendChild(node);
-    return node;
-  };
-  const deck = make('view', 'faded', view);
-  make('view', 'one', deck);
-  make('view', 'two', deck);
-  flushPage();
-  expect(layerFor(deck)).toBe(true);
-
   // Moved there from elsewhere on the page, with nothing else about it changed, and one that was made before it came.
   const [box, other, aside] = [html('div', 'faded', view), html('div', 'faded', view), html('div', '', view)];
   html('i', 'one', box);

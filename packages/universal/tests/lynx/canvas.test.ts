@@ -30,7 +30,6 @@ function stubPlatform(platform: 'Android' | 'windows'): void {
 const fakeElement = (tag: string): FakeElement => ({ tag, attributes: {}, styles: '' });
 
 stubGlobal('__MAIN_THREAD__', true);
-stubGlobal('__AUWLA_HTML__', true);
 stubPlatform('windows');
 const { NativeNode } = await import('../../lynx/tree/native-tree');
 const { flushPage } = await import('../../lynx/tree/flush');
@@ -41,7 +40,6 @@ beforeEach(() => {
   asked = [];
   answerTo = undefined;
   stubGlobal('__MAIN_THREAD__', true);
-  stubGlobal('__AUWLA_HTML__', true);
   stubPlatform('windows');
   stubGlobal('__CreateElement', fakeElement);
   stubGlobal('__CreateView', () => fakeElement('view'));

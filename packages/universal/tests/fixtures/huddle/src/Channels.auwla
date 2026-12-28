@@ -18,7 +18,7 @@ export function Channels() {
 
   // The saved name, read once the page runs in a browser or the native app: a server
   // has no `localStorage`. Auwla hands what was typed before the script ran to
-  // `onChangeText` before this runs, so a name typed by then is kept.
+  // `onInput` before this runs, so a name typed by then is kept.
   $effect(() => {
     const saved = localStorage.getItem(NAME_KEY) ?? '';
     if (!typed) {
@@ -35,65 +35,65 @@ export function Channels() {
   });
 
   return (
-    <View class="screen">
+    <div class="screen">
       <head>
         <title>"Huddle"</title>
       </head>
 
-      <View class="hero">
-        <Text class="eyebrow">"HUDDLE"</Text>
-        <Text class="heading">"Channels"</Text>
-        <Text class="summary">"{channels.length} channels · {messageCount} messages"</Text>
-      </View>
+      <div class="hero">
+        <span class="eyebrow">"HUDDLE"</span>
+        <span class="heading">"Channels"</span>
+        <span class="summary">"{channels.length} channels · {messageCount} messages"</span>
+      </div>
 
-      <View class="identity">
-        <View class="badge" style="background-color: {badgeColor(name)}">
-          <Text class="badge-letters">initials(name)</Text>
-        </View>
-        <View class="identity-body">
-          <Text class="identity-label">"Posting as"</Text>
-          <TextInput
+      <div class="identity">
+        <div class="badge" style="background-color: {badgeColor(name)}">
+          <span class="badge-letters">initials(name)</span>
+        </div>
+        <div class="identity-body">
+          <span class="identity-label">"Posting as"</span>
+          <input
             class="identity-input"
             value=name
             placeholder="Your name"
-            onChangeText={(text) => {
+            onInput={(event) => {
               typed = true;
-              name = text;
+              name = event.currentTarget.value;
             }}
           />
-        </View>
-      </View>
+        </div>
+      </div>
 
-      <ScrollView class="list">
+      <div class="list">
         for (const channel of channels) {
           <a
             key={channel.id}
             class="channel"
             route-to={{ path: '/channels/:id', params: { id: channel.id } }}
           >
-            <View class="hash">
-              <Text class="hash-mark">"#"</Text>
-            </View>
-            <View class="channel-body">
-              <View class="channel-top">
-                <Text class="channel-name">channel.name</Text>
+            <div class="hash">
+              <span class="hash-mark">"#"</span>
+            </div>
+            <div class="channel-body">
+              <div class="channel-top">
+                <span class="channel-name">channel.name</span>
                 if (channel.latest !== null) {
-                  <Text class="channel-time">timeLabel(channel.latest.sentAt)</Text>
+                  <span class="channel-time">timeLabel(channel.latest.sentAt)</span>
                 }
-              </View>
+              </div>
               if (channel.latest === null) {
-                <Text class="channel-preview">channel.topic</Text>
+                <span class="channel-preview">channel.topic</span>
               } else {
-                <Text class="channel-preview">"{channel.latest.author}: {channel.latest.text}"</Text>
+                <span class="channel-preview">"{channel.latest.author}: {channel.latest.text}"</span>
               }
-            </View>
-            <View class="count">
-              <Text class="count-label">channel.count</Text>
-            </View>
+            </div>
+            <div class="count">
+              <span class="count-label">channel.count</span>
+            </div>
           </a>
         }
-      </ScrollView>
-    </View>
+      </div>
+    </div>
   );
 }
 
@@ -185,6 +185,7 @@ export function Channels() {
   .list {
     flex: 1;
     padding: 6px 18px 24px 18px;
+    overflow-y: auto;
   }
 
   /* One channel: its mark, its name with its newest message, and how many messages it has. */

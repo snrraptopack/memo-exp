@@ -19,6 +19,7 @@ beforeEach(() => {
   stubGlobal('SystemInfo', { platform: 'Windows' });
   // For what another file has left to be done.
   stubGlobal('__RemoveElement', () => {});
+  stubGlobal('__GetParent', () => undefined);
   flushPage();
   stubGlobal('__AddEventListener', (_element: FakeElement, _name: string, heard: (event: unknown) => void) => { given.push(heard); });
   stubGlobal('__RemoveEventListener', (_element: FakeElement, _name: string, heard: (event: unknown) => void) => { given = given.filter((one) => one !== heard); });

@@ -3,7 +3,7 @@
  * (`fields.ts`), and the question of a `confirm()` (`ask.ts`). There is one at a time, and the phone's back button
  * closes it.
  *
- * What an app itself lays over the page is a `<Dialog>` or an HTML `<dialog>` (`modal.ts`).
+ * What an app itself lays over the page is a `<dialog>` (`modal.ts`).
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { flushPage, removeOnceEmptied } from '../../lynx/tree/flush';

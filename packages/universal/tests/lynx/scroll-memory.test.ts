@@ -5,19 +5,18 @@
 import { afterEach, beforeEach, expect, it, jest } from 'bun:test';
 import { rememberScroll, restoreScroll } from '../../lynx/pages/scroll-memory';
 
-/** A scroll view as the memory sees one, which writes down what it is asked. */
+/** A box that scrolls as the memory sees one, which writes down what it is asked. */
 function scrollView(scrollTop: number, scrollHeight = 2000) {
   const asked: string[] = [];
   return {
     asked,
-    localName: 'scrollview',
+    isScrollable: true,
     isConnected: true,
     clientHeight: 500,
     scrollHeight,
     scrollTop,
     scrolling: {
-      place: { top: scrollTop },
-      openListAt: () => false,
+      top: scrollTop,
       openAt: (top: number) => asked.push(`open at ${top}`),
     },
     scrollTo: ({ top }: { top: number }) => asked.push(`scroll to ${top}`),
@@ -26,7 +25,7 @@ function scrollView(scrollTop: number, scrollHeight = 2000) {
 
 /** The page that holds `views`. */
 function pageWith(...views: ReturnType<typeof scrollView>[]) {
-  return { localName: 'view', childNodes: views } as never;
+  return { isScrollable: false, childNodes: views } as never;
 }
 
 beforeEach(() => {
@@ -70,11 +69,9 @@ it('opens a page never seen before at its top', () => {
   expect(view.asked).toEqual([]);
 });
 
-it('remembers and restores HTML scrollable containers too', () => {
-  const htmlList = { ...scrollView(420), localName: 'div', isScrollable: true };
-  rememberScroll('html-list', pageWith(htmlList));
-
-  const next = { ...scrollView(0), localName: 'div', isScrollable: true };
-  restoreScroll('html-list', pageWith(next));
-  expect(next.asked).toEqual(['open at 420']);
+it('tells the lists of a page apart by their order', () => {
+  rememberScroll('lists', pageWith(scrollView(0), scrollView(420)));
+  const [first, second] = [scrollView(0), scrollView(0)];
+  restoreScroll('lists', pageWith(first, second));
+  expect([first.asked, second.asked]).toEqual([[], ['open at 420']]);
 });

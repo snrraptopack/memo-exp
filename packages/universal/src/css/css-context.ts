@@ -14,6 +14,7 @@ import { askedBySums, sumsOfSteps, variablesWithSums } from './css-sums.ts';
 import { COLOR_MIX, paintsOf, sameMix, valueOf, type Paint } from './css-values.ts';
 import { notedScale, scaleOf, type CssScale } from './css-weights.ts';
 import { isForDrawing, isForShapesToo } from '../shared/drawings.ts';
+import { sizeIn } from '../shared/scrolled-styles.ts';
 import { SUMS } from '../shared/sums.ts';
 
 /** A sum or a move in an element's own `style`, up to where the text ends. */
@@ -74,6 +75,13 @@ export interface CssContext {
   readonly stays: boolean;
   /** Whether something is taken out of the line: `position: absolute`. */
   readonly takesOut: boolean;
+  /**
+   * Whether a box may scroll across, or come to rest at something in it (`scroll-snap-type`). A size in it of so many percent
+   * is a part of what is seen of it (`lynx/layout/rooms.ts`), and Lynx would take it as one of all there is.
+   */
+  readonly hasRooms: boolean;
+  /** Whether some do come to rest so. */
+  readonly snaps: boolean;
   /** Whether there may be things with a different `z-index`, or with one below 0. What the app's code says of one is not known. */
   readonly piles: boolean;
   /** Whether there may be one below 0. */
@@ -98,6 +106,11 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   const said: (readonly [property: string, value: string])[] = [];
   const bySums = [...code.matchAll(IN_STYLES)].map(([text]) => text).filter((text) => text.includes('var('));
   let placesOwn = files.some((css) => /\b(?:align|justify|place)-self\b/.test(css));
+  const snaps = files.some((css) => css.includes('scroll-snap-'));
+  const hasRooms = snaps || files.some((css) => /\boverflow(?:-x\s*:\s*(?:auto|scroll)|\s*:\s*(?:auto|scroll)\s+(?:hidden|clip))\b/.test(css));
+  if (hasRooms) {
+    notes.rooms = true;
+  }
   for (const css of files) {
     for (const [mix] of css.matchAll(COLOR_MIX)) {
       const written = sameMix(mix);
@@ -126,7 +139,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
         }
         if (node.property === 'font-weight') {
           weights.push(valueOf(node));
-        } else if (/^(?:color|text-transform)$/.test(node.property)) {
+        } else if (/^(?:color|text-transform)$/.test(node.property) || (hasRooms && (node.property.startsWith('scroll-') || sizeIn(node.property, '') !== undefined))) {
           asked.push(valueOf(node));
         } else if (notes.followsColor === undefined && takesColorHere(node.property, valueOf(node).trim())) {
           notes.followsColor = true;
@@ -199,6 +212,8 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     easesApart: files.some((css) => /\b(?:transition|animation)-timing-function\b/.test(css.replace(/@[\w-]*keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, ''))),
     stays: files.some((css) => /\bposition\s*:\s*(?:fixed|(?:-webkit-)?sticky)\b/.test(css)),
     takesOut: /\babsolute\b/.test(code) || files.some((css) => /\bposition\s*:\s*absolute\b/.test(css)),
+    hasRooms,
+    snaps,
     piles: below || levels.size > 1,
     below,
   };

@@ -58,7 +58,7 @@ export const huddleChecks: Readonly<Record<string, Check>> = {
   /** The channel list arrives from the server; then the name this device posts as is typed. */
   async start(root) {
     const list = await waitFor('the channel list', () => channelList(root));
-    oneWithClass(root, 'identity-input').dispatchNative('changetext', { detail: { value: 'Desk' } });
+    oneWithClass(root, 'identity-input').dispatchNative('input', { detail: { value: 'Desk' } });
     // The badge shows the typed name's initials.
     return { list, initials: labelOf(oneWithClass(root, 'badge-letters')) };
   },
@@ -74,8 +74,8 @@ export const huddleChecks: Readonly<Record<string, Check>> = {
   async send(root) {
     const before = channelPage(root)!.messages.length;
     const input = oneWithClass(root, 'input');
-    input.dispatchNative('changetext', { detail: { value: 'Hello from the desktop' } });
-    input.dispatchNative('submit');
+    input.dispatchNative('input', { detail: { value: 'Hello from the desktop' } });
+    input.dispatchNative('keydown');
 
     // The message can show before the send finishes: the server's live update reaches the page
     // over its socket before the reply to `sendMessage` does, and the page empties the field only

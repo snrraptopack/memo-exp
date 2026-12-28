@@ -21,6 +21,7 @@ import type { Place } from './places';
   .picture {
     width: 100%;
     height: 172px;
+    object-fit: cover;
   }
 
   .badge {
@@ -123,28 +124,28 @@ export function PlaceCard({
   const visitLabel = place.visited ? 'Visited' : 'Mark visited';
 
   return (
-    <View class={place.visited ? "card visited" : "card"}>
-      <View class="frame">
-        <Image class="picture" src={picture} alt={place.name} fit="cover" />
+    <div class={place.visited ? "card visited" : "card"}>
+      <div class="frame">
+        <img class="picture" src={picture} alt={place.name} />
         if (place.visited) {
-          <View class="badge">
-            <Text class="badge-label">"✓ Been there"</Text>
-          </View>
+          <div class="badge">
+            <span class="badge-label">"✓ Been there"</span>
+          </div>
         }
-      </View>
+      </div>
 
-      <View class="body">
-        <View class="words">
-          <Text class="name">place.name</Text>
-          <Text class="country">country</Text>
-        </View>
-        <View class="visit" onClick={() => onToggle(place.id)}>
-          <Text class="visit-label">visitLabel</Text>
-        </View>
-        <View class="remove" onClick={() => onRemove(place.id)}>
-          <Text class="remove-label">"✕"</Text>
-        </View>
-      </View>
-    </View>
+      <div class="body">
+        <div class="words">
+          <span class="name">place.name</span>
+          <span class="country">country</span>
+        </div>
+        <div class="visit" onClick={() => onToggle(place.id)}>
+          <span class="visit-label">visitLabel</span>
+        </div>
+        <div class="remove" onClick={() => onRemove(place.id)}>
+          <span class="remove-label">"✕"</span>
+        </div>
+      </div>
+    </div>
   );
 }

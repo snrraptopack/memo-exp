@@ -1,23 +1,28 @@
 # Text fields
 
-`TextInput` is one line of text, and `TextArea` several. You keep the text in your own state.
+`<input>` is one line of text, and `<textarea>` several. `bind` keeps a variable of yours and the field the same:
 
 ```auwla
-<TextInput
-  value={email}
-  onChangeText={(text) => { email = text; }}
-  type="email"
-  enterKeyHint="next"
-  placeholder="Email"
-/>
-<TextArea value={note} onChangeText={(text) => { note = text; }} class="note" />
+let email = '';
+let note = '';
+
+<input type="email" enterkeyhint="next" placeholder="Email" bind=email />
+<textarea class="note" placeholder="A note" bind=note />
 ```
 
-- `type` picks the phone's keyboard: `text`, `password`, `email`, `number`, `tel` or `search`.
-- `enterKeyHint` is what the Enter key says: `done`, `go`, `next`, `search` or `send`.
-- Both fields take `placeholder`, `maxLength`, `readOnly` and `disabled`.
-- A `TextArea` grows with its text. Give it a `max-height`, and it scrolls from there. Enter starts a new
-  line, so it has no `onSubmit`: put a button beside it.
+- `type` picks the phone's keyboard: `text`, `password`, `email`, `number`, `tel`, `url` or `search`.
+- `enterkeyhint` is what the Enter key says: `done`, `go`, `next`, `search` or `send`.
+- `placeholder`, `maxlength`, `readonly`, `disabled` and `required` work as on the web.
+- `autofocus` opens the phone's keyboard as the field comes, or as the `<dialog>` it is in opens.
+- To do more at each edit, add `onInput`: your variable has the new text by then.
+
+## A field that grows
+
+`field-sizing: content` has a `<textarea>` grow with its text. Give it a `max-height`, and it scrolls from there:
+
+```css
+.note { field-sizing: content; min-height: 48px; max-height: 160px; }
+```
 
 ## Color the hint and the cursor
 
@@ -40,12 +45,25 @@ page, give the hint a lighter color, as you would in a browser. A placeholder ta
 
 ## Send with Enter
 
+Enter in an `<input>` sends the form it is in, as in a browser:
+
 ```auwla
-<TextInput value={draft} onChangeText={(text) => { draft = text; }} onSubmit={send} enterKeyHint="send" />
+function send(event: SubmitEvent) {
+  event.preventDefault();
+  messages.push(draft);
+  draft = '';
+}
+
+<form onSubmit=send>
+  <input enterkeyhint="send" bind=draft />
+  <button>"Send"</button>
+</form>
 ```
 
-`onSubmit` runs when the person presses Enter. Set `draft = ''` in it to empty the field.
-The keyboard stays open, so the person can write the next one. To close it, call `blur()` on the field (see below).
+The keyboard stays open, so the person can write the next one. To close it, call `blur()` on the field. In a `<textarea>`, Enter
+starts a new line.
+
+Data that goes to your server is less work with [`$forms`](./html.md#forms).
 
 ## The focus
 
@@ -54,8 +72,8 @@ The keyboard stays open, so the person can write the next one. To close it, call
 ```auwla
 let field: HTMLInputElement | undefined;
 
-<TextInput ref=field value={draft} onChangeText={(text) => { draft = text; }} />
-<View onClick={() => field?.focus()}><Text>"Write"</Text></View>
+<input ref=field bind=draft />
+<button onClick={() => field?.focus()}>"Write"</button>
 ```
 
 `blur()` closes it.

@@ -21,19 +21,24 @@
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { createBlurringView } from '../../elements/blur/blur';
 import { showMarker, unfolded } from '../../elements/details/details';
 import { isList, numberedOnce } from '../../elements/lists/markers';
+import { isPulled, pullAround } from '../../elements/refresh/refresh';
 import type { RowShares } from '../../src/css/css-rows';
 import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../../src/shared/html-tags';
 import { NO_LIMIT } from '../../src/shared/lynx-names';
 import { classesForThoseAfter, generatesByPlace, hintsOf, notesSides, selectedPlaces, selectsSiblings, type Hints } from '../styles/style-notes';
 import { beforeFlush, takeOut } from '../tree/flush';
+import { noteTaken, putIn } from '../tree/moved-elements';
 import type { NativeNode } from '../tree/native-tree';
 import { isApart, keepApart } from './apart';
 import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } from './first-look';
 import { boxChangedLayer, keepOver } from './fixed';
 import { fillColumns, keepRatio } from './measured';
+import { keepParts, keepTracks } from './rooms';
 import { rowClasses } from './row-shares';
+import { keepSnapping } from './snapping';
 import { layersChanged } from './sticky';
 import { keepSticky } from './sticky-box';
 
@@ -41,7 +46,7 @@ import { keepSticky } from './sticky-box';
 const FLOW_TAGS: ReadonlySet<string> = new Set([...BLOCK_TAGS, ...INLINE_TAGS, 'button']);
 const LINE_TAGS: ReadonlySet<string> = new Set(INLINE_TAGS);
 /** What stands in a line as one piece. */
-const PIECE_TAGS: ReadonlySet<string> = new Set(['button', 'canvas', 'img', 'input', 'select', 'svg', 'textarea']);
+const PIECE_TAGS: ReadonlySet<string> = new Set(['button', 'canvas', 'iframe', 'img', 'input', 'select', 'svg', 'textarea', 'video']);
 
 /** The pieces Lynx has no room for in a text: a line with one is a row of pieces, words among them. */
 const CONTROL_TAGS: ReadonlySet<string> = new Set(['input', 'select', 'textarea']);
@@ -103,6 +108,9 @@ const SCROLLED_ACROSS = `${SCROLLED} height: 100%; min-height: 0px; width: max-c
 /** And the `<scroll-view>` itself, whose space inside is the box's. */
 export const SCROLLER = 'padding: 0px;';
 
+/** What an element's own `style` may say of how it lays out what is in it, which is that box's to do. */
+const LAYS_OUT = /^\s*(?:padding|(?:row-|column-)?gap|display|flex-(?:direction|wrap|flow)|(?:align|justify|place)-(?:items|content)|grid-(?:template|auto))\b/i;
+
 /** Dirty flows waiting for the next flush: settled top-down in one `beforeFlush` pass. */
 const dirtyFlows = new Set<Flow>();
 let settleScheduled = false;
@@ -135,8 +143,11 @@ export class Flow implements GrowingBox {
   isWords = false;
   /** Which way it scrolls, if it does. */
   scrolls: 'x' | 'y' | undefined;
+  /** How far it blurs what is behind it, if it does. */
+  private blur: string | undefined;
   /** The box in a scroll view, which holds the children. */
   inner: ElementRef | undefined;
+  private innerStyle = '';
 
   private placed: readonly Placed[] = [];
   /** What it is to have: more than `placed` while a long list is still coming. */
@@ -158,8 +169,6 @@ export class Flow implements GrowingBox {
   /** Whether every child is a box of its own, with nothing else about it (`settleTouched`), and how many there were. */
   private isPlain = false;
   private count = 0;
-  /** Whether this flow belongs to an off-screen virtualized row waiting to be materialized. */
-  private paused = false;
   /** Whether it left the page with something still to do. */
   private unfinished = false;
   /** Whether it stands among words, where a box can only be one piece of the line. */
@@ -186,10 +195,6 @@ export class Flow implements GrowingBox {
       this.isAllTouched = true;
     } else if (child !== null) {
       this.touched.add(child);
-    }
-    if (this.paused) {
-      this.unfinished = true;
-      return;
     }
     if (!this.changed) {
       this.changed = true;
@@ -287,32 +292,9 @@ export class Flow implements GrowingBox {
     this.changed = false;
   }
 
-  /** Hold off settling while this node lives inside an unmaterialized virtualized row (`RowList`). */
-  pause(): void {
-    this.paused = true;
-    this.leavePage();
-  }
-
-  /** Resume settling when a virtualized row is materialized or moved back into normal flow. */
-  resume(): void {
-    if (!this.paused) {
-      return;
-    }
-    this.paused = false;
-    if (this.unfinished) {
-      this.unfinished = false;
-      this.changed = true;
-      dirtyFlows.add(this);
-      if (!settleScheduled) {
-        settleScheduled = true;
-        beforeFlush(settleDirtyFlows);
-      }
-    }
-  }
-
   /** It is back in the page: do what was still to be done as it left, such as the rest of a list. */
   comeBack(): void {
-    if (this.unfinished && !this.paused) {
+    if (this.unfinished) {
       this.unfinished = false;
       this.update();
     }
@@ -386,6 +368,8 @@ export class Flow implements GrowingBox {
     const was = this.isWords;
     this.become(this.canBeWords(shown, hasWords, flex));
     this.node.setStanding('isPiece', amongWords && !this.isWords);
+    keepTracks(this.node);
+    keepSnapping(this.node);
     this.wanted = this.isWords ? this.pieces(childNodes) : this.boxes(hasApart ? inDrawingOrder(childNodes) : childNodes, flex, hasApart ? markedBefore(childNodes) : NO_MARKS);
     this.limitLines();
     this.placeFirst(shown);
@@ -428,6 +412,7 @@ export class Flow implements GrowingBox {
     child.setAcross(across === undefined || row === undefined ? across ?? row : `${across} ${row}`, beside);
     child.flow?.settle(hasWords && !flex);
     keepApart(child, this.node, flex);
+    keepParts(child, this.node);
     stoodBy.set(child, { flow: this, flex, parentHints: this.hints, hints: own, style, at: -1, placed: undefined });
     return isApart(child) || child.apart !== undefined;
   }
@@ -597,7 +582,7 @@ export class Flow implements GrowingBox {
 
   private canBeWords(shown: readonly NativeNode[], hasWords: boolean, flex: boolean): boolean {
     const { hints } = this;
-    if (flex || hints.scroll !== undefined || shown.some(({ localName }) => CONTROL_TAGS.has(localName)) || (this.amongWords && hints.boxed === true)) {
+    if (flex || hints.scroll !== undefined || Boolean(hints.blur) || shown.some(({ localName }) => CONTROL_TAGS.has(localName)) || (this.amongWords && hints.boxed === true)) {
       return false;
     }
     if (hasWords) {
@@ -610,31 +595,47 @@ export class Flow implements GrowingBox {
     return shown.every((child) => child.localName === BREAK_TAG || (child.flow?.isWords === true && isInLine(child) && child.flow.hints.boxed !== true));
   }
 
-  /** Have the Lynx element that words, a box or a scroll view needs. */
+  /** Have the Lynx element that words, a box, one that blurs what is behind it, or a scroll view needs. */
   private become(words: boolean): void {
     const scrolls = words ? undefined : this.hints.scroll;
-    if (words === this.isWords && scrolls === this.scrolls) {
+    const blur = words || scrolls !== undefined ? undefined : this.hints.blur || undefined;
+    const pulls = scrolls === 'y' && isPulled(this.node);
+    if (words === this.isWords && scrolls === this.scrolls && blur === this.blur && pulls === (this.node.pull !== undefined)) {
       return;
     }
 
     const wasShown = this.takeAllOut();
     this.isWords = words;
     this.scrolls = scrolls;
+    this.blur = blur;
     this.inner = undefined;
     const pageId = this.node.pageId!;
     let element: ElementRef;
     if (words) {
       element = __CreateText(pageId);
+    } else if (blur !== undefined) {
+      element = createBlurringView(pageId, blur);
     } else if (scrolls === undefined) {
       element = __CreateView(pageId);
     } else {
       element = __CreateScrollView(pageId);
       __SetAttribute(element, 'scroll-orientation', scrolls === 'x' ? 'horizontal' : 'vertical');
       this.inner = __CreateView(pageId);
-      __SetInlineStyles(this.inner, scrolls === 'x' ? SCROLLED_ACROSS : SCROLLED_DOWN);
+      // It gets its style with the element's own (`NativeNode.showStyle`).
+      this.innerStyle = '';
       __AppendElement(element, this.inner);
     }
-    this.node.swapElement(element, wasShown);
+    this.node.swapElement(element, wasShown, pulls ? pullAround(this.node, element) : undefined);
+  }
+
+  /** Give the box in a scroll view what the page and the element's own `style` say of how it lays out what is in it. */
+  showInnerStyle(columns: string, own: string): void {
+    const laysOut = own.split(';').filter((declaration) => LAYS_OUT.test(declaration)).join(';');
+    const style = `${this.scrolls === 'x' ? SCROLLED_ACROSS : SCROLLED_DOWN} ${columns}${this.node.room?.tracks ?? ''}${laysOut}`;
+    if (style !== this.innerStyle) {
+      this.innerStyle = style;
+      __SetInlineStyles(this.inner!, style);
+    }
   }
 
   /** Have nothing in the Lynx element, which is to be another. Whether there was something. */
@@ -850,6 +851,7 @@ export class Flow implements GrowingBox {
       if (after.get(element) !== parent) {
         // A wrapper was emptied just now, so Lynx has to show that first (`flush.ts`).
         takeOut(parent, element, wrappers.has(element) || this.emptied.has(element));
+        noteTaken(parent, element);
       }
     }
     const kept = (list: readonly Placed[], parent: ElementRef) => list.map(({ element }) => element).filter((element) => after.get(element) === parent);
@@ -867,12 +869,7 @@ export class Flow implements GrowingBox {
             // A new wrapper is filled before it is put in, and one that stays, below.
             fill(element, inside, had.find((one) => one.element === element)?.inside ?? []);
           }
-          const following = now[index] ?? (parent === this.holder ? behind : undefined);
-          if (following === undefined) {
-            __AppendElement(parent, element);
-          } else {
-            __InsertElementBefore(parent, element, following);
-          }
+          putIn(parent, element, now[index] ?? (parent === this.holder ? behind : undefined));
           now.splice(index, 0, element);
         } else if (inside !== undefined) {
           fill(element, inside, had.find((one) => one.element === element)?.inside ?? []);

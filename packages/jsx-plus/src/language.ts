@@ -22,62 +22,36 @@ import { normalizeForLanguage } from './normalize';
 
 type Tsx = ReturnType<SourceLanguage['toTsx']>;
 
-/** Options of a `.auwla` language (`createAuwlaSource`). */
-export interface AuwlaSourceOptions {
-  /**
-   * Component names a renderer turns into its own elements, such as the universal `View` and
-   * `Text` (`packages/universal`). A local `<style>` reaches these tags as it reaches a `<div>`:
-   * each gets its scope attribute, which the renderer carries to the element it makes. A tag
-   * whose name is imported, declared or a parameter is the author's component, and gets none.
-   */
-  readonly hostComponents?: readonly string[];
-  /**
-   * Component names the renderer lowercases into the element of that name, such as the universal
-   * `Menu` and `MenuItem`, which a `<head>` holds as its window menu's `<menu>` and `<menuitem>`.
-   * The compiler's checks read them as those elements while a local `<style>` is placed
-   * (`MarkupOptions.elementComponents`); the renderer's language lowercases them itself.
-   */
-  readonly elementComponents?: readonly string[];
-}
-
 /**
- * A `.auwla` language with `options`. `auwlaSource` is the one with none, which ordinary
- * projects use; a renderer with built-in components makes its own.
+ * The last result for each path, with the text it came from. A project build asks twice per
+ * change: once for the module's imports (`project/collect.ts`) and once to compile it. Only the
+ * latest text per path is kept, so an edited file replaces its entry.
  */
-export function createAuwlaSource(options: AuwlaSourceOptions = {}): SourceLanguage {
-  /**
-   * The last result for each path, with the text it came from. A project build asks twice per
-   * change: once for the module's imports (`project/collect.ts`) and once to compile it. Only the
-   * latest text per path is kept, so an edited file replaces its entry.
-   */
-  const latest = new Map<string, { readonly text: string; readonly result: Tsx } | { readonly text: string; readonly error: unknown }>();
+const latest = new Map<string, { readonly text: string; readonly result: Tsx } | { readonly text: string; readonly error: unknown }>();
 
-  return {
-    extensions: ['.auwla'],
-    toTsx(text, path) {
-      const known = latest.get(path);
-      if (known?.text === text) {
-        if ('error' in known) throw known.error;
-        return known.result;
-      }
-      try {
-        const result = toTsx(text, path, options);
-        latest.set(path, { text, result });
-        return result;
-      } catch (error) {
-        // The same syntax error, reported again without reading the file again.
-        latest.set(path, { text, error });
-        throw error;
-      }
-    },
-  };
-}
+export const auwlaSource: SourceLanguage = {
+  extensions: ['.auwla'],
+  toTsx(text, path) {
+    const known = latest.get(path);
+    if (known?.text === text) {
+      if ('error' in known) throw known.error;
+      return known.result;
+    }
+    try {
+      const result = toTsx(text, path);
+      latest.set(path, { text, result });
+      return result;
+    } catch (error) {
+      // The same syntax error, reported again without reading the file again.
+      latest.set(path, { text, error });
+      throw error;
+    }
+  },
+};
 
-export const auwlaSource: SourceLanguage = createAuwlaSource();
-
-function toTsx(text: string, path: string, options: AuwlaSourceOptions): Tsx {
+function toTsx(text: string, path: string): Tsx {
   // A syntax error throws a `JsxPlusError`, which is a located `CompileError`.
-  const normalized = normalizeForLanguage(text, path, options);
+  const normalized = normalizeForLanguage(text, path);
   const warnings = objectLiteralChildWarnings(normalized.roots, text, path);
   return {
     code: normalized.code,

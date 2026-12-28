@@ -35,22 +35,18 @@ Run `npm run check` after edits to verify types (including `.auwla` files).
 
 ## Writing for every target
 
-1. **Build the interface from the universal components.** Use `View`, `Text`,
-   `TextInput`, `ScrollView` and `Image`, which every target draws. HTML tags
-   (`div`, `span`, `button`, `input`, `form`) exist only in a browser.
-2. **Put text inside `<Text>`.** Text anywhere else stops the native app with a
-   message saying so.
-3. **Use the components' own props.** A `View` or `Text` with `onClick` is a
-   button; `disabled` stops its events and gives it `aria-disabled` for styles.
-   A `TextInput` shows `value`, reports each edit to `onChangeText` and Enter to
-   `onSubmit`. A `ScrollView` needs a height, or `flex: 1` in a column.
-4. **Style with `<style>` blocks and `class`, the same CSS on every target.**
-   Keep to flex layouts with an explicit `flex-direction`, sizes in `px` and
-   plain colors, and check other CSS with `npm run desktop`.
-5. **Save values in `localStorage`.** It works on every target, and keeps
+1. **Write HTML, as for a browser.** `div`, `button`, `form`, `input`, `ul`,
+   `img` and `dialog` become native views on the desktop and a phone. There
+   are no components of their own to learn.
+2. **Give a scrolling part `overflow-y: auto` and a height**, or `flex: 1` with
+   `min-height: 0` in a column. A page taller than the window scrolls by itself.
+3. **Style with `<style>` blocks and `class`, the same CSS on every target.**
+   The native build names the file and line of a style that will not show. A
+   package that needs a real browser goes behind a `.native.ts` file.
+4. **Save values in `localStorage`.** It works on every target, and keeps
    texts: save anything else with `JSON.stringify` and read it with
    `JSON.parse`.
-6. **Set the window's title with `<head><title>`.** It is the tab's title in a
+5. **Set the window's title with `<head><title>`.** It is the tab's title in a
    browser and the window's on the desktop.
 
 ## Writing Auwla code

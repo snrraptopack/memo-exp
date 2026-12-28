@@ -10,7 +10,7 @@ import com.lynx.tasm.behavior.ui.LynxUI;
 import com.lynx.xelement.webview.LynxUIWebView;
 import com.lynx.xelement.webview.LynxWebViewContainer;
 
-/** Lynx's `<webview>`, which `<WebView>` is: a web page inside the app. */
+/** Lynx's `<webview>`, which an app's `<iframe>` is: a web page inside the app. */
 final class WebViewBehavior extends Behavior {
 
     WebViewBehavior() {

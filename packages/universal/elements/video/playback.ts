@@ -1,5 +1,5 @@
 /**
- * The player of Lynx's `<video>`, which is behind a `<Video>`, and behind an `<audio>` too once that is played (`sound.ts`).
+ * The player of Lynx's `<video>`, which is behind HTML's, and behind an `<audio>` too once that is played (`sound.ts`).
  *
  * Lynx's `<video>` answers its methods later and tells how it goes in events, so this keeps what the last
  * ones said.
@@ -17,9 +17,15 @@ export class Playback implements Player {
   duration = Number.NaN;
   private time = 0;
   private speed = 1;
+  /** Where the film it was given is. */
+  private shown = '';
 
-  /** `call` calls one of the element's own methods. */
-  constructor(private readonly element: ElementRef, private readonly call: (method: string, parameters?: Record<string, unknown>) => void) {
+  /** `address` gives where the film is, and `call` calls one of the element's own methods. */
+  constructor(
+    private readonly element: ElementRef,
+    private readonly address: () => string,
+    private readonly call: (method: string, parameters?: Record<string, unknown>) => void,
+  ) {
     const on = (event: string, heard: (detail: { readonly current?: number; readonly duration?: number }) => void) => {
       listen(element, event, (lynxEvent: ElementEvent) => heard((lynxEvent.detail ?? {}) as never), {});
     };
@@ -65,6 +71,22 @@ export class Playback implements Player {
   set playbackRate(speed: number) {
     this.speed = speed;
     __SetAttribute(this.element, 'speed', speed);
+    pageChanged();
+  }
+
+  sourceChanged(): void {
+    const address = this.address();
+    if (address !== this.shown) {
+      this.shown = address;
+      this.time = 0;
+      this.duration = Number.NaN;
+      __SetAttribute(this.element, 'src', address);
+      pageChanged();
+    }
+  }
+
+  set(name: 'loop' | 'muted', is: boolean): void {
+    __SetAttribute(this.element, name, is);
     pageChanged();
   }
 

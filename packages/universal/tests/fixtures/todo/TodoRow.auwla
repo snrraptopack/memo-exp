@@ -76,16 +76,16 @@ export function TodoRow({
   onRemove: (id: number) => void;
 }) {
   return (
-    <View class={todo.done ? "row done" : "row"}>
-      <View class="check" onClick={() => onToggle(todo.id)}>
-        <Text class="check-mark">todo.done ? "✓" : ""</Text>
-      </View>
+    <div class={todo.done ? "row done" : "row"}>
+      <div class="check" onClick={() => onToggle(todo.id)}>
+        <span class="check-mark">todo.done ? "✓" : ""</span>
+      </div>
 
-      <Text class="title">todo.title</Text>
+      <span class="title">todo.title</span>
 
-      <View class="remove" onClick={() => onRemove(todo.id)}>
-        <Text class="remove-label">"Delete"</Text>
-      </View>
-    </View>
+      <div class="remove" onClick={() => onRemove(todo.id)}>
+        <span class="remove-label">"Delete"</span>
+      </div>
+    </div>
   );
 }

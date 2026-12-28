@@ -61,8 +61,6 @@ export interface VerbatimMapping {
   readonly kind: 'verbatim';
   readonly generated: Range;
   readonly authored: Range;
-  /** Recovery can place a diagnostic at EOF without offering edits there. */
-  readonly diagnosticOnly?: true;
 }
 
 export interface NormalizedSource {

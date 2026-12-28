@@ -4,7 +4,7 @@
  * Lynx has no document head, so the application runtime gets a head target instead
  * (`setHeadTarget`, `runtime/src/head.ts`). The runtime works out the winning tags as it does in
  * a browser: the deepest component's `<title>` wins, and it follows what it reads. It also gives
- * the target the blocks' window menus (`<Menu>` and `<MenuItem>`), combined by label.
+ * the target the blocks' window menus (`<menu>` and `<menuitem>`), combined by label.
  *
  * Of the tags, a window and a phone's screen have a use for two, so this target takes those and the
  * menus, and passes each on when it changes:

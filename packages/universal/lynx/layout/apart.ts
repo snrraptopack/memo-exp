@@ -93,8 +93,8 @@ function countedFrom(parent: NativeNode): NativeNode | undefined {
   let node = parent;
   while (!isCountedFrom(node)) {
     const next = node.parentNode;
-    if (next === null || next.list !== undefined) {
-      // On no page, or a row of a list, which Lynx places itself.
+    if (next === null) {
+      // On no page.
       return node;
     }
     if (next.isPage) {

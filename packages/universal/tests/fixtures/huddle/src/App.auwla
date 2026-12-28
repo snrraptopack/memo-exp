@@ -4,30 +4,30 @@ import { Channels } from './Channels.auwla';
 
 /** What shows where data is still on its way. */
 function Loading() {
-  return <Text class="loading">"Loading…"</Text>;
+  return <span class="loading">"Loading…"</span>;
 }
 
 /** What shows where data could not be loaded, with a way to ask again. */
 function Failed({ error, retry }: ErrorPolicyComponentProps) {
   return (
-    <View class="failed">
-      <Text class="failed-message">error.message</Text>
-      <View class="retry" onClick=retry>
-        <Text class="retry-label">"Try again"</Text>
-      </View>
-    </View>
+    <div class="failed">
+      <span class="failed-message">error.message</span>
+      <div class="retry" onClick=retry>
+        <span class="retry-label">"Try again"</span>
+      </div>
+    </div>
   );
 }
 
 /** Any path the app has no page for. */
 function NotFound() {
   return (
-    <View class="missing">
-      <Text class="missing-title">"Nothing here"</Text>
+    <div class="missing">
+      <span class="missing-title">"Nothing here"</span>
       <a class="missing-link" route-to="/">
-        <Text class="missing-link-label">"Back to the channels"</Text>
+        <span class="missing-link-label">"Back to the channels"</span>
       </a>
-    </View>
+    </div>
   );
 }
 
@@ -38,13 +38,13 @@ function NotFound() {
  */
 export function App() {
   return (
-    <View class="app">
+    <div class="app">
       <Group pending=Loading error=Failed>
         <Channels route="/" />
         <ChannelPage route="/channels/:id" />
         <NotFound route="/*" route-status={404} />
       </Group>
-    </View>
+    </div>
   );
 }
 

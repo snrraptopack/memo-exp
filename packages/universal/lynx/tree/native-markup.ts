@@ -6,7 +6,6 @@
  */
 import type { TemplateNode } from '@auwla/runtime/client';
 import { DRAWING_TAG } from '../../src/shared/html-tags';
-import { isFlowTag } from '../layout/flow';
 import { activePageId, NativeNode, nativeComment, nativeFragment, nativeText } from './native-tree';
 
 /** A compiled template needs no preparation: each clone reads it directly. */
@@ -45,19 +44,7 @@ function createNode(pageId: number, template: TemplateNode, parentTag: string | 
   }
 
   if (typeof template === 'string') {
-    // Text shows only inside <Text> (or is a head tag's words). Elsewhere a template's only
-    // strings are the empty anchors that slots and lists mark their places with.
-    if (drawn) {
-      return nativeText(template, false);
-    }
-    const insideText = parentTag === 'text';
-    const mayHoldWords = insideText || parentTag === 'title' || parentTag === 'option'
-      || (__AUWLA_HTML__ && parentTag !== null && isFlowTag(parentTag));
-    if (template !== '' && !mayHoldWords && parentTag !== null) {
-      throw new Error(`auwla: the text "${template}" is not inside a <Text>. Native hosts show text only in <Text>.`);
-    }
-
-    return nativeText(template, insideText);
+    return nativeText(template);
   }
 
   const tag = template[0];

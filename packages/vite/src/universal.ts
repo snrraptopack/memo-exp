@@ -3,18 +3,14 @@
  * project installs (`options.ts`).
  *
  * This package does not depend on it: an app without `universal: true` never loads it. It is found
- * from the project's own folder, as the project's other packages are, and loaded when Vite reads
- * the config.
+ * from the project's own folder, as the project's other packages are.
  */
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { SourceLanguage } from '@auwla/compiler';
 
 /** What `@auwla/universal/vite` gives the plugin. */
 export interface UniversalIntegration {
-  /** The universal components for the web build (`View` as a `div`, `Text` as a `span` …). */
-  readonly webLanguage: SourceLanguage;
   /** Build the app's Lynx bundle from the same files, after the web build. */
   buildNative(options: {
     readonly root: string;

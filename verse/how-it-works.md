@@ -11,18 +11,15 @@
           a browser              a desktop window, a phone
 ```
 
-**In a browser**, `View` is a `<div>` and `Text` is a `<span>`. Your web app is an ordinary Auwla web app,
-with nothing native in it.
+**In a browser**, your app is an ordinary Auwla web app, with nothing native in it.
 
-**In a native app**, there is no browser and no web page. The components become real native views, drawn by
+**In a native app**, there is no browser and no web page. The HTML tags become real native views, drawn by
 [Lynx](https://lynxjs.org), an engine for native apps that understands CSS. Your code, with Auwla's
 own state, router and data layer, runs in it.
 
 ## What that means for you
 
-- **Text goes in a `Text`.** A native view can't hold words by itself.
-- **HTML tags become native views.** [Most of them](./writing/html.md) work as they are, and there are
-  [components](./writing/components.md) for what HTML has not.
+- **You write HTML.** [Most tags](./writing/html.md) work as they are, and look as they do in a browser.
 - **The web's APIs are there**: `window`, `document`, `navigator`, `fetch`, `URL`, `Intl`. Lynx has few of them,
   so Auwla brings them, and the larger ones only where your app uses them. [Each of them](./web/README.md).
 - **CSS is mostly the same.** [Styling](./writing/styling.md) has the differences.

@@ -54,7 +54,7 @@ async function exercisePagesAndDialog(browser: Browser, url: string): Promise<vo
   const rest = () => new Promise((resolve) => { setTimeout(resolve, 700); });
 
   await page.waitForSelector('.pager');
-  expect(await shown()).toBe('two, page 1');
+  expect(await shown()).toBe('one, page 0');
   // The app turns it, then the person does.
   await page.evaluate(() => (document.querySelector('.pager-part') as HTMLElement).click());
   await rest();
@@ -64,22 +64,25 @@ async function exercisePagesAndDialog(browser: Browser, url: string): Promise<vo
   expect(await shown()).toBe('one, page 0');
 
   const dialog = () => page.evaluate(() => {
-    const open = document.querySelector('dialog');
-    const box = open?.firstElementChild!.getBoundingClientRect();
-    return `${document.querySelector('.answers')!.textContent}, ${open === null ? 'none' : `${open.matches(':modal')} ${box!.width === innerWidth && box!.height === innerHeight}`}`;
+    const sheet = document.querySelector('dialog')!;
+    const box = sheet.getBoundingClientRect();
+    const atTheFoot = box.width === innerWidth && box.bottom === innerHeight;
+    return `${document.querySelector('.answers')!.textContent}, ${sheet.open ? `${sheet.matches(':modal')} ${atTheFoot}` : 'shut'}`;
   });
   const ask = () => page.evaluate(() => (document.querySelector('.asking') as HTMLElement).click());
+  const closes = (times: number) => page.waitForFunction((text) => document.querySelector('.answers')!.textContent === text, {}, `closed ${times}`);
   await ask();
   expect(await dialog()).toBe('closed 0, true true');
-  // Inside it nothing closes; beside its content, and with Esc, it does.
+  // Inside it nothing closes; beside it, and with Esc, it does.
   await page.click('.sheet');
   expect(await dialog()).toBe('closed 0, true true');
   await page.mouse.click(5, 5);
-  expect(await dialog()).toBe('closed 1, none');
+  await closes(1);
+  expect(await dialog()).toBe('closed 1, shut');
   await ask();
   await page.keyboard.press('Escape');
-  await page.waitForFunction(() => document.querySelector('dialog') === null);
-  expect(await dialog()).toBe('closed 2, none');
+  await closes(2);
+  expect(await dialog()).toBe('closed 2, shut');
 }
 
 type Browser = Awaited<ReturnType<typeof puppeteer.launch>>;
@@ -142,11 +145,9 @@ async function exerciseSharedCounter(browser: Browser, url: string): Promise<voi
 
   await page.click(button);
   await page.click(button);
-  // A disabled View says so with aria-disabled, and passes no click on to its handler.
-  await page.waitForSelector(`${button}[aria-disabled="true"]`);
-  await page.$eval(button, (node) => {
-    node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
+  // A disabled button passes no click on to its handler.
+  await page.waitForSelector(`${button}:disabled`);
+  await page.$eval(button, (node) => (node as HTMLElement).click());
 
   expect(await labels(first)).toEqual(['Count 3', 'Double 6', 'Increment']);
   expect(await labels(second)).toEqual(['Count 0', 'Double 0', 'Increment']);
@@ -164,7 +165,7 @@ async function exerciseSharedCounter(browser: Browser, url: string): Promise<voi
   expect(await labels(second)).toEqual(['Count 1', 'Double 2', 'Increment']);
 
   await page.click(toggle);
-  await page.waitForSelector(`${button}:not([aria-disabled])`);
+  await page.waitForSelector(`${button}:enabled`);
   expect(await labels(first)).toEqual(['Count 0', 'Double 0', 'Increment']);
   expect(await countLabel!.evaluate((node) => node.isConnected)).toBe(false);
   expect(await secondButton!.evaluate((node, selector) => {
@@ -207,11 +208,9 @@ async function exerciseWebChecks(browser: Browser, url: string): Promise<void> {
 
   await page.click(button);
   await page.click(button);
-  // A disabled View says so with aria-disabled, and passes no click on to its handler.
-  await page.waitForSelector(`${button}[aria-disabled="true"]`);
-  await page.$eval(button, (node) => {
-    node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
+  // A disabled button passes no click on to its handler.
+  await page.waitForSelector(`${button}:disabled`);
+  await page.$eval(button, (node) => (node as HTMLElement).click());
   expect(await labels(first)).toEqual(['Count 3', 'Double 6', 'Increment']);
 
   const toggle = '#app .toggle';
@@ -256,16 +255,16 @@ async function exerciseTodos(browser: Browser, url: string): Promise<void> {
   expect(await page.$eval('.count', (node) => node.textContent)).toBe('2 left');
   expect(await page.title()).toBe('2 left · Todos');
 
-  // The <style> blocks reach the built-ins' elements, scoped to their components.
+  // The <style> blocks reach the elements, scoped to their components.
   expect(await style('.app', 'display')).toBe('flex');
   expect(await style('.add', 'background-color')).toBe('rgb(59, 107, 90)');
   expect(await style('.row', 'background-color')).toBe('rgb(255, 255, 255)');
   expect(await style('.row.done .title', 'text-decoration-line')).toBe('line-through');
-  expect(await page.$eval('.add', (node) => node.getAttribute('aria-disabled'))).toBe('true');
+  expect(await page.$eval('.add', (node) => node.matches(':disabled'))).toBe(true);
 
   // Type a task and press Enter: it joins the open tasks and the input empties.
   await page.type('.input', 'Buy milk');
-  await page.waitForSelector('.add:not([aria-disabled])');
+  await page.waitForSelector('.add:enabled');
   await page.keyboard.press('Enter');
   await waitForTitles(['Style the todo app', 'Try it on Android', 'Buy milk', 'Render Auwla on the desktop']);
   expect(await page.$eval('.input', (node) => (node as HTMLInputElement).value)).toBe('');
@@ -304,7 +303,7 @@ async function exerciseTodos(browser: Browser, url: string): Promise<void> {
   await page.waitForSelector('.empty');
   expect(await titles()).toEqual([]);
   expect(await page.$eval('.empty', (node) => node.textContent)).toBe('Nothing here.');
-  expect(await page.$eval('.clear', (node) => node.getAttribute('aria-disabled'))).toBe('true');
+  expect(await page.$eval('.clear', (node) => node.matches(':disabled'))).toBe(true);
 
   // All shows the open tasks again; then one is deleted.
   await all!.click();
@@ -384,7 +383,7 @@ async function exercisePlaces(browser: Browser, url: string): Promise<void> {
   expect(await style('.card .picture', 'object-fit')).toBe('cover');
   expect(await page.$eval('.card .picture', (node) => node.getAttribute('alt'))).toBe('Kyoto');
 
-  // The <style> blocks reach the built-ins: a rounded card, a gradient on the add button.
+  // The <style> blocks reach the elements: a rounded card, a gradient on the add button.
   expect(await style('.card', 'border-top-left-radius')).toBe('22px');
   expect(await style('.add', 'background-image')).toContain('linear-gradient');
 

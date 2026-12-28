@@ -175,11 +175,12 @@ describe('createProject', () => {
     expect(manifest.dependencies).toEqual({ '@auwla/events': '^0.0.2', '@auwla/runtime': '^0.0.9', '@auwla/universal': '^0.0.2' });
     expect(manifest.devDependencies['@lynx-js/lynxtron']).toBe('0.0.34');
     expect(await readFile(join(directory, 'vite.config.ts'), 'utf8')).toContain('universal: true');
-    expect(await readFile(join(directory, 'tsconfig.json'), 'utf8')).toContain('{ "package": "@auwla/universal", "extensions": [".auwla"] }');
+    expect(await readFile(join(directory, 'tsconfig.json'), 'utf8')).toContain('{ "package": "@auwla/jsx-plus", "extensions": [".auwla"] }');
     expect(await readFile(join(directory, 'native.config.ts'), 'utf8')).toContain("name: 'everywhere'");
-    const app = await readFile(join(directory, 'src/App.auwla'), 'utf8');
-    expect(app).toContain('"{remaining} left · everywhere"');
-    expect(app).toContain('localStorage.setItem(SAVED_TASKS');
+    // The app is the browser starter's own.
+    const browser = await folder('everywhere');
+    await createProject(templates, { directory: browser, template: 'browser', runtime: 'node', packageManager: 'bun', versions });
+    expect(await readFile(join(directory, 'src/App.auwla'), 'utf8')).toBe(await readFile(join(browser, 'src/App.auwla'), 'utf8'));
     const agents = await readFile(join(directory, 'AGENTS.md'), 'utf8');
     expect(agents).toContain('# everywhere');
     expect(agents).toContain('`bun run desktop`');

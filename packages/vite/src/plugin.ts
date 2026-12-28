@@ -23,7 +23,7 @@
  */
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { loadUniversal, type UniversalIntegration } from './universal';
+import { loadUniversal } from './universal';
 import { normalizePath, searchForWorkspaceRoot } from 'vite';
 import { sendNodeResponse, toWebRequest } from '@auwla/adapters/node';
 import type { BuildEnvironment, DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteBuilder, ViteDevServer } from 'vite';
@@ -75,15 +75,10 @@ export function auwla(options: AuwlaViteOptions): Plugin {
   const clientEntry = requireClientEntry(options, 'vite');
   const { serverEntry, server: serverFolder, runtime = 'bun' } = options;
   const vercel = isVercelRuntime(runtime);
-  /**
-   * The authoring syntaxes beyond `.auwla`: the options' own, and with `universal: true` the
-   * universal components' (`@auwla/universal`), which `config` loads from the project.
-   */
-  let languages = options.languages;
+  /** The authoring syntaxes beyond `.auwla`. */
+  const { languages } = options;
   // Files a source language owns (`.auwla`) are compiled, resolved and hot-updated like `.tsx` ones.
-  let extensions = languageExtensions(languages);
-  /** `@auwla/universal`'s part of the build, with `universal: true` (`universal.ts`). */
-  let universal: UniversalIntegration | undefined;
+  const extensions = languageExtensions(languages);
 
   let config: ResolvedConfig | undefined;
   let devServer: ViteDevServer | undefined;
@@ -111,9 +106,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
     universal: options.universal === true,
     runtime,
     serverFolder,
-    get languages() {
-      return languages;
-    },
+    languages,
     get serverEntry() {
       return serverEntry === undefined || config === undefined ? serverEntry : resolve(config.root, serverEntry);
     },
@@ -396,13 +389,6 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       // run its uncompiled source; a linked one may live outside the root, which the dev server
       // must be allowed to serve. TypeScript finds a linked one's imports through files written here.
       const root = resolve(userConfig.root ?? process.cwd());
-      // `universal: true`: the universal components join the app's languages, from the project's
-      // own `@auwla/universal`.
-      if (options.universal === true && universal === undefined) {
-        universal = await loadUniversal(root);
-        languages = [...(options.languages ?? []), universal.webLanguage];
-        extensions = languageExtensions(languages);
-      }
       const native = nativePackages(root);
       const linkedDirectories = [...native.linkedDirectories];
       nativeNames = native.names;
@@ -539,9 +525,10 @@ export function auwla(options: AuwlaViteOptions): Plugin {
     async buildApp(builder) {
       const client = builder.environments.client;
       if (client === undefined) throw new Error('auwla: missing client build environment');
-      await buildWeb(builder, client);
       // With `universal: true`, the app's Lynx bundle comes after the web build, from the same
-      // files (`@auwla/universal`, `native-build.ts`).
+      // files (`@auwla/universal`, `native-build.ts`). A project without that package hears so first.
+      const universal = options.universal === true ? await loadUniversal(client.config.root) : undefined;
+      await buildWeb(builder, client);
       if (universal !== undefined) {
         const native = await universal.buildNative({
           root: client.config.root,

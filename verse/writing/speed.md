@@ -16,7 +16,7 @@ Write an ordinary list. A phone and the desktop make only the rows near the read
 ```
 
 Two thousand rows open as fast as twenty. There is nothing to turn on, and it works in a page that scrolls and in a box of your own with
-`overflow-y: auto`. A row keeps its state when it is scrolled away, and rows added above do not move the ones being read.
+[`overflow-y: auto`](./scrolling.md). A row keeps its state when it is scrolled away, and rows added above do not move the ones being read.
 
 - **Give each row a `key`** that belongs to the item, such as its `id`.
 - **Ask your data, not the page, for what is in the list.** `querySelectorAll` and `children` have to make every row

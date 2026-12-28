@@ -13,11 +13,12 @@ These pages cover only what is different from a web app. For everything else, re
 | Page | What it covers |
 | --- | --- |
 | [Build it on the web first](./writing/web-first.md) | the order, what to keep to, drag and swipe |
-| [Components](./writing/components.md) | `View`, `Text`, `Image`, `ScrollView`, icons, and reaching an element |
-| [HTML tags](./writing/html.md) | `div`, `p`, `button`, forms and the rest, as on the web |
+| [HTML tags](./writing/html.md) | which tags and styles work, forms, drawing on a canvas, fonts |
+| [Scrolling](./writing/scrolling.md) | lists, pulling to refresh, pages to swipe between |
+| [Pictures and icons](./writing/pictures.md) | `img` and `svg` |
 | [Dialogs and sheets](./writing/dialogs.md) | over the page |
-| [Films and web pages](./writing/video-and-web-pages.md) | `Video` and `WebView` |
-| [Events](./writing/events.md) | pressing, long presses, scrolling |
+| [Films, sound and web pages](./writing/video-and-web-pages.md) | `video`, `audio` and `iframe` |
+| [Events](./writing/events.md) | pressing, long presses, dragging |
 | [Text fields](./writing/text-fields.md) | keyboards, hints, sending with Enter |
 | [Styling](./writing/styling.md) | what differs from CSS in a browser |
 | [Screen readers](./writing/accessibility.md) | roles, names and states |
@@ -63,7 +64,6 @@ of its own.
 
 | Page | What it has |
 | --- | --- |
-| [Components](./reference/components.md) | every prop |
 | [Commands](./reference/commands.md) | every option |
 | [Settings](./reference/settings.md) | `native.config.ts` |
 | [What does not work yet](./reference/limits.md) | what to do instead, and how each gap could be closed |

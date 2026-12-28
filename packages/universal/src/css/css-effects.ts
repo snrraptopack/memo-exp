@@ -1,29 +1,28 @@
 /**
  * Outlines, rings, patterns and blurs, which Lynx draws in other ways or not at all.
  */
-import { generate, parse, walk, type CssNode, type List, type ListItem, type Rule } from 'css-tree';
-import type { CssNotes } from './css-notes.ts';
-import { classesOfSubject, isForPart } from './css-selectors.ts';
+import { parse, walk, type CssNode, type List, type ListItem, type Rule } from 'css-tree';
+import type { CssContext } from './css-context.ts';
+import { withOwnVariables } from './css-hints.ts';
+import { classesOfSubject } from './css-selectors.ts';
 import { declarationOf, valueOf } from './css-values.ts';
 
-/** Take `backdrop-filter` out of a rule, and note how far it blurs what is behind the rule's elements. */
-export function takeBackdropBlur(rule: Rule, notes: CssNotes): void {
+/**
+ * Take `backdrop-filter` out of a rule, and give how far it blurs what is behind the rule's elements. Empty where it takes
+ * back what another rule says, and undefined where it says nothing of it. `variables`: what each is where it is first set.
+ */
+export function takeBackdropBlur(rule: Rule, { notes, variables }: Pick<CssContext, 'notes' | 'variables'>): string | undefined {
   const { children } = rule.block;
-  let radius: string | undefined;
+  let blur: string | undefined;
   children.forEach((declaration, item) => {
     if (declaration.type === 'Declaration' && /^(?:-webkit-)?backdrop-filter$/.test(declaration.property)) {
-      radius = /\bblur\(\s*([^)]+?)\s*\)/.exec(generate(declaration.value))?.[1] ?? radius;
+      const value = withOwnVariables(valueOf(declaration), rule, true).replace(/var\(\s*(--[\w-]+)[^()]*\)/g, (_, name: string) => variables.get(name) ?? '');
+      const radius = /\bblur\(\s*([^()]+?)\s*\)/.exec(value)?.[1];
+      blur = radius === undefined || parseFloat(radius) === 0 ? '' : radius;
       children.remove(item);
     }
   });
-  if (radius === undefined || rule.prelude.type !== 'SelectorList') {
-    return;
-  }
-  for (const selector of rule.prelude.children.toArray()) {
-    if (!isForPart(selector)) {
-      notes.blurs.push({ classes: classesOfSubject(selector), radius });
-    }
-  }
+  return blur === '' && !notes.hints.some((other) => other.blur !== undefined) ? undefined : blur;
 }
 
 /** A size with which a background fills its box once, in each direction. */

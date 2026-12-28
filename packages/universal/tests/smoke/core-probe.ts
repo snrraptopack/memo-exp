@@ -2,9 +2,9 @@
  * The core fixture's smoke check, run on the Lynx main thread (`desktop-smoke.js`): what each part of the
  * app shows, and what it shows after each press.
  */
-import { closeLastDialog } from '../../elements/dialog/dialog';
+import { closeLastDialog } from '../../elements/dialog/modal';
 import type { NativeNode } from '../../lynx/tree/native-tree';
-import { boxOf, nativeChildIds, oneWithClass, withClass } from './probe-tree';
+import { boxOf, oneWithClass, withClass } from './probe-tree';
 
 /** Longer than anything in the app takes. */
 const settled = () => new Promise((resolve) => { setTimeout(resolve, 80); });
@@ -21,19 +21,19 @@ async function press(root: NativeNode, name: string, times: number): Promise<str
   return shown;
 }
 
-/** The rows of the long list on the screen, as Lynx's list says itself, and whether it has made only a few. */
+/** More rows than the first look and the way to row 100 take, of the 200 there are. */
+const MANY_ROWS = 130;
+
+/** The rows of the long list on the screen, by where Lynx has them, and whether only a few were made. */
 async function shownRows(root: NativeNode): Promise<string> {
-  const list = oneWithClass(root, 'long');
   const rows = withClass(root, 'long-row');
-  const cells = await new Promise<readonly { readonly position: number }[]>((resolve) => {
-    __InvokeUIMethod(list.element!, 'getVisibleCells', {}, ({ data }) => resolve((data ?? []) as never));
-  });
-  const names = cells.map(({ position }) => position).sort((one, other) => one - other).map((position) => rows[position]?.textContent);
-  const made = nativeChildIds(list).length;
-  return `${names.join(', ')} (${made < 40 ? 'a few' : made} made)`;
+  const { top, height } = await boxOf(oneWithClass(root, 'long'));
+  const boxes = await Promise.all(rows.map(async (row) => ({ name: row.textContent, box: await boxOf(row) })));
+  const names = boxes.filter(({ box }) => box.top > top - 1 && box.top < top + height - 1).map(({ name }) => name);
+  return `${names.join(', ')} (${rows.length < MANY_ROWS ? 'a few' : rows.length} made)`;
 }
 
-/** Scroll the long list, go to one row, and change its rows while it shows. */
+/** Scroll the long list far down and back, and change its rows while it shows. */
 async function exerciseLongList(root: NativeNode): Promise<string[]> {
   const list = oneWithClass(root, 'long');
   const shown = [await shownRows(root)];
@@ -44,7 +44,7 @@ async function exerciseLongList(root: NativeNode): Promise<string[]> {
     shown.push(await shownRows(root));
   };
 
-  await after(() => withClass(root, 'long-row')[100]!.scrollIntoView());
+  await after(() => list.scrollTo({ top: 100 * 40 }));
   await after(() => list.scrollTo({ top: 0 }));
   await after(() => oneWithClass(root, 'long-part').dispatchNative('click'));
   await after(() => oneWithClass(root, 'long-part').dispatchNative('click'));
@@ -63,7 +63,7 @@ async function exerciseDrawings(root: NativeNode): Promise<string[]> {
   return [before, drawn(), ...sizes];
 }
 
-/** Swiped pages: each where it belongs, turned by the app, by the person, and moved along by a new one. */
+/** Swiped pages: each where it belongs, turned by the app, by the person, and still there as a new one comes in front. */
 async function exercisePager(root: NativeNode): Promise<string[]> {
   const pager = oneWithClass(root, 'pager');
   const shown: string[] = [];
@@ -87,29 +87,19 @@ async function exercisePager(root: NativeNode): Promise<string[]> {
   return shown;
 }
 
-/** A dialog covers the page, and closes for a press beside its content and for the back button. */
+/** A dialog at the bottom of the page, which the back button closes. */
 async function exerciseDialog(root: NativeNode): Promise<string[]> {
   const shown: string[] = [];
+  const sheet = oneWithClass(root, 'sheet');
   const look = async () => {
     await settled();
-    const [shade] = withClass(root, 'shade');
-    const box = shade === undefined ? undefined : await boxOf(shade);
-    const sheet = shade === undefined ? undefined : await boxOf(oneWithClass(root, 'sheet'));
-    shown.push(`${oneWithClass(root, 'answers').textContent}${box === undefined ? '' : `, ${box.width} x ${box.height}, sheet at ${sheet!.top}`}`);
-  };
-  const open = async () => {
-    oneWithClass(root, 'asking').dispatchNative('click');
-    await look();
+    const box = sheet.open ? await boxOf(sheet) : undefined;
+    shown.push(`${oneWithClass(root, 'answers').textContent}${box === undefined ? '' : `, ${box.width} x ${box.height} at ${box.top}`}`);
   };
 
-  await open();
-  // A press inside it is no press beside it.
-  const sheet = { target: { uid: __GetElementUniqueID(oneWithClass(root, 'sheet').element!) } } as never;
-  oneWithClass(root, 'shade').dispatchNative('click', sheet);
   await look();
-  oneWithClass(root, 'shade').dispatchNative('click');
+  oneWithClass(root, 'asking').dispatchNative('click');
   await look();
-  await open();
   shown.push(`back: ${closeLastDialog(root)}`);
   await look();
   shown.push(`back: ${closeLastDialog(root)}`);

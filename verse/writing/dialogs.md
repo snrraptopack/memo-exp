@@ -1,53 +1,49 @@
 # Dialogs and sheets
 
-A `Dialog` lies over the whole page for as long as it is there. Put it in an `if`:
+A `<dialog>` opens over everything, in the middle, with its `::backdrop` behind it:
 
 ```auwla
-let asking = false;
+let dialog: HTMLDialogElement | undefined;
 
-<View onClick={() => { asking = true; }}><Text>"Erase everything"</Text></View>
-
-if (asking) {
-  <Dialog class="shade" aria-label="Erase everything?" onClose={() => { asking = false; }}>
-    <View class="question">
-      <Text>"Erase everything?"</Text>
-      <View onClick=erase><Text>"Erase"</Text></View>
-    </View>
-  </Dialog>
-}
-
-<style>
-  .shade {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background-color: rgba(0, 0, 0, 0.5);
-  }
-</style>
+<button onClick={() => dialog?.showModal()}>"New group"</button>
+<dialog ref=dialog onClose={() => { creating = false; }}>
+  <form method="dialog">
+    <p>"Leave without saving?"</p>
+    <button value="leave">"Leave"</button>
+  </form>
+</dialog>
 ```
-
-**Its class is the whole layer**: how it shades the page, and where it puts what is in it. For a sheet that
-comes up from below, use `flex-direction: column; justify-content: flex-end;`.
 
 You can write it anywhere, also inside a list that scrolls. It always covers the page.
 
 ## Closing it
 
-`onClose` runs when the person
+- A button in a `<form method="dialog">` closes it. `returnValue` is then the button's `value`.
+- `close()` does it from code.
+- The phone's back button closes it, after `onCancel`, as Escape does in a browser.
+- With `closedby="any"`, a press beside it does too.
 
-- presses beside what is in it,
-- presses the phone's back button, or Esc in a browser.
+`onClose` runs however it was closed. `show()` does the same as `showModal()` in a native app.
 
-It only tells you. **You close it**, by changing the state the `if` reads. Leave `onClose` out when the person has
-to answer.
+## A sheet from below
 
-## Moving in
-
-Use a CSS animation. `@keyframes` go in a `<style global>`:
+Move it to the foot of the screen with its margins, and let it rise with an animation. `@keyframes` go in a `<style global>`:
 
 ```auwla
+<dialog ref=sheet class="sheet" aria-label="Write a note" closedby="any">…</dialog>
+
 <style>
-  .sheet { animation: rise 260ms ease; }
+  .sheet {
+    width: 100%;
+    max-width: none;
+    margin: auto 0 0;
+    padding: 24px 20px calc(env(safe-area-inset-bottom) + 24px);
+    border: 0;
+    border-radius: 28px 28px 0 0;
+    animation: rise 260ms ease;
+  }
+
+  .sheet::backdrop { background-color: rgba(0, 0, 0, 0.45); }
 </style>
 
 <style global>
@@ -58,10 +54,32 @@ Use a CSS animation. `@keyframes` go in a `<style global>`:
 </style>
 ```
 
-## Good to know
-
-- In an app that [fills the whole screen](./screen-edges.md#fill-the-whole-screen), so does the dialog. Keep a
-  sheet clear of the phone's bar with `env(safe-area-inset-bottom)`.
+- In an app that [fills the whole screen](./screen-edges.md#fill-the-whole-screen), so does the dialog. The `env(safe-area-inset-bottom)`
+  above keeps the sheet clear of the phone's bar.
 - A sheet with a text field moves up with the keyboard.
 
 [Parts](../../examples/parts/README.md) has a sheet with a field, and [Dusk](../../examples/dusk/README.md) a question.
+
+## A question with `confirm()`
+
+`confirm()` and `alert()` show a question over the page. The code after one runs once the person has answered, as in a
+browser:
+
+```ts
+function remove() {
+  if (!confirm('Delete this message?')) return;
+  deleteMessage(id);
+}
+```
+
+To wait, the build makes the function `async`, and each function of the same module that calls it. So a helper may give the answer:
+
+```ts
+const sure = () => confirm('Delete this message?');
+
+function remove() {
+  if (sure()) deleteMessage(id);
+}
+```
+
+A function that gives something and is called from elsewhere, as an exported one is, has to be `async` already. The build says so.

@@ -25,10 +25,10 @@ export function Sky({ mood, dark, hour }: { mood: Mood | null; dark: boolean; ho
   const top = 30 - Math.sin(part * Math.PI) * 10;
 
   return (
-    <View class="sky {look} {dark ? 'night' : 'day'}">
+    <div class="sky {look} {dark ? 'night' : 'day'}">
       if (dark) {
         for (const star of STARS) {
-          <View
+          <div
             key={star.left}
             class="star {star.size === 3 ? 'large' : ''}"
             style="left: {star.left}%; top: {star.top}%; width: {star.size}px; height: {star.size}px;"
@@ -36,37 +36,37 @@ export function Sky({ mood, dark, hour }: { mood: Mood | null; dark: boolean; ho
         }
       }
 
-      <View class="disc" style="left: {left}%; top: {top}%;">
-        <View class="halo" />
-        <View class="body">
+      <div class="disc" style="left: {left}%; top: {top}%;">
+        <div class="halo" />
+        <div class="body">
           if (dark) {
-            <View class="shade" />
+            <div class="shade" />
           }
-        </View>
-      </View>
+        </div>
+      </div>
 
       if (cloudy) {
-        <View class="clouds near">
-          <View class="puff large" />
-          <View class="puff" />
-          <View class="base" />
-        </View>
-        <View class="clouds far">
-          <View class="puff" />
-          <View class="base" />
-        </View>
+        <div class="clouds near">
+          <div class="puff large" />
+          <div class="puff" />
+          <div class="base" />
+        </div>
+        <div class="clouds far">
+          <div class="puff" />
+          <div class="base" />
+        </div>
       }
       if (raining) {
         for (const drop of DROPS) {
-          <View key={drop} class="drop" style="left: {drop}%; animation-delay: {(drop % 7) * 130}ms;" />
+          <div key={drop} class="drop" style="left: {drop}%; animation-delay: {(drop % 7) * 130}ms;" />
         }
       }
 
-      <View class="hills" />
-      <View class="foot">
+      <div class="hills" />
+      <div class="foot">
         <slot />
-      </View>
-    </View>
+      </div>
+    </div>
   );
 }
 

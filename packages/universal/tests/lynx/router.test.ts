@@ -8,6 +8,7 @@ import { installRouteTable, registerRoutedPreparation } from '@auwla/router/inte
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { setLinkOpener } from '../../lynx/pages/open-link';
 import { startRouter, type NativeRouter, type PageHistory } from '../../lynx/pages/router';
+import { attachPage } from '../../lynx/tree/attached-page';
 import { pageDocument } from '../../lynx/window/document';
 
 let router: NativeRouter | undefined;
@@ -110,7 +111,6 @@ it('marks the page and its links to a page while that one loads', async () => {
     id: 'native-waiting', server: false,
     prepare: () => new Promise<string>((resolve) => { release = resolve; }),
   });
-  // What the page's own `document` has of its elements (`lynx/window/document-elements.ts`).
   const root = new Set<string>();
   const attributesOf = (on: Set<string>) => ({
     hasAttribute: (name: string) => on.has(name),
@@ -120,8 +120,11 @@ it('marks the page and its links to a page while that one loads', async () => {
   const links = ['https://banter.dev/orders', 'https://banter.dev/'].map((href) => ({ href, on: new Set<string>() }));
   Object.assign(pageDocument, {
     documentElement: attributesOf(root),
-    querySelectorAll: () => links.map(({ href, on }) => ({ href, ...attributesOf(on) })),
+    querySelectorAll: () => { throw new Error('This has a long list make all its rows.'); },
   });
+  // Other parts of the page hear of it, and ask what they are on.
+  stubGlobal('SystemInfo', { platform: 'Linux' });
+  attachPage({ madeElements: () => links.map(({ href, on }) => ({ href, ...attributesOf(on) })) } as never);
   try {
     // As a page does (`page.ts`): the app's modules load, with their routes, and then the router starts.
     installRouteTable([
@@ -144,6 +147,7 @@ it('marks the page and its links to a page while that one loads', async () => {
   } finally {
     Reflect.deleteProperty(pageDocument, 'documentElement');
     Reflect.deleteProperty(pageDocument, 'querySelectorAll');
+    attachPage(undefined as never);
     unstubAllGlobals();
   }
 });

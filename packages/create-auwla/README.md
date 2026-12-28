@@ -23,10 +23,10 @@ repository.
 | Universal full-stack on Bun or Node | The same with a server, which the desktop and phone apps reach for their data too. |
 
 Every full-stack starter is a small notes app: the page is rendered on the server, a form adds a
-note, and every open tab shows it through a live read. The universal starters are written with the
-universal components (`View`, `Text`, `TextInput`, `ScrollView`), and add `desktop`, `phone`
-and `android` scripts: `auwla desktop` opens the app in a desktop window, `auwla phone` serves it to
-Lynx Explorer on a phone with a QR code, and `auwla android` builds it as an Android app of its own.
+note, and every open tab shows it through a live read. The universal starters are the same
+apps, in the same HTML and CSS, and add `desktop`, `phone` and `android` scripts: `auwla desktop`
+opens the app in a desktop window, `auwla phone` serves it to Lynx Explorer on a phone with a QR
+code, and `auwla android` builds it as an Android app of its own.
 
 ## Without questions
 

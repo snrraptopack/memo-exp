@@ -1,9 +1,8 @@
 /**
  * What scrolls, and how far: `scrollTop`, `scrollTo()`, `scrollIntoView()`, and the place a scroll view opens at.
  *
- * A scroll view is a `<ScrollView>`, a list Lynx draws the rows of (`virtualize`), or an HTML box with `overflow: auto`.
- * Lynx says where it stands in its `scroll` events, and how large it is as it lays it out. Both are kept here, so that
- * the app can read them at once, as on the web.
+ * A scroll view is a box with `overflow: auto`. Lynx says where it stands in its `scroll` events, and how large it is as
+ * it lays it out. Both are kept here, so that the app can read them at once, as on the web.
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent } from '@lynx-js/type-element-api';
@@ -11,7 +10,6 @@ import { makeAhead, showEndWithin } from '../layout/far-rows';
 import { placeRest } from '../layout/first-look';
 import { hintsOf } from '../styles/style-notes';
 import { afterDrawing } from './after-drawing';
-import { ancestorsOf } from './ancestors';
 import { callMethod } from './call-method';
 import { bind } from './event-delivery';
 import { afterFlush, beforeFlush, flushPage, isFlushing, pageChanged } from './flush';
@@ -20,16 +18,6 @@ import { mayHaveMoved } from './moves';
 import { placeNow } from './measure';
 import type { NativeNode } from './native-tree';
 import { noteScroll } from './touch-notes';
-
-/**
- * Where a scroll view is, to come back to: how far it has scrolled, and for a list, which row stands at
- * its top. A list only guesses the height of rows it has not drawn, so there the row is what counts.
- */
-export interface ScrollPlace {
-  readonly top: number;
-  /** The first row that shows, and where its top is, counted from the list's own. */
-  readonly row?: { readonly index: number; readonly top: number };
-}
 
 export interface ScrollOptions {
   readonly top?: number;
@@ -64,8 +52,6 @@ export class Scrolling {
   contentWidth = 0;
   /** Its own height, from its last layout. */
   shownHeight = 0;
-  /** The first row a list shows, from its last `scroll` event. */
-  private topRow: ScrollPlace['row'];
   /** Whether the app has read `scrollHeight` since the content was laid out last (`to`). */
   private gaveHeight = false;
   /** Where the next frame is to show it, and what Lynx was asked for (`drawAt`). */
@@ -96,6 +82,7 @@ export class Scrolling {
           this.contentHeight = height;
           this.gaveHeight = false;
           this.laidOutAnew();
+          node.snapping?.contentLaidOut();
         }
       }, {});
     }
@@ -114,12 +101,13 @@ export class Scrolling {
     this.left = said('scrollLeft', left);
     this.contentHeight = said('scrollHeight', this.contentHeight);
     this.contentWidth = said('scrollWidth', this.contentWidth);
-    this.topRow = topRowOf(event);
 
     const moved = this.top !== top || this.left !== left;
     noteScroll(moved);
     if (moved) {
       mayHaveMoved();
+      const { snapping } = this.node;
+      snapping?.moved(snapping.axis === 'x' ? this.left : this.top);
     }
     return moved;
   }
@@ -136,47 +124,28 @@ export class Scrolling {
   /** The height of its content, for the app. */
   readHeight(): number {
     this.gaveHeight = isToScroll(this.node);
-    return this.contentHeight || this.node.list?.estimatedHeight || 0;
+    return this.contentHeight;
   }
 
   /**
    * Scroll, as on the web: `list.scrollTo({ top: 0, behavior: 'smooth' })`. Lynx
    * keeps a distance past the end within the content, so a large one goes to the last line. One that
-   * is `horizontal` takes `left`.
+   * scrolls across takes `left`.
    */
   to(options: ScrollOptions): void {
     const { node } = this;
-    const isAcross = node.hasAttribute('horizontal') || node.flow?.scrolls === 'x';
+    const isAcross = node.flow?.scrolls === 'x';
     const offset = isAcross ? options.left : options.top;
     if (offset === undefined) {
       return;
     }
 
     const smooth = options.behavior === 'smooth';
-    if (node.list !== undefined) {
-      this.listTo(offset, smooth);
-    } else if (isAcross) {
-      callMethod(node, 'scrollTo', { offset: Math.max(0, offset), smooth });
+    if (isAcross) {
+      callMethod(node, 'scrollTo', () => ({ offset: Math.max(0, node.snapping?.placeFor(offset) ?? offset), smooth }));
     } else {
       this.down(offset, smooth);
     }
-  }
-
-  private listTo(offset: number, smooth: boolean): void {
-    const list = this.node.list!;
-    const top = Math.max(0, offset);
-    // Scrolling to or past the end (e.g. `el.scrollTop = el.scrollHeight` in a chat) jumps
-    // directly to the last row so Lynx does not lay out every earlier row from 0.
-    const height = this.readHeight();
-    if (list.count > 0 && (top >= 1e5 || (height > 0 && top >= height - this.shownHeight))) {
-      if (!list.hasFlushed) {
-        list.startAt(list.count - 1);
-      }
-      callMethod(this.node, 'scrollToPosition', () => ({ position: Math.max(0, list.count - 1), alignTo: 'bottom', smooth }));
-      return;
-    }
-    // A list goes to a row: so far past the top of the first.
-    callMethod(this.node, 'scrollToPosition', { position: 0, offset: -top, smooth });
   }
 
   private down(offset: number, smooth: boolean): void {
@@ -189,9 +158,7 @@ export class Scrolling {
     const toEnd = this.gaveHeight && (limit === undefined ? offset === 0 : offset > 0 && offset >= limit);
     const place = () => {
       const furthest = last();
-      // Of a `<ScrollView>` only its `scroll` events say how tall it is. Lynx itself keeps it from going too far.
-      const end = this.node.flow?.inner === undefined ? Math.max(offset, furthest ?? 0) : furthest ?? 0;
-      return Math.max(0, toEnd ? end : Math.min(offset, furthest ?? offset));
+      return Math.max(0, toEnd ? furthest ?? 0 : Math.min(offset, furthest ?? offset));
     };
     if (!smooth && toEnd) {
       showEndWithin(this.node);
@@ -203,7 +170,7 @@ export class Scrolling {
       if (!smooth) {
         makeAhead(() => place() - this.drawnTop, this.node);
       }
-      return { offset: place(), smooth };
+      return { offset: this.node.snapping?.placeFor(place()) ?? place(), smooth };
     });
   }
 
@@ -223,9 +190,7 @@ export class Scrolling {
   private drawAt(place: () => number): void {
     const next = { place, asked: 0 };
     this.nextPlace = next;
-    if (__AUWLA_HTML__) {
-      beforeFlush(placeRest);
-    }
+    beforeFlush(placeRest);
     afterFlush(() => {
       this.askForNextPlace();
       // A place that could not be reached must not wait for the content to grow. Lynx may run a frame's callback in the
@@ -269,42 +234,10 @@ export class Scrolling {
     }
   }
 
-  // ---- Coming back to where it was (`scroll-memory.ts`) ------------------------------------------
-
-  get place(): ScrollPlace {
-    return { top: this.top, ...(this.topRow === undefined ? {} : { row: this.topRow }) };
-  }
-
-  /**
-   * Show a list, which has not been on the screen yet, at `place`. False for a scroll view that is no
-   * list, or a place that names no row.
-   */
-  openListAt({ row }: ScrollPlace): boolean {
-    if (this.node.list === undefined || row === undefined) {
-      return false;
-    }
-    this.node.list.startAt(row.index);
-    // That puts the row at the very top. It stood a little higher.
-    callMethod(this.node, 'scrollToPosition', { position: row.index, offset: row.top, smooth: false });
-    return true;
-  }
-
   /** Show it, which has not been on the screen yet, `top` pixels down. 0 takes it back. */
   openAt(top: number): void {
     __SetAttribute(this.node.element!, 'initial-scroll-offset', Math.round(top));
   }
-}
-
-/** The first row a list's `scroll` event says shows, if it says any. */
-function topRowOf(event: ElementEvent): ScrollPlace['row'] {
-  const { attachedCells } = (event.detail ?? {}) as { readonly attachedCells?: readonly { readonly position?: number; readonly top?: number }[] };
-  let first: ScrollPlace['row'];
-  for (const { position, top } of attachedCells ?? []) {
-    if (typeof position === 'number' && typeof top === 'number' && (first === undefined || position < first.index)) {
-      first = { index: position, top };
-    }
-  }
-  return first;
 }
 
 /** What `scrollIntoView()` takes. `true` is the start, and `false` the end. */
@@ -315,16 +248,5 @@ export function scrollIntoView(node: NativeNode, options: IntoViewOptions): void
   const { behavior = 'auto', block = 'start', inline = 'nearest' } = typeof options === 'object'
     ? options
     : { block: options ? 'start' : 'end' };
-
-  // In a list the row may not be made yet, so the list itself goes to it.
-  const path = ancestorsOf(node);
-  const at = path.findIndex(({ list }) => list !== undefined);
-  if (at > 0) {
-    const [row, scroller] = [path[at - 1]!, path[at]!];
-    const alignTo = { center: 'middle', end: 'bottom' }[block] ?? 'top';
-    // The rows are counted once the list knows them all.
-    callMethod(scroller, 'scrollToPosition', () => ({ position: scroller.list!.indexOf(row), alignTo, smooth: behavior === 'smooth' }));
-    return;
-  }
   callMethod(node, 'scrollIntoView', { scrollIntoViewOptions: { behavior, block, inline } });
 }

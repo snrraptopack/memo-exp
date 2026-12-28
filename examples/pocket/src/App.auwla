@@ -3,10 +3,10 @@ import { pickFiles, takePhoto } from '@auwla/universal/files';
 /** One feature: what it does, and what came of it. */
 function Feature({ title, result, onPress }: { title: string; result: string; onPress: () => void }) {
   return (
-    <View class="feature" onClick=onPress>
-      <Text class="feature-title">title</Text>
-      <Text class="feature-result">result</Text>
-    </View>
+    <button type="button" class="feature" onClick=onPress>
+      <span class="feature-title">title</span>
+      <span class="feature-result">result</span>
+    </button>
   );
 }
 
@@ -14,7 +14,7 @@ function Feature({ title, result, onPress }: { title: string; result: string; on
 export function App() {
   /** What came of each feature, by its name. */
   let results: Record<string, string> = {};
-  /** The pictures picked or taken, as addresses an Image can show. */
+  /** The pictures picked or taken, as addresses an `<img>` can show. */
   let pictures: string[] = [];
   /** The number of the watch that follows the phone, while it does. */
   let watch: number | null = null;
@@ -119,20 +119,20 @@ export function App() {
   }
 
   return (
-    <View class="app">
-      <View class="top">
-        <Text class="name">"Pocket"</Text>
-        <Text class="about">"What your phone can do for an Auwla app. Press each one."</Text>
-      </View>
-      <ScrollView class="list">
+    <div class="app">
+      <div class="top">
+        <span class="name">"Pocket"</span>
+        <span class="about">"What your phone can do for an Auwla app. Press each one."</span>
+      </div>
+      <div class="list">
         <Feature title="Take a photo" result={results.photo ?? ''} onPress={() => use('photo', photograph)} />
         <Feature title="Pick files" result={results.pick ?? ''} onPress={() => use('pick', pick)} />
         if (pictures.length > 0) {
-          <ScrollView horizontal class="pictures">
+          <div class="pictures">
             for (const picture of pictures) {
-              <Image key=picture class="picture" src=picture alt="" fit="cover" />
+              <img key=picture class="picture" src=picture alt="" />
             }
-          </ScrollView>
+          </div>
         }
         <Feature title="Send a notification" result={results.notify ?? ''} onPress={() => use('notify', notify)} />
         <Feature title="Where am I?" result={results.locate ?? ''} onPress={() => use('locate', locate)} />
@@ -140,8 +140,8 @@ export function App() {
         <Feature title="Copy and paste" result={results.copy ?? ''} onPress={() => use('copy', copyAndPaste)} />
         <Feature title="Share" result={results.share ?? ''} onPress={() => use('share', share)} />
         <Feature title="Buzz" result={results.buzz ?? ''} onPress={() => use('buzz', buzz)} />
-      </ScrollView>
-    </View>
+      </div>
+    </div>
   );
 }
 
@@ -190,17 +190,25 @@ export function App() {
   }
 
   .list {
+    display: flex;
+    flex-direction: column;
     flex: 1;
     min-height: 0px;
+    overflow-y: auto;
   }
 
   .feature {
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
     margin: 0px 20px 10px 20px;
     padding: 15px 18px;
+    border: 0;
     border-radius: 14px;
+    font: inherit;
+    text-align: left;
     background-color: #ffffff;
+    cursor: pointer;
   }
 
   .feature-title {
@@ -215,15 +223,20 @@ export function App() {
     color: #2f7a5b;
   }
 
+  /* A row to swipe to the side. */
   .pictures {
-    height: 150px;
+    display: flex;
+    flex-shrink: 0;
+    gap: 10px;
     margin: 0px 20px 10px 20px;
+    overflow-x: auto;
   }
 
   .picture {
+    flex-shrink: 0;
     width: 150px;
     height: 150px;
-    margin-right: 10px;
     border-radius: 14px;
+    object-fit: cover;
   }
 </style>

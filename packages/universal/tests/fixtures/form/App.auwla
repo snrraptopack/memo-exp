@@ -12,11 +12,14 @@
   }
 
   .chips {
+    display: flex;
     height: 30px;
     width: 300px;
+    overflow-x: auto;
   }
 
   .chip {
+    flex: none;
     width: 120px;
     height: 30px;
   }
@@ -41,32 +44,31 @@ export function App() {
   let locked = false;
 
   return (
-    <View class="app">
-      <TextInput
+    <div class="app">
+      <input
         class="field password"
         type="password"
         enterKeyHint="go"
         maxLength={8}
         readOnly={locked}
-        value=password
+        bind=password
         placeholder="Password"
-        onChangeText={(text) => { password = text; }}
         onFocus={() => { focused = 'password'; }}
         onBlur={() => { focused = 'none'; }}
       />
-      <TextArea
+      <textarea
         class="about"
         value=about
         placeholder="About you"
-        onChangeText={(text) => { about = text; }}
+        onInput={(event) => { about = event.currentTarget.value; }}
         onFocus={() => { focused = 'about'; }}
       />
-      <ScrollView class="chips" horizontal>
+      <div class="chips">
         for (const chip of ['a', 'b', 'c', 'd', 'e']) {
-          <View key=chip class="chip" />
+          <div key=chip class="chip" />
         }
-      </ScrollView>
-      <View
+      </div>
+      <div
         class="card"
         onClick={() => { pressed += 1; }}
         onContextMenu={(event) => {
@@ -74,9 +76,9 @@ export function App() {
           held += 1;
         }}
       >
-        <Text class="state">"{password.length} letters, {about.split('\n').length} lines, focus {focused}, held {held}, pressed {pressed}"</Text>
-      </View>
-      <View class="lock" onClick={() => { locked = !locked; }} />
-    </View>
+        <span class="state">"{password.length} letters, {about.split('\n').length} lines, focus {focused}, held {held}, pressed {pressed}"</span>
+      </div>
+      <div class="lock" onClick={() => { locked = !locked; }} />
+    </div>
   );
 }

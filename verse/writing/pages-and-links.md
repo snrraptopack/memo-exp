@@ -4,7 +4,7 @@ Routes and links are Auwla's own, written as in [any Auwla app](../../docs-next/
 
 ```auwla
 <a class="room" route-to={{ path: '/r/:code', params: { code: room.code } }}>
-  <Text>room.name</Text>
+  room.name
 </a>
 ```
 

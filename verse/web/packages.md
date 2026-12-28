@@ -21,7 +21,7 @@ nothing to the size of the app, and go on smoothly while your code is busy.
 | nothing of the page | it works |
 | to find, change, measure or move elements | it works, where the [members](./elements.md) and [styles](./window.md#how-an-element-looks) it asks for are there |
 | `document.head` for its styles | it runs without them; [import its CSS file](./document.md#head) |
-| `innerHTML`, a `<table>`, an `<iframe>`, WebGL or a `Worker` | it does not |
+| `innerHTML`, a `<table>`, to talk to the page in an `<iframe>`, WebGL or a `Worker` | it does not |
 | React, Vue or another framework | not in an Auwla app |
 | Node, such as `fs` | only [on your server](../../docs-next/server.md) |
 

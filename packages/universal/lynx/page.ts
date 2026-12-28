@@ -75,7 +75,7 @@ import { framesPainted, onFirstFrame } from './pages/first-drawing';
 import type { prepareFirstPage } from './pages/first-page';
 import { ResizeObserver } from './window/observers/resize-observer';
 import { defineMissing } from './web-platform/define';
-import { closeLastDialog } from '../elements/dialog/dialog';
+import { closeLastDialog } from '../elements/dialog/modal';
 import { closeLayer } from '../elements/dialog/layer';
 import { installFormGlobals } from '../elements/form/forms';
 // `document` gets what it has of the page's elements as this loads.
@@ -263,9 +263,7 @@ export function renderPage(app: NativeApp): void {
 
   app.network?.();
   installNetworkStubs();
-  if (__AUWLA_HTML__) {
-    installFormGlobals();
-  }
+  installFormGlobals();
   defineMissing('ResizeObserver', ResizeObserver);
   const page = __CreatePage('0', 0);
 

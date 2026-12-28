@@ -97,7 +97,7 @@ export abstract class TagMembers extends ElementMembers {
 
   /** The form a control is in. */
   get form(): NativeNode | null {
-    return __AUWLA_HTML__ ? formOf(this.node) : null;
+    return formOf(this.node);
   }
 
   /** Give a field the focus, which opens the phone's keyboard. */
@@ -143,31 +143,24 @@ export abstract class TagMembers extends ElementMembers {
 
   /** The controls of a form. */
   get elements(): NativeNode[] {
-    if (!__AUWLA_HTML__) {
-      return [];
-    }
     wholeWithin(this.node);
     return controlsIn(this.node);
   }
 
   /** What `new FormData(form, submitter)` reads (`web-platform/form-data.ts`). */
   formEntries(submitter?: NativeNode | null): [string, string | File][] {
-    if (__AUWLA_HTML__ && this.localName === 'form') {
+    if (this.localName === 'form') {
       return formEntries(this.node, submitter);
     }
     throw new TypeError(`auwla: a FormData reads a <form>, not a <${this.localName}>.`);
   }
 
   requestSubmit(submitter?: NativeNode | null): void {
-    if (__AUWLA_HTML__) {
-      requestSubmit(this.node, submitter ?? null);
-    }
+    requestSubmit(this.node, submitter ?? null);
   }
 
   reset(): void {
-    if (__AUWLA_HTML__) {
-      resetForm(this.node);
-    }
+    resetForm(this.node);
   }
 
   // ---- What is pressed -------------------------------------------------------------------------
@@ -406,6 +399,30 @@ export abstract class TagMembers extends ElementMembers {
     }
   }
 
+  get muted(): boolean {
+    return this.node.hasAttribute('muted');
+  }
+
+  set muted(is: boolean) {
+    this.node.toggleAttribute('muted', Boolean(is));
+  }
+
+  get loop(): boolean {
+    return this.node.hasAttribute('loop');
+  }
+
+  set loop(is: boolean) {
+    this.node.toggleAttribute('loop', Boolean(is));
+  }
+
+  get autoplay(): boolean {
+    return this.node.hasAttribute('autoplay');
+  }
+
+  set autoplay(is: boolean) {
+    this.node.toggleAttribute('autoplay', Boolean(is));
+  }
+
   // ---- What scrolls (`scrolling.ts`) -----------------------------------------------------------
 
   /** How far it has scrolled down. */
@@ -418,7 +435,7 @@ export abstract class TagMembers extends ElementMembers {
     this.scrollTo({ top });
   }
 
-  /** How far one that is `horizontal` has scrolled. */
+  /** How far one that scrolls across has. */
   get scrollLeft(): number {
     return this.scrolling?.left ?? 0;
   }

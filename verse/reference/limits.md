@@ -32,7 +32,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | Missing | Where | What to do instead |
 | --- | --- | --- |
 | `<table>` | both | its cells stand one below the other; use a grid |
-| `<iframe>` | both | [`WebView`](../writing/video-and-web-pages.md#a-web-page), on Android |
+| `scroll-snap-type` on the page as a whole | both | put it on a [box that scrolls](../writing/scrolling.md#pages-to-swipe-between) |
 | Motion within a page by `<Transition>` or `createTransition()` | both | the change is made at once; use CSS `transition` or [`leave`](../writing/motion.md) |
 | A [Google font](../writing/html.md#google-fonts) whose cut follows the size of the text, `opsz,wght@12..96,400..800` | both | name one cut in its address: `opsz,wght@48,400;48,800` |
 | `@starting-style` | both | a `@keyframes` animation |
@@ -63,9 +63,10 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 
 | Missing | Where | What to do instead |
 | --- | --- | --- |
-| Films, sound and web pages (`Video`, `<audio>`, `WebView`) | desktop | nothing is shown or heard; they work on Android |
+| `<video>`, `<audio>` and `<iframe>` | desktop | nothing is shown or heard; they work on Android |
+| The buttons that `controls` gives | both | [make your own](../writing/video-and-web-pages.md#a-film) |
 | A film from the app's own files | Android | put it on the internet |
-| Recording sound, and calls | both | [playing sound](../writing/html.md#sound) works on Android |
+| Recording sound, and calls | both | [playing sound](../writing/video-and-web-pages.md#sound) works on Android |
 
 ## Canvas and drawings
 

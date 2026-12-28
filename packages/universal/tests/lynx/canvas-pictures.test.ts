@@ -30,7 +30,6 @@ const fakeElement = (tag: string): FakeElement => ({ tag, attributes: {} });
 
 function stubPage(): void {
   stubGlobal('__MAIN_THREAD__', true);
-  stubGlobal('__AUWLA_HTML__', true);
   stubGlobal('SystemInfo', { platform: 'windows', pixelRatio: 1.5 });
   stubGlobal('__CreateElement', fakeElement);
   stubGlobal('__CreateView', () => fakeElement('view'));

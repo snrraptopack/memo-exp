@@ -15,7 +15,7 @@
     }
   },
   "contentMappers": [
-    { "package": "@auwla/universal", "extensions": [".auwla"] }
+    { "package": "@auwla/jsx-plus", "extensions": [".auwla"] }
   ],
   "include": ["src", "server", "server.ts", "vite.config.ts", "native.config.ts", ".auwla/**/*.d.ts"]
 }

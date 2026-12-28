@@ -14,11 +14,9 @@
  * therefore weighs a little more on a native host than in a browser; between two scoped rules
  * the order and weight stay as written.
  *
- * Two more selectors have a native counterpart:
+ * Three more selectors have a native counterpart:
  *
- * - `[aria-disabled="true"]`, which selects a disabled `View` or `Text` on the web, and
- *   `:disabled`, which selects a disabled `TextInput` there, become `.aw-disabled`: the class any
- *   disabled element gets on a native host.
+ * - `:disabled` becomes `.aw-disabled`, the class that a disabled element gets on a native host.
  * - `[aria-current="page"]`, which selects a link to the page shown on the web, becomes
  *   `.aw-current`, the class such a link gets on a native host.
  * - `body` and `html` become `page`, Lynx's root element, so a global page background applies.
@@ -171,7 +169,6 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       generatedAsClasses(rule, media, notes);
       starsForTags(rule);
       noteWeights(rule, context.scale);
-      takeBackdropBlur(rule, notes);
       if (takeMarkers(rule, media, notes) && item !== null && list !== null) {
         list.remove(item);
         return;
@@ -188,6 +185,10 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       // Note layout hints before rewriting declarations (e.g. `inline-flex` → `flex`) so Flow
       // still knows whether an element stands inline among words.
       noteHints(rule, media, context);
+      const blur = takeBackdropBlur(rule, context);
+      if (blur !== undefined && !inSteps) {
+        pushHint(rule, media, { blur }, notes);
+      }
       const sides = notes.sides === true ? sidesOf(rule, context.variables) : {};
       if (Object.keys(sides).length > 0) {
         pushHint(rule, media, sides, notes);

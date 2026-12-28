@@ -6,15 +6,15 @@ export function Choice({ title, text, on, onChange }: {
   onChange: (on: boolean) => void;
 }) {
   return (
-    <View class="choice" role="switch" aria-label={title} aria-checked={on} onClick={() => onChange(!on)}>
-      <View class="words">
-        <Text class="title">title</Text>
-        <Text class="text">text</Text>
-      </View>
-      <View class="switch {on ? 'on' : ''}">
-        <View class="knob" />
-      </View>
-    </View>
+    <button type="button" class="choice" role="switch" aria-label={title} aria-checked={on} onClick={() => onChange(!on)}>
+      <div class="words">
+        <span class="title">title</span>
+        <span class="text">text</span>
+      </div>
+      <div class="switch {on ? 'on' : ''}">
+        <div class="knob" />
+      </div>
+    </button>
   );
 }
 
@@ -24,7 +24,7 @@ export function Choice({ title, text, on, onChange }: {
     flex-direction: row;
     align-items: center;
     padding: 12px 0px;
-    cursor: pointer;
+    text-align: left;
   }
 
   .words {

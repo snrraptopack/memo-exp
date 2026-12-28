@@ -10,15 +10,15 @@ import { ROOM_EMOJIS } from '../looks';
 
 /** A room's place in the list while its newest message is on its way. */
 function LoadingCard() {
-  return <View class="ghost" />;
+  return <div class="ghost" />;
 }
 
 /** A room's place in the list when it could not be loaded. */
 function FailedCard({ retry }: ErrorPolicyComponentProps) {
   return (
-    <View class="ghost" onClick=retry>
-      <Text class="ghost-label">"Could not load this room. Tap to try again."</Text>
-    </View>
+    <button type="button" class="ghost" onClick=retry>
+      <span class="ghost-label">"Could not load this room. Tap to try again."</span>
+    </button>
   );
 }
 
@@ -62,41 +62,43 @@ export function HomePage({ me, rooms, read, onEnter, onLeave }: {
     }
   }
 
-  function create() {
+  function create(event: SubmitEvent) {
+    event.preventDefault();
     if (roomName.trim() !== '') {
       void goTo(createRoom(roomName, emoji));
     }
   }
 
-  function join() {
+  function join(event: SubmitEvent) {
+    event.preventDefault();
     if (typedCode.trim() !== '') {
       void goTo(findRoom(typedCode));
     }
   }
 
   return (
-    <View class="home">
-      <View class="top">
-        <View class="who">
-          <Text class="hello">"Hey, {me.name}"</Text>
-          <Text class="title">"Your rooms"</Text>
-        </View>
+    <div class="home">
+      <div class="top">
+        <div class="who">
+          <span class="hello">"Hey, {me.name}"</span>
+          <span class="title">"Your rooms"</span>
+        </div>
         <Face id={me.id} face={me.face} />
-      </View>
+      </div>
       <Stripes />
 
-      <ScrollView class="list">
-        <View class="actions">
-          <View class={form === 'new' ? "action new open" : "action new"} onClick={() => open('new')}>
-            <Text class="action-label dark">"New room"</Text>
-          </View>
-          <View class={form === 'join' ? "action open" : "action"} onClick={() => open('join')}>
-            <Text class="action-label">"Join with a code"</Text>
-          </View>
-        </View>
+      <div class="list">
+        <div class="actions">
+          <button type="button" class={form === 'new' ? "action new open" : "action new"} onClick={() => open('new')}>
+            <span class="action-label dark">"New room"</span>
+          </button>
+          <button type="button" class={form === 'join' ? "action open" : "action"} onClick={() => open('join')}>
+            <span class="action-label">"Join with a code"</span>
+          </button>
+        </div>
 
         if (form === 'new') {
-          <View class="panel">
+          <div class="panel">
             <EmojiPicker
               emojis=ROOM_EMOJIS
               picked=emoji
@@ -104,60 +106,44 @@ export function HomePage({ me, rooms, read, onEnter, onLeave }: {
                 emoji = next;
               }}
             />
-            <View class="field">
-              <TextInput
-                class="input"
-                value=roomName
-                placeholder="What is it called?"
-                onChangeText={(text) => {
-                  roomName = text;
-                }}
-                onSubmit=create
-              />
-              <View class="go" onClick=create disabled={busy || roomName.trim() === ''}>
-                <Text class="go-label">"Create"</Text>
-              </View>
-            </View>
-          </View>
+            <form class="field" onSubmit=create>
+              <input class="input" aria-label="The room's name" placeholder="What is it called?" bind=roomName />
+              <button class="go" disabled={busy || roomName.trim() === ''}>
+                <span class="go-label">"Create"</span>
+              </button>
+            </form>
+          </div>
         }
         if (form === 'join') {
-          <View class="panel">
-            <View class="field">
-              <TextInput
-                class="input"
-                value=typedCode
-                placeholder="amber-otter-4821"
-                onChangeText={(text) => {
-                  typedCode = text;
-                }}
-                onSubmit=join
-              />
-              <View class="go" onClick=join disabled={busy || typedCode.trim() === ''}>
-                <Text class="go-label">"Join"</Text>
-              </View>
-            </View>
-          </View>
+          <div class="panel">
+            <form class="field" onSubmit=join>
+              <input class="input" aria-label="The room's code" placeholder="amber-otter-4821" bind=typedCode />
+              <button class="go" disabled={busy || typedCode.trim() === ''}>
+                <span class="go-label">"Join"</span>
+              </button>
+            </form>
+          </div>
         }
         if (failure !== '') {
-          <Text class="failure">failure</Text>
+          <p class="failure" role="alert">failure</p>
         }
 
         for (const code of rooms) {
-          <View key={code}>
+          <div key={code}>
             <Group pending=LoadingCard error=FailedCard>
               <RoomCard code=code me={me} readUpTo={read[code] ?? 0} onLeave=onLeave />
             </Group>
-          </View>
+          </div>
         }
         if (rooms.length === 0) {
-          <View class="empty">
-            <Text class="empty-face">"🌱"</Text>
-            <Text class="empty-title">"It's quiet here"</Text>
-            <Text class="empty-text">"Make a room and send its code to a friend, or join one they made."</Text>
-          </View>
+          <div class="empty">
+            <span class="empty-face">"🌱"</span>
+            <span class="empty-title">"It's quiet here"</span>
+            <span class="empty-text">"Make a room and send its code to a friend, or join one they made."</span>
+          </div>
         }
-      </ScrollView>
-    </View>
+      </div>
+    </div>
   );
 }
 
@@ -198,6 +184,8 @@ export function HomePage({ me, rooms, read, onEnter, onLeave }: {
 
   .list {
     flex: 1;
+    min-height: 0px;
+    overflow-y: auto;
     padding: 16px 16px calc(env(safe-area-inset-bottom) + 24px) 16px;
   }
 
@@ -285,7 +273,7 @@ export function HomePage({ me, rooms, read, onEnter, onLeave }: {
     background-color: #ffc247;
   }
 
-  .go[aria-disabled="true"] {
+  .go:disabled {
     opacity: 0.4;
   }
 
@@ -296,7 +284,7 @@ export function HomePage({ me, rooms, read, onEnter, onLeave }: {
   }
 
   .failure {
-    margin-top: 12px;
+    margin: 12px 0px 0px 0px;
     font-size: 14px;
     text-align: center;
     color: #ff9c83;
@@ -306,6 +294,7 @@ export function HomePage({ me, rooms, read, onEnter, onLeave }: {
     display: flex;
     align-items: center;
     justify-content: center;
+    width: 100%;
     height: 76px;
     margin-top: 10px;
     border-radius: 22px;

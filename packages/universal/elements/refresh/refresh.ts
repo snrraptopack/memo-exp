@@ -1,7 +1,7 @@
 /**
- * `<ScrollView onRefresh>`: pulled down at its top, it asks the app for what is new.
+ * `onRefresh` on a box that scrolls (`overflow-y: auto`): pulled down at its top, it asks the app for what is new.
  *
- * Lynx's own `<refresh>` does the pulling, on Android. It goes around the scroll view, and above that it
+ * Lynx's own `<refresh>` does the pulling, on Android. It goes around the scroll view that such a box is, and above that it
  * holds what the pull uncovers, here a turning ring:
  *
  *     <refresh>
@@ -26,51 +26,45 @@ import type { Frame } from '../../lynx/tree/frame';
 import { listen } from '../../lynx/tree/listeners';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 
-/** The styles the outer element leaves to the scroll view: its place for the content. */
-const OUTSIDE = 'padding: 0px;';
-
 /** The styles the scroll view leaves to the outer element: its place on the page, and its look. */
 const INSIDE = 'margin: 0px; width: 100%; height: 100%; min-height: 0px; max-height: 100%; position: relative; '
   + 'top: 0px; left: 0px; border-width: 0px; border-radius: 0px; box-shadow: none; background: transparent; '
   + 'opacity: 1; transform: none; animation: none; transition: none;';
 
-/** The `onRefresh` of each scroll view. */
+/** The `onRefresh` of each element that has one. */
 const listeners = new WeakMap<NativeNode, Set<Listener>>();
 
-/** Run `listener` as the person pulls this scroll view down. */
-export function hearRefresh(scrollView: NativeNode, listener: Listener): void {
-  const all = listeners.get(scrollView) ?? new Set();
-  listeners.set(scrollView, all.add(listener));
-  if (scrollView.pull === undefined && isAndroid()) {
-    pullToRefresh(scrollView);
-  }
+/** Run `listener` as the person pulls this element down, for as long as it scrolls. */
+export function hearRefresh(node: NativeNode, listener: Listener): void {
+  const all = listeners.get(node) ?? new Set();
+  listeners.set(node, all.add(listener));
+  node.flow?.update();
 }
 
-export function forgetRefresh(scrollView: NativeNode, listener: Listener): void {
-  listeners.get(scrollView)?.delete(listener);
+export function forgetRefresh(node: NativeNode, listener: Listener): void {
+  listeners.get(node)?.delete(listener);
+  node.flow?.update();
+}
+
+/** Whether an element is to be pulled down, where it scrolls down (`Flow.become`). A dialog has a layer around it already. */
+export function isPulled(node: NativeNode): boolean {
+  return isAndroid() && node.modal === undefined && (listeners.get(node)?.size ?? 0) > 0;
+}
+
+/** What `scrollView`, the Lynx element that `node` is to have, is pulled down in. */
+export function pullAround(node: NativeNode, scrollView: ElementRef): PullToRefresh {
+  return new PullToRefresh(node.pageId!, scrollView, () => refresh(node));
 }
 
 /** Ask the app for what is new. Gives what its handlers return: when it is there. */
-async function refresh(scrollView: NativeNode): Promise<void> {
-  const answers = runWithApplicationRuntime(scrollView.runtime!, () => {
-    const given = [...(listeners.get(scrollView) ?? [])].map((listener) => listener.call(scrollView) as unknown);
+async function refresh(node: NativeNode): Promise<void> {
+  const answers = runWithApplicationRuntime(node.runtime!, () => {
+    const given = [...(listeners.get(node) ?? [])].map((listener) => listener.call(node) as unknown);
     commit();
     return given;
   });
   flushPage();
   await Promise.all(answers);
-}
-
-/** Put Lynx's pull to refresh around a scroll view, which is in its parent already when the runtime adds its listener. */
-function pullToRefresh(scrollView: NativeNode): void {
-  // Nothing of it has been shown yet, so its element can simply give up its place for the new one.
-  scrollView.replaceOuterElement(() => {
-    scrollView.pull = new PullToRefresh(scrollView.pageId!, scrollView.element!, () => refresh(scrollView));
-    scrollView.frame = scrollView.pull;
-    scrollView.shownClasses = '';
-    scrollView.applyClasses();
-    scrollView.showStyle();
-  });
 }
 
 /** The element around a scroll view that is pulled to refresh. */
@@ -106,10 +100,10 @@ export class PullToRefresh implements Frame {
     __SetClasses(this.element, classes);
   }
 
-  /** Each has the scroll view's `style`, but for what it leaves to the other. */
+  /** Both have the scroll view's `style`, but for what that leaves to the outer one. */
   showStyle(style: string): void {
-    __SetInlineStyles(this.element, `${style}; ${OUTSIDE}`);
-    __SetInlineStyles(this.scrollView, `${style}; ${INSIDE}`);
+    __SetInlineStyles(this.element, style);
+    __SetInlineStyles(this.scrollView, `${style} ${INSIDE}`);
   }
 
   /**

@@ -17,7 +17,7 @@ export function callMethod(
     if (node.element === undefined || !node.isConnected || isDestroyed()) {
       return;
     }
-    if (__AUWLA_HTML__ && /scroll|rect/i.test(method)) {
+    if (/scroll|rect/i.test(method)) {
       // How far it goes, and where things are, depends on all of a list that is still coming in.
       placeRest();
     }

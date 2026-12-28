@@ -65,7 +65,7 @@ Otherwise send the file to a phone and open it there. It needs no cable from the
 
 | Where | What |
 | --- | --- |
-| `src/pages/`, `src/components/` | The screens, written once with the universal components. |
+| `src/pages/`, `src/components/` | The screens, written once, in HTML and CSS. |
 | `src/device.ts` | What the device remembers in `localStorage`: who you are, your rooms, what you have read. |
 | `server/functions/rooms.ts` | The server functions the screens call. `live` and `updates` keep every screen current. |
 | `server/functions/typing.ts` | Who is writing, over a WebSocket. It is never stored. |

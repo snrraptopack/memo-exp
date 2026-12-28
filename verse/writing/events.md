@@ -1,25 +1,16 @@
 # Events
 
-What a person does to your app arrives as the web's own events, on every target.
-
-| On | You can use |
-| --- | --- |
-| `View`, `Text`, `ScrollView`, `Image` | `onClick`, `onContextMenu`, `onPointerDown`, `onPointerMove`, `onPointerUp`, `onPointerCancel`, `onAnimationEnd`, `onTransitionEnd` |
-| `ScrollView` | also `onScroll` and `onScrollEnd` |
-| `Image` | also `onLoad` and `onError` |
-| `TextInput`, `TextArea` | `onChangeText`, `onFocus`, `onBlur`; `TextInput` also `onSubmit` |
+What a person does to your app arrives as the web's own events, on every target. [Elements](../web/elements.md#events) has all of them.
 
 ## Pressing something
 
-`onClick` works on any `View`, `Text` or `Image`: there is no separate button. Add [`role="button"`](./accessibility.md), so a screen reader and a keyboard know it is one.
+Use a `<button>`, so a screen reader and a keyboard know it is one. `onClick` works on any other element too.
 
 ```auwla
-<View class="button" role="button" disabled={sending} onClick={send}>
-  <Text>"Send"</Text>
-</View>
+<button class="send" disabled={sending} onClick=send>"Send"</button>
 ```
 
-`disabled` stops the events. Style it with `.button[aria-disabled="true"]`.
+`disabled` stops the events. Style it with `.send:disabled`.
 
 ## A long press
 
@@ -30,3 +21,5 @@ opens too.
 ## Dragging and swiping
 
 Follow the pointer events. One small function does it for every target: [Drag and swipe](./web-first.md#drag-and-swipe).
+
+For pages that are swiped, and a list that is pulled down, there is less to do: [Scrolling](./scrolling.md).

@@ -30,6 +30,7 @@ import {
   type RouteRuntimeOptions,
 } from '@auwla/router';
 import type { ApplicationRuntime } from '@auwla/runtime/client';
+import { attachedPage } from '../tree/attached-page';
 import { setLinkFollower } from '../tree/default-actions';
 import { openLink } from './open-link';
 import { startPageMotion, switchAtOnce, type MotionOptions } from './page-motion';
@@ -76,6 +77,19 @@ export interface NativeRouter {
   dispose(): void;
 }
 
+type MarkedPage = NonNullable<RouteRuntimeOptions['page']>;
+
+/**
+ * The page that the router marks while another loads (`html[data-navigating]`, `a[aria-busy]`), as it marks a browser's. It
+ * marks the links there are: asked through `document`, a long list would make all its rows for it, at each navigation.
+ */
+const markedPage: MarkedPage = {
+  get documentElement() {
+    return (pageDocument as unknown as MarkedPage).documentElement;
+  },
+  querySelectorAll: (links) => (attachedPage()?.madeElements(links) ?? []) as unknown as ReturnType<MarkedPage['querySelectorAll']>,
+};
+
 /**
  * Start the page's router at `startPath`, or with the pages of an earlier one (`history`), and make it the active one before the app mounts. The
  * history's origin is the app's server, when it has one, so the router's URLs and the page's
@@ -92,9 +106,7 @@ export function startRouter(options: {
       : { initialEntries: options.history.entries, initialIndex: options.history.index }),
     ...(options.origin === undefined ? {} : { origin: options.origin }),
   });
-  // The page it marks while another loads (`html[data-navigating]`, `a[aria-busy]`), as it marks a browser's.
-  const page = pageDocument as unknown as NonNullable<RouteRuntimeOptions['page']>;
-  const runtime = createRouteRuntime({ routeHistory, page });
+  const runtime = createRouteRuntime({ routeHistory, page: markedPage });
   let stopMotion: (() => void) | undefined;
   let stopReporting: (() => void) | undefined;
   setActiveRouteRuntime(runtime);

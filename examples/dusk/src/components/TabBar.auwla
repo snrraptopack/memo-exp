@@ -3,27 +3,27 @@ import { tap } from '../settings';
 /** The four places of the app, always under the thumb. The one shown is lit (`aria-current`). */
 export function TabBar() {
   return (
-    <View class="bar">
+    <div class="bar">
       <a class="tab" route-to="/" aria-label="Today" onClick=tap>
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           // The sun going down.
           <path d="M7 16a5 5 0 0 1 10 0" />
           <path d="M3 20h18M12 4v3M4.5 8.5l2 2M19.5 8.5l-2 2M2.5 16h1.5M20 16h1.5" />
         </svg>
-        <Text class="name">"Today"</Text>
+        <span class="name">"Today"</span>
       </a>
       <a class="tab" route-to="/journal" aria-label="Journal" onClick=tap>
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" />
           <path d="M9 8h6M9 12h6M9 16h3" />
         </svg>
-        <Text class="name">"Journal"</Text>
+        <span class="name">"Journal"</span>
       </a>
       <a class="tab" route-to="/patterns" aria-label="Patterns" onClick=tap>
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M3 21h18M6 17v-4M12 17V5M18 17V9" />
         </svg>
-        <Text class="name">"Patterns"</Text>
+        <span class="name">"Patterns"</span>
       </a>
       <a class="tab" route-to="/settings" aria-label="Settings" onClick=tap>
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -31,9 +31,9 @@ export function TabBar() {
           <circle cx="9" cy="8" r="3" />
           <circle cx="15" cy="16" r="3" />
         </svg>
-        <Text class="name">"Settings"</Text>
+        <span class="name">"Settings"</span>
       </a>
-    </View>
+    </div>
   );
 }
 

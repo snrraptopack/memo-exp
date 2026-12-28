@@ -15,22 +15,15 @@ import { defineConfig } from 'rolldown';
 
 export default defineConfig({
   input: {
-    // The universal components for the browser build, and the native renderer's language.
-    web: './src/web.ts',
-    native: './src/native.ts',
     // `pickFiles` and `takePhoto`, which apps import.
     files: './apis/files/app.ts',
     // `unlock` and `canUnlock`, which apps import.
     unlock: './apis/unlock/app.ts',
     // `defineNative`, which an app's `native.config.ts` imports.
     config: './src/config.ts',
-    resolve: './src/resolve.ts',
     // What `@auwla/vite` loads for `universal: true`, and for its native commands.
     vite: './src/vite.ts',
     cli: './src/cli.ts',
-    // The content mapper TypeScript starts for `.auwla` files (`package.json`,
-    // `typescript.contentMapper`).
-    mapper: './src/mapper.ts',
   },
   platform: 'node',
   transform: { target: 'node24' },

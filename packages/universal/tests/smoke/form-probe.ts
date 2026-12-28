@@ -20,10 +20,10 @@ async function exerciseForm(root: NativeNode) {
   const locked = attribute(password, 'readonly');
 
   password.dispatchNative('focus');
-  password.dispatchNative('changetext', { detail: { value: 'secret' } });
+  password.dispatchNative('input', { detail: { value: 'secret' } });
   const typing = state();
   password.dispatchNative('blur');
-  about.dispatchNative('changetext', { detail: { value: 'One\nTwo\nThree' } });
+  about.dispatchNative('input', { detail: { value: 'One\nTwo\nThree' } });
   // Held down, and not pressed.
   card.dispatchNative('contextmenu');
 

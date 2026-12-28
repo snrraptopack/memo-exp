@@ -12,23 +12,23 @@ const APP = `import { Card } from './Card.auwla';
 
 export function App() {
   return (
-    <View>
+    <main>
       <Card title="First card" />
-    </View>
+    </main>
   );
 }
 `;
 const CARD = `export function Card({ title }: { title: string }) {
   return (
-    <View class="card">
-      <Text>{title}</Text>
-    </View>
+    <div class="card">
+      <p>{title}</p>
+    </div>
   );
 }
 
 <style>
   .card {
-    padding: 11px;
+    padding: 7111px;
   }
 </style>
 `;
@@ -71,9 +71,9 @@ it('gives what a build of everything gives, for a changed text, style and file',
   const text = await bothWays(['src/App.auwla']);
   expect([text.same, text.text.includes('Second card'), text.text.includes('First card')]).toEqual([true, true, false]);
 
-  save('src/Card.auwla', CARD.replace('11px', '17px'));
+  save('src/Card.auwla', CARD.replace('7111px', '7117px'));
   const style = await bothWays(['src/Card.auwla']);
-  expect([style.same, style.text.includes('17px'), style.text.includes('11px')]).toEqual([true, true, false]);
+  expect([style.same, style.text.includes('7117px'), style.text.includes('7111px')]).toEqual([true, true, false]);
 
   // A new file, and later none again.
   save('src/Badge.auwla', CARD.replace('Card', 'Badge').replace('{title}<', '"Badge of " {title}<'));
@@ -92,12 +92,12 @@ it('goes on after a mistake, with what was saved along with it', async () => {
   save('src/Card.auwla', CARD);
   await watch.build(['src/App.auwla', 'src/Card.auwla']);
 
-  save('src/Card.auwla', CARD.replace('11px', '23px'));
+  save('src/Card.auwla', CARD.replace('7111px', '7123px'));
   save('src/App.auwla', `${APP}const = ;\n`);
   await expect(watch.build(['src/App.auwla', 'src/Card.auwla'])).rejects.toThrow('src/App.auwla:');
   save('src/App.auwla', APP);
   const fixed = await bothWays(['src/App.auwla']);
-  expect([fixed.same, fixed.text.includes('23px')]).toEqual([true, true]);
+  expect([fixed.same, fixed.text.includes('7123px')]).toEqual([true, true]);
 
   // One that only the bundler finds.
   save('src/App.auwla', APP.replace('import { Card }', "import './nothing.js';\nimport { Card }"));
@@ -138,31 +138,31 @@ it('notices each thing the app comes to use', async () => {
 
   /** What the app is found to use once its card has this inside. */
   const withInside = async (inside: string, imports = '') => {
-    save('src/Card.auwla', `${imports}${CARD.replace('<Text>{title}</Text>', inside)}`);
+    save('src/Card.auwla', `${imports}${CARD.replace('<p>{title}</p>', inside)}`);
     return names(await watch.build(['src/Card.auwla']));
   };
-  expect(await withInside('<Text onClick={() => navigator.share({ title })}>"Share"</Text>')).toEqual(['share']);
-  expect(await withInside('<Text onClick={() => { const { clipboard } = navigator; clipboard.writeText(title); }}>"Copy"</Text>')).toContain('clipboard');
-  expect(await withInside('<Text onClick={() => new Notification(title)}>"Tell"</Text>')).toContain('notification');
-  expect(await withInside('<Text onClick={() => { console.log(crypto.randomUUID()); }}>"Id"</Text>')).toContain('random');
+  expect(await withInside('<p onClick={() => navigator.share({ title })}>"Share"</p>')).toEqual(['share']);
+  expect(await withInside('<p onClick={() => { const { clipboard } = navigator; clipboard.writeText(title); }}>"Copy"</p>')).toContain('clipboard');
+  expect(await withInside('<p onClick={() => new Notification(title)}>"Tell"</p>')).toContain('notification');
+  expect(await withInside('<p onClick={() => { console.log(crypto.randomUUID()); }}>"Id"</p>')).toContain('random');
   expect(await withInside('<svg viewBox="0 0 24 24"><path d="M0 0h4" /></svg>')).toContain('svg');
-  expect(await withInside('<Video src="https://example.com/a.mp4" />')).toContain('video');
-  expect(await withInside('<WebView src="https://example.com" />')).toContain('webview');
-  expect(await withInside('<ScrollView onRefresh={async () => {}}><Text>"a"</Text></ScrollView>')).toContain('refresh');
+  expect(await withInside('<video src="https://example.com/a.mp4" />')).toContain('video');
+  expect(await withInside('<iframe src="https://example.com" />')).toContain('webview');
+  expect(await withInside('<div onRefresh={async () => {}}><p>"a"</p></div>')).toContain('refresh');
 
-  expect(await withInside('<Text onClick={() => { void pickFiles(); }}>"Pick"</Text>', "import { pickFiles } from '@auwla/universal/files';\n")).toContain('files');
-  expect(await withInside('<Text onClick={() => { console.log(new Date(0).toLocaleDateString("fr-FR")); }}>"Day"</Text>')).toContain('locales');
+  expect(await withInside('<p onClick={() => { void pickFiles(); }}>"Pick"</p>', "import { pickFiles } from '@auwla/universal/files';\n")).toContain('files');
+  expect(await withInside('<p onClick={() => { console.log(new Date(0).toLocaleDateString("fr-FR")); }}>"Day"</p>')).toContain('locales');
   // The languages the app carries are there for the quick builds too.
-  expect(await withInside('<Text onClick={() => { console.log(new Date(0).toLocaleDateString("fr-FR")); }}>"Today"</Text>')).toContain('locales');
+  expect(await withInside('<p onClick={() => { console.log(new Date(0).toLocaleDateString("fr-FR")); }}>"Today"</p>')).toContain('locales');
 
-  save('src/Card.auwla', CARD.replace('padding: 11px', 'backdrop-filter: blur(8px)'));
+  save('src/Card.auwla', CARD.replace('padding: 7111px', 'backdrop-filter: blur(8px)'));
   expect(names(await watch.build(['src/Card.auwla']))).toContain('blur');
 
   // The network, in a watch of its own: once an app has it, it keeps it until the watch ends.
   save('src/Card.auwla', CARD);
   const another = watchNative({ root, clientEntry: 'src/main.ts', quiet: true });
   expect((await another.build()).network).toBe(false);
-  save('src/Card.auwla', CARD.replace('<Text>', "<Text onClick={() => { void fetch('https://example.com'); }}>"));
+  save('src/Card.auwla', CARD.replace('<p>', "<p onClick={() => { void fetch('https://example.com'); }}>"));
   expect((await another.build(['src/Card.auwla'])).network).toBe(true);
   await another.close();
 }, 180_000);
@@ -184,7 +184,7 @@ it('gives a page what its packages use of a browser, though no code of the app n
 };
 `);
   save('src/Card.auwla', `import throwIt from 'confetti';
-${CARD.replace('<Text>', '<Text onClick={() => { throwIt(); }}>')}`);
+${CARD.replace('<p>', '<p onClick={() => { throwIt(); }}>')}`);
   const { build, same, text } = await bothWays(['src/Card.auwla']);
   expect([...build.browserParts].sort()).toEqual([
     'elements/canvas/canvas.ts',

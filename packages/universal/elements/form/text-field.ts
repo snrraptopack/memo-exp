@@ -1,12 +1,12 @@
 /**
- * The fields for a line of text, or for several: `<TextInput>` and `<TextArea>`, and HTML's `<input>` and `<textarea>`.
+ * The fields for a line of text, or for several: `<input>` and `<textarea>`.
  *
  * Lynx has both, and neither has a `value` attribute: the text is set with the `setValue` method, and each edit arrives
  * as an `input` event whose `detail.value` is the text. Enter arrives as `confirm`.
  *
  * The text the input shows is remembered per element, so writing back the value the user just
- * typed (the usual `value={draft}` with `onChangeText={(text) => draft = text}`) calls nothing,
- * and only a different value, such as clearing it after a submit, calls `setValue`. Lynx reports
+ * typed (`bind={draft}`) calls nothing, and only a different value, such as clearing it after a submit,
+ * calls `setValue`. Lynx reports
  * that as an `input` too, which a browser does not: one that brings the text already known is no
  * edit, and reaches no handler.
  *
@@ -151,7 +151,7 @@ const FIELD_ATTRIBUTES: Readonly<Record<string, { readonly native: string; read(
   enterkeyhint: { native: 'confirm-type', read: (value) => value ?? 'done' },
 };
 
-/** `<TextInput>` or `<TextArea>`. */
+/** `<input>` for a line of text, or `<textarea>`. The other controls of a form are boxes (`controls.ts`). */
 function textField(tag: 'input' | 'textarea'): NativeKind {
   // A browser keeps the focus in a text field when Enter submits it. On Android the host's own field
   // does too, and the keyboard stays open (`TextFieldUI.java`). The desktop's does not.
@@ -161,48 +161,6 @@ function textField(tag: 'input' | 'textarea'): NativeKind {
     create(pageId) {
       const element = __CreateElement(tag, pageId);
       shownText.set(element, '');
-      return element;
-    },
-    events: {
-      changetext: {
-        native: 'input',
-        isEcho: (element, event) => typedValue(event) === shownText.get(element),
-        argument(element, event) {
-          const typed = typedValue(event);
-          noteText(element, typed);
-          return typed;
-        },
-      },
-      submit: {
-        native: 'confirm',
-        // Where the field lets the focus go on Enter, it takes it back once the app has handled the
-        // submit, after any `setValue` the handler caused.
-        after(element) {
-          if (!keepsFocus()) {
-            __InvokeUIMethod(element, 'focus', {}, () => {});
-          }
-        },
-      },
-      focus: { native: 'focus' },
-      blur: { native: 'blur' },
-    },
-    applyAttribute(element, name, value) {
-      const attribute = FIELD_ATTRIBUTES[name];
-      if (attribute !== undefined) {
-        __SetAttribute(element, attribute.native, attribute.read(value));
-      }
-    },
-    applyValue: setInputText,
-  };
-}
-
-/** An HTML field for text: the same Lynx fields, with the events the web has for them. */
-function htmlTextField(tag: 'input' | 'textarea'): NativeKind {
-  const field = textField(tag);
-  return {
-    ...field,
-    create(pageId) {
-      const element = field.create(pageId);
       listen(element, 'selection', (event) => {
         const { selectionStart: start, selectionEnd: end } = (event.detail ?? {}) as { readonly selectionStart?: number; readonly selectionEnd?: number };
         // Less than 0 in a field that has no cursor.
@@ -223,15 +181,30 @@ function htmlTextField(tag: 'input' | 'textarea'): NativeKind {
         },
       },
       // The one key a phone's keyboard says it was: a browser's `keydown` comes for all of them.
-      keydown: { native: 'confirm', bubbles: true, more: { key: 'Enter', code: 'Enter', keyCode: 13, isComposing: false } },
+      keydown: {
+        native: 'confirm',
+        bubbles: true,
+        more: { key: 'Enter', code: 'Enter', keyCode: 13, isComposing: false },
+        // Where the field lets the focus go on Enter, it takes it back once the app has handled that, after any `setValue`
+        // the handler caused. Unless the handler gave the focus to another, or took it away.
+        after(node) {
+          if (!keepsFocus() && node.typing === 'here') {
+            __InvokeUIMethod(node.element!, 'focus', {}, () => {});
+          }
+        },
+      },
       focus: { native: 'focus' },
       blur: { native: 'blur' },
     },
+    applyAttribute(element, name, value) {
+      const attribute = FIELD_ATTRIBUTES[name];
+      if (attribute !== undefined) {
+        __SetAttribute(element, attribute.native, attribute.read(value));
+      }
+    },
+    applyValue: setInputText,
   };
 }
 
-/** The fields of the built-in components. */
+/** The fields for text. */
 export const textFields = { input: textField('input'), textarea: textField('textarea') };
-
-/** The fields for text an HTML form has. Its other controls are boxes (`controls.ts`). */
-export const htmlTextFields = { input: htmlTextField('input'), textarea: htmlTextField('textarea') };

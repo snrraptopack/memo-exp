@@ -17,18 +17,19 @@
  * is one (`pageChanged`), and what no flush has shown by the next frame is shown then. What `requestAnimationFrame` changes
  * is for the frame about to be drawn, and is flushed at once (`web-platform/frames.ts`).
  *
- * Two things need two flushes. One is a color or a font that an element has come by (`styles/inherited.ts`). The other is
- * a view that leaves: it must have its children's removal shown first, or
- * Lynx destroys it with children it still knows. So an emptied view stays, unseen, until the flush
- * that takes its children, and leaves right after it (`removeOnceEmptied`). Nothing is drawn in
- * between, but Lynx does lay the page out, and on Android it does not do so again when the view
- * leaves: an emptied page as tall as the screen left the next one half of it. So the view is hidden
- * (`display: none`) as it is emptied, and takes no room from the first flush on.
+ * Three things need two flushes. One is a color or a font that an element has come by (`styles/inherited.ts`), and one an
+ * element that goes from one box to another (`moved-elements.ts`). The last is a view that leaves: it must have its
+ * children's removal shown first, or Lynx destroys it with children it still knows. So an emptied view stays, unseen, until
+ * the flush that takes its children, and leaves right after it (`removeOnceEmptied`). Nothing is drawn in between, but Lynx
+ * does lay the page out, and on Android it does not do so again when the view leaves: an emptied page as tall as the screen
+ * left the next one half of it. So the view is hidden (`display: none`) as it is emptied, and takes no room from the first
+ * flush on.
  */
 import { flushElementTree, isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { afterDrawing } from './after-drawing';
 import { forgetLate, tellLate } from './late-layouts';
+import { bringBackHolders, putInAgain } from './moved-elements';
 import { mayHaveMoved } from './moves';
 import { endRenewal, forgetRenewals, markForRenewal } from '../styles/inherited';
 import { beginHintsPass, endHintsPass } from '../styles/style-notes';
@@ -117,6 +118,21 @@ export function takeOut(parent: ElementRef, element: ElementRef, wasShown: boole
 }
 
 /**
+ * Put `next` in `parent` where `previous` stands, which leaves. `wasShown` says whether that has shown children until now,
+ * which go into `next`. Lynx takes over the changes from the top of the page to its end, and gives a new element only what
+ * the old one has let go of (`moved-elements.ts`): so `next` stands behind it until it is out.
+ */
+export function replaceIn(parent: ElementRef, next: ElementRef, previous: ElementRef, wasShown: boolean): void {
+  const behind = wasShown ? __NextElement(previous) as ElementRef | null | undefined : previous;
+  if (behind === undefined || behind === null) {
+    __AppendElement(parent, next);
+  } else {
+    __InsertElementBefore(parent, next, behind);
+  }
+  takeOut(parent, previous, wasShown);
+}
+
+/**
  * Take `element` out now if it was waiting, as the app is putting it back somewhere. Its children
  * go back with it, so there is nothing to wait for.
  */
@@ -136,7 +152,7 @@ export function holdsEmptiedView(element: ElementRef): boolean {
   return emptied.some((view) => view.parent === element);
 }
 
-/** What must be told to Lynx with the next flush, and not before (`list.ts`). */
+/** What must be told to Lynx with the next flush, and not before (`flow.ts`). */
 let preparations: (() => void)[] = [];
 
 /** Run `call` as the next flush begins, when the update that asks for it is over. */
@@ -252,13 +268,16 @@ export function flushPage(): void {
     return;
   }
   prepareFlush();
+  emptied.push(...bringBackHolders());
 
   // Before the flush and not after it: Lynx runs waiting promise callbacks in it, and what one changes is still to be shown.
   hasChanges = false;
   markForRenewal();
   flushTree();
 
-  if (endRenewal() && emptied.length === 0 && !isDestroyed()) {
+  const isRenewed = endRenewal();
+  const isPutAgain = !isDestroyed() && putInAgain();
+  if ((isRenewed || isPutAgain) && emptied.length === 0 && !isDestroyed()) {
     flushTree();
   }
   while (emptied.length > 0 && !isDestroyed()) {

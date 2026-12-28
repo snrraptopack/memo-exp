@@ -30,13 +30,11 @@ interface Said {
   readonly byMask: Map<number | string, Hints> | undefined;
   /** Whether one of them says which way a finger may scroll: `touch-action`. */
   readonly touches: boolean;
-  /** How far it blurs what is behind it. */
-  readonly blur: string | undefined;
   /** The rules for its `::before` and its `::after`, those that weigh more behind the others. */
   readonly generated: readonly GeneratedBox[];
 }
 
-const NO_NOTES: StyleNotes = { blurs: [], hints: [], colors: [], vars: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
+const NO_NOTES: StyleNotes = { hints: [], colors: [], vars: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
 
 let notes = NO_NOTES;
 /** The page's active `:root` classes (e.g. `aw-at-0` for `[data-theme="dark"]`), for theme variables. */
@@ -152,7 +150,6 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   movesBeside = notes.hints.some(({ moves }) => moves !== undefined);
   boxRules = new RulesByClass(notes.generated);
   byPlaceGenerated = notes.generated.some(({ under, media }) => under !== undefined || media !== undefined);
-  blurRules = new RulesByClass(notes.blurs);
 }
 
 function saidOf(classes: string): Said {
@@ -227,7 +224,6 @@ export class RulesByClass<Rule extends { readonly classes: readonly string[] }> 
 let hintRules = new RulesByClass(NO_NOTES.hints);
 let colorRules = new RulesByClass<ColorNote>([]);
 let boxRules = new RulesByClass(NO_NOTES.generated);
-let blurRules = new RulesByClass(NO_NOTES.blurs);
 let scopeRules = new RulesByClass<ScopedVars>([]);
 
 let sumRules = new RulesByClass<NonNullable<StyleNotes['sums']>[number]>([]);
@@ -314,7 +310,6 @@ function readNotes(own: ReadonlySet<string>): Said {
     byPlace: hasCondition ? rules : undefined,
     byMask: hasCondition ? new Map() : undefined,
     touches: rules.some(({ touch }) => touch !== undefined),
-    blur: blurRules.for(own).at(-1)?.radius,
     generated: boxRules.for(own).sort((one, other) => weightOf(one) - weightOf(other)),
   };
 }
@@ -327,10 +322,20 @@ function matchesMedia(query: string): boolean {
 
 /** What some rules say together: the same object for the same answer. */
 function together(rules: readonly StyleHint[]): Hints {
-  const hints: Hints = {};
+  const hints: { -readonly [Key in keyof Hints]: Hints[Key] } = {};
   for (const { classes: _classes, under: _under, media: _media, ...said } of rules) {
-    // Each rule may put it somewhere on one side alone.
-    Object.assign(hints, said, said.placed === undefined || hints.placed === undefined ? undefined : { placed: { ...hints.placed, ...said.placed } });
+    const { placed, parts, restRoom } = hints;
+    Object.assign(hints, said);
+    // Each rule may say one side alone, or one size.
+    if (placed !== undefined && said.placed !== undefined) {
+      hints.placed = { ...placed, ...said.placed };
+    }
+    if (parts !== undefined && said.parts !== undefined) {
+      hints.parts = { ...parts, ...said.parts };
+    }
+    if (restRoom !== undefined && said.restRoom !== undefined) {
+      hints.restRoom = { ...restRoom, ...said.restRoom };
+    }
   }
   if (isPhone() && !hasFixed) {
     // Only the desktop's `sticky.ts` asks, and `fixed.ts`. Other than for that, a box need not be laid out again as it fades.
@@ -343,12 +348,6 @@ function together(rules: readonly StyleHint[]): Hints {
     canonical = hints;
   }
   return canonical;
-}
-
-/** How far an element with these classes blurs what is behind it, by the last rule that says so. */
-export function backdropBlurOf(classes: string): string | undefined {
-  // Most apps have none, and this runs for each view made.
-  return notes.blurs.length === 0 ? undefined : saidOf(classes).blur;
 }
 
 /** What the rules say of the drawings (`elements/svg/drawing-styles.ts`). */
@@ -408,6 +407,11 @@ export function withColorVariable(style: string): string {
 /** An element's own `style`, with `max-height: none` in the words Lynx has for it, as the build writes it in the CSS. */
 export function withLimitsLifted(style: string): string {
   return style.includes('max-') ? style.replace(/\b(max-(?:width|height)\s*:\s*)none\b/gi, `$1${NO_LIMIT}`) : style;
+}
+
+/** An element's own `style`, with `field-sizing: content` as the build writes it in the CSS (`growWithText`, `src/css/css-declarations.ts`). */
+export function withGrowingField(style: string): string {
+  return /\bfield-sizing\s*:\s*content\b/i.test(style) ? `height: auto; ${style.replace(/\bfield-sizing\s*:[^;]*;?/gi, '')}` : style;
 }
 
 /** The page's own `color` (`body` / `:root`), as a fallback when no closer ancestor sets one. */
@@ -564,11 +568,13 @@ export interface PlacedNode {
   /** The classes its Lynx element has: `allClasses` is only for HTML. */
   readonly shownClasses: string;
   readonly parentNode: PlacedNode | null;
+  /** What its own `style` says of how it is built (`own-hints.ts`). */
+  readonly ownHints?: Hints | undefined;
   /** The value of a variable its own `style` sets. */
   ownVariable?(name: string): string | undefined;
 }
 
-/** The same for any element: one that is no HTML tag has its classes in `shownClasses` alone, as a `<View>`. */
+/** The same for any element: one with a tag that HTML does not have has its classes in `shownClasses` alone. */
 export function hintsAt(node: PlacedNode): Hints {
   const { allClasses, shownClasses, parentNode } = node;
   return allClasses !== '' ? hintsOf(node) : shownClasses === '' ? NO_HINTS : hintsOf({ allClasses: shownClasses, shownClasses, parentNode });
@@ -576,8 +582,26 @@ export function hintsAt(node: PlacedNode): Hints {
 
 const NO_HINTS: Hints = {};
 
-/** What the CSS says of how this element is built, where it stands: the same object each time. */
+/** What the CSS and its own `style` say of how this element is built, where it stands: the same object each time. */
 export function hintsOf(node: PlacedNode): Hints {
+  const hints = hintsByRules(node);
+  const { ownHints } = node;
+  if (ownHints === undefined) {
+    return hints;
+  }
+  const both = withOwn.get(hints) ?? new Map<Hints, Hints>();
+  withOwn.set(hints, both);
+  let together = both.get(ownHints);
+  if (together === undefined) {
+    both.set(ownHints, together = { ...hints, ...ownHints });
+  }
+  return together;
+}
+
+/** What rules and an element's own `style` say together, by the two. */
+const withOwn = new WeakMap<Hints, Map<Hints, Hints>>();
+
+function hintsByRules(node: PlacedNode): Hints {
   const { hints, byPlace, byMask } = saidOf(node.allClasses);
   if (byPlace === undefined) {
     return hints;
@@ -755,6 +779,11 @@ export function mayPaint(classes: string): boolean {
 /** Whether the hints say what boxes have beside their width. */
 export function notesSides(): boolean {
   return notes.sides === true;
+}
+
+/** Whether the app has boxes in which a size of so many percent is a part of what is seen of them (`layout/rooms.ts`). */
+export function hasRooms(): boolean {
+  return notes.rooms === true;
 }
 
 /** Each edge of the safe area that a style wants to be some pixels at least. */

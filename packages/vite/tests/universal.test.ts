@@ -59,13 +59,12 @@ it('watches no folder that a native build deletes and writes again', async () =>
   }
 }, 30_000);
 
-it('loads the web language and the native build, and the native commands', async () => {
+it('loads the native build and the native commands', async () => {
   // A project in this workspace finds the package the way an app finds its dependencies.
   const project = resolve(import.meta.dirname, '../../universal/tests/fixtures/todo');
 
   const integration = await loadUniversal(project);
   expect(typeof integration.buildNative).toBe('function');
-  expect(integration.webLanguage).toBeDefined();
 
   const commands = await loadUniversalCommands(project);
   expect(typeof commands.runDesktop).toBe('function');

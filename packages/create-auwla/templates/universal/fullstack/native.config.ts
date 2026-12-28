@@ -6,7 +6,7 @@ export default defineNative({
   // The name under the app's icon.
   name: 'auwla-app',
   // Behind the phone's status and navigation bars, and while the app opens.
-  background: '#f6f6f3',
+  background: { light: '#f6f6f3', dark: '#0e0e10' },
 
   // For a release (`npx auwla android --release`):
   // id: 'com.yourcompany.myapp',

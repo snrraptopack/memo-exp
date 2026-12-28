@@ -28,7 +28,7 @@ it('gives :disabled and the document elements their native counterparts', () => 
   );
 });
 
-it('gives a disabled View\'s [aria-disabled="true"] the native disabled class', () => {
+it('gives an attribute a class that stands for it, which the native tree sets', () => {
   const css = `
     .add:where([data-aw-s-ab-cd])[aria-disabled="true"] { opacity: 0.5; }
     .other[aria-disabled=true] { opacity: 0.4; }
@@ -36,11 +36,15 @@ it('gives a disabled View\'s [aria-disabled="true"] the native disabled class', 
   `;
 
   expect(toLynxCss(css)).toBe(
-    '.add.aw-s-ab-cd.aw-disabled{opacity:0.5}'
-      + '.other.aw-disabled{opacity:0.4}'
-      // Any other gets a class that stands for it, which the native tree sets.
-      + '.kept.aw-at-0{opacity:1}',
+    '.add.aw-s-ab-cd.aw-at-0{opacity:0.5}'
+      + '.other.aw-at-0{opacity:0.4}'
+      + '.kept.aw-at-1{opacity:1}',
   );
+});
+
+it('has a field with `field-sizing: content` grow by a height of its own, unless its rule gives another', () => {
+  expect(toLynxCss('.note { max-height: 9em; field-sizing: content; }')).toBe('.note{height:auto;max-height:9em}');
+  expect(toLynxCss('.note { height: 40px; field-sizing: content; }')).toBe('.note{height:auto;height:40px}');
 });
 
 it("keeps a field's ::placeholder, after the class that stands for its scope", () => {
@@ -68,7 +72,16 @@ it('takes out what blurs a backdrop, and says whose and how far', () => {
   const css = '.app .bar:where([data-aw-s-ab]), .cover { color: red; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px) saturate(1.2); } .plain { color: blue; }';
   const context = cssContext([css]);
   expect(toLynxCss(css, context)).toBe('.app .bar.aw-s-ab,.cover{color:red}.plain{color:blue}');
-  expect(context.notes.blurs).toEqual([{ classes: ['bar', 'aw-s-ab'], radius: '12px' }, { classes: ['cover'], radius: '12px' }]);
+  expect(context.notes.hints).toEqual([{ classes: ['bar', 'aw-s-ab'], under: [['app']], blur: '12px' }, { classes: ['cover'], blur: '12px' }]);
+});
+
+it('knows how far a backdrop is blurred by a variable, in some windows alone, and where a rule takes it back', () => {
+  const css = ':root{--far:20px}.bar{--own:blur(8px);backdrop-filter:var(--own,) var(--none,)}.top{backdrop-filter:saturate(2) blur(var(--far))}@media (min-width:600px){.bar{backdrop-filter:none}}.plain{backdrop-filter:blur(0)}';
+  const context = cssContext([css]);
+  expect(toLynxCss(css, context)).not.toContain('backdrop-filter');
+  expect(context.notes.hints.map(({ classes, blur, media }) => [classes[0], blur, media])).toEqual([
+    ['bar', '8px', undefined], ['top', '20px', undefined], ['bar', '', expect.stringContaining('600px')], ['plain', '', undefined],
+  ]);
 });
 
 it("gives HTML's tags a class each, and an app's own classes more weight than those", () => {

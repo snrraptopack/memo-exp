@@ -7,15 +7,14 @@ import { controlsIn, formOf, labelledBy, requestSubmit } from '../../elements/fo
 import { openLink } from '../pages/open-link';
 import { currentLocation } from '../window/location';
 import { ancestorsOf } from './ancestors';
-import { DIALOG_TAG } from './native-kind';
 import type { NativeNode } from './native-tree';
 
-/** The tags that do something themselves when they are pressed, so they listen for it without the app: a dialog closes. */
-export const PRESSED_TAGS: ReadonlySet<string> = new Set(['a', DIALOG_TAG, 'button', 'input', 'label', 'select', 'summary']);
+/** The tags that do something themselves when they are pressed, so they listen for it without the app: a link leads on. */
+export const PRESSED_TAGS: ReadonlySet<string> = new Set(['a', 'button', 'input', 'label', 'select', 'summary']);
 
 /** What comes after the handlers for `type`, which `heard` was told of. `path` leads from the event's target up. */
 export function actOn(type: string, heard: NativeNode, path: readonly NativeNode[]): void {
-  if (__AUWLA_HTML__ && type === 'keydown' && heard.localName === 'input') {
+  if (type === 'keydown' && heard.localName === 'input') {
     sendFormOf(heard);
   } else if (type === 'click') {
     press(path);
@@ -33,16 +32,16 @@ function sendFormOf(input: NativeNode): void {
 
 /** Do what the nearest thing there is to press does. */
 function press(path: readonly NativeNode[]): void {
-  const control = path.find((node) => node.localName === 'a' || node.localName === 'label' || node.field !== undefined || (__AUWLA_HTML__ && isSummary(node)));
+  const control = path.find((node) => node.localName === 'a' || node.localName === 'label' || node.field !== undefined || isSummary(node));
   if (control === undefined) {
     return;
   }
-  if (__AUWLA_HTML__ && control.localName === 'summary') {
+  if (control.localName === 'summary') {
     const details = control.parentNode!;
     details.open = !details.open;
   } else if (control.field !== undefined) {
     control.field.press();
-  } else if (__AUWLA_HTML__ && control.localName === 'label') {
+  } else if (control.localName === 'label') {
     labelledBy(control)?.field?.press();
   } else {
     follow(control);

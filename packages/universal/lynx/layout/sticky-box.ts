@@ -129,15 +129,8 @@ function isInLayer(node: NativeNode): boolean {
   return ancestorsOf(node).some((around) => around !== node && around.allClasses !== '' && hintsOf(around).layer === true);
 }
 
-/** The nearest scroll view around `node`, or the page's. None for one in a list, whose rows Lynx places itself. */
+/** The nearest scroll view around `node`, or the page's. */
 function scrollerAround(node: NativeNode): ElementRef | undefined {
-  for (const around of ancestorsOf(node).slice(1)) {
-    if (around.list !== undefined) {
-      return undefined;
-    }
-    if (around.isScrollable) {
-      return around.element;
-    }
-  }
-  return pageScroller();
+  const around = ancestorsOf(node).find((each) => each !== node && each.isScrollable);
+  return around?.element ?? pageScroller();
 }

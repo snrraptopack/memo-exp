@@ -211,7 +211,7 @@ it('writes words and what stands between the shapes as they are', () => {
   const page = styled('svg text { fill: red; font-size: 12px }');
   const svg = html('svg', {}, page);
   const words = shape('text', {}, svg);
-  words.appendChild(nativeText('A & B', false));
+  words.appendChild(nativeText('A & B'));
   expect(drawn(svg)).toBe('<svg fill="black"><text fill="#ff0000" font-size="12px">A &amp; B</text></svg>');
 });
 

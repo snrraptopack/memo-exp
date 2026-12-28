@@ -32,9 +32,7 @@ The first run offers to install the tools, in your own folder.
 
 ## Files
 
-- `src/App.auwla`: the app, written with the universal components (`View`, `Text`, `TextInput`,
-  `ScrollView`, `Image`), which each target draws with its own elements. It saves its tasks in
-  `localStorage`, which is a file of the app's own on the desktop and a phone.
+- `src/App.auwla`: the app, in HTML and CSS. On the desktop and a phone its tags become native views.
 - `src/main.ts`: mounts it into `<div id="root">` in `index.html`.
 - `native.config.ts`: the native app's name, id, version, icon and colors.
 - `vite.config.ts`: `universal: true` builds the native app beside the web one.

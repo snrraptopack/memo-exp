@@ -103,7 +103,7 @@ export function App() {
   });
 
   return (
-    <View class="app {dark ? 'dark' : ''}">
+    <div class="app {dark ? 'dark' : ''}">
       <head>
         <title>"Dusk"</title>
         // A phone colors its bars with it, in a browser and in the app.
@@ -112,24 +112,36 @@ export function App() {
       if (locked) {
         <LockScreen asking={asking} onUnlock=open />
       } else if (ready) {
-        <View class="shown">
+        <div class="shown">
           <TodayPage route="/" today={today} dark={dark} />
           <JournalPage route="/journal" />
           <DayPage route="/journal/:day" />
           <PatternsPage route="/patterns" today={today} />
           <SettingsPage route="/settings" canLock={canLock} onLock=changeLock />
-        </View>
+        </div>
         <TabBar />
       }
-    </View>
+    </div>
   );
 }
 
 <style global>
-  /*
-    The page behind the app: <body> in a browser, the page element on a native host. A native host
-    knows fonts by name, so the systems' own come before the names a browser understands.
-  */
+  * {
+    box-sizing: border-box;
+  }
+
+  /* A button has the look its own class gives it, and nothing else. */
+  button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font: inherit;
+    color: inherit;
+    background: none;
+    cursor: pointer;
+  }
+
+  /* The page behind the app. */
   html, body {
     height: 100%;
     margin: 0px;

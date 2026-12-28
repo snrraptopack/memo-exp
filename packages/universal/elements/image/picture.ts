@@ -5,7 +5,8 @@
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import { isAndroid, isPhone } from '../../lynx/platform';
 import { attributeSize } from '../../lynx/styles/attribute-size';
-import { hintsOf, type Hints } from '../../lynx/styles/style-notes';
+import { hintsWithFit } from '../../lynx/styles/object-fit';
+import type { Hints } from '../../lynx/styles/style-notes';
 import { afterDrawing } from '../../lynx/tree/after-drawing';
 import { beforeFlush, flushPage } from '../../lynx/tree/flush';
 import { listen } from '../../lynx/tree/listeners';
@@ -13,6 +14,16 @@ import type { NativeNode } from '../../lynx/tree/native-tree';
 import { mediaAddress } from '../../lynx/tree/media-address';
 import { isDrawing } from './vector';
 import { asksAboutPictures, Loading, sizeIn, type Size } from './loading';
+
+/** `object-fit`, as the `mode` of Lynx's image. */
+const FIT_MODES: Readonly<Record<string, string>> = {
+  // Stretched to the box, which is what both do by themselves.
+  fill: 'scaleToFill',
+  // All of the picture, letterboxed.
+  contain: 'aspectFit',
+  // The box filled, the rest cropped.
+  cover: 'aspectFill',
+};
 
 export class Picture {
   /** The size of the picture itself in pixels, on the desktop once it has loaded. */
@@ -48,7 +59,7 @@ export class Picture {
 
   /** How it fills its box, by the CSS. */
   get fitting(): string | undefined {
-    return hintsFor(this.node).fit;
+    return hintsWithFit(this.node).fit;
   }
 
   /** The page has read how large its picture is, of one that Lynx tells nothing of (`vector.ts`). */
@@ -102,7 +113,7 @@ export class Picture {
   /** What goes before the element's own `style`. */
   get style(): string {
     const { node, natural } = this;
-    const hints = hintsFor(node);
+    const hints = hintsWithFit(node);
     const { width, height } = this.givenSides(hints);
     const over = this.fillsFrame ? 'position: absolute; top: 0px; left: 0px; ' : '';
     const style = over + this.placed(hints, width && height) + attributeSize((name) => node.getAttribute(name));
@@ -143,11 +154,11 @@ export class Picture {
 
   /** Apply CSS `object-fit` (including descendant rules) and `auto-size`, avoiding stretch on intrinsic images. */
   fit(): void {
-    const { element, kind } = this.node;
+    const { element } = this.node;
     if (element === undefined) {
       return;
     }
-    const hints = hintsFor(this.node);
+    const hints = hintsWithFit(this.node);
     const { width, height } = this.givenSides(hints);
     // An `<img>` whose box already has both width and height in CSS/attributes does not need Lynx's
     // `auto-size`; leaving `auto-size` on forces Android Fresco to decode the full raw bitmap instead
@@ -157,10 +168,9 @@ export class Picture {
       this.isAutoSized = wantsAutoSize;
       __SetAttribute(element, 'auto-size', wantsAutoSize);
     }
-    if (hints.fit !== undefined) {
-      kind!.applyAttribute!(element, 'fit', hints.fit);
-    } else if (this.natural !== undefined && wantsAutoSize) {
-      kind!.applyAttribute!(element, 'fit', 'contain');
+    const fit = hints.fit ?? (this.natural !== undefined && wantsAutoSize ? 'contain' : undefined);
+    if (fit !== undefined && !isDrawing(this.node.getAttribute('src'))) {
+      __SetAttribute(element, 'mode', FIT_MODES[fit] ?? 'scaleToFill');
     }
     const { style } = this;
     if (style !== this.shownStyle) {
@@ -189,8 +199,8 @@ export class Picture {
    */
   private fillFrame(): void {
     const frame = this.node.parentNode;
-    const { fills } = hintsFor(this.node);
-    const { ratio, tall, heightAtLeast, display }: Hints = frame === null ? {} : hintsFor(frame);
+    const { fills } = hintsWithFit(this.node);
+    const { ratio, tall, heightAtLeast, display }: Hints = frame === null ? {} : hintsWithFit(frame);
     const hasHeight = typeof ratio === 'number' || ((tall === true || heightAtLeast === true) && display?.endsWith('flex') !== true);
     const over = fills === true && hasHeight;
     if (over !== this.fillsFrame) {
@@ -198,10 +208,6 @@ export class Picture {
       this.node.showStyle();
     }
   }
-}
-
-function hintsFor(node: NativeNode): Hints {
-  return node.allClasses === '' ? {} : hintsOf(node);
 }
 
 /** What the pictures in `node` stand in is another now, and a style may ask for that (`.card img`). */

@@ -3,9 +3,9 @@ import { colorOf } from '../looks';
 /** A person's face on the color that is theirs. `id` picks the color, `face` is the emoji. */
 export function Face({ id, face, small }: { id: string; face: string; small?: boolean }) {
   return (
-    <View class={small ? "face small" : "face"} style="background-color: {colorOf(id)};">
-      <Text class="emoji">face</Text>
-    </View>
+    <div class={small ? "face small" : "face"} style="background-color: {colorOf(id)};">
+      <span class="emoji">face</span>
+    </div>
   );
 }
 

@@ -151,9 +151,9 @@ export function RoomPage({ me, onEnter, onRead }: {
     }
   });
 
-  function write(text: string) {
-    draft = text;
-    if (text !== '' && Date.now() - lastSaid > TYPING_EVERY) {
+  /** Tell the others that this person is writing, now and then. */
+  function sayWriting() {
+    if (draft !== '' && Date.now() - lastSaid > TYPING_EVERY) {
       lastSaid = Date.now();
       // Nobody misses it when it does not arrive.
       typing.send({ id: me.id, name: me.name }).catch(() => undefined);
@@ -162,7 +162,8 @@ export function RoomPage({ me, onEnter, onRead }: {
 
   // ---- Writing and reacting ------------------------------------------------------------------
 
-  async function send() {
+  async function send(event: SubmitEvent) {
+    event.preventDefault();
     const text = draft.trim();
     if (text === '') {
       return;
@@ -199,47 +200,47 @@ export function RoomPage({ me, onEnter, onRead }: {
       <head>
         <title>title</title>
       </head>
-      <View class="room" suspend>
-        <View class="top">
+      <div class="room" suspend>
+        <div class="top">
           <a class="back" route-to="/">
-            <Text class="back-label">"‹"</Text>
+            <span class="back-label">"‹"</span>
           </a>
-          <Text class="emoji">room.emoji</Text>
-          <View class="about">
-            <Text class="name">room.name</Text>
+          <span class="emoji">room.emoji</span>
+          <div class="about">
+            <span class="name">room.name</span>
             if (offline) {
-              <Text class="status">"No connection"</Text>
+              <span class="status">"No connection"</span>
             } else if (writing !== '') {
-              <Text class="status writing">writing</Text>
+              <span class="status writing">writing</span>
             } else {
-              <Text class="status">crowd</Text>
+              <span class="status">crowd</span>
             }
-          </View>
-          <View class={inviting ? "invite open" : "invite"} onClick=invite>
-            <Text class="invite-label">inviting ? "Done" : "Invite"</Text>
-          </View>
-        </View>
+          </div>
+          <button type="button" class={inviting ? "invite open" : "invite"} onClick=invite>
+            <span class="invite-label">inviting ? "Done" : "Invite"</span>
+          </button>
+        </div>
         <Stripes />
 
         if (inviting) {
-          <View class="invitation">
-            <Text class="invitation-label">"ROOM CODE"</Text>
-            <Text class="invitation-code">code</Text>
-            <Text class="invitation-text">"Type it under Join with a code, or open {address}"</Text>
-            <View class="invitation-actions">
-              <View class="invitation-action" onClick=copyInvitation>
-                <Text class="invitation-action-label">copied ? "Copied ✓" : "Copy link"</Text>
-              </View>
+          <div class="invitation">
+            <span class="invitation-label">"ROOM CODE"</span>
+            <span class="invitation-code">code</span>
+            <span class="invitation-text">"Type it under Join with a code, or open {address}"</span>
+            <div class="invitation-actions">
+              <button type="button" class="invitation-action" onClick=copyInvitation>
+                <span class="invitation-action-label">copied ? "Copied ✓" : "Copy link"</span>
+              </button>
               if (canShare) {
-                <View class="invitation-action main" onClick=shareInvitation>
-                  <Text class="invitation-action-label main">"Share"</Text>
-                </View>
+                <button type="button" class="invitation-action main" onClick=shareInvitation>
+                  <span class="invitation-action-label main">"Share"</span>
+                </button>
               }
-            </View>
-          </View>
+            </div>
+          </div>
         }
 
-        <ScrollView class="messages" ref=list onScroll=scrolled>
+        <div class="messages" ref=list onScroll=scrolled>
           for (const line of lines) {
             <Bubble
               key={line.message.id}
@@ -253,26 +254,26 @@ export function RoomPage({ me, onEnter, onRead }: {
             />
           }
           if (lines.length === 0) {
-            <View class="empty">
-              <Text class="empty-emoji">"👋"</Text>
-              <Text class="empty-title">"You're the first one here"</Text>
-              <Text class="empty-text">"Press Invite for the code to send your friends."</Text>
-            </View>
+            <div class="empty">
+              <span class="empty-emoji">"👋"</span>
+              <span class="empty-title">"You're the first one here"</span>
+              <span class="empty-text">"Press Invite for the code to send your friends."</span>
+            </div>
           }
-        </ScrollView>
+        </div>
 
         if (failure !== '') {
-          <Text class="failure">failure</Text>
+          <span class="failure">failure</span>
         }
-        <View class="composer">
-          <View class="field">
-            <TextInput class="input" value=draft placeholder="Say something" onChangeText=write onSubmit=send />
-          </View>
-          <View class="send" onClick=send disabled={draft.trim() === ''}>
-            <Text class="send-label">"↑"</Text>
-          </View>
-        </View>
-      </View>
+        <form class="composer" onSubmit=send>
+          <div class="field">
+            <input class="input" aria-label="Your message" placeholder="Say something" bind=draft onInput=sayWriting />
+          </div>
+          <button class="send" aria-label="Send" disabled={draft.trim() === ''}>
+            <span class="send-label">"↑"</span>
+          </button>
+        </form>
+      </div>
     </>
   );
 }
@@ -426,6 +427,7 @@ export function RoomPage({ me, onEnter, onRead }: {
   .messages {
     flex: 1;
     min-height: 0px;
+    overflow-y: auto;
     padding: 4px 14px 10px 14px;
   }
 
@@ -507,7 +509,7 @@ export function RoomPage({ me, onEnter, onRead }: {
     background-color: #ffc247;
   }
 
-  .send[aria-disabled="true"] {
+  .send:disabled {
     background-color: #1f2d27;
   }
 
@@ -517,7 +519,7 @@ export function RoomPage({ me, onEnter, onRead }: {
     color: #1d1604;
   }
 
-  .send[aria-disabled="true"] .send-label {
+  .send:disabled .send-label {
     color: #6f857a;
   }
 </style>

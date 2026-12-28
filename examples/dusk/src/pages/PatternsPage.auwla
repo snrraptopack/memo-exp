@@ -1,6 +1,6 @@
 import { navigate } from '@auwla/router';
 import { Orb } from '../components/Orb.auwla';
-import { monthName, monthsBefore, numberOf, weeksOf } from '../dates';
+import { fullDate, monthName, monthsBefore, numberOf, weeksOf } from '../dates';
 import { journal, streakUpTo } from '../journal';
 import { tap } from '../settings';
 import { WEATHERS } from '../weather';
@@ -26,85 +26,93 @@ export function PatternsPage({ today }: { today: string }) {
   }
 
   return (
-    <ScrollView class="page">
-      <Text class="title">"Patterns"</Text>
+    <div class="page">
+      <span class="title">"Patterns"</span>
 
-      <View class="numbers">
-        <View class="number-card">
-          <Text class="number">"{streakUpTo(today)}"</Text>
-          <Text class="number-name">"days in a row"</Text>
-        </View>
-        <View class="number-card">
-          <Text class="number">"{journal.rows.length}"</Text>
-          <Text class="number-name">"pages kept"</Text>
-        </View>
-      </View>
+      <div class="numbers">
+        <div class="number-card">
+          <span class="number">"{streakUpTo(today)}"</span>
+          <span class="number-name">"days in a row"</span>
+        </div>
+        <div class="number-card">
+          <span class="number">"{journal.rows.length}"</span>
+          <span class="number-name">"pages kept"</span>
+        </div>
+      </div>
 
-      <View class="card">
-        <View class="month">
-          <View class="turn" role="button" aria-label="The month before" onClick={() => turn(1)}>
-            <Text class="arrow">"‹"</Text>
-          </View>
-          <Text class="month-name">monthName(shown.year, shown.month)</Text>
-          <View class="turn" role="button" aria-label="The month after" disabled={back === 0} onClick={() => turn(-1)}>
-            <Text class="arrow">"›"</Text>
-          </View>
-        </View>
+      <div class="card">
+        <div class="month">
+          <button type="button" class="turn" aria-label="The month before" onClick={() => turn(1)}>
+            <span class="arrow">"‹"</span>
+          </button>
+          <span class="month-name">monthName(shown.year, shown.month)</span>
+          <button type="button" class="turn" aria-label="The month after" disabled={back === 0} onClick={() => turn(-1)}>
+            <span class="arrow">"›"</span>
+          </button>
+        </div>
         // By their places, not by their days: turning the month then changes the days in the grid, and
         // builds no new one.
         for (const { id, places } of weeks) {
-          <View key={id} class="week">
+          <div key={id} class="week">
             for (const { id: place, day } of places) {
-              <View key={place} class="place" onClick={() => open(day)}>
+              <button
+                type="button"
+                key={place}
+                class="place"
+                disabled={day === null || day > today}
+                aria-label={day === null ? '' : fullDate(day, { day: 'numeric', month: 'long' })}
+                onClick={() => open(day)}
+              >
                 if (day !== null) {
                   if (journal.pages[day] !== undefined) {
                     <Orb mood={journal.pages[day]!.mood} size={30} />
                   } else {
-                    <Text class="unwritten {day === today ? 'today' : ''}">"{numberOf(day)}"</Text>
+                    <span class="unwritten {day === today ? 'today' : ''}">"{numberOf(day)}"</span>
                   }
                 }
-              </View>
+              </button>
             }
-          </View>
+          </div>
         }
-      </View>
+      </div>
 
-      <View class="card">
-        <Text class="heading">"Your weather"</Text>
+      <div class="card">
+        <span class="heading">"Your weather"</span>
         for (const { mood, name, look } of WEATHERS) {
-          <View key={mood} class="line">
+          <div key={mood} class="line">
             <Orb mood={mood} size={18} />
-            <Text class="line-name">name</Text>
-            <View class="rail">
-              <View class="fill {look}" style="width: {Math.round(journal.counts[mood - 1]! / most * 100)}%;" />
-            </View>
-            <Text class="count">"{journal.counts[mood - 1]}"</Text>
-          </View>
+            <span class="line-name">name</span>
+            <div class="rail">
+              <div class="fill {look}" style="width: {Math.round(journal.counts[mood - 1]! / most * 100)}%;" />
+            </div>
+            <span class="count">"{journal.counts[mood - 1]}"</span>
+          </div>
         }
-      </View>
+      </div>
 
-      <View class="card">
-        <Text class="heading">"What comes with better days"</Text>
+      <div class="card">
+        <span class="heading">"What comes with better days"</span>
         if (journal.patterns.length === 0) {
-          <Text class="hint">"Mark what is part of your days. After three days with the same thing, it shows here."</Text>
+          <span class="hint">"Mark what is part of your days. After three days with the same thing, it shows here."</span>
         }
         for (const { tag, days: count, mood } of journal.patterns) {
-          <View key={tag} class="line">
-            <Text class="tag-name">tag</Text>
-            <View class="rail">
-              <View class="fill mood" style="width: {Math.round((mood - 1) / 4 * 100)}%;" />
-            </View>
-            <Text class="count">"{count} days"</Text>
-          </View>
+          <div key={tag} class="line">
+            <span class="tag-name">tag</span>
+            <div class="rail">
+              <div class="fill mood" style="width: {Math.round((mood - 1) / 4 * 100)}%;" />
+            </div>
+            <span class="count">"{count} days"</span>
+          </div>
         }
-      </View>
-    </ScrollView>
+      </div>
+    </div>
   );
 }
 
 <style>
   .page {
     height: 100%;
+    overflow-y: auto;
     padding: 0px 16px;
     padding-top: calc(env(safe-area-inset-top) + 22px);
   }
@@ -179,10 +187,9 @@ export function PatternsPage({ today }: { today: string }) {
     height: 38px;
     border-radius: 19px;
     background-color: var(--lit);
-    cursor: pointer;
   }
 
-  .turn[aria-disabled="true"] {
+  .turn:disabled {
     opacity: 0.35;
   }
 
@@ -204,7 +211,10 @@ export function PatternsPage({ today }: { today: string }) {
     justify-content: center;
     flex: 1;
     height: 42px;
-    cursor: pointer;
+  }
+
+  .place:disabled {
+    cursor: default;
   }
 
   .unwritten {

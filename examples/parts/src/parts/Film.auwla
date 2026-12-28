@@ -38,29 +38,28 @@ export function Film() {
   }
 
   return (
-    <View class="card">
-      <Video
+    <div class="card">
+      <video
         ref=film
         class="film"
         src=TRAILER
-        fit="cover"
         onPlay={() => { playing = true; }}
         onPause={() => { playing = false; }}
         onEnded={() => { playing = false; }}
         onTimeUpdate=moved
         onError={() => { failed = true; }}
       />
-      <View class="line"><View class="done" style="width: {length === 0 ? 0 : (time / length) * 100}%;" /></View>
-      <View class="row">
-        <View class="button" role="button" aria-label={playing ? 'Pause' : 'Play'} onClick=toggle>
+      <div class="line"><div class="done" style="width: {length === 0 ? 0 : (time / length) * 100}%;" /></div>
+      <div class="row">
+        <button type="button" class="button" aria-label={playing ? 'Pause' : 'Play'} onClick=toggle>
           <Icon name={playing ? 'pause' : 'play'} />
-        </View>
-        <View class="button" role="button" aria-label="From the start" onClick=again>
+        </button>
+        <button type="button" class="button" aria-label="From the start" onClick=again>
           <Icon name="again" />
-        </View>
-        <Text class="time">failed ? 'It needs the internet.' : `${clock(time)} of ${clock(length)}`</Text>
-      </View>
-    </View>
+        </button>
+        <span class="time">failed ? 'It needs the internet.' : `${clock(time)} of ${clock(length)}`</span>
+      </div>
+    </div>
   );
 }
 
@@ -76,6 +75,7 @@ export function Film() {
     display: block;
     width: 100%;
     height: 180px;
+    object-fit: cover;
     overflow: hidden;
     border-radius: 16px;
     background-color: #000000;
@@ -107,7 +107,6 @@ export function Film() {
     width: 44px;
     height: 44px;
     color: var(--accent);
-    cursor: pointer;
   }
 
   .time {

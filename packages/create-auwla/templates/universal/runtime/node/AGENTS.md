@@ -44,26 +44,22 @@ generated `#server-functions/*` types).
 
 ## Writing for every target
 
-1. **Build the interface from the universal components.** Use `View`, `Text`,
-   `TextInput`, `ScrollView` and `Image`, which every target draws. HTML tags
-   (`div`, `span`, `button`, `input`, `form`) exist only in a browser.
-2. **Put text inside `<Text>`.** Text anywhere else stops the native app with a
-   message saying so.
-3. **Use the components' own props.** A `View` or `Text` with `onClick` is a
-   button; `disabled` stops its events and gives it `aria-disabled` for styles.
-   A `TextInput` shows `value`, reports each edit to `onChangeText` and Enter to
-   `onSubmit`. A `ScrollView` needs a height, or `flex: 1` in a column.
-4. **Style with `<style>` blocks and `class`, the same CSS on every target.**
-   Keep to flex layouts with an explicit `flex-direction`, sizes in `px` and
-   plain colors, and check other CSS with `npm run desktop`.
-5. **Save values in `localStorage`.** It works on every target, and keeps
+1. **Write HTML, as for a browser.** `div`, `button`, `form`, `input`, `ul`,
+   `img` and `dialog` become native views on the desktop and a phone. There
+   are no components of their own to learn.
+2. **Give a scrolling part `overflow-y: auto` and a height**, or `flex: 1` with
+   `min-height: 0` in a column. A page taller than the window scrolls by itself.
+3. **Style with `<style>` blocks and `class`, the same CSS on every target.**
+   The native build names the file and line of a style that will not show. A
+   package that needs a real browser goes behind a `.native.ts` file.
+4. **Save values in `localStorage`.** It works on every target, and keeps
    texts: save anything else with `JSON.stringify` and read it with
    `JSON.parse`.
-6. **Wrap reads in `Group`.** The desktop and phone apps have no server render,
+5. **Wrap reads in `Group`.** The desktop and phone apps have no server render,
    so their first frame waits for the data: give it `pending` and `error` UI.
    Read saved values in `$effect`, since the server render has none.
-7. **Call server functions with `await` and `try` / `catch`.** A refused call
-   (`error(body, { status })`) throws with the server's message; show it.
+6. **Send forms with `$forms`.** A refused call (`error(body, { status })`)
+   puts the server's message in `form.errors`; show it.
 
 ## Writing Auwla code
 
@@ -87,8 +83,8 @@ generated `#server-functions/*` types).
 5. **Follow `.auwla` markup conventions.** Quote literal text (`"Hello {name}"`
    or `"{remaining} open"`), write child expressions bare (`note.text`), and
    use bare attribute values only for a single identifier (`onClick=retry`;
-   otherwise `value={text}`, `disabled={saving}`, or
-   `onClick={() => change(() => deleteNote(note.id))}`). Use `if` / `else` and
+   otherwise `value={text}`, `disabled={form.pending}`, or
+   `onChange={() => void toggleNote(note.id)}`). Use `if` / `else` and
    `for` directly in markup with stable keys (`key={note.id}`). Use `<style>` for
    file-scoped CSS and `<style global>` for global styles.
 6. **Use built-in data and routing APIs.** Call server functions directly from

@@ -1,5 +1,5 @@
 /**
- * What an app drives a `<Video>` and an `<audio>` with: the part of the web's `HTMLMediaElement` that a native page has.
+ * What an app drives a `<video>` and an `<audio>` with: the part of the web's `HTMLMediaElement` that a native page has.
  * A `ref` gives it, and so does an event's `currentTarget`.
  */
 export interface Player {
@@ -14,8 +14,10 @@ export interface Player {
   /** Play, from where it stands. */
   play(): void;
   pause(): void;
-  /** Its `src` is another. */
-  sourceChanged?(): void;
+  /** Its `src` is another, or that of a `<source>` in it. */
+  sourceChanged(): void;
+  /** Its `loop` or its `muted` was set, or taken away. */
+  set(name: 'loop' | 'muted', is: boolean): void;
   /** Its element has left the page. */
   leavePage?(): void;
 }

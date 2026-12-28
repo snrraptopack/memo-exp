@@ -1,7 +1,7 @@
 {
   "name": "@auwla/universal",
   "version": "0.0.0",
-  "description": "Universal components for Auwla: one app for the browser, a desktop window and a phone, through Lynx",
+  "description": "One Auwla app for the browser, a desktop window and a phone, through Lynx",
   "type": "module",
   "sideEffects": [
     "*.css",
@@ -34,23 +34,11 @@
     "access": "public"
   },
   "exports": {
-    "./web": {
-      "bun": "./src/web.ts",
-      "types": "./src/web.ts",
-      "import": "./dist/web.js",
-      "default": "./dist/web.js"
-    },
     "./config": {
       "bun": "./src/config.ts",
       "types": "./src/config.ts",
       "import": "./dist/config.js",
       "default": "./dist/config.js"
-    },
-    "./native": {
-      "bun": "./src/native.ts",
-      "types": "./src/native.ts",
-      "import": "./dist/native.js",
-      "default": "./dist/native.js"
     },
     "./files": {
       "bun": "./apis/files/app.ts",
@@ -63,12 +51,6 @@
       "types": "./apis/unlock/app.ts",
       "import": "./dist/unlock.js",
       "default": "./dist/unlock.js"
-    },
-    "./resolve": {
-      "bun": "./src/resolve.ts",
-      "types": "./src/resolve.ts",
-      "import": "./dist/resolve.js",
-      "default": "./dist/resolve.js"
     },
     "./vite": {
       "bun": "./src/vite.ts",
@@ -90,18 +72,8 @@
     "smoke": "node tests/smoke/run.ts",
     "typecheck": "tsc -p lynx/tsconfig.json && tsc -p tests/lynx/tsconfig.json"
   },
-  "typescript": {
-    "contentMapper": {
-      "exec": [
-        "node",
-        "dist/mapper.js"
-      ],
-      "compilerOptions": []
-    }
-  },
   "dependencies": {
     "@auwla/compiler": "workspace:*",
-    "@auwla/jsx-plus": "workspace:*",
     "@lynx-js/config-rsbuild-plugin": "0.2.3",
     "@lynx-js/lynx-runtime": "0.0.1",
     "@lynx-js/rsbuild-plugin": "0.2.0",
@@ -112,6 +84,7 @@
     "yuku": "0.28.1"
   },
   "devDependencies": {
+    "@auwla/jsx-plus": "workspace:*",
     "@auwla/runtime": "workspace:*",
     "@auwla/vite": "workspace:*",
     "@lynx-js/lynxtron": "0.0.34",

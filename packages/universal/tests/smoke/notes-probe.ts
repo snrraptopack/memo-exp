@@ -10,7 +10,7 @@
  */
 import { inputText } from '../../elements/form/text-field';
 import type { NativeNode } from '../../lynx/tree/native-tree';
-import { labelOf, nativeClasses, oneWithClass, waitFor, withClass } from './probe-tree';
+import { firstWithTag, labelOf, nativeClasses, oneWithClass, waitFor, withClass } from './probe-tree';
 
 /** The notes on screen, top to bottom, each as its text, with " (done)" when it is ticked. */
 function notesShown(root: NativeNode): string[] {
@@ -24,9 +24,9 @@ function notesShown(root: NativeNode): string[] {
 function pageShown(root: NativeNode) {
   return {
     notes: notesShown(root),
-    badge: labelOf(oneWithClass(root, 'badge-label')),
-    quiet: withClass(root, 'quiet').map(labelOf),
-    failure: withClass(root, 'failure').map(labelOf),
+    badge: labelOf(oneWithClass(root, 'badge')),
+    empty: withClass(root, 'empty').map(labelOf),
+    error: withClass(root, 'error').map(labelOf),
   };
 }
 
@@ -47,14 +47,14 @@ function pageOnce(root: NativeNode, what: string, ready: (page: ReturnType<typeo
  * and the field empties; ticking it and deleting it go through the server too.
  */
 async function exerciseNotes(root: NativeNode) {
-  const initial = await pageOnce(root, 'the notes from the server', (page) => page.quiet.length > 0);
+  const initial = await pageOnce(root, 'the notes from the server', (page) => page.empty.length > 0);
 
-  oneWithClass(root, 'add').dispatchNative('click');
-  const refused = await pageOnce(root, "the server's refusal", (page) => page.failure.length > 0);
+  oneWithClass(root, 'primary').dispatchNative('click');
+  const refused = await pageOnce(root, "the server's refusal", (page) => page.error.length > 0);
 
-  const input = oneWithClass(root, 'input');
-  input.dispatchNative('changetext', { detail: { value: 'From the desktop' } });
-  input.dispatchNative('submit');
+  const input = firstWithTag(oneWithClass(root, 'composer'), 'input');
+  input.dispatchNative('input', { detail: { value: 'From the desktop' } });
+  input.dispatchNative('keydown');
   // The note can show before the call returns: the live update can reach the page before the
   // reply to `addNote` does, and the page empties the field only on that reply. So this waits
   // for both.
@@ -62,7 +62,7 @@ async function exerciseNotes(root: NativeNode) {
     return page.notes.length === 1 && inputText(input.element!) === '';
   });
 
-  oneWithClass(root, 'check').dispatchNative('click');
+  firstWithTag(oneWithClass(root, 'row'), 'input').dispatchNative('click');
   const ticked = await pageOnce(root, 'the note ticked', (page) => page.notes[0]?.endsWith('(done)') === true);
 
   oneWithClass(root, 'remove').dispatchNative('click');

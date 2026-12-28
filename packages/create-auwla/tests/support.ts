@@ -177,9 +177,8 @@ async function launchBrowser() {
 
 /**
  * The universal starter's tasks in a browser, as a person uses them: it starts with its two tasks
- * and the title `2 left · <name>`; a task typed and submitted with Enter joins the top and the
- * field empties; ticking it leaves two open; and the page loaded again shows the same tasks, saved
- * in `localStorage`.
+ * and the title `<name>`; a task typed and submitted with Enter joins the top and the field
+ * empties; and ticking it leaves two open.
  */
 export async function expectTasksFlow(server: Server, name: string): Promise<void> {
   const browser = await launchBrowser();
@@ -189,23 +188,23 @@ export async function expectTasksFlow(server: Server, name: string): Promise<voi
     page.on('pageerror', error => { errors.push(String(error)); });
     await page.goto(server.origin, { waitUntil: 'networkidle0' });
 
-    const firstTasks = ['Edit src/App.auwla and save to see the change', 'Open the same app in a desktop window'];
+    const field = 'input[aria-label="New task"]';
+    const firstTasks = [
+      'Edit src/App.auwla and save to see instant updates',
+      'Toggle a task or filter the list—no hooks or signals needed',
+    ];
     await waitForTexts(page, '.task-title', firstTasks);
-    expect(await page.title()).toBe(`2 left · ${name}`);
+    expect(await page.title()).toBe(name);
 
-    await page.type('.input', 'Buy milk');
+    await page.type(field, 'Buy milk');
     await page.keyboard.press('Enter');
     await waitForTexts(page, '.task-title', ['Buy milk', ...firstTasks]);
-    expect(await page.$eval('.input', input => (input as HTMLInputElement).value)).toBe('');
-    await waitForTexts(page, '.badge-label', ['3 left']);
+    expect(await page.$eval(field, input => (input as HTMLInputElement).value)).toBe('');
+    await waitForTexts(page, '.badge', ['3 left']);
 
-    // Tick the new task: the first row's check.
-    await page.click('.row .check');
-    await waitForTexts(page, '.badge-label', ['2 left']);
-    expect(await page.title()).toBe(`2 left · ${name}`);
-
-    await page.reload({ waitUntil: 'networkidle0' });
-    await waitForTexts(page, '.task-title', ['Buy milk', ...firstTasks]);
+    // Tick the new task: the first row's checkbox.
+    await page.click('.row input[type="checkbox"]');
+    await waitForTexts(page, '.badge', ['2 left']);
     expect(await page.$$eval('.row', rows => rows.map(row => row.classList.contains('done')))).toEqual([true, false, false]);
     expect(errors).toEqual([]);
   } catch (failure) {
@@ -243,16 +242,18 @@ export async function expectUniversalNotesFlow(server: Server): Promise<void> {
     await writer.bringToFront();
 
     // The refusal: the server's message shows once the app has taken the page over.
-    await writer.click('.add');
-    await waitForTexts(writer, '.failure', ['Write something first.']);
+    const field = 'input[aria-label="New note"]';
+    const add = 'button[type="submit"]';
+    await writer.click(add);
+    await waitForTexts(writer, '.error', ['Write something first.']);
 
-    await writer.type('.input', 'First note');
-    await writer.click('.add');
+    await writer.type(field, 'First note');
+    await writer.click(add);
     for (const tab of [writer, reader]) {
       await waitForTexts(tab, '.note-text', ['First note']);
     }
-    expect(await textsOf(writer, '.failure')).toEqual([]);
-    expect(await writer.$eval('.input', input => (input as HTMLInputElement).value)).toBe('');
+    expect(await textsOf(writer, '.error')).toEqual([]);
+    expect(await writer.$eval(field, input => (input as HTMLInputElement).value)).toBe('');
     expect(errors).toEqual([]);
   } catch (failure) {
     throw new Error(`${String(failure)}\n\nPage errors: ${errors.join('\n')}\n\nServer: ${server.output().slice(-4_000)}`);

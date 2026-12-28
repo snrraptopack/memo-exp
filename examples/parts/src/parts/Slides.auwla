@@ -7,24 +7,34 @@ const SLIDES = [
 /** Pages to swipe between, with a dot for each, which goes to it. */
 export function Slides() {
   let page = 0;
+  let pages: HTMLDivElement | undefined;
+
+  function moved() {
+    page = Math.round(pages!.scrollLeft / pages!.clientWidth);
+  }
+
+  function turnTo(index: number) {
+    pages!.scrollTo({ left: index * pages!.clientWidth, behavior: 'smooth' });
+  }
+
   return (
-    <View class="slides">
-      <ScrollView class="pages" pages page={page} onPageChange={(now) => { page = now; }}>
+    <div class="slides">
+      <div ref=pages class="pages" onScroll=moved>
         for (const { name, words, from, to } of SLIDES) {
-          <View key=name class="slide" style="background-image: linear-gradient(150deg, {from}, {to});">
-            <Text class="name">name</Text>
-            <Text class="words">words</Text>
-          </View>
+          <div key=name class="slide" style="background-image: linear-gradient(150deg, {from}, {to});">
+            <span class="name">name</span>
+            <span class="words">words</span>
+          </div>
         }
-      </ScrollView>
-      <View class="dots">
+      </div>
+      <div class="dots">
         for (const [index, { name }] of SLIDES.entries()) {
-          <View key=name class="reach" role="tab" aria-label={name} aria-selected={page === index} onClick={() => { page = index; }}>
-            <View class="dot {page === index ? 'here' : ''}" />
-          </View>
+          <button type="button" key=name class="reach" role="tab" aria-label={name} aria-selected={page === index} onClick={() => turnTo(index)}>
+            <div class="dot {page === index ? 'here' : ''}" />
+          </button>
         }
-      </View>
-    </View>
+      </div>
+    </div>
   );
 }
 
@@ -33,14 +43,21 @@ export function Slides() {
     margin-bottom: 16px;
   }
 
+  /* A row that is swiped to the side, and comes to rest at one of its slides. */
   .pages {
+    display: flex;
     width: 100%;
     height: 190px;
-    overflow: hidden;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
     border-radius: 24px;
   }
 
   .slide {
+    flex: 0 0 100%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;

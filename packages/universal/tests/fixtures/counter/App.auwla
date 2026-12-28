@@ -41,16 +41,16 @@ export function App() {
   }
 
   return (
-    <View class="app">
-      <View class="toggle" onClick={toggleFirst}>
-        <Text class="toggle-label">"Toggle first counter"</Text>
-      </View>
-      <View>
+    <div class="app">
+      <div class="toggle" onClick={toggleFirst}>
+        <span class="toggle-label">"Toggle first counter"</span>
+      </div>
+      <div>
         if (firstVisible) {
           <Counter />
         }
-      </View>
+      </div>
       <Counter />
-    </View>
+    </div>
   );
 }

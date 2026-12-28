@@ -7,7 +7,7 @@ import com.lynx.tasm.behavior.ui.LynxUI;
 import com.lynx.xelement.input.LynxUIInputShadowNode;
 
 /**
- * Lynx's `<input>` element, which `TextInput` is on a native page (`elements/form/text-field.ts`).
+ * Lynx's `<input>` element, which an app's `<input>` is on a native page (`elements/form/text-field.ts`).
  *
  * Lynx's engine draws views, text, pictures and scrolling itself; its other elements come from the
  * XElement libraries and are registered by the app. This one and `TextAreaBehavior`'s are in every

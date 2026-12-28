@@ -13,6 +13,7 @@ const heard = new Map<object, Map<string, ((event: object) => void)[]>>();
 mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestroyed: () => false }));
 
 const { NativeNode } = await import('../../lynx/tree/native-tree');
+const { flushPage } = await import('../../lynx/tree/flush');
 const { Event } = await import('../../lynx/web-platform/events');
 const { installEventTypes } = await import('../../lynx/window/event-types');
 const { pageDocument } = await import('../../lynx/window/document');
@@ -135,9 +136,11 @@ it('passes the window and `document` on the way down and up again, as in a brows
 
 it('tells who listens for the focus and the scrolling of all elements from outside', () => {
   const page = NativeNode.page({} as never);
-  const [field, box] = [NativeNode.element('input', 0), NativeNode.element('scrollview', 0)];
+  const [field, box] = [NativeNode.element('input', 0), NativeNode.element('div', 0)];
+  box.setAttribute('style', 'overflow-y: auto');
   page.appendChild(field);
   page.appendChild(box);
+  flushPage();
   // Nobody listens on the box itself.
   const frame: (() => void)[] = [];
   stubGlobal('requestAnimationFrame', (call: () => void) => frame.push(call));

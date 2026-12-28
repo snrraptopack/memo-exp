@@ -7,10 +7,10 @@
   line-through }` left the strike on a reopened task's title, because no other rule sets
   `text-decoration` on it.
 
-  This rule gives the elements the built-ins make (`elements.ts`) those initial values. A type
+  This rule gives the Lynx elements behind HTML's (`elements.ts`) those initial values. A type
   selector weighs less than any class, so every authored rule wins over it, and when that rule
-  stops matching, this one restores the initial value. The raw text inside a <Text> is left out:
-  it shows its label's decoration. Only properties CSS does not inherit are listed: an inherited
+  stops matching, this one restores the initial value. The raw text inside a `<text>` is left out:
+  it shows the decoration of that. Only properties CSS does not inherit are listed: an inherited
   one (color, font-family) must come from the parent, not from here.
 
   The page imports it before the app's styles (`page.ts`).
@@ -48,11 +48,6 @@ textarea {
 }
 
 /*
-  A field's placeholder: the grey browsers give it, which reads on light and dark backgrounds.
-  Lynx's own default on Android is a dark grey, mostly see-through, that disappears on a dark
-  background. A field's own `::placeholder` rule wins over this one, as on the web.
-*/
-/*
   The size its own `width` and `height` give an `<svg>` and an `<img>`, which any rule wins over (`attribute-size.ts`).
   The `<img>` by its class, as its Lynx element has another tag in a line of words.
 */
@@ -62,16 +57,28 @@ svg,
   height: var(--auwla-own-height, auto);
 }
 
+/* As large as a browser makes a film or a web page of which it knows no size. */
+.aw-video,
+.aw-iframe {
+  width: var(--auwla-own-width, 300px);
+  height: var(--auwla-own-height, 150px);
+}
+
 /* The one that is not said goes by the shape of the drawing, its `viewBox` (`elements/svg/drawing.ts`). */
 svg {
   aspect-ratio: var(--auwla-own-ratio, auto);
 }
 
-/* What `maxLines` cuts ends in an ellipsis, as on the web. */
+/* What `line-clamp` cuts ends in an ellipsis, as on the web. */
 text {
   text-overflow: ellipsis;
 }
 
+/*
+  A field's placeholder: the grey browsers give it, which reads on light and dark backgrounds.
+  Lynx's own default on Android is a dark grey, mostly see-through, that disappears on a dark
+  background. A field's own `::placeholder` rule wins over this one, as on the web.
+*/
 input::placeholder,
 textarea::placeholder {
   color: #757575;

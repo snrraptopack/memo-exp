@@ -31,6 +31,7 @@ beforeEach(() => {
   stubGlobal('__GetElementUniqueID', (element: { id?: number }) => (element.id ??= id++));
   stubGlobal('__SetClasses', (element: FakeElement, classes: string) => { element.classes = classes; });
   stubGlobal('__GetParent', (child: FakeElement) => parents.get(child));
+  stubGlobal('__NextElement', (child: FakeElement) => { const all = parents.get(child)!.children; return all[all.indexOf(child) + 1]; });
   stubGlobal('__AppendElement', (parent: FakeElement, child: FakeElement) => { parent.children.push(child); parents.set(child, parent); });
   stubGlobal('__InsertElementBefore', (parent: FakeElement, child: FakeElement, before: FakeElement) => {
     parent.children.splice(parent.children.indexOf(before), 0, child);

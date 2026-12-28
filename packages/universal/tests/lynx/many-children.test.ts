@@ -42,7 +42,7 @@ describe('a box of many boxes', () => {
         const item = (words: string) => {
           const row = NativeNode.element(tag === 'div' ? 'section' : 'li', 0);
           const inside = NativeNode.element('p', 0);
-          inside.appendChild(nativeText(words, true));
+          inside.appendChild(nativeText(words));
           row.appendChild(inside);
           return row;
         };
@@ -72,9 +72,9 @@ describe('a box of many boxes', () => {
               () => one.toggleAttribute('hidden'),
               () => { const words = one.childNodes[0]?.childNodes[0]; if (words?.nodeType === 3) { words.data = pick(4) === 0 ? '' : `words ${step}`; } },
               () => one.appendChild(html('p', {}, one)),
-              () => one.replaceChildren(nativeText(`only words ${step}`, true)),
+              () => one.replaceChildren(nativeText(`only words ${step}`)),
               () => { const image = html('img', { class: pick(2) === 0 ? 'gone' : '' }, list); list.insertBefore(image, one); },
-              () => { const words = nativeText(pick(3) === 0 ? 'between' : '', true); list.insertBefore(words, one); if (pick(2) === 0) { flushPage(); } words.remove(); },
+              () => { const words = nativeText(pick(3) === 0 ? 'between' : ''); list.insertBefore(words, one); if (pick(2) === 0) { flushPage(); } words.remove(); },
               () => { if (away !== undefined && away.parentNode === null) { away.className = 'wide'; list.insertBefore(away, one); } },
             ][pick(15)]!();
           }
@@ -100,7 +100,7 @@ describe('a box of many boxes', () => {
 
   it('gives the marker of an item the classes that the item has now', () => {
     const item = html('li', {}, html('ul', {}, styled('.on::marker { color: red }')));
-    item.appendChild(nativeText('one', true));
+    item.appendChild(nativeText('one'));
     flushPage();
     item.className = 'on';
     flushPage();
@@ -111,7 +111,7 @@ describe('a box of many boxes', () => {
     const list = html('ul', {}, styled('li:nth-child(2n) { color: red }'));
     const add = (index: number) => {
       const row = html('li', {}, list);
-      row.appendChild(nativeText(`${index}`, true));
+      row.appendChild(nativeText(`${index}`));
       return row;
     };
     for (let index = 0; index < 400; index += 1) {

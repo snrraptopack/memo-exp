@@ -1,14 +1,13 @@
 // The core of Auwla on a native page: the ways of its own docs to write components, state, lists, refs,
-// data and routes, with the universal components in place of HTML. Each part has a name, something to
-// press, and what it shows.
+// data and routes. Each part has a name, something to press, and what it shows.
 import { navigate, route } from '@auwla/router';
 
 /** A part of the app: pressing it runs `onPress`, and `text` is what the check reads. */
 function Part({ name, onPress }: { name: string; onPress?: () => void }) {
   return (
-    <View class={`part ${name}`} onClick={() => onPress?.()}>
+    <div class={`part ${name}`} onClick={() => onPress?.()}>
       <slot />
-    </View>
+    </div>
   );
 }
 
@@ -16,11 +15,11 @@ function Part({ name, onPress }: { name: string; onPress?: () => void }) {
 
 function Card() {
   return (
-    <View class="card">
-      <View><slot name="title"><Text>"Untitled "</Text></slot></View>
-      <View><slot><Text>"Empty "</Text></slot></View>
-      <View><slot name="actions" /></View>
-    </View>
+    <div class="card">
+      <div><slot name="title"><span>"Untitled "</span></slot></div>
+      <div><slot><span>"Empty "</span></slot></div>
+      <div><slot name="actions" /></div>
+    </div>
   );
 }
 
@@ -29,11 +28,11 @@ function Slots() {
   return (
     <Part name="slots" onPress={() => { saved = true; }}>
       <Card>
-        <Text slot="title">"Settings "</Text>
-        <Text>saved ? "Saved " : "Unsaved "</Text>
-        <Text slot="actions">"Cancel "</Text>
+        <span slot="title">"Settings "</span>
+        <span>saved ? "Saved " : "Unsaved "</span>
+        <span slot="actions">"Cancel "</span>
         if (saved) {
-          <Text slot="actions">"Undo "</Text>
+          <span slot="actions">"Undo "</span>
         }
       </Card>
       <Card />
@@ -42,15 +41,15 @@ function Slots() {
 }
 
 function Label({ text, ...rest }: { text: string; class?: string }) {
-  return <Text {...rest}>text</Text>;
+  return <span {...rest}>text</span>;
 }
 
 function Grid() {
-  return <Text>"Grid"</Text>;
+  return <span>"Grid"</span>;
 }
 
 function List() {
-  return <Text>"List"</Text>;
+  return <span>"List"</span>;
 }
 
 const Icons = { Grid, List };
@@ -71,12 +70,12 @@ type Branch = { name: string; children: Branch[] };
 
 function Tree({ node }: { node: Branch }) {
   return (
-    <View>
-      <Text>node.name</Text>
+    <div>
+      <span>node.name</span>
       for (const child of node.children) {
         <Tree key={child.name} node=child />
       }
-    </View>
+    </div>
   );
 }
 
@@ -92,9 +91,9 @@ function Trees() {
 /** Shows something else altogether, and returns early for it. */
 function Early({ ready }: { ready: boolean }) {
   if (!ready) {
-    return <Text>"Waiting"</Text>;
+    return <span>"Waiting"</span>;
   }
-  return <View><Text>"Ready"</Text></View>;
+  return <div><span>"Ready"</span></div>;
 }
 
 function Returning() {
@@ -106,19 +105,19 @@ function Returning() {
   );
 }
 
-// ---- What the built-ins themselves take ---------------------------------------------------------------
+// ---- What a screen reader reads, and refs to elements --------------------------------------------------
 
 function BuiltIns() {
   let on = false;
   let words: HTMLSpanElement | undefined;
-  let card: HTMLDivElement | undefined;
+  let card: HTMLButtonElement | undefined;
   return (
     <Part name="builtins" onPress={() => { on = !on; }}>
-      <View ref=card class="switch" role="switch" aria-label="Sounds" aria-checked={on}>
-        <Text ref=words maxLines={2} style="font-size: 15px;">"Hi " <Text class="strong">on ? "loud" : "quiet"</Text>" you "</Text>
-      </View>
+      <button type="button" ref=card class="switch" role="switch" aria-label="Sounds" aria-checked={on}>
+        <span ref=words class="cut" style="font-size: 15px;">"Hi " <span class="strong">on ? "loud" : "quiet"</span>" you "</span>
+      </button>
       // A ref set inside a slot shows at the component's next update, here as on the web.
-      <Text>card !== undefined && words !== undefined ? 'refs' : 'none'</Text>
+      <span>card !== undefined && words !== undefined ? 'refs' : 'none'</span>
     </Part>
   );
 }
@@ -154,8 +153,8 @@ function Drawings() {
 function Glass() {
   return (
     <Part name="glass">
-      <View class="frost"><Text>"frost "</Text></View>
-      <WebView class="web" html="<b>hi</b>" />
+      <div class="frost"><span>"frost "</span></div>
+      <iframe class="web" srcdoc="<b>hi</b>" />
     </Part>
   );
 }
@@ -174,7 +173,7 @@ function Written() {
   const own = (1234.5).toLocaleString();
   return (
     <Part name="written" onPress={() => { id = crypto.randomUUID(); }}>
-      <Text>"{day} | {time} | {price.format(1234.5)} | {own} | {UUID.test(id) ? 'an id' : 'no id'}"</Text>
+      <span>"{day} | {time} | {price.format(1234.5)} | {own} | {UUID.test(id) ? 'an id' : 'no id'}"</span>
     </Part>
   );
 }
@@ -210,7 +209,7 @@ function State() {
 
   return (
     <Part name="state" onPress=press>
-      <Text>"{basket.count} {total} {tags.has('new') ? 'new' : 'old'} {nested.deep.value} {shared.presses}"</Text>
+      <span>"{basket.count} {total} {tags.has('new') ? 'new' : 'old'} {nested.deep.value} {shared.presses}"</span>
     </Part>
   );
 }
@@ -220,7 +219,7 @@ function State() {
 function Row({ name }: { name: string }) {
   // Each row's own, which stays with it as the list changes.
   const first = $snapshot(name);
-  return <Text>"{name}{first} "</Text>;
+  return <span>"{name}{first} "</span>;
 }
 
 function Lists() {
@@ -241,14 +240,14 @@ function Lists() {
       }
       for (const [index, name] of names.entries()) {
         if (index === 0) {
-          <Text>"first {name}"</Text>
+          <span>"first {name}"</span>
         }
       }
     </Part>
   );
 }
 
-/** A long list that Lynx draws a part of, whose rows come, go and move while it shows. */
+/** A long list that has only the rows near the reader, which come, go and move while it shows. */
 function LongList() {
   let rows = Array.from({ length: 200 }, (_, index) => `row ${index}`);
   let step = 0;
@@ -266,58 +265,61 @@ function LongList() {
   }
 
   return (
-    <View class="long-part" onClick=press>
-      <ScrollView class="long" virtualize style="height: 200px;">
+    <div class="long-part" onClick=press>
+      <div class="long" style="height: 200px;">
         for (const row of rows) {
-          <View key={row} class="long-row" style="height: 40px;">
-            <Text>row</Text>
-          </View>
+          <div key={row} class="long-row" style="height: 40px;">
+            <span>row</span>
+          </div>
         }
-      </ScrollView>
-    </View>
+      </div>
+    </div>
   );
 }
 
 /** Pages to swipe between, which the app can turn too. */
 function Pager() {
-  let page = 1;
+  let pager: HTMLDivElement | undefined;
+  let page = 0;
   let names = ['one', 'two', 'three'];
   let step = 0;
 
   function press() {
     step++;
     if (step === 1) {
-      page = 2;
+      pager!.scrollTo({ left: 2 * pager!.clientWidth, behavior: 'smooth' });
     } else {
       names = ['zero', ...names];
     }
   }
 
+  function moved() {
+    page = Math.round(pager!.scrollLeft / pager!.clientWidth);
+  }
+
   return (
-    <View class="pager-part" onClick=press>
-      <ScrollView class="pager" pages page={page} onPageChange={(now) => { page = now; }} style="width: 200px; height: 60px;">
+    <div class="pager-part" onClick=press>
+      <div ref=pager class="pager" onScroll=moved>
         for (const name of names) {
-          <View key=name class="leaf"><Text>name</Text></View>
+          <div key=name class="leaf"><span>name</span></div>
         }
-      </ScrollView>
-      <Text class="page-number">"page {page}"</Text>
-    </View>
+      </div>
+      <span class="page-number">"page {page}"</span>
+    </div>
   );
 }
 
 /** A dialog over the page, from inside a list that scrolls. */
 function Asking() {
-  let asking = false;
+  let sheet: HTMLDialogElement | undefined;
   let closed = 0;
   return (
-    <View class="asking" onClick={() => { asking = true; }}>
-      <Text class="answers">"closed {closed}"</Text>
-      if (asking) {
-        <Dialog class="shade" aria-label="Sure?" onClose={() => { asking = false; closed++; }}>
-          <View class="sheet"><Text>"Sure?"</Text></View>
-        </Dialog>
-      }
-    </View>
+    <div>
+      <div class="asking" onClick={() => sheet!.showModal()}><span class="answers">"closed {closed}"</span></div>
+      <dialog ref=sheet class="sheet" aria-label="Sure?" closedby="any" onClose={() => { closed++; }}>
+        <p class="question">"Sure?"</p>
+      </dialog>
+    </div>
   );
 }
 
@@ -331,9 +333,9 @@ function Refs() {
   return (
     <Part name="refs" onPress={() => { places = [0, 1, 2]; }}>
       for (const index of places) {
-        <View key=index ref={views[index]} />
+        <div key=index ref={views[index]} />
       }
-      <Text>seen</Text>
+      <span>seen</span>
     </Part>
   );
 }
@@ -341,9 +343,9 @@ function Refs() {
 function Draft({ start }: { start: string }) {
   let text = start;
   return (
-    <View class="draft" onClick={(event) => { event.stopPropagation(); text += '!'; }}>
-      <Text>text</Text>
-    </View>
+    <div class="draft" onClick={(event) => { event.stopPropagation(); text += '!'; }}>
+      <span>text</span>
+    </div>
   );
 }
 
@@ -373,7 +375,7 @@ function Data() {
   const status = $track(item);
   return (
     <Part name="data" onPress={() => { id++; }}>
-      <Text>"{status.pending ? 'loading' : status.error === null ? item.title : String((status.error as Error).message)}"</Text>
+      <span>"{status.pending ? 'loading' : status.error === null ? item.title : String((status.error as Error).message)}"</span>
     </Part>
   );
 }
@@ -397,7 +399,7 @@ function Form() {
 
   return (
     <Part name="form" onPress=press>
-      <Text>form.pending ? 'sending' : form.errors[0]?.message ?? form.result ?? 'idle'</Text>
+      <span>form.pending ? 'sending' : form.errors[0]?.message ?? form.result ?? 'idle'</span>
     </Part>
   );
 }
@@ -407,12 +409,12 @@ function Form() {
 function Settings() {
   let opened = 0;
   return (
-    <View onClick={() => { opened++; }}>
-      <Text>"Settings {opened} "</Text>
-      <Text route="/">"Pick one"</Text>
-      <Text route="/profile">"Profile {route.query.get('tab') ?? ''}"</Text>
-      <Text route="/security">"Security"</Text>
-    </View>
+    <div onClick={() => { opened++; }}>
+      <span>"Settings {opened} "</span>
+      <span route="/">"Pick one"</span>
+      <span route="/profile">"Profile {route.query.get('tab') ?? ''}"</span>
+      <span route="/security">"Security"</span>
+    </div>
   );
 }
 
@@ -422,7 +424,7 @@ function Routes() {
   let stop = 0;
   return (
     <Part name="routes" onPress={() => { void navigate(new URL(STOPS[stop++ % STOPS.length]!, 'http://app').pathname, stop === 2 ? { query: { tab: 'photo' } } : {}); }}>
-      <Text route="/">"Home"</Text>
+      <span route="/">"Home"</span>
       <Settings route="/settings" />
     </Part>
   );
@@ -430,7 +432,7 @@ function Routes() {
 
 export function App() {
   return (
-    <ScrollView class="app">
+    <div class="app">
       <Slots />
       <Swapped />
       <Trees />
@@ -449,7 +451,7 @@ export function App() {
       <Data />
       <Form />
       <Routes />
-    </ScrollView>
+    </div>
   );
 }
 
@@ -460,6 +462,13 @@ export function App() {
   .frost { height: 20px; backdrop-filter: blur(8px); background-color: rgba(255, 255, 255, 0.4); }
   .web { width: 60px; height: 40px; }
 
-  .shade { display: flex; flex-direction: column; justify-content: flex-end; background-color: rgba(0, 0, 0, 0.5); }
-  .sheet { height: 100px; }
+  .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+  .app, .long { overflow-y: auto; }
+
+  .pager { display: flex; width: 200px; height: 60px; overflow-x: auto; scroll-snap-type: x mandatory; }
+  .leaf { flex: 0 0 100%; scroll-snap-align: start; }
+
+  .sheet { width: 100%; max-width: none; height: 100px; margin: auto 0 0; padding: 0; border: 0; }
+  .sheet::backdrop { background-color: rgba(0, 0, 0, 0.5); }
 </style>

@@ -42,6 +42,7 @@ import { navigate } from '@auwla/router';
 
   .list {
     height: 200px;
+    overflow-y: auto;
   }
 
   .item {
@@ -69,50 +70,50 @@ function First() {
   }
 
   return (
-    <View class="page first">
-      <Text class="title">"First"</Text>
-      <View class="grow" onClick=grow>
-        <Text class="animated">animated</Text>
-      </View>
-      <View class="empty-rows" onClick={() => { rows = ['stays']; }}>
-        <Text>"Empty"</Text>
-      </View>
-      <View class="by-variable" />
-      <View class="by-rule" />
-      <ScrollView class="list">
+    <div class="page first">
+      <span class="title">"First"</span>
+      <div class="grow" onClick=grow>
+        <span class="animated">animated</span>
+      </div>
+      <div class="empty-rows" onClick={() => { rows = ['stays']; }}>
+        <span>"Empty"</span>
+      </div>
+      <div class="by-variable" />
+      <div class="by-rule" />
+      <div class="list">
         for (const item of [1, 2, 3, 4, 5, 6, 7, 8]) {
-          <View key=item class="item" />
+          <div key=item class="item" />
         }
-      </ScrollView>
+      </div>
       if (rows.includes('by class')) {
-        <View class="row" leave="closing"><Text>"by class"</Text></View>
+        <div class="row" leave="closing"><span>"by class"</span></div>
       }
       if (rows.includes('by function')) {
-        <View class="row" leave=fadeOut><Text>"by function"</Text></View>
+        <div class="row" leave=fadeOut><span>"by function"</span></div>
       }
-    </View>
+    </div>
   );
 }
 
 function Second() {
   return (
-    <View class="page second">
-      <Text class="title">"Second"</Text>
-      <View class="look" onClick={() => { document.documentElement.dataset.look = 'wide'; }}>
-        <Text>"Another look"</Text>
-      </View>
-    </View>
+    <div class="page second">
+      <span class="title">"Second"</span>
+      <div class="look" onClick={() => { document.documentElement.dataset.look = 'wide'; }}>
+        <span>"Another look"</span>
+      </div>
+    </div>
   );
 }
 
 export function App() {
   return (
-    <View class="app">
-      <View class="bar" onClick={() => void navigate('/second')}>
-        <Text>"Bar"</Text>
-      </View>
+    <div class="app">
+      <div class="bar" onClick={() => void navigate('/second')}>
+        <span>"Bar"</span>
+      </div>
       <First route="/" />
       <Second route="/second" />
-    </View>
+    </div>
   );
 }

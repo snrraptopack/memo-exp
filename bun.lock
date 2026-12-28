@@ -200,7 +200,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@auwla/compiler": "workspace:*",
-        "@auwla/jsx-plus": "workspace:*",
         "@lynx-js/config-rsbuild-plugin": "0.2.3",
         "@lynx-js/lynx-runtime": "0.0.1",
         "@lynx-js/rsbuild-plugin": "0.2.0",
@@ -211,6 +210,7 @@
         "yuku": "0.28.1",
       },
       "devDependencies": {
+        "@auwla/jsx-plus": "workspace:*",
         "@auwla/runtime": "workspace:*",
         "@auwla/vite": "workspace:*",
         "@lynx-js/lynxtron": "0.0.34",

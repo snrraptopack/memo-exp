@@ -3,25 +3,10 @@
 The same apps build for Chromium and Lynxtron: a counter and a todo app. Both
 targets cover independent instances, disabled controls, a conditional
 remount, text input, a keyed list that reorders, component `<style>` blocks
-and the page head. A separate browser fixture covers HTML and SVG
-compatibility. The universal starters also run as Android apps on a phone; iOS
+and the page head. The universal starters also run as Android apps on a phone; iOS
 is pending.
 
-## 1. Check the authoring experience
-
-- [x] Opt in using the existing source-language setting. Modules without built-ins retain their normalized output.
-- [x] In one web fixture, use `<View>` and `<Text>` alongside SVG `<view>` and
-  `<text>`. Verify that the SVG nodes retain their namespace and types.
-- [x] Check name resolution and the survival of `new Text("Map")` in generated source.
-- [x] Type-check the generated TSX. A mistaken `disabled="false"` reports a type error.
-- [x] Connect the opt-in mapper. Check authored prop diagnostics, attribute completion, and the props of an imported `Text`.
-- [ ] Offer completion for partially typed built-in names.
-- [x] Keep Lynx tooling outside the Auwla workspace. Its fixture reuses
-  Auwla's runtime for state and writes.
-- [x] Style the built-ins with component `<style>` blocks and `class`, scoped
-  as Auwla scopes elements ([elements.md](elements.md#styling)).
-
-## 2. Run the same counter on two renderers
+## 1. Run the same counter on two renderers
 
 Both builds use the same [app fixture](../packages/universal/tests/fixtures/counter/App.auwla).
 The web build checks click input. The Lynx smoke test delivers each tap to
@@ -38,7 +23,7 @@ the compiled handler the way Lynx does.
 
 A separate check delivers a late tap to a removed Lynx view, which ignores it.
 
-## 3. Run a real app on two renderers
+## 2. Run a real app on two renderers
 
 Both builds use the same [todo app](../packages/universal/tests/fixtures/todo/App.auwla).
 The web test types, clicks and reads computed styles in Chromium. The Lynx
@@ -63,7 +48,7 @@ keeps the places. The Lynx smoke test checks the inlined pictures and the
 progress bar's inline width, then clicks items in the native menu bar and
 reads the app after each ([lynx.md](lynx.md#checks-in-lynxtron)).
 
-## 4. Give the native target the web's platform
+## 3. Give the native target the web's platform
 
 Auwla's router and data layer are written for a browser: `fetch`, `URL`,
 `AbortController`, streams. Lynx's main thread has none of them.
@@ -83,12 +68,11 @@ Auwla's router and data layer are written for a browser: `fetch`, `URL`,
 - [x] A full-stack example, Huddle, checked in a browser and on the desktop
   against its server. On a phone, live data goes over a `WebSocket`.
 
-## 5. Verify host support separately
+## 4. Verify host support separately
 
 Record the OS, host version and observed results for each run. A successful
 desktop test leaves Android and iOS unverified. Exercise at least one mobile
 host and one desktop host before claiming support for both. Use those results
 to decide which input, focus and scrolling behavior to explore next.
 
-Verify keyboard activation and accessible names where supported. Compare
-existing HTML and SVG output before and after enabling the prototype.
+Verify keyboard activation and accessible names where supported.

@@ -20,6 +20,7 @@ Lynx shows words only in a `<text>`, and what is in a `<text>` is part of its li
 - **A box**, a `<view>`: all others. Words straight in it get a `<text>` of their own, as a browser gives them an anonymous
   box. Pieces that stand in one line without words, such as two buttons, get a row.
 - **A `<scroll-view>`** with a box in it, for `overflow: auto`.
+- **A `<blur-view>`**, for a `backdrop-filter`. Words in it get a `<text>` of their own, as it shows none.
 - **A line with a field in it** is a row, with its words as pieces: Lynx has no room for an `<input>` in a text.
 
 A box among words, such as a button in a sentence, gets the class `aw-piece`, which puts its middle at the middle of the
@@ -52,9 +53,14 @@ A box that has both sides said and is in a box with a `position` costs nothing. 
 
 Lynx applies the CSS and does not say which rules an element got. The build therefore notes the rules that decide how an
 element is made (`StyleHint` in [css-notes.ts](../packages/universal/src/css/css-notes.ts)): `display`, `overflow`, a size or an edge
-of its own, `position: absolute`, `text-align`, `object-fit`. The page compares the element's own classes with them, and where a
+of its own, `position: absolute`, `text-align`, `object-fit`, `backdrop-filter`. The page compares the element's own classes with them, and where a
 rule asks for classes further out, such as `.hero h1`, those of the elements around it
-([style-notes.ts](../packages/universal/lynx/styles/style-notes.ts)).
+([style-notes.ts](../packages/universal/lynx/styles/style-notes.ts)). So an element changes its sort with a class that comes later, or as
+the window gets wider.
+
+**An element's own `style` counts too, and over the rules.** `style="overflow-y: auto"` makes a list that scrolls
+([own-hints.ts](../packages/universal/lynx/styles/own-hints.ts)). Both read a declaration with the same function
+([built-styles.ts](../packages/universal/src/shared/built-styles.ts)), so put a new one there.
 
 - **A rule is read as a whole** ([css-rules.ts](../packages/universal/src/css/css-rules.ts)). A value for wide windows written inside a rule breaks
   it in pieces once the rules are flat, and what `align-items` has to become depends on `display` and the columns. So the pieces are
@@ -115,19 +121,11 @@ rule asks for classes further out, such as `.hero h1`, those of the elements aro
 [forms.ts](../packages/universal/elements/form/forms.ts) reads, checks and sends a whole form. Text fields are Lynx's
 own. A checkbox, a radio button and a `<select>` are made of boxes and words, since Lynx has none.
 
-The list of a `<select>`, and a `<Dialog>`, have Lynx's `native-interaction-enabled`. Android gives a finger to the view under one
+The list of a `<select>`, and a `<dialog>`, have Lynx's `native-interaction-enabled`. Android gives a finger to the view under one
 that has no use for it, so without this the page scrolled behind them.
 
 `$forms` in core takes an event whose element is an `HTMLFormElement`, and reads it with `new FormData(form)`. The page has both:
 the name is a class that knows a native `<form>` by its tag, and `FormData` asks the form for its entries.
-
-## Only for apps that use it
-
-The build looks for HTML tags in the compiled templates. Without any, `__AUWLA_HTML__` is false, and the bundle has neither the
-layout, the fields nor the first styles.
-
-`TextArea` and `Dialog` are `textArea` and `diaLog` inside the native build, so that they are not taken for the `<textarea>` and `<dialog>` of
-HTML ([lowercase.ts](../packages/universal/src/language/lowercase.ts)).
 
 ## Canvas
 

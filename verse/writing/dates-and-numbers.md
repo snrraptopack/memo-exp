@@ -3,8 +3,8 @@
 These work as they do in a browser, with nothing to import:
 
 ```auwla
-<Text>sentAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })</Text>
-<Text>total.toLocaleString('en-GH', { style: 'currency', currency: 'GHS' })</Text>
+<time>sentAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })</time>
+<p>total.toLocaleString('en-GH', { style: 'currency', currency: 'GHS' })</p>
 ```
 
 ## Which language is used

@@ -30,6 +30,16 @@ export function oneWithClass(root: NativeNode, name: string): NativeNode {
   return node;
 }
 
+/** The first node under `root` with the tag `tag`. */
+export function firstWithTag(root: NativeNode, tag: string): NativeNode {
+  const node = [...descendants(root)].find((candidate) => candidate.localName === tag);
+  if (node === undefined) {
+    throw new Error(`Expected a <${tag}>, found none.`);
+  }
+
+  return node;
+}
+
 /** A node's text, as Lynx holds it in the raw text elements inside it. */
 export function labelOf(node: NativeNode): string {
   return node.textContent;
@@ -44,9 +54,9 @@ export function elementId(node: NativeNode): number {
   return __GetElementUniqueID(node.element);
 }
 
-/** The unique ids of a native element's children, in Lynx's own order. */
+/** The unique ids of a native element's children, in Lynx's own order. One that scrolls has them in a box of its own. */
 export function nativeChildIds(node: NativeNode): number[] {
-  return __GetChildren(node.element!).map((child) => __GetElementUniqueID(child));
+  return __GetChildren(node.flow?.inner ?? node.element!).map((child) => __GetElementUniqueID(child));
 }
 
 /** The classes Lynx has for a node's element. */

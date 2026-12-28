@@ -21,7 +21,7 @@
 | What you see | What it is |
 | --- | --- |
 | The page is empty as the app opens | The first page waits for its data. See [Data before a page shows](../writing/data-and-server.md#data-before-a-page-shows). |
-| A list does not scroll | It needs a `ScrollView`, with a height. See [Layout](../writing/styling.md#layout). |
+| A list does not scroll | It needs `overflow-y: auto` and a height. See [Scrolling](../writing/scrolling.md). |
 | People must sign in again each time | The cookie has no lifetime. See [Signing in](../features/sign-in.md). |
 | A request fails, and you can't see why | Run with `--log-network`, which writes each one to the log. |
 | `Worker is not defined`, or another name | That API is not in a native app. See [what is there](../web/README.md#is-it-there). |

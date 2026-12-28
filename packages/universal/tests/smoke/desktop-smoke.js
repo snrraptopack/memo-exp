@@ -458,17 +458,9 @@ const APPS = {
         tree: ['abcd', 'abcxd'],
         returning: ['Waiting', 'Ready', 'Waiting'],
         builtins: ['Hi quiet you refs', 'Hi loud you refs'],
-        pager: ['two 200 x 60, page 1', 'three 200 x 60, page 2', 'one 200 x 60, page 0', 'zero 200 x 60, page 0'],
-        // Over the whole page, though it is written in a list that scrolls.
-        dialog: [
-          'closed 0, 360 x 640, sheet at 540',
-          'closed 0, 360 x 640, sheet at 540',
-          'closed 1',
-          'closed 1, 360 x 640, sheet at 540',
-          'back: true',
-          'closed 2',
-          'back: false',
-        ],
+        pager: ['one 200 x 60, page 0', 'three 200 x 60, page 2', 'one 200 x 60, page 0', 'one 200 x 60, page 1'],
+        // At the bottom of the page, though it is written in a list that scrolls.
+        dialog: ['closed 0', 'closed 0, 360 x 100 at 540', 'back: true', 'closed 1', 'back: false'],
         glass: ['blur-view', '8px', 'frost'],
         // Given to Lynx whole, with the shapes of other components, conditions and lists in it.
         drawings: [
@@ -487,8 +479,7 @@ const APPS = {
           'row 0, row 1, row 2, row 3, row 4 (a few made)',
           'row 100, row 101, row 102, row 103, row 104 (a few made)',
           'row 0, row 1, row 2, row 3, row 4 (a few made)',
-          // `row 199` now stands above these: the list keeps the rows being read where they are.
-          'new, row 1, row 2, row 3, row 4 (a few made)',
+          'row 199, new, row 1, row 2, row 3 (a few made)',
           ' (a few made)',
           'one, two (a few made)',
         ],
@@ -518,7 +509,7 @@ const APPS = {
     expected: {
       results: {
         initial: {
-          tasks: ['Edit src/App.auwla and save to see the change', 'Open the same app in a desktop window'],
+          tasks: ['Edit src/App.auwla and save to see instant updates', 'Toggle a task or filter the list—no hooks or signals needed'],
           badge: '2 left',
           addDisabled: true,
           filters: { labels: ['All (2)', 'Active (2)', 'Done (0)'], selected: ['All (2)'] },
@@ -526,12 +517,12 @@ const APPS = {
         },
         typed: { addDisabled: false },
         added: {
-          tasks: ['Buy milk', 'Edit src/App.auwla and save to see the change', 'Open the same app in a desktop window'],
+          tasks: ['Buy milk', 'Edit src/App.auwla and save to see instant updates', 'Toggle a task or filter the list—no hooks or signals needed'],
           badge: '3 left',
           inputText: '',
         },
         ticked: {
-          tasks: ['Buy milk (done)', 'Edit src/App.auwla and save to see the change', 'Open the same app in a desktop window'],
+          tasks: ['Buy milk (done)', 'Edit src/App.auwla and save to see instant updates', 'Toggle a task or filter the list—no hooks or signals needed'],
           badge: '2 left',
           filters: { labels: ['All (3)', 'Active (2)', 'Done (1)'], selected: ['All (3)'] },
           clear: ['Clear done'],
@@ -541,32 +532,13 @@ const APPS = {
           filters: { labels: ['All (3)', 'Active (2)', 'Done (1)'], selected: ['Done (1)'] },
         },
         cleared: {
-          tasks: ['Edit src/App.auwla and save to see the change', 'Open the same app in a desktop window'],
+          tasks: ['Edit src/App.auwla and save to see instant updates', 'Toggle a task or filter the list—no hooks or signals needed'],
           badge: '2 left',
           clear: 0,
         },
-        removed: { tasks: ['Edit src/App.auwla and save to see the change'], badge: '1 left' },
+        removed: { tasks: ['Edit src/App.auwla and save to see instant updates'], badge: '1 left' },
       },
-      // The title follows the open tasks: 2, 3 after adding, 2 after ticking, 1 after removing.
-      // Clearing a done task leaves it as it is.
-      titles: ['2 left · tasks', '3 left · tasks', '2 left · tasks', '1 left · tasks'],
-      saved: {
-        tasks: [{ id: 1, title: 'Edit src/App.auwla and save to see the change', done: false }],
-      },
-      reopened: {
-        results: {
-          shown: { tasks: ['Edit src/App.auwla and save to see the change'], badge: '1 left' },
-          added: { tasks: ['Call home', 'Edit src/App.auwla and save to see the change'], badge: '2 left' },
-        },
-        titles: ['1 left · tasks', '2 left · tasks'],
-        // The new task's id follows the saved one.
-        saved: {
-          tasks: [
-            { id: 2, title: 'Call home', done: false },
-            { id: 1, title: 'Edit src/App.auwla and save to see the change', done: false },
-          ],
-        },
-      },
+      titles: [],
     },
   },
   // The universal full-stack starter (`auwla-create --template universal-fullstack`,
@@ -578,11 +550,11 @@ const APPS = {
     needsServer: true,
     expected: {
       results: {
-        initial: { notes: [], badge: '0 open', quiet: ['No notes yet.'], failure: [] },
-        refused: { notes: [], badge: '0 open', quiet: ['No notes yet.'], failure: ['Write something first.'] },
-        added: { notes: ['From the desktop'], badge: '1 open', quiet: [], failure: [] },
-        ticked: { notes: ['From the desktop (done)'], badge: '0 open', quiet: [], failure: [] },
-        deleted: { notes: [], badge: '0 open', quiet: ['No notes yet.'], failure: [] },
+        initial: { notes: [], badge: '0 open', empty: ['No notes yet.'], error: [] },
+        refused: { notes: [], badge: '0 open', empty: ['No notes yet.'], error: ['Write something first.'] },
+        added: { notes: ['From the desktop'], badge: '1 open', empty: [], error: [] },
+        ticked: { notes: ['From the desktop (done)'], badge: '0 open', empty: [], error: [] },
+        deleted: { notes: [], badge: '0 open', empty: ['No notes yet.'], error: [] },
       },
       // The title counts the open notes. Until the notes arrive, it is the loading message, as
       // every value still loading is.

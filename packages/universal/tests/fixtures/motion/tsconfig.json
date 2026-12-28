@@ -11,7 +11,7 @@
     "skipLibCheck": true
   },
   "contentMappers": [
-    { "package": "@auwla/universal", "extensions": [".auwla"] }
+    { "package": "@auwla/jsx-plus", "extensions": [".auwla"] }
   ],
   "files": ["./App.auwla", "./main.ts"]
 }

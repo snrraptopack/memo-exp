@@ -59,17 +59,17 @@ An address such as `/api/notes` goes to [your app's server](../writing/data-and-
 | Name | In a native app |
 | --- | --- |
 | `<canvas>`, `Path2D`, `new Image()`, `createImageBitmap()`, `document.fonts` | [yes, in 2D](../writing/html.md#draw-on-a-canvas); WebGL no |
-| `<svg>` | [yes](../writing/components.md#icons-and-drawings) |
+| `<svg>` | [yes](../writing/pictures.md#icons-and-drawings) |
 | `element.animate()` | [yes](../writing/motion.md#from-code) |
 | `document.startViewTransition()` | no; [pages move by themselves](../writing/motion.md) |
-| `<audio>`, `<video>` | [on Android](../writing/html.md#sound) |
+| `<audio>`, `<video>` | [on Android](../writing/video-and-web-pages.md) |
 | `MediaRecorder`, `getUserMedia`, `AudioContext`, `RTCPeerConnection` | no |
 
 ### Asking the person
 
 | Name | In a native app |
 | --- | --- |
-| `confirm()`, `alert()`, `<dialog>` | [yes](../writing/html.md#dialogs-and-questions) |
+| `confirm()`, `alert()`, `<dialog>` | [yes](../writing/dialogs.md) |
 | `prompt()` | no; use a `<dialog>` with a field |
 | `Notification` | [yes](../features/notifications.md) |
 | `<a download>` | [yes](../writing/html.md#let-a-person-keep-a-file) |

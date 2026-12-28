@@ -13,7 +13,8 @@ export function WelcomePage({ onJoin }: { onJoin: (me: Me) => void }) {
   let failure = '';
   const unnamed = name.trim() === '';
 
-  async function join() {
+  async function join(event: SubmitEvent) {
+    event.preventDefault();
     if (unnamed || joining) {
       return;
     }
@@ -31,14 +32,14 @@ export function WelcomePage({ onJoin }: { onJoin: (me: Me) => void }) {
   }
 
   return (
-    <View class="welcome">
+    <div class="welcome">
       <Stripes />
-      <ScrollView class="scroll">
-        <View class="hero">
-          <Text class="big-face">face</Text>
-          <Text class="title">"Banter"</Text>
-          <Text class="tagline">"Small rooms for good talk. Pick a face, say your name, and you're in."</Text>
-        </View>
+      <form class="scroll" onSubmit=join>
+        <div class="hero">
+          <span class="big-face">face</span>
+          <span class="title">"Banter"</span>
+          <span class="tagline">"Small rooms for good talk. Pick a face, say your name, and you're in."</span>
+        </div>
 
         <EmojiPicker
           emojis=FACES
@@ -48,27 +49,19 @@ export function WelcomePage({ onJoin }: { onJoin: (me: Me) => void }) {
           }}
         />
 
-        <View class="field">
-          <TextInput
-            class="input"
-            value=name
-            placeholder="Your name"
-            onChangeText={(text) => {
-              name = text;
-            }}
-            onSubmit=join
-          />
-        </View>
+        <div class="field">
+          <input class="input" aria-label="Your name" placeholder="Your name" bind=name />
+        </div>
 
         if (failure !== '') {
-          <Text class="failure">failure</Text>
+          <p class="failure" role="alert">failure</p>
         }
 
-        <View class="join" onClick=join disabled={unnamed || joining}>
-          <Text class="join-label">joining ? "One moment…" : "Start talking"</Text>
-        </View>
-      </ScrollView>
-    </View>
+        <button class="join" disabled={unnamed || joining}>
+          <span class="join-label">joining ? "One moment…" : "Start talking"</span>
+        </button>
+      </form>
+    </div>
   );
 }
 
@@ -80,11 +73,12 @@ export function WelcomePage({ onJoin }: { onJoin: (me: Me) => void }) {
     height: 100%;
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
-    box-sizing: border-box;
   }
 
   .scroll {
     flex: 1;
+    min-height: 0px;
+    overflow-y: auto;
     padding: 0px 24px 24px 24px;
   }
 
@@ -140,7 +134,7 @@ export function WelcomePage({ onJoin }: { onJoin: (me: Me) => void }) {
   }
 
   .failure {
-    margin-top: 12px;
+    margin: 12px 0px 0px 0px;
     font-size: 14px;
     text-align: center;
     color: #ff9c83;
@@ -150,13 +144,14 @@ export function WelcomePage({ onJoin }: { onJoin: (me: Me) => void }) {
     display: flex;
     align-items: center;
     justify-content: center;
+    width: 100%;
     height: 54px;
     margin-top: 14px;
     border-radius: 18px;
     background-color: #ffc247;
   }
 
-  .join[aria-disabled="true"] {
+  .join:disabled {
     opacity: 0.4;
   }
 

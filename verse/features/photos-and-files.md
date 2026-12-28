@@ -19,14 +19,12 @@ export function PictureButton() {
   }
 
   return (
-    <View>
-      <View class="button" onClick=choose>
-        <Text>"Add a picture"</Text>
-      </View>
+    <div>
+      <button onClick=choose>"Add a picture"</button>
       if (shown !== '') {
-        <Image class="picture" src=shown alt="" />
+        <img class="picture" src=shown alt="" />
       }
-    </View>
+    </div>
   );
 }
 ```

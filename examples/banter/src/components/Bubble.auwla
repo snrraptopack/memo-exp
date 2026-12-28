@@ -17,57 +17,58 @@ export function Bubble({ line, myId, open, onPress, onReact }: {
   const mine = message.author.id === myId;
 
   return (
-    <View class="line">
+    <div class="line">
       if (line.day !== null) {
-        <View class="day">
-          <Text class="day-label">line.day</Text>
-        </View>
+        <div class="day">
+          <span class="day-label">line.day</span>
+        </div>
       }
 
-      <View class={mine ? "row mine" : "row"}>
+      <div class={mine ? "row mine" : "row"}>
         if (!mine) {
-          <View class="side">
+          <div class="side">
             if (line.last) {
               <Face id={message.author.id} face={message.author.face} small />
             }
-          </View>
+          </div>
         }
-        <View class={mine ? "stack mine" : "stack"}>
+        <div class={mine ? "stack mine" : "stack"}>
           if (line.first && !mine) {
-            <Text class="author">message.author.name</Text>
+            <span class="author">message.author.name</span>
           }
-          <View class={`bubble${mine ? ' mine' : ''}${line.last ? ' last' : ''}`} onClick=onPress>
-            <Text class="text">message.text</Text>
-          </View>
+          <button type="button" class={`bubble${mine ? ' mine' : ''}${line.last ? ' last' : ''}`} onClick=onPress>
+            <span class="text">message.text</span>
+          </button>
 
           if (open) {
-            <View class="picker">
+            <div class="picker">
               for (const emoji of REACTIONS) {
-                <View key={emoji} class="pick" onClick={() => onReact(emoji)}>
-                  <Text class="pick-emoji">emoji</Text>
-                </View>
+                <button type="button" key={emoji} class="pick" onClick={() => onReact(emoji)}>
+                  <span class="pick-emoji">emoji</span>
+                </button>
               }
-            </View>
+            </div>
           }
           if (message.reactions.length > 0) {
-            <View class="reactions">
+            <div class="reactions">
               for (const reaction of message.reactions) {
-                <View
+                <button
+                  type="button"
                   key={reaction.emoji}
                   class={reaction.people.includes(myId) ? "reaction given" : "reaction"}
                   onClick={() => onReact(reaction.emoji)}
                 >
-                  <Text class="reaction-label">"{reaction.emoji} {reaction.people.length}"</Text>
-                </View>
+                  <span class="reaction-label">"{reaction.emoji} {reaction.people.length}"</span>
+                </button>
               }
-            </View>
+            </div>
           }
           if (line.last) {
-            <Text class="time">clock(message.sentAt)</Text>
+            <span class="time">clock(message.sentAt)</span>
           }
-        </View>
-      </View>
-    </View>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -1,7 +1,7 @@
 /**
  * How an event of Lynx's reaches the app's handlers.
  *
- * The compiler's event sites (`click`, `pointerdown`, `changetext`) listen through `addEventListener`, as on a DOM
+ * The compiler's event sites (`click`, `pointerdown`, `input`) listen through `addEventListener`, as on a DOM
  * element. The element's kind names the Lynx event behind each (`native-kind.ts`). A pointer event reaches the handlers as
  * a web-shaped event (`native-events.ts`) and bubbles: from the element Lynx reports, up through its ancestors,
  * until a handler calls `stopPropagation()`. Lynx's own bubbling is caught at the first element
@@ -24,7 +24,7 @@ import { afterFlush, flushPage, isFlushing } from './flush';
 import { listen, unlisten } from './listeners';
 import { isMouseEvent, isMouseHeld } from './mouse';
 import { AT_TARGET, BUBBLING_PHASE, CAPTURING_PHASE, NativeEvent } from './native-events';
-import { DIALOG_TAG, POINTER_EVENTS, type NativeEventSource } from './native-kind';
+import { POINTER_EVENTS, type NativeEventSource } from './native-kind';
 import type { NativeNode } from './native-tree';
 import { nodeWithId } from './node-ids';
 import { releaseCapture } from './pointer-capture';
@@ -84,8 +84,7 @@ export function dropListener(node: NativeNode, event: string, listener: Listener
   binding.listeners.delete(listener);
   binding.capturing?.delete(listener);
   // A link's and a scroll view's own stays for the element itself.
-  const elementsOwn = (PRESSED_TAGS.has(node.localName) && event === 'click') || (node.localName === 'scrollview' && event === 'scroll')
-    || node.flow?.scrolls !== undefined || node.field?.sort === 'text' || node.events.has('dblclick');
+  const elementsOwn = (PRESSED_TAGS.has(node.localName) && event === 'click') || node.flow?.scrolls !== undefined || node.field?.sort === 'text' || node.events.has('dblclick');
   if (binding.listeners.size === 0 && (binding.capturing?.size ?? 0) === 0 && !elementsOwn && binding.heard.length > 0) {
     unbind(node, event, binding);
   }
@@ -208,19 +207,12 @@ function tellNode(
   // As they are now: a handler may take this element off the page.
   const ancestorsBefore = source.bubbles === true ? ancestorsOf(node).slice(1) : [];
   runWithApplicationRuntime(node.runtime!, () => {
-    if (event === 'click' && node.localName === DIALOG_TAG && targetOf(node, lynxEvent) === node) {
-      runOwnListeners(node, 'close', undefined);
-    }
     source.before?.(node.element!, lynxEvent);
     if (event === 'focus' || event === 'blur') {
       node.field?.focused(event === 'focus');
       showFocus(node, event === 'focus');
     }
-    if (source.argument !== undefined) {
-      runOwnListeners(node, event, source.argument(node.element!, lynxEvent));
-    } else {
-      deliver(node, event, source, lynxEvent, isHeld);
-    }
+    deliver(node, event, source, lynxEvent, isHeld);
     if (event === 'focus' || event === 'blur') {
       // The two that bubble, for whoever follows the focus from outside, as a menu that closes as it leaves.
       fire(node, event === 'focus' ? 'focusin' : 'focusout', true);
@@ -242,7 +234,7 @@ function tellNode(
   }
 
   // Anything the element does after its handlers: a text input keeps the focus on submit.
-  source.after?.(node.element!);
+  source.after?.(node);
 }
 
 /**
@@ -290,17 +282,6 @@ function showFocus(field: NativeNode, has: boolean): void {
 }
 
 // ---- Telling the handlers ------------------------------------------------------------------------
-
-/** Run a node's own listeners for `event` with `argument`, unless it is disabled. */
-export function runOwnListeners(node: NativeNode, event: string, argument: unknown): void {
-  if (node.disabled) {
-    return;
-  }
-
-  for (const listener of [...(node.events.get(event)?.listeners ?? [])]) {
-    listener.call(node, argument);
-  }
-}
 
 /**
  * Hand `lynxEvent` to the handlers as a web-shaped event: those of `node`, then, for a bubbling
@@ -391,8 +372,7 @@ function travel(event: NativeEvent | Event, path: NativeNode[], route: readonly 
       runAll(node, listeners, event);
     }
 
-    // A dialog is a layer of its own: a press in it is no press on what it happens to be written in.
-    if (event.propagationStopped || (type === 'click' && node.localName === DIALOG_TAG)) {
+    if (event.propagationStopped) {
       break;
     }
   }

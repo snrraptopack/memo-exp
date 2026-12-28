@@ -1,5 +1,6 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
+import { patchDomProps } from '../src/dom-props';
 import { setAttributeValue } from '../src/setters';
 
 const document = new Window().document as unknown as Document;
@@ -15,6 +16,14 @@ for (const namespace of ['http://www.w3.org/1999/xhtml', 'http://www.w3.org/2000
     }
   });
 }
+
+it('writes a spread `autoFocus` and `autoPlay` as attributes, for no element has such a property', () => {
+  const film = document.createElement('video');
+  patchDomProps(film, { autoPlay: true, autoFocus: true });
+  expect([film.getAttribute('autoplay'), film.getAttribute('autofocus')]).toEqual(['', '']);
+  patchDomProps(film, { autoPlay: false });
+  expect([film.hasAttribute('autoplay'), film.hasAttribute('autofocus')]).toEqual([false, false]);
+});
 
 it('retains HTML presence booleans and textual true for other attributes', () => {
   const element = document.createElement('input');

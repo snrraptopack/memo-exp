@@ -6,7 +6,7 @@
  *     const [picture] = await pickFiles({ accept: 'image/*', maxSize: 1600 });
  *     const photo = await takePhoto();
  *
- * Both give the web's own `File`, which a server function takes as an argument and an `<Image>` shows
+ * Both give the web's own `File`, which a server function takes as an argument and an `<img>` shows
  * through `URL.createObjectURL(file)`. A person who changes their mind gives none: an empty list, or
  * `null`.
  *

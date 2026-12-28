@@ -8,8 +8,8 @@
  *
  * Four sorts of node live here:
  *
- * - **Native elements** own a Lynx element (`element`): a view, a text, an input. Their tag's
- *   kind (`elements.ts`) says what their attributes and events mean.
+ * - **Native elements** own a Lynx element (`element`): a view, a text, an input. An app writes HTML's tags, and
+ *   the kind of a tag (`elements.ts`) says what its attributes and events mean.
  * - **Logical nodes** exist only here: comments, fragments and the anchor text nodes that regions
  *   and slots mark their places with. Lynx's layout never sees them.
  * - **Head elements** (`title`, `meta`, `link`, and the window menu's `menu` and `menuitem`) are
@@ -47,7 +47,7 @@ import {
   type ApplicationRuntime,
   type DocumentLike,
 } from '@auwla/runtime/client';
-import { blurBackdrop, namePage } from '../../elements/blur/blur';
+import { namePage } from '../../elements/blur/blur';
 import type { Canvas } from '../../elements/canvas/canvas';
 import { isSummary, markerOf } from '../../elements/details/details';
 import { itemMarker, showBeside } from '../../elements/lists/markers';
@@ -66,15 +66,15 @@ import { plainWideColors } from '../../src/shared/wide-colors';
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
 import { hasFarRows, wholeWithin, type FarGap } from '../layout/far-rows';
 import { Flow, isEmpty, isFlowTag, SCROLLER } from '../layout/flow';
-import { RowList } from '../layout/list';
 import { clipStyle, keepClip, type Clip } from '../layout/clips';
 import { keepContainer } from '../layout/containers';
 import { isApart, placesDiffer, type ApartBox } from '../layout/apart';
 import { ratioStyle, type FilledGrid, type RatioBox } from '../layout/measured';
 import { addPageScroller, HOLDS_LAYERS } from '../layout/page-scroll';
 import { levelMayDiffer, levelsArrived, mayBeLayer } from '../layout/piles';
-import { PagedView } from '../layout/paged-view';
+import type { Room } from '../layout/rooms';
 import { showPageStyle, withSafeAreaVariables } from '../layout/safe-area';
+import type { Snapping } from '../layout/snapping';
 import { hasSticky } from '../layout/sticky';
 import { keepSticky, type StickyBox } from '../layout/sticky-box';
 import { touchActionChanged } from '../layout/touch-action';
@@ -82,7 +82,8 @@ import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { liveStyles, type LiveStyle } from '../styles/live-hook';
 import { movesIn, withOwnMoves } from '../styles/own-moves';
-import { askedContainers, attributeFits, colorOf, generatedIn, generatesByPlace, hasClips, hasPiles, hintsAt, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
+import { askedContainers, attributeFits, colorOf, generatedIn, generatesByPlace, hasClips, hasPiles, hintsAt, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withGrowingField, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
+import { ownHintsIn } from '../styles/own-hints';
 import { tellPage, withinChanged } from '../styles/has';
 import { setActiveElement } from '../window/document';
 import { hearOutside } from '../window/outside-events';
@@ -97,7 +98,8 @@ import { listenWith, stopListening, type ListenerOptions, type ListenerOrObject 
 import { Event } from '../web-platform/events';
 import { addListener, bind, dispatch, fire, listenFor, listenOnPage, type EventBinding, type Listener } from './event-delivery';
 import { watchHover } from './hover';
-import { beforeFlush, flushPage, holdsEmptiedView, pageChanged, removeNow, removeOnceEmptied, takeOut } from './flush';
+import { beforeFlush, flushPage, holdsEmptiedView, pageChanged, removeNow, removeOnceEmptied, replaceIn } from './flush';
+import { noteTaken, putIn } from './moved-elements';
 import type { Frame } from './frame';
 import { listenAgain, silence, type Listening } from './listeners';
 import type { NativeKind } from './native-kind';
@@ -143,7 +145,7 @@ const TAG_ROLES: Readonly<Record<string, string>> = {
 
 /** Whether an element has a class for its tag, which the notes of the styles know it by (`tagClass`). */
 function hasTagClass(tag: string): boolean {
-  return tag === DRAWING_TAG || (__AUWLA_HTML__ && HTML_TAGS.has(tag));
+  return tag === DRAWING_TAG || HTML_TAGS.has(tag);
 }
 
 /** What an attribute may ask to have worked out again, each a bit: the element's classes, its style, what a screen reader says. */
@@ -233,7 +235,7 @@ export class NativeNode extends TagMembers {
   declare kind: NativeKind | undefined;
   /** Whether this node is the page itself, the root of everything shown. */
   declare isPage: boolean;
-  /** For the page of an app that writes HTML: what scrolls it, and holds the app (`page-scroll.ts`). */
+  /** For the page: what scrolls it, and holds the app (`page-scroll.ts`). */
   declare private scroller: ElementRef | undefined;
   /** The unique id of the page a native element was made on, for its copies (`cloneNode`). */
   declare pageId: number | undefined;
@@ -253,11 +255,11 @@ export class NativeNode extends TagMembers {
   declare field: Field | undefined;
   /** What an HTML `<dialog>` does. */
   declare modal: Modal | undefined;
-  /** What plays a `<Video>` or an `<audio>`. */
+  /** What plays a `<video>` or an `<audio>`. */
   declare player: Player | undefined;
   /** How an HTML `<img>` fills its box. */
   declare picture: Picture | undefined;
-  /** What a scroll view with an `onRefresh` is pulled down in. */
+  /** What one with an `onRefresh` is pulled down in, while it scrolls. */
   declare pull: PullToRefresh | undefined;
   /** The Lynx element around this node's own, if it has one: one of the elements above says so. */
   declare frame: Frame | undefined;
@@ -284,10 +286,6 @@ export class NativeNode extends TagMembers {
   declare flow: Flow | undefined;
   /** The room of the rows before this one that are not made, or before the text that ends a list (`far-rows.ts`). */
   declare gap: FarGap | undefined;
-  /** Lynx's list, for a scroll view that has it draw its rows (`virtualize`). */
-  declare list: RowList | undefined;
-  /** The pages of a scroll view whose children are pages to swipe between (`pages`). */
-  declare private pager: PagedView | undefined;
   /** For an element that keeps to the top as the page scrolls, where Lynx itself has no such thing. */
   declare sticky: StickyBox | undefined;
   /** For one that is `position: absolute` and stands by more than the box it is in (`apart.ts`). */
@@ -303,6 +301,11 @@ export class NativeNode extends TagMembers {
   declare ratioBox: RatioBox | undefined;
   /** For a grid with as many columns as fit. */
   declare filledGrid: FilledGrid | undefined;
+  /** For a box that scrolls, or one in it: what sizes of so many percent in it are parts of. And the one that this is in (`rooms.ts`). */
+  declare room: Room | undefined;
+  declare partOf: Room | undefined;
+  /** For a box that comes to rest at something in it (`snapping.ts`). */
+  declare snapping: Snapping | undefined;
   /** Whether it is `position: fixed` and has a `z-index`, so that it has to be kept in the window (`fixed.ts`). */
   declare isFixedOver: boolean;
   /** The `z-index` it has in place of its own, to lie over the fixed element it is in. */
@@ -329,8 +332,6 @@ export class NativeNode extends TagMembers {
   /** The classes that put it where it belongs across its parent, and its padding and its edges, which take from the room it has for its width. */
   declare private across: string | undefined;
   declare private besideWidth: string | undefined;
-  /** Whether this and all that was in it waits for a list to ask for it (`pauseFlows`). */
-  declare private isPaused: boolean;
   /** Set while the view is hidden, as it is emptied before it leaves (`removeOnceEmptied`). */
   declare private hiddenAsItLeft: boolean;
 
@@ -346,7 +347,9 @@ export class NativeNode extends TagMembers {
   declare private shownStyle: string;
   /** For what holds a page that rests: whether something in it came by a color or a font of its own (`styles/inherited.ts`). */
   declare isInheritedStale: boolean;
-  /** The `display` in its own `style`. */
+  /** What its own `style` says of how it is built (`styles/own-hints.ts`). */
+  declare ownHints: Hints | undefined;
+  /** The `display` in it. */
   declare private ownDisplay: string | undefined;
   /** The `position` in it. */
   declare ownPosition: string | undefined;
@@ -371,6 +374,7 @@ export class NativeNode extends TagMembers {
     every.isLevelOff = false;
     every.isLifted = false;
     every.isPile = false;
+    every.ownHints = undefined;
     every.ownDisplay = undefined;
     every.ownPosition = undefined;
     every.isInRow = false;
@@ -381,7 +385,6 @@ export class NativeNode extends TagMembers {
     every.hasClasses = '';
     every.sizeClasses = '';
     every.isHovered = false;
-    every.isPaused = false;
     every.hiddenAsItLeft = false;
     every.shownClasses = '';
     every.allClasses = '';
@@ -394,9 +397,9 @@ export class NativeNode extends TagMembers {
 
   constructor(
     readonly nodeType: NodeType,
-    /** The Lynx element, for a native element or a text inside `<Text>`. A text may get it late. */
+    /** The Lynx element, for a native element or a text. A text gets it with its place. */
     public element?: ElementRef,
-    /** An element's tag in lowercase: `view`, `textinput`, `title`. */
+    /** An element's tag in lowercase: `div`, `input`, `title`. */
     readonly localName = '',
     data = '',
     kind?: NativeKind,
@@ -416,10 +419,10 @@ export class NativeNode extends TagMembers {
 
   /** A native element for `tag`, made on the page with this unique id. */
   static element(tag: string, pageId: number, deferClasses = false, initialWords = false): NativeNode {
-    if (HEAD_TAGS.has(tag) || (__AUWLA_HTML__ && SILENT_TAGS.has(tag))) {
+    if (HEAD_TAGS.has(tag) || SILENT_TAGS.has(tag)) {
       return new NativeNode(ELEMENT, undefined, tag);
     }
-    if (__AUWLA_HTML__ && tag === 'option') {
+    if (tag === 'option') {
       // Shown in the sheet its `<select>` opens, and nowhere on the page.
       const option = new NativeNode(ELEMENT, undefined, tag);
       option.field = new Field(option, 'option');
@@ -435,22 +438,20 @@ export class NativeNode extends TagMembers {
     }
     noteElement(node, element);
 
-    // A link listens for presses itself, to follow its `href` when nothing else stops it. A dialog closes when
-    // the person presses beside what is in it, and a control does what it is there for.
+    // A link listens for presses itself, to follow its `href` when nothing else stops it, and a control does what it is
+    // there for.
     if (PRESSED_TAGS.has(tag)) {
       bind(node, 'click');
     }
-    if (__AUWLA_HTML__ && isFlowTag(tag)) {
+    if (isFlowTag(tag)) {
       node.flow = new Flow(node, initialWords);
     }
     kind.made?.(node);
     if (hasTagClass(tag) && !deferClasses) {
       node.applyClasses();
     }
-    if (__AUWLA_HTML__ && HTML_TAGS.has(tag)) {
-      if (tag in TAG_ROLES) {
-        node.describe();
-      }
+    if (tag in TAG_ROLES) {
+      node.describe();
     }
     return node;
   }
@@ -468,9 +469,7 @@ export class NativeNode extends TagMembers {
     page.isPage = true;
     namePage(element);
     showPageStyle(element);
-    if (__AUWLA_HTML__) {
-      page.scroller = addPageScroller(element);
-    }
+    page.scroller = addPageScroller(element);
     attachPage(page);
     hearOutside((type) => listenOnPage(page, type));
     return page;
@@ -484,7 +483,7 @@ export class NativeNode extends TagMembers {
   cloneNode(deep = false): NativeNode {
     let copy: NativeNode;
     if (this.nodeType === TEXT) {
-      copy = nativeText(this.text, this.element !== undefined);
+      copy = nativeText(this.text);
     } else if (this.nodeType === COMMENT) {
       copy = new NativeNode(COMMENT, undefined, '', this.text);
     } else if (this.nodeType === FRAGMENT) {
@@ -516,7 +515,7 @@ export class NativeNode extends TagMembers {
 
   /** Whether cloning this template node should start directly as a Lynx `<text>` element. */
   private prefersTextElement(): boolean {
-    if (!__AUWLA_HTML__ || this.flow === undefined || this.field !== undefined || this.modal !== undefined || this.childNodes.length === 0) {
+    if (this.flow === undefined || this.field !== undefined || this.modal !== undefined || this.childNodes.length === 0) {
       return false;
     }
     let hasNonEmptyText = false;
@@ -542,23 +541,31 @@ export class NativeNode extends TagMembers {
   /**
    * Have another Lynx element in place of this node's, as what it is has changed (`flow.ts`, `controls.ts`): with
    * its attributes, its classes and its listeners, and where the old one stood. The children are the caller's to
-   * move.
+   * move. `pull` is what is around the new one, for an element that is pulled down to refresh.
    */
-  swapElement(next: ElementRef, wasShown: boolean): void {
-    const previous = this.element!;
+  swapElement(next: ElementRef, wasShown: boolean, pull?: PullToRefresh): void {
+    const [previous, before] = [this.element!, this.outerElement!];
+    if (pull !== this.pull) {
+      silence(before);
+      this.pull = pull;
+      this.frame = pull;
+    }
     this.takeElement(next);
-    // Whatever the one before was put in, this one goes in the same.
 
     if (this.modal !== undefined) {
-      this.modal.replace(previous, next);
+      replaceIn(this.modal.element, next, previous, wasShown);
+      return;
+    }
+    // Whatever the one before was put in, this one goes in the same.
+    const after = this.outerElement!;
+    if (after === before) {
       return;
     }
     const flow = this.parentNode?.flow;
-    const holder = flow === undefined ? (this.parentNode === null ? undefined : __GetParent(previous)) : flow.holderOf(previous);
+    const holder = flow === undefined ? (this.parentNode === null ? undefined : __GetParent(before)) : flow.holderOf(before);
     if (holder !== undefined && holder !== null) {
-      __InsertElementBefore(holder, next, previous);
-      takeOut(holder, previous, wasShown);
-      flow?.replaced(previous, next);
+      replaceIn(holder, after, before, wasShown);
+      flow?.replaced(before, after);
     }
   }
 
@@ -607,59 +614,6 @@ export class NativeNode extends TagMembers {
     }
   }
 
-  /**
-   * Have `element` in place of the Lynx element made for this node, as its attribute `because` asks. The node is only just
-   * made, so there is nothing to move, and no listener but its own.
-   */
-  becomeElement(element: ElementRef, because: string): void {
-    this.element = element;
-    this.shownClasses = '';
-    noteElement(this, element);
-    this.events = NONE;
-    if (this.localName === 'scrollview' || this.list !== undefined) {
-      scrollingOf(this).follow();
-    }
-    const hasClasses = this.attributes.size > 0 || hasTagClass(this.localName);
-    this.applyAttributes(hasClasses ? CLASSES : 0, because);
-  }
-
-  /**
-   * Make this container Lynx's list. `virtualize` is written in the markup (on `<ScrollView>` or any
-   * HTML scroll container such as `<div>` or `<ul>`), so it is set on an element just made, before it
-   * has children, listeners or a place: the new Lynx `<list>` takes the old element's place.
-   */
-  private becomeList(): void {
-    if (this.list === undefined) {
-      this.mustBeNew('virtualize');
-      if (this.flow !== undefined) {
-        this.flow.leavePage();
-        this.flow = undefined;
-      }
-      this.list = new RowList(this.pageId!, () => this.childNodes.filter((child) => child.element !== undefined));
-      this.becomeElement(this.list.element, 'virtualize');
-    }
-  }
-
-  /** Make this scroll view's children pages to swipe between, likewise. */
-  private becomePager(): void {
-    if (this.pager === undefined) {
-      this.mustBeNew('pages');
-      this.pager = new PagedView(
-        this.pageId!,
-        () => this.childNodes.filter((child) => child.element !== undefined),
-        (page) => this.dispatchNative('pagechange', { detail: { page } } as ElementEvent),
-      );
-      this.becomeElement(this.pager.element, 'pages');
-    }
-  }
-
-  private mustBeNew(attribute: string): void {
-    if (this.childNodes.length > 0 || this.parentNode !== null) {
-      const tag = this.localName === 'scrollview' ? 'ScrollView' : this.localName;
-      throw new Error(`auwla: \`${attribute}\` is part of how a <${tag}> is made. Write it as \`${attribute}\`, not as a value that changes.`);
-    }
-  }
-
   // ---------------------------------------------------------------------------------------------
   // What it is, for others
   // ---------------------------------------------------------------------------------------------
@@ -690,11 +644,6 @@ export class NativeNode extends TagMembers {
     return this.localName === 'textarea' ? this.outerElement : this.element;
   }
 
-  /** What holds this scroll view's children, when that is not the element itself. */
-  private get keeper(): RowList | PagedView | Flow | undefined {
-    return this.list ?? this.pager ?? this.flow;
-  }
-
   /** Whether what this node holds is drawn, and not shown as elements. */
   private get holdsShapes(): boolean {
     return this.isShape || this.localName === DRAWING_TAG;
@@ -705,9 +654,9 @@ export class NativeNode extends TagMembers {
     return this.nodeType === ELEMENT && this.element === undefined && !this.isPage;
   }
 
-  /** Whether this node scrolls its content: a `<ScrollView>`, a virtualized list, or an HTML box with `overflow: auto`. */
+  /** Whether it scrolls what is in it: `overflow: auto`. */
   get isScrollable(): boolean {
-    return this.localName === 'scrollview' || this.list !== undefined || this.flow?.scrolls !== undefined;
+    return this.flow?.scrolls !== undefined;
   }
 
   get hearsScrolling(): boolean {
@@ -860,16 +809,17 @@ export class NativeNode extends TagMembers {
       }
       // Words where there were none, or none where there were.
       flow.update();
-    } else if (__AUWLA_HTML__ && this.parentNode?.localName === 'option') {
+    } else if (this.parentNode?.localName === 'option') {
       choiceChanged(this.parentNode);
-    } else if (this.element !== undefined) {
-      // A raw text inside <Text>: Lynx updates the label in place.
-      this.showText();
-    } else if (value !== '' && this.nodeType === TEXT && this.parentNode?.element !== undefined) {
-      // Lynx shows text only inside a text element; outside one it would silently vanish.
-      throw new Error(
-        `auwla: the text "${value}" is not inside a <Text>. Native hosts show text only in <Text>.`,
-      );
+    } else if (this.parentNode?.isPage === true) {
+      this.mustStandInElement();
+    }
+  }
+
+  /** Words straight on the page would show nowhere: what holds words there is an element. */
+  private mustStandInElement(): void {
+    if (this.nodeType === TEXT && this.text !== '') {
+      throw new Error(`auwla: the text "${this.text}" is in no element. On a native page, put it in one: <p>.`);
     }
   }
 
@@ -935,7 +885,7 @@ export class NativeNode extends TagMembers {
     }
     const drawing = /^<svg\b([^>]*)>[^]*<\/svg>$/.exec(text);
     if (text !== '' && (drawing === null || this.flow === undefined)) {
-      throw new Error('auwla: on a native page, `innerHTML` takes one <svg> and no other HTML. Write the rest as markup, or show it in a <WebView html={…}>.');
+      throw new Error('auwla: on a native page, `innerHTML` takes one <svg> and no other HTML. Write the rest as markup, or show it in an <iframe srcdoc={…}>.');
     }
     this.replaceChildren();
     if (drawing === null) {
@@ -981,20 +931,8 @@ export class NativeNode extends TagMembers {
     // From a fragment it is new, or it comes back (`takeBack`).
     const isMoved = node.parentNode !== null && node.parentNode !== this && node.parentNode.nodeType !== FRAGMENT;
     node.parentNode?.detach(node);
-    if (this.list !== undefined) {
-      // Off-screen virtualized rows defer `flow.settle()` until Lynx asks for them (`prepareForList`).
-      if (!this.list.hasItem(node)) {
-        node.pauseFlows();
-      }
-    } else if (this.pager !== undefined) {
-      // A page is put in as it is: it must be what it is going to be.
-      node.resumeFlows();
-      node.flow?.settle(false);
-    } else {
-      node.resumeFlows();
-    }
-    if (node.nodeType === TEXT) {
-      this.receiveText(node);
+    if (this.isPage) {
+      node.mustStandInElement();
     }
     // In a fragment it is still off the page, as a page that rests there is (`kept-pages.ts`).
     if (this.nodeType !== FRAGMENT) {
@@ -1016,16 +954,13 @@ export class NativeNode extends TagMembers {
       redraw(this);
     }
 
-    if (this.keeper !== undefined) {
-      this.keeper.update(node);
-      if (watcher !== null && this.flow !== undefined && node.kind !== undefined && (this.parentNode !== null || this.isPage) && this.isConnected) {
-        watcher.entered(this, node);
-      }
-    } else if (this.element !== undefined && node.outerElement !== undefined) {
+    // Any other element shows nothing of what is in it, as a `<video>` with words for a browser that has none.
+    this.flow?.update(node);
+    if (this.isPage && node.outerElement !== undefined) {
       this.place(node);
-      if (watcher !== null && (this.parentNode !== null || this.isPage) && this.isConnected) {
-        watcher.entered(this, node);
-      }
+    }
+    if (watcher !== null && node.kind !== undefined && (this.isPage || (this.flow !== undefined && this.parentNode !== null && this.isConnected))) {
+      watcher.entered(this, node);
     }
 
     return node;
@@ -1040,22 +975,6 @@ export class NativeNode extends TagMembers {
     if (is !== this.wasEmpty) {
       this.wasEmpty = is;
       this.parentNode?.flow?.update(this);
-    }
-  }
-
-  /** A text node is about to be put in here: give it its Lynx text, if this shows words itself. */
-  private receiveText(node: NativeNode): void {
-    if (this.localName === 'text' && !this.isShape) {
-      if (node.element === undefined) {
-        // Made without knowing where it would go, as the runtime makes a `<Text {...props}>` whole.
-        node.element = __CreateRawText(node.text);
-      }
-      if (stylesChangeLetters()) {
-        // Once the classes around it are there too.
-        beforeFlush(() => node.showText());
-      }
-    } else if (node.element === undefined && node.text !== '' && this.element !== undefined && this.flow === undefined && !this.holdsShapes) {
-      throw new Error(`auwla: the text "${node.text}" is not inside a <Text>. Native hosts show text only in <Text>, and in HTML tags.`);
     }
   }
 
@@ -1074,39 +993,23 @@ export class NativeNode extends TagMembers {
         around.holdsImages = true;
       }
     }
-    if (__AUWLA_HTML__ && this.nodeType === ELEMENT) {
+    if (this.nodeType === ELEMENT) {
       if (node.field?.isToggle === true) {
         node.applyClasses();
       }
       fitWithin(node);
       choiceChanged(this);
+      if (node.localName === 'source') {
+        this.player?.sourceChanged();
+      }
     }
   }
 
-  /** Put the Lynx element of a child where it belongs among the others in this one. */
+  /** Put the Lynx element of a child of the page where it belongs among the others. */
   private place(child: NativeNode): void {
-    child.standIn(this.localName === 'text' ? 'words' : 'box');
+    child.standIn('box');
     // Logical anchors may sit between native siblings: insert before the next native one.
-    const next = child.nextNativeSibling();
-    const holder = this.scroller ?? this.element!;
-    if (next === null) {
-      __AppendElement(holder, child.outerElement!);
-    } else {
-      __InsertElementBefore(holder, child.outerElement!, next.outerElement);
-    }
-  }
-
-  /** Have `change` give this node another Lynx element around its own, or none, and put that where the one before stood. */
-  replaceOuterElement(change: () => void): void {
-    const parent = this.parentNode;
-    const isPlaced = parent !== null && parent.keeper === undefined && parent.element !== undefined;
-    if (isPlaced) {
-      __RemoveElement(parent.scroller ?? parent.element!, this.outerElement!);
-    }
-    change();
-    if (isPlaced) {
-      parent.place(this);
-    }
+    putIn(this.scroller!, child.outerElement!, child.nextNativeSibling()?.outerElement);
   }
 
   /** The first sibling after this node that has a Lynx element. */
@@ -1169,11 +1072,9 @@ export class NativeNode extends TagMembers {
     if (this.holdsShapes) {
       redraw(this);
     }
-    // In an element laid out as HTML, it may stand in a line of its own (`flow.ts`).
-    const holder = this.flow === undefined
-      ? (this.keeper === undefined ? this.scroller ?? this.element : undefined)
-      : node.outerElement === undefined ? undefined : this.flow.holderOf(node.outerElement);
-    this.keeper?.update(null);
+    // It may stand in a line of its own (`flow.ts`).
+    const holder = node.outerElement === undefined ? undefined : this.isPage ? this.scroller : this.flow?.holderOf(node.outerElement);
+    this.flow?.update(null);
     if (holder !== undefined && node.outerElement !== undefined && !isDestroyed()) {
       // One that is kept is not destroyed, so what is still to leave it can do so later.
       if (holdsHung || (!isKept && holdsEmptiedView(node.element!))) {
@@ -1182,6 +1083,7 @@ export class NativeNode extends TagMembers {
       } else {
         __RemoveElement(holder, node.outerElement);
       }
+      noteTaken(holder, node.outerElement);
       this.flow?.forget(node.outerElement);
     }
 
@@ -1191,9 +1093,7 @@ export class NativeNode extends TagMembers {
     treeChanges?.children(this, [], [node], this.childNodes[index - 1] ?? null, this.childNodes[index] ?? null);
     withinChanged();
     this.emptyMayDiffer();
-    if (__AUWLA_HTML__) {
-      choiceChanged(this);
-    }
+    choiceChanged(this);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1205,8 +1105,8 @@ export class NativeNode extends TagMembers {
    * takes everything in it off the screen. **Taking the children out first leaves some of them there**: one with a
    * `z-index` is drawn from further out, and Lynx looks for those only in what leaves.
    *
-   * So all there is to do is to stop what goes on by itself: a sound, a list's news, a pager's timer. And to take the
-   * listeners off, or none of it would ever leave the memory (`listeners.ts`).
+   * So all there is to do is to stop what goes on by itself, such as a sound. And to take the listeners off, or none of
+   * it would ever leave the memory (`listeners.ts`).
    *
    * Returns whether something in it is drawn from further out, for `detach`.
    */
@@ -1223,8 +1123,6 @@ export class NativeNode extends TagMembers {
     this.sticky?.letGo();
     this.apart?.rest();
     this.player?.leavePage?.();
-    this.list?.close();
-    this.pager?.close();
     this.flow?.leavePage();
     liveStyles?.left(this);
     if (this.isFixedOver) {
@@ -1265,8 +1163,6 @@ export class NativeNode extends TagMembers {
       this.away.forEach(({ element, all }) => listenAgain(element, all));
       this.away = undefined;
       this.showAgain();
-      this.list?.reopen();
-      this.pager?.reopen();
       this.flow?.comeBack();
       if (this.apart !== undefined) {
         // It may be in another box now, or that in another.
@@ -1289,42 +1185,6 @@ export class NativeNode extends TagMembers {
     if (this.hiddenAsItLeft) {
       this.hiddenAsItLeft = false;
       this.showStyle();
-    }
-  }
-
-  /** Called by `RowList` (`componentAtIndex`) just before attaching this row to a `list-item`. */
-  prepareForList(): void {
-    this.resumeFlows();
-    this.settleFlows();
-  }
-
-  private pauseFlows(): void {
-    this.isPaused = true;
-    this.flow?.pause();
-    for (const child of this.shownNodes) {
-      child.pauseFlows();
-    }
-  }
-
-  /** Go on with what `pauseFlows` stopped. Every element put anywhere comes here, and only a list's rows were stopped. */
-  private resumeFlows(): void {
-    if (!this.isPaused) {
-      return;
-    }
-    this.isPaused = false;
-    this.flow?.resume();
-    for (const child of this.shownNodes) {
-      child.resumeFlows();
-    }
-  }
-
-  private settleFlows(): void {
-    if (this.flow !== undefined) {
-      this.flow.settle(false);
-      return;
-    }
-    for (const child of this.shownNodes) {
-      child.settleFlows();
     }
   }
 
@@ -1359,6 +1219,8 @@ export class NativeNode extends TagMembers {
   private attributeChanged(name: string): void {
     if (this.holdsShapes) {
       redraw(this);
+    } else if (this.localName === 'source' && name === 'src') {
+      this.parentNode?.player?.sourceChanged();
     }
     this.applyAttribute(name);
   }
@@ -1387,18 +1249,12 @@ export class NativeNode extends TagMembers {
     if (this.element === undefined || this.kind === undefined) {
       return;
     }
-    // An attribute that makes it another Lynx element comes first, and that takes the others with it.
-    if (this.attributes.has('virtualize')) {
-      this.becomeList();
-    } else if (this.attributes.has('pages')) {
-      this.becomePager();
+    const classes = hasTagClass(this.localName) ? CLASSES : 0;
+    if (this.localName === 'input' && this.attributes.has('type')) {
+      // It may make it another Lynx element, which takes the other attributes with it.
+      this.applyAttributes(classes | this.meaningOf('type'), 'type');
     } else {
-      const classes = hasTagClass(this.localName) ? CLASSES : 0;
-      if (__AUWLA_HTML__ && this.localName === 'input' && this.attributes.has('type')) {
-        this.applyAttributes(classes | this.meaningOf('type'), 'type');
-      } else {
-        this.applyAttributes(classes);
-      }
+      this.applyAttributes(classes);
     }
   }
 
@@ -1410,19 +1266,6 @@ export class NativeNode extends TagMembers {
     if (name === 'class') {
       return CLASSES;
     }
-    if (name === 'virtualize') {
-      this.becomeList();
-      return 0;
-    }
-    if (name === 'pages') {
-      this.becomePager();
-      return 0;
-    }
-    if (name === 'page') {
-      this.pager?.show(Number(this.getAttribute(name)));
-      return 0;
-    }
-
     this.kind!.attributeChanged?.(this, name);
     if (name === 'hidden' || (name === 'open' && this.modal !== undefined)) {
       this.parentNode?.flow?.update(this);
@@ -1494,7 +1337,7 @@ export class NativeNode extends TagMembers {
       if (name === 'aria-checked' && toggle !== undefined) {
         return String(this.checked);
       }
-      return __AUWLA_HTML__ && name === 'aria-expanded' && isSummary(this) ? String(this.parentNode!.open) : null;
+      return name === 'aria-expanded' && isSummary(this) ? String(this.parentNode!.open) : null;
     };
     describeElement(this.element!, (name) => this.getAttribute(name) ?? ofItself(name));
   }
@@ -1532,7 +1375,7 @@ export class NativeNode extends TagMembers {
 
   /** This element's own `style`, in Lynx's words as far as those are the same wherever it stands. */
   ownStyle(): string {
-    return withEaseInStyle(withSidesNamed(withLimitsLifted(withColorVariable(withSafeAreaVariables(plainWideColors(this.getAttribute('style') ?? ''))))));
+    return withEaseInStyle(withSidesNamed(withLimitsLifted(withGrowingField(withColorVariable(withSafeAreaVariables(plainWideColors(this.getAttribute('style') ?? '')))))));
   }
 
   /** Give the Lynx element this node's own inline styles, with those its element and its layout add to them, and no others. */
@@ -1545,7 +1388,7 @@ export class NativeNode extends TagMembers {
       }
       liveStyles?.tellVariables(this, this.shownStyle, own);
       const position = saidIn(own, 'position');
-      if (position !== this.ownPosition || (__AUWLA_HTML__ && isApart(this) && placesDiffer(this.shownStyle, own))) {
+      if (position !== this.ownPosition || (isApart(this) && placesDiffer(this.shownStyle, own))) {
         this.ownPosition = position;
         this.parentNode?.flow?.update(this);
       }
@@ -1561,6 +1404,15 @@ export class NativeNode extends TagMembers {
       if (display !== this.ownDisplay) {
         this.ownDisplay = display;
         this.parentNode?.flow?.update(this);
+      }
+      const hints = ownHintsIn(own);
+      if (hints !== this.ownHints) {
+        this.ownHints = hints;
+        if (this.flow !== undefined) {
+          this.flow.classesChanged();
+        } else {
+          this.parentNode?.flow?.update(this);
+        }
       }
       if (hasPiles()) {
         if (own.includes('z-index')) {
@@ -1585,12 +1437,13 @@ export class NativeNode extends TagMembers {
       // A class takes it from the width (`html.css`), as Lynx knows no variable in a `calc()` of an element's own style.
       style += `--aw-beside: ${this.besideWidth}; `;
     }
-    if (this.filledGrid !== undefined) {
-      style += `grid-template-columns: repeat(${this.filledGrid.count}, 1fr); `;
-    }
+    const columns = this.filledGrid === undefined ? '' : `grid-template-columns: repeat(${this.filledGrid.count}, 1fr); `;
+    style += columns;
+    style += this.partOf?.partsOf(this) ?? '';
     style += this.field?.style ?? '';
     style += this.kind?.attributeStyle?.((name) => this.getAttribute(name), this) ?? '';
-    style += liveStyles === undefined ? withOwnMoves(this.ownStyle()) : liveStyles.style(this, this.ownStyle());
+    const said = this.partOf?.ofStyle(this.ownStyle()) ?? this.ownStyle();
+    style += liveStyles === undefined ? withOwnMoves(said) : liveStyles.style(this, said);
     style += sticky?.styleAfter ?? this.apart?.style ?? '';
     if (this.clip !== undefined) {
       style += clipStyle(this.clip);
@@ -1599,9 +1452,13 @@ export class NativeNode extends TagMembers {
       style += '; z-index: 0;';
     }
 
-    if (__AUWLA_HTML__ && this.flow?.scrolls !== undefined) {
-      __SetInlineStyles(this.element!, `${style}; ${SCROLLER}`);
-    } else if (frame?.showStyle !== undefined) {
+    if (this.flow?.scrolls !== undefined) {
+      style += `; ${SCROLLER}`;
+      this.flow.showInnerStyle(columns, said);
+    } else if (this.room !== undefined) {
+      style = `${this.room.tracks}${style}`;
+    }
+    if (frame?.showStyle !== undefined) {
       frame.showStyle(style);
     } else {
       __SetInlineStyles(this.element!, style);
@@ -1728,7 +1585,7 @@ export class NativeNode extends TagMembers {
     /** Where the classes of a toggle of our own end, if it is one. */
     let toggle = 0;
 
-    if (__AUWLA_HTML__ && HTML_TAGS.has(localName)) {
+    if (HTML_TAGS.has(localName)) {
       classes.push(HTML_CLASS, tagClass(localName));
       if (field !== undefined) {
         const own = classes.push(...field.classes);
@@ -1788,7 +1645,7 @@ export class NativeNode extends TagMembers {
     if (this.isLaidOut) {
       classes.push('aw-laid-out');
     }
-    if ((localName === 'scrollview' || this.flow?.scrolls !== undefined) && this.list === undefined) {
+    if (this.isScrollable) {
       classes.push(HOLDS_LAYERS);
     }
     if (localName === 'textarea' && this.getAttribute('rows') === '1') {
@@ -1842,11 +1699,11 @@ export class NativeNode extends TagMembers {
         this.renewInherited(reach);
       }
     }
-    if (__AUWLA_HTML__ && before !== '' && tellsThoseWithin(before, all)) {
+    if (before !== '' && tellsThoseWithin(before, all)) {
       this.tellThoseWithin();
       liveStyles?.renewWithin(this);
     }
-    if (__AUWLA_HTML__ && before !== '' && tellsThoseAfter(before, all)) {
+    if (before !== '' && tellsThoseAfter(before, all)) {
       this.parentNode?.flow?.siblingChanged();
     }
 
@@ -1870,9 +1727,6 @@ export class NativeNode extends TagMembers {
     } else if (mayHoldDrawings && before !== '' && this.allClasses !== '' && colorOf(this) !== previousColor) {
       redrawWithin(this);
     }
-    if (this.localName === 'view' || this.flow !== undefined) {
-      blurBackdrop(this, all);
-    }
     this.frame?.showClasses(all);
     touchActionChanged(this);
     liveStyles?.changed(this);
@@ -1886,7 +1740,7 @@ export class NativeNode extends TagMembers {
         mayBeLayer(this);
       }
     }
-    if (__AUWLA_HTML__ && this.generatedAs === undefined && (this.flow !== undefined || this.field?.isToggle === true)) {
+    if (this.generatedAs === undefined && (this.flow !== undefined || this.field?.isToggle === true)) {
       this.generate('before');
       this.generate('after');
       // Which one an item has is its list's to say, and how it looks goes by the item's classes.
@@ -1948,8 +1802,9 @@ export class NativeNode extends TagMembers {
     this.shownNodes.forEach((child) => child.sizesArrived());
   }
 
-  /** Other styles may count for it now: a picture and a field work out what they themselves make of them. */
+  /** Other styles may count for it now: a picture, a film and a field work out what they themselves make of them. */
   private stylesChanged(): void {
+    this.kind?.stylesChanged?.(this);
     this.picture?.fit();
     this.picture?.follow();
     this.field?.follow();
@@ -2052,7 +1907,7 @@ export class NativeNode extends TagMembers {
    */
   generate(place: GeneratedPlace): void {
     const content = place === 'marker' ? itemMarker(this) && (generatedIn(this, place) ?? itemMarker(this))
-      : generatedIn(this, place) ?? (__AUWLA_HTML__ && place === 'before' ? markerOf(this) : undefined);
+      : generatedIn(this, place) ?? (place === 'before' ? markerOf(this) : undefined);
     let box = this.generated.get(place);
     if (content === undefined) {
       if (box !== undefined) {
@@ -2076,7 +1931,7 @@ export class NativeNode extends TagMembers {
     }
     const words = content.map((part) => (typeof part === 'string' ? part : this.getAttribute(part.attribute) ?? '')).join('');
     if (words !== box.textContent) {
-      box.replaceChildren(...(words === '' ? [] : [nativeText(words, false)]));
+      box.replaceChildren(...(words === '' ? [] : [nativeText(words)]));
     }
     if (place === 'marker') {
       showBeside(this, box);
@@ -2093,7 +1948,7 @@ export class NativeNode extends TagMembers {
   // ---------------------------------------------------------------------------------------------
 
   /**
-   * Listen for one of Auwla's events: `click`, `pointerdown`, `changetext`, `submit`. The runtime
+   * Listen for one of Auwla's events: `click`, `pointerdown`, `input`, `submit`. The runtime
    * calls this with its own batched listener (`runtime/src/setters.ts`), as it would on a DOM
    * element. An app's own code may give options too (`listener-options.ts`).
    */
@@ -2102,9 +1957,9 @@ export class NativeNode extends TagMembers {
       return;
     }
     if (this.isShape) {
-      throw new Error(`auwla: a <${this.localName}> inside an <svg> takes no "${event}" on a native host. Listen on the <svg>, or on a <View> around it.`);
+      throw new Error(`auwla: a <${this.localName}> inside an <svg> takes no "${event}" on a native host. Listen on the <svg>, or on a <div> around it.`);
     }
-    if (event === 'refresh' && this.localName === 'scrollview') {
+    if (event === 'refresh' && this.flow !== undefined) {
       hearRefresh(this, listener as Listener);
     } else if (typeof listener === 'function' && (options === undefined || options === false)) {
       addListener(this, event, listener);
@@ -2117,7 +1972,7 @@ export class NativeNode extends TagMembers {
     if (listener === null) {
       return;
     }
-    if (event === 'refresh' && this.localName === 'scrollview') {
+    if (event === 'refresh' && this.flow !== undefined) {
       forgetRefresh(this, listener as Listener);
     } else {
       stopListening(this, event, listener, options);
@@ -2217,10 +2072,9 @@ const nativeDocument = {
 /** The document a native application runtime is created with (`mount-app.ts`). */
 export const nativeRuntimeDocument = nativeDocument as unknown as DocumentLike;
 
-/** A text node, which owns a Lynx raw text when it sits inside a `<Text>`. */
-export function nativeText(value: string, insideText: boolean): NativeNode {
-  const element = insideText ? __CreateRawText(value) : undefined;
-  return new NativeNode(TEXT, element, '', value);
+/** A text node. It gets its Lynx text with its place (`flow.ts`). */
+export function nativeText(value: string): NativeNode {
+  return new NativeNode(TEXT, undefined, '', value);
 }
 
 /** A comment or an empty placeholder: a logical anchor for a region or slot. */

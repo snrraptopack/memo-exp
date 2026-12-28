@@ -12,8 +12,8 @@ const LOOKS: readonly { readonly look: Look; readonly name: string }[] = [
 export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (lock: boolean) => void }) {
   /** What came of the last thing done here. */
   let note = '';
-  /** Whether it asks if every page should really go. */
-  let asking = false;
+  /** Asks if every page should really go. */
+  let question: HTMLDialogElement | undefined;
 
   async function send() {
     tap();
@@ -38,19 +38,19 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
   function erase() {
     tap();
     eraseJournal();
-    asking = false;
     note = 'Every page is gone.';
   }
 
   return (
-    <ScrollView class="page">
-      <Text class="title">"Settings"</Text>
+    <div class="page">
+      <span class="title">"Settings"</span>
 
-      <View class="card">
-        <Text class="heading">"Look"</Text>
-        <View class="looks">
+      <div class="card">
+        <span class="heading">"Look"</span>
+        <div class="looks">
           for (const { look, name } of LOOKS) {
-            <View
+            <button
+              type="button"
               key={look}
               class="look {settings.look === look ? 'picked' : ''}"
               role="radio"
@@ -58,17 +58,17 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
               aria-checked={settings.look === look}
               onClick={() => { tap(); setLook(look); }}
             >
-              <View class="window of-{look}">
-                <View class="window-disc" />
-                <View class="window-hill" />
-              </View>
-              <Text class="look-name">name</Text>
-            </View>
+              <div class="window of-{look}">
+                <div class="window-disc" />
+                <div class="window-hill" />
+              </div>
+              <span class="look-name">name</span>
+            </button>
           }
-        </View>
-      </View>
+        </div>
+      </div>
 
-      <View class="card">
+      <div class="card">
         <Choice
           title="Lock with my fingerprint"
           text={canLock
@@ -83,48 +83,45 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
           on={settings.buzz}
           onChange={(on) => { setBuzz(on); tap(); }}
         />
-      </View>
+      </div>
 
-      <View class="card">
-        <Text class="heading">"My journal"</Text>
-        <View class="action" role="button" onClick=send>
-          <Text class="action-name">"Send a copy"</Text>
-        </View>
-        <View class="action" role="button" onClick=fill>
-          <Text class="action-name">"Fill it with made-up days"</Text>
-        </View>
-        <View class="action" role="button" onClick={() => { tap(); asking = true; }}>
-          <Text class="action-name danger">"Erase everything"</Text>
-        </View>
+      <div class="card">
+        <span class="heading">"My journal"</span>
+        <button type="button" class="action" onClick=send>
+          <span class="action-name">"Send a copy"</span>
+        </button>
+        <button type="button" class="action" onClick=fill>
+          <span class="action-name">"Fill it with made-up days"</span>
+        </button>
+        <button type="button" class="action" onClick={() => { tap(); question?.showModal(); }}>
+          <span class="action-name danger">"Erase everything"</span>
+        </button>
         if (note !== '') {
-          <Text class="note">note</Text>
+          <span class="note">note</span>
         }
-      </View>
-      <Text class="about">"Your pages stay on this device. Nobody else has them, and neither do we."</Text>
+      </div>
+      <span class="about">"Your pages stay on this device. Nobody else has them, and neither do we."</span>
 
-      if (asking) {
-        <Dialog class="shade" aria-label="Erase every page?" onClose={() => { asking = false; }}>
-          <View class="question">
-            <Text class="heading">"Erase every page?"</Text>
-            <Text class="note">"They are only on this device, so they can't be brought back."</Text>
-            <View class="answers">
-              <View class="answer" role="button" onClick={() => { tap(); asking = false; }}>
-                <Text class="action-name">"Keep them"</Text>
-              </View>
-              <View class="answer" role="button" onClick=erase>
-                <Text class="action-name danger">"Erase"</Text>
-              </View>
-            </View>
-          </View>
-        </Dialog>
-      }
-    </ScrollView>
+      <dialog ref=question class="question" aria-label="Erase every page?" closedby="any">
+        <p class="heading">"Erase every page?"</p>
+        <p class="note">"They are only on this device, so they can't be brought back."</p>
+        <form method="dialog" class="answers">
+          <button class="answer" onClick=tap>
+            <span class="action-name">"Keep them"</span>
+          </button>
+          <button class="answer" onClick=erase>
+            <span class="action-name danger">"Erase"</span>
+          </button>
+        </form>
+      </dialog>
+    </div>
   );
 }
 
 <style>
   .page {
     height: 100%;
+    overflow-y: auto;
     padding: 0px 16px;
     padding-top: calc(env(safe-area-inset-top) + 22px);
   }
@@ -264,22 +261,17 @@ export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (l
     color: var(--soft);
   }
 
-  .shade {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 28px;
-    background-color: rgba(6, 8, 26, 0.55);
-  }
-
   .question {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
+    width: calc(100% - 56px);
     max-width: 360px;
     padding: 16px 22px 10px 22px;
+    border: 0;
     border-radius: 28px;
     background-color: var(--card);
+  }
+
+  .question::backdrop {
+    background-color: rgba(6, 8, 26, 0.55);
   }
 
   .answers {

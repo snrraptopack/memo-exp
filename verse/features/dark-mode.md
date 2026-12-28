@@ -31,10 +31,10 @@ there. A look of your own, as below, works everywhere.
 ## Let the person choose
 
 `@media` follows the phone. For a choice inside the app, keep the colors in variables and change them with a
-class on your outermost `View`:
+class on your outermost element:
 
 ```auwla
-<View class="app {dark ? 'dark' : ''}">
+<main class="app {dark ? 'dark' : ''}">
 ```
 
 ```css

@@ -21,27 +21,28 @@ export function DayPage() {
   }
 
   return (
-    <ScrollView class="page">
-      <View class="top">
+    <div class="page">
+      <div class="top">
         <a class="back" route-to="/journal" aria-label="Back to the journal">
-          <Text class="arrow">"‹"</Text>
+          <span class="arrow">"‹"</span>
         </a>
-        <View class="titles">
-          <Text class="weekday">weekdayName(day, 'long')</Text>
-          <Text class="date">fullDate(day, { day: 'numeric', month: 'long', year: 'numeric' })</Text>
-        </View>
-      </View>
+        <div class="titles">
+          <span class="weekday">weekdayName(day, 'long')</span>
+          <span class="date">fullDate(day, { day: 'numeric', month: 'long', year: 'numeric' })</span>
+        </div>
+      </div>
       <Editor day={day} prompt="What happened" />
-      <View class="remove" role="button" onClick=tearOut>
-        <Text class="remove-name">sure ? 'Press again to tear it out for good' : 'Tear out this page'</Text>
-      </View>
-    </ScrollView>
+      <button type="button" class="remove" onClick=tearOut>
+        <span class="remove-name">sure ? 'Press again to tear it out for good' : 'Tear out this page'</span>
+      </button>
+    </div>
   );
 }
 
 <style>
   .page {
     height: 100%;
+    overflow-y: auto;
     padding-top: calc(env(safe-area-inset-top) + 14px);
   }
 
@@ -90,10 +91,8 @@ export function DayPage() {
   }
 
   .remove {
-    display: flex;
-    justify-content: center;
+    width: 100%;
     padding: 6px 16px 28px 16px;
-    cursor: pointer;
   }
 
   .remove-name {

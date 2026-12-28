@@ -57,6 +57,9 @@ jump to a far place, as it makes them again quickly.
 otherwise. That takes as long as making them does, about a second for 1,200, so an app that wants to be fast asks for one row:
 `querySelector` and `getElementById` look at the rows there are first.
 
+**The framework's own parts must not ask that way.** They have `node.madeElements(selector)`, which finds only what is made. The router looks for
+the page's links after each navigation, and with `querySelectorAll` it had every list on the page make all its rows.
+
 `:nth-child`, `:last-child` and the numbers of an `<ol>` count the rows that are not made.
 
 ### Where no box can stand for rows

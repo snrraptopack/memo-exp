@@ -8,10 +8,10 @@ import type { SideHints } from './css-sides.ts';
 import type { GeneratedPlace, LeastInset } from '../shared/lynx-names.ts';
 import type { Moves } from '../shared/moves.ts';
 import type { Places } from '../shared/places.ts';
+import type { RestRoom } from '../shared/scrolled-styles.ts';
 
 /** What the page has to know of the app's CSS, beside the CSS itself. */
 export interface CssNotes {
-  readonly blurs: BackdropBlur[];
   readonly hints: StyleHint[];
   /** How much a tag and a class weigh, where that is not 1 and 3 (`css-weights.ts`). */
   readonly scale?: { readonly tag: number; readonly class: number };
@@ -60,6 +60,8 @@ export interface CssNotes {
   moving?: readonly string[];
   /** Whether the hints say what boxes have beside their width (`css-sides.ts`). */
   sides?: true;
+  /** Whether the hints say which sizes are parts of what is seen of a box that scrolls (`hasRooms`, `css-context.ts`). */
+  rooms?: true;
   /** Each edge of the safe area that a style wants to be some pixels at least (`css-insets.ts`). */
   insets?: LeastInset[];
   /** In an app where things may lie in another order than they come in, the classes that may make a layer of an element (`noteLifts`, `css-layers.ts`). */
@@ -90,6 +92,16 @@ export interface StyleHint extends SideHints {
   readonly media?: string;
   /** Which way it scrolls, for `overflow: auto`. */
   readonly scroll?: 'x' | 'y';
+  /** How far it blurs what is behind it: `backdrop-filter` (`elements/blur/blur.ts`). Empty where a rule takes that back. */
+  readonly blur?: string;
+  /** Its sizes of so many percent, by their names, in an app that has boxes where those are parts of what is seen (`lynx/layout/rooms.ts`). */
+  readonly parts?: Readonly<Record<string, string>>;
+  /** Its `scroll-snap-type`, for a box that scrolls, and the `scroll-snap-align` and `scroll-snap-stop` of what it rests at. */
+  readonly snapType?: string;
+  readonly snapAlign?: string;
+  readonly snapStop?: string;
+  /** Its `scroll-padding` and its `scroll-margin`. */
+  readonly restRoom?: RestRoom;
   /** Whether it has a size or an edge of its own, which words in a line do not. */
   readonly boxed?: true;
   /** Whether it is taken out of the line: `position: absolute`. False where a rule puts it back, as in wide windows. */
@@ -181,12 +193,6 @@ export interface StyleHint extends SideHints {
   readonly plays?: true | number;
   /** Whether it is a layer of its own, by its `opacity` or `transform`. Only for an app that has something sticky or fixed. */
   readonly layer?: boolean;
-}
-
-/** A rule's `backdrop-filter: blur(…)`: the classes of the element it selects, and how far (`elements/blur/blur.ts`). */
-export interface BackdropBlur {
-  readonly classes: readonly string[];
-  readonly radius: string;
 }
 
 /** A rule's `color`, used to resolve `currentColor` in Lynx `<svg>` elements (`lynx/styles/style-notes.ts`). */
@@ -290,5 +296,5 @@ export interface SiblingNote {
 }
 
 export function cssNotes(): CssNotes {
-  return { blurs: [], hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], siblings: [], generated: [], breakpoints: [], schemes: [], sums: [], images: [], around: [], inherited: { own: [], within: [] } };
+  return { hints: [], colors: [], vars: [], scopedVars: [], attributes: [], places: [], siblings: [], generated: [], breakpoints: [], schemes: [], sums: [], images: [], around: [], inherited: { own: [], within: [] } };
 }

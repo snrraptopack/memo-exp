@@ -10,26 +10,19 @@ import { classesAround, classesOfSubject, isForPage, isForPart, isTransientSelec
 import { valueOf } from './css-values.ts';
 import { notedWeight } from './css-weights.ts';
 import { containerIn } from './css-containers.ts';
+import { isBoxBy, restsHere, scrollsBy, shownAs } from '../shared/built-styles.ts';
 import { isClipBySize } from '../shared/clips.ts';
 import { isEasing } from '../shared/easings.ts';
-import { movesInRule, PLAYS_IN, UNMOVED, type Move } from '../shared/moves.ts';
+import { movesInRule, PLAYS_IN } from '../shared/moves.ts';
 import { placesIn, type PlacedBy } from '../shared/places.ts';
+import { restRoomIn, sizeIn } from '../shared/scrolled-styles.ts';
 import { commaParts, words } from '../shared/value-parts.ts';
-
-/** What gives an element a size or an edge of its own. */
-const BOX_PROPERTY = /^(?:padding|border|width|height|min-width|min-height|background-image|box-shadow|margin|transform|aspect-ratio)(?!-(?:color|collapse))/;
-
-/** Whether a `transform` only leaves room for what an element's own style says, and moves nothing itself (`css-moves.ts`). */
-function restsHere(transform: string): boolean {
-  const moves = movesInRule(transform);
-  return moves !== undefined && Object.entries(moves.said).every(([name, said]) => said.replace(/\s/g, '') === UNMOVED[name as Move].replace(/\s/g, ''));
-}
 
 /** As many columns as fit, each at least so wide: `repeat(auto-fill, minmax(84px, 1fr))`. */
 export const AS_MANY_AS_FIT = /^repeat\(\s*auto-(fill|fit)\s*,\s*minmax\(\s*(?:min\(\s*100%\s*,\s*)?([\d.]+)(px|rem)\s*\)?\s*,\s*1fr\s*\)\s*\)$/;
 
 /** Note what a rule says of how its elements are built. */
-export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, takesOut }: CssContext): void {
+export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, takesOut, hasRooms, snaps }: CssContext): void {
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
   let color: { readonly value: string; readonly important: boolean } | undefined;
   /** Say that something is so. That it is not is said only where it takes back what another rule may have said. */
@@ -61,6 +54,29 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
       }
       if (/^(?:transform|filter|backdrop-filter|perspective)$/.test(node.property)) {
         say('moved', hint.moved === true || (value !== 'none' && !(node.property === 'transform' && restsHere(value))));
+      }
+    }
+    const size = hasRooms ? sizeIn(node.property, value) : undefined;
+    if (size !== undefined) {
+      const [name, said] = size;
+      // One that is no part takes back what another rule may have said.
+      if (/%|\bvar\(/.test(said) || hint.parts?.[name] !== undefined || notes.hints.some((other) => other.parts?.[name] !== undefined)) {
+        hint.parts = { ...hint.parts, [name]: said };
+      }
+    }
+    if (snaps && node.property.startsWith('scroll-')) {
+      const said = withOwnVariables(value, rule, true);
+      if (node.property === 'scroll-snap-type') {
+        hint.snapType = said;
+      } else if (node.property === 'scroll-snap-align') {
+        hint.snapAlign = said;
+      } else if (node.property === 'scroll-snap-stop') {
+        hint.snapStop = said;
+      } else {
+        const room = restRoomIn(node.property, said);
+        if (room !== undefined) {
+          hint.restRoom = { ...hint.restRoom, ...room };
+        }
       }
     }
     if (stays && /^(?:opacity|transform)$/.test(node.property)) {
@@ -98,21 +114,7 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
       hint.ratio = across === undefined ? false : Number(across) / Number(down);
     }
     if (node.property === 'display') {
-      if (value === 'none') {
-        hint.display = 'none';
-      } else {
-        const inline = value.startsWith('inline');
-        if (/grid$/.test(value)) {
-          hint.grid = true;
-        }
-        hint.display = /flex|grid/.test(value) ? (inline ? 'inline-flex' : 'flex') : inline ? 'inline' : 'block';
-        if (value === 'inline-block') {
-          hint.boxed = true;
-        }
-        if (value === 'list-item') {
-          hint.marker = true;
-        }
-      }
+      Object.assign(hint, shownAs(value));
     } else if (placesOwn && /^(?:align|justify|place)-(?:self|items)$/.test(node.property)) {
       const [down, across = down] = value.split(/\s+/);
       const isSelf = node.property.endsWith('self');
@@ -173,8 +175,8 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
       }
     } else if (node.property === 'color' && value !== 'inherit' && value !== 'currentColor' && value !== 'currentcolor') {
       color = { value: value.trim(), important: node.important !== false && node.important !== undefined };
-    } else if (/^overflow(?:-[xy])?$/.test(node.property) && /auto|scroll/.test(value)) {
-      hint.scroll = node.property === 'overflow-x' ? 'x' : 'y';
+    } else if (scrollsBy(node.property, value) !== undefined) {
+      hint.scroll = scrollsBy(node.property, value);
     } else if (node.property === 'text-align' && !value.startsWith('var(')) {
       hint.align = value;
     } else if (node.property === 'grid-template-columns') {
@@ -206,10 +208,10 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
       if (node.property !== 'padding-top') {
         hint.padBottom = node.property === 'padding-bottom' ? above : below;
       }
-      if (!/^(?:0(?:px)?\s*)+$/.test(value)) {
+      if (isBoxBy(node.property, value)) {
         hint.boxed = true;
       }
-    } else if (BOX_PROPERTY.test(node.property) && !/^(?:0(?:px)?|none|static|relative|auto)$/.test(value) && !(node.property === 'transform' && restsHere(value))) {
+    } else if (isBoxBy(node.property, value)) {
       hint.boxed = true;
     }
   });
@@ -247,12 +249,13 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
 
 /**
  * `value` with what the same rule sets its variables to: Tailwind's `touch-pan-y` is `--tw-pan-y: pan-y` and
- * `touch-action: var(--tw-pan-x,) var(--tw-pan-y,)`.
+ * `touch-action: var(--tw-pan-x,) var(--tw-pan-y,)`. With `keeps`, one that another rule sets stays as it is written, for the
+ * page to work out.
  */
-function withOwnVariables(value: string, rule: Rule): string {
-  return value.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (_, name: string, otherwise = '') => {
+export function withOwnVariables(value: string, rule: Rule, keeps = false): string {
+  return value.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (written, name: string, otherwise = '') => {
     const own = rule.block.children.toArray().findLast((node) => node.type === 'Declaration' && node.property === name);
-    return own?.type === 'Declaration' ? valueOf(own) : otherwise;
+    return own?.type === 'Declaration' ? valueOf(own) : keeps ? written : otherwise;
   }).trim();
 }
 

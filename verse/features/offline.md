@@ -18,11 +18,11 @@ export function OfflineNote() {
   });
 
   return (
-    <View>
+    <div>
       if (offline) {
-        <Text>"You're offline"</Text>
+        <p>"You're offline"</p>
       }
-    </View>
+    </div>
   );
 }
 ```

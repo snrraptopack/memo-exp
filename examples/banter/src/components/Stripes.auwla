@@ -3,11 +3,11 @@ export function Stripes() {
   const threads = ['#ffc247', '#ff7a59', '#0d1512', '#58d6a0', '#ffc247', '#0d1512', '#6cb8ff', '#ff7a59'];
 
   return (
-    <View class="stripes">
+    <div class="stripes">
       for (const [index, thread] of threads.entries()) {
-        <View key=index class="thread" style="background-color: {thread};" />
+        <div key=index class="thread" style="background-color: {thread};" />
       }
-    </View>
+    </div>
   );
 }
 

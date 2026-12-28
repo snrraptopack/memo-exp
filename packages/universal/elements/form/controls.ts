@@ -4,21 +4,24 @@
  *
  * Lynx has fields for text (`text-field.ts`). Any other `<input>` is a box, with something drawn in it by its type.
  */
+import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import { isPhone } from '../../lynx/platform';
+import { ancestorsOf } from '../../lynx/tree/ancestors';
 import { dropEntry } from '../../lynx/tree/entries';
 import { bind } from '../../lynx/tree/event-delivery';
-import { htmlBox, type NativeKind } from '../../lynx/tree/native-kind';
+import { htmlBox, isOn, type NativeKind } from '../../lynx/tree/native-kind';
 import type { NativeNode } from '../../lynx/tree/native-tree';
+import { isTyping } from '../../lynx/window/document';
 import { Field } from './fields';
 import { controlsIn, isDisabled } from './forms';
-import { htmlTextFields } from './text-field';
+import { textFields } from './text-field';
 import { TextFrame } from './text-frame';
 
 /** The events a text field listens for itself: what is typed, the focus and Enter. */
 const TEXT_EVENTS = ['input', 'focus', 'blur', 'keydown'];
 
 export const input: NativeKind = {
-  ...htmlTextFields.input,
+  ...textFields.input,
   made: (node) => becomeControl(node, 'text'),
   attributeChanged: inputChanged,
 };
@@ -27,7 +30,7 @@ export const input: NativeKind = {
 const boxInput: NativeKind = { ...htmlBox, attributeChanged: inputChanged };
 
 export const textarea: NativeKind = {
-  ...htmlTextFields.textarea,
+  ...textFields.textarea,
   made(node) {
     if (!isPhone()) {
       node.frame = new TextFrame(node);
@@ -76,11 +79,29 @@ function inputChanged(node: NativeNode, name: string): void {
   }
 }
 
-/** Its `text-transform` counts for the placeholder too, which the element is given as it is written first. */
 function placeholderChanged(node: NativeNode, name: string): void {
   if (name === 'placeholder') {
+    // Its `text-transform` counts for the placeholder too, which the element is given as it is written first.
     node.field!.follow();
+  } else if (/^autofocus$/i.test(name) && isOn(node.getAttribute(name))) {
+    focusOnceShown(node);
   }
+}
+
+/** The fields that asked for the focus as they came. Each does so once: it may get another Lynx element later, with the same attributes. */
+const asked = new WeakSet<NativeNode>();
+
+/** `autofocus`: have the focus as the field comes, unless the person is in another one. In a dialog, that is as it opens (`modal.ts`). */
+function focusOnceShown(node: NativeNode): void {
+  if (asked.has(node)) {
+    return;
+  }
+  asked.add(node);
+  setTimeout(() => {
+    if (!isDestroyed() && node.isConnected && !isTyping() && !ancestorsOf(node).some(({ modal }) => modal !== undefined)) {
+      node.focus();
+    }
+  }, 0);
 }
 
 /** The kinds of `<input>` that are a line of text. */

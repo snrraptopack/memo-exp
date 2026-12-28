@@ -2,48 +2,49 @@ import { Orb } from '../components/Orb.auwla';
 import { journal } from '../journal';
 import { tap } from '../settings';
 
-/** Every day that has a page, month by month. On a phone, only the ones near the screen are drawn. */
+/** Every day that has a page, month by month. On a phone, only the ones near the screen are made. */
 export function JournalPage() {
   return (
-    <ScrollView class="page" virtualize>
-      <Text class="title">"Journal"</Text>
+    <div class="page">
+      <span class="title">"Journal"</span>
       if (journal.rows.length === 0) {
-        <View class="empty">
-          <View class="moon" />
-          <Text class="empty-title">"Nothing here yet"</Text>
-          <Text class="empty-text">"Pick today's weather, and today becomes your first page."</Text>
+        <div class="empty">
+          <div class="moon" />
+          <span class="empty-title">"Nothing here yet"</span>
+          <span class="empty-text">"Pick today's weather, and today becomes your first page."</span>
           <a class="start" route-to="/">
-            <Text class="start-name">"Go to today"</Text>
+            <span class="start-name">"Go to today"</span>
           </a>
-        </View>
+        </div>
       }
       for (const row of journal.rows) {
-        <View key={row.day} class="row">
+        <div key={row.day} class="row">
           if (row.month !== null) {
-            <Text class="month">row.month</Text>
+            <span class="month">row.month</span>
           }
           <a class="day" route-to={{ path: '/journal/:day', params: { day: row.day } }} onClick=tap>
-            <View class="when">
-              <Text class="number">"{row.number}"</Text>
-              <Text class="weekday">row.weekday</Text>
-            </View>
-            <View class="what">
-              <Text class="text" maxLines={2}>row.summary</Text>
+            <div class="when">
+              <span class="number">"{row.number}"</span>
+              <span class="weekday">row.weekday</span>
+            </div>
+            <div class="what">
+              <span class="text">row.summary</span>
               if (row.tags !== '') {
-                <Text class="tags">row.tags</Text>
+                <span class="tags">row.tags</span>
               }
-            </View>
+            </div>
             <Orb mood={row.mood} size={22} />
           </a>
-        </View>
+        </div>
       }
-    </ScrollView>
+    </div>
   );
 }
 
 <style>
   .page {
     height: 100%;
+    overflow-y: auto;
     padding: 0px 16px;
     padding-top: calc(env(safe-area-inset-top) + 22px);
   }
@@ -110,7 +111,12 @@ export function JournalPage() {
     padding: 0px 14px 0px 10px;
   }
 
+  /* Two lines of the day, and an ellipsis for the rest. */
   .text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
     font-size: 15px;
     line-height: 21px;
     color: var(--ink);

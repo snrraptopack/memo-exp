@@ -16,7 +16,7 @@ interface HostFile {
   readonly name: string;
   readonly type: string;
   readonly size: number;
-  /** Where it is, for an `<Image>`. */
+  /** Where it is, for an `<img>`. */
   readonly address: string;
 }
 

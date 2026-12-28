@@ -26,8 +26,7 @@
     color: #1f2a24;
   }
 
-  /* A disabled View: aria-disabled on the web, and the same state on a native host. */
-  .increment[aria-disabled="true"] {
+  .increment:disabled {
     opacity: 0.5;
   }
 </style>
@@ -41,12 +40,12 @@ export function Counter() {
   }
 
   return (
-    <View class="counter">
-      <Text class="label">"Count {count}"</Text>
-      <Text class="label">"Double {double}"</Text>
-      <View class="increment" onClick={increment} disabled={count >= 3}>
-        <Text class="increment-label">"Increment"</Text>
-      </View>
-    </View>
+    <div class="counter">
+      <span class="label">"Count {count}"</span>
+      <span class="label">"Double {double}"</span>
+      <button type="button" class="increment" onClick={increment} disabled={count >= 3}>
+        <span class="increment-label">"Increment"</span>
+      </button>
+    </div>
   );
 }

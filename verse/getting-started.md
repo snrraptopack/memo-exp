@@ -15,8 +15,8 @@ Install `@auwla/universal`, and add one line to `vite.config.ts`:
 auwla({ universal: true })
 ```
 
-Your web app stays as it was. Its HTML tags do not work in a native app, though: write the parts you want
-there with [the components](./writing/components.md).
+Your web app stays as it was, and the same files now build a native app. Its name and its icon go in a
+[`native.config.ts`](./reference/settings.md).
 
 ## Your first screen
 
@@ -26,17 +26,14 @@ export function App() {
 
   <style>
     .page { padding: 24px; }
-    .button { padding: 12px 16px; border-radius: 10px; background-color: #18181b; }
-    .label { color: #ffffff; }
+    .button { padding: 12px 16px; border: 0; border-radius: 10px; color: #ffffff; background-color: #18181b; }
   </style>
 
   return (
-    <View class="page">
-      <Text>"Pressed {count} times"</Text>
-      <View class="button" role="button" onClick={() => count++}>
-        <Text class="label">"Press me"</Text>
-      </View>
-    </View>
+    <main class="page">
+      <p>"Pressed {count} times"</p>
+      <button class="button" onClick={() => count++}>"Press me"</button>
+    </main>
   );
 }
 ```
@@ -58,4 +55,4 @@ The phone needs [a little setting up](./running/android.md), once.
 ## Next
 
 - [How it works](./how-it-works.md), to know what is different and why.
-- [Components](./writing/components.md), for what to build with.
+- [HTML tags](./writing/html.md), for which tags and styles work.

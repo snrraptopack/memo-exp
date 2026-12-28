@@ -51,9 +51,10 @@ export function hasServer(template: Template): boolean {
 
 /**
  * The template folders a project is made of, first to last. A universal project is the browser
- * or full-stack one, with `universal/`'s files over it: the app written with the universal
- * components, `universal: true` in its Vite config, its `native.config.ts`, and its `desktop`,
- * `phone` and `android` scripts.
+ * or full-stack one, with `universal/`'s files over it: `universal: true` in its Vite config, its
+ * `native.config.ts`, and its `desktop`, `phone` and `android` scripts. The browser-only one's app
+ * is the browser starter's, as it is. The full-stack one has its own, which shows something while
+ * the notes load: a desktop or phone app has no server render.
  */
 export function layersOf(template: Template, runtime: Runtime): string[] {
   switch (template) {
