@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff7146" />
+      <stop offset="1" stop-color="#e23f1b" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#ground)" />
+
+  <!-- No larger than the circle that a phone cuts it to. -->
+  <g transform="translate(256 256) scale(0.84) translate(-256 -274)">
+    <!-- The wheels. -->
+    <g stroke="#17181b" stroke-width="24">
+      <circle cx="168" cy="304" r="62" />
+      <circle cx="344" cy="304" r="62" />
+    </g>
+
+    <!-- The frame, and the battery in it. -->
+    <path d="M168 304L216 218H312L250 304H168" stroke="#ffffff" stroke-width="22" />
+    <path d="M344 304L304 180H334" stroke="#ffffff" stroke-width="22" />
+    <path d="M250 304L208 194" stroke="#ffffff" stroke-width="22" />
+    <path d="M182 190H232" stroke="#17181b" stroke-width="24" />
+    <path d="M334 180H346" stroke="#17181b" stroke-width="26" />
+    <path d="M284 236L250 283" stroke="#17181b" stroke-width="26" />
+  </g>
+</svg>
