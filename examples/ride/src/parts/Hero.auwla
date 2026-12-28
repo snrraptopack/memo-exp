@@ -1,0 +1,137 @@
+import { bike } from '../bike';
+import { BikePicture } from './BikePicture.auwla';
+import { Icon } from './Icon.auwla';
+import { Unlock } from './Unlock.auwla';
+
+/** Once around the gauge, in the units of its drawing. */
+const AROUND = 2 * Math.PI * 50;
+
+/** The bike in front of its battery gauge, and the lock below it. */
+export function Hero() {
+  return (
+    <div class="hero">
+      <div class="scene">
+        <div class="gauge" role="meter" aria-label="Battery" aria-valuemin="0" aria-valuemax="100" aria-valuenow={bike.battery}>
+          <svg class="ring" viewBox="0 0 120 120" fill="none" stroke-width="17">
+            <circle class="rest" cx="60" cy="60" r="50" />
+            <circle class="full" cx="60" cy="60" r="50" transform="rotate(-90 60 60)" stroke-dasharray={AROUND} stroke-dashoffset={AROUND * (1 - bike.battery / 100)} />
+          </svg>
+        </div>
+        <BikePicture lit={bike.lights} />
+        <div class="light {bike.lights ? 'on' : ''}" />
+        // Last, so the lamp does not outshine it.
+        <div class="charge">
+          <span class="plug {bike.charging ? 'charging' : ''}"><Icon name="plug" size={19} /></span>
+          <span class="percent">"{bike.battery}%"</span>
+        </div>
+      </div>
+      <div class="lock"><Unlock /></div>
+    </div>
+  );
+}
+
+<style>
+  .hero {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    flex: 1 0 auto;
+    padding-top: 14px;
+  }
+
+  /* It stands low, however tall the screen is, and the lock lies over the rear wheel. */
+  .scene {
+    position: relative;
+    margin-right: 10px;
+  }
+
+  /* A little smaller where the screen is low, so that everything fits on it. */
+  @media (max-height: 770px) {
+    .scene {
+      align-self: center;
+      width: 80%;
+      margin-right: 0px;
+    }
+  }
+
+  .gauge {
+    position: absolute;
+    top: 0px;
+    right: -10px;
+    width: 138px;
+    height: 138px;
+  }
+
+  .ring {
+    display: block;
+    width: 138px;
+  }
+
+  .rest {
+    stroke: var(--accent);
+    stroke-opacity: 0.16;
+  }
+
+  .full {
+    stroke: var(--accent);
+    stroke-opacity: 0.75;
+    transition: stroke-dashoffset 600ms ease-out;
+  }
+
+  .charge {
+    position: absolute;
+    top: 34px;
+    right: -10px;
+    width: 138px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .plug {
+    display: flex;
+    color: var(--accent);
+  }
+
+  .charging {
+    animation: beat 1200ms ease-in-out infinite;
+  }
+
+  .percent {
+    font-size: 25px;
+    line-height: 30px;
+    color: var(--ink);
+  }
+
+  /* The lamp's light, over the bars. It grows out of the lamp. */
+  .light {
+    position: absolute;
+    top: calc(22% - 115px);
+    left: calc(69% - 115px);
+    width: 230px;
+    height: 230px;
+    background-image: radial-gradient(circle, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.95) 12%, rgba(226, 239, 255, 0.6) 28%, rgba(205, 226, 255, 0.2) 48%, rgba(205, 226, 255, 0) 68%);
+    opacity: 0;
+    transform: scale(0.3);
+    transition: opacity 320ms ease, transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1);
+    pointer-events: none;
+  }
+
+  .light.on {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .lock {
+    position: relative;
+    align-self: flex-start;
+    margin-top: -24px;
+  }
+</style>
+
+<style global>
+  @keyframes beat {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+</style>

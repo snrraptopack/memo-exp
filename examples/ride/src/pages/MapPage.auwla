@@ -1,0 +1,302 @@
+import { bike } from '../bike';
+import { felt } from '../felt';
+import { Icon } from '../parts/Icon.auwla';
+
+interface Place {
+  readonly name: string;
+  readonly street: string;
+  readonly km: number;
+  /** Where it is on the drawn map, and the way to it from the bike. */
+  readonly x: number;
+  readonly y: number;
+  readonly way: string;
+}
+
+const PLACES: readonly Place[] = [
+  { name: 'Home', street: '12 Harbour Street', km: 3.4, x: 290, y: 130, way: 'M200 300L290 300L290 130' },
+  { name: 'Work', street: 'Mill Yard 4', km: 5.1, x: 150, y: 90, way: 'M200 300L110 300L110 90L150 90' },
+  { name: 'Riverside park', street: 'North gate', km: 2.2, x: 290, y: 392, way: 'M200 300L200 392L290 392' },
+  { name: 'Bike shop', street: '88 Station Road', km: 1.3, x: 110, y: 392, way: 'M200 300L200 392L110 392' },
+];
+
+/** Where the bike is, a way to somewhere, and a sound to find it by. */
+export function MapPage() {
+  let query = '';
+  /** What is looked for: the field's text once the typing rests. */
+  let asked = '';
+  let looking = false;
+  let to: Place | undefined;
+  let rings = 0;
+
+  const found = PLACES.filter(({ name, street }) => `${name} ${street}`.toLowerCase().includes(asked.trim().toLowerCase()));
+
+  function go(place: Place | undefined) {
+    to = place;
+    query = place?.name ?? '';
+    asked = '';
+    looking = false;
+  }
+
+  function ring() {
+    rings++;
+    navigator.vibrate?.([30, 60, 30]);
+    return new Promise<void>((done) => { setTimeout(done, 1200); });
+  }
+
+  return (
+    <div class="map">
+      <svg class="streets" viewBox="0 0 400 600" preserveAspectRatio="xMidYMid slice" role="img" aria-label="A map with the bike on it">
+        <path class="river" d="M-20 560C90 520 150 590 250 550S380 510 430 540V640H-20z" />
+        <path class="park" d="M298 400h120v74H298z" />
+        <path class="park" d="M-10 160h96v104H-10z" />
+        <path class="street" d="M-20 90H420M-20 300H420M-20 392H420M-20 480H420M110 -20V640M200 -20V640M290 -20V640" />
+        <path class="lane" d="M-20 200H420M155 300V392M345 -20V300M245 90V300" />
+        if (to !== undefined) {
+          <path class="way" d={to.way} />
+          <circle class="goal" cx={to.x} cy={to.y} r="8" />
+        }
+      </svg>
+
+      <div class="here">
+        <span key={rings} class="wave {rings > 0 ? 'rings' : ''}" />
+        <span class="pin"><Icon name="bike" size={22} /></span>
+      </div>
+
+      <div class="search" @click.outside={looking = false} @keydown.esc={looking = false}>
+        <label class="field">
+          <Icon name="search" size={19} />
+          <input
+            class="input"
+            placeholder="Where to?"
+            enterkeyhint="search"
+            autocomplete="off"
+            bind=query
+            @focus={looking = true}
+            @input.debounce(200)={asked = query}
+            @keydown.enter.if(found.length > 0)={go(found[0])}
+          />
+          if (query !== '') {
+            <button type="button" class="clear" aria-label="Clear" @click.stop={go(undefined)}><Icon name="close" size={16} /></button>
+          }
+        </label>
+        if (looking) {
+          <div class="places">
+            for (const place of found) {
+              <button key={place.name} type="button" class="place" @click.felt={go(place)}>
+                <span class="place-words">
+                  <span class="place-name">place.name</span>
+                  <span class="place-street">place.street</span>
+                </span>
+                <span class="place-far">"{place.km} km"</span>
+              </button>
+            }
+            if (found.length === 0) {
+              <p class="none">"Nowhere like that."</p>
+            }
+          </div>
+        }
+      </div>
+
+      <section class="card">
+        <div class="card-words">
+          <span class="card-title">to === undefined ? bike.name : `To ${to.name}`</span>
+          <span class="card-text">to === undefined ? 'Mill Lane, by the bridge' : `${to.km} km, about ${Math.ceil(to.km * 3)} minutes`</span>
+        </div>
+        <button type="button" class="ring" @click.cooldown(1500).flag("ringing")={ring()}>
+          <Icon name="bell" size={18} />
+          <span class="ring-word">"Ring it"</span>
+        </button>
+      </section>
+    </div>
+  );
+}
+
+<style>
+  .map {
+    position: relative;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--land);
+  }
+
+  .streets {
+    position: absolute;
+    left: 0px;
+    top: 0px;
+    width: 100%;
+    height: 100%;
+  }
+
+  .river { fill: var(--water); }
+  .park { fill: var(--park); }
+  .street { fill: none; stroke: var(--street); stroke-width: 15; }
+  .lane { fill: none; stroke: var(--street); stroke-width: 7; }
+  .way { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+  .goal { fill: #ffffff; stroke: var(--accent); stroke-width: 5; }
+
+  /* The bike is in the middle, on the drawing too. */
+  .here {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0px;
+    height: 0px;
+  }
+
+  .pin {
+    position: absolute;
+    left: -24px;
+    top: -24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border: 3px solid #ffffff;
+    border-radius: 999px;
+    color: #ffffff;
+    background-color: #131417;
+    box-shadow: 0px 6px 18px rgba(20, 24, 40, 0.3);
+  }
+
+  .wave {
+    position: absolute;
+    left: -24px;
+    top: -24px;
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    background-color: var(--accent);
+    opacity: 0;
+  }
+
+  .wave.rings { animation: wave 600ms ease-out 2; }
+
+  .search {
+    position: absolute;
+    top: calc(env(safe-area-inset-top) + 14px);
+    left: 16px;
+    right: 16px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 54px;
+    padding: 0px 8px 0px 18px;
+    border-radius: 27px;
+    color: var(--soft);
+    background-color: var(--sheet);
+    box-shadow: 0px 6px 24px rgba(20, 24, 40, 0.12);
+  }
+
+  .input {
+    flex: 1;
+    min-width: 0px;
+    height: 54px;
+    padding: 0px 10px;
+    border: 0px;
+    outline: none;
+    font-size: 16px;
+    color: var(--ink);
+    background: none;
+    caret-color: var(--accent);
+  }
+
+  .input::placeholder { color: var(--soft); }
+
+  .clear {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 19px;
+  }
+
+  .places {
+    margin-top: 8px;
+    padding: 8px;
+    border-radius: 27px;
+    background-color: var(--sheet);
+    box-shadow: 0px 14px 40px rgba(20, 24, 40, 0.16);
+    animation: drop 180ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  .place {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    width: 100%;
+    padding: 9px 12px;
+    border-radius: 19px;
+    text-align: left;
+  }
+
+  .place:active { background-color: var(--off); }
+
+  .place-words, .card-words {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0px;
+  }
+
+  .place-name, .card-title {
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .place-street, .card-text, .place-far, .none {
+    font-size: 14px;
+    line-height: 19px;
+    color: var(--soft);
+  }
+
+  .none { margin: 12px; }
+
+  .card {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: calc(env(safe-area-inset-bottom) + 100px);
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 14px 14px 14px 22px;
+    border-radius: 32px;
+    background-color: var(--sheet);
+    box-shadow: 0px 10px 34px rgba(20, 24, 40, 0.14);
+  }
+
+  .ring {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 44px;
+    padding: 0px 18px;
+    border-radius: 22px;
+    color: #ffffff;
+    background-color: #1b1c20;
+    transition: background-color 200ms ease;
+  }
+
+  .ring.ringing { background-color: var(--accent); }
+
+  .ring-word {
+    margin-left: 8px;
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 600;
+  }
+</style>
+
+<style global>
+  @keyframes wave {
+    from { opacity: 0.6; transform: scale(1); }
+    to { opacity: 0; transform: scale(3.4); }
+  }
+</style>

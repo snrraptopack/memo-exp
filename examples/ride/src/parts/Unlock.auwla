@@ -1,0 +1,131 @@
+import { bike } from '../bike';
+import { Icon } from './Icon.auwla';
+
+/** How far the knob can go, in pixels: the track, without the knob and the room around it. */
+const ROOM = 114;
+
+/** Slide the knob to the other side to unlock the bike, and back to lock it. */
+export function Unlock() {
+  /** Where the knob is, and where on the screen the finger would have been with the knob at its start. */
+  let at = bike.unlocked ? ROOM : 0;
+  let start = 0;
+  let held = false;
+
+  function grab(event: PointerEvent & { currentTarget: HTMLElement }) {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    held = true;
+    start = event.clientX - at;
+  }
+
+  /** Past the middle it goes on to that side by itself. */
+  function letGo() {
+    held = false;
+    turn(at > ROOM / 2);
+  }
+
+  function turn(unlocked: boolean) {
+    if (unlocked !== bike.unlocked) {
+      navigator.vibrate?.(unlocked ? [12, 50, 22] : 18);
+    }
+    bike.unlocked = unlocked;
+    at = unlocked ? ROOM : 0;
+  }
+
+  return (
+    <div class="track">
+      <div class="dots">
+        for (const dot of [0, 1, 2, 3]) {
+          <span key={dot} class="dot" style="width: {3 + dot * 1.5}px; height: {3 + dot * 1.5}px; opacity: {at > 30 + dot * 20 ? 0 : 1};" />
+        }
+      </div>
+      <span class="end {at > ROOM - 30 ? 'covered' : ''}"><Icon name="open" size={19} /></span>
+      <span class="end first {at < 30 ? 'covered' : ''}"><Icon name="lock" size={19} /></span>
+      <button
+        type="button"
+        class="knob {held ? '' : 'free'}"
+        role="switch"
+        aria-label="Unlock the bike"
+        aria-checked={bike.unlocked}
+        style="transform: translateX({at}px);"
+        @pointerdown.left=grab
+        @pointermove.if(held)={at = Math.max(0, Math.min(ROOM, $event.clientX - start))}
+        @pointerup.if(held)={letGo()}
+        @pointercancel.if(held)={letGo()}
+        @keydown.right.prevent={turn(true)}
+        @keydown.left.prevent={turn(false)}
+        @keydown.enter.prevent={turn(!bike.unlocked)}
+        @keydown.space.prevent={turn(!bike.unlocked)}
+      >
+        <Icon name={at > ROOM / 2 ? 'open' : 'lock'} size={20} />
+      </button>
+    </div>
+  );
+}
+
+<style>
+  .track {
+    position: relative;
+    width: 178px;
+    height: 64px;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background-color: var(--glass);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+
+  .knob {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 999px;
+    color: var(--ink);
+    background-color: var(--raised);
+    box-shadow: 0px 4px 14px rgba(20, 24, 40, 0.14);
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .knob.free {
+    transition: transform 260ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  .dots {
+    position: absolute;
+    left: 66px;
+    top: 0px;
+    bottom: 0px;
+    width: 56px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .dot {
+    border-radius: 999px;
+    background-color: var(--raised);
+    transition: opacity 160ms ease;
+  }
+
+  .end {
+    position: absolute;
+    right: 21px;
+    top: 21px;
+    display: flex;
+    color: var(--ink);
+    transition: opacity 160ms ease;
+  }
+
+  .end.first {
+    right: auto;
+    left: 21px;
+  }
+
+  .end.covered {
+    opacity: 0;
+  }
+</style>

@@ -1,0 +1,57 @@
+import { Icon } from './Icon.auwla';
+
+/** The three pages, in a pill that floats over them. The one shown has a light around it (`aria-current`). */
+export function TabBar() {
+  return (
+    <nav class="place" aria-label="Pages">
+      <div class="bar">
+        <a class="tab" route-to="/" aria-label="Home"><Icon name="home" size={23} filled /></a>
+        <a class="tab" route-to="/bike" aria-label="The bike"><Icon name="bike" size={25} /></a>
+        <a class="tab" route-to="/map" aria-label="Map"><Icon name="map" size={23} /></a>
+      </div>
+    </nav>
+  );
+}
+
+<style>
+  .place {
+    position: absolute;
+    left: 0px;
+    right: 0px;
+    bottom: calc(env(safe-area-inset-bottom) + 14px);
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  .bar {
+    display: flex;
+    flex-direction: row;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background-color: var(--bar);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    box-shadow: 0px 10px 30px rgba(20, 24, 40, 0.1);
+    pointer-events: auto;
+  }
+
+  .tab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 74px;
+    height: 54px;
+    border-radius: 27px;
+    color: var(--ink);
+    text-decoration: none;
+    transition: background-color 220ms ease, box-shadow 220ms ease;
+  }
+
+  .tab[aria-current="page"] {
+    background-color: var(--raised);
+    box-shadow: 0px 0px 14px var(--halo);
+  }
+</style>

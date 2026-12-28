@@ -78,6 +78,8 @@ of its own.
 - [Parts](../examples/parts/README.md): icons, swiped pages, a sheet, pull to refresh, blur, a film and a web page, on
   one screen.
 - [Pocket](../examples/pocket/README.md): a button for each phone feature.
+- [Ride](../examples/ride/README.md): an app for an e-bike, with a knob to slide, a map and a drawing that moves. It uses `bind`
+  and event modifiers throughout.
 
 Writing one of these pages? See [Adding a page](./adding-a-page.md).
 Found a bug in Auwla itself? It goes in [Bugs in core Auwla](./auwla-bugs.md).

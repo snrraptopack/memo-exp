@@ -1,0 +1,29 @@
+import { Controls } from '../parts/Controls.auwla';
+import { Hero } from '../parts/Hero.auwla';
+import { Modes } from '../parts/Modes.auwla';
+import { Usage } from '../parts/Usage.auwla';
+import { Welcome } from '../parts/Welcome.auwla';
+
+/** The bike at a glance: its battery, its lock, today's way and how to ride on. */
+export function HomePage() {
+  return (
+    <div class="page">
+      <Welcome />
+      <Hero />
+      <div class="cards">
+        <Usage />
+        <Controls />
+      </div>
+      <Modes />
+    </div>
+  );
+}
+
+<style>
+  .cards {
+    display: flex;
+    flex-direction: row;
+    flex-shrink: 0;
+    margin-top: 18px;
+  }
+</style>

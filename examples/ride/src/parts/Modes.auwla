@@ -1,0 +1,82 @@
+import { bike, type Mode } from '../bike';
+import { Icon, type IconName } from './Icon.auwla';
+
+const MODES: readonly { readonly mode: Mode; readonly name: string; readonly icon: IconName }[] = [
+  { mode: 'pedals', name: 'Pedals', icon: 'pedals' },
+  { mode: 'eco', name: 'Eco', icon: 'leaf' },
+  { mode: 'performance', name: 'Performance', icon: 'bolt' },
+];
+
+/** Three ways to ride, of which one is on. The light part slides to it. */
+export function Modes() {
+  const place = MODES.findIndex(({ mode }) => mode === bike.mode);
+
+  return (
+    <div class="modes" role="radiogroup" aria-label="How to ride">
+      <div class="on-it" style="transform: translateX({place * 100}%);" />
+      for (const { mode, name, icon } of MODES) {
+        <label key={mode} class="mode {bike.mode === mode ? 'picked' : ''}">
+          <input class="hidden" type="radio" name="mode" value={mode} bind={bike.mode} />
+          <Icon name={icon} size={20} />
+          <span class="name">name</span>
+        </label>
+      }
+    </div>
+  );
+}
+
+<style>
+  .modes {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    flex-shrink: 0;
+    height: 74px;
+    margin-top: 10px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background-color: var(--glass);
+  }
+
+  .on-it {
+    position: absolute;
+    left: 4px;
+    top: 4px;
+    bottom: 4px;
+    width: calc((100% - 8px) / 3);
+    border-radius: 999px;
+    background-color: var(--raised);
+    box-shadow: 0px 3px 12px rgba(20, 24, 40, 0.1);
+    transition: transform 300ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  .mode {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    color: var(--soft);
+    cursor: pointer;
+    transition: color 200ms ease;
+  }
+
+  .mode.picked { color: var(--ink); }
+
+  /* There for a keyboard and a screen reader. */
+  .hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0px;
+    opacity: 0;
+  }
+
+  .name {
+    margin-top: 5px;
+    font-size: 14px;
+    line-height: 18px;
+  }
+</style>

@@ -1,0 +1,105 @@
+import { today, type Mode } from '../bike';
+import { Icon, type IconName } from './Icon.auwla';
+
+const ICONS: Record<Mode, IconName> = { performance: 'bolt', eco: 'leaf', pedals: 'pedals' };
+
+/** The longest bar, in pixels. */
+const LONGEST = 66;
+const FARTHEST = Math.max(...today.map(({ km }) => km));
+
+/** How far the bike went today. Press a bar to see that way of riding by itself. */
+export function Usage() {
+  let picked: Mode | undefined;
+
+  const shown = today.filter(({ mode }) => picked === undefined || mode === picked);
+  const km = shown.reduce((sum, way) => sum + way.km, 0);
+  const minutes = shown.reduce((sum, way) => sum + way.minutes, 0);
+
+  return (
+    <section class="card" aria-label="Usage today" @click.outside={picked = undefined}>
+      <h2 class="title">picked === undefined ? 'Usage today' : today.find(({ mode }) => mode === picked)?.name</h2>
+      <div class="bars">
+        for (const { mode, name, km: far } of today) {
+          <button
+            key={mode}
+            type="button"
+            class="bar of-{mode} {picked !== undefined && picked !== mode ? 'faded' : ''}"
+            style="width: {Math.round((far / FARTHEST) * LONGEST)}px;"
+            aria-label="{name}: {far} km"
+            aria-pressed={picked === mode}
+            @click={picked = picked === mode ? undefined : mode}
+          >
+            <Icon name={ICONS[mode]} size={12} filled />
+          </button>
+        }
+      </div>
+      <div class="sums">
+        <span class="far">"{km} km"</span>
+        <span class="time">"{Math.floor(minutes / 60)}h {minutes % 60}m"</span>
+      </div>
+    </section>
+  );
+}
+
+<style>
+  .card {
+    position: relative;
+    flex: 1;
+    height: 136px;
+    border: 1px solid var(--line);
+    border-radius: 32px;
+    background-color: var(--glass);
+  }
+
+  .title {
+    margin: 17px 0px 0px 20px;
+    font-size: 14px;
+    line-height: 18px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  /* They come out of the card's edge, where that is straight. */
+  .bars {
+    position: absolute;
+    left: 0px;
+    top: 49px;
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    height: 20px;
+    padding-right: 7px;
+    color: #ffffff;
+    transition: opacity 160ms ease;
+  }
+
+  .faded { opacity: 0.25; }
+  .of-performance { background-color: var(--accent); }
+  .of-eco { background-color: #1b1c20; }
+  .of-pedals { background-color: #84878d; }
+
+  .sums {
+    position: absolute;
+    right: 18px;
+    bottom: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  .far {
+    font-size: 30px;
+    line-height: 36px;
+    letter-spacing: -1px;
+    color: var(--ink);
+  }
+
+  .time {
+    font-size: 17px;
+    line-height: 23px;
+    color: var(--soft);
+  }
+</style>

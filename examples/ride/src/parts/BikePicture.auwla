@@ -1,0 +1,143 @@
+/** The lines from the middle of a wheel to its rim, as one path. */
+function spokes(x: number, y: number, rx: number, ry: number): string {
+  const lines: string[] = [];
+  for (let spoke = 0; spoke < 20; spoke++) {
+    const angle = (spoke * Math.PI) / 10;
+    // They cross each other near the middle, as real ones do.
+    const start = angle + (spoke % 2 === 0 ? 0.9 : -0.9);
+    lines.push(`M${(x + 9 * Math.cos(start)).toFixed(1)} ${(y + 10 * Math.sin(start)).toFixed(1)}L${(x + rx * Math.cos(angle)).toFixed(1)} ${(y + ry * Math.sin(angle)).toFixed(1)}`);
+  }
+  return lines.join('');
+}
+
+/** A wheel seen a little from the side, so it is an oval. */
+function Wheel({ x, y, rx, ry }: { x: number; y: number; rx: number; ry: number }) {
+  return (
+    <g fill="none">
+      // The knobs of the tyre stand out from it.
+      <ellipse cx={x} cy={y} rx={rx + 2} ry={ry + 2} stroke="#1b1c1f" stroke-width="20" stroke-dasharray="6 3.5" />
+      <ellipse cx={x} cy={y} rx={rx} ry={ry} stroke="#131417" stroke-width="18" />
+      <ellipse cx={x} cy={y} rx={rx - 3} ry={ry - 3} stroke="#3c3f45" stroke-width="2" />
+      <ellipse cx={x} cy={y} rx={rx - 11} ry={ry - 11} stroke="#8d9299" stroke-width="5" />
+      <ellipse cx={x} cy={y} rx={rx - 14} ry={ry - 14} stroke="#dfe2e6" stroke-width="2" />
+      <path d={spokes(x, y, rx - 14, ry - 14)} stroke="#a5abb3" stroke-width="1.200" />
+      <ellipse cx={x} cy={y} rx="25" ry="28" stroke="#b9bec5" stroke-width="4" stroke-dasharray="9 4" />
+      <ellipse cx={x} cy={y} rx="12" ry="13" fill="#202226" />
+      <ellipse cx={x} cy={y} rx="4.500" ry="5" fill="#8d9299" />
+    </g>
+  );
+}
+
+/** The bike, drawn by hand. Its lamp shines when `lit`. */
+export function BikePicture({ lit }: { lit: boolean }) {
+  return (
+    <svg class="bike" viewBox="0 0 600 510" role="img" aria-label="An electric bike">
+      <defs>
+        <linearGradient id="paint" x1="0" y1="0" x2="0.4" y2="1">
+          <stop offset="0" stop-color="#ffffff" />
+          <stop offset="0.6" stop-color="#eceef1" />
+          <stop offset="1" stop-color="#b9bec6" />
+        </linearGradient>
+        <linearGradient id="pack" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#565a63" />
+          <stop offset="1" stop-color="#23252a" />
+        </linearGradient>
+        <linearGradient id="glow" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#ff7a4d" />
+          <stop offset="1" stop-color="#e23d16" />
+        </linearGradient>
+        <radialGradient id="shade">
+          <stop offset="0" stop-color="#000000" stop-opacity="0.28" />
+          <stop offset="1" stop-color="#000000" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+
+      // Where it stands.
+      <ellipse cx="104" cy="488" rx="92" ry="10" fill="url(#shade)" opacity="0.5" />
+      <ellipse cx="462" cy="496" rx="118" ry="13" fill="url(#shade)" />
+
+      <Wheel x={102} y={388} rx={78} ry={90} />
+      <Wheel x={462} y={374} rx={100} ry={114} />
+
+      // The motor in the rear wheel, and the chain to it.
+      <ellipse cx="102" cy="388" rx="24" ry="26" fill="#2a2c31" />
+      <ellipse cx="102" cy="388" rx="13" ry="14" fill="#4a4d55" />
+      <path d="M102 372L246 338M102 404L246 376" fill="none" stroke="#5d6169" stroke-width="3" />
+
+      // The mudguards.
+      <path class="tube" d="M10 372A95 108 0 0 1 176 312" fill="none" stroke-width="9" stroke-linecap="round" />
+      <path class="tube" d="M352 318A120 134 0 0 1 532 268" fill="none" stroke-width="10" stroke-linecap="round" />
+
+      // The battery hangs under the frame.
+      <path d="M372 172L364 238Q360 266 342 292L300 352Q290 366 272 366L240 360L206 300L222 250z" fill="url(#pack)" />
+      <path d="M365 232Q360 266 342 292L300 352Q290 366 272 366L258 363L322 262z" fill="url(#glow)" />
+      <path d="M240 292L300 254" fill="none" stroke="#6b6f78" stroke-width="3" stroke-linecap="round" />
+
+      // The frame, from the bars to the rear wheel.
+      <path d="M340 88L374 96L396 166L364 184L226 262Q206 274 192 292L112 396L90 384L134 300L170 222Q178 204 196 192z" fill="url(#paint)" />
+      <path d="M340 88L196 192Q178 204 170 222L134 300" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" />
+      <path d="M134 300L90 384L112 396L192 292Q200 281 210 272L186 262z" fill="#5a5e67" />
+      <path d="M296 158L342 126" fill="none" stroke="url(#glow)" stroke-width="13" stroke-linecap="round" />
+      for (const dot of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
+        <circle key={dot} cx={214 + (dot % 3) * 11 + Math.floor(dot / 3) * 3} cy={208 + Math.floor(dot / 3) * 10 - (dot % 3) * 6} r="2.600" fill="#7c8189" />
+      }
+
+      // The seat.
+      <path d="M194 208L170 136" fill="none" stroke="#17181b" stroke-width="13" stroke-linecap="round" />
+      <path d="M96 116Q128 102 168 112Q200 116 222 124Q226 130 214 134Q184 134 164 142Q130 150 108 142Q90 132 96 116z" fill="#1b1c20" />
+      <path d="M104 118Q134 108 168 117" fill="none" stroke="#4a4d55" stroke-width="3" stroke-linecap="round" />
+
+      // The pedals.
+      <path d="M250 356L214 322" fill="none" stroke="#1b1c20" stroke-width="9" stroke-linecap="round" />
+      <path d="M194 318L230 314" fill="none" stroke="#2a2c31" stroke-width="10" stroke-linecap="round" />
+      <circle cx="250" cy="356" r="27" fill="none" stroke="#1b1c20" stroke-width="6" stroke-dasharray="5 2" />
+      <circle cx="250" cy="356" r="19" fill="#34373d" />
+      <path d="M250 356L288 392" fill="none" stroke="#8d9299" stroke-width="10" stroke-linecap="round" />
+      <path d="M270 398L310 394" fill="none" stroke="#1b1c20" stroke-width="11" stroke-linecap="round" />
+      <circle cx="250" cy="356" r="7" fill="#b9bec5" />
+
+      // The fork.
+      <path class="tube" d="M372 100L396 166" fill="none" stroke-width="22" stroke-linecap="round" />
+      <path d="M404 176L432 262M388 182L412 258" fill="none" stroke="#c7ccd2" stroke-width="10" />
+      <path class="tube" d="M428 250L466 376M408 246L434 330" fill="none" stroke-width="17" stroke-linecap="round" />
+      <path class="tube" d="M378 176L420 166" fill="none" stroke-width="16" stroke-linecap="round" />
+      <path d="M432 262L462 362" fill="none" stroke="#4a4d55" stroke-width="3" stroke-linecap="round" />
+
+      // The bars.
+      <path class="tube" d="M358 96L350 66" fill="none" stroke-width="16" stroke-linecap="round" />
+      <path class="tube" d="M288 54Q330 52 350 66Q390 84 446 80" fill="none" stroke-width="9" stroke-linecap="round" />
+      <path d="M252 50L294 55" fill="none" stroke="#131417" stroke-width="16" stroke-linecap="round" />
+      <path d="M262 51L272 52" fill="none" stroke="#f0512d" stroke-width="16" />
+      <path d="M438 80L470 84" fill="none" stroke="#131417" stroke-width="14" stroke-linecap="round" />
+      <path d="M446 81L454 82" fill="none" stroke="#f0512d" stroke-width="14" />
+      <path class="tube" d="M300 60Q292 78 272 84M430 86Q432 100 450 106" fill="none" stroke-width="4" stroke-linecap="round" />
+
+      // The phone on the bars.
+      <path d="M350 12L382 22Q386 24 385 28L374 62Q372 66 368 65L338 55Q334 53 335 49L345 15Q347 11 350 12z" fill="#131417" />
+      <path d="M351 18L379 27L369 59L341 50z" fill="#31456b" />
+      <path d="M352 34L366 39M349 42L359 45" fill="none" stroke="#a9c4ff" stroke-width="3" stroke-linecap="round" />
+
+      // The lamp.
+      <path d="M384 92L410 100Q416 102 415 108L412 120Q410 126 404 125L378 118z" fill="#1b1c20" />
+      <ellipse cx="411" cy="112" rx="6" ry="12" fill={lit ? '#ffffff' : '#7c8189'} />
+    </svg>
+  );
+}
+
+<style>
+  /* Over what stands behind it. */
+  .bike {
+    position: relative;
+    display: block;
+    width: 100%;
+  }
+
+  .tube {
+    stroke: #1b1c20;
+  }
+
+  /* Black tubes are not to be seen at night. */
+  @media (prefers-color-scheme: dark) {
+    .tube { stroke: #454953; }
+  }
+</style>
