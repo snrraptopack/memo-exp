@@ -1037,7 +1037,7 @@ recoveryHooks.hasPendingMutations = (kernelState?: KernelState): boolean => {
   return state !== undefined && (state.pending.size > 0 || state.compiled.length > 0);
 };
 recoveryHooks.restoreEmptyMutations = (): void => {
-  const state = peekExtensionStore<MutationStore>('aw:mutations');
+  const state = getActiveApplicationRuntime().state.mutations as MutationStore | undefined;
   if (state === undefined) return;
   for (const reference of state.pending) recoverObservation(state, reference);
   closeAbove(state.compiled, 0);
@@ -1243,57 +1243,18 @@ function checkTouchable(): void {
   }
 }
 
-/**
- * When the touchable registry is small, checking it directly is O(touchable) and avoids
- * touching large non-touchable component graphs (such as 10k local rows alongside one SDK).
- * Once the registry grows past this threshold in a mounted app, checking only touchable
- * objects reachable from live roots avoids scanning unmounted/cached datasets.
- */
 const SMALL_TOUCHABLE_LIMIT = 64;
 
 function hasLiveRoots(): boolean {
   if (sharedRoots.size > 0) return true;
-  for (let index = 0; index < liveRuntimes.length; index++) {
-    const store = liveRuntimes[index]!.state.extensions.get('aw:mutation-roots') as RootStore | undefined;
-    if (store !== undefined && store.entities.size > 0) return true;
-  }
-  return false;
-}
-
-/**
- * Walk `rootValue` once with `seen`, comparing every reachable touchable object against its
- * baseline in a single descriptor pass. Non-touchable containers are still traversed so a
- * touchable child held inside a local wrapper is checked.
- */
-function checkReachableTouchables(rootValue: unknown, seen: Set<object>, changed: Set<object>): void {
-  const visit = (value: unknown): void => {
-    if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return;
-    const target = proxyTargets.get(value);
-    if (target !== undefined) {
-      visit(target);
-      return;
-    }
-    if (seen.has(value)) return;
-    if (isRefNode(value) || isHandle(value) || hostObject(value)) return;
-    seen.add(value);
-    const prior = baselines.get(value);
-    if (prior !== undefined) {
-      checkBaseline(value, prior, changed, visit);
-      return;
-    }
-    if (value instanceof WeakMap || value instanceof WeakSet) return;
-    descendInto(value, visit);
-  };
-  visit(rootValue);
+  return liveRuntimes.some((runtime) => ((runtime.state.extensions.get('aw:mutation-roots') as RootStore | undefined)?.entities.size ?? 0) > 0);
 }
 
 /** The touchable objects whose contents differ from their snapshots, which now follow them. */
 function changedTouchable(): Set<object> {
   const sourceValues: unknown[] = [];
-  for (let index = 0; index < foreignSources.length; index++) {
-    const values = foreignSources[index]!();
-    for (let item = 0; item < values.length; item++) {
-      const value = values[item];
+  for (const read of foreignSources) {
+    for (const value of read()) {
       makeTouchable(value);
       sourceValues.push(value);
     }
@@ -1302,54 +1263,41 @@ function changedTouchable(): Set<object> {
   if (touchable.size <= SMALL_TOUCHABLE_LIMIT || !hasLiveRoots()) {
     for (const reference of touchable) {
       const object = reference.deref();
-      if (object === undefined) {
-        touchable.delete(reference);
-        continue;
-      }
-      checkBaseline(object, baselines.get(object)!, changed, null);
+      if (object === undefined) touchable.delete(reference);
+      else checkBaseline(object, baselines.get(object)!, changed, null);
     }
   } else {
     const seen = new Set<object>();
-    for (let index = 0; index < liveRuntimes.length; index++) {
-      const runtime = liveRuntimes[index]!;
+    const visit = (value: unknown): void => {
+      if (!isObject(value)) return;
+      const target = proxyTargets.get(value);
+      if (target !== undefined) return visit(target);
+      if (seen.has(value) || isRefNode(value) || isHandle(value) || hostObject(value)) return;
+      seen.add(value);
+      const prior = baselines.get(value);
+      if (prior !== undefined) checkBaseline(value, prior, changed, visit);
+      else if (!(value instanceof WeakMap || value instanceof WeakSet)) descendInto(value, visit);
+    };
+    for (const runtime of liveRuntimes) {
       const store = runtime.state.extensions.get('aw:mutation-roots') as RootStore | undefined;
       if (store !== undefined) {
         for (const slots of store.entities.values()) {
-          for (let s = 0; s < slots.length; s++) {
-            const root = slots[s]!.root;
-            if (root !== null) checkReachableTouchables(readRoot(root), seen, changed);
-          }
+          for (const slot of slots) if (slot.root !== null) visit(readRoot(slot.root));
         }
       }
       const mutations = runtime.state.mutations as MutationStore | undefined;
       if (mutations !== undefined) {
-        const calls = mutations.compiled;
-        for (let c = 0; c < calls.length; c++) {
-          const reads = calls[c]!.reads;
-          for (let r = 0; r < reads.length; r++) {
-            checkReachableTouchables(untracked(reads[r]!), seen, changed);
-          }
+        for (const call of mutations.compiled) {
+          for (const read of call.reads) visit(untracked(read));
         }
       }
     }
     for (const reference of sharedRoots) {
       const owner = reference.deref();
-      if (owner === undefined) {
-        sharedRoots.delete(reference);
-        continue;
-      }
-      const shared = rootsOfShared.get(owner);
-      if (shared !== undefined) {
-        for (let r = 0; r < shared.length; r++) {
-          checkReachableTouchables(readRoot(shared[r]!), seen, changed);
-        }
-      }
+      if (owner === undefined) sharedRoots.delete(reference);
+      else for (const root of rootsOfShared.get(owner) ?? []) visit(readRoot(root));
     }
-    if (shownOwners.size > 0) {
-      for (let index = 0; index < sourceValues.length; index++) {
-        checkReachableTouchables(sourceValues[index], seen, changed);
-      }
-    }
+    if (shownOwners.size > 0) for (const value of sourceValues) visit(value);
   }
   for (const object of changed) makeTouchable(object);
   return changed;

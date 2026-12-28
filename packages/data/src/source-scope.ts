@@ -6,7 +6,7 @@ import type { ResolvedValue } from './types';
 
 interface SourceOwner {
   readonly id: string | null;
-  readonly sources: WeakSet<object>;
+  sources: WeakSet<object> | null;
   readonly bindings: Map<string, RetainedSource>;
 }
 
@@ -25,7 +25,7 @@ function entityOwners(): Map<string, SourceOwner> {
 /** Helpers and factories inherit the component that actually invoked them. */
 export function ownSourceFrame(frame: BuildFrame, owner: string | null): void {
   if (!owners.has(frame.owner)) {
-    const created: SourceOwner = { id: owner, sources: new WeakSet(), bindings: new Map() };
+    const created: SourceOwner = { id: owner, sources: null, bindings: new Map() };
 
     owners.set(frame.owner, created);
 
@@ -136,9 +136,12 @@ export function claimCreatedSource(value: unknown, fallback?: string): void {
       continue;
     }
 
-    if (owner.id !== null && !owner.sources.has(value as object)) {
-      owner.sources.add(value as object);
-      ownCleanup(owner.id, ownResolvedValue(value as ResolvedValue<unknown>));
+    if (owner.id !== null) {
+      const sources = owner.sources ??= new WeakSet();
+      if (!sources.has(value as object)) {
+        sources.add(value as object);
+        ownCleanup(owner.id, ownResolvedValue(value as ResolvedValue<unknown>));
+      }
     }
 
     return;
@@ -146,9 +149,12 @@ export function claimCreatedSource(value: unknown, fallback?: string): void {
 
   const owner = fallback === undefined ? undefined : entityOwners().get(fallback);
 
-  if (owner !== undefined && !owner.sources.has(value as object)) {
-    owner.sources.add(value as object);
-    ownCleanup(owner.id!, ownResolvedValue(value as ResolvedValue<unknown>));
+  if (owner !== undefined) {
+    const sources = owner.sources ??= new WeakSet();
+    if (!sources.has(value as object)) {
+      sources.add(value as object);
+      ownCleanup(owner.id!, ownResolvedValue(value as ResolvedValue<unknown>));
+    }
   }
 }
 
@@ -158,7 +164,7 @@ export function describeSourceValue(key: string, create: () => unknown): ModuleS
     const scope = createBuildScope();
     const frame = scope.enter();
 
-    owners.set(frame.owner, { id: null, sources: new WeakSet(), bindings: new Map() });
+    owners.set(frame.owner, { id: null, sources: null, bindings: new Map() });
 
     return scope.finish(frame, create()) as ResolvedValue<unknown>;
   });

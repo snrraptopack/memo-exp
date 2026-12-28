@@ -53,6 +53,7 @@ import {
   Cancellation,
   dataRuntimeWaits,
   followDataRuntimeSources,
+  markRequestDataRuntime,
   nextDataRuntimeSettlement,
   restoreServerForm,
   runWithLazyDataRuntime,
@@ -137,9 +138,9 @@ export class RenderSession {
   };
 
   private readonly dataLazy: LazyDataRuntime = {
-    peek: () => this._dataRuntime,
     get: () => {
       if (this._dataRuntime === null) {
+        this.applicationRuntime.state.hasRequestData = true;
         // Relative targets stay relative: the request's own fetch (serve()'s
         // in-memory dispatch, or the caller's) resolves them against the request.
         // Without `baseURL: null` a process-wide `location`, from a DOM shim or
@@ -148,6 +149,7 @@ export class RenderSession {
           baseURL: null,
           ...(this.options.fetch === undefined ? {} : { fetch: this.options.fetch }),
         });
+        markRequestDataRuntime(this._dataRuntime);
       }
       return this._dataRuntime;
     },

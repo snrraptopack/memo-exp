@@ -763,6 +763,19 @@ export function createRowList(
   ): boolean {
     const reuseNow = reuse !== null ? reuse.time() : -1;
     const minLen = length < previous.length ? length : previous.length;
+    const rowUnchanged = (row: Row, item: unknown, idx: number): -1 | 0 | 1 => {
+      if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, idx, indexed)) return 0;
+      if (reuse !== null) {
+        const k = checkSameKey(row, item, idx, stamp, canRoute && row.time === reuseNow);
+        if (k !== 1) return k;
+        if (!(row.time === reuseNow && row.comp === null && writeEpoch() === startEpoch) && !reuseClean(row, item, reuse)) {
+          return pass !== stamp || disposed ? -1 : 0;
+        }
+      } else if (!itemKept(item, unedited, record, predicate, startEpoch)) {
+        return pass !== stamp || disposed ? -1 : 0;
+      }
+      return pass !== stamp || disposed ? -1 : 1;
+    };
     let prefix = 0;
     while (prefix < minLen) {
       if (!dense) {
@@ -772,21 +785,9 @@ export function createRowList(
       }
       const item = array[prefix];
       if (pass !== stamp || disposed) return true;
-      const row = previous[prefix]!;
-      if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, prefix, indexed)) break;
-      if (reuse !== null) {
-        const k = checkSameKey(row, item, prefix, stamp, canRoute && row.time === reuseNow);
-        if (k === -1) return true;
-        if (k === 0) break;
-        if (!(row.time === reuseNow && row.comp === null && writeEpoch() === startEpoch) && !reuseClean(row, item, reuse)) {
-          if (pass !== stamp || disposed) return true;
-          break;
-        }
-      } else if (!itemKept(item, unedited, record, predicate, startEpoch)) {
-        if (pass !== stamp || disposed) return true;
-        break;
-      }
-      if (pass !== stamp || disposed) return true;
+      const ok = rowUnchanged(previous[prefix]!, item, prefix);
+      if (ok === -1) return true;
+      if (ok === 0) break;
       prefix++;
     }
     let suffix = 0;
@@ -800,21 +801,9 @@ export function createRowList(
       }
       const item = array[nextIdx];
       if (pass !== stamp || disposed) return true;
-      const row = previous[prevIdx]!;
-      if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, nextIdx, indexed)) break;
-      if (reuse !== null) {
-        const k = checkSameKey(row, item, nextIdx, stamp, canRoute && row.time === reuseNow);
-        if (k === -1) return true;
-        if (k === 0) break;
-        if (!(row.time === reuseNow && row.comp === null && writeEpoch() === startEpoch) && !reuseClean(row, item, reuse)) {
-          if (pass !== stamp || disposed) return true;
-          break;
-        }
-      } else if (!itemKept(item, unedited, record, predicate, startEpoch)) {
-        if (pass !== stamp || disposed) return true;
-        break;
-      }
-      if (pass !== stamp || disposed) return true;
+      const ok = rowUnchanged(previous[prevIdx]!, item, nextIdx);
+      if (ok === -1) return true;
+      if (ok === 0) break;
       suffix++;
     }
 

@@ -1,4 +1,4 @@
-import { noteActiveProviderRuntime, noteProviderRegistration, releaseActiveProviderRuntime } from './active-runtime';
+import { noteProviderRegistration } from './active-runtime';
 
 /** One lifetime and settlement coordinator for the providers used by a runtime. */
 export interface DataRuntimeProvider {
@@ -22,7 +22,6 @@ interface Lifetime {
   listeners: Set<() => void>;
   /** Told each request a provider starts (`DataRuntimeProvider.started`). */
   followers: Set<(work: Promise<unknown>) => void>;
-  counted: boolean;
 }
 
 const lifetimes = new WeakMap<object, Lifetime>();
@@ -30,7 +29,7 @@ const lifetimes = new WeakMap<object, Lifetime>();
 function lifetime(runtime: object): Lifetime {
   let current = lifetimes.get(runtime);
   if (current === undefined) {
-    current = { providers: new Set(), disposers: new Set(), progress: false, listeners: new Set(), followers: new Set(), counted: false };
+    current = { providers: new Set(), disposers: new Set(), progress: false, listeners: new Set(), followers: new Set() };
     lifetimes.set(runtime, current);
   }
   return current;
@@ -43,13 +42,8 @@ export function notifyDataRuntimeProgress(runtime: object): void {
 }
 
 export function registerDataRuntimeProvider(runtime: object, provider: DataRuntimeProvider): void {
-  noteProviderRegistration();
-  const current = lifetime(runtime);
-  if (!current.counted) {
-    current.counted = true;
-    noteActiveProviderRuntime();
-  }
-  const { providers, followers } = current;
+  noteProviderRegistration(runtime);
+  const { providers, followers } = lifetime(runtime);
   providers.add(provider);
   provider.started = (work) => {
     for (const follow of followers) follow(work);
@@ -67,10 +61,6 @@ export function clearDataRuntimeSources(runtime: object): void {
   for (const provider of current.providers) provider.clear();
   for (const dispose of current.disposers) dispose();
   current.disposers.clear();
-  if (current.counted) {
-    current.counted = false;
-    releaseActiveProviderRuntime();
-  }
 }
 
 /**

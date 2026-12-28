@@ -4,7 +4,7 @@ import {
   createPresentationValue,
   currentBuildFrame,
   getActiveApplicationRuntime,
-  markHandle,
+  HANDLE,
   publishVersions,
   toPresentationError,
   trackRead,
@@ -24,7 +24,7 @@ import {
   UnresolvedDataReadError,
 } from './transparent';
 import type { ResolvedValue, ResourceSnapshot } from './types';
-import { hasActiveDataSources } from './active-runtime';
+import { hasExternalDataSources } from './active-runtime';
 import { hasModuleSources } from './transparent-module';
 import { claimCreatedSource, currentSourceFrame, isSourceComputation } from './source-scope';
 
@@ -47,9 +47,8 @@ export function mergeSourcePresentation(inherited: SourcePresentation = {}, loca
 
 /** The compiler keeps this result outside authored computations until they can run. */
 export class WaitingSourceInputs {
-  constructor(readonly sources: readonly ResolvedValue<unknown>[]) {
-    markHandle(this);
-  }
+  readonly [HANDLE] = true;
+  constructor(readonly sources: readonly ResolvedValue<unknown>[]) {}
 }
 
 const replacements = new WeakSet<object>();
@@ -99,16 +98,18 @@ function surroundingEvaluation(): SourceEvaluation | undefined {
   return undefined;
 }
 
-export function beginSourceEvaluation(): SourceEvaluation | undefined {
-  const top = currentSourceFrame();
-  if (top === null) return undefined;
-
+function beginSourceEvaluationFrom(top: BuildFrame): SourceEvaluation {
   const around = top as EvaluationFrame;
   const evaluation = around[SPARE] ?? new SourceEvaluation();
 
   around[SPARE] = undefined;
 
   return evaluation.open();
+}
+
+export function beginSourceEvaluation(): SourceEvaluation | undefined {
+  const top = currentSourceFrame();
+  return top === null ? undefined : beginSourceEvaluationFrom(top);
 }
 
 export function recordSourceWaiting(value: WaitingSourceInputs): void {
@@ -377,26 +378,22 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
 
 /** A pending initializer and a resolved undefined have different readiness. */
 export function whenSourceInputs<T>(readInputs: () => readonly unknown[], compute: () => T): T | WaitingSourceInputs {
+  const top = currentSourceFrame();
+  if (top === null) {
+    return compute();
+  }
+
   // Fast path: when no module, external, or current-request data source exists yet,
-  // no input can be a source handle or WaitingSourceInputs marker. Still run inside
-  // `computeOrWait` (zero-allocation on the happy path) so an inline `$read`/`$fetch`
-  // created and read inside `compute` still suspends and restores scopes cleanly.
-  if (!hasModuleSources() && !hasActiveDataSources()) {
-    const frame = currentSourceFrame();
-    if (frame === null) {
-      return compute();
-    }
-    return computeOrWait(compute, frame);
+  // no input can be a source handle or WaitingSourceInputs marker. Uses `top.store.runtime`
+  // directly so checking costs zero extra AsyncLocalStorage lookups under concurrency.
+  if (!hasModuleSources() && !hasExternalDataSources() && top.store.runtime?.state.hasRequestData !== true) {
+    return computeOrWait(compute, top);
   }
 
   // Unknown callers may invoke an authored callback immediately. A blocked
   // callback result belongs to that computation; registering it invokes none.
   // Build frames supply exception recovery without wrapping authored code.
-  const evaluation = beginSourceEvaluation();
-
-  if (evaluation === undefined) {
-    return compute();
-  }
+  const evaluation = beginSourceEvaluationFrom(top);
 
   const waiting = waitingSourceInputs(readInputs());
 
@@ -424,9 +421,6 @@ export function whenSourceInputs<T>(readInputs: () => readonly unknown[], comput
  * and catches a read this one did not name.
  */
 export function whenRowInputs<T>(readInputs: () => readonly unknown[], compute: () => T): T | WaitingSourceInputs {
-  if (!hasModuleSources() && !hasActiveDataSources()) {
-    return compute();
-  }
   const waiting = waitingSourceInputs(readInputs());
 
   if (waiting === undefined || !isSourceComputation()) {

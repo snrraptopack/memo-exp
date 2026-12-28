@@ -140,16 +140,16 @@ export function setAttributeValue(node: Element, name: string, value: unknown): 
  */
 export function setClassAttribute(node: Element, value: unknown): void {
   if (value == null || value === false) {
-    if (node.hasAttribute('class')) node.removeAttribute('class');
+    node.removeAttribute('class');
     return;
   }
   const normalized = typeof value === 'string'
     ? (value === '' ? '' : value.trim())
     : classValue(value);
   if (typeof node.className === 'string') {
-    if (node.className !== normalized) node.className = normalized;
+    node.className = normalized;
   } else {
-    if (node.getAttribute('class') !== normalized) node.setAttribute('class', normalized);
+    node.setAttribute('class', normalized);
   }
 }
 

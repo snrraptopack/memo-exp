@@ -780,17 +780,18 @@ describe('transparent resolved values', () => {
     const promise = new Promise<number>((r) => { resolve = r; });
 
     let lazyRuntime: ReturnType<typeof createDataRuntime> | null = null;
-    const lazy = {
-      get: () => (lazyRuntime ??= createDataRuntime()),
-      peek: () => lazyRuntime,
-    };
-
     const appRuntime = createApplicationRuntime('when-zero-source-fast-path', {
       mode: 'server-string',
       document: {} as never,
       effects: 'disabled',
       refs: 'disabled',
     });
+    const lazy = {
+      get: () => {
+        appRuntime.state.hasRequestData = true;
+        return (lazyRuntime ??= createDataRuntime());
+      },
+    };
 
     let resource!: ReturnType<ReturnType<typeof createDataRuntime>['$read']>;
     runWithApplicationRuntime(appRuntime, () => {

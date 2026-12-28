@@ -2208,6 +2208,7 @@ export class TextView extends TextNode {
     this.fused = null;
     this.held = null;
     this.sites = null;
+    this.scratchSites = null;
   }
 
 }

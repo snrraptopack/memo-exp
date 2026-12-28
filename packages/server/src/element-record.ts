@@ -20,16 +20,14 @@ const INVALID_ELEMENT_NAME = /[\0-\x20\x7F"'`/<> =]/u;
 const TEXT_ESCAPE = /[&<>]/;
 const ATTRIBUTE_ESCAPE = /[&"<>]/;
 
-// Most text and attribute values need no escaping; the regex engine's SIMD scan rejects clean
-// strings in one C++ call, and for strings that do match, starts a single-pass charCode scan
-// directly at the first special character instead of running 3-4 full-string `.replace()` passes.
+// Most text and attribute values need no escaping; test once in C++ SIMD before scanning
+// characters in a single pass instead of running 3-4 full-string `.replace()` passes.
 export function escapeHtml(text: string): string {
-  const match = TEXT_ESCAPE.exec(text);
-  if (match === null) return text;
+  if (!TEXT_ESCAPE.test(text)) return text;
   const len = text.length;
   let last = 0;
   let out = '';
-  for (let i = match.index; i < len; i++) {
+  for (let i = 0; i < len; i++) {
     const code = text.charCodeAt(i);
     let escaped: string;
     if (code === 38) escaped = '&amp;';
@@ -44,12 +42,11 @@ export function escapeHtml(text: string): string {
 }
 
 export function escapeAttribute(value: string): string {
-  const match = ATTRIBUTE_ESCAPE.exec(value);
-  if (match === null) return value;
+  if (!ATTRIBUTE_ESCAPE.test(value)) return value;
   const len = value.length;
   let last = 0;
   let out = '';
-  for (let i = match.index; i < len; i++) {
+  for (let i = 0; i < len; i++) {
     const code = value.charCodeAt(i);
     let escaped: string;
     if (code === 38) escaped = '&amp;';

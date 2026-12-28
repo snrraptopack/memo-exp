@@ -137,6 +137,8 @@ export interface KernelState {
   buildScope?: unknown;
   computation?: unknown;
   mutations?: unknown;
+  /** True once a request-scoped data runtime has been materialized for this application runtime. */
+  hasRequestData?: boolean;
   /** Capability descriptor selecting browser/server behavior. */
   environment: RenderEnvironment;
   /** @internal Preparation context for synchronous creation/update work. */
@@ -217,6 +219,7 @@ export function createApplicationRuntime(
         state.buildScope = undefined;
         state.computation = undefined;
         state.mutations = undefined;
+        state.hasRequestData = undefined;
         state.extensions.clear();
       });
       if (activeRuntime === runtime) {

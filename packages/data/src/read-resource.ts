@@ -1,4 +1,4 @@
-import { markHandle } from '@auwla/runtime';
+import { HANDLE } from '@auwla/runtime';
 import { RequestError } from './errors';
 import { SnapshotNotifier } from './notifications';
 import { registerDataRuntimeProvider } from './runtime-lifetime';
@@ -187,25 +187,27 @@ export function isReadResource(value: unknown): boolean {
   return typeof value === 'object' && value !== null && controllers.has(value);
 }
 
+const READ_RESOURCE_PROTO = Object.freeze({ [HANDLE]: true });
+
 export function createReadResource<T>(
   store: ReadStore,
   promise: PromiseLike<T>,
   replay?: () => PromiseLike<T>,
 ): FetchResource<T> {
   const state = new ReadController(store, promise, replay);
-  const resource = Object.freeze({
-    get data() { return state.data; },
-    get error() { return state.error; },
-    get status() { return state.status; },
-    get pending() { return state.pending; },
-    get refreshing() { return state.refreshing; },
-    refresh: () => state.refresh(),
-    abort: () => state.abort(),
-    update: (change: (current: T | undefined) => T) => state.update(change),
-    mutate: (change: (current: T | undefined) => void) => state.mutate(change),
-  }) as FetchResource<T>;
+  const resource = Object.freeze(Object.defineProperties(Object.create(READ_RESOURCE_PROTO), {
+    data: { get() { return state.data; }, enumerable: true },
+    error: { get() { return state.error; }, enumerable: true },
+    status: { get() { return state.status; }, enumerable: true },
+    pending: { get() { return state.pending; }, enumerable: true },
+    refreshing: { get() { return state.refreshing; }, enumerable: true },
+    refresh: { value: () => state.refresh(), enumerable: true },
+    abort: { value: () => state.abort(), enumerable: true },
+    update: { value: (change: (current: T | undefined) => T) => state.update(change), enumerable: true },
+    mutate: { value: (change: (current: T | undefined) => void) => state.mutate(change), enumerable: true },
+  })) as FetchResource<T>;
   controllers.set(resource, state as ReadController<unknown>);
-  return markHandle(resource);
+  return resource;
 }
 
 export function readResourceSnapshot<T>(resource: FetchResource<T>): ResourceSnapshot<T> {

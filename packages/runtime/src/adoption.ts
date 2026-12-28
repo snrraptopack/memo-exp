@@ -271,28 +271,18 @@ function hasTemplateAttribute(attributes: readonly string[], name: string): bool
   return false;
 }
 
+const EMPTY_ATTRS: readonly string[] = [];
+
 function fitElementAttributes(element: Element, rawAttributes: readonly string[] | 0): void {
   const existing = element.attributes;
   const existingLength = existing.length;
-  if (rawAttributes === 0) {
-    if (existingLength === 0) return;
-    for (let index = existingLength - 1; index >= 0; index--) {
-      const name = existing[index]!.name;
-      if (shouldDeferAttributeRemoval(element, name)) {
-        preserveAdoptedAttribute(element, name);
-      } else {
-        element.removeAttribute(name);
-      }
-    }
-    return;
-  }
-  const expectedCount = rawAttributes.length >>> 1;
-  // Fast path: server HTML emitted the exact template attributes in template order.
+  const attrs = rawAttributes === 0 ? EMPTY_ATTRS : rawAttributes;
+  const expectedCount = attrs.length >>> 1;
   if (existingLength === expectedCount) {
     let exact = true;
     for (let index = 0; index < expectedCount; index++) {
       const attr = existing[index]!;
-      if (attr.name !== rawAttributes[index * 2] || attr.value !== rawAttributes[index * 2 + 1]) {
+      if (attr.name !== attrs[index * 2] || attr.value !== attrs[index * 2 + 1]) {
         exact = false;
         break;
       }
@@ -301,17 +291,14 @@ function fitElementAttributes(element: Element, rawAttributes: readonly string[]
   }
   for (let index = existingLength - 1; index >= 0; index--) {
     const name = existing[index]!.name;
-    if (!hasTemplateAttribute(rawAttributes, name)) {
-      if (shouldDeferAttributeRemoval(element, name)) {
-        preserveAdoptedAttribute(element, name);
-      } else {
-        element.removeAttribute(name);
-      }
+    if (!hasTemplateAttribute(attrs, name)) {
+      if (shouldDeferAttributeRemoval(element, name)) preserveAdoptedAttribute(element, name);
+      else element.removeAttribute(name);
     }
   }
-  for (let index = 0; index < rawAttributes.length; index += 2) {
-    const name = rawAttributes[index]!;
-    const value = rawAttributes[index + 1]!;
+  for (let index = 0; index < attrs.length; index += 2) {
+    const name = attrs[index]!;
+    const value = attrs[index + 1]!;
     if (element.getAttribute(name) !== value) element.setAttribute(name, value);
   }
 }
@@ -357,81 +344,46 @@ function fitTemplate(
   const inner = tag === 'foreignObject' ? 'html' : own;
   let document: Document | null = null;
   let child = element.firstChild;
+  const skipPooled = (stopAtElement: boolean): void => {
+    while (child !== null && ((stopAtElement && child.nodeType !== 1) || pooled?.has(child) === true)) {
+      const next = child.nextSibling;
+      if (pooled?.has(child) === true) beforeDetach?.(child);
+      element.removeChild(child);
+      child = next;
+    }
+  };
   for (let index = 2; index < template.length; index++) {
     const expected = template[index] as TemplateNode;
     if (expected !== null && typeof expected !== 'string') {
-      // A slot's opening comment (`aw:value`), a text its value wrote, or an in-place pooled
-      // creation sitting before a static sibling is cleared so the compiled walk finds `expected`.
-      while (child !== null && (child.nodeType !== 1 || pooled?.has(child) === true)) {
-        const next = child.nextSibling;
-        if (pooled?.has(child) === true) beforeDetach?.(child);
-        element.removeChild(child);
-        child = next;
-      }
+      skipPooled(true);
       if (tag === 'table' && child !== null) child = withoutImpliedWrapper(child as Element, expected[0]);
       if (child === null || !fitTemplate(child, expected, inner, creations, at)) return false;
       child = child.nextSibling;
       continue;
     }
-    if (expected === null) {
-      while (child !== null && pooled?.has(child) === true) {
-        const next = child.nextSibling;
-        beforeDetach?.(child);
-        element.removeChild(child);
-        child = next;
+    if (expected === '' && pooled !== undefined && index === template.length - 1 && child !== null && pooled.has(child)) {
+      // Trailing dynamic slot whose remaining server siblings are all pooled creations:
+      // insert the empty anchor right before them and keep them connected in place.
+      let probe: ChildNode | null = child;
+      while (probe !== null && pooled.has(probe)) probe = probe.nextSibling;
+      if (probe === null) {
+        element.insertBefore((document ??= element.ownerDocument).createTextNode(''), child);
+        return true;
       }
+    }
+    if (pooled !== undefined) skipPooled(false);
+    if (expected === null) {
       if (child !== null && child.nodeType === 8) {
         if ((child as Comment).data !== '') (child as Comment).data = '';
         child = child.nextSibling;
       } else {
-        document ??= element.ownerDocument;
-        element.insertBefore(document.createComment(''), child);
+        element.insertBefore((document ??= element.ownerDocument).createComment(''), child);
       }
-    } else if (expected === '' && pooled !== undefined && index === template.length - 1 && child !== null && pooled.has(child)) {
-      // Trailing dynamic slot whose remaining server siblings are all pooled creations (e.g. a
-      // list's rows in `<main>`): insert the empty anchor right before them and keep them in place.
-      let allPooled = true;
-      for (let probe: ChildNode | null = child; probe !== null; probe = probe.nextSibling) {
-        if (!pooled.has(probe)) {
-          allPooled = false;
-          break;
-        }
-      }
-      if (allPooled) {
-        document ??= element.ownerDocument;
-        element.insertBefore(document.createTextNode(''), child);
-        return true;
-      }
-      while (child !== null && pooled.has(child)) {
-        const next: ChildNode | null = child.nextSibling;
-        beforeDetach?.(child);
-        element.removeChild(child);
-        child = next;
-      }
-      if (child !== null && child.nodeType === 3) {
-        child = child.nextSibling;
-      } else {
-        document ??= element.ownerDocument;
-        element.insertBefore(document.createTextNode(''), child);
-      }
+    } else if (child !== null && child.nodeType === 3) {
+      if (expected !== '' && (child as Text).data !== expected) (child as Text).data = expected;
+      child = child.nextSibling;
     } else {
-      if (pooled !== undefined) {
-        while (child !== null && pooled.has(child)) {
-          const next = child.nextSibling;
-          beforeDetach?.(child);
-          element.removeChild(child);
-          child = next;
-        }
-      }
-      if (child !== null && child.nodeType === 3) {
-        // Leave dynamic text slots (`expected === ''`) intact so the immediate client write can
-        // skip the DOM mutation when server text already matches; static text is reset if needed.
-        if (expected !== '' && (child as Text).data !== expected) (child as Text).data = expected;
-        child = child.nextSibling;
-      } else {
-        document ??= element.ownerDocument;
-        element.insertBefore(document.createTextNode(expected), child);
-      }
+      element.insertBefore((document ??= element.ownerDocument).createTextNode(expected), child);
     }
   }
   while (child !== null) {
@@ -526,11 +478,11 @@ export function collectCreations(
         if (rowIndex >= 0) {
           id = rowPrefix + (++rowIndex) + rowSuffix;
         } else {
-          const parsed = parseNextRow(last);
-          if (parsed !== null) {
-            rowPrefix = parsed[0];
-            rowIndex = parsed[1] + 1;
-            rowSuffix = parsed[2];
+          const m = NEXT_ROW.exec(last);
+          if (m !== null) {
+            rowPrefix = last.slice(0, m.index + 1);
+            rowIndex = Number(m[1]) + 1;
+            rowSuffix = m[2]!;
             id = rowPrefix + rowIndex + rowSuffix;
           } else {
             id = last;
@@ -538,10 +490,10 @@ export function collectCreations(
         }
       } else {
         rowIndex = -1;
-        const parsed = parseNumberComment(data, base);
-        if (parsed !== null) {
-          id = parsed[0];
-          endMark = parsed[1];
+        const m = NUMBER.exec(data);
+        if (m !== null) {
+          id = (m[1] === '[' ? '' : base) + m[2]! + (/[a-z]\d*$/.test(m[2]!) ? ':0' : '') + m[3]!;
+          endMark = m[4]!;
         }
       }
       if (id !== null) {
@@ -589,77 +541,8 @@ export function collectCreations(
   }
 }
 
-function parseNextRow(last: string): readonly [prefix: string, index: number, suffix: string] | null {
-  let suffixLen = 0;
-  if (last.endsWith('v:0')) suffixLen = 3;
-  else if (last.endsWith(':0')) suffixLen = 2;
-  else return null;
-  const digitsEnd = last.length - suffixLen;
-  let pos = digitsEnd - 1;
-  while (pos >= 0) {
-    const code = last.charCodeAt(pos);
-    if (code < 48 || code > 57) break;
-    pos--;
-  }
-  if (pos === digitsEnd - 1 || pos < 0 || last.charCodeAt(pos) !== 114 /* 'r' */) return null;
-  return [last.slice(0, pos + 1), Number(last.slice(pos + 1, digitsEnd)), last.slice(digitsEnd)];
-}
-
-/**
- * A creation's number from its comment, and what follows it (`/` or `^`), or null for another comment.
- * One that starts with `.` is written from the numbered element around it, whose region is `base`. Either
- * can leave out the `:0` of a region's first node. Matches `/^([[.])(\d[\da-z:]*)((?:\.\d+)?)([/^]?)$/`.
- */
-function parseNumberComment(data: string, base: string): readonly [id: string, end: string] | null {
-  const len = data.length;
-  if (len < 2) return null;
-  const first = data.charCodeAt(0);
-  if (first !== 91 /* '[' */ && first !== 46 /* '.' */) return null;
-  const second = data.charCodeAt(1);
-  if (second < 48 || second > 57) return null;
-
-  let endPos = len;
-  let endMark = '';
-  const lastCode = data.charCodeAt(len - 1);
-  if (lastCode === 47 /* '/' */ || lastCode === 94 /* '^' */) {
-    endMark = data[len - 1]!;
-    endPos = len - 1;
-  }
-
-  // Parse `(\d[\da-z:]*)`
-  let index = 2;
-  let lastLetter = -1;
-  while (index < endPos) {
-    const code = data.charCodeAt(index);
-    if ((code >= 48 && code <= 57) || code === 58 /* ':' */) {
-      if (code === 58) lastLetter = -1;
-      index++;
-    } else if (code >= 97 && code <= 122) {
-      lastLetter = index;
-      index++;
-    } else {
-      break;
-    }
-  }
-  const idEnd = index;
-
-  // Optional `(?:\.\d+)?`
-  if (index < endPos) {
-    if (data.charCodeAt(index) !== 46 /* '.' */ || index + 1 >= endPos) return null;
-    index++;
-    while (index < endPos) {
-      const code = data.charCodeAt(index);
-      if (code < 48 || code > 57) return null;
-      index++;
-    }
-  }
-
-  const id = data.slice(1, idEnd);
-  const dotPart = idEnd < endPos ? data.slice(idEnd, endPos) : '';
-  const prefix = first === 91 ? '' : base;
-  const implicitZero = lastLetter !== -1 ? ':0' : '';
-  return [prefix + id + implicitZero + dotPart, endMark];
-}
+const NUMBER = /^([[.])(\d[\da-z:]*)((?:\.\d+)?)([/^]?)$/;
+const NEXT_ROW = /r(\d+)(v?:0)$/;
 
 /** The anchor a value slot opens before a server page (`render-value.ts`, `writePage`). */
 function isPageAnchor(node: Node | null): boolean {
@@ -744,27 +627,6 @@ function rememberAnimations(open: Node, end: Node): () => void {
 
 type FormControl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
-function captureScrollAndMedia(
-  node: Node | null,
-  stop: Node | null,
-  scrolled: [Element, number, number][],
-  media: [HTMLMediaElement, number, boolean][],
-): void {
-  for (; node !== null && node !== stop; node = node.nextSibling) {
-    if (node.nodeType !== 1) continue;
-    const element = node as Element;
-    const scrollTop = element.scrollTop;
-    const scrollLeft = element.scrollLeft;
-    if (scrollTop !== 0 || scrollLeft !== 0) scrolled.push([element, scrollTop, scrollLeft]);
-    const tag = element.localName;
-    if (tag === 'video' || tag === 'audio') {
-      const medium = element as HTMLMediaElement;
-      media.push([medium, medium.currentTime, medium.paused]);
-    }
-    if (element.firstChild !== null) captureScrollAndMedia(element.firstChild, null, scrolled, media);
-  }
-}
-
 function recordEditedControl(element: Element, edited: [FormControl, () => boolean, () => void, boolean][]): void {
   const tag = element.localName;
   if (tag === 'input') {
@@ -784,7 +646,6 @@ function recordEditedControl(element: Element, edited: [FormControl, () => boole
     const select = element as HTMLSelectElement;
     const options = [...select.options];
     const chosen = options.map((option) => option.selected);
-    // With no `selected` attribute, a single select starts on its first enabled option.
     const initial = options.map((option) => option.hasAttribute('selected'));
     if (!select.multiple && !initial.includes(true)) {
       const first = options.findIndex((option) => !option.disabled);
@@ -797,13 +658,6 @@ function recordEditedControl(element: Element, edited: [FormControl, () => boole
   }
 }
 
-/**
- * Single read-only pass before detaching server nodes: captures everything detaching loses
- * (scroll positions, playing media, CSS animations) AND any user typing/selections in form
- * controls. When `inPlace` is true, nodes stay connected unless explicitly detached, so
- * scroll/media are only captured lazily right before a subtree is actually detached, and
- * form controls are located via native `querySelectorAll('input,textarea,select')`.
- */
 function rememberBeforeDetach(
   open: Node,
   end: Node,
@@ -814,54 +668,43 @@ function rememberBeforeDetach(
   const media: [HTMLMediaElement, number, boolean][] = [];
   const edited: [FormControl, () => boolean, () => void, boolean][] = [];
 
+  const captureTree = (node: Node | null, stop: Node | null, edits: boolean): void => {
+    for (; node !== null && node !== stop; node = node.nextSibling) {
+      if (node.nodeType !== 1) continue;
+      const element = node as Element;
+      const scrollTop = element.scrollTop;
+      const scrollLeft = element.scrollLeft;
+      if (scrollTop !== 0 || scrollLeft !== 0) scrolled.push([element, scrollTop, scrollLeft]);
+      const tag = element.localName;
+      if (edits && (tag === 'input' || tag === 'textarea' || tag === 'select')) {
+        recordEditedControl(element, edited);
+      } else if (tag === 'video' || tag === 'audio') {
+        const medium = element as HTMLMediaElement;
+        media.push([medium, medium.currentTime, medium.paused]);
+      }
+      if (element.firstChild !== null) captureTree(element.firstChild, null, edits);
+    }
+  };
+
   if (inPlace) {
     const host = open.parentNode as Element | null;
-    if (host !== null && typeof host.querySelectorAll === 'function') {
-      const controls = host.querySelectorAll('input,textarea,select');
-      if (controls.length > 0) {
-        const wholeHost = host.firstChild === open && host.lastChild === end;
-        for (let index = 0; index < controls.length; index++) {
-          const control = controls[index]!;
-          if (wholeHost || ((open.compareDocumentPosition(control) & 4) !== 0 && (end.compareDocumentPosition(control) & 2) !== 0)) {
-            recordEditedControl(control, edited);
-          }
+    const controls = host !== null && typeof host.querySelectorAll === 'function'
+      ? host.querySelectorAll('input,textarea,select')
+      : null;
+    if (controls !== null && controls.length > 0) {
+      const wholeHost = host!.firstChild === open && host!.lastChild === end;
+      for (let index = 0; index < controls.length; index++) {
+        const control = controls[index]!;
+        if (wholeHost || ((open.compareDocumentPosition(control) & 4) !== 0 && (end.compareDocumentPosition(control) & 2) !== 0)) {
+          recordEditedControl(control, edited);
         }
       }
     }
   } else {
-    const visit = (node: Node | null, stop: Node | null): void => {
-      for (; node !== null && node !== stop; node = node.nextSibling) {
-        if (node.nodeType !== 1) continue;
-        const element = node as Element;
-        const scrollTop = element.scrollTop;
-        const scrollLeft = element.scrollLeft;
-        if (scrollTop !== 0 || scrollLeft !== 0) scrolled.push([element, scrollTop, scrollLeft]);
-        const tag = element.localName;
-        if (tag === 'input' || tag === 'textarea' || tag === 'select') {
-          recordEditedControl(element, edited);
-        } else if (tag === 'video' || tag === 'audio') {
-          const medium = element as HTMLMediaElement;
-          media.push([medium, medium.currentTime, medium.paused]);
-        }
-        if (element.firstChild !== null) visit(element.firstChild, null);
-      }
-    };
-    visit(open.nextSibling, end);
+    captureTree(open.nextSibling, end, true);
   }
 
-  const beforeDetach = inPlace ? (node: Node): void => {
-    if (node.nodeType !== 1) return;
-    const element = node as Element;
-    const scrollTop = element.scrollTop;
-    const scrollLeft = element.scrollLeft;
-    if (scrollTop !== 0 || scrollLeft !== 0) scrolled.push([element, scrollTop, scrollLeft]);
-    const tag = element.localName;
-    if (tag === 'video' || tag === 'audio') {
-      const medium = element as HTMLMediaElement;
-      media.push([medium, medium.currentTime, medium.paused]);
-    }
-    if (element.firstChild !== null) captureScrollAndMedia(element.firstChild, null, scrolled, media);
-  } : undefined;
+  const beforeDetach = inPlace ? (node: Node): void => captureTree(node, node.nextSibling, false) : undefined;
 
   const restore = (): void => {
     for (let index = 0; index < scrolled.length; index++) {

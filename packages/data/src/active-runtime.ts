@@ -15,51 +15,34 @@ import {
 
 export interface LazyDataRuntime {
   get(): CoreDataRuntime;
-  /** Return the already-materialized runtime without creating one, or null if untouched. */
-  peek?(): CoreDataRuntime | null;
 }
 
 const asyncLocalStorage = createStorage<CoreDataRuntime | LazyDataRuntime>('data');
 let activeOverride: CoreDataRuntime | null = null;
 let defaultDataRuntime: CoreDataRuntime | undefined;
 let initializeRuntime: ((runtime: CoreDataRuntime) => void) | undefined;
-/** True once any source provider was registered outside a lazy SSR request scope. */
+/** True once any source provider was registered outside a server-request data runtime. */
 let externalSourceRegistered = false;
-/** Count of live runtimes that currently have at least one registered data provider. */
-let activeProviderRuntimes = 0;
+const REQUEST_DATA = Symbol('auwla:request-data');
 
-/** Record a provider registered on a runtime outside a lazy request scope. */
-export function noteProviderRegistration(): void {
-  const slot = asyncLocalStorage.getStore();
-  if (slot === undefined || !('peek' in slot)) {
+/** Mark a per-request data runtime whose existence is tracked on `KernelState.hasRequestData`. */
+export function markRequestDataRuntime(runtime: object): void {
+  (runtime as { [REQUEST_DATA]?: boolean })[REQUEST_DATA] = true;
+}
+
+/** Record a provider registered on `runtime`; non-request runtimes disable the zero-source fast path. */
+export function noteProviderRegistration(runtime: object): void {
+  if ((runtime as { [REQUEST_DATA]?: boolean })[REQUEST_DATA] !== true) {
     externalSourceRegistered = true;
   }
 }
 
-export function noteActiveProviderRuntime(): void {
-  activeProviderRuntimes++;
-}
-
-export function releaseActiveProviderRuntime(): void {
-  if (activeProviderRuntimes > 0) activeProviderRuntimes--;
-}
-
 /**
- * Whether any data source can possibly exist in the current execution scope.
- * False on SSR requests before the first `$fetch`/`$read`/`$live` touches `dataLazy`,
- * provided no module-level or external-runtime source has been registered.
+ * O(1) zero-ALS check: whether any data source may exist outside the current request's
+ * `KernelState.hasRequestData` flag (e.g. default browser runtime, override, or standalone runtime).
  */
-export function hasActiveDataSources(): boolean {
-  if (externalSourceRegistered || defaultDataRuntime !== undefined || activeOverride !== null) {
-    return true;
-  }
-  if (activeProviderRuntimes === 0) return false;
-  const slot = asyncLocalStorage.getStore();
-  if (slot === undefined) return false;
-  if ('peek' in slot && slot.peek !== undefined) {
-    return slot.peek() !== null;
-  }
-  return true;
+export function hasExternalDataSources(): boolean {
+  return externalSourceRegistered || defaultDataRuntime !== undefined || activeOverride !== null;
 }
 
 /** Optional delivery capability; does not eagerly construct the singleton. */
