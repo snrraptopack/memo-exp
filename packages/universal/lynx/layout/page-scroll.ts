@@ -20,6 +20,7 @@ import { attachedPage } from '../tree/attached-page';
 import { afterFlush, flushPage } from '../tree/flush';
 import { listen } from '../tree/listeners';
 import { mayHaveMoved } from '../tree/moves';
+import { makeAhead } from './far-rows';
 import { tellPageScrolled } from '../window/document';
 
 /** The scroll view is as big as the page, and lays out what is in it as the page did. */
@@ -97,9 +98,12 @@ export function pageScrollTop(): number {
 }
 
 /** Scroll the page to this far down, once the changes being made now are shown. */
-function scrollPageTo(offset: number, smooth = false): void {
+export function scrollPageTo(offset: number, smooth = false): void {
   afterFlush(() => {
     if (scroller !== undefined && !isDestroyed()) {
+      if (!smooth) {
+        makeAhead(() => Math.max(0, offset) - top);
+      }
       __InvokeUIMethod(scroller, 'scrollTo', { offset: Math.max(0, offset), smooth }, () => {});
     }
   });
@@ -132,7 +136,7 @@ let stopTrying: () => void = () => {};
 export function showPagePlace(key: string, href = ''): void {
   stopTrying();
   const hash = /#(.+)$/.exec(href)?.[1];
-  const named = hash === undefined || places.has(key) ? undefined : attachedPage()?.querySelectorAll(`[id="${decodeURIComponent(hash)}"]`)[0];
+  const named = hash === undefined || places.has(key) ? undefined : attachedPage()?.querySelector(`[id="${decodeURIComponent(hash)}"]`) ?? undefined;
   if (named !== undefined) {
     afterFlush(() => named.scrollIntoView({ behavior: 'smooth' }));
     return;

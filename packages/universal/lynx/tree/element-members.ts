@@ -12,6 +12,7 @@ import type { ElementRef } from '@lynx-js/type-element-api';
 import { computedStyle } from '../window/computed-style';
 import { moved, readOrigin, readTransform, type Rectangle } from '../window/transforms';
 import { placeNow, type Place } from './measure';
+import { wholeWithin } from '../layout/far-rows';
 import type { NativeNode } from './native-tree';
 
 const ELEMENT = 1;
@@ -185,6 +186,7 @@ export abstract class ElementMembers implements WithAttributes {
 
   /** A list as it is now, which does not follow what changes later. */
   get children(): NativeNode[] {
+    wholeWithin(this as unknown as NativeNode, true);
     return this.childNodes.filter((child) => child.nodeType === ELEMENT);
   }
 

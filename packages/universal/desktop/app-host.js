@@ -3,7 +3,7 @@
  * its window title and menus, and its network. `auwla desktop` opens a window with it
  * (`desktop.js`); the smoke checks drive the same host without a window (`tests/smoke/`).
  *
- * The page's main thread runs the app. Its background thread sends four kinds of message here
+ * The page's main thread runs the app. Its background thread sends these kinds of message here
  * through Lynxtron's bridge (`lynx/page.ts`):
  *
  * - `window-title`: the title the app's `<head>` sets. The window shows it, or its default title
@@ -13,6 +13,7 @@
  *   `onSelect`. With no menus, the menu bar is the host's default again.
  * - `storage-change`: a value the app saved in `localStorage` or removed. The host writes it to the
  *   app's file, `<name>.storage.json` in the app's data folder.
+ * - `page-drawn`: the app is on the screen for the first time, so its window can be seen (`first-look.js`).
  * - `<name>-probe`: the results of the smoke checks.
  *
  * The host reaches the page's main thread through the page's data (`window.updateMetaData`): a
@@ -37,6 +38,7 @@ import { lynxBridge, LynxWindow, Menu } from '@lynx-js/lynxtron';
 import { fontsBeside } from '../apis/letters/desktop.js';
 import { cookiesForPage, openCookies, serveCookies } from './cookies.js';
 import { followDevice } from './device.js';
+import { showOnceDrawn } from './first-look.js';
 import { HOST_APIS, hostApiStates, serveHostCalls } from './host-calls.js';
 import { serveNetwork } from './host-network.js';
 import { startMediaProxy } from './media-proxy.js';
@@ -54,13 +56,14 @@ export const DEFAULT_TITLE = 'Auwla';
  * - `server`: the app's server, when it has one: `http://localhost:3000`.
  * - `dataFolder`: where its saved values are kept.
  * - `width`, `height`: the window's size.
+ * - `background`: the window's color where the page has not drawn yet (`background` in `native.config.ts`).
  * - `windowless`: open windows without showing them, as the smoke checks do.
  * - `startData`: more of the page's start data (`lynx/page.ts`, `StartData`), which the smoke checks
  *   give to play a phone.
  * - `report(text)`: gets a line for each click the page heard, and each page it went to.
  * - `fail(...message)`: called with what went wrong when the bundle cannot load.
  */
-export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, server, dataFolder, width, height, windowless = false, startData = {}, report, fail }) {
+export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, server, dataFolder, width, height, background, windowless = false, startData = {}, report, fail }) {
   mkdirSync(dataFolder, { recursive: true });
   const file = join(dataFolder, `${name}.storage.json`);
   const values = readSavedValues(file);
@@ -130,6 +133,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
       title: defaultTitle,
       show: false,
       windowless,
+      ...(background === undefined ? {} : { backgroundColor: background }),
     });
     showing = window;
 
@@ -139,7 +143,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
 
     window.once('ready-to-show', () => {
       if (request === undefined) {
-        window.show();
+        showOnceDrawn(window);
       } else {
         send(request);
       }
@@ -167,6 +171,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
       device: device.now(),
       size: contentSize(window),
       ...(report === undefined ? {} : { notes: true }),
+      ...(request === undefined ? { tellsDrawn: true } : {}),
       ...startData,
       network: 'host',
       sockets: 'host',

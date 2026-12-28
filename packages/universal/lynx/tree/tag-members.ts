@@ -19,9 +19,10 @@ import { callMethod } from './call-method';
 import { actOn, wholeAddress } from './default-actions';
 import { ElementMembers } from './element-members';
 import type { NativeKind } from './native-kind';
+import { wholeWithin } from '../layout/far-rows';
 import type { NativeNode } from './native-tree';
 import { capture, hasCapture, releaseCapture } from './pointer-capture';
-import { scrollIntoView, scrollingOf, type IntoViewOptions, type Scrolling, type ScrollOptions } from './scrolling';
+import { scrollIntoView, scrollHeightOf, scrollingOf, type IntoViewOptions, type Scrolling, type ScrollOptions } from './scrolling';
 
 /** The `type` of a control that is given none. */
 const TYPE_OF_TAG: Readonly<Record<string, string>> = { button: 'submit', input: 'text', select: 'select-one', textarea: 'textarea' };
@@ -142,7 +143,11 @@ export abstract class TagMembers extends ElementMembers {
 
   /** The controls of a form. */
   get elements(): NativeNode[] {
-    return __AUWLA_HTML__ ? controlsIn(this.node) : [];
+    if (!__AUWLA_HTML__) {
+      return [];
+    }
+    wholeWithin(this.node);
+    return controlsIn(this.node);
   }
 
   /** What `new FormData(form, submitter)` reads (`web-platform/form-data.ts`). */
@@ -441,7 +446,7 @@ export abstract class TagMembers extends ElementMembers {
     if (this.localName === 'textarea') {
       return NaN;
     }
-    return this.scrolling?.readHeight() ?? 0;
+    return scrollHeightOf(this.node);
   }
 
   get scrollWidth(): number {

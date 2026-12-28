@@ -3,20 +3,35 @@
 A phone runs your code several times slower than your PC, so something that feels instant in the browser can
 lag there. Three things make most of the difference.
 
-## Let the phone draw only what is near the screen
+## Long lists
 
-Write `virtualize` on a `ScrollView` with many rows:
+Write an ordinary list. A phone and the desktop make only the rows near the reader, and the others as they scroll:
 
 ```auwla
-<ScrollView class="list" virtualize>
+<ul class="list">
   for (const row of rows) {
     <RowView key={row.id} row={row} />
   }
-</ScrollView>
+</ul>
 ```
 
-The phone then uses [Lynx's own list](https://lynxjs.org/api/elements/built-in/list), which draws a row just
-before it comes on the screen. [Long lists](./components.md#long-lists) has the details.
+Two thousand rows open as fast as twenty. There is nothing to turn on, and it works in a page that scrolls and in a box of your own with
+`overflow-y: auto`. A row keeps its state when it is scrolled away, and rows added above do not move the ones being read.
+
+- **Give each row a `key`** that belongs to the item, such as its `id`.
+- **Ask your data, not the page, for what is in the list.** `querySelectorAll` and `children` have to make every row
+  first, which takes about a second for a thousand of them:
+
+  ```js
+  // Not like this
+  const unread = list.querySelectorAll('.unread').length;
+
+  // Like this
+  const unread = messages.filter((message) => message.unread).length;
+  ```
+
+- A list that goes on to the right, or that runs upwards with `flex-direction: column-reverse`, has all its rows made right after it is
+  first shown. For a chat, scroll to its end instead: `list.scrollTop = list.scrollHeight`.
 
 ## Work things out when the data changes, not in the component
 

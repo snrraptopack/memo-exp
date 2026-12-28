@@ -28,6 +28,7 @@ place.
 | `optimize/row-lists.ts` | Marks a site whose whole value is a proven mapping call returning one keyed-first element, after any plain `const` names (`optimize.md`, "Row lists") |
 | `core/emit/row-list.ts` | Emits that site's key function and row factory, where its callback is evaluated |
 | `packages/runtime/src/row-list.ts` | Reconciles compiled rows from the array with the general path's identity and order; LIS moves, bulk clear, slot fallback |
+| `packages/runtime/src/list-window.ts` | Lets a renderer have only some rows of a long list made; both list paths ask it, and without one every row is made (`wiki7/long-lists.md`) |
 | `packages/runtime/src/cond.ts` | Existing anchored branch lifecycle; an optional insertion point preserves surrounding sibling order |
 
 Ternary branches and `&&`, `||`, `??` with ordinary left operands are built.

@@ -83,6 +83,9 @@ export interface StyleHint extends SideHints {
   readonly display?: 'flex' | 'inline-flex' | 'block' | 'inline' | 'none';
   /** Whether what is in it stands in a column, where it is a flexbox. */
   readonly column?: boolean;
+  /** Whether that goes from the end to the start, and whether what has no room in a row goes on in the next. */
+  readonly reverse?: boolean;
+  readonly wraps?: boolean;
   /** The `@media` condition this rule applies under, when it is inside one. */
   readonly media?: string;
   /** Which way it scrolls, for `overflow: auto`. */

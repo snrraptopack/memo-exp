@@ -66,7 +66,7 @@ export class PagedView {
   }
 
   /** The children have changed, or may have: put them in with the next flush. */
-  update(): void {
+  update(_child?: unknown): void {
     if (!this.changed) {
       this.changed = true;
       beforeFlush(() => this.place());

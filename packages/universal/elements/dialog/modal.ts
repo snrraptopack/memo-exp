@@ -71,7 +71,7 @@ export class Modal implements Frame {
       return;
     }
     dialog.open = true;
-    dialog.querySelector('[autofocus]')?.focus();
+    dialog.madeElements('[autofocus]')[0]?.focus();
   }
 
   /** Close it. Its `close` event comes a moment later, as on the web. */

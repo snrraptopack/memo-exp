@@ -64,6 +64,7 @@ import { FOCUS_CLASS, FOCUS_WITHIN_CLASS, generatedClass, HOVER_CLASS, HTML_CLAS
 import { withSidesNamed } from '../../src/shared/places';
 import { plainWideColors } from '../../src/shared/wide-colors';
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
+import { hasFarRows, wholeWithin, type FarGap } from '../layout/far-rows';
 import { Flow, isEmpty, isFlowTag, SCROLLER } from '../layout/flow';
 import { RowList } from '../layout/list';
 import { clipStyle, keepClip, type Clip } from '../layout/clips';
@@ -281,6 +282,8 @@ export class NativeNode extends TagMembers {
 
   /** How an HTML element lays out what is in it. */
   declare flow: Flow | undefined;
+  /** The room of the rows before this one that are not made, or before the text that ends a list (`far-rows.ts`). */
+  declare gap: FarGap | undefined;
   /** Lynx's list, for a scroll view that has it draw its rows (`virtualize`). */
   declare list: RowList | undefined;
   /** The pages of a scroll view whose children are pages to swipe between (`pages`). */
@@ -360,6 +363,7 @@ export class NativeNode extends TagMembers {
   static startAlike(): void {
     const every = NativeNode.prototype;
     every.ownerDocument = nativeDocument;
+    every.gap = undefined;
     every.isPage = false;
     every.isShape = false;
     every.inert = false;
@@ -798,15 +802,23 @@ export class NativeNode extends TagMembers {
 
   /** The elements in this one that a selector asks for, in the order they are written (`select.ts`). */
   querySelectorAll(selector: string): NativeNode[] {
+    wholeWithin(this);
+    return this.madeElements(selector);
+  }
+
+  querySelector(selector: string): NativeNode | null {
+    const found = this.madeElements(selector)[0];
+    // It may be in a row that is not made yet.
+    return found ?? (hasFarRows(this) ? this.querySelectorAll(selector)[0] : undefined) ?? null;
+  }
+
+  /** The same, among what is made: for the page's own parts, which must not have a long list make all its rows. */
+  madeElements(selector: string): NativeNode[] {
     const matches = matcher(selector);
     const inside = (node: NativeNode): NativeNode[] => node.childNodes.flatMap((child) => (
       child.nodeType === ELEMENT ? [...(matches(child) ? [child] : []), ...inside(child)] : inside(child)
     ));
     return inside(this);
-  }
-
-  querySelector(selector: string): NativeNode | null {
-    return this.querySelectorAll(selector)[0] ?? null;
   }
 
   /** Whether this element is one a selector asks for. */
@@ -889,6 +901,7 @@ export class NativeNode extends TagMembers {
       return this.text;
     }
 
+    wholeWithin(this);
     // As in the DOM: the text of everything inside, without the comments the runtime marks its
     // places with (`aw:value`, `aw:list`).
     return this.childNodes
@@ -1004,7 +1017,7 @@ export class NativeNode extends TagMembers {
     }
 
     if (this.keeper !== undefined) {
-      this.keeper.update();
+      this.keeper.update(node);
       if (watcher !== null && this.flow !== undefined && node.kind !== undefined && (this.parentNode !== null || this.isPage) && this.isConnected) {
         watcher.entered(this, node);
       }
@@ -1026,7 +1039,7 @@ export class NativeNode extends TagMembers {
     const is = selectedPlaces().includes('empty') ? isEmpty(this) : undefined;
     if (is !== this.wasEmpty) {
       this.wasEmpty = is;
-      this.parentNode?.flow?.update();
+      this.parentNode?.flow?.update(this);
     }
   }
 
@@ -1160,7 +1173,7 @@ export class NativeNode extends TagMembers {
     const holder = this.flow === undefined
       ? (this.keeper === undefined ? this.scroller ?? this.element : undefined)
       : node.outerElement === undefined ? undefined : this.flow.holderOf(node.outerElement);
-    this.keeper?.update();
+    this.keeper?.update(null);
     if (holder !== undefined && node.outerElement !== undefined && !isDestroyed()) {
       // One that is kept is not destroyed, so what is still to leave it can do so later.
       if (holdsHung || (!isKept && holdsEmptiedView(node.element!))) {
@@ -1257,7 +1270,7 @@ export class NativeNode extends TagMembers {
       this.flow?.comeBack();
       if (this.apart !== undefined) {
         // It may be in another box now, or that in another.
-        this.parentNode?.flow?.update();
+        this.parentNode?.flow?.update(this);
       }
       liveStyles?.changed(this);
       if (this.isFixedOver) {
@@ -1412,7 +1425,7 @@ export class NativeNode extends TagMembers {
 
     this.kind!.attributeChanged?.(this, name);
     if (name === 'hidden' || (name === 'open' && this.modal !== undefined)) {
-      this.parentNode?.flow?.update();
+      this.parentNode?.flow?.update(this);
     }
     // It may have become another by that.
     const kind = this.kind!;
@@ -1534,7 +1547,7 @@ export class NativeNode extends TagMembers {
       const position = saidIn(own, 'position');
       if (position !== this.ownPosition || (__AUWLA_HTML__ && isApart(this) && placesDiffer(this.shownStyle, own))) {
         this.ownPosition = position;
-        this.parentNode?.flow?.update();
+        this.parentNode?.flow?.update(this);
       }
       if (own.includes('clip-path') || this.shownStyle.includes('clip-path')) {
         beforeFlush(() => {
@@ -1547,7 +1560,7 @@ export class NativeNode extends TagMembers {
       const display = saidIn(own, 'display');
       if (display !== this.ownDisplay) {
         this.ownDisplay = display;
-        this.parentNode?.flow?.update();
+        this.parentNode?.flow?.update(this);
       }
       if (hasPiles()) {
         if (own.includes('z-index')) {
@@ -1844,7 +1857,12 @@ export class NativeNode extends TagMembers {
       }
       this.flow.classesChanged();
     } else if (HTML_TAGS.has(this.localName) || this.localName === DRAWING_TAG) {
+      const hints = hintsOf(this);
       this.allClasses = all;
+      if (hintsOf(this) !== hints) {
+        // It may show now, or be out of the line.
+        this.parentNode?.flow?.update(this);
+      }
       this.stylesChanged();
     }
     if (this.localName === DRAWING_TAG) {
@@ -1871,6 +1889,8 @@ export class NativeNode extends TagMembers {
     if (__AUWLA_HTML__ && this.generatedAs === undefined && (this.flow !== undefined || this.field?.isToggle === true)) {
       this.generate('before');
       this.generate('after');
+      // Which one an item has is its list's to say, and how it looks goes by the item's classes.
+      this.generated.get('marker')?.applyClasses();
     }
   }
 
@@ -1947,6 +1967,9 @@ export class NativeNode extends TagMembers {
           child.showText();
         }
         continue;
+      }
+      if (child.flow === undefined) {
+        this.flow?.update(child);
       }
       child.flow?.classesChanged();
       if (generatesByPlace()) {

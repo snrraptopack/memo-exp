@@ -113,7 +113,7 @@ export class RowList {
   }
 
   /** The rows have changed, or may have: tell the list with the next flush. */
-  update(): void {
+  update(_child?: unknown): void {
     if (!this.changed) {
       this.changed = true;
       beforeFlush(() => this.tell());

@@ -130,7 +130,7 @@ bun run tsc -p packages/universal/tests/fixtures/todo --runExternalCode
 5. [Native APIs](native-apis.md) lists what an app will be able to ask a phone or a PC for, and in which order to build it.
 6. [`window`, `document` and `navigator`](window.md) says where each of them is made, and how to add a name.
 7. [HTML tags](html-elements.md) says how `<main>`, `<h1>`, `<button>` and a `<form>` become native elements.
-8. [Long lists](virtualize.md) keeps an idea for later: `virtualize` in core, so that only the rows near the screen are made, in a browser too. Native hosts have it with Lynx's list.
+8. [Long lists](long-lists.md) says how a phone makes only the rows near the reader, and what to look at when you change it.
 9. **[Lynx's two style engines](lynx-style-engines.md)**: read it before you change a setting of Lynx's engine or take a new version of Lynx. It has what broke when we did, and all that has to be checked first, on a phone and on the desktop.
 
 An app that starts slowly or freezes on Android writes down why, in `.auwla/app-report.txt`:

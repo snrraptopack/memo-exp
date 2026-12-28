@@ -55,19 +55,49 @@ function depthOf(list: NativeNode): number {
   return depth;
 }
 
-/** The number of an item: one more than the item before it, from the list's `start` on, unless a `value` says another. */
+/** The numbers of a list's items while they are all asked for (`numberedOnce`), so that they are counted once. */
+let known: { readonly list: NativeNode; readonly numbers: ReadonlyMap<NativeNode, number> } | undefined;
+let isKeeping = false;
+
+/** `give` asks for the numbers of many items of a list, which does not change meanwhile. */
+export function numberedOnce(give: () => void): void {
+  isKeeping = true;
+  try {
+    give();
+  } finally {
+    isKeeping = false;
+    known = undefined;
+  }
+}
+
 function numberOf(item: NativeNode, list: NativeNode): number {
-  const items = list.childNodes.filter(({ localName }) => localName === 'li');
+  if (!isKeeping) {
+    return numbersIn(list).get(item)!;
+  }
+  if (known?.list !== list) {
+    known = { list, numbers: numbersIn(list) };
+  }
+  return known.numbers.get(item)!;
+}
+
+/** The number of each item: one more than the item before it, from the list's `start` on, unless a `value` says another. */
+function numbersIn(list: NativeNode): ReadonlyMap<NativeNode, number> {
+  const numbers = new Map<NativeNode, number>();
+  // Those that are not made yet are counted too (`lynx/layout/far-rows.ts`).
+  const items = list.childNodes.filter(({ localName, gap }) => localName === 'li' || gap !== undefined);
   const step = list.hasAttribute('reversed') ? -1 : 1;
-  let number = Number(list.getAttribute('start') ?? (step === 1 ? 1 : items.length)) - step;
+  const count = () => items.reduce((sum, { localName, gap }) => sum + (localName === 'li' ? 1 : 0) + (gap?.count ?? 0), 0);
+  let number = Number(list.getAttribute('start') ?? (step === 1 ? 1 : count())) - step;
   for (const one of items) {
+    number += step * (one.gap?.count ?? 0);
+    if (one.localName !== 'li') {
+      continue;
+    }
     const own = one.getAttribute('value');
     number = own === null ? number + step : Number(own);
-    if (one === item) {
-      break;
-    }
+    numbers.set(one, number);
   }
-  return number;
+  return numbers;
 }
 
 const ROMAN: readonly (readonly [number, string])[] = [

@@ -33,7 +33,7 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
   let color: { readonly value: string; readonly important: boolean } | undefined;
   /** Say that something is so. That it is not is said only where it takes back what another rule may have said. */
-  const say = (name: 'layer' | 'full' | 'sticky' | 'column' | 'layered' | 'apart' | 'fixed' | 'moved' | 'glides', isSo: boolean) => {
+  const say = (name: 'layer' | 'full' | 'sticky' | 'column' | 'reverse' | 'wraps' | 'layered' | 'apart' | 'fixed' | 'moved' | 'glides', isSo: boolean) => {
     if (isSo || notes.hints.some((other) => other[name] === true)) {
       hint[name] = isSo;
     } else {
@@ -155,6 +155,12 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
       say('sticky', /^(?:-webkit-)?sticky$/.test(value));
     } else if (node.property === 'flex-direction' || node.property === 'flex-flow') {
       say('column', value.includes('column'));
+      say('reverse', value.includes('reverse'));
+      if (node.property === 'flex-flow') {
+        say('wraps', /(?:^|\s)wrap/.test(value));
+      }
+    } else if (node.property === 'flex-wrap') {
+      say('wraps', value.startsWith('wrap'));
     } else if (node.property === 'top') {
       const [, size, unit] = /^(-?[\d.]+)(px|rem)?$/.exec(value) ?? [];
       if (size !== undefined && Number(size) !== 0) {

@@ -1,0 +1,93 @@
+# Long lists
+
+An app writes an ordinary list, and on a phone and the desktop only the rows near the reader are made. Nothing turns it on:
+
+```auwla
+<ul class="messages">
+  for (const message of messages) {
+    <MessageRow key={message.id} message={message} />
+  }
+</ul>
+```
+
+A list of 24 items or fewer has all its rows at once. A browser always makes them all ([below](#a-browser)).
+
+## Why
+
+A row costs a phone some milliseconds, most of it before Lynx has drawn anything. On the desktop, 2,000 rows kept the page away for 8 to
+12 seconds, and leaving that page took longer still. What a list costs now, on the same PC:
+
+| | All rows made | Now |
+| --- | --- | --- |
+| 500 rows, until the page is there | 1.7 s | 0.1 s |
+| 2,000 rows, until the page is there | 8 s and more | 0.1 s |
+| Leaving a page with 2,000 rows | 90 s | under 0.1 s |
+| One step of scrolling, with 750 rows made | 243 ms | 36 ms, of which 33 are the two frames it waits |
+
+On Google's emulator a chat of 1,500 messages opens at its last one after 0.9 s, and after 0.2 s the second time.
+
+## Who does what
+
+| Part | Where |
+| --- | --- |
+| Which items have a row | the runtime asks: [list-window.ts](../packages/runtime/src/list-window.ts). A browser installs nothing there, and pays for one `null` |
+| Rows the compiler writes, without state | [row-list.ts](../packages/runtime/src/row-list.ts): one run of rows, and what is outside of it can be dropped |
+| Rows with state, and stored JSX | [render-value.ts](../packages/runtime/src/render-value.ts): a row that was made stays, so there may be several runs |
+| Which rows are near, and the room of the others | [far-rows.ts](../packages/universal/lynx/layout/far-rows.ts) |
+| Putting a new row among hundreds | `settleTouched` in [flow.ts](../packages/universal/lynx/layout/flow.ts) |
+
+## How it goes
+
+```text
+|  row 0  |  row 1  |  …  |  row 19  |  an empty box, as tall as the other 1,980 are going to be  |
+```
+
+1. **The first look** has about sixty texts: a phone's screen full. The empty box after them makes the page as long as it is going to be.
+2. **As the reader scrolls**, the rows ahead are made, a few in each frame, up to one and a half windows away.
+3. **A jump** (`scrollTo`, `scrollTop = …`) has the rows at its end made before it happens, so that no empty box is seen.
+4. **What is read stays where it is.** A box above the reader gives up just as much as its new rows take. Where it has nothing left, the
+   list is scrolled by the rest.
+
+Rows that were made stay. With state they have to: a half-typed text would be lost. Only a list of rows without state drops them, on a
+jump to a far place, as it makes them again quickly.
+
+### Who asks for all of it gets all of it
+
+`querySelectorAll`, `children`, `textContent` and what a form sends make the rows that are missing, as the app would not find them
+otherwise. That takes as long as making them does, about a second for 1,200, so an app that wants to be fast asks for one row:
+`querySelector` and `getElementById` look at the rows there are first.
+
+`:nth-child`, `:last-child` and the numbers of an `<ol>` count the rows that are not made.
+
+### Where no box can stand for rows
+
+In a line of words, a row that goes on to the right, or a list that runs upwards (`column-reverse`), the rest is made right after the
+first look. The choices of a `<select>` and the shapes of a drawing are all made at once.
+
+### What stays the same is not looked at
+
+Each new row used to have the layout of all the others worked out again. Now a box of many boxes keeps, for each child, what its place was
+worked out from, and looks only at those that something happened to. So **whoever changes something about a child has to say so**:
+`flow.update(child)` for one child, `flow.update(null)` when only which children there are has changed, and `flow.update()` when it may count
+for all of them. When in doubt, the last. `tests/lynx/many-children.test.ts` makes hundreds of random changes and compares each with a look
+at everything.
+
+## To look at when you change it
+
+- `packages/runtime/tests/list-window.test.ts`: both kinds of rows, with random edits and windows.
+- `packages/universal/tests/lynx/far-rows.test.ts`: scrolling, jumps, chats, grids, forms.
+- On a real screen: a chat that opens at its end, older messages added above, scrolling back up fast, a grid of pictures. An empty box that
+  is seen for a frame shows in no test.
+
+## A browser
+
+A browser makes every row. It is fast at that, and much of what an app may count on goes by all rows being there: finding a word in the page
+(Ctrl+F), a screen reader's count of them, and the server's page, which does not know how tall the window is. The runtime's part is ready for
+it (`installListWindows`), and nothing uses it there. Until something does, a class can skip the drawing of rows off the screen:
+
+```css
+.message {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
+}
+```

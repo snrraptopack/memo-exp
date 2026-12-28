@@ -61,6 +61,8 @@ export { formTag, setFormAction } from './server-form-action';
 export { encodePageHtml, decodePageHtml, encodePageFrame, encodePageFailure, decodePageFrames } from './page-html';
 export { collectRenderReadiness, isRenderReady } from './render-readiness';
 export { installPageKeeper, type PageKeeper } from './page-keeper';
+export { staysToLeave } from './leave-bridge';
+export { installListWindows, type ListWindow, type OpenListWindow, type RowGap } from './list-window';
 export type { RenderEntry, RenderOwner } from './render-value';
 export type { CapturedRender } from './render-capture';
 export { installRouteTransition, readRouteTransition } from './route-transition';

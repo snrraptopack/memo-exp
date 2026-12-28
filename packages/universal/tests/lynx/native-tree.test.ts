@@ -866,14 +866,14 @@ it('has all of a list in its scroller, however little of it the list may show', 
     const [inside] = fake(list).children;
     // It has the class of the list as well, and Lynx takes no `none` for a limit.
     expect(inside!.classes).toContain('people');
-    expect(inside!.attributes.get('inline-styles')).toContain('max-height: 100000px;');
+    expect(inside!.attributes.get('inline-styles')).toContain('max-height: 10000000px;');
   });
 });
 
 it('lifts a limit that an element lifts in its own style', () => {
   const box = NativeNode.element('div', 0);
   box.setAttribute('style', 'max-height: none; max-width: 40px');
-  expect(fake(box).attributes.get('inline-styles')).toBe('max-height: 100000px; max-width: 40px');
+  expect(fake(box).attributes.get('inline-styles')).toBe('max-height: 10000000px; max-width: 40px');
 });
 
 it('shows words with the letters their style asks for, and keeps them as they were written', async () => {

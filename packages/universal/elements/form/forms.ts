@@ -3,6 +3,7 @@
  * does is in `fields.ts`.
  */
 import { ancestorsOf } from '../../lynx/tree/ancestors';
+import { wholeWithin } from '../../lynx/layout/far-rows';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 
 /** The `<form>` a control belongs to. */
@@ -27,6 +28,8 @@ export function controlsIn(node: NativeNode): NativeNode[] {
 
 /** What a form sends: `new FormData(form, submitter)`. */
 export function formEntries(form: NativeNode, submitter?: NativeNode | null): [string, string | File][] {
+  // Also those in the rows of a long list that nobody has seen.
+  wholeWithin(form);
   const entries: [string, string | File][] = [];
   for (const control of controlsIn(form)) {
     const name = control.getAttribute('name');
@@ -49,6 +52,7 @@ export function formEntries(form: NativeNode, submitter?: NativeNode | null): [s
  */
 export function requestSubmit(form: NativeNode, submitter: NativeNode | null = null): void {
   if (!form.hasAttribute('novalidate') && submitter?.hasAttribute('formnovalidate') !== true) {
+    wholeWithin(form);
     const missing = controlsIn(form).find((control) => control.hasAttribute('required') && !isDisabled(control) && !isFilled(control, form));
     if (missing !== undefined) {
       missing.fire('invalid', false);

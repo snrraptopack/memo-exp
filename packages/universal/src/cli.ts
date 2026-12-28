@@ -67,6 +67,9 @@ export async function runDesktop(asked: NativeCommandOptions): Promise<number> {
       appName(options.root),
       '--title',
       settings.name,
+      // The desktop has the light look alone (`desktop/device.js`).
+      '--background',
+      settings.background,
       ...(serverURL === undefined ? [] : ['--server', serverURL]),
     ], options.root);
   } finally {

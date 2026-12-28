@@ -7,7 +7,9 @@
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent } from '@lynx-js/type-element-api';
+import { makeAhead, showEndWithin } from '../layout/far-rows';
 import { placeRest } from '../layout/first-look';
+import { hintsOf } from '../styles/style-notes';
 import { afterDrawing } from './after-drawing';
 import { ancestorsOf } from './ancestors';
 import { callMethod } from './call-method';
@@ -15,6 +17,7 @@ import { bind } from './event-delivery';
 import { afterFlush, beforeFlush, flushPage, isFlushing, pageChanged } from './flush';
 import { listen } from './listeners';
 import { mayHaveMoved } from './moves';
+import { placeNow } from './measure';
 import type { NativeNode } from './native-tree';
 import { noteScroll } from './touch-notes';
 
@@ -39,6 +42,19 @@ export function scrollingOf(node: NativeNode): Scrolling {
   node.scrolling ??= new Scrolling(node);
   return node.scrolling;
 }
+
+/** Whether it scrolls, or will: one that was just made is a scroll view with the next flush, and an effect asks before that. */
+function isToScroll(node: NativeNode): boolean {
+  return node.isScrollable || (node.flow !== undefined && hintsOf(node).scroll !== undefined);
+}
+
+/** `scrollHeight`, for the app. */
+export function scrollHeightOf(node: NativeNode): number {
+  return node.scrolling === undefined && !isToScroll(node) ? 0 : scrollingOf(node).readHeight();
+}
+
+/** How wide the edge of a scroll view may be, in pixels. */
+const EDGE = 4;
 
 export class Scrolling {
   /** How far it has scrolled, and how large its content is, as its last `scroll` event said or its last layout. */
@@ -108,9 +124,18 @@ export class Scrolling {
     return moved;
   }
 
+  /** How far it is scrolled on the screen. Its `scroll` event tells of that a little later (`top`). */
+  get drawnTop(): number {
+    const content = this.node.flow?.inner;
+    const [around, inside] = [this.node.element, content].map((element) => (element === undefined ? undefined : placeNow(element)));
+    const drawn = around === undefined || inside === undefined ? this.top : around.top - inside.top;
+    // The content of one with an edge begins below that.
+    return Math.abs(drawn - this.top) <= EDGE ? this.top : drawn;
+  }
+
   /** The height of its content, for the app. */
   readHeight(): number {
-    this.gaveHeight = this.node.isScrollable;
+    this.gaveHeight = isToScroll(this.node);
     return this.contentHeight || this.node.list?.estimatedHeight || 0;
   }
 
@@ -168,10 +193,18 @@ export class Scrolling {
       const end = this.node.flow?.inner === undefined ? Math.max(offset, furthest ?? 0) : furthest ?? 0;
       return Math.max(0, toEnd ? end : Math.min(offset, furthest ?? offset));
     };
+    if (!smooth && toEnd) {
+      showEndWithin(this.node);
+    }
     if (!smooth && this.gaveHeight) {
       this.drawAt(place);
     }
-    callMethod(this.node, 'scrollTo', () => ({ offset: place(), smooth }));
+    callMethod(this.node, 'scrollTo', () => {
+      if (!smooth) {
+        makeAhead(() => place() - this.drawnTop, this.node);
+      }
+      return { offset: place(), smooth };
+    });
   }
 
   // ---- The place it is drawn at ----------------------------------------------------------------
@@ -218,6 +251,7 @@ export class Scrolling {
     const top = Math.max(0, Math.floor(next.place()));
     if (top !== next.asked) {
       next.asked = top;
+      makeAhead(() => top - this.drawnTop, this.node);
       this.openAt(top);
       flushPage();
     }

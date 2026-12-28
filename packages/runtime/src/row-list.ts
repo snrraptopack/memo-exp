@@ -22,6 +22,7 @@ import { buildInScope, reserveCreationScope, type CreationScope } from './creati
 import { iteratedItems, readListLength } from './list-values';
 import { identityOf, ListPass, type Identity, type ListRow } from './list-index';
 import { placeRows } from './list-order';
+import { openListWindow, type RowGap } from './list-window';
 import {
   beginDeferredRemoval, disposeBeforeRemoving, flushDeferredRemovals, leaveInUse,
   removedWithEnclosing, removeOwnedNode, removeUnlessEnclosed, staysToLeave, takeDeferredRemovals,
@@ -458,6 +459,72 @@ export function createRowList(
   /** Active `ReuseRow` hooks from the most recent pure non-closed pass, for `refresh()`. */
   let activeReuse: ReuseRow | null = null;
 
+  /** Which rows exist, where the renderer says so (`list-window.ts`), and what the last pass was given. */
+  const view = anchor === null || openListWindow === null ? null : openListWindow(anchor, more, false);
+  let given: { readonly array: readonly unknown[]; readonly unedited: Unedited; readonly dense: boolean; readonly count: number } | null = null;
+  /**
+   * What the rows read that `more` made: outside the site's own computation, which runs again when it changes. Each call has
+   * one of its own, so that it costs as much as it makes and not as much as all before it made.
+   */
+  let moreReads: ReturnType<typeof createComputation>[] = [];
+
+  function endMoreReads(): void {
+    if (moreReads.length > 0) {
+      for (const reads of moreReads) reads.dispose();
+      moreReads = [];
+    }
+  }
+
+  /**
+   * Where the window begins in `array`: one of its rows is where it was, counted from the start or from the end. The first,
+   * the middle and the last are looked for, as each may have been taken out.
+   */
+  function placeOfWindow(array: readonly unknown[], count: number): number {
+    const first = rows[0]!.index;
+    for (const row of [rows[0]!, rows[rows.length >> 1]!, rows[rows.length - 1]!]) {
+      for (const index of [row.index, row.index + count - given!.count]) {
+        if (index < 0 || index >= count) continue;
+        const item = array[index];
+        if (Object.is(item, row.item) || (key !== null && identityOf(key(item, index), index) === row.identity)) {
+          return Math.max(0, first + index - row.index);
+        }
+      }
+    }
+    return -1;
+  }
+
+  /** Make the rows that the window has come to have. The items are those of the last pass, and so is what the others show. */
+  function more(): void {
+    if (disposed || pending !== null || given === null) return;
+    const { array, unedited, dense, count } = given;
+    // Written in place since: the pass for that is still to come, and has the rows that the window has.
+    if (readListLength(array) !== count) return;
+    const reads = createComputation(() => {
+      version++;
+      publishVersion(versionKey!);
+    }, owner.entity);
+    moreReads.push(reads);
+    reads.begin();
+    try {
+      reconcile(array, typeof unedited === 'object' && 'needs' in unedited ? unedited : true, dense, true);
+    } finally {
+      reads.end();
+    }
+    tellShown();
+  }
+
+  function tellShown(): void {
+    if (view === null || disposed || pending !== null || given === null) return;
+    const first = rows[0];
+    const gaps: RowGap[] = [];
+    if (first !== undefined) {
+      const { from, to } = view;
+      if (from > 0) gaps.push({ from: 0, count: from, before: first.entry.node });
+      if (to < given.count) gaps.push({ from: to, count: given.count - to, before: null });
+    }
+    view.shown(first?.entry.node ?? null, gaps);
+  }
+
   /** One more than the largest number a row has had in this list's region (`creation-scope.ts`). */
   let numbered = 0;
 
@@ -576,16 +643,16 @@ export function createRowList(
    * removed/placed bookkeeping, and the second position/base scan while preserving duplicate-key,
    * hole, throwing-key recovery, and reentrancy semantics.
    */
-  function mountFresh(array: readonly unknown[], length: number, dense: boolean, stamp: number, reuse: ReuseRow | null): void {
+  function mountFresh(array: readonly unknown[], from: number, length: number, dense: boolean, stamp: number, reuse: ReuseRow | null): void {
     const next: Row[] = [];
     pending = next;
     let map: Map<Identity, Row> | null = null;
     let maxId = -Infinity;
-    let hasHoles = false;
+    let hasHoles = from > 0;
     let routeable = routes !== null && key !== null;
     let base: number | undefined;
     let idBase: number | undefined;
-    for (let index = 0; index < length; index++) {
+    for (let index = from; index < length; index++) {
       if (!dense) {
         const present = index in array;
         if (pending !== next || disposed) return;
@@ -630,6 +697,7 @@ export function createRowList(
         if (pending !== next || disposed) return;
       }
       if (key !== null) idBase = stepBase(idBase, identity, position);
+      if (view !== null && index + 1 < length && view.enough(row.entry.node)) break;
     }
     pending = null;
     identities = map;
@@ -935,7 +1003,7 @@ export function createRowList(
   }
 
   /** `dense`: a hole is an `undefined` item (`from`), not skipped (`map`). */
-  function reconcile(array: readonly unknown[], unedited: Unedited, dense: boolean): void {
+  function reconcile(array: readonly unknown[], unedited: Unedited, dense: boolean, isMore = false): void {
     recover();
     // Rows are current only after a pass that finished, with no routed value or
     // invalidation since: those need the rows evaluated even with the same items.
@@ -952,15 +1020,28 @@ export function createRowList(
     invalidated = false;
     const previous = rows;
     const stamp = ++pass;
-    const length = readListLength(array);
+    let from = 0;
+    let length = readListLength(array);
     if (pass !== stamp || disposed) return;
+    if (view !== null) {
+      if (!isMore) {
+        const at = previous.length === 0 ? null : placeOfWindow(array, length);
+        if (pass !== stamp || disposed) return;
+        given = { array, unedited, dense, count: length };
+        view.fit(length, at);
+      }
+      // The items around the window are left alone, as the holes of an array are.
+      ({ from, to: length } = view);
+    }
 
     if (length === 0 && fastClear(previous)) return;
     if (previous.length === 0 && length > 0) {
-      mountFresh(array, length, dense, stamp, reuse);
+      mountFresh(array, from, length, dense, stamp, reuse);
       return;
     }
-    if (!holes && previous.length > 0) {
+    /** Whether the window only grew, so that a row it had shows what it is to show. */
+    const grew = isMore && current;
+    if (!grew && from === 0 && !holes && previous.length > 0) {
       if (length === previous.length && (trusted || (current && reuse !== null))) {
         if (tryInPlace(array, previous, length, stamp, dense, reuse, unedited, record, predicate, startEpoch)) return;
       } else if ((trusted || (current && reuse !== null)) && key !== null) {
@@ -979,13 +1060,23 @@ export function createRowList(
     const replaced: [old: Row, row: Row][] = [];
     pending = created;
     let routeable = routes !== null && key !== null;
-    for (let index = 0; index < length; index++) {
+    for (let index = from; index < length; index++) {
       if (!dense) {
         const present = index in array;
         if (pending !== created || disposed) return;
         if (!present) continue;
       }
       if (indexes === null && index !== next.length) indexes = next.map((_, position) => position);
+      if (grew) {
+        const kept = previous[index - previous[0]!.index];
+        if (kept !== undefined && kept.index === index) {
+          matches.keep(kept);
+          if (!canRoute) routeable = false;
+          next.push(kept);
+          indexes?.push(index);
+          continue;
+        }
+      }
       const item = array[index];
       if (pending !== created || disposed) return;
       let row = matches.neighbor(1);
@@ -1131,7 +1222,8 @@ export function createRowList(
   }
 
   // Lazily allocated when `watch()` is called for a leaf whose handler can mutate its props.
-  let versionKey: object | null = null;
+  // A list with a window has it for the rows made outside a pass (`more`).
+  let versionKey: object | null = view === null ? null : {};
   let version = 0;
   const current = () => version;
   return {
@@ -1150,12 +1242,18 @@ export function createRowList(
 
       reconcile(items, unedited, false);
       if (!disposed) syncRoutes();
+      // The site follows what every row reads now.
+      endMoreReads();
+      tellShown();
     },
     from(items, unedited = false) {
       if (disposed) return;
       if (versionKey !== null) trackRead(current, null, versionKey);
       reconcile(iteratedItems(items), unedited, true);
       if (!disposed) syncRoutes();
+      // The site follows what every row reads now.
+      endMoreReads();
+      tellShown();
     },
     route(peek, version, key) {
       if (disposed) return;
@@ -1244,6 +1342,8 @@ export function createRowList(
     dispose() {
       if (disposed) return;
       disposed = true;
+      view?.end();
+      endMoreReads();
       const subscriptions = routes;
       routes = null;
       // A row's disposal can throw. Release subscriptions before authored work.

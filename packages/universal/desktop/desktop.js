@@ -3,7 +3,7 @@
  *
  *     lynxtron desktop/desktop.js --bundle dist/native/app.bundle --name my-app [--title "My App"]
  *                               [--server http://localhost:3000] [--data-dir <folder>]
- *                               [--width 480] [--height 720] [--report <file>]
+ *                               [--width 480] [--height 720] [--background #ffffff] [--report <file>]
  *
  * The command line (`src/cli.ts`) builds the app and starts its server first, then runs this with
  * Lynxtron. The host's work, the window's title and menus, saved values and the network, is
@@ -53,6 +53,7 @@ app.whenReady().then(() => {
     dataFolder: argumentAfter('--data-dir') ?? app.getPath('userData'),
     width: Number(argumentAfter('--width') ?? DEFAULT_WIDTH),
     height: Number(argumentAfter('--height') ?? DEFAULT_HEIGHT),
+    background: argumentAfter('--background'),
     fail,
     ...(argumentAfter('--report') === undefined ? {} : { report }),
   });

@@ -495,7 +495,7 @@ it('asks a font the app brings for the weight itself', () => {
 
 it('takes back what a smaller window has: `inline`, `none` and `auto`', () => {
   expect(toLynxCss('.a{display:inline}')).toBe('.a{display:linear}');
-  expect(toLynxCss('.a{max-width:none}')).toBe('.a{max-width:100000px}');
+  expect(toLynxCss('.a{max-width:none}')).toBe('.a{max-width:10000000px}');
   expect(toLynxCss('.a{max-width:50ch}')).toBe('.a{max-width:30em}');
 });
 

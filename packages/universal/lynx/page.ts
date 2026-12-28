@@ -71,6 +71,7 @@ import type { pageNetwork } from './network/main-thread';
 import { COOKIES, COOKIE_WRITE, type CookiesNow, type passCookies, type startCookies } from './saved/document-cookie';
 import type { keepData } from './saved/keep-data';
 import type { NativeRouter, PageHistory, startRouter } from './pages/router';
+import { framesPainted, onFirstFrame } from './pages/first-drawing';
 import type { prepareFirstPage } from './pages/first-page';
 import { ResizeObserver } from './window/observers/resize-observer';
 import { defineMissing } from './web-platform/define';
@@ -121,6 +122,9 @@ const PAGE_NOTE = 'page-note';
 const HOST_CALL = 'host-call';
 const HOST_ANSWER = 'host-answer';
 const HOST_EVENT = 'host-event';
+
+/** The message telling a desktop window that the app is on the screen (`desktop/first-look.js`). */
+const PAGE_DRAWN = 'page-drawn';
 
 /** The message asking the host to open a link outside the app (`open-link.ts`). */
 const OPEN_LINK = 'open-link';
@@ -230,6 +234,8 @@ interface StartData {
   readonly history?: string;
   /** Tell the host of each click and each page at once, for the desktop's report (`desktop/report.js`). */
   readonly notes?: boolean;
+  /** Tell the host when the app is drawn, for a window that is not to be seen before (`desktop/first-look.js`). */
+  readonly tellsDrawn?: boolean;
   /** What the phone draws over at each edge of the page (`safe-area.ts`). None when not given. */
   readonly safeArea?: SafeArea;
   /** The window's size, in CSS pixels, for a host whose Lynx does not tell (`SystemInfo`): the desktop's. */
@@ -411,6 +417,9 @@ export function renderPage(app: NativeApp): void {
     if (mounting === undefined) {
       mounted = mount();
     }
+    if (data.tellsDrawn === true) {
+      void Promise.resolve(mounting).then(() => onFirstFrame(page, () => sendMessage(PAGE_DRAWN, {})));
+    }
 
     // A turned phone, a window made wider: the size the app asks for, and its `@media` styles.
     let shown = pageSize();
@@ -505,6 +514,9 @@ export function runBackground(name: string, options: BackgroundOptions = {}): vo
       send?.(channel, message);
     });
   }
+  page.onMessage(PAGE_DRAWN, () => {
+    void framesPainted().then(() => send?.(PAGE_DRAWN, {}));
+  });
 
   options.network?.(page);
   options.apis?.(page, options.ownApis);

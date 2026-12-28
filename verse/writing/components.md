@@ -84,25 +84,7 @@ let page = 0;
 
 ## Long lists
 
-```auwla
-<ScrollView class="list" virtualize>
-  <Text class="title">"Journal"</Text>
-  for (const day of days) {
-    <DayRow key={day.date} day={day} />
-  }
-</ScrollView>
-```
-
-With `virtualize`, a phone and the desktop draw only the rows near the screen. In a browser it changes nothing.
-
-- **Each direct child is one row**: here the title, and each `DayRow`. A `View` around the whole `for` would be
-  one very tall row, and nothing would be gained.
-- A row keeps its state while it is off the screen, such as a half-typed text.
-- When rows are added above, the ones being read stay where they are.
-- `scrollIntoView`, `scrollTo` and `onScroll` work. `scrollHeight` is a guess until all the rows have been
-  drawn once.
-- Write it as it is. It can't be turned on and off with a value.
-- Auwla still makes every row, though they are not drawn. For thousands, load them in parts as well.
+Write an ordinary list, however long: only the rows near the reader are made ([Keep it fast](./speed.md#long-lists)).
 
 ## Pictures
 

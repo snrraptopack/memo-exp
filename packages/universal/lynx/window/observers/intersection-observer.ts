@@ -17,7 +17,7 @@ import { afterDrawing } from '../../tree/after-drawing';
 import { callMethod } from '../../tree/call-method';
 import { boxAt, type Box, type Moves } from '../../tree/element-members';
 import { showWhatChanged } from '../../tree/flush';
-import { onMoves } from '../../tree/moves';
+import { offMoves, onMoves } from '../../tree/moves';
 import type { NativeNode } from '../../tree/native-tree';
 import { defineMissing } from '../../web-platform/define';
 import { windowSize } from '../device';
@@ -150,7 +150,7 @@ export class IntersectionObserver {
     if (this.reached.size === 0) {
       observing.delete(this);
       if (observing.size === 0) {
-        onMoves(undefined);
+        offMoves(lookSoon);
       }
     }
   }

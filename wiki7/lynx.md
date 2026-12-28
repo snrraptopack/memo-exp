@@ -63,7 +63,7 @@ alone knows where they are.
 | `page.ts`, `mount-app.ts` | A page from its start to its end |
 | `tree/` | The part of the DOM that apps and the runtime work on, over Lynx's elements: nodes, attributes, events, and when a change goes to the screen (`flush.ts`) |
 | `window/` | `window`, `document`, `navigator`, the kinds of elements and events, and `observers/` ([its page](window.md)) |
-| `layout/` | How HTML becomes Lynx elements that stand as in a browser: `flow.ts`, sticky and fixed elements, long lists, scrolling, the safe area |
+| `layout/` | How HTML becomes Lynx elements that stand as in a browser: `flow.ts`, sticky and fixed elements, long lists (`far-rows.ts`), scrolling, the safe area |
 | `styles/` | What the page knows of the app's CSS (`style-notes.ts`), and a browser's first styles |
 | `pages/` | The router, going from page to page, and the pages kept behind |
 | `saved/` | What outlives the app: `localStorage`, cookies, data shown before |
@@ -539,7 +539,8 @@ notices nothing. The places of pages are kept by their entry in the history, lik
 **A box that scrolls is two elements**, the `<scroll-view>` and a box in it that has the same classes (`flow.ts`). What the classes say
 of the size is for the outer one, so the inner one takes it back in its own style. Lynx has no `none` for `max-height`: it leaves that out,
 and the inner box kept the limit of the outer. It was then never taller, and a list with a `max-height` did not scroll. `NO_LIMIT`
-(`src/shared/lynx-names.ts`) is what lifts a limit, in the CSS, in an element's own `style` and here.
+(`src/shared/lynx-names.ts`) is what lifts a limit, in the CSS, in an element's own `style` and here. It is larger than any list is tall:
+2,000 rows pass 100,000 px, and what is beyond the limit is cut off.
 
 **What shows nothing is not in Lynx's tree.** An element with `display: none` by a class or its own `style`, one that is `hidden`, and a closed
 `<dialog>` are left out by what holds them (`NativeNode.isUnshown`, `flow.ts`). Lynx runs the animation of an element that is only hidden, so
@@ -767,7 +768,10 @@ been called for nothing:
 A node is made with only what differs from node to node: the rest is on the prototype (`NativeNode.startAlike`), and a map of
 attributes or listeners comes with its first entry. That is 8 µs in place of 18, and reading it costs the same.
 
-**The first look at a long list** ([first-look.ts](../packages/universal/lynx/layout/first-look.ts)) has about 60 texts, and the rest follows in one
+**Of a long `for`, only the rows near the reader are made** ([long-lists.md](long-lists.md)). What follows is for the rest: children that are all
+made, as those written one by one or a list whose rows some code has asked for.
+
+**The first look at a box with many children** ([first-look.ts](../packages/universal/lynx/layout/first-look.ts)) has about 60 texts, and the rest follows in one
 go 32 ms later. Kasa's list of people showed after 0.95 s in place of 1.75, and its emoji panel after 0.75 s in place of 1.4. The whole takes
 as long as before or a little longer. Many small steps were tried and were worse: Lynx lays out the whole page again for each. A list
 whose scrolling the app listens to gets all its rows at once, as a chat opens at its end.
@@ -1622,6 +1626,20 @@ the icon and its page, and Stores, whose pages have no `$routed`, did not. So th
 (`hasContent`). A scroll view does not count by itself, only what is in it: a page of HTML tags stands in one as big as the screen
 (`lynx/layout/page-scroll.ts`), which is there before the app is. Counting it let the icon go too early in most starts, and not in those where the
 server answered before the first frame. So look at several starts, and at one with a slow server.
+
+### A desktop window appears with its page
+
+Lynxtron's `ready-to-show` comes when the page is laid out, 150 ms before anything of it is painted, so each start began with a white window. A
+window that is hidden is never painted, though. So it is shown at once with `opacity` 0, and becomes visible when the page says that it is
+drawn ([first-look.js](../packages/universal/desktop/first-look.js)).
+
+**A frame that has begun is not on the screen yet.** Counting two or three frames showed the white one all the same, as Lynx paints on another
+thread and tells nobody when it is done. It makes the picture of an element (`takeScreenshot`) on that same thread, after the frames before it. So the
+page asks for a picture of a dot of 1 px, and the answer means that the page is there
+([first-drawing.ts](../packages/universal/lynx/pages/first-drawing.ts)).
+
+A page that takes longer than 1.5 s, as while a server is slow, no longer keeps its window: that comes with the color of `background` in
+`native.config.ts`.
 
 ### Read why the desktop app closed
 

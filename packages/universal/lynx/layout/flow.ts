@@ -22,7 +22,7 @@
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { showMarker, unfolded } from '../../elements/details/details';
-import { isList } from '../../elements/lists/markers';
+import { isList, numberedOnce } from '../../elements/lists/markers';
 import type { RowShares } from '../../src/css/css-rows';
 import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../../src/shared/html-tags';
 import { NO_LIMIT } from '../../src/shared/lynx-names';
@@ -64,6 +64,23 @@ interface Placed {
   readonly inside?: readonly Placed[];
 }
 
+/**
+ * What a child's place in its parent was last worked out from. While all of it is the same, there is nothing to work out
+ * again. Each row that comes to a long list has all the others looked at, so what one costs counts as often.
+ */
+interface StoodBy {
+  readonly flow: Flow;
+  readonly flex: boolean;
+  readonly parentHints: Hints;
+  readonly hints: Hints | undefined;
+  readonly style: string | null;
+  /** In a box of nothing but boxes: which of them it is, and its place in Lynx's tree. Null for one that is not shown. */
+  at: number;
+  placed: Placed | null | undefined;
+}
+
+const stoodBy = new WeakMap<NativeNode, StoodBy>();
+
 /** An element of this file's own: the `<text>` around some words, or a row of pieces. */
 interface Wrapper {
   readonly sort: 'words' | 'row';
@@ -72,6 +89,9 @@ interface Wrapper {
 
 /** A box with no more children than this has them all at once. */
 const FEW = 8;
+
+/** From this many children on, those that nothing happened to are not looked at again (`settleTouched`). */
+const MANY = 12;
 
 const ROW = 'display: flex; flex-direction: row; flex-wrap: wrap; align-items: center;';
 
@@ -121,10 +141,23 @@ export class Flow implements GrowingBox {
   private placed: readonly Placed[] = [];
   /** What it is to have: more than `placed` while a long list is still coming. */
   private wanted: readonly Placed[] = [];
+  /** The Lynx element that each one in `placed` is in, once somebody has asked for one. */
+  private holders: ReadonlyMap<ElementRef, ElementRef> | undefined;
+  /**
+   * Those that have left since `placed` was made. They are taken out of it together (`dropGone`): one by one, each row that
+   * leaves a long list would go through all the others, and a list of 2,000 stopped the app for a minute as it closed.
+   */
+  private readonly gone = new Set<ElementRef>();
   private readonly wrappers = new Map<NativeNode, Wrapper>();
   /** Elements to take out of here that were emptied just now, as the children they were for have others. */
   private readonly emptied = new Set<ElementRef>();
   private changed = false;
+  /** Whether what changed may count for every child, and if not, the children it was. */
+  private isAllTouched = true;
+  private readonly touched = new Set<NativeNode>();
+  /** Whether every child is a box of its own, with nothing else about it (`settleTouched`), and how many there were. */
+  private isPlain = false;
+  private count = 0;
   /** Whether this flow belongs to an off-screen virtualized row waiting to be materialized. */
   private paused = false;
   /** Whether it left the page with something still to do. */
@@ -144,8 +177,16 @@ export class Flow implements GrowingBox {
     return this.inner ?? this.node.element!;
   }
 
-  /** What is in the element has changed, or its classes: work it out with the next flush. */
-  update(): void {
+  /**
+   * What is in the element has changed, or its classes: work it out with the next flush. `child`: only this one of the
+   * children is another now, or has come. Null: only which of them there are.
+   */
+  update(child?: NativeNode | null): void {
+    if (child === undefined) {
+      this.isAllTouched = true;
+    } else if (child !== null) {
+      this.touched.add(child);
+    }
     if (this.paused) {
       this.unfinished = true;
       return;
@@ -178,7 +219,7 @@ export class Flow implements GrowingBox {
     this.apart.forEach((child) => child.apart?.putAnew());
     if (hintsOf(this.node) !== this.hints) {
       this.update();
-      this.node.parentNode?.flow?.update();
+      this.node.parentNode?.flow?.update(this.node);
     }
   }
 
@@ -190,21 +231,52 @@ export class Flow implements GrowingBox {
     }
   }
 
+  /** Whether an empty box can stand in here for rows that are not made (`far-rows.ts`): what comes after it goes below it. */
+  get holdsGaps(): boolean {
+    const { hints } = this;
+    const goesDown = !this.isFlex || hints.grid === true || hints.stack === true || hints.column === true || hints.wraps === true;
+    return !this.isWords && this.scrolls !== 'x' && goesDown && hints.reverse !== true;
+  }
+
+  /** Whether some of the children may stand beside one another. */
+  get hasColumns(): boolean {
+    return this.isFlex && this.hints.column !== true && this.hints.stack !== true;
+  }
+
   /** The Lynx element that holds `element` now, if one of this node's does. */
   holderOf(element: ElementRef): ElementRef | undefined {
-    return parentsOf(this.placed, this.holder).get(element);
+    if (this.gone.has(element)) {
+      return undefined;
+    }
+    this.holders ??= parentsOf(this.placed, this.holder);
+    return this.holders.get(element);
   }
 
   /** `element` is out of its place already. */
   forget(element: ElementRef): void {
-    this.wanted = changedIn(this.wanted, element, undefined);
-    this.placed = changedIn(this.placed, element, undefined);
+    this.gone.add(element);
+  }
+
+  /** Have no more in `placed` and `wanted` what has left. Before either is read, or is another. */
+  private dropGone(): void {
+    if (this.gone.size > 0) {
+      this.wanted = without(this.wanted, this.gone);
+      this.nowPlaced(without(this.placed, this.gone));
+      this.gone.clear();
+    }
+  }
+
+  private nowPlaced(placed: readonly Placed[]): void {
+    this.placed = placed;
+    this.holders = undefined;
   }
 
   /** `next` stands where `previous` did. */
   replaced(previous: ElementRef, next: ElementRef): void {
+    this.dropGone();
+    this.isPlain = false;
     this.wanted = changedIn(this.wanted, previous, next);
-    this.placed = changedIn(this.placed, previous, next);
+    this.nowPlaced(changedIn(this.placed, previous, next));
   }
 
   /** Stop any deferred first-look placement when this element leaves the page (`NativeNode.putAway`). */
@@ -248,10 +320,12 @@ export class Flow implements GrowingBox {
 
   private clear(): void {
     isWhole(this);
+    this.isPlain = false;
+    this.dropGone();
     for (const [element, parent] of [...parentsOf(this.placed, this.holder)].reverse()) {
       __RemoveElement(parent, element);
     }
-    this.placed = [];
+    this.nowPlaced([]);
     this.wrappers.clear();
   }
 
@@ -264,9 +338,17 @@ export class Flow implements GrowingBox {
       this.node.generateByPlace();
     }
     this.changed = false;
+    this.dropGone();
+    const hints = hintsOf(this.node);
+    const isAsItWas = !this.isAllTouched && amongWords === this.amongWords && hints === this.hints;
+    this.isAllTouched = false;
+    if (isAsItWas && this.isPlain && this.settleTouched()) {
+      return;
+    }
+    this.isPlain = false;
     this.amongWords = amongWords;
     const wasLayer = this.hints.layer === true;
-    this.hints = hintsOf(this.node);
+    this.hints = hints;
     if (wasLayer !== (this.hints.layer === true)) {
       layersChanged();
       boxChangedLayer(this.node);
@@ -278,35 +360,22 @@ export class Flow implements GrowingBox {
     if (this.node.localName === 'details') {
       showMarker(this.node);
     }
-    if (isList(this.node)) {
-      this.node.childNodes.forEach((item) => {
-        if (item.localName === 'li') {
-          item.generate('marker');
-        }
-      });
-    }
+    this.markItems();
     const childNodes = unfolded(this.node);
     const hasWords = childNodes.some((child) => child.nodeType === TEXT && child.data !== '');
     const shown = childNodes.filter((child) => child.outerElement !== undefined && child.nodeType !== TEXT);
-    this.markPlaces(shown.filter((child) => !child.isGenerated));
+    this.markPlaces(shown.filter((child) => !child.isGenerated), childNodes);
 
     const flex = this.isFlex;
     const isRow = flex && this.hints.grid !== true && this.hints.column !== true;
     const shares = flex ? rowSharesOf(this.hints) : undefined;
     const rows = shares === undefined ? undefined : classesByRow(shares, childNodes);
+    let hasApart = false;
     for (const child of shown) {
-      if (child.localName === 'input') {
-        child.setStanding('isInRow', isRow);
-      }
-      const beside = flex ? undefined : besideWidth(child);
-      const across = flex ? (this.hints.stack === true ? acrossStack(child, this.hints.items) : undefined) : acrossOf(child, beside);
-      const row = rows?.get(child);
-      child.setAcross(across === undefined || row === undefined ? across ?? row : `${across} ${row}`, beside);
-      child.flow?.settle(hasWords && !flex);
-      keepApart(child, this.node, flex);
+      hasApart = this.stand(child, flex, isRow, hasWords, rows) || hasApart;
     }
 
-    this.apart = shown.some((child) => child.apart !== undefined) ? shown.filter((child) => child.apart !== undefined) : NOBODY;
+    this.apart = hasApart ? shown.filter((child) => child.apart !== undefined) : NOBODY;
 
     fillColumns(this.node, this.hints, shown.length);
     keepRatio(this.node, this.hints);
@@ -317,11 +386,165 @@ export class Flow implements GrowingBox {
     const was = this.isWords;
     this.become(this.canBeWords(shown, hasWords, flex));
     this.node.setStanding('isPiece', amongWords && !this.isWords);
-    this.wanted = this.isWords ? this.pieces(childNodes) : this.boxes(inDrawingOrder(childNodes), flex, markedBefore(childNodes));
+    this.wanted = this.isWords ? this.pieces(childNodes) : this.boxes(hasApart ? inDrawingOrder(childNodes) : childNodes, flex, hasApart ? markedBefore(childNodes) : NO_MARKS);
     this.limitLines();
     this.placeFirst(shown);
     if (was !== this.isWords) {
-      this.node.parentNode?.flow?.update();
+      this.node.parentNode?.flow?.update(this.node);
+    }
+    if (!hasApart && rows === undefined) {
+      this.notePlain(childNodes, shown);
+    }
+    this.lookedAtAll();
+  }
+
+  /** What was heard of single children while all of them were looked at is worked in already. */
+  private lookedAtAll(): void {
+    this.touched.clear();
+    if (this.changed && !this.isAllTouched) {
+      this.changed = false;
+      dirtyFlows.delete(this);
+    }
+  }
+
+  /** Have `child` stand where the parent and its own styles say. Whether it is out of the line. */
+  private stand(child: NativeNode, flex: boolean, isRow: boolean, hasWords: boolean, rows: ReadonlyMap<NativeNode, string> | undefined): boolean {
+    const own = child.allClasses === '' ? undefined : hintsOf(child);
+    const style = child.getAttribute('style');
+    const was = stoodBy.get(child);
+    if (
+      rows === undefined && was !== undefined && was.hints === own && was.parentHints === this.hints && was.flow === this
+      && was.flex === flex && was.style === style && !isApart(child) && child.apart === undefined
+    ) {
+      child.flow?.settle(hasWords && !flex);
+      return false;
+    }
+    if (child.localName === 'input') {
+      child.setStanding('isInRow', isRow);
+    }
+    const beside = flex ? undefined : besideWidth(child);
+    const across = flex ? (this.hints.stack === true ? acrossStack(child, this.hints.items) : undefined) : acrossOf(child, beside);
+    const row = rows?.get(child);
+    child.setAcross(across === undefined || row === undefined ? across ?? row : `${across} ${row}`, beside);
+    child.flow?.settle(hasWords && !flex);
+    keepApart(child, this.node, flex);
+    stoodBy.set(child, { flow: this, flex, parentHints: this.hints, hints: own, style, at: -1, placed: undefined });
+    return isApart(child) || child.apart !== undefined;
+  }
+
+  // ---- A box of many boxes ---------------------------------------------------------------------
+
+  /** See whether this is a box of many boxes, such as a list, and note how each one stands for `settleTouched`. */
+  private notePlain(childNodes: readonly NativeNode[], shown: readonly NativeNode[]): void {
+    const flex = this.isFlex;
+    if (
+      shown.length < MANY || this.isWords || this.wrappers.size > 0 || childNodes !== this.node.childNodes || isGrowing(this)
+      || this.node.localName === 'details' || selectsSiblings() || wantedPlaces().hasTypes || !shown.every((child) => flex || !isInLine(child))
+    ) {
+      return;
+    }
+    const far = farBefore(childNodes);
+    shown.forEach((child, index) => {
+      const stood = stoodBy.get(child)!;
+      stood.at = index + (far?.get(child) ?? 0);
+      stood.placed = child.isUnshown ? null : { element: child.outerElement! };
+    });
+    this.count = shown.length + (far?.get(undefined) ?? 0);
+    this.isPlain = true;
+  }
+
+  /**
+   * Settle a box of many boxes by those children alone that are new, or that something happened to. A row that comes to a
+   * long list had all the others worked out again, and with six hundred of them the reader waited for that at every step.
+   * Whether it could. If not, nothing is lost: all of them are looked at then.
+   */
+  private settleTouched(): boolean {
+    const { node, touched, holdsGaps } = this;
+    const { childNodes } = node;
+    if (unfolded(node) !== childNodes || isGrowing(this)) {
+      return false;
+    }
+    const isKnown = (child: NativeNode, stood: StoodBy | undefined): stood is StoodBy & { placed: Placed | null } => (
+      stood !== undefined && stood.placed !== undefined && stood.flow === this && !touched.has(child)
+    );
+
+    // Which of them each one is.
+    const fresh = new Map<NativeNode, number>();
+    let count = 0;
+    let far = 0;
+    let hasMoved = false;
+    for (const child of childNodes) {
+      if (child.gap !== undefined) {
+        far += child.gap.count;
+      }
+      if (child.nodeType === TEXT) {
+        if (child.data !== '') {
+          return false;
+        }
+      } else if (child.outerElement !== undefined) {
+        const stood = stoodBy.get(child);
+        const at = count + far;
+        if (!isKnown(child, stood)) {
+          fresh.set(child, at);
+        } else if (stood.at !== at) {
+          stood.at = at;
+          hasMoved = true;
+        }
+        count += 1;
+      }
+    }
+    const { wanted, hasLast } = wantedPlaces();
+    const all = count + far;
+    const areOthers = hasMoved || (hasLast && all !== this.count);
+    this.count = all;
+    if (wanted.length > 0 && areOthers) {
+      this.markPlaces(childNodes.filter((child) => child.nodeType !== TEXT && child.outerElement !== undefined), childNodes);
+    } else if (wanted.length > 0) {
+      fresh.forEach((at, child) => child.setPlaceClasses(classesOfPlace(child, at, all)));
+    }
+    this.markItems(areOthers ? undefined : fresh);
+
+    const flex = this.isFlex;
+    const isRow = flex && this.hints.grid !== true && this.hints.column !== true;
+    const placed: Placed[] = [];
+    for (const child of childNodes) {
+      if (child.gap !== undefined && holdsGaps) {
+        placed.push({ element: child.gap.element });
+      }
+      if (child.nodeType === TEXT || child.outerElement === undefined) {
+        continue;
+      }
+      let stood = stoodBy.get(child);
+      if (!isKnown(child, stood)) {
+        const at = fresh.get(child) ?? stood!.at;
+        if (this.stand(child, flex, isRow, false, undefined) || (!flex && isInLine(child))) {
+          return false;
+        }
+        stood = stoodBy.get(child)!;
+        stood.at = at;
+        stood.placed = child.isUnshown ? null : { element: this.elementIn('box', child) };
+      }
+      if (stood.placed !== null) {
+        placed.push(stood.placed!);
+      }
+    }
+    fillColumns(node, this.hints, count);
+    this.wanted = placed;
+    this.placeAll();
+    this.lookedAtAll();
+    return true;
+  }
+
+  /** Give the items of a list their bullets or numbers: all of them, or those in `only`. */
+  private markItems(only?: ReadonlyMap<NativeNode, number>): void {
+    if (isList(this.node)) {
+      numberedOnce(() => {
+        for (const item of only?.keys() ?? this.node.childNodes) {
+          if (item.localName === 'li') {
+            item.generate('marker');
+          }
+        }
+      });
     }
   }
 
@@ -362,6 +585,7 @@ export class Flow implements GrowingBox {
 
   placeAll(): void {
     isWhole(this);
+    this.dropGone();
     this.place(this.wanted);
   }
 
@@ -475,6 +699,9 @@ export class Flow implements GrowingBox {
     let under: NativeNode[] = [];
 
     const endLine = () => {
+      if (line.length === 0 && under.length === 0) {
+        return;
+      }
       const words = line.some(isWord);
       let pieces = line.filter((child) => child.nodeType !== TEXT && child.outerElement !== undefined);
       if (!words && pieces.every(isApart)) {
@@ -521,11 +748,18 @@ export class Flow implements GrowingBox {
 
     // Those out of the line that come last begin nothing: a marker may stand behind the words before them.
     const last = children.findLastIndex((child) => child.nodeType === TEXT || !isApart(child));
+    const { holdsGaps } = this;
     for (const [index, child] of children.entries()) {
+      if (child.gap !== undefined && holdsGaps) {
+        endLine();
+        placed.push({ element: child.gap.element });
+      }
       if (index === last + 1) {
         mark(marked.get(undefined));
       }
-      mark(marked.get(child));
+      if (marked !== NO_MARKS) {
+        mark(marked.get(child));
+      }
       if (child.nodeType === TEXT) {
         line.push(child);
       } else if (child.outerElement !== undefined) {
@@ -587,7 +821,27 @@ export class Flow implements GrowingBox {
 
   /** Have exactly `next` in this element, moving as little as can be. */
   private place(next: readonly Placed[]): void {
-    const before = parentsOf(this.placed, this.holder);
+    // Those at the start and at the end that stay as they are cost no more than a look. Often that is all but one.
+    const { placed } = this;
+    const shorter = Math.min(placed.length, next.length);
+    let start = 0;
+    while (start < shorter && isSame(placed[start]!, next[start]!)) {
+      start += 1;
+    }
+    let end = 0;
+    while (end < shorter - start && isSame(placed.at(-1 - end)!, next.at(-1 - end)!)) {
+      end += 1;
+    }
+    if (start + end < placed.length || start + end < next.length) {
+      this.move(placed.slice(start, placed.length - end), next.slice(start, next.length - end), next[next.length - end]?.element);
+    }
+    this.emptied.clear();
+    this.nowPlaced(next);
+  }
+
+  /** Put `next` where `had` is, before `behind`. */
+  private move(had: readonly Placed[], next: readonly Placed[], behind: ElementRef | undefined): void {
+    const before = parentsOf(had, this.holder);
     const after = parentsOf(next, this.holder);
     const wrappers = new Set([...before.values()].filter((parent) => parent !== this.holder));
 
@@ -598,7 +852,6 @@ export class Flow implements GrowingBox {
         takeOut(parent, element, wrappers.has(element) || this.emptied.has(element));
       }
     }
-    this.emptied.clear();
     const kept = (list: readonly Placed[], parent: ElementRef) => list.map(({ element }) => element).filter((element) => after.get(element) === parent);
 
     const fill = (parent: ElementRef, wanted: readonly Placed[], had: readonly Placed[]) => {
@@ -614,7 +867,7 @@ export class Flow implements GrowingBox {
             // A new wrapper is filled before it is put in, and one that stays, below.
             fill(element, inside, had.find((one) => one.element === element)?.inside ?? []);
           }
-          const following = now[index];
+          const following = now[index] ?? (parent === this.holder ? behind : undefined);
           if (following === undefined) {
             __AppendElement(parent, element);
           } else {
@@ -626,8 +879,7 @@ export class Flow implements GrowingBox {
         }
       });
     };
-    fill(this.holder, next, this.placed);
-    this.placed = next;
+    fill(this.holder, next, had);
   }
 
   /** Whether the children get their places right now, which may well change what the next one gets. */
@@ -641,17 +893,17 @@ export class Flow implements GrowingBox {
   }
 
   /** Tell each child which of the places it has that some style selects by, and what stands before it. */
-  private markPlaces(shown: readonly NativeNode[]): void {
+  private markPlaces(shown: readonly NativeNode[], childNodes: readonly NativeNode[]): void {
     if (!selectsSiblings()) {
       if (selectedPlaces().length > 0) {
-        this.markOwnPlaces(shown, (child, own) => child.setPlaceClasses(own));
+        this.markOwnPlaces(shown, childNodes, (child, own) => child.setPlaceClasses(own));
       }
       return;
     }
     this.marking = true;
     let next = '';
     const every = new Set<string>();
-    this.markOwnPlaces(shown, (child, own) => {
+    this.markOwnPlaces(shown, childNodes, (child, own) => {
       child.setPlaceClasses([own, next, ...every].filter((name) => name !== '').join(' '));
       // With the classes it has just been given: in `.a + .b + .c` the third asks for them.
       const given = classesForThoseAfter(child.allClasses);
@@ -664,38 +916,31 @@ export class Flow implements GrowingBox {
   }
 
   /** The places alone: `:first-child` and the like. `give` has each child in turn, with the classes for its own. */
-  private markOwnPlaces(shown: readonly NativeNode[], give: (child: NativeNode, classes: string) => void): void {
-    const places = selectedPlaces();
-    const count = shown.length;
-    // Common fast path: when CSS only selects `:first-child` and/or `:last-child`, middle siblings
-    // have no place classes at all, avoiding per-sibling filter/map/join allocations on long lists.
-    let edgesOnly = true;
-    let hasFirst = false;
-    let hasLast = false;
-    for (let i = 0; i < places.length; i++) {
-      const place = places[i]!;
-      if (place === 'first-child') hasFirst = true;
-      else if (place === 'last-child') hasLast = true;
-      else {
-        edgesOnly = false;
-        break;
-      }
-    }
-    if (edgesOnly) {
-      const firstClass = hasFirst ? placeClass('first-child') : '';
-      const lastClass = hasLast ? placeClass('last-child') : '';
-      const bothClass = hasFirst && hasLast ? `${firstClass} ${lastClass}` : firstClass || lastClass;
-      for (let index = 0; index < count; index++) {
-        const isFirst = index === 0;
-        const isLast = index === count - 1;
-        give(shown[index]!, isFirst && isLast ? bothClass : isFirst ? firstClass : isLast ? lastClass : '');
-      }
-      return;
-    }
-    for (let index = 0; index < count; index++) {
-      give(shown[index]!, placeClassesOf(index, shown));
+  private markOwnPlaces(shown: readonly NativeNode[], childNodes: readonly NativeNode[], give: (child: NativeNode, classes: string) => void): void {
+    const far = farBefore(childNodes);
+    const types = typesOf(shown);
+    for (let index = 0; index < shown.length; index += 1) {
+      const child = shown[index]!;
+      give(child, placeClassesOf(index, shown, far?.get(child), far?.get(undefined), types));
     }
   }
+}
+
+/**
+ * How many rows that are not made are before each child (`far-rows.ts`), and under `undefined`, how many there are. A row
+ * has its place among all of them: the hundredth is `:nth-child(even)` although it is the third that was made.
+ */
+function farBefore(children: readonly NativeNode[]): ReadonlyMap<NativeNode | undefined, number> | undefined {
+  if (!children.some(({ gap }) => gap !== undefined)) {
+    return undefined;
+  }
+  const before = new Map<NativeNode | undefined, number>();
+  let count = 0;
+  for (const child of children) {
+    count += child.gap?.count ?? 0;
+    before.set(child, count);
+  }
+  return before.set(undefined, count);
 }
 
 /**
@@ -868,16 +1113,16 @@ function isScrolledByApp(node: NativeNode): boolean {
 
 /** Whether `node` stands in a line, with the words beside it. */
 function isInLine(node: NativeNode): boolean {
-  return !isApart(node) && isPartOfLine(node);
+  return isPartOfLine(node) && !isApart(node);
 }
 
 /** The same, but for one that is taken out of the line: whether it would. */
 function isPartOfLine(node: NativeNode): boolean {
   const { display } = hintsOf(node);
-  if (display === 'flex' || display === 'block' || node.isUnshown) {
+  if (display === undefined ? !LINE_TAGS.has(node.localName) && !PIECE_TAGS.has(node.localName) && node.localName !== BREAK_TAG : display === 'flex' || display === 'block') {
     return false;
   }
-  return LINE_TAGS.has(node.localName) || PIECE_TAGS.has(node.localName) || node.localName === BREAK_TAG || display !== undefined;
+  return !node.isUnshown;
 }
 
 /** Whether one piece alone in a box would be drawn wider than it is, without a row around it. */
@@ -903,6 +1148,16 @@ function runsOf(line: readonly NativeNode[]): NativeNode[][] {
   return runs;
 }
 
+/** Whether these are one element with the same in it. */
+function isSame(one: Placed, other: Placed): boolean {
+  if (one === other) {
+    return true;
+  }
+  const [inside, others] = [one.inside, other.inside];
+  return one.element === other.element
+    && (inside === others || (inside !== undefined && others !== undefined && inside.length === others.length && inside.every((each, index) => isSame(each, others[index]!))));
+}
+
 /** Every element in `placed`, with the one it is in: what is inside comes after. */
 function parentsOf(placed: readonly Placed[], holder: ElementRef, parents = new Map<ElementRef, ElementRef>()): Map<ElementRef, ElementRef> {
   for (const { element, inside = [] } of placed) {
@@ -912,55 +1167,101 @@ function parentsOf(placed: readonly Placed[], holder: ElementRef, parents = new 
   return parents;
 }
 
-/** `placed` with `next` where `previous` is, or without it. */
-function changedIn(placed: readonly Placed[], previous: ElementRef, next: ElementRef | undefined): Placed[] {
-  return placed.flatMap((one) => {
+/** `placed` with `next` where `previous` is. */
+function changedIn(placed: readonly Placed[], previous: ElementRef, next: ElementRef): Placed[] {
+  return placed.map((one) => {
     if (one.element === previous) {
-      return next === undefined ? [] : [{ ...one, element: next }];
+      return { ...one, element: next };
     }
-    return [one.inside === undefined ? one : { ...one, inside: changedIn(one.inside, previous, next) }];
+    return one.inside === undefined ? one : { ...one, inside: changedIn(one.inside, previous, next) };
   });
 }
 
-/** The numbers of an `nth-child(an + b)`. */
-interface Formula {
+/** `placed` without what is in `gone`. */
+function without(placed: readonly Placed[], gone: ReadonlySet<ElementRef>): Placed[] {
+  return placed.filter(({ element }) => !gone.has(element)).map((one) => (one.inside === undefined ? one : { ...one, inside: without(one.inside, gone) }));
+}
+
+/** A place that some style selects by, read once: it is asked for each child of each box. */
+interface WantedPlace {
+  readonly className: string;
+  readonly isEmpty: boolean;
+  /** Whether it counts only those of the same tag: `nth-of-type(2)`. */
+  readonly isOfType: boolean;
+  readonly isOnly: boolean;
+  readonly isFromEnd: boolean;
+  /** The numbers of `nth-child(every * n + start)`. */
   readonly every: number;
   readonly start: number;
 }
 
-/** The formulas read so far, by the place as it is written. Each is asked for each child of each box. */
-const formulas = new Map<string, Formula>();
+let read: { readonly places: readonly string[]; readonly wanted: readonly WantedPlace[]; readonly hasTypes: boolean; readonly hasLast: boolean } | undefined;
 
-function formulaOf(place: string): Formula {
-  let formula = formulas.get(place);
-  if (formula === undefined) {
-    const written = /\((.*)\)/.exec(place)?.[1]?.replace(/\s+/g, '') ?? '';
-    const [, step, start] = /^(?:([+-]?\d*)n)?([+-]?\d+)?$/.exec({ odd: '2n+1', even: '2n' }[written] ?? written) ?? [];
-    formula = {
-      every: step === undefined ? 0 : step === '' || step === '+' ? 1 : step === '-' ? -1 : Number(step),
-      start: Number(start ?? 0),
-    };
-    formulas.set(place, formula);
+function wantedPlaces(): NonNullable<typeof read> {
+  const places = selectedPlaces();
+  if (read?.places !== places) {
+    const wanted = places.map(readPlace);
+    read = { places, wanted, hasTypes: wanted.some(({ isOfType }) => isOfType), hasLast: wanted.some(({ isFromEnd, isOnly }) => isFromEnd || isOnly) };
   }
-  return formula;
+  return read!;
 }
 
-/** The classes for where the one at `index` of `all` stands among them, as far as some style asks for it. */
-export function placeClassesOf(index: number, all: readonly NativeNode[]): string {
+/** `first-child`, `nth-last-of-type(2n+1)`, `empty`. */
+function readPlace(place: string): WantedPlace {
+  const written = /\((.*)\)/.exec(place)?.[1]?.replace(/\s+/g, '') ?? '1';
+  const [, step, start] = /^(?:([+-]?\d*)n)?([+-]?\d+)?$/.exec({ odd: '2n+1', even: '2n' }[written] ?? written) ?? [];
+  return {
+    className: placeClass(place),
+    isEmpty: place.endsWith('empty'),
+    isOfType: place.includes('of-type'),
+    isOnly: place.startsWith('only-'),
+    isFromEnd: place.startsWith('last-') || place.startsWith('nth-last-'),
+    every: step === undefined ? 0 : step === '' || step === '+' ? 1 : step === '-' ? -1 : Number(step),
+    start: Number(start ?? 0),
+  };
+}
+
+/** Which of its tag each of `all` is, and how many of that there are, if some style asks. */
+interface OfTypes {
+  readonly at: readonly number[];
+  readonly counts: ReadonlyMap<string, number>;
+}
+
+function typesOf(all: readonly NativeNode[]): OfTypes | undefined {
+  if (!wantedPlaces().hasTypes) {
+    return undefined;
+  }
+  const counts = new Map<string, number>();
+  const at = all.map(({ localName }) => {
+    const before = counts.get(localName) ?? 0;
+    counts.set(localName, before + 1);
+    return before;
+  });
+  return { at, counts };
+}
+
+/**
+ * The classes for where the one at `index` of `all` stands among them, as far as some style asks for it. `farBefore` more
+ * are before it that are not made, of `far`. The rows of a list are of one tag.
+ */
+export function placeClassesOf(index: number, all: readonly NativeNode[], farBefore = 0, far = 0, types = typesOf(all)): string {
+  const node = all[index]!;
+  return types === undefined
+    ? classesOfPlace(node, index + farBefore, all.length + far)
+    : classesOfPlace(node, index + farBefore, all.length + far, types.at[index]! + farBefore, types.counts.get(node.localName)! + far);
+}
+
+/** The same for one that is the `at`-th of `count`, and of its own tag the `typeAt`-th of `typeCount`. */
+function classesOfPlace(node: NativeNode, at: number, count: number, typeAt = at, typeCount = count): string {
+  const { wanted } = wantedPlaces();
   let classes = '';
-  for (const place of selectedPlaces()) {
-    if (place.endsWith('empty') ? isEmpty(all[index]!) : place.includes('of-type') ? isAtOfType(place, index, all) : isAt(place, index, all.length)) {
-      const name = placeClass(place);
-      classes = classes === '' ? name : `${classes} ${name}`;
+  for (let i = 0; i < wanted.length; i += 1) {
+    const place = wanted[i]!;
+    if (place.isEmpty ? isEmpty(node) : place.isOfType ? isAt(place, typeAt, typeCount) : isAt(place, at, count)) {
+      classes = classes === '' ? place.className : `${classes} ${place.className}`;
     }
   }
   return classes;
-}
-
-/** The same among those of its tag: `nth-of-type(2)`. */
-function isAtOfType(place: string, index: number, all: readonly NativeNode[]): boolean {
-  const alike = all.filter(({ localName }) => localName === all[index]!.localName);
-  return isAt(place.replace('of-type', 'child'), alike.indexOf(all[index]!), alike.length);
 }
 
 /** Whether nothing is in it, `:empty`: what marks a place in the page is nothing. */
@@ -968,18 +1269,11 @@ export function isEmpty({ childNodes }: NativeNode): boolean {
   return !childNodes.some((child) => (child.nodeType === TEXT ? child.data !== '' : child.outerElement !== undefined || child.localName !== ''));
 }
 
-/** Whether the child at `index` of `count` is at `place`: `first-child`, `nth-child(2n+1)`. */
-function isAt(place: string, index: number, count: number): boolean {
-  if (place === 'first-child') {
-    return index === 0;
-  }
-  if (place === 'last-child') {
-    return index === count - 1;
-  }
-  if (place === 'only-child') {
+/** Whether the child at `index` of `count` is at `place`. */
+function isAt({ isOnly, isFromEnd, every, start }: WantedPlace, index: number, count: number): boolean {
+  if (isOnly) {
     return count === 1;
   }
-  const { every, start } = formulaOf(place);
-  const offset = (place.startsWith('nth-last-') ? count - index : index + 1) - start;
+  const offset = (isFromEnd ? count - index : index + 1) - start;
   return every === 0 ? offset === 0 : offset % every === 0 && offset / every >= 0;
 }

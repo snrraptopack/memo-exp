@@ -23,7 +23,9 @@ function withClasses(classes: string): NativeNode[] {
 }
 
 function withId(id: string): NativeNode | null {
-  return id === '' ? null : all('[id]').find((node) => node.id === id) ?? null;
+  const find = (nodes: readonly NativeNode[] = []) => nodes.find((node) => node.id === id);
+  // Only where it is not among what is made does a long list make all its rows.
+  return id === '' ? null : find(attachedPage()?.madeElements('[id]')) ?? find(all('[id]')) ?? null;
 }
 
 /** For what code makes by hand: the link of a download, a canvas to draw a picture on, the parts of a library. */
@@ -47,7 +49,7 @@ function install(): void {
     documentElement,
     scrollingElement: documentElement,
     querySelectorAll: all,
-    querySelector: (selector: string) => all(selector)[0] ?? null,
+    querySelector: (selector: string) => head?.querySelector(selector) ?? attachedPage()?.querySelector(selector) ?? null,
     getElementById: (id: string) => withId(String(id)),
     getElementsByTagName: (tag: string) => (tag === '' ? [] : all(tag)),
     getElementsByClassName: (names: string) => withClasses(String(names)),

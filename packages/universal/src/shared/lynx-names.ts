@@ -60,7 +60,7 @@ export function insetVariable({ edge, least }: LeastInset): string {
  * What `max-width: none` and `max-height: none` are here. Lynx has no `none` for them: it leaves the declaration out, and
  * the limit that a class gives stays.
  */
-export const NO_LIMIT = '100000px';
+export const NO_LIMIT = '10000000px';
 
 /** `:focus` and `:focus-visible`: the field the person types in. Lynx tells of no other focus. */
 export const FOCUS_CLASS = 'aw-focus';

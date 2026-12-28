@@ -19,6 +19,7 @@ import {
   removeNode, removeOwnedNode, removeUnlessEnclosed, staysToLeave, takeDeferredRemovals,
 } from './leave-bridge';
 import { createComputation } from './computation';
+import { openListWindow, type ListWindow, type RowGap } from './list-window';
 import { pageKeeper } from './page-keeper';
 
 export interface RenderOwner {
@@ -581,6 +582,9 @@ function createSlot(
   let rows: Row[] | null = null;
   let rowIndex: RetainedListIndex<Row> | null = null;
   let rowOperations: RowOperations<Row> | null = null;
+  /** Which rows exist, where the renderer says so (`list-window.ts`), and what the rows show, for the ones made later. */
+  let view: ListWindow | null = null;
+  let rowValues: readonly unknown[] = [];
   let revision = 0;
   let openingAnchor: Comment | null = null;
   /** Server page content shown here (`content-region.ts`, `mountPage`). */
@@ -593,6 +597,9 @@ function createSlot(
     rowIndex?.clear();
     rowIndex = null;
     rowOperations = null;
+    view?.end();
+    view = null;
+    rowValues = [];
     const retired = entry;
     const retiredPage = page;
     const retiredRows = rows;
@@ -700,16 +707,61 @@ function createSlot(
     }
   }
 
-  function mountRows(target: Row[], values: readonly unknown[], writing: number): void {
+  /** Whether the renderer's window leaves out the row at `index`, which was never made and can wait. */
+  function waits(row: Row, index: number, value: unknown): boolean {
+    return view !== null && row.slot === null && row.entry === null && (index < view.from || index >= view.to)
+      && capturedOf(value)?.bounded === true;
+  }
+
+  /** Make the rows that the window has come to have. The others show what they are to show already. */
+  function more(): void {
+    if (rows === null) return;
+    mountRows(rows, rowValues, revision, true);
+    tellShown();
+  }
+
+  function tellShown(): void {
+    if (view === null || rows === null) return;
+    const gaps: RowGap[] = [];
+    let first: Node | null = null;
+    let from = 0;
+    for (let i = 0; i <= rows.length; i++) {
+      const row = rows[i];
+      if (row !== undefined && row.slot === null && row.entry === null) continue;
+      const start = row === undefined ? null : rowStart(row);
+      if (i > from) gaps.push({ from, count: i - from, before: start });
+      if (first === null && i >= view.from) first = start;
+      from = i + 1;
+    }
+    view.shown(first, gaps);
+  }
+
+  /** Where the window begins among `next`: one of the rows that it began, had half way or ended with is there still. */
+  function placeOfWindow(next: readonly Row[]): number | null {
+    const { from, to } = view!;
+    if (rows!.length === 0) return null;
+    for (const index of [from, (from + to) >> 1, to - 1]) {
+      const at = rows![index] === undefined ? -1 : next.indexOf(rows![index]!);
+      if (at !== -1) return Math.max(0, at - (index - from));
+    }
+    return -1;
+  }
+
+  /** `onlyNew`: the rows made before are left as they are. */
+  function mountRows(target: Row[], values: readonly unknown[], writing: number, onlyNew = false): void {
     // Mount in source order after all keys and removals. A contiguous run
     // of empty rows shares one insertion point. An interrupted mount can
     // leave such rows anywhere, including among otherwise retained rows.
     let boundary = -1;
     let before: Node = text;
     let destination: RenderOwner | undefined;
-    for (let i = 0; i < target.length && writing === revision; i++) {
+    // The new ones are all in the window, which is short beside a long list.
+    const end = onlyNew ? Math.min(target.length, view!.to) : target.length;
+    for (let i = onlyNew ? view!.from : 0; i < end && writing === revision; i++) {
       const row = target[i]!;
       const value = values[i];
+      if (onlyNew && (row.slot !== null || row.entry !== null)) continue;
+      if (waits(row, i, value)) continue;
       if (row.slot !== null) {
         row.slot.write(value);
         continue;
@@ -753,6 +805,8 @@ function createSlot(
       row.entry = mounted;
       row.value = value;
       for (const node of mounted.nodes) parent.insertBefore(node, before);
+      // The first rows of a list that was empty until now: the window ends where there are enough (`waits`).
+      view?.enough(mounted.nodes[0] ?? text);
     }
   }
 
@@ -762,6 +816,7 @@ function createSlot(
       clear();
       open('aw:list');
       rows = [];
+      if (openListWindow !== null) view = openListWindow(text, more, true);
       const length = readListLength(items);
       if (writing !== revision || length === 0) return;
       const freshRows: Row[] = [];
@@ -796,6 +851,8 @@ function createSlot(
         }
       }
       rows = freshRows;
+      rowValues = view === null ? rowValues : freshValues;
+      view?.fit(freshRows.length, null);
       if (allBounded) {
         const firstParent = text.parentNode!;
         const namespace = renderNamespace(firstParent, owner.namespace);
@@ -814,10 +871,13 @@ function createSlot(
           const parent = text.parentNode!;
           const nodes = mounted.nodes;
           for (let n = 0; n < nodes.length; n++) parent.insertBefore(nodes[n]!, text);
+          if (view !== null && i + 1 < freshRows.length && view.enough(nodes[0] ?? text)) break;
         }
+        if (writing === revision) tellShown();
         return;
       }
       mountRows(freshRows, freshValues, writing);
+      if (writing === revision) tellShown();
       return;
     }
     if (rows === null) {
@@ -932,8 +992,13 @@ function createSlot(
     }
 
     if (writing !== revision) return;
+    if (view !== null) {
+      rowValues = next.values;
+      view.fit(next.rows.length, placeOfWindow(next.rows));
+    }
     rows = next.rows;
     mountRows(rows, next.values, writing);
+    if (writing === revision) tellShown();
   }
 
   /**

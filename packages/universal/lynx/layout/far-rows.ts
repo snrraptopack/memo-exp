@@ -1,0 +1,593 @@
+/**
+ * The rows of a long list that nobody sees yet: they are not made until the reader comes near them.
+ *
+ * A row costs a phone a few milliseconds, most of it before Lynx has even drawn it, so a list of two thousand kept the
+ * page away for ten seconds. Now a list makes about a screenful, and the page is there. An empty box stands where the
+ * other rows will be, as tall as they are going to be about, so the page is as long as it is with all of them:
+ *
+ *     <ul>{items.map((item) => <li>…</li>)}</ul>     →     row, row, … row, [the room of 1,980 rows]
+ *
+ * As the reader scrolls, the rows ahead are made a few in each frame. One that jumps far down gets the rows there, with a
+ * box before them and one after. The app writes an ordinary list in an ordinary box that scrolls, and says nothing of this.
+ *
+ * What the reader looks at stays where it is. The box after the rows may turn out too tall or too short, as nobody sees
+ * what moves. A box before them gives up exactly as much as the rows that come take, and where it has nothing left to
+ * give, the page is scrolled by the rest.
+ *
+ * - **Which rows a list has** is the runtime's: `packages/runtime/src/list-window.ts` asks here.
+ * - **Rows that were made stay**, but for a far jump in a list of rows without state: those are quick to make again.
+ * - **Who asks for all of it gets all of it**: `querySelectorAll`, `children`, what a form sends (`wholeWithin`).
+ * - **Where a box cannot stand for rows**, as in a line of words or a row that goes on to the right, the rest is made
+ *   right after the first look.
+ */
+import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
+import type { ElementRef } from '@lynx-js/type-element-api';
+import {
+  commit, getActiveApplicationRuntime, installListWindows, runWithApplicationRuntime, staysToLeave, type ApplicationRuntime, type ListWindow, type RowGap,
+} from '@auwla/runtime/client';
+import { whenStill } from '../pages/still';
+import { afterDrawing } from '../tree/after-drawing';
+import { ancestorsOf } from '../tree/ancestors';
+import { afterFlush, flushPage, pageChanged } from '../tree/flush';
+import { placeNow, type Place } from '../tree/measure';
+import { offMoves, onMoves } from '../tree/moves';
+import type { NativeNode } from '../tree/native-tree';
+import { scrollingOf } from '../tree/scrolling';
+import { windowSize } from '../window/device';
+import { pageScrollTop, scrollPageTo } from './page-scroll';
+
+/** A node as the runtime knows it: here it is a `NativeNode`. */
+type PageNode = NonNullable<RowGap['before']>;
+
+const ELEMENT = 1;
+const TEXT = 3;
+
+/** A list with no more items than this has all its rows at once. */
+const SHORT = 24;
+
+/** How many texts the first rows have together, of all the lists that come at once: about what a phone's screen shows. */
+const SCREENFUL = 60;
+
+/** How many items may come to an end or a start that has its rows, and have theirs at once. */
+const FEW_NEW = 12;
+
+/** How many windows of rows are kept ready below what is seen, and above it. */
+const READY = 1.5;
+
+/** How long making rows may take in one frame, in milliseconds: ahead of the reader, and where they see the empty box. */
+const AHEAD = 8;
+const IN_SIGHT = 40;
+
+/** How many times it goes on at once while the reader still sees an empty box. */
+const ROUNDS = 4;
+
+/** How many rows are made on the way to where the reader is. Farther than that, only those there are. */
+const ON_THE_WAY = 40;
+
+/** How long after the first look the rest comes, where no box can stand for it, in milliseconds. */
+const REST_AFTER = 32;
+
+/** How tall a row is until one has been measured, and how many milliseconds it takes until one has been made. */
+const ROW_HEIGHT = 64;
+const ROW_TIME = 4;
+
+/** In how many frames a list looks for its boxes that Lynx has not laid out yet. */
+const TRIES = 30;
+
+/** The room of some rows that are not made. It stands before the row, or the end of the list, that has it (`NativeNode.gap`). */
+export interface FarGap {
+  readonly element: ElementRef;
+  from: number;
+  /** How many rows it stands for. */
+  count: number;
+  height: number;
+}
+
+/** What a row may hold that is lost when it is made again: what was typed, opened, played, drawn or scrolled. */
+const WITH_STATE: ReadonlySet<string> = new Set(['input', 'textarea', 'select', 'details', 'video', 'audio', 'canvas', 'webview', 'iframe']);
+
+/** The lists on this page that have rows still to make. */
+const partial = new Set<FarRows>();
+
+/** How many texts there is room for still, among the lists that come together. */
+let room = SCREENFUL;
+
+export class FarRows implements ListWindow {
+  from = 0;
+  to = 0;
+  private count = 0;
+  private first: NativeNode | null = null;
+  private gaps: readonly FarGap[] = [];
+  /** Those that have one: the first nodes of rows, and the text that ends the list. */
+  private holders: readonly NativeNode[] = [];
+  /** Whether the list had no rows as the pass began, and how many it has made since. */
+  private isNew = false;
+  private made = 0;
+  /** Whether a pass is going on, or rows are being made. */
+  private isBusy = false;
+  /** Whether `look` is at work: what it flushes has it called again. */
+  private isLooking = false;
+  private hasEnded = false;
+  /** Goes up with each pass. */
+  private passes = 0;
+  private triesLeft = TRIES;
+  private restTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** How many rows the first look had, how tall one is, how many stand beside one another, and how long one takes. */
+  private atFirst = FEW_NEW;
+  private rowHeight = ROW_HEIGHT;
+  private isMeasured = false;
+  private columns = 1;
+  private rowTime = ROW_TIME;
+
+  constructor(
+    private readonly place: NativeNode,
+    private readonly more: () => void,
+    private readonly keepsRows: boolean,
+    private readonly runtime: ApplicationRuntime,
+  ) {}
+
+  // ---- What the list asks ------------------------------------------------------------------------
+
+  fit(count: number, at: number | null): void {
+    this.isBusy = true;
+    const had = this.to - this.from;
+    const hadEnd = this.to === this.count;
+    this.count = count;
+    this.made = 0;
+    this.isNew = at === null || had === 0;
+    if (at === null || had === 0) {
+      this.from = 0;
+      this.to = count;
+      return;
+    }
+    if (at < 0) {
+      // Other items altogether, as after a search. A row where somebody writes stays all the same.
+      this.from = 0;
+      this.to = Math.min(count, count <= SHORT || this.holdsState() ? Math.max(had, SHORT) : Math.min(had, Math.max(this.atFirst, FEW_NEW)));
+      return;
+    }
+    this.from = Math.min(this.from === 0 && at <= FEW_NEW ? 0 : at, count);
+    this.to = Math.min(count, at + had + (hadEnd ? FEW_NEW : 0));
+    if (count <= SHORT) {
+      this.from = 0;
+      this.to = count;
+    }
+  }
+
+  enough(node: PageNode): boolean {
+    if (!this.isNew) {
+      return false;
+    }
+    this.made += 1;
+    const row = node as unknown as NativeNode;
+    const parent = this.place.parentNode;
+    if (row.nodeType !== ELEMENT || (row.flow === undefined && row.localName !== 'img') || (parent?.nodeType === ELEMENT && parent.flow === undefined)) {
+      // The choices of a `<select>`, the shapes of a drawing: whoever holds them needs all of them.
+      return false;
+    }
+    if (room === SCREENFUL) {
+      afterFlush(() => {
+        room = SCREENFUL;
+      });
+    }
+    // One without texts, such as a picture, takes room as well.
+    room -= Math.max(1, wordsIn(row));
+    if (room > 0 || this.made < 2 || this.count <= SHORT) {
+      return false;
+    }
+    this.atFirst = this.made;
+    this.to = Math.min(this.count, this.made);
+    return true;
+  }
+
+  shown(first: PageNode | null, gaps: readonly RowGap[]): void {
+    this.isBusy = false;
+    this.isNew = false;
+    this.passes += 1;
+    this.triesLeft = TRIES;
+    this.first = first as unknown as NativeNode | null;
+    const holders = gaps.map(({ before }) => (before as unknown as NativeNode | null) ?? this.place);
+    let changed = false;
+    for (const holder of this.holders) {
+      if (!holders.includes(holder)) {
+        holder.gap = undefined;
+        changed = true;
+      }
+    }
+    this.gaps = gaps.map(({ from, count }, index) => {
+      const holder = holders[index]!;
+      const known = holder.gap;
+      const perRow = known === undefined ? this.rowHeight : known.height / known.count;
+      const gap = known ?? { element: __CreateView(this.first!.pageId!), from, count, height: 0 };
+      changed ||= known === undefined || known.count !== count || known.from !== from;
+      holder.gap = gap;
+      gap.from = from;
+      gap.count = count;
+      setHeight(gap, count * perRow);
+      return gap;
+    });
+    this.holders = holders;
+    if (changed) {
+      this.place.parentNode?.flow?.update(null);
+    }
+    if (this.gaps.length === 0) {
+      leavePartial(this);
+      return;
+    }
+    if (partial.size === 0) {
+      onMoves(lookSoon);
+    }
+    partial.add(this);
+    if (changed) {
+      // Before the page is drawn, in case the first rows do not fill it.
+      afterFlush(() => this.look());
+      lookSoon();
+    }
+  }
+
+  end(): void {
+    this.hasEnded = true;
+    clearTimeout(this.restTimer);
+    for (const holder of this.holders) {
+      holder.gap = undefined;
+    }
+    this.holders = [];
+    this.gaps = [];
+    this.place.parentNode?.flow?.update(null);
+    leavePartial(this);
+  }
+
+  // ---- Making more of them -----------------------------------------------------------------------
+
+  /** Whether this list is in `node`, or straight in it. */
+  isIn(node: NativeNode, straight: boolean): boolean {
+    return straight ? this.place.parentNode === node : node.contains(this.place);
+  }
+
+  /** Make all that is missing, for one that asks for it. */
+  makeWhole(): void {
+    if (!this.isBusy && !this.hasEnded && this.gaps.length > 0) {
+      this.make(0, this.count);
+    }
+  }
+
+  /** The list opens at its end: have the rows there, before it is drawn anywhere else. Not one that is on the page (`look`). */
+  showEnd(): void {
+    if (this.isBusy || this.hasEnded || this.isMeasured || this.to === this.count || this.gaps.length === 0) {
+      return;
+    }
+    this.goTo(this.count - Math.max(this.atFirst, FEW_NEW), this.count);
+  }
+
+  /** Have the rows from `from` up to `to`, beside those there are. In a far place, a list of rows without state has only them. */
+  private goTo(from: number, to: number): void {
+    const { columns, count } = this;
+    from = Math.max(0, from - (from % columns));
+    to = Math.min(count, Math.ceil(to / columns) * columns);
+    const isApart = from > this.to || to < this.from;
+    if (isApart && (this.keepsRows || !this.holdsState())) {
+      this.make(from, to);
+    } else {
+      this.make(Math.min(from, this.from), Math.max(to, this.to));
+    }
+  }
+
+  private make(from: number, to: number): void {
+    this.from = from;
+    this.to = to;
+    runWithApplicationRuntime(this.runtime, this.more);
+    pageChanged();
+  }
+
+  /**
+   * See whether the reader has come near rows that are not made, and make those. Only from outside an update. `ahead`: the
+   * list is about to be scrolled down by so much, so that what will be seen then is made now.
+   */
+  look(ahead = 0): void {
+    if (this.isBusy || this.isLooking || this.hasEnded || this.gaps.length === 0 || !this.place.isConnected) {
+      return;
+    }
+    this.isLooking = true;
+    try {
+      const started = Date.now();
+      // Rows may turn out less tall than was thought, and leave some of the room there open: once more, for what is seen.
+      for (let round = 0; round < ROUNDS && this.lookAround(ahead, round > 0); round += 1) {
+        if (ahead === 0 && Date.now() - started > IN_SIGHT) {
+          break;
+        }
+      }
+    } finally {
+      this.isLooking = false;
+    }
+  }
+
+  /** Whether it made rows that are seen at once. `isAgain`: it is about those alone. */
+  private lookAround(ahead: number, isAgain: boolean): boolean {
+    const { passes } = this;
+    runWithApplicationRuntime(this.runtime, commit);
+    if (this.passes !== passes) {
+      // It has others now, which are still to be laid out.
+      lookSoon();
+      return false;
+    }
+    if (this.place.parentNode!.flow?.holdsGaps !== true) {
+      this.makeRestSoon();
+      return false;
+    }
+    const seen = this.seen(ahead);
+    if (seen === undefined) {
+      return false;
+    }
+    const near = this.gaps
+      .map((gap) => ({ gap, at: placeNow(gap.element) }))
+      .filter((one): one is { gap: FarGap; at: Place } => one.at !== undefined && one.at.height > 0);
+    if (near.length === 0) {
+      // Not laid out yet, or not shown at all.
+      if (this.triesLeft > 0) {
+        this.triesLeft -= 1;
+        lookSoon();
+      }
+      return false;
+    }
+    if (!this.isMeasured) {
+      this.measure();
+      for (const { gap, at } of near) {
+        if (this.isMeasured && at.top >= seen.top) {
+          setHeight(gap, gap.count * this.rowHeight);
+        }
+      }
+      if (this.isMeasured) {
+        flushPage();
+        return this.lookAround(ahead, isAgain);
+      }
+    }
+    const ready = (seen.bottom - seen.top) * READY;
+    const reached = near.filter(({ at }) => at.top < seen.bottom + ready && at.top + at.height > seen.top - ready);
+    const inSight = reached.find(({ at }) => at.top < seen.bottom && at.top + at.height > seen.top);
+    const next = inSight ?? (isAgain ? undefined : reached[0]);
+    if (next !== undefined) {
+      this.fill(next.gap, next.at, seen, ready, next === inSight, ahead !== 0);
+    }
+    return inSight !== undefined;
+  }
+
+  /**
+   * Make rows of `gap`, which is `at` this place: those next to the reader first, and as many as there is time for. With
+   * `all`, at least every one that is seen.
+   */
+  private fill(gap: FarGap, at: Place, seen: Seen, ready: number, isInSight: boolean, all: boolean): void {
+    const { from, count } = gap;
+    const end = from + count;
+    const holder = this.holders[this.gaps.indexOf(gap)]!;
+    const perRow = at.height / count;
+    /** The row at this height of the window. */
+    const rowAt = (height: number) => Math.min(end, Math.max(from, from + (height - at.top) / perRow));
+    const [firstSeen, lastSeen] = [Math.floor(rowAt(seen.top)), Math.ceil(rowAt(seen.bottom))];
+    const time = Math.max(1, Math.floor((isInSight ? IN_SIGHT : AHEAD) / this.rowTime));
+    const onTheWay = ON_THE_WAY + ready / perRow;
+
+    let anchor: Anchor | undefined;
+    let first: number;
+    let last: number;
+    if (at.top >= seen.top || (firstSeen - from <= onTheWay && at.top + at.height > seen.bottom)) {
+      // It begins where the reader is, or a little before: go on from the rows before it.
+      first = from;
+      last = Math.min(Math.ceil(rowAt(seen.bottom + ready)), Math.max(from + time, all ? lastSeen : isInSight ? firstSeen + 1 : 0));
+    } else if (end - lastSeen <= onTheWay) {
+      // It ends there: what comes after it stays where it is.
+      last = end;
+      first = Math.max(Math.floor(rowAt(seen.top - ready)), Math.min(end - time, all ? firstSeen : end));
+      const after = holder === this.place || holder.outerElement === undefined ? undefined : placeNow(holder.outerElement);
+      anchor = after === undefined ? { edge: 'bottom', at: at.top + at.height } : { node: holder, edge: 'top', at: after.top };
+    } else {
+      first = firstSeen;
+      last = lastSeen;
+      anchor = { edge: 'top', at: at.top + (first - from) * perRow };
+    }
+
+    // The room of those before the new ones stays as it was worked out, so that they come where the reader is.
+    this.rowHeight = perRow;
+    const had = this.madeCount();
+    const started = Date.now();
+    // Another gap may have been next to the rows there are, and this one is not.
+    this.goTo(first, Math.max(last, first + 1));
+    runWithApplicationRuntime(this.runtime, commit);
+    flushPage();
+    this.rowTime = Math.max(0.25, (this.rowTime + (Date.now() - started) / Math.max(1, this.madeCount() - had)) / 2);
+    if (this.hasEnded) {
+      return;
+    }
+    if (anchor !== undefined) {
+      this.keepPlace(anchor);
+    }
+    this.measure();
+  }
+
+  private madeCount(): number {
+    return this.count - this.gaps.reduce((sum, { count }) => sum + count, 0);
+  }
+
+  /** What the reader looked at stands where it stood. */
+  private keepPlace({ node, edge, at }: Anchor): void {
+    const row = node ?? (edge === 'top' ? this.first : this.lastRow());
+    const element = row?.outerElement;
+    const now = element === undefined ? undefined : placeNow(element);
+    if (now === undefined) {
+      return;
+    }
+    const off = (edge === 'top' ? now.top : now.top + now.height) - at;
+    if (Math.abs(off) < 0.5) {
+      return;
+    }
+    const nodes = this.place.parentNode!.childNodes;
+    const above = nodes.slice(0, nodes.indexOf(row!) + 1).findLast((one) => one.gap !== undefined && this.holders.includes(one))?.gap;
+    if (above !== undefined && above.height - off >= 1) {
+      setHeight(above, above.height - off);
+      flushPage();
+      return;
+    }
+    const scroller = this.scroller();
+    if (scroller === undefined) {
+      scrollPageTo(pageScrollTop() + off);
+    } else {
+      scrollingOf(scroller).to({ top: scrollingOf(scroller).drawnTop + off });
+    }
+    flushPage();
+  }
+
+  private lastRow(): NativeNode | null {
+    return this.place.parentNode!.childNodes.slice(0, this.place.parentNode!.childNodes.indexOf(this.place)).findLast(({ outerElement }) => outerElement !== undefined) ?? null;
+  }
+
+  // ---- What it goes by ---------------------------------------------------------------------------
+
+  /** How tall a row is, by the rows of the window, and in a grid, how many stand beside one another. */
+  private measure(): void {
+    const nodes = this.place.parentNode!.childNodes;
+    const start = this.first === null ? -1 : nodes.indexOf(this.first);
+    if (start === -1) {
+      return;
+    }
+    let end = start + 1;
+    while (nodes[end] !== undefined && nodes[end] !== this.place && nodes[end]!.gap === undefined) {
+      end += 1;
+    }
+    const rows = nodes.slice(start, end).filter((node) => node.nodeType === ELEMENT && node.outerElement !== undefined);
+    const top = rows.length === 0 ? undefined : placeNow(rows[0]!.outerElement!);
+    const bottom = rows.length === 0 ? undefined : placeNow(rows.at(-1)!.outerElement!);
+    if (top === undefined || bottom === undefined || bottom.top + bottom.height <= top.top) {
+      return;
+    }
+    if (!this.isMeasured && this.place.parentNode!.flow!.hasColumns) {
+      while (this.columns < rows.length && placeNow(rows[this.columns]!.outerElement!)?.top === top.top) {
+        this.columns += 1;
+      }
+    }
+    // The last of them may stand alone in its row of a grid.
+    const lines = Math.ceil(rows.length / this.columns);
+    this.rowHeight = (bottom.top + bottom.height - top.top) / lines / this.columns;
+    this.isMeasured = true;
+  }
+
+  /** What scrolls it, unless that is the page. */
+  private scroller(): NativeNode | undefined {
+    return ancestorsOf(this.place).find((node) => node.flow?.scrolls === 'y');
+  }
+
+  /** The part of the window where it can be seen. Undefined where there is none. */
+  private seen(ahead: number): Seen | undefined {
+    const scroller = this.scroller();
+    const at = scroller?.outerElement === undefined ? undefined : placeNow(scroller.outerElement);
+    const { height } = windowSize();
+    const seen = at === undefined ? { top: 0, bottom: height } : { top: Math.max(0, at.top), bottom: Math.min(height, at.top + at.height) };
+    return seen.bottom > seen.top ? { top: seen.top + ahead, bottom: seen.bottom + ahead } : undefined;
+  }
+
+  /** Whether one of the rows holds what would be lost if it were made again, or would be seen leaving (`leave`). */
+  private holdsState(): boolean {
+    const holds = (node: NativeNode): boolean => (
+      WITH_STATE.has(node.localName) || node.typing !== undefined || staysToLeave(node as unknown as PageNode) || node.flow?.scrolls !== undefined || node.childNodes.some(holds)
+    );
+    return !this.keepsRows && (this.place.parentNode?.childNodes.some(holds) ?? false);
+  }
+
+  /** No box can stand for the rest here: make it once the first look is on the screen. */
+  private makeRestSoon(): void {
+    this.restTimer ??= setTimeout(() => whenStill(() => {
+      this.restTimer = undefined;
+      if (!isDestroyed() && !this.hasEnded) {
+        this.makeWhole();
+        flushPage();
+      }
+    }), REST_AFTER);
+  }
+}
+
+/** The part of the window that a list is seen in. */
+interface Seen {
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/** An edge of a row that is to be `at` this height of the window. Without a `node`, of the first or the last row there is. */
+interface Anchor {
+  readonly node?: NativeNode;
+  readonly edge: 'top' | 'bottom';
+  readonly at: number;
+}
+
+function setHeight(gap: FarGap, height: number): void {
+  const shown = Math.max(1, Math.round(height * 100) / 100);
+  if (shown !== gap.height) {
+    gap.height = shown;
+    __SetInlineStyles(gap.element, `width: 100%; height: ${shown}px; flex: none; margin: 0px; grid-column: 1 / -1;`);
+    pageChanged();
+  }
+}
+
+function wordsIn(node: NativeNode): number {
+  return node.nodeType === TEXT ? (node.data === '' ? 0 : 1) : node.childNodes.reduce((sum, child) => sum + wordsIn(child), 0);
+}
+
+function leavePartial(list: FarRows): void {
+  if (partial.delete(list) && partial.size === 0) {
+    offMoves(lookSoon);
+  }
+}
+
+/** Before the next frame is drawn. */
+function lookSoon(): void {
+  afterDrawing(lookSoon, () => whenStill(lookAtAll));
+}
+
+function lookAtAll(): void {
+  for (const list of [...partial]) {
+    if (isDestroyed()) {
+      return;
+    }
+    list.look();
+  }
+}
+
+/**
+ * Have every row of the lists in `node`, for one that asks what is in it. `straight`: only of those whose rows are its own
+ * children. An app without a long list pays for the look at an empty set.
+ */
+export function wholeWithin(node: NativeNode, straight = false): void {
+  if (partial.size > 0) {
+    for (const list of [...partial]) {
+      if (list.isIn(node, straight)) {
+        list.makeWhole();
+      }
+    }
+  }
+}
+
+/** Whether a list in `node` has rows still to make. */
+export function hasFarRows(node: NativeNode): boolean {
+  return partial.size > 0 && [...partial].some((list) => list.isIn(node, false));
+}
+
+/** `scroller` opens at its end: the lists in it have their last rows. */
+export function showEndWithin(scroller: NativeNode): void {
+  for (const list of [...partial]) {
+    if (list.isIn(scroller, false)) {
+      list.showEnd();
+    }
+  }
+}
+
+/**
+ * `scroller`, or the page, is scrolled down by so much right after this: the rows there are made, so no empty box is seen.
+ * `ahead` asks Lynx where things are, so it is worked out only for a list that needs it.
+ */
+export function makeAhead(ahead: () => number, scroller?: NativeNode): void {
+  const lists = [...partial].filter((list) => scroller === undefined || list.isIn(scroller, false));
+  const by = lists.length === 0 ? 0 : ahead();
+  if (Math.abs(by) >= 1) {
+    lists.forEach((list) => list.look(by));
+  }
+}
+
+installListWindows((place, more, keepsRows) => new FarRows(place as unknown as NativeNode, more, keepsRows, getActiveApplicationRuntime()!));

@@ -91,7 +91,7 @@ function closeNamesakes(details: NativeNode): void {
     return;
   }
   const page = ancestorsOf(details).at(-1)!;
-  for (const other of page.querySelectorAll('details[open]')) {
+  for (const other of page.madeElements('details[open]')) {
     if (other !== details && other.getAttribute('name') === name) {
       other.open = false;
     }
