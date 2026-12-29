@@ -48,19 +48,24 @@ removing its placeholder, so later branch mounts inherit it too.
 
 ## Dynamic attribute values
 
-`packages/runtime/src/setters.ts` owns both cached `setAttr` and uncached
-`setAttributeValue` writes. Both retain `aria-*` booleans as the strings `true`
-and `false`; nullish values remove attributes. Presence-only true is reserved
-for actual HTML boolean attributes, while SVG/other true values are textual.
-Non-ARIA false values remain omitted. The uncached path preserves its existing
-nonboolean `textValue` conversion.
+A nullish value leaves the attribute out. What a boolean writes is one rule, `booleanText`
+(`packages/runtime/src/html-attributes.ts`), for an attribute's own value (`setAttributeValue`) and for one of spread props
+(`dom-props.ts`):
 
-A literal boolean in the markup writes the same text (`booleanAttributeText`, `core/plan/jsx.ts`,
-2026-11-16): `<main data-probe>` is `data-probe="true"`, `<input disabled>` is `disabled=""`, and
-`aria-hidden={false}` is `"false"`. It used to write every `true` empty and leave out every `false`,
-so `data-x` and `data-x={flag}` gave different HTML for the same value (found by the Vite acceptance
-run). The reference states the same rule on its own; the case is in
-`tests/cases/core.static-markup.test.ts`.
+| Attribute | `true` | `false` |
+| --- | --- | --- |
+| HTML's boolean ones: `disabled`, `hidden` | `""` | left out |
+| those with a word for no: `spellcheck`, `draggable`, `contenteditable`, `writingsuggestions` | `"true"` | `"false"` |
+| `translate` | `"yes"` | `"no"` |
+| `autocorrect` | `"on"` | `"off"` |
+| `aria-*` | `"true"` | `"false"` |
+| any other, and all others in SVG | `"true"` | left out |
+
+Without their word for no, a browser does as it would by itself: it lets a picture be dragged, and underlines what was typed.
+
+A literal boolean in the markup writes the same text (`booleanAttributeText`, `core/plan/jsx.ts`), so `data-x` and
+`data-x={flag}` give the same HTML. The compiler has the two lists of names itself, as it cannot take the runtime's: change
+both. The reference states the same rule on its own; the cases are in `tests/cases/core.static-markup.test.ts`.
 
 An HTML element's attribute names are written in lower case (`core/plan/template.ts`, 2026-11-17):
 `tabIndex`, `readOnly` and `contentEditable` become `tabindex`, `readonly` and `contenteditable`.

@@ -1463,6 +1463,16 @@ const PRESENCE_ATTRIBUTES = new Set([
   'nomodule', 'novalidate', 'open', 'playsinline', 'readonly', 'required', 'reversed', 'selected',
 ]);
 
+/** HTML's attributes that take a word for yes and one for no. Left out, they mean neither. */
+const WORDED_ATTRIBUTES: Record<string, { yes: string; no: string } | undefined> = {
+  autocorrect: { yes: 'on', no: 'off' },
+  contenteditable: { yes: 'true', no: 'false' },
+  draggable: { yes: 'true', no: 'false' },
+  spellcheck: { yes: 'true', no: 'false' },
+  translate: { yes: 'yes', no: 'no' },
+  writingsuggestions: { yes: 'true', no: 'false' },
+};
+
 /** A host element the renderer created, and what it last set on it. */
 interface HostRecord {
   kind: 'element';
@@ -1892,16 +1902,17 @@ function updateProps(record: HostRecord, props: Record<string, unknown>): void {
     const attribute = name === 'className' ? 'class' : name === 'htmlFor' ? 'for' : name;
     // HTML attribute names ignore case, so `data-a` and `DATA-A` are one, and the later one wins.
     const key = element.namespaceURI === SVG_NAMESPACE ? attribute : attribute.toLowerCase();
-    // ARIA states are text, so `aria-hidden={false}` says "false" rather than nothing.
-    const aria = key.toLowerCase().startsWith('aria-');
-    if (value === null || value === undefined || (value === false && !aria)) {
+    // Some have a word for no, so `aria-hidden={false}` says "false" rather than nothing.
+    const words = key.toLowerCase().startsWith('aria-') ? { yes: 'true', no: 'false' } : WORDED_ATTRIBUTES[key.toLowerCase()];
+    if (value === null || value === undefined || (value === false && words === undefined)) {
       attributes.delete(key);
       continue;
     }
     // `true` is presence only on an HTML boolean attribute (`<input disabled>`); anywhere else,
     // SVG included, it is the text "true", as React writes `data-x` and `aria-x`.
     const presenceOnly = element.namespaceURI !== SVG_NAMESPACE && PRESENCE_ATTRIBUTES.has(key);
-    const text = value === true ? (presenceOnly ? '' : 'true') : String(value);
+    const yes = words?.yes ?? (presenceOnly ? '' : 'true');
+    const text = value === true ? yes : value === false ? words!.no : String(value);
     attributes.set(key, attribute === 'class' ? classValue(value) : text);
   }
 

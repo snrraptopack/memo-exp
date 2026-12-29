@@ -296,6 +296,34 @@ behaves('attributes: booleans written in the markup and from values', {
   },
 });
 
+// These have a word for no. A browser that finds none of them does as it would by itself: it underlines what was typed, and
+// lets a picture be dragged. Found by Kasa's sign-in, whose `spellcheck={false}` did nothing.
+behaves('attributes: false is a word where HTML has one for it', {
+  source: `export function App() {
+    let on = true;
+    const spread = () => ({ spellcheck: on, translate: on });
+    return <div>
+      <input spellcheck={false} autocorrect={false} />
+      <img draggable={false} alt="" />
+      <p contentEditable={false} translate={false}>fixed</p>
+      <textarea spellcheck={!on} autocorrect={!on} translate={!on} />
+      <span {...spread()}>spread</span>
+      <button onClick={() => on = !on}>toggle</button>
+    </div>;
+  }`,
+  steps: [{ click: 'button' }],
+  check(container, observation) {
+    const read = (tag: string, name: string) => container.querySelector(tag)!.getAttribute(name);
+    expect([read('input', 'spellcheck'), read('input', 'autocorrect')]).toEqual(['false', 'off']);
+    expect(read('img', 'draggable')).toBe('false');
+    expect([read('p', 'contenteditable'), read('p', 'translate')]).toEqual(['false', 'no']);
+    expect([read('textarea', 'spellcheck'), read('textarea', 'autocorrect'), read('textarea', 'translate')])
+      .toEqual(observation === 0 ? ['false', 'off', 'no'] : ['true', 'on', 'yes']);
+    expect([read('span', 'spellcheck'), read('span', 'translate')])
+      .toEqual(observation === 0 ? ['true', 'yes'] : ['false', 'no']);
+  },
+});
+
 behaves('attributes: class and className together, with the later one changing', {
   source: `export function App() {
     let n = 0;

@@ -34,6 +34,9 @@ element to the page.
   value is truthy and removed when it's falsy.
 - **`aria-*` and `data-*`** are set as attributes, with the value converted to a
   string. `aria-pressed={false}` sets `aria-pressed="false"`.
+- **`spellcheck`, `autocorrect`, `translate`, `draggable` and `contentEditable`** take
+  `true` or `false`, and you get the word HTML has for it. `spellcheck={false}` turns
+  off the red lines, and `translate={false}` sets `translate="no"`.
 - **`value` and `checked`** set the element's property, so they stay in sync after the
   user types.
 - **`innerHTML`** sets the element's HTML. An element can't have both `innerHTML` and
