@@ -8,7 +8,7 @@ import {
   type ApplicationRuntime,
   type Entity,
 } from '../src/kernel';
-import { checkMutationRoots, editArray, mutatedSince, mutationTarget, mutationTime, watchMutationRoots, type Fields } from '../src/mutation';
+import { checkMutationRoots, deleteMutation, editArray, mutatedSince, mutationTarget, mutationTime, watchMutationRoots, type Fields } from '../src/mutation';
 
 let runtime: ApplicationRuntime;
 let notices = 0;
@@ -114,6 +114,18 @@ it('follows everything of an object whose fields may be read from others', () =>
   });
 });
 
+it('follows an array as a whole, and still only some fields of what holds it', () => {
+  runWithApplicationRuntime(runtime, () => {
+    const chat = chatOf(1);
+    watch(() => chat, { messages: { length: 1 } });
+    expect(heard(() => store(chat, 'title', 'Kofi'))).toBe(0);
+    expect(heard(() => store(chat.members[0]!, 'seen', 1))).toBe(0);
+    expect(heard(() => push(chat.messages, { id: 1, text: 'hi' }))).toBe(1);
+    expect(heard(() => store(chat, 'messages', []))).toBe(1);
+    expect(heard(() => push(chat.messages, { id: 2, text: 'hi' }))).toBe(1);
+  });
+});
+
 it('goes further into a field of which only some fields are read', () => {
   runWithApplicationRuntime(runtime, () => {
     const props = { chat: chatOf(2), message: { id: 1, reactions: [] as unknown[] } };
@@ -154,5 +166,47 @@ it('looks for edits since a time below the fields that are read only', () => {
     expect(mutatedSince(props, later, fields)).toBe(false);
     store(props.message, 'id', 2);
     expect(mutatedSince(props, later, fields)).toBe(true);
+  });
+});
+
+it('knows which fields of an object were stored since a time', () => {
+  runWithApplicationRuntime(runtime, () => {
+    const chat: Record<string, unknown> = chatOf(1);
+    const fields: Fields = { title: 1, members: 1 };
+    const start = mutationTime();
+    expect(mutatedSince(chat, start, fields)).toBe(false);
+    store(chat, 'draft', 'He');
+    store(chat, 'messages', []);
+    expect(mutatedSince(chat, start, fields)).toBe(false);
+    expect(mutatedSince(chat, start)).toBe(true);
+    store(chat, 'title', 'Kofi');
+    store(chat, 'draft', 'Hello');
+    expect(mutatedSince(chat, start, fields)).toBe(true);
+    const later = mutationTime();
+    store(chat, 'draft', '');
+    expect(mutatedSince(chat, later, fields)).toBe(false);
+
+    // Which field a deletion or a setter changed is not kept.
+    deleteMutation(chat, 'members', () => {});
+    store(chat, 'draft', 'a');
+    expect(mutatedSince(chat, later, fields)).toBe(true);
+    const last = mutationTime();
+    Object.defineProperty(chat, 'name', { configurable: true, get: () => chat.title, set(name) { chat.title = name; } });
+    store(chat, 'name', 'Esi');
+    expect(mutatedSince(chat, last, fields)).toBe(true);
+  });
+});
+
+it('counts an object with very many stored fields as edited as a whole', () => {
+  runWithApplicationRuntime(runtime, () => {
+    const byId: Record<string, unknown> = {};
+    const start = mutationTime();
+    expect(mutatedSince(byId, start, { first: 1 })).toBe(false);
+    store(byId, 'first', 1);
+    for (let id = 0; id < 100; id++) store(byId, `id${id}`, id);
+    expect(mutatedSince(byId, start, { first: 1 })).toBe(true);
+    const later = mutationTime();
+    store(byId, 'other', 1);
+    expect(mutatedSince(byId, later, { first: 1 })).toBe(false);
   });
 });

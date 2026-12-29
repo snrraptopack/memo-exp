@@ -59,7 +59,8 @@ native parameter patterns into temporaries. A different parent value replaces
 that binding and bumps its version; an unchanged value preserves a local
 override. A value passed again bumps only if a compiled edit reached it since the
 last receive (`mutatedSince`, `output.md`, "Props in the child"), and the child
-updates only when a binding changed. Direct call adapters retain every argument,
+updates only when a binding changed. A child that reads some fields of its props
+compares and follows those only (`optimize.md`, "Read fields"). Direct call adapters retain every argument,
 including map's index/array and rest parameters; an adapter keeps the
 component's `name`. A discarded direct call runs setup without mounting returned
 markup.

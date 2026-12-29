@@ -5,32 +5,40 @@ import type { EffectGroupPlan, ModulePlan } from '../../core/plan/model';
 import type { Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, statement, stringLiteral } from '../../core/emit/quote';
+import { fieldsReadAt, type FieldsRead } from '../../core/emit/read-fields';
 
 export function emitLifecycleCalls(plan: ModulePlan, names: Names, runtime: string, data?: string) {
   const replacements = new Map<Node, Node>();
   const moduleOwner = stringLiteral(`aw:effects:${plan.module.path}`);
+  const readAt = fieldsReadAt(plan, names);
   for (const { call, kind, inputs, owner } of plan.effects.calls) {
     const parent = owner === null ? moduleOwner : expression('$$id', { id: names.of(owner, '_id') });
     const args = b.ArrayExpression({ elements: call.arguments });
-    if (kind === '$effect' && plan.sourceFlow !== undefined && data !== undefined) {
-      replacements.set(call, expression('$$data.ownedSourceEffect($$site, $$args, () => $$inputs, $$parent)', {
-        data,
-        site: stringLiteral(`${plan.module.path}:${call.start}`),
-        args,
-        inputs: b.ArrayExpression({ elements: [...inputs] }),
-        parent,
-      }));
-
+    if (kind === '$cleanup') {
+      replacements.set(call, expression('$$runtime.ownedCleanup($$args, $$parent)', { runtime, args, parent }));
       continue;
     }
-    replacements.set(call, kind === '$cleanup'
-      ? expression('$$runtime.ownedCleanup($$args, $$parent)', { runtime, args, parent })
-      : expression('$$runtime.ownedEffect($$site, $$args, () => $$inputs, $$parent)', {
-        runtime, site: stringLiteral(`${plan.module.path}:${call.start}`), args, parent,
-        inputs: b.ArrayExpression({ elements: [...inputs] }),
-      }));
+
+    const register = plan.sourceFlow !== undefined && data !== undefined
+      ? expression('$$data.ownedSourceEffect', { data })
+      : expression('$$runtime.ownedEffect', { runtime });
+    const effect = expression('$$register($$site, $$args, () => $$inputs, $$parent)', {
+      register, site: stringLiteral(`${plan.module.path}:${call.start}`), args, parent,
+      inputs: b.ArrayExpression({ elements: [...inputs] }),
+    });
+    const fields = inputs.map((input) => inputFields(readAt(input)));
+    if (is.CallExpression(effect) && fields.some((entry) => entry !== null)) {
+      effect.arguments.push(b.ArrayExpression({ elements: fields.map((entry) => entry ?? expression('void 0')) }));
+    }
+    replacements.set(call, effect);
   }
   return replacements;
+}
+
+/** What the runtime is told of one input (`InputFields` in `runtime/src/effect.ts`). */
+function inputFields(read: FieldsRead | null): Expression | null {
+  if (read === null) return null;
+  return expression(read.ofProps ? '[$$fields]' : '$$fields', { fields: read.fields });
 }
 
 export function emitEffectGroups(

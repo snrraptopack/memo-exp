@@ -57,6 +57,25 @@ function ownFields(value: object, fields: Fields): readonly [name: string, held:
 }
 
 /**
+ * Whether two objects of props hold the same in the fields a component reads of them. Such an object is a new one each
+ * time a parent runs, and so may be a function in it that only the component's handlers call. Edits inside what a field
+ * holds are found by `mutatedSince`.
+ */
+export function sameFields(previous: unknown, next: unknown, fields: Fields): boolean {
+  if (Object.is(previous, next)) return true;
+  if (!isObject(previous) || !isObject(next)) return false;
+  try {
+    const had = ownFields(previous, fields);
+    const has = had === null ? null : ownFields(next, fields);
+    return has !== null && has.length === had!.length
+      && has.every(([name, held], index) => name === had![index]![0] && Object.is(held, had![index]![1]));
+  } catch {
+    // A proxy that does not answer.
+    return false;
+  }
+}
+
+/**
  * A root's current value, for the index: which root holds an edited object. The index is the
  * runtime's bookkeeping, not a read by the code that edits, so whatever computation is running
  * records nothing. Otherwise an effect that pushes to one array came to depend on every root the
@@ -190,6 +209,7 @@ export function watchMutationRoots(entity: Entity, bindings: readonly Root[]): v
   const slots = bindings.map((root): Slot => ({ root, store, buckets: null }));
   store.entities.set(entity.id, slots);
   for (const slot of slots) store.unwalked.add(slot);
+  fieldsAsked ||= bindings.some((root) => root.fields !== undefined);
 }
 
 /** Release a completed update's old graph; rebuild lazily before the next lookup. */
@@ -498,8 +518,14 @@ function followFields(reach: Reach, value: unknown, fields: Fields, slot: Slot |
   const follow = (object: unknown, read: Fields, container: object | null, name: string | null): boolean => {
     if (!isObject(object)) return true;
     // Reached twice, each time for other fields: rare, and not worth joining them.
-    const held = partly.has(object) ? null : ownFields(object, read);
-    if (held === null) return false;
+    if (partly.has(object)) return false;
+    const held = ownFields(object, read);
+    if (held === null) {
+      if (container === null) return false;
+      // `chat.messages.length`: the array counts as a whole, and of the chat still only that field.
+      whole.push({ value: object, container, name: name! });
+      return true;
+    }
     partly.set(object, read);
     reach.links.set(object, container === null ? null : { container, key: name });
     for (const [field, inside] of held) {
@@ -598,9 +624,59 @@ const editedAt = new WeakMap<object, number>();
 // edits need no record. Most programs have no such reader: no props, no row cache.
 let timed = false;
 
-function stamp(object: object): void {
+/** `key`: the field a store changed, where that is all it changed. */
+function stamp(object: object, key?: PropertyKey): void {
   advanceWriteEpoch();
-  if (timed) editedAt.set(object, ++clock);
+  if (!timed) return;
+  if (fieldsAsked) stampField(object, key);
+  editedAt.set(object, ++clock);
+}
+
+/** When the fields of an object were stored, and when it was last edited in a way that no field tells. */
+interface FieldEdits {
+  whole: number;
+  readonly stored: Map<PropertyKey, number>;
+}
+
+/** An object without a record here was edited as a whole at its time in `editedAt`. */
+const fieldEdits = new WeakMap<object, FieldEdits>();
+
+/** Set by the first reader that names the fields it reads. Until then a store keeps no more than its object's time. */
+let fieldsAsked = false;
+
+/** An object used as a table has as many fields as it has rows: past this many, it counts as edited as a whole. */
+const FIELDS_KEPT = 32;
+
+/** Note which field the edit changed that gets the next time. */
+function stampField(object: object, key: PropertyKey | undefined): void {
+  // The fields of an array are its items, and those are never read by name (`ownFields`).
+  if (arrayIsArray(object)) return;
+  const known = fieldEdits.get(object);
+  if (key === undefined) {
+    if (known !== undefined) fieldEdits.delete(object);
+    return;
+  }
+  if (known === undefined) {
+    // What was edited before this record is not known by field.
+    fieldEdits.set(object, { whole: editedAt.get(object) ?? 0, stored: new Map([[key, clock + 1]]) });
+    return;
+  }
+  if (known.stored.size >= FIELDS_KEPT && !known.stored.has(key)) {
+    known.stored.clear();
+    known.whole = clock;
+  }
+  known.stored.set(key, clock + 1);
+}
+
+/** Whether an edit since `time` changed one of these fields of `object` itself. */
+function fieldsEdited(object: object, time: number, fields: Fields): boolean {
+  if ((editedAt.get(object) ?? 0) <= time) return false;
+  const edits = fieldEdits.get(object);
+  if (edits === undefined || edits.whole > time) return true;
+  for (const name in fields) {
+    if ((edits.stored.get(name) ?? 0) > time) return true;
+  }
+  return false;
 }
 
 /** The time a setup is given for its own instead of now (`mutationTimeOf`). */
@@ -621,10 +697,11 @@ export function mutationTimeOf(time: number | null): void {
 }
 
 /**
- * Whether an observed edit since `time` changed `value` or data reachable from it. With `fields`, only itself and what is
- * read of it: a message does not go through all the others in its chat to find that it is as it was.
+ * Whether an observed edit since `time` changed `value` or data reachable from it. With `fields`, only what is read of it
+ * counts: a message does not go through all the others in its chat to find that it is as it was.
  */
 export function mutatedSince(value: unknown, time: number, fields?: Fields): boolean {
+  if (fields !== undefined) fieldsAsked = true;
   if (time === clock || !isObject(value)) return false;
   return fields === undefined
     ? editedBelow(value, time, new Set(), false)
@@ -633,7 +710,6 @@ export function mutatedSince(value: unknown, time: number, fields?: Fields): boo
 
 function editedInFields(value: unknown, time: number, fields: Fields, seen: Set<object>): boolean {
   if (!isObject(value)) return false;
-  if ((editedAt.get(value) ?? 0) > time) return true;
   let held: ReturnType<typeof ownFields> = null;
   try {
     held = ownFields(value, fields);
@@ -641,6 +717,7 @@ function editedInFields(value: unknown, time: number, fields: Fields, seen: Set<
     // A proxy that does not answer has no data to look at, there either.
   }
   if (held === null) return editedBelow(value, time, seen, false);
+  if (fieldsEdited(value, time, fields)) return true;
   return held.some(([name, inside]) => {
     const further = fields[name]!;
     return further === 1
@@ -883,6 +960,11 @@ function storeEdit(object: object, key: PropertyKey, value: unknown): Edit {
     // The store itself is the authored code's to attempt.
     return { kind: 'unknown' };
   }
+}
+
+/** The one field an edit changed, or undefined where it may have changed more: a setter stores where it likes. */
+function storedKey(edit: Edit): PropertyKey | undefined {
+  return edit.kind === 'store' ? edit.key : undefined;
 }
 
 /** The own field, or none when a proxy will not say (see `reachable`). */
@@ -2420,7 +2502,7 @@ class MutationTarget {
       object[property] = value;
     });
     if (same) return;
-    stamp(object);
+    stamp(object, storedKey(edit));
     notify();
     notifyAliases({ one: object, many: null }, edit, notify);
   }
@@ -2466,7 +2548,7 @@ export function ownedTarget(object: any, key: any, notify: () => void, privateRe
       // dependency value. Its binding version reports the replacement. Its
       // fields can escape, so keep reachability current for later alias edits.
       if (privateReceiver) advanceWriteEpoch();
-      else stamp(object);
+      else stamp(object, storedKey(edit));
       notify();
       notifyAliases({ one: object, many: null }, edit, notify, true);
     },

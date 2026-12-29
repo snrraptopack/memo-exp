@@ -159,7 +159,7 @@ describe("a suspension's inputs", () => {
 
   it('keeps block-scoped locals out of enclosing source-builder branch guards', () => {
     // A nested `if (verb)` inside `if (data.ok) { const verb = data.verb; ... }` must not emit
-    // `_read_verb()` in the outer `sourceBuilderWaiting` guard before `verb`'s block runs.
+    // `_read_verb()` in the outer `runSourceBuilder` guard before `verb`'s block runs.
     const code = compileModules({ './App.tsx': `
       import { $fetch } from '@auwla/data';
       export function App() {
@@ -175,7 +175,7 @@ describe("a suspension's inputs", () => {
       }
     ` })['./App.tsx']!;
 
-    const guards = [...code.matchAll(/sourceBuilderWaiting\([^\n]+\)/g)].map((match) => match[0]);
+    const guards = [...code.matchAll(/runSourceBuilder\([^\n]+/g)].map((match) => match[0]);
     expect(guards.length).toBeGreaterThan(0);
     for (const guard of guards) {
       expect(guard).not.toContain('_read_verb');
@@ -297,7 +297,7 @@ describe("a suspension's inputs", () => {
     const clickSection = code.slice(code.indexOf('function recordClick()'), code.indexOf('_data.ownedSourceEffect'));
     expect(renderSection).toContain('whenSourceInputs');
     expect(clickSection).not.toContain('whenSourceInputs');
-    expect(clickSection).not.toContain('sourceBuilderWaiting');
+    expect(clickSection).not.toMatch(/sourceBuilderWaiting|runSourceBuilder/);
     expect(clickSection).toContain('readSourceValue(user)');
   });
 

@@ -8,8 +8,10 @@ import { hasLink, keepShortCircuits, observedLinks } from '../../core/emit/chain
 import { copy, finishCopy, originOf } from '../../core/emit/copy';
 import { patternNames } from '../../core/emit/patterns';
 import { expression, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
+import { fieldsReadAt } from '../../core/emit/read-fields';
 import { cleanJsxText } from '../../core/plan/jsx';
 import { snapshotCalls } from '../../core/resolve/ambient';
+import { runnerOf } from '../../core/resolve/writes';
 import type { BindingNode } from '../../core/graph';
 
 export function emitSourceFlow(
@@ -179,9 +181,17 @@ export function emitSourceFlow(
     });
   }
 
+  const fieldsAt = fieldsReadAt(plan, names);
+  /** `node`: where the program reads it. A component that reads some fields of the data hears of edits to those only. */
+  const readSource = (node: Node, value: Expression): Expression => {
+    const read = fieldsAt(node);
+    // No request gives the object of props itself.
+    return read === null || read.ofProps ? expression('$$data.readSourceValue($$value)', { data, value })
+      : expression('$$data.readSourceValue($$value, $$fields)', { data, value, fields: read.fields });
+  };
   const payloadReadSet = new Set(flow.payloadReads);
   for (const node of flow.payloadReads) {
-    replacements.set(node, expression('$$data.readSourceValue($$value)', { data, value: copy(node, initial) }));
+    replacements.set(node, readSource(node, copy(node as Expression, initial)));
   }
 
   for (const object of flow.memberObjects) {
@@ -189,10 +199,7 @@ export function emitSourceFlow(
     if (payloadReadSet.has(object)) {
       continue;
     }
-    replacements.set(object, expression('$$data.readSourceValue($$value)', {
-      data,
-      value: copy(object, replacements),
-    }));
+    replacements.set(object, readSource(object, copy(object, replacements)));
   }
 
   for (const { call, read } of flow.calls) {
@@ -301,11 +308,25 @@ export function emitSourceFlow(
 
     const guarded = sourceInputs(builder.inputs, names, data, replacements, (node) => raw(node, root));
     const body = copy(root, guarded.replacements);
+    const choices = guarded.cache === null ? [] : [statement('const $$cache = [];', { cache: guarded.cache })];
+
+    if (!declaresVar(module, root)) {
+      const run = expression('() => {}', {});
+      if (is.ArrowFunctionExpression(run)) run.body = b.BlockStatement({ body: [body as Statement] });
+
+      replacements.set(root, b.BlockStatement({ body: [
+        ...choices,
+        statement('$$data.runSourceBuilder($$step, () => $$inputs, $$run);', { data, step, inputs: guarded.inputs, run }),
+      ] }));
+      continue;
+    }
+
+    // Around it, a function would keep the `var` to itself. Such a statement waits for the sources it names only.
     const waiting = names.fresh('_builderWaiting');
     const evaluation = names.fresh('_builderEvaluation');
 
     replacements.set(root, b.BlockStatement({ body: [
-      ...(guarded.cache === null ? [] : [statement('const $$cache = [];', { cache: guarded.cache })]),
+      ...choices,
       statement('const $$evaluation = $$data.beginSourceEvaluation();', { evaluation, data }),
       statement('const $$waiting = $$data.sourceBuilderWaiting(() => $$inputs);', { waiting, data, inputs: guarded.inputs }),
       b.IfStatement({
@@ -458,7 +479,7 @@ export function emitSourceFlow(
   const sourceChains = findAll(module.program, 'ChainExpression').filter((chain) => hasLink(chain, sourceReads));
   keepShortCircuits(sourceChains, new Set([...sourceReads, ...observedLinks(plan)]), replacements, names, declarations, {
     links: sourceReads,
-    wrap: (value) => expression('$$data.readSourceValue($$value)', { data, value }),
+    wrap: (value, link) => readSource(link, value as Expression),
   });
 
   for (const fn of findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
@@ -632,6 +653,12 @@ function boundPromiseInitializer(module: Module, call: Extract<Node, { type: 'Ca
 
   const functionOf = (node: Node) => [...module.ancestors(node)].find((ancestor) => is.Function(ancestor)) ?? null;
   return functionOf(declarator) === functionOf(call) ? declarator.init as Expression : null;
+}
+
+/** Whether `root` declares a `var` of the function that it is in, which code after it can read. */
+function declaresVar(module: Module, root: Node): boolean {
+  const runner = runnerOf(module, root);
+  return findAll(root, 'VariableDeclaration').some((node) => node.kind === 'var' && runnerOf(module, node) === runner);
 }
 
 function withChoices(cache: string | null, value: Expression): Expression {

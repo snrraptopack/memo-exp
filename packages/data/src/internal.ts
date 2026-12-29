@@ -20,6 +20,7 @@ export {
   plainSourceArray,
   printsWithoutInstance,
   recordSourceBuilder,
+  runSourceBuilder,
   sourceBuilderWaiting,
   noteSourceReplacement,
   waitingSourceInputs,

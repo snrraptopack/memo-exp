@@ -926,13 +926,23 @@ export class SourceReach {
     return fn !== null && this.#modules.has(fn) ? fn : null;
   }
 
-  /** Reads of bindings that may hold one: a guard lists them as inputs. */
+  /**
+   * Reads of bindings that may hold one: a guard lists them as inputs. And reads through any other value that may be
+   * one (`sources.get('user').name`), which `flow-plan.ts` unwraps too (`memberObjects`): the guard cannot list it, and
+   * waits as it meets it.
+   */
   #readsHeld(module: Module, root: Node): boolean {
     let found = false;
 
     walk(root, { enter: (node, context) => {
       if (node !== root && is.Function(node)) {
         context.skip();
+        return;
+      }
+
+      if (is.MemberExpression(node) && !is.Super(node.object) && this.#raw(module, node.object)) {
+        found = true;
+        context.stop();
         return;
       }
 

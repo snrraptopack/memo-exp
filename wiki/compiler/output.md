@@ -409,6 +409,10 @@ native spread/rest. It also compares array length. These checks apply to the
 compiler's props containers and newly built rest values, not arbitrary authored
 object identity. An unchanged object prop still follows `mutatedSince`.
 
+A child that reads some fields of its props is asked about those only: `sameFields(next, props, fields)`
+and `mutatedSince(props, seen, fields)` (`optimize.md`, "Read fields"). It takes the new object of props
+either way, for its handlers.
+
 `features/components/dom.ts` builds ordered props; `features/props/dom.ts` emits
 native pattern setup/reception. Runtime `components.ts` keeps compiled callable
 metadata in weak collections and supplies an ordinary-callable fallback for

@@ -88,3 +88,116 @@ behaves('unnamed reads: a read that starts after mount waits too', {
     expect(container.querySelector('p')?.textContent).toBe(['ok', 'loading'][observation]);
   },
 });
+
+// The same reads in a statement that builds a value. In Kasa, "last seen today at 14:05" is worked out in an `if`, by a
+// helper that reads the person's time zone, which was still on its way: the chat showed its error view.
+const ZONE = `
+    import { $fetch, Group } from '@auwla/data';
+    const settings = new Map([['zone', $fetch('/unnamed/zone')]]);
+    const timeIn = (at) => at + ' ' + settings.get('zone').name;`;
+
+behaves('unnamed reads: a value built in an `if` waits for what a helper reads', {
+  source: `${ZONE}
+    export function App() {
+      const user = $fetch('/unnamed/user');
+      let status = '';
+      if (user.online) status = 'online';
+      else status = 'last seen ' + timeIn(user.seen);
+      return <Group pending={() => <p>loading</p>} error={() => <p>failed</p>}><p>{status}</p></Group>;
+    }`,
+  steps: [
+    { respond: '/unnamed/user', value: { name: 'Ada', online: false, seen: 5 } },
+    { respond: '/unnamed/zone', value: { name: 'UTC' } },
+  ],
+  check(container, observation) {
+    expect(container.querySelector('p')?.textContent).toBe(['loading', 'loading', 'last seen 5 UTC'][observation]);
+  },
+});
+
+behaves('unnamed reads: a value built in an `if` that names no source waits too', {
+  source: `${ZONE}
+    export function App() {
+      let late = true;
+      let status = 'none';
+      if (late) status = timeIn(3);
+      return <Group pending={() => <p>loading</p>}><p>{status}</p>
+        <button onClick={() => { late = !late; }}>late</button></Group>;
+    }`,
+  steps: [{ respond: '/unnamed/zone', value: { name: 'UTC' } }, { click: 'button' }, { click: 'button' }],
+  check(container, observation) {
+    expect(container.querySelector('p')?.textContent).toBe(['loading', '3 UTC', 'none', '3 UTC'][observation]);
+  },
+});
+
+behaves('unnamed reads: a loop that had to wait part of the way starts over', {
+  source: `${ZONE}
+    export function App() {
+      const lines = [];
+      for (const at of [1, 2, 3]) {
+        lines.push(at === 1 ? 'first' : timeIn(at));
+      }
+      return <Group pending={() => <p>loading</p>}><p>{lines.join(', ')}</p></Group>;
+    }`,
+  steps: [{ respond: '/unnamed/zone', value: { name: 'UTC' } }],
+  check(container, observation) {
+    expect(container.querySelector('p')?.textContent).toBe(['loading', 'first, 2 UTC, 3 UTC'][observation]);
+  },
+});
+
+behaves('unnamed reads: a `switch` with a `break`, and what is built from its value', {
+  source: `${ZONE}
+    export function App() {
+      let kind = 'late';
+      let status = '';
+      switch (kind) {
+        case 'late': {
+          const words = timeIn(4);
+          status = words;
+          break;
+        }
+        default: status = 'none';
+      }
+      let shout = '';
+      if (status !== '') shout = status + '!';
+      return <Group pending={() => <p>loading</p>}><p>{shout}</p>
+        <button onClick={() => { kind = 'never'; }}>never</button></Group>;
+    }`,
+  steps: [{ respond: '/unnamed/zone', value: { name: 'UTC' } }, { click: 'button' }],
+  check(container, observation) {
+    expect(container.querySelector('p')?.textContent).toBe(['loading', '4 UTC!', 'none!'][observation]);
+  },
+});
+
+// The helper's own file loads the source, and this one only calls the helper.
+behaves('unnamed reads: a value built in an `if` waits for what a helper of another file reads', {
+  modules: {
+    './time.ts': `
+      import { $fetch } from '@auwla/data';
+      export const preferences = $fetch('/unnamed/preferences');
+      export function seenText(time, now) {
+        if (time === 0) return 'offline';
+        return now - time < 1 ? 'just now' : 'at ' + time + ' ' + preferences.zone;
+      }`,
+  },
+  source: `
+    import { $fetch, Group } from '@auwla/data';
+    import { seenText } from './time.ts';
+    function View() {
+      const chat = $fetch('/unnamed/chat');
+      const peer = chat.kind === 'direct' ? chat.members.find((member) => member.id === chat.peer) ?? null : null;
+      let status = '';
+      if (peer !== null) status = peer.online ? 'online' : seenText(peer.seen, 9);
+      else status = chat.members.length + ' members';
+      return <p>{chat.title}: {status}</p>;
+    }
+    export function App() {
+      return <Group pending={() => <p>loading</p>} error={({ error }) => <p>{error.message}</p>}><View suspend /></Group>;
+    }`,
+  steps: [
+    { respond: '/unnamed/chat', value: { title: 'Ama', kind: 'direct', peer: 2, members: [{ id: 2, online: false, seen: 5 }] } },
+    { respond: '/unnamed/preferences', value: { zone: 'UTC' } },
+  ],
+  check(container, observation) {
+    expect(container.querySelector('p')?.textContent).toBe(['loading', 'loading', 'Ama: at 5 UTC'][observation]);
+  },
+});

@@ -6,6 +6,7 @@ import type { ComponentPlan } from '../../core/plan';
 import type { BindingNode } from '../../core/graph';
 import type { ComponentBitmask, Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
+import { readFieldsName } from '../../core/emit/read-fields';
 import { expression, numberLiteral, statement } from '../../core/emit/quote';
 
 export function emitProps(
@@ -102,14 +103,32 @@ export function emitProps(
     body.push(statement('$$version++;', { version: argumentsVersion }));
   }
   for (const { binding, next, previous, rest, separate } of entries) {
+    // What the child reads of it, where that is not all (`optimize/read-fields.ts`).
+    const fields = readFieldsName(plan, binding, names);
+    const edited = fields === null ? '' : ', $$fields';
+    const read: Record<string, string> = fields === null ? {} : { fields };
+
+    // The object of all props is a new one each time: it changed where a field did that the child reads. Its handlers
+    // read the others, as they run, so the child has the new object either way.
+    if (!separate && fields !== null && is.Identifier(patterns[0]) && binding.binding.declarations[0] === patterns[0]) {
+      body.push(statement(`if (!$$runtime.sameFields($$next, $$binding, $$fields) || $$runtime.mutatedSince($$binding, $$seen, $$fields)) {
+        $$bump;
+        $$changed = true;
+      }`, {
+        runtime, next, binding: binding.binding.name, bump: bump(binding), changed, seen, fields,
+      }));
+      body.push(statement('$$binding = $$next;', { binding: binding.binding.name, next }));
+      continue;
+    }
+
     // Nothing in the child assigns this, so its value is what the parent last sent.
     if (!separate) {
-      body.push(statement(`if (!$$runtime.sameValue($$next, $$binding) || $$runtime.mutatedSince($$binding, $$seen)) {
+      body.push(statement(`if (!$$runtime.sameValue($$next, $$binding) || $$runtime.mutatedSince($$binding, $$seen${edited})) {
         $$binding = $$next;
         $$bump;
         $$changed = true;
       }`, {
-        runtime, next, binding: binding.binding.name, bump: bump(binding), changed, seen,
+        ...read, runtime, next, binding: binding.binding.name, bump: bump(binding), changed, seen,
       }));
       continue;
     }
@@ -120,11 +139,11 @@ export function emitProps(
       $$previous = $$next;
       $$bump;
       $$changed = true;
-    } else if ($$runtime.mutatedSince($$previous, $$seen)) {
+    } else if ($$runtime.mutatedSince($$previous, $$seen${edited})) {
       $$bump;
       $$changed = true;
     }`, {
-      runtime, next, previous, binding: binding.binding.name, bump: bump(binding), changed, seen,
+      ...read, runtime, next, previous, binding: binding.binding.name, bump: bump(binding), changed, seen,
       same: expression(rest ? '$$runtime.sameProps' : '$$runtime.sameValue', { runtime }),
     }));
   }

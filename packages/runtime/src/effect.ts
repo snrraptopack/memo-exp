@@ -22,7 +22,7 @@ import { createComputation } from './computation';
 import { createWriteBatch } from './write-batch';
 import { createBuildScope, isBuilding } from './build-scope';
 import { afterRefs, hasPendingRefs } from './refs';
-import { mutatedSince, mutationTime } from './mutation';
+import { mutatedSince, mutationTime, sameFields, type Fields } from './mutation';
 
 export type EffectCallback = () => void | CleanupDisposer | PromiseLike<void | CleanupDisposer>;
 export type EffectCondition = () => unknown;
@@ -30,6 +30,22 @@ export type EffectCondition = () => unknown;
 export interface EffectTracking {
   /** Static captures also cover reads after an await and new lexical activations. */
   readonly inputs: () => readonly unknown[];
+  /** What the component reads of each of them, where the compiler knows that and it is not all. */
+  readonly fields?: readonly InputFields[] | undefined;
+}
+
+/** In a list of its own: the component's object of props, a new one at each pass of its parent. */
+export type InputFields = Fields | readonly [Fields] | undefined;
+
+/** Whether an effect's input is as it was at `time`, when it was `previous`. */
+function sameInput(previous: unknown, next: unknown, time: number, fields: InputFields): boolean {
+  if (fields === undefined) return Object.is(previous, next) && !mutatedSince(next, time);
+  if (!isPropsFields(fields)) return Object.is(previous, next) && !mutatedSince(next, time, fields);
+  return sameFields(previous, next, fields[0]) && !mutatedSince(next, time, fields[0]);
+}
+
+function isPropsFields(fields: Fields | readonly [Fields]): fields is readonly [Fields] {
+  return Array.isArray(fields);
 }
 
 export function registerEffect(
@@ -63,9 +79,8 @@ export function registerEffect(
 
   const changedInputs = (): boolean => {
     const next = inputs?.() ?? [];
-    return next.length !== values.length || next.some((value, index) => {
-      return !Object.is(value, values[index]) || mutatedSince(value, stamp);
-    });
+    return next.length !== values.length
+      || next.some((value, index) => !sameInput(values[index], value, stamp, tracking?.fields?.[index]));
   };
   const check = (): void => {
     if (!ran || computation.changed() || changedInputs()) invalidateEntity(id);

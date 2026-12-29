@@ -88,6 +88,13 @@ re-derived `const view = { name: user.name }` and re-ran effects reading it.
 Until 2026-12-24 a notification that changed nothing was taken for a write. A live
 connection that opens again sends such ones, so each reader of its data ran again.
 
+Two kinds of reader follow less than the whole payload. A guard asks only whether the data is there,
+so an in-place write does not run it again (`ready`): what the guarded code reads, it follows itself.
+And a component that reads some fields of the data names them, `readSourceValue(chat, fields)`
+(`optimize.md`, "Read fields"). An edit made by the program is told with `notifyResolvedValueMutation`,
+and the runtime noted what it changed, so only the readers of that field hear of it (`seenInFields`).
+Any other write, as `mutate(…)` from a package, is told to them all.
+
 An answer equal to the data that is there leaves that data in place
 ([same-data.ts](../../packages/data/src/same-data.ts)), so its readers do not run either.
 It is compared with the data as the app has edited it: an answer that undoes an edit
@@ -811,6 +818,16 @@ error is rethrown. Before, these crashed while the source loaded. The reference'
 its own not-ready error the same way, and reads through a call's result with `$value`. Cases:
 `tests/cases/sources.unnamed.test.ts`; the rethrow, which the harness cannot expect, in
 `features/sources/unnamed.dom.test.ts`.
+
+**A statement that builds a value waits the same way.** `if (peer !== null) status = lastSeenText(peer.seen);`
+is handed to `runSourceBuilder` as a function, which runs it through `computeOrWait`. When the helper reads
+something still on its way, the values the statement builds wait for that too, and it runs again from their
+declarations, so a loop that had pushed some rows does not push them twice. A statement that declares a `var` is
+the exception: a function would keep the `var` to itself, so it waits for the sources it names only.
+
+**What the compiler unwraps, it also counts as a read that may wait.** `at + settings.get('zone').name` reads
+through a value that may be a request (`memberObjects`), so the function around it may wait, and so does its caller
+(`#readsHeld`, `reach.ts`). The two must ask the same question: a read that is unwrapped but not guarded throws.
 
 ## Cases to test
 

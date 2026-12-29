@@ -372,6 +372,13 @@ export interface ComponentPlan {
   /** True when setup, memos, and sites run no authored code and need no `BuildScope`. */
   readonly quietScope?: boolean;
   readonly mutationRoots: readonly BindingNode[];
+  /** Optional (`optimize/read-fields.ts`): the props of which only these fields are read, and what takes such a prop as it is. */
+  readonly readFields?: ReadonlyMap<BindingNode, ReadFields>;
+}
+
+/** The fields that are read of an object, each with those that are read of what it holds, or 1 for all of that. */
+export interface ReadFields {
+  readonly [name: string]: ReadFields | 1;
 }
 
 /** Component-local sources still use native bindings and the shared memo engine. */

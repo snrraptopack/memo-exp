@@ -13,7 +13,7 @@
  *
  * Values that must outlive one render live in slots of the component instance.
  */
-import { $waiting, enterSourceOwner, Group, noteReplacement, Source, Waiting } from './sources';
+import { $waiting, $when, enterSourceOwner, Group, noteReplacement, Source, Waiting } from './sources';
 import { childPosition, elementPosition, isElement, Preparation } from './preparation';
 import { types } from 'node:util';
 import { buildRoutePath, createRouteMatcher, getActiveRouteRuntime, matchRoutePattern, route } from '@auwla/router';
@@ -799,8 +799,7 @@ export class Instance {
       this.statementsRun.add(index);
       return;
     }
-    const pending = this.evaluateAs(key, () => $waiting(readInputs()));
-    if (pending !== undefined) {
+    const wait = (pending: Waiting): void => {
       // What it builds, and what it may change until seen not to, wait with it
       // (decisions, 2026-10-19). Its own guard chose the branches that run, so
       // a test it can evaluate does not make anything wait.
@@ -813,6 +812,10 @@ export class Instance {
           }),
         ],
       });
+    };
+    const pending = this.evaluateAs(key, () => $waiting(readInputs()));
+    if (pending !== undefined) {
+      wait(pending);
       return;
     }
     this.blocked.delete(key);
@@ -820,8 +823,16 @@ export class Instance {
     const trace: Computation = { reads: new Set(), writes: new Set(), values: new Map() };
     const inputsBefore = deepCopy(readInputs()) as unknown[];
     computation = trace;
-    run();
+    // It may reach a source that its inputs could not name, or build a value from a helper that did.
+    const ran = $when(() => [], run);
     computation = outer;
+    const unnamed = ran instanceof Waiting ? ran
+      : [...trace.writes].map((slot) => slot.peek()).find((value) => value instanceof Waiting);
+    if (unnamed instanceof Waiting) {
+      targets.push(...[...trace.writes].filter((slot) => !targets.includes(slot)));
+      wait(unnamed);
+      return;
+    }
     this.computations.set(index, trace);
     this.recordReads(index, readInputs, inputsBefore, trace);
     if (trace.writes.size > 1) {

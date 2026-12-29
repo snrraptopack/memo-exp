@@ -95,7 +95,8 @@ export { createBuildScope, captureBuildScope, tryBuildScope, currentBuildFrame, 
 export {
   mutationTarget, ownedTarget, mergeFields, hasFields, deleteMutation, receiverMutationTarget, observeMutation, observeAliases, observeCompiled, watchForeign, touchedByForeign, fromForeign, touchedValues, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, observeOptional, globalData, watchShown, noteShownChange, editArray,
   watchMutationRoots, checkMutationRoots, watchSharedRoots,
-  mutatedSince, mutationTime, reuseRow,
+  mutatedSince, mutationTime, reuseRow, sameFields,
+  type Fields,
 } from './mutation';
 export { editClosedArray } from './closed-array';
 export { watchStale } from './stale';

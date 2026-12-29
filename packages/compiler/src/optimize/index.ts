@@ -10,6 +10,7 @@ import { keyedComparisons } from './keyed-comparisons';
 import { methodCalls } from './methods';
 import { ownedObjects } from './owned-objects';
 import { primitiveValues } from './primitive-values';
+import { readFields } from './read-fields';
 import { retainedListIndex } from './retained-list-index';
 import { routeRegions } from './route-regions';
 import { rowLists } from './row-lists';
@@ -26,7 +27,7 @@ export interface Optimization {
 // Row lists need the method lowering's row-reuse proof.
 const passes: readonly Optimization[] = [
   calledFunctions, handlerReads, inertLocals, primitiveValues, retainedListIndex, methodCalls, helperCalls, rowLists, keyedComparisons,
-  closedLists, ownedObjects, routeRegions, textFusion,
+  closedLists, ownedObjects, routeRegions, textFusion, readFields,
 ];
 
 /** `enabled`: all passes, none, or all but the named ones (`CompileModulesOptions.optimize`). */

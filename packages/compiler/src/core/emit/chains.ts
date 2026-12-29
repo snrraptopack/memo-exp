@@ -77,7 +77,7 @@ export function keepShortCircuits(
   replacements: Map<Node, Node>,
   names: Names,
   declarations: Statement[],
-  own?: { readonly links: ReadonlySet<Node>; readonly wrap: (rest: Node) => Node },
+  own?: { readonly links: ReadonlySet<Node>; readonly wrap: (rest: Node, link: Node) => Node },
   deletes: ReadonlyMap<Chain, Delete> = new Map(),
 ): Set<Node> {
   const temporary = (hint: string): string => {
@@ -135,7 +135,7 @@ export function keepShortCircuits(
         rest = { ...link, callee: onThis ? expression('$$head.bind(this)', { head }) : identifier(head), optional: false } as Node;
       }
     }
-    replacements.set(link, owned ? own!.wrap(rest) : rest);
+    replacements.set(link, owned ? own!.wrap(rest, link) : rest);
   };
 
   const rewritten = new Set<Node>();

@@ -12,6 +12,7 @@ import { copy, finishCopy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import { Names, type ComponentBitmask } from './names';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
+import { readFieldsName } from './read-fields';
 import { emitNodes } from './template';
 import { emitText } from './text';
 import { defineFlat, emitFlatComponent, handedCalls, planFlatComponent } from './flat-component';
@@ -903,9 +904,11 @@ function emitComponent(
       const notifyBody = bitmask!.versioned.has(binding)
         ? '$$version++; if ($$scope.building()) $$mask |= $$bit; else { $$dirty |= $$bit; $$batch.mark(); }'
         : 'if ($$scope.building()) $$mask |= $$bit; else { $$dirty |= $$bit; $$batch.mark(); }';
-      return expression(direct === undefined
-        ? `({ read: () => $$binding, notify: () => { ${notifyBody} } })`
-        : `({ read: () => $$binding, notify: () => { ${notifyBody} }, direct: $$direct })`, {
+      // A source is what gives the value, and its data comes and goes by itself.
+      const fields = sources.values.has(binding) ? null : readFieldsName(plan, binding, names);
+      return expression(`({ read: () => $$binding, notify: () => { ${notifyBody} }${
+        direct === undefined ? '' : ', direct: $$direct'}${fields === null ? '' : ', fields: $$fields'} })`, {
+        ...(fields === null ? {} : { fields }),
         binding: sources.values.get(binding) ?? expression('$$binding', { binding: binding.binding.name }),
         version: versions.get(binding)!,
         dirty: word.dirty,

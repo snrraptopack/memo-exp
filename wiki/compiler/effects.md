@@ -48,6 +48,8 @@ and runs their cleanup.
 - An effect's reads are found like a derived value's: whatever it reads in its body,
   directly or through derived values and helpers it calls. Reads inside callbacks it
   creates are not its reads: they run later (`connection.onMessage(() => unread++)`).
+- Of a prop it follows the fields its component reads: an effect with `chat.messages.length` in a
+  component that also shows `chat.title` does not run for `chat.draft = '…'` (`optimize.md`, "Read fields").
 - An update of a binding (`x++`, `x += 1`) is a write, not a read: it does not make
   the effect re-run when `x` changes. Otherwise every effect that counts something
   would re-trigger itself (`../decisions.md`, 2026-10-19).

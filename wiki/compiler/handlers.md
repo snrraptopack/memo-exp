@@ -362,6 +362,9 @@ update 10k spent 3 s in that loop (1,000 stores × 10k entities). The index may
 keep extras, which the reach check rejects. A new root, or one after an unknown
 edit, is walked before the next lookup.
 
+A root can name the fields its component reads (`fields`). An edit to any other field of the
+object it holds is not a change for it (`optimize.md`, "Read fields").
+
 Only `watchMutationRoots` creates the per-application index. Alias checks
 can skip component candidates while it is absent or empty. Shared module
 and factory roots still receive notifications, including before the first

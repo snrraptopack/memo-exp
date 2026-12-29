@@ -12,6 +12,7 @@ import {
   tryBuildScope,
   type BuildFrame,
   type BuildScope,
+  type Fields,
 } from '@auwla/runtime';
 import {
   isResolvedSource,
@@ -371,6 +372,24 @@ export function recordSourceBuilder<T>(step: SourceBuilderReadiness, result: T):
 }
 
 /**
+ * A statement that builds a value (`if (peer !== null) status = lastSeenText(peer.lastSeen);`): `run` once `inputs` are
+ * ready. It may reach a source that they do not name, as an expression may (`computeOrWait`), and then the values it
+ * builds wait for that one too. It runs again from its start, after the declarations of those values.
+ */
+export function runSourceBuilder(step: SourceBuilderReadiness, inputs: () => readonly unknown[], run: () => void): void {
+  const evaluation = beginSourceEvaluation();
+
+  if (evaluation === undefined) {
+    run();
+  } else {
+    const waiting = waitingSourceInputs(inputs()) ?? computeOrWait(run, evaluation.frame);
+    if (waiting instanceof WaitingSourceInputs) recordSourceWaiting(waiting);
+  }
+
+  settleSourceStep(step, finishSourceEvaluation(evaluation));
+}
+
+/**
  * Whether a component given `props` can be printed without an instance on a server
  * (`compiler/src/core/emit/flat-component.ts`): what it is given has its data, and the component
  * around it follows any it reads itself. Asked first, so that none of its calls runs for nothing.
@@ -437,7 +456,8 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
       continue;
     }
 
-    const snapshot = tryResolvedValueSnapshot(input);
+    // What the guarded code reads of the data, it follows itself (`readSourceValue`).
+    const snapshot = tryResolvedValueSnapshot(input, 'ready');
     if (snapshot === undefined) {
       continue;
     }
@@ -638,9 +658,10 @@ export function sourceSwitchInputs(
 /**
  * Only guarded computations unwrap handles; ordinary JavaScript values pass through. A helper that
  * waits returns a marker, which reaches here when the call was one the compiler could not name
- * (`sources[0]().name`): the read waits for the marker's sources (`computeOrWait`).
+ * (`sources[0]().name`): the read waits for the marker's sources (`computeOrWait`). `fields`: as in
+ * `readOrTrackSourceValue`.
  */
-export function readSourceValue<T>(value: T): T {
+export function readSourceValue<T>(value: T, fields?: Fields): T {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
     return value;
   }
@@ -654,7 +675,7 @@ export function readSourceValue<T>(value: T): T {
     return value;
   }
 
-  return readOrTrackSourceValue(value);
+  return readOrTrackSourceValue(value, fields);
 }
 
 /** Native patterns run once after readiness, including their defaults and rest. */

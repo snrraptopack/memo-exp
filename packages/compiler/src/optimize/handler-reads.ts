@@ -75,20 +75,26 @@ function insideHandler(module: Module, node: Node, handlers: ReadonlySet<Node>):
   return false;
 }
 
+/** The reads that only ever run in an event handler. */
+export function handlerReadsOf(general: ModulePlan): ReadonlySet<Node> {
+  const module = general.module.module;
+  const reads = new Set<Node>();
+  const handlers = handlerFunctions(module, eventValues(general));
+  if (handlers.size === 0) return reads;
+
+  for (const reference of module.references) {
+    if (reference.binding !== null && !reference.isWrite && !reference.inTypePosition
+      && insideHandler(module, reference.node, handlers)) {
+      reads.add(reference.node);
+    }
+  }
+  return reads;
+}
+
 export const handlerReads: Optimization = {
   name: 'handler-reads',
   match(general) {
-    const module = general.module.module;
-    const handlers = handlerFunctions(module, eventValues(general));
-    if (handlers.size === 0) return null;
-
-    const reads = new Set<Node>();
-    for (const reference of module.references) {
-      if (reference.binding !== null && !reference.isWrite && !reference.inTypePosition
-        && insideHandler(module, reference.node, handlers)) {
-        reads.add(reference.node);
-      }
-    }
+    const reads = handlerReadsOf(general);
     if (reads.size === 0) return null;
 
     let changed = false;
