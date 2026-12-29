@@ -521,6 +521,22 @@ it('leaves Enter in a <textarea> for new lines, unless its key says something el
   expect(fake(words).attributes.get('confirm-enter')).toBe(false);
 });
 
+it('has the keyboard leave the words alone where a field asks for it', () => {
+  const handle = NativeNode.element('input', 0);
+  const asked = () => ['autocapitalize', 'ios-auto-correct', 'ios-spell-check'].map((name) => fake(handle).attributes.get(name));
+  expect(asked()).toEqual([undefined, undefined, undefined]);
+
+  handle.setAttribute('autocapitalize', 'none');
+  handle.setAttribute('autocorrect', 'off');
+  handle.setAttribute('spellcheck', 'false');
+  expect(asked()).toEqual(['none', false, false]);
+
+  handle.removeAttribute('autocapitalize');
+  handle.removeAttribute('autocorrect');
+  handle.removeAttribute('spellcheck');
+  expect(asked()).toEqual(['sentences', true, true]);
+});
+
 it('gives Lynx a drawing as one text, once for all that changes at a time', () => {
   const { view } = pageWithView();
   const svg = NativeNode.element('svg', 0);

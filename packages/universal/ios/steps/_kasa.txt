@@ -32,7 +32,8 @@ see "Welcome to Kasa!"
 wait 1
 picture 7-chat
 tap field 1
-type Thank you, Ama
+wait 1
+keys thank you
 wait 1
 picture 8-answer
 tap "Send"

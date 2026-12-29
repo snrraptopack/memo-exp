@@ -9,6 +9,8 @@ import XCTest
  *     tap "Create an account"       touch the first thing with these words, once it is there
  *     tap field 2                   touch the second field for text on the screen
  *     type Ama Mensah               type into the field that has the focus
+ *     keys thank you                the same by the keyboard's own keys, which are slower. For a `<textarea>`: this tool
+ *                                   takes the field that Lynx lays over it for the hint, which nobody can type into
  *     enter                         press the keyboard's Enter
  *     drag 0.1 0.5 0.4 0.5          from the first place to the second
  *     see "Ama Mensah"              fail unless these words come onto the screen
@@ -50,6 +52,8 @@ final class Look: XCTestCase {
             keepPicture(rest)
         case "type":
             app.typeText(rest)
+        case "keys":
+            rest.forEach(press)
         case "enter":
             app.typeText("\n")
         case "see":
@@ -71,6 +75,12 @@ final class Look: XCTestCase {
     private var fields: XCUIElementQuery {
         let types: [XCUIElement.ElementType] = [.textField, .secureTextField, .textView]
         return app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@", types.map(\.rawValue)))
+    }
+
+    /** Press the key for a letter or the space, whether the keyboard shows its letters large or small. */
+    private func press(_ letter: Character) {
+        let name = letter == " " ? "space" : String(letter)
+        app.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", name)).firstMatch.tap()
     }
 
     /** What stands between the quotes. */

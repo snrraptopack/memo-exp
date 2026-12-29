@@ -1905,6 +1905,11 @@ Where Lynx's own elements differ from a browser, the app has classes made from t
   makes the font anew by its name, which turns the iPhone's own font into Times. So the classes that measure words keep these
   settings from Lynx, and add them to the font it chose ([Words.m](../packages/universal/ios/App/Elements/Words.m)). Apple's test
   tool adds the missing method to the app it opens, so only an app opened without it shows the mistake.
+- **A `<textarea>` was too tall** by its padding: Lynx counts it in as it measures the field, and the layout adds it again
+  ([Fields.m](../packages/universal/ios/App/Elements/Fields.m)). Lynx lays a second field over it for the hint, and Apple's test tool
+  takes that one. It says that nothing has the focus then, and cannot type, so the steps press the keyboard's keys (`keys`).
+- **`autocapitalize`** has no attribute in Lynx, and has one in ours. `autocorrect` and `spellcheck` are Lynx's `ios-auto-correct` and
+  `ios-spell-check` (`FIELD_ATTRIBUTES`).
 
 When a page stands still, the debug app says so in its log ([Stalls.swift](../packages/universal/ios/App/Stalls.swift)), and the run
 keeps what the app was busy with (`busy-*.txt`). Look in the log for "Captured accessibility snapshot data in" first: Apple's test tool

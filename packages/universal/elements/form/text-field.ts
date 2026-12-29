@@ -197,6 +197,10 @@ const FIELD_ATTRIBUTES: Readonly<Record<string, { readonly native: string; read(
   type: { native: 'type', read: (value) => FIELD_TYPES[value ?? 'text'] ?? value },
   // What the keyboard's Enter key says.
   enterkeyhint: { native: 'confirm-type', read: (value) => value ?? 'done' },
+  // What the keyboard does to the words by itself. Only the iPhone's field has these (`ios/App/Elements/Fields.m`).
+  autocapitalize: { native: 'autocapitalize', read: (value) => value ?? 'sentences' },
+  autocorrect: { native: 'ios-auto-correct', read: (value) => value !== 'off' },
+  spellcheck: { native: 'ios-spell-check', read: (value) => value !== 'false' },
 };
 
 /** `<input>` for a line of text, or `<textarea>`. The other controls of a form are boxes (`controls.ts`). */
