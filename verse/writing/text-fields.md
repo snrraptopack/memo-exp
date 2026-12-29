@@ -16,6 +16,19 @@ let note = '';
 - `autofocus` opens the phone's keyboard as the field comes, or as the `<dialog>` it is in opens.
 - To do more at each edit, add `onInput`: your variable has the new text by then.
 
+## What the keyboard does by itself
+
+As in a phone's browser, the keyboard begins a sentence with a capital and corrects mistakes. Turn that off for a name that has to
+stay as it was typed:
+
+```auwla
+<input autocapitalize="none" autocorrect={false} spellcheck={false} placeholder="Your handle" bind=handle />
+```
+
+- `autocapitalize` is `sentences`, `words`, `characters` or `none`. A field for an email, a URL or a password has no capitals anyway.
+- `autocorrect={false}` leaves the words as they are.
+- `spellcheck={false}` takes away the red lines. On Android the keyboard's suggestions go with them.
+
 ## A field that grows
 
 `field-sizing: content` has a `<textarea>` grow with its text. Give it a `max-height`, and it scrolls from there:

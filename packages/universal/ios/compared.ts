@@ -25,6 +25,7 @@ export const CLASSES: Readonly<Record<string, Compared>> = {
   Cookies: { in: 'Network/Cookies.swift' },
   Device: { in: 'Device.swift' },
   FieldFocus: { notYet: 'a field that is moved on the page may lose the focus and close the keyboard, not seen yet' },
+  FieldKeyboard: { in: 'Elements/Fields.m' },
   FieldLetters: { notYet: '`text-transform` does nothing to what is typed' },
   HostBridgeModule: { in: 'HostBridge.swift' },
   HostCalls: { notYet: 'comes with the phone features' },

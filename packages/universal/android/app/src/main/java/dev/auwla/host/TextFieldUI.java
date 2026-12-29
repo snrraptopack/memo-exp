@@ -10,19 +10,21 @@ import com.lynx.xelement.input.LynxUIInput$$MethodInvoker;
 import com.lynx.xelement.input.LynxUIInput$$PropsSetter;
 
 /**
- * A field for one line of text: Lynx's own, which tells the page of Enter each time, and can show other letters than were
- * typed (`FieldLetters`).
+ * A field for one line of text: Lynx's own, which tells the page of Enter each time, has a browser's keyboard
+ * (`FieldKeyboard`), and can show other letters than were typed (`FieldLetters`).
  *
  * Lynx's own listener does nothing with Enter in a field that has no action for that key, and such is each one the app gives
  * no `enterkeyhint`. Android then goes on to the next field, and a form was never sent.
  */
 public final class TextFieldUI extends LynxUIInput {
 
+    private final FieldKeyboard keyboard = new FieldKeyboard();
     private String letters;
 
     TextFieldUI(LynxContext context) {
         super(context);
         setLynxMask(Mask.over(this, mDrawableCallback));
+        keyboard.follow(null, mView);
         mView.setImeOptions(EditorInfo.IME_ACTION_DONE);
         mView.setOnEditorActionListener((field, action, key) -> onEnter(action, key));
     }
@@ -40,6 +42,7 @@ public final class TextFieldUI extends LynxUIInput {
     @Override
     public void updatePropertiesInterval(StylesDiffMap changes) {
         super.updatePropertiesInterval(changes);
+        keyboard.follow(changes, mView);
         letters = FieldLetters.read(changes, letters);
         FieldLetters.show(mView, letters);
     }

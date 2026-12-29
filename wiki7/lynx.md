@@ -521,6 +521,9 @@ both fields itself, from Lynx's `xelement-input` library (`TextFieldBehavior.jav
   field, and no form was sent. Ours tells the page each time, once, and keeps the focus and the keyboard, as a browser does.
 - **`text-transform` shows other letters** than those typed ([FieldLetters.java](../packages/universal/android/app/src/main/java/dev/auwla/host/FieldLetters.java)),
   and the value stays what was typed. The page says which in the attribute `letters`. On the desktop only the placeholder has it.
+- **The keyboard helps as in a browser** ([FieldKeyboard.java](../packages/universal/android/app/src/main/java/dev/auwla/host/FieldKeyboard.java)):
+  capitals at the start of a sentence, corrections, and `autocapitalize`, `autocorrect` and `spellcheck`. Lynx asks for no help in any
+  field, and says of an address or a password only that it is one, not that it is text.
 - **A field stretches in a row**, beside a taller button. It has `height: auto` and a `min-height` there (`OWN_HEIGHT` in
   [fields.ts](../packages/universal/elements/form/fields.ts)). The desktop's Lynx makes a field with `height: auto` endlessly tall, so there it keeps a height of its own.
 
