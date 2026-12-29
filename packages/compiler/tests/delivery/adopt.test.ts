@@ -672,7 +672,7 @@ it('adopts a server-rendered recursive leaf tree component in both text and view
     host.innerHTML = result.html;
     document.body.append(host);
     const before = ['li[data-id="1"]', 'li[data-id="2"]', 'li[data-id="3"]', 'li[data-id="4"]']
-      .map((sel) => host.querySelector(sel));
+      .map((sel) => host.querySelector(sel)!) as [Element, Element, Element, Element];
     const errors: unknown[] = [];
     setScheduler((run) => run());
     mounted = mount('root', App as never, { onHydrateError: (error) => { errors.push(error); } });
