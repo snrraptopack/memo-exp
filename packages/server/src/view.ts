@@ -471,6 +471,47 @@ export interface AttrTagPlan {
   readonly falseOpen: string;
 }
 
+/**
+ * Per-hole cache slot for `AttrTagPlan`. Structurally identical templates share one plan even when
+ * different writers bind different attributes to hole `k`, so cache hits must match both `attrName`
+ * and `nextStatic`. The first `(attrName, nextStatic)` pair sits inline with zero allocations; any
+ * additional pairs on a shared template spill into `extra`.
+ */
+export interface AttrTagCacheSlot {
+  readonly attrName: string;
+  readonly nextStatic: number;
+  readonly plan: AttrTagPlan;
+  extra?: Map<string, AttrTagPlan>;
+}
+
+export function cachedAttrTag(
+  slots: (AttrTagCacheSlot | undefined)[],
+  k: number,
+  attrName: string,
+  nextStatic: number,
+  build: () => AttrTagPlan,
+  value: unknown,
+): string {
+  const slot = slots[k];
+  if (slot !== undefined) {
+    if (slot.attrName === attrName && slot.nextStatic === nextStatic) {
+      return writeAttrTag(slot.plan, value);
+    }
+    const key = `${nextStatic}\0${attrName}`;
+    let extra = slot.extra;
+    if (extra === undefined) slot.extra = extra = new Map();
+    let plan = extra.get(key);
+    if (plan === undefined) {
+      plan = build();
+      extra.set(key, plan);
+    }
+    return writeAttrTag(plan, value);
+  }
+  const plan = build();
+  slots[k] = { attrName, nextStatic, plan };
+  return writeAttrTag(plan, value);
+}
+
 export function buildAttrTagPlan(
   tag: string,
   namespace: string,
@@ -562,7 +603,7 @@ function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
   const openNext: (string | undefined)[] = [];
   const classPrefix: (string | undefined)[] = [];
   const classSuffix: (string | undefined)[] = [];
-  const attrPlans: (AttrTagPlan | undefined)[] = [];
+  const attrPlans: (AttrTagCacheSlot | undefined)[] = [];
   const plan: PrintPlan = {
     // Each row links these into the page: one piece each (`flat`).
     statics: flatStatics,
@@ -584,15 +625,20 @@ function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
     },
     classTag(k, value, nextStatic, attrName) {
       if (attrName !== undefined) {
-        let attrPlan = attrPlans[k];
-        if (attrPlan === undefined) {
-          const hole = holes[k]!;
-          attrPlan = attrPlans[k] = buildAttrTagPlan(
-            hole.tag, hole.namespace, hole.statics, attrName, flatStatics[nextStatic]!,
-            infos[k] ??= tagInfo(hole.tag, hole.namespace),
-          );
-        }
-        return writeAttrTag(attrPlan, value);
+        return cachedAttrTag(
+          attrPlans,
+          k,
+          attrName,
+          nextStatic,
+          () => {
+            const hole = holes[k]!;
+            return buildAttrTagPlan(
+              hole.tag, hole.namespace, hole.statics, attrName, flatStatics[nextStatic]!,
+              infos[k] ??= tagInfo(hole.tag, hole.namespace),
+            );
+          },
+          value,
+        );
       }
       if (value === '' || value == null || value === false) {
         const cached = openNext[nextStatic];

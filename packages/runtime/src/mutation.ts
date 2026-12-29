@@ -1199,10 +1199,6 @@ function walkTouchable(value: object): void {
     const existing = baselines.get(value);
     if (existing !== undefined && existing[0] === foreignCheckEpoch) return;
   }
-  // Once the registry exceeds SMALL_TOUCHABLE_LIMIT in a mounted app, changedTouchable() only walks
-  // live roots and looks up `baselines`, so allocating WeakRef + FinalizationRegistry entries for
-  // transient snapshots is pure overhead.
-  let trackWeak = touchable.size <= SMALL_TOUCHABLE_LIMIT || !hasLiveRoots();
   // One walk, one record of what it has seen, even across a proxy's target: a target that reaches
   // its proxy again is not walked again. What is handed is followed every time, and so is the
   // target of a proxy that is handed.
@@ -1219,6 +1215,8 @@ function walkTouchable(value: object): void {
     seen.add(object);
     if (object === globalThis) return;
     const isFn = typeof object === 'function';
+    const alreadyKnown = !isFn && baselines.has(object);
+    if (!forceFollow && (isFn || alreadyKnown)) return;
     let proto: unknown;
     let plain = false;
     if (!isFn) {
@@ -1230,18 +1228,13 @@ function walkTouchable(value: object): void {
       }
     }
     if (!plain && (object instanceof WeakMap || object instanceof WeakSet || hostObject(object))) return;
-    const alreadyKnown = !isFn && baselines.has(object);
-    if (!forceFollow && (isFn || alreadyKnown)) return;
     if (!isFn && !alreadyKnown) {
       // Register snapshot and descend into its children in a single descriptor pass.
       const snap = plain ? snapshotPlain(object, proto) : snapshot(object);
       baselines.set(object, snap);
-      if (trackWeak) {
-        const reference = new WeakRef(object);
-        touchable.add(reference);
-        forgetTouchable.register(object, reference);
-        if (touchable.size > SMALL_TOUCHABLE_LIMIT && hasLiveRoots()) trackWeak = false;
-      }
+      const reference = new WeakRef(object);
+      touchable.add(reference);
+      forgetTouchable.register(object, reference);
       if (plain && snap.length >= 4) {
         if (!hasForeignAccessors) snap[0] = foreignCheckEpoch;
         for (let pos = 4; pos < snap.length; pos += 5) {
@@ -1356,12 +1349,15 @@ function hasLiveRoots(): boolean {
 
 /** The touchable objects whose contents differ from their snapshots, which now follow them. */
 function changedTouchable(): Set<object> {
+  const sourceValues: unknown[] = [];
   const walkRoots = touchable.size > SMALL_TOUCHABLE_LIMIT && hasLiveRoots();
+  const checkSourcesViaVisit = shownOwners.size > 0 && walkRoots;
   for (const read of foreignSources) {
     for (const value of read()) {
-      if (!walkRoots || !isObject(value) || !baselines.has(value)) {
+      if (!checkSourcesViaVisit || !isObject(value) || !baselines.has(value)) {
         makeTouchable(value);
       }
+      sourceValues.push(value);
     }
   }
   const changed = new Set<object>();
@@ -1418,6 +1414,7 @@ function changedTouchable(): Set<object> {
       if (owner === undefined) sharedRoots.delete(reference);
       else for (const root of rootsOfShared.get(owner) ?? []) visit(readRoot(root));
     }
+    if (shownOwners.size > 0) for (const value of sourceValues) visit(value);
   }
   for (const object of changed) makeTouchable(object);
   return changed;

@@ -1470,4 +1470,68 @@ describe('server views', () => {
       }
     }
   });
+
+  it('isolates cached attrTag plans when structurally identical templates bind different attributes', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { ITEMS } from './external-data';
+      function HrefLink({ value, label }: { value: string; label: string }) {
+        return <a href={value}>{label}</a>;
+      }
+      function TitleLink({ value, label }: { value: string; label: string }) {
+        return <a title={value}>{label}</a>;
+      }
+      export function Page() {
+        return (
+          <div>
+            <ul class="hrefs">
+              {ITEMS.map((item) => (
+                <li key={item.id}><a href={item.href}>{item.label}</a></li>
+              ))}
+            </ul>
+            <ul class="titles">
+              {ITEMS.map((item) => (
+                <li key={item.id}><a title={item.title}>{item.label}</a></li>
+              ))}
+            </ul>
+            <section class="components">
+              <HrefLink value={ITEMS[0].href} label={ITEMS[0].label} />
+              <TitleLink value={ITEMS[0].title} label={ITEMS[0].label} />
+            </section>
+          </div>
+        );
+      }
+    `;
+    const compiled = compileModules(
+      { './SharedAttrPage.tsx': source },
+      { entries: ['./SharedAttrPage.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./SharedAttrPage.tsx']!;
+
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/export function /g, 'function ')
+      + '\nreturn { Page };';
+
+    const items = [
+      { id: 1, href: '/first', title: 'first title', label: 'First' },
+      { id: 2, href: '/second', title: 'second title', label: 'Second' },
+    ];
+    const App = new Function('_MD', 'ITEMS', body)(runtimeServer, items) as { Page: ServerComponent };
+
+    for (const markers of [false, true]) {
+      const mounted = await renderApp(App.Page, { mode: 'resolve', markers, text: false });
+      const text = await renderApp(App.Page, { mode: 'resolve', markers, text: true });
+      const expectedVisible =
+        '<div>'
+        + '<ul class="hrefs"><li><a href="/first">First</a></li><li><a href="/second">Second</a></li></ul>'
+        + '<ul class="titles"><li><a title="first title">First</a></li><li><a title="second title">Second</a></li></ul>'
+        + '<section class="components"><a href="/first">First</a><a title="first title">First</a></section>'
+        + '</div>';
+      expect(mounted.html.replace(/<!--.*?-->/g, '')).toBe(expectedVisible);
+      expect(text.html.replace(/<!--.*?-->/g, '')).toBe(expectedVisible);
+    }
+  });
 });
