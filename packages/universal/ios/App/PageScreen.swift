@@ -10,6 +10,9 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
     private let settings = AppSettings.read()
     private let savedValues = SavedValues()
     private let device = Device()
+    private let cookies = Cookies()
+    private lazy var network = PageNetwork(cookies: cookies) { [weak self] in self?.tell($0, $1) }
+    private lazy var sockets = PageSockets(cookies: cookies) { [weak self] in self?.tell($0, $1) }
 
     /** The page, once the screen has its size. */
     private var page: LynxView?
@@ -35,6 +38,9 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
         super.viewDidLoad()
         showBackground()
         device.onChange = { [weak self] in self?.tellDevice() }
+        cookies.onChange = { [weak self] readable, written in
+            self?.tell("cookies", ["cookies": readable, "written": written])
+        }
     }
 
     // ---- The page's size and its edges -----------------------------------------------------
@@ -101,6 +107,10 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
     private func startData() -> String {
         json([
             "storage": savedValues.all,
+            "cookies": cookies.readable(),
+            // This app makes the page's requests and opens its sockets.
+            "network": "host",
+            "sockets": "host",
             "apis": [String](),
             "device": device.state,
             "pageMotion": true,
@@ -119,6 +129,13 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
     private func ask(_ request: [String: Any]) {
         requests += 1
         page?.updateData(with: json(request.merging(["request": requests]) { own, _ in own }))
+    }
+
+    /** Send the page's background thread `event` with its values, from any thread and in their order. */
+    private func tell(_ event: String, _ values: [String: Any]) {
+        DispatchQueue.main.async { [weak self] in
+            self?.page?.sendGlobalEvent(event, withParams: [values])
+        }
     }
 
     private func tellDevice() {
@@ -148,6 +165,30 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
             if let key = message["key"] as? String {
                 savedValues.save(message["text"] as? String, for: key)
             }
+
+        case "cookie-write":
+            cookies.write(
+                message["text"] as? String ?? "",
+                at: message["url"] as? String ?? "",
+                number: message["number"] as? Int ?? 0
+            )
+
+        case "network-request":
+            network.start(message)
+
+        case "network-abort":
+            if let id = message["id"] as? Int {
+                network.abort(id)
+            }
+
+        case "socket-open":
+            sockets.open(message)
+
+        case "socket-send":
+            sockets.send(message)
+
+        case "socket-close":
+            sockets.close(message)
 
         case "theme-color":
             themeColor = message["color"] as? String

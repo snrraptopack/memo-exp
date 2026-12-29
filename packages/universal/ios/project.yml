@@ -43,6 +43,9 @@ targets:
         CFBundleDisplayName: Auwla
         # Without it the app gets a small screen with black above and below.
         UILaunchScreen: {}
+        # HTTPS only, except with a server on the Mac being developed on.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:

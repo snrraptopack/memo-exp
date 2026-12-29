@@ -1,5 +1,6 @@
-# Made by `bundle.ts`, XcodeGen and Xcode.
+# Made by `bundle.ts`, `check-bundle.ts`, XcodeGen and Xcode.
 Page/
+Check/
 build/
 Host.xcodeproj/
 App/Info.plist

@@ -58,10 +58,13 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: bun packages/universal/ios/bundle.ts "$APP"
+      - run: bun packages/universal/ios/check-bundle.ts
       - uses: actions/upload-artifact@v4
         with:
           name: page
-          path: packages/universal/ios/Page
+          path: |
+            packages/universal/ios/Page
+            packages/universal/ios/Check
 
   look:
     runs-on: macos-26
@@ -131,7 +134,7 @@ jobs:
             sleep 5
           done
           mkdir -p build/Build/Products/Debug-iphonesimulator/Host.app/Page
-          cp build/page/app.* build/Build/Products/Debug-iphonesimulator/Host.app/Page/
+          cp build/page/Page/app.* build/Build/Products/Debug-iphonesimulator/Host.app/Page/
 
       - name: Open it and take the pictures
         run: |
@@ -164,6 +167,25 @@ jobs:
           cp "$(xcrun simctl get_app_container "$PHONE" dev.auwla.host data)/Documents/boxes.txt" build/pictures/ || true
           cp ~/Library/Logs/DiagnosticReports/Host* build/pictures/ 2>/dev/null || true
           grep "Auwla" build/pictures/app.log | head -40 || true
+          exit $status
+
+      # The desktop's check of `fetch`, cookies and the rest, by the same page against the same server, on this Mac.
+      - name: Check the network
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/Host.app
+          cp build/page/Check/app.* "$APP/Page/"
+          xcrun simctl terminate "$PHONE" dev.auwla.host || true
+          xcrun simctl uninstall "$PHONE" dev.auwla.host
+          xcrun simctl install "$PHONE" "$APP"
+          xcrun simctl spawn "$PHONE" log stream --level debug --style compact --predicate 'process == "Host"' > build/pictures/network-app.log &
+          node ../tests/smoke/network-phone.js > build/pictures/network.txt &
+          server=$!
+          sleep 1
+          xcrun simctl launch "$PHONE" dev.auwla.host
+          status=0
+          wait "$server" || status=$?
+          kill %1 || true
+          cat build/pictures/network.txt
           exit $status
 
       - uses: actions/upload-artifact@v4
