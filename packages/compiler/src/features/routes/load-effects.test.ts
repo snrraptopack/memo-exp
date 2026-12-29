@@ -174,6 +174,14 @@ describe('what a copy imports in place of a module it leaves out', () => {
     expect(droppable({ ...modules, './src/parts/Form.tsx': "import raw from './form.css?raw';\nexport function Form() { return raw; }" }, './src/pages/Pages.tsx')).toEqual({});
   });
 
+  it("is never a module loading the framework's stylesheet, which styles the page", () => {
+    // Left out as a framework entry that only declares, a split page lost its transitions' looks.
+    expect(droppable({
+      './src/Pages.tsx': "import { Shell } from './Shell';\nexport const read = () => Shell;",
+      './src/Shell.tsx': "import '@auwla/runtime/transitions.css';\nexport function Shell() {}",
+    }, './src/Pages.tsx')).toEqual({});
+  });
+
   it('names a module outside the program root from the copy, as far up as it lies', () => {
     // A workspace's sibling package: `../business/src/setup` from the root is two folders up from `src/routes`.
     expect(droppable({
