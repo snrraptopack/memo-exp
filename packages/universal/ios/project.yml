@@ -33,6 +33,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.auwla.host
         TARGETED_DEVICE_FAMILY: "1,2"
+        # The classes made from Lynx's are in its own language, as Swift cannot reach what its headers leave out.
+        SWIFT_OBJC_BRIDGING_HEADER: App/Elements/Elements.h
         # Lynx's elements tell of themselves as they load, and nothing in the app names them.
         OTHER_LDFLAGS: "$(inherited) -ObjC"
     info:

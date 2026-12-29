@@ -75,6 +75,7 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
         let page = LynxView { builder in
             let config = LynxConfig(provider: nil)
             config.register(HostBridge.self, param: self)
+            Elements.add(to: config)
             builder.config = config
             builder.screenSize = frame.size
             builder.fontScale = 1
@@ -90,6 +91,7 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
         page.addLifecycleClient(self)
         view.addSubview(page)
         self.page = page
+        NSLog("Auwla: the page starts, for the %@ look.", device.isDark ? "dark" : "light")
         page.loadTemplate(settings.bundle, withURL: "app.bundle", initData: LynxTemplateData(json: startData()))
         #if DEBUG
         Boxes.writeSoon(of: page)

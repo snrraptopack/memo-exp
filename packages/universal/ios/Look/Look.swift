@@ -1,26 +1,33 @@
 import XCTest
 
-/** Opens the app, goes through Ride's tabs and keeps a picture of each. */
+/** Opens the app, goes through Ride and keeps a picture of each step. */
 final class Look: XCTestCase {
-    func testPage() {
-        let app = XCUIApplication()
+    private let app = XCUIApplication()
+
+    func testPages() {
+        XCUIDevice.shared.appearance = .light
         app.launchEnvironment["AUWLA_BOXES"] = "1"
         app.launch()
         keep("1-opened", after: 7)
 
-        touch(app, 0.5, 0.907)
-        keep("2-second-tab", after: 3)
-        touch(app, 0.685, 0.907)
-        keep("3-third-tab", after: 3)
+        touch(0.5, 0.907)
+        keep("2-second-tab", after: 2)
+        touch(0.685, 0.907)
+        keep("3-third-tab", after: 2)
+        touch(0.316, 0.907)
+        keep("4-first-tab", after: 2)
 
+        // The look changes while the app is open, and it opens in it.
         XCUIDevice.shared.appearance = .dark
-        touch(app, 0.316, 0.907)
-        keep("4-dark", after: 3)
+        keep("5-turned-dark", after: 3)
+        app.terminate()
+        app.launch()
+        keep("6-opened-dark", after: 5)
         XCUIDevice.shared.appearance = .light
     }
 
     /** Press a place on the screen, as parts of its width and height. */
-    private func touch(_ app: XCUIApplication, _ across: CGFloat, _ down: CGFloat) {
+    private func touch(_ across: CGFloat, _ down: CGFloat) {
         app.coordinate(withNormalizedOffset: CGVector(dx: across, dy: down)).tap()
     }
 
