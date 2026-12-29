@@ -18,5 +18,5 @@ GitHub's Mac builds it and takes the pictures (`.github/workflows/ios.yml`), at 
 page is made of. It keeps the app it built: while this folder stays the same, a run only puts the new page in it. For another
 app than Ride, start it by hand once the workflow is on `main`. On a Mac of one's own:
 
-    bun packages/universal/ios/bundle.ts examples/ride
+    bun packages/universal/ios/bundle.ts examples/_ride
     cd packages/universal/ios && xcodegen && open Host.xcodeproj

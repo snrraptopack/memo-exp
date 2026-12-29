@@ -16,13 +16,13 @@ on:
       - '!packages/universal/android/**'
       - '!packages/universal/desktop/**'
       - '!packages/universal/tests/**'
-      - examples/ride/**
+      - examples/_ride/**
       - .github/workflows/ios.yml
   workflow_dispatch:
     inputs:
       app:
         description: The example to put in the app
-        default: examples/ride
+        default: examples/_ride
 
 permissions:
   contents: read
@@ -37,7 +37,7 @@ defaults:
     shell: bash
 
 env:
-  APP: ${{ inputs.app || 'examples/ride' }}
+  APP: ${{ inputs.app || 'examples/_ride' }}
 
 jobs:
   page:

@@ -61,3 +61,4 @@ window, `android` puts it on a phone, and `dev` serves it to a browser.
 | [`_dabi`](_dabi) | cards to swipe, a list to put in order, a board to drag things on | none |
 | [`_kasa`](_kasa/README.md) | chats, groups, stories and games | its own, on Cloudflare |
 | [`_plaza`](_plaza/README.md) | a canvas that people draw on together | its own, on Cloudflare |
+| [`_ride`](_ride/README.md) | an app for an e-bike, with a knob to slide, a map and a drawing that moves | none |

@@ -32,7 +32,7 @@ It is the same step as from `<input value={name} onInput={…} />` to `<input bi
 ## What to do without it
 
 - **The value and a function**, as above. It always works.
-- **A real control inside.** [Ride's switch](../examples/ride/src/parts/Switch.auwla) has a `<slot />`, and the page puts a checkbox in it.
+- **A real control inside.** [Ride's switch](../examples/_ride/src/parts/Switch.auwla) has a `<slot />`, and the page puts a checkbox in it.
   The checkbox has the `bind`, and the switch is drawn by `:has(input:checked)`:
 
   ```auwla
