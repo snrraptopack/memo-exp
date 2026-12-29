@@ -20,7 +20,8 @@ final class Look: XCTestCase {
         at(0.12, 0.543).press(forDuration: 0.1, thenDragTo: at(0.45, 0.543))
         keep("5-unlocked", after: 2)
         at(0.75, 0.543).tap()
-        keep("6-ride", after: 4)
+        keep("6-ride", after: 5)
+        keep("7-riding", after: 4)
     }
 
     /** A place on the screen, as parts of its width and height. */

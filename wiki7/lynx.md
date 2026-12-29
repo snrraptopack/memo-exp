@@ -46,6 +46,7 @@ The browser build uses none of it: there the app runs on Auwla's own runtime, as
 | [apis/](../packages/universal/apis) | What a page asks of the device, each API in a folder: its page's side, its Java in `android/`, and what the desktop needs for it ([native APIs](native-apis.md#how-it-works)). |
 | [desktop/](../packages/universal/desktop) | The Lynxtron side of the desktop window: [desktop.js](../packages/universal/desktop/desktop.js) opens it, [app-host.js](../packages/universal/desktop/app-host.js) loads the page, keeps its saved values and builds its menu bar, and [host-network.js](../packages/universal/desktop/host-network.js) makes its requests and sockets. |
 | [android/](../packages/universal/android) | The Android app that runs the bundle on a phone: a Gradle project `auwla android` copies and builds ([Android app](#the-android-app)). |
+| [ios/](../packages/universal/ios) | A first iPhone app around the bundle ([iPhone app](#the-iphone-app)). |
 | [tests/lynx/](../packages/universal/tests/lynx) | The native target's unit tests, run in Bun. |
 | [tests/smoke/](../packages/universal/tests/smoke) | The smoke checks, run in Lynxtron ([checks](#checks-in-lynxtron)). |
 
@@ -347,6 +348,9 @@ The native build keeps that output and changes three things a Lynx bundle cannot
   gives a function that is declared and never assigned to as a plain value instead
   ([plain-exports.ts](../packages/universal/src/build/plain-exports.ts), 456 of Kasa's 511 exports). A test holds the shape of
   Rspack's output it reads (`plain-exports.test.ts`), and code it does not know stays as it was.
+- **The encoder**, which writes the finished bundle. Lynx's plugin takes a compiled one on a Mac and on Linux, and WebAssembly on
+  Windows. The compiled one ended the whole process on our pages, on both systems, so every system takes WebAssembly
+  ([page-encoder.ts](../packages/universal/src/build/page-encoder.ts)).
 
 ## The runtime on Lynx
 
@@ -1865,6 +1869,30 @@ phone. A released app talks to its server over HTTPS only. The command stops whe
 A build machine names the key in its environment instead: `AUWLA_KEYSTORE`,
 `AUWLA_KEYSTORE_PASSWORD`, `AUWLA_KEY_ALIAS` and, when it differs, `AUWLA_KEY_PASSWORD`.
 
+## The iPhone app
+
+A first one, in [ios/](../packages/universal/ios), whose [README](../packages/universal/ios/README.md) says what it can do and what
+not yet. It is in Swift, and Lynx comes ready-made as a Swift package of the version Android has. There is no `auwla ios` yet.
+
+Nobody here has a Mac, so GitHub's builds it, opens Ride in the simulator, touches it and brings back pictures, the app's log and a list
+of every box on the screen ([ios.yml](../.github/workflows/ios.yml)). When something is missing in a picture, look for it in that list
+(`boxes.txt`) first: it says whether the box is there, where, and whether it is faded, hidden or moved.
+
+Where Lynx's own elements differ from a browser, the app has classes made from them, as on Android
+([Elements.m](../packages/universal/ios/App/Elements/Elements.m)):
+
+- **`mask-image: none`** is an empty mask to Lynx on an iPhone, and hides the element with all that is in it. Each scroller has that
+  style on the box inside, so all of them were empty.
+- **A class for `text` needs its measuring class named too.** Without it every word is gone.
+- **`font-variation-settings` and `font-feature-settings`** end the app: Lynx calls a method on the setting's name that a text does
+  not have. Every page of ours has the first ([firstWeights](../packages/universal/src/build/native-build.ts)). Past that, Lynx
+  makes the font anew by its name, which turns the iPhone's own font into Times. So the classes that measure words keep these
+  settings from Lynx, and add them to the font it chose ([Words.m](../packages/universal/ios/App/Elements/Words.m)). Apple's test
+  tool adds the missing method to the app it opens, so only an app opened without it shows the mistake.
+
+When a page stands still, the debug app says so in its log ([Stalls.swift](../packages/universal/ios/App/Stalls.swift)), and the run
+keeps what the app was busy with (`busy-*.txt`).
+
 ## Try an app in Lynx Explorer
 
 Install Lynx Explorer using the [official Android quick start](https://lynxjs.org/guide/start/quick-start.html),
@@ -1995,4 +2023,4 @@ A passing run still logs Lynxtron's extension, timing and thread shutdown messag
 app logs a few `target view not found` lines while the host closes. Physical pointer and keyboard
 input, keyboard shortcuts pressed in a real window, focus, accessible roles, and Windows and macOS
 runs of these checks are pending. The todo app and Huddle run in Lynx Explorer on Android over USB, and
-the two starters as [Android apps](#the-android-app); iOS is pending. SVG stays in a browser compatibility test.
+the two starters as [Android apps](#the-android-app). SVG stays in a browser compatibility test.

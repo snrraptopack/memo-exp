@@ -83,8 +83,11 @@ jobs:
       - uses: actions/cache/restore@v4
         id: app
         with:
-          path: packages/universal/ios/build/Build/Products
-          key: ios-app-${{ hashFiles('packages/universal/ios/App/**', 'packages/universal/ios/Look/**', 'packages/universal/ios/project.yml') }}
+          # The app and its test. What else Xcode leaves there is several times as large, and only for building.
+          path: |
+            packages/universal/ios/build/Build/Products/*.xctestrun
+            packages/universal/ios/build/Build/Products/Debug-iphonesimulator/*.app
+          key: ios-apps-${{ hashFiles('packages/universal/ios/App/**', 'packages/universal/ios/Look/**', 'packages/universal/ios/project.yml') }}
 
       # Lynx is over a gigabyte to fetch. Only another version of it is fetched anew.
       - uses: actions/cache/restore@v4
@@ -114,7 +117,9 @@ jobs:
       - uses: actions/cache/save@v4
         if: steps.app.outputs.cache-hit != 'true'
         with:
-          path: packages/universal/ios/build/Build/Products
+          path: |
+            packages/universal/ios/build/Build/Products/*.xctestrun
+            packages/universal/ios/build/Build/Products/Debug-iphonesimulator/*.app
           key: ${{ steps.app.outputs.cache-primary-key }}
 
       - name: Put the page in, once the other machine has it
@@ -134,15 +139,20 @@ jobs:
           xcrun simctl bootstatus "$PHONE" > /dev/null
           xcrun simctl spawn "$PHONE" log stream --level debug --style compact --predicate 'process == "Host"' > build/pictures/app.log &
           logging=$!
+          # What the app is busy with whenever it says that its screen stands still (`App/Stalls.swift`).
+          tail -F build/pictures/app.log 2> /dev/null | grep --line-buffered "the screen stands still" | while read -r _; do
+            sample "$(pgrep -x Host | tail -1)" 1 -file "build/pictures/busy-$(date +%H%M%S).txt" || true
+          done > /dev/null 2>&1 &
           status=0
           xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" \
             -resultBundlePath build/look.xcresult > build/pictures/test.log 2>&1 || status=$?
-          # Opened while the phone is dark, and turned light and dark again while it is open.
+          # Opened while the phone is dark, and turned light while it is open. And opened as a person does, without the test's
+          # tool in it, which adds methods to Apple's classes: a mistake can stay hidden behind those.
           xcrun simctl terminate "$PHONE" dev.auwla.host || true
-          number=7
-          for look in dark light dark; do
+          number=8
+          for look in dark light; do
             xcrun simctl ui "$PHONE" appearance "$look"
-            [ "$number" != 7 ] || xcrun simctl launch "$PHONE" dev.auwla.host
+            [ "$number" != 8 ] || xcrun simctl launch "$PHONE" dev.auwla.host
             sleep 4
             xcrun simctl io "$PHONE" screenshot "build/pictures/$number-$look.png"
             number=$((number + 1))

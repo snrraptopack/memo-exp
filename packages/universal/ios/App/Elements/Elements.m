@@ -1,7 +1,7 @@
 #import "Elements.h"
+#import "Words.h"
 
 #import <Lynx/LynxCSSType.h>
-#import <Lynx/LynxTextShadowNode.h>
 #import <Lynx/LynxUIScroller.h>
 #import <Lynx/LynxUIText.h>
 #import <Lynx/LynxUIView.h>
@@ -46,8 +46,8 @@ ELEMENT(AuwlaText, LynxUIText)
   [config registerUI:AuwlaView.class withName:@"view"];
   [config registerUI:AuwlaScroller.class withName:@"scroll-view"];
   [config registerUI:AuwlaText.class withName:@"text"];
-  // What measures the words. Lynx does not look for its own once there is another class for how they are drawn.
-  [config registerShadowNode:LynxTextShadowNode.class withName:@"text"];
+  // What measures the words. Without it there are none: Lynx does not look for its own once `text` is drawn by ours.
+  [Words addTo:config];
   // Not `image`: Lynx puts its own in the place of any other.
 }
 
