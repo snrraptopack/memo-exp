@@ -1,3 +1,5 @@
+import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
+import '@auwla/runtime/transitions.css';
 import { bike, keep } from './bike';
 import { BikePage } from './pages/BikePage.auwla';
 import { HomePage } from './pages/HomePage.auwla';
@@ -5,6 +7,19 @@ import { MapPage } from './pages/MapPage.auwla';
 import { RidePage } from './pages/RidePage.auwla';
 import { Handlebars } from './parts/Handlebars.auwla';
 import { TabBar } from './parts/TabBar.auwla';
+
+/** The tabs, from left to right. */
+const tabs = ['/', '/bike', '/map'];
+
+/** The page a tab leads to. The ride is none, and comes its own way. */
+function tab({ pathname }: TransitionLocation) {
+  return tabs.includes(pathname) ? pathname : undefined;
+}
+
+/** A tab further to the right comes in from there. */
+function way(from: TransitionLocation, to: TransitionLocation) {
+  return tabs.indexOf(to.pathname) > tabs.indexOf(from.pathname) ? 'forward' : 'back';
+}
 
 /** An electric bike, in the hand of its rider. */
 export function App() {
@@ -34,10 +49,12 @@ export function App() {
       </head>
       // Under the pages, and in none of them: the bars that turn on the first page are the ones the ride goes on with.
       <Handlebars />
-      <HomePage route="/" />
-      <BikePage route="/bike" />
-      <MapPage route="/map" />
-      <RidePage route="/ride" />
+      <Transition class="pages" name="page" look="push" change=tab types=way>
+        <HomePage route="/" />
+        <BikePage route="/bike" />
+        <MapPage route="/map" />
+        <RidePage route="/ride" />
+      </Transition>
       <TabBar />
     </div>
   );
@@ -108,6 +125,15 @@ export function App() {
   }
 
   button, input { font: inherit; }
+
+  .pages {
+    position: relative;
+    height: 100%;
+  }
+
+  /* Only the pages move. The bar stays over them. */
+  :root { view-transition-name: none; }
+  ::view-transition { pointer-events: none; }
 
   /* The look its own class gives it, and nothing else. */
   button {

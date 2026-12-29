@@ -44,6 +44,8 @@ export function TabBar() {
     backdrop-filter: blur(18px);
     box-shadow: 0px 10px 30px rgba(20, 24, 40, 0.1);
     pointer-events: auto;
+    /* A browser draws the pages that move above all else. With a name of its own, the bar lies over them. */
+    view-transition-name: tabs;
   }
 
   .tab {
@@ -62,4 +64,10 @@ export function TabBar() {
     background-color: var(--raised);
     box-shadow: 0px 0px 14px var(--halo);
   }
+</style>
+
+<style global>
+  ::view-transition-group(tabs) { z-index: 1; }
+  ::view-transition-old(tabs) { display: none; }
+  ::view-transition-new(tabs) { animation: none; }
 </style>

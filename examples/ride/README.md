@@ -18,6 +18,7 @@ It leans on [event modifiers](../../docs-next/event-modifiers.md) and on
 | Ring the bike, not more than once in a while | `@click.cooldown(1500).flag("ringing")` | [MapPage.auwla](src/pages/MapPage.auwla) |
 | Ride: the bike turns until its rider sees the bars, and the page changes as they stand still | two `@keyframes` with `rotateY`, `navigate("/ride")` | [Hero.auwla](src/parts/Hero.auwla), [Handlebars.auwla](src/parts/Handlebars.auwla) |
 | The ride itself: it begins as the page opens and stops as it closes | `setInterval`, `$cleanup` | [RidePage.auwla](src/pages/RidePage.auwla) |
+| Go from tab to tab as on an iPhone, to the side that the tab is on | `<Transition look="push" types=way>` | [App.auwla](src/App.auwla) |
 | A light tap under the finger | `.felt`, a modifier of the app's own | [felt.ts](src/felt.ts) |
 
 What all pages share is one object, [bike.ts](src/bike.ts). The app keeps it, so the bike is as you left it the next time.
