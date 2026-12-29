@@ -20,7 +20,13 @@ export const getMe = define.function({
 /** Language and time zone, so times read the same on the server and in the browser. */
 export const getPreferences = define.function({
   async get({ request }) {
-    const language = request.headers.get('accept-language')?.split(',')[0]?.trim() || 'en';
+    let language = request.headers.get('accept-language')?.split(/[,;]/)[0]?.trim() || 'en';
+    try {
+      Intl.getCanonicalLocales(language);
+    } catch {
+      // `*`, any language, is no language to write a date in.
+      language = 'en';
+    }
     const zone = getCookie(request, 'tz');
     let timeZone = 'UTC';
     if (zone !== undefined) {

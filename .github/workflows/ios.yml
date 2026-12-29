@@ -17,13 +17,14 @@ on:
       - '!packages/universal/desktop/**'
       - '!packages/universal/tests/**'
       - examples/_ride/**
+      - examples/_dabi/**
       - examples/_kasa/**
       - .github/workflows/ios.yml
   workflow_dispatch:
     inputs:
       apps:
         description: The apps of `examples/` to open. Each has its steps in `packages/universal/ios/steps/`
-        default: _ride _kasa
+        default: _ride _dabi _kasa
 
 permissions:
   contents: read
@@ -38,7 +39,7 @@ defaults:
     shell: bash
 
 env:
-  APPS: ${{ inputs.apps || '_ride _kasa' }}
+  APPS: ${{ inputs.apps || '_ride _dabi _kasa' }}
   # Where an app with a server has it, on the Mac. The simulator reaches the Mac's own addresses.
   SERVER: http://127.0.0.1:5199
 

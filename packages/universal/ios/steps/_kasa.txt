@@ -39,3 +39,22 @@ picture 8-answer
 tap "Send"
 wait 3
 picture 9-sent
+
+# The emoji: the panel opens, scrolls, and types into the message. A sticker is sent as it is touched.
+tap "Emoji and stickers"
+wait 2
+picture 10-emoji
+drag 0.5 0.8 0.5 0.55
+wait 2
+picture 11-scrolled
+drag 0.5 0.6 0.5 0.85
+wait 2
+tap "😄"
+wait 2
+picture 12-typed
+tap "Stickers"
+wait 2
+picture 13-stickers
+tap "Send 🎉 sticker"
+wait 3
+picture 14-sticker-sent

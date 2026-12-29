@@ -13,6 +13,7 @@ import XCTest
  *                                   takes the field that Lynx lays over it for the hint, which nobody can type into
  *     enter                         press the keyboard's Enter
  *     drag 0.1 0.5 0.4 0.5          from the first place to the second
+ *     drag "Dance" 0.5 0            from the first thing with these words, that far across and down
  *     see "Ama Mensah"              fail unless these words come onto the screen
  *
  * A line that is empty or begins with `#` is no step.
@@ -59,11 +60,20 @@ final class Look: XCTestCase {
         case "see":
             _ = find(words(rest))
         case "tap" where rest.hasPrefix("\""):
-            find(words(rest))?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            find(words(rest)).map(middle)?.tap()
         case "tap" where rest.hasPrefix("field ") && numbers.count == 1:
             fields.element(boundBy: Int(numbers[0]) - 1).tap()
         case "tap" where numbers.count == 2:
             at(numbers[0], numbers[1]).tap()
+        case "drag" where rest.hasPrefix("\""):
+            // What stands before the last quote, and the two numbers after it.
+            let quoted = rest.components(separatedBy: "\"")
+            let far = quoted[quoted.count - 1].split(separator: " ").compactMap { Double($0) }
+            guard far.count == 2, let from = find(quoted[1]).map(middle) else {
+                return XCTFail("It takes words that are there, and how far across and down: \(step)")
+            }
+            let size = app.frame.size
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: far[0] * size.width, dy: far[1] * size.height)))
         case "drag" where numbers.count == 4:
             at(numbers[0], numbers[1]).press(forDuration: 0.1, thenDragTo: at(numbers[2], numbers[3]))
         default:
@@ -103,6 +113,10 @@ final class Look: XCTestCase {
         add(instead)
         XCTFail("\"\(words)\" did not come onto the screen.")
         return nil
+    }
+
+    private func middle(of thing: XCUIElement) -> XCUICoordinate {
+        thing.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     }
 
     /** A place on the screen, as parts of its width and height. */
