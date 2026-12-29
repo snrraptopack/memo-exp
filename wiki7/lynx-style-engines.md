@@ -131,7 +131,7 @@ desktop.** The two have different builds of Lynx, and most of what broke showed 
 1. **The check page, on both.** [fixtures/styles](../packages/universal/tests/fixtures/styles/App.auwla) checks itself. Each line has to say
    `right`.
    - Desktop: it is one of the checks of `bun run smoke` in `packages/universal`.
-   - Phone: `auwla android --config packages/universal/tests/fixtures/styles/vite.config.ts`, press **Check**, and wait for all fourteen
+   - Phone: `auwla android --config packages/universal/tests/fixtures/styles/vite.config.ts`, press **Check**, and wait for all fifteen
      lines. Do it on an emulator and on a real phone.
    - Run it **without** the change first, too. If it is not all right there, you cannot tell what the change did.
 2. **All of `bun run smoke`.** The check `motion` moves from page to page and heard nothing with the newer engine. That was the

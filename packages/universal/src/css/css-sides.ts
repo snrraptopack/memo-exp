@@ -7,7 +7,10 @@
  * is (`acrossOf`, `lynx/layout/flow.ts`), and `100%` with the padding beside it is wider than the screen: what is in it ran
  * over both edges. So the page has to know what to take off.
  *
- * Only an app that puts a box in the middle needs it, and not one whose boxes all count their padding in their width.
+ * A box that scrolls needs all four sides of its padding, as two elements share its size and its padding here
+ * (`lynx/layout/scroller-pads.ts`).
+ *
+ * Only an app with one of the two needs it, and not one whose boxes all count their padding in their width.
  */
 import { generate, type CssNode, type Declaration, type Rule } from 'css-tree';
 
@@ -15,6 +18,8 @@ import { generate, type CssNode, type Declaration, type Rule } from 'css-tree';
 export interface SideHints {
   readonly padLeft?: string;
   readonly padRight?: string;
+  readonly padAbove?: string;
+  readonly padBelow?: string;
   readonly edgeLeft?: string;
   readonly edgeRight?: string;
   /** Whether its width has all that in it: `box-sizing: border-box`. */
@@ -22,10 +27,15 @@ export interface SideHints {
 }
 
 const PUTS_IN_THE_MIDDLE = /\bmargin(?:-left|-inline(?:-start)?)?\s*:[^;}]*\bauto\b/;
+const SCROLLS = /\boverflow(?:-[xy])?\s*:[^;}]*\b(?:auto|scroll)\b/;
 
 /** Whether the page has to know the sides of this app's boxes. */
 export function needsSides(files: readonly string[], rules: readonly Rule[]): boolean {
-  return files.some((css) => PUTS_IN_THE_MIDDLE.test(css)) && !rules.some(isForEveryBox);
+  return (hasScrollers(files) || files.some((css) => PUTS_IN_THE_MIDDLE.test(css))) && !rules.some(isForEveryBox);
+}
+
+export function hasScrollers(files: readonly string[]): boolean {
+  return files.some((css) => SCROLLS.test(css));
 }
 
 /** Whether a rule is `* { box-sizing: border-box }`. */
@@ -43,6 +53,18 @@ export function sidesOf(rule: Rule, variables: ReadonlyMap<string, string>): Sid
     if (node.property === 'box-sizing') {
       said.sidesWithin = generate(node.value) === 'border-box';
       continue;
+    }
+
+    const upright = /^padding(?:-(top|bottom|block|block-start|block-end))?$/.exec(node.property);
+    if (upright !== null) {
+      const parts = partsOf(node, variables);
+      const [above = '0px', second = above, third = above] = parts;
+      if (!/(?:bottom|end)$/.test(node.property)) {
+        said.padAbove = inSum(above);
+      }
+      if (!/(?:top|start)$/.test(node.property)) {
+        said.padBelow = inSum(upright[1] === undefined ? third : upright[1] === 'block' ? second : above);
+      }
     }
 
     const [, sort, on = ''] = /^(padding|border)(?:-(left|right|inline|inline-start|inline-end))?(?:-width)?$/.exec(node.property) ?? [];

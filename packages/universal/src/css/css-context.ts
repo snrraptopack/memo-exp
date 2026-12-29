@@ -8,7 +8,7 @@ import { takesColorHere, variablesWithin } from './css-companions.ts';
 import { classesOfShapes, type ShapeClasses } from './css-drawings.ts';
 import { cssNotes, type CssNotes } from './css-notes.ts';
 import { asksPage, gradientVariables, HAS_PICTURE, type GradientVariables } from './css-gradients.ts';
-import { needsSides } from './css-sides.ts';
+import { hasScrollers, needsSides } from './css-sides.ts';
 import { animationsIn, isAnimation, stepsOf } from './css-steps.ts';
 import { askedBySums, sumsOfSteps, variablesWithSums } from './css-sums.ts';
 import { HAS_COVER } from './css-transitions.ts';
@@ -166,6 +166,10 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
   }
   if (needsSides(files, rules)) {
     notes.sides = true;
+    if (hasScrollers(files)) {
+      // The page writes these paddings itself (`lynx/layout/scroller-pads.ts`).
+      asked.push(...said.filter(([property]) => property.startsWith('padding')).map(([, value]) => value));
+    }
   }
   const summed = variablesWithSums(definitions, code);
   // One in an element's own `style`, for a time or a number: `animation-delay: var(--delay)`.

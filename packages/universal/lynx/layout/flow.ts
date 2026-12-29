@@ -39,6 +39,7 @@ import { overAll } from '../styles/over-all';
 import { fillColumns, keepRatio } from './measured';
 import { keepParts, keepTracks } from './rooms';
 import { rowClasses } from './row-shares';
+import { scrollerPads, type ScrollerPads } from './scroller-pads';
 import { keepSnapping } from './snapping';
 import { layersChanged } from './sticky';
 import { keepSticky } from './sticky-box';
@@ -106,8 +107,8 @@ const SCROLLED = 'box-sizing: border-box; margin: 0px; position: relative; top: 
   + `background: transparent; opacity: 1; filter: none; mask-image: none; clip-path: none; transform: none; animation: none; transition: none; flex: none; max-height: ${NO_LIMIT}; max-width: ${NO_LIMIT};`;
 const SCROLLED_DOWN = overAll(`${SCROLLED} width: 100%; min-width: 0px; height: auto; min-height: 100%;`);
 const SCROLLED_ACROSS = overAll(`${SCROLLED} height: 100%; min-height: 0px; width: max-content; min-width: 100%;`);
-/** And the `<scroll-view>` itself, whose space inside is the box's. */
-export const SCROLLER = 'padding: 0px !important;';
+/** And the `<scroll-view>` itself, whose space inside is the box's (but see `scroller-pads.ts`). */
+const SCROLLER = 'padding: 0px !important;';
 
 /** What an element's own `style` may say of how it lays out what is in it, which is that box's to do. */
 const LAYS_OUT = /^\s*(?:padding|(?:row-|column-)?gap|display|flex-(?:direction|wrap|flow)|(?:align|justify|place)-(?:items|content)|grid-(?:template|auto))\b/i;
@@ -175,6 +176,8 @@ export class Flow implements GrowingBox {
   /** Whether it stands among words, where a box can only be one piece of the line. */
   private amongWords = false;
   private hints: Hints = {};
+  /** What the two elements of one that scrolls have for its padding, where the inner one alone cannot have it. */
+  private pads: ScrollerPads | undefined;
   /** The children that the page itself puts where they belong (`apart.ts`). */
   private apart: readonly NativeNode[] = NOBODY;
 
@@ -369,6 +372,7 @@ export class Flow implements GrowingBox {
     const was = this.isWords;
     this.become(this.canBeWords(shown, hasWords, flex));
     this.node.setStanding('isPiece', amongWords && !this.isWords);
+    this.keepPads();
     keepTracks(this.node);
     keepSnapping(this.node);
     this.wanted = this.isWords ? this.pieces(childNodes) : this.boxes(hasApart ? inDrawingOrder(childNodes) : childNodes, flex, hasApart ? markedBefore(childNodes) : NO_MARKS);
@@ -629,10 +633,28 @@ export class Flow implements GrowingBox {
     this.node.swapElement(element, wasShown, pulls ? pullAround(this.node, element) : undefined);
   }
 
+  /** See to the padding of one that scrolls, as its classes are others now. */
+  private keepPads(): void {
+    const was = this.pads;
+    if (this.scrolls !== undefined && (this.readPads()?.outer !== was?.outer || this.pads?.inner !== was?.inner)) {
+      this.node.showStyle();
+    }
+  }
+
+  private readPads(): ScrollerPads | undefined {
+    this.pads = scrollerPads(this.node, this.hints, this.scrolls === 'x');
+    return this.pads;
+  }
+
+  /** What the scroll view itself has in its style, over all that the app says. Its padding may be another by the element's own `style`. */
+  outerStyle(): string {
+    return this.readPads()?.outer ?? SCROLLER;
+  }
+
   /** Give the box in a scroll view what the page and the element's own `style` say of how it lays out what is in it. */
   showInnerStyle(columns: string, own: string): void {
     const laysOut = own.split(';').filter((declaration) => LAYS_OUT.test(declaration)).join(';');
-    const style = `${this.scrolls === 'x' ? SCROLLED_ACROSS : SCROLLED_DOWN} ${columns}${this.node.room?.tracks ?? ''}${laysOut}`;
+    const style = `${this.scrolls === 'x' ? SCROLLED_ACROSS : SCROLLED_DOWN} ${this.pads?.inner ?? ''}${columns}${this.node.room?.tracks ?? ''}${laysOut}`;
     if (style !== this.innerStyle) {
       this.innerStyle = style;
       __SetInlineStyles(this.inner!, style);

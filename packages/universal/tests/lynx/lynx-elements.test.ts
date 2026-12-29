@@ -709,6 +709,47 @@ it('leaves the padding out of the width of a box in the middle, and a button as 
   expect(fake(page!).styles).not.toContain('--aw-beside');
 });
 
+it('has a box that scrolls count its padding outside of its size, as others do', () => {
+  const css = '.list{overflow-y:auto;height:60px;padding:8px 6px}.list.flat{padding:0}.within{box-sizing:border-box}.across{overflow-x:auto;padding:var(--pad)}.across.set{--pad:4px}.part{overflow-y:auto;padding:5%}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const { view } = pageWithView();
+  const [list, within, across, part] = ['list', 'list within', 'across set', 'part'].map((name) => html('div', name, view));
+  const contacts = html('ul', 'list', view);
+  flushPage();
+  const inner = (node: NativeNode) => fake(node).children[0]!.styles;
+  const alone = 'padding: 0px !important;';
+
+  // The scroll view has the padding for its size, and the box in it lies over that and has it too.
+  expect(fake(list!).styles).toContain('padding: 8px 6px 8px 6px !important;');
+  expect(inner(list!)).toContain('margin: calc(0px - 8px) calc(0px - 6px) calc(0px - 8px) calc(0px - 6px) !important; width: calc(100% + 6px + 6px) !important; min-height: calc(100% + 8px + 8px) !important;');
+  expect(fake(across!).styles).toContain('padding: 4px 4px 4px 4px !important;');
+  expect(inner(across!)).toContain('height: calc(100% + 4px + 4px) !important; min-width: calc(100% + 4px + 4px) !important;');
+  // What the browser gives a tag counts where no rule says otherwise.
+  contacts.className = 'across';
+  flushPage();
+  expect(fake(contacts).styles).toContain(alone);
+
+  // Within its size, a part of the room around it, or none: the inner one has it alone.
+  for (const node of [within!, part!]) {
+    expect(fake(node).styles).toContain(alone);
+    expect(inner(node)).not.toContain('calc(');
+  }
+  list!.className = 'list flat';
+  flushPage();
+  expect(fake(list!).styles).toContain(alone);
+  expect(inner(list!)).not.toContain('calc(');
+
+  // An element's own `style` counts over its classes.
+  list!.setAttribute('style', 'padding: 3px; padding-left: 1em');
+  flushPage();
+  expect(fake(list!).styles).toContain('padding: 3px 3px 3px 1em !important;');
+  list!.setAttribute('style', 'padding: 3px; box-sizing: border-box');
+  flushPage();
+  expect(fake(list!).styles).toContain(alone);
+});
+
 it("gives a text field in a flexbox's row a width to start from, and one that is stretched none", () => {
   const css = '.row{display:flex}.column{display:flex;flex-direction:column}.back{flex-direction:row}'
     + '.wraps{display:flex;flex-flow:column wrap}.grid{display:grid;grid-template-columns:1fr 1fr}';

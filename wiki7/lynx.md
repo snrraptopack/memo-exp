@@ -896,6 +896,13 @@ behind the boxes of `mask-clip` ([mask-joins.ts](../packages/universal/src/share
 The box in a `<scroll-view>` has the element's classes too, and must not take its looks a second time: a fade over the whole length of
 a list, or a blur twice. What it leaves to the scroll view is in `SCROLLED` ([flow.ts](../packages/universal/lynx/layout/flow.ts)).
 
+The padding is that box's, so that it scrolls and `top: 0` in there is the corner. The scroll view has none. But where boxes count
+their padding outside of their size, `height: 60px; padding: 8px` has to be 76 px tall, and the scroll view has the size. There it gets
+the padding too, and the box in it a margin of as much below zero, to lie over that
+([scroller-pads.ts](../packages/universal/lynx/layout/scroller-pads.ts)). The build notes the four sides for it (`needsSides`,
+[css-sides.ts](../packages/universal/src/css/css-sides.ts)). An app with `* { box-sizing: border-box }` gets none of that. Not covered:
+a padding in percent, and a list with `onRefresh`, are as tall as their height alone.
+
 **Moves.** `translate`, `rotate` and `scale` are unknown to it, and all go into the one `transform`, in the order of a browser. A `transform`
 takes the place of the whole one before, where a browser keeps the four apart. So each rule says all that its element has: from the other
 rules for it, in a rule for the elements that two may meet on (`.tilted.big`), and in the steps of an animation

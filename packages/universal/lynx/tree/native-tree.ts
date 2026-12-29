@@ -65,7 +65,7 @@ import { withSidesNamed } from '../../src/shared/places';
 import { plainWideColors } from '../../src/shared/wide-colors';
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
 import { hasFarRows, wholeWithin, type FarGap } from '../layout/far-rows';
-import { Flow, isEmpty, isFlowTag, SCROLLER } from '../layout/flow';
+import { Flow, isEmpty, isFlowTag } from '../layout/flow';
 import { clipStyle, keepClip, type Clip } from '../layout/clips';
 import { keepContainer } from '../layout/containers';
 import { isApart, liftsOver, placesDiffer, type ApartBox } from '../layout/apart';
@@ -1520,7 +1520,7 @@ export class NativeNode extends TagMembers {
     }
 
     if (this.flow?.scrolls !== undefined) {
-      style += `; ${SCROLLER}`;
+      style += `; ${this.flow.outerStyle()}`;
       this.flow.showInnerStyle(columns, said);
     } else if (this.room !== undefined) {
       style = `${this.room.tracks}${style}`;

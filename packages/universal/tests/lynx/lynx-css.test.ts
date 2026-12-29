@@ -103,7 +103,7 @@ it('notes what a style says of how an element is built', () => {
   expect(context.notes.hints).toEqual([
     { classes: ['list'], scroll: 'y' },
     { classes: ['aw-span'], under: [['row']], display: 'inline-flex' },
-    { classes: ['pill'], boxed: true, padTop: '2px', padBottom: '2px' },
+    { classes: ['pill'], boxed: true, padTop: '2px', padBottom: '2px', padAbove: '2px', padBelow: '2px', padLeft: '2px', padRight: '2px' },
     { classes: ['over'], layered: true, apart: true },
   ]);
 });
@@ -173,6 +173,19 @@ it('notes what a box has beside its width, for an app that puts one in the middl
     // But the page works out one with an edge of the safe area.
     l: ['var(--auwla-safe-area-inset-left-least-16,16px)', 'var(--auwla-safe-area-inset-left-least-16,16px)', undefined, undefined, undefined],
   });
+});
+
+it('notes what a box that scrolls has above and below, unless every box counts its padding in its size', () => {
+  const css = ':root{--pad:4px}.list{overflow-y:auto}.a{padding:1px 2px 3px 4px}.b{padding:1px 2px}.c{padding-top:5px}.d{padding-bottom:6px}.e{padding-block:7px 8px}.f{padding:var(--pad)}.g{padding-inline:9px}';
+  const upright = (text: string) => {
+    const context = cssContext([text]);
+    toLynxCss(text, context);
+    return Object.fromEntries(context.notes.hints.map(({ classes, padAbove, padBelow }) => [classes[0]!, [padAbove, padBelow]]));
+  };
+  expect(upright(css)).toMatchObject({
+    a: ['1px', '3px'], b: ['1px', '1px'], c: ['5px', undefined], d: [undefined, '6px'], e: ['7px', '8px'], f: ['var(--pad)', 'var(--pad)'], g: [undefined, undefined],
+  });
+  expect(upright(`*{box-sizing:border-box}${css}`)).not.toMatchObject({ a: ['1px', '3px'] });
 });
 
 it('has the page work out the most of a length and an edge of the safe area', () => {

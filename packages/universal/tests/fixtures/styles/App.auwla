@@ -69,6 +69,12 @@ export function App() {
   let gone: HTMLElement | undefined;
   let written: HTMLElement | undefined;
 
+  /** Boxes that scroll, and count their padding outside of their size. */
+  let padded: HTMLElement | undefined;
+  let corner: HTMLElement | undefined;
+  let last: HTMLElement | undefined;
+  let ownPads: HTMLElement | undefined;
+
   const colorOf = (node: Element) => String(lynx.__GetComputedStyleByKey(elementOf(node), 'color')).replace(/\s/g, '');
 
   /** Whether each word has the color it should: its own while it is on, and otherwise the page's. */
@@ -122,6 +128,20 @@ export function App() {
       widths.push(widthOf(written!));
     }
     lines.push({ name: 'important of its own', says: widths.join() === '70,100' ? 'right' : `${widths.join(', ')} px` });
+
+    // 24 px tall with 8 above and below: what is placed in the corner is there, and the last one keeps its distance to the end.
+    padded!.scrollTop = 1000;
+    await after(150);
+    const box = padded!.getBoundingClientRect();
+    const sizes = {
+      size: `${Math.round(box.width)}x${Math.round(box.height)}`,
+      corner: Math.round(corner!.getBoundingClientRect().left - box.left),
+      end: Math.round(box.bottom - last!.getBoundingClientRect().bottom),
+      own: Math.round(ownPads!.getBoundingClientRect().height),
+    };
+    const asked = { size: '116x40', corner: 0, end: 8, own: 34 };
+    const same = JSON.stringify(sizes) === JSON.stringify(asked);
+    lines.push({ name: 'padding of a scroller', says: same ? 'right' : JSON.stringify(sizes) });
 
     turn(false);
     await after(150);
@@ -189,6 +209,13 @@ export function App() {
         <div ref=gone class="gone" style="display: flex">"gone"</div>
         <div ref=written class="wins" />
       </div>
+      <div ref=padded class="padded">
+        <div ref=corner class="corner" />
+        <p class="row-in">"one"</p>
+        <p class="row-in">"two"</p>
+        <p ref=last class="row-in">"three"</p>
+      </div>
+      <div ref=ownPads class="padded" style="padding: 5px"><p class="row-in">"one"</p></div>
       <div class={`lines ${isOver ? 'over' : ''}`}>
         for (const { name, says } of lines) {
           <p key=name class="line">"{name}: {says}"</p>
@@ -236,4 +263,7 @@ export function App() {
   .lies { position: absolute !important; width: 50% !important; height: 3px; }
   .scrolls { overflow-y: auto !important; width: 114px !important; height: 20px !important; padding: 5px !important; border: 2px solid red !important; margin: 4px !important; box-sizing: border-box; }
   .strong .gone { display: none !important; }
+  .padded { position: relative; overflow-y: auto; width: 100px; height: 24px; padding: 8px; background: #ffffff; }
+  .corner { position: absolute; top: 0; left: 0; width: 4px; height: 4px; background: #cc2222; }
+  .row-in { height: 20px; line-height: 20px; }
 </style>

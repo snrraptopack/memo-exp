@@ -418,6 +418,7 @@ const APPS = {
         'variable of the theme: right',
         'important: right',
         'important of its own: right',
+        'padding of a scroller: right',
         'keyframes: right',
         'keyframes, restyled: right',
         'transition: right',
