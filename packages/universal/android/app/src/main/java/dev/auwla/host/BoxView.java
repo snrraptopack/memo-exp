@@ -25,7 +25,6 @@ final class BoxView extends AndroidView {
     private static final RectF ANYWHERE = new RectF(-1e5f, -1e5f, 1e5f, 1e5f);
 
     private final LynxBaseUI box;
-    private int alpha = OPAQUE;
     /** Android calls one of `draw` and `dispatchDraw`, and the first calls the second. */
     private boolean isInLayer;
 
@@ -34,18 +33,27 @@ final class BoxView extends AndroidView {
         this.box = box;
     }
 
+    /**
+     * The view sees to it itself. What Android says here is no use: once a view without a `transform` is drawn, it says
+     * `OPAQUE` to all of them, whatever their own opacity is. A box kept that, and showed at the next change in it though
+     * its `opacity` was 0. So `alpha` asks for it as the view is drawn.
+     */
     @Override
-    protected boolean onSetAlpha(int alpha) {
-        this.alpha = alpha;
+    protected boolean onSetAlpha(int ignored) {
         return true;
+    }
+
+    private int alpha() {
+        return Math.round(getAlpha() * OPAQUE);
     }
 
     @Override
     public void draw(Canvas canvas) {
+        int alpha = alpha();
         if (alpha == OPAQUE || isInLayer) {
             super.draw(canvas);
         } else if (alpha > 0) {
-            int layer = openLayer(canvas);
+            int layer = openLayer(canvas, alpha);
             super.draw(canvas);
             closeLayer(canvas, layer);
         }
@@ -53,16 +61,17 @@ final class BoxView extends AndroidView {
 
     @Override
     protected void dispatchDraw(Canvas canvas) {
+        int alpha = alpha();
         if (alpha == OPAQUE || isInLayer) {
             super.dispatchDraw(canvas);
         } else if (alpha > 0) {
-            int layer = openLayer(canvas);
+            int layer = openLayer(canvas, alpha);
             super.dispatchDraw(canvas);
             closeLayer(canvas, layer);
         }
     }
 
-    private int openLayer(Canvas canvas) {
+    private int openLayer(Canvas canvas, int alpha) {
         isInLayer = true;
         RectF reach = new RectF(0, 0, getWidth(), getHeight());
         return canvas.saveLayerAlpha(isSkewed(box) || !addContent(box, reach) ? ANYWHERE : reach, alpha);
