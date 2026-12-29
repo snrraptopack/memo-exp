@@ -1534,4 +1534,68 @@ describe('server views', () => {
       expect(text.html.replace(/<!--.*?-->/g, '')).toBe(expectedVisible);
     }
   });
+
+  it('renders self-recursive leaf row components identically across mounted and text SSR tiers', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { NODES } from './external-data';
+      interface TreeNode { id: number; label: string; children: TreeNode[]; }
+      function CondTree({ node, depth }: { node: TreeNode; depth: number }) {
+        return (
+          <li data-id={node.id} data-depth={depth} class={node.children.length === 0 ? 'leaf' : 'container'}>
+            <span>{node.label}</span>
+            {node.children.length > 0 && <ul>{node.children.map((n) => <CondTree key={n.id} node={n} depth={depth + 1} />)}</ul>}
+          </li>
+        );
+      }
+      function DirectTree({ node }: { node: TreeNode }) {
+        return (
+          <li data-id={node.id}>
+            <span>{node.label}</span>
+            <ul>{node.children.map((n) => <DirectTree key={n.id} node={n} />)}</ul>
+          </li>
+        );
+      }
+      export function Page() {
+        return (
+          <div>
+            <ul class="cond">{NODES.map((n) => <CondTree key={n.id} node={n} depth={0} />)}</ul>
+            <ul class="direct">{NODES.map((n) => <DirectTree key={n.id} node={n} />)}</ul>
+          </div>
+        );
+      }
+    `;
+    const compiled = compileModules(
+      { './RecursiveTreePage.tsx': source },
+      { entries: ['./RecursiveTreePage.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./RecursiveTreePage.tsx']!;
+    expect(compiled).toContain('_CondTree_row');
+    expect(compiled).toContain('_DirectTree_row');
+
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/export function /g, 'function ')
+      + '\nreturn { Page };';
+    const nodes = [
+      { id: 1, label: 'root', children: [{ id: 2, label: 'a', children: [] }, { id: 3, label: 'b', children: [{ id: 4, label: 'c', children: [] }] }] },
+      { id: 5, label: 'leaf', children: [] },
+    ];
+    const App = new Function('_MD', 'NODES', body)(runtimeServer, nodes) as { Page: ServerComponent };
+
+    for (const markers of [false, true]) {
+      const mounted = await renderApp(App.Page, { mode: 'resolve', markers, text: false });
+      const text = await renderApp(App.Page, { mode: 'resolve', markers, text: true });
+      if (!markers) {
+        expect(text.html).toBe(mounted.html);
+      } else {
+        expect(text.html.replace(/<!--.*?-->/g, '')).toBe(mounted.html.replace(/<!--.*?-->/g, ''));
+      }
+      expect(text.html).toContain('data-depth="2"');
+      expect(text.html).toContain('class="container"');
+      expect(text.html).toContain('class="leaf"');
+    }
+  });
 });

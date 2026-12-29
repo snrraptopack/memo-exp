@@ -325,3 +325,34 @@ it('renders nullish and or fallbacks without evaluating inactive markup', async 
   expect(root.querySelector('p')!.textContent).toBe('0:empty');
   expect(root.querySelector('b')).toBeNull();
 });
+
+it('lowers proven-boolean && conditionals to index-only mode while preserving non-boolean falsy values', async () => {
+  const boolSrc = `export function App() {
+    let count = 0;
+    let hidden = false;
+    return <main>
+      <section>{count > 0 && !hidden && <b>shown</b>}</section>
+      <button id="inc" onClick={() => count++}>inc</button>
+      <button id="hide" onClick={() => hidden = !hidden}>hide</button>
+    </main>;
+  }`;
+  const boolCode = compileModules({ './App.tsx': boolSrc }, { resolveImport: () => false })['./App.tsx']!;
+  expect(boolCode).not.toContain('valueBranch');
+
+  const { root, click } = await compile(boolSrc);
+  expect(root.querySelector('section')!.textContent).toBe('');
+  click('#inc');
+  expect(root.querySelector('section')!.textContent).toBe('shown');
+  click('#hide');
+  expect(root.querySelector('section')!.textContent).toBe('');
+
+  // Non-boolean left operand (`count && ...`) must still render `0` verbatim when falsy.
+  const numSrc = `export function App() {
+    let count = 0;
+    return <main><section>{count && <b>yes</b>}</section><button id="inc" onClick={() => count++}>inc</button></main>;
+  }`;
+  const { root: numRoot, click: numClick } = await compile(numSrc);
+  expect(numRoot.querySelector('section')!.textContent).toBe('0');
+  numClick('#inc');
+  expect(numRoot.querySelector('section')!.textContent).toBe('yes');
+});

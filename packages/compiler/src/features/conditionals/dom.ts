@@ -34,11 +34,32 @@ export function isEmptyBranchValue(expr: Expression | null): boolean {
   return false;
 }
 
+/** Whether `expr` always produces a boolean (or throws), so falsy short-circuit renders empty. */
+export function isBooleanExpression(expr: Expression): boolean {
+  const value = unwrap(expr);
+  if (is.Literal(value)) return typeof value.value === 'boolean';
+  if (is.UnaryExpression(value)) return value.operator === '!';
+  if (is.BinaryExpression(value)) {
+    return value.operator === '===' || value.operator === '!=='
+      || value.operator === '==' || value.operator === '!='
+      || value.operator === '<' || value.operator === '<='
+      || value.operator === '>' || value.operator === '>='
+      || value.operator === 'in' || value.operator === 'instanceof';
+  }
+  if (is.LogicalExpression(value) && (value.operator === '&&' || value.operator === '||')) {
+    return isBooleanExpression(value.left) && isBooleanExpression(value.right);
+  }
+  return false;
+}
+
 /** Whether every branch selected by `node` has either a template (`value === null`) or an empty literal (`null`/`false`/`true`/`void 0`). */
 export function isIndexOnlySelection(node: ConditionalSelection): boolean {
   if (node.kind === 'branch') return node.value === null || isEmptyBranchValue(node.value);
   if (node.kind === 'test') return isIndexOnlySelection(node.consequent) && isIndexOnlySelection(node.alternate);
   if (node.kind === 'program') return [...node.returns.values()].every(isIndexOnlySelection);
+  if (node.kind === 'logical') {
+    return node.operator === '&&' && isBooleanExpression(node.left) && isIndexOnlySelection(node.right);
+  }
   return false;
 }
 
@@ -55,7 +76,9 @@ export function usedBranchIndices(node: ConditionalSelection, into = new Set<num
     for (const selected of node.returns.values()) usedBranchIndices(selected, into);
   } else if (node.kind === 'logical') {
     usedBranchIndices(node.right, into);
-    into.add(node.fallback);
+    if (!(node.operator === '&&' && isBooleanExpression(node.left) && isIndexOnlySelection(node.right))) {
+      into.add(node.fallback);
+    }
   }
   return into;
 }
@@ -107,6 +130,14 @@ export function emitSelection(selection: ConditionalSelection, context: Selectio
     }
     if (node.kind === 'program') {
       return program(node);
+    }
+
+    if (indexOnly && node.operator === '&&' && isBooleanExpression(node.left)) {
+      return b.ConditionalExpression({
+        test: copy(node.left, replacements),
+        consequent: select(node.right),
+        alternate: numberLiteral(-1),
+      });
     }
 
     // JavaScript returns the left value when it short-circuits. Keep that exact
