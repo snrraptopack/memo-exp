@@ -136,56 +136,70 @@ jobs:
           mkdir -p build/Build/Products/Debug-iphonesimulator/Host.app/Page
           cp build/page/Page/app.* build/Build/Products/Debug-iphonesimulator/Host.app/Page/
 
-      - name: Open it and take the pictures
+      # Opened as a person does, while the phone is dark, and turned light while it is open. Before the test below, whose tool
+      # adds methods to Apple's classes: a mistake can stay hidden behind those.
+      - name: Open it in both looks
         run: |
           mkdir -p build/pictures
           xcrun simctl bootstatus "$PHONE" > /dev/null
-          xcrun simctl spawn "$PHONE" log stream --level debug --style compact --predicate 'process == "Host"' > build/pictures/app.log &
-          logging=$!
+          # Both go on until the job ends, for the steps below too.
+          xcrun simctl spawn "$PHONE" log stream --level debug --style compact --predicate 'process == "Host"' > build/pictures/app.log 2>&1 &
           # What the app is busy with whenever it says that its screen stands still (`App/Stalls.swift`). Writing that down
           # takes over a minute, so none waits for the one before it.
           tail -F build/pictures/app.log 2> /dev/null | grep --line-buffered "the screen stands still" | while read -r _; do
             sample "$(pgrep -x Host | tail -1)" 1 -file "build/pictures/busy-$(date +%H%M%S).txt" &
           done > /dev/null 2>&1 &
-          status=0
-          xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" \
-            -resultBundlePath build/look.xcresult > build/pictures/test.log 2>&1 || status=$?
-          # Opened while the phone is dark, and turned light while it is open. And opened as a person does, without the test's
-          # tool in it, which adds methods to Apple's classes: a mistake can stay hidden behind those.
-          xcrun simctl terminate "$PHONE" dev.auwla.host || true
-          number=8
-          for look in dark light; do
-            xcrun simctl ui "$PHONE" appearance "$look"
-            [ "$number" != 8 ] || xcrun simctl launch "$PHONE" dev.auwla.host
-            sleep 4
-            xcrun simctl io "$PHONE" screenshot "build/pictures/$number-$look.png"
-            number=$((number + 1))
-          done
-          kill "$logging" || true
-          tail -30 build/pictures/test.log
-          xcrun xcresulttool export attachments --path build/look.xcresult --output-path build/pictures || true
-          cp "$(xcrun simctl get_app_container "$PHONE" dev.auwla.host data)/Documents/boxes.txt" build/pictures/ || true
-          cp ~/Library/Logs/DiagnosticReports/Host* build/pictures/ 2>/dev/null || true
-          grep "Auwla" build/pictures/app.log | head -40 || true
-          exit $status
+
+          xcrun simctl install "$PHONE" build/Build/Products/Debug-iphonesimulator/Host.app
+          xcrun simctl ui "$PHONE" appearance dark
+          xcrun simctl launch "$PHONE" dev.auwla.host
+          sleep 6
+          xcrun simctl io "$PHONE" screenshot build/pictures/8-dark.png
+          xcrun simctl ui "$PHONE" appearance light
+          sleep 3
+          xcrun simctl io "$PHONE" screenshot build/pictures/9-light.png
 
       # The desktop's check of `fetch`, cookies and the rest, by the same page against the same server, on this Mac.
       - name: Check the network
+        if: ${{ !cancelled() }}
         run: |
           APP=build/Build/Products/Debug-iphonesimulator/Host.app
           cp build/page/Check/app.* "$APP/Page/"
-          xcrun simctl terminate "$PHONE" dev.auwla.host || true
           xcrun simctl uninstall "$PHONE" dev.auwla.host
           xcrun simctl install "$PHONE" "$APP"
-          xcrun simctl spawn "$PHONE" log stream --level debug --style compact --predicate 'process == "Host"' > build/pictures/network-app.log &
           node ../tests/smoke/network-phone.js > build/pictures/network.txt &
           server=$!
           sleep 1
           xcrun simctl launch "$PHONE" dev.auwla.host
           status=0
           wait "$server" || status=$?
-          kill %1 || true
           cat build/pictures/network.txt
+          # The page of the app again, and nothing kept.
+          cp build/page/Page/app.* "$APP/Page/"
+          xcrun simctl uninstall "$PHONE" dev.auwla.host
+          exit $status
+
+      - name: Touch it and take the pictures
+        if: ${{ !cancelled() }}
+        run: |
+          touch_it() {
+            rm -rf build/look.xcresult
+            xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" \
+              -resultBundlePath build/look.xcresult > build/pictures/test.log 2>&1
+          }
+          status=0
+          touch_it || status=$?
+          # Apple's tool gives up now and then before it has opened anything. Any other failure is ours, and stays one.
+          if [ "$status" != 0 ] && grep -q "failed to initialize for UI testing" build/pictures/test.log; then
+            echo "The test tool did not start. Once more."
+            status=0
+            touch_it || status=$?
+          fi
+          tail -30 build/pictures/test.log
+          xcrun xcresulttool export attachments --path build/look.xcresult --output-path build/pictures || true
+          cp "$(xcrun simctl get_app_container "$PHONE" dev.auwla.host data)/Documents/boxes.txt" build/pictures/ || true
+          cp ~/Library/Logs/DiagnosticReports/Host* build/pictures/ 2>/dev/null || true
+          grep "Auwla" build/pictures/app.log | head -40 || true
           exit $status
 
       - uses: actions/upload-artifact@v4
