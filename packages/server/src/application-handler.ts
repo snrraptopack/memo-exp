@@ -298,11 +298,11 @@ function requestScope<
       data.clear();
     }
   };
-  return (context, kind) => {
+  return (context, kind, dispatchDepth) => {
     if (kind === 'function') makeServerPageFetch(context, requestFetch);
     return new ActiveRequest(
       context as unknown as ServerContext<object, unknown, object>,
-      activeServerContext.getStore()?.dispatchDepth ?? 0,
+      dispatchDepth ?? activeServerContext.getStore()?.dispatchDepth ?? 0,
       kind === 'routed' ? (next) => runRouted(context, next) : undefined,
     );
   };
@@ -364,53 +364,57 @@ function createServerFetch<
     return inner !== undefined && routes(query === -1 ? input : input.slice(0, query), inner.method) ? inner : undefined;
   };
   return ((input, init) => {
+    let matchedPath: string | undefined;
     let request = ownRequest(input, init);
-    if (request === undefined) {
-      if (typeof input === 'string' && PLAIN_PATH.test(input)) {
-        const query = input.indexOf('?');
-        const pathname = query === -1 ? input : input.slice(0, query);
-        const method = (init?.method ?? 'GET').toUpperCase();
-        const fullUrl = parent.url.origin + input;
-        const meta = fetchInitMeta(init);
-        const ownHeaders = meta !== undefined ? meta.headers : init?.headers;
-        const signal = signalOf([parent.request.signal, init?.signal]);
-        if (!routes(pathname, method)) {
-          return hostFetch(new Request(fullUrl, {
-            ...init,
-            ...(ownHeaders === undefined ? {} : { headers: ownHeaders }),
-            ...(signal === undefined ? {} : { signal }),
-          }));
-        }
-        // Single Request allocation with forwarded headers when needed (skip Headers allocation if both are empty).
-        const headers = ownHeaders !== undefined || hasForwardedHeaders(parent.request)
-          ? forwardedHeaders(ownHeaders, parent.request)
-          : undefined;
-        request = new Request(fullUrl, {
-          method,
-          ...(init?.body === undefined ? {} : { body: init.body }),
-          ...(headers === undefined ? {} : { headers }),
-          ...(signal === undefined ? {} : { signal }),
-        });
-      } else {
-        const url = new URL(
-          input instanceof Request ? input.url : String(input),
-          parent.url,
-        );
-        const signal = signalOf([
-          parent.request.signal,
-          input instanceof Request ? input.signal : undefined,
-          init?.signal,
-        ]);
-        const asked = new Request(input instanceof Request ? input : url, {
+    if (request !== undefined) {
+      const query = (input as string).indexOf('?');
+      const raw = query === -1 ? (input as string) : (input as string).slice(0, query);
+      if (raw.length === 1 || !raw.endsWith('/')) matchedPath = raw;
+    } else if (typeof input === 'string' && PLAIN_PATH.test(input)) {
+      const query = input.indexOf('?');
+      const pathname = query === -1 ? input : input.slice(0, query);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const fullUrl = parent.url.origin + input;
+      const meta = fetchInitMeta(init);
+      const ownHeaders = meta !== undefined ? meta.headers : init?.headers;
+      const signal = signalOf([parent.request.signal, init?.signal]);
+      if (!routes(pathname, method)) {
+        return hostFetch(new Request(fullUrl, {
           ...init,
+          ...(ownHeaders === undefined ? {} : { headers: ownHeaders }),
           ...(signal === undefined ? {} : { signal }),
-        });
-        if (url.origin !== parent.url.origin || !routes(url.pathname, asked.method)) return hostFetch(asked);
-        // A browser attaches these to its own same-origin `fetch`. In-memory dispatch
-        // stands in for that request, so it carries them from the page request unless
-        // the call sets them explicitly.
-        request = new Request(asked, { headers: forwardedHeaders(asked.headers, parent.request) });
+        }));
       }
+      if (pathname.length === 1 || !pathname.endsWith('/')) matchedPath = pathname;
+      // Single Request allocation with forwarded headers when needed (skip Headers allocation if both are empty).
+      const headers = ownHeaders !== undefined || hasForwardedHeaders(parent.request)
+        ? forwardedHeaders(ownHeaders, parent.request)
+        : undefined;
+      request = new Request(fullUrl, {
+        method,
+        ...(init?.body === undefined ? {} : { body: init.body }),
+        ...(headers === undefined ? {} : { headers }),
+        ...(signal === undefined ? {} : { signal }),
+      });
+    } else {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        parent.url,
+      );
+      const signal = signalOf([
+        parent.request.signal,
+        input instanceof Request ? input.signal : undefined,
+        init?.signal,
+      ]);
+      const asked = new Request(input instanceof Request ? input : url, {
+        ...init,
+        ...(signal === undefined ? {} : { signal }),
+      });
+      if (url.origin !== parent.url.origin || !routes(url.pathname, asked.method)) return hostFetch(asked);
+      // A browser attaches these to its own same-origin `fetch`. In-memory dispatch
+      // stands in for that request, so it carries them from the page request unless
+      // the call sets them explicitly.
+      request = new Request(asked, { headers: forwardedHeaders(asked.headers, parent.request) });
     }
     pageRequests.add(request);
     const current = activeServerContext.getStore();
@@ -420,25 +424,17 @@ function createServerFetch<
         'auwla: in-memory $fetch dispatch exceeded the maximum depth; a route handler appears to fetch itself',
       ));
     }
-    return activeServerContext.run(
-      {
-        context: (current?.context ?? parent) as unknown as ServerContext<
-          object,
-          unknown,
-          object
-        >,
-        dispatchDepth,
-      },
-      () => router.dispatch(request, {
-        // In-memory delivery is an optimization, not a different request-state
-        // contract. Each derived dispatch initializes state exactly like the
-        // equivalent browser request, so parallel server functions cannot
-        // mutate the page request or one another through hidden shared locals.
-        ...(parent.platform === undefined ? {} : { platform: parent.platform }),
-        services: parent.services,
-        requestId: () => parent.requestId,
-      }),
-    );
+    return router.dispatch(request, {
+      // In-memory delivery is an optimization, not a different request-state
+      // contract. Each derived dispatch initializes state exactly like the
+      // equivalent browser request, so parallel server functions cannot
+      // mutate the page request or one another through hidden shared locals.
+      ...(parent.platform === undefined ? {} : { platform: parent.platform }),
+      services: parent.services,
+      requestId: () => parent.requestId,
+      ...(matchedPath === undefined ? {} : { path: matchedPath }),
+      dispatchDepth,
+    });
   }) as typeof globalThis.fetch;
 }
 
@@ -505,7 +501,8 @@ async function renderPage<
   }
   const target = options.resolveApp?.(context);
   if (target !== undefined && options.resolveDocumentTemplate !== undefined) {
-    const source = await options.resolveDocumentTemplate(context.request);
+    const resolved = options.resolveDocumentTemplate(context.request);
+    const source = typeof resolved === 'string' || resolved === undefined ? resolved : await resolved;
     if (source !== undefined) template = splitDocumentTemplate(source);
   }
   // A page outside the application's base is none of its pages: its router would refuse the URL.
@@ -716,10 +713,18 @@ export function createApplicationHandler<
     ...(options.maxLiveSessions === undefined ? {} : { maxLiveSessions: options.maxLiveSessions }),
     ...(options.livePartition === undefined ? {} : { livePartition: options.livePartition }),
     ...(options.acquireLivePartition === undefined ? {} : { acquireLivePartition: options.acquireLivePartition }),
-    fallback: async context => {
-      const asset = await options.resolveAsset?.(context.request, context.platform);
-      return asset ?? renderPage(context, options, router, template, nativeFormPaths);
-    },
+    fallback: options.resolveAsset === undefined
+      ? (context) => renderPage(context, options, router, template, nativeFormPaths)
+      : (context) => {
+          const asset = options.resolveAsset!(context.request, context.platform);
+          if (asset === undefined) return renderPage(context, options, router, template, nativeFormPaths);
+          if (typeof (asset as { then?: unknown }).then === 'function') {
+            return (asset as Promise<Response | undefined>).then(
+              (resolved) => resolved ?? renderPage(context, options, router, template, nativeFormPaths),
+            );
+          }
+          return asset;
+        },
   });
   // What the host sent. The application's own requests to itself (`createServerFetch`) are part of one of these.
   const inTime = createAnswerLimit(options.requestTimeout ?? 0);

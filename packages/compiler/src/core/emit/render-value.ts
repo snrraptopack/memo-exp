@@ -117,9 +117,10 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
       ], [document, id, entity, batch, namespace, ...(names.server ? slots.navigation : [])]);
     })();
   const declaration = programDeclaration(program, values, owner, mountBody);
-  // A server program prints a stateless row from its values (`emitPrintedFill`). Source values
-  // make every text a region (`viewRegion`), which the fill does not write.
-  const printed = names.server && !sourceValues && slots.template !== undefined
+  // A server program prints a stateless row from its values (`emitPrintedFill`).
+  // Both `createPrintedList` and `printsFromValues` verify every checked site holds a
+  // primitive before printing, so any waiting/presentation object falls back to `text`/`mount`.
+  const printed = names.server && slots.template !== undefined
     ? emitPrintedFill(shape, plan.sites, slots.hole, slots.cuts ?? null, names, runtime)
     : null;
   if (printed !== null) addPrint(declaration, slots.template!, printed);

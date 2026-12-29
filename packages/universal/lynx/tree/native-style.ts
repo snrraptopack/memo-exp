@@ -87,7 +87,12 @@ export class NativeStyle {
       this.removeProperty(name);
       return;
     }
-    this.properties.set(name, priority === 'important' && !IMPORTANT.test(value) ? `${value} !important` : value);
+    const next = priority === 'important' && !IMPORTANT.test(value) ? `${value} !important` : value;
+    if (this.properties.get(name) === next && !OF_TRANSITIONS.test(name)) {
+      // A compiled `style={{ … }}` of one property writes it without looking whether it is another (`setStyleProperty`).
+      return;
+    }
+    this.properties.set(name, next);
     this.changed(name);
   }
 

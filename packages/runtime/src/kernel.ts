@@ -260,13 +260,37 @@ export interface ApplicationRuntimeScope {
   run<T>(runtime: ApplicationRuntime, callback: () => T): T;
 }
 let applicationScope: ApplicationRuntimeScope | undefined;
+/**
+ * Synchronous runtime pin for tight non-async passes (e.g. `TextView.advance`),
+ * avoiding repeated `AsyncLocalStorage.getStore()` lookups while JS is executing
+ * synchronously on one request. Always cleared in `finally` before any `await`.
+ */
+let syncRuntime: ApplicationRuntime | null = null;
+
 export function installApplicationRuntimeScope(scope: ApplicationRuntimeScope): void {
   applicationScope = scope;
 }
 
 /** The runtime all kernel operations currently route through. */
 export function getActiveApplicationRuntime(): ApplicationRuntime {
-  return applicationScope?.getStore() ?? activeRuntime;
+  return syncRuntime ?? applicationScope?.getStore() ?? activeRuntime;
+}
+
+/**
+ * Pin `runtime` as the active runtime for the duration of a strictly synchronous
+ * callback (`fn` must not return work that relies on `syncRuntime` after returning).
+ */
+export function runSyncInApplicationRuntime<T>(
+  runtime: ApplicationRuntime,
+  fn: () => T,
+): T {
+  const prevSync = syncRuntime;
+  syncRuntime = runtime;
+  try {
+    return fn();
+  } finally {
+    syncRuntime = prevSync;
+  }
 }
 
 type RuntimeCreatedListener = (runtime: ApplicationRuntime) => void;
@@ -304,12 +328,15 @@ export function runInApplicationRuntime<T>(
   fn: () => T,
 ): T {
   const previous = activeRuntime;
+  const prevSync = syncRuntime;
   const invoke = () => {
     activeRuntime = runtime;
+    if (prevSync !== null) syncRuntime = runtime;
     try {
       return fn();
     } finally {
       activeRuntime = previous;
+      syncRuntime = prevSync;
     }
   };
   // Inside its own scope already: entering it again would copy the host's context for nothing.

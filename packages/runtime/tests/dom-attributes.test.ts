@@ -1,6 +1,7 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import { patchDomProps } from '../src/dom-props';
+import { setStyleProperty, setStyleValue } from '../src/dom-values';
 import { setAttributeValue } from '../src/setters';
 
 const document = new Window().document as unknown as Document;
@@ -40,4 +41,55 @@ it('retains HTML presence booleans and textual true for other attributes', () =>
   expect(element.getAttribute('download')).toBe('a.txt');
   setAttributeValue(element, 'data-ready', false);
   expect(element.hasAttribute('data-ready')).toBe(false);
+});
+
+it('diffs single-key, multi-key, cssText and cleared style values accurately', () => {
+  const element = document.createElement('div');
+  setStyleValue(element, { transform: 'translateX(10px)' });
+  expect(element.style.getPropertyValue('transform')).toBe('translateX(10px)');
+  setStyleValue(element, { transform: 'translateX(20px)' });
+  expect(element.style.getPropertyValue('transform')).toBe('translateX(20px)');
+  setStyleValue(element, { opacity: 0.5 });
+  expect(element.style.getPropertyValue('transform')).toBe('');
+  expect(element.style.getPropertyValue('opacity')).toBe('0.5');
+  setStyleValue(element, { marginTop: 12, '--accent': 'red', zIndex: 3 });
+  expect(element.style.getPropertyValue('opacity')).toBe('');
+  expect(element.style.getPropertyValue('margin-top')).toBe('12px');
+  expect(element.style.getPropertyValue('--accent')).toBe('red');
+  expect(element.style.getPropertyValue('z-index')).toBe('3');
+  setStyleValue(element, { marginTop: 12 });
+  expect(element.style.getPropertyValue('margin-top')).toBe('12px');
+  expect(element.style.getPropertyValue('--accent')).toBe('');
+  setStyleValue(element, 'color: blue;');
+  expect(element.style.cssText).toContain('blue');
+  setStyleValue(element, { transform: 'scale(2)' });
+  expect(element.style.getPropertyValue('color')).toBe('');
+  expect(element.style.getPropertyValue('transform')).toBe('scale(2)');
+  setStyleValue(element, null);
+  expect(element.style.getPropertyValue('transform')).toBe('');
+});
+
+it('writes and removes single static-key styles via setStyleProperty', () => {
+  const element = document.createElement('div');
+  setStyleProperty(element, 'transform', 'translate3d(10px, 0px, 0px)');
+  expect(element.style.getPropertyValue('transform')).toBe('translate3d(10px, 0px, 0px)');
+  setStyleProperty(element, 'width', 48);
+  expect(element.style.getPropertyValue('width')).toBe('48px');
+  setStyleProperty(element, 'margin-top', 0);
+  expect(element.style.getPropertyValue('margin-top')).toBe('0px');
+  setStyleProperty(element, 'opacity', 0.5);
+  expect(element.style.getPropertyValue('opacity')).toBe('0.5');
+  setStyleProperty(element, '--scale', 2);
+  expect(element.style.getPropertyValue('--scale')).toBe('2');
+  setStyleProperty(element, 'transform', null);
+  expect(element.style.getPropertyValue('transform')).toBe('');
+  setStyleProperty(element, 'width', undefined);
+  expect(element.style.getPropertyValue('width')).toBe('');
+
+  // Fallback for mock elements whose style only exposes cssText.
+  const mock = { style: { cssText: '' } } as unknown as Element;
+  setStyleProperty(mock, 'margin-left', 16);
+  expect((mock as unknown as { style: { cssText: string } }).style.cssText).toContain('margin-left: 16px');
+  setStyleProperty(mock, 'margin-left', null);
+  expect((mock as unknown as { style: { cssText: string } }).style.cssText).toBe('');
 });

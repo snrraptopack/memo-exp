@@ -2,7 +2,16 @@ import { waitFor, type FetchStub } from '../../../test-support/helpers';
 import { describe, expect, expectTypeOf, it, vi } from 'bun:test';
 import { RequestError } from '../src';
 import { createDataRuntime } from '../src/client';
-import { disposeFetchResource } from '../src/resource';
+import {
+  disposeFetchResource,
+  fetchResourceIsFiniteStream,
+  fetchResourceUpdates,
+  isFetchResource,
+} from '../src/resource';
+import { isReadResource, readResourceOperationId, readResourceSnapshot } from '../src/read-resource';
+import { isModuleSourceRef } from '../src/transparent-module';
+import { isResolvedSource, readOrTrackSourceValue, tryResolvedValueSnapshot } from '../src/transparent';
+import { decodeResponse } from '../src/request';
 import type {
   FetchResource,
   StandardSchemaV1,
@@ -402,5 +411,211 @@ describe('$fetch', () => {
     expect(users.data).toBeUndefined();
     expect(users.error).toBeInstanceOf(RequestError);
     expect(users.error?.kind).toBe('validation');
+  });
+
+  it('supports detached refresh, abort, update, and mutate methods on both $fetch and $read', async () => {
+    let fetchCount = 0;
+    const client = createDataRuntime({
+      fetch: (async () => json({ count: ++fetchCount, items: ['a'] })) as FetchStub,
+    });
+
+    const fetched = client.$fetch<{ count: number; items: string[] }>('/api/detached');
+    await settled(fetched);
+    const { refresh: fetchRefresh, abort: fetchAbort, update: fetchUpdate, mutate: fetchMutate } = fetched;
+    expect(fetchRefresh).toBe(fetched.refresh);
+    fetchUpdate(current => ({ count: (current?.count ?? 0) + 10, items: [...(current?.items ?? [])] }));
+    expect(fetched.data?.count).toBe(11);
+    fetchMutate(current => { current?.items.push('b'); });
+    expect(fetched.data?.items).toEqual(['a', 'b']);
+    await fetchRefresh();
+    expect(fetched.data?.count).toBe(2);
+    fetchAbort();
+    expect(fetched.pending).toBe(false);
+
+    let readCount = 0;
+    const read = client.$read(
+      Promise.resolve({ count: ++readCount, items: ['x'] }),
+      () => Promise.resolve({ count: ++readCount, items: ['y'] }),
+    );
+    await settled(read);
+    const { refresh: readRefresh, abort: readAbort, update: readUpdate, mutate: readMutate } = read;
+    expect(readRefresh).toBe(read.refresh);
+    readUpdate(current => ({ count: (current?.count ?? 0) + 20, items: [...(current?.items ?? [])] }));
+    expect(read.data?.count).toBe(21);
+    readMutate(current => { current?.items.push('z'); });
+    expect(read.data?.items).toEqual(['x', 'z']);
+    await readRefresh();
+    expect(read.data?.count).toBe(2);
+    expect(() => readAbort()).not.toThrow();
+
+    disposeFetchResource(fetched);
+    client.clear();
+  });
+
+  it('identifies resources via WeakMap without invoking a Proxy getPrototypeOf trap', () => {
+    const hostile = new Proxy({}, {
+      getPrototypeOf() {
+        throw new Error('getPrototypeOf trap should not run');
+      },
+    });
+    expect(() => isFetchResource(hostile)).not.toThrow();
+    expect(isFetchResource(hostile)).toBe(false);
+    expect(() => isReadResource(hostile)).not.toThrow();
+    expect(isReadResource(hostile)).toBe(false);
+    expect(() => fetchResourceUpdates(hostile)).not.toThrow();
+    expect(fetchResourceUpdates(hostile)).toEqual([]);
+    expect(() => fetchResourceIsFiniteStream(hostile)).not.toThrow();
+    expect(fetchResourceIsFiniteStream(hostile)).toBe(false);
+  });
+
+  it('hides internal controller state and serializes snapshot fields via toJSON()', async () => {
+    const client = createDataRuntime({
+      fetch: (async () => json({ name: 'Ada' })) as FetchStub,
+    });
+    const fetched = client.$fetch<{ name: string }>('/api/private-check');
+    const read = client.$read(Promise.resolve({ name: 'Grace' }));
+    await settled(fetched);
+    await settled(read);
+
+    expect(Object.getOwnPropertySymbols(fetched)).toEqual([]);
+    expect(Object.getOwnPropertySymbols(read)).toEqual([]);
+    expect(Object.getOwnPropertySymbols({ ...fetched })).toEqual([]);
+    expect(Object.getOwnPropertySymbols({ ...read })).toEqual([]);
+    expect(JSON.parse(JSON.stringify(fetched))).toEqual({
+      data: { name: 'Ada' },
+      error: null,
+      status: 'success',
+      pending: false,
+      refreshing: false,
+    });
+    expect(JSON.parse(JSON.stringify(read))).toEqual({
+      data: { name: 'Grace' },
+      error: null,
+      status: 'success',
+      pending: false,
+      refreshing: false,
+    });
+
+    disposeFetchResource(fetched);
+    client.clear();
+  });
+
+  it('preserves frozen snapshots, lazy unique operationIds, custom thenables, and rejection semantics on $read', async () => {
+    const client = createDataRuntime();
+    let rejectFirst!: (reason: unknown) => void;
+    const firstPromise = new Promise<number>((_resolve, reject) => { rejectFirst = reject; });
+    let attempt = 0;
+    const read = client.$read<number>(firstPromise, () => {
+      attempt++;
+      if (attempt === 1) return Promise.reject(new Error('replay failed'));
+      // Custom non-Promise thenable
+      return {
+        then(onFulfilled) {
+          return Promise.resolve(onFulfilled ? onFulfilled(99) : (99 as never));
+        },
+      };
+    });
+
+    const pendingSnap = readResourceSnapshot(read);
+    expect(Object.isFrozen(pendingSnap)).toBe(true);
+    expect(pendingSnap).toEqual({
+      data: undefined,
+      error: null,
+      status: 'pending',
+      pending: true,
+      refreshing: false,
+    });
+    const firstOpId = readResourceOperationId(read);
+    expect(firstOpId).toMatch(/^read-\d+$/);
+    expect(readResourceOperationId(read)).toBe(firstOpId);
+
+    rejectFirst(new Error('initial boom'));
+    await settled(read);
+    expect(read.status).toBe('error');
+    expect(read.error).toBeInstanceOf(RequestError);
+    expect(read.error?.message).toBe('initial boom');
+    expect(Object.isFrozen(readResourceSnapshot(read))).toBe(true);
+
+    // refresh() must still reject for callers awaiting it, and rotate operationId
+    await expect(read.refresh()).rejects.toMatchObject({ message: 'replay failed' });
+    const secondOpId = readResourceOperationId(read);
+    expect(secondOpId).not.toBe(firstOpId);
+
+    // Custom non-Promise thenable resolves cleanly
+    await expect(read.refresh()).resolves.toBe(99);
+    expect(read.status).toBe('success');
+    expect(read.data).toBe(99);
+    expect(Object.isFrozen(readResourceSnapshot(read))).toBe(true);
+
+    // Synchronous thenable claiming `constructor: Promise` must not fail or run before `work` initializes
+    const spoofedThenable = {
+      constructor: Promise,
+      then(resolve: (value: number) => void) {
+        resolve(42);
+      },
+    } as unknown as PromiseLike<number>;
+    const spoofed = client.$read<number>(spoofedThenable);
+    await settled(spoofed);
+    expect(spoofed.status).toBe('success');
+    expect(spoofed.data).toBe(42);
+
+    // Thenable with throwing `constructor` getter must not have `.constructor` probed
+    const throwingCtorThenable = {
+      get constructor() {
+        throw new Error('constructor getter should not run');
+      },
+      then(resolve: (value: number) => void) {
+        resolve(7);
+      },
+    } as unknown as PromiseLike<number>;
+    const guarded = client.$read<number>(throwingCtorThenable);
+    await settled(guarded);
+    expect(guarded.status).toBe('success');
+    expect(guarded.data).toBe(7);
+
+    client.clear();
+  });
+
+  it('never invokes Proxy get or getPrototypeOf traps during module/source lookups', () => {
+    const hostile = new Proxy({}, {
+      get() {
+        throw new Error('get trap should not run');
+      },
+      getPrototypeOf() {
+        throw new Error('getPrototypeOf trap should not run');
+      },
+    });
+    expect(() => isModuleSourceRef(hostile)).not.toThrow();
+    expect(isModuleSourceRef(hostile)).toBe(false);
+    expect(() => isResolvedSource(hostile)).not.toThrow();
+    expect(isResolvedSource(hostile)).toBe(false);
+    expect(() => tryResolvedValueSnapshot(hostile)).not.toThrow();
+    expect(tryResolvedValueSnapshot(hostile)).toBeUndefined();
+    expect(() => readOrTrackSourceValue(hostile)).not.toThrow();
+    expect(readOrTrackSourceValue(hostile)).toBe(hostile);
+  });
+
+  it('handles falsy values, synchronous throws, AbortError, and async rejections in decodeResponse fast path', async () => {
+    const okJson = new Response('null', { status: 200, headers: { 'content-type': 'application/json' } });
+    expect(decodeResponse(okJson, undefined, () => null)).toBeNull();
+    expect(decodeResponse(okJson, undefined, () => false)).toBe(false);
+    expect(decodeResponse(okJson, undefined, () => 0)).toBe(0);
+    expect(decodeResponse(okJson, undefined, () => '')).toBe('');
+
+    await expect(
+      decodeResponse(okJson, undefined, () => { throw new SyntaxError('bad json'); }) as Promise<unknown>,
+    ).rejects.toMatchObject({ kind: 'decode', status: 200 });
+
+    const abortError = new DOMException('aborted', 'AbortError');
+    await expect(
+      decodeResponse(okJson, undefined, () => { throw abortError; }) as Promise<unknown>,
+    ).rejects.toBe(abortError);
+
+    await expect(
+      decodeResponse(okJson, undefined, () => Promise.reject(new SyntaxError('async bad json'))) as Promise<unknown>,
+    ).rejects.toMatchObject({ kind: 'decode', status: 200 });
+
+    const noContent = new Response(null, { status: 204, headers: { 'content-type': 'application/json' } });
+    await expect(decodeResponse(noContent, undefined, () => ({ shouldNotRun: true })) as Promise<unknown>).resolves.toBeUndefined();
   });
 });

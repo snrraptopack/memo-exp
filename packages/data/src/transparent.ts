@@ -6,11 +6,12 @@ import {
   getActiveApplicationRuntime,
   getExtensionStore,
   publishVersions,
+  runSyncInApplicationRuntime,
   runWithApplicationRuntime,
   tracking,
   trackRead,
 } from '@auwla/runtime';
-import { getActiveDataRuntime } from './active-runtime';
+import { getActiveDataRuntime, hasExternalDataSources } from './active-runtime';
 import { registerDataRuntimeDisposer } from './runtime-lifetime';
 import {
   disposeFetchResource,
@@ -25,6 +26,7 @@ import {
   retryFetchResourceIfLive,
   rebindFetchResourceFrom,
   subscribeFetchResource,
+  tryFetchResourcePayloadSnapshot,
 } from './resource';
 import type {
   FetchResource,
@@ -35,6 +37,7 @@ import type {
   TrackedValue,
 } from './types';
 import {
+  hasModuleSources,
   isModuleSourceRef,
   resolveModuleSource,
   type ModuleSourceRef,
@@ -128,9 +131,7 @@ interface SourceView {
   readonly waits: boolean;
 }
 
-function sourceView(resource: FetchResource<unknown>): SourceView {
-  const snapshot = fetchResourcePayloadSnapshot(resource);
-
+function viewFromSnapshot(resource: FetchResource<unknown>, snapshot: ResourceSnapshot<unknown>): SourceView {
   return {
     data: snapshot.data,
     error: snapshot.error,
@@ -138,6 +139,10 @@ function sourceView(resource: FetchResource<unknown>): SourceView {
     written: fetchResourceWritten(resource),
     waits: snapshotWaits(snapshot),
   };
+}
+
+function sourceView(resource: FetchResource<unknown>): SourceView {
+  return viewFromSnapshot(resource, fetchResourcePayloadSnapshot(resource));
 }
 
 /**
@@ -182,14 +187,22 @@ export function trackExplicitResourceRead(value: unknown): void {
 }
 
 function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): void {
+  trackResourceReadWithSnapshot(resource, fetchResourcePayloadSnapshot(resource), read);
+}
+
+function trackResourceReadWithSnapshot(
+  resource: FetchResource<unknown>,
+  snapshot: ResourceSnapshot<unknown>,
+  read: SourceRead,
+): void {
   // On a page written as text, a view that reads a request that has not settled is evaluated again
   // once data came (`runtime/src/text-view.ts`). Only a derivation or a guarded site in it, which is
   // not evaluated again otherwise, has to follow the request itself.
   const { text } = getActiveApplicationRuntime().state;
-  if (text !== undefined && snapshotWaits(fetchResourcePayloadSnapshot(resource))) {
+  if (text !== undefined && snapshotWaits(snapshot)) {
     text.opened++;
-    if (text.onWait !== null) {
-      text.onWait(() => snapshotWaits(fetchResourcePayloadSnapshot(resource)));
+    if (text.waitReceiver !== null) {
+      text.waitReceiver.addWait(() => snapshotWaits(fetchResourcePayloadSnapshot(resource)));
     }
   }
   if (!tracking()) return;
@@ -208,13 +221,13 @@ function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): 
       currentPayload: () => created.payload,
       disconnect: () => {},
     };
-    let seen = sourceView(resource as FetchResource<unknown>);
+    let seen = viewFromSnapshot(resource, snapshot);
 
     reads.set(resource, created);
 
     // The resource itself, so an explicit one, which is not a source, is followed too.
     created.disconnect = observeResource(resource, () => {
-      runWithApplicationRuntime(runtime, () => {
+      const notify = () => {
         const next = sourceView(resource as FetchResource<unknown>);
         const keys = [created.statusKey];
 
@@ -233,14 +246,21 @@ function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): 
         // A page written as text evaluates what read this again anyway (above).
         const { text } = runtime.state;
         if (settling && text !== undefined) text.clock--;
-      });
+      };
+      // Text SSR uses NOOP_SCHEDULER and advances synchronously, so no microtask
+      // needs AsyncLocalStorage propagation; view/streaming/browser modes still do.
+      if (runtime.state.text !== undefined) runSyncInApplicationRuntime(runtime, notify);
+      else runWithApplicationRuntime(runtime, notify);
     });
 
     // Runtime disposal releases subscriptions, while an unreachable local source
     // and its dependency can be collected before the application itself leaves.
-    const reference = new WeakRef(created);
-
-    registerDataRuntimeDisposer(getActiveDataRuntime(), () => reference.deref()?.disconnect());
+    // On a request-scoped text render with no module/external sources, the resource
+    // belongs to this request's DataRuntime and dies with the render.
+    if (text === undefined || hasModuleSources() || hasExternalDataSources()) {
+      const reference = new WeakRef(created);
+      registerDataRuntimeDisposer(getActiveDataRuntime(), () => reference.deref()?.disconnect());
+    }
     dependency = created;
   }
 
@@ -404,14 +424,12 @@ export function rebindResolvedValueFromFactory<T>(
   rebindFetchResourceFrom(source(value), source(factory()));
 }
 
-/** Resolve an honest payload for an imperative/derived read. */
-export function readResolvedValue<T>(
+function unwrapSnapshot<T>(
   value: ResolvedValue<T>,
+  snapshot: ResourceSnapshot<unknown>,
   binding?: string,
   site?: string,
 ): T {
-  trackSourceRead(value, 'payload');
-  const snapshot = snapshotOf(value);
   if (snapshot.status === 'success') return snapshot.data as T;
   // `T` may itself be nullable; the handle is a source either way.
   const handle = value as unknown as ResolvedValue<unknown>;
@@ -420,6 +438,58 @@ export function readResolvedValue<T>(
     throw snapshot.error;
   }
   throw new UnresolvedDataReadError(binding, site, [handle]);
+}
+
+/**
+ * Single-pass WeakMap lookup for readiness checks: tracks the read and returns the snapshot when
+ * `value` is a resolved source, or `undefined` for ordinary data and explicit resources.
+ */
+export function tryResolvedValueSnapshot(
+  value: unknown,
+  read: SourceRead = 'payload',
+): ResourceSnapshot<unknown> | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  if (isModuleSourceRef(value)) {
+    const resource = resolveModuleSource(value) as unknown as FetchResource<unknown>;
+    const snapshot = fetchResourcePayloadSnapshot(resource);
+    trackResourceReadWithSnapshot(resource, snapshot, read);
+    return snapshot;
+  }
+  const snapshot = tryFetchResourcePayloadSnapshot(value);
+  if (snapshot === undefined || isExplicitResource(value)) return undefined;
+  trackResourceReadWithSnapshot(value as FetchResource<unknown>, snapshot, read);
+  return snapshot;
+}
+
+/** Single-pass lookup for `readSourceValue`: unwraps resolved sources and tracks explicit resources. */
+export function readOrTrackSourceValue<T>(value: T): T {
+  if (typeof value !== 'object' || value === null) return value;
+  if (isModuleSourceRef(value)) {
+    const resource = resolveModuleSource(value) as unknown as FetchResource<unknown>;
+    const snapshot = fetchResourcePayloadSnapshot(resource);
+    trackResourceReadWithSnapshot(resource, snapshot, 'payload');
+    return unwrapSnapshot(value as unknown as ResolvedValue<T>, snapshot);
+  }
+  const snapshot = tryFetchResourcePayloadSnapshot(value);
+  if (snapshot === undefined) return value;
+  const resource = value as unknown as FetchResource<unknown>;
+  if (isExplicitResource(value)) {
+    trackResourceReadWithSnapshot(resource, snapshot, 'status');
+    return value;
+  }
+  trackResourceReadWithSnapshot(resource, snapshot, 'payload');
+  return unwrapSnapshot(value as unknown as ResolvedValue<T>, snapshot);
+}
+
+/** Resolve an honest payload for an imperative/derived read. */
+export function readResolvedValue<T>(
+  value: ResolvedValue<T>,
+  binding?: string,
+  site?: string,
+): T {
+  const snapshot = tryResolvedValueSnapshot(value, 'payload');
+  if (snapshot === undefined) return value as unknown as T;
+  return unwrapSnapshot(value, snapshot, binding, site);
 }
 
 /** The source whose failure each thrown error is, so a read of it waits as for a failed input. */
@@ -544,8 +614,9 @@ export function resolvedValueSnapshot<T>(
   value: ResolvedValue<T>,
   read: 'status' | 'payload' = 'payload',
 ): ResourceSnapshot<T> {
-  trackSourceRead(value, read);
-  return snapshotOf(value);
+  const snapshot = tryResolvedValueSnapshot(value, read);
+  if (snapshot !== undefined) return snapshot as ResourceSnapshot<T>;
+  return { data: value as T, error: null, status: 'success', pending: false, refreshing: false } as ResourceSnapshot<T>;
 }
 
 /**

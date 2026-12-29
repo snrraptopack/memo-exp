@@ -6,12 +6,11 @@
 const SCRIPT_JSON_ESCAPE = /[<>&]/;
 
 export function escapeJsonForScriptTag(json: string): string {
-  const match = SCRIPT_JSON_ESCAPE.exec(json);
-  if (match === null) return json;
+  if (!SCRIPT_JSON_ESCAPE.test(json)) return json;
   const len = json.length;
   let last = 0;
   let out = '';
-  for (let i = match.index; i < len; i++) {
+  for (let i = 0; i < len; i++) {
     const code = json.charCodeAt(i);
     let escaped: string;
     if (code === 60) escaped = '\\u003c';

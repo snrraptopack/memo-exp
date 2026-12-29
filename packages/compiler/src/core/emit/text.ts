@@ -108,7 +108,9 @@ export function emitText(template: Template, plan: TextSites, context: TextConte
     return { prepare: [statement('$$view.none();', { view })], print: evaluated(plan, { ...context, guards: { count: 0 } }), html: stringLiteral('') };
   }
 
-  const nodes = new TemplateNodes(template, plan.sites);
+  const last = lastSites(plan.sites);
+  const routeRuns = findTextRouteRuns(template, plan, last, context);
+  const nodes = new TemplateNodes(template, plan.sites, routeRuns.skippedNodes);
   if (context.flat !== true && context.values === undefined) context = { ...context, guards: { count: 0 } };
   const prepare: Statement[] = [];
   const print: Statement[] = [];
@@ -119,14 +121,22 @@ export function emitText(template: Template, plan: TextSites, context: TextConte
     statement('const $$statics = $$plan.statics;', { statics, plan: planName }),
   );
 
-  const last = lastSites(plan.sites);
   /** What each placeholder shows, and each element's writes, in order. */
   const shown = new Map<number, string>();
   const writes = new Map<number, { readonly site: Site; readonly value: string }[]>();
   /** In a flat program, the values that are only known not to be objects once they are there. */
   const objects: string[] = [];
 
-  for (const [index, site] of plan.sites.entries()) {
+  for (let index = 0; index < plan.sites.length; index++) {
+    const run = routeRuns.byStart.get(index);
+    if (run !== undefined) {
+      const html = names.fresh('_shown');
+      shown.set(run.sites[0]!.site.node, html);
+      print.push(...emitTextRouteRun(run, html, nodes, context, prepare));
+      index += run.sites.length - 1;
+      continue;
+    }
+    const site = plan.sites[index]!;
     if (site.kind === 'ref') continue;
     if (site.kind === 'key' || site.kind === 'event' || last.get(siteKey(site)) !== site) {
       // Nothing shows it. It is evaluated for what evaluating it does, as the ordinary program does.
@@ -193,11 +203,27 @@ export function emitText(template: Template, plan: TextSites, context: TextConte
     }
     const own = writes.get(index) ?? [];
     const only = own.length === 1 ? own[0]! : null;
-    if (cut === 'o' && node.tag !== 'form' && node.attributes.length === 0
-      && only !== null && only.site.kind === 'attribute' && only.site.name === 'class') {
-      parts.merged((next) => `${planName}.classTag(${nodes.hole(index)}, ${only.value}, ${next})`);
-      for (const child of node.children) write(child);
-      return;
+    if (cut === 'o' && node.tag !== 'form' && node.tag !== 'option' && only !== null && only.site.kind === 'attribute') {
+      if (only.site.name === 'class' && node.attributes.length === 0) {
+        parts.merged((next) => `${planName}.classTag(${nodes.hole(index)}, ${only.value}, ${next})`);
+        for (const child of node.children) write(child);
+        return;
+      }
+      const attrName = only.site.name;
+      const lowerAttr = attrName.toLowerCase();
+      if (
+        attrName !== 'class'
+        && attrName !== 'style'
+        && attrName !== 'action'
+        && attrName.length > 0
+        && !/[\0-\x20\x7F"'`/<> =]/u.test(attrName)
+        && !node.attributes.some((attr) => attr.name.toLowerCase() === lowerAttr)
+      ) {
+        const attrLiteral = JSON.stringify(attrName);
+        parts.merged((next) => `${planName}.classTag(${nodes.hole(index)}, ${only.value}, ${next}, ${attrLiteral})`);
+        for (const child of node.children) write(child);
+        return;
+      }
     }
     const record = names.fresh('_record');
     records.set(index, record);
@@ -844,6 +870,177 @@ export function isInert(node: Node): boolean {
   return is.ConditionalExpression(value) && isInert(value.test) && isInert(value.consequent) && isInert(value.alternate);
 }
 
+/** A run of consecutive sibling route regions inside one element, dispatched in O(1) via `routeSwitch`. */
+interface TextRouteRun {
+  readonly sites: readonly { readonly site: TextSite; readonly id: string }[];
+}
+
+function staticRouteRegionId(expr: Expression): string | null {
+  const unwrapped = unwrap(expr);
+  if (!is.LogicalExpression(unwrapped) || unwrapped.operator !== '&&') return null;
+  const left = unwrap(unwrapped.left);
+  if (!is.CallExpression(left) || left.arguments.length !== 1) return null;
+  const arg = left.arguments[0]!;
+  return is.Literal(arg) && typeof arg.value === 'string' ? arg.value : null;
+}
+
+function findTextRouteRuns(
+  template: Template,
+  plan: TextSites,
+  last: ReadonlyMap<string, Site>,
+  context: TextContext,
+): { readonly byStart: ReadonlyMap<number, TextRouteRun>; readonly skippedNodes: ReadonlySet<number> } {
+  const byStart = new Map<number, TextRouteRun>();
+  const skippedNodes = new Set<number>();
+  if (context.flat === true || context.values !== undefined) return { byStart, skippedNodes };
+
+  const roots = new Set(template.roots);
+  const parentOf = new Map<number, { readonly parent: number; readonly childIndex: number }>();
+  const rawParents = new Set<number>();
+  const markRaw = (index: number, raw: boolean): void => {
+    const node = template.nodes[index]!;
+    if (node.kind !== 'element') return;
+    const isRaw = raw || isRawText(node.tag);
+    if (isRaw) rawParents.add(index);
+    for (let childIndex = 0; childIndex < node.children.length; childIndex++) {
+      const child = node.children[childIndex]!;
+      parentOf.set(child, { parent: index, childIndex });
+      markRaw(child, isRaw);
+    }
+  };
+  for (const root of template.roots) markRaw(root, false);
+
+  let start = -1;
+  let parent = -1;
+  let lastChildIndex = -1;
+  let entries: { readonly site: TextSite; readonly id: string }[] = [];
+  let seenIds = new Set<string>();
+
+  const flush = (): void => {
+    if (entries.length >= 2) {
+      byStart.set(start, { sites: entries });
+      for (let i = 1; i < entries.length; i++) skippedNodes.add(entries[i]!.site.node);
+    }
+    start = -1;
+    parent = -1;
+    lastChildIndex = -1;
+    entries = [];
+    seenIds = new Set();
+  };
+
+  for (let index = 0; index < plan.sites.length; index++) {
+    const site = plan.sites[index]!;
+    const eligible = site.kind === 'text'
+      && site.routeRegion === true
+      && site.parts === undefined
+      && site.leaf === undefined
+      && site.listStrategy !== 'rows'
+      && !site.primitive
+      && last.get(siteKey(site)) === site
+      && !roots.has(site.node)
+      && plan.convertingSites?.has(site.expression) !== true;
+    const info = eligible ? parentOf.get(site.node) : undefined;
+    const id = eligible && info !== undefined && !rawParents.has(info.parent)
+      ? staticRouteRegionId(site.expression)
+      : null;
+
+    if (id === null || info === undefined) {
+      flush();
+      continue;
+    }
+    if (entries.length > 0 && info.parent === parent && info.childIndex === lastChildIndex + 1 && !seenIds.has(id)) {
+      entries.push({ site: site as TextSite, id });
+      seenIds.add(id);
+      lastChildIndex = info.childIndex;
+    } else {
+      flush();
+      start = index;
+      parent = info.parent;
+      lastChildIndex = info.childIndex;
+      entries = [{ site: site as TextSite, id }];
+      seenIds = new Set([id]);
+    }
+  }
+  flush();
+  return { byStart, skippedNodes };
+}
+
+function emitTextRouteRun(
+  run: TextRouteRun,
+  html: string,
+  nodes: TemplateNodes,
+  context: TextContext,
+  prepare: Statement[],
+): Statement[] {
+  const { names, view } = context;
+  const routeSwitchName = names.importFrom('@auwla/router/internal', 'routeSwitch', '_routeSwitch');
+  const mapName = names.fresh('_routeMap');
+  const pairs = run.sites.map(({ id }, index) => b.ArrayExpression({
+    elements: [stringLiteral(id), numberLiteral(index)],
+  }));
+  names.hoisted.push(statement('const $$map = new Map($$pairs);', {
+    map: mapName,
+    pairs: b.ArrayExpression({ elements: pairs }),
+  }));
+
+  const indexParam = names.fresh('_i');
+  const renderName = names.fresh('_route');
+  const renderCases = run.sites.map(({ site }, index) => b.SwitchCase({
+    test: numberLiteral(index),
+    consequent: [b.ReturnStatement({ argument: copy(siteValue(site), context.replacements) }) as Statement],
+  }));
+  prepare.push(statement('const $$render = $$fn;', {
+    render: renderName,
+    fn: arrow([indexParam], [b.SwitchStatement({
+      discriminant: b.Identifier({ name: indexParam }),
+      cases: renderCases,
+    }) as Statement]),
+  }));
+
+  const changedCases: Extract<Node, { type: 'SwitchCase' }>[] = [];
+  for (let index = 0; index < run.sites.length; index++) {
+    const test = inputsChanged([run.sites[index]!.site.expression], context);
+    if (is.Literal(test) && test.value === false) continue;
+    changedCases.push(b.SwitchCase({
+      test: numberLiteral(index),
+      consequent: [b.ReturnStatement({ argument: test }) as Statement],
+    }));
+  }
+  let changedName: string | null = null;
+  if (changedCases.length > 0) {
+    const changedParam = names.fresh('_i');
+    changedName = names.fresh('_routeChanged');
+    changedCases.push(b.SwitchCase({
+      test: null,
+      consequent: [b.ReturnStatement({ argument: expression('false') }) as Statement],
+    }));
+    prepare.push(statement('const $$changed = $$fn;', {
+      changed: changedName,
+      fn: arrow([changedParam], [b.SwitchStatement({
+        discriminant: b.Identifier({ name: changedParam }),
+        cases: changedCases,
+      }) as Statement]),
+    }));
+  }
+
+  const switchCall = expression('$$fn($$map)', { fn: routeSwitchName, map: mapName });
+  const matched = context.guards === undefined
+    ? switchCall
+    : expression('$$view.same($$n, false) ? $$view.was : $$view.keep($$n, $$call)', {
+      view, n: numberLiteral(context.guards.count++), call: switchCall,
+    });
+  const k = numberLiteral(nodes.hole(run.sites[0]!.site.node));
+  const count = numberLiteral(run.sites.length);
+  const shown = changedName === null
+    ? expression('$$view.routeRun($$k, $$count, $$matched, $$render)', {
+      view, k, count, matched, render: renderName,
+    })
+    : expression('$$view.routeRun($$k, $$count, $$matched, $$render, $$changed)', {
+      view, k, count, matched, render: renderName, changed: changedName,
+    });
+  return [statement('const $$html = $$shown;', { html, shown })];
+}
+
 /** Duplicate attributes are all evaluated, but only the last reaches the page. */
 function lastSites(sites: readonly Site[]): ReadonlyMap<string, Site> {
   return new Map(sites.map((site) => [siteKey(site), site]));
@@ -866,7 +1063,11 @@ class TemplateNodes {
   readonly #texts: ReadonlySet<number>;
   readonly #submits: ReadonlySet<number>;
 
-  constructor(private readonly template: Template, private readonly sites: readonly Site[]) {
+  constructor(
+    private readonly template: Template,
+    private readonly sites: readonly Site[],
+    skippedNodes: ReadonlySet<number> = new Set(),
+  ) {
     this.#texts = new Set(sites.filter((site) => site.kind === 'text').map((site) => site.node));
     this.#submits = new Set(sites.filter((site) => site.kind === 'event' && site.event === 'submit').map((site) => site.node));
     const written = new Map<number, Site[]>();
@@ -881,7 +1082,7 @@ class TemplateNodes {
       const node = template.nodes[index]!;
       if (raw) this.#raw.add(index);
       if (node.kind === 'placeholder') {
-        this.#cuts.set(index, this.#texts.has(index) ? 't' : 'c');
+        this.#cuts.set(index, skippedNodes.has(index) ? '.' : this.#texts.has(index) ? 't' : 'c');
         return;
       }
       if (node.kind === 'text') {

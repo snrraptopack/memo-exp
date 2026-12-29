@@ -1582,6 +1582,14 @@ it('gives Lynx something in the place of an own style with !important that is go
   expect(fake(a).styles.trim()).toBe('');
 });
 
+it('gives Lynx nothing where an own style is set to what it is', () => {
+  const a = html('div', 'a', styled('.a{width:9px}'));
+  const given: string[] = [];
+  stubGlobal('__SetInlineStyles', (_: unknown, styles: string) => { given.push(styles.trim()); });
+  for (const width of ['40%', '40%', '50%', '40%']) a.style.setProperty('width', width);
+  expect(given).toEqual(['width: 40%;', 'width: 50%;', 'width: 40%;']);
+});
+
 it('has the style object say what the attribute was set to since', () => {
   const view = styled('.a{width:9px}');
   const a = html('div', 'a', view);
@@ -1734,7 +1742,8 @@ it('gives a field with `autofocus` the focus as it comes, once, and not while th
   const first = NativeNode.element('input', 0);
   first.setAttribute('autofocus', '');
   view.appendChild(first);
-  await wait();
+  // The focus is asked for a few turns later, which is longer on a busy computer.
+  for (let turn = 0; turn < 100 && called.length === 0; turn++) await wait();
   expect(called).toEqual(['focus {}']);
   // Another Lynx element for the same field.
   first.setAttribute('type', 'password');

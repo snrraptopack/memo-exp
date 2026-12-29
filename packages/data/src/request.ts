@@ -205,10 +205,48 @@ export function prepareRequestBody(
   return { body: json, identity };
 }
 
-export async function decodeResponse(
+export function decodeResponse(
   response: Response,
   schema: StandardSchemaV1 | undefined,
-  readJson?: (response: Response) => Promise<unknown>,
+  readJson?: (response: Response) => unknown,
+): unknown {
+  // Fast path for in-process SSR JSON responses with no schema: avoids async Promise allocation
+  // when `readJson` (`readAnswer`) already holds the decoded answer synchronously.
+  if (response.ok && schema === undefined && readJson !== undefined && response.status !== 204 && response.status !== 205) {
+    const contentType = response.headers.get('content-type');
+    if (contentType !== null && (contentType === 'application/json' || contentType.toLowerCase().includes('json'))) {
+      try {
+        const value = readJson(response);
+        if (value === null || (typeof value !== 'object' && typeof value !== 'function') || typeof (value as PromiseLike<unknown>).then !== 'function') {
+          return value;
+        }
+        return (value as PromiseLike<unknown>).then(undefined, (cause: unknown) => {
+          if (isAbortError(cause)) throw cause;
+          throw new RequestError('Failed to decode response', {
+            kind: 'decode',
+            status: response.status,
+            statusText: response.statusText,
+            cause,
+          });
+        });
+      } catch (cause) {
+        if (isAbortError(cause)) return Promise.reject(cause);
+        return Promise.reject(new RequestError('Failed to decode response', {
+          kind: 'decode',
+          status: response.status,
+          statusText: response.statusText,
+          cause,
+        }));
+      }
+    }
+  }
+  return decodeResponseAsync(response, schema, readJson);
+}
+
+async function decodeResponseAsync(
+  response: Response,
+  schema: StandardSchemaV1 | undefined,
+  readJson?: (response: Response) => unknown,
 ): Promise<unknown> {
   // A call to a server function the server no longer has: this page is older than the server.
   if (!response.ok && missingFunction(response)) {

@@ -24,6 +24,24 @@ export function renewRouteRegions(route: RouteState): void {
 /** @internal Identity of one matched region, excluding query/hash refreshes. */
 export function routeRegionIdentity(route: RouteState, id: string): string | null {
   const matches = route.matches;
+  const len = matches.length;
+  if (len === 0) return null;
+
+  let match: RouteMatch | undefined;
+  if (len === 1) {
+    const only = matches[0]!;
+    if (only.id !== id) return null;
+    match = only;
+  } else {
+    for (let i = 0; i < len; i++) {
+      if (matches[i]!.id === id) {
+        match = matches[i]!;
+        break;
+      }
+    }
+    if (match === undefined) return null;
+  }
+
   let known = identities.get(matches);
   if (known === undefined) {
     known = new Map();
@@ -32,12 +50,10 @@ export function routeRegionIdentity(route: RouteState, id: string): string | nul
   const cached = known.get(id);
   if (cached !== undefined) return cached;
 
-  const match = matches.find(candidate => candidate.id === id);
   // The consumed pathname contains inherited as well as local parameters.
   // Child changes therefore leave an unchanged parent layout instance intact.
   const generation = generations.get(route) ?? 0;
-  const identity = match === undefined ? null
-    : JSON.stringify(generation === 0 ? [id, match.pathname] : [id, match.pathname, generation]);
+  const identity = JSON.stringify(generation === 0 ? [id, match.pathname] : [id, match.pathname, generation]);
   known.set(id, identity);
   return identity;
 }

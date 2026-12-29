@@ -1481,3 +1481,213 @@ it('keeps a compiled row for a component that waits for nothing, where the page 
     }` }, { resolveImport: () => false });
   expect(code).toContain('_Row_row');
 });
+
+it.each([true, false])('lowers nested element row lists and preserves cell identity and updates (optimize: %s)', async (optimize) => {
+  const source = `
+    export function App() {
+      let rows = [
+        { id: 1, active: false, cells: [{ id: 'a', text: '1a' }, { id: 'b', text: '1b' }] },
+        { id: 2, active: false, cells: [{ id: 'a', text: '2a' }, { id: 'b', text: '2b' }] },
+      ];
+      return (
+        <div
+          onClick={() => {
+            rows = [
+              { id: 1, active: true, cells: [{ id: 'a', text: '1a*' }, { id: 'b', text: '1b' }] },
+              { id: 2, active: false, cells: [{ id: 'b', text: '2b' }, { id: 'c', text: '2c' }] },
+            ];
+          }}
+        >
+          <table><tbody>
+            {rows.map((r) => (
+              <tr key={r.id} class={r.active ? 'on' : 'off'}>
+                {r.cells.map((c) => <td key={c.id}>{c.text}</td>)}
+              </tr>
+            ))}
+          </tbody></table>
+        </div>
+      );
+    }
+  `;
+  if (optimize) {
+    const code = compileModules({ './App.tsx': source }, { resolveImport: () => false })['./App.tsx']!;
+    expect((code.match(/createRowList\(/g) ?? []).length).toBe(2);
+    expect(code).not.toContain('createRowCache');
+    const serverCode = compileModules({ './App.tsx': source }, { routedEnvironment: 'server', resolveImport: () => false })['./App.tsx']!;
+    expect(serverCode).toContain('viewRowList');
+  }
+  const { host } = await mount(source, optimize);
+  const firstRow = host.querySelector('tr')!;
+  const firstCell = firstRow.querySelector('td')!;
+  const secondRowCellB = host.querySelectorAll('tr')[1]!.querySelectorAll('td')[1]!;
+  expect(host.querySelectorAll('td').length).toBe(4);
+  expect(firstCell.textContent).toBe('1a');
+
+  host.querySelector('div')!.dispatchEvent(new Event('click'));
+  const trs = host.querySelectorAll('tr');
+  expect(trs[0]).toBe(firstRow);
+  expect(trs[0]!.className).toBe('on');
+  expect(trs[0]!.querySelector('td')).toBe(firstCell);
+  expect(firstCell.textContent).toBe('1a*');
+  const row2Cells = trs[1]!.querySelectorAll('td');
+  expect(row2Cells[0]).toBe(secondRowCellB);
+  expect(row2Cells[0]!.textContent).toBe('2b');
+  expect(row2Cells[1]!.textContent).toBe('2c');
+});
+
+it('lowers sole static single-key style objects to setStyleProperty and keeps fallbacks intact', async () => {
+  const source = `
+    export function App() {
+      let x = 10;
+      let multi = { color: 'red', backgroundColor: 'blue' };
+      return (
+        <div onClick={() => { x = x === 10 ? 40 : 0; }}>
+          <span id="single" style={{ transform: 'translateX(' + x + 'px)' }}>a</span>
+          <span id="custom" style={{ '--step': x }}>b</span>
+          <span id="multi" style={multi}>c</span>
+          <span id="both" style="color: green" style={{ opacity: x > 0 ? 1 : 0 }}>d</span>
+        </div>
+      );
+    }
+  `;
+  const code = compileModules({ './App.tsx': source }, { resolveImport: () => false })['./App.tsx']!;
+  expect(code).toContain('setStyleProperty(');
+  expect(code).toContain('"transform"');
+  expect(code).toContain('"--step"');
+  expect(code).toContain('setStyleValue(');
+
+  const { host } = await mount(source, true);
+  const single = host.querySelector('#single') as HTMLElement;
+  const custom = host.querySelector('#custom') as HTMLElement;
+  expect(single.style.getPropertyValue('transform')).toBe('translateX(10px)');
+  expect(custom.style.getPropertyValue('--step')).toBe('10');
+
+  host.querySelector('div')!.dispatchEvent(new Event('click'));
+  expect(single.style.getPropertyValue('transform')).toBe('translateX(40px)');
+  expect(custom.style.getPropertyValue('--step')).toBe('40');
+});
+
+it('initializes and updates keyed row-list single-key styles via setStyleProperty on both mount and update', async () => {
+  const source = `
+    export function App() {
+      let boxes = [
+        { id: 1, transform: 'translateX(0px)' },
+        { id: 2, transform: 'translateX(5px)' },
+      ];
+      return (
+        <div onClick={() => { boxes = [{ id: 1, transform: 'translateX(20px)' }, boxes[1]!]; }}>
+          {boxes.map((b) => (
+            <span key={b.id} class="box" style={{ transform: b.transform }} />
+          ))}
+        </div>
+      );
+    }
+  `;
+  const code = compileModules({ './App.tsx': source }, { resolveImport: () => false })['./App.tsx']!;
+  expect(code).toContain('setStyleProperty(');
+  expect(code).not.toContain('setStyleValue(');
+
+  const { host } = await mount(source, true);
+  const spans = host.querySelectorAll('span.box');
+  expect(spans.length).toBe(2);
+  expect((spans[0] as HTMLElement).style.getPropertyValue('transform')).toBe('translateX(0px)');
+  expect((spans[1] as HTMLElement).style.getPropertyValue('transform')).toBe('translateX(5px)');
+
+  host.querySelector('div')!.dispatchEvent(new Event('click'));
+  expect((spans[0] as HTMLElement).style.getPropertyValue('transform')).toBe('translateX(20px)');
+  expect((spans[1] as HTMLElement).style.getPropertyValue('transform')).toBe('translateX(5px)');
+});
+
+it.each([true, false])('lowers self-recursive stateless leaf components into row factories and preserves identity and updates (optimize: %s)', async (optimize) => {
+  const source = `
+    interface TreeNode { id: number; label: string; open?: boolean; children: TreeNode[]; }
+    function TreeItem({ node, depth }: { node: TreeNode; depth: number }) {
+      return (
+        <li data-id={node.id} data-depth={depth} class={node.children.length === 0 ? 'leaf' : 'container'}>
+          <span>{node.label}</span>
+          {node.children.length > 0 && (
+            <ul>{node.children.map((n) => <TreeItem key={n.id} node={n} depth={depth + 1} />)}</ul>
+          )}
+        </li>
+      );
+    }
+    function Tree({ nodes }: { nodes: TreeNode[] }) {
+      return <ul class="tree">{nodes.map((n) => <TreeItem key={n.id} node={n} depth={0} />)}</ul>;
+    }
+    export function App() {
+      let nodes: TreeNode[] = [
+        { id: 1, label: 'a', children: [{ id: 11, label: 'a1', children: [] }, { id: 12, label: 'a2', children: [] }] },
+        { id: 2, label: 'b', children: [] },
+      ];
+      return (
+        <div>
+          <Tree nodes={nodes} />
+          <button id="rev" onClick={() => { nodes = [...nodes].reverse(); }}>rev</button>
+          <button id="toggle" onClick={() => {
+            nodes = [
+              { id: 1, label: 'a-leaf', children: [] },
+              { id: 2, label: 'b-parent', children: [{ id: 21, label: 'b1', children: [] }] },
+            ];
+          }}>toggle</button>
+        </div>
+      );
+    }
+  `;
+
+  if (optimize) {
+    const code = compileModules({ './App.tsx': source }, { resolveImport: () => false })['./App.tsx']!;
+    expect(code).toContain('_TreeItem_row');
+    expect(code).toContain('_Tree_row');
+    expect(code).not.toContain('function TreeItem(');
+    expect(code).not.toContain('function Tree(');
+    expect(code).not.toContain('valueBranch');
+  }
+
+  const { host } = await mount(source, optimize);
+  const li1 = host.querySelector('li[data-id="1"]')!;
+  const li2 = host.querySelector('li[data-id="2"]')!;
+  expect(li1.className).toBe('container');
+  expect(li2.className).toBe('leaf');
+  expect(host.querySelector('li[data-id="11"]')!.getAttribute('data-depth')).toBe('1');
+
+  host.querySelector('#rev')!.dispatchEvent(new Event('click'));
+  const topLis = host.querySelectorAll('ul.tree > li');
+  expect(topLis[0]).toBe(li2);
+  expect(topLis[1]).toBe(li1);
+
+  host.querySelector('#toggle')!.dispatchEvent(new Event('click'));
+  expect(host.querySelector('li[data-id="1"]')!.className).toBe('leaf');
+  expect(host.querySelector('li[data-id="11"]')).toBeNull();
+  expect(host.querySelector('li[data-id="2"]')!.className).toBe('container');
+  expect(host.querySelector('li[data-id="21"]')!.getAttribute('data-depth')).toBe('1');
+});
+
+it.each([true, false])('supports recursive leaf rows with local mutating handlers and direct unconditional children (optimize: %s)', async (optimize) => {
+  const source = `
+    interface Item { id: number; label: string; count: number; children: Item[]; }
+    function DirectNode({ item }: { item: Item }) {
+      return (
+        <li data-id={item.id}>
+          <button onClick={() => { item.count++; }}>{item.label + ':' + item.count}</button>
+          <ul>{item.children.map((c) => <DirectNode key={c.id} item={c} />)}</ul>
+        </li>
+      );
+    }
+    export function App() {
+      let items: Item[] = [{ id: 1, label: 'root', count: 0, children: [{ id: 2, label: 'child', count: 0, children: [] }] }];
+      return <ul class="root">{items.map((item) => <DirectNode key={item.id} item={item} />)}</ul>;
+    }
+  `;
+
+  if (optimize) {
+    const code = compileModules({ './App.tsx': source }, { resolveImport: () => false })['./App.tsx']!;
+    expect(code).toContain('_DirectNode_row');
+    expect(code).not.toContain('function DirectNode(');
+  }
+
+  const { host } = await mount(source, optimize);
+  const childBtn = host.querySelector('li[data-id="2"] > button')!;
+  expect(childBtn.textContent).toBe('child:0');
+  childBtn.dispatchEvent(new Event('click'));
+  expect(host.querySelector('li[data-id="2"] > button')!.textContent).toBe('child:1');
+});

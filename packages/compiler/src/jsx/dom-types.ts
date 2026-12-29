@@ -147,6 +147,8 @@ type Common<T> = JSX.IntrinsicAttributes &
     role?: string;
     [attribute: `data-${string}`]: Scalar;
     [attribute: `aria-${string}`]: Scalar;
+    /** Custom hyphenated DOM events (e.g. `@swatch-picked` / `onSwatch-picked`). */
+    [event: `on${string}-${string}`]: { callback(event: Event): void }['callback'] | undefined;
   };
 
 type HTMLAttributes<T> = Common<T> &

@@ -66,17 +66,31 @@ export function createNodeHost(backend: NodeBackend): NodeHost {
   };
 }
 
-/** Sends the response: at once when it was made from a text, and otherwise as its body is read. */
+/** Sends the response: at once when it was made from a text or cached bytes, and otherwise as its body is read. */
 function send(response: Response | undefined, outgoing: ServerResponse): Promise<void> | undefined {
   if (response === undefined) return sendNodeResponse(new Response('Not Found', { status: 404 }), outgoing);
-  const text = NodeResponse.textOf(response);
-  if (text === undefined) return sendNodeResponse(response, outgoing);
+  const direct = NodeResponse.bodyOf(response);
+  if (direct === undefined) return sendNodeResponse(response, outgoing);
   if (!outgoing.req.complete) outgoing.once('finish', () => discardRest(outgoing.req));
 
-  const length = Buffer.byteLength(text);
+  const { body } = direct;
   const record = (response.headers as unknown as NodeHeaders).record;
+  if (body === null) {
+    if (record !== undefined) {
+      outgoing.writeHead(response.status, record);
+    } else {
+      const cookies = response.headers.getSetCookie();
+      for (const [name, value] of response.headers) if (name !== 'set-cookie') outgoing.setHeader(name, value);
+      if (cookies.length > 0) outgoing.setHeader('set-cookie', cookies);
+      outgoing.statusCode = response.status;
+    }
+    outgoing.end();
+    return undefined;
+  }
+
+  const length = typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength;
   if (record !== undefined) {
-    outgoing.writeHead(response.status, { ...record, 'content-length': length });
+    outgoing.writeHead(response.status, Object.hasOwn(record, 'content-length') ? record : { ...record, 'content-length': length });
   } else {
     const cookies = response.headers.getSetCookie();
     for (const [name, value] of response.headers) if (name !== 'set-cookie') outgoing.setHeader(name, value);
@@ -84,7 +98,7 @@ function send(response: Response | undefined, outgoing: ServerResponse): Promise
     outgoing.setHeader('content-length', length);
     outgoing.statusCode = response.status;
   }
-  outgoing.end(text);
+  outgoing.end(body);
   return undefined;
 }
 

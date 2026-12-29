@@ -294,6 +294,8 @@ export interface ServerDispatchOptions<
   readonly hostBodyLimit?: number;
   /** The request's path, where the host matched it to one of the application's own (`fixedPath`). */
   readonly path?: string;
+  /** @internal Nesting depth of an in-memory `$fetch` dispatch. */
+  readonly dispatchDepth?: number;
 }
 
 export interface ServerRouterOptions<
@@ -314,6 +316,7 @@ export interface ServerRouterOptions<
   readonly scope?: (
     context: ServerContext<TLocals, TPlatform, TServices>,
     kind: RouteKind,
+    dispatchDepth?: number,
   ) => RequestScope;
   /** Handles paths that have no HTTP route, such as an application page fallback. */
   readonly fallback?: ServerHandler<TLocals, TPlatform, TServices>;
@@ -444,6 +447,7 @@ const METHOD_TOKEN =/^[!#$%&'*+.^_`|~0-9A-Z-]+$/;
 const EMPTY_PARAMS: Readonly<Record<string, string>> = Object.freeze(
   Object.create(null) as Record<string, string>,
 );
+const EMPTY_METHODS: readonly string[] = Object.freeze([]);
 const NO_OPTIONS: ServerDispatchOptions<never, never, never> = Object.freeze({});
 const DEFAULT_METHOD_ORDER = [
   'GET',
@@ -691,6 +695,7 @@ export function createServerRouter<
       .sort((left, right) => left.depth - right.depth || left.order - right.order),
   );
   const globalMiddleware = Object.freeze([...(options.middleware ?? [])]);
+  const fallbackAnswer = options.fallback === undefined ? undefined : answerOf(options.fallback);
 
   function matchMethod(
     pathname: string,
@@ -731,14 +736,24 @@ export function createServerRouter<
         };
   }
 
+  function hasMethod(pathname: string, method: string): boolean {
+    if (staticRoutes.get(method)?.has(pathname) === true) return true;
+    const dynamic = dynamicMatchers.get(method)?.match(pathname) ?? null;
+    if (dynamic === null) return false;
+    const route = routesById.get(dynamic.id)!;
+    return !(route.functionId === undefined && isServerFunctionPath(pathname));
+  }
+
   function allowedMethods(pathname: string): readonly string[] {
-    const allowed = new Set<string>();
+    let allowed: Set<string> | undefined;
     for (const method of routesByMethod.keys()) {
-      if (matchMethod(pathname, method) === null) continue;
+      if (!hasMethod(pathname, method)) continue;
+      if (allowed === undefined) allowed = new Set<string>();
       allowed.add(method);
       if (method === 'GET') allowed.add('HEAD');
     }
-    if (allowed.size > 0) allowed.add('OPTIONS');
+    if (allowed === undefined) return EMPTY_METHODS;
+    allowed.add('OPTIONS');
     return Object.freeze([...allowed].sort(sortMethods));
   }
 
@@ -882,7 +897,7 @@ export function createServerRouter<
     const context = contextOf(call, request, state);
     const terminal = selection === null ? unmatched(pathname, method) : terminalOf(selection.route, call);
 
-    const scope = options.scope?.(context, call.route?.kind ?? 'other');
+    const scope = options.scope?.(context, call.route?.kind ?? 'other', dispatchOptions.dispatchDepth);
     try {
       // With no middleware waiting for a response, what the author's handler waits for is waited for
       // once, by `finishedLater`, which makes the response.
@@ -1026,7 +1041,7 @@ export function createServerRouter<
     }
     // Never a page or an asset: a page older than this server called a function it no longer has.
     if (isServerFunctionPath(pathname)) return () => missingFunctionResponse(pathname);
-    if (options.fallback !== undefined) return answerOf(options.fallback);
+    if (fallbackAnswer !== undefined) return fallbackAnswer;
     return () => new Response('Not Found', { status: 404 });
   }
 

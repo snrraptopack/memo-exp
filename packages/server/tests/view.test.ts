@@ -40,7 +40,7 @@ import {
 import { writeCreations } from '../src/creation-numbers';
 import { renderToString } from '../src/render';
 import { RegionTracker, type StreamNode } from '../src/stream-regions';
-import { stringTier, type ServerNode } from '../src/view';
+import { buildAttrTagPlan, HTML_NAMESPACE, stringTier, SVG_NAMESPACE, writeAttrTag, type ServerNode } from '../src/view';
 import { route } from '@auwla/router';
 import { getActiveDataRuntime } from '@auwla/data';
 
@@ -1321,5 +1321,440 @@ describe('server views', () => {
     const stagView = await renderApp(serverModule.StaggeredApp, { mode: 'resolve', markers: true, text: false });
     expect(stagText.html).toContain('<p>A:fast</p><p>B:slow</p>');
     expect(stagText.html.replace(/<!--.*?-->/g, '')).toBe(stagView.html.replace(/<!--.*?-->/g, ''));
+  });
+
+  it('uses guarded createPrintedList for unresolved external lists beside $read waterfalls and falls back cleanly', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const dataMod = await import('@auwla/data');
+    const dataInternal = await import('@auwla/data/internal');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { $read } from '@auwla/data';
+      import { ROWS, step } from './external-data';
+      function Chain({ level, depth, prev }: { level: number; depth: number; prev: number }) {
+        const value = $read(step(level, prev));
+        return <section><span>{'L' + level + '=' + value}</span>{level < depth && <Chain level={level + 1} depth={depth} prev={value} />}</section>;
+      }
+      export function Page() {
+        return <div class="page"><ul>{ROWS.map(r => <li key={r.id}><span>{'#' + r.id}</span><em>{r.label}</em></li>)}</ul><Chain level={1} depth={3} prev={1} /></div>;
+      }
+    `;
+    const compiled = compileModules(
+      { './Page.tsx': source },
+      { entries: ['./Page.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./Page.tsx']!;
+
+    expect(compiled).toContain('plainSourceArray');
+    expect(compiled).toContain('createPrintedList');
+
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/export function /g, 'function ')
+      + '\nreturn { Page };';
+    const makeApp = (rows: unknown, stepFn: (level: number, prev: number) => Promise<number>) =>
+      new Function('_MD', '_data', '$read', 'ROWS', 'step', body)(
+        runtimeServer, dataInternal, dataMod.$read, rows, stepFn,
+      ) as { Page: ServerComponent };
+
+    const plainRows = [
+      { id: 1, label: 'Alpha <1>' },
+      { id: 2, label: 'Beta & Co' },
+    ];
+    const microStep = (level: number, prev: number) => Promise.resolve(prev * 5 + level);
+    const timedStep = (level: number, prev: number) =>
+      new Promise<number>((resolve) => setTimeout(() => resolve(prev * 5 + level), 1));
+    const microApp = makeApp(plainRows, microStep);
+    const timedApp = makeApp(plainRows, timedStep);
+
+    // Text fast path matches mounted view tier and remains isolated across 32 concurrent renders.
+    const expectedHtml = (await renderApp(timedApp.Page, { mode: 'resolve', markers: true, text: false })).html.replace(/<!--.*?-->/g, '');
+    const concurrent = await Promise.all(
+      Array.from({ length: 32 }, () => renderApp(microApp.Page, { mode: 'resolve', markers: true, text: true })),
+    );
+    for (const result of concurrent) {
+      expect(result.html.replace(/<!--.*?-->/g, '')).toBe(expectedHtml);
+    }
+    expect(expectedHtml).toContain('<li><span>#1</span><em>Alpha &lt;1&gt;</em></li>');
+    expect(expectedHtml).toContain('<span>L3=163</span>');
+
+    // Fallback: custom `.map` object must still invoke its custom `.map` method.
+    let customMapCalled = false;
+    const customList = {
+      map(fn: (item: { id: number; label: string }) => unknown) {
+        customMapCalled = true;
+        return [{ id: 9, label: 'Custom' }].map(fn);
+      },
+    };
+    const customApp = makeApp(customList, microStep);
+    const customRes = await renderApp(customApp.Page, { mode: 'resolve', markers: true, text: true });
+    expect(customMapCalled).toBe(true);
+    expect(customRes.html.replace(/<!--.*?-->/g, '')).toContain('<li><span>#9</span><em>Custom</em></li>');
+  });
+
+  it('matches mounted HTML across single-attribute classTag fast paths (HTML, boolean, ARIA, SVG, static attrs) and folded static cuts', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { ITEMS } from './external-data';
+      export function Page() {
+        return (
+          <div>
+            <ul class="static-folded">
+              {ITEMS.map((item) => (
+                <li key={item.id} class="row" data-kind="static">
+                  <span>{item.label}</span>
+                  <hr class="sep" />
+                </li>
+              ))}
+            </ul>
+            <ul class="attr-fast">
+              {ITEMS.map((item) => (
+                <li key={item.id} class="card" data-id={item.dataId}>
+                  <button class="btn" disabled={item.disabled}>{item.label}</button>
+                  <button aria-pressed={item.pressed}>Toggle</button>
+                  <a class="link" href={item.href}>Go</a>
+                </li>
+              ))}
+            </ul>
+            <svg viewBox="0 0 10 10">
+              {ITEMS.map((item) => (
+                <g key={item.id} class="node" aria-pressed={item.pressed}>
+                  <svg viewBox={item.vb}><text>{item.label}</text></svg>
+                </g>
+              ))}
+            </svg>
+            <section class="text-plan">
+              <a class="top-link" href={ITEMS[0].href}>{ITEMS[0].label}</a>
+              <button disabled={ITEMS[0].disabled}>Top</button>
+              <button aria-pressed={ITEMS[0].pressed}>TopAria</button>
+            </section>
+            <form onSubmit={() => {}}>
+              <button type="submit">Send</button>
+            </form>
+          </div>
+        );
+      }
+    `;
+    const compiled = compileModules(
+      { './AttrPage.tsx': source },
+      { entries: ['./AttrPage.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./AttrPage.tsx']!;
+
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/export function /g, 'function ')
+      + '\nreturn { Page };';
+
+    const items = [
+      { id: 1, label: 'Num & clean', dataId: 42, disabled: true, pressed: true, href: '/items/1', vb: '0 0 10 10' },
+      { id: 2, label: 'False / empty', dataId: 0, disabled: false, pressed: false, href: '', vb: '' },
+      { id: 3, label: 'Null / undef', dataId: null, disabled: undefined, pressed: undefined, href: null, vb: null },
+      { id: 4, label: 'Escaped', dataId: 'a & "b" <c>', disabled: '', pressed: 'mixed', href: '/q?a=1&b="2"', vb: '0 0 20 "30"' },
+    ];
+    const App = new Function('_MD', 'ITEMS', body)(runtimeServer, items) as { Page: ServerComponent };
+
+    for (const markers of [false, true]) {
+      const mounted = await renderApp(App.Page, { mode: 'resolve', markers, text: false });
+      const text = await renderApp(App.Page, { mode: 'resolve', markers, text: true });
+      if (!markers) {
+        expect(text.html).toBe(mounted.html);
+        expect(text.html).toContain('<form>');
+      } else {
+        expect(text.html.replace(/<!--.*?-->/g, '')).toBe(mounted.html.replace(/<!--.*?-->/g, ''));
+        expect(text.html).toContain('<form method="dialog">');
+        expect(mounted.html).toContain('<form method="dialog">');
+      }
+    }
+  });
+
+  it('isolates cached attrTag plans when structurally identical templates bind different attributes', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { ITEMS } from './external-data';
+      function HrefLink({ value, label }: { value: string; label: string }) {
+        return <a href={value}>{label}</a>;
+      }
+      function TitleLink({ value, label }: { value: string; label: string }) {
+        return <a title={value}>{label}</a>;
+      }
+      export function Page() {
+        return (
+          <div>
+            <ul class="hrefs">
+              {ITEMS.map((item) => (
+                <li key={item.id}><a href={item.href}>{item.label}</a></li>
+              ))}
+            </ul>
+            <ul class="titles">
+              {ITEMS.map((item) => (
+                <li key={item.id}><a title={item.title}>{item.label}</a></li>
+              ))}
+            </ul>
+            <section class="components">
+              <HrefLink value={ITEMS[0].href} label={ITEMS[0].label} />
+              <TitleLink value={ITEMS[0].title} label={ITEMS[0].label} />
+            </section>
+          </div>
+        );
+      }
+    `;
+    const compiled = compileModules(
+      { './SharedAttrPage.tsx': source },
+      { entries: ['./SharedAttrPage.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./SharedAttrPage.tsx']!;
+
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/export function /g, 'function ')
+      + '\nreturn { Page };';
+
+    const items = [
+      { id: 1, href: '/first', title: 'first title', label: 'First' },
+      { id: 2, href: '/second', title: 'second title', label: 'Second' },
+    ];
+    const App = new Function('_MD', 'ITEMS', body)(runtimeServer, items) as { Page: ServerComponent };
+
+    for (const markers of [false, true]) {
+      const mounted = await renderApp(App.Page, { mode: 'resolve', markers, text: false });
+      const text = await renderApp(App.Page, { mode: 'resolve', markers, text: true });
+      const expectedVisible =
+        '<div>'
+        + '<ul class="hrefs"><li><a href="/first">First</a></li><li><a href="/second">Second</a></li></ul>'
+        + '<ul class="titles"><li><a title="first title">First</a></li><li><a title="second title">Second</a></li></ul>'
+        + '<section class="components"><a href="/first">First</a><a title="first title">First</a></section>'
+        + '</div>';
+      expect(mounted.html.replace(/<!--.*?-->/g, '')).toBe(expectedVisible);
+      expect(text.html.replace(/<!--.*?-->/g, '')).toBe(expectedVisible);
+    }
+  });
+
+  it('writes true and false in an opening tag as the browser does: a word where HTML has one', () => {
+    const written = (attribute: string, value: boolean, namespace = HTML_NAMESPACE) =>
+      writeAttrTag(buildAttrTagPlan('p', namespace, [], attribute, ''), value);
+
+    expect(written('spellcheck', false)).toBe('<p spellcheck="false">');
+    expect(written('translate', false)).toBe('<p translate="no">');
+    expect(written('translate', true)).toBe('<p translate="yes">');
+    expect(written('aria-hidden', false)).toBe('<p aria-hidden="false">');
+    expect(written('hidden', true)).toBe('<p hidden>');
+    expect(written('hidden', false)).toBe('<p>');
+    expect(written('hidden', true, SVG_NAMESPACE)).toBe('<p hidden="true">');
+  });
+
+  it('renders self-recursive leaf row components identically across mounted and text SSR tiers', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { NODES } from './external-data';
+      interface TreeNode { id: number; label: string; children: TreeNode[]; }
+      function CondTree({ node, depth }: { node: TreeNode; depth: number }) {
+        return (
+          <li data-id={node.id} data-depth={depth} class={node.children.length === 0 ? 'leaf' : 'container'}>
+            <span>{node.label}</span>
+            {node.children.length > 0 && <ul>{node.children.map((n) => <CondTree key={n.id} node={n} depth={depth + 1} />)}</ul>}
+          </li>
+        );
+      }
+      function DirectTree({ node }: { node: TreeNode }) {
+        return (
+          <li data-id={node.id}>
+            <span>{node.label}</span>
+            <ul>{node.children.map((n) => <DirectTree key={n.id} node={n} />)}</ul>
+          </li>
+        );
+      }
+      export function Page() {
+        return (
+          <div>
+            <ul class="cond">{NODES.map((n) => <CondTree key={n.id} node={n} depth={0} />)}</ul>
+            <ul class="direct">{NODES.map((n) => <DirectTree key={n.id} node={n} />)}</ul>
+          </div>
+        );
+      }
+    `;
+    const compiled = compileModules(
+      { './RecursiveTreePage.tsx': source },
+      { entries: ['./RecursiveTreePage.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./RecursiveTreePage.tsx']!;
+    expect(compiled).toContain('_CondTree_row');
+    expect(compiled).toContain('_DirectTree_row');
+
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/export function /g, 'function ')
+      + '\nreturn { Page };';
+    const nodes = [
+      { id: 1, label: 'root', children: [{ id: 2, label: 'a', children: [] }, { id: 3, label: 'b', children: [{ id: 4, label: 'c', children: [] }] }] },
+      { id: 5, label: 'leaf', children: [] },
+    ];
+    const App = new Function('_MD', 'NODES', body)(runtimeServer, nodes) as { Page: ServerComponent };
+
+    for (const markers of [false, true]) {
+      const mounted = await renderApp(App.Page, { mode: 'resolve', markers, text: false });
+      const text = await renderApp(App.Page, { mode: 'resolve', markers, text: true });
+      if (!markers) {
+        expect(text.html).toBe(mounted.html);
+      } else {
+        expect(text.html.replace(/<!--.*?-->/g, '')).toBe(mounted.html.replace(/<!--.*?-->/g, ''));
+      }
+      expect(text.html).toContain('data-depth="2"');
+      expect(text.html).toContain('class="container"');
+      expect(text.html).toContain('class="leaf"');
+    }
+  });
+
+  it('disposes transient child $fetch sources on mid-render branch unmount during text SSR', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const dataMod = await import('@auwla/data');
+    const dataInternal = await import('@auwla/data/internal');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { $fetch, $track } from '@auwla/data';
+      function SlowChild() {
+        const never = $fetch<string>('/api/never');
+        return <p>{never}</p>;
+      }
+      export function Page() {
+        const flag = $fetch<{ show: boolean }>('/api/flag');
+        const show = $track(flag).pending ? true : flag.show;
+        return <main>{show ? <SlowChild /> : <span>done</span>}</main>;
+      }
+    `;
+    const compiled = compileModules(
+      { './TransientUnmount.tsx': source },
+      { entries: ['./TransientUnmount.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./TransientUnmount.tsx']!;
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/export function /g, 'function ')
+      + '\nreturn { Page };';
+    const App = new Function('_MD', '_data', '$fetch', '$track', body)(
+      runtimeServer,
+      dataInternal,
+      dataMod.$fetch,
+      dataMod.$track,
+    ) as { Page: ServerComponent };
+
+    let neverStarted = false;
+    let neverAborted = false;
+    const customFetch: typeof fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/flag')) {
+        return new Promise((resolve) => {
+          setTimeout(() => resolve(new Response(JSON.stringify({ show: false }), {
+            headers: { 'content-type': 'application/json' },
+          })), 5);
+        });
+      }
+      neverStarted = true;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          neverAborted = true;
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    };
+
+    const result = await renderApp(App.Page, {
+      mode: 'resolve',
+      text: true,
+      timeout: 500,
+      fetch: customFetch,
+    });
+    expect(neverStarted).toBe(true);
+    expect(result.settlement.status).toBe('complete');
+    expect(neverAborted).toBe(true);
+    expect(result.html.replace(/<!--.*?-->/g, '')).toBe('<main><span>done</span></main>');
+  });
+
+  it('preserves reverse-registration cleanup order when a text SSR component mixes $fetch and $cleanup', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const dataMod = await import('@auwla/data');
+    const dataInternal = await import('@auwla/data/internal');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { $fetch, $track } from '@auwla/data';
+      function FetchThenCleanup() {
+        const never = $fetch<string>('/api/never-1');
+        $cleanup(() => log('cleanup-after'));
+        return <p>{never}</p>;
+      }
+      function InterleavedCleanup() {
+        $cleanup(() => log('cleanup-before'));
+        const never = $fetch<string>('/api/never-2');
+        $cleanup(() => log('cleanup-after'));
+        return <p>{never}</p>;
+      }
+      export function Page1() {
+        const flag = $fetch<{ show: boolean }>('/api/flag');
+        const show = $track(flag).pending ? true : flag.show;
+        return <main>{show ? <FetchThenCleanup /> : <span>done1</span>}</main>;
+      }
+      export function Page2() {
+        const flag = $fetch<{ show: boolean }>('/api/flag');
+        const show = $track(flag).pending ? true : flag.show;
+        return <main>{show ? <InterleavedCleanup /> : <span>done2</span>}</main>;
+      }
+    `;
+    const compiled = compileModules(
+      { './CleanupOrder.tsx': source },
+      { entries: ['./CleanupOrder.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./CleanupOrder.tsx']!;
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/^export /gm, '')
+      + '\nreturn { Page1, Page2 };';
+
+    const events: string[] = [];
+    const App = new Function('_MD', '_data', '$fetch', '$track', 'log', body)(
+      runtimeServer,
+      dataInternal,
+      dataMod.$fetch,
+      dataMod.$track,
+      (e: string) => events.push(e),
+    ) as { Page1: ServerComponent; Page2: ServerComponent };
+
+    const makeFetch = (): typeof fetch => (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/flag')) {
+        return new Promise((resolve) => {
+          setTimeout(() => resolve(new Response(JSON.stringify({ show: false }), {
+            headers: { 'content-type': 'application/json' },
+          })), 5);
+        });
+      }
+      events.push('fetch-start');
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          events.push('fetch-abort');
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    };
+
+    events.length = 0;
+    const r1 = await renderApp(App.Page1, { mode: 'resolve', text: true, timeout: 500, fetch: makeFetch() });
+    expect(r1.settlement.status).toBe('complete');
+    expect(r1.html.replace(/<!--.*?-->/g, '')).toBe('<main><span>done1</span></main>');
+    expect(events).toEqual(['fetch-start', 'cleanup-after', 'fetch-abort']);
+
+    events.length = 0;
+    const r2 = await renderApp(App.Page2, { mode: 'resolve', text: true, timeout: 500, fetch: makeFetch() });
+    expect(r2.settlement.status).toBe('complete');
+    expect(r2.html.replace(/<!--.*?-->/g, '')).toBe('<main><span>done2</span></main>');
+    expect(events).toEqual(['fetch-start', 'cleanup-after', 'fetch-abort', 'cleanup-before']);
   });
 });

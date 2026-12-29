@@ -949,12 +949,37 @@ function isPlain(object: object, proto: unknown): boolean {
   return (proto === objectProto || proto === arrayProto) && !ArrayBuffer.isView(object);
 }
 
+/** `readSnapshot` for a plain object or array, which is most of them: how long it gets is known, so it is made at once. */
+function readPlainSnapshot(object: object, proto: unknown): unknown[] {
+  const keys = Reflect.ownKeys(object);
+  const count = keys.length;
+  const result = new Array<unknown>(4 + count * 5);
+  result[0] = object;
+  result[1] = proto;
+  result[2] = PLAIN;
+  result[3] = count;
+  for (let index = 0, at = 4; index < count; index++, at += 5) {
+    const key = keys[index]!;
+    const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
+    result[at] = key;
+    result[at + 1] = descriptor.enumerable;
+    result[at + 2] = descriptor.configurable;
+    if ('value' in descriptor) {
+      result[at + 3] = descriptor.writable;
+      result[at + 4] = descriptor.value;
+    } else {
+      result[at + 3] = descriptor.get;
+      result[at + 4] = descriptor.set;
+    }
+  }
+  return result;
+}
+
 function readSnapshot(object: object): unknown[] {
   const proto = Object.getPrototypeOf(object);
+  if (isPlain(object, proto)) return readPlainSnapshot(object, proto);
   const result: unknown[] = [object, proto];
-  if (isPlain(object, proto)) {
-    result.push(PLAIN);
-  } else if (object instanceof Map) {
+  if (object instanceof Map) {
     result.push('map', object.size);
     Map.prototype.forEach.call(object, (value: unknown, key: unknown) => result.push(key, value));
   } else if (object instanceof Set) {

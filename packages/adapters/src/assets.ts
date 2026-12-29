@@ -4,7 +4,7 @@ export interface AssetOptions {
   readonly assetsDir?: string;
 }
 
-const mimeTypes: Readonly<Record<string, string>> = {
+export const mimeTypes: Readonly<Record<string, string>> = {
   js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8',
   css: 'text/css; charset=utf-8', json: 'application/json; charset=utf-8',
   map: 'application/json; charset=utf-8', webmanifest: 'application/manifest+json; charset=utf-8',
@@ -23,7 +23,7 @@ export interface ResolvedAsset {
   readonly compressed: { readonly br?: string; readonly gzip?: string };
 }
 
-const PLAIN_PATH = /^https?:\/\/[^/?#\\]+(\/(?!\.)[\w-]*(?:[/.][\w-]+)*\/?)(?:\?[^#]*)?$/;
+export const PLAIN_PATH = /^https?:\/\/[^/?#\\]+(\/(?!\.)[\w-]*(?:[/.][\w-]+)*\/?)(?:\?[^#]*)?$/;
 
 /** Only serve files declared by the build; HTML is always application-owned. */
 export function assetResolver(options: AssetOptions) {
@@ -67,8 +67,11 @@ export interface OpenedAsset {
 }
 
 /** The encodings the request accepts, in our order of preference, that a copy exists for. */
-function acceptedEncoding(request: Request, compressed: ResolvedAsset['compressed']): 'br' | 'gzip' | undefined {
-  const accepted = (request.headers.get('accept-encoding') ?? '').split(',').map((part) => {
+export function acceptedEncoding(request: Request, compressed: ResolvedAsset['compressed']): 'br' | 'gzip' | undefined {
+  if (compressed.br === undefined && compressed.gzip === undefined) return undefined;
+  const header = request.headers.get('accept-encoding');
+  if (header === null || header === '') return undefined;
+  const accepted = header.split(',').map((part) => {
     const [name = '', ...parameters] = part.trim().split(';').map((piece) => piece.trim());
     const quality = parameters.find((parameter) => parameter.startsWith('q='));
     return { name: name.toLowerCase(), refused: quality !== undefined && Number(quality.slice(2)) === 0 };
@@ -80,7 +83,7 @@ function acceptedEncoding(request: Request, compressed: ResolvedAsset['compresse
 }
 
 /** `bytes=start-end`, `bytes=start-` or `bytes=-suffix`; several ranges are served whole. */
-function requestedRange(header: string, size: number): { start: number; end: number } | 'unsatisfiable' | undefined {
+export function requestedRange(header: string, size: number): { start: number; end: number } | 'unsatisfiable' | undefined {
   const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   if (match === null) return undefined;
   const [, first = '', last = ''] = match;
@@ -101,7 +104,7 @@ function requestedRange(header: string, size: number): { start: number; end: num
 }
 
 /** Whether `If-None-Match` names this ETag, or `*`. Weak comparison, as for GET. */
-function notModified(request: Request, etag: string): boolean {
+export function notModified(request: Request, etag: string): boolean {
   const header = request.headers.get('if-none-match');
   if (header === null) return false;
   const opaque = (tag: string) => tag.trim().replace(/^W\//, '');

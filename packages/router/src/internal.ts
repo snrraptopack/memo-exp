@@ -2,7 +2,7 @@ import { whileApplicationMounted } from '@auwla/runtime';
 import type { CoreRouteRuntime } from './runtime';
 import { enableGeneralNavigation } from './general-navigation';
 import { enableRouteSnapshots } from './snapshot-controls';
-import { readRouteRegion, trackRouteRead } from './route-reads';
+import { readRouteRegion, readRouteSwitch, trackRouteRead } from './route-reads';
 import { createPreparedRouteMatcher, type PreparedRouteEntry } from './prepared-matcher';
 import { ownParamNames } from './path';
 import {
@@ -44,6 +44,14 @@ export const route = activeRoute;
  */
 export function routeRegion(id: string): string | null {
   return readRouteRegion(getActiveRouteRuntime(), id);
+}
+
+/**
+ * The active index (or sorted indices, or `-1`) in a compiled run of sibling route regions,
+ * tracked as one read (`route-reads.ts`).
+ */
+export function routeSwitch(table: ReadonlyMap<string, number>): number | readonly number[] {
+  return readRouteSwitch(getActiveRouteRuntime(), table);
 }
 
 /**

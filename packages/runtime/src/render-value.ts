@@ -9,7 +9,7 @@ import type { createWriteBatch } from './write-batch';
 import { readListLength, type RowOperations } from './list-values';
 import { placeRows } from './list-order';
 import { createRetainedListIndex, identityOf, type Identity, type RetainedListIndex } from './list-index';
-import { takeVerified } from './list-map';
+import { peekVerified, takeVerified } from './list-map';
 import { RenderValue, type CapturedRender } from './render-capture';
 import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import type { MountedPage } from './content-region';
@@ -91,7 +91,7 @@ export interface PrintedProgram {
     text: (value: unknown) => string,
     element: (k: number) => PrintedElement,
     markers: boolean,
-    classTag?: (k: number, value: unknown, nextStatic: number) => string,
+    classTag?: (k: number, value: unknown, nextStatic: number, attrName?: string) => string,
     offset?: number,
   ): string;
 }
@@ -417,14 +417,36 @@ export function valueBranch(
 ): CondBranchFactory {
   return () => {
     const text = document.createTextNode('');
-    const fragment = document.createDocumentFragment();
-    fragment.appendChild(text);
-    const slot = createValueSlot(text, { id, batch, entity, namespace });
-    slot.write(read());
+    let slot: ValueSlot | null = null;
+    let owner: RenderOwner | null = null;
+    let current = read();
+    let root: Node = text;
+    if (current !== null && typeof current === 'object') {
+      const fragment = document.createDocumentFragment();
+      fragment.appendChild(text);
+      root = fragment;
+      owner = { id, batch, entity, namespace };
+      slot = childSlot(null, text, current, owner, false);
+      slot?.write(current);
+    } else {
+      childSlot(null, text, current, owner as unknown as RenderOwner, false);
+    }
     return {
-      nodes: [fragment],
-      update() { slot.write(read()); },
-      dispose() { slot.dispose(); },
+      nodes: [root],
+      update() {
+        const next = read();
+        if (slot === null && next === current && (next === null || typeof next !== 'object')) return;
+        current = next;
+        if (slot === null && (next === null || typeof next !== 'object')) {
+          setTextData(text, next);
+          return;
+        }
+        if (owner === null) owner = { id, batch, entity, namespace };
+        (slot = childSlot(slot, text, next, owner, false))?.write(next);
+      },
+      dispose() {
+        slot = disposeSlot(slot);
+      },
     };
   };
 }
@@ -580,6 +602,7 @@ function createSlot(
   let currentValue: unknown;
   let entry: RenderEntry | null = null;
   let rows: Row[] | null = null;
+  let rowsUniqueBounded = false;
   let rowIndex: RetainedListIndex<Row> | null = null;
   let rowOperations: RowOperations<Row> | null = null;
   /** Which rows exist, where the renderer says so (`list-window.ts`), and what the rows show, for the ones made later. */
@@ -606,6 +629,7 @@ function createSlot(
     entry = null;
     page = null;
     rows = null;
+    rowsUniqueBounded = false;
     currentProgram = null;
     currentKey = undefined;
     currentValue = undefined;
@@ -810,8 +834,172 @@ function createSlot(
     }
   }
 
+  function tryFastWriteList(items: readonly unknown[], writing: number): boolean {
+    // Where the renderer says which rows exist (`view`), some of them were never made.
+    if (!rowsUniqueBounded || view !== null || rows === null || rows.length === 0) return false;
+    const previous = rows;
+    const prevLen = previous.length;
+    const length = readListLength(items);
+    if (writing !== revision) return true;
+    if (length === 0) return false;
+
+    if (length === prevLen) {
+      // Same-length in-place fast path: skip verified rows and update changed ones
+      // directly without building RetainedListIndex / ListPass / mountRows arrays.
+      let dirty: { index: number; item: unknown; captured: CapturedRender }[] | null = null;
+      let verifiedIndices: number[] | null = null;
+      let verifiedCaptures: CapturedRender[] | null = null;
+      for (let i = 0; i < length; i++) {
+        if (!(i in items)) return writing !== revision;
+        if (writing !== revision) return true;
+        const item = items[i];
+        if (writing !== revision) return true;
+        const row = previous[i]!;
+        const captured = capturedOf(item);
+        if (captured === undefined || !captured.bounded) return false;
+        if (item === row.value && peekVerified(item as object, captured)) {
+          if (verifiedIndices === null) {
+            verifiedIndices = [];
+            verifiedCaptures = [];
+          }
+          verifiedIndices.push(i);
+          verifiedCaptures!.push(captured);
+          continue;
+        }
+        const identity = identityOf(captured.key, i);
+        if (writing !== revision) return true;
+        if (identity !== row.identity) return false;
+        const old = capturedOf(row.value)!;
+        if (old.program !== captured.program || !Object.is(old.key, captured.key)) return false;
+        (dirty ??= []).push({ index: i, item, captured });
+      }
+      if (verifiedIndices !== null) {
+        for (let k = 0; k < verifiedIndices.length; k++) {
+          takeVerified(previous[verifiedIndices[k]!]!.value as object, verifiedCaptures![k]);
+        }
+      }
+      if (dirty !== null) {
+        for (let k = 0; k < dirty.length && writing === revision; k++) {
+          const entry = dirty[k]!;
+          const row = previous[entry.index]!;
+          row.entry!.update(entry.captured.values);
+          if (writing !== revision) return true;
+          row.value = entry.item;
+        }
+      }
+      return true;
+    }
+
+    // Pure removal / pure insertion fast path via verified unchanged prefix + suffix.
+    const minLen = length < prevLen ? length : prevLen;
+    let prefix = 0;
+    while (prefix < minLen) {
+      if (!(prefix in items)) return writing !== revision;
+      if (writing !== revision) return true;
+      const item = items[prefix];
+      if (writing !== revision) return true;
+      const row = previous[prefix]!;
+      if (item !== row.value) break;
+      const captured = capturedOf(item);
+      if (captured === undefined || !captured.bounded || !peekVerified(item as object, captured)) break;
+      prefix++;
+    }
+    let suffix = 0;
+    while (prefix + suffix < minLen) {
+      const nextIdx = length - 1 - suffix;
+      const prevIdx = prevLen - 1 - suffix;
+      if (!(nextIdx in items)) return writing !== revision;
+      if (writing !== revision) return true;
+      const item = items[nextIdx];
+      if (writing !== revision) return true;
+      const row = previous[prevIdx]!;
+      if (item !== row.value) break;
+      const captured = capturedOf(item);
+      if (captured === undefined || !captured.bounded || !peekVerified(item as object, captured)) break;
+      suffix++;
+    }
+
+    if (length < prevLen && prefix + suffix === length) {
+      // Consume verified marks on kept prefix + suffix rows.
+      for (let i = 0; i < prefix; i++) takeVerified(previous[i]!.value as object);
+      const removeEnd = prevLen - suffix;
+      for (let i = removeEnd; i < prevLen; i++) takeVerified(previous[i]!.value as object);
+      const next = new Array<Row>(length);
+      for (let i = 0; i < prefix; i++) next[i] = previous[i]!;
+      for (let i = 0; i < suffix; i++) next[prefix + i] = previous[removeEnd + i]!;
+      rows = next;
+      rowIndex?.clear();
+      for (let i = prefix; i < removeEnd && writing === revision; i++) {
+        removeRow(previous[i]!, text);
+      }
+      return true;
+    }
+
+    if (length > prevLen && prefix + suffix === prevLen) {
+      const insertCount = length - prevLen;
+      if (insertCount > 8) return false;
+      const insertedItems = new Array<unknown>(insertCount);
+      const insertedCaptures = new Array<CapturedRender>(insertCount);
+      const insertedIds = new Array<Identity>(insertCount);
+      for (let i = 0; i < insertCount; i++) {
+        const idx = prefix + i;
+        if (!(idx in items)) return writing !== revision;
+        if (writing !== revision) return true;
+        const item = items[idx];
+        if (writing !== revision) return true;
+        const captured = capturedOf(item);
+        if (captured === undefined || !captured.bounded) return false;
+        const id = identityOf(captured.key, idx);
+        if (writing !== revision) return true;
+        // Reject duplicates against existing rows or earlier inserted items.
+        for (let j = 0; j < prevLen; j++) {
+          if (previous[j]!.identity === id) return false;
+        }
+        for (let j = 0; j < i; j++) {
+          if (insertedIds[j] === id) return false;
+        }
+        insertedItems[i] = item;
+        insertedCaptures[i] = captured;
+        insertedIds[i] = id;
+      }
+      for (let i = 0; i < prefix; i++) takeVerified(previous[i]!.value as object);
+      for (let i = prefix; i < prevLen; i++) takeVerified(previous[i]!.value as object);
+      const before: Node = suffix === 0 ? text : rowStart(previous[prefix]!)!;
+      const parent = text.parentNode!;
+      const namespace = renderNamespace(parent, owner.namespace);
+      const destination = namespace === owner.namespace ? owner : { ...owner, namespace };
+      const insertedRows = new Array<Row>(insertCount);
+      for (let i = 0; i < insertCount; i++) {
+        const captured = insertedCaptures[i]!;
+        const mounted = mountShown(captured, destination, place);
+        if (writing !== revision) {
+          mounted.dispose();
+          for (let j = 0; j < i; j++) removeRow(insertedRows[j]!, text);
+          return true;
+        }
+        const row: Row = { identity: insertedIds[i]!, slot: null, text: null, entry: mounted, value: insertedItems[i] };
+        insertedRows[i] = row;
+        const nodes = mounted.nodes;
+        const curParent = text.parentNode!;
+        for (let n = 0; n < nodes.length; n++) curParent.insertBefore(nodes[n]!, before);
+      }
+      const next = new Array<Row>(length);
+      for (let i = 0; i < prefix; i++) next[i] = previous[i]!;
+      for (let i = 0; i < insertCount; i++) next[prefix + i] = insertedRows[i]!;
+      for (let i = 0; i < suffix; i++) next[prefix + insertCount + i] = previous[prefix + i]!;
+      rows = next;
+      rowIndex?.clear();
+      return true;
+    }
+
+    return false;
+  }
+
   function writeList(items: readonly unknown[]): void {
     const writing = revision;
+    if (rows !== null && indexed && scope === undefined && tryFastWriteList(items, writing)) {
+      return;
+    }
     if (rows === null && indexed && scope === undefined) {
       clear();
       open('aw:list');
@@ -854,6 +1042,22 @@ function createSlot(
       rowValues = view === null ? rowValues : freshValues;
       view?.fit(freshRows.length, null);
       if (allBounded) {
+        let unique = true;
+        let maxNum = -Infinity;
+        let seenIds: Set<Identity> | null = null;
+        for (let i = 0; i < freshRows.length; i++) {
+          const id = freshRows[i]!.identity;
+          if (typeof id === 'number' && id > maxNum) {
+            maxNum = id;
+          } else {
+            if (seenIds === null) {
+              seenIds = new Set();
+              for (let j = 0; j < i; j++) seenIds.add(freshRows[j]!.identity);
+            }
+            if (seenIds.has(id)) { unique = false; break; }
+            seenIds.add(id);
+          }
+        }
         const firstParent = text.parentNode!;
         const namespace = renderNamespace(firstParent, owner.namespace);
         const destination = namespace === owner.namespace ? owner : { ...owner, namespace };
@@ -873,9 +1077,11 @@ function createSlot(
           for (let n = 0; n < nodes.length; n++) parent.insertBefore(nodes[n]!, text);
           if (view !== null && i + 1 < freshRows.length && view.enough(nodes[0] ?? text)) break;
         }
+        rowsUniqueBounded = unique && writing === revision;
         if (writing === revision) tellShown();
         return;
       }
+      rowsUniqueBounded = false;
       mountRows(freshRows, freshValues, writing);
       if (writing === revision) tellShown();
       return;
@@ -999,6 +1205,19 @@ function createSlot(
     rows = next.rows;
     mountRows(rows, next.values, writing);
     if (writing === revision) tellShown();
+    if (writing === revision && indexed && scope === undefined && next.entries.length > 0) {
+      let ok = true;
+      for (let i = 0; i < next.entries.length; i++) {
+        const entry = next.entries[i]!;
+        if (entry.duplicate || entry.row.slot !== null || entry.row.entry === null) {
+          ok = false;
+          break;
+        }
+      }
+      rowsUniqueBounded = ok;
+    } else {
+      rowsUniqueBounded = false;
+    }
   }
 
   /**
@@ -1034,8 +1253,10 @@ function createSlot(
     const captured = capturedOf(value);
 
     if (captured === undefined) {
-      handToKeeper();
-      clear();
+      if (entry !== null || page !== null || rows !== null || openingAnchor !== null) {
+        handToKeeper();
+        clear();
+      }
       setTextData(text, value);
       currentValue = undefined;
       return;

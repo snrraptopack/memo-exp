@@ -15,6 +15,7 @@
 import {
   createApplicationRuntime,
   runWithApplicationRuntime,
+  runSyncInApplicationRuntime,
   unregisterSubtree,
   rootFactoryStore,
   resetScheduler,
@@ -51,11 +52,12 @@ import {
 } from '@auwla/data';
 import {
   Cancellation,
+  createRequestScopedDataRuntime,
   dataRuntimeWaits,
   followDataRuntimeSources,
-  markRequestDataRuntime,
   nextDataRuntimeSettlement,
   restoreServerForm,
+  runSyncWithLazyDataRuntime,
   runWithLazyDataRuntime,
   type LazyDataRuntime,
 } from '@auwla/data/internal';
@@ -86,6 +88,7 @@ export interface SessionTier {
 
 const DEFAULT_SETTLE_TIMEOUT = 5000;
 const NO_DATA: SerializedDataState = Object.freeze({ formatVersion: 1, sources: [] });
+const EMPTY_HEAD: readonly ServerHeadTag[] = Object.freeze([]);
 const SHELL: RenderSettlement = Object.freeze({ status: 'shell' });
 const NOOP_SCHEDULER = (): void => {};
 /** Rendering that keeps writing what it reads ends after this many (`MAX_ENTITY_RENDERS_PER_COMMIT`). */
@@ -145,11 +148,10 @@ export class RenderSession {
         // in-memory dispatch, or the caller's) resolves them against the request.
         // Without `baseURL: null` a process-wide `location`, from a DOM shim or
         // Deno's `--location`, would silently send them to another origin.
-        this._dataRuntime = createDataRuntime({
+        this._dataRuntime = createRequestScopedDataRuntime(() => createDataRuntime({
           baseURL: null,
           ...(this.options.fetch === undefined ? {} : { fetch: this.options.fetch }),
-        });
-        markRequestDataRuntime(this._dataRuntime);
+        }));
       }
       return this._dataRuntime;
     },
@@ -256,8 +258,11 @@ export class RenderSession {
     this.throwIfAborted();
     // Module state whose setup waits is built for this render before anything reads it
     // (`runtime/src/module-state.ts`): a component cannot stop to wait for it.
-    await prepareRequestModuleStates();
-    this.throwIfAborted();
+    const moduleStates = prepareRequestModuleStates();
+    if (moduleStates !== undefined) {
+      await moduleStates;
+      this.throwIfAborted();
+    }
     if (this._routeRuntime === null && this.options.basePath === undefined && !hasRequestRoutes()) {
       return;
     }
@@ -312,7 +317,8 @@ export class RenderSession {
    * settles while the page streams, reaches the browser's head once it arrives.
    */
   pageHead(): readonly ServerHeadTag[] {
-    return runWithApplicationRuntime(this.applicationRuntime, serverPageHead);
+    if (!this.applicationRuntime.state.extensions.has('aw:head')) return EMPTY_HEAD;
+    return runSyncInApplicationRuntime(this.applicationRuntime, serverPageHead);
   }
 
   mount(): Node {
@@ -343,7 +349,11 @@ export class RenderSession {
     if (this.initialDelivery !== undefined && this.initialDelivery.browser !== 'none') return null;
     const root = text === true ? { component, props: undefined } : { component: text.component, props: text.props() };
     const page = openTextPage(this.applicationRuntime, TEXT_PRINTER, this.markers, this.creations as TextNumbers | undefined);
-    this.textRoot = this.numbering(() => mountTextRoot(page, root.component, this.rootId, root.props));
+    this.textRoot = runSyncWithLazyDataRuntime(this.dataLazy, () =>
+      runSyncInApplicationRuntime(this.applicationRuntime, () =>
+        this.numbering(() => mountTextRoot(page, root.component, this.rootId, root.props)),
+      ),
+    );
     if (this.textRoot !== null) this.writeText();
     // A text view answers what the session and a region ask of a server's node.
     return this.textRoot as unknown as Node | null;
@@ -361,13 +371,15 @@ export class RenderSession {
 
   /** Writes the page again until no part of it is older than what it read. False when that never ends. */
   private writeText(): boolean {
-    return this.numbering(() => {
-      for (let pass = 0; pass < MAX_TEXT_PASSES; pass++) {
-        this.textRoot!.advance();
-        if (this.textRoot!.settled) return true;
-      }
-      return false;
-    });
+    return runSyncWithLazyDataRuntime(this.dataLazy, () =>
+      runSyncInApplicationRuntime(this.applicationRuntime, () => this.numbering(() => {
+        for (let pass = 0; pass < MAX_TEXT_PASSES; pass++) {
+          this.textRoot!.advance();
+          if (this.textRoot!.settled) return true;
+        }
+        return false;
+      })),
+    );
   }
 
   /**
@@ -523,7 +535,7 @@ export class RenderSession {
         unregisterSubtree(this.rootId)));
     }
     if (this.applicationRuntime.state.text !== undefined) {
-      attempt(() => runWithApplicationRuntime(this.applicationRuntime, () => endTextPage(this.textRoot)));
+      attempt(() => runSyncInApplicationRuntime(this.applicationRuntime, () => endTextPage(this.textRoot)));
     }
     attempt(() => this._routeRuntime?.dispose());
     // Before its data, whose readers would otherwise hear that it is gone.

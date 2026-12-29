@@ -560,7 +560,10 @@ export class RowComponents {
     const { names, runtime } = this;
     const name = names.fresh(`_${is.FunctionDeclaration(fn) && fn.id !== null ? fn.id.name : 'component'}_row`);
     // Registered before its sites are compiled, so a row that shows itself ends here.
-    const factory: RowFactory = { name, text: names.server ? names.fresh(`${name}Text`) : '', flat: 'null', positional, invalidates, disposes: false };
+    // A component with conditionals or nested row lists always requires disposal; pre-seeding
+    // `disposes` ensures recursive non-passthrough callers emit `dispose()` before `emitRow` finishes.
+    const mayDispose = component.sites.some((site) => site.kind === 'conditional' || (site.kind === 'text' && site.rows !== undefined));
+    const factory: RowFactory = { name, text: names.server ? names.fresh(`${name}Text`) : '', flat: 'null', positional, invalidates, disposes: mayDispose };
     factories.set(signature, factory);
     const props = param !== undefined && is.Identifier(param) ? param.name : names.fresh('_props');
     const fields = (param === undefined ? null : destructuredProps(param)) ?? [];

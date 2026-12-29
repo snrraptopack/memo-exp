@@ -66,6 +66,22 @@ export class TextScope {
   }
 }
 
+/** Consecutive region numbers reserved for a run of sibling route regions (`TextView.routeRun`). */
+export class TextRunScope {
+  constructor(
+    private readonly numbers: TextNumbers,
+    private readonly lead: Lead,
+    private readonly base: string,
+    private readonly prefix: string,
+    private readonly start: number,
+  ) {}
+
+  /** The scope for region `index` in the run, identical to the `index`-th call of `region()`. */
+  at(index: number): TextScope {
+    return new TextScope(this.numbers, this.lead, this.base, `${this.prefix}${this.start + index}`);
+  }
+}
+
 export class TextNumbers implements Creations {
   cloned = false;
   /** The row being built comes straight after another, until its first node takes its number. */
@@ -97,6 +113,15 @@ export class TextNumbers implements Creations {
     const count = this.count++;
     return inside ? new TextScope(this, '.', this.base + this.prefix, `${count}`)
       : new TextScope(this, this.lead, this.base, this.prefix + count);
+  }
+
+  /** Reserves `count` consecutive region numbers without allocating scopes for unmatched slots. */
+  reserveRun(inside: boolean, count: number): TextRunScope {
+    const start = this.count;
+    this.count += count;
+    return inside
+      ? new TextRunScope(this, '.', this.base + this.prefix, '', start)
+      : new TextRunScope(this, this.lead, this.base, this.prefix, start);
   }
 
   /** The place a leaf component's numbers start, taken with the `count` numbers it can need (`leaf`). */

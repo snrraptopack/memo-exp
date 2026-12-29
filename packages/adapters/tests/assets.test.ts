@@ -125,4 +125,45 @@ describe.each([['bun', bunAssets], ['node', nodeAssets]] as const)('%s productio
       }
     } finally { await rm(directory, { recursive: true, force: true }); }
   });
+
+  it('evicts deleted unhashed files from cache, isolates repeated buffer reads, and streams files > 2 MiB', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'auwla-assets-cache-'));
+    try {
+      await writeFile(join(directory, 'poster.svg'), '<svg>v1</svg>');
+      const large = new Uint8Array(2 * 1024 * 1024 + 64);
+      large.fill(65); // 'A'
+      large[0] = 66; // 'B'
+      large[large.length - 1] = 90; // 'Z'
+      await writeFile(join(directory, 'big.bin'), large);
+
+      const assets = createAssets(pathToFileURL(directory + '/'), { files: ['poster.svg', 'big.bin'] });
+
+      // Repeated reads of cached small file must not mutate or detach the cached buffer.
+      const r1 = (await assets(new Request('http://localhost/poster.svg')))!;
+      const b1 = new Uint8Array(await r1.arrayBuffer());
+      b1[0] = 0;
+      const r2 = (await assets(new Request('http://localhost/poster.svg')))!;
+      expect(await r2.text()).toBe('<svg>v1</svg>');
+
+      // Deleting an unhashed file on disk must return 404 (not stale cached bytes).
+      await rm(join(directory, 'poster.svg'));
+      const gone = (await assets(new Request('http://localhost/poster.svg')))!;
+      expect(gone.status).toBe(404);
+      const goneHead = (await assets(new Request('http://localhost/poster.svg', { method: 'HEAD' })))!;
+      expect(goneHead.status).toBe(404);
+      expect(await goneHead.text()).toBe('');
+
+      // Large file (> 2 MiB) streams cleanly for whole and range requests.
+      const big = (await assets(new Request('http://localhost/big.bin')))!;
+      expect(big.status).toBe(200);
+      expect(Number(big.headers.get('content-length'))).toBe(large.length);
+      const bigBytes = new Uint8Array(await big.arrayBuffer());
+      expect(bigBytes[0]).toBe(66);
+      expect(bigBytes[bigBytes.length - 1]).toBe(90);
+
+      const slice = (await assets(new Request('http://localhost/big.bin', { headers: { range: 'bytes=0-3' } })))!;
+      expect(slice.status).toBe(206);
+      expect(await slice.text()).toBe('BAAA');
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
 });

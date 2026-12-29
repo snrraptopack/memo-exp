@@ -35,11 +35,17 @@ describe('real TypeScript 7.1 LSP checking, hover, rename, and completion for @e
       '  let query = "";',
       '  let clicks = 0;',
       '  let input: HTMLInputElement | undefined;',
+      '  function onPicked(ev: CustomEvent<string>) {',
+      '    query = ev.detail;',
+      '  }',
       '  return (',
-      '    <section>',
+      '    <section @swatch-picked={onPicked($event as CustomEvent<string>)}>',
+      '      <div @swatch-picked.prevent={(ev) => { query = (ev as CustomEvent<string>).detail; }} />',
+      '      <div @swatch-picked=onPicked />',
       '      <input ref={input} @input={query = $event.currentTarget.value} />',
       '      <input @input.debounce(200)={(ev) => { query = ev.currentTarget.value; }} />',
       '      <button @click.prevent={(ev) => { clicks += ev.clientX; }}>"Go"</button>',
+      '      <button @click.prevent.debounce(100)={clicks++}>"Debounced"</button>',
       '      <button @click.requireAuth.confirmAction("ok").debounce(100)={clicks++}>"Confirm"</button>',
       '      <SearchBox @search.debounce(200)={(q) => { query = q; }} />',
       '      <p>"{query}:{clicks}"</p>',
@@ -159,6 +165,17 @@ describe('real TypeScript 7.1 LSP checking, hover, rename, and completion for @e
         const missingArgErrors = await server.diagnostics(uri);
         expect(missingArgErrors.some((item: Diagnostic) => Number(item.code) === 18080)).toBe(false);
         expect(missingArgErrors.some((item: Diagnostic) => String(item.message).includes('JPX1016'))).toBe(true);
+
+        // 8. Non-hyphenated misspelled DOM event names (`@clcik`) are still rejected by TypeScript.
+        const typoSource = [
+          'export function App() {',
+          '  let count = 0;',
+          '  return <button @clcik={count++}>"Go"</button>;',
+          '}',
+        ].join('\n');
+        await server.show(uri, typoSource);
+        const typoErrors = await server.diagnostics(uri);
+        expect(typoErrors.some((item: Diagnostic) => Number(item.code) === 2322)).toBe(true);
       },
     );
   }, 30000);

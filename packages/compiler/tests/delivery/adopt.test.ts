@@ -640,3 +640,53 @@ it('leaves an untouched select alone, and keeps a changed one', async () => {
   mounted = mount('root', App as never);
   expect(host.querySelector('p')!.textContent).toBe('m:0');
 });
+
+it('adopts a server-rendered recursive leaf tree component in both text and view tiers without mismatch', async () => {
+  const { App } = await load('recursive-tree', `
+    interface TreeNode { id: number; label: string; children: TreeNode[]; }
+    function TreeItem({ node }: { node: TreeNode }) {
+      return (
+        <li data-id={node.id} class={node.children.length === 0 ? 'leaf' : 'container'}>
+          <span>{node.label}</span>
+          {node.children.length > 0 && <ul>{node.children.map((n) => <TreeItem key={n.id} node={n} />)}</ul>}
+        </li>
+      );
+    }
+    export function App() {
+      let nodes: TreeNode[] = [
+        { id: 1, label: 'root', children: [{ id: 2, label: 'a', children: [] }, { id: 3, label: 'b', children: [] }] },
+        { id: 4, label: 'end', children: [] },
+      ];
+      return (
+        <main>
+          <ul class="tree">{nodes.map((n) => <TreeItem key={n.id} node={n} />)}</ul>
+          <button id="rev" onClick={() => { nodes = [...nodes].reverse(); }}>rev</button>
+        </main>
+      );
+    }
+  `);
+  for (const text of [true, false]) {
+    const result = await render(serverOf(App), { mode: 'resolve', markers: true, text });
+    const host = document.createElement('div');
+    host.id = 'root';
+    host.innerHTML = result.html;
+    document.body.append(host);
+    const before = ['li[data-id="1"]', 'li[data-id="2"]', 'li[data-id="3"]', 'li[data-id="4"]']
+      .map((sel) => host.querySelector(sel));
+    const errors: unknown[] = [];
+    setScheduler((run) => run());
+    mounted = mount('root', App as never, { onHydrateError: (error) => { errors.push(error); } });
+    expect(errors).toEqual([]);
+    expect(host.querySelector('li[data-id="1"]')).toBe(before[0]);
+    expect(host.querySelector('li[data-id="2"]')).toBe(before[1]);
+    expect(host.querySelector('li[data-id="3"]')).toBe(before[2]);
+    expect(host.querySelector('li[data-id="4"]')).toBe(before[3]);
+    host.querySelector('#rev')!.dispatchEvent(new Event('click'));
+    const top = host.querySelectorAll('ul.tree > li');
+    expect(top[0]).toBe(before[3]);
+    expect(top[1]).toBe(before[0]);
+    mounted.unmount();
+    mounted = undefined;
+    host.remove();
+  }
+});

@@ -279,15 +279,23 @@ function fitElementAttributes(element: Element, rawAttributes: readonly string[]
   const attrs = rawAttributes === 0 ? EMPTY_ATTRS : rawAttributes;
   const expectedCount = attrs.length >>> 1;
   if (existingLength === expectedCount) {
-    let exact = true;
-    for (let index = 0; index < expectedCount; index++) {
-      const attr = existing[index]!;
-      if (attr.name !== attrs[index * 2] || attr.value !== attrs[index * 2 + 1]) {
-        exact = false;
-        break;
+    if (expectedCount === 0) return;
+    if (expectedCount === 1) {
+      const name = attrs[0]!;
+      const value = attrs[1]!;
+      if (name === 'class' && value !== '' && (element as HTMLElement).className === value) return;
+      if (element.getAttribute(name) === value) return;
+    } else {
+      let exact = true;
+      for (let index = 0; index < expectedCount; index++) {
+        const attr = existing[index]!;
+        if (attr.name !== attrs[index * 2] || attr.value !== attrs[index * 2 + 1]) {
+          exact = false;
+          break;
+        }
       }
+      if (exact) return;
     }
-    if (exact) return;
   }
   for (let index = existingLength - 1; index >= 0; index--) {
     const name = existing[index]!.name;
@@ -301,6 +309,22 @@ function fitElementAttributes(element: Element, rawAttributes: readonly string[]
     const value = attrs[index + 1]!;
     if (element.getAttribute(name) !== value) element.setAttribute(name, value);
   }
+}
+
+function skipPooledNodes(
+  element: Element,
+  child: ChildNode | null,
+  pooled: ReadonlySet<Node> | undefined,
+  beforeDetach: ((node: Node) => void) | undefined,
+  stopAtElement: boolean,
+): ChildNode | null {
+  while (child !== null && ((stopAtElement && child.nodeType !== 1) || pooled?.has(child) === true)) {
+    const next = child.nextSibling;
+    if (pooled?.has(child) === true) beforeDetach?.(child);
+    element.removeChild(child);
+    child = next;
+  }
+  return child;
 }
 
 /**
@@ -344,18 +368,10 @@ function fitTemplate(
   const inner = tag === 'foreignObject' ? 'html' : own;
   let document: Document | null = null;
   let child = element.firstChild;
-  const skipPooled = (stopAtElement: boolean): void => {
-    while (child !== null && ((stopAtElement && child.nodeType !== 1) || pooled?.has(child) === true)) {
-      const next = child.nextSibling;
-      if (pooled?.has(child) === true) beforeDetach?.(child);
-      element.removeChild(child);
-      child = next;
-    }
-  };
   for (let index = 2; index < template.length; index++) {
     const expected = template[index] as TemplateNode;
     if (expected !== null && typeof expected !== 'string') {
-      skipPooled(true);
+      child = skipPooledNodes(element, child, pooled, beforeDetach, true);
       if (tag === 'table' && child !== null) child = withoutImpliedWrapper(child as Element, expected[0]);
       if (child === null || !fitTemplate(child, expected, inner, creations, at)) return false;
       child = child.nextSibling;
@@ -371,7 +387,7 @@ function fitTemplate(
         return true;
       }
     }
-    if (pooled !== undefined) skipPooled(false);
+    if (pooled !== undefined) child = skipPooledNodes(element, child, pooled, beforeDetach, false);
     if (expected === null) {
       if (child !== null && child.nodeType === 8) {
         if ((child as Comment).data !== '') (child as Comment).data = '';
@@ -538,6 +554,137 @@ export function collectCreations(
         if (target.parentNode === parent) parent.removeChild(target);
       }
     }
+  }
+}
+
+interface SiblingMarkerState {
+  last: string;
+  rowPrefix: string;
+  rowIndex: number;
+  rowSuffix: string;
+}
+
+/**
+ * In-place creation collector using `document.createTreeWalker(..., SHOW_COMMENT)`.
+ * Skips every non-comment node in native C++ instead of crossing the DOM bridge
+ * for thousands of elements and text nodes that hold no markers.
+ */
+function collectCreationsInPlace(
+  document: Document,
+  parent: Node,
+  open: Node,
+  end: Node,
+  pool: Map<string, Node>,
+  pooled: Set<Node>,
+): void {
+  const walker = document.createTreeWalker(parent, 128 /* NodeFilter.SHOW_COMMENT */);
+  walker.currentNode = open;
+
+  const pooledBases = new Map<Node, string>();
+  let skippedPages: Set<Node> | null = null;
+  let parentStates: Map<Node, SiblingMarkerState> | null = null;
+  let lastParent: Node | null = null;
+  let last = '';
+  let rowPrefix = '';
+  let rowIndex = -1;
+  let rowSuffix = '';
+  const commentsToRemove: Comment[] = [];
+
+  for (let current = walker.nextNode(); current !== null && current !== end; current = walker.nextNode()) {
+    const comment = current as Comment;
+    if (pooled.has(comment)) continue;
+    const commentParent = comment.parentNode;
+    if (commentParent === null) continue;
+
+    if (skippedPages !== null) {
+      let insideSkipped = false;
+      for (let ancestor: Node | null = commentParent; ancestor !== null && ancestor !== parent; ancestor = ancestor.parentNode) {
+        if (skippedPages.has(ancestor)) {
+          insideSkipped = true;
+          break;
+        }
+      }
+      if (insideSkipped) continue;
+    }
+
+    if (commentParent !== lastParent) {
+      if (lastParent !== null && last !== '') {
+        (parentStates ??= new Map()).set(lastParent, { last, rowPrefix, rowIndex, rowSuffix });
+      }
+      const saved = parentStates?.get(commentParent);
+      if (saved !== undefined) {
+        last = saved.last;
+        rowPrefix = saved.rowPrefix;
+        rowIndex = saved.rowIndex;
+        rowSuffix = saved.rowSuffix;
+      } else {
+        last = '';
+        rowPrefix = '';
+        rowIndex = -1;
+        rowSuffix = '';
+      }
+      lastParent = commentParent;
+    }
+
+    const data = comment.data;
+    let id: string | null = null;
+    let endMark = '';
+    if (data === '.') {
+      if (rowIndex >= 0) {
+        id = rowPrefix + (++rowIndex) + rowSuffix;
+      } else {
+        const m = NEXT_ROW.exec(last);
+        if (m !== null) {
+          rowPrefix = last.slice(0, m.index + 1);
+          rowIndex = Number(m[1]) + 1;
+          rowSuffix = m[2]!;
+          id = rowPrefix + rowIndex + rowSuffix;
+        } else {
+          id = last;
+        }
+      }
+    } else {
+      rowIndex = -1;
+      const m = NUMBER.exec(data);
+      if (m !== null) {
+        let base = '';
+        if (m[1] !== '[') {
+          for (let ancestor: Node | null = commentParent; ancestor !== null && ancestor !== parent; ancestor = ancestor.parentNode) {
+            const found = pooledBases.get(ancestor);
+            if (found !== undefined) {
+              base = found;
+              break;
+            }
+          }
+        }
+        id = base + m[2]! + (/[a-z]\d*$/.test(m[2]!) ? ':0' : '') + m[3]!;
+        endMark = m[4]!;
+      }
+    }
+
+    if (id !== null) {
+      last = id;
+      const page = isPageAnchor(comment.previousSibling);
+      commentsToRemove.push(comment);
+      const stop = commentParent === parent ? end : null;
+      const next = comment.nextSibling;
+      if (endMark !== '/' && next !== null && next !== stop) {
+        const created = withoutParsedWrapper(commentParent, next, endMark === '');
+        pooled.add(created);
+        pool.set(id, created);
+        if (page) {
+          (skippedPages ??= new Set()).add(created);
+        } else if (created.firstChild !== null) {
+          const colon = id.lastIndexOf(':');
+          pooledBases.set(created, colon === -1 ? '' : id.slice(0, colon + 1));
+        }
+      }
+    }
+  }
+
+  for (let index = commentsToRemove.length - 1; index >= 0; index--) {
+    const comment = commentsToRemove[index]!;
+    comment.parentNode?.removeChild(comment);
   }
 }
 
@@ -767,8 +914,18 @@ export function adoptRoot<T>(
 
   const pool = new Map<string, Node>();
   const pooled = inPlace ? new Set<Node>() : undefined;
-  collectCreations(open.nextSibling, end, pool, '', pooled);
   const parent = open.parentNode!;
+  if (
+    pooled !== undefined
+    && open.nodeType === 8
+    && end.nodeType === 8
+    && end.parentNode === parent
+    && typeof document.createTreeWalker === 'function'
+  ) {
+    collectCreationsInPlace(document, parent, open, end, pool, pooled);
+  } else {
+    collectCreations(open.nextSibling, end, pool, '', pooled);
+  }
   for (let node: Node | null = open; node !== null;) {
     const next: Node | null = node === end ? null : node.nextSibling;
     if (pooled === undefined || !pooled.has(node)) {

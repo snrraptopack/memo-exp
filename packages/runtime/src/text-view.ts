@@ -20,7 +20,7 @@ import { captureBuildScope, createBuildScope, type BuildFrame, type BuildScope }
 import { cleanupOwners } from './cleanup';
 import { beginTextRead, endTextRead, followReads, pauseReads, resumeReads, textReads, type Computation, type TextReads } from './computation';
 import { bindEventPipes, createPropsCell, disposeEventPipes, sameProps, type EventPipeHandle, type PropsCell } from './components';
-import { NEXT_ROW, TextScope, WHOLE_NUMBER, type Position, type TextNumbers } from './text-numbers';
+import { NEXT_ROW, TextRunScope, TextScope, WHOLE_NUMBER, type Position, type TextNumbers } from './text-numbers';
 import { pageStyles } from './content-region';
 import { patchDomProps } from './dom-props';
 import {
@@ -81,7 +81,7 @@ export interface TextPlan {
   /** A fresh record of the element at hole `k`, which the browser's setters write. */
   element(k: number): TextElement;
   /** The start tag of an element whose only attribute is a class, with the HTML after it. */
-  classTag(k: number, value: unknown, nextStatic: number): string;
+  classTag(k: number, value: unknown, nextStatic: number, attrName?: string): string;
   /** The namespace content at hole `k` is created in (`ServerView.n`). */
   n(k: number, inherited: 'html' | 'svg' | undefined): 'html' | 'svg';
   /** Whether hole `k` is in one of the template's elements, and not at its top. */
@@ -172,8 +172,8 @@ export interface TextPage {
   again: boolean;
   /** The components made for suspended content that is not shown yet, to end when it crashes. */
   made: ComponentView[] | null;
-  /** Active component setup/derivation wait collector (`ComponentView.build`). */
-  onWait: ((check: () => boolean) => void) | null;
+  /** Active component setup/derivation wait receiver (`ComponentView.build`). */
+  waitReceiver: { addWait(check: () => boolean): void } | null;
 }
 
 /** Writes the page of `runtime` as text from here on. */
@@ -181,7 +181,7 @@ export function openTextPage(
   runtime: ApplicationRuntime, printer: TextPrinter, markers: boolean, numbers: TextNumbers | undefined,
 ): TextPage {
   const { state } = runtime;
-  return state.text = { printer, markers, state, tracking: textReads(), numbers, round: 0, opened: 0, nested: 0, clock: 0, writer: null, reads: null, again: false, made: null, onWait: null };
+  return state.text = { printer, markers, state, tracking: textReads(), numbers, round: 0, opened: 0, nested: 0, clock: 0, writer: null, reads: null, again: false, made: null, waitReceiver: null };
 }
 
 /** The root component as a text view, or null when the component has no text program. */
@@ -1065,7 +1065,7 @@ class SuspendEntry implements TextEntry {
   private attempt(): string | null {
     const { page } = this;
     const around = page.made;
-    const prevOnWait = page.onWait;
+    const prevWaitReceiver = page.waitReceiver;
     const made: ComponentView[] = page.made = [];
     // No frame of the content's is used again.
     const restore = captureBuildScope(false);
@@ -1079,7 +1079,7 @@ class SuspendEntry implements TextEntry {
       return null;
     } finally {
       page.made = around;
-      page.onWait = prevOnWait;
+      page.waitReceiver = prevWaitReceiver;
     }
   }
 
@@ -1325,6 +1325,16 @@ class TextSite {
   }
 }
 
+/** A run of consecutive sibling route regions (`compiler/src/core/emit/text.ts`). */
+class RouteRunSlot {
+  active = -1;
+  slot: TextSlot | null = null;
+  guard: TextSite | null = null;
+  multi: Map<number, { readonly slot: TextSlot; readonly guard: TextSite }> | null = null;
+
+  constructor(readonly scope: TextRunScope | undefined) {}
+}
+
 /** A conditional: which branch it shows. */
 class TextCond {
   readonly scope: TextScope | undefined;
@@ -1361,6 +1371,7 @@ export class TextView extends TextNode {
   private number: string | undefined = undefined;
   private owned: TextPlan | null = null;
   private slots: (TextSlot | PlainSlot | undefined)[] | null = null;
+  private routeRuns: (RouteRunSlot | undefined)[] | null = null;
   private conds: (TextCond | undefined)[] | null = null;
   private fused: (ViewRegion[] | undefined)[] | null = null;
   /** Views its entry shows itself (`SuspendEntry`), to end with it. */
@@ -1506,7 +1517,7 @@ export class TextView extends TextNode {
    */
   calls(): TextSite {
     if (this.flatActive) {
-      const pool = this.scratchSites ??= [];
+      const pool = this.scratchSites!;
       const index = this.scratchCount++;
       return pool[index] ??= new TextSite();
     }
@@ -1514,7 +1525,8 @@ export class TextView extends TextNode {
   }
 
   override gave<T>(site: TextSite, value: T): T {
-    site.gave(value);
+    site.value = value;
+    site.known = true;
     if (!this.flatActive) {
       (this.left ??= new Left()).sites.push(site);
     }
@@ -1537,6 +1549,7 @@ export class TextView extends TextNode {
     this.left = null;
     this.from = from;
     this.scratchCount = 0;
+    this.scratchSites ??= [];
     this.flatActive = true;
     let html: string | null;
     try {
@@ -1661,6 +1674,98 @@ export class TextView extends TextNode {
     }
     const content = this.place(k, value, indexed);
     return content === '' ? this.tail : content + this.tail;
+  }
+
+  /**
+   * A run of `count` consecutive sibling route regions starting at hole `k`
+   * (`compiler/src/core/emit/text.ts`). Only the matched index(es) allocate a slot and evaluate
+   * their component, while reserving all `count` creation numbers so hydration matches the browser.
+   */
+  routeRun(
+    k: number,
+    count: number,
+    matched: number | readonly number[],
+    render: (index: number) => unknown,
+    changed?: (index: number) => unknown,
+  ): string {
+    const runs = this.routeRuns ??= [];
+    let run = runs[k];
+    if (run === undefined) {
+      run = runs[k] = new RouteRunSlot(this.page.numbers?.reserveRun(this.inside(k), count));
+    }
+    if (typeof matched === 'number') {
+      if (run.multi !== null) {
+        for (const entry of run.multi.values()) {
+          this.dropChild(entry.slot);
+          this.dropRows(entry.slot);
+        }
+        run.multi = null;
+      }
+      if (matched < 0) {
+        if (run.slot !== null) {
+          this.dropChild(run.slot);
+          this.dropRows(run.slot);
+          run.slot = null;
+          run.guard = null;
+          run.active = -1;
+        }
+        return '';
+      }
+      if (run.active !== matched) {
+        if (run.slot !== null) {
+          this.dropChild(run.slot);
+          this.dropRows(run.slot);
+        }
+        run.active = matched;
+        run.slot = new TextSlot(run.scope?.at(matched));
+        run.guard = new TextSite();
+      }
+      const value = this.evalGuarded(run.guard!, changed === undefined ? false : changed(matched), () => render(matched));
+      const content = this.placeIn(k, run.slot!, value, false);
+      return content === '' ? this.tail : content + this.tail;
+    }
+    // Multiple sibling routes matched simultaneously (e.g. custom resolver).
+    if (run.slot !== null) {
+      this.dropChild(run.slot);
+      this.dropRows(run.slot);
+      run.slot = null;
+      run.guard = null;
+      run.active = -1;
+    }
+    const activeSet = new Set(matched);
+    const multi = run.multi ??= new Map();
+    for (const [index, entry] of multi) {
+      if (!activeSet.has(index)) {
+        this.dropChild(entry.slot);
+        this.dropRows(entry.slot);
+        multi.delete(index);
+      }
+    }
+    let html = '';
+    for (let i = 0; i < matched.length; i++) {
+      const index = matched[i]!;
+      let entry = multi.get(index);
+      if (entry === undefined) {
+        entry = { slot: new TextSlot(run.scope?.at(index)), guard: new TextSite() };
+        multi.set(index, entry);
+      }
+      const value = this.evalGuarded(entry.guard, changed === undefined ? false : changed(index), () => render(index));
+      const content = this.placeIn(k, entry.slot, value, false);
+      html += content === '' ? this.tail : content + this.tail;
+    }
+    return html;
+  }
+
+  private evalGuarded(site: TextSite, changed: unknown, compute: () => unknown): unknown {
+    const { page } = this;
+    if (site.known && !changed && !(site.frame !== null && site.frame.changed())) {
+      this.reuse(site);
+      return site.value;
+    }
+    site.begin(page);
+    const value = compute();
+    site.end(page, value);
+    return value;
   }
 
   /** The same for a site that is the template's root `index`. */
@@ -1855,7 +1960,7 @@ export class TextView extends TextNode {
    */
   private placeList(k: number, slot: TextSlot, list: object, indexed: boolean): string | null {
     const time = mutationTime();
-    if (slot.list === list && slot.time === time) {
+    if (slot.list === list && (slot.time === time || FlatRenderList.of(list) !== undefined)) {
       const html = slot.written === null ? slot.html : slot.written.again();
       if (html !== null) return html;
     }
@@ -2158,23 +2263,19 @@ export class TextView extends TextNode {
       const { scope } = slot;
       const items = listOf(given, from);
       const namespace = this.within(k);
-      const owner = ownerIn(this.owner, namespace);
       if (flat !== null && plan === null) {
         plan = page.printer.plan(flat.template, flat.svg ? 'svg' : namespace);
         suffix = `${plan.roots[0]!}-->`;
       }
 
       const kept = slot.rows === null ? null : new KeptRows(slot.rows);
-      const rows: TextRow[] = [];
       const head = scope?.first('r');
-      // The index of the row just written, when it holds no instance (`NEXT_ROW`).
+      const length = readListLength(items);
+      let startIndex = 0;
       let last = -1;
       let html = '';
-      const length = readListLength(items);
-      const numbers = slot.rows === null || scope === undefined ? null : new RowNumbers(slot.rows, scope, '', length);
-      let startIndex = 0;
-      // Fast path for fresh flat-printed row lists (the common SSR initial render): hoists
-      // `flatActive` + try/finally outside the loop instead of calling `flatly()` per row.
+      let rows: TextRow[] | null = null;
+      let owner: RenderOwner | null = null;
       if (flat !== null && kept === null && capture === null && length > 0) {
         const flatRow = flat as FlatRow;
         const flatPlan = plan!;
@@ -2186,24 +2287,39 @@ export class TextView extends TextNode {
         this.left = null;
         this.from = 0;
         this.scratchCount = 0;
+        this.scratchSites ??= [];
         this.flatActive = true;
         try {
-          for (let index = 0; index < length; index++) {
-            if (!from && !(index in items)) continue;
-            const item = items[index];
-            const itemKey = key === null ? undefined : key(item, index);
-            bailedIdentity = convertsItself(itemKey) ? identityOf(itemKey, index) : undefined;
-            if (this.scratchCount !== 0) this.scratchCount = 0;
-            const written = flatRow.print(flatPlan, item, index);
-            if (written === null) {
-              startIndex = index;
-              bailedItemKey = itemKey;
-              bailed = true;
-              break;
-            }
-            if (head === undefined) {
+          if (head === undefined) {
+            for (let index = 0; index < length; index++) {
+              if (!from && !(index in items)) continue;
+              const item = items[index];
+              const itemKey = key === null ? undefined : key(item, index);
+              bailedIdentity = convertsItself(itemKey) ? identityOf(itemKey, index) : undefined;
+              this.scratchCount = 0;
+              const written = flatRow.print(flatPlan, item, index);
+              if (written === null) {
+                startIndex = index;
+                bailedItemKey = itemKey;
+                bailed = true;
+                break;
+              }
               html += written;
-            } else {
+            }
+          } else {
+            for (let index = 0; index < length; index++) {
+              if (!from && !(index in items)) continue;
+              const item = items[index];
+              const itemKey = key === null ? undefined : key(item, index);
+              bailedIdentity = convertsItself(itemKey) ? identityOf(itemKey, index) : undefined;
+              this.scratchCount = 0;
+              const written = flatRow.print(flatPlan, item, index);
+              if (written === null) {
+                startIndex = index;
+                bailedItemKey = itemKey;
+                bailed = true;
+                break;
+              }
               html += (last === index - 1 && last !== -1 && oneNode ? NEXT_ROW : `${head}${index}${suffix}`) + written;
               last = oneNode ? index : -1;
               wroteFlat = true;
@@ -2227,12 +2343,14 @@ export class TextView extends TextNode {
             pool[i] = new TextSite();
           }
         }
+        owner = ownerIn(this.owner, namespace);
+        rows = [];
         const item = items[startIndex];
         const values = [item, startIndex];
         const reads = pauseReads(page.tracking);
         const { opened, nested } = page;
         const left = this.left;
-        const make = () => new ProgramEntry(program!, values, owner, page, left);
+        const make = () => new ProgramEntry(program!, values, owner!, page, left);
         const entry = scope === undefined ? make() : scope.build(`r${startIndex}`, make, last !== -1 && last === startIndex - 1);
         const row: TextRow = { identity: bailedIdentity ?? identityOf(bailedItemKey, startIndex), number: startIndex, program: null, entry };
         page.nested = nested + page.opened - opened;
@@ -2243,6 +2361,9 @@ export class TextView extends TextNode {
         rows.push(row);
         startIndex++;
       }
+      if (rows === null) rows = [];
+      if (owner === null) owner = ownerIn(this.owner, namespace);
+      const numbers = slot.rows === null || scope === undefined ? null : new RowNumbers(slot.rows, scope, '', length);
       for (let index = startIndex; index < length; index++) {
         if (!from && !(index in items)) continue;
         const item = items[index];
@@ -2350,12 +2471,19 @@ export class TextView extends TextNode {
   }
 
   finish(errors: unknown[]): void {
-    const { slots, conds, fused, held, kids } = this;
+    const { slots, routeRuns, conds, fused, held, kids } = this;
     if (this.ended) return;
     this.ended = true;
     this.release();
     if (slots !== null) {
       for (const slot of slots) if (slot instanceof TextSlot) endSlot(slot, errors);
+    }
+    if (routeRuns !== null) {
+      for (const run of routeRuns) {
+        if (run === undefined) continue;
+        if (run.slot !== null) endSlot(run.slot, errors);
+        if (run.multi !== null) for (const entry of run.multi.values()) endSlot(entry.slot, errors);
+      }
     }
     endKids(kids, errors);
     if (conds !== null) for (const cond of conds) cond?.branch?.finish(errors);
@@ -2372,6 +2500,7 @@ export class TextView extends TextNode {
     this.html = '';
     this.again = nothing;
     this.slots = null;
+    this.routeRuns = null;
     this.kids = null;
     this.conds = null;
     this.fused = null;
@@ -2421,7 +2550,7 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   private openedAt = 0;
   private waiting: (() => boolean)[] | null = null;
   private waitAdded = 0;
-  private prevOnWait: ((check: () => boolean) => void) | null = null;
+  private prevWaitReceiver: { addWait(check: () => boolean): void } | null = null;
 
   constructor(
     readonly id: string, readonly parent: string | null, page: TextPage, readonly namespace: 'html' | 'svg' | undefined,
@@ -2498,22 +2627,24 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
     return this.edited;
   }
 
+  addWait(check: () => boolean): void {
+    this.waitAdded++;
+    (this.waiting ??= []).push(check);
+  }
+
   private build(): void {
     this.building = true;
     this.openedAt = this.page.opened;
     this.waitAdded = 0;
-    this.prevOnWait = this.page.onWait;
-    this.page.onWait = (check) => {
-      this.waitAdded++;
-      (this.waiting ??= []).push(check);
-    };
+    this.prevWaitReceiver = this.page.waitReceiver;
+    this.page.waitReceiver = this;
   }
 
   /** Prints: from here on a write of its state, from a child or a site, makes it out of date. */
   write(print: () => string): void {
     this.building = false;
-    this.page.onWait = this.prevOnWait;
-    this.prevOnWait = null;
+    this.page.waitReceiver = this.prevWaitReceiver;
+    this.prevWaitReceiver = null;
     if (this.page.opened - this.openedAt > this.waitAdded) this.waited = true;
     if (this.waiting !== null) {
       let keep = 0;
@@ -2537,8 +2668,8 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   /** A component with nothing to evaluate. */
   fixed(html: string): void {
     this.building = false;
-    this.page.onWait = this.prevOnWait;
-    this.prevOnWait = null;
+    this.page.waitReceiver = this.prevWaitReceiver;
+    this.prevWaitReceiver = null;
     this.html = html;
   }
 
@@ -2555,7 +2686,7 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
   override release(): void {
     super.release();
     this.waiting = null;
-    this.prevOnWait = null;
+    this.prevWaitReceiver = null;
   }
 
   override finish(errors: unknown[]): void {

@@ -114,17 +114,19 @@ export function resolveModuleSource<T>(ref: ModuleSourceRef): ResolvedValue<T> {
   return instance;
 }
 
+const moduleSourceRefs = new WeakSet<object>();
+let hasModuleSourceRefs = false;
+
 export function isModuleSourceRef(value: unknown): value is ModuleSourceRef {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { __awModuleSource?: boolean }).__awModuleSource === true
-  );
+  return hasModuleSourceRefs && typeof value === 'object' && value !== null && moduleSourceRefs.has(value);
 }
 
 /** Compiled form of an authored module-scope declaration. */
 export function sourceRef(key: string): ModuleSourceRef {
-  return { __awModuleSource: true, key };
+  const ref: ModuleSourceRef = { __awModuleSource: true, key };
+  hasModuleSourceRefs = true;
+  moduleSourceRefs.add(ref);
+  return ref;
 }
 
 /** Compiler-proved requests without body inputs share the same fetch engine. */
