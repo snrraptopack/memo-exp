@@ -469,6 +469,53 @@ let debounceMs = 300;
 <button @click.log("clicked row", item.id)={open(item)}>"Open"</button>
 ```
 
+#### Dispatching and listening to custom DOM events
+
+Pair `.emit("my-event", detail)` on a child element with a matching `@my-event`
+listener on any ancestor. Use **hyphenated names** (like `item-selected` or
+`swatch-picked`) for custom DOM events:
+
+```tsx
+type Swatch = { name: string; hex: string };
+
+export function ThemePicker() {
+  let picked = 'None';
+
+  function handleSwatch(event: CustomEvent<Swatch>) {
+    picked = `${event.detail.name} (${event.detail.hex})`;
+  }
+
+  return (
+    <section @swatch-picked=handleSwatch>
+      <p>"Selected: {picked}"</p>
+
+      // Modifier-only emit — dispatches a bubbling CustomEvent up to <section>
+      <button @click.emit("swatch-picked", { name: 'Indigo', hex: '#4f46e5' })>
+        "Indigo"
+      </button>
+      <button @click.emit("swatch-picked", { name: 'Emerald', hex: '#059669' })>
+        "Emerald"
+      </button>
+    </section>
+  );
+}
+```
+
+You can also read `$event` inline or chain modifiers on a custom event listener:
+
+```tsx
+// Inline expression with `$event` (typed as `Event`)
+<section @swatch-picked={handleSwatch($event as CustomEvent<Swatch>)}>...</section>
+
+// Chained with modifiers
+<section @swatch-picked.debounce(150)={(e) => handleSwatch(e as CustomEvent<Swatch>)}>...</section>
+```
+
+> **Why hyphenated names?** Auwla's JSX types recognize any hyphenated custom
+> event (`@*-*` / `on*-*`) and type `$event` as `Event` (accepting `CustomEvent<T>`
+> handlers directly), while keeping single-word names strict so typos like
+> `@clcik` are still caught by TypeScript.
+
 ---
 
 ## Multiple listeners, `bind`, and `ref`
