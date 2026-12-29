@@ -129,7 +129,7 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
         }
         device.isDark = isDark
         // The style sheets first, so an app that hears of it sees them already changed.
-        page.updateColorScheme(isDark ? .dark : .light)
+        page.update(isDark ? .dark : .light)
         tellDevice()
     }
 
