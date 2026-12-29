@@ -15,6 +15,13 @@ const report = new Promise((resolve) => {
   handIn = resolve;
 });
 
+/** One that scripts may not read, one with a comma in it, and one that is over, with its date written the old way. */
+const COOKIES = [
+  'session=abc; Path=/; HttpOnly',
+  'theme=dark, light; Path=/',
+  'gone=1; Path=/; Expires=Thursday, 01-Jan-70 00:00:00 GMT',
+];
+
 /** The answers, by path. */
 const ROUTES = {
   'POST /report': async (request, response) => {
@@ -42,7 +49,8 @@ const ROUTES = {
     response.end(Buffer.from(body).reverse());
   },
   'GET /stream': async (request, response) => {
-    response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    // The iPhone keeps the first 512 bytes of plain text back, to see whether it is that, unless the server says it is.
+    response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
     for (const part of ['one\n', 'two\n', 'three\n']) {
       response.write(part);
       await delay(400);
@@ -70,7 +78,7 @@ const ROUTES = {
     response.end('late');
   },
   'GET /cookies': (request, response) => {
-    response.setHeader('set-cookie', ['session=abc; Path=/; HttpOnly', 'theme=dark, light; Path=/']);
+    response.setHeader('set-cookie', COOKIES);
     response.setHeader('x-many', ['a', 'b']);
     response.writeHead(200);
     response.end();
@@ -172,7 +180,7 @@ function expectedReport(origin) {
     refused: 'TypeError',
     refusedSocket: ['error', 'close 1006'],
     headers: {
-      cookies: ['session=abc; Path=/; HttpOnly', 'theme=dark, light; Path=/'],
+      cookies: COOKIES,
       joined: 'a, b',
     },
     redirects: {

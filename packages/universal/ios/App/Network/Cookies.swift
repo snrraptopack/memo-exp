@@ -2,8 +2,10 @@ import Foundation
 
 /**
  * The app's cookies, which a browser would keep for the page: what each server sets, sent back with later requests and
- * sockets to it. So signing in works as it does on the web. The iPhone knows which server a cookie goes back to, and keeps
- * those with a lifetime in a file. It is `Cookies.java` on Android, and `desktop/cookies.js` on the desktop.
+ * sockets to it. So signing in works as it does on the web. Which server a cookie goes back to, and until when, is in
+ * `Cookie.swift`. It is `Cookies.java` on Android, and `desktop/cookies.js` on the desktop.
+ *
+ * A cookie with a lifetime is kept in a file. One without lasts until the app is closed, as it does until a browser is.
  *
  * The page reads and writes them with `document.cookie`, except those marked `HttpOnly`, which it is never given.
  */
@@ -11,37 +13,49 @@ final class Cookies {
     /** What the page may read has changed: the cookies as JSON, and the number of the page's last write that is in them. */
     var onChange: ((_ readable: String, _ written: Int) -> Void)?
 
-    private let jar = HTTPCookieStorage.shared
+    /** Every cookie, the oldest first. */
+    private var all: [Cookie]
+
+    private let file = AppFile("cookies.json")
 
     /** The page writes from the screen's thread, and answers come on the network's. */
     private let lock = NSLock()
 
-    /** The number of the page's last write that the jar has. */
+    /** The number of the page's last write that is in `all`. */
     private var written = 0
 
     init() {
-        jar.cookieAcceptPolicy = .always
+        // Without a file, or with one that cannot be read, the person signs in again.
+        all = file.read([Cookie].self) ?? []
     }
 
     // ---- For the network -------------------------------------------------------------------
 
-    /** The `Cookie` header of a request or a socket to `url`. */
+    /** The `Cookie` header of a request or a socket to `url`: `a=1; b=2`. None when none go to it. */
     func header(for url: URL) -> String? {
         lock.lock()
         defer { lock.unlock() }
-        // The most specific path first, as servers expect where two cookies share a name.
-        let sent = (jar.cookies(for: asKept(url)) ?? []).sorted { $0.path.count > $1.path.count }
-        return HTTPCookie.requestHeaderFields(with: sent)["Cookie"]
+        guard let address = CookieAddress(url) else {
+            return nil
+        }
+        // The most specific path first, as servers expect where two cookies share a name. Then the oldest.
+        let going = all.enumerated().filter { !$0.element.isOver && $0.element.goes(to: address) }.sorted { one, other in
+            let (length, others) = (one.element.path.count, other.element.path.count)
+            return length == others ? one.offset < other.offset : length > others
+        }
+        return going.isEmpty ? nil : going.map { "\($0.element.name)=\($0.element.value)" }.joined(separator: "; ")
     }
 
     /** Keep the cookies that `response` set. */
     func keep(from response: HTTPURLResponse) {
-        guard let url = response.url, let set = response.value(forHTTPHeaderField: "Set-Cookie") else {
+        guard let address = response.url.flatMap(CookieAddress.init),
+              let set = response.value(forHTTPHeaderField: "Set-Cookie")
+        else {
             return
         }
         lock.lock()
         defer { lock.unlock() }
-        take(Self.apart(set).compactMap { parse($0, at: url) })
+        add(Self.apart(set).compactMap { Cookie($0, from: address) })
     }
 
     /**
@@ -53,35 +67,9 @@ final class Cookies {
         return marked.components(separatedBy: "\n")
     }
 
-    /** The cookie that `text` sets for the server at `url`, unless it is one for another server. */
-    private func parse(_ text: String, at url: URL) -> HTTPCookie? {
-        let cookie = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": text], for: asKept(url)).first
-        return cookie.flatMap { belongs($0, to: url) ? $0 : nil }
-    }
-
-    /**
-     * `url` as the jar looks it up. It knows no sockets. And a server on the Mac being developed on is trusted as much as
-     * HTTPS, as in a browser, so it gets the cookies marked `Secure` too.
-     */
-    private func asKept(_ url: URL) -> URL {
-        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else {
-            return url
-        }
-        let isSafe = parts.scheme == "https" || parts.scheme == "wss" || ["localhost", "127.0.0.1"].contains(parts.host)
-        parts.scheme = isSafe ? "https" : "http"
-        return parts.url ?? url
-    }
-
-    /** Whether the server at `url` may set `cookie`: for itself, or for the domain it is in. */
-    private func belongs(_ cookie: HTTPCookie, to url: URL) -> Bool {
-        let host = url.host?.lowercased() ?? ""
-        let domain = ownDomain(cookie)
-        return host == domain || host.hasSuffix(".\(domain)")
-    }
-
     // ---- For the page (`lynx/saved/document-cookie.ts`) ------------------------------------
 
-    /** The cookies the page's scripts may read, as JSON (`desktop/cookie-rules.d.ts`, `Cookie`). */
+    /** The cookies the page's scripts may read, as JSON. */
     func readable() -> String {
         lock.lock()
         defer { lock.unlock() }
@@ -96,68 +84,43 @@ final class Cookies {
         lock.lock()
         defer { lock.unlock() }
         written = number
-        guard let url = URL(string: address), let cookie = parse(text, at: url),
-              !cookie.isHTTPOnly, !same(as: cookie).contains(where: \.isHTTPOnly)
+        guard let from = URL(string: address).flatMap(CookieAddress.init), let cookie = Cookie(text, from: from),
+              !cookie.httpOnly, !all.contains(where: { $0.httpOnly && $0.isSame(as: cookie) })
         else {
             // The page has shown it since, and must hear that it is not there.
             onChange?(readableNow(), written)
             return
         }
-        take([cookie])
+        add([cookie])
     }
 
     private func readableNow() -> String {
-        let found: [[String: Any]] = (jar.cookies ?? []).filter { !$0.isHTTPOnly && !isOver($0) }.map { cookie in
-            [
-                "name": cookie.name,
-                "value": cookie.value,
-                "domain": ownDomain(cookie),
-                "ownHostOnly": !cookie.domain.hasPrefix("."),
-                "path": cookie.path,
-                "secure": cookie.isSecure,
-                "httpOnly": false,
-                // Null for one that lasts until the app is closed.
-                "expires": cookie.expiresDate.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull(),
-            ]
-        }
-        guard let data = try? JSONSerialization.data(withJSONObject: found) else {
-            return "[]"
-        }
-        return String(decoding: data, as: UTF8.self)
+        let readable = all.filter { !$0.httpOnly && !$0.isOver }
+        return (try? JSONEncoder().encode(readable)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
     }
 
     // ---- The jar ---------------------------------------------------------------------------
 
     /** Keep `cookies`, each in the place of the one before it. */
-    private func take(_ cookies: [HTTPCookie]) {
+    private func add(_ cookies: [Cookie]) {
+        guard !cookies.isEmpty else {
+            return
+        }
         var readableChanged = false
         for cookie in cookies {
-            let before = same(as: cookie)
-            readableChanged = readableChanged || !cookie.isHTTPOnly || before.contains { !$0.isHTTPOnly }
-            before.forEach(jar.deleteCookie)
-            // One that is over already is how a server, or the page, removes a cookie.
-            if !isOver(cookie) {
-                jar.setCookie(cookie)
+            if let place = all.firstIndex(where: { $0.isSame(as: cookie) }) {
+                readableChanged = readableChanged || !cookie.httpOnly || !all[place].httpOnly
+                all[place] = cookie
+            } else {
+                readableChanged = readableChanged || !cookie.httpOnly
+                all.append(cookie)
             }
         }
+        // One that is over already is how a server, or the page, removes a cookie.
+        all.removeAll(where: \.isOver)
+        file.write(all.filter { $0.expires != nil })
         if readableChanged {
             onChange?(readableNow(), written)
         }
-    }
-
-    /** The cookies that `cookie` takes the place of. */
-    private func same(as cookie: HTTPCookie) -> [HTTPCookie] {
-        (jar.cookies ?? []).filter { known in
-            known.name == cookie.name && known.path == cookie.path && ownDomain(known) == ownDomain(cookie)
-        }
-    }
-
-    private func isOver(_ cookie: HTTPCookie) -> Bool {
-        cookie.expiresDate.map { $0 <= Date() } ?? false
-    }
-
-    /** The domain without the dot, with which the iPhone marks a cookie that also goes to the hosts under it. */
-    private func ownDomain(_ cookie: HTTPCookie) -> String {
-        (cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain).lowercased()
     }
 }
