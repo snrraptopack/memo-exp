@@ -8,7 +8,7 @@ import {
   type ApplicationRuntime,
   type Entity,
 } from '../src/kernel';
-import { checkMutationRoots, deleteMutation, editArray, mutatedSince, mutationTarget, mutationTime, watchMutationRoots, type Fields } from '../src/mutation';
+import { checkMutationRoots, deleteMutation, editArray, mutatedSince, mutationTarget, mutationTime, observeMutation, watchMutationRoots, type Fields } from '../src/mutation';
 
 let runtime: ApplicationRuntime;
 let notices = 0;
@@ -194,6 +194,19 @@ it('knows which fields of an object were stored since a time', () => {
     Object.defineProperty(chat, 'name', { configurable: true, get: () => chat.title, set(name) { chat.title = name; } });
     store(chat, 'name', 'Esi');
     expect(mutatedSince(chat, last, fields)).toBe(true);
+  });
+});
+
+it('asks nothing of a proxy that was revoked', () => {
+  runWithApplicationRuntime(runtime, () => {
+    const { proxy, revoke } = Proxy.revocable<Record<string, unknown>>({ title: 'Ama' }, {});
+    const start = mutationTime();
+    expect(mutatedSince(proxy, start, { title: 1 })).toBe(false);
+    // A function that the app hands it to revokes it.
+    const call = observeMutation([() => proxy], [() => {}]);
+    revoke();
+    expect(() => call.finish(undefined)).not.toThrow();
+    expect(mutatedSince(proxy, start, { title: 1 })).toBe(true);
   });
 });
 

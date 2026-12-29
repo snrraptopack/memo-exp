@@ -647,16 +647,25 @@ let fieldsAsked = false;
 /** An object used as a table has as many fields as it has rows: past this many, it counts as edited as a whole. */
 const FIELDS_KEPT = 32;
 
+/** Whether `object` is an array, or a revoked proxy, which answers nothing and throws at the question. */
+function isArrayOrSilent(object: object): boolean {
+  try {
+    return arrayIsArray(object);
+  } catch {
+    return true;
+  }
+}
+
 /** Note which field the edit changed that gets the next time. */
 function stampField(object: object, key: PropertyKey | undefined): void {
-  // The fields of an array are its items, and those are never read by name (`ownFields`).
-  if (arrayIsArray(object)) return;
   const known = fieldEdits.get(object);
   if (key === undefined) {
     if (known !== undefined) fieldEdits.delete(object);
     return;
   }
   if (known === undefined) {
+    // The fields of an array are its items, and those are never read by name (`ownFields`).
+    if (isArrayOrSilent(object)) return;
     // What was edited before this record is not known by field.
     fieldEdits.set(object, { whole: editedAt.get(object) ?? 0, stored: new Map([[key, clock + 1]]) });
     return;
