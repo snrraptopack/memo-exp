@@ -44,7 +44,7 @@ export const CLASSES: Readonly<Record<string, Compared>> = {
   PictureSizes: { notYet: 'goes with `PictureBehavior`' },
   PictureStore: { notYet: 'a `<canvas>` cannot draw pictures' },
   SavedValues: { in: 'SavedValues.swift' },
-  SystemBars: { notYet: 'the bars are there, and the keyboard is not told of' },
+  SystemBars: { in: 'Keyboard.swift' },
   TextAreaBehavior: { notYet: 'there is no `<textarea>`' },
   TextAreaUI: { notYet: 'there is no `<textarea>`' },
   TextBehaviors: { in: 'Elements/Words.m' },

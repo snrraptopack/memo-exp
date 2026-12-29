@@ -1874,9 +1874,25 @@ A build machine names the key in its environment instead: `AUWLA_KEYSTORE`,
 A first one, in [ios/](../packages/universal/ios), whose [README](../packages/universal/ios/README.md) says what it can do and what
 not yet. It is in Swift, and Lynx comes ready-made as a Swift package of the version Android has. There is no `auwla ios` yet.
 
-Nobody here has a Mac, so GitHub's builds it, opens Ride in the simulator, touches it and brings back pictures, the app's log and a list
-of every box on the screen ([ios.yml](../.github/workflows/ios.yml)). When something is missing in a picture, look for it in that list
-(`boxes.txt`) first: it says whether the box is there, where, and whether it is faded, hidden or moved.
+Nobody here has a Mac, so GitHub's builds it, opens Ride and Kasa in the simulator, goes through them by the steps in
+[steps/](../packages/universal/ios/steps), and brings back pictures, the app's log and a list of every box on the screen
+([ios.yml](../.github/workflows/ios.yml)). Kasa has its own server there, with nothing in it. When something is missing in a picture,
+look for it in that list (`boxes.txt`) first: it says whether the box is there, where, and whether it is faded, hidden or moved.
+
+What Android has and the iPhone does not yet is in [compared.ts](../packages/universal/ios/compared.ts). A test fails when Android gets
+something that is not in there.
+
+The same run makes the [network check](#checks) of the desktop on the iPhone. What the iPhone does by itself is not always what a
+browser does, and the app makes up for it ([App/Network/](../packages/universal/ios/App/Network)):
+
+- **Cookies.** Its own `HTTPCookie` cuts a value at a comma, and its storage gives cookies back in no particular order. The app keeps
+  them itself, by the rules the desktop has.
+- **Several `Set-Cookie` headers** arrive as one, joined with commas.
+- **A stream of plain text** is held back until 512 bytes have come, or its end, unless the server sends
+  `X-Content-Type-Options: nosniff`. No setting of `URLSession` turns that off. Auwla's server sends it with each stream that a server
+  function returns.
+- **The keyboard** is drawn over the app, which is not told to make room, and Lynx turns off what scrolls a field into view. The app
+  does both ([Keyboard.swift](../packages/universal/ios/App/Keyboard.swift)).
 
 Where Lynx's own elements differ from a browser, the app has classes made from them, as on Android
 ([Elements.m](../packages/universal/ios/App/Elements/Elements.m)):

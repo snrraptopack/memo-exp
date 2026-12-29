@@ -128,7 +128,9 @@ The small ones first.
   but the order. Weigh its size against reading the tables ourselves.
 - **Links that open the app, notifications from the server, recording sound.** Their order and what each needs is in the
   [plan of the native APIs](../../wiki7/native-apis.md#first-what-almost-every-app-needs).
-- **iPhone.** Lynx runs there. It needs a host like the one in `android/`, and a Mac to build and try it on.
+- **iPhone.** A first app is in `packages/universal/ios/`: pages, pictures, the network, cookies and text fields work in the
+  simulator on GitHub's Mac. What Android has and it lacks is in `compared.ts` there. Then it needs an `auwla ios` command. Trying it
+  on an iPhone itself needs a Mac and an Apple account.
 - **Styles that code adds.** Lynx takes styles from the bundle. A small set of rules could be matched by the page itself and written as
   each element's own style. Look first at how many packages have no CSS file to import.
 - **`getComputedStyle()` for more.** The build knows every rule and what it says (`src/css/`), and the page which classes an element has

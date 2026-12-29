@@ -10,26 +10,31 @@ tap field 1
 wait 2
 picture 3-keyboard
 type Kofi Boateng
+# The keyboard takes room from the page, which scrolls then.
+drag 0.02 0.5 0.02 0.3
 tap field 2
+wait 1
+picture 4-second-field
 type kofi
+drag 0.02 0.5 0.02 0.3
 tap field 3
 type kasa-check
 wait 1
-picture 4-filled-in
+picture 5-filled-in
 # As Enter sends a form in a browser.
 enter
 
 see "Ama Mensah"
 wait 1
-picture 5-chats
+picture 6-chats
 tap "Ama Mensah"
 see "Welcome to Kasa!"
 wait 1
-picture 6-chat
+picture 7-chat
 tap field 1
 type Thank you, Ama
 wait 1
-picture 7-answer
+picture 8-answer
 tap "Send"
 wait 3
-picture 8-sent
+picture 9-sent

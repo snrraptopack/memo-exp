@@ -11,6 +11,7 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
     private let savedValues = SavedValues()
     private let device = Device()
     private let cookies = Cookies()
+    private let keyboard = Keyboard()
     private lazy var network = PageNetwork(cookies: cookies) { [weak self] in self?.tell($0, $1) }
     private lazy var sockets = PageSockets(cookies: cookies) { [weak self] in self?.tell($0, $1) }
 
@@ -41,6 +42,7 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
         cookies.onChange = { [weak self] readable, written in
             self?.tell("cookies", ["cookies": readable, "written": written])
         }
+        keyboard.onChange = { [weak self] in self?.placePage() }
     }
 
     // ---- The page's size and its edges -----------------------------------------------------
@@ -48,13 +50,25 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
     /** The screen has its size, or another, as when the phone is turned. */
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        placePage()
+    }
+
+    /** Give the page all of the screen but what the keyboard covers, and the bars unless it goes behind them. */
+    private func placePage() {
         guard view.window != nil, view.bounds.width > 0 else {
             return
         }
 
         // A page that does not go behind the bars stands between them, and has nothing at its edges to keep clear of.
-        let covered = settings.edgeToEdge ? view.safeAreaInsets : .zero
-        let frame = settings.edgeToEdge ? view.bounds : view.bounds.inset(by: view.safeAreaInsets)
+        var covered = settings.edgeToEdge ? view.safeAreaInsets : .zero
+        let whole = settings.edgeToEdge ? view.bounds : view.bounds.inset(by: view.safeAreaInsets)
+        var frame = whole
+        let typing = keyboard.height(over: view)
+        if typing > 0 {
+            // It covers the bar at the bottom, too, so nothing else is over that end of the page.
+            covered.bottom = 0
+            frame.size.height = max(0, view.bounds.maxY - typing - frame.minY)
+        }
         guard let page else {
             safeArea = covered
             pageSize = frame.size
@@ -65,7 +79,8 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
         page.frame = frame
         if frame.size != pageSize {
             pageSize = frame.size
-            page.updateScreenMetrics(withWidth: frame.width, height: frame.height)
+            // A keyboard changes neither `100vh` nor what `@media` asks for, as in a browser.
+            page.updateScreenMetrics(withWidth: whole.width, height: whole.height)
             page.preferredLayoutWidth = frame.width
             page.preferredLayoutHeight = frame.height
             page.triggerLayout()
@@ -97,6 +112,7 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
         page.addLifecycleClient(self)
         view.addSubview(page)
         self.page = page
+        keyboard.follow(page)
         NSLog("Auwla: the page starts, for the %@ look.", device.isDark ? "dark" : "light")
         page.loadTemplate(settings.bundle, withURL: "app.bundle", initData: LynxTemplateData(json: startData()))
         #if DEBUG
