@@ -121,4 +121,58 @@ describe('route manifest', () => {
       { id: 'two', pattern: '/users/:name' },
     ])).toThrow('Ambiguous routes');
   });
+
+  it('fast-matches static and single-chain dynamic routes while honoring skipped routes and region identities', async () => {
+    const { createPreparedRouteMatcher } = await import('../src/prepared-matcher');
+    const { renewRouteRegions, routeRegionIdentity } = await import('../src/region-identity');
+    const matcher = createPreparedRouteMatcher([
+      { id: 'home', pattern: '/', fullPattern: '/', ownParamNames: [], chain: [0], metadata: { kind: 'home' } },
+      { id: 'record', pattern: '/records/:slug', fullPattern: '/records/:slug', ownParamNames: ['slug'], chain: [1] },
+      { id: 'fallback', pattern: '/*', fullPattern: '/*', ownParamNames: ['*'], chain: [2] },
+    ]);
+
+    const home1 = matcher('/');
+    const home2 = matcher('/');
+    expect(home1).toBe(home2);
+    expect(home1[0]).toEqual({ id: 'home', pattern: '/', pathname: '/', params: {}, metadata: { kind: 'home' } });
+
+    // Skipped routes bypass the static fast cache and fall back to the wildcard route.
+    const skippedHome = matcher('/', new Set(['home']));
+    expect(skippedHome.map(m => m.id)).toEqual(['fallback']);
+
+    // Single-chain dynamic route extracts params without re-matching.
+    const dyn = matcher('/records/blue-hour');
+    expect(dyn).toHaveLength(1);
+    expect(dyn[0]!.id).toBe('record');
+    expect(dyn[0]!.params).toEqual({ slug: 'blue-hour' });
+    expect(dyn[0]!.pathname).toBe('/records/blue-hour');
+
+    // Region identity matches JSON.stringify verbatim for plain, escaped, and renewed routes.
+    const { readonlyQuery } = await import('../src/route-query');
+    const makeState = (matches: typeof home1) => ({
+      href: 'http://auwla.local/',
+      pathname: matches[0]?.pathname ?? '/',
+      search: '',
+      hash: '',
+      query: readonlyQuery(''),
+      params: matches[0]?.params ?? {},
+      matches,
+      matched: matches[0] ?? null,
+      state: null,
+      navigationType: 'load' as const,
+      pending: false,
+      next: null,
+      signal: new AbortController().signal,
+    });
+    const plainState = makeState(dyn);
+    expect(routeRegionIdentity(plainState, 'record')).toBe(JSON.stringify(['record', '/records/blue-hour']));
+    expect(routeRegionIdentity(plainState, 'record')).toBe(JSON.stringify(['record', '/records/blue-hour']));
+    renewRouteRegions(plainState);
+    const renewedState = makeState(matcher('/records/blue-hour'));
+    // Different RouteState object starts at generation 0; same object increments generation.
+    expect(routeRegionIdentity(renewedState, 'record')).toBe(JSON.stringify(['record', '/records/blue-hour']));
+    const escapedMatches = matcher('/records/a%22b');
+    const escapedState = makeState(escapedMatches);
+    expect(routeRegionIdentity(escapedState, 'record')).toBe(JSON.stringify(['record', escapedMatches[0]!.pathname]));
+  });
 });

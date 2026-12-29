@@ -10,7 +10,7 @@ import type {
   FlatRenderList, TemplateNode, TextElement, TextPlan, TextPrinter, TextTemplate, ViewRegion,
 } from '@auwla/runtime';
 import { classValue, NEXT_ROW } from '@auwla/runtime/server';
-import { escapeAttribute, escapeHtml, rawText, tagInfo, ViewElement, type TagInfo } from './element-record';
+import { escapeAttribute, escapeHtml, normalizeAttributePairs, rawText, tagInfo, ViewElement, type TagInfo } from './element-record';
 import {
   cachedAttrTagMiss, flat, HTML_NAMESPACE, madeWrapperMark, planFor, regionContent, rowHtml, staticElement, SVG_NAMESPACE, textOfHtml, writeAttrTag, writtenText, type AttrTagCacheSlot,
 } from './view';
@@ -96,6 +96,7 @@ function compileText(template: TextTemplate, namespace: 'html' | 'svg'): TextPla
 
 class Plan implements TextPlan {
   private readonly infos: (TagInfo | undefined)[] = [];
+  private readonly normalizedStatics: (readonly string[] | undefined)[] = [];
   /** `<div class="`, per element, and `">…`, per constant after it. */
   private readonly classOpen: (string | undefined)[] = [];
   private readonly classClose: (string | undefined)[] = [];
@@ -115,11 +116,13 @@ class Plan implements TextPlan {
 
   element(k: number): TextElement {
     const hole = this.holes[k]!;
-    const element = new ViewElement(hole.tag, hole.namespace, this.info(k));
     const { statics } = hole;
-    for (let index = 0; index < statics.length; index += 2) element.setAttribute(statics[index]!, statics[index + 1]!);
+    if (statics.length === 0) {
+      return new ViewElement(hole.tag, hole.namespace, this.info(k)) as unknown as TextElement;
+    }
+    const pairs = this.normalizedStatics[k] ??= normalizeAttributePairs(statics, hole.namespace);
     // A record answers the Element API the browser's setters use (`element-record.ts`).
-    return element as unknown as TextElement;
+    return new ViewElement(hole.tag, hole.namespace, this.info(k), pairs.slice()) as unknown as TextElement;
   }
 
   classTag(k: number, value: unknown, nextStatic: number, attrName?: string): string {

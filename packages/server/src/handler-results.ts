@@ -210,7 +210,7 @@ class PageResponse {
   constructor(text: string, cacheControl: string, answer: { readonly data: object; readonly text: string } | undefined) {
     this.#text = text;
     this.#headers = new PageHeaders(cacheControl);
-    if (answer !== undefined) this[ANSWER] = answer;
+    this[ANSWER] = answer;
   }
 
   get status(): number { return 200; }

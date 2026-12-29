@@ -16,6 +16,8 @@ export function fetchTransferContract(schema: StandardSchemaV1 | undefined): str
 
 /** A path and one query that parsing a URL gives back as they are: nearly every generated read's. */
 const PLAIN_FUNCTION_URL = /^\/_fn\/(?!.*\/\.)[\w\-./]*(?:\?[\w\-.*=&]+)?$/;
+const rawTransferCache = new Map<string, string>();
+const MAX_TRANSFER_CACHE = 512;
 
 function transferableTarget(target: string | URL, url: string): string | null {
   if (typeof target === 'string' && target.startsWith('/') && PLAIN_FUNCTION_URL.test(url)) return url;
@@ -42,6 +44,25 @@ export function fetchTransferIdentity(
   key: RequestKey | undefined,
   schema: StandardSchemaV1 | undefined,
 ): string | null {
+  if (
+    schema === undefined &&
+    key === undefined &&
+    (method === 'GET' || method === 'HEAD') &&
+    headers === undefined &&
+    bodyIdentity === 'none' &&
+    typeof target === 'string' &&
+    target.startsWith('/')
+  ) {
+    const cacheKey = method === 'GET' ? url : `H|${url}`;
+    const cached = rawTransferCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+    if (PLAIN_FUNCTION_URL.test(url)) {
+      const id = textIdentity('transfer', `${method}|target:${url}|aw-fetch/v1:raw`);
+      if (rawTransferCache.size >= MAX_TRANSFER_CACHE) rawTransferCache.clear();
+      rawTransferCache.set(cacheKey, id);
+      return id;
+    }
+  }
   const contract = fetchTransferContract(schema);
   if (key !== undefined || (method !== 'GET' && method !== 'HEAD') ||
       (headers !== undefined && [...headers].length > 0) || bodyIdentity !== 'none') return null;

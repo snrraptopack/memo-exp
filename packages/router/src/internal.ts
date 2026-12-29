@@ -66,6 +66,18 @@ export interface CompiledRouteEntry extends Omit<PreparedRouteEntry, 'fullPatter
   readonly chain?: readonly number[];
 }
 
+/** Extract pathname from an absolute URL string without allocating a RegExp match array. */
+function pathnameOfHref(href: string): string | undefined {
+  const scheme = href.indexOf('://');
+  if (scheme <= 0) return undefined;
+  const start = href.indexOf('/', scheme + 3);
+  if (start === -1) return '';
+  let end = href.indexOf('?', start);
+  const hash = href.indexOf('#', start);
+  if (hash !== -1 && (end === -1 || hash < end)) end = hash;
+  return end === -1 ? href.slice(start) : href.slice(start, end);
+}
+
 /**
  * `'page'` while a `route-to` link's `href` is the page being shown, for its `aria-current`
  * (`compiler/src/features/routes/lower.ts`). A query or hash on either side changes nothing: the
@@ -73,9 +85,10 @@ export interface CompiledRouteEntry extends Omit<PreparedRouteEntry, 'fullPatter
  */
 export function currentPage(href: string): 'page' | undefined {
   const here = activeRoute.href;
+  const pathname = pathnameOfHref(here);
+  if (href === '/') return pathname === '/' ? 'page' : undefined;
   // The path between the host and the query. A link's, as `buildRoutePath` writes it, is read the
   // same way unless a URL would write it otherwise.
-  const pathname = /^[^:/]+:\/\/[^/?#]*([^?#]*)/.exec(here)?.[1];
   const path = PLAIN_LINK.exec(href)?.[1] ?? new URL(href, here).pathname;
   return path === pathname ? 'page' : undefined;
 }

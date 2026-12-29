@@ -41,8 +41,8 @@ interface Followed<T> {
 
 /** What one application follows of one route runtime. */
 interface RouteReads {
-  readonly fields: Map<keyof RouteState, Followed<unknown>>;
-  readonly regions: Map<string, Followed<string | null>>;
+  fields: Map<keyof RouteState, Followed<unknown>> | null;
+  regions: Map<string, Followed<string | null>> | null;
   switches: Map<ReadonlyMap<string, number>, Followed<string | null>> | null;
 }
 
@@ -78,7 +78,7 @@ function readsOf(runtime: CoreRouteRuntime): RouteReads {
   const known = all.get(runtime);
   if (known !== undefined) return known;
 
-  const reads: RouteReads = { fields: new Map(), regions: new Map(), switches: null };
+  const reads: RouteReads = { fields: null, regions: null, switches: null };
   all.set(runtime, reads);
 
   const application = getActiveApplicationRuntime();
@@ -123,8 +123,12 @@ function publishChanges(runtime: CoreRouteRuntime, reads: RouteReads): void {
     keys.push(entry.key);
   };
 
-  for (const [field, entry] of reads.fields) publishIfChanged(entry, fieldValue(runtime.route, field));
-  for (const [id, region] of reads.regions) publishIfChanged(region, routeRegionIdentity(runtime.route, id));
+  if (reads.fields !== null) {
+    for (const [field, entry] of reads.fields) publishIfChanged(entry, fieldValue(runtime.route, field));
+  }
+  if (reads.regions !== null) {
+    for (const [id, region] of reads.regions) publishIfChanged(region, routeRegionIdentity(runtime.route, id));
+  }
   if (reads.switches !== null) {
     for (const [table, entry] of reads.switches) publishIfChanged(entry, matchRouteSwitch(runtime.route, table).token);
   }
@@ -139,10 +143,10 @@ function publishChanges(runtime: CoreRouteRuntime, reads: RouteReads): void {
 export function trackRouteRead(runtime: CoreRouteRuntime, field: keyof RouteState): void {
   if (!tracking()) return;
   const reads = readsOf(runtime);
-  let entry = reads.fields.get(field);
+  let entry = reads.fields?.get(field);
   if (entry === undefined) {
     entry = followed(fieldValue(runtime.route, field));
-    reads.fields.set(field, entry);
+    (reads.fields ??= new Map()).set(field, entry);
   }
   trackRead(entry.current, undefined, entry.key);
 }
@@ -158,10 +162,10 @@ export function readRouteRegion(runtime: CoreRouteRuntime, id: string): string |
   if (!tracking()) return identity;
 
   const reads = readsOf(runtime);
-  let region = reads.regions.get(id);
+  let region = reads.regions?.get(id);
   if (region === undefined) {
     region = followed(identity);
-    reads.regions.set(id, region);
+    (reads.regions ??= new Map()).set(id, region);
   }
   return trackRead(region.current, identity, region.key);
 }
