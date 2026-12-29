@@ -203,6 +203,7 @@
         "@lynx-js/config-rsbuild-plugin": "0.3.1",
         "@lynx-js/lynx-runtime": "0.0.5",
         "@lynx-js/rsbuild-plugin": "0.4.0",
+        "@lynx-js/tasm": "0.0.58",
         "@rsbuild/core": "2.1.6",
         "css-tree": "3.2.1",
         "lightningcss": "1.33.0",

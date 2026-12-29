@@ -2,7 +2,7 @@
  * Put an app of this repository in the iPhone project: `Page/app.bundle`, and `Page/app.json` with what the host reads of
  * its `native.config.ts` (`App/AppSettings.swift`).
  *
- *     node packages/universal/ios/bundle.ts examples/ride
+ *     bun packages/universal/ios/bundle.ts examples/ride
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
