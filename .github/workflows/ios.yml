@@ -59,7 +59,8 @@ jobs:
           fetching=$!
           bun install --frozen-lockfile
           bun run build
-          bun packages/universal/ios/bundle.ts "$APP"
+          # With Node: Bun 1.5.0 crashes in the bundler on a Mac.
+          node packages/universal/ios/bundle.ts "$APP"
           wait "$fetching" || { tail -50 fetch.log; exit 1; }
 
       - name: Build the app
@@ -73,21 +74,21 @@ jobs:
       - name: Open it and take the pictures
         working-directory: packages/universal/ios
         run: |
-          mkdir -p look
+          mkdir -p build/pictures
           status=0
           xcodebuild test-without-building -project Host.xcodeproj -scheme Host -derivedDataPath build \
             -destination 'platform=iOS Simulator,name=iPhone 17' -clonedSourcePackagesDirPath ~/lynx-packages \
-            -resultBundlePath look.xcresult > look/test.log 2>&1 || status=$?
-          tail -30 look/test.log
-          xcrun xcresulttool export attachments --path look.xcresult --output-path look || true
-          xcrun simctl spawn booted log show --last 10m --style compact --predicate 'process == "Host"' > look/app.log || true
-          cp ~/Library/Logs/DiagnosticReports/Host* look/ 2>/dev/null || true
-          grep "Auwla" look/app.log | head -40 || true
+            -resultBundlePath build/look.xcresult > build/pictures/test.log 2>&1 || status=$?
+          tail -30 build/pictures/test.log
+          xcrun xcresulttool export attachments --path build/look.xcresult --output-path build/pictures || true
+          xcrun simctl spawn booted log show --last 10m --style compact --predicate 'process == "Host"' > build/pictures/app.log || true
+          cp ~/Library/Logs/DiagnosticReports/Host* build/pictures/ 2>/dev/null || true
+          grep "Auwla" build/pictures/app.log | head -40 || true
           exit $status
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: look
-          path: packages/universal/ios/look
+          path: packages/universal/ios/build/pictures
           if-no-files-found: ignore
