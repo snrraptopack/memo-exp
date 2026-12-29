@@ -24,9 +24,9 @@ import {
   isReadResource,
   readResourceIsLive,
   readResourceOperationId,
-  readResourcePayloadSnapshot,
   readResourceSnapshot,
   subscribeReadResource,
+  tryReadResourcePayloadSnapshot,
 } from './read-resource';
 import {
   abortable,
@@ -79,7 +79,7 @@ export interface FetchEnvironment {
   readonly baseURL: string | URL | undefined;
   prepareBody?: (input: unknown, headers: Headers) => PreparedRequestBody;
   transferIdentity?: typeof fetchTransferIdentity;
-  readJson?: (response: Response) => Promise<unknown>;
+  readJson?: (response: Response) => unknown;
 }
 
 export interface StreamDelivery {
@@ -372,7 +372,10 @@ class FetchEntry {
       .then(
         data => {
           if (generation !== this.generation) return data;
-          if (streaming) return data;
+          if (streaming) {
+            this.request = null;
+            return data;
+          }
           this.snapshot = {
             data,
             error: null,
@@ -381,32 +384,40 @@ class FetchEntry {
             refreshing: false,
           };
           this.hasData = true;
-          this.emit();
+          try {
+            this.emit();
+          } finally {
+            if (generation === this.generation) {
+              this.request = null;
+              this.controller = null;
+            }
+          }
           return data;
         },
         error => {
           if (generation !== this.generation) throw error;
-          if (controller.aborted || isAbortError(error)) {
+          try {
+            if (controller.aborted || isAbortError(error)) {
+              this.snapshot.pending = false;
+              this.snapshot.refreshing = false;
+              this.snapshot.status = this.hasData ? 'success' : 'idle';
+              this.emit();
+              throw error;
+            }
+            this.snapshot.error = toRequestError(error);
             this.snapshot.pending = false;
             this.snapshot.refreshing = false;
-            this.snapshot.status = this.hasData ? 'success' : 'idle';
+            this.snapshot.status = this.hasData ? 'success' : 'error';
             this.emit();
-            throw error;
+            throw this.snapshot.error;
+          } finally {
+            if (generation === this.generation) {
+              this.request = null;
+              if (!streaming) this.controller = null;
+            }
           }
-          this.snapshot.error = toRequestError(error);
-          this.snapshot.pending = false;
-          this.snapshot.refreshing = false;
-          this.snapshot.status = this.hasData ? 'success' : 'error';
-          this.emit();
-          throw this.snapshot.error;
         },
-      )
-      .finally(() => {
-        if (generation === this.generation) {
-          this.request = null;
-          if (!streaming) this.controller = null;
-        }
-      });
+      );
 
     this.request = request;
     request.catch(() => {});
@@ -479,7 +490,7 @@ export class FetchStore {
     entry.add(consumer);
     if (this.restoration !== undefined) this.restoration.start(entry, force);
     else if (force || entry.snapshot.status === 'idle' || entry.snapshot.status === 'error') {
-      entry.start(force).catch(() => {});
+      entry.start(force);
     }
     return entry;
   }
@@ -1037,13 +1048,36 @@ export function fetchResourcePayloadSnapshot<T>(
   resource: FetchResource<T>,
 ): ResourceSnapshot<T> {
   // Its state itself, not a copy: a render asks many times, and reads the answer at once.
-  const controller = controllers.get(resource);
-  if (controller !== undefined) {
-    const snapshot = controller.snapshot as ResourceSnapshot<T>;
-    return controller.paused ? { ...snapshot, data: null as T, status: 'success' } as ResourceSnapshot<T> : snapshot;
+  if (hasFetchControllers) {
+    const controller = controllers.get(resource);
+    if (controller !== undefined) {
+      const snapshot = controller.snapshot as ResourceSnapshot<T>;
+      return controller.paused ? { ...snapshot, data: null as T, status: 'success' } as ResourceSnapshot<T> : snapshot;
+    }
   }
-  if (isReadResource(resource)) return readResourcePayloadSnapshot(resource);
+  const read = tryReadResourcePayloadSnapshot(resource);
+  if (read !== undefined) return read as ResourceSnapshot<T>;
   return fetchResourceSnapshot(resource);
+}
+
+/**
+ * Single-pass WeakMap check + payload snapshot lookup for any fetch, read, or form resource.
+ * Returns `undefined` when `value` is not a resource (Proxy-safe: never reads properties on `value`).
+ */
+export function tryFetchResourcePayloadSnapshot(
+  value: object,
+): ResourceSnapshot<unknown> | undefined {
+  if (hasFetchControllers) {
+    const controller = controllers.get(value);
+    if (controller !== undefined) {
+      const snapshot = controller.snapshot as ResourceSnapshot<unknown>;
+      return controller.paused ? { ...snapshot, data: null, status: 'success' } as ResourceSnapshot<unknown> : snapshot;
+    }
+  }
+  const read = tryReadResourcePayloadSnapshot(value);
+  if (read !== undefined) return read;
+  if (isFormSource(value)) return formSourceSnapshot(value) as ResourceSnapshot<unknown>;
+  return undefined;
 }
 
 /** Identity of the current execution behind one hidden fetch resource. */

@@ -20,6 +20,7 @@ import {
   presentSourceValue,
   readSourceValue,
   resolvePendingPresentation,
+  WaitingSourceInputs,
   waitingSourceInputs,
   type SourcePresentation,
 } from './source-readiness';
@@ -41,20 +42,30 @@ export function createSourceComponentValue(
   key: unknown,
   policy?: SourcePresentation,
 ): unknown {
-  consumeSourceWaiting(callee);
-
-  for (const value of Object.values(props)) {
-    consumeSourceWaiting(value);
+  if (typeof callee === 'object' && callee !== null && callee instanceof WaitingSourceInputs) {
+    consumeSourceWaiting(callee);
   }
 
-  const tagWaiting = waitingSourceInputs([callee, key === undefined ? props.key : key]);
+  for (const name in props) {
+    const value = props[name];
+    if (typeof value === 'object' && value !== null && value instanceof WaitingSourceInputs) {
+      consumeSourceWaiting(value);
+    }
+  }
+
+  const rawKey = key === undefined ? props.key : key;
+  if (typeof callee === 'function' && (rawKey === undefined || (typeof rawKey !== 'object' && typeof rawKey !== 'function'))) {
+    return createComponentValue(callee, props, rawKey, policy);
+  }
+
+  const tagWaiting = waitingSourceInputs([callee, rawKey]);
 
   if (tagWaiting !== undefined) {
     return presentSourceValue(tagWaiting, policy);
   }
 
   const tag = readSourceValue(callee);
-  const identity = readSourceValue(key === undefined ? props.key : key);
+  const identity = readSourceValue(rawKey);
 
   if (typeof tag !== 'string') {
     return createComponentValue(tag, props, identity, policy);

@@ -15,13 +15,13 @@ import {
 } from '@auwla/runtime';
 import {
   isResolvedSource,
-  readResolvedValue,
+  readOrTrackSourceValue,
   resolvedValueSnapshot,
   resolvedValuesError,
   retryResolvedValues,
   sourceWaits,
   sourcesNotReady,
-  trackExplicitResourceRead,
+  tryResolvedValueSnapshot,
   UnresolvedDataReadError,
 } from './transparent';
 import type { ResolvedValue, ResourceSnapshot } from './types';
@@ -207,6 +207,8 @@ export interface SourceBuilderReadiness {
   ran?: boolean;
   /** Values it only may change that a run was seen to change (`noteSourceChange`). */
   changed?: Set<SourceBindingReadiness>;
+  /** @internal Release version tracker stored directly on the step to avoid WeakMap overhead. */
+  _release?: StepRelease;
 }
 
 /** Record a step's attempt: still waiting, or completed. */
@@ -260,15 +262,13 @@ interface StepRelease {
   readonly current: () => number;
 }
 
-const releases = new WeakMap<SourceBuilderReadiness, StepRelease>();
-
 function releaseOf(step: SourceBuilderReadiness): StepRelease {
-  let release = releases.get(step);
+  let release = step._release;
 
   if (release === undefined) {
     const created: StepRelease = { version: 0, key: {}, current: () => created.version };
 
-    releases.set(step, created);
+    step._release = created;
     release = created;
   }
 
@@ -296,7 +296,8 @@ export function sourceBindingInput(value: unknown, binding: SourceBindingReadine
   // builders of one value (`let a = items.includes(…)`, `let b =
   // items.reduce(…)`) must not keep each other waiting on stale records.
   const isTracking = tracking();
-  let waits: WaitingSourceInputs[] | undefined;
+  let first: ResolvedValue<unknown> | undefined;
+  let more: Set<ResolvedValue<unknown>> | undefined;
 
   for (let i = 0; i < len; i++) {
     const step = steps[i]!;
@@ -319,18 +320,24 @@ export function sourceBindingInput(value: unknown, binding: SourceBindingReadine
       continue;
     }
 
-    const unsettled = step.waiting.sources.filter(isUnsettled);
-
-    if (unsettled.length > 0) {
-      (waits ??= []).push(new WaitingSourceInputs(unsettled));
+    const sources = step.waiting.sources;
+    for (let j = 0; j < sources.length; j++) {
+      const source = sources[j]!;
+      if (cannotBeRead(resolvedValueSnapshot(source))) {
+        if (first === undefined && more === undefined) {
+          first = source;
+        } else if (more !== undefined) {
+          more.add(source);
+        } else if (first !== source) {
+          more = new Set([first!, source]);
+          first = undefined;
+        }
+      }
     }
   }
 
-  return waits === undefined ? value : (waitingSourceInputs(waits) ?? value);
-}
-
-function isUnsettled(source: ResolvedValue<unknown>): boolean {
-  return cannotBeRead(resolvedValueSnapshot(source));
+  if (more !== undefined) return new WaitingSourceInputs([...more]);
+  return first === undefined ? value : new WaitingSourceInputs([first]);
 }
 
 /**
@@ -415,13 +422,13 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
       continue;
     }
 
-    if (!isResolvedSource(input)) {
+    const snapshot = tryResolvedValueSnapshot(input);
+    if (snapshot === undefined) {
       continue;
     }
 
-    const source = input as ResolvedValue<unknown>;
-
-    if (cannotBeRead(resolvedValueSnapshot(source))) {
+    if (cannotBeRead(snapshot)) {
+      const source = input as ResolvedValue<unknown>;
       if (first === undefined && more === undefined) {
         first = source;
       } else if (more !== undefined) {
@@ -632,9 +639,7 @@ export function readSourceValue<T>(value: T): T {
     return value;
   }
 
-  if (isResolvedSource(value)) return readResolvedValue(value as unknown as ResolvedValue<unknown>) as T;
-  trackExplicitResourceRead(value);
-  return value;
+  return readOrTrackSourceValue(value);
 }
 
 /** Native patterns run once after readiness, including their defaults and rest. */

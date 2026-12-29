@@ -1598,4 +1598,150 @@ describe('server views', () => {
       expect(text.html).toContain('class="leaf"');
     }
   });
+
+  it('disposes transient child $fetch sources on mid-render branch unmount during text SSR', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const dataMod = await import('@auwla/data');
+    const dataInternal = await import('@auwla/data/internal');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { $fetch, $track } from '@auwla/data';
+      function SlowChild() {
+        const never = $fetch<string>('/api/never');
+        return <p>{never}</p>;
+      }
+      export function Page() {
+        const flag = $fetch<{ show: boolean }>('/api/flag');
+        const show = $track(flag).pending ? true : flag.show;
+        return <main>{show ? <SlowChild /> : <span>done</span>}</main>;
+      }
+    `;
+    const compiled = compileModules(
+      { './TransientUnmount.tsx': source },
+      { entries: ['./TransientUnmount.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./TransientUnmount.tsx']!;
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/export function /g, 'function ')
+      + '\nreturn { Page };';
+    const App = new Function('_MD', '_data', '$fetch', '$track', body)(
+      runtimeServer,
+      dataInternal,
+      dataMod.$fetch,
+      dataMod.$track,
+    ) as { Page: ServerComponent };
+
+    let neverStarted = false;
+    let neverAborted = false;
+    const customFetch: typeof fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/flag')) {
+        return new Promise((resolve) => {
+          setTimeout(() => resolve(new Response(JSON.stringify({ show: false }), {
+            headers: { 'content-type': 'application/json' },
+          })), 5);
+        });
+      }
+      neverStarted = true;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          neverAborted = true;
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    };
+
+    const result = await renderApp(App.Page, {
+      mode: 'resolve',
+      text: true,
+      timeout: 500,
+      fetch: customFetch,
+    });
+    expect(neverStarted).toBe(true);
+    expect(result.settlement.status).toBe('complete');
+    expect(neverAborted).toBe(true);
+    expect(result.html.replace(/<!--.*?-->/g, '')).toBe('<main><span>done</span></main>');
+  });
+
+  it('preserves reverse-registration cleanup order when a text SSR component mixes $fetch and $cleanup', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const dataMod = await import('@auwla/data');
+    const dataInternal = await import('@auwla/data/internal');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { $fetch, $track } from '@auwla/data';
+      function FetchThenCleanup() {
+        const never = $fetch<string>('/api/never-1');
+        $cleanup(() => log('cleanup-after'));
+        return <p>{never}</p>;
+      }
+      function InterleavedCleanup() {
+        $cleanup(() => log('cleanup-before'));
+        const never = $fetch<string>('/api/never-2');
+        $cleanup(() => log('cleanup-after'));
+        return <p>{never}</p>;
+      }
+      export function Page1() {
+        const flag = $fetch<{ show: boolean }>('/api/flag');
+        const show = $track(flag).pending ? true : flag.show;
+        return <main>{show ? <FetchThenCleanup /> : <span>done1</span>}</main>;
+      }
+      export function Page2() {
+        const flag = $fetch<{ show: boolean }>('/api/flag');
+        const show = $track(flag).pending ? true : flag.show;
+        return <main>{show ? <InterleavedCleanup /> : <span>done2</span>}</main>;
+      }
+    `;
+    const compiled = compileModules(
+      { './CleanupOrder.tsx': source },
+      { entries: ['./CleanupOrder.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./CleanupOrder.tsx']!;
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/^export /gm, '')
+      + '\nreturn { Page1, Page2 };';
+
+    const events: string[] = [];
+    const App = new Function('_MD', '_data', '$fetch', '$track', 'log', body)(
+      runtimeServer,
+      dataInternal,
+      dataMod.$fetch,
+      dataMod.$track,
+      (e: string) => events.push(e),
+    ) as { Page1: ServerComponent; Page2: ServerComponent };
+
+    const makeFetch = (): typeof fetch => (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/flag')) {
+        return new Promise((resolve) => {
+          setTimeout(() => resolve(new Response(JSON.stringify({ show: false }), {
+            headers: { 'content-type': 'application/json' },
+          })), 5);
+        });
+      }
+      events.push('fetch-start');
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          events.push('fetch-abort');
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    };
+
+    events.length = 0;
+    const r1 = await renderApp(App.Page1, { mode: 'resolve', text: true, timeout: 500, fetch: makeFetch() });
+    expect(r1.settlement.status).toBe('complete');
+    expect(r1.html.replace(/<!--.*?-->/g, '')).toBe('<main><span>done1</span></main>');
+    expect(events).toEqual(['fetch-start', 'cleanup-after', 'fetch-abort']);
+
+    events.length = 0;
+    const r2 = await renderApp(App.Page2, { mode: 'resolve', text: true, timeout: 500, fetch: makeFetch() });
+    expect(r2.settlement.status).toBe('complete');
+    expect(r2.html.replace(/<!--.*?-->/g, '')).toBe('<main><span>done2</span></main>');
+    expect(events).toEqual(['fetch-start', 'cleanup-after', 'fetch-abort', 'cleanup-before']);
+  });
 });
