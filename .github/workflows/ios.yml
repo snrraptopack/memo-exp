@@ -169,7 +169,8 @@ jobs:
           xcrun simctl install "$PHONE" "$APP"
           node ../tests/smoke/network-phone.js > build/pictures/network.txt &
           server=$!
-          sleep 1
+          # The page asks at once, and Node's first start on a fresh Mac takes a while.
+          curl --silent --show-error --output /dev/null --retry 40 --retry-delay 1 --retry-connrefused http://127.0.0.1:47331/
           xcrun simctl launch "$PHONE" dev.auwla.host
           status=0
           wait "$server" || status=$?
