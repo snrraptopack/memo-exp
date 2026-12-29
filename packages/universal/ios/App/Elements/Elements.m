@@ -1,7 +1,7 @@
 #import "Elements.h"
 
 #import <Lynx/LynxCSSType.h>
-#import <Lynx/LynxUIImage.h>
+#import <Lynx/LynxTextShadowNode.h>
 #import <Lynx/LynxUIScroller.h>
 #import <Lynx/LynxUIText.h>
 #import <Lynx/LynxUIView.h>
@@ -39,7 +39,6 @@ static BOOL HasMask(NSArray *layers) {
 ELEMENT(AuwlaView, LynxUIView)
 ELEMENT(AuwlaScroller, LynxUIScroller)
 ELEMENT(AuwlaText, LynxUIText)
-ELEMENT(AuwlaImage, LynxUIImage)
 
 @implementation Elements
 
@@ -47,7 +46,9 @@ ELEMENT(AuwlaImage, LynxUIImage)
   [config registerUI:AuwlaView.class withName:@"view"];
   [config registerUI:AuwlaScroller.class withName:@"scroll-view"];
   [config registerUI:AuwlaText.class withName:@"text"];
-  [config registerUI:AuwlaImage.class withName:@"image"];
+  // What measures the words. Lynx does not look for its own once there is another class for how they are drawn.
+  [config registerShadowNode:LynxTextShadowNode.class withName:@"text"];
+  // Not `image`: Lynx puts its own in the place of any other.
 }
 
 @end

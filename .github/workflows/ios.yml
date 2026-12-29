@@ -92,6 +92,16 @@ jobs:
           xcodebuild test-without-building -project Host.xcodeproj -scheme Host -derivedDataPath build \
             -destination "id=$PHONE" -clonedSourcePackagesDirPath ~/lynx-packages \
             -resultBundlePath build/look.xcresult > build/pictures/test.log 2>&1 || status=$?
+          # Opened while the phone is dark, and turned light and dark again while it is open.
+          xcrun simctl terminate "$PHONE" dev.auwla.host || true
+          number=7
+          for look in dark light dark; do
+            xcrun simctl ui "$PHONE" appearance "$look"
+            [ "$number" != 7 ] || xcrun simctl launch "$PHONE" dev.auwla.host
+            sleep 5
+            xcrun simctl io "$PHONE" screenshot "build/pictures/$number-$look.png"
+            number=$((number + 1))
+          done
           kill "$logging" || true
           tail -30 build/pictures/test.log
           xcrun xcresulttool export attachments --path build/look.xcresult --output-path build/pictures || true
