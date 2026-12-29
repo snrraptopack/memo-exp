@@ -1,19 +1,13 @@
 /** Source creation borrows the compiler's existing execution and cleanup owners. */
 import { cleanupSites, createBuildScope, createComputation, currentBuildFrame, getExtensionStore, type BuildFrame } from '@auwla/runtime';
-import { hasExternalDataSources } from './active-runtime';
-import { describeModuleSource, hasModuleSources, isModuleSourceRef, sourceRef, type ModuleSourceRef } from './transparent-module';
+import { describeModuleSource, isModuleSourceRef, sourceRef, type ModuleSourceRef } from './transparent-module';
 import { isResolvedSource, rebindResolvedValueFromFactory, tryResolvedValueSnapshot } from './transparent';
-import { disposeFetchResource, isFetchResource, isTransientTextSource } from './resource';
+import { disposeFetchResource, isFetchResource } from './resource';
 import type { ResolvedValue } from './types';
-
-interface TransientOwner {
-  ownTransient?(disposer: () => void): void;
-}
 
 interface SourceOwner {
   readonly id: string | null;
   readonly isText: boolean;
-  readonly transientHost: TransientOwner | null;
   firstSource: object | null;
   sources: WeakSet<object> | null;
   firstSite: string | null;
@@ -49,14 +43,9 @@ export function ownSourceFrame(frame: BuildFrame, owner: string | null): void {
   frame.sourceOwned = true;
   if (ownerOf(frame.owner) === undefined) {
     const isText = frame.store.runtime?.state.text !== undefined;
-    const hostCandidate = frame.setupEntity as TransientOwner | undefined;
-    const transientHost = isText && hostCandidate !== undefined && typeof hostCandidate.ownTransient === 'function'
-      ? hostCandidate
-      : null;
     const created: SourceOwner = {
       id: owner,
       isText,
-      transientHost,
       firstSource: null,
       sources: null,
       firstSite: null,
@@ -192,31 +181,22 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
   return retained.value;
 }
 
-function registerOwnedSource(owner: SourceOwner, value: object): void {
-  const dispose = () => disposeFetchResource(value as unknown as import('./types').FetchResource<unknown>);
-  if (owner.isText && owner.transientHost !== null && !hasExternalDataSources() && !hasModuleSources() && isTransientTextSource(value)) {
-    owner.transientHost.ownTransient!(dispose);
-  } else {
-    cleanupSites(owner.id!, dispose);
-  }
-}
-
 function attachOwnedSource(owner: SourceOwner, value: object): void {
   if (owner.id === null || !isFetchResource(value)) return;
   if (owner.sources === null) {
     if (owner.firstSource === value) return;
     if (owner.firstSource === null) {
       owner.firstSource = value;
-      registerOwnedSource(owner, value);
+      cleanupSites(owner.id, () => disposeFetchResource(value));
       return;
     }
     owner.sources = new WeakSet([owner.firstSource, value]);
-    registerOwnedSource(owner, value);
+    cleanupSites(owner.id, () => disposeFetchResource(value));
     return;
   }
   if (!owner.sources.has(value)) {
     owner.sources.add(value);
-    registerOwnedSource(owner, value);
+    cleanupSites(owner.id, () => disposeFetchResource(value));
   }
 }
 
@@ -260,7 +240,6 @@ export function describeSourceValue(key: string, create: () => unknown): ModuleS
     setOwner(frame.owner, {
       id: null,
       isText: false,
-      transientHost: null,
       firstSource: null,
       sources: null,
       firstSite: null,

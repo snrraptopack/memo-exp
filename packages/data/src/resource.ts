@@ -882,20 +882,6 @@ export function isFetchResource(value: unknown): value is FetchResource<unknown>
     ((hasFetchControllers && controllers.has(value)) || isReadResource(value) || isFormSource(value));
 }
 
-/**
- * True when `value` is a local `$read` or signal-free `$fetch` whose end-of-page teardown is
- * completely covered by `DataRuntime.clear()` (so request-scoped text renders only need
- * mid-render unmount disposal, keeping `endTextPage` on its zero-cleanup fast path).
- */
-export function isTransientTextSource(value: object): boolean {
-  if (isReadResource(value)) return true;
-  if (hasFetchControllers) {
-    const controller = controllers.get(value);
-    if (controller !== undefined) return controller.descriptor.signal === undefined;
-  }
-  return false;
-}
-
 export function fetchResourceIsLive(resource: FetchResource<unknown>): boolean {
   if (isReadResource(resource)) return readResourceIsLive(resource);
   if (isFormSource(resource)) return true;

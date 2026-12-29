@@ -170,8 +170,8 @@ export function followDataRuntimeSources(runtime: object, timeoutMs: number): Da
     async next() {
       for (;;) {
         // Resource completion and derived callbacks can enqueue another request.
-        await undefined;
-        await undefined;
+        await Promise.resolve();
+        await Promise.resolve();
         if (!look()) {
           if (ended === 0) return 'idle';
           ended = 0;

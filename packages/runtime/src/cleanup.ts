@@ -87,12 +87,6 @@ export function ownCleanup(owner: EntityId, disposer: CleanupDisposer): CleanupD
   return release;
 }
 
-/** @internal Whether `owner` currently has any registered cleanup disposers. */
-export function hasOwnerCleanups(owner: EntityId): boolean {
-  const cleanups = peekExtensionStore<CleanupStore>('cleanup')?.cleanups;
-  return cleanups !== undefined && cleanups.has(owner);
-}
-
 /** @internal The owners that still have disposers, the last to register first. */
 export function cleanupOwners(): EntityId[] {
   return [...peekExtensionStore<CleanupStore>('cleanup')?.cleanups.keys() ?? []].reverse();
