@@ -294,3 +294,44 @@ export function comingAnimations(element: ElementRef): Promise<void> {
     }
   });
 }
+
+/**
+ * Settles once the CSS animations that a class has just begun on `element` have ended, or soon where it began none. Those of
+ * what is in the element count for nothing: a page that comes may hold a sign that turns for ever.
+ */
+export function animationsOver(element: ElementRef): Promise<void> {
+  return new Promise((resolve) => {
+    const id = __GetElementUniqueID(element);
+    let going = 0;
+    const isOwn = ({ target }: ElementEvent) => {
+      const { uid } = (target ?? {}) as { readonly uid?: unknown };
+      return uid === undefined || uid === id;
+    };
+    const began = (event: ElementEvent) => {
+      going += isOwn(event) ? 1 : 0;
+    };
+    const ended = (event: ElementEvent) => {
+      if (isOwn(event)) {
+        going -= 1;
+        if (going <= 0) {
+          done();
+        }
+      }
+    };
+    const heard = { animationstart: began, animationend: ended, animationcancel: ended };
+    const done = () => {
+      clearTimeout(noneBegan);
+      if (!isDestroyed()) {
+        Object.entries(heard).forEach(([name, listener]) => unlisten(element, name, listener));
+      }
+      resolve();
+    };
+    // Building the page that comes may take longer than an animation does, and it begins as that is first drawn.
+    const noneBegan = setTimeout(() => {
+      if (going === 0) {
+        done();
+      }
+    }, SOON * 4);
+    Object.entries(heard).forEach(([name, listener]) => listen(element, name, listener));
+  });
+}

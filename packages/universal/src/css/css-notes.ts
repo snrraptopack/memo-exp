@@ -68,6 +68,10 @@ export interface CssNotes {
   lifts?: string[];
   /** In one with a `z-index` below 0, those that may paint something behind it (`notePaints`, there too). */
   paints?: string[];
+  /** By which classes the old page lies over the new one, in place of under it (`css-transitions.ts`). */
+  oldOver?: string[][];
+  /** The classes that may give an element a background, where one page may have to hide another (`css-transitions.ts`). */
+  backs?: string[];
 }
 
 /**

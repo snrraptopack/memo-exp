@@ -33,5 +33,5 @@ own state, router and data layer, runs in it.
 | --- | --- | --- | --- |
 | Started with | `auwla dev` | `auwla desktop` | `auwla android` |
 | Can be published | yes | not yet | yes |
-| Moves between pages | your own `<Transition>` | at once | slides |
+| Moves between pages | your own `<Transition>` | the same, or at once | the same, or slides |
 | Goes back with | the browser's button | your own links | the phone's button |

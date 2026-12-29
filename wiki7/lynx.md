@@ -458,6 +458,12 @@ The handler receives a web-shaped event ([native-events.ts](../packages/universa
 Lynx's `clientX`, and `pageY` is `clientY` with `window.scrollY` on top. Taken by their names, every touch counted as one status bar lower than the
 finger, and nothing could be painted at the top of a canvas. A mouse on the desktop is given in the page's coordinates already.
 
+**The last move of a finger.** A browser always tells of the move to where the finger goes up, and then of the lift. Lynx leaves out the moves that
+the lift has overtaken: on Android a quick swipe was last heard of a third of the way along. The `touchend` has the right place, so where it is
+another one than the app last heard of, the app gets a `pointermove` and a `touchmove` there first
+([last-move.ts](../packages/universal/lynx/tree/last-move.ts)). Whatever listens for moves, `document` too, therefore hears `touchend` as well.
+`<input type="range">` follows the finger to that place by itself.
+
 **A mouse sends no touches.** For long the tree listened for touches alone, and no app on the desktop heard a pointer: nothing could be painted,
 swiped or dragged with a mouse, a slider neither. A phone has no listener for the mouse's events (`isPhone`). Lynx numbers a mouse's buttons in
 its own way unless the page says `alignMouseEventWithW3C` ([native-build.ts](../packages/universal/src/build/native-build.ts)).
@@ -618,7 +624,8 @@ before anything scrolls, as most headers, is pinned from the start. A `top` inst
 On Android a flush at that moment closes an app too, for a reason of its own that the same file tells.
 
 An app's own `<Transition>` installs itself as the router's way between pages, which took it away from `page-motion.ts`, and the
-scrolling with it. So the native page keeps the hook (`installForGood`).
+scrolling with it. So the native page puts itself around it (`installRouteHost`), and has the app's own move what it publishes. The router asks for the way
+outside the app's runtime once it has waited for a page. The app's `<Transition>` is only known inside it, so the host asks there both times.
 
 A `ref` gives the element, as on the web. A box that scrolls has
 `scrollTop`, to read and to set, `scrollTo()` and `scrollBy()`, with two numbers or `{ top, left, behavior }`; a distance past the end stops at
@@ -761,7 +768,9 @@ been called for nothing:
 - rewritten class fields and getters between modules ("Newer syntax" and "Calls between modules", above);
 - each element put anywhere asked all it holds for pictures and for layouts that wait. Now a mark says whether there is one
   (`holdsImages`, `isPaused`);
-- each change of a class asked every attribute rule of the CSS, and worked out the color for drawings that were not there.
+- each change of a class asked every attribute rule of the CSS, and worked out the color for drawings that were not there;
+- each mark on `<html>`, as the router puts there while a page loads, made every drawing of the page anew. Now nothing is asked again unless a
+  style selects by that mark (`classesNow`), and a drawing whose text is the same stays as it is ([shown-drawing.ts](../packages/universal/elements/svg/shown-drawing.ts)).
 
 A node is made with only what differs from node to node: the rest is on the prototype (`NativeNode.startAlike`), and a map of
 attributes or listeners comes with its first entry. That is 8 µs in place of 18, and reading it costs the same.
@@ -906,7 +915,9 @@ variable is that of the place where the outer one is set, as in a browser (`valu
 **A box that fades, on Android.** Android fades a view by drawing it into a layer first, as large as the view. All that sticks out of a box with
 an `opacity` was cut off at it: the shadow of a card in it, a child that a margin or a `transform` puts further out. So a box has a view of
 the host's own ([BoxView.java](../packages/universal/android/app/src/main/java/dev/auwla/host/BoxView.java)), which says that it fades itself
-(`View.onSetAlpha`) and takes a layer for all it holds. Around a shadow, whose size Lynx keeps to itself, that is all of the window that shows.
+(`View.onSetAlpha`) and takes a layer for all it holds. It asks for its opacity (`getAlpha`) each time it is drawn, and does not go by
+what `onSetAlpha` is told: Android says 255 there of every such view without a `transform`, just after it has drawn it. A box with
+`opacity: 0` that kept that showed at the next change in it. Ride's bars stood over its first page after a ride. Around a shadow, whose size Lynx keeps to itself, that is all of the window that shows.
 
 **Two `@keyframes` with one name.** A browser takes the last, Lynx the first. Two parts of an app may each have a `rise` in a `<style global>`,
 so the build leaves only the last one in ([css-steps.ts](../packages/universal/src/css/css-steps.ts), `withLastSteps`). Which one is last goes
@@ -1455,6 +1466,18 @@ its second window), and makes it the active one. The app's compiled route table 
   ([still.ts](../packages/universal/lynx/pages/still.ts)). Lists are put back where they were left by
   the page's entry in the history ([scroll-memory.ts](../packages/universal/lynx/pages/scroll-memory.ts)).
   A link in a `<nav>` moves nothing (`switchAtOnce`): tabs are pages beside one another.
+- **What an app says of that itself.** The page has `document.startViewTransition`, so `<Transition>` and `createTransition()` work as in a
+  browser ([view-transition.ts](../packages/universal/lynx/pages/view-transition.ts)). Lynx has no picture of a page to give. So the
+  old page's own elements stay a little longer, in a box out of the layout, over the place where they were seen. The tree has let go
+  of them by then: nothing in them listens. The build writes `::view-transition-old(page)` and what stands before it as classes
+  ([css-transitions.ts](../packages/universal/src/css/css-transitions.ts)), which the box and the new page have until their
+  animations end. The two are not in a layer above all else, so a bar beside them stays over them. A page has seldom a background of
+  its own, and with `push` one lies over the other. So each has a box under it, as large as the region, with the background of the
+  nearest box around it that has one (`CssNotes.backs`). Where the app's `<Transition>` has nothing for two pages, nothing moves, and
+  Android's own motion does not either.
+- **Someone who turned animations off.** Both hosts say so (`DeviceState.reducedMotion`), and `(prefers-reduced-motion)` answers by it:
+  in the app's CSS, in `matchMedia`, and in `<Transition>`. Lynxtron does not tell, so the desktop asks Windows and the Mac for the
+  setting itself, as it starts and as its window comes to the front ([device.js](../packages/universal/desktop/device.js)).
 - **Pages that wait behind the one shown.** Building a page is most of what moving around costs, as Lynx has no
   compiler for JavaScript on its main thread. So [kept-pages.ts](../packages/universal/lynx/pages/kept-pages.ts) keeps a
   page that another was opened from, and the pages of tabs, five at most. The router has no part in it. The core runtime

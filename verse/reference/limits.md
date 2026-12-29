@@ -33,7 +33,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | --- | --- | --- |
 | `<table>` | both | its cells stand one below the other; use a grid |
 | `scroll-snap-type` on the page as a whole | both | put it on a [box that scrolls](../writing/scrolling.md#pages-to-swipe-between) |
-| Motion within a page by `<Transition>` or `createTransition()` | both | the change is made at once; use CSS `transition` or [`leave`](../writing/motion.md) |
+| An element that moves from its place in one page to its place in the next, by a `view-transition-name` of its own | both | it goes with its page |
 | A [Google font](../writing/html.md#google-fonts) whose cut follows the size of the text, `opsz,wght@12..96,400..800` | both | name one cut in its address: `opsz,wght@48,400;48,800` |
 | `@starting-style` | both | a `@keyframes` animation |
 | `mix-blend-mode` | both | the colors are not mixed; choose the mixed color yourself |
@@ -142,7 +142,9 @@ The small ones first.
   Android differ in the last one.
 - **`drawImage()` of a `<video>`.** Whether Android's player can give the frame that it shows.
 - **An app for the desktop that others can install.** How to pack Lynxtron with an app's bundle.
-- **Motion within a page.** Whether Lynx can show how a part of the page looked before a change, over how it looks after.
+- **An element that moves from one page to the next.** Both pages are there while they move (`lynx/pages/view-transition.ts`), and
+  only `<Transition>` gives an element a name. A `view-transition-name` in a rule would have to reach the page, which then
+  measures the element in both and moves the new one from the place of the old.
 
 ## It depends on Lynx
 

@@ -35,7 +35,11 @@ it('reads the styles of packages, whichever way a package names them', () => {
     'node_modules/plain/dist/a.css': '.plain{}',
     'node_modules/@own/cards/package.json': '{"name":"@own/cards","exports":{"./css":{"style":"./cards.css"}}}',
     'node_modules/@own/cards/cards.css': '.card{}',
+    'node_modules/@auwla/looks/package.json': '{"name":"@auwla/looks"}',
+    'node_modules/@auwla/looks/looks.css': '.look{}',
   };
+  // Auwla's own packages say it by the name of the file.
+  expect(stylesOf("import '@auwla/looks/looks.css';\nimport '@auwla/looks';\n", files).map(({ pieces }) => pieces)).toEqual([['.look{}']]);
   expect(stylesOf("import 'plain/dist/a.css';\nimport '@own/cards/css';\n", files)).toEqual([
     { path: './package-styles/plain/dist/a.css', pieces: ['.plain{}'], from: ['node_modules/plain/dist/a.css'] },
     { path: './package-styles/@own/cards/cards.css', pieces: ['.card{}'], from: ['node_modules/@own/cards/cards.css'] },

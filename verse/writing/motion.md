@@ -13,13 +13,39 @@ same on both pages stays still.
 - Going back also finds your lists where you left them.
 - A link to the page you just came from, such as a "‹" at the top, goes back to it. So the phone's back
   button never returns to a page the person has already left.
-- Someone who turned animations off for their whole phone sees none here either.
+- Someone who turned animations off for their whole phone sees none here either. Your own CSS can ask for that with
+  `@media (prefers-reduced-motion: reduce)`, on the phone and on the desktop.
 - The desktop shows the next page at once, as desktop apps do.
 
-In the browser nothing changes. There, use
-[`<Transition>`](../../docs-next/view-transitions.md) as usual. Wrapping your routes in
-`<Transition change=…>` works on both: the browser runs your View Transitions, and Android keeps its own
-page motion and kept pages automatically (since native hosts have no `document.startViewTransition`).
+### One motion for the web, the desktop and the phone
+
+To choose the motion yourself, wrap your routes in [`<Transition>`](../../docs-next/view-transitions.md), as in any
+Auwla app. What you write there plays in all three places, and takes the place of Android's own:
+
+```auwla
+import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
+import '@auwla/runtime/transitions.css';
+
+function page(location: TransitionLocation) {
+  return location.pathname;
+}
+
+<Transition name="page" look="push" change=page>
+  <HomePage route="/" />
+  <StorePage route="/store/:id" />
+</Transition>
+```
+
+`slide` looks like Android's pages and `push` like an iPhone's. The
+[looks](../../docs-next/view-transitions.md#route-view-transitions-transition), your changes to them and looks of your own
+work as on the web. So does [`createTransition()`](../../docs-next/view-transitions.md#animate-a-local-change-createtransition)
+for a change within a page.
+
+- **The phone's back button goes back**, so it plays the look the other way around.
+- **Your `<Transition>` decides for every page**, those behind a `<nav>` too. Where `change` returns the same for two pages, or
+  `undefined`, the next one is there at once.
+- **A bar outside `<Transition>` stays over the pages.** It needs no `view-transition-name` for that, but a browser does need it.
+- **The old page is the page itself, not a picture of it.** It goes with the end of its animation.
 
 ## With CSS
 
@@ -68,8 +94,6 @@ for (const note of notes) {
 
 ## Not yet
 
-- In-page View Transitions (`createTransition().run(…)` and `::view-transition-*` CSS) apply their update
-  immediately without motion in a native app, and `::view-transition-*` rules are stripped from the native
-  CSS bundle. For in-page motion that works on both web and mobile, use CSS `transition`, `@keyframes`,
-  `element.animate()`, or `leave`.
+- An element that both pages have, with a `view-transition-name` of its own, does not move from its place in the one to its
+  place in the other. It goes with its page.
 - `@starting-style` does nothing. For something that fades in, use a `@keyframes` animation.

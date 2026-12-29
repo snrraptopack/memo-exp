@@ -149,7 +149,8 @@ function joinParts(declarations: List<CssNode>, whole: string, parts: readonly s
 function easeByPart(declarations: List<CssNode>): void {
   const said = new Set(declarations.toArray().flatMap((node) => (node.type === 'Declaration' ? [node.property] : [])));
   for (const [kind, named] of [['transition', 'transition-property'], ['animation', 'animation-name']] as const) {
-    if (said.has(named) && !said.has(kind) && !said.has(`${kind}-timing-function`)) {
+    // Without how long it takes, it only changes what another rule has begun, and that one has the easing: `.back { animation-name: out }`.
+    if (said.has(named) && said.has(`${kind}-duration`) && !said.has(kind) && !said.has(`${kind}-timing-function`)) {
       declarations.appendData(declarationOf([`${kind}-timing-function`, EASE]));
     }
   }

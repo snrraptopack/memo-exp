@@ -104,15 +104,16 @@ const { startPageMotion } = await import('../../lynx/pages/page-motion');
 const { Destination, setPageDestination } = await import('../../lynx/tree/destination');
 const { flushPage } = await import('../../lynx/tree/flush');
 const { surroundingsOf, windowStylesChanged } = await import('../../lynx/styles/surroundings');
-const { readRouteTransition, runWithApplicationRuntime } = await import('@auwla/runtime/client');
+const { installRouteTransition, readRouteTransition, runWithApplicationRuntime } = await import('@auwla/runtime/client');
 
 function transition(
-  app: ReturnType<typeof createApplicationRuntime>,
+  app: ReturnType<typeof createApplicationRuntime> | undefined,
   fromHref: string,
   toHref: string,
   publish: () => void,
 ): Promise<void> {
-  const hook = runWithApplicationRuntime(app, () => readRouteTransition());
+  // The router asks outside the app once it has waited for something.
+  const hook = app === undefined ? readRouteTransition() : runWithApplicationRuntime(app, () => readRouteTransition());
   expect(hook).toBeDefined();
   const loc = (href: string) => ({ pathname: href, search: '', hash: '', href, state: null });
   return hook!(loc(fromHref), loc(toHref), publish, () => true, () => {})!;
@@ -328,6 +329,53 @@ describe('page-motion', () => {
 
     windowStylesChanged();
     expect(surroundingsOf(main, nothingAbove)).not.toBe(before);
+  });
+
+  it("leaves the motion to the app's own <Transition>, and moves nothing where that has none for two pages", async () => {
+    const app = createApplicationRuntime('page-motion', { document: nativeRuntimeDocument });
+    const pageEl = fakeElement('page');
+    attachNativePage(app, pageEl.id);
+    const page = NativeNode.page(pageEl as unknown as Parameters<typeof NativeNode.page>[0]);
+    let shown = NativeNode.element('main', pageEl.id);
+    page.appendChild(shown);
+    const history = createMemoryRouteHistory();
+    const stop = startPageMotion(app, history, { moves: true });
+    const next = () => {
+      const old = shown;
+      shown = NativeNode.element('main', pageEl.id);
+      page.replaceChild(shown, old);
+    };
+
+    try {
+      const directions: unknown[] = [];
+      const remove = runWithApplicationRuntime(app, () => installRouteTransition((_from, to, publish, _isCurrent, _capture, direction) => {
+        if (to.pathname !== '/moves') {
+          return undefined;
+        }
+        const published = publish();
+        directions.push(direction?.());
+        return Promise.resolve(published);
+      }));
+      history.push('/moves');
+      await transition(app, '/', '/moves', next);
+      history.push('/still');
+      await transition(app, '/moves', '/still', next);
+      expect([directions, startAnimations()]).toEqual([['forward'], []]);
+
+      history.push('/moves');
+      await transition(undefined, '/still', '/moves', next);
+      history.push('/still');
+      await transition(undefined, '/moves', '/still', next);
+      expect([directions.length, startAnimations()]).toEqual([2, []]);
+
+      // The app's own has gone with the page it was in.
+      remove();
+      history.push('/last');
+      await transition(app, '/still', '/last', next);
+      expect(startAnimations()).toHaveLength(1);
+    } finally {
+      stop();
+    }
   });
 
   it('ignores removed text siblings when matching a page swap', async () => {

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.res.Configuration;
 import android.net.ConnectivityManager;
 import android.net.Network;
+import android.provider.Settings;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -13,8 +14,8 @@ import java.util.Arrays;
 
 /**
  * How things are with the phone, for the page: whether it has a network, whether the app is in
- * front, whether the person prefers a dark look, and the languages they read
- * (`lynx/web-platform/device.ts`).
+ * front, whether the person prefers a dark look or turned animations off, and the languages they
+ * read (`lynx/window/device.ts`).
  */
 final class Device {
 
@@ -90,6 +91,14 @@ final class Device {
         return (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
+    /**
+     * Whether the person turned animations off for their whole phone. They do that in the phone's
+     * settings, and the page hears of it as they come back (`setVisible`).
+     */
+    private boolean hasNoMotion() {
+        return Settings.Global.getFloat(activity.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1) == 0;
+    }
+
     /** All of it as the page takes it (`DeviceState`). */
     JSONObject state() throws JSONException {
         // A change of language starts the screen anew, so these stay right while it is open.
@@ -98,6 +107,7 @@ final class Device {
                 .put("online", online)
                 .put("visible", visible)
                 .put("dark", dark)
+                .put("reducedMotion", hasNoMotion())
                 .put("languages", new JSONArray(Arrays.asList(languages.split(","))));
     }
 }

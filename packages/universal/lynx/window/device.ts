@@ -12,12 +12,14 @@ export interface DeviceState {
   readonly visible: boolean;
   /** Whether the person prefers a dark look. */
   readonly dark: boolean;
+  /** Whether the person turned animations off for the whole device. */
+  readonly reducedMotion: boolean;
   /** The languages the person reads, the preferred one first: `['en-GH', 'ak']`. */
   readonly languages: readonly string[];
 }
 
 /** Until the host says otherwise, and on a host that says nothing, such as Lynx Explorer. */
-let device: DeviceState = { online: true, visible: true, dark: false, languages: ['en-US'] };
+let device: DeviceState = { online: true, visible: true, dark: false, reducedMotion: false, languages: ['en-US'] };
 
 export function deviceNow(): DeviceState {
   return device;
@@ -29,6 +31,7 @@ export function setDevice(state: Partial<DeviceState>): void {
     online: state.online ?? device.online,
     visible: state.visible ?? device.visible,
     dark: state.dark ?? device.dark,
+    reducedMotion: state.reducedMotion ?? device.reducedMotion,
     languages: state.languages === undefined || state.languages.length === 0 ? device.languages : state.languages,
   };
 }

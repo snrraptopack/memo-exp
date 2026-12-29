@@ -22,6 +22,8 @@ it('does so in the rules, in parts, and in a variable', () => {
   expect(toLynxCss('.a{transition:opacity .2s}')).toBe(`.a{transition:opacity .2s ${SAID}}`);
   expect(toLynxCss(':root{--quick:.2s ease}.a{transition:opacity var(--quick)}')).toBe(`:root{--quick:.2s ${EASE}}.a{transition:opacity var(--quick)}`);
   expect(toLynxCss('.a{transition-property:opacity;transition-duration:1s}')).toContain(`transition-timing-function:${SAID}`);
+  // One that only names another movement leaves the easing to the rule that began it.
+  expect(toLynxCss('.a{animation:in 1s ease-in}.a.back{animation-name:out}')).toContain('.a.back{animation-name:out}');
   // Another rule may be the one that says it.
   const apart = '.a{transition-property:opacity;transition-duration:1s}.in{transition-timing-function:ease-in}';
   expect(toLynxCss(apart, cssContext([apart]))).toBe(apart);

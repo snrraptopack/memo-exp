@@ -157,6 +157,10 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
     let started = false;
     window.once('ready-to-show', () => {
       started = true;
+      // What has changed since the page got its startup data, when nothing could be sent yet.
+      if (device.now() !== deviceAtStart && showing === window) {
+        send({ device: device.now() });
+      }
     });
     const device = followDevice(window, (state) => {
       if (started && showing === window) {
@@ -165,10 +169,11 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
     });
 
     // The page's startup data (`lynx/page.ts`, `StartData`).
+    const deviceAtStart = device.now();
     const data = {
       storage: readSavedValues(file),
       cookies: cookiesForPage(cookies),
-      device: device.now(),
+      device: deviceAtStart,
       size: contentSize(window),
       ...(report === undefined ? {} : { notes: true }),
       ...(request === undefined ? { tellsDrawn: true } : {}),

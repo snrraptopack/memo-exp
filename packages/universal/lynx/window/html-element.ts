@@ -166,24 +166,30 @@ class HtmlElement implements WithAttributes {
   private changed(name: string): void {
     if (name === 'style') {
       this.style.cssText = this.getAttribute('style') ?? '';
-    } else {
+    } else if (this.classesNow() !== this.shownClasses.join(' ')) {
+      // Mostly no style asks for it, as with the mark that the router puts here while a page loads.
       this.show();
     }
   }
 
-  /** Put its classes on the page, once there is one. */
+  /** What stands for `<html>` as it is: its classes, and one for each attribute and query that some style asks for. */
+  private classesNow(): string {
+    const forAttributes = selectedAttributes()
+      .filter((asked) => attributeFits(asked, this.getAttribute(asked.name)))
+      .map(({ className }) => className);
+    // Of a page without any, too: `:root:not([data-theme="light"])`.
+    const forMedias = askedMedias().filter(({ query }) => this.asks(query).matches).map(({ className }) => className);
+    return withStates([...this.classList, ...forAttributes, ...forMedias, ...this.hasClasses].join(' '), true);
+  }
+
+  /** Put its classes on the page, once there is one, and tell all in it that goes by them. */
   show(): void {
     const page = attachedPage();
     if (page?.element === undefined) {
       return;
     }
-    const forAttributes = selectedAttributes()
-      .filter((asked) => attributeFits(asked, this.getAttribute(asked.name)))
-      .map(({ className }) => className);
     const before = this.shownClasses.join(' ');
-    // Of a page without any, too: `:root:not([data-theme="light"])`.
-    const forMedias = askedMedias().filter(({ query }) => this.asks(query).matches).map(({ className }) => className);
-    const now = withStates([...this.classList, ...forAttributes, ...forMedias, ...this.hasClasses].join(' '), true);
+    const now = this.classesNow();
     this.shownClasses = now === '' ? [] : now.split(' ');
     setPageClasses(this.shownClasses);
     liveStyles?.renew();

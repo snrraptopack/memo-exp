@@ -15,6 +15,9 @@ import type { StylePiece } from './style-files.ts';
 /** How many are listed at once. A package made for browsers may have hundreds. */
 const MOST = 20;
 
+/** Auwla's own looks for `<Transition>`, which a native page shows in another way where it has to (`css/css-transitions.ts`). */
+const OWN_STYLES = /[\\/]runtime[\\/]transitions\.css$/;
+
 /** What each file was told of already, as a build is made again after each change. */
 const told = new Set<string>();
 
@@ -41,7 +44,7 @@ export function unseenStyles(pieces: readonly StylePiece[], root: string): strin
 
 /** Say it, once for each style in a file. */
 export function warnOfUnseen(pieces: readonly StylePiece[], root: string): void {
-  const untold = unseenStyles(pieces, root).filter((place) => {
+  const untold = unseenStyles(pieces.filter(({ source }) => !OWN_STYLES.test(source)), root).filter((place) => {
     // Its line may be another after a change, and it is the same style still.
     const [, file, style] = /^(.*?):[\d, ]+: ([^]*)$/.exec(place)!;
     const key = `${root}\n${file}\n${style}`;

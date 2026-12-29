@@ -778,6 +778,17 @@ export function mayPaint(classes: string): boolean {
   return notes.paints !== undefined && classes.split(' ').some((name) => notes.paints!.includes(name));
 }
 
+/** Whether the old page lies over the new one, by its classes (`pages/view-transition.ts`). */
+export function oldLiesOver(classes: string): boolean {
+  const own = classes.split(' ');
+  return notes.oldOver?.some((wanted) => wanted.every((name) => own.includes(name))) === true;
+}
+
+/** Whether an element with these classes may have a background (`pages/view-transition.ts`). */
+export function mayHaveBackground(classes: string): boolean {
+  return notes.backs !== undefined && classes.split(' ').some((name) => notes.backs!.includes(name));
+}
+
 /** Whether the hints say what boxes have beside their width. */
 export function notesSides(): boolean {
   return notes.sides === true;

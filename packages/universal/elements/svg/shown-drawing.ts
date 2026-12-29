@@ -56,6 +56,8 @@ declare function __GetComputedStyleByKey(element: ElementRef, name: string): unk
 
 /** What an `<svg>` of Lynx shows. */
 export class ShownDrawing {
+  /** The text that was asked for last, which is on its way or there. */
+  private asked: string | undefined;
   /** The text that the element has. */
   private shown: string | undefined;
   private drawer: Drawer | undefined;
@@ -70,8 +72,16 @@ export class ShownDrawing {
 
   /** Show this from now on. Only as the page is about to be flushed. */
   show(text: string, isAlwaysFine = false): void {
+    // As with an icon on a page that got another theme, but no other colors for it.
+    if (text !== this.asked) {
+      this.asked = text;
+      this.start({ text, isAlwaysFine });
+    }
+  }
+
+  private start(wanted: Wanted): void {
+    const { text, isAlwaysFine } = wanted;
     clearTimeout(this.rest);
-    const wanted = { text, isAlwaysFine };
     if (this.isDrawing && !this.isRefining) {
       this.next = wanted;
       return;
@@ -100,7 +110,7 @@ export class ShownDrawing {
       if (next === undefined) {
         then();
       } else {
-        this.show(next.text, next.isAlwaysFine);
+        this.start(next);
       }
     });
   }

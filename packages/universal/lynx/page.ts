@@ -249,8 +249,8 @@ interface StartData {
   /** The cookies that the page's scripts may read (`document-cookie.ts`), as JSON. */
   readonly cookies?: string;
   /**
-   * Whether pages move into one another, as they do in a phone's apps (`page-motion.ts`). A person
-   * can turn such motion off for their whole phone, and the host then leaves it out.
+   * Whether pages move into one another by themselves, as they do in a phone's apps (`page-motion.ts`). They do not for a
+   * person who turned animations off (`DeviceState.reducedMotion`).
    */
   readonly pageMotion?: boolean;
 }

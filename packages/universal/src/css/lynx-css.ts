@@ -74,6 +74,7 @@ import { holdSteps } from './css-steps.ts';
 import { nameSums } from './css-sums.ts';
 import { answerSupports } from './css-supports.ts';
 import { noteBreakpoints, noteInherited, notePageVars, noteScheme, noteScopedVars, noteSurroundings } from './css-themes.ts';
+import { noteBackgrounds, pageBackgroundApart, transitionsAsClasses } from './css-transitions.ts';
 import { valueOf } from './css-values.ts';
 import { isLight, lightened, noteWeights } from './css-weights.ts';
 
@@ -120,7 +121,10 @@ export function flatCss(css: string): string {
 export function toLynxCss(css: string, context: CssContext = cssContext([css])): string {
   const { notes } = context;
   const ast = parse(css);
-  stripViewTransitions(ast);
+  transitionsAsClasses(ast, notes);
+  if (context.pagesCover) {
+    pageBackgroundApart(ast);
+  }
   const insets = notes.insets ?? [];
   insetsAsVariables(ast, context.variables, insets);
   if (insets.length > 0) {
@@ -222,6 +226,9 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   weighClasses(ast, context.scale);
   // Of the rules as Lynx gets them.
   noteInherited(ast, notes);
+  if (context.pagesCover) {
+    noteBackgrounds(ast, notes);
+  }
   if (context.piles) {
     noteLifts(ast, notes);
     if (context.below) {
@@ -230,44 +237,6 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
   }
 
   return restorePercentSpaces(generate(ast) + heightRules(heights));
-}
-
-/**
- * Strip web-only View Transitions rules (`::view-transition*`) and properties (`view-transition-name`,
- * `view-transition-class`), which Lynx does not support.
- */
-function stripViewTransitions(ast: CssNode): void {
-  walk(ast, {
-    visit: 'Rule',
-    enter(rule, item, list) {
-      if (item === null || list === null) {
-        return;
-      }
-      if (rule.prelude.type === 'SelectorList') {
-        rule.prelude.children.forEach((selector, selectorItem) => {
-          if (selector.type === 'Selector' && selector.children.toArray().some((part) => (
-            part.type === 'PseudoElementSelector' && part.name.startsWith('view-transition')
-          ))) {
-            rule.prelude.type === 'SelectorList' && rule.prelude.children.remove(selectorItem);
-          }
-        });
-        if (rule.prelude.children.isEmpty) {
-          list.remove(item);
-          return;
-        }
-      }
-      let removed = false;
-      rule.block.children.forEach((declaration, declItem) => {
-        if (declaration.type === 'Declaration' && (declaration.property === 'view-transition-name' || declaration.property === 'view-transition-class')) {
-          rule.block.children.remove(declItem);
-          removed = true;
-        }
-      });
-      if (removed && rule.block.children.isEmpty) {
-        list.remove(item);
-      }
-    },
-  });
 }
 
 /**

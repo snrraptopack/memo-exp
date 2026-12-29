@@ -14,7 +14,7 @@ import { plainName } from './css-names.ts';
  * What a native page shows nothing of, and an app may have another way for: `@supports not (animation-timeline: scroll())`.
  * What else does not show has no such other way in most apps, as every browser has long known it (`css-unseen.ts`).
  */
-const NOT_HERE = /^(?:animation-(?:timeline|range)|(?:scroll|view)-timeline|view-transition|anchor-|position-(?:anchor|area|try)|interpolate-size|mix-blend-mode|background-blend-mode|shape-outside|initial-letter|writing-mode|corner-shape)/;
+const NOT_HERE = /^(?:animation-(?:timeline|range)|(?:scroll|view)-timeline|anchor-|position-(?:anchor|area|try)|interpolate-size|mix-blend-mode|background-blend-mode|shape-outside|initial-letter|writing-mode|corner-shape)/;
 
 /** Take each `@supports` away, and what is in it too where the answer is no. */
 export function answerSupports(ast: CssNode): void {

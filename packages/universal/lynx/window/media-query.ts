@@ -43,7 +43,7 @@ const WORDS: Readonly<Record<string, (of: Size) => string>> = {
   'any-hover': () => (isPhone() ? 'none' : 'hover'),
   pointer: () => (isPhone() ? 'coarse' : 'fine'),
   'any-pointer': () => (isPhone() ? 'coarse' : 'fine'),
-  'prefers-reduced-motion': () => 'no-preference',
+  'prefers-reduced-motion': () => (deviceNow().reducedMotion ? 'reduce' : 'no-preference'),
   'prefers-reduced-transparency': () => 'no-preference',
   'prefers-contrast': () => 'no-preference',
   'forced-colors': () => 'none',

@@ -9,7 +9,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -308,7 +307,7 @@ public final class MainActivity extends Activity implements PageHost {
                     .put("apis", new JSONArray(calls.names()))
                     .put("apiStates", calls.states())
                     .put("device", device.state())
-                    .put("pageMotion", movesPages())
+                    .put("pageMotion", true)
                     // Left out when null, as it is in every released app.
                     .put("history", updates.history())
                     .put("safeArea", inPagePixels(safeArea))
@@ -317,11 +316,6 @@ public final class MainActivity extends Activity implements PageHost {
             // `put` refuses only a null name.
             throw new IllegalStateException(error);
         }
-    }
-
-    /** Whether pages move as they change: not for a person who turned their phone's animations off. */
-    private boolean movesPages() {
-        return Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1) > 0;
     }
 
     // ---- The phone and the page ------------------------------------------------------------

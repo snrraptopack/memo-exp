@@ -11,6 +11,7 @@ import { asksPage, gradientVariables, HAS_PICTURE, type GradientVariables } from
 import { needsSides } from './css-sides.ts';
 import { animationsIn, isAnimation, stepsOf } from './css-steps.ts';
 import { askedBySums, sumsOfSteps, variablesWithSums } from './css-sums.ts';
+import { HAS_COVER } from './css-transitions.ts';
 import { COLOR_MIX, paintsOf, sameMix, valueOf, type Paint } from './css-values.ts';
 import { notedScale, scaleOf, type CssScale } from './css-weights.ts';
 import { isForDrawing, isForShapesToo } from '../shared/drawings.ts';
@@ -83,6 +84,8 @@ export interface CssContext {
    * is a part of what is seen of it (`lynx/layout/rooms.ts`), and Lynx would take it as one of all there is.
    */
   readonly hasRooms: boolean;
+  /** Whether one page may come over another, which it has to hide: `<Transition look="push">` (`css-transitions.ts`). */
+  readonly pagesCover: boolean;
   /** Whether some do come to rest so. */
   readonly snaps: boolean;
   /** Whether some box may ask for rounder corners than it has room for, `border-radius: 999px` (`shared/round-corners.ts`). */
@@ -219,6 +222,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
       const names = new Set(block.children.toArray().flatMap((node) => (node.type === 'Declaration' ? [node.property] : [])));
       return names.has('mask-position') && !names.has('mask-size');
     }),
+    pagesCover: files.some((css) => HAS_COVER.test(css)),
     stays: files.some((css) => /\bposition\s*:\s*(?:fixed|(?:-webkit-)?sticky)\b/.test(css)),
     takesOut: /\babsolute\b/.test(code) || files.some((css) => /\bposition\s*:\s*absolute\b/.test(css)),
     hasRooms,

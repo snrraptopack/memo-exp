@@ -167,6 +167,24 @@ it('shows it at once on a phone', () => {
   expect(element.content).toBe(svg('two'));
 });
 
+it('gives Lynx nothing for the drawing that is there, or on its way', () => {
+  const { element, drawing } = showing(svg('one'));
+  drawing.show(svg('one'));
+  expect(given).toEqual([]);
+  drawing.show(svg('two'));
+  drawing.show(svg('two'));
+  finish();
+  expect(given).toEqual([`beside ${quick('two')}`, `page ${quick('two')}`]);
+  // It still gets its fine one, and another drawing after it.
+  drawing.show(svg('two'));
+  jest.advanceTimersByTime(300);
+  finish();
+  expect(element.content).toBe(svg('two'));
+  drawing.show(svg('one'));
+  finish();
+  expect(element.content).toBe(quick('one'));
+});
+
 it('does not wait for ever, as a window that is not on the screen draws nothing', () => {
   const { element, drawing } = showing(svg('one'));
   drawing.show(svg('two'));

@@ -59,7 +59,8 @@ function styleFileAt(specifier: string, folder: string): string | undefined {
     const file = resolve(folder, specifier);
     return file.endsWith('.css') && existsSync(file) ? file : undefined;
   }
-  if (/^[a-z][a-z\d+.-]*:|^\/|^@auwla\//i.test(specifier)) {
+  // Auwla's own packages have no styles behind a name that does not say so.
+  if (/^[a-z][a-z\d+.-]*:|^\/|^@auwla\/(?!.*\.css$)/i.test(specifier)) {
     return undefined;
   }
   const file = fileInPackage(specifier, folder);

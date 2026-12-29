@@ -30,7 +30,7 @@ afterAll(() => {
   }
 });
 
-const USUAL = { online: true, visible: true, dark: false, languages: ['en-GH', 'ak'] };
+const USUAL = { online: true, visible: true, dark: false, reducedMotion: false, languages: ['en-GH', 'ak'] };
 beforeEach(() => {
   startDevice(USUAL);
 });
@@ -78,6 +78,16 @@ it('answers whether the person prefers a dark look, and says when that turns', (
   updateDevice({ ...USUAL, dark: true });
   dark.removeEventListener('change', onChange);
   light.removeListener(onChange);
+  updateDevice(USUAL);
+  expect(turns).toEqual([true, false]);
+});
+
+it('answers whether the person turned animations off, and says when that turns', () => {
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const turns: boolean[] = [];
+  still.addEventListener('change', (event) => turns.push(event.matches));
+  updateDevice({ ...USUAL, reducedMotion: true });
+  expect([still.matches, matchMedia('(prefers-reduced-motion)').matches]).toEqual([true, true]);
   updateDevice(USUAL);
   expect(turns).toEqual([true, false]);
 });

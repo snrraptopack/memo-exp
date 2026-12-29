@@ -1,5 +1,22 @@
 import { cssName, isDrawnStyle } from '../../src/shared/style-names';
 
+/** An element that has a `view-transition-name` now, and the `view-transition-class` that goes with it. */
+export interface NamedForTransition {
+  readonly node: unknown;
+  readonly name: string;
+  readonly look: string;
+}
+
+/** All of them, by their styles. Only `<Transition>` gives an element one, for as long as it is captured (`pages/view-transition.ts`). */
+const namedStyles = new Map<NativeStyle, NamedForTransition>();
+
+export function namedForTransition(): NamedForTransition[] {
+  return [...namedStyles.values()];
+}
+
+/** What only the page reads: Lynx has no such styles. */
+const OF_TRANSITIONS = /^view-transition-/;
+
 /**
  * An element's inline styles, the part of `CSSStyleDeclaration` the runtime writes
  * (`runtime/src/dom-values.ts`, `setStyleValue`): the whole text, or one property at a time.
@@ -8,12 +25,12 @@ import { cssName, isDrawnStyle } from '../../src/shared/style-names';
 export class NativeStyle {
   private readonly properties = new Map<string, string>();
 
-  constructor(initial: string, private readonly apply: (text: string) => void) {
+  constructor(initial: string, private readonly apply: (text: string) => void, private readonly node?: unknown) {
     this.read(initial);
   }
 
   get cssText(): string {
-    return [...this.properties].map(([name, value]) => `${name}: ${value};`).join(' ');
+    return [...this.properties].filter(([name]) => !OF_TRANSITIONS.test(name)).map(([name, value]) => `${name}: ${value};`).join(' ');
   }
 
   /** Replace every property with the ones `text` declares: `width: 40%; opacity: 0.5`. */
@@ -44,15 +61,38 @@ export class NativeStyle {
       // As in a browser, a value that is none leaves the one before.
       return;
     }
+    if (value === '') {
+      this.removeProperty(name);
+      return;
+    }
     this.properties.set(name, value);
-    this.apply(this.cssText);
+    this.changed(name);
   }
 
   removeProperty(name: string): string {
     const previous = this.properties.get(name) ?? '';
-    this.properties.delete(name);
-    this.apply(this.cssText);
+    if (this.properties.delete(name)) {
+      this.changed(name);
+    }
     return previous;
+  }
+
+  private changed(name: string): void {
+    if (!OF_TRANSITIONS.test(name)) {
+      this.apply(this.cssText);
+      return;
+    }
+    const called = this.getPropertyValue('view-transition-name');
+    if (called === '' || called === 'none') {
+      namedStyles.delete(this);
+    } else {
+      namedStyles.set(this, { node: this.node, name: called, look: this.getPropertyValue('view-transition-class') });
+    }
+  }
+
+  /** None has `!important` here. */
+  getPropertyPriority(_name: string): string {
+    return '';
   }
 
   getPropertyValue(name: string): string {

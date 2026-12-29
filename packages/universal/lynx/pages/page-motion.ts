@@ -19,6 +19,9 @@
  *
  * **Between the tabs of an app nothing moves**: a link in a `<nav>` shows its page at once (`switchAtOnce`).
  *
+ * **An app that says itself how its pages move**, by a `<Transition>` around them, has that and none of this
+ * (`view-transition.ts`), on the desktop and between tabs too.
+ *
  * Only the part that changed moves: in a layout with a bar that stays, the page beside it. A
  * navigation that swaps nothing, such as a new query, moves nothing.
  *
@@ -27,9 +30,12 @@
  */
 import {
   commit,
-  installRouteTransition,
+  installRouteHost,
+  readRouteTransition,
   runWithApplicationRuntime,
   type ApplicationRuntime,
+  type RouteTransition,
+  type TransitionLocation,
 } from '@auwla/runtime/client';
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { RouteHistory } from '@auwla/router';
@@ -42,6 +48,8 @@ import { pagePlace, pageScrollTop, rememberPagePlace, showPagePlace } from '../l
 import { rememberScroll, restoreScroll } from './scroll-memory';
 import { setMoving } from './still';
 import { KeptPages } from './kept-pages';
+import { deviceNow } from '../window/device';
+import { asPageChange, endPageTransition } from './view-transition';
 
 /** Lynx calls back at its next frame, as a browser does. */
 declare function requestAnimationFrame(callback: (time: number) => void): number;
@@ -115,25 +123,6 @@ export interface MotionOptions {
 }
 
 /**
- * Install `goTo` as how `app` goes from page to page, whatever comes later.
- *
- * The app's own `<Transition>` installs itself there once it is shown. In a browser it has the page's
- * `startViewTransition` to work with. Here there is none, so it would only take the hook away from the motion of this
- * file, and from the places that pages were scrolled to.
- */
-function installForGood(app: ApplicationRuntime, goTo: Parameters<typeof installRouteTransition>[0]): () => void {
-  const remove = installRouteTransition(goTo);
-  const extensions = app.state.extensions as Map<unknown, unknown>;
-  const place = [...extensions].find(([, value]) => value === goTo)?.[0];
-  const set = extensions.set.bind(extensions);
-  extensions.set = (key, value) => (key === place ? extensions : set(key, value));
-  return () => {
-    extensions.set = set;
-    remove();
-  };
-}
-
-/**
  * Take over going between `app`'s pages from now on. Without `moves`, a page takes the other's place
  * at once. Returns how to stop.
  *
@@ -152,15 +141,37 @@ export function startPageMotion(
   let shownKey = history.location.key;
 
   const kept = options.keepsPages === true ? new KeptPages(app, routeIds) : undefined;
-  options.onKeep?.(() => kept?.endAll());
+  options.onKeep?.(() => {
+    endPageTransition();
+    kept?.endAll();
+  });
 
-  const removals = [installRouteTransition(goTo), runWithApplicationRuntime(app, () => installForGood(app, goTo))];
+  /** Which way the last one went. */
+  let went: Direction = 'replace';
+  const removals = [
+    // Asked outside the app, where its `<Transition>` is not known.
+    installRouteHost(() => runWithApplicationRuntime(app, readRouteTransition)!),
+    runWithApplicationRuntime(app, () => installRouteHost(wayBetween)),
+  ];
+
+  /**
+   * What the router goes by: the app's own `<Transition>` if it has one that follows the pages. Where that has nothing for
+   * two pages, as `change` says the same of both, nothing moves, as in a browser.
+   */
+  function wayBetween(own: RouteTransition | undefined): RouteTransition {
+    if (own === undefined) {
+      return (_from, to, publish, isCurrent) => goTo(to, publish, isCurrent, false);
+    }
+    return (from, to, publish, isCurrent) => runWithApplicationRuntime(app, () => asPageChange(
+      () => own(from, to, () => swapTo(to.href, publish, true), isCurrent, () => {}, () => went),
+    )) ?? goTo(to, publish, isCurrent, true);
+  }
 
   /**
    * Publish the page just after the code that navigated is done, as a browser's view transition
    * does: a handler's writes settle only as it ends, so within it nothing has been swapped yet.
    */
-  function goTo<T>(_from: unknown, to: { readonly href: string }, publish: () => T, isCurrent: () => boolean): Promise<T> {
+  function goTo<T>(to: TransitionLocation, publish: () => T, isCurrent: () => boolean, movesByApp: boolean): Promise<T> {
     return new Promise((resolve, reject) => {
       setTimeout(() => {
         if (isDestroyed() || !isCurrent()) {
@@ -168,7 +179,7 @@ export function startPageMotion(
           return;
         }
         try {
-          resolve(swapTo(to.href, publish));
+          resolve(swapTo(to.href, publish, movesByApp));
         } catch (error) {
           // A browser tells of a navigation that failed where nobody waits for it. Here it left a blank page and no word.
           console.error(`auwla: the page at ${to.href} could not be shown.`, error);
@@ -179,9 +190,10 @@ export function startPageMotion(
     });
   }
 
-  /** Publish the page, and set in motion what that swaps. */
-  function swapTo<T>(href: string, publish: () => T): T {
+  /** Publish the page, and set in motion what that swaps, unless the app sees to that itself (`view-transition.ts`). */
+  function swapTo<T>(href: string, publish: () => T, movesByApp: boolean): T {
     move?.end();
+    endPageTransition();
     options.leaves?.();
     kept?.beforeSwap();
 
@@ -217,6 +229,7 @@ export function startPageMotion(
       watchTree(null);
       options.left?.();
       const direction = directionTo(href);
+      went = direction;
       const page = pageIn(swap);
       const revealed = revealedIn(wasHidden);
       if (page !== undefined) {
@@ -227,7 +240,7 @@ export function startPageMotion(
       showPagePlace(history.location.key, href);
       shownIndex = history.location.index;
       shownKey = history.location.key;
-      const moves = options.moves && atOnce !== href;
+      const moves = options.moves && !deviceNow().reducedMotion && !movesByApp && atOnce !== href;
       atOnce = undefined;
       if (moves) {
         const target = transitionTarget(page, revealed);
@@ -408,6 +421,7 @@ export function startPageMotion(
 
   return () => {
     move?.end();
+    endPageTransition();
     kept?.close();
     for (const remove of removals) {
       remove();

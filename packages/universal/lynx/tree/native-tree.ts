@@ -174,6 +174,14 @@ export function watchTree(next: TreeWatcher | null): void {
   watcher = next;
 }
 
+/** Whether `node`, which leaves `parent`, is still to be seen as it is, for the way from one page to the next (`pages/view-transition.ts`). */
+let isStillSeen: ((parent: NativeNode, node: NativeNode) => boolean) | null = null;
+
+/** Ask `next` of each node that leaves the page, or nobody with null. */
+export function keepLooksOf(next: typeof isStillSeen): void {
+  isStillSeen = next;
+}
+
 /** Told of every change of the tree, on the page or not, while an app observes any (`window/observers/mutation-observer.ts`). */
 export interface TreeChanges {
   children(parent: NativeNode, added: readonly NativeNode[], removed: readonly NativeNode[], before: NativeNode | null, after: NativeNode | null): void;
@@ -1053,11 +1061,15 @@ export class NativeNode extends TagMembers {
     this.parentNode?.removeChild(this);
   }
 
-  private letLeave(node: NativeNode, isKept: boolean): void {
+  private letLeave(node: NativeNode, isResting: boolean): void {
+    let isKept = isResting;
     let holdsHung = false;
     if (!isDestroyed()) {
       if (watcher !== null && node.kind !== undefined && this.element !== undefined && this.isConnected) {
         watcher.leaves(this, node);
+      }
+      if (isStillSeen !== null && node.outerElement !== undefined && this.isConnected && isStillSeen(this, node)) {
+        isKept = true;
       }
       holdsHung = node.putAway(isKept) && (!isKept || isPhone());
     }
@@ -1161,6 +1173,33 @@ export class NativeNode extends TagMembers {
     }
     const own = this.getAttribute('style') ?? '';
     return saidIn(own, 'z-index') !== undefined || (isPhone() && /^(?:fixed|sticky)$/.test(saidIn(own, 'position') ?? ''));
+  }
+
+  /** Show this node, which has left the page, in `place`: a Lynx element that no node stands for (`pages/view-transition.ts`). */
+  showApart(place: ElementRef): void {
+    const element = this.outerElement!;
+    removeNow(element);
+    this.showAgain();
+    __AppendElement(place, element);
+  }
+
+  /** And no more. It may still come back to the page. */
+  hideApart(place: ElementRef): void {
+    const element = this.outerElement!;
+    if (__GetParent(element) !== place) {
+      return;
+    }
+    if (isPhone() && this.holdsHungElement()) {
+      removeOnceEmptied(place, element);
+      this.hiddenAsItLeft = true;
+    } else {
+      __RemoveElement(place, element);
+    }
+  }
+
+  /** Whether something in it is drawn from further out. */
+  private holdsHungElement(): boolean {
+    return (this.element !== undefined && this.isHungElsewhere()) || this.shownNodes.some((child) => child.holdsHungElement());
   }
 
   /** It is back on the page, with all that is in it. */
@@ -1371,7 +1410,7 @@ export class NativeNode extends TagMembers {
     // the attribute and the style object always agree.
     this.inlineStyle ??= styleByName(new NativeStyle(this.getAttribute('style') ?? '', (text) => {
       this.setAttribute('style', text);
-    }));
+    }, this));
     return this.inlineStyle;
   }
 
@@ -2067,6 +2106,15 @@ export function activePageId(): number {
   return pageId;
 }
 
+/** How a transition is started. That file knows of this one, so it says so itself (`pages/view-transition.ts`). */
+let startTransition: (asked?: unknown) => unknown = () => {
+  throw new Error('auwla: this page has no view transitions.');
+};
+
+export function startTransitionsBy(start: typeof startTransition): void {
+  startTransition = start;
+}
+
 /**
  * What the runtime asks the environment's document for. Compiled templates come through the
  * runtime module's `cloneTemplate` (`native-runtime.ts`); the runtime's own code makes an element
@@ -2074,6 +2122,11 @@ export function activePageId(): number {
  * (`@auwla/data`, `createSourceComponentValue`), with `createElement`.
  */
 const nativeDocument = {
+  /** Where `<Transition>` asks whether the person wants motion at all. */
+  get defaultView(): typeof globalThis {
+    return globalThis;
+  },
+  startViewTransition: (asked?: unknown): unknown => startTransition(asked),
   createComment(data: string): NativeNode {
     return new NativeNode(COMMENT, undefined, '', data);
   },

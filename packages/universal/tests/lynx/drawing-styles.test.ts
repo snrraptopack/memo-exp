@@ -87,6 +87,27 @@ it('works out variables, sums and the theme', () => {
   expect(drawn(svg)).toContain('fill="#0af"');
 });
 
+it('is not worked out again for an attribute of <html> that no style asks for', () => {
+  const page = styled(':root[data-theme="dark"] { --ink: white } :root { --ink: black } .ring { stroke: var(--ink) }');
+  const svg = html('svg', {}, page);
+  const ring = shape('circle', { class: 'ring' }, svg);
+  drawn(svg);
+  let asked = 0;
+  const { attributes } = ring;
+  Object.defineProperty(ring, 'attributes', { get: () => { asked += 1; return attributes; } });
+
+  // The router's mark while a page loads.
+  documentElement.setAttribute('data-aw-navigating', '');
+  documentElement.removeAttribute('data-aw-navigating');
+  flushPage();
+  expect(asked).toBe(0);
+
+  documentElement.setAttribute('data-theme', 'dark');
+  flushPage();
+  expect(asked).toBeGreaterThan(0);
+  expect(drawn(svg)).toContain('stroke="#ffffff"');
+});
+
 it('knows the color of the words, of the drawing and of a part of it', () => {
   const page = styled('.box { color: hsl(120, 100%, 25%) } .box svg { fill: currentColor } .blue { color: blue } .soft { fill: color-mix(in srgb, currentColor 20%, transparent) }', '["g", ["class", "blue"]]');
   const box = html('div', { class: 'box' }, page);
