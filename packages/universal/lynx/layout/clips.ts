@@ -3,7 +3,7 @@
  * writes it in the element's style each time Lynx has laid the box out with another size.
  */
 import { clipFor, isClipBySize } from '../../src/shared/clips';
-import { hintsAt } from '../styles/style-notes';
+import { hintsAt, importantHintsOf } from '../styles/style-notes';
 import { saidIn } from '../tree/native-style';
 import type { NativeNode } from '../tree/native-tree';
 import { hearSize } from './measured';
@@ -17,7 +17,7 @@ export interface Clip {
 /** Have `node` clipped as its rules and its own `style` ask, where that goes by its size. */
 export function keepClip(node: NativeNode): void {
   const own = saidIn(node.getAttribute('style') ?? '', 'clip-path');
-  const shape = own === undefined ? hintsAt(node).clip ?? '' : isClipBySize(own) ? own : '';
+  const shape = own === undefined || importantHintsOf(node)?.clip !== undefined ? hintsAt(node).clip ?? '' : isClipBySize(own) ? own : '';
   const { clip } = node;
   if (shape === (clip?.shape ?? '')) {
     return;

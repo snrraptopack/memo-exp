@@ -35,6 +35,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | `scroll-snap-type` on the page as a whole | both | put it on a [box that scrolls](../writing/scrolling.md#pages-to-swipe-between) |
 | An element that moves from its place in one page to its place in the next, by a `view-transition-name` of its own | both | it goes with its page |
 | A [Google font](../writing/html.md#google-fonts) whose cut follows the size of the text, `opsz,wght@12..96,400..800` | both | name one cut in its address: `opsz,wght@48,400;48,800` |
+| `!important` on something that an animation moves | both | the animation wins; take the element out of the animation |
 | `@starting-style` | both | a `@keyframes` animation |
 | `mix-blend-mode` | both | the colors are not mixed; choose the mixed color yourself |
 | `filter` with `brightness()`, `contrast()` or `saturate()` | desktop | nothing changes; they work on Android. `blur()` and `grayscale()` work on both |
@@ -149,7 +150,7 @@ The small ones first.
 ## It depends on Lynx
 
 Look at these again with each new version, after the steps in
-[lynx-style-engines.md](../../wiki7/lynx-style-engines.md). All are of the desktop's Lynx (Lynxtron 0.0.34).
+[lynx-style-engines.md](../../wiki7/lynx-style-engines.md). All are of the desktop's Lynx (Lynxtron 0.0.34, and 0.0.35 is no different).
 
 - **Films, sound and web pages.** It has no player and no browser inside.
 - **The PC's dark look.** It has no way to tell its engine of it, so `@media (prefers-color-scheme: dark)` never applies. Until it

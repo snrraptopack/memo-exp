@@ -18,7 +18,7 @@
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { placesIn, type PlacedBy, type Places, type Side } from '../../src/shared/places';
-import { hintsOf, valueAt, type Hints } from '../styles/style-notes';
+import { hintsOf, importantHintsOf, valueAt, type Hints } from '../styles/style-notes';
 import { isAndroid } from '../platform';
 import { afterAnyFlush, afterFlush, afterLayout, isFlushing, showWhatChanged } from '../tree/flush';
 import { listen, unlisten } from '../tree/listeners';
@@ -32,10 +32,15 @@ import { pageScrollTop } from './page-scroll';
 
 /** The `position` of an element: its own `style` says it, or its rules do. */
 function positionOf(node: NativeNode): string {
-  if (node.ownPosition !== undefined || node.allClasses === '') {
-    return node.ownPosition ?? 'static';
+  const { ownPosition } = node;
+  if (node.allClasses === '') {
+    return ownPosition ?? 'static';
   }
-  const { fixed, apart, layered } = hintsOf(node);
+  const hints = ownPosition === undefined ? hintsOf(node) : importantHintsOf(node);
+  if (ownPosition !== undefined && hints?.layered === undefined) {
+    return ownPosition;
+  }
+  const { fixed, apart, layered } = hints!;
   return fixed === true ? 'fixed' : apart === true ? 'absolute' : layered === true ? 'relative' : 'static';
 }
 
@@ -62,7 +67,7 @@ function placesInStyle(style: string): Places {
 
 /** The same of all that has a say: its rules, and over those its own `style`. */
 function placesOf(node: NativeNode): Places {
-  return { ...hintsOf(node).placed, ...placesInStyle(node.getAttribute('style') ?? '') };
+  return { ...hintsOf(node).placed, ...placesInStyle(node.getAttribute('style') ?? ''), ...importantHintsOf(node)?.placed };
 }
 
 function isSaid(value: string | undefined): value is string {

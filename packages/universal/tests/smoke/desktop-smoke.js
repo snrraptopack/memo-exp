@@ -416,6 +416,8 @@ const APPS = {
         'colors once more: right',
         'line height: right',
         'variable of the theme: right',
+        'important: right',
+        'important of its own: right',
         'keyframes: right',
         'keyframes, restyled: right',
         'transition: right',

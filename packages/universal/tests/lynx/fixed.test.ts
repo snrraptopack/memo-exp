@@ -16,7 +16,7 @@ let watched: FakeElement[] = [];
 
 mock.module('@lynx-js/lynx-runtime/mts', () => ({
   flushElementTree() {
-    shown.push(watched.map(({ styles }) => styles.endsWith('z-index: 0;')));
+    shown.push(watched.map(({ styles }) => styles.endsWith('z-index: 0 !important;')));
   },
   isDestroyed: () => false,
 }));

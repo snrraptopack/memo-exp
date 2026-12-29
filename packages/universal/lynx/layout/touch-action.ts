@@ -7,7 +7,7 @@
  * nothing to do: a mouse that is dragged scrolls nothing.
  */
 import { isAndroid } from '../platform';
-import { hintsAt, stylesTouch } from '../styles/style-notes';
+import { hintsAt, importantHintsOf, stylesTouch } from '../styles/style-notes';
 import { beforeFlush } from '../tree/flush';
 import { saidIn } from '../tree/native-style';
 import type { NativeNode } from '../tree/native-tree';
@@ -35,7 +35,7 @@ function showTouchAction(node: NativeNode): void {
   if (element === undefined) {
     return;
   }
-  const said = scrollingLeft(saidIn(node.getAttribute('style') ?? '', 'touch-action') ?? hintsAt(node).touch);
+  const said = scrollingLeft(importantHintsOf(node)?.touch ?? saidIn(node.getAttribute('style') ?? '', 'touch-action') ?? hintsAt(node).touch);
   if (said !== node.touchAction) {
     node.touchAction = said;
     __SetAttribute(element, 'touch-action', said ?? null);

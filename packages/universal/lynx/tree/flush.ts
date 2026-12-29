@@ -32,6 +32,7 @@ import { forgetLate, tellLate } from './late-layouts';
 import { bringBackHolders, putInAgain } from './moved-elements';
 import { mayHaveMoved } from './moves';
 import { endRenewal, forgetRenewals, markForRenewal } from '../styles/inherited';
+import { HIDDEN, showOwnStyle } from '../styles/show-style';
 import { beginHintsPass, endHintsPass } from '../styles/style-notes';
 import { afterEachFrame } from '../web-platform/frames';
 
@@ -104,7 +105,7 @@ let emptied: EmptiedView[] = [];
  * it is put back somewhere, its own inline styles must be set again (`NativeNode.insertBefore`).
  */
 export function removeOnceEmptied(parent: ElementRef, element: ElementRef): void {
-  __SetInlineStyles(element, 'display: none;');
+  showOwnStyle(element, HIDDEN);
   emptied.push({ parent, element });
 }
 

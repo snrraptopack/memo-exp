@@ -83,6 +83,8 @@ export interface StyleHint extends SideHints {
   readonly classes: readonly string[];
   /** How much the rule weighs, where that is not what its classes say (`noteWeights`, `css-weights.ts`). */
   readonly weight?: number;
+  /** Whether it is what the rule says with `!important`, which counts over all rules without, and over the element's own `style`. */
+  readonly important?: true;
   /** The classes on what the element has to stand in, from the outside in: `.system span` has `[['system']]`. */
   readonly under?: readonly (readonly string[])[];
   /** `flex` is grid too: every child of either is a box of its own. */
@@ -136,7 +138,7 @@ export interface StyleHint extends SideHints {
   /** Whether it has a width of its own. */
   readonly wide?: true;
   /** Whether it has a height of its own. */
-  readonly tall?: true;
+  readonly tall?: boolean;
   /** Whether that is `100%`. */
   readonly full?: boolean;
   /** Whether it is as wide and as tall as what it is in. */
@@ -259,6 +261,7 @@ export interface GeneratedBox {
   /** The classes of the element it is in, and what that has to stand in. */
   readonly classes: readonly string[];
   readonly weight?: number;
+  readonly important?: true;
   readonly under?: readonly (readonly string[])[];
   readonly media?: string;
   /** Its words, or none where the rule takes the box away: each a text, or the name of the element's attribute that has it (`attr(data-count)`). */

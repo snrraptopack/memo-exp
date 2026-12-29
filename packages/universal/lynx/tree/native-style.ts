@@ -7,6 +7,8 @@ export interface NamedForTransition {
   readonly look: string;
 }
 
+const IMPORTANT = /\s*!\s*important\s*$/i;
+
 /** All of them, by their styles. Only `<Transition>` gives an element one, for as long as it is captured (`pages/view-transition.ts`). */
 const namedStyles = new Map<NativeStyle, NamedForTransition>();
 
@@ -25,8 +27,20 @@ const OF_TRANSITIONS = /^view-transition-/;
 export class NativeStyle {
   private readonly properties = new Map<string, string>();
 
+  /** Whether the attribute changes now because of what was set here. */
+  private isTelling = false;
+
   constructor(initial: string, private readonly apply: (text: string) => void, private readonly node?: unknown) {
     this.read(initial);
+  }
+
+  private tell(): void {
+    this.isTelling = true;
+    try {
+      this.apply(this.cssText);
+    } finally {
+      this.isTelling = false;
+    }
   }
 
   get cssText(): string {
@@ -36,7 +50,14 @@ export class NativeStyle {
   /** Replace every property with the ones `text` declares: `width: 40%; opacity: 0.5`. */
   set cssText(text: string) {
     this.read(text);
-    this.apply(this.cssText);
+    this.tell();
+  }
+
+  /** The element's `style` attribute says `text` now. */
+  follow(text: string): void {
+    if (!this.isTelling) {
+      this.read(text);
+    }
   }
 
   /** Read the properties `text` declares, replacing the ones held. */
@@ -50,13 +71,14 @@ export class NativeStyle {
 
       const name = declaration.slice(0, colon).trim();
       const value = declaration.slice(colon + 1).trim();
-      if (name !== '' && value !== '') {
+      // One with `!important` counts over those after it that have none.
+      if (name !== '' && value !== '' && (IMPORTANT.test(value) || this.getPropertyPriority(name) === '')) {
         this.properties.set(name, value);
       }
     }
   }
 
-  setProperty(name: string, value: string): void {
+  setProperty(name: string, value: string, priority = ''): void {
     if (/^NaN(?:px|%|r?em)?$/.test(value)) {
       // As in a browser, a value that is none leaves the one before.
       return;
@@ -65,12 +87,12 @@ export class NativeStyle {
       this.removeProperty(name);
       return;
     }
-    this.properties.set(name, value);
+    this.properties.set(name, priority === 'important' && !IMPORTANT.test(value) ? `${value} !important` : value);
     this.changed(name);
   }
 
   removeProperty(name: string): string {
-    const previous = this.properties.get(name) ?? '';
+    const previous = this.getPropertyValue(name);
     if (this.properties.delete(name)) {
       this.changed(name);
     }
@@ -79,7 +101,7 @@ export class NativeStyle {
 
   private changed(name: string): void {
     if (!OF_TRANSITIONS.test(name)) {
-      this.apply(this.cssText);
+      this.tell();
       return;
     }
     const called = this.getPropertyValue('view-transition-name');
@@ -90,13 +112,13 @@ export class NativeStyle {
     }
   }
 
-  /** None has `!important` here. */
-  getPropertyPriority(_name: string): string {
-    return '';
+  /** `important`, or nothing. */
+  getPropertyPriority(name: string): string {
+    return IMPORTANT.test(this.properties.get(name) ?? '') ? 'important' : '';
   }
 
   getPropertyValue(name: string): string {
-    return this.properties.get(name) ?? '';
+    return (this.properties.get(name) ?? '').replace(IMPORTANT, '');
   }
 }
 

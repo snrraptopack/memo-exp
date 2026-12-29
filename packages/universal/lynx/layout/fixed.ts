@@ -14,7 +14,7 @@
  * page and put back shows nothing: the second time a chat was opened, it was empty.
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
-import { hintsAt, type Hints } from '../styles/style-notes';
+import { hintsAt, importantHintsOf, type Hints } from '../styles/style-notes';
 import { saidIn } from '../tree/native-style';
 import { ancestorsOf } from '../tree/ancestors';
 import { afterFlush, flushPage } from '../tree/flush';
@@ -42,7 +42,7 @@ export function isFixed(node: NativeNode): boolean {
   if (fixed !== true && !own.includes('fixed')) {
     return false;
   }
-  const position = saidIn(own, 'position');
+  const position = importantHintsOf(node)?.layered === undefined ? saidIn(own, 'position') : undefined;
   return position === undefined ? fixed === true : position === 'fixed';
 }
 

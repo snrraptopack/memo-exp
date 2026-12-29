@@ -19,9 +19,11 @@ export function generatedAsClasses(rule: Rule, media: string, notes: CssNotes): 
   }
 
   let content: GeneratedBox['content'] | undefined;
+  let important = false;
   rule.block.children.forEach((node) => {
     if (node.type === 'Declaration' && node.property === 'content') {
       content = contentOf(node);
+      important = node.important !== false && node.important !== undefined;
     }
   });
 
@@ -46,7 +48,7 @@ export function generatedAsClasses(rule: Rule, media: string, notes: CssNotes): 
     const classes = classesOfSubject(selector);
     if (place !== 'backdrop' && content !== undefined) {
       const under = classesAround(selector);
-      notes.generated.push({ place, classes, ...notedWeight(selector), ...(under.length === 0 ? {} : { under }), ...(media === '' ? {} : { media }), content });
+      notes.generated.push({ place, classes, ...notedWeight(selector), ...(important ? { important } : {}), ...(under.length === 0 ? {} : { under }), ...(media === '' ? {} : { media }), content });
     }
     const subject = parts.findLastIndex((part) => part.type === 'Combinator') + 1;
     const own = parts.slice(subject).flatMap((part): CssNode[] => {

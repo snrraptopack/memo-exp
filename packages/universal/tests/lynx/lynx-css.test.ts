@@ -267,6 +267,17 @@ it('notes colors by their state, expands padding calc(), and rewrites outline + 
   ]);
 });
 
+it('notes what a rule says with !important apart from the rest of it', () => {
+  const context = cssContext(['.a{}']);
+  toLynxCss('.a{display:flex;flex-direction:column!important}.b{width:9px!important}.c{backdrop-filter:blur(4px)}', context);
+  expect(context.notes.hints).toEqual([
+    { classes: ['a'], display: 'flex' },
+    { classes: ['a'], important: true, column: true },
+    { classes: ['b'], important: true, wide: true, boxed: true },
+    { classes: ['c'], blur: '4px' },
+  ] as never);
+});
+
 it('rewrites padded solid inset box-shadow rings and overrides as crisp borders', () => {
   const css = '.ring-new,.ring-seen{padding:2.5px;box-shadow:inset 0 0 0 2.5px var(--accent)}.ring-seen{box-shadow:inset 0 0 0 2px var(--line-strong)}.input:focus{box-shadow:inset 0 0 0 1.5px var(--accent)}';
   const out = toLynxCss(css);

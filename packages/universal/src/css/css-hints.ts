@@ -2,7 +2,7 @@
  * What a rule says of how an element is built, noted for the page (`StyleHint`): whether it stands in a line, scrolls, is
  * taken out of the line, and the like.
  */
-import type { Rule } from 'css-tree';
+import type { Declaration, Rule } from 'css-tree';
 import type { CssContext } from './css-context.ts';
 import { isLayerBy } from './css-layers.ts';
 import type { CssNotes, StyleHint } from './css-notes.ts';
@@ -22,10 +22,22 @@ import { commaParts, words } from '../shared/value-parts.ts';
 /** As many columns as fit, each at least so wide: `repeat(auto-fill, minmax(84px, 1fr))`. */
 export const AS_MANY_AS_FIT = /^repeat\(\s*auto-(fill|fit)\s*,\s*minmax\(\s*(?:min\(\s*100%\s*,\s*)?([\d.]+)(px|rem)\s*\)?\s*,\s*1fr\s*\)\s*\)$/;
 
-/** Note what a rule says of how its elements are built. */
-export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, takesOut, hasRooms, hasFullCorners, snaps }: CssContext): void {
+/** Note what a rule says of how its elements are built. What it says with `!important` is noted apart, as it counts over all others. */
+export function noteHints(rule: Rule, media: string, context: CssContext): void {
+  const said = rule.block.children.toArray().filter((node) => node.type === 'Declaration');
+  if (said.length > 0 && said.every(isImportant)) {
+    allImportant.add(rule);
+  }
+  for (const important of [false, true]) {
+    if (said.some((node) => isImportant(node) === important)) {
+      noteHintsOf(rule, media, context, important);
+    }
+  }
+}
+
+function noteHintsOf(rule: Rule, media: string, { notes, placesOwn, stays, takesOut, hasRooms, hasFullCorners, snaps }: CssContext, important: boolean): void {
   const hint: { -readonly [Key in keyof StyleHint]?: StyleHint[Key] } = {};
-  let color: { readonly value: string; readonly important: boolean } | undefined;
+  let color: string | undefined;
   /** Say that something is so. That it is not is said only where it takes back what another rule may have said. */
   const say = (name: 'layer' | 'full' | 'sticky' | 'column' | 'reverse' | 'wraps' | 'layered' | 'apart' | 'fixed' | 'moved' | 'pale' | 'glides' | 'edge', isSo: boolean) => {
     if (isSo || notes.hints.some((other) => other[name] === true)) {
@@ -39,7 +51,7 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
   /** How many of its sizes are one pixel, or none. */
   let least = 0;
   rule.block.children.forEach((node, item, list) => {
-    if (node.type !== 'Declaration') {
+    if (node.type !== 'Declaration' || isImportant(node) !== important) {
       return;
     }
     const value = valueOf(node);
@@ -110,6 +122,9 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
       hint.tall = true;
       say('full', value === '100%');
     }
+    if (node.property === 'height' && value === 'auto' && important) {
+      hint.tall = false;
+    }
     if (node.property === 'min-height') {
       hint.heightAtLeast = parseFloat(value) > 0;
     }
@@ -178,7 +193,7 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
         hint.level = Number(value);
       }
     } else if (node.property === 'color' && value !== 'inherit' && value !== 'currentColor' && value !== 'currentcolor') {
-      color = { value: value.trim(), important: node.important !== false && node.important !== undefined };
+      color = value.trim();
     } else if (scrollsBy(node.property, value) !== undefined) {
       hint.scroll = scrollsBy(node.property, value);
     } else if (node.property === 'text-align' && !value.startsWith('var(')) {
@@ -237,7 +252,7 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
     hint.unseen = true;
   }
   const full = rule.block.children.toArray().filter((node) => (
-    node.type === 'Declaration' && /^(?:width|height)$/.test(node.property) && valueOf(node) === '100%'
+    node.type === 'Declaration' && isImportant(node) === important && /^(?:width|height)$/.test(node.property) && valueOf(node) === '100%'
   ));
   if (full.length === 2) {
     hint.fills = true;
@@ -254,10 +269,10 @@ export function noteHints(rule: Rule, media: string, { notes, placesOwn, stays, 
     return;
   }
   if (hasHint) {
-    pushHint(rule, media, hint, notes);
+    pushHint(rule, media, hint, notes, important);
   }
   for (const placement of color === undefined ? [] : placementsOf(rule, media)) {
-    notes.colors?.push({ ...placement, color: color!.value, ...(color!.important ? { important: true } : {}) });
+    notes.colors?.push({ ...placement, color: color!, ...(important ? { important } : {}) });
   }
 }
 
@@ -315,14 +330,25 @@ export function placementsOf(rule: Rule, media: string): Pick<StyleHint, 'classe
 /** The hints noted for each rule, so that what is found out later goes with them. */
 const hintsOfRule = new WeakMap<Rule, StyleHint[]>();
 
-/** Note a hint for a rule's elements. */
-export function pushHint(rule: Rule, media: string, hint: Omit<StyleHint, 'classes' | 'under' | 'media'>, notes: CssNotes): void {
-  const noted = hintsOfRule.get(rule);
+function isImportant(node: Declaration): boolean {
+  return node.important !== false && node.important !== undefined;
+}
+
+/** The rules that say all with `!important`, as they were written: some of it may be taken out of them later. */
+const allImportant = new WeakSet<Rule>();
+
+/** Note a hint for a rule's elements. `important`: it is of what the rule says with `!important`. */
+export function pushHint(rule: Rule, media: string, hint: Omit<StyleHint, 'classes' | 'under' | 'media' | 'important'>, notes: CssNotes, important = allImportant.has(rule)): void {
+  // Of a rule that says some with it and some without, the latter are the rule's own notes.
+  const isOwn = !important || allImportant.has(rule);
+  const noted = isOwn ? hintsOfRule.get(rule) : undefined;
   if (noted !== undefined) {
     noted.forEach((one) => Object.assign(one, hint));
     return;
   }
-  const hints = placementsOf(rule, media).map((placement) => ({ ...placement, ...hint }));
-  hintsOfRule.set(rule, hints);
+  const hints = placementsOf(rule, media).map((placement) => ({ ...placement, ...(important ? { important } : {}), ...hint }));
+  if (isOwn) {
+    hintsOfRule.set(rule, hints);
+  }
   notes.hints.push(...hints);
 }

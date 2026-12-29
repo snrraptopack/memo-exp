@@ -35,6 +35,7 @@ import type { NativeNode } from '../tree/native-tree';
 import { isApart, isDrawnOver, keepApart } from './apart';
 import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } from './first-look';
 import { boxChangedLayer, keepOver } from './fixed';
+import { overAll } from '../styles/over-all';
 import { fillColumns, keepRatio } from './measured';
 import { keepParts, keepTracks } from './rooms';
 import { rowClasses } from './row-shares';
@@ -101,12 +102,12 @@ const MANY = 12;
 const ROW = 'display: flex; flex-direction: row; flex-wrap: wrap; align-items: center;';
 
 /** The box in a `<scroll-view>`: it has the element's own classes, for how it lays out what is in it. How that looks is the scroll view's alone. */
-const SCROLLED = 'margin: 0px; position: relative; top: 0px; left: 0px; border-width: 0px; border-radius: 0px; box-shadow: none; outline: none; '
+const SCROLLED = 'box-sizing: border-box; margin: 0px; position: relative; top: 0px; left: 0px; border-width: 0px; border-radius: 0px; box-shadow: none; outline: none; '
   + `background: transparent; opacity: 1; filter: none; mask-image: none; clip-path: none; transform: none; animation: none; transition: none; flex: none; max-height: ${NO_LIMIT}; max-width: ${NO_LIMIT};`;
-const SCROLLED_DOWN = `${SCROLLED} width: 100%; min-width: 0px; height: auto; min-height: 100%;`;
-const SCROLLED_ACROSS = `${SCROLLED} height: 100%; min-height: 0px; width: max-content; min-width: 100%;`;
+const SCROLLED_DOWN = overAll(`${SCROLLED} width: 100%; min-width: 0px; height: auto; min-height: 100%;`);
+const SCROLLED_ACROSS = overAll(`${SCROLLED} height: 100%; min-height: 0px; width: max-content; min-width: 100%;`);
 /** And the `<scroll-view>` itself, whose space inside is the box's. */
-export const SCROLLER = 'padding: 0px;';
+export const SCROLLER = 'padding: 0px !important;';
 
 /** What an element's own `style` may say of how it lays out what is in it, which is that box's to do. */
 const LAYS_OUT = /^\s*(?:padding|(?:row-|column-)?gap|display|flex-(?:direction|wrap|flow)|(?:align|justify|place)-(?:items|content)|grid-(?:template|auto))\b/i;

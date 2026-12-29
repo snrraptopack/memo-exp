@@ -227,7 +227,7 @@ it('takes what holds a z-index or a fixed element off a phone after the update t
     };
     type Chat = ReturnType<typeof chatWith>;
     const isIn = (chat: Chat) => fake(pane).children.includes(fake(chat));
-    const isHidden = (chat: Chat) => fake(chat).attributes.get('inline-styles') === 'display: none;';
+    const isHidden = (chat: Chat) => fake(chat).attributes.get('inline-styles') === 'display: none !important;';
 
     for (const name of ['bar', 'sheet', 'day']) {
       // For good, and as a page that will be back.
@@ -711,8 +711,8 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
     page.appendChild(chat);
     flushPage();
     page.removeChild(chat);
-    expect(fake(bar).attributes.get('inline-styles')).toBe('display: none;');
-    expect(fake(chat).attributes.get('inline-styles')).toBe('display: none;');
+    expect(fake(bar).attributes.get('inline-styles')).toBe('display: none !important;');
+    expect(fake(chat).attributes.get('inline-styles')).toBe('display: none !important;');
     // Still attached until flushPage() completes the two-flush teardown.
     // The app stands in what scrolls the page.
     expect(fake(page).children[0]!.children).toContain(fake(chat));
@@ -721,7 +721,8 @@ it('resolves SVG currentColor from ancestor CSS color, hides leaving z-index nod
 
     // Re-inserting restores its inline styles.
     page.appendChild(chat);
-    expect(fake(bar).attributes.get('inline-styles')).toBe('');
+    // Nothing of its own, in words that have Lynx take the other away (`lynx/styles/show-style.ts`).
+    expect(fake(bar).attributes.get('inline-styles')).toBe('--aw-none: 0;');
 
     // 3. Descendant `.toggle input { appearance: none }` strips `.aw-toggle` once inserted.
     const label = NativeNode.element('label', 0);
@@ -899,7 +900,7 @@ it('has all of a list in its scroller, however little of it the list may show', 
     const [inside] = fake(list).children;
     // It has the class of the list as well, and Lynx takes no `none` for a limit.
     expect(inside!.classes).toContain('people');
-    expect(inside!.attributes.get('inline-styles')).toContain('max-height: 10000000px;');
+    expect(inside!.attributes.get('inline-styles')).toContain('max-height: 10000000px !important;');
   });
 });
 

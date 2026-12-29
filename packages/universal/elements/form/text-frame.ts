@@ -11,6 +11,8 @@
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
 import type { Frame } from '../../lynx/tree/frame';
+import { overAll } from '../../lynx/styles/over-all';
+import { showOwnStyle } from '../../lynx/styles/show-style';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import { NO_LIMIT } from '../../src/shared/lynx-names';
 import { followText } from './text-field';
@@ -22,10 +24,10 @@ const INSIDE = 'position: relative; display: flex; flex-direction: column; flex:
 const COPY = 'visibility: hidden; flex: none; width: 100%;';
 
 /** The field lies over the copy, and has nothing drawn around it. */
-const FIELD = 'position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; min-width: 0px; min-height: 0px; '
+const FIELD = overAll('position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; min-width: 0px; min-height: 0px; '
   + `max-width: ${NO_LIMIT}; max-height: ${NO_LIMIT}; `
   + 'margin: 0px; padding: 0px; border-width: 0px; border-radius: 0px; background: transparent; box-shadow: none; '
-  + 'outline-width: 0px; opacity: 1; transform: none; animation: none;';
+  + 'outline-width: 0px; opacity: 1; transform: none; animation: none;');
 
 export class TextFrame implements Frame {
   readonly element: ElementRef;
@@ -54,10 +56,10 @@ export class TextFrame implements Frame {
   }
 
   showStyle(style: string): void {
-    __SetInlineStyles(this.element, style);
+    showOwnStyle(this.element, style);
     const rows = Number(this.textarea.getAttribute('rows') ?? 2);
     // Elsewhere the box has a height for its rows already.
-    const isLeast = rows > 1 && /(?:^|;)\s*height\s*:\s*auto\s*(?:;|$)/.test(style);
+    const isLeast = rows > 1 && /(?:^|;)\s*height\s*:\s*auto\s*(?:!\s*important\s*)?(?:;|$)/.test(style);
     __SetInlineStyles(this.inside, isLeast ? `${INSIDE} min-height: ${rows * 1.5}em;` : INSIDE);
     __SetInlineStyles(this.field, FIELD);
   }

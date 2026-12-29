@@ -12,7 +12,7 @@
  * The same goes for what stands in a row or a grid of its own in such a box, and down for a box that comes to rest at
  * something in it (`scroll-snap-type: y`), whose parts are as tall as what is seen.
  */
-import { hasRooms, hintsOf, valueAt, type Hints } from '../styles/style-notes';
+import { hasRooms, hintsOf, importantHintsOf, valueAt, type Hints } from '../styles/style-notes';
 import { afterLayout } from '../tree/flush';
 import { placeNow } from '../tree/measure';
 import type { NativeNode } from '../tree/native-tree';
@@ -107,10 +107,11 @@ export class Room {
 
   private inPixels(node: NativeNode, isAsked: (name: string) => boolean): string {
     let style = '';
+    const important = importantHintsOf(node)?.parts;
     for (const [name, said] of Object.entries(node.allClasses === '' ? {} : hintsOf(node).parts ?? {})) {
       const value = isAsked(name) && goesAlong(name, this.axis) ? valueAt(said, node) : undefined;
       if (value?.includes('%') === true) {
-        style += `${name}: ${withSumsWorkedOut(partsAsPixels(value, this.size))}; `;
+        style += `${name}: ${withSumsWorkedOut(partsAsPixels(value, this.size))}${important?.[name] === undefined ? '' : ' !important'}; `;
       }
     }
     return style;

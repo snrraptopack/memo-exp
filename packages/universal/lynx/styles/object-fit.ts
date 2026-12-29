@@ -4,7 +4,7 @@
  */
 import { saidIn } from '../tree/native-style';
 import type { NativeNode } from '../tree/native-tree';
-import { hintsOf, type Hints } from './style-notes';
+import { hintsOf, importantHintsOf, type Hints } from './style-notes';
 
 /** What counts for `node`, with what its own `style` says of these two. */
 export function hintsWithFit(node: NativeNode): Hints {
@@ -13,5 +13,10 @@ export function hintsWithFit(node: NativeNode): Hints {
   if (own === null || !own.includes('object-')) {
     return hints;
   }
-  return { ...hints, fit: saidIn(own, 'object-fit') ?? hints.fit, position: saidIn(own, 'object-position') ?? hints.position };
+  const important = importantHintsOf(node);
+  return {
+    ...hints,
+    fit: important?.fit ?? saidIn(own, 'object-fit') ?? hints.fit,
+    position: important?.position ?? saidIn(own, 'object-position') ?? hints.position,
+  };
 }

@@ -26,6 +26,7 @@ import { COVERS, PAGE_BACK, transitionClasses } from '../../src/shared/transitio
 import { hangAgainSoon } from '../layout/fixed';
 import { mayBeLayer } from '../layout/piles';
 import { animationsOver } from '../tree/animate';
+import { overAll } from '../styles/over-all';
 import { mayHaveBackground, oldLiesOver } from '../styles/style-notes';
 import { flushPage, pageChanged, removeOnceEmptied, showWhatChanged } from '../tree/flush';
 import { placeNow, type Place } from '../tree/measure';
@@ -300,8 +301,8 @@ class Stage {
     if (one.behind !== undefined) {
       __AppendElement(element, coverOf(page, one.behind, box));
     }
-    const at = (place: Place) => `position: absolute; left: ${place.left - box.left}px; top: ${place.top - box.top}px; right: auto; bottom: auto; `
-      + `width: ${place.width}px; height: ${place.height}px; min-width: 0px; min-height: 0px; max-width: none; max-height: none; ${PLAIN}`;
+    const at = (place: Place) => overAll(`position: absolute; left: ${place.left - box.left}px; top: ${place.top - box.top}px; right: auto; bottom: auto; `
+      + `width: ${place.width}px; height: ${place.height}px; min-width: 0px; min-height: 0px; max-width: none; max-height: none; ${PLAIN}`);
 
     const ownParent = [...this.left].find(([, nodes]) => nodes.includes(one.node));
     if (ownParent !== undefined || one.copy !== undefined) {
@@ -455,8 +456,9 @@ function view(page: number, classes: string, style: string): ElementRef {
 
 /** The background behind the region, as it lies there, for one page to hide the other with. */
 function coverOf(page: number, { classes, style, place }: Behind, box: Corner): ElementRef {
-  return view(page, classes, `${style}; position: absolute; left: ${place.left - box.left}px; top: ${place.top - box.top}px; right: auto; bottom: auto; `
-    + `width: ${place.width}px; height: ${place.height}px; min-width: 0px; min-height: 0px; max-width: none; max-height: none; border-radius: 0px; ${PLAIN}`);
+  const at = `position: absolute; left: ${place.left - box.left}px; top: ${place.top - box.top}px; right: auto; bottom: auto; `
+    + `width: ${place.width}px; height: ${place.height}px; min-width: 0px; min-height: 0px; max-width: none; max-height: none; border-radius: 0px; ${PLAIN}`;
+  return view(page, classes, `${style}; ${overAll(at)}`);
 }
 
 startTransitionsBy(startViewTransition as (asked?: unknown) => unknown);

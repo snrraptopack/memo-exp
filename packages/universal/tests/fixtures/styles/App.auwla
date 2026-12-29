@@ -59,6 +59,16 @@ export function App() {
   let coded: HTMLElement | undefined;
   let codedRestyled: HTMLElement | undefined;
 
+  /** What `!important` says in a class, each as wide as it asks for: 100. */
+  let first: HTMLElement | undefined;
+  let named: HTMLElement | undefined;
+  let owned: HTMLElement | undefined;
+  let part: HTMLElement | undefined;
+  let placed: HTMLElement | undefined;
+  let inScroller: HTMLElement | undefined;
+  let gone: HTMLElement | undefined;
+  let written: HTMLElement | undefined;
+
   const colorOf = (node: Element) => String(lynx.__GetComputedStyleByKey(elementOf(node), 'color')).replace(/\s/g, '');
 
   /** Whether each word has the color it should: its own while it is on, and otherwise the page's. */
@@ -97,6 +107,21 @@ export function App() {
     const [height, themes] = [small!, tall!].map((node) => Math.round(node.getBoundingClientRect().height));
     lines.push({ name: 'line height', says: height === 20 ? 'right' : `${height} px` });
     lines.push({ name: 'variable of the theme', says: themes === 30 ? 'right' : `${themes} px` });
+
+    const widthOf = (node: HTMLElement) => Math.round(node.getBoundingClientRect().width);
+    const strong = { first: first!, named: named!, owned: owned!, part: part!, placed: placed!, inScroller: inScroller! };
+    const weak = Object.entries(strong).filter(([, node]) => widthOf(node) !== 100).map(([name, node]) => `${name} ${widthOf(node)} px`);
+    if (widthOf(gone!) !== 0) weak.push('gone is there');
+    lines.push({ name: 'important', says: weak.length === 0 ? 'right' : weak.join(', ') });
+    // And in an own style: there, over a class with it, and gone again.
+    const widths: number[] = [];
+    for (const style of ['width: 70px !important', '']) {
+      if (style === '') written!.removeAttribute('style');
+      else written!.setAttribute('style', style);
+      await after(100);
+      widths.push(widthOf(written!));
+    }
+    lines.push({ name: 'important of its own', says: widths.join() === '70,100' ? 'right' : `${widths.join(', ')} px` });
 
     turn(false);
     await after(150);
@@ -154,6 +179,16 @@ export function App() {
         <div ref=coded class="box" />
         <div ref=codedRestyled class={`box ${on}`}><p>"c"</p></div>
       </div>
+      <div class="strong">
+        <div ref=first class="wins loses" />
+        <div class="deep"><div ref=named class="wins" /></div>
+        <div ref=owned class="wins" style="width: 20px" />
+        <div class="row"><div ref=part class="thin grows" /></div>
+        <div class="holds"><div ref=placed class="lies" style="position: static" /></div>
+        <div class="scrolls"><div ref=inScroller class="within" /></div>
+        <div ref=gone class="gone" style="display: flex">"gone"</div>
+        <div ref=written class="wins" />
+      </div>
       <div class={`lines ${isOver ? 'over' : ''}`}>
         for (const { name, says } of lines) {
           <p key=name class="line">"{name}: {says}"</p>
@@ -191,4 +226,14 @@ export function App() {
   .slides { animation: slide 900ms linear; }
   .glides { transition: transform 900ms linear; }
   .glides.gone { transform: translateX(100px); }
+  .strong > * { min-height: 3px; }
+  .wins { width: 100px !important; }
+  .loses, .deep .wins { width: 20px; }
+  .row { display: flex; }
+  .grows { flex-basis: 100px !important; }
+  .thin { flex: 0 0 10px; }
+  .holds { position: relative; width: 200px; }
+  .lies { position: absolute !important; width: 50% !important; height: 3px; }
+  .scrolls { overflow-y: auto !important; width: 114px !important; height: 20px !important; padding: 5px !important; border: 2px solid red !important; margin: 4px !important; box-sizing: border-box; }
+  .strong .gone { display: none !important; }
 </style>

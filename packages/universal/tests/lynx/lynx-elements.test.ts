@@ -82,7 +82,8 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
 }));
 
 const { flushPage } = await import('../../lynx/tree/flush');
-const { setStyleNotes } = await import('../../lynx/styles/style-notes');
+const { hintsOf, setStyleNotes } = await import('../../lynx/styles/style-notes');
+const { isApart } = await import('../../lynx/layout/apart');
 const { NativeNode, nativeRuntimeDocument } = await import('../../lynx/tree/native-tree');
 await import('../../lynx/styles/gradients');
 const { closeLayer } = await import('../../elements/dialog/layer');
@@ -144,8 +145,8 @@ it('puts pull to refresh around a box that scrolls, in its place', async () => {
   const outer = fake(view).children[1]!;
   expect(outer.classes).toBe(fake(list).classes);
   expect(outer.classes).toContain('list');
-  expect(outer.styles).toBe('height: 300px; padding: 0px;');
-  expect(fake(list).styles).toStartWith('height: 300px; padding: 0px; margin: 0px; width: 100%; height: 100%;');
+  expect(outer.styles).toBe('height: 300px; padding: 0px !important;');
+  expect(fake(list).styles).toStartWith('height: 300px; padding: 0px !important; margin: 0px !important; width: 100% !important; height: 100% !important;');
 
   // The ring turns until what the app went for is there.
   happen(outer, 'startrefresh');
@@ -346,7 +347,7 @@ it('builds an element as its own style says, as it does by a class', () => {
   expect(list.isScrollable).toBe(true);
   expect(scrolls).toBe('scroll-view(view(text(raw-text)))');
   // The box that scrolls has the classes too, and would fade out, or blur, a second time by its own size.
-  expect(fake(list).children[0]!.styles).toContain('filter: none; mask-image: none; clip-path: none;');
+  expect(fake(list).children[0]!.styles).toContain('filter: none !important; mask-image: none !important; clip-path: none !important;');
   expect(lies).toBe('view(text(raw-text), text(raw-text))');
   expect(beside).not.toContain('inline-text');
 
@@ -1493,6 +1494,61 @@ it('counts the last of two styles that say the same', () => {
   expect(a.isUnshown).toBeFalse();
   a.setAttribute('style', 'display: flex; display: none !important');
   expect(a.isUnshown).toBeTrue();
+});
+
+it('has what a class says with !important count over the other classes and over an own style', () => {
+  const view = styled('.off{display:none!important}.row{display:flex;flex-direction:column}.flat{flex-direction:row!important}.lies{position:absolute!important;top:4px;left:9px!important}');
+  const [off, both, row, lies] = [html('div', 'off row', view), html('div', 'off', view), html('div', 'flat row', view), html('div', 'lies', view)];
+  both.setAttribute('style', 'display: flex');
+  row.setAttribute('style', 'color: red');
+  lies.setAttribute('style', 'position: static; left: 3px');
+  flushPage();
+  expect([off.isUnshown, both.isUnshown]).toEqual([true, true]);
+  expect(hintsOf(row).column).toBeFalse();
+  expect(isApart(lies)).toBeTrue();
+  // Without one, an own style counts over a class.
+  row.setAttribute('style', 'display: block');
+  expect(hintsOf(row).display).toBe('block');
+});
+
+it('keeps two sets of classes apart that differ in !important alone', () => {
+  const view = styled('.a{display:flex}.b{display:flex!important}');
+  const [a, b] = [html('div', 'a', view), html('div', 'b', view)];
+  a.setAttribute('style', 'display: none');
+  b.setAttribute('style', 'display: none');
+  expect([a.isUnshown, b.isUnshown]).toEqual([true, false]);
+});
+
+it('takes a priority with an own style, and has one with it count over one after it without', () => {
+  const view = styled('.a{width:9px}');
+  const a = html('div', 'a', view);
+  a.style.setProperty('width', '50px', 'important');
+  expect([a.style.cssText, a.style.getPropertyValue('width'), a.style.getPropertyPriority('width')]).toEqual(['width: 50px !important;', '50px', 'important']);
+  expect(a.style.removeProperty('width')).toBe('50px');
+  a.style.cssText = 'height: 4px !important; height: 7px; top: 1px';
+  expect([a.style.getPropertyValue('height'), a.style.getPropertyPriority('top')]).toEqual(['4px', '']);
+});
+
+it('gives Lynx something in the place of an own style with !important that is gone', () => {
+  // Given nothing, it kept what had been there (`lynx/styles/show-style.ts`).
+  const view = styled('.a{width:9px}');
+  const a = html('div', 'a', view);
+  a.setAttribute('style', 'width: 50px !important');
+  a.removeAttribute('style');
+  expect(fake(a).styles.trim()).toBe('--aw-none: 0;');
+  a.setAttribute('style', 'width: 50px');
+  a.removeAttribute('style');
+  expect(fake(a).styles.trim()).toBe('');
+});
+
+it('has the style object say what the attribute was set to since', () => {
+  const view = styled('.a{width:9px}');
+  const a = html('div', 'a', view);
+  a.style.setProperty('width', '5px');
+  a.setAttribute('style', 'height: 3px');
+  expect([a.style.getPropertyValue('width'), a.style.getPropertyValue('height')]).toEqual(['', '3px']);
+  a.style.setProperty('top', '1px');
+  expect(a.getAttribute('style')).toBe('height: 3px; top: 1px;');
 });
 
 it('tells an animation of the transform that an element has itself', () => {

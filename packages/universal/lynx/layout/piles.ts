@@ -15,7 +15,7 @@
  * come out from behind. Else it is right as it rests, and Lynx has it in front once the box is moved a second time.
  */
 import { drawsBox } from '../../src/shared/paints';
-import { hasPiles, hintsAt, mayPaint } from '../styles/style-notes';
+import { hasPiles, hintsAt, importantHintsOf, mayPaint } from '../styles/style-notes';
 import { beforeFlush } from '../tree/flush';
 import { saidIn } from '../tree/native-style';
 import type { NativeNode } from '../tree/native-tree';
@@ -37,7 +37,7 @@ function levelOf(node: NativeNode): number | undefined {
   if (fixed === true) {
     return undefined;
   }
-  const own = saidIn(node.getAttribute('style') ?? '', 'z-index');
+  const own = importantHintsOf(node)?.zIndex === true ? undefined : saidIn(node.getAttribute('style') ?? '', 'z-index');
   return own === 'auto' ? undefined : own === undefined || !/^-?\d+$/.test(own) ? level : Number(own);
 }
 

@@ -834,8 +834,10 @@ Lynx plugin has no option for them:
 - `enableCSSInvalidation`: a class change restyles the descendants a rule selects through it, so
   finishing a task strikes its title at once (`.row.done .title`).
 
-The build also sets `targetSdkVersion` to 3.5, where Lynx's own plugin says 3.2. With the lower one Lynx keeps old
-mistakes for old pages: a text in something with `display: none` was still drawn on Android, at the top left corner.
+The build also sets `targetSdkVersion` to 3.9, where Lynx's own plugin says 3.2. With a lower one Lynx keeps old
+mistakes for old pages: a text in something with `display: none` was still drawn on Android, at the top left corner, and `!important`
+was left out with its whole declaration. A higher one changes how `flex: 1` is read:
+[The version a page is made for](lynx-style-engines.md#the-version-a-page-is-made-for).
 
 **Lynx has two style engines, and we use the older one.** Do not turn on `enableNewStylingPipeline`: on a phone it breaks movements that are
 under way. The older one keeps a stale copy of the colors and fonts that an element inherits, which
@@ -1055,6 +1057,26 @@ An element's Lynx classes are its scope classes, its authored `class`, then `aw-
 it is disabled. The scope class is written once, where `:where` counts for
 none, so a scoped rule weighs slightly more on Lynx than in a browser (`css-weights.ts`). Between two scoped rules,
 order and weight stay as written.
+
+### Styles that count over all
+
+Lynx knows `!important` in a rule and in an element's own style. But some styles never reach it as the app wrote them. The page reads those
+itself, or says something of its own in the element's style, and there it has to know which one counts:
+
+- **What the build notes** (`css-hints.ts`). A rule may say one thing with `!important` and another without, so it gives a note for each,
+  and the first kind has `important` on it. `hintsOf` ([style-notes.ts](../packages/universal/lynx/styles/style-notes.ts)) puts them in
+  the order of a browser: rules, the element's own `style`, rules with `!important`. `importantHintsOf` has the last alone.
+- **What the page writes for itself**: that a resting page is hidden, that a scroller's outer box has no padding, where a sticky box
+  stands. An app's `!important` must not win there, so it goes through `overAll`
+  ([over-all.ts](../packages/universal/lynx/styles/over-all.ts)), which marks each declaration. **Anything new that has to hold whatever
+  the app says goes through it too.** What the app may change does not.
+- **An element's `style`** keeps the mark with each value (`setProperty(name, value, 'important')`, `getPropertyPriority`).
+
+Lynx has one fault here. An own style with `!important` that is replaced by an empty one stays on the element. By anything at all it goes,
+so `showOwnStyle` ([show-style.ts](../packages/universal/lynx/styles/show-style.ts)) then writes a variable that nobody reads,
+`--aw-none: 0`. Set the style of an app's own element there, and not with `__SetInlineStyles`.
+
+One difference to a browser is left: an animation plays over `!important`, where a browser keeps the marked value.
 
 ### Fonts
 

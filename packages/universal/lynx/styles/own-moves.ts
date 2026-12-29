@@ -10,6 +10,8 @@ export const NAMES_MOVES = /^(?:translate|rotate|scale|transform)$/;
 const NAMES_OWN = /(?:^|[;\s])(?:translate|rotate|scale)\s*:/;
 const DECLARATION = /(^|;)\s*(translate|rotate|scale|transform)\s*:([^;]*)/g;
 
+const IMPORTANT_MOVE = /(?:^|;)\s*(?:translate|rotate|scale|transform)\s*:[^;]*!\s*important/;
+
 /** What an element's own `style` says of how it is moved. */
 export function movesIn(style: string): Moves {
   const moves: { [name in Move]?: string } = {};
@@ -33,7 +35,7 @@ export function withOwnMoves(given: string): string {
     ? given.replace(/(\btransition(?:-property)?\s*:)([^;]*)/g, (_all, name: string, value: string) => name + value.replace(/\b(?:translate|rotate|scale)\b/g, 'transform'))
     : given;
   return NAMES_OWN.test(style)
-    ? `${withoutMoves(style).replace(/;\s*$/, '')}; transform: ${asTransform(movesIn(style))};`
+    ? `${withoutMoves(style).replace(/;\s*$/, '')}; transform: ${asTransform(movesIn(style))}${IMPORTANT_MOVE.test(style) ? ' !important' : ''};`
     : style;
 }
 

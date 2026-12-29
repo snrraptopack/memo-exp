@@ -921,8 +921,11 @@ export interface LynxPageOptions {
   readonly stays?: boolean;
 }
 
-/** The first Lynx that lays out all that is used here as it should (`TEMPLATE_CSS_OPTIONS`). */
-const ENGINE_VERSION = '3.5';
+/**
+ * The Lynx whose ways the page expects (`TEMPLATE_CSS_OPTIONS`): the first that takes `!important`, and lays out all that is used
+ * here as it should. From 4.1 on, `flex: 1` and grid placements are read another way: see `wiki7/lynx-style-engines.md` first.
+ */
+const ENGINE_VERSION = '3.9';
 
 /**
  * The CSS behavior Auwla's styles expect, as options of Lynx's template plugin, which encodes the

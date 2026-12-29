@@ -83,8 +83,10 @@ import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { liveStyles, type LiveStyle } from '../styles/live-hook';
 import { movesIn, withOwnMoves } from '../styles/own-moves';
-import { askedContainers, attributeFits, colorOf, generatedIn, generatesByPlace, hasClips, hasFullCorners, hasPiles, hintsAt, hintsFor, hintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withGrowingField, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
+import { askedContainers, attributeFits, colorOf, generatedIn, generatesByPlace, hasClips, hasFullCorners, hasPiles, hintsAt, hintsFor, hintsOf, importantHintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withGrowingField, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
 import { ownHintsIn } from '../styles/own-hints';
+import { overAll } from '../styles/over-all';
+import { HIDDEN, showOwnStyle } from '../styles/show-style';
 import { tellPage, withinChanged } from '../styles/has';
 import { setActiveElement } from '../window/document';
 import { hearOutside } from '../window/outside-events';
@@ -649,7 +651,8 @@ export class NativeNode extends TagMembers {
     if (this.modal !== undefined && !this.open) {
       return true;
     }
-    const display = this.ownDisplay ?? (this.allClasses === '' ? undefined : hintsOf(this).display);
+    const { ownDisplay } = this;
+    const display = ownDisplay === undefined ? (this.allClasses === '' ? undefined : hintsOf(this).display) : importantHintsOf(this)?.display ?? ownDisplay;
     return display === undefined ? this.hasAttribute('hidden') : display === 'none';
   }
 
@@ -1155,7 +1158,7 @@ export class NativeNode extends TagMembers {
       if (!isKept && !isPhone() && !this.hiddenAsItLeft) {
         // On desktop Lynx (Lynxtron), removing an ancestor can leave a deep `z-index` descendant
         // painted on screen unless the `z-index` element itself is hidden as it leaves.
-        __SetInlineStyles(this.element, 'display: none;');
+        showOwnStyle(this.element, HIDDEN);
         this.hiddenAsItLeft = true;
       }
     }
@@ -1262,6 +1265,9 @@ export class NativeNode extends TagMembers {
   }
 
   private attributeChanged(name: string): void {
+    if (name === 'style') {
+      this.inlineStyle?.follow(this.getAttribute('style') ?? '');
+    }
     if (this.holdsShapes) {
       redraw(this);
     } else if (this.localName === 'source' && name === 'src') {
@@ -1484,33 +1490,33 @@ export class NativeNode extends TagMembers {
     const { sticky, frame } = this;
     let style = `${sticky?.styleBefore ?? ''}${this.picture?.style ?? ''}`;
     if (this.raisedTo !== undefined) {
-      style += `z-index: ${this.raisedTo}; `;
+      style += this.overRules(`z-index: ${this.raisedTo}; `, 'level');
     } else if (this.isPile) {
       style += 'z-index: 0; ';
     }
     if (this.ratioBox !== undefined) {
-      style += ratioStyle(this.ratioBox);
+      style += this.overRules(ratioStyle(this.ratioBox), 'tall');
     }
     if (this.besideWidth !== undefined) {
       // A class takes it from the width (`html.css`), as Lynx knows no variable in a `calc()` of an element's own style.
       style += `--aw-beside: ${this.besideWidth}; `;
     }
-    const columns = this.filledGrid === undefined ? '' : `grid-template-columns: repeat(${this.filledGrid.count}, 1fr); `;
+    const columns = this.filledGrid === undefined ? '' : this.overRules(`grid-template-columns: repeat(${this.filledGrid.count}, 1fr); `, 'columns');
     style += columns;
     style += this.partOf?.partsOf(this) ?? '';
     style += this.field?.style ?? '';
     style += this.kind?.attributeStyle?.((name) => this.getAttribute(name), this) ?? '';
     const said = this.partOf?.ofStyle(this.ownStyle()) ?? this.ownStyle();
     style += liveStyles === undefined ? withOwnMoves(said) : liveStyles.style(this, said);
-    style += sticky?.styleAfter ?? this.apart?.style ?? '';
+    style += overAll(sticky?.styleAfter ?? this.apart?.style ?? '');
     if (this.clip !== undefined) {
-      style += clipStyle(this.clip);
+      style += overAll(clipStyle(this.clip));
     }
     if (this.roundBox !== undefined) {
-      style += cornerStyle(this.roundBox);
+      style += overAll(cornerStyle(this.roundBox));
     }
     if (this.isLevelOff) {
-      style += '; z-index: 0;';
+      style += '; z-index: 0 !important;';
     }
 
     if (this.flow?.scrolls !== undefined) {
@@ -1522,8 +1528,16 @@ export class NativeNode extends TagMembers {
     if (frame?.showStyle !== undefined) {
       frame.showStyle(style);
     } else {
-      __SetInlineStyles(this.element!, style);
+      showOwnStyle(this.element!, style);
     }
+  }
+
+  /**
+   * `style`, which the page worked out in the place of what the rules say of `hint`. It counts over them where they say it with
+   * `!important` too, and the element's own `style` counts over both where they do not.
+   */
+  private overRules(style: string, hint: keyof Hints): string {
+    return style === '' || importantHintsOf(this)?.[hint] === undefined ? style : overAll(style);
   }
 
   /** Animate the element, as on the web (`animate.ts`). */

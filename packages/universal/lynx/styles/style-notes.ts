@@ -18,7 +18,7 @@ import type { Reach } from './inherited';
 export type StyleNotes = CssNotes;
 
 /** What the rules for some classes say together: the last one that says something wins. */
-export type Hints = Omit<StyleHint, 'classes' | 'under' | 'media'>;
+export type Hints = Omit<StyleHint, 'classes' | 'under' | 'media' | 'important'>;
 
 /** All that the notes say of an element with some classes. */
 interface Said {
@@ -282,11 +282,17 @@ let knownColors = new Map<string, ColorNote[]>();
 /** The attributes some rule asks for. */
 let attributeNames: ReadonlySet<string> = new Set();
 
+/** More than any selector weighs. */
+const IMPORTANT = 1_000_000;
+
+interface Weighed extends Pick<StyleHint, 'classes' | 'weight' | 'important' | 'under'> {}
+
 /** How much a rule weighs against others: a class more than a tag, which is a class here too. An attribute and a place, `:first-child`, count as a class. */
-function weightOf({ classes, weight, under = [] }: { readonly classes: readonly string[]; readonly weight?: number; readonly under?: readonly (readonly string[])[] }): number {
-  if (weight !== undefined) {
-    return weight;
-  }
+function weightOf(rule: Weighed): number {
+  return (rule.important === true ? IMPORTANT : 0) + (rule.weight ?? weightOfNames(rule));
+}
+
+function weightOfNames({ classes, under = [] }: Weighed): number {
   const scale = notes.scale ?? { tag: 1, class: 3 };
   const sum = (names: readonly string[]) => names.reduce((total, name) => total + (isTag(name) ? scale.tag : isLight(name) ? 1 : scale.class), 0);
   return sum(classes) + under.reduce((total, part) => total + sum(part), 0);
@@ -324,8 +330,23 @@ function matchesMedia(query: string): boolean {
 
 /** What some rules say together: the same object for the same answer. */
 function together(rules: readonly StyleHint[]): Hints {
+  const hints = joined(rules);
+  const important = rules.some((rule) => rule.important === true) ? joined(rules.filter((rule) => rule.important === true)) : undefined;
+  const written = important === undefined ? JSON.stringify(hints) : `${JSON.stringify(hints)} ${JSON.stringify(important)}`;
+  const same = differentHints.get(written);
+  if (same !== undefined) {
+    return same;
+  }
+  differentHints.set(written, hints);
+  if (important !== undefined) {
+    importantIn.set(hints, important);
+  }
+  return hints;
+}
+
+function joined(rules: readonly StyleHint[]): Hints {
   const hints: { -readonly [Key in keyof Hints]: Hints[Key] } = {};
-  for (const { classes: _classes, under: _under, media: _media, ...said } of rules) {
+  for (const { classes: _classes, under: _under, media: _media, important: _important, ...said } of rules) {
     const { placed, parts, restRoom } = hints;
     Object.assign(hints, said);
     // Each rule may say one side alone, or one size.
@@ -343,13 +364,7 @@ function together(rules: readonly StyleHint[]): Hints {
     // Only the desktop's `sticky.ts` asks, and `fixed.ts`. Other than for that, a box need not be laid out again as it fades.
     delete (hints as { layer?: boolean }).layer;
   }
-  const written = JSON.stringify(hints);
-  let canonical = differentHints.get(written);
-  if (canonical === undefined) {
-    differentHints.set(written, hints);
-    canonical = hints;
-  }
-  return canonical;
+  return hints;
 }
 
 /** What the rules say of the drawings (`elements/svg/drawing-styles.ts`). */
@@ -384,7 +399,7 @@ export function colorOf(node: PlacedNode): string | undefined {
   for (let i = 0; i < rules.length; i++) {
     const rule = rules[i]!;
     if (countsAt(rule, node)) {
-      const score = (rule.important ? 1_000_000 : 0) + weightOf(rule);
+      const score = weightOf(rule);
       if (score >= bestScore) {
         bestScore = score;
         best = rule;
@@ -595,10 +610,18 @@ export function hintsOf(node: PlacedNode): Hints {
   withOwn.set(hints, both);
   let together = both.get(ownHints);
   if (together === undefined) {
-    both.set(ownHints, together = { ...hints, ...ownHints });
+    both.set(ownHints, together = { ...hints, ...ownHints, ...importantIn.get(hints) });
   }
   return together;
 }
+
+/** What rules say with `!important`, which counts over the element's own `style` too. Undefined for the most, where none does. */
+export function importantHintsOf(node: PlacedNode): Hints | undefined {
+  return node.allClasses === '' ? undefined : importantIn.get(hintsByRules(node));
+}
+
+/** The same, by what all of the rules say together. */
+const importantIn = new WeakMap<Hints, Hints>();
 
 /** What rules and an element's own `style` say together, by the two. */
 const withOwn = new WeakMap<Hints, Map<Hints, Hints>>();

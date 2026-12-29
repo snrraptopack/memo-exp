@@ -24,12 +24,14 @@ import type { Listener } from '../../lynx/tree/event-delivery';
 import { flushPage } from '../../lynx/tree/flush';
 import type { Frame } from '../../lynx/tree/frame';
 import { listen } from '../../lynx/tree/listeners';
+import { overAll } from '../../lynx/styles/over-all';
+import { showOwnStyle } from '../../lynx/styles/show-style';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 
 /** The styles the scroll view leaves to the outer element: its place on the page, and its look. Only the scroll view has a mask (`Mask.java`). */
-const INSIDE = 'margin: 0px; width: 100%; height: 100%; min-height: 0px; max-height: 100%; position: relative; '
+const INSIDE = overAll('margin: 0px; width: 100%; height: 100%; min-height: 0px; max-height: 100%; position: relative; '
   + 'top: 0px; left: 0px; border-width: 0px; border-radius: 0px; box-shadow: none; outline: none; background: transparent; '
-  + 'opacity: 1; filter: none; transform: none; animation: none; transition: none;';
+  + 'opacity: 1; filter: none; transform: none; animation: none; transition: none;');
 
 /** The `onRefresh` of each element that has one. */
 const listeners = new WeakMap<NativeNode, Set<Listener>>();
@@ -102,8 +104,8 @@ export class PullToRefresh implements Frame {
 
   /** Both have the scroll view's `style`, but for what that leaves to the outer one. */
   showStyle(style: string): void {
-    __SetInlineStyles(this.element, style);
-    __SetInlineStyles(this.scrollView, `${style} ${INSIDE}`);
+    showOwnStyle(this.element, style);
+    showOwnStyle(this.scrollView, `${style} ${INSIDE}`);
   }
 
   /**

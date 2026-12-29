@@ -91,8 +91,16 @@ function placed(node: Node, left: number, top: number, width: number, height: nu
 
 /** What its Lynx element has of these, by its own style. */
 function has(node: Node): string {
-  return (fake(node).styles.match(/(?<![\w-])(?:top|right|bottom|left|width|height|max-width|transition): [^;]+/g) ?? []).join('; ');
+  return (fake(node).styles.match(/(?<![\w-])(?:top|right|bottom|left|width|height|max-width|transition): [^;]+/g) ?? []).join('; ').replaceAll(' !important', '');
 }
+
+it('has the place it works out count over a class with !important', () => {
+  const main = styled('.menu{position:absolute;left:50%!important;top:0}');
+  const menu = html('div', 'menu', main, 'menu');
+  layOut = () => placed(main, 10, 0, 380, 200);
+  flushPage();
+  expect(fake(menu).styles).toMatch(/left: [\d.]+px !important/);
+});
 
 it('puts a box without a `top` where it would be in the line', () => {
   const main = styled('.box{position:relative}.menu{position:absolute;right:0}');

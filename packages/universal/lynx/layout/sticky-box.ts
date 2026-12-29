@@ -49,7 +49,7 @@ export class StickyBox {
   /** What goes before the element's own `style`. Its `top` says where it stops, and must not also move it down from the start. */
   get styleBefore(): string {
     const { state } = this;
-    return state.kind === 'flow' ? `top: 0px; ${state.by === 0 ? '' : `transform: translateY(${state.by}px); `}` : '';
+    return state.kind === 'flow' ? `top: 0px !important; ${state.by === 0 ? '' : `transform: translateY(${state.by}px); `}` : '';
   }
 
   /** What goes after it, and wins. */

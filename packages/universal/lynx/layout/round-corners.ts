@@ -9,7 +9,7 @@
  * that fits is left alone. So the page works it out for the size that Lynx has laid the box out with.
  */
 import { edgeIn, mayBeFull, radiusFor } from '../../src/shared/round-corners';
-import { hintsAt, valueAt } from '../styles/style-notes';
+import { hintsAt, importantHintsOf, valueAt } from '../styles/style-notes';
 import { saidIn } from '../tree/native-style';
 import type { NativeNode } from '../tree/native-tree';
 import { hearSize } from './measured';
@@ -30,7 +30,7 @@ function cornersOf(node: NativeNode): string {
   if (ownEdge === undefined ? hints.edge !== true : edgeIn('border', ownEdge) !== true) {
     return '';
   }
-  const said = saidIn(own, 'border-radius') ?? hints.corners ?? '';
+  const said = importantHintsOf(node)?.corners ?? saidIn(own, 'border-radius') ?? hints.corners ?? '';
   const corners = said.includes('var(') ? valueAt(said, node) ?? '' : said;
   return mayBeFull(corners) ? corners : '';
 }
