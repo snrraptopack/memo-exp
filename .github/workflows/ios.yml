@@ -139,9 +139,10 @@ jobs:
           xcrun simctl bootstatus "$PHONE" > /dev/null
           xcrun simctl spawn "$PHONE" log stream --level debug --style compact --predicate 'process == "Host"' > build/pictures/app.log &
           logging=$!
-          # What the app is busy with whenever it says that its screen stands still (`App/Stalls.swift`).
+          # What the app is busy with whenever it says that its screen stands still (`App/Stalls.swift`). Writing that down
+          # takes over a minute, so none waits for the one before it.
           tail -F build/pictures/app.log 2> /dev/null | grep --line-buffered "the screen stands still" | while read -r _; do
-            sample "$(pgrep -x Host | tail -1)" 1 -file "build/pictures/busy-$(date +%H%M%S).txt" || true
+            sample "$(pgrep -x Host | tail -1)" 1 -file "build/pictures/busy-$(date +%H%M%S).txt" &
           done > /dev/null 2>&1 &
           status=0
           xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$PHONE" \

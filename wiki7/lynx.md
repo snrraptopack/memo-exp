@@ -1891,7 +1891,8 @@ Where Lynx's own elements differ from a browser, the app has classes made from t
   tool adds the missing method to the app it opens, so only an app opened without it shows the mistake.
 
 When a page stands still, the debug app says so in its log ([Stalls.swift](../packages/universal/ios/App/Stalls.swift)), and the run
-keeps what the app was busy with (`busy-*.txt`).
+keeps what the app was busy with (`busy-*.txt`). Look in the log for "Captured accessibility snapshot data in" first: Apple's test tool
+can hold the app for many seconds itself, before its first touch.
 
 ## Try an app in Lynx Explorer
 
