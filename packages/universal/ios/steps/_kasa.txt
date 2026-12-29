@@ -55,6 +55,9 @@ picture 12-typed
 tap "Stickers"
 wait 2
 picture 13-stickers
-tap "Send 🎉 sticker"
-wait 3
+# One of the first row: the panel shows three, and a touch on one further down would meet what is under the panel.
+tap "Send 🥳 sticker"
+gone "Send 🥳 sticker"
+see "🥳"
+wait 2
 picture 14-sticker-sent

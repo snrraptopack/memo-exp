@@ -15,6 +15,7 @@ import XCTest
  *     drag 0.1 0.5 0.4 0.5          from the first place to the second
  *     drag "Dance" 0.5 0            from the first thing with these words, that far across and down
  *     see "Ama Mensah"              fail unless these words come onto the screen
+ *     gone "Someday I"              fail unless these words leave it
  *
  * A line that is empty or begins with `#` is no step.
  */
@@ -59,6 +60,8 @@ final class Look: XCTestCase {
             app.typeText("\n")
         case "see":
             _ = find(words(rest))
+        case "gone":
+            waitUntilGone(words(rest))
         case "tap" where rest.hasPrefix("\""):
             find(words(rest)).map(middle)?.tap()
         case "tap" where rest.hasPrefix("field ") && numbers.count == 1:
@@ -113,6 +116,16 @@ final class Look: XCTestCase {
         add(instead)
         XCTFail("\"\(words)\" did not come onto the screen.")
         return nil
+    }
+
+    /** So a touch that met something else does not pass for one that worked. */
+    private func waitUntilGone(_ words: String) {
+        let those = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        let leaving = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: those)
+        if XCTWaiter().wait(for: [leaving], timeout: patience) != .completed {
+            keepPicture("still")
+            XCTFail("\"\(words)\" stayed on the screen.")
+        }
     }
 
     private func middle(of thing: XCUIElement) -> XCUICoordinate {
