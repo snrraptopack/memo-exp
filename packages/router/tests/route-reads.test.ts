@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { createComputation } from '@auwla/runtime';
 import { createRouteRuntime, route, setActiveRouteRuntime, type RouteRuntime } from '../src/index';
-import { installRouteTable, registerRoutedPreparation, routeRegion } from '../src/internal';
+import { installRouteTable, registerRoutedPreparation, routeRegion, routeSwitch } from '../src/internal';
 
 let runtime: RouteRuntime;
 
@@ -103,5 +103,32 @@ describe('route reads', () => {
       waiting.dispose();
       setActiveRouteRuntime(runtime);
     }
+  });
+
+  it('tracks a routeSwitch table as one dependency across route changes, param changes, and unmatched paths', () => {
+    const table = new Map([['story', 0], ['about', 1]]);
+    const watched = follow(() => routeSwitch(table));
+    expect(routeSwitch(table)).toBe(0);
+    expect(watched.count).toBe(0);
+
+    // Query or hash change on the same matched route must not wake the switch.
+    runtime.navigate('/story/:id', { params: { id: '1' }, query: { tab: 'comments' }, hash: '#top' });
+    expect(watched.count).toBe(0);
+    expect(routeSwitch(table)).toBe(0);
+
+    // Same route with a new param changes its identity token and wakes the switch.
+    runtime.navigate('/story/:id', { params: { id: '2' } });
+    expect(watched.count).toBe(1);
+    expect(routeSwitch(table)).toBe(0);
+
+    // Switching to another route updates the matched index.
+    runtime.navigate('/about');
+    expect(watched.count).toBe(2);
+    expect(routeSwitch(table)).toBe(1);
+
+    // Unmatched route returns -1.
+    runtime.navigate('/missing');
+    expect(watched.count).toBe(3);
+    expect(routeSwitch(table)).toBe(-1);
   });
 });

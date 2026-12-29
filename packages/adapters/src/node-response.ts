@@ -12,15 +12,15 @@ import { NodeHeaders, type HeaderRecord } from './node-headers';
 const NO_BODY = new Set([101, 103, 204, 205, 304]);
 
 export class NodeResponse {
-  readonly #text: string;
+  readonly #body: string | Uint8Array | null;
   readonly #status: number;
   readonly #statusText: string;
   readonly #headers: NodeHeaders;
   #used = false;
   #real: Response | undefined;
 
-  private constructor(text: string, status: number, statusText: string, headers: NodeHeaders) {
-    this.#text = text;
+  private constructor(body: string | Uint8Array | null, status: number, statusText: string, headers: NodeHeaders) {
+    this.#body = body;
     this.#status = status;
     this.#statusText = statusText;
     this.#headers = headers;
@@ -41,16 +41,28 @@ export class NodeResponse {
     return new NodeResponse(text, status, statusText, headers) as unknown as Response;
   }
 
+  /** A response from known bytes (or `null` for HEAD / 304 / 416) and a lowercase header record. */
+  static ofBytes(body: Uint8Array | null, status: number, defaults: HeaderRecord): Response {
+    return new NodeResponse(body, status, '', new NodeHeaders(defaults, false)) as unknown as Response;
+  }
+
   /** What to write, if nothing has read the body or put a stream in its place. */
   static textOf(response: Response): string | undefined {
-    if (!(#text in response)) return undefined;
+    if (!(#body in response)) return undefined;
     const own = response as unknown as NodeResponse;
-    return own.#real === undefined && !own.#used ? own.#text : undefined;
+    return own.#real === undefined && !own.#used && typeof own.#body === 'string' ? own.#body : undefined;
+  }
+
+  /** Known body (`string`, `Uint8Array`, or `null` for empty) for direct write in `node-host.ts`. */
+  static bodyOf(response: Response): { readonly body: string | Uint8Array | null } | undefined {
+    if (!(#body in response)) return undefined;
+    const own = response as unknown as NodeResponse;
+    return own.#real === undefined && !own.#used ? { body: own.#body } : undefined;
   }
 
   get status(): number { return this.#status; }
   get statusText(): string { return this.#statusText; }
-  get ok(): boolean { return this.#status < 300; }
+  get ok(): boolean { return this.#status >= 200 && this.#status < 300; }
   get headers(): Headers { return this.#headers as unknown as Headers; }
   get type(): ResponseType { return 'default'; }
   get url(): string { return ''; }
@@ -61,24 +73,45 @@ export class NodeResponse {
   text(): Promise<string> {
     if (this.#real !== undefined || this.#used) return this.#asReal().text();
     this.#used = true;
-    return Promise.resolve(this.#text);
+    if (this.#body === null) return Promise.resolve('');
+    if (typeof this.#body === 'string') return Promise.resolve(this.#body);
+    return Promise.resolve(new TextDecoder().decode(this.#body));
   }
 
   async json(): Promise<unknown> {
     return JSON.parse(await this.text());
   }
 
-  arrayBuffer(): Promise<ArrayBuffer> { return this.#asReal().arrayBuffer(); }
+  arrayBuffer(): Promise<ArrayBuffer> {
+    if (this.#real === undefined && !this.#used && this.#body instanceof Uint8Array) {
+      this.#used = true;
+      const copy = new Uint8Array(this.#body.byteLength);
+      copy.set(this.#body);
+      return Promise.resolve(copy.buffer);
+    }
+    return this.#asReal().arrayBuffer();
+  }
   blob(): Promise<Blob> { return this.#asReal().blob(); }
-  bytes(): Promise<Uint8Array> { return this.#asReal().bytes(); }
+  bytes(): Promise<Uint8Array<ArrayBuffer>> {
+    if (this.#real === undefined && !this.#used && this.#body instanceof Uint8Array) {
+      this.#used = true;
+      const copy = new Uint8Array(this.#body.byteLength);
+      copy.set(this.#body);
+      return Promise.resolve(copy);
+    }
+    return this.#asReal().bytes();
+  }
   formData(): Promise<FormData> { return this.#asReal().formData(); }
   clone(): Response { return this.#asReal().clone(); }
 
   #asReal(): Response {
     if (this.#real === undefined) {
-      const real = new Response(this.#text, { status: this.#status, statusText: this.#statusText, headers: this.#headers.real() });
+      const initBody: BodyInit | null = this.#body === null ? null
+        : typeof this.#body === 'string' ? this.#body
+        : new Uint8Array(this.#body);
+      const real = new Response(initBody, { status: this.#status, statusText: this.#statusText, headers: this.#headers.real() });
       // Read here already, so the real one is read too, and refuses to be read again.
-      if (this.#used) void real.text();
+      if (this.#used) void real.arrayBuffer();
       this.#headers.real(real.headers);
       this.#real = real;
     }

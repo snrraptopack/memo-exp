@@ -1,9 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WebHandler } from './index';
-import { stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
-import { assetResolver, assetResponse, type AssetOptions } from './assets';
+import type { AssetOptions } from './assets';
+import { createDiskAssetHandler } from './disk-assets';
+import { NodeResponse } from './node-response';
 import { requestBody, targetURL } from './node-request';
 
 export interface NodeAdapterOptions {
@@ -12,26 +13,15 @@ export interface NodeAdapterOptions {
 
 /** Generated production integration; only build-declared assets are readable. */
 export function createAssetHandler(root: URL, options: AssetOptions) {
-  const resolveAsset = assetResolver(options);
-  return (request: Request): Response | undefined | Promise<Response | undefined> => {
-    const asset = resolveAsset(request);
-    if (asset === undefined) return undefined;
-    if (asset === null) return new Response('Not Found', { status: 404 });
-    return assetResponse(request, asset, async (name) => {
-      const path = new URL(name.split('/').map(encodeURIComponent).join('/'), root);
-      const stats = await stat(path).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return null;
-        throw error;
-      });
-      if (stats === null || !stats.isFile()) return null;
-      return {
-        size: stats.size,
-        modified: stats.mtimeMs,
-        // Streamed as it is sent, rather than read whole into memory first.
-        body: (range) => Readable.toWeb(createReadStream(path, range)) as unknown as ReadableStream<Uint8Array>,
-      };
-    });
-  };
+  return createDiskAssetHandler(root, options, {
+    makeResponse: NodeResponse.ofBytes,
+    openLarge: (path, stats) => ({
+      size: stats.size,
+      modified: stats.mtimeMs,
+      // Streamed as it is sent, rather than read whole into memory first.
+      body: (range) => Readable.toWeb(createReadStream(path, range)) as unknown as ReadableStream<Uint8Array>,
+    }),
+  });
 }
 
 function requestOrigin(request: IncomingMessage, trustProxy: boolean): string {

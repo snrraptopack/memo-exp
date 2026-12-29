@@ -415,6 +415,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     withoutMounts([...rowComponents.declarations, ...programs], listed);
   }
   const shownBy = [...rowComponents.declarations, ...shareProgramShapes(programs, names)];
+  hoisted.unshift(...names.importStatements);
   hoisted.push(...names.hoisted, ...shownBy, ...flats);
   const output = copy(module.program, replacements);
   const sharedBody = shared.moduleBody();
