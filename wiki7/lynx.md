@@ -1913,6 +1913,10 @@ Where Lynx's own elements differ from a browser, the app has classes made from t
   takes that one. It says that nothing has the focus then, and cannot type, so the steps press the keyboard's keys (`keys`).
 - **`autocapitalize`** has no attribute in Lynx, and has one in ours. `autocorrect` and `spellcheck` are Lynx's `ios-auto-correct` and
   `ios-spell-check` (`FIELD_ATTRIBUTES`).
+- **What the screen reader says** (VoiceOver) needs more than on Android, and Lynx does not do it
+  ([Spoken.m](../packages/universal/ios/App/Elements/Spoken.m)). Lynx puts an element's states in the place of its words, also when there
+  are none, so headings and links were silent. A box with an `aria-label` hid all that is in it. A button with a picture and words had no
+  name, and nothing said that it is a button. Apple's test tool finds things by the same names, so the steps notice.
 
 When a page stands still, the debug app says so in its log ([Stalls.swift](../packages/universal/ios/App/Stalls.swift)), and the run
 keeps what the app was busy with (`busy-*.txt`). Look in the log for "Captured accessibility snapshot data in" first: Apple's test tool

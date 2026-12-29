@@ -1,6 +1,7 @@
 #import "Elements.h"
 #import "Fields.h"
 #import "Mask.h"
+#import "Spoken.h"
 #import "Words.h"
 
 #import <Lynx/LynxUIScroller.h>
@@ -8,11 +9,13 @@
 #import <Lynx/LynxUIView.h>
 
 /** An element made from Lynx's `Base`. */
-#define ELEMENT(Name, Base) \
-  @interface Name : Base    \
-  @end                      \
-  @implementation Name      \
-  MASK                      \
+#define ELEMENT(Name, Base)                                    \
+  @interface Name : Base                                       \
+  @property(nonatomic, strong, nullable) Spoken *spoken;       \
+  @end                                                         \
+  @implementation Name                                         \
+  MASK                                                         \
+  SPOKEN                                                       \
   @end
 
 ELEMENT(AuwlaView, LynxUIView)
