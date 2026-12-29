@@ -2,6 +2,9 @@
 apps/**/work.ts
 apps/vessel/lib/work.server.ts
 
+# generated 100-page Listening Room benchmark apps
+.listening-room
+
 # what the frameworks build and generate (`out` and `dist` are ignored everywhere)
 .next
 .nuxt

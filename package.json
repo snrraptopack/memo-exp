@@ -67,6 +67,7 @@
     "bench:server": "cd bench/server && bun run.ts",
     "bench:meta": "cd bench/meta-frameworks && bun run.ts",
     "bench:pages": "cd bench/meta-frameworks && bun pages.ts",
+    "bench:listening-room": "cd bench/meta-frameworks && bun listening-room.ts",
     "bench:ssr": "bun run bench/ssr/run.ts",
     "bench:ssr:kinds": "bun run bench/ssr/kinds.ts",
     "bench:ssr:mixed": "bun run bench/ssr/mixed.ts",

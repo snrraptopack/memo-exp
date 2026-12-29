@@ -2,8 +2,10 @@
 
 Auwla beside Next.js, Nuxt, SolidStart, SvelteKit and TanStack Start. Each is a small app with a page,
 built for production by its own command, and served as it says to, on Node and on Bun. `../server`
-measures Auwla's server against bare servers instead, and [PAGES.md](PAGES.md) renders a page in each of
-these: what the server, a visitor and a developer wait for.
+measures Auwla's server against bare servers instead, [PAGES.md](PAGES.md) renders a 2-route / 50-row
+page in each framework (including Vessel), and `listening-room.ts` (`bun run bench:listening-room`)
+runs Vessel's official 100-page Listening Room benchmark (100 routes, `/api/pulse`, `/poster.svg`,
+`/wave.svg`, 60 s archive cache) comparing Auwla against Vessel's verbatim Vessel and Next.js fixtures.
 
 ```sh
 bun install && bun run build      # at the repository root: Auwla's own packages
