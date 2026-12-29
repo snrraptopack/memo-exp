@@ -53,7 +53,7 @@ import { axesOf, fontBytes, fontFilePath, FONTS_FOLDER, fontStyles, projectFonts
 import { drawsSvgText, usedNativeElements } from './native-elements.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { APIS_FOLDER, ELEMENTS_FOLDER, LYNX_FOLDER, packageFile } from '../package-folders.ts';
-import { pluginMacEncoder } from './mac-encoder.ts';
+import { pluginPageEncoder } from './page-encoder.ts';
 import { usesDocument } from './script-names.ts';
 import { warnOfUnseen } from './unseen-styles.ts';
 import { withDashesSpelledOut, withPatternsKept } from './patterns.ts';
@@ -1192,7 +1192,7 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
         pluginLynx({ output: { filename: { bundle: '[name].bundle' } } }),
         pluginLynxConfig(PAGE_CONFIG),
         pluginAuwlaLynxCss,
-        pluginMacEncoder,
+        pluginPageEncoder,
         pluginMainThreadSyntax,
         pluginCompiledAuwla,
         pluginNativeMarkup,
