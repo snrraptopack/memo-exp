@@ -17,7 +17,7 @@
  * browser adopts it the same way. `compiler/tests/delivery/views.test.ts` compares the two for every compiler case.
  */
 import { captureBuildScope, createBuildScope, type BuildFrame, type BuildScope } from './build-scope';
-import { cleanupOwners } from './cleanup';
+import { cleanupOwners, cleanupSites, hasOwnerCleanups } from './cleanup';
 import { beginTextRead, endTextRead, followReads, pauseReads, resumeReads, textReads, type Computation, type TextReads } from './computation';
 import { bindEventPipes, createPropsCell, disposeEventPipes, sameProps, type EventPipeHandle, type PropsCell } from './components';
 import { NEXT_ROW, TextScope, WHOLE_NUMBER, type Position, type TextNumbers } from './text-numbers';
@@ -194,9 +194,10 @@ export function mountTextRoot(page: TextPage, component: Function, id: string, c
 
 /** Ends a page's text views: `root`, and what a component that failed in its setup had registered. */
 export function endTextPage(root: TextView | null): void {
-  // With no cleanup to run, nothing in the page has to hear that it is over.
+  // With no cleanup to run, nothing in the page has to hear that it is over; still release
+  // nested views' HTML strings and row buffers so finished pages do not pin old-space memory.
   if (cleanupOwners().length === 0) {
-    root?.release();
+    root?.releaseTree();
     return;
   }
   const errors: unknown[] = [];
@@ -283,6 +284,10 @@ abstract class TextNode {
   abstract renumber(from: string, to?: string): boolean;
   /** Ends what it shows, children before their owner. Each runs even when an earlier one throws. */
   abstract finish(errors: unknown[]): void;
+  /** Releases HTML buffers and child references on the zero-cleanup end-of-page fast path. */
+  releaseTree(): void {
+    this.html = '';
+  }
 
   get markers(): boolean {
     return this.page.markers;
@@ -832,6 +837,16 @@ class UnmadeEntry extends TextNode implements TextEntry, Entity, RenderOwner {
   finish(errors: unknown[]): void {
     this.made?.view.finish(errors);
     endKids(this.kids, errors);
+  }
+
+  override releaseTree(): void {
+    this.html = '';
+    this.made?.view.releaseTree();
+    this.made = null;
+    if (this.kids !== null) {
+      for (const kid of this.kids) kid?.entry.view.releaseTree();
+      this.kids = null;
+    }
   }
 }
 
@@ -2379,6 +2394,26 @@ export class TextView extends TextNode {
   }
 
   /**
+   * Lets go of what it wrote across this view and its descendants when no cleanups need to run.
+   * Prevents child component HTML buffers and rows from staying pinned until a major GC pass.
+   */
+  override releaseTree(): void {
+    const { slots, conds, fused, held, kids } = this;
+    this.release();
+    if (slots !== null) {
+      for (const slot of slots) if (slot instanceof TextSlot) releaseSlot(slot);
+    }
+    if (kids !== null) for (const kid of kids) kid?.entry.view.releaseTree();
+    if (conds !== null) for (const cond of conds) cond?.branch?.releaseTree();
+    if (held !== null) for (const view of held) view.releaseTree();
+    if (fused !== null) {
+      for (const regions of fused) {
+        if (regions !== undefined) for (const region of regions) region.dispose();
+      }
+    }
+  }
+
+  /**
    * Lets go of what it wrote. A finished page's objects can outlive it until the collector's next
    * full pass, as what an older object still points at does, and its HTML and rows are most of its
    * size: a page that kept them made every young collection take twice as long.
@@ -2414,6 +2449,11 @@ class HeadView extends TextView {
     super.finish(errors);
     this.away();
     this.tags.finish(errors);
+  }
+
+  override releaseTree(): void {
+    super.releaseTree();
+    this.tags.releaseTree();
   }
 }
 
@@ -2575,6 +2615,12 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
 
   /** @internal Register a disposer that runs on mid-render unmount without forcing `endTextPage` off its zero-cleanup path. */
   ownTransient(disposer: () => void): void {
+    // If this owner already registered ordinary cleanups, join the same LIFO stack so interleaved
+    // registrations ($cleanup -> $fetch -> $cleanup) always drain in exact reverse order.
+    if (hasOwnerCleanups(this.id)) {
+      cleanupSites(this.id, disposer);
+      return;
+    }
     const existing = this.midDisposers;
     if (existing === null) this.midDisposers = disposer;
     else if (typeof existing === 'function') this.midDisposers = [existing, disposer];
@@ -2586,6 +2632,8 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
     const transient = this.midDisposers;
     this.midDisposers = null;
     if (transient === null) return;
+    // Ordinary cleanups registered after transient sources must run first (LIFO order).
+    if (hasOwnerCleanups(this.id)) endUnregistered(this.id);
     if (typeof transient === 'function') transient();
     else for (let i = transient.length - 1; i >= 0; i--) transient[i]!();
   }
@@ -2602,6 +2650,8 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
     const transient = this.midDisposers;
     this.midDisposers = null;
     super.finish(errors);
+    // Ordinary cleanups registered after transient sources drain first (LIFO order).
+    endOwner(this.id, errors);
     if (transient !== null) {
       if (typeof transient === 'function') {
         try { transient(); } catch (error) { errors.push(error); }
@@ -2611,7 +2661,6 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
         }
       }
     }
-    endOwner(this.id, errors);
   }
 }
 
@@ -2852,6 +2901,22 @@ function dropRow(row: TextRow): void {
   const errors: unknown[] = [];
   endSlot(row.slot, errors);
   throwAll(errors);
+}
+
+function releaseSlot(slot: TextSlot): void {
+  slot.html = '';
+  slot.child?.view.releaseTree();
+  slot.child = null;
+  if (slot.region !== null) {
+    slot.region.dispose();
+    slot.region = null;
+  }
+  if (slot.rows === null) return;
+  for (const row of slot.rows) {
+    row.entry?.view.releaseTree();
+    if (row.slot !== undefined) releaseSlot(row.slot);
+  }
+  slot.rows = null;
 }
 
 function endSlot(slot: TextSlot, errors: unknown[]): void {

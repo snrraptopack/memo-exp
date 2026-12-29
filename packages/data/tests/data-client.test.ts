@@ -547,6 +547,32 @@ describe('$fetch', () => {
     expect(read.data).toBe(99);
     expect(Object.isFrozen(readResourceSnapshot(read))).toBe(true);
 
+    // Synchronous thenable claiming `constructor: Promise` must not fail or run before `work` initializes
+    const spoofedThenable = {
+      constructor: Promise,
+      then(resolve: (value: number) => void) {
+        resolve(42);
+      },
+    } as unknown as PromiseLike<number>;
+    const spoofed = client.$read<number>(spoofedThenable);
+    await settled(spoofed);
+    expect(spoofed.status).toBe('success');
+    expect(spoofed.data).toBe(42);
+
+    // Thenable with throwing `constructor` getter must not have `.constructor` probed
+    const throwingCtorThenable = {
+      get constructor() {
+        throw new Error('constructor getter should not run');
+      },
+      then(resolve: (value: number) => void) {
+        resolve(7);
+      },
+    } as unknown as PromiseLike<number>;
+    const guarded = client.$read<number>(throwingCtorThenable);
+    await settled(guarded);
+    expect(guarded.status).toBe('success');
+    expect(guarded.data).toBe(7);
+
     client.clear();
   });
 

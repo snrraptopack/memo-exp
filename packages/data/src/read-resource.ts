@@ -99,11 +99,7 @@ class ReadController<T> {
   }
 
   private observe(promise: PromiseLike<T>, generation: number, swallowRejection = false): Promise<T> {
-    // Native Promise instances satisfy Promise.resolve(p) === p without an extra wrapper call.
-    const base = promise !== null && typeof promise === 'object' && (promise as { constructor?: unknown }).constructor === Promise
-      ? (promise as Promise<T>)
-      : Promise.resolve(promise);
-    const work = base.then(
+    const work = Promise.resolve(promise).then(
       result => {
         this.store.active.delete(work);
         if (!this.disposed && generation === this.generation) {
