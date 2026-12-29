@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
-import { setStyleValue } from '../src/dom-values';
+import { setStyleProperty, setStyleValue } from '../src/dom-values';
 import { setAttributeValue } from '../src/setters';
 
 const document = new Window().document as unknown as Document;
@@ -53,4 +53,29 @@ it('diffs single-key, multi-key, cssText and cleared style values accurately', (
   expect(element.style.getPropertyValue('transform')).toBe('scale(2)');
   setStyleValue(element, null);
   expect(element.style.getPropertyValue('transform')).toBe('');
+});
+
+it('writes and removes single static-key styles via setStyleProperty', () => {
+  const element = document.createElement('div');
+  setStyleProperty(element, 'transform', 'translate3d(10px, 0px, 0px)');
+  expect(element.style.getPropertyValue('transform')).toBe('translate3d(10px, 0px, 0px)');
+  setStyleProperty(element, 'width', 48);
+  expect(element.style.getPropertyValue('width')).toBe('48px');
+  setStyleProperty(element, 'margin-top', 0);
+  expect(element.style.getPropertyValue('margin-top')).toBe('0px');
+  setStyleProperty(element, 'opacity', 0.5);
+  expect(element.style.getPropertyValue('opacity')).toBe('0.5');
+  setStyleProperty(element, '--scale', 2);
+  expect(element.style.getPropertyValue('--scale')).toBe('2');
+  setStyleProperty(element, 'transform', null);
+  expect(element.style.getPropertyValue('transform')).toBe('');
+  setStyleProperty(element, 'width', undefined);
+  expect(element.style.getPropertyValue('width')).toBe('');
+
+  // Fallback for mock elements whose style only exposes cssText.
+  const mock = { style: { cssText: '' } } as unknown as Element;
+  setStyleProperty(mock, 'margin-left', 16);
+  expect((mock as unknown as { style: { cssText: string } }).style.cssText).toContain('margin-left: 16px');
+  setStyleProperty(mock, 'margin-left', null);
+  expect((mock as unknown as { style: { cssText: string } }).style.cssText).toBe('');
 });

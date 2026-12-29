@@ -201,6 +201,22 @@ export function setStyleValue(element: Element, value: unknown): void {
   styleSnapshots.set(element, { kind: 'multi', entries: next });
 }
 
+/**
+ * Compiler-lowered single static-key style update (`style={{ transform: expr }}`):
+ * writes directly via `style.setProperty`/`removeProperty` without allocating a
+ * wrapper object, WeakMap snapshot, or property-name conversion per update.
+ */
+export function setStyleProperty(element: Element, name: string, value: unknown): void {
+  const style = (element as HTMLElement).style as WritableStyle | undefined;
+  if (style === undefined) return;
+  if (typeof style.setProperty === 'function' && typeof style.removeProperty === 'function') {
+    if (value == null) style.removeProperty(name);
+    else style.setProperty(name, typeof value === 'string' ? value : styleValue(name, value as number));
+    return;
+  }
+  setStyleValue(element, value == null ? null : { [name]: value as string | number });
+}
+
 function appendClass(value: unknown, names: string[]): void {
   if (value == null || value === false || value === true) return;
   if (Array.isArray(value)) {

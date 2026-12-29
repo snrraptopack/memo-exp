@@ -14,7 +14,7 @@ export function createBunFetch(handler: WebHandler): BunFetch {
 /** Generated production integration: native file responses without static middleware. */
 export function createAssetHandler(root: URL, options: AssetOptions) {
   const resolveAsset = assetResolver(options);
-  return async (request: Request): Promise<Response | undefined> => {
+  return (request: Request): Response | undefined | Promise<Response | undefined> => {
     const asset = resolveAsset(request);
     if (asset === undefined) return undefined;
     if (asset === null) return new Response('Not Found', { status: 404 });

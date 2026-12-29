@@ -15,6 +15,8 @@ import { compileModules } from '../../compiler/src';
 import { resetScheduler, unregister } from '@auwla/runtime';
 import { _internals } from '@auwla/runtime/testing';
 import { render, renderToString, renderToReadableStream } from '../src/index';
+import { createPayloadScriptTag } from '../src/render';
+import { ViewElement } from '../src/element-record';
 import { renderWithDom } from '../src/dom';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -186,5 +188,41 @@ describe('LinkeDOM reference renderer', () => {
     const first = renderToString(App);
     const second = renderToString(App);
     expect(first).toBe(second);
+  });
+
+  it('escapes rootId and serializes payload fields accurately in createPayloadScriptTag', () => {
+    const tag = createPayloadScriptTag('App<"1">&', {
+      version: 1,
+      state: {
+        formatVersion: 1,
+        sources: [
+          {
+            sourceId: 's1',
+            contractId: 'aw-fetch/v1:raw',
+            requestFingerprint: 's1',
+            snapshot: { status: 'success', data: { html: '</script>&<b>' }, revalidate: false },
+          },
+        ],
+      },
+      routed: { formatVersion: 1, entries: [] },
+    });
+    expect(tag).toContain('data-aw-root="App&lt;&quot;1&quot;&gt;&amp;"');
+    expect(tag).not.toContain('</script>&');
+    const jsonText = tag.slice(tag.indexOf('>') + 1, tag.lastIndexOf('</script>'));
+    const parsed = JSON.parse(jsonText);
+    expect(parsed.version).toBe(1);
+    expect(parsed.state.sources[0].snapshot.data.html).toBe('</script>&<b>');
+    expect(parsed.routed).toEqual({ formatVersion: 1, entries: [] });
+  });
+
+  it('clears multi-select values and reuses cached attribute names on ViewElement.reset()', () => {
+    const select = new ViewElement('select');
+    select.value = ['a', 'b'];
+    expect(select.selectedValue).toBeInstanceOf(Set);
+    select.setAttribute('data-id', '1');
+    expect(select.getAttribute('data-id')).toBe('1');
+    select.reset();
+    expect(select.selectedValue).toBeUndefined();
+    expect(select.getAttribute('data-id')).toBeNull();
   });
 });

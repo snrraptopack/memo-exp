@@ -557,6 +557,11 @@ export function emitSites(
       expression = buildExpression(`$$runtime.${conversionOf(site)}($$value)`, { runtime, value: expression });
     }
 
+    const directStyle = singleStaticStyleProp(site, plan, context, hole);
+    if (directStyle !== null) {
+      expression = directStyle.value;
+    }
+
     if (routeSlot) {
       // Emitted with the run it ends up in, its own disposal (a preparation read's release) too.
       run.push({ node: site.node, expression, dispose: dispose.splice(ownDisposal) });
@@ -800,7 +805,11 @@ export function emitSites(
     const write = (next: string | Expression): Statement[] => {
       const body = directClass
         ? emitDirectClass(node, next, directClassNs)
-        : writeValue(site, next, node, runtime, eventBatch, listener, valueSlot, hole);
+        : directStyle !== null
+          ? [statement('$$runtime.setStyleProperty($$node, $$name, $$value);', {
+            runtime, node, name: stringLiteral(directStyle.name), value: next,
+          })]
+          : writeValue(site, next, node, runtime, eventBatch, listener, valueSlot, hole);
 
       return textActive === null ? body : [guardedStatements(buildExpression('$$active', { active: textActive }), body)];
     };
@@ -897,13 +906,21 @@ export function emitSites(
         } else if (directClassSingleUse && valueSlot === null) {
           pushInitOnly(...(directClass
             ? emitDirectClass(node, expression, directClassNs)
-            : writeValue(site, expression, node, runtime, eventBatch, listener, valueSlot, hole)));
+            : directStyle !== null
+              ? [statement('$$runtime.setStyleProperty($$node, $$name, $$value);', {
+                runtime, node, name: stringLiteral(directStyle.name), value: expression,
+              })]
+              : writeValue(site, expression, node, runtime, eventBatch, listener, valueSlot, hole)));
         } else {
           pushInitOnly(
             statement('const $$value = $$expression;', { value, expression }),
             ...(directClass
               ? emitDirectClass(node, value, directClassNs)
-              : writeValue(site, value, node, runtime, eventBatch, listener, valueSlot, hole)),
+              : directStyle !== null
+                ? [statement('$$runtime.setStyleProperty($$node, $$name, $$value);', {
+                  runtime, node, name: stringLiteral(directStyle.name), value,
+                })]
+                : writeValue(site, value, node, runtime, eventBatch, listener, valueSlot, hole)),
           );
         }
         continue;
@@ -1432,6 +1449,61 @@ function makesRefs(value: Node): boolean {
   if (!is.CallExpression(value)) return false;
   const { callee } = value;
   return !(is.MemberExpression(callee) && is.Identifier(callee.property) && callee.property.name === 'assignRef');
+}
+
+/**
+ * Lower a sole static single-key object literal `style={{ prop: expr }}` on a browser element
+ * to direct `setStyleProperty(node, cssName, expr)` without allocating an object or snapshot.
+ */
+function singleStaticStyleProp(
+  site: Site,
+  plan: SitesPlan,
+  context: SitesContext,
+  hole: ViewHole | null,
+): { readonly name: string; readonly value: Expression } | null {
+  if (
+    context.names.server
+    || hole !== null
+    || site.kind !== 'attribute'
+    || site.name !== 'style'
+    || context.values !== undefined
+    || context.source !== undefined
+    || context.sourceValues === true
+    || context.replacements.has(site.expression)
+    || plan.convertingSites?.has(site.expression) === true
+  ) {
+    return null;
+  }
+  const templateNode = plan.template?.nodes[site.node];
+  if (templateNode !== undefined && templateNode.kind === 'element') {
+    for (const attr of templateNode.attributes) {
+      if (attr.name === 'style') return null;
+    }
+  }
+  for (const other of plan.sites) {
+    if (other === site || other.node !== site.node) continue;
+    if (other.kind === 'attribute' && other.name === 'style') return null;
+    if (other.kind === 'property' && other.name === 'style') return null;
+  }
+  let expr: Expression = site.expression;
+  while (is.ParenthesizedExpression(expr)) expr = expr.expression;
+  if (!is.ObjectExpression(expr) || expr.properties.length !== 1) return null;
+  const prop = expr.properties[0]!;
+  if (!is.Property(prop) || prop.kind !== 'init' || prop.computed || prop.method) return null;
+  let rawName: string;
+  if (is.Identifier(prop.key)) {
+    rawName = prop.key.name;
+  } else if (is.Literal(prop.key) && typeof prop.key.value === 'string') {
+    rawName = prop.key.value;
+  } else {
+    return null;
+  }
+  const cssName = rawName.startsWith('--') || rawName.includes('-')
+    ? rawName
+    : rawName
+      .replace(/^ms([A-Z])/, 'ms-$1')
+      .replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+  return { name: cssName, value: copy(prop.value as Expression, context.replacements) };
 }
 
 /** Whether `ident` refers to an unmutated outer `FunctionDeclaration` (never changes across row updates). */

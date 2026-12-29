@@ -123,6 +123,26 @@ export function tagInfo(name: string, namespaceURI: string = HTML_NAMESPACE): Ta
   return info;
 }
 
+const VALID_HTML_ATTR_NAME = new Map<string, string>();
+const VALID_FOREIGN_ATTR_NAME = new Set<string>();
+const ATTR_NAME_CACHE_LIMIT = 512;
+
+function normalizeHtmlAttributeName(name: string): string {
+  const cached = VALID_HTML_ATTR_NAME.get(name);
+  if (cached !== undefined) return cached;
+  assertAttributeName(name);
+  const lower = name.toLowerCase();
+  if (VALID_HTML_ATTR_NAME.size < ATTR_NAME_CACHE_LIMIT) VALID_HTML_ATTR_NAME.set(name, lower);
+  return lower;
+}
+
+function validateForeignAttributeName(name: string): string {
+  if (VALID_FOREIGN_ATTR_NAME.has(name)) return name;
+  assertAttributeName(name);
+  if (VALID_FOREIGN_ATTR_NAME.size < ATTR_NAME_CACHE_LIMIT) VALID_FOREIGN_ATTR_NAME.add(name);
+  return name;
+}
+
 export function assertAttributeName(name: string): string {
   if (name.length === 0 || INVALID_ATTRIBUTE_NAME.test(name)) {
     throw new DOMException(`Invalid attribute name: ${JSON.stringify(name)}`, 'InvalidCharacterError');
@@ -259,6 +279,7 @@ export class ViewElement implements ServerNode {
     this.appended = null;
     this.ownStyle = null;
     this.selectValue = undefined;
+    this.selectValues = undefined;
     if (this.ownAttributes !== null && this.ownAttributes.size > 0) {
       this.ownAttributes.clear();
     }
@@ -272,10 +293,10 @@ export class ViewElement implements ServerNode {
   }
 
   setAttribute(name: string, value: string): void {
-    assertAttributeName(name);
     // HTML attribute names are case-insensitive; foreign (SVG/MathML) names
     // such as `viewBox` are not.
-    this.attributes.set(this.isHtml ? name.toLowerCase() : name, String(value));
+    const key = this.isHtml ? normalizeHtmlAttributeName(name) : validateForeignAttributeName(name);
+    this.attributes.set(key, String(value));
   }
 
   private get isHtml(): boolean {
