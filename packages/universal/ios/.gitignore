@@ -1,0 +1,5 @@
+# Made by `bundle.ts`, XcodeGen and Xcode.
+Page/
+build/
+Host.xcodeproj/
+App/Info.plist

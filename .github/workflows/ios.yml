@@ -1,0 +1,93 @@
+# The iPhone app (`packages/universal/ios/`): built on GitHub's Mac with one of the examples in it, opened in the
+# simulator, and photographed. The pictures and what the app logged are in the run's `look` file.
+#
+#   gh run watch --repo snrraptopack/memo-exp
+#   gh run download <id> --repo snrraptopack/memo-exp --name look
+name: ios
+
+on:
+  push:
+    branches: [prototype/universal-elements]
+    paths:
+      - packages/universal/ios/**
+      - .github/workflows/ios.yml
+  workflow_dispatch:
+    inputs:
+      app:
+        description: The example to put in the app
+        default: examples/ride
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  APP: ${{ inputs.app || 'examples/ride' }}
+
+jobs:
+  look:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      # Lynx is over a gigabyte to fetch.
+      - uses: actions/cache@v4
+        with:
+          path: ~/lynx-packages
+          key: lynx-${{ hashFiles('packages/universal/ios/project.yml') }}
+
+      - name: Make the project, and fetch Lynx while the page is built
+        run: |
+          mkdir -p packages/universal/ios/Page
+          brew install --quiet xcodegen
+          (cd packages/universal/ios && xcodegen generate --quiet)
+          xcodebuild -resolvePackageDependencies -project packages/universal/ios/Host.xcodeproj -scheme Host \
+            -clonedSourcePackagesDirPath ~/lynx-packages > fetch.log 2>&1 &
+          fetching=$!
+          bun install --frozen-lockfile
+          bun run build
+          bun packages/universal/ios/bundle.ts "$APP"
+          wait "$fetching" || { tail -50 fetch.log; exit 1; }
+
+      - name: Build the app
+        working-directory: packages/universal/ios
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Host.xcodeproj -scheme Host -derivedDataPath build \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -clonedSourcePackagesDirPath ~/lynx-packages \
+            | grep -E "(error|warning): |BUILD|TEST BUILD|Undefined|ld: " | sort -u
+
+      - name: Open it and take the pictures
+        working-directory: packages/universal/ios
+        run: |
+          mkdir -p look
+          status=0
+          xcodebuild test-without-building -project Host.xcodeproj -scheme Host -derivedDataPath build \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -clonedSourcePackagesDirPath ~/lynx-packages \
+            -resultBundlePath look.xcresult > look/test.log 2>&1 || status=$?
+          tail -30 look/test.log
+          xcrun xcresulttool export attachments --path look.xcresult --output-path look || true
+          xcrun simctl spawn booted log show --last 10m --style compact --predicate 'process == "Host"' > look/app.log || true
+          cp ~/Library/Logs/DiagnosticReports/Host* look/ 2>/dev/null || true
+          grep "Auwla" look/app.log | head -40 || true
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look
+          path: packages/universal/ios/look
+          if-no-files-found: ignore
