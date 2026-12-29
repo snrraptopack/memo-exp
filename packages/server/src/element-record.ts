@@ -20,15 +20,15 @@ const INVALID_ELEMENT_NAME = /[\0-\x20\x7F"'`/<> =]/u;
 const TEXT_ESCAPE = /[&<>]/;
 const ATTRIBUTE_ESCAPE = /[&"<>]/;
 
-// Most text and attribute values need no escaping; exec once in C++ SIMD and jump straight
-// to the first special character instead of rescanning from index 0 or running multiple `.replace()` passes.
+// Most text and attribute values need no escaping; search once in C++ SIMD without allocating
+// a RegExp match array and jump straight to the first special character.
 export function escapeHtml(text: string): string {
-  const match = TEXT_ESCAPE.exec(text);
-  if (match === null) return text;
+  const first = text.search(TEXT_ESCAPE);
+  if (first === -1) return text;
   const len = text.length;
   let last = 0;
   let out = '';
-  for (let i = match.index; i < len; i++) {
+  for (let i = first; i < len; i++) {
     let escaped: string;
     switch (text.charCodeAt(i)) {
       case 38: escaped = '&amp;'; break;
@@ -44,12 +44,12 @@ export function escapeHtml(text: string): string {
 }
 
 export function escapeAttribute(value: string): string {
-  const match = ATTRIBUTE_ESCAPE.exec(value);
-  if (match === null) return value;
+  const first = value.search(ATTRIBUTE_ESCAPE);
+  if (first === -1) return value;
   const len = value.length;
   let last = 0;
   let out = '';
-  for (let i = match.index; i < len; i++) {
+  for (let i = first; i < len; i++) {
     let escaped: string;
     switch (value.charCodeAt(i)) {
       case 38: escaped = '&amp;'; break;

@@ -36,6 +36,15 @@ interface Row {
 const verified = new WeakMap<object, number>();
 
 /**
+ * Whether `value` is currently verified unchanged without consuming the mark.
+ * Used by fast paths that may bail out before committing.
+ */
+export function peekVerified(value: object, capture = RenderValue.read(value)): boolean {
+  const time = capture !== undefined ? capture.verifiedAt : verified.get(value);
+  return time === mutationTime();
+}
+
+/**
  * Whether a row cache just returned `value` unchanged, with every input
  * verified, and nothing at all was edited since. A value slot writing the same
  * value again may then skip re-checking it; once only.
@@ -113,25 +122,79 @@ class Rows {
  * Consume the first unused occurrence in input order. A filter keeps taking
  * the next row after a gap. Index just the skipped rows, in case a later
  * item needs them. Every old row enters the index at most once.
+ *
+ * Pure front insertions and move-from-end-to-start keep `offset` intact
+ * without flushing the entire remaining array into a Map.
  */
 class RowMatcher {
   private offset = 0;
+  private end: number;
+  private skippedOne: Row | null = null;
   private skipped: Rows | null = null;
 
-  constructor(private readonly previous: readonly Row[] | null) {}
+  constructor(private readonly previous: readonly Row[] | null) {
+    this.end = previous === null ? 0 : previous.length;
+  }
+
+  private putSkipped(row: Row): void {
+    if (this.skipped === null && this.skippedOne === null) {
+      this.skippedOne = row;
+      return;
+    }
+    if (this.skipped === null) {
+      this.skipped = new Rows();
+      this.skipped.put(this.skippedOne!);
+      this.skippedOne = null;
+    }
+    this.skipped.put(row);
+  }
 
   take(item: unknown): Row | undefined {
+    if (this.skippedOne !== null && (this.skippedOne.item === item || Object.is(this.skippedOne.item, item))) {
+      const hit = this.skippedOne;
+      this.skippedOne = null;
+      return hit;
+    }
     const earlier = this.skipped?.take(item);
     if (earlier !== undefined) return earlier;
-    if (this.previous === null) return undefined;
-    while (this.offset < this.previous.length) {
-      const row = this.previous[this.offset++]!;
-      // SameValueZero grouping like Map. Object.is below still checks the
-      // sign of zero before a previous result is reused.
-      if (row.item === item || Object.is(row.item, item)) return row;
-      (this.skipped ??= new Rows()).put(row);
+    if (this.previous === null || this.offset >= this.end) return undefined;
+
+    const first = this.previous[this.offset]!;
+    if (first.item === item || Object.is(first.item, item)) {
+      this.offset++;
+      return first;
     }
-    return undefined;
+    if (this.offset + 1 < this.end) {
+      const second = this.previous[this.offset + 1]!;
+      if (second.item === item || Object.is(second.item, item)) {
+        this.putSkipped(first);
+        this.offset += 2;
+        return second;
+      }
+    }
+
+    // Look ahead without eagerly flushing `previous` into a Map: a newly inserted
+    // front item (not present at all) or a tail element moved to the front
+    // (`hit === end - 1`) leaves `offset` untouched so the remaining ordered run
+    // still hits `previous[offset]` in O(1) with zero Map allocations.
+    let hit = -1;
+    for (let i = this.offset + 1; i < this.end; i++) {
+      const row = this.previous[i]!;
+      if (row.item === item || Object.is(row.item, item)) {
+        hit = i;
+        break;
+      }
+    }
+    if (hit < 0) return undefined;
+    if (hit === this.end - 1) {
+      this.end--;
+      return this.previous[hit]!;
+    }
+    for (let i = this.offset; i < hit; i++) {
+      this.putSkipped(this.previous[i]!);
+    }
+    this.offset = hit + 1;
+    return this.previous[hit]!;
   }
 }
 

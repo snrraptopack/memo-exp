@@ -348,7 +348,7 @@ function onlyLocalListeners(module: Module, plan: ComponentPlan, localListeners:
   return safe && plan.readonlyBindings.every(node => declared.has(node.binding));
 }
 
-/** Walk all sites of a component including conditional branches. */
+/** Walk all sites of a component including conditional branches and nested element rows. */
 function visitSites(sites: readonly Site[], visit: (site: Site) => boolean): boolean {
   for (const site of sites) {
     if (!visit(site)) return false;
@@ -356,6 +356,8 @@ function visitSites(sites: readonly Site[], visit: (site: Site) => boolean): boo
       for (const branch of site.branches) {
         if (!visitSites(branch.sites, visit)) return false;
       }
+    } else if (site.kind === 'text' && site.rows?.row.kind === 'element') {
+      if (!visitSites(site.rows.row.value.sites, visit)) return false;
     }
   }
   return true;
@@ -932,6 +934,7 @@ function rowSites(
   sites: readonly Site[],
   template: Template,
   plan: (site: Site) => RowListPlan | null,
+  planNested: (site: Site) => RowListPlan | null,
   planLeaf: (site: Site, template: Template) => LeafComponentCall | null,
   found: Set<Node>,
 ): readonly Site[] {
@@ -940,17 +943,33 @@ function rowSites(
     if (site.kind === 'conditional') {
       const branches = site.branches.map((branch) => {
         if (branch.template === null) return branch;
-        const nested = rowSites(branch.sites, branch.template, plan, planLeaf, found);
+        const nested = rowSites(branch.sites, branch.template, plan, planNested, planLeaf, found);
         return nested === branch.sites ? branch : { ...branch, sites: nested };
       });
       if (branches.every((branch, index) => branch === site.branches[index])) return site;
       changed = true;
       return { ...site, branches };
     }
+    if (site.kind === 'text' && site.rows?.row.kind === 'element') {
+      const value = site.rows.row.value;
+      const nested = rowSites(value.sites, value.template, planNested, planNested, () => null, found);
+      if (nested !== value.sites) {
+        changed = true;
+        return { ...site, rows: { ...site.rows, row: { kind: 'element', value: { ...value, sites: nested } } } };
+      }
+      return site;
+    }
     const rows = plan(site);
     if (rows !== null && site.kind === 'text') {
       changed = true;
       found.add(rows.call);
+      if (rows.row.kind === 'element') {
+        const value = rows.row.value;
+        const nested = rowSites(value.sites, value.template, planNested, planNested, () => null, found);
+        if (nested !== value.sites) {
+          return { ...site, listStrategy: 'rows', rows: { ...rows, row: { kind: 'element', value: { ...value, sites: nested } } } };
+        }
+      }
       return { ...site, listStrategy: 'rows', rows };
     }
     const leaf = planLeaf(site, template);
@@ -963,13 +982,14 @@ function rowSites(
   return changed ? next : sites;
 }
 
-/** The stored JSX of every element row in these sites. */
+/** The stored JSX of every element row in these sites, including nested element rows. */
 function collectRows(sites: readonly Site[], shown: Set<Node>): void {
   for (const site of sites) {
     if (site.kind === 'conditional') {
       for (const branch of site.branches) collectRows(branch.sites, shown);
     } else if (site.kind === 'text' && site.rows?.row.kind === 'element') {
       shown.add(site.rows.row.value.node);
+      collectRows(site.rows.row.value.sites, shown);
     }
   }
 }
@@ -1055,7 +1075,7 @@ export const rowLists: Optimization = {
         const syntheticCalls = new Map<Node, MutationPlan>();
         const routedTracked = new Set<Node>();
         let dynamicChanged = false;
-        const plan = (site: Site) => {
+        const planNested = (site: Site) => {
           const rows = rowList(site, general, graph, components, values, calls, syntheticCalls, redefined);
           if (rows === null) return null;
           replacedCallbacks.add(rows.callback);
@@ -1069,6 +1089,11 @@ export const rowLists: Optimization = {
           if (rows.row.kind === 'element' || isPureLeafComponent(rows.row.component, general, components, graph)) {
             reusable.add(rows.call);
           }
+          return rows;
+        };
+        const plan = (site: Site) => {
+          const rows = planNested(site);
+          if (rows === null) return null;
           const planned = withRoutes(rows, site, general, component, inputs, routed, routedTracked);
           if (isQuietStaticRowList(planned, general, components, graph, component, routedTracked, redefined)) {
             if (dynamicSites.delete(site.expression)) dynamicChanged = true;
@@ -1099,7 +1124,7 @@ export const rowLists: Optimization = {
           }
           return leaf;
         };
-        const sites = rowSites(component.sites, component.template, plan, planLeaf, roundFound);
+        const sites = rowSites(component.sites, component.template, plan, planNested, planLeaf, roundFound);
         if (sites !== component.sites) {
           roundChanged = true;
           const mutations = syntheticCalls.size === 0

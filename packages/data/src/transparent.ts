@@ -195,8 +195,8 @@ function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): 
   const { text } = getActiveApplicationRuntime().state;
   if (text !== undefined && snapshotWaits(fetchResourcePayloadSnapshot(resource))) {
     text.opened++;
-    if (text.onWait !== null) {
-      text.onWait(() => snapshotWaits(fetchResourcePayloadSnapshot(resource)));
+    if (text.waitReceiver !== null) {
+      text.waitReceiver.addWait(() => snapshotWaits(fetchResourcePayloadSnapshot(resource)));
     }
   }
   if (!tracking()) return;

@@ -485,6 +485,7 @@ export function emitSites(
     const value = names.fresh('_value');
     // The row list exists before the site's `map` call passes it to the runtime.
     const rowListMountOnly = site.kind === 'text' && site.listStrategy === 'rows' && site.rows !== undefined
+      && context.rows !== true
       && !replays
       && site.rows.routes.length === 0
       && !plan.dynamicSites.has(site.expression)
