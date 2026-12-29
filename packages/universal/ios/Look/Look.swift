@@ -79,8 +79,7 @@ final class Look: XCTestCase {
 
     /** Press the key for a letter or the space, whether the keyboard shows its letters large or small. */
     private func press(_ letter: Character) {
-        let name = letter == " " ? "space" : String(letter)
-        app.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", name)).firstMatch.tap()
+        app.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", String(letter))).firstMatch.tap()
     }
 
     /** What stands between the quotes. */
