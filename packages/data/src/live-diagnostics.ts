@@ -1,3 +1,7 @@
+const DIAGNOSTICS_SINK = Symbol.for('auwla:diagnostics:v1');
+const DIAGNOSTIC_COUNTER = Symbol.for('auwla:diagnostic-counter:v1');
+const DIAGNOSTIC_PROVIDERS = Symbol.for('auwla:diagnostic-providers:v1');
+
 /** Internal development diagnostics; no payloads, retained history, or subscriptions. */
 export function liveDiagnosticsEnabled(): boolean {
   return (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env !== undefined && typeof (import.meta as ImportMeta & { env: { DEV?: boolean } }).env.DEV === 'boolean'
@@ -22,7 +26,7 @@ export function reportLiveDiagnostic(
   if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env !== undefined && (import.meta as ImportMeta & { env: { DEV?: boolean } }).env.DEV === false) return;
   if (!liveDiagnosticsEnabled()) return;
   try {
-    const sink = (globalThis as typeof globalThis & { [key: symbol]: { emit?: (domain: string, event: string, details: unknown) => void } | undefined })[Symbol.for('auwla:diagnostics:v1')];
+    const sink = (globalThis as typeof globalThis & { [key: symbol]: { emit?: (domain: string, event: string, details: unknown) => void } | undefined })[DIAGNOSTICS_SINK];
     sink?.emit?.('live', event, details);
   } catch { /* Optional tooling must never change delivery. */ }
   try { console[level](`[auwla:live] ${event}`, details); }
@@ -37,8 +41,7 @@ export function liveDiagnosticId(kind: string): string | undefined {
   if (!liveDiagnosticsEnabled()) return;
   try {
     const realm = globalThis as typeof globalThis & { [key: symbol]: number | undefined };
-    const key = Symbol.for('auwla:diagnostic-counter:v1');
-    return kind + '-' + (realm[key] = (realm[key] ?? 0) + 1);
+    return kind + '-' + (realm[DIAGNOSTIC_COUNTER] = (realm[DIAGNOSTIC_COUNTER] ?? 0) + 1);
   } catch { return; }
 }
 
@@ -48,11 +51,10 @@ export function observeLiveDiagnostic(replay: () => void): () => void {
   if (!liveDiagnosticsEnabled() || typeof window === 'undefined') return () => {};
   try {
     const realm = globalThis as typeof globalThis & { [key: symbol]: Set<() => void> | undefined };
-    const key = Symbol.for('auwla:diagnostic-providers:v1');
-    const providers = realm[key] ??= new Set();
+    const providers = realm[DIAGNOSTIC_PROVIDERS] ??= new Set();
     if (providers.size >= 512) return () => {};
     providers.add(replay);
-    return () => { try { providers.delete(replay); if (!providers.size && realm[key] === providers) delete realm[key]; } catch { /* Ignore tooling tampering. */ } };
+    return () => { try { providers.delete(replay); if (!providers.size && realm[DIAGNOSTIC_PROVIDERS] === providers) delete realm[DIAGNOSTIC_PROVIDERS]; } catch { /* Ignore tooling tampering. */ } };
   } catch { return () => {}; }
 }
 
@@ -61,7 +63,7 @@ type Sink = { emit?: (domain: string, event: string, details: unknown) => void }
 
 function diagnosticsSink(): Sink | undefined {
   try {
-    return (globalThis as typeof globalThis & { [key: symbol]: Sink | undefined })[Symbol.for('auwla:diagnostics:v1')];
+    return (globalThis as typeof globalThis & { [key: symbol]: Sink | undefined })[DIAGNOSTICS_SINK];
   } catch { return undefined; }
 }
 
@@ -76,7 +78,9 @@ let requestSequence = 0;
  */
 export function withServerDiagnostics<T extends Fetch>(implementation: T): T {
   if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env !== undefined && (import.meta as ImportMeta & { env: { DEV?: boolean } }).env.DEV === false) return implementation;
-  if (!liveDiagnosticsEnabled() || diagnosticsSink()?.emit === undefined) return implementation;
+  // Check the global devtools sink first: reading `process.env.NODE_ENV` on Node invokes a C++ env
+  // lookup, and without an attached sink diagnostics are always a no-op.
+  if (diagnosticsSink()?.emit === undefined || !liveDiagnosticsEnabled()) return implementation;
   return ((input: RequestInfo | URL, init?: RequestInit) => {
     const sink = diagnosticsSink();
     if (sink?.emit === undefined) return implementation(input, init);

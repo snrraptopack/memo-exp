@@ -21,6 +21,11 @@ import { tracking, untracked } from './computation';
 const arrayIsArray = Array.isArray;
 const objectProto = Object.prototype;
 const arrayProto = Array.prototype;
+/** Incremented whenever foreign code may run; pairs with `verifiedEpoch` to skip redundant same-epoch scans. */
+let foreignCheckEpoch = 0;
+/** True once any touchable object has a non-plain prototype, accessor property, or Proxy target. */
+let hasForeignAccessors = false;
+const verifiedEpoch = new WeakMap<object, number>();
 
 interface Root {
   readonly read: () => unknown;
@@ -710,6 +715,7 @@ function readSnapshot(object: object): unknown[] {
   const proto = Object.getPrototypeOf(object);
   const result: unknown[] = [object, proto];
   if (!isPlainSnapshotObject(object, proto)) {
+    hasForeignAccessors = true;
     if (object instanceof Map) {
       result.push('map', object.size);
       Map.prototype.forEach.call(object, (value: unknown, key: unknown) => result.push(key, value));
@@ -737,7 +743,10 @@ function readSnapshot(object: object): unknown[] {
     const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
     result.push(key, descriptor.enumerable, descriptor.configurable);
     if ('value' in descriptor) result.push(descriptor.writable, descriptor.value);
-    else result.push(descriptor.get, descriptor.set);
+    else {
+      hasForeignAccessors = true;
+      result.push(descriptor.get, descriptor.set);
+    }
   }
   return result;
 }
@@ -753,6 +762,22 @@ function checkBaseline(
   changed: Set<object>,
   descend: ((child: unknown) => void) | null,
 ): void {
+  if (
+    !hasForeignAccessors
+    && !hasProxyTargets
+    && verifiedEpoch.get(object) === foreignCheckEpoch
+    && prior.length >= 3
+    && prior[0] === object
+    && isPlainSnapshotObject(object, prior[1])
+  ) {
+    if (descend !== null) {
+      for (let pos = 3; pos < prior.length; pos += 5) {
+        const val = prior[pos + 4];
+        if (val !== null && (typeof val === 'object' || typeof val === 'function')) descend(val);
+      }
+    }
+    return;
+  }
   try {
     const proto = Object.getPrototypeOf(object);
     if (prior[0] === object && prior[1] === proto && isPlainSnapshotObject(object, proto)) {
@@ -762,10 +787,12 @@ function checkBaseline(
       for (let index = 0, pos = 3; index < keys.length; index++, pos += 5) {
         const key = keys[index]!;
         const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
+        const isData = 'value' in descriptor;
+        if (!isData) hasForeignAccessors = true;
         if (same) {
           if (key !== prior[pos] || descriptor.enumerable !== prior[pos + 1] || descriptor.configurable !== prior[pos + 2]) {
             same = false;
-          } else if ('value' in descriptor) {
+          } else if (isData) {
             if (descriptor.writable !== prior[pos + 3] || !Object.is(descriptor.value, prior[pos + 4])) {
               same = false;
             }
@@ -773,7 +800,7 @@ function checkBaseline(
             same = false;
           }
         }
-        if (descend !== null && 'value' in descriptor) {
+        if (descend !== null && isData) {
           const val = descriptor.value;
           if (val !== null && (typeof val === 'object' || typeof val === 'function')) descend(val);
         }
@@ -782,8 +809,10 @@ function checkBaseline(
         changed.add(object);
         baselines.set(object, snapshot(object));
       }
+      if (!hasForeignAccessors) verifiedEpoch.set(object, foreignCheckEpoch);
       return;
     }
+    hasForeignAccessors = true;
   } catch {
     // Reflection threw (e.g. a revoked or hostile proxy): match `snapshot()`'s `[object]` fallback.
     if (prior.length !== 1 || prior[0] !== object) {
@@ -1126,6 +1155,9 @@ function makeTouchable(value: unknown): void {
 }
 
 function walkTouchable(value: object): void {
+  if (!hasForeignAccessors && !hasProxyTargets && verifiedEpoch.get(value) === foreignCheckEpoch && baselines.has(value)) {
+    return;
+  }
   // One walk, one record of what it has seen, even across a proxy's target: a target that reaches
   // its proxy again is not walked again. What is handed is followed every time, and so is the
   // target of a proxy that is handed.
@@ -1154,6 +1186,7 @@ function walkTouchable(value: object): void {
       try {
         const proto = snap[1];
         if (snap.length >= 3 && isPlainSnapshotObject(object, proto)) {
+          if (!hasForeignAccessors) verifiedEpoch.set(object, foreignCheckEpoch);
           for (let pos = 3; pos < snap.length; pos += 5) {
             if (typeof snap[pos + 3] === 'boolean') {
               const child = snap[pos + 4];
@@ -1193,6 +1226,7 @@ function editTouchable(object: object, stored: readonly unknown[], apply: () => 
     apply();
     return;
   }
+  verifiedEpoch.delete(object);
   for (const value of stored) makeTouchable(value);
   const untouched = !differs(before, snapshot(object));
   apply();
@@ -1205,6 +1239,7 @@ function editTouchable(object: object, stored: readonly unknown[], apply: () => 
  * global a script defines later is found at the next check.
  */
 export function watchForeign(read: () => readonly unknown[]): void {
+  foreignCheckEpoch++;
   foreignSources.push(read);
   for (const value of read()) makeTouchable(value);
 }
@@ -1224,6 +1259,7 @@ let comparing = false;
  * Neither queues another microtask for this.
  */
 function foreignBoundary(): void {
+  foreignCheckEpoch++;
   if (comparing || (touchable.size === 0 && foreignSources.length === 0)) return;
   checkDue = true;
 }
@@ -1389,7 +1425,13 @@ export function callHanded(
   const observations = startHandedObservations(observing, found.receiver, args, receiver);
   if (receiver) makeTouchable(found.receiver);
   registerArguments(args, handed);
-  return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
+  let result: unknown;
+  try {
+    result = intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args);
+  } finally {
+    foreignCheckEpoch++;
+  }
+  return finishObservations(observations, result);
 }
 
 /**
@@ -1460,7 +1502,13 @@ export function constructHanded(
 ): unknown {
   const observations = startHandedObservations(observing, undefined, args, false);
   registerArguments(args, handed);
-  return finishObservations(observations, intrinsicConstruct(constructor as new (...args: unknown[]) => unknown, args));
+  let result: unknown;
+  try {
+    result = intrinsicConstruct(constructor as new (...args: unknown[]) => unknown, args);
+  } finally {
+    foreignCheckEpoch++;
+  }
+  return finishObservations(observations, result);
 }
 
 /**
@@ -1470,7 +1518,11 @@ export function constructHanded(
 export function tagHanded(found: FoundCallee, template: unknown[], receiver: boolean): unknown {
   if (receiver) makeTouchable(found.receiver);
   for (let index = 1; index < template.length; index++) makeTouchable(template[index]);
-  return intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, template);
+  try {
+    return intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, template);
+  } finally {
+    foreignCheckEpoch++;
+  }
 }
 
 /** A tag that gives its strings and its parts as they are: the template a handed tag receives. */
@@ -1488,6 +1540,7 @@ export function templateOf(strings: TemplateStringsArray, ...parts: unknown[]): 
  */
 export function handedArguments(args: unknown[], handed: readonly number[] | true): Iterable<unknown> {
   registerArguments(args, handed);
+  foreignCheckEpoch++;
   return valuesOf(args);
 }
 
@@ -1534,6 +1587,7 @@ export function observeOptional(...observing: StartObservation[]): OptionalObser
       return valuesOf(args);
     },
     finish(result) {
+      foreignCheckEpoch++;
       return finishObservations(observations ?? startHandedObservations(observing, undefined, [], false), result);
     },
   };
@@ -1597,6 +1651,7 @@ export function constructedProxy(constructor: unknown, ...args: unknown[]): unkn
   const made = intrinsicConstruct(constructor as new (...args: unknown[]) => unknown, args) as object;
   if (constructor === NativeProxy) {
     hasProxyTargets = true;
+    hasForeignAccessors = true;
     proxyTargets.set(made, args[0] as object);
   }
   return made;
@@ -1618,6 +1673,7 @@ export function calledRevocable(found: FoundCallee, ...args: unknown[]): unknown
   const made = intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args);
   if (found.method === nativeRevocable) {
     hasProxyTargets = true;
+    hasForeignAccessors = true;
     proxyTargets.set((made as { proxy: object }).proxy, args[0] as object);
   }
   return made;
@@ -1659,6 +1715,7 @@ export function watchShown(mark: () => void): () => void {
 
 /** A call may have changed state a foreign value hides: owners of views of such values update. */
 export function noteShownChange(): void {
+  foreignCheckEpoch++;
   for (const mark of [...shownOwners]) mark();
 }
 
@@ -1714,6 +1771,7 @@ export function observeMutation(
     // listener's end, or the recovery this observation queues. The check above settled what came
     // before; it must not stand for what follows (after an `await`, nothing else would check).
     checkDue = true;
+    foreignCheckEpoch++;
   }
   // Taken before any read below runs: a read can make a foreign call of its own.
   const registered = handing !== null;
@@ -1827,6 +1885,7 @@ export function observeMutation(
     },
     check(final) {
       if (complete) return;
+      if (handed) foreignCheckEpoch++;
       const changed = new Set<object>();
       for (const [object, prior] of objects) {
         const after = snapshot(object);

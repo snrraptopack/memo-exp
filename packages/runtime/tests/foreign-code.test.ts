@@ -508,3 +508,41 @@ it('detects touchable children inside local wrappers and descriptor changes when
     expect(bulk.length).toBe(100);
   });
 });
+
+it('detects mutations across consecutive boundaries and getters while caching plain graphs within one epoch', () => {
+  application(() => {
+    const items = Array.from({ length: 20 }, (_, id) => ({ id, active: false }));
+    const row = owner('row', () => items);
+
+    // Register items in one epoch and re-register in the same epoch.
+    boundary(() => {
+      touchedByForeign(items);
+      touchedByForeign(items);
+    });
+
+    // Mutate inside a subsequent foreign boundary (must still be detected).
+    const before1 = row.notices;
+    boundary(() => { items[7]!.active = true; });
+    expect(row.notices).toBeGreaterThan(before1);
+
+    // Mutate via a foreign call on a previously verified plain object.
+    const before2 = row.notices;
+    boundary(() => {
+      foreignCall((target: { active: boolean }) => { target.active = false; }, [items[7]], () => items);
+    });
+    expect(row.notices).toBeGreaterThan(before2);
+
+    // Non-plain getter objects must remain conservatively checked without skipping.
+    let backing = 1;
+    const withGetter = {
+      get count() { return backing; },
+      set count(v: number) { backing = v; },
+      tag: 'a',
+    };
+    const getterRow = owner('getterRow', () => withGetter);
+    boundary(() => { touchedByForeign(withGetter); });
+    const before3 = getterRow.notices;
+    boundary(() => { withGetter.tag = 'b'; });
+    expect(getterRow.notices).toBeGreaterThan(before3);
+  });
+});

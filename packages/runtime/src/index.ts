@@ -126,7 +126,7 @@ export type {
   MountTarget,
   MountedApplication,
 } from './mount';
-export { setStyleValue } from './dom-values';
+export { setStyleProperty, setStyleValue } from './dom-values';
 export { createCondRegion } from './cond';
 export { setLeave, LEAVE_LIMIT, type LeaveValue } from './leave';
 export {

@@ -88,6 +88,7 @@ export interface SessionTier {
 
 const DEFAULT_SETTLE_TIMEOUT = 5000;
 const NO_DATA: SerializedDataState = Object.freeze({ formatVersion: 1, sources: [] });
+const EMPTY_HEAD: readonly ServerHeadTag[] = Object.freeze([]);
 const SHELL: RenderSettlement = Object.freeze({ status: 'shell' });
 const NOOP_SCHEDULER = (): void => {};
 /** Rendering that keeps writing what it reads ends after this many (`MAX_ENTITY_RENDERS_PER_COMMIT`). */
@@ -316,7 +317,8 @@ export class RenderSession {
    * settles while the page streams, reaches the browser's head once it arrives.
    */
   pageHead(): readonly ServerHeadTag[] {
-    return runWithApplicationRuntime(this.applicationRuntime, serverPageHead);
+    if (!this.applicationRuntime.state.extensions.has('aw:head')) return EMPTY_HEAD;
+    return runSyncInApplicationRuntime(this.applicationRuntime, serverPageHead);
   }
 
   mount(): Node {
@@ -533,7 +535,7 @@ export class RenderSession {
         unregisterSubtree(this.rootId)));
     }
     if (this.applicationRuntime.state.text !== undefined) {
-      attempt(() => runWithApplicationRuntime(this.applicationRuntime, () => endTextPage(this.textRoot)));
+      attempt(() => runSyncInApplicationRuntime(this.applicationRuntime, () => endTextPage(this.textRoot)));
     }
     attempt(() => this._routeRuntime?.dispose());
     // Before its data, whose readers would otherwise hear that it is gone.

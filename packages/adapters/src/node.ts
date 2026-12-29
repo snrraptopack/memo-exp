@@ -13,7 +13,7 @@ export interface NodeAdapterOptions {
 /** Generated production integration; only build-declared assets are readable. */
 export function createAssetHandler(root: URL, options: AssetOptions) {
   const resolveAsset = assetResolver(options);
-  return async (request: Request): Promise<Response | undefined> => {
+  return (request: Request): Response | undefined | Promise<Response | undefined> => {
     const asset = resolveAsset(request);
     if (asset === undefined) return undefined;
     if (asset === null) return new Response('Not Found', { status: 404 });

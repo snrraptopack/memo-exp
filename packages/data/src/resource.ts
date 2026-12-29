@@ -24,6 +24,7 @@ import {
   isReadResource,
   readResourceIsLive,
   readResourceOperationId,
+  readResourcePayloadSnapshot,
   readResourceSnapshot,
   subscribeReadResource,
 } from './read-resource';
@@ -154,7 +155,13 @@ interface FetchInitMeta {
 }
 
 class FetchEntry {
-  private readonly diagnosticId = liveDiagnosticId('source');
+  // Computed lazily: only live/streaming diagnostics ever read a source's diagnostic id, so ordinary
+  // `$fetch` calls avoid `process.env.NODE_ENV` lookups on Node.
+  private _diagnosticId: string | null | undefined = undefined;
+  private get diagnosticId(): string | undefined {
+    if (this._diagnosticId === undefined) this._diagnosticId = liveDiagnosticId('source') ?? null;
+    return this._diagnosticId ?? undefined;
+  }
   updates: LiveStamp[] = [];
   private liveProtection: LiveProtection | undefined;
   get protection(): LiveProtection {
@@ -515,8 +522,12 @@ class ResourceController<T> {
   entry: FetchEntry | null = null;
   disposed = false;
   private removeSignalListener: (() => void) | null = null;
-  readonly notifier = new SnapshotNotifier(() => publicSnapshot(this.snapshot));
+  private _notifier: SnapshotNotifier<ResourceSnapshot<T>> | null = null;
   operationId = createRequestId();
+  boundRefresh: (() => Promise<T>) | undefined;
+  boundAbort: (() => void) | undefined;
+  boundUpdate: ((change: (current: T | undefined) => T) => void) | undefined;
+  boundMutate: ((change: (current: T | undefined) => void) => void) | undefined;
 
   constructor(
     readonly store: FetchStore,
@@ -621,8 +632,12 @@ class ResourceController<T> {
     }
   }
 
+  subscribe(listener: ResourceListener<T>): () => void {
+    return (this._notifier ??= new SnapshotNotifier(() => publicSnapshot(this.snapshot))).subscribe(listener);
+  }
+
   notify(): void {
-    this.notifier.notify();
+    if (this._notifier !== null) this._notifier.notify();
   }
 
   refresh(): Promise<T> {
@@ -674,11 +689,50 @@ class ResourceController<T> {
     this.disposed = true;
     this.removeSignalListener?.();
     this.removeSignalListener = null;
-    this.notifier.clear();
+    if (this._notifier !== null) this._notifier.clear();
   }
 }
 const controllers = getGlobalControllers() as WeakMap<object, ResourceController<unknown>>;
 let hasFetchControllers = false;
+
+/**
+ * Class-backed handle so every `$fetch()` shares one hidden class and prototype accessors instead of
+ * allocating 9 per-instance closures and accessor descriptors. Method getters cache bound closures
+ * lazily on the controller so detached calls (`const { refresh } = res`) work identically while
+ * read-only SSR paths allocate zero closures.
+ */
+class FetchResourceHandle<T> {
+  readonly #controller: ResourceController<T>;
+
+  constructor(controller: ResourceController<T>) {
+    this.#controller = controller;
+  }
+
+  get data(): T | undefined { return this.#controller.snapshot.data; }
+  get error(): import('./errors').RequestError | null { return this.#controller.snapshot.error; }
+  get status(): ResourceSnapshot<T>['status'] { return this.#controller.snapshot.status; }
+  get pending(): boolean { return this.#controller.snapshot.pending; }
+  get refreshing(): boolean { return this.#controller.snapshot.refreshing; }
+  get refresh(): () => Promise<T> {
+    const controller = this.#controller;
+    return controller.boundRefresh ??= () => controller.refresh();
+  }
+  get abort(): () => void {
+    const controller = this.#controller;
+    return controller.boundAbort ??= () => controller.abort();
+  }
+  get update(): (change: (current: T | undefined) => T) => void {
+    const controller = this.#controller;
+    return controller.boundUpdate ??= (change) => dispatchResourceWrite(this, change, false);
+  }
+  get mutate(): (change: (current: T | undefined) => void) => void {
+    const controller = this.#controller;
+    return controller.boundMutate ??= (change) => dispatchResourceWrite(this, change, true);
+  }
+  toJSON(): ResourceSnapshot<T> {
+    return publicSnapshot(this.#controller.snapshot);
+  }
+}
 
 export function createFetchResource<T>(
   store: FetchStore,
@@ -755,19 +809,7 @@ function fetchDescriptor(
 function resourceObject<T>(
   controller: ResourceController<T>,
 ): FetchResource<T> {
-  const resource = {
-    get data() { return controller.snapshot.data; },
-    get error() { return controller.snapshot.error; },
-    get status() { return controller.snapshot.status; },
-    get pending() { return controller.snapshot.pending; },
-    get refreshing() { return controller.snapshot.refreshing; },
-    refresh: () => controller.refresh(),
-    abort: () => controller.abort(),
-    update: (change: (current: T | undefined) => T) =>
-      dispatchResourceWrite(resource, change, false),
-    mutate: (change: (current: T | undefined) => void) =>
-      dispatchResourceWrite(resource, change, true),
-  };
+  const resource = new FetchResourceHandle(controller);
   hasFetchControllers = true;
   controllers.set(resource, controller as ResourceController<unknown>);
   return resource as unknown as FetchResource<T>;
@@ -823,7 +865,7 @@ export function isExplicitResource(value: unknown): boolean {
   return hasExplicitResources && typeof value === 'object' && value !== null && explicitResources.has(value);
 }
 
-/** Internal capability check used by cross-runtime availability adapters. */
+/** Internal capability check used by cross-runtime availability adapters (WeakMap avoids Proxy traps). */
 export function isFetchResource(value: unknown): value is FetchResource<unknown> {
   return typeof value === 'object' && value !== null &&
     ((hasFetchControllers && controllers.has(value)) || isReadResource(value) || isFormSource(value));
@@ -848,7 +890,7 @@ export function subscribeFetchResource<T>(
   if (controller.disposed) {
     throw new Error('Cannot subscribe to a disposed fetch resource');
   }
-  return controller.notifier.subscribe(listener);
+  return controller.subscribe(listener);
 }
 
 export function disposeFetchResource<T>(resource: FetchResource<T>): void {
@@ -996,9 +1038,12 @@ export function fetchResourcePayloadSnapshot<T>(
 ): ResourceSnapshot<T> {
   // Its state itself, not a copy: a render asks many times, and reads the answer at once.
   const controller = controllers.get(resource);
-  if (controller === undefined) return fetchResourceSnapshot(resource);
-  const snapshot = controller.snapshot as ResourceSnapshot<T>;
-  return controller.paused ? { ...snapshot, data: null as T, status: 'success' } as ResourceSnapshot<T> : snapshot;
+  if (controller !== undefined) {
+    const snapshot = controller.snapshot as ResourceSnapshot<T>;
+    return controller.paused ? { ...snapshot, data: null as T, status: 'success' } as ResourceSnapshot<T> : snapshot;
+  }
+  if (isReadResource(resource)) return readResourcePayloadSnapshot(resource);
+  return fetchResourceSnapshot(resource);
 }
 
 /** Identity of the current execution behind one hidden fetch resource. */

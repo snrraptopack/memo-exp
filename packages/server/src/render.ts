@@ -7,32 +7,43 @@ import type { ServerHeadTag } from '@auwla/runtime/server';
 import type { RenderOptions, RenderPayload, RenderResult } from './index';
 import type { ServerComponent } from './root-id';
 
-/** `JSON.stringify(value)`, where the JSON of the property `name` is there already. */
-function jsonWith<T extends object>(value: T, name: keyof T & string, json: string): string {
-  let written = '';
-  for (const key of Object.keys(value)) {
-    const field = key === name ? json : JSON.stringify(value[key as keyof T]) as string | undefined;
-    if (field !== undefined) written += `${written === '' ? '{' : ','}${JSON.stringify(key)}:${field}`;
-  }
-  return `${written}}`;
-}
+const ROOT_ID_ESCAPE = /[&"<>]/;
 
-/** `JSON.stringify(payload)`, with each answer whose text is known (`answerText`) as that text. */
+/** `JSON.stringify(payload)`, with each answer whose text is known (`answerText`) written directly. */
 function payloadJson(payload: RenderPayload): string {
   const { state } = payload;
   if (state === undefined || state.sources.length === 0) return JSON.stringify(payload);
-  const sources = state.sources.map((source) => {
+  const { sources } = state;
+  let sourcesJson = '';
+  for (let i = 0; i < sources.length; i++) {
+    if (i > 0) sourcesJson += ',';
+    const source = sources[i]!;
     const { snapshot } = source;
-    const text = snapshot.status === 'success' ? answerText(snapshot) : undefined;
-    return text === undefined ? JSON.stringify(source)
-      : jsonWith(source, 'snapshot', jsonWith(snapshot as { data: unknown }, 'data', text));
-  });
-  return jsonWith(payload, 'state', jsonWith(state, 'sources', `[${sources.join(',')}]`));
+    if (snapshot.status === 'success') {
+      const text = answerText(snapshot);
+      if (text !== undefined) {
+        const streamed = snapshot.streamed === undefined ? '' : `,"streamed":${snapshot.streamed ? 'true' : 'false'}`;
+        sourcesJson += `{"sourceId":${JSON.stringify(source.sourceId)},"contractId":${JSON.stringify(source.contractId)},"requestFingerprint":${JSON.stringify(source.requestFingerprint)},"snapshot":{"status":"success","data":${text},"revalidate":${snapshot.revalidate ? 'true' : 'false'}${streamed}}}`;
+        continue;
+      }
+    }
+    sourcesJson += JSON.stringify(source);
+  }
+  const stateJson = state.form === undefined
+    ? `{"formatVersion":${state.formatVersion},"sources":[${sourcesJson}]}`
+    : `{"formatVersion":${state.formatVersion},"sources":[${sourcesJson}],"form":${JSON.stringify(state.form)}}`;
+  let out = `{"version":${payload.version}`;
+  if (payload.streaming !== undefined) out += `,"streaming":${payload.streaming ? 'true' : 'false'}`;
+  out += `,"state":${stateJson}`;
+  if (payload.routed !== undefined) out += `,"routed":${JSON.stringify(payload.routed)}`;
+  return out + '}';
 }
 
 export function createPayloadScriptTag(rootId:string,payload:RenderPayload):string {
   const safeJson=escapeJsonForScriptTag(payloadJson(payload));
-  const safeRootId=rootId.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const safeRootId=ROOT_ID_ESCAPE.test(rootId)
+    ?rootId.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    :rootId;
   return `<script type="application/aw+json" data-aw-root="${safeRootId}">${safeJson}</script>`;
 }
 function serializeString(session:RenderSession,root:Node):string {
@@ -80,9 +91,13 @@ export async function renderForDocument(component:ServerComponent,options:Render
       page.routeComponents=session.routeComponents();
       prepared=true;
       const root=session.mount();
-      // What a failure while the data loads leaves for the document.
-      page.head=session.pageHead();
-      await session.settle();
+      try {
+        await session.settle();
+      } catch (error) {
+        // What a failure while the data loads leaves for the document.
+        page.head=session.pageHead();
+        throw error;
+      }
       // A title made of that data goes in the page too.
       page.head=session.pageHead();
       const html=serializeString(session,root);
