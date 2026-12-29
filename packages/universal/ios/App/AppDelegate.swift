@@ -8,7 +8,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
-        LynxEnv.sharedInstance().prepare(LynxConfig(provider: nil))
+        LynxEnv.sharedInstance().prepareConfig(LynxConfig(provider: nil))
         return true
     }
 
