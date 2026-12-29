@@ -7,7 +7,8 @@
 import { getActiveDataRuntime } from './active-runtime';
 import { installActiveDataRestoration } from './active-restoration';
 import { RequestError, rejectedTransport } from './errors';
-import { liveStamp, updateStamps, type LiveStamp } from './live-protocol';
+import { installLiveProtection } from './live-protocol';
+import { liveStamp, updateStamps, type LiveStamp } from './live-stamps';
 import { decodeResponse } from './request';
 import { enableRequestEncoding } from './request-encoding';
 import { responseStreamDecoder } from './response-decoder';
@@ -90,6 +91,7 @@ export function createServerStreamingSource<T>(
   options: FetchOptions,
   mode: 'live' | 'generator' | 'page',
 ): ResolvedValue<T> {
+  installLiveProtection();
   installActiveDataRestoration();
   const runtime = enableRequestEncoding(getActiveDataRuntime());
   const environment = fetchStoreForRuntime(runtime).environment;

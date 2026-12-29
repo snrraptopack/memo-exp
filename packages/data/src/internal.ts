@@ -1,6 +1,7 @@
 export { createDataRuntime } from './client';
 export { serverFormAction } from './server-form-target';
-export { formIssueErrors, restoreServerForm, type ServerFormState } from './server-form-state';
+export { formIssueErrors } from './server-form-state';
+export { restoreServerForm, type ServerFormState } from './server-form-store';
 export {
   destructureSourceInputs,
   presentSourceValue,
@@ -30,9 +31,10 @@ export {
   finishSourceEvaluation,
   recordSourceWaiting,
 } from './source-readiness';
-export { captureCreatedSource, describeSourceValue, ownSourceFrame, retainSourceValue } from './source-scope';
+export { captureCreatedSource, ownSourceFrame, retainSourceValue } from './source-scope';
 export { ownedSourceEffect } from './source-effects';
 export { answerText } from './serialization';
+export { createSourceCompiledValue } from './source-compiled';
 export { createSourceComponentValue, createSuspendedSourceValue } from './source-presentation';
 export { createStreamingSource } from './streaming';
 export { createSocketConnection } from './socket';
@@ -67,7 +69,10 @@ export {
 export {
   createBodylessSource,
   createClientSource,
+} from './client-source';
+export {
   describeModuleSource,
+  describeSourceValue,
   followModuleSource,
   resolveModuleSource,
   sourceRef,

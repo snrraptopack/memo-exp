@@ -20,12 +20,28 @@
  * empties the underlying store.
  */
 
-import { getExtensionStore } from '@auwla/runtime';
+import { createBuildScope, getExtensionStore } from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
-import { installActiveDataRestoration } from './active-restoration';
+import { createBodylessSource, createClientSource } from './client-source';
 import { disposeFetchResource, rebindFetchResourceFrom } from './resource';
-import type { FetchOptions, FetchResource, ResolvedValue } from './types';
+import { registerModuleSourceAdapter } from './resource-adapters';
+import { setSourceOwner } from './source-scope';
+import type { FetchResource, ResolvedValue } from './types';
 import { registerDataRuntimeDisposer } from './runtime-lifetime';
+
+export { createBodylessSource, createClientSource };
+
+let moduleAdapterInstalled = false;
+
+function ensureModuleAdapter(): void {
+  if (moduleAdapterInstalled) return;
+  moduleAdapterInstalled = true;
+  registerModuleSourceAdapter({
+    hasModuleSources,
+    isModuleSourceRef,
+    resolveModuleSource: ref => resolveModuleSource(ref as ModuleSourceRef),
+  });
+}
 
 /** Stable lazy handle placed in the authored binding. */
 export interface ModuleSourceRef {
@@ -64,6 +80,7 @@ export function describeModuleSource<T>(
   key: string,
   create: () => ResolvedValue<T>,
 ): void {
+  ensureModuleAdapter();
   const existing = describedSources.get(key);
   describedSources.set(key, {
     factory: create as SourceFactory,
@@ -123,30 +140,11 @@ export function isModuleSourceRef(value: unknown): value is ModuleSourceRef {
 
 /** Compiled form of an authored module-scope declaration. */
 export function sourceRef(key: string): ModuleSourceRef {
+  ensureModuleAdapter();
   const ref: ModuleSourceRef = { __awModuleSource: true, key };
   hasModuleSourceRefs = true;
   moduleSourceRefs.add(ref);
   return ref;
-}
-
-/** Compiler-proved requests without body inputs share the same fetch engine. */
-export function createBodylessSource<T>(
-  target: string | URL | null,
-  options?: FetchOptions,
-): ResolvedValue<T> {
-  installActiveDataRestoration();
-  return createClientSource(target, options);
-}
-
-/** Host-proved client delivery omits transfer setup on the same request engine. */
-export function createClientSource<T>(
-  target: string | URL | null,
-  options?: FetchOptions,
-): ResolvedValue<T> {
-  return getActiveDataRuntime().$fetch(
-    target,
-    options,
-  ) as unknown as ResolvedValue<T>;
 }
 
 /** A materialized module source follows its factory's inputs; an unused description stays lazy. */
@@ -181,4 +179,23 @@ export function followModuleSource(ref: ModuleSourceRef): ModuleSourceRef {
   const described = describedSources.get(ref.key);
   if (described !== undefined) rebindModuleSourceFromFactory(ref, described.factory as () => ResolvedValue<unknown>);
   return ref;
+}
+
+/** Module descriptions stay lazy and their resources belong to the application. */
+export function describeSourceValue(key: string, create: () => unknown): ModuleSourceRef {
+  describeModuleSource(key, () => {
+    const scope = createBuildScope();
+    const frame = scope.enter();
+    setSourceOwner(frame.owner, {
+      id: null,
+      isText: false,
+      firstSource: null,
+      sources: null,
+      firstSite: null,
+      firstBinding: null,
+      bindings: null,
+    });
+    return scope.finish(frame, create()) as ResolvedValue<unknown>;
+  });
+  return sourceRef(key);
 }

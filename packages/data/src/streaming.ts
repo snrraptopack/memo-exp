@@ -4,7 +4,8 @@ import { installActiveDataRestoration } from './active-restoration';
 import { enableRequestEncoding } from './request-encoding';
 import { fetchStoreForRuntime } from './runtime-core';
 import { RequestError, canHeal, isAbortError, liveFrameError, networkError, rejectedTransport } from './errors';
-import { liveStamp, updateStamps, type LiveStamp } from './live-protocol';
+import { installLiveProtection } from './live-protocol';
+import { liveStamp, updateStamps, type LiveStamp } from './live-stamps';
 import { LiveBaseline } from './live-baseline';
 import { decodeResponse } from './request';
 import { validateValue } from './schema';
@@ -261,6 +262,7 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
 
 /** Compiler-generated server-function facade; not a new author-facing intrinsic. */
 export function createStreamingSource<T>(target: string, options: FetchOptions, mode: 'live' | 'generator' | 'page'): ResolvedValue<T> {
+  installLiveProtection();
   installActiveDataRestoration();
   const runtime = enableRequestEncoding(getActiveDataRuntime());
   const environment = fetchStoreForRuntime(runtime).environment;

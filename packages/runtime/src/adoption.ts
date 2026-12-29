@@ -65,7 +65,7 @@ function shouldDeferAttributeRemoval(element: Element, name: string): boolean {
  * built. So content the server builds late, such as a branch streamed once its data settles,
  * gets the numbers the browser gives it at once, and the numbers after it are not moved.
  */
-function numbering(): Pick<Creations, 'next' | 'skip' | 'within' | 'reserve'> {
+export function numbering(): Pick<Creations, 'next' | 'skip' | 'within' | 'reserve'> {
   let prefix = '';
   let count = 0;
   return {
@@ -103,15 +103,7 @@ class ReservedScope implements CreationScope {
   }
 }
 
-/** Numbers that only count, and remember each node's number for the server's HTML. */
-export function serverCreations(ids: WeakMap<object, string>): Creations {
-  installAdoptionTemplateRuntime({ unnumbered, adoptTemplate, noteTemplate });
-  return {
-    ...numbering(),
-    cloned: false,
-    note: (node, id) => { ids.set(node, id); },
-  };
-}
+export { noteTemplate, serverCreations } from './adoption-server';
 
 export { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 
@@ -120,7 +112,7 @@ export { buildInScope, reserveCreationScope, type CreationScope } from './creati
  * since inserting one moves its children out.
  */
 export function numberedDocument(base: DocumentLike, creations: Creations): DocumentLike {
-  installAdoptionTemplateRuntime({ unnumbered, adoptTemplate, noteTemplate });
+  installAdoptionTemplateRuntime({ unnumbered, adoptTemplate });
   const created = <T extends Node>(make: () => T, fits: (node: Node) => boolean): T => {
     const id = creations.next();
     const taken = creations.take?.(id);
@@ -252,16 +244,6 @@ export function adoptTemplate(
     fragment.appendChild(node);
   }
   return fragment;
-}
-
-/** Server: number a template's clone, root by root when it is a fragment. */
-export function noteTemplate(creations: Creations, id: string, clone: Node, roots: number): void {
-  if (roots === 1) {
-    creations.note!(clone, id);
-    return;
-  }
-  let index = 0;
-  for (let child = clone.firstChild; child !== null; child = child.nextSibling) creations.note!(child, `${id}.${index++}`);
 }
 
 function hasTemplateAttribute(attributes: readonly string[], name: string): boolean {
@@ -467,96 +449,6 @@ function withoutParsedWrapper(parent: Node, node: Node, unmarked: boolean): Node
  * Siblings to remove are detached back-to-front (or in one `replaceChildren()` when the whole
  * element consists of numbered nodes and markers), avoiding O(N²) front-removal shifts on large lists.
  */
-export function collectCreations(
-  start: Node | null,
-  end: Node | null,
-  pool: Map<string, Node>,
-  base = '',
-  pooled?: Set<Node>,
-): void {
-  let node = start;
-  /** The last number among these siblings, which `.` alone continues (`text-numbers.ts`, `NEXT_ROW`). */
-  let last = '';
-  let rowPrefix = '';
-  let rowIndex = -1;
-  let rowSuffix = '';
-  let toRemove: Node[] | null = null;
-  let keptAny = false;
-  const parent = start !== null ? start.parentNode : null;
-
-  while (node !== null && node !== end) {
-    let next = node.nextSibling;
-    if (node.nodeType === 8) {
-      const data = (node as Comment).data;
-      let id: string | null = null;
-      let endMark = '';
-      if (data === '.') {
-        if (rowIndex >= 0) {
-          id = rowPrefix + (++rowIndex) + rowSuffix;
-        } else {
-          const m = NEXT_ROW.exec(last);
-          if (m !== null) {
-            rowPrefix = last.slice(0, m.index + 1);
-            rowIndex = Number(m[1]) + 1;
-            rowSuffix = m[2]!;
-            id = rowPrefix + rowIndex + rowSuffix;
-          } else {
-            id = last;
-          }
-        }
-      } else {
-        rowIndex = -1;
-        const m = NUMBER.exec(data);
-        if (m !== null) {
-          id = (m[1] === '[' ? '' : base) + m[2]! + (/[a-z]\d*$/.test(m[2]!) ? ':0' : '') + m[3]!;
-          endMark = m[4]!;
-        }
-      }
-      if (id !== null) {
-        last = id;
-        // A server page's HTML (`content-region.ts`) is one creation; the numbers inside it are
-        // its own render's, which this program's must not meet.
-        const page = isPageAnchor(node.previousSibling);
-        (toRemove ??= []).push(node);
-        if (endMark !== '/' && next !== null && next !== end) {
-          const created = withoutParsedWrapper(parent!, next, endMark === '');
-          next = created.nextSibling;
-          if (pooled !== undefined) {
-            pooled.add(created);
-            keptAny = true;
-          } else {
-            toRemove.push(created);
-          }
-          pool.set(id, created);
-          if (!page && created.firstChild !== null) {
-            const colon = id.lastIndexOf(':');
-            collectCreations(created.firstChild, null, pool, colon === -1 ? '' : id.slice(0, colon + 1), pooled);
-          }
-        }
-      } else {
-        keptAny = true;
-      }
-    } else if (node.nodeType === 1) {
-      keptAny = true;
-      if (node.firstChild !== null) collectCreations(node.firstChild, null, pool, base, pooled);
-    } else {
-      keptAny = true;
-    }
-    node = next;
-  }
-
-  if (toRemove !== null && parent !== null) {
-    if (!keptAny && end === null && parent.nodeType === 1) {
-      (parent as Element).replaceChildren();
-    } else {
-      for (let index = toRemove.length - 1; index >= 0; index--) {
-        const target = toRemove[index]!;
-        if (target.parentNode === parent) parent.removeChild(target);
-      }
-    }
-  }
-}
-
 interface SiblingMarkerState {
   last: string;
   rowPrefix: string;
@@ -564,127 +456,120 @@ interface SiblingMarkerState {
   rowSuffix: string;
 }
 
-/**
- * In-place creation collector using `document.createTreeWalker(..., SHOW_COMMENT)`.
- * Skips every non-comment node in native C++ instead of crossing the DOM bridge
- * for thousands of elements and text nodes that hold no markers.
- */
-function collectCreationsInPlace(
-  document: Document,
-  parent: Node,
-  open: Node,
-  end: Node,
-  pool: Map<string, Node>,
-  pooled: Set<Node>,
-): void {
-  const walker = document.createTreeWalker(parent, 128 /* NodeFilter.SHOW_COMMENT */);
-  walker.currentNode = open;
+function parseMarker(
+  data: string,
+  state: SiblingMarkerState,
+  resolveBase: () => string,
+): { id: string; endMark: string } | null {
+  if (data === '.') {
+    let id: string;
+    if (state.rowIndex >= 0) {
+      id = state.rowPrefix + (++state.rowIndex) + state.rowSuffix;
+    } else {
+      const m = NEXT_ROW.exec(state.last);
+      if (m !== null) {
+        state.rowPrefix = state.last.slice(0, m.index + 1);
+        state.rowIndex = Number(m[1]) + 1;
+        state.rowSuffix = m[2]!;
+        id = state.rowPrefix + state.rowIndex + state.rowSuffix;
+      } else {
+        id = state.last;
+      }
+    }
+    state.last = id;
+    return { id, endMark: '' };
+  }
+  state.rowIndex = -1;
+  const m = NUMBER.exec(data);
+  if (m === null) return null;
+  const id = (m[1] === '[' ? '' : resolveBase()) + m[2]! + (/[a-z]\d*$/.test(m[2]!) ? ':0' : '') + m[3]!;
+  state.last = id;
+  return { id, endMark: m[4]! };
+}
 
+/**
+ * Collects every numbered creation in [start, end) into `pool` and removes marker comments.
+ * When `pooled` is supplied (in-place adoption), nodes stay in the DOM and are recorded in `pooled`;
+ * otherwise they are detached from the DOM back-to-front.
+ */
+export function collectCreations(
+  start: Node | null,
+  end: Node | null,
+  pool: Map<string, Node>,
+  base = '',
+  pooled?: Set<Node>,
+): void {
+  if (start === null || start === end) return;
+  const parent = start.parentNode;
+  const doc = start.ownerDocument;
+  if (parent === null || doc === null) return;
+
+  const walker = doc.createTreeWalker(parent, 128 /* NodeFilter.SHOW_COMMENT */);
+  walker.currentNode = start;
+
+  const claimed = pooled ?? new Set<Node>();
   const pooledBases = new Map<Node, string>();
   let skippedPages: Set<Node> | null = null;
   let parentStates: Map<Node, SiblingMarkerState> | null = null;
   let lastParent: Node | null = null;
-  let last = '';
-  let rowPrefix = '';
-  let rowIndex = -1;
-  let rowSuffix = '';
-  const commentsToRemove: Comment[] = [];
+  let state: SiblingMarkerState = { last: '', rowPrefix: '', rowIndex: -1, rowSuffix: '' };
+  const toRemove: Node[] = [];
 
-  for (let current = walker.nextNode(); current !== null && current !== end; current = walker.nextNode()) {
+  for (
+    let current: Node | null = start.nodeType === 8 ? start : walker.nextNode();
+    current !== null && current !== end;
+    current = walker.nextNode()
+  ) {
     const comment = current as Comment;
-    if (pooled.has(comment)) continue;
+    if (claimed.has(comment)) continue;
     const commentParent = comment.parentNode;
     if (commentParent === null) continue;
 
     if (skippedPages !== null) {
       let insideSkipped = false;
       for (let ancestor: Node | null = commentParent; ancestor !== null && ancestor !== parent; ancestor = ancestor.parentNode) {
-        if (skippedPages.has(ancestor)) {
-          insideSkipped = true;
-          break;
-        }
+        if (skippedPages.has(ancestor)) { insideSkipped = true; break; }
       }
       if (insideSkipped) continue;
     }
 
     if (commentParent !== lastParent) {
-      if (lastParent !== null && last !== '') {
-        (parentStates ??= new Map()).set(lastParent, { last, rowPrefix, rowIndex, rowSuffix });
-      }
-      const saved = parentStates?.get(commentParent);
-      if (saved !== undefined) {
-        last = saved.last;
-        rowPrefix = saved.rowPrefix;
-        rowIndex = saved.rowIndex;
-        rowSuffix = saved.rowSuffix;
-      } else {
-        last = '';
-        rowPrefix = '';
-        rowIndex = -1;
-        rowSuffix = '';
-      }
+      if (lastParent !== null && state.last !== '') (parentStates ??= new Map()).set(lastParent, state);
+      state = parentStates?.get(commentParent) ?? { last: '', rowPrefix: '', rowIndex: -1, rowSuffix: '' };
       lastParent = commentParent;
     }
 
-    const data = comment.data;
-    let id: string | null = null;
-    let endMark = '';
-    if (data === '.') {
-      if (rowIndex >= 0) {
-        id = rowPrefix + (++rowIndex) + rowSuffix;
-      } else {
-        const m = NEXT_ROW.exec(last);
-        if (m !== null) {
-          rowPrefix = last.slice(0, m.index + 1);
-          rowIndex = Number(m[1]) + 1;
-          rowSuffix = m[2]!;
-          id = rowPrefix + rowIndex + rowSuffix;
-        } else {
-          id = last;
-        }
+    const parsed = parseMarker(comment.data, state, () => {
+      for (let ancestor: Node | null = commentParent; ancestor !== null && ancestor !== parent; ancestor = ancestor.parentNode) {
+        const found = pooledBases.get(ancestor);
+        if (found !== undefined) return found;
       }
-    } else {
-      rowIndex = -1;
-      const m = NUMBER.exec(data);
-      if (m !== null) {
-        let base = '';
-        if (m[1] !== '[') {
-          for (let ancestor: Node | null = commentParent; ancestor !== null && ancestor !== parent; ancestor = ancestor.parentNode) {
-            const found = pooledBases.get(ancestor);
-            if (found !== undefined) {
-              base = found;
-              break;
-            }
-          }
-        }
-        id = base + m[2]! + (/[a-z]\d*$/.test(m[2]!) ? ':0' : '') + m[3]!;
-        endMark = m[4]!;
-      }
-    }
+      return base;
+    });
 
-    if (id !== null) {
-      last = id;
+    if (parsed !== null) {
       const page = isPageAnchor(comment.previousSibling);
-      commentsToRemove.push(comment);
+      toRemove.push(comment);
       const stop = commentParent === parent ? end : null;
       const next = comment.nextSibling;
-      if (endMark !== '/' && next !== null && next !== stop) {
-        const created = withoutParsedWrapper(commentParent, next, endMark === '');
-        pooled.add(created);
-        pool.set(id, created);
+      if (parsed.endMark !== '/' && next !== null && next !== stop) {
+        const created = withoutParsedWrapper(commentParent, next, parsed.endMark === '');
+        claimed.add(created);
+        if (pooled === undefined) toRemove.push(created);
+        pool.set(parsed.id, created);
         if (page) {
           (skippedPages ??= new Set()).add(created);
         } else if (created.firstChild !== null) {
-          const colon = id.lastIndexOf(':');
-          pooledBases.set(created, colon === -1 ? '' : id.slice(0, colon + 1));
+          const colon = parsed.id.lastIndexOf(':');
+          pooledBases.set(created, colon === -1 ? '' : parsed.id.slice(0, colon + 1));
         }
       }
     }
   }
 
-  for (let index = commentsToRemove.length - 1; index >= 0; index--) {
-    const comment = commentsToRemove[index]!;
-    comment.parentNode?.removeChild(comment);
+  for (let index = toRemove.length - 1; index >= 0; index--) {
+    const target = toRemove[index]!;
+    target.parentNode?.removeChild(target);
   }
 }
 
@@ -915,17 +800,7 @@ export function adoptRoot<T>(
   const pool = new Map<string, Node>();
   const pooled = inPlace ? new Set<Node>() : undefined;
   const parent = open.parentNode!;
-  if (
-    pooled !== undefined
-    && open.nodeType === 8
-    && end.nodeType === 8
-    && end.parentNode === parent
-    && typeof document.createTreeWalker === 'function'
-  ) {
-    collectCreationsInPlace(document, parent, open, end, pool, pooled);
-  } else {
-    collectCreations(open.nextSibling, end, pool, '', pooled);
-  }
+  collectCreations(open.nextSibling, end, pool, '', pooled);
   for (let node: Node | null = open; node !== null;) {
     const next: Node | null = node === end ? null : node.nextSibling;
     if (pooled === undefined || !pooled.has(node)) {

@@ -34,6 +34,97 @@ const EVENT_PIPE = Symbol.for('auwla.eventPipe');
 
 /** Tells `@auwla/runtime` that pipelines exist, so it looks for them among components' props. */
 const EVENT_PIPES_MADE = Symbol.for('auwla.eventPipesMade');
+const EVENT_PIPE_BINDER = Symbol.for('auwla.eventPipeBinder');
+
+function eventPipeOf(value: unknown): EventPipeDescriptor | undefined {
+  if (typeof value !== 'function') return undefined;
+  return (value as Function & { [EVENT_PIPE]?: EventPipeDescriptor })[EVENT_PIPE];
+}
+
+function installEventPipeBinder(): void {
+  const host = globalThis as {
+    [EVENT_PIPES_MADE]?: true;
+    [EVENT_PIPE_BINDER]?: {
+      bindSingle(pipes: Map<string, EventPipeHandle> | null, key: string, value: unknown): { pipes: Map<string, EventPipeHandle> | null; value: unknown };
+      bindAll(pipes: Map<string, EventPipeHandle> | null, props: unknown, directCall?: boolean): { pipes: Map<string, EventPipeHandle> | null; props: unknown };
+      disposeAll(pipes: Map<string, EventPipeHandle> | null): void;
+    };
+  };
+  host[EVENT_PIPES_MADE] = true;
+  if (host[EVENT_PIPE_BINDER] !== undefined) return;
+  host[EVENT_PIPE_BINDER] = {
+    bindSingle(pipes, key, value) {
+      const desc = eventPipeOf(value);
+      if (desc === undefined) {
+        const existing = pipes?.get(key);
+        if (existing !== undefined) {
+          existing.dispose();
+          pipes!.delete(key);
+        }
+        return { pipes, value };
+      }
+      const map = pipes ?? new Map<string, EventPipeHandle>();
+      const existing = map.get(key);
+      if (existing !== undefined && existing.event === desc.event) {
+        existing.update(desc);
+        return { pipes: map, value: existing.invoke };
+      }
+      existing?.dispose();
+      const handle = desc.create();
+      map.set(key, handle);
+      return { pipes: map, value: handle.invoke };
+    },
+    bindAll(pipes, props, directCall = false) {
+      if (directCall || typeof props !== 'object' || props === null) {
+        if (pipes !== null && pipes.size > 0) {
+          for (const handle of pipes.values()) handle.dispose();
+          pipes.clear();
+        }
+        return { pipes, props };
+      }
+      const record = props as Record<string, unknown>;
+      let map = pipes;
+      let cloned: Record<string, unknown> | null = null;
+      let seen: Set<string> | null = null;
+      for (const key of Object.keys(record)) {
+        const propDesc = Object.getOwnPropertyDescriptor(record, key);
+        if (propDesc === undefined || !('value' in propDesc)) continue;
+        const desc = eventPipeOf(propDesc.value);
+        if (desc === undefined) continue;
+        if (map === null) map = new Map<string, EventPipeHandle>();
+        if (cloned === null) {
+          cloned = Object.defineProperties({}, Object.getOwnPropertyDescriptors(record)) as Record<string, unknown>;
+        }
+        if (pipes !== null && seen === null) seen = new Set<string>();
+        seen?.add(key);
+        const existing = map.get(key);
+        if (existing !== undefined && existing.event === desc.event) {
+          existing.update(desc);
+          cloned[key] = existing.invoke;
+        } else {
+          existing?.dispose();
+          const handle = desc.create();
+          map.set(key, handle);
+          cloned[key] = handle.invoke;
+        }
+      }
+      if (pipes !== null && pipes.size > 0) {
+        for (const [key, handle] of pipes) {
+          if (seen === null || !seen.has(key)) {
+            handle.dispose();
+            pipes.delete(key);
+          }
+        }
+      }
+      return { pipes: map, props: cloned ?? props };
+    },
+    disposeAll(pipes) {
+      if (pipes === null || pipes.size === 0) return;
+      for (const handle of pipes.values()) handle.dispose();
+      pipes.clear();
+    },
+  };
+}
 
 /** The handler and modifiers an `on(...)` ref was made with. */
 const REF_SOURCE = Symbol('auwla.eventSource');
@@ -272,7 +363,7 @@ export function pipe<E = Event>(
   }) as EventHandler<E> & { [EVENT_PIPE]?: EventPipeDescriptor<E> };
 
   callable[EVENT_PIPE] = descriptor;
-  (globalThis as { [EVENT_PIPES_MADE]?: true })[EVENT_PIPES_MADE] = true;
+  installEventPipeBinder();
   return callable;
 }
 

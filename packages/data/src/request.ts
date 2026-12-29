@@ -134,20 +134,14 @@ export function fetchIdentity(
   return `${method}|${url}|${normalizedHeaders(headers)}|body:${bodyIdentity}|schema:${schemaId(schema)}`;
 }
 
+const VALID_METHODS = new Set<string>(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+
 export function normalizeFetchMethod(method: FetchMethod | undefined): FetchMethod {
   const normalized = (method ?? 'GET').toUpperCase();
-  if (
-    normalized !== 'GET' &&
-    normalized !== 'POST' &&
-    normalized !== 'PUT' &&
-    normalized !== 'PATCH' &&
-    normalized !== 'DELETE' &&
-    normalized !== 'HEAD' &&
-    normalized !== 'OPTIONS'
-  ) {
+  if (!VALID_METHODS.has(normalized)) {
     throw new TypeError(`Unsupported $fetch method '${String(method)}'`);
   }
-  return normalized;
+  return normalized as FetchMethod;
 }
 
 const opaqueBodyIds = new WeakMap<object, number>();
@@ -236,6 +230,15 @@ export function prepareRequestBody(
   return { body: json, identity };
 }
 
+function decodeError(response: Response, cause: unknown): RequestError {
+  return new RequestError('Failed to decode response', {
+    kind: 'decode',
+    status: response.status,
+    statusText: response.statusText,
+    cause,
+  });
+}
+
 export function decodeResponse(
   response: Response,
   schema: StandardSchemaV1 | undefined,
@@ -252,22 +255,10 @@ export function decodeResponse(
           return value;
         }
         return (value as PromiseLike<unknown>).then(undefined, (cause: unknown) => {
-          if (isAbortError(cause)) throw cause;
-          throw new RequestError('Failed to decode response', {
-            kind: 'decode',
-            status: response.status,
-            statusText: response.statusText,
-            cause,
-          });
+          throw isAbortError(cause) ? cause : decodeError(response, cause);
         });
       } catch (cause) {
-        if (isAbortError(cause)) return Promise.reject(cause);
-        return Promise.reject(new RequestError('Failed to decode response', {
-          kind: 'decode',
-          status: response.status,
-          statusText: response.statusText,
-          cause,
-        }));
+        return Promise.reject(isAbortError(cause) ? cause : decodeError(response, cause));
       }
     }
   }
@@ -302,22 +293,11 @@ async function decodeResponseAsync(
   } catch (cause) {
     if (isAbortError(cause)) throw cause;
     if (!response.ok) {
-      throw new RequestError(
-        `Request failed with status ${response.status}`,
-        {
-          kind: 'http',
-          status: response.status,
-          statusText: response.statusText,
-          cause,
-        },
-      );
+      throw new RequestError(`Request failed with status ${response.status}`, {
+        kind: 'http', status: response.status, statusText: response.statusText, cause,
+      });
     }
-    throw new RequestError('Failed to decode response', {
-      kind: 'decode',
-      status: response.status,
-      statusText: response.statusText,
-      cause,
-    });
+    throw decodeError(response, cause);
   }
 
   if (!response.ok) {

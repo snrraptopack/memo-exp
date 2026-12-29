@@ -45,3 +45,31 @@ it.each([
   expect(code.includes('aw:value')).toBe(opaque);
   expect(code.includes('aw:list')).toBe(opaque);
 }, BUNDLE_TIMEOUT);
+
+it('tree-shakes mutation barriers, refs, dom-props, and leave from compiled component bundles', async () => {
+  const source = `
+    import {
+      createCompiledValue,
+      defineComponent,
+      mutationTime,
+      watchMutationRoots,
+      checkMutationRoots,
+    } from './packages/runtime/src/index';
+    function Row() { return document.createElement('li'); }
+    defineComponent(Row, 'row');
+    globalThis.out = [createCompiledValue(Row, { label: 'a' }), mutationTime(), watchMutationRoots, checkMutationRoots];
+  `;
+  const result = await build({
+    stdin: { contents: source, resolveDir: resolve(import.meta.dirname, '../../..') },
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'browser',
+    minify: true,
+    define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  const code = result.outputFiles[0]!.text;
+  expect(code.includes('auwla.refAssign')).toBe(false);
+  expect(code.includes('aw:leave')).toBe(false);
+  expect(code.includes('A JSX tag must be a component or a tag name')).toBe(false);
+}, BUNDLE_TIMEOUT);

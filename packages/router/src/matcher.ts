@@ -13,7 +13,7 @@ import {
   pathSegments,
   staticSegmentKey,
   validateRoutePattern,
-} from './path';
+} from './path-core';
 import type {
   RouteLocationSnapshot,
   RouteMatch,

@@ -6,10 +6,10 @@
  */
 import {
   normalizeRoutePath,
-  resolveRoutePath,
   sameOrigin,
   validateRoutePattern,
-} from './path';
+} from './path-core';
+import { resolveRoutePath } from './path-build';
 import { createScrollCoordinator } from './scroll';
 import { createPageAnnouncer } from './announce';
 import { createWaiting } from './waiting';

@@ -18,7 +18,8 @@
  */
 import { captureBuildScope, createBuildScope, type BuildFrame, type BuildScope } from './build-scope';
 import { cleanupOwners } from './cleanup';
-import { beginTextRead, endTextRead, followReads, pauseReads, resumeReads, textReads, type Computation, type TextReads } from './computation';
+import type { Computation } from './computation';
+import { beginTextRead, endTextRead, followReads, pauseReads, resumeReads, textReads, type TextReads } from './text-reads';
 import { bindEventPipes, createPropsCell, disposeEventPipes, sameProps, type EventPipeHandle, type PropsCell } from './components';
 import { NEXT_ROW, TextRunScope, TextScope, WHOLE_NUMBER, type Position, type TextNumbers } from './text-numbers';
 import { pageStyles } from './content-region';
@@ -30,7 +31,7 @@ import {
 import { identityOf, type Identity } from './list-index';
 import { readListLength } from './list-values';
 import type { TemplateNode } from './markup';
-import { mutatedSince, mutationTime, mutationTimeOf } from './mutation';
+import { mutatedSince, mutationTime, mutationTimeOf } from './mutation-clock';
 import { isPageContent, type PageContent } from './page-content';
 import { toPresentationError } from './presentation-error';
 import type { CapturedRender } from './render-capture';

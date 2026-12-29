@@ -4,7 +4,7 @@
  * The host intercepts the ones inside the application: those the runtime did not start are
  * prepared like `navigate()` calls; those it started (`commit`) are published as they are.
  */
-import { sameOrigin } from './path';
+import { sameOrigin } from './path-core';
 import { hasRoutedPreparations } from './preparation-capability';
 import { generateHistoryKey } from './history-state';
 import type { NavigationEventLike } from './route-environment';

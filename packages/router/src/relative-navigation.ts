@@ -1,4 +1,4 @@
-import { buildRoutePath, resolveRoutePath } from './path';
+import { buildRoutePath, resolveRoutePath } from './path-build';
 import { routeControlContext } from './control-context';
 import type { CoreRouteRuntime, RouteRuntime } from './runtime';
 import type { RelativeNavigateArguments, RelativeNavigateOptions, RouteNavigationResult } from './types';

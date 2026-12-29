@@ -49,7 +49,10 @@ export class RequestError<TData = unknown> extends Error {
  */
 export function liveFrameError(frame: Record<string, unknown>, fallback: string, url?: string): RequestError {
   const reference = typeof frame.reference === 'string' ? frame.reference : null;
-  if (typeof frame.cause === 'string' && url !== undefined && liveDiagnosticsEnabled()) {
+  if (
+    ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env === undefined || (import.meta as ImportMeta & { env: { DEV?: boolean } }).env.DEV !== false)
+    && typeof frame.cause === 'string' && url !== undefined && liveDiagnosticsEnabled()
+  ) {
     console.error(`[auwla] live read ${new URL(url, 'http://memoized.invalid').pathname} failed on the server: ${frame.cause}${reference === null ? '' : ` (reference ${reference})`}`);
   }
   return new RequestError(typeof frame.message === 'string' ? frame.message : fallback, {

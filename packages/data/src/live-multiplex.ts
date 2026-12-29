@@ -9,7 +9,7 @@ import { getActiveEnvironment } from '@auwla/runtime';
 import { missingFunction, reloadForMissingFunction } from './deploy-skew';
 import { RequestError, canHeal, liveFrameError, networkError, rejectedTransport } from './errors';
 import { abortable } from './request';
-import { liveStamp } from './live-protocol';
+import { liveStamp } from './live-stamps';
 import { LiveBaseline } from './live-baseline';
 import { readStreamFrames, StreamProtocolError, LivePatchBaselineError } from './stream-frames';
 import { reconnectDelay, waitToReconnect, watchHeartbeatSilence, watchSilence } from './live-reconnect';

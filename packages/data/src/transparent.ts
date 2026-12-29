@@ -1,7 +1,6 @@
 import { RequestError } from './errors';
 import { writeFetchResource } from './resource-writes';
-import { isReadResource } from './read-resource';
-import { isFormSource, notifyFormSource } from './forms';
+import { formAdapter, moduleSourceAdapter, readAdapter } from './resource-adapters';
 import {
   getActiveApplicationRuntime,
   getExtensionStore,
@@ -35,12 +34,7 @@ import type {
   ResourceSnapshot,
   TrackedValue,
 } from './types';
-import {
-  hasModuleSources,
-  isModuleSourceRef,
-  resolveModuleSource,
-  type ModuleSourceRef,
-} from './transparent-module';
+import type { ModuleSourceRef } from './transparent-module';
 
 /**
  * Raised when imperative code reads a transparent value before first commit. `sources` are the
@@ -82,8 +76,8 @@ export function Group(_props: GroupProps): never {
 function resolveTarget<T>(
   value: ResolvedValue<T> | ModuleSourceRef,
 ): FetchResource<T> {
-  if (isModuleSourceRef(value)) {
-    return resolveModuleSource(value) as unknown as FetchResource<T>;
+  if (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value)) {
+    return moduleSourceAdapter.resolveModuleSource(value) as unknown as FetchResource<T>;
   }
   return value as unknown as FetchResource<T>;
 }
@@ -99,7 +93,8 @@ function source<T>(value: ResolvedValue<T> | ModuleSourceRef): FetchResource<T> 
  */
 export function isResolvedSource(value: unknown): boolean {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
-  return isModuleSourceRef(value) || (isFetchResource(value) && !isExplicitResource(value));
+  return (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value))
+    || (isFetchResource(value) && !isExplicitResource(value));
 }
 
 const isSource = isResolvedSource;
@@ -264,7 +259,7 @@ function trackResourceReadWithSnapshot(
     // and its dependency can be collected before the application itself leaves.
     // On a request-scoped text render with no module/external sources, the resource
     // belongs to this request's DataRuntime and dies with the render.
-    if (text === undefined || hasModuleSources() || hasExternalDataSources()) {
+    if (text === undefined || (moduleSourceAdapter !== null && moduleSourceAdapter.hasModuleSources()) || hasExternalDataSources()) {
       const reference = new WeakRef(created);
       registerDataRuntimeDisposer(getActiveDataRuntime(), () => reference.deref()?.disconnect());
     }
@@ -425,7 +420,7 @@ export function rebindResolvedValueFromFactory<T>(
   value: ResolvedValue<T> | ModuleSourceRef,
   factory: () => ResolvedValue<T>,
 ): void {
-  if (isModuleSourceRef(value)) {
+  if (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value)) {
     throw new TypeError('Module source references cannot adopt a local source');
   }
   rebindFetchResourceFrom(source(value), source(factory()));
@@ -456,8 +451,8 @@ export function tryResolvedValueSnapshot(
   read: SourceRead = 'payload',
 ): ResourceSnapshot<unknown> | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  if (isModuleSourceRef(value)) {
-    const resource = resolveModuleSource(value) as unknown as FetchResource<unknown>;
+  if (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value)) {
+    const resource = moduleSourceAdapter.resolveModuleSource(value) as unknown as FetchResource<unknown>;
     const snapshot = fetchResourcePayloadSnapshot(resource);
     trackResourceReadWithSnapshot(resource, snapshot, read);
     return snapshot;
@@ -471,8 +466,8 @@ export function tryResolvedValueSnapshot(
 /** Single-pass lookup for `readSourceValue`: unwraps resolved sources and tracks explicit resources. */
 export function readOrTrackSourceValue<T>(value: T): T {
   if (typeof value !== 'object' || value === null) return value;
-  if (isModuleSourceRef(value)) {
-    const resource = resolveModuleSource(value) as unknown as FetchResource<unknown>;
+  if (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value)) {
+    const resource = moduleSourceAdapter.resolveModuleSource(value) as unknown as FetchResource<unknown>;
     const snapshot = fetchResourcePayloadSnapshot(resource);
     trackResourceReadWithSnapshot(resource, snapshot, 'payload');
     return unwrapSnapshot(value as unknown as ResolvedValue<T>, snapshot);
@@ -638,11 +633,11 @@ export function notifyResolvedValueMutation<T>(
   // Plain data from another caller has no source to notify.
   if (!isSource(value)) return;
   const target = source(value);
-  if (isFormSource(target)) {
-    notifyFormSource(target);
+  if (formAdapter !== null && formAdapter.isFormSource(target)) {
+    formAdapter.notifyFormSource(target);
     return;
   }
-  if (isReadResource(target)) target.mutate(() => {});
+  if (readAdapter !== null && readAdapter.isReadResource(target)) target.mutate(() => {});
   else writeFetchResource(target, () => {}, true);
 }
 

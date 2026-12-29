@@ -22,7 +22,7 @@ import { defaultRouteRuntime } from './default-runtime';
 import type { CoreRouteRuntime as RouteRuntime } from './runtime';
 import { trackRouteRead } from './route-reads';
 import { hasOwnBasePath, hasOwnRoutes } from './own-routes';
-import { normalizeRoutePath } from './path';
+import { normalizeRoutePath } from './path-core';
 import type {
   RouteResolver,
   RouteState,
