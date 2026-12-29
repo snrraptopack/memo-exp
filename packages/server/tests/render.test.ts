@@ -17,6 +17,7 @@ import { _internals } from '@auwla/runtime/testing';
 import { render, renderToString, renderToReadableStream } from '../src/index';
 import { createPayloadScriptTag } from '../src/render';
 import { ViewElement } from '../src/element-record';
+import { createDataRuntime } from '@auwla/data';
 import { renderWithDom } from '../src/dom';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -213,6 +214,39 @@ describe('LinkeDOM reference renderer', () => {
     expect(parsed.version).toBe(1);
     expect(parsed.state.sources[0].snapshot.data.html).toBe('</script>&<b>');
     expect(parsed.routed).toEqual({ formatVersion: 1, entries: [] });
+  });
+
+  it('preserves top-level streaming and per-snapshot streamed flags when serializing answerText sources', async () => {
+    const runtime = createDataRuntime({
+      baseURL: null,
+      fetch: async () => new Response('{"ok":true}', {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    });
+    runtime.$fetch('/_fn/demo/item');
+    await runtime.settle();
+    const state = runtime.serializeState();
+    expect(state.sources.length).toBe(1);
+    // Attach `streamed: true` to the answerText-backed snapshot to mirror streaming SSR.
+    Object.assign(state.sources[0]!.snapshot, { streamed: true });
+
+    const tag = createPayloadScriptTag('StreamApp', {
+      version: 1,
+      streaming: true,
+      state,
+    });
+    const jsonText = tag.slice(tag.indexOf('>') + 1, tag.lastIndexOf('</script>'));
+    const parsed = JSON.parse(jsonText);
+    expect(parsed.version).toBe(1);
+    expect(parsed.streaming).toBe(true);
+    expect(parsed.state.sources[0].snapshot).toEqual({
+      status: 'success',
+      data: { ok: true },
+      revalidate: false,
+      streamed: true,
+    });
+    runtime.clear();
   });
 
   it('clears multi-select values and reuses cached attribute names on ViewElement.reset()', () => {

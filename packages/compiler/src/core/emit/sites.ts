@@ -942,6 +942,10 @@ export function emitSites(
       const mountTarget: string | Expression = inlineSkipWrite ? copy(expression) : value;
       if (directClass) {
         mount.push(...emitDirectClass(node, mountTarget, directClassNs));
+      } else if (directStyle !== null) {
+        mount.push(statement('$$runtime.setStyleProperty($$node, $$name, $$value);', {
+          runtime, node, name: stringLiteral(directStyle.name), value: mountTarget,
+        }));
       } else {
         mount.push(...writeValue(site, mountTarget, node, runtime, eventBatch, listener, valueSlot, hole));
       }

@@ -51,6 +51,10 @@ class ReadController<T> {
   promise: PromiseLike<T>;
   replay: (() => PromiseLike<T>) | undefined;
   private cachedSnapshot: ResourceSnapshot<T> | null = null;
+  boundRefresh: (() => Promise<T>) | undefined;
+  boundAbort: (() => void) | undefined;
+  boundUpdate: ((change: (current: T | undefined) => T) => void) | undefined;
+  boundMutate: ((change: (current: T | undefined) => void) => void) | undefined;
 
   constructor(store: ReadStore, promise: PromiseLike<T>, replay?: () => PromiseLike<T>) {
     this.store = store;
@@ -185,10 +189,14 @@ class ReadController<T> {
 }
 
 const READ_CONTROLLER = Symbol('auwla:read-controller');
+const controllers = new WeakMap<object, ReadController<unknown>>();
+let hasReadResources = false;
 
 /**
  * Class-backed handle so every `$read()` shares one hidden class and prototype accessors instead of
- * allocating 9 per-instance closures and freezing a fresh accessor object literal.
+ * allocating 9 per-instance closures and freezing a fresh accessor object literal. Method getters
+ * cache bound closures lazily on the controller so detached calls (`const { refresh } = res`) work
+ * identically while read-only SSR paths allocate zero closures.
  */
 class ReadResourceHandle<T> {
   readonly [READ_CONTROLLER]: ReadController<T>;
@@ -203,21 +211,33 @@ class ReadResourceHandle<T> {
   get status(): ResourceSnapshot<T>['status'] { return this[READ_CONTROLLER].status; }
   get pending(): boolean { return this[READ_CONTROLLER].pending; }
   get refreshing(): boolean { return this[READ_CONTROLLER].refreshing; }
-  refresh(): Promise<T> { return this[READ_CONTROLLER].refresh(); }
-  abort(): void { this[READ_CONTROLLER].abort(); }
-  update(change: (current: T | undefined) => T): void { this[READ_CONTROLLER].update(change); }
-  mutate(change: (current: T | undefined) => void): void { this[READ_CONTROLLER].mutate(change); }
+  get refresh(): () => Promise<T> {
+    const state = this[READ_CONTROLLER];
+    return state.boundRefresh ??= () => state.refresh();
+  }
+  get abort(): () => void {
+    const state = this[READ_CONTROLLER];
+    return state.boundAbort ??= () => state.abort();
+  }
+  get update(): (change: (current: T | undefined) => T) => void {
+    const state = this[READ_CONTROLLER];
+    return state.boundUpdate ??= (change) => state.update(change);
+  }
+  get mutate(): (change: (current: T | undefined) => void) => void {
+    const state = this[READ_CONTROLLER];
+    return state.boundMutate ??= (change) => state.mutate(change);
+  }
 }
 
 function controller<T>(resource: FetchResource<T>): ReadController<T> {
-  if (resource instanceof ReadResourceHandle) {
-    return resource[READ_CONTROLLER] as ReadController<T>;
-  }
-  throw new TypeError('Not a read source');
+  const found = controllers.get(resource);
+  if (found === undefined) throw new TypeError('Not a read source');
+  return found as ReadController<T>;
 }
 
+/** Uses WeakMap identity so checking an arbitrary value never invokes a Proxy's `getPrototypeOf` trap. */
 export function isReadResource(value: unknown): boolean {
-  return value instanceof ReadResourceHandle;
+  return hasReadResources && typeof value === 'object' && value !== null && controllers.has(value);
 }
 
 export function createReadResource<T>(
@@ -225,7 +245,11 @@ export function createReadResource<T>(
   promise: PromiseLike<T>,
   replay?: () => PromiseLike<T>,
 ): FetchResource<T> {
-  return new ReadResourceHandle(new ReadController(store, promise, replay)) as unknown as FetchResource<T>;
+  const state = new ReadController(store, promise, replay);
+  const resource = new ReadResourceHandle(state) as unknown as FetchResource<T>;
+  hasReadResources = true;
+  controllers.set(resource, state as ReadController<unknown>);
+  return resource;
 }
 
 export function readResourceSnapshot<T>(resource: FetchResource<T>): ResourceSnapshot<T> {

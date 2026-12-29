@@ -1560,3 +1560,34 @@ it('lowers sole static single-key style objects to setStyleProperty and keeps fa
   expect(single.style.getPropertyValue('transform')).toBe('translateX(40px)');
   expect(custom.style.getPropertyValue('--step')).toBe('40');
 });
+
+it('initializes and updates keyed row-list single-key styles via setStyleProperty on both mount and update', async () => {
+  const source = `
+    export function App() {
+      let boxes = [
+        { id: 1, transform: 'translateX(0px)' },
+        { id: 2, transform: 'translateX(5px)' },
+      ];
+      return (
+        <div onClick={() => { boxes = [{ id: 1, transform: 'translateX(20px)' }, boxes[1]!]; }}>
+          {boxes.map((b) => (
+            <span key={b.id} class="box" style={{ transform: b.transform }} />
+          ))}
+        </div>
+      );
+    }
+  `;
+  const code = compileModules({ './App.tsx': source }, { resolveImport: () => false })['./App.tsx']!;
+  expect(code).toContain('setStyleProperty(');
+  expect(code).not.toContain('setStyleValue(');
+
+  const { host } = await mount(source, true);
+  const spans = host.querySelectorAll('span.box');
+  expect(spans.length).toBe(2);
+  expect((spans[0] as HTMLElement).style.getPropertyValue('transform')).toBe('translateX(0px)');
+  expect((spans[1] as HTMLElement).style.getPropertyValue('transform')).toBe('translateX(5px)');
+
+  host.querySelector('div')!.dispatchEvent(new Event('click'));
+  expect((spans[0] as HTMLElement).style.getPropertyValue('transform')).toBe('translateX(20px)');
+  expect((spans[1] as HTMLElement).style.getPropertyValue('transform')).toBe('translateX(5px)');
+});

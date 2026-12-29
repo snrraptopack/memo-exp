@@ -22,7 +22,8 @@ function payloadJson(payload: RenderPayload): string {
     if (snapshot.status === 'success') {
       const text = answerText(snapshot);
       if (text !== undefined) {
-        sourcesJson += `{"sourceId":${JSON.stringify(source.sourceId)},"contractId":${JSON.stringify(source.contractId)},"requestFingerprint":${JSON.stringify(source.requestFingerprint)},"snapshot":{"status":"success","data":${text},"revalidate":${snapshot.revalidate ? 'true' : 'false'}}}`;
+        const streamed = snapshot.streamed === undefined ? '' : `,"streamed":${snapshot.streamed ? 'true' : 'false'}`;
+        sourcesJson += `{"sourceId":${JSON.stringify(source.sourceId)},"contractId":${JSON.stringify(source.contractId)},"requestFingerprint":${JSON.stringify(source.requestFingerprint)},"snapshot":{"status":"success","data":${text},"revalidate":${snapshot.revalidate ? 'true' : 'false'}${streamed}}}`;
         continue;
       }
     }
@@ -31,9 +32,11 @@ function payloadJson(payload: RenderPayload): string {
   const stateJson = state.form === undefined
     ? `{"formatVersion":${state.formatVersion},"sources":[${sourcesJson}]}`
     : `{"formatVersion":${state.formatVersion},"sources":[${sourcesJson}],"form":${JSON.stringify(state.form)}}`;
-  return payload.routed === undefined
-    ? `{"version":${payload.version},"state":${stateJson}}`
-    : `{"version":${payload.version},"state":${stateJson},"routed":${JSON.stringify(payload.routed)}}`;
+  let out = `{"version":${payload.version}`;
+  if (payload.streaming !== undefined) out += `,"streaming":${payload.streaming ? 'true' : 'false'}`;
+  out += `,"state":${stateJson}`;
+  if (payload.routed !== undefined) out += `,"routed":${JSON.stringify(payload.routed)}`;
+  return out + '}';
 }
 
 export function createPayloadScriptTag(rootId:string,payload:RenderPayload):string {
