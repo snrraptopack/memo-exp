@@ -308,7 +308,7 @@ function componentRow(
     return null;
   }
   const localListeners = new Set<Node>();
-  const fn = leafComponent(element.openingElement.name, general, components, localListeners);
+  const fn = leafComponent(element.openingElement.name, general, components, localListeners, call);
   if (fn === null || isExportedDeclaration(general.module.module, fn)) return null;
   return {
     call, callback, key: keys[0]?.value ?? null, routes: [], declarations,
@@ -404,6 +404,7 @@ function leafComponent(
   general: ModulePlan,
   components: ReadonlyMap<Node, ComponentPlan>,
   localListeners: Set<Node>,
+  pendingCall?: Node,
 ): FunctionNode | null {
   const module = general.module.module;
   const binding = module.referenceOf(tag)?.binding;
@@ -441,9 +442,9 @@ function leafComponent(
   const inHandler = (operation: Node) => [...module.ancestors(operation)]
     .some((ancestor) => ancestor !== fn && is.Function(ancestor) && ancestor.start >= fn.start && ancestor.end <= fn.end);
   // A call the method facts lowered to a plain read (`String(props.ticket.id)`, `props.tags.join(',')`)
-  // or a nested row list already lowered on an earlier pass (`rowList === true`) edits nothing.
+  // or a nested row list already lowered (or currently being lowered self-recursively) edits nothing.
   const plainRead = (mutation: MutationPlan) => mutation.method?.kind === 'read'
-    && (mutation.method.rowReuse === undefined || mutation.method.rowList === true);
+    && (mutation.method.rowReuse === undefined || mutation.method.rowList === true || mutation.operation === pendingCall);
   const handlerEdits = plan.mutations.every((mutation) => plainRead(mutation) || (inHandler(mutation.operation)
     && mutation.targets.every((target) => target.binding.kind === 'Prop' && plan.state.includes(target.binding))));
   const idle = onlyLocalListeners(module, plan, localListeners) && plan.deferred.size === 0 && plan.memos.length === 0
@@ -455,14 +456,10 @@ function leafComponent(
   if (plan.convertingSites !== undefined) return null;
   if (plan.template.nodes[plan.template.roots[0]!]!.kind !== 'element') return null;
   if (plan.sites.some((site) => (site.kind === 'attribute' || site.kind === 'property') && site.name === 'ref')) return null;
-  // Nested row lists inside a leaf must be unrouted and non-recursive so every child factory's
-  // disposal requirement is known before its caller is emitted.
+  // Nested row lists inside a leaf must be unrouted; static unkeyed leaf calls must stay acyclic.
   const validNested = visitSites(plan.sites, (site) => {
     if (site.kind !== 'text') return true;
-    if (site.rows !== undefined) {
-      if (site.rows.routes.length > 0) return false;
-      if (site.rows.row.kind === 'component' && reachesComponent(site.rows.row.component, fn, components)) return false;
-    }
+    if (site.rows !== undefined && site.rows.routes.length > 0) return false;
     if (site.leaf !== undefined && reachesComponent(site.leaf.component, fn, components)) return false;
     return true;
   });

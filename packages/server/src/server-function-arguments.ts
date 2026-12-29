@@ -56,27 +56,44 @@ export function queryArguments(
   query: RequestQuery,
   parameters: readonly ServerFunctionRouteParameter[],
 ): unknown[] {
+  const paramCount = parameters.length;
   for (const name of query.keys()) {
-    if (!parameters.some(parameter => parameter.name === name)) {
+    let known = false;
+    for (let i = 0; i < paramCount; i++) {
+      if (parameters[i]!.name === name) {
+        known = true;
+        break;
+      }
+    }
+    if (!known) {
       serverFunctionInputError(`Unknown query parameter '${name}'`);
     }
   }
-  return parameters.map((parameter) => {
+  const result = new Array<unknown>(paramCount);
+  for (let i = 0; i < paramCount; i++) {
+    const parameter = parameters[i]!;
     const kind = parameter.queryKind ?? 'string';
     const values = query.getAll(parameter.name);
     if (values.length === 0) {
-      if (parameter.optional) return undefined;
+      if (parameter.optional) {
+        result[i] = undefined;
+        continue;
+      }
       return serverFunctionInputError(`Missing query parameter '${parameter.name}'`);
     }
     if (kind.endsWith('[]')) {
       const scalarKind = kind.slice(0, -2) as 'string' | 'number' | 'boolean';
-      return values.map(value => scalarQueryValue(parameter.name, value, scalarKind));
+      const arr = new Array<string | number | boolean>(values.length);
+      for (let j = 0; j < values.length; j++) arr[j] = scalarQueryValue(parameter.name, values[j]!, scalarKind);
+      result[i] = arr;
+      continue;
     }
     if (values.length !== 1) {
       return serverFunctionInputError(`Query parameter '${parameter.name}' must appear once`);
     }
-    return scalarQueryValue(parameter.name, values[0]!, kind as 'string' | 'number' | 'boolean');
-  });
+    result[i] = scalarQueryValue(parameter.name, values[0]!, kind as 'string' | 'number' | 'boolean');
+  }
+  return result;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

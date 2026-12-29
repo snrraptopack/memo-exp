@@ -1591,3 +1591,97 @@ it('initializes and updates keyed row-list single-key styles via setStylePropert
   expect((spans[0] as HTMLElement).style.getPropertyValue('transform')).toBe('translateX(20px)');
   expect((spans[1] as HTMLElement).style.getPropertyValue('transform')).toBe('translateX(5px)');
 });
+
+it.each([true, false])('lowers self-recursive stateless leaf components into row factories and preserves identity and updates (optimize: %s)', async (optimize) => {
+  const source = `
+    interface TreeNode { id: number; label: string; open?: boolean; children: TreeNode[]; }
+    function TreeItem({ node, depth }: { node: TreeNode; depth: number }) {
+      return (
+        <li data-id={node.id} data-depth={depth} class={node.children.length === 0 ? 'leaf' : 'container'}>
+          <span>{node.label}</span>
+          {node.children.length > 0 && (
+            <ul>{node.children.map((n) => <TreeItem key={n.id} node={n} depth={depth + 1} />)}</ul>
+          )}
+        </li>
+      );
+    }
+    function Tree({ nodes }: { nodes: TreeNode[] }) {
+      return <ul class="tree">{nodes.map((n) => <TreeItem key={n.id} node={n} depth={0} />)}</ul>;
+    }
+    export function App() {
+      let nodes: TreeNode[] = [
+        { id: 1, label: 'a', children: [{ id: 11, label: 'a1', children: [] }, { id: 12, label: 'a2', children: [] }] },
+        { id: 2, label: 'b', children: [] },
+      ];
+      return (
+        <div>
+          <Tree nodes={nodes} />
+          <button id="rev" onClick={() => { nodes = [...nodes].reverse(); }}>rev</button>
+          <button id="toggle" onClick={() => {
+            nodes = [
+              { id: 1, label: 'a-leaf', children: [] },
+              { id: 2, label: 'b-parent', children: [{ id: 21, label: 'b1', children: [] }] },
+            ];
+          }}>toggle</button>
+        </div>
+      );
+    }
+  `;
+
+  if (optimize) {
+    const code = compileModules({ './App.tsx': source }, { resolveImport: () => false })['./App.tsx']!;
+    expect(code).toContain('_TreeItem_row');
+    expect(code).toContain('_Tree_row');
+    expect(code).not.toContain('function TreeItem(');
+    expect(code).not.toContain('function Tree(');
+    expect(code).not.toContain('valueBranch');
+  }
+
+  const { host } = await mount(source, optimize);
+  const li1 = host.querySelector('li[data-id="1"]')!;
+  const li2 = host.querySelector('li[data-id="2"]')!;
+  expect(li1.className).toBe('container');
+  expect(li2.className).toBe('leaf');
+  expect(host.querySelector('li[data-id="11"]')!.getAttribute('data-depth')).toBe('1');
+
+  host.querySelector('#rev')!.dispatchEvent(new Event('click'));
+  const topLis = host.querySelectorAll('ul.tree > li');
+  expect(topLis[0]).toBe(li2);
+  expect(topLis[1]).toBe(li1);
+
+  host.querySelector('#toggle')!.dispatchEvent(new Event('click'));
+  expect(host.querySelector('li[data-id="1"]')!.className).toBe('leaf');
+  expect(host.querySelector('li[data-id="11"]')).toBeNull();
+  expect(host.querySelector('li[data-id="2"]')!.className).toBe('container');
+  expect(host.querySelector('li[data-id="21"]')!.getAttribute('data-depth')).toBe('1');
+});
+
+it.each([true, false])('supports recursive leaf rows with local mutating handlers and direct unconditional children (optimize: %s)', async (optimize) => {
+  const source = `
+    interface Item { id: number; label: string; count: number; children: Item[]; }
+    function DirectNode({ item }: { item: Item }) {
+      return (
+        <li data-id={item.id}>
+          <button onClick={() => { item.count++; }}>{item.label + ':' + item.count}</button>
+          <ul>{item.children.map((c) => <DirectNode key={c.id} item={c} />)}</ul>
+        </li>
+      );
+    }
+    export function App() {
+      let items: Item[] = [{ id: 1, label: 'root', count: 0, children: [{ id: 2, label: 'child', count: 0, children: [] }] }];
+      return <ul class="root">{items.map((item) => <DirectNode key={item.id} item={item} />)}</ul>;
+    }
+  `;
+
+  if (optimize) {
+    const code = compileModules({ './App.tsx': source }, { resolveImport: () => false })['./App.tsx']!;
+    expect(code).toContain('_DirectNode_row');
+    expect(code).not.toContain('function DirectNode(');
+  }
+
+  const { host } = await mount(source, optimize);
+  const childBtn = host.querySelector('li[data-id="2"] > button')!;
+  expect(childBtn.textContent).toBe('child:0');
+  childBtn.dispatchEvent(new Event('click'));
+  expect(host.querySelector('li[data-id="2"] > button')!.textContent).toBe('child:1');
+});
