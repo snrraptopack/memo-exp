@@ -91,6 +91,9 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
         view.addSubview(page)
         self.page = page
         page.loadTemplate(settings.bundle, withURL: "app.bundle", initData: LynxTemplateData(json: startData()))
+        #if DEBUG
+        Boxes.writeSoon(of: page)
+        #endif
     }
 
     private func startData() -> String {
