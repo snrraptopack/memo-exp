@@ -136,7 +136,7 @@ export function normalizeHandlerResult(value: unknown, cacheControl?: string): R
   const known = headersFor(cacheControl);
   if (value === undefined) return new Response(null, { status: 204, headers: known.own });
   if (typeof value === 'string') return hostText(value, known.textValues) ?? textResponse(value, { headers: known.text });
-  if (value instanceof ReadableStream) return new Response(value, { headers: known.own });
+  if (value instanceof ReadableStream) return new Response(value, { headers: known.stream });
   return hostJson(value, known.jsonValues) ?? jsonResponse(value, known.own === undefined ? undefined : { headers: known.own });
 }
 
@@ -268,7 +268,12 @@ export function answerToPage(value: unknown, cacheControl: string): Response {
 interface KnownHeaders {
   readonly own: Headers | undefined;
   readonly text: Headers;
-  /** The same for a host that makes its own responses (`hostText`), content type included. */
+  /**
+   * For a stream. Without `nosniff`, a client may keep the first 512 bytes back until it has guessed from them what
+   * they are, as an iPhone app's `URLSession` does, and a short first part comes with the last.
+   */
+  readonly stream: Headers;
+  /** The same as `text` for a host that makes its own responses (`hostText`), content type included. */
   readonly textValues: HeaderValues;
   readonly jsonValues: HeaderValues;
 }
@@ -284,6 +289,7 @@ function headersFor(cacheControl: string | undefined): KnownHeaders {
     known = {
       own: cacheControl === undefined ? undefined : new Headers(values),
       text: new Headers(textValues),
+      stream: new Headers({ ...values, 'x-content-type-options': 'nosniff' }),
       textValues,
       jsonValues: { ...values, 'content-type': 'application/json' },
     };
