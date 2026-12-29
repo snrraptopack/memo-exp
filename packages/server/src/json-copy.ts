@@ -47,13 +47,12 @@ function copyOfObject(value: object, key: string | number, depth: number): unkno
   }
 
   // A date, a class of the app's, a `Map`, null-prototype, or custom `toJSON`: JSON knows what it is written as.
-  if (Object.getPrototypeOf(value) !== Object.prototype || depth === DEEPEST
+  if (value.constructor !== Object || Object.getPrototypeOf(value) !== Object.prototype || depth === DEEPEST
     || (value as { toJSON?: unknown }).toJSON !== undefined) return throughText(value, key);
 
-  const keys = Object.keys(value);
   const copy: Record<string, unknown> = {};
-  for (let index = 0; index < keys.length; index++) {
-    const name = keys[index]!;
+  for (const name in value) {
+    if (!Object.hasOwn(value, name)) continue;
     const raw = (value as Record<string, unknown>)[name];
     let field: unknown;
     if (typeof raw === 'string' || typeof raw === 'boolean') field = raw;
