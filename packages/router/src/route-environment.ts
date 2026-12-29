@@ -21,6 +21,8 @@ export interface RouteEnvironment {
 export interface NavigationDestinationLike {
   readonly url: string;
   readonly key?: string;
+  /** Its place in the history, or -1 for one that is new. */
+  readonly index?: number;
   getState?(): unknown;
 }
 
@@ -30,6 +32,7 @@ export interface NavigationEventLike extends Event {
   readonly downloadRequest?: string | null;
   readonly formData?: FormData | null;
   readonly hashChange: boolean;
+  readonly hasUAVisualTransition?: boolean;
   readonly navigationType: 'push' | 'replace' | 'reload' | 'traverse';
   scroll?(): void;
   intercept(options?: {
@@ -40,7 +43,7 @@ export interface NavigationEventLike extends Event {
 }
 
 export interface NavigationController {
-  readonly currentEntry?: { readonly key: string };
+  readonly currentEntry?: { readonly key: string; readonly index?: number };
   addEventListener(type: 'navigate', listener: EventListener): void;
   removeEventListener(type: 'navigate', listener: EventListener): void;
   navigate(

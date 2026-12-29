@@ -84,16 +84,12 @@ See also [Conditionals and lists](./conditionals-and-lists.md#animating-an-eleme
 
 ## Route view transitions (`<Transition>`)
 
-`<Transition>` gives a region a `view-transition-name` only while a transition
-runs and clears it afterward. Auwla schedules the DOM change inside the
-browser's `document.startViewTransition()`. You choose how the old and new views
-move, fade, and overlap in CSS.
-
-Wrap your route content in `<Transition>` and give it a `change` function.
-Mounting the wrapper makes it available to the router:
+Wrap your route content in `<Transition>`, say when the page changes, and pick
+a look:
 
 ```auwla
 import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
+import '@auwla/runtime/transitions.css';
 import { Home, About } from './pages.auwla';
 
 function page(location: TransitionLocation) {
@@ -107,7 +103,7 @@ export function App() {
         <a route-to="/">"Home"</a>
         <a route-to="/about">"About"</a>
       </nav>
-      <Transition name="page" change=page>
+      <Transition name="page" look="slide" change=page>
         <Home route="/" />
         <About route="/about" />
       </Transition>
@@ -116,18 +112,102 @@ export function App() {
 }
 
 <style global>
+  /* Only the region moves. Everything around it stays live. */
   :root {
     view-transition-name: none;
   }
 
+  /* Links work while a page is still moving. */
   ::view-transition {
     pointer-events: none;
   }
+</style>
+```
 
-  ::view-transition-group(page) {
-    animation-duration: 180ms;
-  }
+`transitions.css` has four looks:
 
+| `look` | How the new page comes | Going back |
+| --- | --- | --- |
+| `fade` | The old page fades out, and the new one fades in. | The same. |
+| `slide` | Both move a little to the left as they fade, as between Android's pages. | They move to the right. |
+| `push` | From the right edge, over the old page, as between an iPhone's pages. | The page leaves to the right, and the one below appears. |
+| `rise` | From below, for something that opens over the page. | It sinks again. |
+
+The router tells the look which way a navigation goes. The browser's back
+button goes back, and so does a link to the page you just came from.
+
+`name` identifies the captured region in CSS. Use a unique name for each region
+you capture at the same time. `<Transition>` renders a `div`, and accepts `id`
+and `class` for layout and styling.
+
+`change` receives the old and new route location in turn. Auwla animates the
+region when the two return values differ. Return `location.pathname` to animate
+page changes, or include `location.search` if query string changes should
+animate too.
+
+The router prepares `$routed` data before starting the transition. The existing
+[navigation loading state](./routing.md#showing-that-a-page-is-loading)
+continues to describe that wait. Browsers that lack the API and people who
+prefer reduced motion see the normal route update.
+
+### Change a look
+
+Your own rules for the region's name come on top of the look. Put them in a file
+or a `<style global>` that loads after `transitions.css`:
+
+```css
+/* The same slide, slower. */
+::view-transition-old(page) { animation-duration: 200ms; }
+::view-transition-new(page) { animation-duration: 500ms; }
+```
+
+`rise` has a whole animation of its own for the way back, so change that one
+where it is asked for:
+
+```css
+:root:active-view-transition-type(back)::view-transition-old(page) {
+  animation-duration: 400ms;
+}
+```
+
+### Tabs go left and right
+
+Tabs lie beside one another. The one to the left should come in from the left,
+even when it was never visited before. Give `types` a function that says which
+way a change goes:
+
+```auwla
+const tabs = ['/', '/bike', '/map'];
+
+function way(from: TransitionLocation, to: TransitionLocation) {
+  return tabs.indexOf(to.pathname) > tabs.indexOf(from.pathname) ? 'forward' : 'back';
+}
+
+<Transition name="page" look="slide" change=page types=way>
+  <HomePage route="/" />
+  <BikePage route="/bike" />
+  <MapPage route="/map" />
+</Transition>
+```
+
+What `types` returns takes the place of the router's `forward`, `back` or
+`replace`. It can be any word, or a list of words, that your CSS asks for with
+`:active-view-transition-type(…)`.
+
+## Write a look of your own
+
+Without `look`, or with a name of your own, your CSS says how the pages move.
+`<Transition>` gives the region its `view-transition-name` only while a
+transition runs and clears it afterward. Auwla makes the DOM change inside the
+browser's `document.startViewTransition()`:
+
+```auwla
+<Transition name="page" change=page>
+  <Home route="/" />
+  <About route="/about" />
+</Transition>
+
+<style global>
   ::view-transition-old(page) {
     animation: away 120ms ease-in both;
   }
@@ -151,22 +231,8 @@ export function App() {
 </style>
 ```
 
-`name` identifies the captured region in CSS. Use a unique name for each region
-you capture at the same time. `<Transition>` renders a `div`, and accepts `id`
-and `class` for layout and styling. Setting `:root { view-transition-name: none; }`
-keeps navigation outside the named region visible in the live document, and
-`::view-transition { pointer-events: none; }` keeps links clickable while an
-animation is finishing.
-
-`change` receives the old and new route location in turn. Auwla animates the
-region when the two return values differ. Return `location.pathname` to animate
-page changes, or include `location.search` if query string changes should
-animate too.
-
-The router prepares `$routed` data before starting the transition. The existing
-[navigation loading state](./routing.md#showing-that-a-page-is-loading)
-continues to describe that wait. Browsers that lack the API and people who
-prefer reduced motion see the normal route update.
+To use one look for several regions, name it: `look="lift"` is
+`::view-transition-old(.lift)` and `::view-transition-new(.lift)` in CSS.
 
 ## Give a layout its own animation
 

@@ -617,6 +617,19 @@ registration is released when the last boundary leaves. Route completion
 waits for publication and DOM readiness. The browser's animation finish is
 independent of route completion.
 
+A `<Transition>` without `change` is only for `createTransition()` and does not install the callback. A host other
+than a browser puts its own way between pages around the app's (`installRouteHost`, `runtime/src/route-transition.ts`):
+it is given the app's callback, if there is one, and its answer is what the router goes by.
+
+The callback is also told which way the navigation went, once the page is published: `forward`, `back` or `replace`,
+by the place in the history before and after (`publishNavigation`). A link to the page that a step back leads to counts
+as `back`. The region passes that on as a view transition type, or what its `types` returns in place of it. A step that
+the browser has shown itself, as Safari does for a swipe (`hasUAVisualTransition`), plays nothing more.
+
+`look` becomes the region's `view-transition-class` while it is captured. The ready-made looks are plain CSS
+(`runtime/transitions.css`). An old page that was scrolled would be drawn at the top of its box, where the new one
+begins, so the region also has `--aw-shift` set on the root: how far down the old one starts.
+
 `@auwla/runtime/transition` provides the named DOM region and the explicit
 `createTransition().run(update)` API. The region stores its selection function
 in the current application. The callback chooses a mounted region by comparing

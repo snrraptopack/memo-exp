@@ -219,7 +219,7 @@ export function createRouteRuntime(
     ? unwrapHistoryState(environment.history?.state ?? null)
     : { userState: routeHistory.location.state, key: routeHistory.location.key, index: routeHistory.location.index };
   let state: unknown = initialUnwrapped.userState;
-  const initialIndex = routeHistory?.location.index ?? initialUnwrapped.index ?? 0;
+  const initialIndex = routeHistory?.location.index ?? environment.navigation?.currentEntry?.index ?? initialUnwrapped.index ?? 0;
   const position: HistoryPosition = {
     key: routeHistory?.location.key ?? environment.navigation?.currentEntry?.key ?? initialUnwrapped.key ?? generateHistoryKey(),
     index: initialIndex,
@@ -237,6 +237,8 @@ export function createRouteRuntime(
   /** Where browser navigations come from while connected; none with a custom `RouteHistory`. */
   let browserHost: RouteBrowserHost | null = null;
   let navigationType: NavigationType = 'load';
+  /** The addresses left so far, by their place in the history. It begins anew with each load. */
+  const visited: string[] = [];
   let matches: readonly RouteMatch[] = Object.freeze([]);
   let params: Readonly<Record<string, string>> = Object.freeze({});
   let query = readonlyQuery(url.search);
@@ -845,20 +847,27 @@ export function createRouteRuntime(
     prepared: PreparedRouteNavigation,
     publish: () => RouteNavigationResult,
   ): RouteNavigationResult {
-    const animate = readRouteTransition();
+    const animate = prepared.isSeen === true ? undefined : readRouteTransition();
     if (animate === undefined) {
       return publish();
     }
 
     const { navigation, redirects } = prepared;
     const before = locationRevision;
+    const index = position.index;
+    /** Where a step back leads. */
+    const previous = visited[index - 1];
+    visited[index] = navigation.from.href;
     const transition = animate(navigation.from, navigation.to, publish,
       () => !disposed && navigationId === navigation.id,
       motion => {
         if (locationRevision !== before && url.href === prepared.next.href) {
           scrollCoordinator.beforeTransitionCapture(motion.finished, () => motion.skipTransition());
         }
-      });
+      },
+      // A link to the page before this one reads as going back, whatever the history makes of it.
+      () => position.index < index || (position.index > index && previous === navigation.to.href) ? 'back'
+        : position.index === index ? 'replace' : 'forward');
     if (transition === undefined) {
       return publish();
     }

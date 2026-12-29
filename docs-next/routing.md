@@ -444,9 +444,10 @@ for the full example, layout defaults, and browser and server behavior.
 
 ## Animate a route change
 
-Wrap the route content in a named `<Transition>` and style it with your CSS.
-See [View transitions](./view-transitions.md) for an app-wide transition and
-a separate animation inside a layout.
+Wrap the route content in a named `<Transition>` and pick a `look`: `fade`,
+`slide`, `push` or `rise`. Going back plays it the other way around.
+See [View transitions](./view-transitions.md#route-view-transitions-transition)
+for the looks, one of your own, and a separate animation inside a layout.
 
 ## Reacting to completed navigation
 

@@ -1,0 +1,184 @@
+/*
+  Ready-made looks for `<Transition look="…">`: how one page gives way to the next. Import this file once:
+
+      import '@auwla/runtime/transitions.css';
+
+  - `fade`   one page fades through the other.
+  - `slide`  both move a little sideways as they fade, as between Android's pages.
+  - `push`   the new page comes in from the side over the old one, as between an iPhone's pages.
+  - `rise`   the new page comes up from below, and sinks again on the way back.
+
+  Going back, each plays the other way around. To change one, write a rule of your own for the region's name:
+  `::view-transition-new(page) { animation-duration: 500ms }`.
+*/
+
+/* The region stays where it is, and the two pages in it move. `--aw-shift` keeps a page that was scrolled where it was seen. */
+::view-transition-group(.fade),
+::view-transition-group(.slide),
+::view-transition-group(.push),
+::view-transition-group(.rise) {
+  animation: none;
+}
+
+::view-transition-old(.fade),
+::view-transition-old(.slide),
+::view-transition-old(.push),
+::view-transition-old(.rise) {
+  top: var(--aw-shift, 0px);
+  /* As large as it was seen. The new page may be wider, where it has no scroll bar. */
+  width: auto;
+  height: auto;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(.fade),
+::view-transition-new(.slide),
+::view-transition-new(.push),
+::view-transition-new(.rise) {
+  mix-blend-mode: normal;
+}
+
+/* ---- fade ---- */
+
+::view-transition-old(.fade) {
+  animation: aw-fade-out 90ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+::view-transition-new(.fade) {
+  animation: aw-fade-in 210ms cubic-bezier(0, 0, 0.2, 1) 70ms both;
+}
+
+/* ---- slide ---- */
+
+::view-transition-old(.slide) {
+  animation: aw-slide-out-left 100ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+::view-transition-new(.slide) {
+  animation: aw-slide-in-right 280ms cubic-bezier(0, 0, 0.2, 1) 50ms both;
+}
+
+:root:active-view-transition-type(back)::view-transition-old(.slide) {
+  animation-name: aw-slide-out-right;
+}
+
+:root:active-view-transition-type(back)::view-transition-new(.slide) {
+  animation-name: aw-slide-in-left;
+}
+
+:root:active-view-transition-type(replace)::view-transition-old(.slide) {
+  animation-name: aw-fade-out;
+}
+
+:root:active-view-transition-type(replace)::view-transition-new(.slide) {
+  animation-name: aw-fade-in;
+}
+
+/* ---- push ---- */
+
+::view-transition-old(.push) {
+  animation: aw-push-under-out 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+::view-transition-new(.push) {
+  animation: aw-push-over-in 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+:root:active-view-transition-type(back)::view-transition-old(.push) {
+  z-index: 1;
+  animation-name: aw-push-over-out;
+}
+
+:root:active-view-transition-type(back)::view-transition-new(.push) {
+  animation-name: aw-push-under-in;
+}
+
+:root:active-view-transition-type(replace)::view-transition-old(.push) {
+  animation-name: aw-fade-out;
+}
+
+:root:active-view-transition-type(replace)::view-transition-new(.push) {
+  animation-name: aw-fade-in;
+}
+
+/* ---- rise ---- */
+
+::view-transition-old(.rise) {
+  animation: aw-fade-out 120ms ease-in both;
+}
+
+::view-transition-new(.rise) {
+  animation: aw-rise-in 340ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+:root:active-view-transition-type(back)::view-transition-old(.rise) {
+  z-index: 1;
+  animation: aw-rise-out 240ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+:root:active-view-transition-type(back)::view-transition-new(.rise) {
+  animation: aw-fade-in 240ms ease-out both;
+}
+
+/* ---- the steps ---- */
+
+@keyframes aw-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes aw-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes aw-slide-in-right {
+  from { opacity: 0; transform: translateX(48px); }
+  to { opacity: 1; transform: translateX(0px); }
+}
+
+@keyframes aw-slide-in-left {
+  from { opacity: 0; transform: translateX(-48px); }
+  to { opacity: 1; transform: translateX(0px); }
+}
+
+@keyframes aw-slide-out-left {
+  from { opacity: 1; transform: translateX(0px); }
+  to { opacity: 0; transform: translateX(-24px); }
+}
+
+@keyframes aw-slide-out-right {
+  from { opacity: 1; transform: translateX(0px); }
+  to { opacity: 0; transform: translateX(24px); }
+}
+
+/* The page below moves by a third of the way, and is cut off right where the one above it begins. */
+@keyframes aw-push-over-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0%); }
+}
+
+@keyframes aw-push-over-out {
+  from { transform: translateX(0%); }
+  to { transform: translateX(100%); }
+}
+
+@keyframes aw-push-under-out {
+  from { transform: translateX(0%); clip-path: inset(0 0 0 0); }
+  to { transform: translateX(-30%); clip-path: inset(0 70% 0 0); }
+}
+
+@keyframes aw-push-under-in {
+  from { transform: translateX(-30%); clip-path: inset(0 70% 0 0); }
+  to { transform: translateX(0%); clip-path: inset(0 0 0 0); }
+}
+
+@keyframes aw-rise-in {
+  from { opacity: 0; transform: translateY(64px); }
+  to { opacity: 1; transform: translateY(0px); }
+}
+
+@keyframes aw-rise-out {
+  from { opacity: 1; transform: translateY(0px); }
+  to { opacity: 0; transform: translateY(64px); }
+}

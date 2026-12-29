@@ -96,6 +96,13 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
         if (result.status === 'preparing') void result.finished.catch(() => {});
       };
       if (prepared.next.href !== destination.href) return takeOver();
+      const isSeen = navigationEvent.hasUAVisualTransition === true;
+      /** Note the place in the history that this leads to, by which the runtime knows its direction. */
+      const moveIndex = () => {
+        const { index = -1 } = navigationEvent.destination;
+        position.index = type === 'push' ? position.index + 1 : type === 'pop' && index !== -1 ? index : position.index;
+        position.browserIndex = position.index;
+      };
       const probe = new AbortController();
       const destinationMatches = controls.resolveDestination(
         destination,
@@ -109,7 +116,8 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
         scroll.capture(position.key);
         supersedePreparation();
         let entryCommitted = false;
-        const traversal = controls.prepareRouteEntry(prepared, destinationMatches, probe, () => {
+        const traversal = controls.prepareRouteEntry({ ...prepared, isSeen }, destinationMatches, probe, () => {
+          moveIndex();
           position.key = navigationEvent.destination.key ?? position.key;
           setLocation(destination, 'pop', destinationState);
           entryCommitted = true;
@@ -138,7 +146,8 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
       scroll.capture(position.key);
       supersedePreparation();
       let published = false;
-      const result = controls.publishNavigation(prepared, () => {
+      const result = controls.publishNavigation({ ...prepared, isSeen }, () => {
+        moveIndex();
         position.key = navigationEvent.destination.key || generateHistoryKey();
         setLocation(destination, type, destinationState);
         published = true;

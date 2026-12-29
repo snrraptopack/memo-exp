@@ -14,6 +14,8 @@ export interface PreparedRouteNavigation {
   readonly options: Pick<NavigateOptions, 'replace' | 'state'>;
   readonly navigation: RouteNavigation;
   readonly redirects: number;
+  /** The browser has played this step itself, as Safari does for a swipe back: the app plays nothing more. */
+  readonly isSeen?: boolean;
 }
 
 export type RouteNavigationPreparation = PreparedRouteNavigation |

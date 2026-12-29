@@ -65,7 +65,9 @@ export { staysToLeave } from './leave-bridge';
 export { installListWindows, type ListWindow, type OpenListWindow, type RowGap } from './list-window';
 export type { RenderEntry, RenderOwner } from './render-value';
 export type { CapturedRender } from './render-capture';
-export { installRouteTransition, readRouteTransition } from './route-transition';
+export {
+  installRouteHost, installRouteTransition, readRouteTransition, type RouteTransition, type TransitionDirection, type TransitionLocation,
+} from './route-transition';
 export { toPresentationError, type PresentationError, type PresentationErrorKind } from './presentation-error';
 export type { CleanupDisposer } from './cleanup';
 export { mountRef, assignRef, refreshRef, isRefNode } from './refs';
