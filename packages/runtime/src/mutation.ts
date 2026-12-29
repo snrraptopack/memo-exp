@@ -27,6 +27,33 @@ interface Root {
   readonly notify: () => void;
   /** The notifier compiled edits through this binding call; such an edit has already notified it. */
   readonly direct?: () => void;
+  /** The fields that are read of its value, where the compiler knows them all (`compiler/src/optimize/read-fields.ts`). */
+  readonly fields?: Fields;
+}
+
+/**
+ * The fields that are read of an object, each with those that are read of what it holds, or 1 for all of that. A message
+ * in a chat reads the chat's members and its kind: another message in it is no change to that one.
+ */
+export interface Fields {
+  readonly [name: string]: Fields | 1;
+}
+
+/**
+ * What `value` holds in these fields, or null where they do not tell what a read of them sees: a getter reads others, and
+ * a class may have one. Such an object counts as a whole.
+ */
+function ownFields(value: object, fields: Fields): readonly [name: string, held: unknown][] | null {
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== objectProto && prototype !== null) return null;
+  const held: [string, unknown][] = [];
+  for (const name in fields) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, name);
+    if (descriptor === undefined) continue;
+    if (!('value' in descriptor)) return null;
+    held.push([name, descriptor.value]);
+  }
+  return held;
 }
 
 /**
@@ -340,6 +367,8 @@ interface Reach {
   untracked: boolean;
   /** Extensions since this root was last walked from scratch. */
   extensions: number;
+  /** The objects of which only these fields were followed (`Root.fields`). Undefined where all of them are followed whole. */
+  partly?: Map<object, Fields> | undefined;
 }
 const reaches = new WeakMap<Root, Reach>();
 const EXTENSIONS_BEFORE_REBUILD = 16;
@@ -396,7 +425,7 @@ function extendable(reach: Reach | undefined): reach is Reach {
  */
 function walk(root: Root, slot?: Slot): boolean {
   const known = reaches.get(root);
-  if (!extendable(known)) {
+  if (root.fields !== undefined || !extendable(known)) {
     walkFully(root, slot);
     return true;
   }
@@ -426,7 +455,9 @@ function walkFully(root: Root, slot?: Slot): Reach {
   const value = readRoot(root);
   const reach: Reach = { value, objects: new WeakSet(), links: new WeakMap(), stale: false, untracked: false, extensions: 0 };
   interrupted = false;
-  extendReach(reach, value, slot, null, null);
+  if (root.fields === undefined || !followFields(reach, value, root.fields, slot)) {
+    extendReach(reach, value, slot, null, null);
+  }
   reaches.set(root, reach);
   // Interrupted, it stays pending: a proxy that refused now may answer at the next edit.
   if (!interrupted) slot?.store.unwalked.delete(slot);
@@ -454,6 +485,59 @@ function extendReach(reach: Reach, value: unknown, slot: Slot | undefined, conta
   }, new Set(), () => {
     reach.untracked = true;
   });
+}
+
+/**
+ * Put in the set what is read of `value`: itself, and what these fields reach. False where that is not enough, and the
+ * whole of it is to be followed: a field may be a getter's, or may lead back to an object of which only some are followed.
+ */
+function followFields(reach: Reach, value: unknown, fields: Fields, slot: Slot | undefined): boolean {
+  const partly = new Map<object, Fields>();
+  const whole: { readonly value: unknown; readonly container: object; readonly name: string }[] = [];
+
+  const follow = (object: unknown, read: Fields, container: object | null, name: string | null): boolean => {
+    if (!isObject(object)) return true;
+    // Reached twice, each time for other fields: rare, and not worth joining them.
+    const held = partly.has(object) ? null : ownFields(object, read);
+    if (held === null) return false;
+    partly.set(object, read);
+    reach.links.set(object, container === null ? null : { container, key: name });
+    for (const [field, inside] of held) {
+      const further = read[field]!;
+      if (further === 1) {
+        whole.push({ value: inside, container: object, name: field });
+      } else if (!follow(inside, further, object, field)) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  try {
+    if (!follow(value, fields, null, null)) return false;
+  } catch {
+    // A proxy that does not answer. The walk of the whole notes that, and tries again.
+    return false;
+  }
+  for (const { value: inside, container, name } of whole) {
+    extendReach(reach, inside, slot, container, name);
+  }
+  for (const object of partly.keys()) {
+    if (reach.objects.has(object)) return false;
+  }
+  for (const object of partly.keys()) {
+    reach.objects.add(object);
+    if (slot !== undefined) hold(slot, object);
+  }
+  reach.partly = partly;
+  return true;
+}
+
+/** Whether an edit stored a field of an object of which that one is not read. */
+function isUnread(reach: Reach, changed: Changed, edit: Edit): boolean {
+  if (reach.partly === undefined || changed.one === null || edit.kind !== 'store' || edit.key === undefined) return false;
+  const read = reach.partly.get(changed.one);
+  return read !== undefined && !(typeof edit.key === 'string' && Object.prototype.hasOwnProperty.call(read, edit.key));
 }
 
 /**
@@ -536,10 +620,33 @@ export function mutationTimeOf(time: number | null): void {
   earlier = time;
 }
 
-/** Whether an observed edit since `time` changed `value` or data reachable from it. */
-export function mutatedSince(value: unknown, time: number): boolean {
+/**
+ * Whether an observed edit since `time` changed `value` or data reachable from it. With `fields`, only itself and what is
+ * read of it: a message does not go through all the others in its chat to find that it is as it was.
+ */
+export function mutatedSince(value: unknown, time: number, fields?: Fields): boolean {
   if (time === clock || !isObject(value)) return false;
-  return editedBelow(value, time, new Set(), false);
+  return fields === undefined
+    ? editedBelow(value, time, new Set(), false)
+    : editedInFields(value, time, fields, new Set());
+}
+
+function editedInFields(value: unknown, time: number, fields: Fields, seen: Set<object>): boolean {
+  if (!isObject(value)) return false;
+  if ((editedAt.get(value) ?? 0) > time) return true;
+  let held: ReturnType<typeof ownFields> = null;
+  try {
+    held = ownFields(value, fields);
+  } catch {
+    // A proxy that does not answer has no data to look at, there either.
+  }
+  if (held === null) return editedBelow(value, time, seen, false);
+  return held.some(([name, inside]) => {
+    const further = fields[name]!;
+    return further === 1
+      ? isObject(inside) && editedBelow(inside, time, seen, false)
+      : editedInFields(inside, time, further, seen);
+  });
 }
 
 /** An unreadable subtree rules out advancing a cached row's timestamp. */
@@ -703,7 +810,7 @@ function notifies(root: Root, changed: Changed, edit: Edit, slot?: Slot): boolea
   const known = reaches.get(root);
   const fresh = known === undefined || !Object.is(known.value, readRoot(root)) ? walk(root, slot) : false;
   let reach = reaches.get(root)!;
-  if (!reachesChanged(reach.objects, changed)) return false;
+  if (!reachesChanged(reach.objects, changed) || isUnread(reach, changed, edit)) return false;
   if (fresh) return true;
 
   // An edit of the root's own value is a hit however stale the rest of the set
@@ -720,9 +827,10 @@ function notifies(root: Root, changed: Changed, edit: Edit, slot?: Slot): boolea
 }
 
 function record(root: Root, reach: Reach, changed: Changed, edit: Edit, slot?: Slot): void {
-  if (edit.kind === 'unknown' || edit.kind === 'receiver' && reach.untracked) {
+  if (edit.kind === 'unknown' || edit.kind === 'receiver' && reach.untracked || reach.partly !== undefined && addsObjects(edit)) {
     // Native methods can move a getter's result into an own data element.
     // A descriptor-only reach cannot enumerate those additions in advance.
+    // And what is added may lead back to an object of which only some fields are followed.
     reaches.delete(root);
     return;
   }
@@ -744,6 +852,10 @@ function record(root: Root, reach: Reach, changed: Changed, edit: Edit, slot?: S
   }
   slot?.store.unwalked.delete(slot);
   if (edit.kind === 'receiver' || edit.removed) reach.stale = true;
+}
+
+function addsObjects(edit: Exclude<Edit, { kind: 'unknown' }>): boolean {
+  return edit.kind === 'store' ? isObject(edit.added) : edit.added.slice(edit.from, edit.to).some(isObject);
 }
 
 function isObject(value: unknown): value is object {
