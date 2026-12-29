@@ -1900,13 +1900,10 @@ export class TextView extends TextNode {
     // Null for a text; undefined for what only a site can show: another list, a page, a value still waiting.
     const captures: (CapturedRender | null | undefined)[] = [];
     let places: number[] | null = null;
-    let firstFlatProgram: RenderProgram | null = null;
-    let allSameFlat = slot.rows === null && length > 0;
     for (let index = 0; index < length; index++) {
       if (!(index in list)) {
         // A hole shows nothing. The rows after it keep their place in the array as their identity.
         places ??= items.map((_item, at) => at);
-        allSameFlat = false;
         continue;
       }
       places?.push(index);
@@ -1916,72 +1913,8 @@ export class TextView extends TextNode {
         captured = capturedRender(item);
         if (captured !== undefined && !isTextProgram(captured.program)) captured = undefined;
       }
-      if (allSameFlat) {
-        if (captured !== undefined && captured !== null
-          && (captured.key === undefined || captured.key === null || (typeof captured.key !== 'object' && typeof captured.key !== 'function'))) {
-          if (firstFlatProgram === null) {
-            if (captured.program.flat !== undefined) firstFlatProgram = captured.program;
-            else allSameFlat = false;
-          } else if (captured.program !== firstFlatProgram) {
-            allSameFlat = false;
-          }
-        } else {
-          allSameFlat = false;
-        }
-      }
       items.push(item);
       captures.push(captured);
-    }
-
-    // Fast path for fresh homogeneous flat-printed lists (common SSR initial render of
-    // `.map()` lists not lowered to `TextView.list()`): hoists `flatActive`, `try/finally`,
-    // `scope.first('r')`, and `printer.plan` outside the row loop while skipping `ownerIn`
-    // and `ensureRows` unless a row bails out.
-    if (allSameFlat && firstFlatProgram !== null) {
-      const flat = firstFlatProgram.flat!;
-      const plan = printer.plan(flat.template, flat.svg ? 'svg' : namespace);
-      const head = scope?.first('r');
-      const mark = `v${plan.roots[0]!}-->`;
-      const oneNode = plan.oneNode;
-      let html = '';
-      let last = -1;
-      let bailed = false;
-      this.left = null;
-      this.from = 0;
-      this.scratchCount = 0;
-      this.scratchSites ??= [];
-      this.flatActive = true;
-      try {
-        if (head === undefined) {
-          for (let at = 0; at < captures.length; at++) {
-            this.scratchCount = 0;
-            const written = flat.print(plan, this, captures[at]!.values, 0);
-            if (written === null) {
-              bailed = true;
-              break;
-            }
-            html += written;
-          }
-        } else {
-          for (let at = 0; at < captures.length; at++) {
-            this.scratchCount = 0;
-            const written = flat.print(plan, this, captures[at]!.values, 0);
-            if (written === null) {
-              bailed = true;
-              break;
-            }
-            html += (last === at - 1 && last !== -1 && oneNode ? NEXT_ROW : `${head}${at}${mark}`) + written;
-            last = oneNode ? at : -1;
-          }
-        }
-      } finally {
-        this.flatActive = false;
-      }
-      if (!bailed) {
-        if (head !== undefined) page.numbers!.cloned = true;
-        slot.rows = null;
-        return html;
-      }
     }
 
     const kept = slot.rows === null ? null : new KeptRows(slot.rows);
