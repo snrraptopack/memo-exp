@@ -24,23 +24,30 @@ function tone(frequency: number, start: number, length: number, volume = 0.08) {
   oscillator.stop(ctx.currentTime + start + length + 0.05);
 }
 
-export function playIncoming() {
+/**
+ * Play once what caused the sound is on the screen. The browser takes a while to open the sound the first time (150 ms on a
+ * laptop), and the message that was sent waited for it. A timer and no frame, since a page behind another draws none.
+ */
+function playSoon(play: () => void) {
   if (!settings.sounds) return;
-  try {
+  setTimeout(() => {
+    try {
+      play();
+    } catch {
+      // Audio can be blocked until the page is interacted with.
+    }
+  }, 30);
+}
+
+export function playIncoming() {
+  playSoon(() => {
     tone(880, 0, 0.12);
     tone(1320, 0.1, 0.18);
-  } catch {
-    // Audio can be blocked until the page is interacted with.
-  }
+  });
 }
 
 export function playSent() {
-  if (!settings.sounds) return;
-  try {
-    tone(660, 0, 0.08, 0.04);
-  } catch {
-    // Ignore blocked audio.
-  }
+  playSoon(() => tone(660, 0, 0.08, 0.04));
 }
 
 /** Rings until the returned function is called. */
