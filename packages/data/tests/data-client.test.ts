@@ -464,4 +464,36 @@ describe('$fetch', () => {
     expect(() => fetchResourceIsFiniteStream(hostile)).not.toThrow();
     expect(fetchResourceIsFiniteStream(hostile)).toBe(false);
   });
+
+  it('hides internal controller state and serializes snapshot fields via toJSON()', async () => {
+    const client = createDataRuntime({
+      fetch: (async () => json({ name: 'Ada' })) as FetchStub,
+    });
+    const fetched = client.$fetch<{ name: string }>('/api/private-check');
+    const read = client.$read(Promise.resolve({ name: 'Grace' }));
+    await settled(fetched);
+    await settled(read);
+
+    expect(Object.getOwnPropertySymbols(fetched)).toEqual([]);
+    expect(Object.getOwnPropertySymbols(read)).toEqual([]);
+    expect(Object.getOwnPropertySymbols({ ...fetched })).toEqual([]);
+    expect(Object.getOwnPropertySymbols({ ...read })).toEqual([]);
+    expect(JSON.parse(JSON.stringify(fetched))).toEqual({
+      data: { name: 'Ada' },
+      error: null,
+      status: 'success',
+      pending: false,
+      refreshing: false,
+    });
+    expect(JSON.parse(JSON.stringify(read))).toEqual({
+      data: { name: 'Grace' },
+      error: null,
+      status: 'success',
+      pending: false,
+      refreshing: false,
+    });
+
+    disposeFetchResource(fetched);
+    client.clear();
+  });
 });

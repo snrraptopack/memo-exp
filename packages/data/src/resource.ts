@@ -694,7 +694,6 @@ class ResourceController<T> {
 }
 const controllers = getGlobalControllers() as WeakMap<object, ResourceController<unknown>>;
 let hasFetchControllers = false;
-const FETCH_CONTROLLER = Symbol('auwla:fetch-controller');
 
 /**
  * Class-backed handle so every `$fetch()` shares one hidden class and prototype accessors instead of
@@ -703,32 +702,35 @@ const FETCH_CONTROLLER = Symbol('auwla:fetch-controller');
  * read-only SSR paths allocate zero closures.
  */
 class FetchResourceHandle<T> {
-  readonly [FETCH_CONTROLLER]: ResourceController<T>;
+  readonly #controller: ResourceController<T>;
 
   constructor(controller: ResourceController<T>) {
-    this[FETCH_CONTROLLER] = controller;
+    this.#controller = controller;
   }
 
-  get data(): T | undefined { return this[FETCH_CONTROLLER].snapshot.data; }
-  get error(): import('./errors').RequestError | null { return this[FETCH_CONTROLLER].snapshot.error; }
-  get status(): ResourceSnapshot<T>['status'] { return this[FETCH_CONTROLLER].snapshot.status; }
-  get pending(): boolean { return this[FETCH_CONTROLLER].snapshot.pending; }
-  get refreshing(): boolean { return this[FETCH_CONTROLLER].snapshot.refreshing; }
+  get data(): T | undefined { return this.#controller.snapshot.data; }
+  get error(): import('./errors').RequestError | null { return this.#controller.snapshot.error; }
+  get status(): ResourceSnapshot<T>['status'] { return this.#controller.snapshot.status; }
+  get pending(): boolean { return this.#controller.snapshot.pending; }
+  get refreshing(): boolean { return this.#controller.snapshot.refreshing; }
   get refresh(): () => Promise<T> {
-    const controller = this[FETCH_CONTROLLER];
+    const controller = this.#controller;
     return controller.boundRefresh ??= () => controller.refresh();
   }
   get abort(): () => void {
-    const controller = this[FETCH_CONTROLLER];
+    const controller = this.#controller;
     return controller.boundAbort ??= () => controller.abort();
   }
   get update(): (change: (current: T | undefined) => T) => void {
-    const controller = this[FETCH_CONTROLLER];
+    const controller = this.#controller;
     return controller.boundUpdate ??= (change) => dispatchResourceWrite(this, change, false);
   }
   get mutate(): (change: (current: T | undefined) => void) => void {
-    const controller = this[FETCH_CONTROLLER];
+    const controller = this.#controller;
     return controller.boundMutate ??= (change) => dispatchResourceWrite(this, change, true);
+  }
+  toJSON(): ResourceSnapshot<T> {
+    return publicSnapshot(this.#controller.snapshot);
   }
 }
 

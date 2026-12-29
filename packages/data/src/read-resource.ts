@@ -188,7 +188,6 @@ class ReadController<T> {
   }
 }
 
-const READ_CONTROLLER = Symbol('auwla:read-controller');
 const controllers = new WeakMap<object, ReadController<unknown>>();
 let hasReadResources = false;
 
@@ -199,33 +198,36 @@ let hasReadResources = false;
  * identically while read-only SSR paths allocate zero closures.
  */
 class ReadResourceHandle<T> {
-  readonly [READ_CONTROLLER]: ReadController<T>;
+  readonly #controller: ReadController<T>;
 
   constructor(state: ReadController<T>) {
-    this[READ_CONTROLLER] = state;
+    this.#controller = state;
   }
 
   get [HANDLE](): true { return true; }
-  get data(): T | undefined { return this[READ_CONTROLLER].data; }
-  get error(): RequestError | null { return this[READ_CONTROLLER].error; }
-  get status(): ResourceSnapshot<T>['status'] { return this[READ_CONTROLLER].status; }
-  get pending(): boolean { return this[READ_CONTROLLER].pending; }
-  get refreshing(): boolean { return this[READ_CONTROLLER].refreshing; }
+  get data(): T | undefined { return this.#controller.data; }
+  get error(): RequestError | null { return this.#controller.error; }
+  get status(): ResourceSnapshot<T>['status'] { return this.#controller.status; }
+  get pending(): boolean { return this.#controller.pending; }
+  get refreshing(): boolean { return this.#controller.refreshing; }
   get refresh(): () => Promise<T> {
-    const state = this[READ_CONTROLLER];
+    const state = this.#controller;
     return state.boundRefresh ??= () => state.refresh();
   }
   get abort(): () => void {
-    const state = this[READ_CONTROLLER];
+    const state = this.#controller;
     return state.boundAbort ??= () => state.abort();
   }
   get update(): (change: (current: T | undefined) => T) => void {
-    const state = this[READ_CONTROLLER];
+    const state = this.#controller;
     return state.boundUpdate ??= (change) => state.update(change);
   }
   get mutate(): (change: (current: T | undefined) => void) => void {
-    const state = this[READ_CONTROLLER];
+    const state = this.#controller;
     return state.boundMutate ??= (change) => state.mutate(change);
+  }
+  toJSON(): ResourceSnapshot<T> {
+    return this.#controller.snapshot();
   }
 }
 
