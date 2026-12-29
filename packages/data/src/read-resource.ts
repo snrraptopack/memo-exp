@@ -1,5 +1,6 @@
 import { HANDLE } from '@auwla/runtime';
 import { RequestError } from './errors';
+import { markKnownSourceObject } from './global-controllers';
 import { SnapshotNotifier } from './notifications';
 import { registerDataRuntimeProvider } from './runtime-lifetime';
 import { isSameObject, keepEqual } from './same-data';
@@ -278,6 +279,7 @@ export function createReadResource<T>(
   const resource = new ReadResourceHandle(state) as unknown as FetchResource<T>;
   hasReadResources = true;
   controllers.set(resource, state as ReadController<unknown>);
+  markKnownSourceObject(resource);
   return resource;
 }
 

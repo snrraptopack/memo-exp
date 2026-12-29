@@ -61,12 +61,19 @@ export function unlisten(element: ElementRef, name: string, listener: (event: El
   }
 }
 
+const NO_LISTENERS: readonly Listening[] = [];
+
 /** Take every listener off `element`, and give them. */
 export function silence(element: ElementRef): readonly Listening[] {
-  const all = listening.get(element) ?? [];
+  const all = listening.get(element);
+  if (all === undefined) {
+    return NO_LISTENERS;
+  }
   listening.delete(element);
   droppedAway.set(element, new Set());
-  all.forEach((one) => drop(element, one));
+  for (let i = 0; i < all.length; i++) {
+    drop(element, all[i]!);
+  }
   return all;
 }
 

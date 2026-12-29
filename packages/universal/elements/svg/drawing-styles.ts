@@ -275,13 +275,23 @@ function timingOf(said: Said, place: PlacedNode): WorkedOut {
 function attributesOfRoot(svg: NativeNode, place: PlacedNode): { readonly found: ReadonlyMap<string, string | undefined>; readonly near: readonly WorkedOut[] } {
   const found = new Map<string, string | undefined>();
   const near: WorkedOut[] = [];
+  const hasRules = !rules.isEmpty || notes !== drawnRules();
   const take = (node: NativeNode, at: PlacedNode) => {
+    if (node !== svg && !hasRules && follow === undefined && !node.attributes.has('style')) {
+      return;
+    }
     const said = saidOf(node, at);
     const timing = follow === undefined ? NOTHING_SAID : timingOf(said, at);
     if (timing.size > 0) {
       near.push(timing);
     }
-    (node === svg ? withAttributes(said, svg.attributes) : said).forEach((value, name) => {
+    if (node === svg) {
+      withAttributes(said, svg.attributes);
+    }
+    if (said.size === 0) {
+      return;
+    }
+    said.forEach((value, name) => {
       if (PASSED_ON.has(name) && found.get(name) === undefined && (node === svg || found.has(name) || !svg.attributes.has(name))) {
         found.set(name, workedOut(value, at));
       }
@@ -513,4 +523,19 @@ function ownColor(svg: NativeNode): string | undefined {
   return said === undefined || /^currentcolor$/i.test(said) ? undefined : workedOut(said, place);
 }
 
-styleDrawingsBy({ drawing: styledDrawing, next: nextOf, isMoving: (svg) => moving.has(svg), text: styledText, finished: (text) => withOutlines(withHandedOn(text)), color: ownColor });
+/** Pure SVG post-processing (`withHandedOn` + `withOutlines`), cached for repeated icons. */
+const finishedSvgCache = new Map<string, string>();
+function finishedSvg(text: string): string {
+  const cached = finishedSvgCache.get(text);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const result = withOutlines(withHandedOn(text));
+  if (finishedSvgCache.size >= 256) {
+    finishedSvgCache.clear();
+  }
+  finishedSvgCache.set(text, result);
+  return result;
+}
+
+styleDrawingsBy({ drawing: styledDrawing, next: nextOf, isMoving: (svg) => moving.has(svg), text: styledText, finished: finishedSvg, color: ownColor });

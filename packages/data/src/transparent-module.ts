@@ -22,6 +22,7 @@
 
 import { getExtensionStore } from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
+import { markKnownSourceObject } from './global-controllers';
 import { installActiveDataRestoration } from './active-restoration';
 import { disposeFetchResource, rebindFetchResourceFrom } from './resource';
 import type { FetchOptions, FetchResource, ResolvedValue } from './types';
@@ -126,6 +127,7 @@ export function sourceRef(key: string): ModuleSourceRef {
   const ref: ModuleSourceRef = { __awModuleSource: true, key };
   hasModuleSourceRefs = true;
   moduleSourceRefs.add(ref);
+  markKnownSourceObject(ref);
   return ref;
 }
 

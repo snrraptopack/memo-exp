@@ -27,6 +27,7 @@ import {
 } from './transparent';
 import type { ResolvedValue, ResourceSnapshot } from './types';
 import { hasExternalDataSources } from './active-runtime';
+import { isKnownSourceObject, markKnownSourceObject } from './global-controllers';
 import { hasModuleSources } from './transparent-module';
 import { claimCreatedSource, currentSourceFrame, isSourceComputation } from './source-scope';
 
@@ -50,12 +51,12 @@ export function mergeSourcePresentation(inherited: SourcePresentation = {}, loca
 /** The compiler keeps this result outside authored computations until they can run. */
 export class WaitingSourceInputs {
   readonly [HANDLE] = true;
-  constructor(readonly sources: readonly ResolvedValue<unknown>[]) {}
+  constructor(readonly sources: readonly ResolvedValue<unknown>[]) {
+    markKnownSourceObject(this);
+  }
 }
 
 const replacements = new WeakSet<object>();
-/** On the frame it runs in: every guard has one, so a map of them cost as much as the guard. */
-const EVALUATION = Symbol('auwla:source-evaluation');
 /**
  * On the frame it ran in, an evaluation that ended: the next guard there takes it. A component
  * guards each site that reads a request, one after the other, and a scope and a frame for each
@@ -66,24 +67,18 @@ const SPARE = Symbol('auwla:spare-evaluation');
 interface EvaluationFrame {
   /** Set by the runtime (`captureBuildScope`). */
   readonly captured?: boolean;
-  [EVALUATION]?: SourceEvaluation;
   [SPARE]?: SourceEvaluation;
 }
 
-/** One guarded computation, and what kept it from running, which most have none of. */
-export class SourceEvaluation {
-  readonly scope: BuildScope = createBuildScope(false, true);
-  frame!: BuildFrame;
+interface EvaluationStore {
+  evaluation?: EvaluationNode;
+}
+
+/** Shared blocked-source tracking for both BuildScope-backed and lightweight synchronous evaluations. */
+class EvaluationNode {
+  prev: EvaluationNode | undefined;
   firstBlocked: WaitingSourceInputs | undefined;
   moreBlocked: Set<WaitingSourceInputs> | undefined;
-
-  open(): this {
-    this.frame = this.scope.enter();
-    (this.frame as EvaluationFrame)[EVALUATION] = this;
-    this.firstBlocked = undefined;
-    this.moreBlocked = undefined;
-    return this;
-  }
 
   get hasBlocked(): boolean {
     return this.firstBlocked !== undefined || (this.moreBlocked !== undefined && this.moreBlocked.size > 0);
@@ -116,16 +111,61 @@ export class SourceEvaluation {
   }
 }
 
-function surroundingEvaluation(): SourceEvaluation | undefined {
-  for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
-    const evaluation = (frame as { [EVALUATION]?: SourceEvaluation })[EVALUATION];
+/** Pooled synchronous evaluation for `whenSourceInputs`, avoiding `BuildScope.enter`/`leave` overhead. */
+class LightEvaluation extends EvaluationNode {
+  poolNext: LightEvaluation | undefined;
+}
 
-    if (evaluation !== undefined) {
-      return evaluation;
-    }
+let spareLightEval: LightEvaluation | undefined;
+
+function drainEvaluation(evaluation: EvaluationNode): WaitingSourceInputs | undefined {
+  if (evaluation.moreBlocked !== undefined && evaluation.moreBlocked.size > 0) {
+    return waitingSourceInputs([...evaluation.moreBlocked]);
   }
-
+  if (evaluation.firstBlocked !== undefined) {
+    const single = evaluation.firstBlocked;
+    for (let i = 0; i < single.sources.length; i++) resolvedValueSnapshot(single.sources[i]!);
+    return single;
+  }
   return undefined;
+}
+
+/** One guarded computation backed by a BuildScope frame (for statement builders that may throw without try/finally). */
+export class SourceEvaluation extends EvaluationNode {
+  readonly scope: BuildScope = createBuildScope(false, true);
+  frame!: BuildFrame;
+  active = false;
+
+  open(): this {
+    this.firstBlocked = undefined;
+    this.moreBlocked = undefined;
+    this.frame = this.scope.enter(() => {
+      if (!this.active) return;
+      this.active = false;
+      const store = this.frame.store as EvaluationStore;
+      if (store.evaluation === this) {
+        store.evaluation = this.prev;
+      } else {
+        for (let cur = store.evaluation; cur !== undefined; cur = cur.prev) {
+          if (cur.prev === this) {
+            cur.prev = this.prev;
+            break;
+          }
+        }
+      }
+      this.prev = undefined;
+    });
+    const store = this.frame.store as EvaluationStore;
+    this.prev = store.evaluation;
+    this.active = true;
+    store.evaluation = this;
+    return this;
+  }
+}
+
+function surroundingEvaluation(): EvaluationNode | undefined {
+  const top = currentBuildFrame();
+  return top === null ? undefined : (top.store as EvaluationStore).evaluation;
 }
 
 function beginSourceEvaluationFrom(top: BuildFrame): SourceEvaluation {
@@ -157,16 +197,25 @@ export function finishSourceEvaluation(evaluation: SourceEvaluation | undefined)
     return undefined;
   }
 
-  let waiting: WaitingSourceInputs | undefined;
-  if (evaluation.moreBlocked !== undefined && evaluation.moreBlocked.size > 0) {
-    waiting = waitingSourceInputs([...evaluation.moreBlocked]);
-  } else if (evaluation.firstBlocked !== undefined) {
-    const single = evaluation.firstBlocked;
-    for (let i = 0; i < single.sources.length; i++) resolvedValueSnapshot(single.sources[i]!);
-    waiting = single;
-  }
+  const waiting = drainEvaluation(evaluation);
+  const store = evaluation.frame.store as EvaluationStore;
   const around = evaluation.frame.previous as EvaluationFrame | null;
+  const prev = evaluation.prev;
 
+  if (evaluation.active) {
+    evaluation.active = false;
+    if (store.evaluation === evaluation) {
+      store.evaluation = prev;
+    } else {
+      for (let cur = store.evaluation; cur !== undefined; cur = cur.prev) {
+        if (cur.prev === evaluation) {
+          cur.prev = prev;
+          break;
+        }
+      }
+    }
+  }
+  evaluation.prev = undefined;
   evaluation.scope.leave(evaluation.frame);
   evaluation.firstBlocked = undefined;
   evaluation.moreBlocked = undefined;
@@ -177,7 +226,7 @@ export function finishSourceEvaluation(evaluation: SourceEvaluation | undefined)
   }
 
   if (waiting !== undefined) {
-    recordSourceWaiting(waiting);
+    prev?.block(waiting);
   }
 
   return waiting;
@@ -438,6 +487,9 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
     if (input === null || (typeof input !== 'object' && typeof input !== 'function')) {
       continue;
     }
+    if (!isKnownSourceObject(input)) {
+      continue;
+    }
 
     if (input instanceof WaitingSourceInputs) {
       for (let i = 0; i < input.sources.length; i++) {
@@ -511,26 +563,53 @@ export function whenSourceInputs<T>(readInputs: () => readonly unknown[], comput
 
   // Unknown callers may invoke an authored callback immediately. A blocked
   // callback result belongs to that computation; registering it invokes none.
-  // Build frames supply exception recovery without wrapping authored code.
-  const evaluation = beginSourceEvaluationFrom(top);
-
-  const waiting = waitingSourceInputs(readInputs());
-
-  if (waiting !== undefined) {
-    evaluation.block(waiting);
+  // Push a pooled synchronous evaluation on `top.store` instead of entering/leaving
+  // a full BuildScope frame on every guarded expression.
+  const store = top.store as EvaluationStore;
+  const prev = store.evaluation;
+  let evaluation: LightEvaluation;
+  if (spareLightEval !== undefined) {
+    evaluation = spareLightEval;
+    spareLightEval = evaluation.poolNext;
+    evaluation.poolNext = undefined;
+  } else {
+    evaluation = new LightEvaluation();
   }
+  evaluation.prev = prev;
+  store.evaluation = evaluation;
 
   let value: T | WaitingSourceInputs | undefined;
+  let waiting: WaitingSourceInputs | undefined;
+  try {
+    const inputWaiting = waitingSourceInputs(readInputs());
 
-  if (!evaluation.hasBlocked) {
-    value = computeOrWait(compute, evaluation.frame);
-
-    if (value instanceof WaitingSourceInputs) {
-      evaluation.block(value);
+    if (inputWaiting !== undefined) {
+      evaluation.block(inputWaiting);
     }
+
+    if (!evaluation.hasBlocked) {
+      value = computeOrWait(compute, top);
+
+      if (value instanceof WaitingSourceInputs) {
+        evaluation.block(value);
+      }
+    }
+
+    waiting = drainEvaluation(evaluation);
+  } finally {
+    store.evaluation = prev;
+    evaluation.prev = undefined;
+    evaluation.firstBlocked = undefined;
+    evaluation.moreBlocked = undefined;
+    evaluation.poolNext = spareLightEval;
+    spareLightEval = evaluation;
   }
 
-  return finishSourceEvaluation(evaluation) ?? value as T;
+  if (waiting !== undefined) {
+    prev?.block(waiting);
+    return waiting;
+  }
+  return value as T;
 }
 
 /**
@@ -665,14 +744,13 @@ export function readSourceValue<T>(value: T, fields?: Fields): T {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
     return value;
   }
+  if (!isKnownSourceObject(value)) {
+    return value;
+  }
 
   if (value instanceof WaitingSourceInputs) {
     if (value.sources.length > 0) throw new UnresolvedDataReadError(undefined, undefined, value.sources);
     throw new Error('[auwla] a compiler readiness guard missed a pending computation');
-  }
-
-  if (!hasModuleSources() && !hasExternalDataSources() && getActiveApplicationRuntime().state.hasRequestData !== true) {
-    return value;
   }
 
   return readOrTrackSourceValue(value, fields);

@@ -52,19 +52,27 @@ class MediaQueryList extends EventTarget {
   }
 }
 
-/** The lists asked for, by their query. */
+/** The lists asked for, by their normalized query, and a fast raw-string cache to skip regex normalization. */
 const mediaLists = new Map<string, MediaQueryList>();
+const rawMediaLists = new Map<string, MediaQueryList>();
 
 /**
  * Asking twice gives the same list, where a browser gives a new one each time. So the page keeps
  * one for each query an app has, however often a component asks.
  */
 export function matchMedia(query: string): MediaQueryList {
+  const direct = rawMediaLists.get(query);
+  if (direct !== undefined) {
+    return direct;
+  }
   // As a browser writes a query back: `(min-width: 600px)`.
   const text = String(query).trim().toLowerCase()
     .replace(/\s+/g, ' ').replace(/\(\s*/g, '(').replace(/\s*\)/g, ')').replace(/\s*:\s*/g, ': ');
   const known = mediaLists.get(text) ?? new MediaQueryList(text);
   mediaLists.set(text, known);
+  if (typeof query === 'string' && rawMediaLists.size < 256) {
+    rawMediaLists.set(query, known);
+  }
   return known;
 }
 

@@ -1,4 +1,4 @@
-import { getGlobalControllers } from './global-controllers';
+import { getGlobalControllers, markKnownSourceObject } from './global-controllers';
 import { isEffectInvocation } from '@auwla/runtime';
 import { isSourceComputation } from './source-scope';
 import {
@@ -848,6 +848,7 @@ function resourceObject<T>(
   const resource = new FetchResourceHandle(controller);
   hasFetchControllers = true;
   controllers.set(resource, controller as ResourceController<unknown>);
+  markKnownSourceObject(resource);
   return resource as unknown as FetchResource<T>;
 }
 

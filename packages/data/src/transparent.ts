@@ -15,6 +15,7 @@ import {
   type Fields,
 } from '@auwla/runtime';
 import { getActiveDataRuntime, hasExternalDataSources } from './active-runtime';
+import { isKnownSourceObject } from './global-controllers';
 import { registerDataRuntimeDisposer } from './runtime-lifetime';
 import {
   disposeFetchResource,
@@ -104,6 +105,7 @@ function source<T>(value: ResolvedValue<T> | ModuleSourceRef): FetchResource<T> 
 export function isResolvedSource(value: unknown): boolean {
   // Every read that may be a source is asked this, and most values are text and numbers.
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
+  if (!isKnownSourceObject(value)) return false;
   return isModuleSourceRef(value) || (isFetchResource(value) && !isExplicitResource(value));
 }
 
@@ -501,7 +503,7 @@ export function tryResolvedValueSnapshot(
   value: unknown,
   read: SourceRead = 'payload',
 ): ResourceSnapshot<unknown> | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
+  if (typeof value !== 'object' || value === null || !isKnownSourceObject(value)) return undefined;
   if (isModuleSourceRef(value)) {
     const resource = resolveModuleSource(value) as unknown as FetchResource<unknown>;
     const snapshot = fetchResourcePayloadSnapshot(resource);

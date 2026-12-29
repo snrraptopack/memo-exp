@@ -83,7 +83,7 @@ import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { liveStyles, type LiveStyle } from '../styles/live-hook';
 import { movesIn, withOwnMoves } from '../styles/own-moves';
-import { askedContainers, attributeFits, colorOf, generatedIn, generatesByPlace, hasClips, hasFullCorners, hasPiles, hintsAt, hintsFor, hintsOf, importantHintsOf, invalidateHintsPass, lettersAsShown, mayLift, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withGrowingField, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
+import { askedContainers, attributeFits, colorOf, generatedIn, generatesByPlace, hasClips, hasFullCorners, hasPiles, hasSelectedAttributes, hintsAt, hintsFor, hintsOf, importantHintsOf, invalidateHintsPass, lettersAsShown, mayGenerate, mayHangElsewhere, mayHaveZIndex, mayLift, mayNeedSizeStyle, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withGrowingField, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
 import { ownHintsIn } from '../styles/own-hints';
 import { overAll } from '../styles/over-all';
 import { HIDDEN, showOwnStyle } from '../styles/show-style';
@@ -197,6 +197,37 @@ export let treeChanges: TreeChanges | null = null;
 
 /** Elements whose styles may go by their size, and that were on no page as their classes said so. */
 const unplaced = new Set<NativeNode>();
+
+/** Elements queued to check clip/corner/container styles in one batched `beforeFlush` pass. */
+let sizeChecks = new Set<NativeNode>();
+let sizeCheckScheduled = false;
+
+function runSizeChecks(): void {
+  sizeCheckScheduled = false;
+  const nodes = sizeChecks;
+  sizeChecks = new Set();
+  const hasCorners = hasFullCorners();
+  for (const node of nodes) {
+    if (node.element === undefined) {
+      continue;
+    }
+    if (!node.isConnected) {
+      unplaced.add(node);
+      for (let around: NativeNode | null = node; around !== null && !around.hasUnplacedSize; around = around.parentNode) {
+        around.hasUnplacedSize = true;
+      }
+      continue;
+    }
+    keepClip(node);
+    if (hasCorners) {
+      keepCorners(node);
+    }
+    keepContainer(node);
+  }
+}
+
+const EMPTY_AWAY: readonly { readonly element: ElementRef; readonly all: readonly Listening[] }[] = [];
+const ownStyleCache = new Map<string, string>();
 
 export function hearTreeChanges(changes: TreeChanges | null): void {
   treeChanges = changes;
@@ -376,6 +407,13 @@ export class NativeNode extends TagMembers {
   declare private generatedAs: GeneratedPlace | undefined;
   /** Whether there was ever an `<img>` within. Every element put anywhere asks for the ones in it, and most have none. */
   declare holdsImages: boolean;
+  /** Propagated subtree markers to skip `insertBefore` subtree walks for unrelated nodes. */
+  declare hasApartLive: boolean;
+  declare hasLiveDescendant: boolean;
+  declare hasApartLevel: boolean;
+  declare hasUnplacedSize: boolean;
+  /** Last inline style string sent directly to `showOwnStyle(this.element, ...)`. */
+  declare private shownInlineStyle: string;
 
   /** What every node starts with. The prototype has it (see the class), so a node has only what became different. */
   static startAlike(): void {
@@ -406,9 +444,14 @@ export class NativeNode extends TagMembers {
     every.allClasses = '';
     every.isUndressed = false;
     every.shownStyle = '';
+    every.shownInlineStyle = '';
     every.isInheritedStale = false;
     every.generated = NONE;
     every.holdsImages = false;
+    every.hasApartLive = false;
+    every.hasLiveDescendant = false;
+    every.hasApartLevel = false;
+    every.hasUnplacedSize = false;
   }
 
   constructor(
@@ -466,7 +509,7 @@ export class NativeNode extends TagMembers {
     if (hasTagClass(tag) && !deferClasses) {
       node.applyClasses();
     }
-    if (tag in TAG_ROLES) {
+    if (tag in TAG_ROLES && !deferClasses) {
       node.describe();
     }
     return node;
@@ -598,6 +641,7 @@ export class NativeNode extends TagMembers {
     }
     this.allClasses = '';
     this.shownClasses = '';
+    this.shownInlineStyle = '';
     this.touchAction = undefined;
     // The type is what may have asked for the other element.
     this.applyAttributes(CLASSES | STYLE | (this.localName in TAG_ROLES ? DESCRIPTION : 0), 'type');
@@ -908,10 +952,16 @@ export class NativeNode extends TagMembers {
     if (drawing === null) {
       return;
     }
-    const svg = NativeNode.element(DRAWING_TAG, this.pageId!);
+    const svg = NativeNode.element(DRAWING_TAG, this.pageId!, true);
     drawText(svg, text);
+    const pairs: string[] = [];
     for (const [, name, value] of drawing[1]!.matchAll(/([\w:-]+)\s*=\s*["']([^"']*)["']/g)) {
-      svg.setAttribute(name!, value!);
+      pairs.push(name!, value!);
+    }
+    if (pairs.length > 0) {
+      svg.applyInitialAttributes(pairs);
+    } else {
+      svg.applyClasses();
     }
     this.appendChild(svg);
   }
@@ -946,22 +996,33 @@ export class NativeNode extends TagMembers {
     }
 
     // From a fragment it is new, or it comes back (`takeBack`).
-    const isMoved = node.parentNode !== null && node.parentNode !== this && node.parentNode.nodeType !== FRAGMENT;
-    node.parentNode?.detach(node);
+    const oldParent = node.parentNode;
+    const isMoved = oldParent !== null && oldParent !== this && oldParent.nodeType !== FRAGMENT;
+    if (oldParent !== null) {
+      oldParent.detach(node);
+    }
     if (this.isPage) {
       node.mustStandInElement();
     }
     // In a fragment it is still off the page, as a page that rests there is (`kept-pages.ts`).
     if (this.nodeType !== FRAGMENT) {
-      if (node.outerElement !== undefined) {
+      if (node.outerElement !== undefined && (node.hiddenAsItLeft || oldParent !== null)) {
         removeNow(node.outerElement);
         node.showAgain();
       }
-      node.takeBack();
+      if (node.away !== undefined) {
+        node.takeBack();
+      }
     }
 
-    const index = before === null ? this.childNodes.length : this.childNodes.indexOf(before);
-    this.childNodes.splice(index, 0, node);
+    let index: number;
+    if (before === null) {
+      index = this.childNodes.length;
+      this.childNodes.push(node);
+    } else {
+      index = this.childNodes.indexOf(before);
+      this.childNodes.splice(index, 0, node);
+    }
     node.parentNode = this;
     treeChanges?.children(this, [node], [], this.childNodes[index - 1] ?? null, before);
     withinChanged();
@@ -1002,8 +1063,14 @@ export class NativeNode extends TagMembers {
     if (hasPiles()) {
       levelsArrived(node, isMoved);
     }
-    if (unplaced.size > 0 && this.isConnected) {
-      node.sizesArrived();
+    if (node.hasUnplacedSize) {
+      if (this.isConnected) {
+        node.sizesArrived();
+      } else {
+        for (let around: NativeNode | null = this; around !== null && !around.hasUnplacedSize; around = around.parentNode) {
+          around.hasUnplacedSize = true;
+        }
+      }
     }
     if (node.picture !== undefined || node.holdsImages) {
       for (let around: NativeNode | null = this; around !== null && !around.holdsImages; around = around.parentNode) {
@@ -1133,8 +1200,28 @@ export class NativeNode extends TagMembers {
    */
   private putAway(isKept = false): boolean {
     if (this.away === undefined) {
-      const elements = new Set([this.element, this.outerElement, this.flow?.inner].filter((element) => element !== undefined));
-      this.away = [...elements].map((element) => ({ element, all: silence(element) }));
+      const el = this.element;
+      const outer = this.outerElement;
+      const inner = this.flow?.inner;
+      if (el === undefined && outer === undefined && inner === undefined) {
+        this.away = EMPTY_AWAY;
+      } else if (el !== undefined && (outer === undefined || outer === el) && inner === undefined) {
+        const all = silence(el);
+        this.away = all.length === 0 ? EMPTY_AWAY : [{ element: el, all }];
+      } else {
+        const seen = new Set<ElementRef>();
+        if (el !== undefined) seen.add(el);
+        if (outer !== undefined) seen.add(outer);
+        if (inner !== undefined) seen.add(inner);
+        const list: { readonly element: ElementRef; readonly all: readonly Listening[] }[] = [];
+        for (const element of seen) {
+          const all = silence(element);
+          if (all.length > 0) {
+            list.push({ element, all });
+          }
+        }
+        this.away = list.length === 0 ? EMPTY_AWAY : list;
+      }
     }
     if (this.typing === 'here') {
       setActiveElement(null);
@@ -1150,8 +1237,9 @@ export class NativeNode extends TagMembers {
       noteFixed(this, false);
     }
     let holdsHung = false;
-    for (const child of this.shownNodes) {
-      holdsHung = child.putAway(isKept) || holdsHung;
+    const shown = this.shownNodes;
+    for (let i = 0; i < shown.length; i++) {
+      holdsHung = shown[i]!.putAway(isKept) || holdsHung;
     }
     if (this.element !== undefined && this.isHungElsewhere()) {
       holdsHung = true;
@@ -1159,6 +1247,7 @@ export class NativeNode extends TagMembers {
         // On desktop Lynx (Lynxtron), removing an ancestor can leave a deep `z-index` descendant
         // painted on screen unless the `z-index` element itself is hidden as it leaves.
         showOwnStyle(this.element, HIDDEN);
+        this.shownInlineStyle = HIDDEN;
         this.hiddenAsItLeft = true;
       }
     }
@@ -1170,11 +1259,17 @@ export class NativeNode extends TagMembers {
    * one, which gets a `z-index` (`raiseSticky`, `src/css/css-layers.ts`), and one in the window.
    */
   private isHungElsewhere(): boolean {
-    const { zIndex, fixed, sticky } = hintsAt(this);
-    if (zIndex === true || (isPhone() && (fixed === true || sticky === true))) {
-      return true;
+    const classes = this.allClasses !== '' ? this.allClasses : this.shownClasses;
+    if (mayHangElsewhere(classes)) {
+      const { zIndex, fixed, sticky } = hintsAt(this);
+      if (zIndex === true || (isPhone() && (fixed === true || sticky === true))) {
+        return true;
+      }
     }
-    const own = this.getAttribute('style') ?? '';
+    const own = this.attributes.get('style');
+    if (own === undefined || own === '') {
+      return false;
+    }
     return saidIn(own, 'z-index') !== undefined || (isPhone() && /^(?:fixed|sticky)$/.test(saidIn(own, 'position') ?? ''));
   }
 
@@ -1232,6 +1327,7 @@ export class NativeNode extends TagMembers {
   private showAgain(): void {
     if (this.hiddenAsItLeft) {
       this.hiddenAsItLeft = false;
+      this.shownInlineStyle = HIDDEN;
       this.showStyle();
     }
   }
@@ -1297,12 +1393,30 @@ export class NativeNode extends TagMembers {
     this.workOut(asked);
   }
 
+  /** Batch-apply static attributes on a freshly created template node (`native-markup.ts`, `innerHTML`). */
+  applyInitialAttributes(pairs: readonly (string | number)[]): void {
+    const map = new Map<string, string>();
+    for (let i = 0; i < pairs.length; i += 2) {
+      map.set(pairs[i] as string, String(pairs[i + 1]));
+    }
+    this.attributes = map;
+    if (this.element === undefined || this.kind === undefined) {
+      return;
+    }
+    const classes = (hasTagClass(this.localName) ? CLASSES : 0) | (this.localName in TAG_ROLES ? DESCRIPTION : 0);
+    if (this.localName === 'input' && map.has('type')) {
+      this.applyAttributes(classes | this.meaningOf('type'), 'type');
+    } else {
+      this.applyAttributes(classes);
+    }
+  }
+
   /** The same for the copy of a template's element, whose classes wait for this. */
   private applyCopiedAttributes(): void {
     if (this.element === undefined || this.kind === undefined) {
       return;
     }
-    const classes = hasTagClass(this.localName) ? CLASSES : 0;
+    const classes = (hasTagClass(this.localName) ? CLASSES : 0) | (this.localName in TAG_ROLES ? DESCRIPTION : 0);
     if (this.localName === 'input' && this.attributes.has('type')) {
       // It may make it another Lynx element, which takes the other attributes with it.
       this.applyAttributes(classes | this.meaningOf('type'), 'type');
@@ -1428,7 +1542,24 @@ export class NativeNode extends TagMembers {
 
   /** This element's own `style`, in Lynx's words as far as those are the same wherever it stands. */
   ownStyle(): string {
-    return withEaseInStyle(withSidesNamed(withLimitsLifted(withGrowingField(withColorVariable(withSafeAreaVariables(plainWideColors(this.getAttribute('style') ?? '')))))));
+    const own = this.attributes.get('style');
+    if (own === undefined || own === '') {
+      return '';
+    }
+    // Styles without safe-area env() or color/currentColor are pure functions of `own`.
+    if (!own.includes('safe-area-inset') && !own.includes('olor')) {
+      const cached = ownStyleCache.get(own);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const computed = withEaseInStyle(withSidesNamed(withLimitsLifted(withGrowingField(plainWideColors(own)))));
+      if (ownStyleCache.size >= 128) {
+        ownStyleCache.clear();
+      }
+      ownStyleCache.set(own, computed);
+      return computed;
+    }
+    return withEaseInStyle(withSidesNamed(withLimitsLifted(withGrowingField(withColorVariable(withSafeAreaVariables(plainWideColors(own)))))));
   }
 
   /** Give the Lynx element this node's own inline styles, with those its element and its layout add to them, and no others. */
@@ -1527,7 +1658,8 @@ export class NativeNode extends TagMembers {
     }
     if (frame?.showStyle !== undefined) {
       frame.showStyle(style);
-    } else {
+    } else if (style !== this.shownInlineStyle) {
+      this.shownInlineStyle = style;
       showOwnStyle(this.element!, style);
     }
   }
@@ -1730,10 +1862,19 @@ export class NativeNode extends TagMembers {
       classes.push('aw-piece');
     }
     // An app has a dozen such rules, and an element hardly ever an attribute one of them asks for.
-    if ([...this.attributes.keys()].some(selectsAttribute)) {
-      for (const asked of selectedAttributes()) {
-        if (attributeFits(asked, this.getAttribute(asked.name))) {
-          classes.push(asked.className);
+    if (hasSelectedAttributes() && this.attributes.size > 0) {
+      let hasSelected = false;
+      for (const name of this.attributes.keys()) {
+        if (selectsAttribute(name)) {
+          hasSelected = true;
+          break;
+        }
+      }
+      if (hasSelected) {
+        for (const asked of selectedAttributes()) {
+          if (attributeFits(asked, this.getAttribute(asked.name))) {
+            classes.push(asked.className);
+          }
         }
       }
     }
@@ -1808,7 +1949,7 @@ export class NativeNode extends TagMembers {
     this.sizeMayCount();
     watchHover(this);
     if (hasPiles()) {
-      if (hintsAt(this).zIndex === true) {
+      if (mayHaveZIndex(all) && hintsAt(this).zIndex === true) {
         levelMayDiffer(this);
       }
       if (!this.isLifted && mayLift(all)) {
@@ -1816,8 +1957,10 @@ export class NativeNode extends TagMembers {
       }
     }
     if (this.generatedAs === undefined && (this.flow !== undefined || this.field?.isToggle === true)) {
-      this.generate('before');
-      this.generate('after');
+      if (this.generated.size > 0 || mayGenerate(all) || this.localName === 'summary') {
+        this.generate('before');
+        this.generate('after');
+      }
       // Which one an item has is its list's to say, and how it looks goes by the item's classes.
       this.generated.get('marker')?.applyClasses();
     }
@@ -1853,31 +1996,35 @@ export class NativeNode extends TagMembers {
 
   /** Its styles may go by its size now: a `clip-path`, or those of the elements in it (`@container`). Once it is in its place. */
   private sizeMayCount(): void {
-    if (hasClips() || hasFullCorners() || askedContainers().length > 0) {
-      beforeFlush(() => {
-        if (this.element === undefined) {
-          return;
-        }
-        if (!this.isConnected) {
-          // What stands around it has a say. It is asked again as it comes.
-          unplaced.add(this);
-          return;
-        }
-        keepClip(this);
-        if (hasFullCorners()) {
-          keepCorners(this);
-        }
-        keepContainer(this);
-      });
+    const classes = this.allClasses !== '' ? this.allClasses : this.shownClasses;
+    if (
+      askedContainers().length > 0
+      || this.clip !== undefined
+      || this.roundBox !== undefined
+      || this.sizes !== undefined
+      || mayNeedSizeStyle(classes)
+    ) {
+      sizeChecks.add(this);
+      if (!sizeCheckScheduled) {
+        sizeCheckScheduled = true;
+        beforeFlush(runSizeChecks);
+      }
     }
   }
 
   /** It has come to the page, with all that is in it. */
   private sizesArrived(): void {
+    this.hasUnplacedSize = false;
     if (unplaced.delete(this)) {
       this.sizeMayCount();
     }
-    this.shownNodes.forEach((child) => child.sizesArrived());
+    const shown = this.shownNodes;
+    for (let i = 0; i < shown.length; i++) {
+      const child = shown[i]!;
+      if (child.hasUnplacedSize) {
+        child.sizesArrived();
+      }
+    }
   }
 
   /** Other styles may count for it now: a picture, a film and a field work out what they themselves make of them. */

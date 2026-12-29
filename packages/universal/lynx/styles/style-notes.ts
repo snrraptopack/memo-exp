@@ -26,10 +26,25 @@ interface Said {
   readonly hints: Hints;
   /** Those rules, if some count only within certain elements. */
   readonly byPlace: readonly StyleHint[] | undefined;
+  /** Whether any `byPlace` rule checks `@media`. */
+  readonly hasMedia: boolean;
+  /** Cached hints for a disconnected node (`parentNode === null`) when `!hasMedia`. */
+  detachedHints: Hints | undefined;
+  detachedPageVersion: number;
   /** Cached combined hints for `byPlace`, keyed by the bitmask (or index list) of matching rules. */
   readonly byMask: Map<number | string, Hints> | undefined;
   /** Whether one of them says which way a finger may scroll: `touch-action`. */
   readonly touches: boolean;
+  /** Whether any rule for these classes declares `moves` or `plays`. */
+  readonly hasMoves: boolean;
+  /** Whether any rule for these classes declares `zIndex`. */
+  readonly hasZIndex: boolean;
+  /** Whether any rule for these classes declares `clip`. */
+  readonly hasClip: boolean;
+  /** Whether any rule for these classes declares `corners`. */
+  readonly hasCorners: boolean;
+  /** Whether any rule for these classes declares `zIndex`, `fixed`, or `sticky`. */
+  readonly mayHang: boolean;
   /** The rules for its `::before` and its `::after`, those that weigh more behind the others. */
   readonly generated: readonly GeneratedBox[];
 }
@@ -39,6 +54,7 @@ const NO_NOTES: StyleNotes = { hints: [], colors: [], vars: [], attributes: [], 
 let notes = NO_NOTES;
 /** The page's active `:root` classes (e.g. `aw-at-0` for `[data-theme="dark"]`), for theme variables. */
 let pageClasses: ReadonlySet<string> = new Set();
+let pageClassesVersion = 0;
 
 /** The variables that code sets on the page, `document.documentElement.style.setProperty('--x', …)`. */
 let pageVariables: ReadonlyMap<string, string> = new Map();
@@ -50,6 +66,7 @@ export function setPageVariables(variables: ReadonlyMap<string, string>): void {
 /** Record the page element's active classes so `colorOf` resolves `:root` variables for the current theme. */
 export function setPageClasses(classes: readonly string[]): void {
   pageClasses = new Set(classes);
+  pageClassesVersion += 1;
 }
 
 /**
@@ -82,11 +99,15 @@ let hasTouchAction = false;
 /** Per-flush cache of resolved descendant hints for each visited node (`beginHintsPass` / `endHintsPass`). */
 let hintsPassDepth = 0;
 const nodeHints = new Map<PlacedNode, { readonly classes: string; readonly hints: Hints }>();
+const nodeColors = new Map<PlacedNode, string | undefined>();
+let inheritedWithinSet: ReadonlySet<string> | undefined;
+let inheritedOwnSet: ReadonlySet<string> | undefined;
 
 /** Start caching `hintsOf(node)` across a flush's `settle()` pass so each node walks ancestors at most once. */
 export function beginHintsPass(): void {
   if (hintsPassDepth === 0) {
     nodeHints.clear();
+    nodeColors.clear();
   }
   hintsPassDepth += 1;
 }
@@ -97,6 +118,7 @@ export function endHintsPass(): void {
     hintsPassDepth -= 1;
     if (hintsPassDepth === 0) {
       nodeHints.clear();
+      nodeColors.clear();
     }
   }
 }
@@ -106,10 +128,34 @@ export function invalidateHintsPass(): void {
   if (nodeHints.size > 0) {
     nodeHints.clear();
   }
+  if (nodeColors.size > 0) {
+    nodeColors.clear();
+  }
+}
+
+/** Read or populate the per-flush inherited color cache (active only during a flush pass). */
+export function cachedInheritedColor(node: PlacedNode, compute: () => string | undefined): string | undefined {
+  if (hintsPassDepth === 0) {
+    return compute();
+  }
+  if (nodeColors.has(node)) {
+    return nodeColors.get(node);
+  }
+  const color = compute();
+  nodeColors.set(node, color);
+  return color;
+}
+
+let notesVersion = 0;
+
+/** Monotonic version incremented whenever `setStyleNotes` replaces the page's stylesheet notes. */
+export function styleNotesVersion(): number {
+  return notesVersion;
 }
 
 /** Take the app's notes, before the app mounts. */
 export function setStyleNotes(next: StyleNotes | undefined): void {
+  notesVersion += 1;
   notes = next ?? NO_NOTES;
   known = new Map();
   knownAfter = new Map();
@@ -124,6 +170,9 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   knownAround = new Map();
   differentHints = new Map();
   nodeHints.clear();
+  nodeColors.clear();
+  inheritedWithinSet = notes.inherited === undefined ? undefined : new Set(notes.inherited.within);
+  inheritedOwnSet = notes.inherited === undefined ? undefined : new Set(notes.inherited.own);
   hintRules = new RulesByClass(notes.hints);
   colorRules = new RulesByClass(notes.colors ?? []);
   changesLetters = notes.hints.some(({ letters }) => letters !== undefined && letters !== 'none');
@@ -314,11 +363,39 @@ function readNotes(own: ReadonlySet<string>): Said {
   const rules = hintRules.for(own).sort((one, other) => weightOf(one) - weightOf(other));
   const hasCondition = rules.some(({ under, media }) => under !== undefined || media !== undefined);
   const unconditional = hasCondition ? rules.filter(({ under, media }) => under === undefined && media === undefined) : rules;
+  let touches = false;
+  let hasMoves = false;
+  let hasZIndex = false;
+  let hasClip = false;
+  let hasCorners = false;
+  let mayHang = false;
+  let hasMedia = false;
+  for (let i = 0; i < rules.length; i++) {
+    const rule = rules[i]!;
+    if (rule.media !== undefined) hasMedia = true;
+    if (rule.touch !== undefined) touches = true;
+    if (rule.moves !== undefined || rule.plays !== undefined) hasMoves = true;
+    if (rule.zIndex === true) {
+      hasZIndex = true;
+      mayHang = true;
+    }
+    if (rule.fixed === true || rule.sticky === true) mayHang = true;
+    if (rule.clip !== undefined) hasClip = true;
+    if (rule.corners !== undefined) hasCorners = true;
+  }
   return {
     hints: together(unconditional),
     byPlace: hasCondition ? rules : undefined,
+    hasMedia,
+    detachedHints: undefined,
+    detachedPageVersion: -1,
     byMask: hasCondition ? new Map() : undefined,
-    touches: rules.some(({ touch }) => touch !== undefined),
+    touches,
+    hasMoves,
+    hasZIndex,
+    hasClip,
+    hasCorners,
+    mayHang,
     generated: boxRules.for(own).sort((one, other) => weightOf(one) - weightOf(other)),
   };
 }
@@ -563,6 +640,25 @@ export function stylesTouch(classes: string): boolean {
   return hasTouchAction && classes !== '' && saidOf(classes).touches;
 }
 
+/** Class-only pre-filters: O(1) cached checks that skip `hintsAt` ancestor walks for unrelated elements. */
+export function mayHaveMoves(classes: string): boolean {
+  return movesBeside && classes !== '' && saidOf(classes).hasMoves;
+}
+
+export function mayHaveZIndex(classes: string): boolean {
+  return classes !== '' && saidOf(classes).hasZIndex;
+}
+
+export function mayNeedSizeStyle(classes: string): boolean {
+  if (classes === '') return false;
+  const said = saidOf(classes);
+  return (clipsBySize && said.hasClip) || (fullCorners && said.hasCorners);
+}
+
+export function mayHangElsewhere(classes: string): boolean {
+  return classes !== '' && saidOf(classes).mayHang;
+}
+
 /** Whether some style changes the letters of a text, which most apps have none of. */
 let changesLetters = false;
 
@@ -653,9 +749,20 @@ const importantIn = new WeakMap<Hints, Hints>();
 const withOwn = new WeakMap<Hints, Map<Hints, Hints>>();
 
 function hintsByRules(node: PlacedNode): Hints {
-  const { hints, byPlace, byMask } = saidOf(node.allClasses);
+  const said = saidOf(node.allClasses);
+  const { hints, byPlace, byMask } = said;
   if (byPlace === undefined) {
     return hints;
+  }
+  // A disconnected node has no ancestors: when no rule checks `@media`, its hints depend only on `pageClasses`.
+  if (node.parentNode === null && !said.hasMedia) {
+    if (said.detachedPageVersion === pageClassesVersion && said.detachedHints !== undefined) {
+      return said.detachedHints;
+    }
+    const resolved = resolveByPlace(node, byPlace, byMask!, NO_ANCESTORS);
+    said.detachedHints = resolved;
+    said.detachedPageVersion = pageClassesVersion;
+    return resolved;
   }
   if (hintsPassDepth > 0) {
     const cached = nodeHints.get(node);
@@ -663,50 +770,91 @@ function hintsByRules(node: PlacedNode): Hints {
       return cached.hints;
     }
   }
-  let resolved: Hints;
-  if (byPlace.length <= 30) {
-    let mask = 0;
-    for (let i = 0; i < byPlace.length; i++) {
-      const { under, media } = byPlace[i]!;
-      if ((media === undefined || matchesMedia(media)) && (under === undefined || standsIn(node, under))) {
-        mask |= 1 << i;
-      }
+  // Collect non-null ancestor telling-class sets once instead of walking the ancestor chain per `byPlace` rule.
+  let ancestors: ReadonlySet<string>[] | null = null;
+  for (let around = node.parentNode; around !== null; around = around.parentNode) {
+    let own = tellingCache.get(around.shownClasses);
+    if (own === undefined) {
+      own = tellingOf(around.shownClasses);
     }
-    const existing = byMask!.get(mask);
-    if (existing !== undefined) {
-      resolved = existing;
-    } else {
-      const matched: StyleHint[] = [];
-      for (let i = 0; i < byPlace.length; i++) {
-        if ((mask & (1 << i)) !== 0) {
-          matched.push(byPlace[i]!);
-        }
-      }
-      resolved = together(matched);
-      byMask!.set(mask, resolved);
-    }
-  } else {
-    const matched: StyleHint[] = [];
-    let key = '';
-    for (let i = 0; i < byPlace.length; i++) {
-      const rule = byPlace[i]!;
-      if ((rule.media === undefined || matchesMedia(rule.media)) && (rule.under === undefined || standsIn(node, rule.under))) {
-        matched.push(rule);
-        key += `${i},`;
-      }
-    }
-    const existing = byMask!.get(key);
-    if (existing !== undefined) {
-      resolved = existing;
-    } else {
-      resolved = together(matched);
-      byMask!.set(key, resolved);
+    if (own !== null) {
+      if (ancestors === null) ancestors = [own];
+      else ancestors.push(own);
     }
   }
+  const resolved = resolveByPlace(node, byPlace, byMask!, ancestors ?? NO_ANCESTORS);
   if (hintsPassDepth > 0) {
     nodeHints.set(node, { classes: node.allClasses, hints: resolved });
   }
   return resolved;
+}
+
+const NO_ANCESTORS: readonly ReadonlySet<string>[] = [];
+
+function resolveByPlace(
+  _node: PlacedNode,
+  byPlace: readonly StyleHint[],
+  byMask: Map<number | string, Hints>,
+  ancestors: readonly ReadonlySet<string>[],
+): Hints {
+  if (byPlace.length <= 30) {
+    let mask = 0;
+    for (let i = 0; i < byPlace.length; i++) {
+      const { under, media } = byPlace[i]!;
+      if ((media === undefined || matchesMedia(media)) && (under === undefined || standsInAncestors(ancestors, under))) {
+        mask |= 1 << i;
+      }
+    }
+    const existing = byMask.get(mask);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const matched: StyleHint[] = [];
+    for (let i = 0; i < byPlace.length; i++) {
+      if ((mask & (1 << i)) !== 0) {
+        matched.push(byPlace[i]!);
+      }
+    }
+    const resolved = together(matched);
+    byMask.set(mask, resolved);
+    return resolved;
+  }
+  const matched: StyleHint[] = [];
+  let key = '';
+  for (let i = 0; i < byPlace.length; i++) {
+    const rule = byPlace[i]!;
+    if ((rule.media === undefined || matchesMedia(rule.media)) && (rule.under === undefined || standsInAncestors(ancestors, rule.under))) {
+      matched.push(rule);
+      key += `${i},`;
+    }
+  }
+  const existing = byMask.get(key);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const resolved = together(matched);
+  byMask.set(key, resolved);
+  return resolved;
+}
+
+/** Match `under` against pre-collected ancestor telling-class sets (nearest first). */
+function standsInAncestors(ancestors: readonly ReadonlySet<string>[], under: readonly (readonly string[])[]): boolean {
+  let left = under.length;
+  for (let a = 0; a < ancestors.length && left > 0; a++) {
+    const own = ancestors[a]!;
+    const needed = under[left - 1]!;
+    let matches = true;
+    for (let i = 0; i < needed.length; i++) {
+      if (!own.has(needed[i]!)) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      left -= 1;
+    }
+  }
+  return left === 0 || (left === 1 && under[0]!.every((name) => pageClasses.has(name)));
 }
 
 /** Whether `node` stands in elements with these classes, the last of them the nearest. */
@@ -758,6 +906,11 @@ export function tellsThoseWithin(before: string, now: string): boolean {
   return false;
 }
 
+/** Whether any generated-box rule (`::before`/`::after`) can match `classes`. */
+export function mayGenerate(classes: string): boolean {
+  return notes.generated.length > 0 && classes !== '' && saidOf(classes).generated.length > 0;
+}
+
 /** What the CSS puts in an element by itself: the content of its `::before` or its `::after`. */
 export function generatedIn(node: PlacedNode, place: GeneratedPlace): NonNullable<GeneratedBox['content']> | undefined {
   return notes.generated.length === 0 ? undefined : saidOf(node.allClasses).generated.findLast((box) => (
@@ -790,16 +943,39 @@ export function classesForThoseWithin(classes: string): string {
  * color or a font of its own by that, or one to what is in it (`inherited.ts`). Undefined where neither may be.
  */
 export function reachOfInherited(before: string, now: string): Reach | undefined {
-  const { inherited } = notes;
-  if (inherited === undefined) {
+  if (inheritedWithinSet === undefined || before === now) {
     return undefined;
   }
-  const [old, next] = [before.split(' '), now.split(' ')];
-  const changed = [...next.filter((name) => !old.includes(name)), ...old.filter((name) => !next.includes(name))];
-  if (changed.some((name) => inherited.within.includes(name))) {
-    return 'all in it';
+  if (before === '') {
+    let own = false;
+    const next = now.split(' ');
+    for (let i = 0; i < next.length; i++) {
+      const name = next[i]!;
+      if (inheritedWithinSet.has(name)) return 'all in it';
+      if (inheritedOwnSet!.has(name)) own = true;
+    }
+    return own ? 'itself' : undefined;
   }
-  return changed.some((name) => inherited.own.includes(name)) ? 'itself' : undefined;
+  const old = before.split(' ');
+  const next = now.split(' ');
+  const oldSet = new Set(old);
+  const nextSet = new Set(next);
+  let own = false;
+  for (let i = 0; i < next.length; i++) {
+    const name = next[i]!;
+    if (!oldSet.has(name)) {
+      if (inheritedWithinSet.has(name)) return 'all in it';
+      if (inheritedOwnSet!.has(name)) own = true;
+    }
+  }
+  for (let i = 0; i < old.length; i++) {
+    const name = old[i]!;
+    if (!nextSet.has(name)) {
+      if (inheritedWithinSet.has(name)) return 'all in it';
+      if (inheritedOwnSet!.has(name)) own = true;
+    }
+  }
+  return own ? 'itself' : undefined;
 }
 
 /** The classes of the page itself that count for those in it (`classesForThoseWithin`): `dark` on `<html>`. */
@@ -919,6 +1095,10 @@ export function attributeFits({ value, by }: StyleNotes['attributes'][number], i
       // An empty text begins every other one, and still is none to look for.
       return value !== '' && (by === '^=' ? is.startsWith(value) : by === '$=' ? is.endsWith(value) : is.includes(value));
   }
+}
+
+export function hasSelectedAttributes(): boolean {
+  return attributeNames.size > 0;
 }
 
 export function selectsAttribute(name: string): boolean {

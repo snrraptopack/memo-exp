@@ -62,11 +62,18 @@ const DOUBLE_CLICK = 300;
 
 // ---- Listening -----------------------------------------------------------------------------------
 
+const NOOP = (): void => {};
+const NO_HEARD: readonly HeardEvent[] = [];
+const EMPTY_OPTIONS: { readonly bind_type?: number } = {};
+const CATCH_OPTIONS: { readonly bind_type?: number } = { bind_type: BUBBLE_CATCH };
+const phoneHeard = new WeakMap<NativeEventSource, Map<string, readonly HeardEvent[]>>();
+const desktopHeard = new WeakMap<NativeEventSource, Map<string, readonly HeardEvent[]>>();
+
 export function addListener(node: NativeNode, event: string, listener: Listener, capture = false): void {
   let binding = node.events.get(event);
   if (binding === undefined && (node.isLogicalElement || (HTML_TAGS.has(node.localName) && node.kind?.events[event] === undefined))) {
     // One the page sends itself (`change`, `submit`, a menu's `select`), or one a phone never does (`mouseenter`, `drop`).
-    binding = { listeners: new Set(), native: () => {}, heard: [] };
+    binding = { listeners: new Set(), native: NOOP, heard: NO_HEARD };
     node.events = withEntry(node.events, event, binding);
   }
   binding ??= bind(node, event);
@@ -108,21 +115,33 @@ export function listenFor(element: ElementRef, { native, heard }: EventBinding):
 }
 
 /** The Lynx events behind one of Auwla's, on this device. */
-function heardFor(event: string, { native, mouse, bubbles }: NativeEventSource): HeardEvent[] {
+function heardFor(event: string, source: NativeEventSource): readonly HeardEvent[] {
+  const phone = isPhone();
+  const cache = phone ? phoneHeard : desktopHeard;
+  let byEvent = cache.get(source);
+  if (byEvent === undefined) {
+    byEvent = new Map();
+    cache.set(source, byEvent);
+  }
+  const cached = byEvent.get(event);
+  if (cached !== undefined) {
+    return cached;
+  }
   const heard: HeardEvent[] = [];
-  if (native !== '') {
+  if (source.native !== '') {
     // A bubbling event is caught at the element, so Lynx does not deliver it to an ancestor too: the ancestors'
     // handlers run from `deliver`, in order. For a tap that is not enough (`isHeardCloser`).
-    heard.push({ name: native, options: bubbles === true ? { bind_type: BUBBLE_CATCH } : {} });
+    heard.push({ name: source.native, options: source.bubbles === true ? CATCH_OPTIONS : EMPTY_OPTIONS });
   }
   if (isMove(event)) {
     // For the last move (`last-move.ts`). An ancestor may listen for the lift itself, so it is not caught.
-    heard.push({ name: 'touchend', options: {} });
+    heard.push({ name: 'touchend', options: EMPTY_OPTIONS });
   }
-  if (mouse !== undefined && !isPhone()) {
+  if (source.mouse !== undefined && !phone) {
     // Several of Auwla's are made from one of these, and an ancestor may listen for another of them: none is caught.
-    heard.push({ name: mouse, options: {} });
+    heard.push({ name: source.mouse, options: EMPTY_OPTIONS });
   }
+  byEvent.set(event, heard);
   return heard;
 }
 
@@ -134,17 +153,22 @@ export function bind(node: NativeNode, event: string): EventBinding {
   }
 
   const listeners = new Set<Listener>();
-  const tell = (lynxEvent: ElementEvent) => hear(node, event, source, listeners, lynxEvent);
-  const native = (lynxEvent: ElementEvent) => {
-    if (event === 'scroll' && !scrollingOf(node).keep(lynxEvent)) {
-      return;
+  const isScroll = event === 'scroll';
+  const whileDrawing = isSentWhileDrawing(event);
+  const native = isScroll
+    ? (lynxEvent: ElementEvent) => {
+      if (!scrollingOf(node).keep(lynxEvent)) {
+        return;
+      }
+      if (whileDrawing) {
+        afterDrawing(listeners, () => hear(node, event, source, listeners, lynxEvent));
+      } else {
+        hear(node, event, source, listeners, lynxEvent);
+      }
     }
-    if (isSentWhileDrawing(event)) {
-      afterDrawing(listeners, () => tell(lynxEvent));
-    } else {
-      tell(lynxEvent);
-    }
-  };
+    : whileDrawing
+      ? (lynxEvent: ElementEvent) => afterDrawing(listeners, () => hear(node, event, source, listeners, lynxEvent))
+      : (lynxEvent: ElementEvent) => hear(node, event, source, listeners, lynxEvent);
 
   const binding = { listeners, native, heard: heardFor(event, source) };
   listenFor(node.element, binding);

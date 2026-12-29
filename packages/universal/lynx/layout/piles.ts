@@ -58,16 +58,46 @@ export function levelMayDiffer(node: NativeNode): void {
 
 /** `node` was put in something. `isMoved` is for one that stood elsewhere on the page, and is told of by nothing else. */
 export function levelsArrived(node: NativeNode, isMoved: boolean): void {
-  if (!isMoved && numberApart === 0) {
+  if (!isMoved && !node.hasApartLevel) {
     return;
   }
+  if (node.hasApartLevel) {
+    if (node.isConnected) {
+      collectApartLevels(node);
+    } else {
+      for (let around = node.parentNode; around !== null && !around.hasApartLevel; around = around.parentNode) {
+        around.hasApartLevel = true;
+      }
+    }
+  }
+  if (isMoved) {
+    collectMovedLevels(node);
+  }
+}
+
+function collectApartLevels(node: NativeNode): void {
+  node.hasApartLevel = false;
   if (apart.delete(node)) {
     numberApart--;
     levelMayDiffer(node);
-  } else if (isMoved && node.nodeType === ELEMENT && levelOf(node) !== undefined) {
+  }
+  const children = node.childNodes;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]!;
+    if (child.hasApartLevel) {
+      collectApartLevels(child);
+    }
+  }
+}
+
+function collectMovedLevels(node: NativeNode): void {
+  if (node.nodeType === ELEMENT && levelOf(node) !== undefined) {
     levelMayDiffer(node);
   }
-  node.childNodes.forEach((child) => levelsArrived(child, isMoved));
+  const children = node.childNodes;
+  for (let i = 0; i < children.length; i++) {
+    collectMovedLevels(children[i]!);
+  }
 }
 
 /** Tell the boxes around `node` of its level. Whether it has one. */
@@ -79,6 +109,9 @@ function tellThoseAround(node: NativeNode): boolean {
   if (!node.isConnected && !apart.has(node)) {
     apart.add(node);
     numberApart++;
+    for (let around: NativeNode | null = node; around !== null && !around.hasApartLevel; around = around.parentNode) {
+      around.hasApartLevel = true;
+    }
   }
   for (const box of layersAround(node)) {
     levelsIn.set(box, (levelsIn.get(box) ?? new Set()).add(level));

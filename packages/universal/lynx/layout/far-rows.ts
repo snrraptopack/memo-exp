@@ -54,7 +54,8 @@ const FEW_NEW = 12;
 /** How many windows of rows are kept ready below what is seen, and above it. */
 const READY = 1.5;
 
-/** How long making rows may take in one frame, in milliseconds: ahead of the reader, and where they see the empty box. */
+/** How long making rows may take in one frame, in milliseconds: initial look, ahead of the reader, and where they see the empty box. */
+const FIRST_LOOK_MS = 180;
 const AHEAD = 8;
 const IN_SIGHT = 40;
 
@@ -100,9 +101,10 @@ export class FarRows implements ListWindow {
   private gaps: readonly FarGap[] = [];
   /** Those that have one: the first nodes of rows, and the text that ends the list. */
   private holders: readonly NativeNode[] = [];
-  /** Whether the list had no rows as the pass began, and how many it has made since. */
+  /** Whether the list had no rows as the pass began, how many it has made since, and when the mount started. */
   private isNew = false;
   private made = 0;
+  private mountStarted = 0;
   /** Whether a pass is going on, or rows are being made. */
   private isBusy = false;
   /** Whether `look` is at work: what it flushes has it called again. */
@@ -135,6 +137,7 @@ export class FarRows implements ListWindow {
     const hadEnd = this.to === this.count;
     this.count = count;
     this.made = 0;
+    this.mountStarted = Date.now();
     this.isNew = at === null || had === 0;
     if (at === null || had === 0) {
       this.from = 0;
@@ -171,9 +174,10 @@ export class FarRows implements ListWindow {
         room = SCREENFUL;
       });
     }
-    // One without texts, such as a picture, takes room as well.
-    room -= Math.max(1, wordsIn(row));
-    if (room > 0 || this.made < 2 || this.count <= SHORT) {
+    // One without texts, such as a picture, or a rich multi-element card/message takes room as well.
+    room -= rowWeight(row);
+    const overBudget = this.made >= 4 && this.mountStarted > 0 && Date.now() - this.mountStarted >= FIRST_LOOK_MS;
+    if ((!overBudget && room > 0) || this.made < 2 || this.count <= SHORT) {
       return false;
     }
     this.atFirst = this.made;
@@ -182,6 +186,13 @@ export class FarRows implements ListWindow {
   }
 
   shown(first: PageNode | null, gaps: readonly RowGap[]): void {
+    if (this.made > 0 && this.mountStarted > 0) {
+      const elapsed = Date.now() - this.mountStarted;
+      if (elapsed > 0) {
+        this.rowTime = Math.max(0.25, elapsed / this.made);
+      }
+      this.mountStarted = 0;
+    }
     this.isBusy = false;
     this.isNew = false;
     this.passes += 1;
@@ -526,8 +537,31 @@ function setHeight(gap: FarGap, height: number): void {
   }
 }
 
-function wordsIn(node: NativeNode): number {
-  return node.nodeType === TEXT ? (node.data === '' ? 0 : 1) : node.childNodes.reduce((sum, child) => sum + wordsIn(child), 0);
+/**
+ * How much of a first screenful `node` fills: at least 1, its non-empty text nodes, or
+ * a fraction of its element count so rich cards/messages (many elements, few texts) don't
+ * mount several screens' worth of rows in the first synchronous frame.
+ */
+function rowWeight(node: NativeNode): number {
+  let words = 0;
+  let elements = 0;
+  const count = (cur: NativeNode): void => {
+    if (cur.nodeType === TEXT) {
+      if (cur.data !== '') {
+        words += 1;
+      }
+      return;
+    }
+    if (cur.nodeType === ELEMENT) {
+      elements += 1;
+    }
+    const kids = cur.childNodes;
+    for (let i = 0; i < kids.length; i++) {
+      count(kids[i]!);
+    }
+  };
+  count(node);
+  return Math.max(1, words, Math.ceil(elements / 3));
 }
 
 function leavePartial(list: FarRows): void {

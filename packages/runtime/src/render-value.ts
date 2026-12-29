@@ -35,6 +35,8 @@ export interface RenderEntry {
 }
 export interface RenderProgram {
   mount(values: readonly unknown[], owner: RenderOwner): RenderEntry;
+  /** True when `mount()` always returns one fixed boundary node (or a root conditional owning its anchors). */
+  readonly bounded?: boolean;
   /** A server program's row as its values, when its sites allow (`PrintedProgram`). */
   readonly print?: PrintedProgram;
   /** A server program's printer for a page written as text (`text-view.ts`). */
@@ -130,12 +132,12 @@ export function createPresentationValue(show: () => unknown, retain = false): ob
 }
 
 /** Creating JSX evaluates its inputs now; DOM is owned independently by each slot. */
-export function createRenderValue(program: RenderProgram, values: readonly unknown[], key?: unknown, bounded = false): object {
+export function createRenderValue(program: RenderProgram, values: readonly unknown[], key?: unknown, bounded = program.bounded === true): object {
   return new RenderValue({ program, values, key, bounded, verifiedAt: undefined });
 }
 
 /** Select the key from captures that have already evaluated in source order. */
-export function createKeyedRenderValue(program: RenderProgram, values: readonly unknown[], keyIndex: number, bounded = false): object {
+export function createKeyedRenderValue(program: RenderProgram, values: readonly unknown[], keyIndex: number, bounded = program.bounded === true): object {
   return createRenderValue(program, values, values[keyIndex], bounded);
 }
 

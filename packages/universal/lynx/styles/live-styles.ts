@@ -22,7 +22,7 @@ import { variablesIn } from '../tree/native-style';
 import type { NativeNode } from '../tree/native-tree';
 import { workOutStylesBy, type LiveStyle } from './live-hook';
 import { NAMES_MOVES, movesIn, withoutMoves, withOwnMoves } from './own-moves';
-import { hintsAt, movingVariables, stylesMove, sumsFor, valueAt, type PlacedNode } from './style-notes';
+import { hintsAt, mayHaveMoves, movingVariables, stylesMove, sumsFor, valueAt, type PlacedNode } from './style-notes';
 
 /** What writes the gradients. It is only in the pages of apps that have some it is for. */
 interface GradientWriter {
@@ -43,8 +43,7 @@ export function drawGradientsBy(writer: GradientWriter): void {
 let live = new Set<NativeNode>();
 /** Those to be worked out before the next flush, once all are where they belong. */
 let waiting = new Set<NativeNode>();
-/** Whether some were not on the page then, and wait to be put there. */
-let isAnyApart = false;
+/** Those that were not on the page when `settle` ran, and wait to be connected. */
 const apart = new WeakSet<NativeNode>();
 
 /** The declarations of a `style`, with what stands around each. */
@@ -64,6 +63,10 @@ function isLive(node: NativeNode, style: string): boolean {
 }
 
 function movesOfRules(node: NativeNode): { readonly group: number; readonly said: Moves; readonly plays?: true } | undefined {
+  const classes = node.allClasses !== '' ? node.allClasses : node.shownClasses;
+  if (!mayHaveMoves(classes)) {
+    return undefined;
+  }
   const { moves, plays } = hintsAt(node);
   if (plays === undefined || (moves === undefined && plays === true)) {
     return moves;
@@ -98,12 +101,19 @@ function wait(node: NativeNode): void {
 
 function settle(node: NativeNode): void {
   if (!node.isConnected) {
-    isAnyApart = true;
     apart.add(node);
+    for (let around: NativeNode | null = node; around !== null && !around.hasApartLive; around = around.parentNode) {
+      around.hasApartLive = true;
+    }
     return;
   }
   live.add(node);
-  node.live ??= { shown: '', moved: new Map() };
+  if (node.live === undefined) {
+    node.live = { shown: '', moved: new Map() };
+    for (let around: NativeNode | null = node; around !== null && !around.hasLiveDescendant; around = around.parentNode) {
+      around.hasLiveDescendant = true;
+    }
+  }
   const before = node.live.shown;
   if (liveStyle(node, node.ownStyle()) !== before) {
     node.showStyle();
@@ -111,14 +121,50 @@ function settle(node: NativeNode): void {
 }
 
 function liveStylesArrived(node: NativeNode, isMoved: boolean): void {
-  if (!isAnyApart && !isMoved) {
-    return;
+  if (node.hasApartLive) {
+    if (node.isConnected) {
+      collectApartLive(node);
+    } else {
+      for (let around = node.parentNode; around !== null && !around.hasApartLive; around = around.parentNode) {
+        around.hasApartLive = true;
+      }
+    }
   }
-  // What stands around one that moved is another now. Nothing else tells of it, as it never left the page.
-  if (apart.delete(node) || (isMoved && node.live !== undefined)) {
+  if (node.hasLiveDescendant) {
+    for (let around = node.parentNode; around !== null && !around.hasLiveDescendant; around = around.parentNode) {
+      around.hasLiveDescendant = true;
+    }
+    if (isMoved) {
+      collectMovedLive(node);
+    }
+  }
+}
+
+function collectApartLive(node: NativeNode): void {
+  node.hasApartLive = false;
+  if (apart.delete(node)) {
     wait(node);
   }
-  node.childNodes.forEach((child) => liveStylesArrived(child, isMoved));
+  const children = node.childNodes;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]!;
+    if (child.hasApartLive) {
+      collectApartLive(child);
+    }
+  }
+}
+
+function collectMovedLive(node: NativeNode): void {
+  if (node.live !== undefined) {
+    wait(node);
+  }
+  const children = node.childNodes;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]!;
+    if (child.hasLiveDescendant) {
+      collectMovedLive(child);
+    }
+  }
 }
 
 function liveStyleLeft(node: NativeNode): void {

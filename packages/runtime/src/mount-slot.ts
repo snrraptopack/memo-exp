@@ -24,6 +24,7 @@ export function mountSlot(text: Text, value: unknown, owner: RenderOwner, indexe
 /** A stateless single-root browser RenderProgram that only clones its cached template. */
 export function staticProgram(template: TemplateCache, namespace?: 'html' | 'svg'): RenderProgram {
   return {
+    bounded: true,
     mount(_values, owner) {
       return { nodes: [cloneTemplate(template, namespace ?? owner.namespace)], update: noop, dispose: noop };
     },

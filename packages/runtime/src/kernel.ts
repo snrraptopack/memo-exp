@@ -331,7 +331,9 @@ export function runInApplicationRuntime<T>(
   const prevSync = syncRuntime;
   const invoke = () => {
     activeRuntime = runtime;
-    if (prevSync !== null) syncRuntime = runtime;
+    // Pin `syncRuntime` for the synchronous body so hot reads (`getActiveApplicationRuntime`)
+    // skip `applicationScope.getStore()` until `fn()` returns or suspends at its first `await`.
+    if (applicationScope !== undefined || prevSync !== null) syncRuntime = runtime;
     try {
       return fn();
     } finally {

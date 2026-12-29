@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import { installListWindows, type ListWindow, type RowGap } from '../src/list-window';
-import { createIndexedValueSlot, createRenderValue, type RenderProgram } from '../src/render-value';
+import { createIndexedValueSlot, createKeyedRenderValue, createRenderValue, type RenderProgram } from '../src/render-value';
 import { createRowList } from '../src/row-list';
 
 const document = new Window().document as unknown as Document;
@@ -238,6 +238,31 @@ it('waits for the pass that is to come when the array was written in place', () 
   list.show(all);
   expect(shown(list)).toBe('0 1 2');
   list.dispose();
+});
+
+it('windows stored rows when bounded is set on the RenderProgram itself', () => {
+  const root = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  root.append(anchor);
+  const slot = createIndexedValueSlot(anchor, owner);
+  const program: RenderProgram = {
+    bounded: true,
+    mount([, label]) {
+      const node = document.createElement('li');
+      node.textContent = String(label);
+      return {
+        nodes: [node],
+        update([, next]) { node.textContent = String(next); },
+        dispose() {},
+      };
+    },
+  };
+  slot.write(items(0, 10).map((item) => createKeyedRenderValue(program, [item.id, item.label], 0)));
+  expect([...root.children].map((c) => c.textContent).join(' ')).toBe('0 1 2');
+  expect(view.gaps.map(({ from, count }) => [from, count])).toEqual([[3, 7]]);
+  view.go(0, 5);
+  expect([...root.children].map((c) => c.textContent).join(' ')).toBe('0 1 2 3 4');
+  slot.dispose();
 });
 
 for (const [name, open] of [['compiled rows', compiled], ['stored rows', stored]] as const) {

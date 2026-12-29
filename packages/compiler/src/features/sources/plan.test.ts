@@ -374,6 +374,20 @@ describe("a suspension's inputs", () => {
     }
   });
 
+  it('marks single-element stored row programs bounded so list windowing engages with data sources', () => {
+    const code = compileModules({
+      './App.tsx': `
+        import { $fetch } from '@auwla/data';
+        export function App() {
+          const items = $fetch<Array<{ id: string; text: string }>>('/items');
+          return <ul>{items.map((item) => <li key={item.id}>{item.text}</li>)}</ul>;
+        }
+      `,
+    })['./App.tsx']!;
+    expect(code).toContain('bounded: true');
+    expect(code).toContain('createKeyedRenderValue(');
+  });
+
   it('tells a call that may replace a value from one that may only change it', () => {
     const code = compileModules({
       './App.tsx': `

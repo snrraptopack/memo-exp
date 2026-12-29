@@ -433,3 +433,44 @@ it('says what a scroller is as tall as before it is one', () => {
   expect(box.scrollHeight).toBe(0);
   expect(scrollingOf(box)).toBeDefined();
 });
+
+it('weights multi-element rows so rich cards do not over-mount on the first frame', () => {
+  const box = element('ul', 'box', view);
+  const place = nativeRuntimeDocument.createTextNode('') as unknown as Node;
+  box.appendChild(place);
+  const list = createRowList(place as never, owner, (item) => (item as Item).id, (item) => {
+    const node = NativeNode.element('li', 1);
+    node.setAttribute('id', `row-${(item as Item).id}`);
+    // 18 nested elements with only 2 text nodes, mirroring a rich message bubble.
+    for (let i = 0; i < 16; i += 1) {
+      element('span', '', node);
+    }
+    element('p', '', node).appendChild(nativeText((item as Item).words));
+    element('span', '', node).appendChild(nativeText('12:00'));
+    return { node: node as never, update() {}, dispose() {} };
+  });
+  lists.push(list);
+  list.map(items(0, 120));
+  flushPage();
+  // Weight ceil(19/3) = 7 -> SCREENFUL (60) stops well below the 30 rows words-only would mount.
+  expect(made(box).length).toBeGreaterThanOrEqual(8);
+  expect(made(box).length).toBeLessThanOrEqual(15);
+});
+
+it('caps the first synchronous batch when heavy rows exceed the first-look time budget', () => {
+  let now = 1000;
+  clock.mockImplementation(() => now);
+  const box = element('ul', 'box', view);
+  const place = nativeRuntimeDocument.createTextNode('') as unknown as Node;
+  box.appendChild(place);
+  const list = createRowList(place as never, owner, (item) => (item as Item).id, (item) => {
+    now += 60;
+    const node = rowNode(item as Item);
+    return { node: node as never, update() {}, dispose() {} };
+  });
+  lists.push(list);
+  list.map(items(0, 120));
+  expect(made(box).length).toBe(4);
+  flushPage();
+  expect(made(box).length).toBeLessThanOrEqual(8);
+});

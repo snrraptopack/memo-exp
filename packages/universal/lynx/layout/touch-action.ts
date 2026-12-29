@@ -16,8 +16,12 @@ import type { NativeNode } from '../tree/native-tree';
 let waiting = new Set<NativeNode>();
 
 /** `node` has other classes, stands in something else, or has another `style` of its own: it may say another thing now. */
-export function touchActionChanged(node: NativeNode, own = node.getAttribute('style')): void {
-  if (!isAndroid() || !(stylesTouch(node.shownClasses) || own?.includes('touch-action') === true || node.touchAction !== undefined)) {
+export function touchActionChanged(node: NativeNode, own?: string | null): void {
+  if (!isAndroid()) {
+    return;
+  }
+  const style = own === undefined ? node.getAttribute('style') : own;
+  if (!(stylesTouch(node.shownClasses) || style?.includes('touch-action') === true || node.touchAction !== undefined)) {
     return;
   }
   if (waiting.size === 0) {

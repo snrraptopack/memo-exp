@@ -226,6 +226,9 @@ export class Flow implements GrowingBox {
   classesChanged(): void {
     this.node.apart?.putAnew();
     this.apart.forEach((child) => child.apart?.putAnew());
+    if (this.changed && this.isAllTouched && this.node.parentNode === null) {
+      return;
+    }
     if (hintsOf(this.node) !== this.hints) {
       this.update();
       this.node.parentNode?.flow?.update(this.node);
@@ -348,9 +351,25 @@ export class Flow implements GrowingBox {
     }
     this.markItems();
     const childNodes = unfolded(this.node);
-    const hasWords = childNodes.some((child) => child.nodeType === TEXT && child.data !== '');
-    const shown = childNodes.filter((child) => child.outerElement !== undefined && child.nodeType !== TEXT);
-    this.markPlaces(shown.filter((child) => !child.isGenerated), childNodes);
+    let hasWords = false;
+    const shown: NativeNode[] = [];
+    let hasGenerated = false;
+    for (let i = 0; i < childNodes.length; i++) {
+      const child = childNodes[i]!;
+      if (child.nodeType === TEXT) {
+        if (child.data !== '') {
+          hasWords = true;
+        }
+      } else if (child.outerElement !== undefined) {
+        shown.push(child);
+        if (child.isGenerated) {
+          hasGenerated = true;
+        }
+      }
+    }
+    if (selectsSiblings() || selectedPlaces().length > 0) {
+      this.markPlaces(hasGenerated ? shown.filter((child) => !child.isGenerated) : shown, childNodes);
+    }
 
     const flex = this.isFlex;
     const isRow = flex && this.hints.grid !== true && this.hints.column !== true;
@@ -541,12 +560,23 @@ export class Flow implements GrowingBox {
   /** Tell the texts how many lines they have at most (`line-clamp`). */
   private limitLines(): void {
     const { lines } = this.hints;
-    const texts = this.isWords ? [this.node.element!] : [...this.wrappers.values()].filter(({ sort }) => sort === 'words').map(({ element }) => element);
-    for (const text of texts) {
+    if (this.isWords) {
+      const text = this.node.element!;
       if (lines !== linesOf.get(text)) {
         linesOf.set(text, lines);
         __SetAttribute(text, 'text-maxline', lines === undefined || lines === 0 ? '-1' : String(lines));
-        if (!this.isWords) {
+      }
+      return;
+    }
+    if (this.wrappers.size === 0) {
+      return;
+    }
+    for (const wrapper of this.wrappers.values()) {
+      if (wrapper.sort === 'words') {
+        const text = wrapper.element;
+        if (lines !== linesOf.get(text)) {
+          linesOf.set(text, lines);
+          __SetAttribute(text, 'text-maxline', lines === undefined || lines === 0 ? '-1' : String(lines));
           // Its own element has that from the rule.
           __AddInlineStyle(text, 'text-overflow', 'ellipsis');
         }
@@ -682,16 +712,19 @@ export class Flow implements GrowingBox {
 
   /** The children of words, each part of the line. */
   private pieces(children: readonly NativeNode[]): Placed[] {
-    return children.flatMap((child) => {
+    const out: Placed[] = [];
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]!;
       if (child.nodeType === TEXT) {
         const element = this.rawText(child);
-        return element === undefined ? [] : [{ element }];
+        if (element !== undefined) {
+          out.push({ element });
+        }
+      } else if (child.outerElement !== undefined && !child.isUnshown) {
+        out.push({ element: this.pieceIn('words', child) });
       }
-      if (child.outerElement === undefined || child.isUnshown) {
-        return [];
-      }
-      return [{ element: this.pieceIn('words', child) }];
-    });
+    }
+    return out;
   }
 
   /** What stands in a line for `child`: its own element, or the marker of one that is out of the line. */
@@ -717,7 +750,10 @@ export class Flow implements GrowingBox {
    */
   private boxes(children: readonly NativeNode[], flex: boolean, marked: ReadonlyMap<NativeNode | undefined, readonly NativeNode[]>): Placed[] {
     const placed: Placed[] = [];
-    const used = new Set<NativeNode>();
+    let used: Set<NativeNode> | undefined;
+    const use = (node: NativeNode) => {
+      (used ??= new Set()).add(node);
+    };
     let line: NativeNode[] = [];
     /** Those whose marker goes under the line. */
     let under: NativeNode[] = [];
@@ -734,34 +770,40 @@ export class Flow implements GrowingBox {
         pieces = [];
       }
       if (words && !pieces.some(({ localName }) => CONTROL_TAGS.has(localName))) {
-        used.add(line[0]!);
+        use(line[0]!);
         placed.push({ element: this.wrapper(line[0]!, 'words'), inside: this.pieces(line) });
       } else if (words) {
         // Each run of words is a piece of the row too.
         const inside: Placed[] = [];
         for (const run of runsOf(line)) {
           if (isWord(run[0]!)) {
-            used.add(run[0]!);
+            use(run[0]!);
             inside.push({ element: this.wrapper(run[0]!, 'words'), inside: this.pieces(run) });
           } else if (run[0]!.outerElement !== undefined && run[0]!.nodeType !== TEXT) {
             inside.push({ element: this.pieceIn('box', run[0]!) });
           }
         }
         const key = pieces.find(({ localName }) => CONTROL_TAGS.has(localName))!;
-        used.add(key);
+        use(key);
         placed.push({ element: this.wrapper(key, 'row'), inside });
       } else if (pieces.length === 1 && !needsRow(pieces[0]!)) {
         placed.push({ element: this.elementIn('box', pieces[0]!) });
       } else if (pieces.length > 0) {
-        used.add(pieces[0]!);
+        use(pieces[0]!);
         placed.push({ element: this.wrapper(pieces[0]!, 'row'), inside: pieces.map((child) => ({ element: this.pieceIn('box', child) })) });
       }
-      placed.push(...under.map((child) => ({ element: this.pieceIn('box', child) })));
+      for (let u = 0; u < under.length; u++) {
+        placed.push({ element: this.pieceIn('box', under[u]!) });
+      }
       line = [];
       under = [];
     };
-    const mark = (nodes: readonly NativeNode[] = []) => {
-      for (const node of nodes) {
+    const mark = (nodes: readonly NativeNode[] | undefined) => {
+      if (nodes === undefined) {
+        return;
+      }
+      for (let m = 0; m < nodes.length; m++) {
+        const node = nodes[m]!;
         if (isPartOfLine(node)) {
           line.push(node);
         } else {
@@ -770,18 +812,20 @@ export class Flow implements GrowingBox {
       }
     };
 
+    const hasMarked = marked !== NO_MARKS;
     // Those out of the line that come last begin nothing: a marker may stand behind the words before them.
-    const last = children.findLastIndex((child) => child.nodeType === TEXT || !isApart(child));
+    const last = hasMarked ? children.findLastIndex((child) => child.nodeType === TEXT || !isApart(child)) : -2;
     const { holdsGaps } = this;
-    for (const [index, child] of children.entries()) {
+    for (let index = 0; index < children.length; index++) {
+      const child = children[index]!;
       if (child.gap !== undefined && holdsGaps) {
         endLine();
         placed.push({ element: child.gap.element });
       }
-      if (index === last + 1) {
-        mark(marked.get(undefined));
-      }
-      if (marked !== NO_MARKS) {
+      if (hasMarked) {
+        if (index === last + 1) {
+          mark(marked.get(undefined));
+        }
         mark(marked.get(child));
       }
       if (child.nodeType === TEXT) {
@@ -799,13 +843,21 @@ export class Flow implements GrowingBox {
         }
       }
     }
-    if (last === children.length - 1) {
+    if (hasMarked && last === children.length - 1) {
       mark(marked.get(undefined));
     }
     endLine();
 
-    for (const key of [...this.wrappers.keys()].filter((node) => !used.has(node))) {
-      this.wrappers.delete(key);
+    if (this.wrappers.size > 0) {
+      if (used === undefined) {
+        this.wrappers.clear();
+      } else {
+        for (const key of this.wrappers.keys()) {
+          if (!used.has(key)) {
+            this.wrappers.delete(key);
+          }
+        }
+      }
     }
     return placed;
   }
@@ -865,6 +917,19 @@ export class Flow implements GrowingBox {
 
   /** Put `next` where `had` is, before `behind`. */
   private move(had: readonly Placed[], next: readonly Placed[], behind: ElementRef | undefined): void {
+    if (had.length === 0) {
+      const fillFresh = (parent: ElementRef, wanted: readonly Placed[], before: ElementRef | undefined) => {
+        for (let i = 0; i < wanted.length; i++) {
+          const { element, inside } = wanted[i]!;
+          if (inside !== undefined) {
+            fillFresh(element, inside, undefined);
+          }
+          putIn(parent, element, before);
+        }
+      };
+      fillFresh(this.holder, next, behind);
+      return;
+    }
     const before = parentsOf(had, this.holder);
     const after = parentsOf(next, this.holder);
     const wrappers = new Set([...before.values()].filter((parent) => parent !== this.holder));

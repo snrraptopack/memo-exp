@@ -5,7 +5,8 @@ declare const SystemInfo: { readonly platform: string };
 
 /** A phone or a tablet, and not a window on a desktop. */
 export function isPhone(): boolean {
-  return /^(?:Android|iOS)$/i.test(SystemInfo.platform);
+  const { platform } = SystemInfo;
+  return platform === 'Android' || platform === 'iOS' || platform === 'android' || platform === 'ios';
 }
 
 /** An Android phone, for what only Lynx's Android has. */

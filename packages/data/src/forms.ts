@@ -1,5 +1,6 @@
 import { nativeFormTarget, registerNativeFormAction, type NativeFormAction } from '@auwla/runtime';
 import { RequestError } from './errors';
+import { markKnownSourceObject } from './global-controllers';
 import {
   allocateServerForm, authoredFields, followServerFormRedirect, formIssueErrors, formTextValues,
   type AllocatedForm,
@@ -285,6 +286,7 @@ function createForm<TFields, TResult>(
   });
   hasFormSources = true;
   controllers.set(form, controller as FormController<unknown>);
+  markKnownSourceObject(form);
   if (server !== undefined) registerNativeFormAction(form, { path: server.path, instance: server.instance, submit });
   return form;
 }

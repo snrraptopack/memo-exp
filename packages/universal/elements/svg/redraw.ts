@@ -8,7 +8,7 @@ import { ancestorsOf } from '../../lynx/tree/ancestors';
 import { beforeFlush } from '../../lynx/tree/flush';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import type { AnimateOptions, Frames, PlayedAnimation } from '../../lynx/tree/animate';
-import { colorOf, hintsAt, pageColor } from '../../lynx/styles/style-notes';
+import { cachedInheritedColor, colorOf, hintsAt, pageColor } from '../../lynx/styles/style-notes';
 import { DRAWING_TAG } from '../../src/shared/html-tags';
 import { drawingOf, withoutSize, type DrawnNode } from './drawing';
 import { ShownDrawing } from './shown-drawing';
@@ -133,9 +133,11 @@ function showNext(drawing: NativeNode): void {
 
 /** See whether anything says how wide or how high a drawing is, now that it is in its place. */
 function sizeDrawing(drawing: NativeNode): void {
-  const { wide, tall } = hintsAt(drawing);
-  const hasSize = wide === true || tall === true || ['width', 'height'].some((side) => drawing.hasAttribute(side))
-    || /(?:^|;)\s*(?:width|height)\s*:/.test(drawing.getAttribute('style') ?? '');
+  let hasSize = drawing.hasAttribute('width') || drawing.hasAttribute('height');
+  if (!hasSize) {
+    const { wide, tall } = hintsAt(drawing);
+    hasSize = wide === true || tall === true || /(?:^|;)\s*(?:width|height)\s*:/.test(drawing.getAttribute('style') ?? '');
+  }
   if (withoutSize.has(drawing) === hasSize) {
     withoutSize[hasSize ? 'delete' : 'add'](drawing);
     drawing.showStyle();
@@ -195,15 +197,18 @@ function withCurrentColor(text: string, drawing: NativeNode): string {
 
 /** The CSS `color` of `node`, or of the nearest element around it that has one. */
 export function inheritedColor(node: NativeNode): string | undefined {
-  for (const current of ancestorsOf(node)) {
-    const own = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(current.getAttribute('style') ?? '')?.[1]!.trim();
-    if (own !== undefined && own !== '' && !/^inherit$|^currentcolor$/i.test(own) && !own.includes('var(')) {
-      return own;
+  return cachedInheritedColor(node, () => {
+    const ownStyle = node.attributes.get('style');
+    if (ownStyle !== undefined && /color/i.test(ownStyle)) {
+      const own = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(ownStyle)?.[1]!.trim();
+      if (own !== undefined && own !== '' && !/^inherit$|^currentcolor$/i.test(own) && !own.includes('var(')) {
+        return own;
+      }
     }
-    const color = (current.localName === DRAWING_TAG ? styles?.color(current) : undefined) ?? (current.allClasses === '' ? undefined : colorOf(current));
+    const color = (node.localName === DRAWING_TAG ? styles?.color(node) : undefined) ?? (node.allClasses === '' ? undefined : colorOf(node));
     if (color !== undefined) {
       return color;
     }
-  }
-  return pageColor();
+    return node.parentNode !== null ? inheritedColor(node.parentNode) : pageColor();
+  });
 }

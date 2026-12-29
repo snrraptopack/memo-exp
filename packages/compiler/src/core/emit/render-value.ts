@@ -117,6 +117,11 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
       ], [document, id, entity, batch, namespace, ...(names.server ? slots.navigation : [])]);
     })();
   const declaration = programDeclaration(program, values, owner, mountBody);
+  // A single-element browser program mounts one fixed element node that supplies its own boundaries,
+  // enabling direct row slots and automatic native list windowing (`FarRows`) without per-row wrappers.
+  if (!names.server && notes === undefined && shape.roots.length === 1 && shape.nodes[shape.roots[0]!]!.kind === 'element') {
+    addProperty(declaration, 'bounded', expression('true'));
+  }
   // A server program prints a stateless row from its values (`emitPrintedFill`).
   // Both `createPrintedList` and `printsFromValues` verify every checked site holds a
   // primitive before printing, so any waiting/presentation object falls back to `text`/`mount`.

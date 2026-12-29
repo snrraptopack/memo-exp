@@ -27,6 +27,11 @@ const STATES: Readonly<Record<string, readonly [on: string, off: string]>> = {
   'aria-expanded': ['expanded', 'collapsed'],
 };
 
+const STATE_ENTRIES = Object.entries(STATES);
+
+/** Elements that have had at least one non-default accessibility attribute set. */
+const described = new WeakSet<ElementRef>();
+
 /** Whether `name` is one of the attributes this file gives a meaning. */
 export function isAccessibilityAttribute(name: string): boolean {
   return name === 'role' || name === 'aria-label' || name === 'aria-hidden' || name in STATES;
@@ -37,28 +42,67 @@ export function describeElement(element: ElementRef, read: (name: string) => str
   const role = read('role') ?? '';
   const label = read('aria-label');
   const pressed = role in PHONE_ROLES || PRESSED_ROLES.has(role);
+  const roleDescription = PHONE_ROLES[role] ?? (pressed ? role : '');
+  const enableTap = pressed && role !== 'img' && role !== 'progressbar';
+  const heading = role === 'heading';
+  const hidden = read('aria-hidden') === 'true';
+  const status = statusOf(read);
+  const wasDescribed = described.has(element);
+  let hasNonDefault = false;
 
   if (label !== null) {
     __SetAttribute(element, 'accessibility-label', label);
+    hasNonDefault = true;
   }
   if (label !== null || pressed) {
     __SetAttribute(element, 'accessibility-element', true);
+    hasNonDefault = true;
   }
-  __SetAttribute(element, 'accessibility-role-description', PHONE_ROLES[role] ?? (pressed ? role : ''));
-  __SetAttribute(element, 'accessibility-enable-tap', pressed && role !== 'img' && role !== 'progressbar');
-  __SetAttribute(element, 'accessibility-heading', role === 'heading');
-  __SetAttribute(element, 'accessibility-elements-hidden', read('aria-hidden') === 'true');
-  __SetAttribute(element, 'accessibility-status', statusOf(read));
+  if (wasDescribed || roleDescription !== '') {
+    __SetAttribute(element, 'accessibility-role-description', roleDescription);
+    if (roleDescription !== '') {
+      hasNonDefault = true;
+    }
+  }
+  if (wasDescribed || enableTap) {
+    __SetAttribute(element, 'accessibility-enable-tap', enableTap);
+    if (enableTap) {
+      hasNonDefault = true;
+    }
+  }
+  if (wasDescribed || heading) {
+    __SetAttribute(element, 'accessibility-heading', heading);
+    if (heading) {
+      hasNonDefault = true;
+    }
+  }
+  if (wasDescribed || hidden) {
+    __SetAttribute(element, 'accessibility-elements-hidden', hidden);
+    if (hidden) {
+      hasNonDefault = true;
+    }
+  }
+  if (wasDescribed || status !== '') {
+    __SetAttribute(element, 'accessibility-status', status);
+    if (status !== '') {
+      hasNonDefault = true;
+    }
+  }
+  if (hasNonDefault) {
+    described.add(element);
+  }
 }
 
 /** The states the element has, in words: `selected, expanded`. */
 function statusOf(read: (name: string) => string | null): string {
-  const said: string[] = [];
-  for (const [name, [on, off]] of Object.entries(STATES)) {
+  let result = '';
+  for (let i = 0; i < STATE_ENTRIES.length; i++) {
+    const [name, pair] = STATE_ENTRIES[i]!;
     const value = read(name);
     if (value !== null) {
-      said.push(value === 'true' ? on : value === 'mixed' ? 'partly checked' : off);
+      const text = value === 'true' ? pair[0] : value === 'mixed' ? 'partly checked' : pair[1];
+      result = result === '' ? text : `${result}, ${text}`;
     }
   }
-  return said.join(', ');
+  return result;
 }
