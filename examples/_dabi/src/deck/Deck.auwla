@@ -79,7 +79,7 @@ export function Deck() {
     display: flex;
     flex-direction: column;
     height: 100%;
-    padding: 20px 20px 108px;
+    padding: calc(var(--clock) + 20px) 20px calc(var(--below) + 88px);
   }
 
   .head {

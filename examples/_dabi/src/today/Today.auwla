@@ -152,7 +152,7 @@ export function Today() {
 <style>
   .today {
     height: 100%;
-    padding: 20px 20px 120px;
+    padding: calc(var(--clock) + 20px) 20px calc(var(--below) + 100px);
     overflow-y: auto;
     overflow-x: hidden;
   }

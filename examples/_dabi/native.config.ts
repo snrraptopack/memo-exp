@@ -6,4 +6,6 @@ export default defineNative({
   version: '0.1.0',
   icon: 'public/icon-512.png',
   background: '#f4f3ee',
+  // The dark behind the sheet reaches the edges of the screen.
+  edgeToEdge: true,
 });

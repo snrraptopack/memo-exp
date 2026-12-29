@@ -66,15 +66,26 @@ Read it as "the space the phone needs at the top". On a phone with a 24 pixel st
 | `env(safe-area-inset-bottom)` | the navigation bar |
 | `env(safe-area-inset-left)`, `env(safe-area-inset-right)` | what is at the sides, when the phone is turned |
 
-Add your own spacing with `calc`:
+At the top, add your own spacing with `calc`:
 
 ```css
 .header {
   padding-top: calc(env(safe-area-inset-top) + 12px);
 }
+```
 
+At the bottom, take the larger of the two with `max`. An iPhone keeps 34 pixels free there for one thin line, which is room enough
+by itself. With your own spacing on top of it, there is a big empty gap under your buttons:
+
+```css
+/* Not like this */
 .bottom-buttons {
   padding-bottom: calc(env(safe-area-inset-bottom) + 12px);
+}
+
+/* Like this */
+.bottom-buttons {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
 ```
 

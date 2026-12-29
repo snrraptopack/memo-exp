@@ -15,7 +15,7 @@ export function Toast() {
     position: absolute;
     left: 0;
     right: 0;
-    top: 18px;
+    top: calc(var(--clock) + 18px);
     display: flex;
     justify-content: center;
     pointer-events: none;

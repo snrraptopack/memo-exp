@@ -80,7 +80,7 @@ export function StoryComposer({ onClose }: { onClose: () => void }) {
     flex-direction: column;
     max-width: 720px;
     margin: 0 auto;
-    padding: calc(12px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
+    padding: calc(12px + env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
   }
 
   header {

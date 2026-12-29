@@ -295,7 +295,8 @@ export function Composer({ chatId, reply, editing, onCancel, onSend, onPhotos, o
 <style>
   .composer {
     position: relative;
-    padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+    /* What a phone keeps free at the bottom is room enough by itself. */
+    padding: 8px 12px max(10px, env(safe-area-inset-bottom));
     background: var(--surface);
     border-top: 1px solid var(--line);
   }

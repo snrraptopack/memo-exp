@@ -16,6 +16,10 @@
 
     --bounce: cubic-bezier(0.3, 1.5, 0.5, 1);
     --settle: cubic-bezier(0.2, 0, 0, 1);
+
+    /* The page fills the screen. This much is the phone's at the top, and at the bottom what it keeps free is room enough. */
+    --clock: env(safe-area-inset-top);
+    --below: max(20px, env(safe-area-inset-bottom));
   }
 
   * {
