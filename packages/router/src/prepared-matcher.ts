@@ -28,6 +28,13 @@ export function createPreparedRouteMatcher(
   })));
   const byId = new Map(entries.map(entry => [entry.id, entry]));
 
+  // Any path shared with a nested route (e.g. a layout + its index child) must go through the
+  // full matcher so the deeper chain wins.
+  const nestedPatterns = new Set<string>();
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i]!.chain.length > 1) nestedPatterns.add(entries[i]!.fullPattern);
+  }
+
   // Pre-build frozen match tuples for single-entry static routes (O(1), zero allocations per hit).
   const staticMatches = new Map<string, readonly RouteMatch[]>();
   for (let i = 0; i < entries.length; i++) {
@@ -35,6 +42,8 @@ export function createPreparedRouteMatcher(
     if (
       entry.chain.length === 1 &&
       entry.ownParamNames.length === 0 &&
+      !nestedPatterns.has(entry.fullPattern) &&
+      !staticMatches.has(entry.fullPattern) &&
       !entry.fullPattern.includes(':') &&
       !entry.fullPattern.includes('*') &&
       !entry.fullPattern.includes('%')

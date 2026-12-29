@@ -174,5 +174,12 @@ describe('route manifest', () => {
     const escapedMatches = matcher('/records/a%22b');
     const escapedState = makeState(escapedMatches);
     expect(routeRegionIdentity(escapedState, 'record')).toBe(JSON.stringify(['record', escapedMatches[0]!.pathname]));
+
+    // A layout and its index child share the same path; staticMatches must never shadow the child.
+    const layoutManifest = createRouteManifest([
+      { id: 'team', pattern: '/team' },
+      { id: 'index', pattern: '/', parentId: 'team' },
+    ]);
+    expect(layoutManifest.matchAll('/team').map((match) => match.id)).toEqual(['team', 'index']);
   });
 });

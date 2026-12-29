@@ -155,30 +155,6 @@ interface FetchInitMeta {
   readonly cancellation: Cancellation;
 }
 
-/** Monomorphic RequestInit with lazy `headers`/`signal` prototype getters to avoid per-fetch closures. */
-class TransportInit {
-  private givenHeaders: HeadersInit | undefined;
-  readonly [FETCH_INIT]: FetchInitMeta;
-
-  constructor(
-    readonly method: FetchMethod,
-    headers: HeadersInit | undefined,
-    readonly body: BodyInit | undefined,
-    private readonly cancellation: Cancellation,
-  ) {
-    this.givenHeaders = headers;
-    this[FETCH_INIT] = { headers, cancellation };
-  }
-
-  get headers(): HeadersInit {
-    return this.givenHeaders ??= new Headers();
-  }
-
-  get signal(): AbortSignal {
-    return this.cancellation.signal;
-  }
-}
-
 /** Monomorphic FetchDescriptor with lazy `transferIdentity` on the prototype. */
 class FetchDescriptorImpl implements FetchDescriptor {
   private cachedTransferIdentity: string | null | undefined = undefined;
@@ -372,7 +348,16 @@ class FetchEntry {
   /** Asks for the data. What the request is made with is read by whoever makes a real one of it. */
   private transport(cancellation: Cancellation): Promise<Response> {
     const { url, method, headers, body } = this.descriptor;
-    const init = new TransportInit(method, headers, body, cancellation) as unknown as RequestInit;
+    let given = headers;
+    // Keep `headers` and `signal` as own enumerable getters so `{ ...init }` in external-host
+    // server fetches and custom `fetch` wrappers preserves them.
+    const init: RequestInit & { readonly [FETCH_INIT]: FetchInitMeta } = {
+      method,
+      get headers() { return given ??= new Headers(); },
+      body,
+      get signal() { return cancellation.signal; },
+      [FETCH_INIT]: { headers, cancellation },
+    };
     return this.store.environment.fetch()(url, init);
   }
 

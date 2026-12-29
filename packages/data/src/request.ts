@@ -58,8 +58,9 @@ function appendQuery(url: string, query: Query | undefined): string {
           return `${url}?${firstKey}=${value}`;
         }
       } else if (typeof value === 'number') {
-        if (firstKey.length > 0 && isPlainQueryToken(firstKey)) {
-          return `${url}?${firstKey}=${value}`;
+        const text = String(value);
+        if (firstKey.length > 0 && isPlainQueryToken(firstKey) && isPlainQueryToken(text)) {
+          return `${url}?${firstKey}=${text}`;
         }
       }
     }
