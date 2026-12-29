@@ -31,9 +31,6 @@ export function installKeyedTrackHook(hook: KeyedTrackHook): void {
   keyedHook = hook;
 }
 
-export { trackEquals } from './keyed-track';
-export { observeNamespace, readNamespace } from './namespace-reads';
-
 /** A running computation. Maps and sets are created on first use: most sites track nothing. */
 export interface Frame {
   /** A saved scope can refer to this frame again after the current read. */

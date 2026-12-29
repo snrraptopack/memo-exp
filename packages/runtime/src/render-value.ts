@@ -137,8 +137,6 @@ export function createKeyedRenderValue(program: RenderProgram, values: readonly 
   return createRenderValue(program, values, values[keyIndex], bounded);
 }
 
-export { convertShown, disposeFused, fuseText, routeSlots } from './render-helpers';
-
 function capturedOf(value: unknown): CapturedRender | undefined {
   return value !== null && typeof value === 'object' ? RenderValue.read(value) : undefined;
 }

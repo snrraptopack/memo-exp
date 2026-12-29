@@ -37,6 +37,7 @@ function patternSegments(pattern: string): string[] {
   return pathSegments(validateRoutePattern(pattern));
 }
 
+/** Validates an array of route pattern declarations, detecting duplicate IDs and ambiguous definitions. */
 export function validateRoutePatterns(
   definitions: readonly { readonly id: string; readonly pattern: string }[],
 ): void {
@@ -57,6 +58,7 @@ export function validateRoutePatterns(
   }
 }
 
+/** Compiles the shared path template; matching state is created only by matching. */
 function compilePattern(pattern: string): CompiledPattern {
   const normalized = validateRoutePattern(pattern);
   const cached = compiledPatterns.get(normalized);
@@ -88,6 +90,11 @@ function joinedSegments(segments: readonly string[], start: number, end: number)
   return start === end ? '/' : `/${segments.slice(start, end).join('/')}`;
 }
 
+/**
+ * Matches a route pattern against an incoming pathname string.
+ * Uses the same segment rules as the route table matcher. Exact static routes
+ * skip segment scanning, and the latest result per pattern is memoized.
+ */
 export function matchRoutePattern(
   pattern: string,
   pathname: string,
@@ -144,12 +151,14 @@ export function matchRoutePattern(
   return result;
 }
 
+/** Calculates the specificity ranking integer for a route pattern. */
 export function rankRoutePattern(pattern: string): number {
   let rank = 1;
   for (const segment of patternSegments(pattern)) rank = rank * 4 + segmentKind(segment);
   return rank;
 }
 
+/** Compares two route patterns for sorting. More specific routes sort first. */
 export function compareRoutePatterns(first: string, second: string): number {
   const left = patternSegments(first);
   const right = patternSegments(second);

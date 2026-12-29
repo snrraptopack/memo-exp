@@ -23,7 +23,7 @@ it.each([
   {
     name: 'an opaque component tag',
     source: `
-      import { createComponentValue } from './packages/runtime/src/components';
+      import { createComponentValue } from './packages/runtime/src/host-component';
       globalThis.rendered = createComponentValue(globalThis.unknownTag, {});
     `,
     opaque: true,

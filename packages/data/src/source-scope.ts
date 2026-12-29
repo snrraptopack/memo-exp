@@ -231,5 +231,3 @@ export function claimCreatedSource(value: unknown, fallback?: string): void {
     attachOwnedSource(owner, value as object);
   }
 }
-
-export { describeSourceValue } from './transparent-module';

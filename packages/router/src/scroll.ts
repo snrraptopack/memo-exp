@@ -1,5 +1,8 @@
 /**
  * @auwla/router — Deterministic scroll position restoration coordinator.
+ *
+ * Manages history-keyed scroll positions, hash navigation, and manual scroll
+ * restoration across single-page transitions.
  */
 import { getActiveApplicationRuntime, isRenderReady, runWithApplicationRuntime } from '@auwla/runtime';
 import type { ScrollPolicy } from './scroll-policy';
@@ -9,6 +12,11 @@ export interface ScrollPosition {
   readonly y: number;
 }
 
+/**
+ * Every saved offset, as one JSON array of `[key, x, y]`, oldest first. It is read once, when a
+ * reload or a return to the document first needs an offset, and written once, when the page is
+ * hidden: navigating never touches storage, whose calls are synchronous.
+ */
 const SESSION_STORAGE_POSITIONS = '__aw_scroll#positions';
 const MAX_SAVED_POSITIONS = 100;
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
@@ -21,15 +29,23 @@ export interface ScrollCoordinatorOptions {
 }
 
 export interface ScrollCoordinator {
+  /** Capture current viewport scroll offset for the specified history key. */
   capture(key?: string | null): void;
+  /** Restore after optional renderer readiness; obsolete work is cancelled. */
   restore(url: URL, type: 'load' | 'push' | 'replace' | 'pop', key?: string | null, ready?: PromiseLike<void>): void;
+  /** Attach the browser's committed key without scheduling a second scroll. */
   retarget(key: string): void;
+  /** Restore in the destination view, after its DOM commit and before browser capture. */
   beforeTransitionCapture(finished: Promise<void>, skip?: () => void): void;
+  /** Cancel work belonging to an obsolete destination. */
   cancel(): void;
+  /** Connect global scroll and navigation listeners. Returns a disconnect callback. */
   connect(): () => void;
+  /** Clear in-memory snapshots and release listeners. */
   dispose(): void;
 }
 
+/** The offsets an earlier document stored, oldest first. Invalid entries are skipped. */
 function readStoredPositions(storage: Storage): Array<[string, ScrollPosition]> {
   const positions: Array<[string, ScrollPosition]> = [];
   try {
@@ -53,6 +69,7 @@ function findHashElement(doc: Document, hash: string): Element | null {
   return doc.getElementById(id) ?? doc.getElementsByName(id)[0] ?? null;
 }
 
+/** Saved again, an entry becomes the newest, so the bound drops the one left longest ago. */
 function putBounded(map: Map<string, ScrollPosition>, key: string, pos: ScrollPosition): void {
   map.delete(key);
   if (map.size >= MAX_SAVED_POSITIONS) map.delete(map.keys().next().value!);
@@ -66,12 +83,20 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
   let storage: Storage | undefined;
   try { storage = win?.sessionStorage; } catch { /* Restricted storage. */ }
 
+  /** Offsets by history key, least recently saved first, at most `MAX_SAVED_POSITIONS`. */
   const memoryPositions = new Map<string, ScrollPosition>();
+  /**
+   * The offset each page (path and query) had when it was last left, for links back to it.
+   * Memory only: a reload or a full-page sign-out starts every page at the top again.
+   */
   const pagePositions = new Map<string, ScrollPosition>();
+  /** Whether the offsets in session storage have been merged into `memoryPositions`. */
   let storageRead = false;
+  /** Whether `memoryPositions` has offsets session storage does not have yet. */
   let unsaved = false;
   let activeKey: string | null = null;
   let activePage: string | null = null;
+  /** The page shown when the current navigation began, set by `capture`. */
   let leftPage: string | null = null;
   let previousScrollRestoration: ScrollRestoration | undefined;
   let pendingFrame: number | null = null;
@@ -83,6 +108,12 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
   let waitingPosition: ScrollPosition | undefined;
   let skipMotion: (() => void) | undefined;
   let smoothing = false;
+  /**
+   * The page scrolled since the smooth restore began, so it is animating. A smooth scroll to where
+   * the page already is moves nothing, and Firefox then sends no `scrollend`: `smoothing` stays set,
+   * and stopping that "animation" at the person's first wheel turn would snap the page back to where
+   * it was, cancelling their scroll.
+   */
   let smoothMoved = false;
   const scheduledRestores = new Set<() => void>();
   let hashObserver: MutationObserver | null = null;
@@ -150,9 +181,14 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
       const handle = setTimeout(run, delay);
       cancel = () => clearTimeout(handle);
     }
+    // Test adapters may run synchronously; do not retain a completed handle.
     if (!ran) scheduledRestores.add(cancel);
   }
 
+  /**
+   * Merges what an earlier document stored, once. Those offsets are older than any this document
+   * saved, so they go first, and this document's win for a key both have.
+   */
   function readStorage(): void {
     if (storageRead) return;
     storageRead = true;
@@ -162,10 +198,15 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
     const saved = [...memoryPositions];
     memoryPositions.clear();
     for (const [key, pos] of stored) memoryPositions.set(key, pos);
+    // Deleting first moves this document's keys after the stored ones.
     for (const [key, pos] of saved) { memoryPositions.delete(key); memoryPositions.set(key, pos); }
     while (memoryPositions.size > MAX_SAVED_POSITIONS) memoryPositions.delete(memoryPositions.keys().next().value!);
   }
 
+  /**
+   * Stores every saved offset, so a reload, or a return to this document from another, can
+   * restore any entry of it. It runs when the page is hidden, which comes before either.
+   */
   function writeStorage(): void {
     if (storage === undefined || !unsaved) return;
     readStorage();
@@ -208,6 +249,13 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
     if (!ran) pendingFrame = handle;
   };
 
+  /**
+   * `pagehide` keeps back/forward cache eligibility, unlike `beforeunload`.
+   *
+   * The entry goes back to the browser's own restoration: a reload, or a return that loads the
+   * document again, then opens at the old position at the first paint. Left in `manual`, the page
+   * would show at the top until the app had started and the restore below had run, then jump.
+   */
   const onPageHide = (): void => {
     if (disposed) return;
     if (activeKey !== null && !awaitingRestoration) savePosition(activeKey, currentPosition());
@@ -215,10 +263,16 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
     if (connected) setScrollRestoration('auto');
   };
 
+  /** Back from the back/forward cache: the same document again, whose navigations are the app's. */
   const onPageShow = (event: Event): void => {
     if (!disposed && connected && (event as PageTransitionEvent).persisted) setScrollRestoration('manual');
   };
 
+  /**
+   * The browser restores a loading document's position as its content arrives. Taking over before
+   * the document has loaded would stop that halfway, so the app takes over once it has; its own
+   * restore (`restore`, type `load`) goes to the same saved position meanwhile.
+   */
   const onLoad = (): void => {
     if (!disposed && connected) setScrollRestoration('manual');
   };
@@ -227,6 +281,11 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
     if (doc?.visibilityState === 'hidden') onPageHide();
   };
 
+  /**
+   * A wheel that moves the page up or down is the person scrolling, which wins over a pending
+   * restore. A mostly sideways one is not: a touchpad swipe back sends those, and some arrive
+   * after the entry has changed, when they would cancel the very restore the swipe asked for.
+   */
   const onWheel = (event: Event): void => {
     const wheel = event as WheelEvent;
     if (Math.abs(wheel.deltaX ?? 0) <= Math.abs(wheel.deltaY ?? 0)) yieldToScroll();
@@ -252,6 +311,7 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
     capture(key) {
       if (disposed) return;
       const targetKey = key ?? activeKey;
+      // Capturing the shown entry means it is being left.
       if (targetKey === activeKey) leftPage = activePage;
       if (awaitingRestoration && targetKey === activeKey) return;
       if (targetKey != null) {
@@ -325,8 +385,10 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
         };
 
         const restoreDestination = () => {
+          // A scrollbar drag can move the viewport before its scroll event is delivered.
           if (movedWhileWaiting()) { yieldToScroll(); return; }
           waitingPosition = undefined;
+          // The default gives a saved Back/Forward or reload position precedence over a hash.
           const saved = !top && (type === 'pop' || type === 'load') && activeKey !== null
             ? getPosition(activeKey) : undefined;
           if (saved !== undefined) { move(saved); return; }
@@ -356,10 +418,14 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
           }
 
           if (top || type === 'pop') move({ x: 0, y: 0 });
+          // Open a link to a previously visited page where the person left it; a link to the page
+          // already shown, or to one not visited yet, goes to the top.
           else if (type === 'push') move((page !== leavingPage ? pagePositions.get(page) : undefined) ?? { x: 0, y: 0 });
           else awaitingRestoration = false;
         };
 
+        // Take the starting position after evaluating the policy, which may put the new page
+        // at the top. Only movement during the wait can override the queued scroll.
         if ((afterTransition && finished !== undefined) || delay > 0) waitingPosition = currentPosition();
         const scheduleRestore = () => schedule(restoreDestination, token, delay);
         if (afterTransition && finished !== undefined) void finished.then(scheduleRestore, scheduleRestore);
@@ -382,10 +448,12 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
       connected = true;
       if (history !== undefined && 'scrollRestoration' in history) {
         previousScrollRestoration = history.scrollRestoration;
+        // A document still loading may be restoring its position itself (`onLoad`).
         if (win === undefined || doc === undefined || doc.readyState === 'complete') setScrollRestoration('manual');
         else win.addEventListener('load', onLoad, { once: true });
       }
       if (win !== undefined) {
+        // Wheel, touch and scroll keys let user intent take precedence over a delayed target.
         for (const [ev, fn, opts] of winListeners) win.addEventListener(ev, fn, opts);
       }
       doc?.addEventListener?.('visibilitychange', onVisibilityChange);
@@ -407,6 +475,7 @@ export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}):
 
     dispose() {
       if (disposed) return;
+      // A runtime created after this one in the same document can still restore its entries.
       writeStorage();
       disconnectListeners?.();
       disposed = true;

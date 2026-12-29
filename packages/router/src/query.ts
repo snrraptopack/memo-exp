@@ -1,8 +1,16 @@
 /**
- * Query-string serialization and parsing for @auwla/router.
+ * @fileoverview Query-string serialization and parsing for @auwla/router.
+ *
+ * Bypasses Web IDL `URLSearchParams` allocation with unreserved-character fast paths and
+ * reference memoization for runtime-immutable inputs, conforming to
+ * `application/x-www-form-urlencoded` (spaces encoded as `+`).
  */
 import type { ParsedRouteQuery, RouteParamValue, RouteQueryInput } from './types';
 
+/**
+ * Fast check if a string contains only unreserved URL query characters:
+ * a-z (97-122), A-Z (65-90), 0-9 (48-57), '-' (45), '_' (95), '.' (46), '~' (126).
+ */
 function isCleanQueryString(str: string): boolean {
   for (let i = 0; i < str.length; i++) {
     const c = str.charCodeAt(i);
@@ -14,6 +22,10 @@ function isCleanQueryString(str: string): boolean {
   return true;
 }
 
+/**
+ * Encodes a query value into a URL-safe string representation,
+ * encoding spaces as '+' conforming to standard URL query syntax.
+ */
 export function encodeQueryValue(value: RouteParamValue | null | undefined): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
@@ -21,10 +33,15 @@ export function encodeQueryValue(value: RouteParamValue | null | undefined): str
   return str === '' || isCleanQueryString(str) ? str : encodeURIComponent(str).replace(/%20/g, '+');
 }
 
+/** Encodes a query key into a URL-safe string representation. */
 export function encodeQueryKey(key: string): string {
   return isCleanQueryString(key) ? key : encodeURIComponent(key).replace(/%20/g, '+');
 }
 
+/**
+ * Decodes a query string component, replacing '+' with spaces.
+ * Fast-paths clean strings without '%' or '+'.
+ */
 function decodeQueryComponent(value: string): string {
   if (!value.includes('%') && !value.includes('+')) return value;
   try { return decodeURIComponent(value.replace(/\+/g, ' ')); } catch { return value; }
@@ -34,6 +51,10 @@ const EMPTY_PARSED_QUERY: ParsedRouteQuery = Object.freeze(Object.create(null));
 let lastDecodeInput = '';
 let lastDecodeResult: ParsedRouteQuery = EMPTY_PARSED_QUERY;
 
+/**
+ * Parses a query string into a frozen null-prototype dictionary without instantiating
+ * `URLSearchParams`. Supports scalar values, repeated keys into frozen arrays, and memoization.
+ */
 export function parseRouteQuery(search: string): ParsedRouteQuery {
   if (!search || search === '?') return EMPTY_PARSED_QUERY;
   if (search === lastDecodeInput) return lastDecodeResult;
@@ -73,6 +94,11 @@ export function isMemoizableRouteQuery(query: RouteQueryInput | undefined): bool
   return true;
 }
 
+/**
+ * Serializes a key-value dictionary into a deterministic URL query string.
+ * Keys are sorted lexicographically so equivalent query objects produce identical URLs;
+ * array values produce repeated keys (`?tag=alpha&tag=beta`); null/undefined values are omitted.
+ */
 export function createRouteQuery(query: RouteQueryInput | undefined): string {
   if (query === undefined) return '';
   const memoizable = isMemoizableRouteQuery(query);

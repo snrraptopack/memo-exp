@@ -1,5 +1,6 @@
 import { expect, it } from 'bun:test';
-import { captureComputationScope, createComputation, publishVersions, trackEquals, trackRead } from '../src/computation';
+import { captureComputationScope, createComputation, publishVersions, trackRead } from '../src/computation';
+import { trackEquals } from '../src/keyed-track';
 
 it('propagates shared invalidation through nested owners without recursively notifying a cycle', () => {
   const input = {}, output = {};

@@ -10,7 +10,8 @@ const RELATIVE_ROUTE_URL = new URL(RELATIVE_ROUTE_ORIGIN);
 
 /**
  * Resolves a destination relative to a route pathname. Route paths are treated
- * as directories, so `details` from `/projects/one` becomes `/projects/one/details`.
+ * as directories, so `details` from `/projects/one` becomes
+ * `/projects/one/details`, while `../two` becomes `/projects/two`.
  */
 export function resolveRoutePath(base: string, destination: string): string {
   const baseURL = new URL(base, RELATIVE_ROUTE_ORIGIN);
@@ -57,7 +58,10 @@ let lastBuildQuery: unknown;
 let lastBuildHash: unknown;
 let lastBuildResult = '';
 
-/** Interpolates parameters, query inputs, and hash fragments into a concrete URL path. */
+/**
+ * Interpolates parameters, query inputs, and hash fragments into a concrete URL path.
+ * Fast-paths static patterns and memoizes frozen inputs.
+ */
 export function buildRoutePath<Path extends string>(
   pattern: Path,
   params?: RouteParams<Path>,

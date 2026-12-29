@@ -17,6 +17,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const TRANSFER_ERROR_KINDS = new Set<RequestErrorKind>(['network', 'http', 'decode', 'validation']);
 
+/**
+ * Apply a restored record to a freshly acquired entry. Success restores as
+ * committed (no duplicate request), error restores its local Error branch,
+ * pending resumes after the hydration handoff (RFC §16.6.6–16.6.8).
+ */
 function seedEntryFromRecord(entry: FetchEntry, record: SerializedSourceRecord): Promise<unknown> | undefined {
   const { snapshot } = record;
   if (snapshot.status === 'success') {
@@ -173,6 +178,12 @@ class RestoredFetchStore implements FetchRestoration {
         return;
       }
     }
+    // Ordinary seeded entries resume only through an explicit refresh — a restored
+    // success must not re-issue its request (RFC §16.6.6) and a restored
+    // error retries only through its restored source handle (§16.6.8).
+    // Shell pending entries fetch after adoption. Streamed entries wait for
+    // delivery or the end of parsing; explicit refresh takes ownership. Live
+    // queries open their ongoing subscription after the snapshot is adopted.
     const shouldStart = force ||
       (restored === undefined && (entry.snapshot.status === 'idle' || entry.snapshot.status === 'error')) ||
       (restored !== undefined && ((restored.snapshot.status === 'pending' && !awaitingStream) || (restored.snapshot.status === 'success' && restored.snapshot.revalidate)));
@@ -184,6 +195,8 @@ class RestoredFetchStore implements FetchRestoration {
         this.deferredStarts.add(entry);
       }
     } else if (shouldStart || reconnectLive) {
+      // Incomplete page handoffs must resume even though a partial payload
+      // exists. Keep the ordinary source restoration/revalidation policy.
       entry.start(force || reconnectLive || descriptor.stream === 'page').catch(() => {});
     }
   }

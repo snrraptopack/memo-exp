@@ -6,7 +6,11 @@ export const PARAM_SEGMENT = /^:([A-Za-z_$][A-Za-z0-9_$]*)$/;
 export const PATTERN_CACHE_LIMIT = 4096;
 const validatedPatternCache = new Map<string, string>();
 
-/** Comparison key for a static path segment (percent-decoded for agreement with browsers). */
+/**
+ * Comparison key for a static path segment. Browsers percent-encode
+ * non-ASCII pathnames, so authored and requested segments compare decoded.
+ * Every matcher must use this key to stay in agreement.
+ */
 export function staticSegmentKey(segment: string): string {
   return decodePathValue(segment);
 }
@@ -41,7 +45,10 @@ let lastCleanResult = '';
 const cleanPathCache: Record<string, string> = Object.create(null);
 let cleanPathCacheSize = 0;
 
-/** Normalizes a pathname to a single leading slash and no trailing slash. */
+/**
+ * Normalizes a pathname string to ensure a single leading slash and no trailing slash.
+ * Fast-paths already normalized paths without string allocation.
+ */
 export function normalizeRoutePath(path: string): string {
   if (path === '/' || path === '') return '/';
   if (path === lastCleanPath) return lastCleanResult;
@@ -77,6 +84,12 @@ export function normalizeRoutePath(path: string): string {
   return normalized;
 }
 
+/**
+ * Each URL's origin, read once. A URL getter crosses into the browser and builds a new string on
+ * every read: in Chromium, `origin` costs about half as much as parsing a short URL. The router reads
+ * the same URLs' origins several times a navigation, and never sets a protocol, host or port, the
+ * only parts an origin comes from.
+ */
 const origins = new WeakMap<URL, string>();
 
 function originOf(url: URL): string {
@@ -88,7 +101,13 @@ function originOf(url: URL): string {
   return origin;
 }
 
-/** @internal Whether two URLs have the same origin. */
+/**
+ * @internal Whether two URLs have the same origin. `second` is the one kept: the route's own URL,
+ * or a constant. `first` is usually new, so it is tested by its `href`, a string the URL keeps:
+ * an href that starts with a scheme-host-port origin and then `/` has that origin, as its
+ * authority ends at that `/` (no user info, the same host and port). Anything else, including an
+ * opaque origin (`null`), compares origins.
+ */
 export function sameOrigin(first: URL, second: URL): boolean {
   if (first === second) return true;
   const origin = originOf(second);
@@ -99,7 +118,10 @@ export function sameOrigin(first: URL, second: URL): boolean {
   return originOf(first) === origin;
 }
 
-/** Validates and normalizes a route pattern declaration. */
+/**
+ * Validates and normalizes a route pattern declaration.
+ * Results are cached to avoid repeated Set allocations and segment parsing.
+ */
 export function validateRoutePattern(pattern: string): string {
   const cached = validatedPatternCache.get(pattern);
   if (cached !== undefined) return cached;

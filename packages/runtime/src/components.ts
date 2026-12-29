@@ -15,7 +15,6 @@ import {
   type RenderOwner,
   type RenderProgram,
 } from './render-value';
-export { createComponentValue } from './host-component';
 
 /** What a compiled component receives as `_props`: the current props, and how to hear new ones. */
 export interface PropsCell {
