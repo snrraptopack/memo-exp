@@ -12,7 +12,7 @@ import type {
 import { classValue, NEXT_ROW } from '@auwla/runtime/server';
 import { escapeAttribute, escapeHtml, rawText, tagInfo, ViewElement, type TagInfo } from './element-record';
 import {
-  flat, HTML_NAMESPACE, madeWrapperMark, planFor, regionContent, rowHtml, staticElement, SVG_NAMESPACE, textOfHtml, writtenText,
+  buildAttrTagPlan, flat, HTML_NAMESPACE, madeWrapperMark, planFor, regionContent, rowHtml, staticElement, SVG_NAMESPACE, textOfHtml, writeAttrTag, writtenText, type AttrTagPlan,
 } from './view';
 
 /** What `element(k)`, `classTag(k)` and `n(k)` need to know about a node. */
@@ -100,6 +100,7 @@ class Plan implements TextPlan {
   private readonly classOpen: (string | undefined)[] = [];
   private readonly classClose: (string | undefined)[] = [];
   private readonly bare: (string | undefined)[] = [];
+  private readonly attrPlans: (AttrTagPlan | undefined)[] = [];
 
   constructor(
     readonly statics: readonly string[],
@@ -121,7 +122,17 @@ class Plan implements TextPlan {
     return element as unknown as TextElement;
   }
 
-  classTag(k: number, value: unknown, nextStatic: number): string {
+  classTag(k: number, value: unknown, nextStatic: number, attrName?: string): string {
+    if (attrName !== undefined) {
+      let attrPlan = this.attrPlans[k];
+      if (attrPlan === undefined) {
+        const hole = this.holes[k]!;
+        attrPlan = this.attrPlans[k] = buildAttrTagPlan(
+          hole.tag, hole.namespace, hole.statics, attrName, this.statics[nextStatic]!, this.info(k),
+        );
+      }
+      return writeAttrTag(attrPlan, value);
+    }
     const name = typeof value === 'string' ? value.trim() : classValue(value);
     if (name === '') return this.bare[nextStatic] ??= flat(this.info(k).open + this.statics[nextStatic]!);
     const open = this.classOpen[k] ??= flat(`<${this.info(k).tag} class="`);

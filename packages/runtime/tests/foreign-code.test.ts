@@ -546,3 +546,42 @@ it('detects mutations across consecutive boundaries and getters while caching pl
     expect(getterRow.notices).toBeGreaterThan(before3);
   });
 });
+
+it('skips unmounted watchForeign snapshots on large registries while tracking symbols and newly-defined globals', () => {
+  application(() => {
+    let detachedInspections = 0;
+    const detachedSnapshot = Array.from({ length: 120 }, (_, id) => new Proxy({ id }, {
+      ownKeys(target) {
+        detachedInspections++;
+        return Reflect.ownKeys(target);
+      },
+    }));
+    const sym = Symbol('flag');
+    const liveItem: Record<PropertyKey, unknown> = { label: 'init', [sym]: 1 };
+    let lateGlobal: { ready: boolean } | undefined;
+    const liveRow = owner('liveRow', () => liveItem);
+
+    watchForeign(() => [detachedSnapshot, lateGlobal]);
+    boundary(() => { touchedByForeign(liveItem); });
+    detachedInspections = 0;
+
+    // Unrelated boundary must not re-scan unmounted watchForeign snapshots.
+    boundary(() => {});
+    expect(detachedInspections).toBe(0);
+
+    // Symbol property mutations on live-rooted objects are still detected.
+    const beforeSym = liveRow.notices;
+    boundary(() => { liveItem[sym] = 2; });
+    expect(liveRow.notices).toBeGreaterThan(beforeSym);
+    expect(detachedInspections).toBe(0);
+
+    // A foreign global defined later is still registered and tracked.
+    lateGlobal = { ready: false };
+    const globalRow = owner('globalRow', () => lateGlobal);
+    boundary(() => {});
+    const beforeLate = globalRow.notices;
+    boundary(() => { lateGlobal!.ready = true; });
+    expect(globalRow.notices).toBeGreaterThan(beforeLate);
+    expect(detachedInspections).toBe(0);
+  });
+});

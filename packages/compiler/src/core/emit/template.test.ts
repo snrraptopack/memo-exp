@@ -204,4 +204,50 @@ describe('a server view', () => {
     `);
     expect(inline).toMatch(/_MD\.viewRowList\(_view\d*, \d+, _slotOwner\d*, \(row\) => row\.id, [\s\S]*?, void 0, _rowPrint\d*, 2, \(_buf\d*, _o\d*, row\) => \{/);
   });
+
+  it('folds static-only printed row elements into statics and lowers single plain attributes to classTag', () => {
+    // Keyed static-only element folds directly into statics with zero element() calls.
+    const staticKeyed = server(`
+      import { rows } from 'external-data';
+      export function App() {
+        return <ul>{rows.map((row) => <li key={row.id} class="row"><span>{row.label}</span></li>)}</ul>;
+      }
+    `);
+    expect(staticKeyed).toMatch(/cuts: \[2\], write\(_values\d*, _statics\d*, _text\d*, _element\d*, _markers\d*, _classTag\d*, _o\d* = 0\) \{\s*return `\$\{_statics\d*\[0\]\}\$\{_text\d*\(_values\d*\[_o\d*(?: \+ 1)?\]\)\}\$\{_statics\d*\[1\]\}`;\s*\}/);
+
+    // Single plain dynamic attribute (even alongside non-colliding static attributes) uses classTag(..., attrName).
+    const plainAttr = server(`
+      import { rows } from 'external-data';
+      export function App() {
+        return <ul>{rows.map((row) => <li key={row.id} class="item" data-id={row.id}><a class="link" href={row.url}>{row.label}</a></li>)}</ul>;
+      }
+    `);
+    expect(plainAttr).toContain('"data-id"');
+    expect(plainAttr).toContain('"href"');
+    expect(plainAttr).not.toMatch(/write\([^)]*\)\s*\{[^}]*setAttributeValue/);
+
+    // Non-list text templates also use plan.classTag(..., attrName) for single plain dynamic attributes.
+    const textAttr = server(`
+      export function Link({ url, label }) {
+        return <a class="link" href={url}>{label}</a>;
+      }
+    `);
+    expect(textAttr).toMatch(/\.classTag\(0, _value\d*, 2, "href"\)/);
+    expect(textAttr).not.toContain('.element(0)');
+
+    // <form>, <option>, colliding static attributes, style, and action stay off classTag.
+    for (const item of [
+      '<form key={row.id} onSubmit={() => {}}>{row.label}</form>',
+      '<form key={row.id} data-id={row.id}>{row.label}</form>',
+      '<option key={row.id} value={row.id}>{row.label}</option>',
+      '<a key={row.id} HREF="/fallback" href={row.url}>{row.label}</a>',
+      '<li key={row.id} style={row.style}>{row.label}</li>',
+    ]) {
+      const kept = server(`
+        import { rows } from 'external-data';
+        export function App() { return <div>{rows.map((row) => ${item})}</div>; }
+      `);
+      expect(kept).not.toMatch(/\.classTag\(|_classTag\d*\(/);
+    }
+  });
 });

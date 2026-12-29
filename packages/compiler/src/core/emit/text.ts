@@ -191,11 +191,27 @@ export function emitText(template: Template, plan: TextSites, context: TextConte
     }
     const own = writes.get(index) ?? [];
     const only = own.length === 1 ? own[0]! : null;
-    if (cut === 'o' && node.tag !== 'form' && node.attributes.length === 0
-      && only !== null && only.site.kind === 'attribute' && only.site.name === 'class') {
-      parts.merged((next) => `${planName}.classTag(${nodes.hole(index)}, ${only.value}, ${next})`);
-      for (const child of node.children) write(child);
-      return;
+    if (cut === 'o' && node.tag !== 'form' && node.tag !== 'option' && only !== null && only.site.kind === 'attribute') {
+      if (only.site.name === 'class' && node.attributes.length === 0) {
+        parts.merged((next) => `${planName}.classTag(${nodes.hole(index)}, ${only.value}, ${next})`);
+        for (const child of node.children) write(child);
+        return;
+      }
+      const attrName = only.site.name;
+      const lowerAttr = attrName.toLowerCase();
+      if (
+        attrName !== 'class'
+        && attrName !== 'style'
+        && attrName !== 'action'
+        && attrName.length > 0
+        && !/[\0-\x20\x7F"'`/<> =]/u.test(attrName)
+        && !node.attributes.some((attr) => attr.name.toLowerCase() === lowerAttr)
+      ) {
+        const attrLiteral = JSON.stringify(attrName);
+        parts.merged((next) => `${planName}.classTag(${nodes.hole(index)}, ${only.value}, ${next}, ${attrLiteral})`);
+        for (const child of node.children) write(child);
+        return;
+      }
     }
     const record = names.fresh('_record');
     records.set(index, record);

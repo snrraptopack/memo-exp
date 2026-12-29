@@ -1392,4 +1392,82 @@ describe('server views', () => {
     expect(customMapCalled).toBe(true);
     expect(customRes.html.replace(/<!--.*?-->/g, '')).toContain('<li><span>#9</span><em>Custom</em></li>');
   });
+
+  it('matches mounted HTML across single-attribute classTag fast paths (HTML, boolean, ARIA, SVG, static attrs) and folded static cuts', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { ITEMS } from './external-data';
+      export function Page() {
+        return (
+          <div>
+            <ul class="static-folded">
+              {ITEMS.map((item) => (
+                <li key={item.id} class="row" data-kind="static">
+                  <span>{item.label}</span>
+                  <hr class="sep" />
+                </li>
+              ))}
+            </ul>
+            <ul class="attr-fast">
+              {ITEMS.map((item) => (
+                <li key={item.id} class="card" data-id={item.dataId}>
+                  <button class="btn" disabled={item.disabled}>{item.label}</button>
+                  <button aria-pressed={item.pressed}>Toggle</button>
+                  <a class="link" href={item.href}>Go</a>
+                </li>
+              ))}
+            </ul>
+            <svg viewBox="0 0 10 10">
+              {ITEMS.map((item) => (
+                <g key={item.id} class="node" aria-pressed={item.pressed}>
+                  <svg viewBox={item.vb}><text>{item.label}</text></svg>
+                </g>
+              ))}
+            </svg>
+            <section class="text-plan">
+              <a class="top-link" href={ITEMS[0].href}>{ITEMS[0].label}</a>
+              <button disabled={ITEMS[0].disabled}>Top</button>
+              <button aria-pressed={ITEMS[0].pressed}>TopAria</button>
+            </section>
+            <form onSubmit={() => {}}>
+              <button type="submit">Send</button>
+            </form>
+          </div>
+        );
+      }
+    `;
+    const compiled = compileModules(
+      { './AttrPage.tsx': source },
+      { entries: ['./AttrPage.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./AttrPage.tsx']!;
+
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/export function /g, 'function ')
+      + '\nreturn { Page };';
+
+    const items = [
+      { id: 1, label: 'Num & clean', dataId: 42, disabled: true, pressed: true, href: '/items/1', vb: '0 0 10 10' },
+      { id: 2, label: 'False / empty', dataId: 0, disabled: false, pressed: false, href: '', vb: '' },
+      { id: 3, label: 'Null / undef', dataId: null, disabled: undefined, pressed: undefined, href: null, vb: null },
+      { id: 4, label: 'Escaped', dataId: 'a & "b" <c>', disabled: '', pressed: 'mixed', href: '/q?a=1&b="2"', vb: '0 0 20 "30"' },
+    ];
+    const App = new Function('_MD', 'ITEMS', body)(runtimeServer, items) as { Page: ServerComponent };
+
+    for (const markers of [false, true]) {
+      const mounted = await renderApp(App.Page, { mode: 'resolve', markers, text: false });
+      const text = await renderApp(App.Page, { mode: 'resolve', markers, text: true });
+      if (!markers) {
+        expect(text.html).toBe(mounted.html);
+        expect(text.html).toContain('<form>');
+      } else {
+        expect(text.html.replace(/<!--.*?-->/g, '')).toBe(mounted.html.replace(/<!--.*?-->/g, ''));
+        expect(text.html).toContain('<form method="dialog">');
+        expect(mounted.html).toContain('<form method="dialog">');
+      }
+    }
+  });
 });

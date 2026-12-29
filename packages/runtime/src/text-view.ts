@@ -81,7 +81,7 @@ export interface TextPlan {
   /** A fresh record of the element at hole `k`, which the browser's setters write. */
   element(k: number): TextElement;
   /** The start tag of an element whose only attribute is a class, with the HTML after it. */
-  classTag(k: number, value: unknown, nextStatic: number): string;
+  classTag(k: number, value: unknown, nextStatic: number, attrName?: string): string;
   /** The namespace content at hole `k` is created in (`ServerView.n`). */
   n(k: number, inherited: 'html' | 'svg' | undefined): 'html' | 'svg';
   /** Whether hole `k` is in one of the template's elements, and not at its top. */
