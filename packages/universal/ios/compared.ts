@@ -69,6 +69,23 @@ export const FEATURES: Readonly<Record<string, Compared>> = {
   vibrate: { notYet: 'comes with the phone features' },
 };
 
+/** The elements with a class for Android (`elements/<name>/android/`), by name. */
+export const ELEMENTS: Readonly<Record<string, Compared>> = {
+  blur: { notYet: 'Lynx has it, and it is not seen yet' },
+  canvas: { notYet: 'a `<canvas>` shows nothing' },
+  refresh: { notYet: 'Lynx has it, and it is not seen yet' },
+  svg: { notNeeded: 'Lynx has it' },
+  tiles: { notYet: 'whether Lynx repeats a background of a size is not seen yet' },
+  video: { notYet: 'Lynx has it, and it is not seen yet' },
+  webview: { notYet: 'Lynx has it, and it is not seen yet' },
+};
+
+/** What the page is given as it starts (`StartData` in `lynx/page.ts`) by Android and not by `PageScreen.swift`, and why. */
+export const START: Readonly<Record<string, Compared>> = {
+  apiStates: { notYet: 'comes with the phone features' },
+  history: { notNeeded: 'only for `auwla android --watch`' },
+};
+
 /** What the page tells its host (`HostBridgeModule.java`) that `PageScreen.swift` does not take, and why. */
 export const MESSAGES: Readonly<Record<string, Compared>> = {
   'host-call': { notYet: 'comes with the phone features' },

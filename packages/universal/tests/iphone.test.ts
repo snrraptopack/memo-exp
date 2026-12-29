@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { CLASSES, type Compared, FEATURES, MESSAGES } from '../ios/compared.ts';
+import { CLASSES, type Compared, ELEMENTS, FEATURES, MESSAGES, START } from '../ios/compared.ts';
 
 const PACKAGE = join(import.meta.dir, '..');
 const JAVA = join(PACKAGE, 'android', 'app', 'src', 'main', 'java');
@@ -15,6 +15,12 @@ const APP = join(PACKAGE, 'ios', 'App');
 function messagesIn(path: string): string[] {
   const cases = readFileSync(path, 'utf8').match(/^\s*case ".*:/gm) ?? [];
   return cases.flatMap((line) => [...line.matchAll(/"([^"]+)"/g)].map(([, name]) => name!));
+}
+
+/** The names in what a host gives the page as it starts, each found by `name` in its `startData()`. */
+function startsWith(path: string, name: RegExp): string[] {
+  const [, body = ''] = /^ {4}private (?:func|String) startData\(\)(.*?)^ {4}\}/ms.exec(readFileSync(path, 'utf8')) ?? [];
+  return [...body.matchAll(name)].map(([, found]) => found!);
 }
 
 /** The files that the list names and the iPhone app does not have. */
@@ -32,12 +38,23 @@ describe('the iPhone app beside the Android app', () => {
     expect(lost(CLASSES)).toEqual([]);
   });
 
-  test('every phone feature of Android is in it too', () => {
-    const apis = join(PACKAGE, 'apis');
-    const features = readdirSync(apis).filter((name) => existsSync(join(apis, name, 'android')));
+  test.each([
+    ['phone feature', 'apis', FEATURES],
+    ['element', 'elements', ELEMENTS],
+  ])('every %s of Android is in it too', (_what, folder, list) => {
+    const all = join(PACKAGE, folder);
+    const names = readdirSync(all).filter((name) => existsSync(join(all, name, 'android')));
 
-    expect(Object.keys(FEATURES).sort()).toEqual(features.sort());
-    expect(lost(FEATURES)).toEqual([]);
+    expect(Object.keys(list).sort()).toEqual(names.sort());
+    expect(lost(list)).toEqual([]);
+  });
+
+  test('a page starts with the same on both, or it says why not', () => {
+    const android = startsWith(join(JAVA, 'dev', 'auwla', 'host', 'MainActivity.java'), /\.put\("(\w+)"/g);
+    const iphone = new Set(startsWith(join(APP, 'PageScreen.swift'), /^\s*"(\w+)":/gm));
+
+    expect(android).toContain('cookies');
+    expect(android.filter((name) => !iphone.has(name)).sort()).toEqual(Object.keys(START).sort());
   });
 
   test('the iPhone takes each message that Android takes from a page, or it says why not', () => {

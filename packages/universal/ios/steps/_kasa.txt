@@ -1,0 +1,35 @@
+# Kasa (`examples/_kasa`) with its own server: an account, a message that arrives by itself, and an answer to it.
+# Ama, who writes, is `_kasa.friend.js`. What the steps are: `../Look/Look.swift`.
+wait 7
+picture 1-opened
+
+tap "Create an account"
+wait 1
+picture 2-new-account
+tap field 1
+wait 2
+picture 3-keyboard
+type Kofi Boateng
+tap field 2
+type kofi
+tap field 3
+type kasa-check
+wait 1
+picture 4-filled-in
+# As Enter sends a form in a browser.
+enter
+
+see "Ama Mensah"
+wait 1
+picture 5-chats
+tap "Ama Mensah"
+see "Welcome to Kasa!"
+wait 1
+picture 6-chat
+tap field 1
+type Thank you, Ama
+wait 1
+picture 7-answer
+tap "Send"
+wait 3
+picture 8-sent
