@@ -19,10 +19,12 @@ export interface LazyDataRuntime {
 
 const asyncLocalStorage = createStorage<CoreDataRuntime | LazyDataRuntime>('data');
 let activeOverride: CoreDataRuntime | null = null;
+let syncDataSlot: CoreDataRuntime | LazyDataRuntime | null = null;
 let defaultDataRuntime: CoreDataRuntime | undefined;
 let initializeRuntime: ((runtime: CoreDataRuntime) => void) | undefined;
 /** True once any source provider was registered outside a server-request data runtime. */
 let externalSourceRegistered = false;
+let creatingRequestDataRuntime = 0;
 const REQUEST_DATA = Symbol('auwla:request-data');
 
 /** Mark a per-request data runtime whose existence is tracked on `KernelState.hasRequestData`. */
@@ -30,9 +32,21 @@ export function markRequestDataRuntime(runtime: object): void {
   (runtime as { [REQUEST_DATA]?: boolean })[REQUEST_DATA] = true;
 }
 
+/** Construct a per-request data runtime without flipping `externalSourceRegistered`. */
+export function createRequestScopedDataRuntime<T extends object>(create: () => T): T {
+  creatingRequestDataRuntime++;
+  try {
+    const runtime = create();
+    markRequestDataRuntime(runtime);
+    return runtime;
+  } finally {
+    creatingRequestDataRuntime--;
+  }
+}
+
 /** Record a provider registered on `runtime`; non-request runtimes disable the zero-source fast path. */
 export function noteProviderRegistration(runtime: object): void {
-  if ((runtime as { [REQUEST_DATA]?: boolean })[REQUEST_DATA] !== true) {
+  if (creatingRequestDataRuntime === 0 && (runtime as { [REQUEST_DATA]?: boolean })[REQUEST_DATA] !== true) {
     externalSourceRegistered = true;
   }
 }
@@ -56,7 +70,7 @@ function defaultRuntime(): CoreDataRuntime {
 }
 
 export function getActiveDataRuntime(): CoreDataRuntime {
-  const slot = asyncLocalStorage.getStore();
+  const slot = syncDataSlot ?? asyncLocalStorage.getStore();
   const runtime = (slot !== undefined ? ('get' in slot ? slot.get() : slot) : undefined)
     ?? activeOverride ?? defaultRuntime();
   initializeRuntime?.(runtime);
@@ -64,11 +78,38 @@ export function getActiveDataRuntime(): CoreDataRuntime {
 }
 
 export function runWithDataRuntime<T>(runtime: CoreDataRuntime, fn: () => T): T {
-  return asyncLocalStorage.run(runtime, fn);
+  const previous = syncDataSlot;
+  syncDataSlot = null;
+  try {
+    return asyncLocalStorage.run(runtime, fn);
+  } finally {
+    syncDataSlot = previous;
+  }
 }
 
 export function runWithLazyDataRuntime<T>(lazy: LazyDataRuntime, fn: () => T): T {
-  return asyncLocalStorage.run(lazy, fn);
+  const previous = syncDataSlot;
+  syncDataSlot = null;
+  try {
+    return asyncLocalStorage.run(lazy, fn);
+  } finally {
+    syncDataSlot = previous;
+  }
+}
+
+/**
+ * Synchronous pin for a request's lazy data runtime during non-awaiting work.
+ * Avoids `AsyncLocalStorage.getStore()` on every `$read`/`$fetch` call while
+ * `runWithDataRuntime` / `runWithLazyDataRuntime` still supersede it when nested.
+ */
+export function runSyncWithLazyDataRuntime<T>(lazy: LazyDataRuntime, fn: () => T): T {
+  const previous = syncDataSlot;
+  syncDataSlot = lazy;
+  try {
+    return fn();
+  } finally {
+    syncDataSlot = previous;
+  }
 }
 
 /** Activate a runtime; returns the previous active runtime for restoration. */

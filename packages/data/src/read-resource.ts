@@ -176,6 +176,7 @@ class ReadController<T> {
 }
 
 const controllers = new WeakMap<object, ReadController<unknown>>();
+let hasReadResources = false;
 
 function controller<T>(resource: FetchResource<T>): ReadController<T> {
   const found = controllers.get(resource);
@@ -184,7 +185,7 @@ function controller<T>(resource: FetchResource<T>): ReadController<T> {
 }
 
 export function isReadResource(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && controllers.has(value);
+  return hasReadResources && typeof value === 'object' && value !== null && controllers.has(value);
 }
 
 export function createReadResource<T>(
@@ -205,6 +206,7 @@ export function createReadResource<T>(
     update: (change: (current: T | undefined) => T) => state.update(change),
     mutate: (change: (current: T | undefined) => void) => state.mutate(change),
   }) as FetchResource<T>;
+  hasReadResources = true;
   controllers.set(resource, state as ReadController<unknown>);
   return resource;
 }

@@ -31,6 +31,7 @@ export {
   getExtensionStore,
   setActiveApplicationRuntime,
   runWithApplicationRuntime,
+  runSyncInApplicationRuntime,
   getActiveEnvironment,
 } from './kernel';
 export { createStorage } from './async-storage';

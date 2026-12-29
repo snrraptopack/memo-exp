@@ -30,6 +30,7 @@ interface MutableBuildFrame {
   epoch: number;
   pass: number;
   invocation: boolean;
+  sourceOwned: boolean;
   onAbandon?: () => void;
   setupEntity?: Entity;
   store: BuildStore;
@@ -44,6 +45,8 @@ export interface BuildFrame {
   /** Distinguishes consecutive uses of one frame, even within the same synchronous turn. */
   readonly pass: number;
   readonly invocation: boolean;
+  /** True when this frame or any enclosing frame is owned by `@auwla/data`'s `ownSourceFrame`. */
+  sourceOwned: boolean;
   readonly onAbandon?: () => void;
   /** Only component setup owns an unfinished entity. An update never does. */
   readonly setupEntity?: Entity;
@@ -226,7 +229,9 @@ export function tryBuildScope<T, R>(
   const kernelState = store.runtime?.state;
   const compFrame = recoveryHooks.peekComputation(kernelState);
   const compSlow = compFrame === SLOW_CAPTURE ? recoveryHooks.captureComputations(false) : null;
-  const mutSlow = recoveryHooks.hasPendingMutations(kernelState) ? recoveryHooks.captureMutations() : null;
+  const mutSlow = kernelState?.text === undefined && recoveryHooks.hasPendingMutations(kernelState)
+    ? recoveryHooks.captureMutations()
+    : null;
   try {
     return run();
   } catch (error) {
@@ -287,6 +292,7 @@ class Scope implements SetupScope {
           setupEntity,
           store: active,
           invocation: this.invocation || (active.current?.invocation ?? false),
+          sourceOwned: active.current?.sourceOwned ?? false,
         };
       } else {
         frame = this.reusable;
@@ -297,6 +303,7 @@ class Scope implements SetupScope {
         frame.setupEntity = setupEntity;
         frame.store = active;
         frame.invocation = this.invocation || (active.current?.invocation ?? false);
+        frame.sourceOwned = active.current?.sourceOwned ?? false;
       }
       frame = this.reusable;
       this.reusableActive = true;
@@ -311,6 +318,7 @@ class Scope implements SetupScope {
         setupEntity,
         store: active,
         invocation: this.invocation || (active.current?.invocation ?? false),
+        sourceOwned: active.current?.sourceOwned ?? false,
       };
     }
     active.current = frame;

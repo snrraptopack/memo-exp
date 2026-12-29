@@ -51,13 +51,22 @@ export function registerWaitingModuleState(module: string, initialize: WaitingSe
  * the modules evaluated. `packages/server` awaits it before a render mounts, with the render's
  * runtimes active, which follow `await` on a server. Nothing runs outside a server render.
  */
-export async function prepareRequestModuleStates(): Promise<void> {
+export function prepareRequestModuleStates(): Promise<void> | undefined {
+  const realm = globalThis as unknown as Record<symbol, WaitingRegistry | undefined>;
+  const registry = realm[WAITING_KEY];
+  if (registry === undefined || registry.setups.size === 0) {
+    return undefined;
+  }
+  return prepareRequestModuleStatesAsync(registry);
+}
+
+async function prepareRequestModuleStatesAsync(registry: WaitingRegistry): Promise<void> {
   if (!getActiveEnvironment().mode.startsWith('server-')) {
     return;
   }
 
   const records = getExtensionStore<Records>('aw:module-state', () => new Map());
-  for (const initialize of [...waitingRegistry().setups.values()]) {
+  for (const initialize of [...registry.setups.values()]) {
     if (records.has(initialize)) continue;
 
     // Registered first, as below: what the setup calls asks for this record.

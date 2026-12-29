@@ -17,6 +17,7 @@ export {
   takeSourceBinding,
   settleSourceStep,
   noteSourceChange,
+  plainSourceArray,
   printsWithoutInstance,
   recordSourceBuilder,
   sourceBuilderWaiting,
@@ -71,5 +72,5 @@ export {
   resolveModuleSource,
   sourceRef,
 } from './transparent-module';
-export { markRequestDataRuntime, runWithLazyDataRuntime, type LazyDataRuntime } from './active-runtime';
+export { createRequestScopedDataRuntime, markRequestDataRuntime, runSyncWithLazyDataRuntime, runWithLazyDataRuntime, type LazyDataRuntime } from './active-runtime';
 export type { DataRuntime } from './types';

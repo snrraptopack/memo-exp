@@ -1322,4 +1322,74 @@ describe('server views', () => {
     expect(stagText.html).toContain('<p>A:fast</p><p>B:slow</p>');
     expect(stagText.html.replace(/<!--.*?-->/g, '')).toBe(stagView.html.replace(/<!--.*?-->/g, ''));
   });
+
+  it('uses guarded createPrintedList for unresolved external lists beside $read waterfalls and falls back cleanly', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const dataMod = await import('@auwla/data');
+    const dataInternal = await import('@auwla/data/internal');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { $read } from '@auwla/data';
+      import { ROWS, step } from './external-data';
+      function Chain({ level, depth, prev }: { level: number; depth: number; prev: number }) {
+        const value = $read(step(level, prev));
+        return <section><span>{'L' + level + '=' + value}</span>{level < depth && <Chain level={level + 1} depth={depth} prev={value} />}</section>;
+      }
+      export function Page() {
+        return <div class="page"><ul>{ROWS.map(r => <li key={r.id}><span>{'#' + r.id}</span><em>{r.label}</em></li>)}</ul><Chain level={1} depth={3} prev={1} /></div>;
+      }
+    `;
+    const compiled = compileModules(
+      { './Page.tsx': source },
+      { entries: ['./Page.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./Page.tsx']!;
+
+    expect(compiled).toContain('plainSourceArray');
+    expect(compiled).toContain('createPrintedList');
+
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/export function /g, 'function ')
+      + '\nreturn { Page };';
+    const makeApp = (rows: unknown, stepFn: (level: number, prev: number) => Promise<number>) =>
+      new Function('_MD', '_data', '$read', 'ROWS', 'step', body)(
+        runtimeServer, dataInternal, dataMod.$read, rows, stepFn,
+      ) as { Page: ServerComponent };
+
+    const plainRows = [
+      { id: 1, label: 'Alpha <1>' },
+      { id: 2, label: 'Beta & Co' },
+    ];
+    const microStep = (level: number, prev: number) => Promise.resolve(prev * 5 + level);
+    const timedStep = (level: number, prev: number) =>
+      new Promise<number>((resolve) => setTimeout(() => resolve(prev * 5 + level), 1));
+    const microApp = makeApp(plainRows, microStep);
+    const timedApp = makeApp(plainRows, timedStep);
+
+    // Text fast path matches mounted view tier and remains isolated across 32 concurrent renders.
+    const expectedHtml = (await renderApp(timedApp.Page, { mode: 'resolve', markers: true, text: false })).html.replace(/<!--.*?-->/g, '');
+    const concurrent = await Promise.all(
+      Array.from({ length: 32 }, () => renderApp(microApp.Page, { mode: 'resolve', markers: true, text: true })),
+    );
+    for (const result of concurrent) {
+      expect(result.html.replace(/<!--.*?-->/g, '')).toBe(expectedHtml);
+    }
+    expect(expectedHtml).toContain('<li><span>#1</span><em>Alpha &lt;1&gt;</em></li>');
+    expect(expectedHtml).toContain('<span>L3=163</span>');
+
+    // Fallback: custom `.map` object must still invoke its custom `.map` method.
+    let customMapCalled = false;
+    const customList = {
+      map(fn: (item: { id: number; label: string }) => unknown) {
+        customMapCalled = true;
+        return [{ id: 9, label: 'Custom' }].map(fn);
+      },
+    };
+    const customApp = makeApp(customList, microStep);
+    const customRes = await renderApp(customApp.Page, { mode: 'resolve', markers: true, text: true });
+    expect(customMapCalled).toBe(true);
+    expect(customRes.html.replace(/<!--.*?-->/g, '')).toContain('<li><span>#9</span><em>Custom</em></li>');
+  });
 });

@@ -1857,7 +1857,7 @@ export class TextView extends TextNode {
    */
   private placeList(k: number, slot: TextSlot, list: object, indexed: boolean): string | null {
     const time = mutationTime();
-    if (slot.list === list && slot.time === time) {
+    if (slot.list === list && (slot.time === time || FlatRenderList.of(list) !== undefined)) {
       const html = slot.written === null ? slot.html : slot.written.again();
       if (html !== null) return html;
     }
@@ -1972,7 +1972,13 @@ export class TextView extends TextNode {
         continue;
       }
       const { program, values, key } = captured;
-      const before = kept === null ? undefined : kept.take(identityOf(key, index));
+      const isObjectKey = key !== undefined && key !== null && (typeof key === 'object' || typeof key === 'function');
+      let rowIdentity: Identity | undefined;
+      if (kept !== null || isObjectKey) {
+        rowIdentity = identityOf(key, index);
+        if (isObjectKey && rows === null) rows = ensureRows(at);
+      }
+      const before = kept === null ? undefined : kept.take(rowIdentity!);
       if (before !== undefined && before.entry !== null && before.program === program) {
         const { view } = before.entry;
         numbers?.move(before, at);
@@ -2018,14 +2024,14 @@ export class TextView extends TextNode {
         rows = ensureRows(at);
         html += written;
         parts.push(entry.view);
-        rows.push({ identity: identityOf(key, index), number, program, entry });
+        rows.push({ identity: rowIdentity ?? identityOf(key, index), number, program, entry });
         instances = true;
         continue;
       }
       html += written;
       if (rows !== null) {
         parts.push(written);
-        rows.push({ identity: identityOf(key, index), number, program, entry: null });
+        rows.push({ identity: rowIdentity ?? identityOf(key, index), number, program, entry: null });
       }
     }
     slot.rows = instances ? rows : null;

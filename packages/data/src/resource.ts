@@ -678,6 +678,7 @@ class ResourceController<T> {
   }
 }
 const controllers = getGlobalControllers() as WeakMap<object, ResourceController<unknown>>;
+let hasFetchControllers = false;
 
 export function createFetchResource<T>(
   store: FetchStore,
@@ -767,6 +768,7 @@ function resourceObject<T>(
     mutate: (change: (current: T | undefined) => void) =>
       dispatchResourceWrite(resource, change, true),
   };
+  hasFetchControllers = true;
   controllers.set(resource, controller as ResourceController<unknown>);
   return resource as unknown as FetchResource<T>;
 }
@@ -809,20 +811,22 @@ export function fetchResourceIsFiniteStream(resource: unknown): boolean {
  * call, so this says it is a value like any other and is not waited on or read through.
  */
 const explicitResources = new WeakSet<object>();
+let hasExplicitResources = false;
 
 export function markExplicitResource<T extends object>(resource: T): T {
+  hasExplicitResources = true;
   explicitResources.add(resource);
   return resource;
 }
 
 export function isExplicitResource(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && explicitResources.has(value);
+  return hasExplicitResources && typeof value === 'object' && value !== null && explicitResources.has(value);
 }
 
 /** Internal capability check used by cross-runtime availability adapters. */
 export function isFetchResource(value: unknown): value is FetchResource<unknown> {
   return typeof value === 'object' && value !== null &&
-    (controllers.has(value) || isReadResource(value) || isFormSource(value));
+    ((hasFetchControllers && controllers.has(value)) || isReadResource(value) || isFormSource(value));
 }
 
 export function fetchResourceIsLive(resource: FetchResource<unknown>): boolean {

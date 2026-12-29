@@ -29,3 +29,4 @@ export type { InitialBootstrap } from './initial-delivery';
 export { numberedDocument, serverCreations } from './adoption';
 export type { Creations } from './adoption';
 export { NEXT_ROW, TextNumbers } from './text-numbers';
+export { runSyncInApplicationRuntime } from './kernel';

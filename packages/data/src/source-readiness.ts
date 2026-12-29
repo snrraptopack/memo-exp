@@ -7,6 +7,7 @@ import {
   HANDLE,
   publishVersions,
   toPresentationError,
+  tracking,
   trackRead,
   tryBuildScope,
   type BuildFrame,
@@ -72,17 +73,45 @@ interface EvaluationFrame {
 export class SourceEvaluation {
   readonly scope: BuildScope = createBuildScope(false, true);
   frame!: BuildFrame;
-  blocked: Set<WaitingSourceInputs> | undefined;
+  firstBlocked: WaitingSourceInputs | undefined;
+  moreBlocked: Set<WaitingSourceInputs> | undefined;
 
   open(): this {
     this.frame = this.scope.enter();
     (this.frame as EvaluationFrame)[EVALUATION] = this;
-    this.blocked = undefined;
+    this.firstBlocked = undefined;
+    this.moreBlocked = undefined;
     return this;
   }
 
+  get hasBlocked(): boolean {
+    return this.firstBlocked !== undefined || (this.moreBlocked !== undefined && this.moreBlocked.size > 0);
+  }
+
   block(waiting: WaitingSourceInputs): void {
-    (this.blocked ??= new Set()).add(waiting);
+    if (this.firstBlocked === undefined) {
+      if (this.moreBlocked === undefined) {
+        this.firstBlocked = waiting;
+        return;
+      }
+      this.moreBlocked.add(waiting);
+      return;
+    }
+    if (this.firstBlocked === waiting) return;
+    if (this.moreBlocked === undefined) {
+      this.moreBlocked = new Set([this.firstBlocked, waiting]);
+      this.firstBlocked = undefined;
+      return;
+    }
+    this.moreBlocked.add(waiting);
+  }
+
+  unblock(waiting: WaitingSourceInputs): void {
+    if (this.firstBlocked === waiting) {
+      this.firstBlocked = undefined;
+      return;
+    }
+    this.moreBlocked?.delete(waiting);
   }
 }
 
@@ -118,7 +147,7 @@ export function recordSourceWaiting(value: WaitingSourceInputs): void {
 
 export function consumeSourceWaiting(value: unknown): void {
   if (value instanceof WaitingSourceInputs) {
-    surroundingEvaluation()?.blocked?.delete(value);
+    surroundingEvaluation()?.unblock(value);
   }
 }
 
@@ -127,11 +156,19 @@ export function finishSourceEvaluation(evaluation: SourceEvaluation | undefined)
     return undefined;
   }
 
-  const waiting = evaluation.blocked === undefined ? undefined : waitingSourceInputs([...evaluation.blocked]);
+  let waiting: WaitingSourceInputs | undefined;
+  if (evaluation.moreBlocked !== undefined && evaluation.moreBlocked.size > 0) {
+    waiting = waitingSourceInputs([...evaluation.moreBlocked]);
+  } else if (evaluation.firstBlocked !== undefined) {
+    const single = evaluation.firstBlocked;
+    for (let i = 0; i < single.sources.length; i++) resolvedValueSnapshot(single.sources[i]!);
+    waiting = single;
+  }
   const around = evaluation.frame.previous as EvaluationFrame | null;
 
   evaluation.scope.leave(evaluation.frame);
-  evaluation.blocked = undefined;
+  evaluation.firstBlocked = undefined;
+  evaluation.moreBlocked = undefined;
 
   // Code that continues later, as after an authored `await`, can come back to a captured frame.
   if (around !== null && (evaluation.frame as EvaluationFrame).captured !== true) {
@@ -250,13 +287,21 @@ export function sourceBindingInput(value: unknown, binding: SourceBindingReadine
     return value;
   }
 
+  const steps = binding.steps;
+  const len = steps.length;
+  if (len === 0) return value;
+
   // A recorded step blocks only while one of its sources is still unsettled.
   // Once they settle, the step runs again in the same update. Until then two
   // builders of one value (`let a = items.includes(…)`, `let b =
   // items.reduce(…)`) must not keep each other waiting on stale records.
-  const waits = binding.steps.flatMap((step) => {
+  const isTracking = tracking();
+  let waits: WaitingSourceInputs[] | undefined;
+
+  for (let i = 0; i < len; i++) {
+    const step = steps[i]!;
     // A step a takeover can release is a dependency of this read.
-    if (step.builds !== undefined && step !== ignore) {
+    if (isTracking && step.builds !== undefined && step !== ignore) {
       const release = releaseOf(step);
 
       trackRead(release.current, undefined, release.key);
@@ -264,22 +309,24 @@ export function sourceBindingInput(value: unknown, binding: SourceBindingReadine
 
     // `builds === 0`: later writes took over everything it definitely builds.
     if (step === ignore || step.waiting === undefined || step.builds === 0) {
-      return [];
+      continue;
     }
 
     // A statement that only may change the value makes it wait until it has
     // run once; after that, only if a run was seen to change it (decisions,
     // 2026-10-19; the reference's `mayChange`).
     if (binding.possible?.includes(step) && step.ran && !step.changed?.has(binding)) {
-      return [];
+      continue;
     }
 
     const unsettled = step.waiting.sources.filter(isUnsettled);
 
-    return unsettled.length === 0 ? [] : [new WaitingSourceInputs(unsettled)];
-  });
+    if (unsettled.length > 0) {
+      (waits ??= []).push(new WaitingSourceInputs(unsettled));
+    }
+  }
 
-  return waitingSourceInputs(waits) ?? value;
+  return waits === undefined ? value : (waitingSourceInputs(waits) ?? value);
 }
 
 function isUnsettled(source: ResolvedValue<unknown>): boolean {
@@ -342,7 +389,8 @@ export function sourceHandedInput(value: unknown): WaitingSourceInputs | undefin
 export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceInputs | undefined {
   const len = inputs.length;
   if (len === 0) return undefined;
-  let sources: Set<ResolvedValue<unknown>> | undefined;
+  let first: ResolvedValue<unknown> | undefined;
+  let more: Set<ResolvedValue<unknown>> | undefined;
 
   for (let index = 0; index < len; index++) {
     const input = inputs[index];
@@ -351,12 +399,17 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
     }
 
     if (input instanceof WaitingSourceInputs) {
-      sources ??= new Set();
-
       for (let i = 0; i < input.sources.length; i++) {
         const source = input.sources[i]!;
         resolvedValueSnapshot(source);
-        sources.add(source);
+        if (first === undefined && more === undefined) {
+          first = source;
+        } else if (more !== undefined) {
+          more.add(source);
+        } else if (first !== source) {
+          more = new Set([first!, source]);
+          first = undefined;
+        }
       }
 
       continue;
@@ -369,11 +422,35 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
     const source = input as ResolvedValue<unknown>;
 
     if (cannotBeRead(resolvedValueSnapshot(source))) {
-      (sources ??= new Set()).add(source);
+      if (first === undefined && more === undefined) {
+        first = source;
+      } else if (more !== undefined) {
+        more.add(source);
+      } else if (first !== source) {
+        more = new Set([first!, source]);
+        first = undefined;
+      }
     }
   }
 
-  return sources === undefined ? undefined : new WaitingSourceInputs([...sources]);
+  if (more !== undefined) return new WaitingSourceInputs([...more]);
+  return first === undefined ? undefined : new WaitingSourceInputs([first]);
+}
+
+const nativeArrayMap = Array.prototype.map;
+
+/**
+ * True when zero data sources exist in this process or request and `value` is a
+ * plain Array with the native `map` method, allowing server `createPrintedList`
+ * to skip per-row readiness wrappers when row expressions are pure parameter reads.
+ */
+export function plainSourceArray(value: unknown): boolean {
+  return !hasModuleSources()
+    && !hasExternalDataSources()
+    && getActiveApplicationRuntime().state.hasRequestData !== true
+    && Array.isArray(value)
+    && value.map === nativeArrayMap
+    && value.constructor === Array;
 }
 
 /** A pending initializer and a resolved undefined have different readiness. */
@@ -403,7 +480,7 @@ export function whenSourceInputs<T>(readInputs: () => readonly unknown[], comput
 
   let value: T | WaitingSourceInputs | undefined;
 
-  if (evaluation.blocked === undefined || evaluation.blocked.size === 0) {
+  if (!evaluation.hasBlocked) {
     value = computeOrWait(compute, evaluation.frame);
 
     if (value instanceof WaitingSourceInputs) {
@@ -549,6 +626,10 @@ export function readSourceValue<T>(value: T): T {
   if (value instanceof WaitingSourceInputs) {
     if (value.sources.length > 0) throw new UnresolvedDataReadError(undefined, undefined, value.sources);
     throw new Error('[auwla] a compiler readiness guard missed a pending computation');
+  }
+
+  if (!hasModuleSources() && !hasExternalDataSources() && getActiveApplicationRuntime().state.hasRequestData !== true) {
+    return value;
   }
 
   if (isResolvedSource(value)) return readResolvedValue(value as unknown as ResolvedValue<unknown>) as T;
