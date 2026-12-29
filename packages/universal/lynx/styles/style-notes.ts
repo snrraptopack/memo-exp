@@ -133,6 +133,7 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   knownLifts = new Map();
   scopeRules = new RulesByClass(notes.scopedVars ?? []);
   knownScopes = new Map();
+  pageRules = pageRulesByName();
   knownColors = new Map();
   attributeNames = new Set(notes.attributes.map(({ name }) => name));
   telling = new Set([
@@ -504,14 +505,39 @@ function pageVariable(name: string): string | undefined {
   const rule = scopedRule(name, { allClasses: '', shownClasses: [...pageClasses].join(' '), parentNode: null });
   // Each has `:root` before its classes, which weighs as much as one.
   let found = rule === undefined ? undefined : { value: rule.vars[name], weight: weightOf(rule), order: (rule.after ?? 0) - 0.5 };
-  notes.vars?.forEach((entry, order) => {
-    const weight = weightOf({ ...entry, classes: ['root', ...entry.classes] });
-    if (entry.name === name && (found === undefined || weight > found.weight || (weight === found.weight && order > found.order))
+  for (const { entry, weight, order } of pageRules.get(name) ?? NO_PAGE_RULES) {
+    if ((found === undefined || weight > found.weight || (weight === found.weight && order > found.order))
       && entry.classes.every((one) => pageClasses.has(one)) && (entry.media === undefined || matchesMedia(entry.media))) {
       found = { value: entry.value, weight, order };
     }
-  });
+  }
   return found?.value;
+}
+
+/** A rule for the page itself that sets a variable, with what it weighs and its place among all of them. */
+interface PageRule {
+  readonly entry: NonNullable<StyleNotes['vars']>[number];
+  readonly weight: number;
+  readonly order: number;
+}
+
+const NO_PAGE_RULES: readonly PageRule[] = [];
+
+/** Those rules by the variable they set. A theme has a hundred, and each color of each text asks for one variable. */
+let pageRules: ReadonlyMap<string, readonly PageRule[]> = new Map();
+
+function pageRulesByName(): ReadonlyMap<string, readonly PageRule[]> {
+  const byName = new Map<string, PageRule[]>();
+  notes.vars?.forEach((entry, order) => {
+    const rule = { entry, weight: weightOf({ ...entry, classes: ['root', ...entry.classes] }), order };
+    const others = byName.get(entry.name);
+    if (others === undefined) {
+      byName.set(entry.name, [rule]);
+    } else {
+      others.push(rule);
+    }
+  });
+  return byName;
 }
 
 /** The rule that gives `node` a variable: `[data-theme="kiosk"] { --title-letters: uppercase }`. */
