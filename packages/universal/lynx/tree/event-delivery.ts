@@ -21,6 +21,7 @@ import { ancestorsOf } from './ancestors';
 import { actOn, PRESSED_TAGS } from './default-actions';
 import { dropEntry, withEntry } from './entries';
 import { afterFlush, flushPage, isFlushing } from './flush';
+import { isLift, isMove, MOVES, notePlace, untoldMove } from './last-move';
 import { listen, unlisten } from './listeners';
 import { isMouseEvent, isMouseHeld } from './mouse';
 import { AT_TARGET, BUBBLING_PHASE, CAPTURING_PHASE, NativeEvent } from './native-events';
@@ -107,12 +108,16 @@ export function listenFor(element: ElementRef, { native, heard }: EventBinding):
 }
 
 /** The Lynx events behind one of Auwla's, on this device. */
-function heardFor({ native, mouse, bubbles }: NativeEventSource): HeardEvent[] {
+function heardFor(event: string, { native, mouse, bubbles }: NativeEventSource): HeardEvent[] {
   const heard: HeardEvent[] = [];
   if (native !== '') {
     // A bubbling event is caught at the element, so Lynx does not deliver it to an ancestor too: the ancestors'
     // handlers run from `deliver`, in order. For a tap that is not enough (`isHeardCloser`).
     heard.push({ name: native, options: bubbles === true ? { bind_type: BUBBLE_CATCH } : {} });
+  }
+  if (isMove(event)) {
+    // For the last move (`last-move.ts`). An ancestor may listen for the lift itself, so it is not caught.
+    heard.push({ name: 'touchend', options: {} });
   }
   if (mouse !== undefined && !isPhone()) {
     // Several of Auwla's are made from one of these, and an ancestor may listen for another of them: none is caught.
@@ -141,7 +146,7 @@ export function bind(node: NativeNode, event: string): EventBinding {
     }
   };
 
-  const binding = { listeners, native, heard: heardFor(source) };
+  const binding = { listeners, native, heard: heardFor(event, source) };
   listenFor(node.element, binding);
   node.events = withEntry(node.events, event, binding);
   return binding;
@@ -215,6 +220,13 @@ function tellNode(
   // As they are now: a handler may take this element off the page.
   const ancestorsBefore = source.bubbles === true ? ancestorsOf(node).slice(1) : [];
   runWithApplicationRuntime(node.runtime!, () => {
+    notePlace(event, lynxEvent);
+    if (isLift(lynxEvent)) {
+      tellLastMove(lynxEvent, (move, source) => deliver(node, move, source, lynxEvent, isHeld));
+      if (isMove(event)) {
+        return;
+      }
+    }
     source.before?.(node.element!, lynxEvent);
     if (event === 'focus' || event === 'blur') {
       node.field?.focused(event === 'focus');
@@ -240,6 +252,19 @@ function tellNode(
   if (source.bubbles === true) {
     lastHeard.set(event, { by: ancestorsBefore, at: Date.now(), stamp: lynxEvent.timestamp, on: numberOf(lynxEvent) });
   }
+}
+
+/** A finger was lifted at a place that the app has not heard of: tell of the move there first, as a browser does. */
+function tellLastMove(lift: ElementEvent, tell: (move: string, source: NativeEventSource) => void): void {
+  const timeStamp = untoldMove(lift);
+  if (timeStamp === undefined) {
+    return;
+  }
+  for (const move of MOVES) {
+    tell(move, { ...POINTER_EVENTS[move]!, more: { timeStamp } });
+  }
+  // It is an event of its own: what it changed has settled as the lift is told of.
+  commit();
 }
 
 /**
@@ -438,21 +463,27 @@ export function listenOnPage(page: NativeNode, type: string): void {
     if (runtime === undefined) {
       return;
     }
-    runWithApplicationRuntime(runtime, () => {
+    const tell = (heard: string, { more }: NativeEventSource) => {
       const target = targetOf(page, lynxEvent);
-      const event = new NativeEvent(type, lynxEvent, target, { bubbles: true });
+      const event = Object.assign(new NativeEvent(heard, lynxEvent, target, { bubbles: true }), more);
       event.path = ancestorsOf(target);
       pageDocument.passDown(event);
       pageDocument.passUp(event);
       event.finish();
+    };
+    runWithApplicationRuntime(runtime, () => {
+      notePlace(type, lynxEvent);
+      if (isLift(lynxEvent)) {
+        tellLastMove(lynxEvent, tell);
+      }
+      if (!isLift(lynxEvent) || !isMove(type)) {
+        tell(type, source);
+      }
       commit();
     });
     flushPage();
   };
-  if (source.native !== '') {
-    listen(page.element!, source.native, native);
-  }
-  if (source.mouse !== undefined && !isPhone()) {
-    listen(page.element!, source.mouse, native);
+  for (const { name } of heardFor(type, source)) {
+    listen(page.element!, name, native);
   }
 }

@@ -199,7 +199,7 @@ const LAST_FINGER = 31;
  * Lynx has such numbers only for a page that asks for several fingers. For one finger it gives a place in its own memory,
  * which may be another one for each event. On Android it was, and no swipe that compared the numbers followed the finger.
  */
-function fingerOf(touch: PointerPlace): number {
+export function fingerOf(touch: PointerPlace): number {
   const { identifier } = touch;
   return identifier !== undefined && identifier >= 0 && identifier <= LAST_FINGER ? identifier : 1;
 }

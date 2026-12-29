@@ -78,9 +78,12 @@ export class Range {
     };
     listen(element, 'touchstart', pressed);
     listen(element, 'touchmove', follow);
-    for (const end of ['touchend', 'touchcancel']) {
-      listen(element, end, left);
-    }
+    listen(element, 'touchend', (event) => {
+      // Lynx may have left out the last moves (`lynx/tree/last-move.ts`).
+      follow(event);
+      left();
+    });
+    listen(element, 'touchcancel', left);
     if (!isPhone()) {
       listen(element, 'mousedown', (event) => {
         holdMouse({ moved: follow, left });

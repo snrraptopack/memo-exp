@@ -988,7 +988,7 @@ it('gives a finger one number from its press to its lift, whatever Lynx calls it
   flushPage();
   // With one finger, Lynx gives a place in its memory, which is another one for each event on Android.
   for (const [name, identifier] of [['touchstart', 549755813000], ['touchmove', 549755813200], ['touchend', 549755813400]] as const) {
-    fake(row).listeners[name]!.forEach((listener) => listener({ target: { uid: fake(row).id }, changedTouches: [{ identifier, clientX: 0, clientY: 0 }] }));
+    fake(row).listeners[name]!.forEach((listener) => listener({ type: name, target: { uid: fake(row).id }, changedTouches: [{ identifier, clientX: 0, clientY: 0 }] }));
   }
   expect(numbers).toEqual([1, 1, 1]);
 });

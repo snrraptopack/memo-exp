@@ -212,3 +212,18 @@ it('listens for no mouse on a phone', () => {
   note(card, 'card', ['pointerdown', 'pointerup', 'pointerleave', 'mousedown', 'mouseenter'], []);
   expect([...fake(card).listeners.keys()].sort()).toEqual(['touchend', 'touchstart']);
 });
+
+it('leaves an `<input type="range">` where the finger was lifted, though Lynx told of no move there', () => {
+  stubLynx('Android');
+  const slider = NativeNode.element('input', 0);
+  slider.setAttribute('type', 'range');
+  page.appendChild(slider);
+  const values: string[] = [];
+  slider.addEventListener('input', () => values.push(`input ${slider.value}`));
+  slider.addEventListener('change', () => values.push(`change ${slider.value}`));
+
+  for (const [type, pageX] of [['touchstart', 150], ['touchmove', 160], ['touchend', 250]] as const) {
+    fake(slider).listeners.get(type)?.forEach((listener) => listener({ type, changedTouches: [{ identifier: 1, pageX, pageY: 5 }] }));
+  }
+  expect(values).toEqual(['input 25', 'input 30', 'input 75', 'change 75']);
+});

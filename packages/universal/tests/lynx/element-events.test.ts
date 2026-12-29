@@ -272,3 +272,61 @@ it('knows an event by its kind', () => {
   // As in a browser, an event is no target.
   expect(seen).toEqual([true, true, false, false]);
 });
+
+it('tells of the move to where a finger is lifted first, which Lynx leaves out after a quick swipe', () => {
+  const page = NativeNode.page({} as never);
+  const track = NativeNode.element('div', 0);
+  const knob = NativeNode.element('div', 0);
+  page.appendChild(track);
+  track.appendChild(knob);
+  const seen: unknown[] = [];
+  const say = (event: unknown) => {
+    const { type, clientX, timeStamp } = event as PointerEvent;
+    seen.push([type, clientX, timeStamp]);
+  };
+  knob.addEventListener('pointerdown', say as never);
+  knob.addEventListener('pointerup', say as never);
+  // Another element follows the finger, which listens for no lift.
+  track.addEventListener('pointermove', say as never);
+
+  const at = (x: number) => [{ identifier: 1, pageX: x, pageY: 20 }];
+  const tell = (name: string, x: number, timestamp: number) => {
+    for (const node of [knob, track]) {
+      heard.get(node.element!)?.get(name)?.forEach((listener) => {
+        listener({ type: name, timestamp, target: { uid: (node.element as unknown as { id?: number }).id }, touches: at(x), changedTouches: at(x) });
+      });
+    }
+  };
+  tell('touchstart', 10, 100);
+  tell('touchmove', 40, 120);
+  tell('touchend', 180, 160);
+  expect(seen).toEqual([['pointerdown', 10, 100], ['pointermove', 40, 120], ['pointermove', 180, 159], ['pointerup', 180, 160]]);
+
+  // One that lifts where it was made no other move, and neither did a press.
+  seen.length = 0;
+  tell('touchstart', 10, 200);
+  tell('touchmove', 40, 220);
+  tell('touchend', 40, 230);
+  tell('touchstart', 10, 300);
+  tell('touchend', 10, 320);
+  expect(seen).toEqual([
+    ['pointerdown', 10, 200], ['pointermove', 40, 220], ['pointerup', 40, 230],
+    ['pointerdown', 10, 300], ['pointerup', 10, 320],
+  ]);
+});
+
+it('tells `document` of that move too, which an app listens on while something is dragged', () => {
+  const page = NativeNode.page({} as never);
+  const row = NativeNode.element('div', 0);
+  page.appendChild(row);
+  const seen: unknown[] = [];
+  const say = (event: unknown) => seen.push([(event as PointerEvent).type, (event as PointerEvent).clientX]);
+  row.addEventListener('pointerdown', say as never);
+  pageDocument.addEventListener('pointermove', say as never);
+  const at = (x: number) => [{ identifier: 1, pageX: x, pageY: 20 }];
+  finger(row, 'touchstart', at(10), at(10));
+  finger(page, 'touchmove', at(40), at(40));
+  finger(page, 'touchend', at(180), at(180));
+  pageDocument.removeEventListener('pointermove', say as never);
+  expect(seen).toEqual([['pointerdown', 10], ['pointermove', 40], ['pointermove', 180]]);
+});
