@@ -75,15 +75,21 @@ async function readAnswerText(response: Response): Promise<unknown> {
   return data;
 }
 
+interface AnsweredResponse {
+  [ANSWER]?: { readonly data: object; readonly text: string };
+}
+
 /** `response.json()`, keeping the text. A stand-in for a response, as a test's `fetch` gives, may only have `json`. */
 function readAnswer(response: Response): unknown {
   if (typeof response.text !== 'function') return response.json();
   // The page's own server function answered in the process, with the value as JSON carries it
   // (`answerToPage`, `server/src/handler-results.ts`). Returning it synchronously skips two
-  // unnecessary microtask hops on every in-process SSR `$fetch`.
-  const own = Reflect.get(response, ANSWER) as { readonly data: object; readonly text: string } | undefined;
+  // unnecessary microtask hops on every in-process SSR `$fetch`. Clear via assignment rather than
+  // `delete` so `PageResponse` never transitions into V8 dictionary mode.
+  const carried = response as unknown as AnsweredResponse;
+  const own = carried[ANSWER];
   if (own !== undefined && !response.bodyUsed) {
-    Reflect.deleteProperty(response, ANSWER);
+    carried[ANSWER] = undefined;
     answers.set(own.data, own.text);
     return own.data;
   }
@@ -101,12 +107,17 @@ export function answerText(snapshot: SerializedSourceSnapshot): string | undefin
 }
 
 function answeredSnapshot(text: string, revalidate: boolean): SerializedSourceSnapshot {
+  let parsed = false;
   let data: unknown;
   const snapshot: SerializedSourceSnapshot = {
     status: 'success',
     // Read only by who wants the payload as an object: a page writes the text.
     get data() {
-      return data ??= JSON.parse(text);
+      if (!parsed) {
+        data = JSON.parse(text);
+        parsed = true;
+      }
+      return data;
     },
     revalidate,
   };

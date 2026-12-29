@@ -1744,4 +1744,145 @@ describe('server views', () => {
     expect(r2.html.replace(/<!--.*?-->/g, '')).toBe('<main><span>done2</span></main>');
     expect(events).toEqual(['fetch-start', 'cleanup-after', 'fetch-abort', 'cleanup-before']);
   });
+
+  it('keeps ViewElement flat-pair attributes consistent across static seeding, mutations, reset, and lazy Map access', async () => {
+    const { normalizeAttributePairs, ViewElement } = await import('../src/element-record');
+    const htmlPairs = normalizeAttributePairs(['DATA-ID', '1', 'data-id', '2', 'title', 'a&b']);
+    expect(htmlPairs).toEqual(['data-id', '2', 'title', 'a&b']);
+
+    const el = new ViewElement('div', undefined, undefined, htmlPairs.slice());
+    expect(el.getAttribute('DATA-ID')).toBe('2');
+    expect(el.hasAttribute('title')).toBe(true);
+    el.setAttribute('DATA-ID', '3');
+    el.setAttribute('role', 'region');
+    el.removeAttribute('title');
+    expect(el.openTag(false)).toBe('<div data-id="3" role="region">');
+    // Original pre-normalized static array must not be mutated.
+    expect(htmlPairs).toEqual(['data-id', '2', 'title', 'a&b']);
+
+    // Lazy `.attributes` Map stays live for subsequent DOM mutations and reset().
+    const map = el.attributes;
+    expect(map.get('data-id')).toBe('3');
+    expect(map.get('role')).toBe('region');
+    el.setAttribute('aria-label', 'box');
+    expect(map.get('aria-label')).toBe('box');
+    el.removeAttribute('role');
+    expect(map.has('role')).toBe(false);
+    expect(el.openTag(false)).toBe('<div data-id="3" aria-label="box">');
+    el.reset();
+    expect(el.openTag(false)).toBe('<div>');
+    expect(map.size).toBe(0);
+
+    // SVG namespace preserves attribute case.
+    const svgPairs = normalizeAttributePairs(['viewBox', '0 0 10 10'], 'http://www.w3.org/2000/svg');
+    const svg = new ViewElement('svg', 'http://www.w3.org/2000/svg', undefined, svgPairs.slice());
+    expect(svg.getAttribute('viewBox')).toBe('0 0 10 10');
+    expect(svg.getAttribute('viewbox')).toBeNull();
+    expect(svg.openTag(false)).toBe('<svg viewBox="0 0 10 10">');
+  });
+
+  it('prints homogeneous flat RenderValue arrays in TextView without double-reading getters or double-executing bailed rows', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      function Leaf({ label }: { label: unknown }) {
+        log('leaf:' + String(label));
+        return <b>{label}</b>;
+      }
+      export function PlainPage() {
+        const items = getPlain();
+        const rows = Array.from(items, (item) => <li key={item.id}>{item.text}</li>);
+        return <ul>{rows}</ul>;
+      }
+      export function BailPage() {
+        const items = getBail();
+        const rows = Array.from(items, (item) => <li key={item.id}>{item.rich ? <Leaf label={item.label} /> : item.label}</li>);
+        return <ul>{rows}</ul>;
+      }
+      export function DirectRowsPage() {
+        return <ul>{getDirect()}</ul>;
+      }
+    `;
+    const compiled = compileModules(
+      { './FlatRows.tsx': source },
+      { entries: ['./FlatRows.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./FlatRows.tsx']!;
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/^export /gm, '')
+      + '\nreturn { PlainPage, BailPage, DirectRowsPage };';
+
+    const calls: string[] = [];
+    let currentPlain: { id: string; text: unknown }[] = [];
+    let currentBail: { id: string; label: string; rich: boolean }[] = [];
+    let currentDirect: unknown[] = [];
+    const Mod = new Function('_MD', 'log', 'getPlain', 'getBail', 'getDirect', body)(
+      runtimeServer,
+      (entry: string) => calls.push(entry),
+      () => currentPlain,
+      () => currentBail,
+      () => currentDirect,
+    ) as { PlainPage: ServerComponent; BailPage: ServerComponent; DirectRowsPage: ServerComponent };
+
+    const stripComments = (html: string) => html.replace(/<!--.*?-->/g, '');
+    const runParity = async (comp: ServerComponent) => {
+      const [textMarked, viewMarked, textPlain, viewPlain] = await Promise.all([
+        renderApp(comp, { mode: 'resolve', text: true, markers: true }),
+        renderApp(comp, { mode: 'resolve', text: false, markers: true }),
+        renderApp(comp, { mode: 'resolve', text: true, markers: false }),
+        renderApp(comp, { mode: 'resolve', text: false, markers: false }),
+      ]);
+      expect(textPlain.html).toBe(viewPlain.html);
+      expect(stripComments(textMarked.html)).toBe(stripComments(viewMarked.html));
+      return { textMarked: textMarked.html, textPlain: textPlain.html };
+    };
+
+    // 1. Plain homogeneous list + markers parity.
+    currentPlain = [{ id: 'a', text: 'One' }, { id: 'b', text: '<Two>' }, { id: 'c', text: 'Three' }];
+    const plainRes = await runParity(Mod.PlainPage);
+    expect(plainRes.textPlain).toBe('<ul><li>One</li><li>&lt;Two&gt;</li><li>Three</li></ul>');
+    expect(plainRes.textMarked).toContain('<!--.1r0v--><li>One</li><!--.--><li>&lt;Two&gt;</li><!--.--><li>Three</li>');
+
+    // 2. Empty list and index-0 nested array fallback parity.
+    currentPlain = [];
+    expect((await runParity(Mod.PlainPage)).textPlain).toBe('<ul></ul>');
+    currentPlain = [{ id: 'a', text: ['x', 'y'] }, { id: 'b', text: 'z' }];
+    expect((await runParity(Mod.PlainPage)).textPlain).toBe('<ul><li>xy</li><li>z</li></ul>');
+
+    // 3. Direct getter-backed array with mixed items (nested array at index 0 + sparse hole) reads each index once.
+    const reads = [0, 0, 0];
+    const getterArr: unknown[] = new Array(3);
+    Object.defineProperty(getterArr, 0, {
+      enumerable: true,
+      configurable: true,
+      get() { reads[0]!++; return ['first', '-part']; },
+    });
+    // Index 1 intentionally left as a sparse hole.
+    Object.defineProperty(getterArr, 2, {
+      enumerable: true,
+      configurable: true,
+      get() { reads[2]!++; return 'third'; },
+    });
+    currentDirect = getterArr;
+    const directRes = await renderApp(Mod.DirectRowsPage, { mode: 'resolve', text: true, markers: false });
+    expect(directRes.html).toBe('<ul>first-partthird</ul>');
+    expect(reads).toEqual([1, 0, 1]);
+
+    // 4. Mid-list bailout to a component child executes each Leaf exactly once in TextView.
+    currentBail = [
+      { id: '1', label: 'plain-1', rich: false },
+      { id: '2', label: 'plain-2', rich: false },
+      { id: '3', label: 'rich-3', rich: true },
+      { id: '4', label: 'rich-4', rich: true },
+    ];
+    calls.length = 0;
+    const textBail = await renderApp(Mod.BailPage, { mode: 'resolve', text: true, markers: true });
+    expect(calls).toEqual(['leaf:rich-3', 'leaf:rich-4']);
+    calls.length = 0;
+    const viewBail = await renderApp(Mod.BailPage, { mode: 'resolve', text: false, markers: true });
+    expect(calls).toEqual(['leaf:rich-3', 'leaf:rich-4']);
+    expect(stripComments(textBail.html)).toBe(stripComments(viewBail.html));
+  });
 });

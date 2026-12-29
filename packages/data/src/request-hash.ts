@@ -27,9 +27,19 @@ export function finishIdentityHash(kind: string, hash: IdentityHash): string {
 }
 
 export function textIdentity(kind: string, value: string): string {
-  const hash = createIdentityHash();
-  updateTextHash(hash, value);
-  return finishIdentityHash(kind, hash);
+  let left = 0x811c9dc5;
+  let right = 0x9e3779b9;
+  const len = value.length;
+  for (let index = 0; index < len; index++) {
+    const unit = value.charCodeAt(index);
+    const lo = unit & 0xff;
+    left = Math.imul(left ^ lo, 0x01000193);
+    right = Math.imul(right ^ lo, 0x85ebca6b) + 0xc2b2ae35;
+    const hi = unit >>> 8;
+    left = Math.imul(left ^ hi, 0x01000193);
+    right = Math.imul(right ^ hi, 0x85ebca6b) + 0xc2b2ae35;
+  }
+  return `${kind}:${len * 2}:${(left >>> 0).toString(36)}:${(right >>> 0).toString(36)}`;
 }
 
 export function bytesIdentity(bytes: Uint8Array): string {

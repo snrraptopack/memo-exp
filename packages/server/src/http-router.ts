@@ -1080,7 +1080,9 @@ export function createServerRouter<
     dispatch,
     answer,
     matches(pathname: string, method: string) {
-      return select(normalizeRoutePath(pathname), method) !== null;
+      const normalizedMethod = normalizeMethod(method);
+      if (staticRoutes.get(normalizedMethod)?.has(pathname) === true) return true;
+      return select(normalizeRoutePath(pathname), normalizedMethod) !== null;
     },
     allowedMethods(pathname: string) {
       return allowedMethods(normalizeRoutePath(pathname));

@@ -57,16 +57,21 @@ export function withRouteFiles(
   { routeStyles, routeScripts }: { readonly routeStyles?: RouteStyles; readonly routeScripts?: RouteScripts },
   nonce: string | undefined,
 ): string {
-  const link = (): string => withRouteScripts(withRouteStyles(prefix, components, routeStyles), components, routeScripts, nonce);
-  if (routeScripts === undefined || nonce !== undefined) return link();
+  if (components.length === 0) return prefix;
+  if (routeScripts === undefined || nonce !== undefined) {
+    return withRouteScripts(withRouteStyles(prefix, components, routeStyles), components, routeScripts, nonce);
+  }
 
   let last = linked.get(routeScripts);
   if (last === undefined || last.prefix !== prefix || last.styles !== routeStyles) {
     linked.set(routeScripts, last = { prefix, styles: routeStyles, made: new Map() });
   }
-  const key = components.join('\n');
+  const key = components.length === 1 ? components[0]! : components.join('\n');
   let made = last.made.get(key);
-  if (made === undefined) last.made.set(key, made = link());
+  if (made === undefined) {
+    made = withRouteScripts(withRouteStyles(prefix, components, routeStyles), components, routeScripts, nonce);
+    last.made.set(key, made);
+  }
   return made;
 }
 

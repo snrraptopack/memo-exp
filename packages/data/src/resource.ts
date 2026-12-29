@@ -148,10 +148,49 @@ function equalDescriptor(
 }
 
 const FETCH_INIT = Symbol.for('auwla:fetch-init');
+const NO_BODY: PreparedRequestBody = Object.freeze({ body: undefined, identity: 'none' });
 
 interface FetchInitMeta {
   readonly headers: HeadersInit | undefined;
   readonly cancellation: Cancellation;
+}
+
+/** Monomorphic FetchDescriptor with lazy `transferIdentity` on the prototype. */
+class FetchDescriptorImpl implements FetchDescriptor {
+  private cachedTransferIdentity: string | null | undefined = undefined;
+
+  constructor(
+    readonly url: string,
+    readonly method: FetchMethod,
+    readonly headers: HeadersInit | undefined,
+    readonly body: BodyInit | undefined,
+    readonly bodyIdentity: string,
+    readonly identity: string,
+    readonly cache: FetchCache,
+    readonly schema: StandardSchemaV1 | undefined,
+    readonly stream: 'live' | 'generator' | 'page' | undefined,
+    readonly signal: AbortSignal | undefined,
+    private readonly transferTarget: string | null,
+    private readonly environment: FetchEnvironment,
+    private readonly key: import('./types').RequestKey | undefined,
+  ) {}
+
+  get transferIdentity(): string | null {
+    if (this.transferTarget === null || this.environment.transferIdentity === undefined) return null;
+    if (this.cachedTransferIdentity === undefined) {
+      const identity = this.environment.transferIdentity(
+        this.transferTarget,
+        this.url,
+        this.method,
+        this.headers as Headers | undefined,
+        this.bodyIdentity,
+        this.key,
+        this.schema,
+      );
+      this.cachedTransferIdentity = this.stream === undefined ? identity : `${identity}|stream:${this.stream}`;
+    }
+    return this.cachedTransferIdentity;
+  }
 }
 
 class FetchEntry {
@@ -184,7 +223,13 @@ class FetchEntry {
   cache: Exclude<FetchCache, false>;
   private asked: Promise<unknown> | null = null;
   controller: Cancellation | null = null;
-  operationId = createRequestId();
+  private _operationId = '';
+  get operationId(): string {
+    return this._operationId || (this._operationId = createRequestId());
+  }
+  set operationId(value: string) {
+    this._operationId = value;
+  }
   private pendingOperationId: string | null = null;
   private generation = 0;
 
@@ -304,6 +349,8 @@ class FetchEntry {
   private transport(cancellation: Cancellation): Promise<Response> {
     const { url, method, headers, body } = this.descriptor;
     let given = headers;
+    // Keep `headers` and `signal` as own enumerable getters so `{ ...init }` in external-host
+    // server fetches and custom `fetch` wrappers preserves them.
     const init: RequestInit & { readonly [FETCH_INIT]: FetchInitMeta } = {
       method,
       get headers() { return given ??= new Headers(); },
@@ -534,7 +581,13 @@ class ResourceController<T> {
   disposed = false;
   private removeSignalListener: (() => void) | null = null;
   private _notifier: SnapshotNotifier<ResourceSnapshot<T>> | null = null;
-  operationId = createRequestId();
+  private _operationId = '';
+  get operationId(): string {
+    return this._operationId || (this._operationId = createRequestId());
+  }
+  set operationId(value: string) {
+    this._operationId = value;
+  }
   boundRefresh: (() => Promise<T>) | undefined;
   boundAbort: (() => void) | undefined;
   boundUpdate: ((change: (current: T | undefined) => T) => void) | undefined;
@@ -614,7 +667,7 @@ class ResourceController<T> {
 
   receive(entry: FetchEntry, snapshot: MutableSnapshot<unknown>): void {
     if (this.entry !== null && this.entry !== entry) return;
-    this.operationId = entry.operationId;
+    this._operationId = entry.operationId;
     this.updates = entry.updates;
     if (this.previous !== null && snapshot.status !== 'success') {
       // The new request has no data yet: it refreshes what is on screen. A
@@ -629,7 +682,15 @@ class ResourceController<T> {
       } as MutableSnapshot<T>;
     } else {
       if (snapshot.status === 'success') this.previous = null;
-      this.snapshot = { ...snapshot } as MutableSnapshot<T>;
+      const own = this.snapshot;
+      own.data = snapshot.data as T | undefined;
+      own.error = snapshot.error;
+      own.status = snapshot.status;
+      own.pending = snapshot.pending;
+      own.refreshing = snapshot.refreshing;
+      if (snapshot.streaming !== undefined || own.streaming !== undefined) {
+        own.streaming = snapshot.streaming;
+      }
     }
     this.notify();
   }
@@ -779,41 +840,35 @@ function fetchDescriptor(
   if (body !== undefined && environment.prepareBody === undefined) {
     throw new TypeError('Request body encoding is not installed');
   }
-  const preparedBody = body === undefined ? {body:undefined,identity:'none'}
+  const preparedBody = body === undefined ? NO_BODY
     : environment.prepareBody!(body, headers as Headers);
   const key = options.key;
   const schema = options.validate;
   // Snapshot URL objects even when transfer support is installed later.
   const transferTarget = target instanceof URL ? url : target;
-  let transferIdentity: string | null | undefined;
-  const descriptor: FetchDescriptor = {
+  const identity = paused ? 'paused' : fetchIdentity(
     url,
     method,
     headers,
-    body: preparedBody.body,
-    bodyIdentity: preparedBody.identity,
-    identity: paused?'paused':fetchIdentity(
-      url,
-      method,
-      headers,
-      preparedBody.identity,
-      key,
-      schema,
-    ) + (options.stream === undefined ? '' : `|stream:${options.stream}`),
-    get transferIdentity() {
-      if (transferTarget === null || environment.transferIdentity === undefined) return null;
-      if (transferIdentity === undefined) {
-        const identity = environment.transferIdentity(transferTarget, url, method,
-          headers as Headers | undefined, preparedBody.identity, key, schema);
-        transferIdentity = options.stream === undefined ? identity : `${identity}|stream:${options.stream}`;
-      }
-      return transferIdentity;
-    },
-    cache: normalizedCache(options.cache, method),
+    preparedBody.identity,
+    key,
     schema,
-    stream: options.stream,
-    signal: options.signal,
-  };
+  ) + (options.stream === undefined ? '' : `|stream:${options.stream}`);
+  const descriptor: FetchDescriptor = new FetchDescriptorImpl(
+    url,
+    method,
+    headers,
+    preparedBody.body,
+    preparedBody.identity,
+    identity,
+    normalizedCache(options.cache, method),
+    schema,
+    options.stream,
+    options.signal,
+    transferTarget,
+    environment,
+    key,
+  );
   return { descriptor, paused };
 }
 

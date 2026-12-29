@@ -494,6 +494,38 @@ describe('serve', () => {
     expect(markers).toContain('[1r0v:0^');
   });
 
+  it('preserves caller headers when SSR $fetch calls an external origin', async () => {
+    const fixture = await compileFixture('serve-external-auth-header', `
+      import { $fetch } from '@auwla/data';
+      export function App() {
+        const me = $fetch<{ user: string }>('https://api.example.com/me', {
+          headers: { authorization: 'Bearer secret' },
+        });
+        return <main>{me.user}</main>;
+      }
+    `);
+    const seenHeaders: Array<string | null> = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      seenHeaders.push(request.headers.get('authorization'));
+      return Response.json({ user: 'ada' });
+    }) as typeof globalThis.fetch;
+    try {
+      const app = serve({ define: createDefine() });
+      app.ssr(fixture.serverModule.App);
+      internals(app).installDocumentTemplate('<!doctype html><body><div id="app"><!--ssr-outlet--></div></body>');
+
+      const response = await app.fetch(new Request('https://app.test/'));
+      const html = await response.text();
+      expect(response.status).toBe(200);
+      expect(seenHeaders).toEqual(['Bearer secret']);
+      expect(html).toContain('ada');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('rejects duplicate SSR fallbacks and ambiguous scoped registrations', () => {
     const app = serve({ define: createDefine() });
     const component = vi.fn();

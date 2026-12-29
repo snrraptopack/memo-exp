@@ -23,16 +23,47 @@ function schemaId(schema: StandardSchemaV1 | undefined): string {
   return String(id);
 }
 
-/** One name and value that `URLSearchParams` writes as they are, which most reads have. */
-const PLAIN_PAIR = /^[\w*.-]+=[\w*.-]*$/;
+/** Whether every character matches `[\w*.-]`, which `URLSearchParams` writes verbatim. */
+function isPlainQueryToken(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (
+      (c >= 97 && c <= 122) || // a-z
+      (c >= 65 && c <= 90) ||  // A-Z
+      (c >= 48 && c <= 57) ||  // 0-9
+      c === 95 || c === 45 || c === 46 || c === 42 // _ - . *
+    ) continue;
+    return false;
+  }
+  return true;
+}
 
 function appendQuery(url: string, query: Query | undefined): string {
   if (!url.includes('?') && !url.includes('#')) {
     if (query === undefined) return url;
-    const names = Object.keys(query);
-    const value = names.length === 1 ? query[names[0]!] : undefined;
-    const pair = typeof value === 'string' || typeof value === 'number' ? `${names[0]}=${value}` : '';
-    if (PLAIN_PAIR.test(pair)) return `${url}?${pair}`;
+    let firstKey: string | undefined;
+    let count = 0;
+    for (const key in query) {
+      if (!Object.prototype.hasOwnProperty.call(query, key)) continue;
+      count++;
+      if (count > 1) break;
+      firstKey = key;
+    }
+    if (count === 0) return url;
+    if (count === 1 && firstKey !== undefined) {
+      const value = query[firstKey];
+      if (value === undefined) return url;
+      if (typeof value === 'string') {
+        if (firstKey.length > 0 && isPlainQueryToken(firstKey) && isPlainQueryToken(value)) {
+          return `${url}?${firstKey}=${value}`;
+        }
+      } else if (typeof value === 'number') {
+        const text = String(value);
+        if (firstKey.length > 0 && isPlainQueryToken(firstKey) && isPlainQueryToken(text)) {
+          return `${url}?${firstKey}=${text}`;
+        }
+      }
+    }
   }
   const hashIndex = url.indexOf('#');
   const withoutHash = hashIndex === -1 ? url : url.slice(0, hashIndex);

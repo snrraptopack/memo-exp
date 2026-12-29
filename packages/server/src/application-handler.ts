@@ -429,10 +429,10 @@ function createServerFetch<
       // contract. Each derived dispatch initializes state exactly like the
       // equivalent browser request, so parallel server functions cannot
       // mutate the page request or one another through hidden shared locals.
-      ...(parent.platform === undefined ? {} : { platform: parent.platform }),
+      platform: parent.platform,
       services: parent.services,
       requestId: () => parent.requestId,
-      ...(matchedPath === undefined ? {} : { path: matchedPath }),
+      path: matchedPath,
       dispatchDepth,
     });
   }) as typeof globalThis.fetch;
@@ -512,49 +512,59 @@ async function renderPage<
     return new Response('Not Found', { status: 404 });
   }
 
-  const policy: RenderPolicy = { ...options.render, ...target.policy };
-  const markers = policy.markers ?? true;
+  const defaultRender = options.render;
+  const targetPolicy = target.policy;
+  const markers = targetPolicy.markers ?? defaultRender?.markers ?? true;
+  const policyMode = targetPolicy.mode ?? defaultRender?.mode ?? 'resolve';
+  const policyDelivery = targetPolicy.delivery ?? defaultRender?.delivery ?? 'stream';
+  const policyTimeout = targetPolicy.timeout ?? defaultRender?.timeout ?? DEFAULT_TIMEOUT;
+  const policyDeadline = targetPolicy.deadline ?? defaultRender?.deadline;
+  const policyNonce = targetPolicy.nonce ?? defaultRender?.nonce;
   const contract = rootFactoryStore().get(target.component)?.initialDelivery;
   const initial = template.initial;
   const requestHtml = initial!==undefined && contract?.browser==='none' && contract.html===undefined;
   // With no browser program, incomplete request data cannot resume on the
   // client. Settle and validate the body before committing the response.
-  const delivery = requestHtml || nativeForm !== undefined ? 'buffer' : policy.delivery ?? 'stream';
-  const nonce = policy.nonce?.(context.request);
+  const delivery = requestHtml || nativeForm !== undefined ? 'buffer' : policyDelivery;
+  const nonce = policyNonce?.(context.request);
   // A streamed page in `resolve` mode answers once its render has finished (FINALIZE N1, below),
   // so a browser that leaves meanwhile must stop that render: it has no body to cancel yet. HEAD
   // renders no body, so it answers after preparation as before.
-  const waitsForRender = delivery === 'stream' && (policy.mode ?? 'resolve') === 'resolve' && context.request.method !== 'HEAD';
+  const waitsForRender = delivery === 'stream' && policyMode === 'resolve' && context.request.method !== 'HEAD';
+  const pageUrl = context.url;
   const renderOptions: RenderOptions = {
-    mode: requestHtml || nativeForm !== undefined ? 'resolve' : policy.mode ?? 'resolve',
+    mode: requestHtml || nativeForm !== undefined ? 'resolve' : policyMode,
     markers,
-    ...(initial === undefined ? {} : { initialKey: initial.key }),
-    timeout: policy.timeout ?? DEFAULT_TIMEOUT,
-    ...(policy.deadline === undefined ? {} : { deadline: policy.deadline }),
-    ...(nonce === undefined ? {} : { nonce }),
-    url: context.url.pathname + context.url.search,
-    ...(options.applicationBase === undefined ? {} : { basePath: options.applicationBase }),
+    text: waitsForRender || delivery === 'buffer' ? true : undefined,
+    initialKey: initial?.key,
+    timeout: policyTimeout,
+    deadline: policyDeadline,
+    nonce,
+    url: pageUrl.search === '' ? pageUrl.pathname : pageUrl.pathname + pageUrl.search,
+    basePath: options.applicationBase,
     fetch: createServerFetch(router, context, options.fetch ?? globalThis.fetch),
     routedContext: context,
-    ...(nativeForm === undefined ? {} : { nativeForm }),
-    ...(waitsForRender ? { signal: context.request.signal } : {}),
+    nativeForm,
+    signal: waitsForRender ? context.request.signal : undefined,
   };
-  const started = performance.now();
+  const tracer = traceOf(context);
+  const needsReport = options.onRender !== undefined || tracer !== undefined;
+  const started = needsReport || delivery === 'buffer' ? performance.now() : 0;
   const report = (
     outcome: RenderReport['outcome'],
     detail: { settleMs?: number; error?: unknown } = {},
   ): void => {
-    traceOf(context)?.emit('render', context.url.pathname, started, traceOutcome(outcome), detail.error === undefined ? {} : { error: detail.error });
+    tracer?.emit('render', pageUrl.pathname, started, traceOutcome(outcome), detail.error === undefined ? {} : { error: detail.error });
     if (options.onRender === undefined) {
       // A page whose render failed still reaches the browser (an empty outlet
       // the client mounts fresh, or a 500); without onRender, say why here.
       if (outcome === 'error' || outcome === 'deadline') {
-        console.error(`[auwla] server render of ${context.url.pathname} failed (${outcome}):`, detail.error);
+        console.error(`[auwla] server render of ${pageUrl.pathname} failed (${outcome}):`, detail.error);
       }
       return;
     }
     options.onRender({
-      url: context.url,
+      url: pageUrl,
       delivery,
       outcome,
       durationMs: performance.now() - started,
@@ -562,6 +572,7 @@ async function renderPage<
     }, context);
   };
   const settled = (settlement: RenderSettlement): void => {
+    if (!needsReport) return;
     report(settlement.status, settlement.status === 'shell'
       ? {}
       : { settleMs: settlement.settleMs });
