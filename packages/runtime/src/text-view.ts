@@ -20,7 +20,7 @@ import { captureBuildScope, createBuildScope, type BuildFrame, type BuildScope }
 import { cleanupOwners } from './cleanup';
 import { beginTextRead, endTextRead, followReads, pauseReads, resumeReads, textReads, type Computation, type TextReads } from './computation';
 import { bindEventPipes, createPropsCell, disposeEventPipes, sameProps, type EventPipeHandle, type PropsCell } from './components';
-import { NEXT_ROW, TextScope, WHOLE_NUMBER, type Position, type TextNumbers } from './text-numbers';
+import { NEXT_ROW, TextRunScope, TextScope, WHOLE_NUMBER, type Position, type TextNumbers } from './text-numbers';
 import { pageStyles } from './content-region';
 import { patchDomProps } from './dom-props';
 import {
@@ -1325,6 +1325,16 @@ class TextSite {
   }
 }
 
+/** A run of consecutive sibling route regions (`compiler/src/core/emit/text.ts`). */
+class RouteRunSlot {
+  active = -1;
+  slot: TextSlot | null = null;
+  guard: TextSite | null = null;
+  multi: Map<number, { readonly slot: TextSlot; readonly guard: TextSite }> | null = null;
+
+  constructor(readonly scope: TextRunScope | undefined) {}
+}
+
 /** A conditional: which branch it shows. */
 class TextCond {
   readonly scope: TextScope | undefined;
@@ -1361,6 +1371,7 @@ export class TextView extends TextNode {
   private number: string | undefined = undefined;
   private owned: TextPlan | null = null;
   private slots: (TextSlot | PlainSlot | undefined)[] | null = null;
+  private routeRuns: (RouteRunSlot | undefined)[] | null = null;
   private conds: (TextCond | undefined)[] | null = null;
   private fused: (ViewRegion[] | undefined)[] | null = null;
   /** Views its entry shows itself (`SuspendEntry`), to end with it. */
@@ -1663,6 +1674,98 @@ export class TextView extends TextNode {
     }
     const content = this.place(k, value, indexed);
     return content === '' ? this.tail : content + this.tail;
+  }
+
+  /**
+   * A run of `count` consecutive sibling route regions starting at hole `k`
+   * (`compiler/src/core/emit/text.ts`). Only the matched index(es) allocate a slot and evaluate
+   * their component, while reserving all `count` creation numbers so hydration matches the browser.
+   */
+  routeRun(
+    k: number,
+    count: number,
+    matched: number | readonly number[],
+    render: (index: number) => unknown,
+    changed?: (index: number) => unknown,
+  ): string {
+    const runs = this.routeRuns ??= [];
+    let run = runs[k];
+    if (run === undefined) {
+      run = runs[k] = new RouteRunSlot(this.page.numbers?.reserveRun(this.inside(k), count));
+    }
+    if (typeof matched === 'number') {
+      if (run.multi !== null) {
+        for (const entry of run.multi.values()) {
+          this.dropChild(entry.slot);
+          this.dropRows(entry.slot);
+        }
+        run.multi = null;
+      }
+      if (matched < 0) {
+        if (run.slot !== null) {
+          this.dropChild(run.slot);
+          this.dropRows(run.slot);
+          run.slot = null;
+          run.guard = null;
+          run.active = -1;
+        }
+        return '';
+      }
+      if (run.active !== matched) {
+        if (run.slot !== null) {
+          this.dropChild(run.slot);
+          this.dropRows(run.slot);
+        }
+        run.active = matched;
+        run.slot = new TextSlot(run.scope?.at(matched));
+        run.guard = new TextSite();
+      }
+      const value = this.evalGuarded(run.guard!, changed === undefined ? false : changed(matched), () => render(matched));
+      const content = this.placeIn(k, run.slot!, value, false);
+      return content === '' ? this.tail : content + this.tail;
+    }
+    // Multiple sibling routes matched simultaneously (e.g. custom resolver).
+    if (run.slot !== null) {
+      this.dropChild(run.slot);
+      this.dropRows(run.slot);
+      run.slot = null;
+      run.guard = null;
+      run.active = -1;
+    }
+    const activeSet = new Set(matched);
+    const multi = run.multi ??= new Map();
+    for (const [index, entry] of multi) {
+      if (!activeSet.has(index)) {
+        this.dropChild(entry.slot);
+        this.dropRows(entry.slot);
+        multi.delete(index);
+      }
+    }
+    let html = '';
+    for (let i = 0; i < matched.length; i++) {
+      const index = matched[i]!;
+      let entry = multi.get(index);
+      if (entry === undefined) {
+        entry = { slot: new TextSlot(run.scope?.at(index)), guard: new TextSite() };
+        multi.set(index, entry);
+      }
+      const value = this.evalGuarded(entry.guard, changed === undefined ? false : changed(index), () => render(index));
+      const content = this.placeIn(k, entry.slot, value, false);
+      html += content === '' ? this.tail : content + this.tail;
+    }
+    return html;
+  }
+
+  private evalGuarded(site: TextSite, changed: unknown, compute: () => unknown): unknown {
+    const { page } = this;
+    if (site.known && !changed && !(site.frame !== null && site.frame.changed())) {
+      this.reuse(site);
+      return site.value;
+    }
+    site.begin(page);
+    const value = compute();
+    site.end(page, value);
+    return value;
   }
 
   /** The same for a site that is the template's root `index`. */
@@ -2365,12 +2468,19 @@ export class TextView extends TextNode {
   }
 
   finish(errors: unknown[]): void {
-    const { slots, conds, fused, held, kids } = this;
+    const { slots, routeRuns, conds, fused, held, kids } = this;
     if (this.ended) return;
     this.ended = true;
     this.release();
     if (slots !== null) {
       for (const slot of slots) if (slot instanceof TextSlot) endSlot(slot, errors);
+    }
+    if (routeRuns !== null) {
+      for (const run of routeRuns) {
+        if (run === undefined) continue;
+        if (run.slot !== null) endSlot(run.slot, errors);
+        if (run.multi !== null) for (const entry of run.multi.values()) endSlot(entry.slot, errors);
+      }
     }
     endKids(kids, errors);
     if (conds !== null) for (const cond of conds) cond?.branch?.finish(errors);
@@ -2387,6 +2497,7 @@ export class TextView extends TextNode {
     this.html = '';
     this.again = nothing;
     this.slots = null;
+    this.routeRuns = null;
     this.kids = null;
     this.conds = null;
     this.fused = null;

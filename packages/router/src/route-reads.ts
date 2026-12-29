@@ -43,6 +43,7 @@ interface Followed<T> {
 interface RouteReads {
   readonly fields: Map<keyof RouteState, Followed<unknown>>;
   readonly regions: Map<string, Followed<string | null>>;
+  switches: Map<ReadonlyMap<string, number>, Followed<string | null>> | null;
 }
 
 function followed<T>(value: T): Followed<T> {
@@ -77,7 +78,7 @@ function readsOf(runtime: CoreRouteRuntime): RouteReads {
   const known = all.get(runtime);
   if (known !== undefined) return known;
 
-  const reads: RouteReads = { fields: new Map(), regions: new Map() };
+  const reads: RouteReads = { fields: new Map(), regions: new Map(), switches: null };
   all.set(runtime, reads);
 
   const application = getActiveApplicationRuntime();
@@ -124,6 +125,9 @@ function publishChanges(runtime: CoreRouteRuntime, reads: RouteReads): void {
 
   for (const [field, entry] of reads.fields) publishIfChanged(entry, fieldValue(runtime.route, field));
   for (const [id, region] of reads.regions) publishIfChanged(region, routeRegionIdentity(runtime.route, id));
+  if (reads.switches !== null) {
+    for (const [table, entry] of reads.switches) publishIfChanged(entry, matchRouteSwitch(runtime.route, table).token);
+  }
   if (keys.length === 0) return;
 
   enterCallback();
@@ -160,4 +164,69 @@ export function readRouteRegion(runtime: CoreRouteRuntime, id: string): string |
     reads.regions.set(id, region);
   }
   return trackRead(region.current, identity, region.key);
+}
+
+/**
+ * Matches a run of sibling route regions (`table`: route ID -> slot index) against `route.matches`
+ * in O(matches.length) instead of O(routes). Returns `-1` when none match, the single matching
+ * index when one matches, or a sorted index array when a custom resolver matches several siblings.
+ */
+function matchRouteSwitch(
+  route: RouteState,
+  table: ReadonlyMap<string, number>,
+): { readonly matched: number | readonly number[]; readonly token: string | null } {
+  const matches = route.matches;
+  const len = matches.length;
+  if (len === 0) return { matched: -1, token: null };
+  if (len === 1) {
+    const only = matches[0]!;
+    const index = table.get(only.id);
+    if (index === undefined) return { matched: -1, token: null };
+    return { matched: index, token: routeRegionIdentity(route, only.id) };
+  }
+  let first = -1;
+  let firstId = '';
+  let multiple: number[] | null = null;
+  for (let i = 0; i < len; i++) {
+    const id = matches[i]!.id;
+    const index = table.get(id);
+    if (index === undefined) continue;
+    if (first === -1) {
+      first = index;
+      firstId = id;
+    } else {
+      if (multiple === null) multiple = [first];
+      multiple.push(index);
+    }
+  }
+  if (first === -1) return { matched: -1, token: null };
+  if (multiple === null) return { matched: first, token: routeRegionIdentity(route, firstId) };
+  multiple.sort((left, right) => left - right);
+  const tokens: string[] = [];
+  for (let i = 0; i < len; i++) {
+    const id = matches[i]!.id;
+    if (table.has(id)) tokens.push(routeRegionIdentity(route, id)!);
+  }
+  return { matched: multiple, token: tokens.join('\0') };
+}
+
+/**
+ * O(1) match lookup for a run of sibling route regions (`compiler/src/core/emit/text.ts`),
+ * tracked as a single dependency so any change to which route matches or its matched pathname
+ * invalidates the run.
+ */
+export function readRouteSwitch(
+  runtime: CoreRouteRuntime,
+  table: ReadonlyMap<string, number>,
+): number | readonly number[] {
+  const { matched, token } = matchRouteSwitch(runtime.route, table);
+  if (!tracking()) return matched;
+
+  const reads = readsOf(runtime);
+  let entry = reads.switches?.get(table);
+  if (entry === undefined) {
+    entry = followed(token);
+    (reads.switches ??= new Map()).set(table, entry);
+  }
+  return trackRead(entry.current, matched, entry.key);
 }

@@ -90,6 +90,9 @@ export class Names {
    * cache and builder); `emitDom` places them with its other hoisted statements.
    */
   readonly hoisted: Statement[] = [];
+  /** Additional module imports requested while emitting (placed at top of hoisted). */
+  readonly importStatements: Statement[] = [];
+  readonly #imports = new Map<string, string>();
   /** One hoisted template per distinct description: a row and its component share theirs. */
   readonly templates = new Map<string, string>();
 
@@ -103,6 +106,18 @@ export class Names {
     this.server = server;
     for (const binding of module.bindings) this.#taken.add(binding.name);
     for (const reference of module.references) this.#taken.add(reference.name);
+  }
+
+  /** Imports `exported` from `specifier` once per module, returning its fresh local name. */
+  importFrom(specifier: string, exported: string, base: string): string {
+    const key = `${specifier}\0${exported}`;
+    let local = this.#imports.get(key);
+    if (local === undefined) {
+      local = this.fresh(base);
+      this.#imports.set(key, local);
+      this.importStatements.push(statement(`import { ${exported} as $$local } from ${JSON.stringify(specifier)};`, { local }));
+    }
+    return local;
   }
 
   /** A fresh name based on `base`. */

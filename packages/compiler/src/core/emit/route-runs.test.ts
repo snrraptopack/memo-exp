@@ -128,3 +128,48 @@ describe('folding', () => {
     expect(shown([slot(0, 'region("a")', ['rt.releasePreparationRead(0);']), slot(1, 'region("b")')])).toBeNull();
   });
 });
+
+describe('in a server text program', () => {
+  const serverApp = (routes: string) => compileModules({
+    ...pages,
+    './App.tsx': `import { ${names.filter((name) => routes.includes(`<${name} `)).join(', ')} } from './pages';
+      export function App() { return <main>${routes}</main>; }`,
+  }, { routedEnvironment: 'server', wholePages: true })['./App.tsx']!;
+
+  it('dispatches consecutive sibling route regions via a single O(1) routeSwitch + routeRun', () => {
+    const code = serverApp(`${names.map(route).join('')}<footer>end</footer>`);
+    expect(code).toContain('routeSwitch');
+    expect(code).toContain('_view.routeRun(');
+    expect(code).toContain('new Map([');
+    // Only one routeRun call and one _html template with 3 statics (no per-route show calls).
+    expect(code.match(/routeRun\(/g)).toHaveLength(1);
+    expect(code).not.toContain('_view.show(');
+  });
+
+  it('splits into separate runs when static content separates route regions', () => {
+    const code = serverApp(`${route('Home')}${route('Docs')}<p>gap</p>${route('Blog')}${route('Shop')}`);
+    expect(code.match(/routeRun\(/g)).toHaveLength(2);
+    expect(code).not.toContain('_view.show(');
+  });
+
+  it('keeps a single route region on the direct show path', () => {
+    const code = serverApp(route('Home'));
+    expect(code).not.toContain('routeRun(');
+    expect(code).not.toContain('routeSwitch');
+    expect(code).toContain('_view.show(');
+  });
+
+  it('emits reactive changed predicate when a route in the run reads component state', () => {
+    const code = compileModules({
+      './pages.tsx': `export function Home() { return <h1>Home</h1>; }
+        export function About(props: { label: string }) { return <h1>{props.label}</h1>; }`,
+      './App.tsx': `import { Home, About } from './pages';
+        export function App() {
+          let label = 'v1';
+          return <main><button onClick={() => { label = 'v2'; }}>x</button><Home route="/" /><About route="/about" label={label} /></main>;
+        }`,
+    }, { routedEnvironment: 'server', wholePages: true })['./App.tsx']!;
+    expect(code).toContain('_view.routeRun(');
+    expect(code).toContain('_routeChanged');
+  });
+});
