@@ -645,17 +645,41 @@ function candidates(store: RootIndex, changed: Changed, direct: Direct, owned: b
  * `direct` are the notifiers the edit already called for the bindings it was
  * written through (`data[i].label = …` calls `data`'s).
  */
-function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owned = false): void {
+function notifyAliases(
+  changed: Changed, edit: Edit, direct: Direct = null, owned = false, applications = editedApplications(),
+): void {
   if (changed.many !== null && changed.many.size === 0) return;
   const callbacks = new Set<() => void>();
-  // Only `watchMutationRoots` creates the components' index: a program without one keeps none.
-  const components = peekExtensionStore<RootStore>('aw:mutation-roots');
-  if (components !== undefined && components.entities.size > 0) {
-    notifyHolders(components, changed, edit, direct, owned, callbacks);
+  const active = getActiveApplicationRuntime();
+  for (const runtime of applications) {
+    // Only `watchMutationRoots` creates the components' index: a program without one keeps none.
+    const components = runtime.state.extensions.get('aw:mutation-roots') as RootStore | undefined;
+    if (components === undefined || components.entities.size === 0) continue;
+    if (runtime === active) {
+      notifyHolders(components, changed, edit, direct, owned, callbacks);
+    } else {
+      runInApplicationRuntime(runtime, () => notifyHolders(components, changed, edit, direct, owned, callbacks));
+    }
   }
   checkUnreportedWrites();
   notifyHolders(sharedIndex, changed, edit, direct, owned, callbacks);
   for (const notify of callbacks) notify();
+}
+
+/**
+ * The applications whose components may show what the program edits. In a page, all of them: past an `await`, nothing says
+ * which one the code belongs to, so an edit there was not seen by an application other than the page's first (a native app,
+ * a page's piece that a server rendered). A server keeps each request's application across an `await`, and to itself.
+ */
+function editedApplications(): readonly ApplicationRuntime[] {
+  const active = getActiveApplicationRuntime();
+  if (liveRuntimes.length === 1 && liveRuntimes[0] === active || isRequest(active)) return [active];
+  return liveRuntimes.filter((runtime) => !isRequest(runtime));
+}
+
+/** Whether `runtime` is one request's on a server. */
+function isRequest(runtime: ApplicationRuntime): boolean {
+  return runtime.state.environment.mode.startsWith('server-');
 }
 
 /** Record the edit in the roots of `store` that reach a changed object, and add their notifiers to `callbacks`. */
@@ -1465,7 +1489,7 @@ function compareAndReport(references: Iterable<WeakRef<object>>, everything: boo
   for (const object of changed) stamp(object);
   // Copied: what an application runs when it hears of a change can start or end one.
   for (const runtime of [...liveRuntimes]) {
-    runInApplicationRuntime(runtime, () => notifyAliases({ one: null, many: changed }, { kind: 'unknown' }));
+    runInApplicationRuntime(runtime, () => notifyAliases({ one: null, many: changed }, { kind: 'unknown' }, null, false, [runtime]));
   }
 }
 

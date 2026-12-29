@@ -451,6 +451,14 @@ same holds for component state: an edit through `data` neither walks `data`'s
 root eagerly nor notifies it twice. Proxy-specific reflection behavior still needs
 coverage.
 
+An edit is told to every live application of a page (`editedApplications`,
+`runtime/src/mutation.ts`), not only to the active one. Past an `await` nothing says
+which application the code belongs to, and the page's first one is active. An edit there
+to an object that a component shows (`const shown = chat.messages.find(…); shown.id = saved.id`)
+was missed by any other: a native app, which has its own (`universal/lynx/mount-app.ts`),
+and a piece of a page that a server rendered (`page-bindings.ts`). A server keeps each
+request's application across an `await`, and an edit there stays in its request.
+
 The snapshot costs the size of the data the reads reach: about 70 ms per call on
 10k rows, even for `items.slice(1)`. With optimizations on, a method the compiler
 knows takes no snapshot: a read is a plain call and an edit goes through `editArray`

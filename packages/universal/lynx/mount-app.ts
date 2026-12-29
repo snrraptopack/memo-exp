@@ -7,6 +7,7 @@ import {
   createApplicationRuntime,
   runWithApplicationRuntime,
   selectHeadMenuItem,
+  setActiveApplicationRuntime,
   setHeadTarget,
   setScheduler,
   type ApplicationRuntime,
@@ -47,6 +48,8 @@ export interface PreparedApp {
  */
 export function prepareApp(page: ElementRef, window: WindowHead): PreparedApp {
   const runtime = createApplicationRuntime(undefined, { document: nativeRuntimeDocument });
+  // A page has one app, so what runs past an `await`, where nothing says whose code it is, is this one's.
+  setActiveApplicationRuntime(runtime);
   attachNativePage(runtime, __GetElementUniqueID(page));
   const host = NativeNode.page(page);
   runWithApplicationRuntime(runtime, () => {
