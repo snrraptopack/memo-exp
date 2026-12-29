@@ -93,7 +93,7 @@ describe('server functions', () => {
   it('generate facades that call each endpoint: a GET by its query, a body otherwise, a stream for live and generators', () => {
     expect(serverFunctionClient(analyzed('server/functions/users.ts'))).toBe([
       'import { $fetch as __aw_fetch } from "@auwla/data";',
-      'import { serverFunctionRequest as __aw_request } from "@auwla/data/internal";',
+      'import { serverFunctionCallRequest as __aw_request } from "@auwla/data/internal";',
       'export function createUser(name, email) { return __aw_fetch("/_fn/users/createUser", __aw_request("POST", { name, email })); }',
       'export function getUser(id, page, active, tags, role) { return __aw_fetch("/_fn/users/getUser", { query: { id, page, active, tags, role } }); }',
       'export function removeUser(input) { return __aw_fetch("/_fn/users/removeUser", __aw_request("DELETE", input, true)); }',

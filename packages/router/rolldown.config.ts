@@ -4,6 +4,7 @@ export default defineConfig({
   input: {
     index: './src/index.ts',
     internal: './src/internal.ts',
+    plugins: './src/plugins.ts',
   },
   platform: 'browser',
   // Share the application kernel with compiled components; a bundled copy

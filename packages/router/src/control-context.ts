@@ -2,6 +2,9 @@
 import type { CoreRouteRuntime } from './runtime';
 import type { RouteEnvironment } from './route-environment';
 import type { RouteHistory } from './history';
+import type { ScrollCoordinator } from './scroll';
+import type { PageAnnouncer } from './announce';
+import type { RouteBrowserHost, RouteHostContext } from './route-host';
 import type {
   NavigateOptions, NavigationType, RouteMatch, RouteNavigation,
   RouteNavigationEvent, RouteNavigationLocation, RouteNavigationResult,
@@ -61,6 +64,83 @@ export interface RouteControlContext {
   finishNavigation(navigation: RouteNavigation, redirects: number,
     preparation?: AbortController, preparingAlready?: boolean): RouteNavigationResult;
   commitNavigation(next: URL, options: PreparedRouteNavigation['options']): void;
+  /** Plugin hooks: install optional scroll, browser host, or announcer capabilities synchronously. */
+  installScrollCoordinator?(create: (policy: () => import('./scroll-policy').ScrollPolicy | undefined) => ScrollCoordinator): void;
+  disableScrollRestoration?(): void;
+  installBrowserHostFactory?(factory: (host: RouteHostContext) => RouteBrowserHost): void;
+  installPageAnnouncer?(announcer: PageAnnouncer): void;
+}
+
+/** Private state bridge between the lean reactive route shell (`runtime.ts`) and `navigation-engine.ts`. */
+export interface CoreRouteEngineHost {
+  readonly runtime: CoreRouteRuntime;
+  readonly controls: RouteControlContext;
+  readonly environment: RouteEnvironment;
+  readonly routeHistory: RouteHistory | undefined;
+  readonly scrollEnabled: boolean;
+  readonly browserHostMode: 'auto' | 'history' | 'navigation' | false;
+  readonly url: URL;
+  readonly pathname: string;
+  readonly state: unknown;
+  readonly navigationType: NavigationType;
+  readonly matches: readonly RouteMatch[];
+  readonly disposed: boolean;
+  readonly connectionCount: number;
+  readonly locationRevision: number;
+  readonly resolver: RouteResolver | null;
+  readonly waitingListeners: Set<() => void>;
+  skipped: { readonly pathname: string; readonly routes: ReadonlySet<string> } | null;
+  navigationId: number;
+  applicationPathname(pathname: string): string | null;
+  requiredPathname(location: URL): string;
+  applicationURL(href: string): URL;
+  assertNotResolving(): void;
+  assertNotDeciding(): void;
+  assertMutable(disposedMessage: string): void;
+  runResolver(nextResolver: RouteResolver, location?: import('./types').RouteLocationSnapshot): PreparedRouteMatches;
+  emit(): void;
+  commitLocationState(
+    next: URL,
+    nextPathname: string,
+    type: NavigationType,
+    nextState: unknown,
+    collectReadiness?: (run: () => void) => Promise<void> | undefined,
+    fromRouteHistory?: boolean,
+  ): {
+    readonly changed: boolean;
+    readonly previousPathname: string;
+    readonly previousMatches: readonly RouteMatch[];
+    readonly ready: Promise<void> | undefined;
+  };
+  renewMatches(nextMatches: readonly RouteMatch[], nextParams: Readonly<Record<string, string>>): void;
+  setWaitingReader(reader: () => RouteNavigationLocation | null): void;
+}
+
+export interface AttachedNavigationEngine {
+  setLocation(href: string | URL, type?: NavigationType, nextState?: unknown, fromRouteHistory?: boolean): void;
+  connect(): void;
+  disconnect(): void;
+  reloadPage(): RouteNavigationResult;
+  navigateToURL(requested: URL, requestedOptions: Pick<NavigateOptions, 'replace' | 'state'>): RouteNavigationResult;
+  dispose(reason: () => DOMException): void;
+}
+
+const engineHosts = new WeakMap<CoreRouteRuntime, {
+  readonly host: CoreRouteEngineHost;
+  engine: AttachedNavigationEngine | null;
+  attach(engine: AttachedNavigationEngine): void;
+}>();
+
+export function registerRouteEngineHost(
+  runtime: CoreRouteRuntime,
+  host: CoreRouteEngineHost,
+  attach: (engine: AttachedNavigationEngine) => void,
+): void {
+  engineHosts.set(runtime, { host, engine: null, attach });
+}
+
+export function routeEngineSlot(runtime: CoreRouteRuntime) {
+  return engineHosts.get(runtime);
 }
 
 const contexts = new WeakMap<CoreRouteRuntime, RouteControlContext>();

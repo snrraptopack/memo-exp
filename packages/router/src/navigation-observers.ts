@@ -1,9 +1,11 @@
 import { assertRouteControlMutation, disposeRouteControl, routeControlContext } from './control-context';
+import { ensureNavigationEngine } from './navigation-engine';
 import type { CoreRouteRuntime, RouteRuntime } from './runtime';
 import type { RouteNavigationEvent, RouteNavigationListener } from './types';
 
 export function enableNavigationObservers(runtime: CoreRouteRuntime): CoreRouteRuntime & Pick<RouteRuntime, 'subscribeNavigation'> {
   if ('subscribeNavigation' in runtime) return runtime as CoreRouteRuntime & Pick<RouteRuntime, 'subscribeNavigation'>;
+  ensureNavigationEngine(runtime);
   const context = routeControlContext(runtime);
   const navigationListeners = new Set<RouteNavigationListener>();
   function emitNavigation(event: RouteNavigationEvent): boolean {

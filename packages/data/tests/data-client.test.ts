@@ -11,7 +11,7 @@ import {
 import { isReadResource, readResourceOperationId, readResourceSnapshot } from '../src/read-resource';
 import { isModuleSourceRef } from '../src/transparent-module';
 import { isResolvedSource, readOrTrackSourceValue, tryResolvedValueSnapshot } from '../src/transparent';
-import { decodeResponse } from '../src/request';
+import { decodeResponse } from '../src/request-exec';
 import type {
   FetchResource,
   StandardSchemaV1,

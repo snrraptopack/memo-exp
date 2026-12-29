@@ -23,6 +23,11 @@
       "types": "./dist/json-loss.d.ts",
       "import": "./dist/json-loss.js",
       "default": "./dist/json-loss.js"
+    },
+    "./plugins": {
+      "types": "./dist/plugins.d.ts",
+      "import": "./dist/plugins.js",
+      "default": "./dist/plugins.js"
     }
   },
   "scripts": {

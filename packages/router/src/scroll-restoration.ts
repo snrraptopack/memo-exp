@@ -1,4 +1,5 @@
 import { createContentHolder, createIndexedValueSlot, createRenderValue, getActiveEnvironment } from '@auwla/runtime';
+import { enableScrollRestoration } from './plugins';
 import { scrollScopes, type ScrollPolicy } from './scroll-policy';
 
 const range: Parameters<typeof createRenderValue>[0] = {
@@ -66,6 +67,7 @@ const range: Parameters<typeof createRenderValue>[0] = {
 
 /** Set the scroll policy for the routes rendered inside this component. */
 export function ScrollRestoration({ policy = 'default', children }: { policy?: ScrollPolicy; children?: unknown }): Node {
+  if (!getActiveEnvironment().mode.startsWith('server-')) enableScrollRestoration();
   return createRenderValue(range, [policy, children, false]) as Node;
 }
 

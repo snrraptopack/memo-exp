@@ -7,7 +7,7 @@ import { RequestError, canHeal, isAbortError, liveFrameError, networkError, reje
 import { installLiveProtection } from './live-protocol';
 import { liveStamp, updateStamps, type LiveStamp } from './live-stamps';
 import { LiveBaseline } from './live-baseline';
-import { decodeResponse } from './request';
+import { decodeResponse } from './request-exec';
 import { validateValue } from './schema';
 import { responseStreamDecoder } from './response-decoder';
 import { notifyDataRuntimeProgress } from './runtime-lifetime';

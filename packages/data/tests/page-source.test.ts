@@ -4,7 +4,7 @@ import { createPageSource } from '../src/page-source';
 import type { FetchResource } from '../src/types';
 import { fetchStoreForRuntime } from '../src/runtime-core';
 import { encodePageHtml, encodePageFrame, type PageContent } from '@auwla/runtime';
-import { deliverStreamedDataState, endDataStream } from '../src/restoration';
+import { deliverStreamedDataState, endDataStream } from '../src/stream-restoration';
 import { trackResolvedValue } from '../src/transparent';
 import { waitFor } from '../../../test-support/helpers';
 

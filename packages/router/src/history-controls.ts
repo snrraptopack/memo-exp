@@ -1,10 +1,12 @@
 import { hasRoutedPreparations } from './preparation-capability';
 import { routeControlContext } from './control-context';
+import { ensureNavigationEngine } from './navigation-engine';
 import type { CoreRouteRuntime, RouteRuntime } from './runtime';
 import type { RouteNavigationResult } from './types';
 
 export function enableHistoryControls(runtime: CoreRouteRuntime): CoreRouteRuntime & Pick<RouteRuntime, 'back' | 'forward'> {
   if ('back' in runtime && 'forward' in runtime) return runtime as CoreRouteRuntime & Pick<RouteRuntime, 'back' | 'forward'>;
+  ensureNavigationEngine(runtime);
   const context = routeControlContext(runtime);
   const history = context.history;
   function traverseRouteHistory(delta: -1 | 1): RouteNavigationResult | null {
