@@ -12,7 +12,7 @@ import type {
 import { classValue, NEXT_ROW } from '@auwla/runtime/server';
 import { escapeAttribute, escapeHtml, rawText, tagInfo, ViewElement, type TagInfo } from './element-record';
 import {
-  buildAttrTagPlan, cachedAttrTag, flat, HTML_NAMESPACE, madeWrapperMark, planFor, regionContent, rowHtml, staticElement, SVG_NAMESPACE, textOfHtml, writtenText, type AttrTagCacheSlot,
+  cachedAttrTagMiss, flat, HTML_NAMESPACE, madeWrapperMark, planFor, regionContent, rowHtml, staticElement, SVG_NAMESPACE, textOfHtml, writeAttrTag, writtenText, type AttrTagCacheSlot,
 } from './view';
 
 /** What `element(k)`, `classTag(k)` and `n(k)` need to know about a node. */
@@ -124,17 +124,21 @@ class Plan implements TextPlan {
 
   classTag(k: number, value: unknown, nextStatic: number, attrName?: string): string {
     if (attrName !== undefined) {
-      return cachedAttrTag(
+      const slot = this.attrPlans[k];
+      if (slot !== undefined && slot.attrName === attrName && slot.nextStatic === nextStatic) {
+        return writeAttrTag(slot.plan, value);
+      }
+      const hole = this.holes[k]!;
+      return cachedAttrTagMiss(
         this.attrPlans,
         k,
         attrName,
         nextStatic,
-        () => {
-          const hole = this.holes[k]!;
-          return buildAttrTagPlan(
-            hole.tag, hole.namespace, hole.statics, attrName, this.statics[nextStatic]!, this.info(k),
-          );
-        },
+        hole.tag,
+        hole.namespace,
+        hole.statics,
+        this.statics[nextStatic]!,
+        this.info(k),
         value,
       );
     }

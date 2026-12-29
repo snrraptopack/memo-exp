@@ -484,30 +484,31 @@ export interface AttrTagCacheSlot {
   extra?: Map<string, AttrTagPlan>;
 }
 
-export function cachedAttrTag(
+export function cachedAttrTagMiss(
   slots: (AttrTagCacheSlot | undefined)[],
   k: number,
   attrName: string,
   nextStatic: number,
-  build: () => AttrTagPlan,
+  tag: string,
+  namespace: string,
+  statics: readonly string[],
+  nextStaticHtml: string,
+  info: TagInfo,
   value: unknown,
 ): string {
   const slot = slots[k];
   if (slot !== undefined) {
-    if (slot.attrName === attrName && slot.nextStatic === nextStatic) {
-      return writeAttrTag(slot.plan, value);
-    }
     const key = `${nextStatic}\0${attrName}`;
     let extra = slot.extra;
     if (extra === undefined) slot.extra = extra = new Map();
     let plan = extra.get(key);
     if (plan === undefined) {
-      plan = build();
+      plan = buildAttrTagPlan(tag, namespace, statics, attrName, nextStaticHtml, info);
       extra.set(key, plan);
     }
     return writeAttrTag(plan, value);
   }
-  const plan = build();
+  const plan = buildAttrTagPlan(tag, namespace, statics, attrName, nextStaticHtml, info);
   slots[k] = { attrName, nextStatic, plan };
   return writeAttrTag(plan, value);
 }
@@ -625,18 +626,21 @@ function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
     },
     classTag(k, value, nextStatic, attrName) {
       if (attrName !== undefined) {
-        return cachedAttrTag(
+        const slot = attrPlans[k];
+        if (slot !== undefined && slot.attrName === attrName && slot.nextStatic === nextStatic) {
+          return writeAttrTag(slot.plan, value);
+        }
+        const hole = holes[k]!;
+        return cachedAttrTagMiss(
           attrPlans,
           k,
           attrName,
           nextStatic,
-          () => {
-            const hole = holes[k]!;
-            return buildAttrTagPlan(
-              hole.tag, hole.namespace, hole.statics, attrName, flatStatics[nextStatic]!,
-              infos[k] ??= tagInfo(hole.tag, hole.namespace),
-            );
-          },
+          hole.tag,
+          hole.namespace,
+          hole.statics,
+          flatStatics[nextStatic]!,
+          infos[k] ??= tagInfo(hole.tag, hole.namespace),
           value,
         );
       }

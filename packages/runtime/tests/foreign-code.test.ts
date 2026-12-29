@@ -630,3 +630,33 @@ it('keeps tracking touchable objects registered during large-registry mode after
   expect(mutatedSince(shared, before)).toBe(true);
   expect(bulk.length).toBe(100);
 });
+
+it('detects mutations when a foreign-source getter disposes the only live application during boundary check', () => {
+  const shared = { count: 0 };
+  const bulk = Array.from({ length: 100 }, (_, id) => ({ id }));
+  const first = createApplicationRuntime();
+  let shouldDispose = false;
+
+  watchForeign(() => {
+    if (shouldDispose) {
+      shouldDispose = false;
+      first.dispose();
+    }
+    return [];
+  });
+
+  let before = 0;
+  runWithApplicationRuntime(first, () => {
+    const local = { a: 1 };
+    owner('only-root', () => local);
+    boundary(() => {
+      touchedByForeign(bulk);
+      touchedByForeign(shared);
+    });
+    before = mutationTime();
+    shouldDispose = true;
+    boundary(() => { shared.count = 1; });
+  });
+  expect(mutatedSince(shared, before)).toBe(true);
+  expect(bulk.length).toBe(100);
+});

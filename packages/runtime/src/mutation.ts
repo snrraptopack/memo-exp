@@ -1350,8 +1350,7 @@ function hasLiveRoots(): boolean {
 /** The touchable objects whose contents differ from their snapshots, which now follow them. */
 function changedTouchable(): Set<object> {
   const sourceValues: unknown[] = [];
-  const walkRoots = touchable.size > SMALL_TOUCHABLE_LIMIT && hasLiveRoots();
-  const checkSourcesViaVisit = shownOwners.size > 0 && walkRoots;
+  const checkSourcesViaVisit = shownOwners.size > 0 && touchable.size > SMALL_TOUCHABLE_LIMIT && hasLiveRoots();
   for (const read of foreignSources) {
     for (const value of read()) {
       if (!checkSourcesViaVisit || !isObject(value) || !baselines.has(value)) {
@@ -1361,7 +1360,8 @@ function changedTouchable(): Set<object> {
     }
   }
   const changed = new Set<object>();
-  if (!walkRoots) {
+  // Re-evaluate after reading foreign sources: a getter/proxy trap there may have disposed roots.
+  if (touchable.size <= SMALL_TOUCHABLE_LIMIT || !hasLiveRoots()) {
     for (const reference of touchable) {
       const object = reference.deref();
       if (object === undefined) touchable.delete(reference);
